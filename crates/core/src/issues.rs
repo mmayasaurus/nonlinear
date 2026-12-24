@@ -266,7 +266,8 @@ fn insert_issue(tx: &Tx, new: &NewIssue) -> Result<String, CoreError> {
             title,
             new.description,
             optional(new.kind.as_deref()).map(str::to_lowercase),
-            optional(new.area.as_deref()),
+            // An area that shows as nothing is no area.
+            optional(new.area.as_deref()).filter(|area| !name_key(area).is_empty()),
             starting_status(tx.conn, team)?,
             new.priority,
             new.project,
@@ -314,8 +315,10 @@ fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
         Some((group, name)) => (Some(group.trim()), name.trim()),
         None => (None, written.trim()),
     };
-    if name.is_empty()
-        || group == Some("")
+    // A part that shows as nothing is as good as missing.
+    let blank = |part: &str| name_key(part).is_empty();
+    if blank(name)
+        || group.is_some_and(blank)
         || name.contains('›')
         || written.chars().any(breaks_line)
     {

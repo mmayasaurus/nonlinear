@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
-use crate::crew::name_key;
+use crate::crew::{is_invisible, name_key};
 use crate::issues::{find_issue, proof_level};
 use crate::teams::{open_condition, team_id};
 use crate::{Actor, CoreError, Ctx, Ms, Store};
@@ -152,7 +152,8 @@ impl Store {
                     Ok((r.get(0)?, r.get(1)?))
                 })?
                 .collect::<Result<_, _>>()?;
-            let area = f.area.as_deref().map(|area| name_key(area.trim()));
+            // As when an issue is made, an area that shows as nothing is none.
+            let area = f.area.as_deref().map(name_key).filter(|a| !a.is_empty());
             let limit = if f.limit == 0 { usize::MAX } else { f.limit };
             found
                 .iter()
@@ -348,15 +349,27 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
 }
 
 /// The ID and title as a branch name: lowercase words without accents, joined
-/// by `-`, cut between words to 60 characters. Accents are the marks U+0300 to
-/// U+036F. Other scripts' marks are part of their words.
+/// by `-`, cut between words to 60 characters.
 fn branch_name(id: &str, title: &str) -> String {
     let words = |text: &str| -> Vec<String> {
+        let mut letter = ' ';
         let plain: String = text
             .to_lowercase()
+            .chars()
+            // Left out before anything else, so that they never split a word.
+            .filter(|c| !is_invisible(*c))
             .nfd()
-            .filter(|c| !matches!(c, '\u{300}'..='\u{36f}' | '\'' | '’' | '‘'))
-            // Puts back together what was taken apart without having accents.
+            .filter(|&c| {
+                if !is_combining_mark(c) {
+                    letter = c;
+                }
+                // An accent comes off a plain Latin letter. In other scripts it
+                // is part of the letter.
+                let accent = matches!(c, '\u{300}'..='\u{36f}') && letter.is_ascii_alphabetic();
+                let enclosing = matches!(c, '\u{20d0}'..='\u{20ff}');
+                !accent && !enclosing && !matches!(c, '\'' | '’' | '‘')
+            })
+            // Puts back together what was taken apart and kept.
             .nfc()
             .collect();
         plain

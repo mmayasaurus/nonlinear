@@ -1224,6 +1224,76 @@ fn branch_names_keep_other_scripts_whole() {
 }
 
 #[test]
+fn labels_look_past_what_cannot_be_seen() {
+    let b = Bench::new();
+    for written in [
+        "I want to see it \u{200d}",
+        "\u{200b} I want to see it",
+        "I want  to \u{34f} see it",
+    ] {
+        let issue = labelled(&b, &[written]);
+        assert_eq!(issue.proof_level, "owner", "{written:?}");
+    }
+    assert_eq!(count(&b, "labels"), 1);
+
+    let issue = labelled(&b, &["Bug", "Bug \u{200d}", "\u{200c} bug"]);
+    assert_eq!(issue.labels, ["Bug"]);
+    let issue = labelled(&b, &["Type › Bug", "Type \u{200d} › Bug \u{fe0f}"]);
+    assert_eq!(issue.labels, ["Type › Bug"]);
+    assert_eq!(count(&b, "labels"), 3);
+
+    let id = b.issue("x");
+    for bad in [
+        "\u{200d}",
+        " \u{200b} \u{3164} ",
+        "Type › \u{200d}",
+        "\u{200d} › x",
+    ] {
+        invalid(b.store.add_label(&owner_ctx(), &id, bad).unwrap_err());
+    }
+    assert_eq!(count(&b, "labels"), 3);
+}
+
+#[test]
+fn an_area_that_cannot_be_seen_is_no_area() {
+    let b = Bench::new();
+    let in_area = |area: &str| {
+        let mut new = new_issue("x");
+        new.area = Some(area.into());
+        create(&b, new)
+    };
+    let hidden = in_area(" \u{200d} \u{200b} ");
+    let (first, second) = (in_area("Log in"), in_area("log \u{200d}  in \u{fe0f}"));
+    assert_eq!(view(&b, &hidden).area, None);
+    assert_eq!(b.store.areas(None).unwrap(), [("Log in".to_string(), 2)]);
+    let filter = |area: &str| ListFilter {
+        area: Some(area.into()),
+        ..ListFilter::default()
+    };
+    assert_eq!(
+        listed(&b, &owner_ctx(), filter("LOG IN \u{200c}")),
+        [first, second]
+    );
+    assert_eq!(listed(&b, &owner_ctx(), filter("\u{200d}")).len(), 3);
+}
+
+#[test]
+fn branch_names_only_take_accents_off_plain_latin_letters() {
+    let b = Bench::new();
+    let branch = |title: &str| view(&b, &b.issue(title)).branch_name;
+    assert_eq!(branch("йод ёлка"), "tst-1-йод-ёлка");
+    assert_eq!(branch("ế Ñandú ά"), "tst-2-e-nandu-ά");
+    // The same accents, typed apart from their letters.
+    assert_eq!(branch("e\u{302}\u{301} и\u{306}"), "tst-3-e-й");
+    assert_eq!(branch("1\u{fe0f}\u{20e3} fix"), "tst-4-1-fix");
+    assert_eq!(branch("می\u{200c}روم"), "tst-5-میروم");
+    assert_eq!(
+        branch("co\u{ad}op\u{200b}er \u{200d} ate"),
+        "tst-6-cooper-ate"
+    );
+}
+
+#[test]
 fn the_bench_makes_a_feature_in_its_one_team() {
     let b = Bench::new();
     let id = b.issue("x");

@@ -264,7 +264,7 @@ fn clean_name(name: &str) -> Result<String, CoreError> {
     let name = name.trim();
     let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
     // Nothing to read, whether or not there are characters in it.
-    if name.chars().all(|c| joins(c) || c.is_whitespace()) {
+    if name_key(name).is_empty() {
         return refuse("A name can't be empty.");
     }
     if name.chars().count() > NAME_LIMIT {
@@ -279,7 +279,7 @@ fn clean_name(name: &str) -> Result<String, CoreError> {
             "A name can't contain line breaks, tabs or other hidden control characters.",
         );
     }
-    if name.chars().any(hides) {
+    if name.chars().any(|c| is_invisible(c) && !may_be_kept(c)) {
         return refuse("A name can't contain invisible characters, such as a zero-width space.");
     }
     // So that nobody can pass for the owner or for Nonlinear itself.
@@ -291,24 +291,44 @@ fn clean_name(name: &str) -> Result<String, CoreError> {
     Ok(name.into())
 }
 
-/// Characters that show as nothing, so that two names could look the same: the
-/// soft hyphen, zero-width space, word joiner, byte-order mark and the marks
-/// that set the direction of text.
-fn hides(c: char) -> bool {
-    matches!(
-        c,
-        '\u{ad}' | '\u{200b}' | '\u{2060}' | '\u{feff}' | '\u{200e}' | '\u{200f}'
-            | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-    )
+/// The characters that show as nothing: Unicode 18.0.0's property
+/// Default_Ignorable_Code_Point, from
+/// <https://www.unicode.org/Public/UCD/latest/ucd/DerivedCoreProperties.txt>,
+/// with ranges that touch joined up. 4174 characters in all.
+const INVISIBLE: [(char, char); 17] = [
+    ('\u{ad}', '\u{ad}'),
+    ('\u{34f}', '\u{34f}'),
+    ('\u{61c}', '\u{61c}'),
+    ('\u{115f}', '\u{1160}'),
+    ('\u{17b4}', '\u{17b5}'),
+    ('\u{180b}', '\u{180f}'),
+    ('\u{200b}', '\u{200f}'),
+    ('\u{202a}', '\u{202e}'),
+    ('\u{2060}', '\u{206f}'),
+    ('\u{3164}', '\u{3164}'),
+    ('\u{fe00}', '\u{fe0f}'),
+    ('\u{feff}', '\u{feff}'),
+    ('\u{ffa0}', '\u{ffa0}'),
+    ('\u{fff0}', '\u{fff8}'),
+    ('\u{1bca0}', '\u{1bca3}'),
+    ('\u{1d173}', '\u{1d17a}'),
+    ('\u{e0000}', '\u{e0fff}'),
+];
+
+/// Whether a character shows as nothing.
+pub(crate) fn is_invisible(c: char) -> bool {
+    INVISIBLE
+        .iter()
+        .any(|(first, last)| (*first..=*last).contains(&c))
 }
 
-/// The joiners and variation selectors. They show as nothing by themselves, but
-/// real words and emoji need them.
-fn joins(c: char) -> bool {
+/// The invisible characters that real words and emoji need, so that a name may
+/// hold them: the joiners, the variation selectors and the tags of flag emoji.
+fn may_be_kept(c: char) -> bool {
     matches!(
         c,
         '\u{200c}' | '\u{200d}' | '\u{180b}'..='\u{180d}' | '\u{180f}'
-            | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}'
+            | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}' | '\u{e0020}'..='\u{e007f}'
     )
 }
 
@@ -331,15 +351,8 @@ fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<Stri
             } else {
                 "."
             });
-            // Unless the two differ only in how an accent was typed, or in
-            // characters that can't be seen.
-            let seen = |name: &str| {
-                name.chars()
-                    .filter(|c| !joins(*c))
-                    .nfc()
-                    .collect::<String>()
-            };
-            if seen(&held) != seen(name) {
+            // Unless capitals play no part in why they are the same.
+            if as_seen(&held) != as_seen(name) {
                 message.push_str(" Capital letters don't make a name different.");
             }
             Err(CoreError::Invalid(message))
@@ -348,14 +361,21 @@ fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<Stri
     }
 }
 
+/// The form names, labels and areas are compared in.
 pub(crate) fn name_key(name: &str) -> String {
     // Lowercasing alone has two Greek sigmas, by place in the word, so capitals
     // follow.
-    let folded = name.nfc().collect::<String>().to_lowercase().to_uppercase();
-    // What can't be seen doesn't tell names apart. Leaving it out, as with
-    // changing case, can put letters and accents side by side that have a
-    // joined form, so this comes before the last step.
-    folded.chars().filter(|c| !joins(*c)).nfc().collect()
+    as_seen(&name.nfc().collect::<String>().to_lowercase().to_uppercase())
+}
+
+/// What a reader can tell apart, capitals included: no invisible characters,
+/// one space for each run of them and none at the ends.
+fn as_seen(name: &str) -> String {
+    let visible: String = name.chars().filter(|c| !is_invisible(*c)).collect();
+    let spaced = visible.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Changing case and leaving characters out can put letters and accents side
+    // by side that have a joined form, so this comes last.
+    spaced.nfc().collect()
 }
 
 /// A new key and its hash, from the operating system's secure random numbers.
