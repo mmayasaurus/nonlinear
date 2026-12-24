@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Fails if a sample name from the mockups appears as a whole word under crates/.
+# Fails if a sample name from the mockups appears as a whole word under crates/,
+# in a file or in the name of a file or folder.
 # The names are the AV keys in docs/mockups/kit.py, without the theme names.
 # Exit codes: 0 no hits, 1 hits, 2 the check could not run.
 set -euo pipefail
@@ -29,10 +30,28 @@ if [ -z "$themes" ] || [ -z "$names" ]; then
   exit 2
 fi
 
-status=0
-grep -rnwF "$names" crates || status=$?
-case $status in
-  0) echo "A sample name appears under crates/." >&2; exit 1 ;;
-  1) exit 0 ;;
-  *) echo "Could not search crates/." >&2; exit 2 ;;
-esac
+if [ ! -d crates ]; then
+  echo "Could not search crates/." >&2
+  exit 2
+fi
+
+# A name counts in any capitals. A word ends at anything that is not a letter or
+# digit, so "_" ends one too.
+alternatives="$(printf '%s\n' "$names" | sed 's/[][\.*^$+?(){}|]/\\&/g' | paste -sd '|' -)"
+pattern="(^|[^[:alnum:]])($alternatives)([^[:alnum:]]|\$)"
+
+# Search what the files say, then what files and folders are called.
+in_files=0
+grep -rniE "$pattern" crates || in_files=$?
+paths="$(find crates)" || in_files=2
+in_paths=0
+printf '%s\n' "$paths" | grep -iE "$pattern" || in_paths=$?
+
+if [ "$in_files" -gt 1 ] || [ "$in_paths" -gt 1 ]; then
+  echo "Could not search crates/." >&2
+  exit 2
+fi
+if [ "$in_files" -eq 0 ] || [ "$in_paths" -eq 0 ]; then
+  echo "A sample name appears under crates/." >&2
+  exit 1
+fi

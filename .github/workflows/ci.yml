@@ -21,6 +21,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: scripts/check-names.sh
+      - run: scripts/test-guards.sh
 
   licenses:
     # The license action is a Docker action, so it needs Linux.
