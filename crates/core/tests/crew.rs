@@ -945,6 +945,52 @@ fn names_cannot_hide_invisible_characters() {
 }
 
 #[test]
+fn characters_a_name_may_keep_do_not_make_it_different() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let kept = [
+        '\u{200c}',
+        '\u{200d}',
+        '\u{fe00}',
+        '\u{fe0f}',
+        '\u{e0100}',
+        '\u{e01ef}',
+        '\u{180b}',
+    ];
+    for c in kept {
+        for name in [format!("owner{c}"), format!("Sys{c}tem")] {
+            let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
+            assert!(
+                matches!(&added, CoreError::Invalid(m) if m.contains("reserved")),
+                "{name:?}: {added:?}"
+            );
+            let renamed = b.store.rename_crew(&owner_ctx(), id, &name).unwrap_err();
+            assert!(matches!(renamed, CoreError::Invalid(_)), "{name:?}");
+        }
+        let name = format!("agent{c}-a");
+        let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
+        assert!(
+            matches!(&added, CoreError::Invalid(m)
+                if m.contains("already used by \"agent-a\"") && !m.contains("Capital")),
+            "{name:?}: {added:?}"
+        );
+    }
+    assert_eq!(count(&b, "crew"), 1);
+
+    // A joined emoji is added, kept as typed, and found again without its joiner.
+    let joined = "agent \u{1f469}\u{200d}\u{1f4bb}";
+    let (emoji, _) = add(&b, joined);
+    let stored: String = one(&b, "SELECT name FROM crew WHERE id = ?1", [emoji]);
+    assert_eq!(stored, joined);
+    let unjoined = new_crew("Agent \u{1f469}\u{1f4bb}");
+    let again = b.store.add_crew(&owner_ctx(), unjoined).unwrap_err();
+    assert!(
+        matches!(&again, CoreError::Invalid(m) if m.contains(joined) && m.contains("Capital")),
+        "{again:?}"
+    );
+}
+
+#[test]
 fn nobody_can_take_the_name_of_the_owner_or_the_system() {
     let b = Bench::new();
     let (id, _) = add(&b, "agent-a");

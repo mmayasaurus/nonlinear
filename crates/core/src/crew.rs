@@ -331,8 +331,15 @@ fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<Stri
             } else {
                 "."
             });
-            // Unless the two differ only in how an accent was typed.
-            if !held.nfc().eq(name.nfc()) {
+            // Unless the two differ only in how an accent was typed, or in
+            // characters that can't be seen.
+            let seen = |name: &str| {
+                name.chars()
+                    .filter(|c| !joins(*c))
+                    .nfc()
+                    .collect::<String>()
+            };
+            if seen(&held) != seen(name) {
                 message.push_str(" Capital letters don't make a name different.");
             }
             Err(CoreError::Invalid(message))
@@ -343,9 +350,12 @@ fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<Stri
 
 pub(crate) fn name_key(name: &str) -> String {
     // Lowercasing alone has two Greek sigmas, by place in the word, so capitals
-    // follow; NFC again, as changing case can split a letter from its accent.
+    // follow.
     let folded = name.nfc().collect::<String>().to_lowercase().to_uppercase();
-    folded.nfc().collect()
+    // What can't be seen doesn't tell names apart. Leaving it out, as with
+    // changing case, can put letters and accents side by side that have a
+    // joined form, so this comes before the last step.
+    folded.chars().filter(|c| !joins(*c)).nfc().collect()
 }
 
 /// A new key and its hash, from the operating system's secure random numbers.

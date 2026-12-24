@@ -1189,11 +1189,25 @@ fn a_group_that_is_not_pick_one_keeps_several_labels() {
     seed(&b, "UPDATE labels SET pick_one = 0");
     add("Area › One");
     assert_eq!(view(&b, &id).labels, ["Area › One", "Area › Two"]);
-    // A label made now is pick-one, but takes none of the others away.
-    add("Area › Three");
+    // New labels take the group's setting, so both of these stay.
+    add("area › Three");
+    add("Area › Four");
     assert_eq!(
         view(&b, &id).labels,
-        ["Area › One", "Area › Three", "Area › Two"]
+        ["Area › Four", "Area › One", "Area › Three", "Area › Two"]
+    );
+    assert_eq!(number(&b, "SELECT max(pick_one) FROM labels"), 0);
+
+    // The first label of a new group is pick-one, and one with no group is not.
+    add("Size › Small");
+    add("loose");
+    assert_eq!(
+        number(&b, "SELECT pick_one FROM labels WHERE name = 'Small'"),
+        1
+    );
+    assert_eq!(
+        number(&b, "SELECT pick_one FROM labels WHERE name = 'loose'"),
+        0
     );
 }
 

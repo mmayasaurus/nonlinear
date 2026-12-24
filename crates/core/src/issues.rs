@@ -351,17 +351,18 @@ fn put_label(tx: &Tx, issue: &Found, label: &Label) -> Result<bool, CoreError> {
     let (id, pick_one) = match found {
         Some((id, _, _, pick_one)) => (*id, *pick_one),
         None => {
-            // A group that exists keeps the way it was first written.
-            let grp = label.group.map(|written| {
-                known
-                    .iter()
-                    .find(|(_, grp, _, _)| same_group(grp))
-                    .and_then(|(_, grp, _, _)| grp.as_deref())
-                    .unwrap_or(written)
-            });
+            // A group that exists keeps the way it was first written and
+            // whether it is pick-one. A new group is pick-one.
+            let existing = label
+                .group
+                .and_then(|_| known.iter().find(|(_, grp, _, _)| same_group(grp)));
+            let grp = existing
+                .and_then(|(_, grp, _, _)| grp.as_deref())
+                .or(label.group);
+            let pick_one = existing.map_or(grp.is_some(), |(_, _, _, pick_one)| *pick_one);
             tx.conn.execute(
                 "INSERT INTO labels(team_id, grp, pick_one, name) VALUES(?1, ?2, ?3, ?4)",
-                params![issue.team, grp, grp.is_some(), label.name],
+                params![issue.team, grp, pick_one, label.name],
             )?;
             let id = tx.conn.last_insert_rowid();
             tx.event(
@@ -370,7 +371,7 @@ fn put_label(tx: &Tx, issue: &Found, label: &Label) -> Result<bool, CoreError> {
                 Value::Null,
                 json!({ "label": id, "team": issue.team, "group": grp, "name": label.name }),
             )?;
-            (id, grp.is_some())
+            (id, pick_one)
         }
     };
 
