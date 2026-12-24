@@ -321,7 +321,8 @@ expect "a theme name and a longer word are fine" 0
 refused="Push refused: the private word check found a match or could not run."
 remote=""
 
-# A new repository with the hook turned on and an empty bare remote.
+# A new repository holding the hook, and an empty bare remote. The hook is off
+# until hook_on, so that a test can first put history on the remote.
 new_push_repo() {
   new_repo
   words zorblat
@@ -331,8 +332,9 @@ new_push_repo() {
   remote="$tmp/case$cases/remote.git"
   git init -q --bare -b main "$remote"
   git -C "$repo" remote add origin "$remote"
-  git -C "$repo" config core.hooksPath .githooks
 }
+
+hook_on() { git -C "$repo" config core.hooksPath .githooks; }
 
 push() {
   status=0
@@ -344,9 +346,6 @@ push() {
     fi
   done
 }
-
-# Puts history on the remote without the hook.
-push_unchecked() { git -C "$repo" push -q --no-verify "$@"; }
 
 # arrived REF / absent REF: whether the remote's ref matches the local one.
 arrived() {
@@ -367,11 +366,13 @@ received_nothing() {
 }
 
 new_push_repo
+hook_on
 push origin main
 expect "a clean push passes" 0
 arrived refs/heads/main
 
 new_push_repo
+hook_on
 put note.txt "zorblat"
 commit "Add a note"
 push origin main
@@ -380,6 +381,7 @@ printf '%s\n' "$out" | grep -qxF -- "$refused" || fail "no refusal message"
 received_nothing
 
 new_push_repo
+hook_on
 put note.txt "zorblat"
 commit "Add a note"
 added="$(head_id)"
@@ -390,6 +392,7 @@ expect "added then removed is still refused" 1 "$added:note.txt"
 received_nothing
 
 new_push_repo
+hook_on
 push origin main
 git -C "$repo" checkout -q -b topic
 put topic.txt "clean"
@@ -412,7 +415,8 @@ absent refs/tags/marked
 new_push_repo
 put old.txt "zorblat"
 commit "Old"
-push_unchecked origin main
+push origin main
+hook_on
 put new.txt "clean"
 commit "New"
 push origin main
@@ -427,6 +431,7 @@ arrived refs/heads/topic
 
 # A forced push over a commit this repository has never seen.
 new_push_repo
+hook_on
 push origin main
 git clone -q "$remote" "$tmp/case$cases/other"
 git -C "$tmp/case$cases/other" commit -q --allow-empty -m "Theirs"
@@ -439,13 +444,15 @@ arrived refs/heads/main
 
 new_push_repo
 git -C "$repo" branch side
-push_unchecked origin main side
+push origin main side
+hook_on
 export NONLINEAR_PRIVATE_WORDS="$tmp/no-such-list"
 push origin :side
 expect "deleting a branch checks nothing" 0
 absent refs/heads/side
 
 new_push_repo
+hook_on
 export NONLINEAR_PRIVATE_WORDS="$tmp/no-such-list"
 push origin main
 expect "a check that cannot run refuses the push" 1 \
@@ -453,6 +460,7 @@ expect "a check that cannot run refuses the push" 1 \
 received_nothing
 
 new_push_repo
+hook_on
 unset NONLINEAR_PRIVATE_WORDS
 push origin main
 expect "no list lets the push through" 0 \
