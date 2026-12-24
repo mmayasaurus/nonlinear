@@ -255,6 +255,88 @@ expect "a range git cannot read" 2 "Git could not read what was asked for."
 private --commits
 expect "no range given" 2 "Usage: check-private.sh [--strict] [--commits RANGE]"
 
+# --- accepted commits
+
+# The file beside this case's word list, one argument per line.
+accept() { printf '%s\n' "$@" >"$tmp/case$cases/accepted-commits.txt"; }
+full_id() { git -C "$repo" rev-parse HEAD; }
+
+new_repo
+words zorblat
+commit "Mention zorblat"
+private --commits HEAD
+expect "no file of accepted commits" 1 "$(head_id):message"
+accept "$(full_id)"
+private --commits HEAD
+expect "an accepted commit is skipped" 0
+accept "# seen" "" "  " "$(printf '%064d' 0)" "$(full_id)"
+private --commits HEAD
+expect "comments, blank lines and a long id are fine" 0
+printf '%s\r\n' "$(full_id)" >"$tmp/case$cases/accepted-commits.txt"
+private --commits HEAD
+expect "Windows line endings in the accepted commits" 0
+
+not_an_id="The accepted commits file has a line that is not a full commit id."
+for line in "$(head_id)" zorblat "$(full_id) zorblat" "$(full_id | tr 'a-f' 'A-F')"; do
+  accept "$(full_id)" "$line"
+  private --commits HEAD
+  expect "a line that is not a full id" 2 "$not_an_id"
+  [ "$out" = "$not_an_id" ] || fail "more than the message was printed"
+done
+
+new_repo
+words zorblat
+commit "Parent zorblat"
+parent_id="$(head_id)"
+put note.txt "zorblat"
+commit "Accepted zorblat"
+accept "$(full_id)"
+accepted_id="$(head_id)"
+commit "Child zorblat"
+private --commits HEAD
+expect "the parent of an accepted commit is checked" 1 "$parent_id:message"
+expect "the child of an accepted commit is checked" 1 "$(head_id):message"
+case "$out" in *"$accepted_id"*) fail "the accepted commit was reported" ;; esac
+private
+expect "a word still in a file is found there" 1 "note.txt:1"
+
+cannot_accept="Cannot read the accepted commits file."
+
+new_repo
+words zorblat
+mkdir "$tmp/case$cases/accepted-commits.txt"
+private --commits HEAD
+expect "a folder where the accepted commits should be" 2 "$cannot_accept"
+
+new_repo
+words zorblat
+ln -s "$tmp/nowhere" "$tmp/case$cases/accepted-commits.txt"
+private --commits HEAD
+expect "a broken link where the accepted commits should be" 2 "$cannot_accept"
+
+new_repo
+words zorblat
+accept "$(full_id)"
+chmod 000 "$tmp/case$cases/accepted-commits.txt"
+if [ ! -r "$tmp/case$cases/accepted-commits.txt" ]; then # root can read anything
+  private --commits HEAD
+  expect "accepted commits that cannot be opened" 2 "$cannot_accept"
+fi
+
+# The default list is used from a linked worktree, and so is the file beside it.
+new_repo
+unset NONLINEAR_PRIVATE_WORDS
+mkdir -p "$tmp/case$cases/nonlinear-private"
+echo zorblat >"$tmp/case$cases/nonlinear-private/private-words.txt"
+commit "Mention zorblat"
+git -C "$repo" worktree add -q -b linked "$tmp/case$cases/trees/linked"
+repo="$tmp/case$cases/trees/linked"
+private --commits HEAD
+expect "a linked worktree without accepted commits" 1 "$(head_id):message"
+full_id >"$tmp/case$cases/nonlinear-private/accepted-commits.txt"
+private --commits HEAD
+expect "a linked worktree finds the accepted commits" 0
+
 # --- a missing list
 
 new_repo
@@ -453,6 +535,21 @@ put topic.txt "clean"
 commit "Topic"
 push origin topic
 expect "a listed word already on the remote refuses a new branch" 1 "$word_id:old.txt"
+absent refs/heads/topic
+
+# An accepted commit stays in the history of every later branch.
+new_push_repo
+words zorblat vornal
+commit "Mention zorblat"
+accept "$(full_id)"
+hook_on
+push origin main
+expect "a new branch holding an accepted commit passes" 0
+arrived refs/heads/main
+git -C "$repo" checkout -q -b topic
+commit "Mention vornal"
+push origin topic
+expect "another listed word beside an accepted commit is refused" 1 "$(head_id):message"
 absent refs/heads/topic
 
 # A forced push over a commit this repository has never seen.
