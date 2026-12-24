@@ -1,0 +1,282 @@
+//! Opening and upgrading the database, and the one way to write to it.
+
+use std::cell::Cell;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite_migration::{M, Migrations};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::error::{DISK_FULL, cant_write, name_folder};
+use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms};
+
+/// The upgrades, in order. The database's version is how many it has had.
+const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
+
+pub struct Store {
+    // Declared before `home`, so the database closes before the folder unlocks.
+    conn: Mutex<Connection>,
+    home: Home,
+    clock: Arc<dyn Clock>,
+    limits: Limits,
+}
+
+/// One change in progress.
+pub struct Tx<'a> {
+    pub conn: &'a Connection,
+    pub ctx: &'a Ctx,
+    pub now: Ms,
+    /// How many history rows this change has added.
+    pub(crate) events: Cell<u64>,
+}
+
+impl<'a> Tx<'a> {
+    fn new(conn: &'a Connection, ctx: &'a Ctx, now: Ms) -> Self {
+        Tx {
+            conn,
+            ctx,
+            now,
+            events: Cell::new(0),
+        }
+    }
+}
+
+impl Store {
+    pub fn open(home: Home, clock: Arc<dyn Clock>) -> Result<Store, CoreError> {
+        Store::open_with_limits(home, clock, Limits::default())
+    }
+
+    pub fn open_with_limits(
+        home: Home,
+        clock: Arc<dyn Clock>,
+        limits: Limits,
+    ) -> Result<Store, CoreError> {
+        Store::open_with(home, clock, limits, MIGRATIONS)
+    }
+
+    fn open_with(
+        home: Home,
+        clock: Arc<dyn Clock>,
+        limits: Limits,
+        migrations: &[M],
+    ) -> Result<Store, CoreError> {
+        let conn = open_database(&home, migrations).map_err(|e| name_folder(e, &home.dir))?;
+        Ok(Store {
+            conn: Mutex::new(conn),
+            home,
+            clock,
+            limits,
+        })
+    }
+
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    /// For looking only. Changes go through `write`.
+    pub fn read<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        f(&self.lock()).map_err(|e| name_folder(e, &self.home.dir))
+    }
+
+    /// Makes one change: all of it, or none of it. `op` names the kind of
+    /// request, so a repeated request id gets the first reply back.
+    pub fn write<T: Serialize + DeserializeOwned>(
+        &self,
+        ctx: &Ctx,
+        op: &str,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        // Refuses anyone who may only look.
+        ctx.actor.author()?;
+        self.transact(ctx, op, f)
+            .map_err(|e| name_folder(e, &self.home.dir))
+    }
+
+    /// The regular housekeeping, called every 30 seconds.
+    pub fn tick(&self) -> Result<(), CoreError> {
+        let ctx = Ctx {
+            actor: Actor::System,
+            session: None,
+            request_id: None,
+        };
+        let run = || {
+            let mut conn = self.lock();
+            let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            housekeeping(&Tx::new(&transaction, &ctx, self.clock.now()))?;
+            transaction.commit()?;
+            Ok(())
+        };
+        run().map_err(|e| name_folder(e, &self.home.dir))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Connection> {
+        // A crash in an earlier change already rolled it back, so the connection is sound.
+        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn transact<T: Serialize + DeserializeOwned>(
+        &self,
+        ctx: &Ctx,
+        op: &str,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        let mut conn = self.lock();
+        // Dropping either of these without committing, as a crash does, rolls back.
+        let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(reply) = earlier_reply(&outer, ctx, op)? {
+            return Ok(serde_json::from_str(&reply)?);
+        }
+        let now = self.clock.now();
+        housekeeping(&Tx::new(&outer, ctx, now))?;
+
+        let mut inner = outer.savepoint()?;
+        match change(&Tx::new(&inner, ctx, now), op, f) {
+            Ok(value) => {
+                inner.commit()?;
+                outer.commit()?;
+                Ok(value)
+            }
+            Err(error) => {
+                // Drop what this request did and keep the housekeeping. After
+                // some errors SQLite has already dropped both. A failure here
+                // drops both too, and the request's own error is the one to report.
+                if !inner.is_autocommit() && inner.rollback().and_then(|()| inner.commit()).is_ok()
+                {
+                    let _ = outer.commit();
+                }
+                Err(error)
+            }
+        }
+    }
+}
+
+/// What has to happen before any change. Claims that expire will be handled here.
+fn housekeeping(_tx: &Tx) -> Result<(), CoreError> {
+    Ok(())
+}
+
+fn earlier_reply(conn: &Connection, ctx: &Ctx, op: &str) -> Result<Option<String>, CoreError> {
+    let Some(id) = ctx.request_id else {
+        return Ok(None);
+    };
+    let found: Option<(String, String)> = conn
+        .query_row(
+            "SELECT op, reply FROM requests WHERE id = ?1",
+            [id.to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    match found {
+        None => Ok(None),
+        Some((first, reply)) if first == op => Ok(Some(reply)),
+        Some(_) => Err(CoreError::Invalid(
+            "That request id was already used for a different request.".into(),
+        )),
+    }
+}
+
+/// Runs the change, checks it left history, and remembers the reply.
+fn change<T: Serialize>(
+    tx: &Tx,
+    op: &str,
+    f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+) -> Result<T, CoreError> {
+    let before = tx.conn.total_changes();
+    let value = f(tx)?;
+    if tx.conn.total_changes() > before && tx.events.get() == 0 {
+        return Err(CoreError::Internal(
+            "A change was made without saying so in the history, so nothing was saved. \
+             This is a bug in Nonlinear."
+                .into(),
+        ));
+    }
+    if let Some(id) = tx.ctx.request_id {
+        tx.conn.execute(
+            "INSERT INTO requests(id, op, reply, at) VALUES(?1, ?2, ?3, ?4)",
+            params![id.to_string(), op, serde_json::to_string(&value)?, tx.now],
+        )?;
+    }
+    Ok(value)
+}
+
+fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
+    let mut conn = Connection::open(home.dir.join("nonlinear.db"))?;
+    conn.busy_timeout(Duration::from_millis(5000))?;
+
+    // Look before writing anything: a newer database is left exactly as it is.
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let version = usize::try_from(version).unwrap_or(0);
+    if version > migrations.len() {
+        return Err(CoreError::Invalid(format!(
+            "The data in {} was saved by a newer version of Nonlinear. \
+             Update Nonlinear to open it.",
+            home.dir.display()
+        )));
+    }
+
+    // These two come first, so the copy below is written safely.
+    conn.pragma_update(None, "synchronous", "FULL")?;
+    conn.pragma_update(None, "fullfsync", true)?;
+    if version > 0 && version < migrations.len() {
+        copy_aside(&conn, home, version)?;
+    }
+    Migrations::from_slice(migrations).to_latest(&mut conn)?;
+
+    let journal: String =
+        conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
+    if !journal.eq_ignore_ascii_case("wal") {
+        return Err(CoreError::Internal(format!(
+            "The disk holding {} can't keep the database safe. Choose a folder on this computer.",
+            home.dir.display()
+        )));
+    }
+    conn.pragma_update(None, "foreign_keys", true)?;
+    // Without this, INSERT OR REPLACE could overwrite history without firing its guard.
+    conn.pragma_update(None, "recursive_triggers", true)?;
+    Ok(conn)
+}
+
+/// Keeps a copy of the database as it was before an upgrade. An earlier copy is
+/// never written over.
+fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), CoreError> {
+    let failed = |error: io::Error| match error.kind() {
+        ErrorKind::StorageFull => CoreError::Internal(DISK_FULL.into()),
+        _ => CoreError::Internal(cant_write(&home.dir)),
+    };
+    let mut copy = home.dir.join(format!("before-upgrade-{version}.db"));
+    let mut number = 1;
+    while copy.try_exists().map_err(failed)? {
+        number += 1;
+        copy = home
+            .dir
+            .join(format!("before-upgrade-{version}-{number}.db"));
+    }
+    // Written under another name first, so a half-made copy is never taken for a
+    // whole one. One left by an earlier failure is only ever half a copy.
+    let partial = home.dir.join("before-upgrade.partial");
+    if partial.try_exists().map_err(failed)? {
+        fs::remove_file(&partial).map_err(failed)?;
+    }
+    let Some(name) = partial.to_str() else {
+        return Err(CoreError::Internal(format!(
+            "The folder {} has a name Nonlinear can't use. Choose another.",
+            home.dir.display()
+        )));
+    };
+    conn.execute("VACUUM INTO ?1", [name])?;
+    File::open(&partial)
+        .and_then(|file| file.sync_all())
+        .map_err(failed)?;
+    fs::rename(&partial, &copy).map_err(failed)
+}
+
+#[cfg(test)]
+#[path = "upgrade_tests.rs"]
+mod upgrade_tests;

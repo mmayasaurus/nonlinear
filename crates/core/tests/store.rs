@@ -1,0 +1,389 @@
+//! The store against a real database file.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
+use nonlinear_core::{
+    Actor, Clock, CoreError, Ctx, GAP, Home, Limits, QUIET, QUIET_UNSEEN, StandDownCode, Store,
+    SystemClock, Tx,
+};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+fn note(tx: &Tx, text: &str) -> Result<i64, CoreError> {
+    tx.conn.execute(
+        "INSERT INTO brain(kind, text, author, at) VALUES('learned', ?1, 'owner', ?2)",
+        rusqlite::params![text, tx.now],
+    )?;
+    let id = tx.conn.last_insert_rowid();
+    tx.event("brain.add", None, Value::Null, json!({ "id": id }))?;
+    Ok(id)
+}
+
+fn add_note(tx: &Tx) -> Result<i64, CoreError> {
+    note(tx, "a note")
+}
+
+fn add_big_note(tx: &Tx) -> Result<i64, CoreError> {
+    note(tx, &"x".repeat(1_000_000))
+}
+
+fn count(b: &Bench, table: &str) -> i64 {
+    b.store
+        .read(|c| Ok(c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?))
+        .unwrap()
+}
+
+/// Caps the database at the given number of pages, or at its size now.
+fn set_page_limit(b: &Bench, pages: Option<i64>) {
+    b.store
+        .read(|c| {
+            let pages = match pages {
+                Some(pages) => pages,
+                None => c.query_row("PRAGMA page_count", [], |r| r.get::<_, i64>(0))?,
+            };
+            c.pragma_update_and_check(None, "max_page_count", pages, |_| Ok(()))?;
+            Ok(())
+        })
+        .unwrap();
+}
+
+fn open(dir: &Path) -> Result<Store, CoreError> {
+    Store::open(Home::open(dir)?, Arc::new(SystemClock))
+}
+
+fn open_error(dir: &Path) -> String {
+    let Err(e) = open(dir) else {
+        panic!("the folder was opened")
+    };
+    e.to_string()
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+fn mode(path: &Path) -> u32 {
+    fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn a_second_program_cannot_open_the_same_folder() {
+    let dir = TempDir::new().unwrap();
+    let first = Home::open(dir.path()).unwrap();
+    let e = Home::open(dir.path()).unwrap_err();
+    assert!(
+        matches!(&e, CoreError::Invalid(m) if m.contains("already open")),
+        "{e}"
+    );
+    drop(first);
+    Home::open(dir.path()).unwrap();
+}
+
+#[test]
+fn the_folder_is_private() {
+    let dir = TempDir::new().unwrap();
+    let new = dir.path().join("a/b");
+    Home::open(&new).unwrap();
+    assert_eq!(mode(&new), 0o700);
+    let old = dir.path().join("old");
+    fs::create_dir(&old).unwrap();
+    set_mode(&old, 0o755);
+    Home::open(&old).unwrap();
+    assert_eq!(mode(&old), 0o700);
+}
+
+#[test]
+fn the_real_folder_is_refused() {
+    let real = PathBuf::from(std::env::var_os("HOME").unwrap())
+        .join("Library/Application Support/Nonlinear");
+    let before = real.exists();
+    let e = Home::open(&real).unwrap_err();
+    assert!(matches!(e, CoreError::Invalid(_)), "{e}");
+    assert_eq!(real.exists(), before);
+}
+
+#[test]
+fn a_folder_that_cannot_be_written_is_named_in_plain_words() {
+    let dir = TempDir::new().unwrap();
+    let locked = fs::canonicalize(dir.path()).unwrap().join("locked");
+    fs::create_dir(&locked).unwrap();
+    set_mode(&locked, 0o500);
+    let e = open_error(&locked);
+    set_mode(&locked, 0o700);
+    assert!(e.contains("can't write"), "{e}");
+    assert!(e.contains(locked.to_str().unwrap()), "{e}");
+    assert!(!e.contains("os error"), "{e}");
+}
+
+#[test]
+fn a_database_that_cannot_be_written_is_named_in_plain_words() {
+    let dir = TempDir::new().unwrap();
+    let folder = fs::canonicalize(dir.path()).unwrap();
+    drop(open(&folder).unwrap());
+    let file = folder.join("nonlinear.db");
+    set_mode(&file, 0o400);
+    let result = open(&folder).and_then(|s| s.write(&owner_ctx(), "note", add_note));
+    set_mode(&file, 0o600);
+    let e = result.unwrap_err().to_string();
+    assert!(e.contains("can't write"), "{e}");
+    assert!(e.contains(folder.to_str().unwrap()), "{e}");
+    assert!(!e.to_lowercase().contains("readonly"), "{e}");
+}
+
+#[test]
+fn a_write_that_is_not_allowed_changes_nothing_and_the_store_keeps_answering() {
+    let b = Bench::new();
+    let query_only = |on: bool| {
+        b.store
+            .read(|c| Ok(c.pragma_update(None, "query_only", on)?))
+            .unwrap();
+    };
+    query_only(true);
+    let e = b.store.write(&owner_ctx(), "note", add_note).unwrap_err();
+    assert!(e.to_string().contains("can't write"), "{e}");
+    assert_eq!(count(&b, "brain"), 0);
+    query_only(false);
+    b.store.write(&owner_ctx(), "note", add_note).unwrap();
+}
+
+#[test]
+fn a_newer_database_is_refused_untouched() {
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("nonlinear.db");
+    Connection::open(&file)
+        .unwrap()
+        .pragma_update(None, "user_version", 999)
+        .unwrap();
+    let before = fs::read(&file).unwrap();
+    let e = open_error(dir.path());
+    assert!(e.contains("newer version"), "{e}");
+    assert_eq!(fs::read(&file).unwrap(), before);
+    let mut names: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["nonlinear.db", "nonlinear.lock"]);
+}
+
+#[test]
+fn what_was_saved_is_there_after_reopening() {
+    let dir = TempDir::new().unwrap();
+    let store = open(dir.path()).unwrap();
+    store.write(&owner_ctx(), "note", add_note).unwrap();
+    drop(store);
+    let n: i64 = open(dir.path())
+        .unwrap()
+        .read(|c| Ok(c.query_row("SELECT count(*) FROM brain", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(n, 1);
+}
+
+#[test]
+fn the_database_is_opened_safely() {
+    let b = Bench::new();
+    let pragma = |name: &str| -> String {
+        b.store
+            .read(|c| {
+                let value: rusqlite::types::Value =
+                    c.query_row(&format!("PRAGMA {name}"), [], |r| r.get(0))?;
+                Ok(format!("{value:?}"))
+            })
+            .unwrap()
+    };
+    assert_eq!(pragma("journal_mode"), "Text(\"wal\")");
+    assert_eq!(pragma("synchronous"), "Integer(2)");
+    assert_eq!(pragma("fullfsync"), "Integer(1)");
+    assert_eq!(pragma("foreign_keys"), "Integer(1)");
+    assert_eq!(pragma("busy_timeout"), "Integer(5000)");
+}
+
+#[test]
+fn the_same_request_twice_makes_one_change() {
+    let b = Bench::new();
+    let ctx = owner_ctx();
+    let one: i64 = b.store.write(&ctx, "note", add_note).unwrap();
+    let two: i64 = b.store.write(&ctx, "note", add_note).unwrap();
+    assert_eq!(one, two);
+    assert_eq!(count(&b, "brain"), 1);
+    assert_eq!(count(&b, "events"), 1);
+}
+
+#[test]
+fn a_request_id_cannot_be_reused_for_something_else() {
+    let b = Bench::new();
+    let ctx = owner_ctx();
+    b.store.write(&ctx, "note", add_note).unwrap();
+    let e = b.store.write(&ctx, "other", add_note).unwrap_err();
+    assert!(matches!(e, CoreError::Invalid(_)), "{e}");
+    assert_eq!(count(&b, "brain"), 1);
+}
+
+#[test]
+fn a_refused_request_can_be_tried_again() {
+    let b = Bench::new();
+    let ctx = owner_ctx();
+    let e = b
+        .store
+        .write::<i64>(&ctx, "note", |tx| {
+            add_note(tx)?;
+            Err(CoreError::StandDown {
+                code: StandDownCode::Claimed,
+                message: "Someone else has it.".into(),
+                detail: Value::Null,
+            })
+        })
+        .unwrap_err();
+    assert!(matches!(e, CoreError::StandDown { .. }), "{e}");
+    assert_eq!(count(&b, "brain"), 0);
+    assert_eq!(count(&b, "events"), 0);
+    assert_eq!(count(&b, "requests"), 0);
+    b.store.write(&ctx, "note", add_note).unwrap();
+    assert_eq!(count(&b, "brain"), 1);
+}
+
+#[test]
+fn a_change_without_history_is_refused() {
+    let b = Bench::new();
+    let e = b
+        .store
+        .write(&owner_ctx(), "note", |tx| {
+            tx.conn
+                .execute("INSERT INTO settings(key, value) VALUES('a', 'b')", [])?;
+            Ok(())
+        })
+        .unwrap_err();
+    assert!(matches!(e, CoreError::Internal(_)), "{e}");
+    assert_eq!(count(&b, "settings"), 0);
+    assert_eq!(count(&b, "requests"), 0);
+}
+
+#[test]
+fn history_says_who_did_it() {
+    let b = Bench::new();
+    let owner = owner_ctx();
+    b.store.write(&owner, "note", add_note).unwrap();
+    let crew = Ctx {
+        actor: Actor::Crew(7),
+        session: Some("s1".into()),
+        request_id: None,
+    };
+    b.store.write(&crew, "note", add_note).unwrap();
+    type Row = (String, Option<String>, Option<String>, i64);
+    let rows: Vec<Row> = b
+        .store
+        .read(|c| {
+            let mut query =
+                c.prepare("SELECT actor, session_id, request_id, at FROM events ORDER BY id")?;
+            let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+        .unwrap();
+    let id = owner.request_id.map(|id| id.to_string());
+    let now = b.clock.now();
+    assert_eq!(
+        rows,
+        [
+            ("owner".into(), None, id, now),
+            ("crew:7".into(), Some("s1".into()), None, now),
+        ]
+    );
+}
+
+#[test]
+fn a_read_only_visitor_cannot_change_anything() {
+    let b = Bench::new();
+    let ctx = Ctx {
+        actor: Actor::ReadOnly,
+        ..owner_ctx()
+    };
+    let e = b.store.write(&ctx, "note", add_note).unwrap_err();
+    assert!(matches!(e, CoreError::Forbidden(_)), "{e}");
+    assert_eq!(count(&b, "brain"), 0);
+}
+
+#[test]
+fn history_cannot_be_edited_or_removed() {
+    let b = Bench::new();
+    b.store.write(&owner_ctx(), "note", add_note).unwrap();
+    for sql in [
+        "UPDATE events SET kind = 'x' WHERE id = 1",
+        "DELETE FROM events WHERE id = 1",
+        "INSERT OR REPLACE INTO events(id, at, actor, kind, before, after) \
+         VALUES(1, 0, 'owner', 'x', '', '')",
+    ] {
+        let result = b.store.read(|c| Ok(c.execute(sql, [])?));
+        assert!(result.is_err(), "{sql}");
+    }
+    let kind: String = b
+        .store
+        .read(|c| Ok(c.query_row("SELECT kind FROM events", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(kind, "brain.add");
+}
+
+#[test]
+fn a_full_disk_changes_nothing() {
+    let b = Bench::new();
+    set_page_limit(&b, None);
+    let e = b
+        .store
+        .write(&owner_ctx(), "note", add_big_note)
+        .unwrap_err();
+    assert!(e.to_string().contains("The disk is full"), "{e}");
+    assert_eq!(count(&b, "brain"), 0);
+    assert_eq!(count(&b, "events"), 0);
+    set_page_limit(&b, Some(1_000_000));
+    assert!(b.store.write(&owner_ctx(), "note", add_note).is_ok());
+}
+
+#[test]
+fn a_crash_inside_a_change_leaves_the_store_working() {
+    let b = Bench::new();
+    let crashed = catch_unwind(AssertUnwindSafe(|| {
+        b.store.write::<i64>(&owner_ctx(), "note", |tx| {
+            add_note(tx)?;
+            panic!("a bug in a change")
+        })
+    }));
+    assert!(crashed.is_err());
+    assert_eq!(count(&b, "brain"), 0);
+    b.store.write(&owner_ctx(), "note", add_note).unwrap();
+    assert_eq!(count(&b, "brain"), 1);
+}
+
+#[test]
+fn test_time_passes_only_when_told() {
+    let b = Bench::new();
+    let start = b.clock.now();
+    b.pass(75_000);
+    assert_eq!(b.clock.now(), start + 75_000);
+    b.sleep(-3_600_000);
+    assert_eq!(b.clock.now(), start + 75_000 - 3_600_000);
+    assert_eq!(count(&b, "events"), 0);
+}
+
+#[test]
+fn the_limits_can_be_changed() {
+    let defaults = Bench::new().store.limits();
+    assert_eq!(
+        (defaults.quiet, defaults.unseen, defaults.gap),
+        (QUIET, QUIET_UNSEEN, GAP)
+    );
+    assert_eq!((QUIET, QUIET_UNSEEN, GAP), (1_800_000, 7_200_000, 120_000));
+    let dir = TempDir::new().unwrap();
+    let limits = Limits {
+        quiet: 1,
+        ..Limits::default()
+    };
+    let home = Home::open(dir.path()).unwrap();
+    let store = Store::open_with_limits(home, Arc::new(TestClock::new()), limits).unwrap();
+    assert_eq!(store.limits().quiet, 1);
+}

@@ -7,3 +7,22 @@ license.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# The test bench, for this crate's tests and for crates that test against it.
+testing = ["dep:tempfile"]
+
+[dependencies]
+rusqlite = { workspace = true }
+rusqlite_migration = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+tempfile = { workspace = true, optional = true }
+
+[dev-dependencies]
+# Turns the bench on for this crate's own tests, so plain `cargo test` runs them.
+nonlinear-core = { path = ".", features = ["testing"] }
+serde = { workspace = true, features = ["derive"] }
+tempfile = { workspace = true }

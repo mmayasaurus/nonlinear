@@ -1,0 +1,187 @@
+//! The data folder and its lock.
+
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
+use std::io::{self, ErrorKind};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::path::{self, Component, Path, PathBuf};
+
+use crate::CoreError;
+use crate::error::{DISK_FULL, cant_write};
+
+/// The data folder, held by one program at a time.
+#[derive(Debug)]
+pub struct Home {
+    pub dir: PathBuf,
+    /// Locked until this is dropped.
+    _lock: File,
+}
+
+impl Home {
+    /// Opens a data folder, making it if needed. The real data folder is refused.
+    pub fn open(dir: &Path) -> Result<Home, CoreError> {
+        let Some(user) = std::env::home_dir() else {
+            return Err(CoreError::Internal(
+                "Nonlinear can't find your home folder, so it can't tell which data folder \
+                 is the real one."
+                    .into(),
+            ));
+        };
+        Home::open_outside(dir, &user.join("Library/Application Support/Nonlinear"))
+    }
+
+    fn open_outside(dir: &Path, real: &Path) -> Result<Home, CoreError> {
+        let failed = |error: io::Error| match error.kind() {
+            ErrorKind::StorageFull => CoreError::Invalid(DISK_FULL.into()),
+            _ => CoreError::Invalid(cant_write(dir)),
+        };
+        // Decide before anything is created or changed.
+        let resolved = resolve(dir).map_err(failed)?;
+        if is_inside(&resolved, &resolve(real).map_err(failed)?) {
+            return Err(CoreError::Invalid(format!(
+                "{} is the real data folder, and this test version won't use it. \
+                 Set NONLINEAR_HOME to a different folder.",
+                dir.display()
+            )));
+        }
+
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&resolved)
+            .map_err(failed)?;
+        // Take away other people's access, and never add to the owner's.
+        let mode = fs::metadata(&resolved)
+            .map_err(failed)?
+            .permissions()
+            .mode();
+        fs::set_permissions(&resolved, Permissions::from_mode(mode & 0o700)).map_err(failed)?;
+
+        // Nothing is ever written to this file. It only carries the lock.
+        let lock = File::options()
+            .append(true)
+            .create(true)
+            .open(resolved.join("nonlinear.lock"))
+            .map_err(failed)?;
+        match lock.try_lock() {
+            Ok(()) => Ok(Home {
+                dir: resolved,
+                _lock: lock,
+            }),
+            Err(TryLockError::WouldBlock) => Err(CoreError::Invalid(format!(
+                "Nonlinear is already open on the folder {}. Close the other copy first.",
+                dir.display()
+            ))),
+            Err(TryLockError::Error(error)) => Err(failed(error)),
+        }
+    }
+}
+
+/// The path with every link followed and every ".." applied, whether or not it
+/// exists yet.
+fn resolve(path: &Path) -> io::Result<PathBuf> {
+    let parts = |path: &Path| -> Vec<OsString> {
+        path.components()
+            .filter(|part| *part != Component::CurDir)
+            .map(|part| part.as_os_str().to_owned())
+            .collect()
+    };
+    let mut ahead: VecDeque<OsString> = parts(&path::absolute(path)?).into();
+    let mut done = PathBuf::new();
+    let mut links = 0;
+    while let Some(part) = ahead.pop_front() {
+        if part == ".." {
+            done.pop();
+            continue;
+        }
+        done.push(&part);
+        // Fails for anything that isn't a link, including what doesn't exist.
+        if let Ok(target) = fs::read_link(&done) {
+            links += 1;
+            if links > 40 {
+                return Err(io::Error::other("too many links"));
+            }
+            done.pop();
+            for part in parts(&target).into_iter().rev() {
+                ahead.push_front(part);
+            }
+        }
+    }
+    Ok(done)
+}
+
+/// Whether `dir` is `real` or somewhere in it.
+fn is_inside(dir: &Path, real: &Path) -> bool {
+    // The usual Mac disk ignores capital letters.
+    let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    if lower(dir).starts_with(lower(real)) {
+        return true;
+    }
+    // One folder can have two paths, so compare what is on disk too.
+    let identity = |path: &Path| fs::metadata(path).map(|m| (m.dev(), m.ino())).ok();
+    identity(real).is_some_and(|real| dir.ancestors().any(|a| identity(a) == Some(real)))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    use std::path::{Path, PathBuf};
+
+    use tempfile::TempDir;
+
+    use super::Home;
+
+    /// A stand-in for the real data folder, so a mistake here touches nothing real.
+    fn check(build: impl FnOnce(&Path) -> PathBuf, exists: bool) {
+        let dir = TempDir::new().unwrap();
+        let top = dir.path();
+        let real = top.join("Support/Nonlinear");
+        fs::create_dir_all(top.join("Support/other")).unwrap();
+        if exists {
+            fs::create_dir(&real).unwrap();
+        }
+        let tried = build(top);
+        let e = Home::open_outside(&tried, &real).unwrap_err().to_string();
+        assert!(e.contains("real data folder"), "{}: {e}", tried.display());
+        assert_eq!(real.exists(), exists, "{}", tried.display());
+        if exists {
+            assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn the_real_folder_is_refused_however_it_is_written() {
+        for exists in [true, false] {
+            check(|top| top.join("Support/Nonlinear"), exists);
+            check(|top| top.join("Support/Nonlinear/"), exists);
+            check(|top| top.join("Support/other/../Nonlinear"), exists);
+            check(|top| top.join("Support/missing/../Nonlinear"), exists);
+            check(|top| top.join("support/nonlinear"), exists);
+            check(|top| top.join("Support/Nonlinear/inside"), exists);
+            check(
+                |top| {
+                    symlink(top.join("Support/Nonlinear"), top.join("link")).unwrap();
+                    top.join("link")
+                },
+                exists,
+            );
+            check(
+                |top| {
+                    symlink("Support", top.join("link")).unwrap();
+                    top.join("link/Nonlinear")
+                },
+                exists,
+            );
+        }
+    }
+
+    #[test]
+    fn a_folder_beside_the_real_one_is_allowed() {
+        let dir = TempDir::new().unwrap();
+        let real = dir.path().join("Nonlinear");
+        Home::open_outside(&dir.path().join("Nonlinear-test"), &real).unwrap();
+        assert!(!real.exists());
+    }
+}
