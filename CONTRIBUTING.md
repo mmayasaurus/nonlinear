@@ -22,6 +22,8 @@ can't run, and for a tag that doesn't lead to a commit. The first push of a
 branch or tag checks its whole history, so a listed word that is already on
 GitHub refuses it too. If your computer has no list, it says so and lets the
 push through. Turn it on once with `git config core.hooksPath .githooks`.
+The check skips a commit that the owner accepts by listing its full id in
+`accepted-commits.txt` beside the word list.
 
 ## License
 

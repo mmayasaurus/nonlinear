@@ -9,6 +9,10 @@
 #                                             "HEAD ^abc123" (all but abc123's)
 #   --strict                                  a missing list is an error
 #
+# accepted-commits.txt, beside the list in use, names commits already in shared
+# history that the owner has looked at and accepts: --commits skips them. It
+# holds one full commit id per line; blank lines and # lines are ignored.
+#
 # The list is $NONLINEAR_PRIVATE_WORDS, or else
 # ../nonlinear-private/private-words.txt beside the main checkout.
 # Exit codes: 0 no hits or no list, 1 hits, 2 the check could not run,
@@ -28,6 +32,7 @@ APOSTROPHE_ENTITY = re.compile(
     r"&(?:apos|rsquo|lsquo|#0*(?:39|8216|8217)|#[xX]0*(?:27|2018|2019));"
 )
 APOSTROPHES = dict.fromkeys(map(ord, "\u2018\u2019\u201a\u201b\u02bc\u2032\uff07\u00b4"), "'")
+COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 FOLDER, SUBMODULE = "040000", "160000"  # Git's modes for entries with no text
 
 
@@ -97,6 +102,33 @@ def load_list(path):
         patterns.append(re.compile(before + re.escape(word) + after))
     if not patterns:
         raise Problem("The private word list is empty.")
+
+
+def load_accepted(list_path):
+    """Full ids of the commits to skip, from the file beside the word list."""
+    path = os.path.join(os.path.dirname(list_path), "accepted-commits.txt")
+    cannot = "Cannot read the accepted commits file."
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return set()
+    except OSError:
+        raise Problem(cannot)
+    if not os.path.isfile(path):
+        raise Problem(cannot)
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as handle:
+            entries = [entry.strip() for entry in handle.read().splitlines()]
+    except OSError:
+        raise Problem(cannot)
+    accepted = set()
+    for entry in entries:
+        if not entry or entry.startswith("#"):
+            continue
+        if not COMMIT_ID.fullmatch(entry):
+            raise Problem("The accepted commits file has a line that is not a full commit id.")
+        accepted.add(entry)
+    return accepted
 
 
 def find_list(strict):
@@ -205,11 +237,13 @@ def message_lines(commit):
     return lines(b"\n".join(kept) + b"\n" + message)
 
 
-def scan_commits(revisions):
+def scan_commits(revisions, accepted):
     hits = []
     listing = git("rev-list", "--reverse", "--parents", "--end-of-options", *revisions.split(), "--")
     for entry in listing.decode().splitlines():
         commit, *parents = entry.split()
+        if commit in accepted:
+            continue
         short = commit[:7]
         if any(matches(line) for line in message_lines(commit)):
             hits.append(short + ":message")
@@ -243,9 +277,10 @@ def main(args):
         print("No private word list here, skipped.")
         return 0
     load_list(path)
+    accepted = set() if revisions is None else load_accepted(path)
     os.chdir(os.fsdecode(git("rev-parse", "--show-toplevel")).rstrip("\n"))
 
-    hits = scan_files() if revisions is None else scan_commits(revisions)
+    hits = scan_files() if revisions is None else scan_commits(revisions, accepted)
     for hit in hits:
         print(hit)
     return 1 if hits else 0
