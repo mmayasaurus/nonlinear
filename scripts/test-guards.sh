@@ -468,6 +468,33 @@ expect "no list lets the push through" 0 \
 [ "$(printf '%s\n' "$out" | wc -l)" -eq 1 ] || fail "wanted one line about the missing list"
 arrived refs/heads/main
 
+# Git starts the hook from a linked worktree too, and the default list still
+# sits beside the main checkout.
+new_push_repo
+hook_on
+push origin main
+git -C "$repo" worktree add -q -b linked "$tmp/case$cases/trees/linked"
+main_repo="$repo"
+repo="$tmp/case$cases/trees/linked"
+put clean.txt "clean"
+commit "Clean"
+push origin linked
+expect "a clean push from a linked worktree passes" 0
+arrived refs/heads/linked
+git -C "$repo" checkout -q -b linked-bad
+put bad.txt "zorblat"
+commit "Bad"
+push origin linked-bad
+expect "a listed word is refused from a linked worktree" 1 "$(head_id):bad.txt"
+absent refs/heads/linked-bad
+unset NONLINEAR_PRIVATE_WORDS
+mkdir -p "$tmp/case$cases/nonlinear-private"
+echo zorblat >"$tmp/case$cases/nonlinear-private/private-words.txt"
+push origin linked-bad
+expect "a linked worktree finds the default list" 1 "$(head_id):bad.txt"
+absent refs/heads/linked-bad
+repo="$main_repo"
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures guard test(s) failed."
   exit 1
