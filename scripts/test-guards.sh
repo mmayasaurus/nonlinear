@@ -224,6 +224,30 @@ commit "Merge side"
 private --commits HEAD
 expect "a line added by a merge itself" 1 "$(head_id):side.txt"
 
+# Git never makes an empty folder by itself, but it pushes one made by hand.
+new_repo
+words zorblat
+tree="$(git -C "$repo" mktree </dev/null)"
+tree="$(printf '040000 tree %s\tzorblat\n' "$tree" | git -C "$repo" mktree)"
+made="$(git -C "$repo" commit-tree -m "Folder" "$tree")"
+private --commits "$made"
+expect "word in the name of an empty folder" 1 "${made:0:7}:[hidden]"
+
+# The commit in HEAD again, with a signature holding one given line.
+signed() { # LINE
+  made="$({
+    git -C "$repo" cat-file commit HEAD | sed -n '1,/^committer /p'
+    printf '%s\n' "gpgsig -----BEGIN PGP SIGNATURE-----" " $1" " -----END PGP SIGNATURE-----" "" "Note"
+  } | git -C "$repo" hash-object -t commit -w --stdin)"
+  private --commits "$made"
+}
+new_repo
+words zorblat
+signed "Comment: zorblat"
+expect "word in a comment inside a signature" 1 "${made:0:7}:message"
+signed "zorblat"
+expect "the encoded part of a signature is not read as words" 0
+
 new_repo
 words zorblat
 private --commits no-such-branch..HEAD

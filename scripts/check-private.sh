@@ -28,6 +28,7 @@ APOSTROPHE_ENTITY = re.compile(
     r"&(?:apos|rsquo|lsquo|#0*(?:39|8216|8217)|#[xX]0*(?:27|2018|2019));"
 )
 APOSTROPHES = dict.fromkeys(map(ord, "\u2018\u2019\u201a\u201b\u02bc\u2032\uff07\u00b4"), "'")
+FOLDER, SUBMODULE = "040000", "160000"  # Git's modes for entries with no text
 
 
 class Problem(Exception):
@@ -160,7 +161,7 @@ def scan_files():
                 hits["%s:%d" % (safe(path), number)] = None
 
     for mode, blob, path in index:
-        if mode == "160000":
+        if mode == SUBMODULE:
             continue  # a submodule has no content here
         for number, line in enumerate(lines(git("cat-file", "blob", blob)), 1):
             if matches(line):
@@ -173,31 +174,33 @@ def scan_files():
 def changes(commit, parent):
     """For each path the commit adds or changes: the lines it adds."""
     where = [parent, commit] if parent else ["--root", commit]
-    fields = records(git("diff-tree", "-r", "-z", "--no-renames", "--no-commit-id", *where))
+    # -t lists folders too, because a hand-made commit can hold an empty one.
+    fields = records(git("diff-tree", "-r", "-t", "-z", "--no-renames", "--no-commit-id", *where))
     found = {}
     for info, path in zip(fields[::2], fields[1::2]):
         old_mode, new_mode, old, new, _status = info.lstrip(":").split(" ")
-        if new_mode == "000000":
-            continue  # removed, so nothing is added
+        if new_mode == "000000" or old_mode == new_mode == FOLDER:
+            continue  # removed, or a folder that was there before
         added = collections.Counter()
-        if new_mode != "160000":
+        if new_mode not in (FOLDER, SUBMODULE):
             added.update(git("cat-file", "blob", new).split(b"\n"))
-            if old_mode not in ("000000", "160000"):
+            if old_mode not in ("000000", FOLDER, SUBMODULE):
                 added.subtract(git("cat-file", "blob", old).split(b"\n"))
         found[path] = +added  # keep only the lines there are more of
     return found
 
 
 def message_lines(commit):
-    """Author, committer and message, without ids and signatures."""
+    """Headers and message, without ids and the encoded part of a signature."""
     head, _, message = git("cat-file", "commit", commit).partition(b"\n\n")
     kept = []
     signature = False
     for line in head.split(b"\n"):
-        if signature and line.startswith(b" "):
-            continue
-        signature = line.startswith(b"gpgsig")
-        if not signature and not line.startswith((b"tree ", b"parent ")):
+        if not line.startswith(b" "):
+            signature = line.startswith(b"gpgsig")
+        # Encoded lines hold no spaces. Others can be text, like "Comment: ...".
+        encoded = signature and b" " not in line.strip()
+        if not encoded and not line.startswith((b"tree ", b"parent ")):
             kept.append(line)
     return lines(b"\n".join(kept) + b"\n" + message)
 
