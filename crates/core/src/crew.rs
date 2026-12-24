@@ -283,7 +283,7 @@ fn clean_name(name: &str) -> Result<String, CoreError> {
         return refuse("A name can't contain invisible characters, such as a zero-width space.");
     }
     // So that nobody can pass for the owner or for Nonlinear itself.
-    if matches!(name_key(name).as_str(), "owner" | "system") {
+    if ["owner", "system"].map(name_key).contains(&name_key(name)) {
         return Err(CoreError::Invalid(format!(
             "The name \"{name}\" is reserved. Choose another."
         )));

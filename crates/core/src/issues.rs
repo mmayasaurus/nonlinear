@@ -13,7 +13,7 @@ use crate::{Actor, CoreError, Ctx, Store, Tx};
 const TITLE_LIMIT: usize = 500;
 
 /// The label that means the owner checks the work in person.
-const OWNER_CHECKS: &str = "i want to see it";
+const OWNER_CHECKS: &str = "I want to see it";
 
 const RELATIONS: [&str; 3] = ["blocks", "related", "duplicate"];
 
@@ -408,7 +408,7 @@ fn put_label(tx: &Tx, issue: &Found, label: &Label) -> Result<bool, CoreError> {
     )?;
     let mut before = json!({ "labels": replaced });
     let mut after = json!({ "labels": [id] });
-    if group.is_none() && name == OWNER_CHECKS {
+    if group.is_none() && name == name_key(OWNER_CHECKS) {
         // The issue's own level, which is nothing while it follows the rules.
         let own: Option<String> = tx.conn.query_row(
             "SELECT proof_level FROM issues WHERE id = ?1",
