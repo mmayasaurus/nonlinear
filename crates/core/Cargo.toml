@@ -13,7 +13,7 @@ workspace = true
 testing = ["dep:tempfile"]
 
 [dependencies]
-rusqlite = { workspace = true }
+rusqlite = { workspace = true, features = ["hooks"] }
 rusqlite_migration = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -24,5 +24,4 @@ tempfile = { workspace = true, optional = true }
 [dev-dependencies]
 # Turns the bench on for this crate's own tests, so plain `cargo test` runs them.
 nonlinear-core = { path = ".", features = ["testing"] }
-serde = { workspace = true, features = ["derive"] }
 tempfile = { workspace = true }

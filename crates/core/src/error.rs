@@ -35,6 +35,9 @@ pub enum CoreError {
     Internal(String),
 }
 
+/// Every message about a failed change has this in it.
+const NOT_SAVED: &str = ", so nothing was saved";
+
 pub(crate) const DISK_FULL: &str =
     "The disk is full, so nothing was saved. Free up some space and try again.";
 
@@ -54,6 +57,21 @@ pub(crate) fn name_folder(error: CoreError, dir: &Path) -> CoreError {
     match error {
         CoreError::Internal(message) if message == CANT_WRITE => {
             CoreError::Internal(cant_write(dir))
+        }
+        other => other,
+    }
+}
+
+/// The same trouble, worded for someone who was only looking something up.
+pub(crate) fn while_reading(error: CoreError, dir: &Path) -> CoreError {
+    match error {
+        CoreError::Internal(message) if message == CANT_WRITE => CoreError::Internal(format!(
+            "Nonlinear couldn't look that up in the folder {}. Looking can't change \
+             anything, and the folder and the files in it must be readable.",
+            dir.display()
+        )),
+        CoreError::Internal(message) => {
+            CoreError::Internal(message.replace(NOT_SAVED, ", so this couldn't be looked up"))
         }
         other => other,
     }

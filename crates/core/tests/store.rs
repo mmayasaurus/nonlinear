@@ -13,6 +13,7 @@ use nonlinear_core::{
     SystemClock, Tx,
 };
 use rusqlite::Connection;
+use rusqlite::config::DbConfig;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -43,7 +44,7 @@ fn count(b: &Bench, table: &str) -> i64 {
 /// Caps the database at the given number of pages, or at its size now.
 fn set_page_limit(b: &Bench, pages: Option<i64>) {
     b.store
-        .read(|c| {
+        .with_writer(|c| {
             let pages = match pages {
                 Some(pages) => pages,
                 None => c.query_row("PRAGMA page_count", [], |r| r.get::<_, i64>(0))?,
@@ -142,7 +143,7 @@ fn a_write_that_is_not_allowed_changes_nothing_and_the_store_keeps_answering() {
     let b = Bench::new();
     let query_only = |on: bool| {
         b.store
-            .read(|c| Ok(c.pragma_update(None, "query_only", on)?))
+            .with_writer(|c| Ok(c.pragma_update(None, "query_only", on)?))
             .unwrap();
     };
     query_only(true);
@@ -172,7 +173,23 @@ fn a_newer_database_is_refused_untouched() {
         .map(|entry| entry.unwrap().file_name())
         .collect();
     names.sort();
-    assert_eq!(names, ["nonlinear.db", "nonlinear.lock"]);
+    // No upgrade copy. Looking at the database leaves its two helper files
+    // behind, with nothing in the log.
+    assert_eq!(
+        names,
+        [
+            "nonlinear.db",
+            "nonlinear.db-shm",
+            "nonlinear.db-wal",
+            "nonlinear.lock"
+        ]
+    );
+    assert_eq!(
+        fs::metadata(dir.path().join("nonlinear.db-wal"))
+            .unwrap()
+            .len(),
+        0
+    );
 }
 
 #[test]
@@ -193,7 +210,7 @@ fn the_database_is_opened_safely() {
     let b = Bench::new();
     let pragma = |name: &str| -> String {
         b.store
-            .read(|c| {
+            .with_writer(|c| {
                 let value: rusqlite::types::Value =
                     c.query_row(&format!("PRAGMA {name}"), [], |r| r.get(0))?;
                 Ok(format!("{value:?}"))
@@ -321,8 +338,12 @@ fn history_cannot_be_edited_or_removed() {
         "INSERT OR REPLACE INTO events(id, at, actor, kind, before, after) \
          VALUES(1, 0, 'owner', 'x', '', '')",
     ] {
-        let result = b.store.read(|c| Ok(c.execute(sql, [])?));
-        assert!(result.is_err(), "{sql}");
+        // On a connection that can write, so it is the guard that says no.
+        let refusal = b
+            .store
+            .with_writer(|c| Ok(c.execute(sql, []).map_err(|e| e.to_string())))
+            .unwrap();
+        assert_eq!(refusal, Err("history can not be changed".into()), "{sql}");
     }
     let kind: String = b
         .store
@@ -388,4 +409,140 @@ fn the_limits_can_be_changed() {
     let home = Home::open(dir.path()).unwrap();
     let store = Store::open_with_limits(home, Arc::new(TestClock::new()), limits).unwrap();
     assert_eq!(store.limits().quiet, 1);
+}
+
+#[test]
+fn a_change_that_carries_on_after_a_disk_error_saves_nothing() {
+    for admits_it in [false, true] {
+        let b = Bench::new();
+        set_page_limit(&b, None);
+        let ctx = owner_ctx();
+        let result = b.store.write(&ctx, "note", |tx| {
+            // The full disk ends the whole transaction, and the change goes on.
+            assert!(add_big_note(tx).is_err());
+            let _ = add_note(tx);
+            if admits_it {
+                Err(CoreError::NotFound("gone".into()))
+            } else {
+                Ok(0)
+            }
+        });
+        // The change's own error if it gave one, and otherwise what happened.
+        let said = result.unwrap_err().to_string();
+        let expected = if admits_it {
+            "gone"
+        } else {
+            "gave up on this change"
+        };
+        assert!(said.contains(expected), "{said}");
+        assert_eq!(count(&b, "brain"), 0, "admits_it: {admits_it}");
+        assert_eq!(count(&b, "events"), 0);
+        assert_eq!(count(&b, "requests"), 0);
+        set_page_limit(&b, Some(1_000_000));
+        b.store.write(&ctx, "note", add_note).unwrap();
+        assert_eq!(count(&b, "brain"), 1);
+    }
+}
+
+#[test]
+fn a_change_cannot_save_itself_early() {
+    let b = Bench::new();
+    let result = b.store.write(&owner_ctx(), "note", |tx| {
+        add_note(tx)?;
+        let _ = tx.conn.execute_batch("COMMIT");
+        Ok(())
+    });
+    assert!(result.is_err());
+    assert_eq!(count(&b, "brain"), 0);
+    assert_eq!(count(&b, "events"), 0);
+}
+
+#[test]
+fn a_newer_database_left_by_a_killed_program_is_refused_untouched() {
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("nonlinear.db");
+    let log = dir.path().join("nonlinear.db-wal");
+    let newer = Connection::open(&file).unwrap();
+    // Closing like this leaves the log behind, as being killed does.
+    newer
+        .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+        .unwrap();
+    newer
+        .pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))
+        .unwrap();
+    newer.pragma_update(None, "user_version", 999).unwrap();
+    drop(newer);
+    let before = (fs::read(&file).unwrap(), fs::read(&log).unwrap());
+    assert!(!before.1.is_empty());
+
+    let e = open_error(dir.path());
+    assert!(e.contains("newer version"), "{e}");
+    assert_eq!((fs::read(&file).unwrap(), fs::read(&log).unwrap()), before);
+}
+
+#[test]
+fn a_read_right_after_a_write_sees_it() {
+    let b = Bench::new();
+    for expected in 1..=3 {
+        b.store.write(&owner_ctx(), "note", add_note).unwrap();
+        assert_eq!(count(&b, "brain"), expected);
+    }
+}
+
+#[test]
+fn reading_cannot_change_anything() {
+    let b = Bench::new();
+    b.store.write(&owner_ctx(), "note", add_note).unwrap();
+    for sql in [
+        "INSERT INTO settings(key, value) VALUES('a', 'b')",
+        "UPDATE brain SET text = 'changed' WHERE id = 1",
+        "DELETE FROM brain WHERE id = 1",
+    ] {
+        let result = b.store.read(|c| Ok(c.execute(sql, [])?));
+        let e = result.expect_err(sql).to_string();
+        assert!(!e.contains("nothing was saved"), "{e}");
+    }
+    let left: (i64, String) = b
+        .store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT (SELECT count(*) FROM settings), text FROM brain",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(left, (0, "a note".into()));
+}
+
+#[test]
+fn a_failed_read_does_not_talk_about_saving() {
+    let b = Bench::new();
+    let e = b
+        .store
+        .read(|c| Ok(c.execute_batch("SELECT nothing FROM nowhere")?))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("couldn't be looked up"), "{e}");
+    assert!(!e.contains("saved"), "{e}");
+}
+
+#[test]
+fn one_read_sees_one_moment() {
+    let b = Bench::new();
+    let file = b.dir.path().join("nonlinear.db");
+    let settings = |c: &Connection| -> Result<i64, CoreError> {
+        Ok(c.query_row("SELECT count(*) FROM settings", [], |r| r.get(0))?)
+    };
+    b.store
+        .read(|c| {
+            assert_eq!(settings(c)?, 0);
+            // Someone else saves something between the two looks.
+            Connection::open(&file)?
+                .execute("INSERT INTO settings(key, value) VALUES('a', 'b')", [])?;
+            assert_eq!(settings(c)?, 0);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(b.store.read(settings).unwrap(), 1);
 }

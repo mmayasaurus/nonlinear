@@ -3,16 +3,22 @@
 use std::cell::Cell;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::config::DbConfig;
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 use rusqlite_migration::{M, Migrations};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::error::{DISK_FULL, cant_write, name_folder};
+use crate::error::{DISK_FULL, cant_write, name_folder, while_reading};
 use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms};
+
+const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 
 /// The upgrades, in order. The database's version is how many it has had.
 const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
@@ -25,8 +31,13 @@ const SYSTEM: Ctx = Ctx {
 };
 
 pub struct Store {
-    // Declared before `home`, so the database closes before the folder unlocks.
-    conn: Mutex<Connection>,
+    // Closed in this order: the reader, the writer, then the folder's lock.
+    /// Opened read-only, so looking can't change anything.
+    reader: Mutex<Connection>,
+    writer: Mutex<Connection>,
+    /// True only while `write` or `tick` is committing. SQLite can end a
+    /// transaction by itself, and whatever ran next would be saved in pieces.
+    may_commit: Arc<AtomicBool>,
     home: Home,
     clock: Arc<dyn Clock>,
     limits: Limits,
@@ -71,9 +82,20 @@ impl Store {
         limits: Limits,
         migrations: &[M],
     ) -> Result<Store, CoreError> {
-        let conn = open_database(&home, migrations).map_err(|e| name_folder(e, &home.dir))?;
+        let may_commit = Arc::new(AtomicBool::new(false));
+        let open = || {
+            let mut writer = open_database(&home, migrations)?;
+            let allowed = Arc::clone(&may_commit);
+            // Returning true turns the commit into a rollback.
+            writer.commit_hook(Some(move || !allowed.load(Ordering::SeqCst)))?;
+            let reader = open_reader(&home)?;
+            Ok((writer, reader))
+        };
+        let (writer, reader) = open().map_err(|e| name_folder(e, &home.dir))?;
         Ok(Store {
-            conn: Mutex::new(conn),
+            reader: Mutex::new(reader),
+            writer: Mutex::new(writer),
+            may_commit,
             home,
             clock,
             limits,
@@ -84,16 +106,39 @@ impl Store {
         self.limits
     }
 
-    /// For looking only. Changes go through `write`.
+    /// For looking only: changes go through `write`. Everything `f` asks sees
+    /// the data as it was at one moment.
+    ///
+    /// Don't call `read` or `write` from inside `f`: a second `read` would wait
+    /// for itself for ever. Inside a change, look through `tx.conn`.
     pub fn read<T>(
         &self,
         f: impl FnOnce(&Connection) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        f(&self.lock()).map_err(|e| name_folder(e, &self.home.dir))
+        let run = || {
+            let mut reader = lock(&self.reader);
+            // Never committed: dropping it just lets go of that moment.
+            let moment = reader.transaction_with_behavior(TransactionBehavior::Deferred)?;
+            f(&moment)
+        };
+        run().map_err(|e| while_reading(e, &self.home.dir))
+    }
+
+    /// The connection `write` uses, for tests that need to meddle with it. What
+    /// is run here is outside any change, so it can't be saved.
+    #[cfg(feature = "testing")]
+    pub fn with_writer<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        f(&lock(&self.writer)).map_err(|e| name_folder(e, &self.home.dir))
     }
 
     /// Makes one change: all of it, or none of it. `op` names the kind of
     /// request, so a repeated request id gets the first reply back.
+    ///
+    /// Don't call `read` or `write` from inside `f`: a second `write` would wait
+    /// for itself for ever. Inside a change, look through `tx.conn`.
     pub fn write<T: Serialize + DeserializeOwned>(
         &self,
         ctx: &Ctx,
@@ -109,18 +154,21 @@ impl Store {
     /// The regular housekeeping, called every 30 seconds.
     pub fn tick(&self) -> Result<(), CoreError> {
         let run = || {
-            let mut conn = self.lock();
+            let mut conn = lock(&self.writer);
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             housekeeping(&Tx::new(&transaction, &SYSTEM, self.clock.now()))?;
-            transaction.commit()?;
+            self.commit(transaction)?;
             Ok(())
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
     }
 
-    fn lock(&self) -> MutexGuard<'_, Connection> {
-        // A crash in an earlier change already rolled it back, so the connection is sound.
-        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The only way anything is saved.
+    fn commit(&self, transaction: Transaction) -> rusqlite::Result<()> {
+        self.may_commit.store(true, Ordering::SeqCst);
+        let committed = transaction.commit();
+        self.may_commit.store(false, Ordering::SeqCst);
+        committed
     }
 
     fn transact<T: Serialize + DeserializeOwned>(
@@ -129,7 +177,7 @@ impl Store {
         op: &str,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let mut conn = self.lock();
+        let mut conn = lock(&self.writer);
         // Dropping either of these without committing, as a crash does, rolls back.
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(reply) = earlier_reply(&outer, ctx, op)? {
@@ -143,7 +191,7 @@ impl Store {
         match change(&Tx::new(&inner, ctx, now), op, f) {
             Ok(value) => {
                 inner.commit()?;
-                outer.commit()?;
+                self.commit(outer)?;
                 Ok(value)
             }
             Err(error) => {
@@ -152,12 +200,17 @@ impl Store {
                 // drops both too, and the request's own error is the one to report.
                 if !inner.is_autocommit() && inner.rollback().and_then(|()| inner.commit()).is_ok()
                 {
-                    let _ = outer.commit();
+                    let _ = self.commit(outer);
                 }
                 Err(error)
             }
         }
     }
+}
+
+fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
+    // A crash in an earlier call already rolled it back, so the connection is sound.
+    conn.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// What has to happen before any change. Claims that expire will be handled here.
@@ -192,7 +245,19 @@ fn change<T: Serialize>(
     f: impl FnOnce(&Tx) -> Result<T, CoreError>,
 ) -> Result<T, CoreError> {
     let before = tx.conn.total_changes();
-    let value = f(tx)?;
+    let outcome = f(tx);
+    // After a full disk or a failing one, SQLite may have dropped everything
+    // itself. Nothing run since can be saved, so this is a failure either way.
+    if tx.conn.is_autocommit() {
+        return Err(outcome.err().unwrap_or_else(|| {
+            CoreError::Internal(
+                "The database gave up on this change partway, so nothing was saved. \
+                 Check that the disk has free space, then try again."
+                    .into(),
+            )
+        }));
+    }
+    let value = outcome?;
     if tx.conn.total_changes() > before && tx.events.get() == 0 {
         return Err(CoreError::Internal(
             "A change was made without saying so in the history, so nothing was saved. \
@@ -211,7 +276,10 @@ fn change<T: Serialize>(
 
 fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
     let mut conn = Connection::open(home.dir.join("nonlinear.db"))?;
-    conn.busy_timeout(Duration::from_millis(5000))?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    // Closing would fold a leftover log into the database, which would change a
+    // newer one that is about to be refused.
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
 
     // Look before writing anything: a newer database is left exactly as it is.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -223,6 +291,8 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
             home.dir.display()
         )));
     }
+
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
 
     // These two come first, so the copy below is written safely.
     conn.pragma_update(None, "synchronous", "FULL")?;
@@ -243,6 +313,16 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     conn.pragma_update(None, "foreign_keys", true)?;
     // Without this, INSERT OR REPLACE could overwrite history without firing its guard.
     conn.pragma_update(None, "recursive_triggers", true)?;
+    Ok(conn)
+}
+
+/// A second connection for `read`. Opened after the upgrade and the switch to WAL.
+fn open_reader(home: &Home) -> Result<Connection, CoreError> {
+    let conn = Connection::open_with_flags(
+        home.dir.join("nonlinear.db"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
     Ok(conn)
 }
 
