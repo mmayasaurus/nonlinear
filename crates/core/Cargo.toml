@@ -19,7 +19,7 @@ sha2 = { workspace = true }
 unicode-normalization = { workspace = true }
 rusqlite = { workspace = true, features = ["hooks"] }
 rusqlite_migration = { workspace = true }
-serde = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }

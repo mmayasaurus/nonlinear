@@ -2,13 +2,15 @@
 //! program in one folder.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::TryRng;
 use rand::rngs::SysRng;
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
@@ -20,7 +22,7 @@ const KEY_PREFIX: &str = "nlc_";
 const NAME_LIMIT: usize = 100;
 
 /// A crew member to add.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct NewCrew {
     pub name: String,
     pub family: String,
@@ -32,7 +34,7 @@ pub struct NewCrew {
 }
 
 /// What an agent says about itself when it starts.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SignOn {
     pub program: String,
     pub folder: PathBuf,
@@ -73,7 +75,7 @@ impl Store {
         let name = clean_name(&new.name)?;
         let (key, hash) = new_key()?;
         let mut added = false;
-        let id = self.write(ctx, "add_crew", |tx| {
+        let id = self.write(ctx, "add_crew", &new, |tx| {
             added = true;
             insert_crew(tx, &name, &new, &hash)
         })?;
@@ -85,8 +87,9 @@ impl Store {
 
     pub fn rename_crew(&self, ctx: &Ctx, id: i64, name: &str) -> Result<(), CoreError> {
         owner(ctx)?;
+        let asked = name;
         let name = clean_name(name)?;
-        self.write(ctx, "rename_crew", |tx| {
+        self.write(ctx, "rename_crew", &(id, asked), |tx| {
             let old: String = tx
                 .conn
                 .query_row("SELECT name FROM crew WHERE id = ?1", [id], |r| r.get(0))
@@ -128,7 +131,7 @@ impl Store {
         let crew = crew_member(ctx)?;
         let folder = real_path(&on.folder)?;
         let worktree = on.worktree.as_deref().map(real_path).transpose()?;
-        self.write(ctx, "sign_on", |tx| {
+        self.write(ctx, "sign_on", &on, |tx| {
             let name: String = tx
                 .conn
                 .query_row(
@@ -143,7 +146,7 @@ impl Store {
             let place = worktree.as_deref().unwrap_or(&folder);
             let sessions = live_sessions(tx.conn, crew)?;
             if let Some(session) = sessions.iter().find(|s| s.is_at(place)) {
-                resume(tx, &session.id, &on)?;
+                resume(tx, &session.id, &on, &folder, worktree.as_deref())?;
                 return Ok(session.id.clone());
             }
             let limits = self.limits();
@@ -156,7 +159,7 @@ impl Store {
                 // Less than nothing if the clock has gone back.
                 let quiet_for = tx.now - session.last_heard;
                 if quiet_for > limit {
-                    end(tx, &session.id, "session.end")?;
+                    end(tx, &session.id, "session.lapse")?;
                 } else if on.take_over {
                     end(tx, &session.id, "session.take_over")?;
                 } else {
@@ -190,7 +193,7 @@ impl Store {
                 "There's no session to sign off. Sign on first.".into(),
             ));
         };
-        self.write(ctx, "sign_off", |tx| {
+        self.write(ctx, "sign_off", &session, |tx| {
             let (holder, ended): (i64, bool) = tx
                 .conn
                 .query_row(
@@ -219,7 +222,7 @@ impl Store {
             request_id: None,
             ..ctx.clone()
         };
-        self.write(&ctx, "replace_key", |tx| {
+        self.write(&ctx, "replace_key", &id, |tx| {
             tx.conn.execute(
                 "UPDATE crew_keys SET revoked_at = ?1 WHERE crew_id = ?2 AND revoked_at IS NULL",
                 params![tx.now, id],
@@ -274,18 +277,36 @@ fn clean_name(name: &str) -> Result<String, CoreError> {
 /// The form names are compared in, refused if someone else has it. Crew in the
 /// trash keep their names.
 fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<String, CoreError> {
-    let key = name.nfc().collect::<String>().to_lowercase();
-    let holder: Option<i64> = conn
-        .query_row("SELECT id FROM crew WHERE name_key = ?1", [&key], |r| {
-            r.get(0)
-        })
+    let key = name_key(name);
+    let holder: Option<(i64, String, bool)> = conn
+        .query_row(
+            "SELECT id, name, trashed_at IS NOT NULL FROM crew WHERE name_key = ?1",
+            [&key],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
         .optional()?;
-    if holder.is_some() && holder != own {
-        return Err(CoreError::Invalid(format!(
-            "The name \"{name}\" is already used. Capital letters don't make a name different."
-        )));
+    match holder {
+        Some((id, held, trashed)) if Some(id) != own => {
+            let mut message = format!("The name \"{name}\" is already used by \"{held}\"");
+            message.push_str(if trashed {
+                ", who is in the trash."
+            } else {
+                "."
+            });
+            // Unless the two differ only in how an accent was typed.
+            if !held.nfc().eq(name.nfc()) {
+                message.push_str(" Capital letters don't make a name different.");
+            }
+            Err(CoreError::Invalid(message))
+        }
+        _ => Ok(key),
     }
-    Ok(key)
+}
+
+fn name_key(name: &str) -> String {
+    let lower = name.nfc().collect::<String>().to_lowercase();
+    // Lowercasing can leave letters and accents apart that have a joined form.
+    lower.nfc().collect()
 }
 
 /// A new key and its hash, from the operating system's secure random numbers.
@@ -357,16 +378,55 @@ fn insert_key(tx: &Tx, crew: i64, hash: &[u8]) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// A path as it is compared and stored: its real location if it exists, so that
-/// a link and what it points to are one place.
+/// A path as it is compared and stored: its real location, so that a link and
+/// what it points to are one place. Where the end of it doesn't exist, the real
+/// location of the part that does, with the rest added back.
 fn real_path(path: &Path) -> Result<String, CoreError> {
-    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    real.into_os_string().into_string().map_err(|odd| {
+    let shown = path.display();
+    if path.to_str().is_none() {
+        return Err(not_text(path));
+    }
+    if !path.is_absolute() {
+        return Err(CoreError::Invalid(format!(
+            "The path {shown} isn't a whole path. Give all of it, starting with \"/\"."
+        )));
+    }
+    let unreadable = || {
         CoreError::Invalid(format!(
-            "The path {} has a name Nonlinear can't read as text. Use another folder.",
-            odd.to_string_lossy()
+            "Nonlinear can't look at the folder {shown}. Check that it can be opened, \
+             and the folders above it, then try again."
         ))
-    })
+    };
+    // The path itself comes first, then each folder above it.
+    for above in path.ancestors() {
+        let mut real = match fs::canonicalize(above) {
+            Ok(real) => real,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(_) => return Err(unreadable()),
+        };
+        let missing = path.strip_prefix(above).map_err(|_| unreadable())?;
+        for part in missing.components() {
+            if part == Component::ParentDir {
+                return Err(CoreError::Invalid(format!(
+                    "The path {shown} has \"..\" after a folder that doesn't exist. \
+                     Give the path without it."
+                )));
+            }
+            real.push(part);
+        }
+        return real
+            .into_os_string()
+            .into_string()
+            .map_err(|_| not_text(path));
+    }
+    Err(unreadable())
+}
+
+fn not_text(path: &Path) -> CoreError {
+    CoreError::Invalid(format!(
+        "The path {} has a name Nonlinear can't read as text. Use another folder.",
+        path.display()
+    ))
 }
 
 fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError> {
@@ -421,18 +481,27 @@ fn start(
     Ok(id)
 }
 
-/// The same agent back in the same place.
-fn resume(tx: &Tx, id: &str, on: &SignOn) -> Result<(), CoreError> {
+/// The same agent back in the same place. The folder and worktree are taken
+/// together, so that the place stays the one that matched.
+fn resume(
+    tx: &Tx,
+    id: &str,
+    on: &SignOn,
+    folder: &str,
+    worktree: Option<&str>,
+) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE sessions SET program = ?1, external_id = ?2, hooked = ?3, wrapped = ?4,
-             last_heard = ?5, last_moved = ?5
-         WHERE id = ?6",
+             last_heard = ?5, last_moved = ?5, folder = ?6, worktree = ?7
+         WHERE id = ?8",
         params![
             on.program,
             on.external_id,
             on.hooked,
             on.wrapped,
             tx.now,
+            folder,
+            worktree,
             id
         ],
     )?;
@@ -440,7 +509,7 @@ fn resume(tx: &Tx, id: &str, on: &SignOn) -> Result<(), CoreError> {
         "session.continue",
         None,
         Value::Null,
-        json!({ "session": id, "program": on.program }),
+        json!({ "session": id, "program": on.program, "folder": folder, "worktree": worktree }),
     )
 }
 
@@ -465,7 +534,8 @@ fn name_in_use(name: &str, session: &Session, quiet_for: Ms) -> CoreError {
         message: format!(
             "\"{name}\" is already working in {place}, last heard from {ago}. \
              Carry on there, or sign that session off. If it has stopped for good, \
-             sign on here again and take over."
+             sign on here again and take over. \
+             Or sign on under another name."
         ),
         detail: json!({
             "folder": session.folder,

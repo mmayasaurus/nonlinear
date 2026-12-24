@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use nonlinear_core::testing::{Bench, owner_ctx};
@@ -100,7 +100,7 @@ fn kinds(b: &Bench) -> Vec<String> {
 
 fn add_team(b: &Bench) {
     b.store
-        .write(&owner_ctx(), "seed_team", |tx| {
+        .write(&owner_ctx(), "seed_team", &(), |tx| {
             tx.conn.execute(
                 "INSERT INTO teams(prefix, name, proof_rules) VALUES('TST', 'Test', '{}')",
                 [],
@@ -112,7 +112,7 @@ fn add_team(b: &Bench) {
 
 fn trash(b: &Bench, id: i64) {
     b.store
-        .write(&owner_ctx(), "seed_trash", |tx| {
+        .write(&owner_ctx(), "seed_trash", &(), |tx| {
             tx.conn.execute(
                 "UPDATE crew SET trashed_at = ?1 WHERE id = ?2",
                 params![tx.now, id],
@@ -124,7 +124,7 @@ fn trash(b: &Bench, id: i64) {
 
 fn revoke_keys(b: &Bench, id: i64) {
     b.store
-        .write(&owner_ctx(), "seed_revoke", |tx| {
+        .write(&owner_ctx(), "seed_revoke", &(), |tx| {
             tx.conn.execute(
                 "UPDATE crew_keys SET revoked_at = ?1 WHERE crew_id = ?2",
                 params![tx.now, id],
@@ -302,17 +302,22 @@ fn the_key_is_never_stored() {
     }
     assert_ne!(first, second);
 
-    // Nor is a key or its hash in the history or a saved reply.
-    let hash = Sha256::digest(second.as_bytes());
-    let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    // Nor is either key's hash in the history or a saved reply, however it
+    // might be written there.
     let written: String = one(
         &b,
         "SELECT (SELECT group_concat(before || after) FROM events)
              || (SELECT group_concat(reply) FROM requests)",
         [],
     );
-    assert!(!written.contains(&hex));
-    assert!(!written.contains(&format!("{},{},{}", hash[0], hash[1], hash[2])));
+    let written = written.to_lowercase();
+    for key in [&first, &second] {
+        let hash = Sha256::digest(key.as_bytes()).to_vec();
+        let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+        let list = serde_json::to_string(&hash).unwrap();
+        assert!(!written.contains(&hex));
+        assert!(!written.contains(list.trim_matches(['[', ']'])));
+    }
 }
 
 #[test]
@@ -416,6 +421,7 @@ fn a_name_on_shift_elsewhere_is_refused() {
     assert!(message.contains(place), "{message}");
     assert!(message.contains("5 minutes ago"), "{message}");
     assert!(message.contains("take over"), "{message}");
+    assert!(message.contains("another name"), "{message}");
     assert_eq!(detail["folder"], place);
     assert_eq!(detail["worktree"], Value::Null);
     assert_eq!(detail["last_heard"], Clock::now(&*b.clock) - 5 * MINUTE);
@@ -552,7 +558,7 @@ fn a_quiet_session_elsewhere_is_ended() {
         let first = sign_on(&b, id, first).unwrap();
         if watched {
             b.store
-                .write(&owner_ctx(), "seed_watched", |tx| {
+                .write(&owner_ctx(), "seed_watched", &(), |tx| {
                     tx.conn.execute("UPDATE sessions SET watched = 1", [])?;
                     tx.event("session.watch", None, Value::Null, Value::Null)
                 })
@@ -567,7 +573,7 @@ fn a_quiet_session_elsewhere_is_ended() {
         assert!(live(&b, &second));
         assert_eq!(
             &kinds(&b)[kinds(&b).len() - 2..],
-            ["session.end", "session.start"]
+            ["session.lapse", "session.start"]
         );
     }
 }
@@ -605,7 +611,7 @@ fn a_path_that_is_not_text_is_refused() {
 }
 
 #[test]
-fn a_path_that_does_not_exist_is_used_as_given() {
+fn a_folder_that_does_not_exist_yet_can_be_signed_on_to() {
     let b = Bench::new();
     let (id, _) = add(&b, "agent-a");
     let gone = b.dir.path().join("not-there");
@@ -705,4 +711,178 @@ fn the_bench_adds_an_agent_on_shift() {
     assert_eq!(first.session.as_deref(), Some(a.session.as_str()));
     assert!(first.request_id.is_some());
     assert_ne!(first.request_id, second.request_id);
+}
+
+#[test]
+fn a_request_id_reused_for_another_agent_is_refused() {
+    let b = Bench::new();
+    let request = owner_ctx();
+    let (id, key) = b.store.add_crew(&request, new_crew("agent-a")).unwrap();
+    let events = count(&b, "events");
+    let again = b.store.add_crew(&request, new_crew("agent-b"));
+    assert!(matches!(again, Err(CoreError::Invalid(m)) if m.contains("different request")));
+    assert_eq!(b.store.crew_for_key(&key).unwrap(), Some(id));
+    assert_eq!(count(&b, "crew"), 1);
+    assert_eq!(count(&b, "crew_keys"), 1);
+    assert_eq!(count(&b, "events"), events);
+}
+
+#[test]
+fn a_request_id_reused_for_another_folder_or_name_is_refused() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let (here, there) = (folder(&b, "here"), folder(&b, "there"));
+    let request = crew_ctx(id);
+    let session = b.store.sign_on(&request, on(&here)).unwrap();
+    assert_eq!(b.store.sign_on(&request, on(&here)).unwrap(), session);
+    let other = b.store.sign_on(&request, on(&there));
+    assert!(matches!(other, Err(CoreError::Invalid(m)) if m.contains("different request")));
+
+    let rename = owner_ctx();
+    b.store.rename_crew(&rename, id, "agent-b").unwrap();
+    b.store.rename_crew(&rename, id, "agent-b").unwrap();
+    let other = b.store.rename_crew(&rename, id, "agent-a");
+    assert!(matches!(other, Err(CoreError::Invalid(m)) if m.contains("different request")));
+}
+
+fn refused_path(result: Result<String, CoreError>) -> String {
+    match result {
+        Err(CoreError::Invalid(message)) => message,
+        other => panic!("expected the path to be refused, not {other:?}"),
+    }
+}
+
+#[test]
+fn a_path_must_be_the_whole_path() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    // One that exists from where the test runs, and one that doesn't.
+    for relative in ["src", "not-there"] {
+        let relative = Path::new(relative);
+        let message = refused_path(sign_on(&b, id, on(relative)));
+        assert!(message.contains(relative.to_str().unwrap()), "{message}");
+        let tree = SignOn {
+            worktree: Some(relative.into()),
+            ..on(&folder(&b, "here"))
+        };
+        refused_path(sign_on(&b, id, tree));
+        refused_path(b.store.session_for(id, relative).map(|_| String::new()));
+    }
+    assert_eq!(count(&b, "sessions"), 0);
+}
+
+#[test]
+fn a_folder_that_comes_and_goes_behind_a_link_is_one_place() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let real = folder(&b, "real");
+    let link = b.dir.path().join("link");
+    symlink(&real, &link).unwrap();
+    let through = link.join("deeper").join("work");
+    let direct = real.join("deeper").join("work");
+    let first = sign_on(&b, id, on(&through)).unwrap();
+    let same = |when: &str| {
+        for path in [&through, &direct] {
+            assert_eq!(
+                b.store.session_for(id, path).unwrap(),
+                Some(first.clone()),
+                "{when}: {path:?}"
+            );
+            assert_eq!(sign_on(&b, id, on(path)).unwrap(), first, "{when}");
+        }
+    };
+    same("missing");
+    fs::create_dir_all(&direct).unwrap();
+    same("created");
+    fs::remove_dir(&direct).unwrap();
+    fs::remove_dir(real.join("deeper")).unwrap();
+    same("removed");
+}
+
+#[test]
+fn two_dots_after_a_missing_folder_are_refused() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    folder(&b, "there");
+    let path = b.dir.path().join("missing/../there");
+    let message = refused_path(sign_on(&b, id, on(&path)));
+    assert!(message.contains(".."), "{message}");
+    assert_eq!(count(&b, "sessions"), 0);
+}
+
+#[test]
+fn a_folder_that_cannot_be_looked_at_is_named() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let child = folder(&b, "locked/child");
+    let link = b.dir.path().join("link");
+    symlink(&child, &link).unwrap();
+    let first = sign_on(&b, id, on(&link)).unwrap();
+
+    let locked = b.dir.path().join("locked");
+    let mode = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o000);
+    let signed = sign_on(&b, id, on(&link));
+    let found = b.store.session_for(id, &link);
+    mode(0o700);
+
+    let message = refused_path(signed);
+    assert!(message.contains(link.to_str().unwrap()), "{message}");
+    refused_path(found.map(|_| String::new()));
+    assert!(live(&b, &first));
+}
+
+#[test]
+fn a_session_that_continues_takes_the_new_folder() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let (tree, sub) = (folder(&b, "tree"), folder(&b, "tree/sub"));
+    let in_tree = |start: &Path| SignOn {
+        worktree: Some(tree.clone()),
+        ..on(start)
+    };
+    let stored = || -> String { one(&b, "SELECT folder FROM sessions", []) };
+    let canonical = |path: &Path| fs::canonicalize(path).unwrap().to_str().unwrap().to_owned();
+
+    let first = sign_on(&b, id, on(&tree)).unwrap();
+    // Now it says which worktree it is in. The place must not move with the folder.
+    assert_eq!(sign_on(&b, id, in_tree(&sub)).unwrap(), first);
+    assert_eq!(stored(), canonical(&sub));
+    assert_eq!(b.store.session_for(id, &tree).unwrap(), Some(first.clone()));
+    assert_eq!(sign_on(&b, id, in_tree(&tree)).unwrap(), first);
+    assert_eq!(stored(), canonical(&tree));
+}
+
+#[test]
+fn capitals_that_only_exist_decomposed_are_one_name() {
+    let b = Bench::new();
+    for (small, capital) in [("\u{1f0}", "J\u{30c}"), ("\u{1e96}", "H\u{331}")] {
+        add(&b, small);
+        let again = b.store.add_crew(&owner_ctx(), new_crew(capital));
+        assert!(
+            matches!(&again, Err(CoreError::Invalid(m)) if m.contains("Capital letters")),
+            "{capital}: {again:?}"
+        );
+    }
+}
+
+#[test]
+fn a_taken_name_says_who_has_it() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "Zo\u{eb}");
+    let refusal = |name: &str| match b.store.add_crew(&owner_ctx(), new_crew(name)) {
+        Err(CoreError::Invalid(message)) => message,
+        other => panic!("expected {name} to be taken, not {other:?}"),
+    };
+    // The same name, however its accent was typed, isn't a matter of capitals.
+    for same in ["Zo\u{eb}", "Zoe\u{308}"] {
+        let message = refusal(same);
+        assert!(message.contains("already used"), "{message}");
+        assert!(message.contains("by \"Zo\u{eb}\""), "{message}");
+        assert!(!message.contains("Capital"), "{message}");
+        assert!(!message.contains("trash"), "{message}");
+    }
+    assert!(refusal("ZO\u{cb}").contains("Capital letters"));
+    trash(&b, id);
+    assert!(refusal("Zo\u{eb}").contains("trash"));
 }
