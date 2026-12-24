@@ -1,0 +1,379 @@
+//! The shapes that are read back, and the code that fills them.
+
+use std::collections::BTreeMap;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
+
+use crate::crew::name_key;
+use crate::issues::{find_issue, proof_level};
+use crate::teams::team_id;
+use crate::{Actor, CoreError, Ctx, Ms, Store};
+
+const BRANCH_LIMIT: usize = 60;
+
+/// Everything about one issue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssueView {
+    /// Such as `ABC-12`.
+    pub id: String,
+    /// The team's prefix.
+    pub team: String,
+    pub title: String,
+    pub description: String,
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub area: Option<String>,
+    pub status: String,
+    pub status_kind: String,
+    /// Why it is stuck.
+    pub stuck: Option<String>,
+    pub stuck_at: Option<Ms>,
+    pub priority: u8,
+    pub estimate: Option<f64>,
+    pub due_on: Option<String>,
+    pub project: Option<i64>,
+    /// The parent issue's ID.
+    pub parent: Option<String>,
+    pub labels: Vec<String>,
+    pub claim: Option<ClaimView>,
+    pub owners: Vec<String>,
+    /// The open issues that block this one.
+    pub blocked_by: Vec<String>,
+    pub done_means: Vec<DoneMeans>,
+    pub touches: Vec<String>,
+    /// The level that applies: `checks`, `agent` or `owner`.
+    pub proof_level: String,
+    pub outside: bool,
+    pub comments: Vec<CommentView>,
+    pub handoff: Option<Handoff>,
+    pub branch_name: String,
+    pub created_by: String,
+    pub created_at: Ms,
+    pub updated_at: Ms,
+    pub finished_at: Option<Ms>,
+}
+
+/// Who has an issue at the moment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimView {
+    pub crew: String,
+    pub kind: String,
+    pub since: Ms,
+    pub last_heard: Ms,
+    pub running_quiet: bool,
+}
+
+/// Another issue that touches some of the same files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Overlap {
+    pub issue: String,
+    pub files: Vec<String>,
+}
+
+/// What the last one on an issue left for the next.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Handoff {
+    pub tried: String,
+    pub works: String,
+    pub next: String,
+    pub branch: Option<String>,
+    pub automatic: bool,
+    pub at: Ms,
+}
+
+/// One line of what "done" means for an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DoneMeans {
+    pub text: String,
+    pub met_at: Option<Ms>,
+    pub proof: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentView {
+    pub author: String,
+    pub kind: String,
+    pub body: String,
+    /// Written by someone other than the owner or the crew.
+    pub outside: bool,
+    pub at: Ms,
+}
+
+/// Which open issues to list.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ListFilter {
+    /// A team's prefix.
+    pub team: Option<String>,
+    pub area: Option<String>,
+    /// Only those the caller has claimed or owns.
+    pub mine: bool,
+    pub unclaimed: bool,
+    /// 0 means no limit.
+    pub limit: usize,
+}
+
+impl Store {
+    pub fn view_issue(&self, id: &str) -> Result<IssueView, CoreError> {
+        self.read(|conn| issue_view(conn, find_issue(conn, id)?.id))
+    }
+
+    /// The open issues: urgent first, then by priority, then oldest.
+    pub fn list_issues(&self, ctx: &Ctx, f: ListFilter) -> Result<Vec<IssueView>, CoreError> {
+        let crew = match ctx.actor {
+            Actor::Crew(id) => Some(id),
+            _ => None,
+        };
+        let is_owner = ctx.actor == Actor::Owner;
+        self.read(|conn| {
+            let team = f.team.as_deref().map(|p| team_id(conn, p)).transpose()?;
+            let mut statement = conn.prepare(
+                "SELECT i.id, i.area FROM issues i
+                 JOIN teams t ON t.id = i.team_id
+                 JOIN statuses s ON s.id = i.status_id
+                 WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL
+                   AND s.kind NOT IN ('done', 'canceled', 'duplicate')
+                   AND (?1 IS NULL OR i.team_id = ?1)
+                   AND (NOT ?2 OR NOT EXISTS(SELECT 1 FROM claims c
+                        WHERE c.issue_id = i.id AND c.ended_at IS NULL))
+                   AND (NOT ?3
+                        OR EXISTS(SELECT 1 FROM claims c WHERE c.issue_id = i.id
+                                  AND c.ended_at IS NULL AND c.crew_id = ?4)
+                        OR EXISTS(SELECT 1 FROM issue_owners o WHERE o.issue_id = i.id
+                                  AND (o.crew_id = ?4 OR (?5 AND o.crew_id IS NULL))))
+                 ORDER BY CASE i.priority WHEN 0 THEN 5 ELSE i.priority END,
+                          i.created_at, i.id",
+            )?;
+            let open: Vec<(i64, Option<String>)> = statement
+                .query_map(params![team, f.unclaimed, f.mine, crew, is_owner], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?
+                .collect::<Result<_, _>>()?;
+            let area = f.area.as_deref().map(|area| name_key(area.trim()));
+            let limit = if f.limit == 0 { usize::MAX } else { f.limit };
+            open.iter()
+                .filter(|(_, at)| area.is_none() || at.as_deref().map(name_key) == area)
+                .take(limit)
+                .map(|(issue, _)| issue_view(conn, *issue))
+                .collect()
+        })
+    }
+
+    /// How many open issues each area has, by name.
+    pub fn areas(&self, team: Option<&str>) -> Result<Vec<(String, u32)>, CoreError> {
+        self.read(|conn| {
+            let team = team.map(|p| team_id(conn, p)).transpose()?;
+            let mut statement = conn.prepare(
+                "SELECT i.area FROM issues i
+                 JOIN teams t ON t.id = i.team_id
+                 JOIN statuses s ON s.id = i.status_id
+                 WHERE i.area IS NOT NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+                   AND s.kind NOT IN ('done', 'canceled', 'duplicate')
+                   AND (?1 IS NULL OR i.team_id = ?1)
+                 ORDER BY i.created_at, i.id",
+            )?;
+            // Names that differ only in capitals are one area, written the way
+            // it was first.
+            let mut areas = BTreeMap::new();
+            for area in statement.query_map([team], |r| r.get::<_, String>(0))? {
+                let area = area?;
+                let key = name_key(&area);
+                areas.entry(key).or_insert((area, 0)).1 += 1;
+            }
+            Ok(areas.into_values().collect())
+        })
+    }
+}
+
+fn issue_view(conn: &Connection, issue: i64) -> Result<IssueView, CoreError> {
+    let (mut view, touches, created_by) = conn.query_row(
+        "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
+             i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
+             pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
+             i.updated_at, i.finished_at
+         FROM issues i
+         JOIN teams t ON t.id = i.team_id
+         JOIN statuses s ON s.id = i.status_id
+         LEFT JOIN issues p ON p.id = i.parent_id
+         LEFT JOIN teams pt ON pt.id = p.team_id
+         WHERE i.id = ?1",
+        [issue],
+        |r| {
+            let team: String = r.get(0)?;
+            let number: i64 = r.get(1)?;
+            let view = IssueView {
+                id: format!("{team}-{number}"),
+                team,
+                title: r.get(2)?,
+                description: r.get(3)?,
+                kind: r.get(4)?,
+                area: r.get(5)?,
+                status: r.get(6)?,
+                status_kind: r.get(7)?,
+                stuck: r.get(8)?,
+                stuck_at: r.get(9)?,
+                priority: r.get(10)?,
+                estimate: r.get(11)?,
+                due_on: r.get(12)?,
+                project: r.get(13)?,
+                parent: r.get(14)?,
+                outside: r.get(16)?,
+                created_at: r.get(18)?,
+                updated_at: r.get(19)?,
+                finished_at: r.get(20)?,
+                labels: Vec::new(),
+                claim: None,
+                owners: Vec::new(),
+                blocked_by: Vec::new(),
+                done_means: Vec::new(),
+                touches: Vec::new(),
+                proof_level: String::new(),
+                comments: Vec::new(),
+                handoff: None,
+                branch_name: String::new(),
+                created_by: String::new(),
+            };
+            Ok((view, r.get::<_, String>(15)?, r.get::<_, String>(17)?))
+        },
+    )?;
+    view.touches = serde_json::from_str(&touches)?;
+    view.created_by = shown(conn, created_by)?;
+    view.proof_level = proof_level(conn, issue)?;
+    view.branch_name = branch_name(&view.id, &view.title);
+    view.labels = labels(conn, issue)?;
+    view.owners = owners(conn, issue)?;
+    view.blocked_by = blockers(conn, issue)?;
+    view.done_means = done_means(conn, issue)?;
+    view.comments = comments(conn, issue)?;
+    Ok(view)
+}
+
+/// An author as a person reads it: the crew member's name of today.
+fn shown(conn: &Connection, author: String) -> Result<String, CoreError> {
+    let Some(id) = author.strip_prefix("crew:") else {
+        return Ok(author);
+    };
+    let name = conn
+        .query_row("SELECT name FROM crew WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?;
+    Ok(name.unwrap_or(author))
+}
+
+fn labels(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT CASE WHEN l.grp IS NULL THEN l.name ELSE l.grp || ' › ' || l.name END
+         FROM issue_labels il JOIN labels l ON l.id = il.label_id
+         WHERE il.issue_id = ?1 AND l.trashed_at IS NULL",
+    )?;
+    let mut labels: Vec<String> = statement
+        .query_map([issue], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    labels.sort_by_cached_key(|label| name_key(label));
+    Ok(labels)
+}
+
+/// The owner first, then crew by name.
+fn owners(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT COALESCE(c.name, 'owner') FROM issue_owners o
+         LEFT JOIN crew c ON c.id = o.crew_id
+         WHERE o.issue_id = ?1
+         ORDER BY o.crew_id IS NOT NULL, c.name_key",
+    )?;
+    let owners = statement
+        .query_map([issue], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(owners)
+}
+
+fn blockers(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT t.prefix || '-' || i.number FROM relations r
+         JOIN issues i ON i.id = r.from_id
+         JOIN teams t ON t.id = i.team_id
+         JOIN statuses s ON s.id = i.status_id
+         WHERE r.to_id = ?1 AND r.kind = 'blocks'
+           AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+           AND s.kind NOT IN ('done', 'canceled', 'duplicate')
+         ORDER BY t.prefix, i.number",
+    )?;
+    let blockers = statement
+        .query_map([issue], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(blockers)
+}
+
+fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT text, met_at, proof FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
+    )?;
+    let lines = statement
+        .query_map([issue], |r| {
+            Ok(DoneMeans {
+                text: r.get(0)?,
+                met_at: r.get(1)?,
+                proof: r.get(2)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(lines)
+}
+
+fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT author, kind, body, outside, at FROM comments
+         WHERE issue_id = ?1 AND trashed_at IS NULL ORDER BY at, id",
+    )?;
+    let mut comments: Vec<CommentView> = statement
+        .query_map([issue], |r| {
+            Ok(CommentView {
+                author: r.get(0)?,
+                kind: r.get(1)?,
+                body: r.get(2)?,
+                outside: r.get(3)?,
+                at: r.get(4)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    for comment in &mut comments {
+        comment.author = shown(conn, std::mem::take(&mut comment.author))?;
+    }
+    Ok(comments)
+}
+
+/// The ID and title as a branch name: lowercase words without accents, joined
+/// by `-`, cut between words to 60 characters.
+fn branch_name(id: &str, title: &str) -> String {
+    let words = |text: &str| -> Vec<String> {
+        let plain: String = text
+            .to_lowercase()
+            .nfd()
+            .filter(|c| !is_combining_mark(*c) && !matches!(c, '\'' | '’' | '‘'))
+            // Puts back together what was taken apart without having accents.
+            .nfc()
+            .collect();
+        plain
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(Into::into)
+            .collect()
+    };
+    let mut name = words(id).join("-");
+    for (position, word) in words(title).iter().enumerate() {
+        let room = BRANCH_LIMIT.saturating_sub(name.chars().count() + 1);
+        if word.chars().count() <= room {
+            name.push('-');
+            name.push_str(word);
+            continue;
+        }
+        // A first word too long to fit is cut, or the title would be lost.
+        if position == 0 && room > 0 {
+            name.push('-');
+            name.extend(word.chars().take(room));
+        }
+        break;
+    }
+    name
+}

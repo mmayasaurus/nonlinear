@@ -225,7 +225,7 @@ fn accents_typed_two_ways_are_one_name() {
 
 #[test]
 fn teams_are_looked_up_by_prefix() {
-    let b = Bench::new();
+    let b = Bench::empty();
     add_team(&b);
     let mut wrong = new_crew("agent-a");
     wrong.teams = vec!["TST".into(), "NOPE".into()];
@@ -438,7 +438,7 @@ fn a_name_on_shift_elsewhere_is_refused() {
 
 #[test]
 fn taking_over_ends_the_first_session() {
-    let b = Bench::new();
+    let b = Bench::empty();
     let (id, _) = add(&b, "agent-a");
     let first = sign_on(&b, id, on(&folder(&b, "here"))).unwrap();
     let take = SignOn {
@@ -463,7 +463,7 @@ fn taking_over_ends_the_first_session() {
 
 #[test]
 fn signing_on_again_in_the_same_folder_continues() {
-    let b = Bench::new();
+    let b = Bench::empty();
     let (id, _) = add(&b, "agent-a");
     let here = folder(&b, "here");
     let first = sign_on(&b, id, on(&here)).unwrap();
@@ -674,7 +674,7 @@ fn an_agent_signs_off_its_own_session_only() {
 
 #[test]
 fn renaming_keeps_history() {
-    let b = Bench::new();
+    let b = Bench::empty();
     let (id, key) = add(&b, "agent-a");
     sign_on(&b, id, on(&folder(&b, "here"))).unwrap();
     b.store.rename_crew(&owner_ctx(), id, "agent-b").unwrap();
@@ -905,4 +905,17 @@ fn a_taken_name_says_who_has_it() {
     assert!(refusal("AG\u{cb}NT-A").contains("Capital letters"));
     trash(&b, id);
     assert!(refusal("Ag\u{eb}nt-a").contains("trash"));
+}
+
+#[test]
+fn nobody_can_take_the_name_of_the_owner_or_the_system() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    for name in ["owner", " OwNeR ", "system", "SYSTEM"] {
+        let added = b.store.add_crew(&owner_ctx(), new_crew(name)).unwrap_err();
+        assert!(matches!(added, CoreError::Invalid(_)), "{added:?}");
+        let renamed = b.store.rename_crew(&owner_ctx(), id, name).unwrap_err();
+        assert!(matches!(renamed, CoreError::Invalid(_)), "{renamed:?}");
+    }
+    assert_eq!(count(&b, "crew"), 1);
 }

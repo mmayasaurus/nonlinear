@@ -1,0 +1,499 @@
+//! Issues, their labels, comments and relations.
+
+use std::collections::{HashMap, VecDeque};
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::crew::name_key;
+use crate::teams::{move_to, starting_status, team_id};
+use crate::{Actor, CoreError, Ctx, Store, Tx};
+
+const TITLE_LIMIT: usize = 500;
+
+/// The label that means the owner checks the work in person.
+const OWNER_CHECKS: &str = "i want to see it";
+
+const RELATIONS: [&str; 3] = ["blocks", "related", "duplicate"];
+
+/// An issue to create.
+#[derive(Debug, Clone, Serialize)]
+pub struct NewIssue {
+    /// The team's prefix.
+    pub team: String,
+    pub title: String,
+    pub description: String,
+    pub kind: Option<String>,
+    pub area: Option<String>,
+    /// 1 is urgent, then 2, 3 and 4. 0 is none.
+    pub priority: u8,
+    pub project: Option<i64>,
+    /// The parent issue's ID.
+    pub parent: Option<String>,
+    /// Each written as `Name` or `Group › Name`.
+    pub labels: Vec<String>,
+    pub done_means: Vec<String>,
+    pub touches: Vec<String>,
+    /// The text came from outside the owner and the crew.
+    pub outside: bool,
+}
+
+/// An issue that was looked up by its ID.
+pub(crate) struct Found {
+    pub id: i64,
+    pub team: i64,
+    /// The ID as it is shown, such as `ABC-12`.
+    pub name: String,
+}
+
+/// A label as someone wrote it.
+struct Label<'a> {
+    group: Option<&'a str>,
+    name: &'a str,
+}
+
+impl Store {
+    /// Creates an issue and gives back its ID. `anyway` is for creating one
+    /// that looks like a duplicate; nothing checks for that yet.
+    pub fn create_issue(
+        &self,
+        ctx: &Ctx,
+        new: NewIssue,
+        anyway: bool,
+    ) -> Result<String, CoreError> {
+        self.write(ctx, "create_issue", &(&new, anyway), |tx| {
+            insert_issue(tx, &new)
+        })
+    }
+
+    /// Adds a comment, kept exactly as written, and gives back its id.
+    pub fn comment(&self, ctx: &Ctx, id: &str, body: &str) -> Result<i64, CoreError> {
+        self.write(ctx, "comment", &(id, body), |tx| {
+            let issue = find_issue(tx.conn, id)?;
+            if body.trim().is_empty() {
+                return Err(CoreError::Invalid("A comment can't be empty.".into()));
+            }
+            // `outside` is about who wrote this text, not what it is on.
+            tx.conn.execute(
+                "INSERT INTO comments(issue_id, author, body, at) VALUES(?1, ?2, ?3, ?4)",
+                params![issue.id, tx.ctx.actor.author()?, body, tx.now],
+            )?;
+            let comment = tx.conn.last_insert_rowid();
+            touch(tx, issue.id)?;
+            tx.event(
+                "comment.add",
+                Some(issue.id),
+                Value::Null,
+                json!({ "comment": comment }),
+            )?;
+            Ok(comment)
+        })
+    }
+
+    /// Puts a label on an issue, making the label if its team has none like it.
+    pub fn add_label(&self, ctx: &Ctx, id: &str, label: &str) -> Result<(), CoreError> {
+        self.write(ctx, "add_label", &(id, label), |tx| {
+            let issue = find_issue(tx.conn, id)?;
+            if put_label(tx, &issue, &parse_label(label)?)? {
+                touch(tx, issue.id)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Records that `from` blocks, is related to, or is a duplicate of `to`.
+    pub fn relate(&self, ctx: &Ctx, from: &str, kind: &str, to: &str) -> Result<(), CoreError> {
+        self.write(ctx, "relate", &(from, kind, to), |tx| {
+            insert_relation(tx, from, kind, to)
+        })
+    }
+
+    /// Moves an issue to its team's first status of this kind.
+    pub fn set_status(&self, ctx: &Ctx, id: &str, kind: &str) -> Result<(), CoreError> {
+        // Checked here because a repeated request never reaches the change.
+        if !matches!(ctx.actor, Actor::Owner | Actor::System) {
+            return Err(CoreError::Forbidden(
+                "Only the owner can set an issue's status.".into(),
+            ));
+        }
+        self.write(ctx, "set_status", &(id, kind), |tx| {
+            move_to(tx, find_issue(tx.conn, id)?.id, kind)
+        })
+    }
+}
+
+/// Looks an issue up by its ID, in any capitals. One in the trash isn't given.
+pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError> {
+    let (prefix, number) = id
+        .trim()
+        .rsplit_once('-')
+        .filter(|(prefix, number)| {
+            prefix.starts_with(|c: char| c.is_ascii_alphabetic())
+                && prefix.chars().all(|c| c.is_ascii_alphanumeric())
+                && !number.is_empty()
+                && number.chars().all(|c| c.is_ascii_digit())
+        })
+        .ok_or_else(|| {
+            CoreError::Invalid(format!(
+                "\"{id}\" isn't an issue ID. An ID is the team's letters, a dash and a number, \
+                 like ABC-12."
+            ))
+        })?;
+    let prefix = prefix.to_ascii_uppercase();
+    let unknown = |shown: &str| CoreError::NotFound(format!("There is no issue {prefix}-{shown}."));
+    // A number too big to hold is one that no issue has.
+    let number: i64 = number.parse().map_err(|_| unknown(number))?;
+    let (issue, team, trashed): (i64, i64, bool) = conn
+        .query_row(
+            "SELECT issues.id, teams.id,
+                 issues.trashed_at IS NOT NULL OR teams.trashed_at IS NOT NULL
+             FROM issues JOIN teams ON teams.id = issues.team_id
+             WHERE teams.prefix = ?1 AND issues.number = ?2",
+            params![prefix, number],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?
+        .ok_or_else(|| unknown(&number.to_string()))?;
+    let name = format!("{prefix}-{number}");
+    if trashed {
+        return Err(CoreError::NotFound(format!("{name} is in the trash.")));
+    }
+    Ok(Found {
+        id: issue,
+        team,
+        name,
+    })
+}
+
+/// The level of proof that applies to an issue: its own if it has one,
+/// otherwise what its team's rules say for its type today.
+pub(crate) fn proof_level(conn: &Connection, issue: i64) -> Result<String, CoreError> {
+    let (own, rules, kind): (Option<String>, String, Option<String>) = conn.query_row(
+        "SELECT issues.proof_level, teams.proof_rules, issues.type
+         FROM issues JOIN teams ON teams.id = issues.team_id
+         WHERE issues.id = ?1",
+        [issue],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    if let Some(level) = own {
+        return Ok(level);
+    }
+    let rules: Value = serde_json::from_str(&rules)?;
+    let level = kind
+        .and_then(|kind| rules.get(kind))
+        .or_else(|| rules.get("*"))
+        .and_then(Value::as_str);
+    // Rules that say nothing for this type get what a new team says.
+    Ok(level.unwrap_or("agent").into())
+}
+
+fn breaks_line(c: char) -> bool {
+    matches!(
+        c,
+        '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
+}
+
+/// Trimmed, and nothing at all if that leaves it empty.
+fn optional(text: Option<&str>) -> Option<&str> {
+    text.map(str::trim).filter(|text| !text.is_empty())
+}
+
+/// Each line trimmed, in the order given.
+fn lines<'a>(given: &'a [String], empty: &str) -> Result<Vec<&'a str>, CoreError> {
+    given
+        .iter()
+        .map(|line| optional(Some(line)).ok_or_else(|| CoreError::Invalid(empty.into())))
+        .collect()
+}
+
+fn insert_issue(tx: &Tx, new: &NewIssue) -> Result<String, CoreError> {
+    let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
+    let team = team_id(tx.conn, &new.team)?;
+    let title = new.title.trim();
+    if title.is_empty() {
+        return refuse("A title can't be empty.");
+    }
+    if title.chars().count() > TITLE_LIMIT {
+        return refuse("A title can be 500 characters at most.");
+    }
+    if title.chars().any(breaks_line) {
+        return refuse("A title has to be a single line.");
+    }
+    if new.priority > 4 {
+        return refuse("A priority is 0 to 4: 1 is urgent, 4 is low and 0 is none.");
+    }
+    let done_means = lines(&new.done_means, "A \"done means\" line can't be empty.")?;
+    let touches = lines(&new.touches, "A file that is touched can't be empty.")?;
+    let labels = new
+        .labels
+        .iter()
+        .map(|label| parse_label(label))
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(project) = new.project {
+        let there: bool = tx.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects
+                 WHERE id = ?1 AND team_id = ?2 AND trashed_at IS NULL)",
+            [project, team],
+            |r| r.get(0),
+        )?;
+        if !there {
+            return Err(CoreError::NotFound(format!(
+                "There is no project {project} in that team."
+            )));
+        }
+    }
+    let parent = new
+        .parent
+        .as_deref()
+        .map(|parent| find_issue(tx.conn, parent))
+        .transpose()?;
+
+    let (number, prefix): (i64, String) = tx.conn.query_row(
+        "UPDATE teams SET next_number = next_number + 1 WHERE id = ?1
+         RETURNING next_number - 1, prefix",
+        [team],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    tx.conn.execute(
+        "INSERT INTO issues(team_id, number, title, description, type, area, status_id, priority,
+             project_id, parent_id, touches, outside, created_by, created_at, updated_at)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)",
+        params![
+            team,
+            number,
+            title,
+            new.description,
+            optional(new.kind.as_deref()).map(str::to_lowercase),
+            optional(new.area.as_deref()),
+            starting_status(tx.conn, team)?,
+            new.priority,
+            new.project,
+            parent.map(|parent| parent.id),
+            serde_json::to_string(&touches)?,
+            new.outside,
+            tx.ctx.actor.author()?,
+            tx.now
+        ],
+    )?;
+    let issue = Found {
+        id: tx.conn.last_insert_rowid(),
+        team,
+        name: format!("{prefix}-{number}"),
+    };
+    for (position, line) in (0_i64..).zip(done_means) {
+        tx.conn.execute(
+            "INSERT INTO done_means(issue_id, position, text) VALUES(?1, ?2, ?3)",
+            params![issue.id, position, line],
+        )?;
+    }
+    tx.event(
+        "issue.create",
+        Some(issue.id),
+        Value::Null,
+        json!({ "issue": issue.name, "title": title }),
+    )?;
+    for label in &labels {
+        put_label(tx, &issue, label)?;
+    }
+    Ok(issue.name)
+}
+
+/// Records that an issue changed.
+fn touch(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE issues SET updated_at = ?1 WHERE id = ?2",
+        params![tx.now, issue],
+    )?;
+    Ok(())
+}
+
+fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
+    let (group, name) = match written.split_once('›') {
+        Some((group, name)) => (Some(group.trim()), name.trim()),
+        None => (None, written.trim()),
+    };
+    if name.is_empty()
+        || group == Some("")
+        || name.contains('›')
+        || written.chars().any(breaks_line)
+    {
+        return Err(CoreError::Invalid(format!(
+            "\"{written}\" isn't a label. Write it on one line, as Name or as Group › Name."
+        )));
+    }
+    Ok(Label { group, name })
+}
+
+/// Puts a label on an issue. A group is pick-one, so this takes away the
+/// issue's other label from the same group. Says whether anything changed.
+fn put_label(tx: &Tx, issue: &Found, label: &Label) -> Result<bool, CoreError> {
+    let group = label.group.map(name_key);
+    let name = name_key(label.name);
+    // Compared here because SQLite only ignores capitals in plain English
+    // letters. The team's own labels come before those for every team.
+    let mut statement = tx.conn.prepare(
+        "SELECT id, grp, name FROM labels
+         WHERE (team_id = ?1 OR team_id IS NULL) AND trashed_at IS NULL
+         ORDER BY team_id IS NULL, id",
+    )?;
+    let known: Vec<(i64, Option<String>, String)> = statement
+        .query_map([issue.team], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    let same_group = |other: &Option<String>| other.as_deref().map(name_key) == group;
+
+    let found = known
+        .iter()
+        .find(|(_, grp, known)| same_group(grp) && name_key(known) == name);
+    let id = match found {
+        Some((id, _, _)) => *id,
+        None => {
+            // A group that exists keeps the way it was first written.
+            let grp = label.group.map(|written| {
+                known
+                    .iter()
+                    .find(|(_, grp, _)| same_group(grp))
+                    .and_then(|(_, grp, _)| grp.as_deref())
+                    .unwrap_or(written)
+            });
+            tx.conn.execute(
+                "INSERT INTO labels(team_id, grp, pick_one, name) VALUES(?1, ?2, ?3, ?4)",
+                params![issue.team, grp, grp.is_some(), label.name],
+            )?;
+            let id = tx.conn.last_insert_rowid();
+            tx.event(
+                "label.create",
+                None,
+                Value::Null,
+                json!({ "label": id, "team": issue.team, "group": grp, "name": label.name }),
+            )?;
+            id
+        }
+    };
+
+    let mut statement = tx.conn.prepare(
+        "SELECT labels.id, labels.grp FROM issue_labels
+         JOIN labels ON labels.id = issue_labels.label_id
+         WHERE issue_labels.issue_id = ?1",
+    )?;
+    let worn: Vec<(i64, Option<String>)> = statement
+        .query_map([issue.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    if worn.iter().any(|(worn, _)| *worn == id) {
+        return Ok(false);
+    }
+    let replaced: Vec<i64> = worn
+        .iter()
+        .filter(|(_, grp)| group.is_some() && same_group(grp))
+        .map(|(worn, _)| *worn)
+        .collect();
+    for old in &replaced {
+        tx.conn.execute(
+            "DELETE FROM issue_labels WHERE issue_id = ?1 AND label_id = ?2",
+            [issue.id, *old],
+        )?;
+    }
+    tx.conn.execute(
+        "INSERT INTO issue_labels(issue_id, label_id) VALUES(?1, ?2)",
+        [issue.id, id],
+    )?;
+    if group.is_none() && name == OWNER_CHECKS {
+        tx.conn.execute(
+            "UPDATE issues SET proof_level = 'owner' WHERE id = ?1",
+            [issue.id],
+        )?;
+    }
+    tx.event(
+        "issue.label",
+        Some(issue.id),
+        json!({ "labels": replaced }),
+        json!({ "labels": [id] }),
+    )?;
+    Ok(true)
+}
+
+fn insert_relation(tx: &Tx, from: &str, kind: &str, to: &str) -> Result<(), CoreError> {
+    if !RELATIONS.contains(&kind) {
+        return Err(CoreError::Invalid(format!(
+            "There is no relation called \"{kind}\". Choose one of: {}.",
+            RELATIONS.join(", ")
+        )));
+    }
+    let from = find_issue(tx.conn, from)?;
+    let to = find_issue(tx.conn, to)?;
+    if from.id == to.id {
+        return Err(CoreError::Invalid(format!(
+            "{} can't be related to itself.",
+            from.name
+        )));
+    }
+    let recorded: bool = tx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM relations WHERE kind = ?3
+             AND ((from_id = ?1 AND to_id = ?2)
+                  OR (?3 = 'related' AND from_id = ?2 AND to_id = ?1)))",
+        params![from.id, to.id, kind],
+        |r| r.get(0),
+    )?;
+    if recorded {
+        return Ok(());
+    }
+    if kind == "blocks"
+        && let Some(chain) = blocking_chain(tx.conn, to.id, from.id)?
+    {
+        let mut message = format!("That would make a circle: {} blocks {}", from.name, to.name);
+        // The chain starts at `to`, which the message has named already.
+        for id in &chain[1..] {
+            let name: String = tx.conn.query_row(
+                "SELECT teams.prefix || '-' || issues.number
+                 FROM issues JOIN teams ON teams.id = issues.team_id
+                 WHERE issues.id = ?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            message.push_str(", which blocks ");
+            message.push_str(&name);
+        }
+        message.push('.');
+        return Err(CoreError::Invalid(message));
+    }
+    tx.conn.execute(
+        "INSERT INTO relations(from_id, to_id, kind) VALUES(?1, ?2, ?3)",
+        params![from.id, to.id, kind],
+    )?;
+    let after = json!({ "from": from.name, "kind": kind, "to": to.name });
+    for issue in [from.id, to.id] {
+        touch(tx, issue)?;
+        tx.event("issue.relate", Some(issue), Value::Null, after.clone())?;
+    }
+    Ok(())
+}
+
+/// The shortest way from `start` to `end` along "blocks", both included, if
+/// there is one. Finished and trashed issues count: either can come back.
+fn blocking_chain(conn: &Connection, start: i64, end: i64) -> Result<Option<Vec<i64>>, CoreError> {
+    let mut statement =
+        conn.prepare("SELECT to_id FROM relations WHERE from_id = ?1 AND kind = 'blocks'")?;
+    let mut came_from = HashMap::from([(start, None::<i64>)]);
+    let mut waiting = VecDeque::from([start]);
+    while let Some(issue) = waiting.pop_front() {
+        if issue == end {
+            let mut chain = vec![end];
+            let mut at = end;
+            while let Some(Some(before)) = came_from.get(&at) {
+                at = *before;
+                chain.push(at);
+            }
+            chain.reverse();
+            return Ok(Some(chain));
+        }
+        for next in statement.query_map([issue], |r| r.get::<_, i64>(0))? {
+            let next = next?;
+            came_from.entry(next).or_insert_with(|| {
+                waiting.push_back(next);
+                Some(issue)
+            });
+        }
+    }
+    Ok(None)
+}

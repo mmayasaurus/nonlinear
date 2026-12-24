@@ -5,13 +5,18 @@ mod crew;
 mod error;
 mod events;
 mod home;
+mod issues;
 mod store;
+mod teams;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod views;
 
 pub use clock::{Clock, GAP, Limits, Ms, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{NewCrew, SignOn};
 pub use error::{CoreError, StandDownCode};
 pub use events::{Actor, Ctx};
 pub use home::Home;
+pub use issues::NewIssue;
 pub use store::{Store, Tx};
+pub use views::{ClaimView, CommentView, DoneMeans, Handoff, IssueView, ListFilter, Overlap};

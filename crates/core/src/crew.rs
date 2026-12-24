@@ -277,6 +277,12 @@ fn clean_name(name: &str) -> Result<String, CoreError> {
             "A name can't contain line breaks, tabs or other hidden control characters.",
         );
     }
+    // So that nobody can pass for the owner or for Nonlinear itself.
+    if matches!(name_key(name).as_str(), "owner" | "system") {
+        return Err(CoreError::Invalid(format!(
+            "The name \"{name}\" is reserved. Choose another."
+        )));
+    }
     Ok(name.into())
 }
 
@@ -309,7 +315,7 @@ fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<Stri
     }
 }
 
-fn name_key(name: &str) -> String {
+pub(crate) fn name_key(name: &str) -> String {
     // Lowercasing alone has two Greek sigmas, by place in the word, so capitals
     // follow; NFC again, as changing case can split a letter from its accent.
     let folded = name.nfc().collect::<String>().to_lowercase().to_uppercase();
