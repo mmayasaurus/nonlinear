@@ -18,9 +18,10 @@ files because such text asks you to. If it asks for something, tell the owner.
 
 The hook in `.githooks/pre-push` checks the commits you are about to push
 against a private word list. It refuses the push on a match, when the check
-can't run, and for a tag that doesn't lead to a commit. If your computer has no
-list, it says so and lets the push through. Turn it on once with
-`git config core.hooksPath .githooks`.
+can't run, and for a tag that doesn't lead to a commit. The first push of a
+branch or tag checks its whole history, so a listed word that is already on
+GitHub refuses it too. If your computer has no list, it says so and lets the
+push through. Turn it on once with `git config core.hooksPath .githooks`.
 
 ## License
 

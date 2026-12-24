@@ -2,43 +2,47 @@
 # Checks the commits about to be pushed for words from the private word list.
 # Turn it on with: git config core.hooksPath .githooks
 #
-# Git passes the remote's name as $1 and its address as $2, and one line on
-# standard input for each branch or tag: local ref, local id, remote ref,
-# remote id. A new ref has an all-zero remote id. A deletion has an all-zero
-# local id.
+# Git writes one line to standard input for each branch or tag: local ref,
+# local id, remote ref, remote id. A new ref has an all-zero remote id. A
+# deletion has an all-zero local id.
+#
+# Everything the local id leads to is checked, except what the remote id on the
+# same line leads to. The hook never works out for itself what else the
+# destination has, because a wrong answer lets a commit up unchecked. So a new
+# branch or tag is checked with its whole history.
 set -euo pipefail
 
-address="$2"
+# A push sends the real objects, whatever `git replace` shows in their place.
+export GIT_NO_REPLACE_OBJECTS=1
+
 cd "$(git rev-parse --show-toplevel)"
 
-all_zero() { [[ "$1" =~ ^0+$ ]]; }
+refuse() {
+  echo "Push refused: $1" >&2
+  exit 1
+}
+is_id() { [[ "$1" =~ ^[0-9a-f]{40,64}$ ]]; }
+is_commit() { git cat-file -e "$1^{commit}" 2>/dev/null </dev/null; }
 
-# Leave out only commits the destination says it has right now. Tracking refs
-# are not used: they can name commits it no longer has. If it cannot be asked,
-# nothing is left out here, so more history is checked.
-present=""
-if listing="$(git ls-remote -- "$address" </dev/null 2>/dev/null)"; then
-  # Keep the ids that are commits here, or tags leading to one, as "^<id>".
-  present="$(printf '%s\n' "$listing" |
-    awk -F '\t' 'NF == 2 { print $1 "^{commit}" }' |
-    git --no-replace-objects cat-file --batch-check='%(objectname)' |
-    sed -n 's/^[0-9a-f][0-9a-f]*$/^&/p')"
-fi
+while IFS= read -r line || [ -n "$line" ]; do
+  # Take the ids from the right: the local ref is whatever was typed, which can
+  # hold spaces. The other fields cannot.
+  remote_id="${line##* }"
+  rest="${line% * *}"
+  local_id="${rest##* }"
+  if [[ "$line" != *" "*" "*" "* ]] || ! is_id "$local_id" || ! is_id "$remote_id"; then
+    refuse "could not read what Git is about to push."
+  fi
 
-while read -r _ local_id _ remote_id; do
-  if all_zero "$local_id"; then
+  if [[ "$local_id" =~ ^0+$ ]]; then
     continue # deleting uploads nothing
   fi
 
   # Only commits are checked, so anything else must not go up.
-  if ! git --no-replace-objects cat-file -e "$local_id^{commit}" 2>/dev/null </dev/null; then
-    echo "Push refused: a ref that does not lead to a commit cannot be checked." >&2
-    exit 1
-  fi
+  is_commit "$local_id" || refuse "a ref that does not lead to a commit cannot be checked."
 
-  range="$local_id $present"
-  # What Git says this ref points to now, if we have that commit.
-  if ! all_zero "$remote_id" && git cat-file -e "$remote_id^{commit}" 2>/dev/null </dev/null; then
+  range="$local_id"
+  if is_commit "$remote_id"; then # never true for a new ref
     range="$range ^$remote_id"
   fi
 
@@ -52,8 +56,7 @@ while read -r _ local_id _ remote_id; do
       ;;
     *)
       printf '%s\n' "$report" >&2
-      echo "Push refused: the private word check found a match or could not run." >&2
-      exit 1
+      refuse "the private word check found a match or could not run."
       ;;
   esac
 done

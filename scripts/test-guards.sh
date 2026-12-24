@@ -411,10 +411,12 @@ push origin marked
 expect "a tag with a listed word is refused" 1 "$(head_id):bad.txt"
 absent refs/tags/marked
 
-# Only what the remote lacks is checked: the word is already up there.
+# The word is already on the remote. An update checks only what is new there. A
+# new branch is checked with its whole history.
 new_push_repo
 put old.txt "zorblat"
 commit "Old"
+word_id="$(head_id)"
 push origin main
 hook_on
 put new.txt "clean"
@@ -426,8 +428,8 @@ git -C "$repo" checkout -q -b topic
 put topic.txt "clean"
 commit "Topic"
 push origin topic
-expect "a new branch does not rescan what the remote has" 0
-arrived refs/heads/topic
+expect "a listed word already on the remote refuses a new branch" 1 "$word_id:old.txt"
+absent refs/heads/topic
 
 # A forced push over a commit this repository has never seen.
 new_push_repo
@@ -495,7 +497,7 @@ expect "a linked worktree finds the default list" 1 "$(head_id):bad.txt"
 absent refs/heads/linked-bad
 repo="$main_repo"
 
-# --- only what the destination confirms it has is left out
+# --- only the history of the same ref on the destination is left out
 
 # The remote no longer has the branch, but a tracking ref still names it.
 new_push_repo
@@ -532,12 +534,55 @@ push origin topic
 expect "a re-pointed remote name hides nothing" 1 "$word_id:note.txt"
 received_nothing
 
-# The hook run by hand for a new branch, so that the address it asks can differ.
-ask_hook() { # ADDRESS
-  local line
-  line="refs/heads/topic $(git -C "$repo" rev-parse HEAD) refs/heads/topic $(printf '%040d' 0)"
+# Git rewrites the address it gives the hook. Asking that address would rewrite
+# it again and reach another repository, one that has the word already.
+new_push_repo
+other="$tmp/case$cases/other.git"
+git init -q --bare -b main "$other"
+put note.txt "zorblat"
+commit "Old"
+word_id="$(head_id)"
+push "$other" main
+git -C "$repo" config "url.$other.insteadOf" "$remote"
+git -C "$repo" config "url.$remote.pushInsteadOf" "$remote"
+hook_on
+put more.txt "clean"
+commit "More"
+push origin main
+expect "a rewritten address hides nothing" 1 "$word_id:note.txt"
+received_nothing
+
+# --- what Git writes for the hook to read
+
+# The first field is the source as it was typed. Here its second word is the
+# name of a clean branch.
+new_push_repo
+hook_on
+git -C "$repo" checkout -q -b side
+put note.txt "zorblat"
+commit "has main word"
+word_id="$(head_id)"
+git -C "$repo" checkout -q main
+push origin ':/has main word:refs/heads/x'
+expect "a source written with spaces is checked" 1 "$word_id:note.txt"
+received_nothing
+
+no_ids="Push refused: could not read what Git is about to push."
+
+new_push_repo
+hook_on
+git -C "$repo" checkout -q -b side
+put note.txt "zorblat"
+commit $'has\n\nmain word'
+git -C "$repo" checkout -q main
+push origin $':/has\n\nmain word:refs/heads/x'
+expect "a source written with line breaks is refused" 1 "$no_ids"
+received_nothing
+
+# The hook run by hand, for input that a push does not easily produce.
+ask_hook() { # INPUT
   status=0
-  out="$(cd "$repo" && printf '%s\n' "$line" | .githooks/pre-push origin "$1" 2>&1)" || status=$?
+  out="$(cd "$repo" && printf '%s' "$1" | .githooks/pre-push origin "$remote" 2>&1)" || status=$?
   local word
   for word in "${secrets[@]}"; do
     if printf '%s' "$out" | grep -qiF -- "$word"; then
@@ -550,11 +595,40 @@ new_push_repo
 put note.txt "zorblat"
 commit "Old"
 word_id="$(head_id)"
+fields="$(git -C "$repo" rev-parse HEAD) refs/heads/x $(printf '%040d' 0)"
+for first in "" " " $'a\tb' $'a \001' $'a \177' $'a \351 b'; do
+  ask_hook "$first $fields"$'\n'
+  expect "first field $(printf '%q' "$first") is checked" 1 "$word_id:note.txt"
+done
+ask_hook "refs/heads/x $fields"
+expect "a last line with no line break is checked" 1 "$word_id:note.txt"
+ask_hook $'\n'
+expect "an empty line is refused" 1 "$no_ids"
+for short in "${fields%% *}" "refs/heads/x ${fields%% *}" "$fields"; do
+  ask_hook "$short"$'\n'
+  expect "a line with a field missing is refused" 1 "$no_ids"
+done
+ask_hook "refs/heads/x HEAD refs/heads/x HEAD"$'\n'
+expect "a name where an id belongs is refused" 1 "$no_ids"
+
+# --- objects that Git shows differently here
+
+# `git replace` shows a clean commit in place of this one, but a push sends the
+# real one.
+new_push_repo
+hook_on
+put note.txt "zorblat"
+commit "Old"
+word_id="$(head_id)"
+git -C "$repo" replace HEAD HEAD~1
 push origin main
-ask_hook "$remote"
-expect "what the destination has is left out" 0
-ask_hook "$tmp/case$cases/nowhere.git"
-expect "a destination that cannot be asked means a full check" 1 "$word_id:note.txt"
+expect "a replaced commit hides nothing" 1 "$word_id:note.txt"
+received_nothing
+# A stand-in for the check that asks Git without any option of its own.
+put scripts/check-private.sh $'#!/usr/bin/env bash\ngit log -1 --format=%s\nexit 1'
+push origin main
+expect "every Git command under the hook sees the real commit" 1 "Old"
+received_nothing
 
 # --- refs that do not lead to a commit
 
@@ -577,6 +651,17 @@ git -C "$repo" tag tree-tag "$(git -C "$repo" write-tree)"
 push origin tree-tag
 expect "a tag on a folder is refused" 1 "$no_commit"
 absent refs/tags/tree-tag
+
+# Such a tag is already on the destination.
+new_push_repo
+git -C "$repo" tag blob-tag "$(echo clean | git -C "$repo" hash-object -w --stdin)"
+push origin blob-tag
+hook_on
+push origin main
+expect "a clean push beside a tag on a file's content says nothing" 0
+arrived refs/heads/main
+push -f origin main:refs/tags/blob-tag
+expect "moving that tag to a clean commit says nothing" 0
 
 new_push_repo
 hook_on
