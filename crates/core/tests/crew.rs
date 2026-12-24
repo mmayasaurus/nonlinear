@@ -209,7 +209,7 @@ fn names_differing_only_in_capitals_are_refused() {
     let stored: String = one(&b, "SELECT name FROM crew WHERE id = ?1", [other]);
     assert_eq!(stored, "Agent-B");
 
-    let missing = b.store.rename_crew(&owner_ctx(), 999, "agent-c");
+    let missing = b.store.rename_crew(&owner_ctx(), 999, "agent-b");
     assert!(matches!(missing, Err(CoreError::NotFound(_))));
 }
 
@@ -332,11 +332,10 @@ fn a_repeated_add_makes_one_crew_member_and_a_working_key() {
 
 #[test]
 fn two_copies_of_an_add_at_once_leave_one_working_key() {
-    let b = Bench::new();
-    for round in 0..20 {
-        let name = format!("agent-{round}");
+    for _ in 0..20 {
+        let b = Bench::new();
         let request = owner_ctx();
-        let run = || b.store.add_crew(&request, new_crew(&name)).unwrap();
+        let run = || b.store.add_crew(&request, new_crew("agent-a")).unwrap();
         let (one_reply, other) = std::thread::scope(|s| {
             let first = s.spawn(run);
             let second = s.spawn(run);
@@ -348,7 +347,7 @@ fn two_copies_of_an_add_at_once_leave_one_working_key() {
             .filter(|key| b.store.crew_for_key(key).unwrap() == Some(one_reply.0))
             .count();
         assert_eq!(works, 1);
-        assert_eq!(count(&b, "crew"), round + 1);
+        assert_eq!(count(&b, "crew"), 1);
     }
 }
 
