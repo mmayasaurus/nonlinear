@@ -159,7 +159,7 @@ fn only_the_owner_adds_or_renames_crew() {
 #[test]
 fn unusual_names_work() {
     let b = Bench::new();
-    for name in ["Ada Lovelace", "🐑", "Zoë", "-dash", "a/b"] {
+    for name in ["Agent A", "🐑", "Agënt-b", "-dash", "a/b"] {
         let (id, key) = add(&b, name);
         assert_eq!(b.store.crew_for_key(&key).unwrap(), Some(id));
         let stored: String = one(&b, "SELECT name FROM crew WHERE id = ?1", [id]);
@@ -216,7 +216,7 @@ fn names_differing_only_in_capitals_are_refused() {
 #[test]
 fn accents_typed_two_ways_are_one_name() {
     let b = Bench::new();
-    let (composed, decomposed) = ("Zo\u{eb}", "Zoe\u{308}");
+    let (composed, decomposed) = ("Ag\u{eb}nt-a", "Age\u{308}nt-a");
     assert_ne!(composed.as_bytes(), decomposed.as_bytes());
     add(&b, composed);
     let again = b.store.add_crew(&owner_ctx(), new_crew(decomposed));
@@ -333,6 +333,13 @@ fn a_repeated_add_makes_one_crew_member_and_a_working_key() {
     assert_eq!(b.store.crew_for_key(&second).unwrap(), Some(id));
     assert_eq!(b.store.crew_for_key(&first).unwrap(), None);
     assert_eq!(count(&b, "events"), before + 1);
+    // The history says which request replaced the key.
+    let after: String = one(&b, "SELECT after FROM events WHERE kind = 'crew.key'", []);
+    let asked = request.request_id.unwrap().to_string();
+    assert_eq!(
+        serde_json::from_str::<Value>(&after).unwrap(),
+        json!({ "crew": id, "request": asked })
+    );
 }
 
 #[test]
@@ -867,22 +874,35 @@ fn capitals_that_only_exist_decomposed_are_one_name() {
 }
 
 #[test]
+fn greek_and_sharp_s_capitals_are_one_name() {
+    for (first, second) in [("ΟΣ", "Οσ"), ("Οσ", "ΟΣ"), ("ß", "ẞ"), ("ẞ", "ß")] {
+        let b = Bench::new();
+        add(&b, first);
+        let again = b.store.add_crew(&owner_ctx(), new_crew(second));
+        assert!(
+            matches!(&again, Err(CoreError::Invalid(m)) if m.contains("Capital letters")),
+            "{first} then {second}: {again:?}"
+        );
+    }
+}
+
+#[test]
 fn a_taken_name_says_who_has_it() {
     let b = Bench::new();
-    let (id, _) = add(&b, "Zo\u{eb}");
+    let (id, _) = add(&b, "Ag\u{eb}nt-a");
     let refusal = |name: &str| match b.store.add_crew(&owner_ctx(), new_crew(name)) {
         Err(CoreError::Invalid(message)) => message,
         other => panic!("expected {name} to be taken, not {other:?}"),
     };
     // The same name, however its accent was typed, isn't a matter of capitals.
-    for same in ["Zo\u{eb}", "Zoe\u{308}"] {
+    for same in ["Ag\u{eb}nt-a", "Age\u{308}nt-a"] {
         let message = refusal(same);
         assert!(message.contains("already used"), "{message}");
-        assert!(message.contains("by \"Zo\u{eb}\""), "{message}");
+        assert!(message.contains("by \"Ag\u{eb}nt-a\""), "{message}");
         assert!(!message.contains("Capital"), "{message}");
         assert!(!message.contains("trash"), "{message}");
     }
-    assert!(refusal("ZO\u{cb}").contains("Capital letters"));
+    assert!(refusal("AG\u{cb}NT-A").contains("Capital letters"));
     trash(&b, id);
-    assert!(refusal("Zo\u{eb}").contains("trash"));
+    assert!(refusal("Ag\u{eb}nt-a").contains("trash"));
 }

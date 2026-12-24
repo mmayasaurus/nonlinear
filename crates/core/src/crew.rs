@@ -218,6 +218,7 @@ impl Store {
     /// Revokes a crew member's keys and gives it the one with this hash.
     fn replace_key(&self, ctx: &Ctx, id: i64, hash: &[u8]) -> Result<(), CoreError> {
         // A change of its own: under the same request id it wouldn't run.
+        let request = ctx.request_id.map(|id| id.to_string());
         let ctx = Ctx {
             request_id: None,
             ..ctx.clone()
@@ -228,7 +229,12 @@ impl Store {
                 params![tx.now, id],
             )?;
             insert_key(tx, id, hash)?;
-            tx.event("crew.key", None, Value::Null, json!({ "crew": id }))
+            tx.event(
+                "crew.key",
+                None,
+                Value::Null,
+                json!({ "crew": id, "request": request }),
+            )
         })
     }
 }
@@ -304,9 +310,10 @@ fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<Stri
 }
 
 fn name_key(name: &str) -> String {
-    let lower = name.nfc().collect::<String>().to_lowercase();
-    // Lowercasing can leave letters and accents apart that have a joined form.
-    lower.nfc().collect()
+    // Lowercasing alone has two Greek sigmas, by place in the word, so capitals
+    // follow; NFC again, as changing case can split a letter from its accent.
+    let folded = name.nfc().collect::<String>().to_lowercase().to_uppercase();
+    folded.nfc().collect()
 }
 
 /// A new key and its hash, from the operating system's secure random numbers.
@@ -542,5 +549,28 @@ fn name_in_use(name: &str, session: &Session, quiet_for: Ms) -> CoreError {
             "worktree": session.worktree,
             "last_heard": session.last_heard,
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::name_key;
+
+    #[test]
+    fn every_letter_and_its_capitals_get_one_key() {
+        let mut split = Vec::new();
+        for c in '\0'..=char::MAX {
+            let upper: String = c.to_uppercase().collect();
+            let lower: String = c.to_lowercase().collect();
+            let own = c.to_string();
+            if upper == own && lower == own {
+                continue;
+            }
+            let keys = [name_key(&own), name_key(&upper), name_key(&lower)];
+            if keys[0] != keys[1] || keys[0] != keys[2] {
+                split.push(format!("U+{:04X} {c}: {keys:?}", u32::from(c)));
+            }
+        }
+        assert!(split.is_empty(), "{}", split.join("\n"));
     }
 }
