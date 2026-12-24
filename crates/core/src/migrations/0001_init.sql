@@ -1,0 +1,70 @@
+CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+CREATE TABLE teams(id INTEGER PRIMARY KEY, prefix TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
+  next_number INTEGER NOT NULL DEFAULT 1, proof_rules TEXT NOT NULL, agents_check INTEGER NOT NULL DEFAULT 1,
+  repos TEXT NOT NULL DEFAULT '[]', trashed_at INTEGER) STRICT;
+CREATE TABLE statuses(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('triage','backlog','todo','progress','review','needs_proof','done','canceled','duplicate')),
+  position INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, UNIQUE(team_id, name)) STRICT;
+CREATE TABLE crew(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, family TEXT NOT NULL,
+  portrait TEXT, strengths TEXT NOT NULL DEFAULT '', account_label TEXT, trashed_at INTEGER) STRICT;
+CREATE TABLE crew_teams(crew_id INTEGER NOT NULL REFERENCES crew, team_id INTEGER NOT NULL REFERENCES teams,
+  PRIMARY KEY(crew_id, team_id)) STRICT;                      -- no rows means every team
+CREATE TABLE crew_keys(id INTEGER PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES crew, hash BLOB NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL, revoked_at INTEGER) STRICT;
+CREATE TABLE projects(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
+  goal TEXT NOT NULL DEFAULT '', color TEXT, lead_crew_id INTEGER REFERENCES crew, starts_on TEXT, due_on TEXT,
+  health TEXT, agreement TEXT NOT NULL DEFAULT '', trashed_at INTEGER) STRICT;
+CREATE TABLE project_roles(project_id INTEGER NOT NULL REFERENCES projects, role TEXT NOT NULL CHECK(role IN ('orchestrator')),
+  crew_id INTEGER NOT NULL REFERENCES crew, shown_name TEXT, PRIMARY KEY(project_id, role)) STRICT;
+CREATE TABLE issues(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, number INTEGER NOT NULL,
+  title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', type TEXT, area TEXT, status_id INTEGER NOT NULL REFERENCES statuses,
+  stuck_reason TEXT, stuck_at INTEGER, priority INTEGER NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 4),
+  estimate REAL, due_on TEXT, project_id INTEGER REFERENCES projects, parent_id INTEGER REFERENCES issues,
+  proof_level TEXT CHECK(proof_level IN ('checks','agent','owner')), touches TEXT NOT NULL DEFAULT '[]',
+  outside INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  finished_at INTEGER, trashed_at INTEGER, UNIQUE(team_id, number)) STRICT;
+CREATE TABLE done_means(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, position INTEGER NOT NULL,
+  text TEXT NOT NULL, met_at INTEGER, proof TEXT, attachment_id INTEGER REFERENCES attachments) STRICT;
+CREATE TABLE issue_owners(issue_id INTEGER NOT NULL REFERENCES issues, crew_id INTEGER REFERENCES crew,
+  UNIQUE(issue_id, crew_id)) STRICT;                          -- crew_id NULL means the owner
+CREATE UNIQUE INDEX one_owner_row ON issue_owners(issue_id) WHERE crew_id IS NULL;  -- UNIQUE lets NULLs repeat
+CREATE TABLE labels(id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams, grp TEXT, pick_one INTEGER NOT NULL DEFAULT 0,
+  name TEXT NOT NULL, color TEXT, trashed_at INTEGER) STRICT;
+CREATE TABLE issue_labels(issue_id INTEGER NOT NULL REFERENCES issues, label_id INTEGER NOT NULL REFERENCES labels,
+  PRIMARY KEY(issue_id, label_id)) STRICT;
+CREATE TABLE relations(from_id INTEGER NOT NULL REFERENCES issues, to_id INTEGER NOT NULL REFERENCES issues,
+  kind TEXT NOT NULL CHECK(kind IN ('blocks','related','duplicate')), PRIMARY KEY(from_id, to_id, kind)) STRICT;
+CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES crew, program TEXT NOT NULL,
+  folder TEXT NOT NULL, worktree TEXT, external_id TEXT, hooked INTEGER NOT NULL DEFAULT 0, wrapped INTEGER NOT NULL DEFAULT 0,
+  watched INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL, last_moved INTEGER NOT NULL,
+  ended_at INTEGER) STRICT;
+CREATE TABLE claims(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues,
+  kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
+  session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL, handoff_asked_at INTEGER, ended_at INTEGER, end_reason TEXT) STRICT;
+CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
+CREATE TABLE comments(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'comment' CHECK(kind IN ('comment','resolution','proof')), body TEXT NOT NULL,
+  outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER) STRICT;
+CREATE TABLE handoffs(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, claim_id INTEGER REFERENCES claims,
+  tried TEXT NOT NULL DEFAULT '', works TEXT NOT NULL DEFAULT '', next TEXT NOT NULL DEFAULT '', branch TEXT,
+  automatic INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL) STRICT;
+CREATE TABLE asks(id INTEGER PRIMARY KEY, issue_id INTEGER REFERENCES issues, crew_id INTEGER REFERENCES crew,
+  question TEXT NOT NULL, choices TEXT NOT NULL DEFAULT '[]', pick TEXT, reason TEXT, meanwhile TEXT, asked_at INTEGER NOT NULL,
+  answer TEXT, answered_at INTEGER, reported_by INTEGER REFERENCES crew, told_at INTEGER, closed_at INTEGER) STRICT;
+CREATE TABLE brain(id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams, project_id INTEGER REFERENCES projects,
+  kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
+  at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT, last_used_at INTEGER, trashed_at INTEGER) STRICT;
+CREATE TABLE attachments(id INTEGER PRIMARY KEY, issue_id INTEGER REFERENCES issues, name TEXT NOT NULL, trashed_at INTEGER) STRICT;
+CREATE TABLE attachment_versions(attachment_id INTEGER NOT NULL REFERENCES attachments, version INTEGER NOT NULL,
+  sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(attachment_id, version)) STRICT;
+CREATE TABLE events(id INTEGER PRIMARY KEY CHECK(id > 0), at INTEGER NOT NULL, actor TEXT NOT NULL, session_id TEXT, request_id TEXT,
+  kind TEXT NOT NULL, issue_id INTEGER, before TEXT NOT NULL, after TEXT NOT NULL) STRICT;
+CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
+CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
+-- INSERT OR REPLACE only fires the delete guard when recursive_triggers is on; this one needs no setting.
+-- With no id given, NEW.id is undefined here (-1 in practice), which the CHECK keeps out of the table.
+CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FROM events WHERE id = NEW.id)
+  BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
+CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, reply TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
+CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize = 'porter unicode61');

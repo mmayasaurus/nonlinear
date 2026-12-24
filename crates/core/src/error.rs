@@ -1,0 +1,127 @@
+//! What can go wrong, in words a person can read.
+
+use std::path::Path;
+
+use rusqlite::ErrorCode;
+use serde_json::Value;
+
+/// Why an agent has to stand down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StandDownCode {
+    Claimed,
+    ClaimEnded,
+    WrongTeam,
+    Blocked,
+    NameInUse,
+    LikelyDuplicate,
+    CantCheckOwnWork,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CoreError {
+    #[error("{message}")]
+    StandDown {
+        code: StandDownCode,
+        message: String,
+        detail: Value,
+    },
+    #[error("{0}")]
+    NotFound(String),
+    #[error("{0}")]
+    Invalid(String),
+    #[error("{0}")]
+    Forbidden(String),
+    #[error("{0}")]
+    Internal(String),
+}
+
+/// Every message about a failed change has this in it.
+const NOT_SAVED: &str = ", so nothing was saved";
+
+pub(crate) const DISK_FULL: &str =
+    "The disk is full, so nothing was saved. Free up some space and try again.";
+
+/// Used where the folder isn't known. `name_folder` replaces it.
+const CANT_WRITE: &str = "Nonlinear can't write to its data folder, so nothing was saved.";
+
+pub(crate) fn cant_write(dir: &Path) -> String {
+    format!(
+        "Nonlinear can't write to the folder {}, so nothing was saved. \
+         Check that you're allowed to change it and the files in it, then try again.",
+        dir.display()
+    )
+}
+
+/// Says which folder, when the trouble is that it can't be written.
+pub(crate) fn name_folder(error: CoreError, dir: &Path) -> CoreError {
+    match error {
+        CoreError::Internal(message) if message == CANT_WRITE => {
+            CoreError::Internal(cant_write(dir))
+        }
+        other => other,
+    }
+}
+
+/// The same trouble, worded for someone who was only looking something up.
+pub(crate) fn while_reading(error: CoreError, dir: &Path) -> CoreError {
+    match error {
+        CoreError::Internal(message) if message == CANT_WRITE => CoreError::Internal(format!(
+            "Nonlinear couldn't look that up in the folder {}. Looking can't change \
+             anything, and the folder and the files in it must be readable.",
+            dir.display()
+        )),
+        CoreError::Internal(message) => {
+            CoreError::Internal(message.replace(NOT_SAVED, ", so this couldn't be looked up"))
+        }
+        other => other,
+    }
+}
+
+/// A fault in Nonlinear itself. Hiding its cause would leave nothing to fix it with.
+fn bug(details: impl std::fmt::Display) -> CoreError {
+    CoreError::Internal(format!(
+        "Something went wrong inside Nonlinear, so nothing was saved. \
+         Details for a bug report: {details}"
+    ))
+}
+
+impl From<rusqlite::Error> for CoreError {
+    fn from(error: rusqlite::Error) -> Self {
+        let message = match error.sqlite_error_code() {
+            Some(ErrorCode::DiskFull) => DISK_FULL,
+            Some(ErrorCode::ReadOnly | ErrorCode::CannotOpen | ErrorCode::PermissionDenied) => {
+                CANT_WRITE
+            }
+            Some(ErrorCode::SystemIoFailure) => {
+                "The computer couldn't read or write the database, so nothing was saved. \
+                 Check that the disk is connected and has free space, then try again."
+            }
+            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => {
+                "The database is busy, so nothing was saved. Try again in a moment."
+            }
+            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => {
+                "The database file is damaged, so nothing was saved. Restore a backup."
+            }
+            Some(ErrorCode::ConstraintViolation) => {
+                "That change breaks one of the database's rules, so nothing was saved."
+            }
+            _ => return bug(error),
+        };
+        CoreError::Internal(message.into())
+    }
+}
+
+impl From<serde_json::Error> for CoreError {
+    fn from(error: serde_json::Error) -> Self {
+        bug(error)
+    }
+}
+
+impl From<rusqlite_migration::Error> for CoreError {
+    fn from(error: rusqlite_migration::Error) -> Self {
+        match error {
+            rusqlite_migration::Error::RusqliteError { err, .. } => err.into(),
+            other => bug(other),
+        }
+    }
+}
