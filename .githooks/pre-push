@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Checks the commits about to be pushed for words from the private word list.
+# Turn it on with: git config core.hooksPath .githooks
+#
+# Git passes the remote's name (or address) as $1, and one line on standard
+# input for each branch or tag: local ref, local id, remote ref, remote id.
+# A new ref has an all-zero remote id. A deletion has an all-zero local id.
+set -euo pipefail
+
+remote="$1"
+cd "$(git rev-parse --show-toplevel)"
+
+all_zero() { [[ "$1" =~ ^0+$ ]]; }
+
+while read -r _ local_id _ remote_id; do
+  if all_zero "$local_id"; then
+    continue # deleting uploads nothing
+  fi
+
+  # Leave out what the remote already has: its branches as last fetched, and
+  # the commit it says this ref points to now, if we have that commit.
+  range="$local_id"
+  known="$(git for-each-ref --format='^%(objectname)' "refs/remotes/$remote/" </dev/null)"
+  if [ -n "$known" ]; then
+    range="$range $known"
+  fi
+  if ! all_zero "$remote_id" && git cat-file -e "$remote_id^{commit}" 2>/dev/null </dev/null; then
+    range="$range ^$remote_id"
+  fi
+
+  status=0
+  report="$(scripts/check-private.sh --strict --commits "$range" 2>&1 </dev/null)" || status=$?
+  case $status in
+    0) ;;
+    3)
+      echo "No private word list here, so this push was not checked." >&2
+      exit 0
+      ;;
+    *)
+      printf '%s\n' "$report" >&2
+      echo "Push refused: the private word check found a match or could not run." >&2
+      exit 1
+      ;;
+  esac
+done

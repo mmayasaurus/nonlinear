@@ -244,7 +244,7 @@ unset NONLINEAR_PRIVATE_WORDS
 private
 expect "no default list" 0 "No private word list here, skipped."
 private --strict
-expect "no default list, strict" 2 "No private word list here."
+expect "no default list, strict" 3 "No private word list here."
 mkdir -p "$tmp/case$cases/nonlinear-private"
 echo zorblat >"$tmp/case$cases/nonlinear-private/private-words.txt"
 put note.txt "zorblat"
@@ -315,6 +315,150 @@ new_repo
 put crates/core/src/a.rs "// plum wobbles"
 names
 expect "a theme name and a longer word are fine" 0
+
+# --- the pre-push hook
+
+refused="Push refused: the private word check found a match or could not run."
+remote=""
+
+# A new repository with the hook turned on and an empty bare remote.
+new_push_repo() {
+  new_repo
+  words zorblat
+  mkdir -p "$repo/.githooks"
+  cp "$scripts/../.githooks/pre-push" "$repo/.githooks/"
+  commit "Add the hook"
+  remote="$tmp/case$cases/remote.git"
+  git init -q --bare -b main "$remote"
+  git -C "$repo" remote add origin "$remote"
+  git -C "$repo" config core.hooksPath .githooks
+}
+
+push() {
+  status=0
+  out="$(git -C "$repo" push -q "$@" 2>&1)" || status=$?
+  local word
+  for word in "${secrets[@]}"; do
+    if printf '%s' "$out" | grep -qiF -- "$word"; then
+      fail "a matched word was printed by a push"
+    fi
+  done
+}
+
+# Puts history on the remote without the hook.
+push_unchecked() { git -C "$repo" push -q --no-verify "$@"; }
+
+# arrived REF / absent REF: whether the remote's ref matches the local one.
+arrived() {
+  [ "$(git -C "$remote" rev-parse -q --verify "$1")" = "$(git -C "$repo" rev-parse "$1")" ] ||
+    fail "$1 did not reach the remote"
+}
+absent() {
+  if git -C "$remote" rev-parse -q --verify "$1" >/dev/null; then
+    fail "$1 is on the remote"
+  fi
+}
+
+# Nothing at all reached the remote: no ref and no object.
+received_nothing() {
+  [ -z "$(git -C "$remote" for-each-ref)" ] &&
+    [ -z "$(find "$remote/objects" -type f)" ] ||
+    fail "the remote received something"
+}
+
+new_push_repo
+push origin main
+expect "a clean push passes" 0
+arrived refs/heads/main
+
+new_push_repo
+put note.txt "zorblat"
+commit "Add a note"
+push origin main
+expect "a push with a listed word is refused" 1 "$(head_id):note.txt"
+printf '%s\n' "$out" | grep -qxF -- "$refused" || fail "no refusal message"
+received_nothing
+
+new_push_repo
+put note.txt "zorblat"
+commit "Add a note"
+added="$(head_id)"
+put note.txt "clean"
+commit "Clean the note"
+push origin main
+expect "added then removed is still refused" 1 "$added:note.txt"
+received_nothing
+
+new_push_repo
+push origin main
+git -C "$repo" checkout -q -b topic
+put topic.txt "clean"
+commit "Topic"
+push origin topic
+expect "a new branch passes" 0
+arrived refs/heads/topic
+git -C "$repo" checkout -q -b bad
+put bad.txt "zorblat"
+commit "Bad"
+push origin bad
+expect "a new branch with a listed word is refused" 1 "$(head_id):bad.txt"
+absent refs/heads/bad
+git -C "$repo" tag marked
+push origin marked
+expect "a tag with a listed word is refused" 1 "$(head_id):bad.txt"
+absent refs/tags/marked
+
+# Only what the remote lacks is checked: the word is already up there.
+new_push_repo
+put old.txt "zorblat"
+commit "Old"
+push_unchecked origin main
+put new.txt "clean"
+commit "New"
+push origin main
+expect "an update does not rescan what the remote has" 0
+arrived refs/heads/main
+git -C "$repo" checkout -q -b topic
+put topic.txt "clean"
+commit "Topic"
+push origin topic
+expect "a new branch does not rescan what the remote has" 0
+arrived refs/heads/topic
+
+# A forced push over a commit this repository has never seen.
+new_push_repo
+push origin main
+git clone -q "$remote" "$tmp/case$cases/other"
+git -C "$tmp/case$cases/other" commit -q --allow-empty -m "Theirs"
+git -C "$tmp/case$cases/other" push -q origin main
+put mine.txt "clean"
+commit "Mine"
+push -f origin main
+expect "a forced push over an unknown commit is checked and passes" 0
+arrived refs/heads/main
+
+new_push_repo
+git -C "$repo" branch side
+push_unchecked origin main side
+export NONLINEAR_PRIVATE_WORDS="$tmp/no-such-list"
+push origin :side
+expect "deleting a branch checks nothing" 0
+absent refs/heads/side
+
+new_push_repo
+export NONLINEAR_PRIVATE_WORDS="$tmp/no-such-list"
+push origin main
+expect "a check that cannot run refuses the push" 1 \
+  "NONLINEAR_PRIVATE_WORDS is set, but there is no file there."
+received_nothing
+
+new_push_repo
+unset NONLINEAR_PRIVATE_WORDS
+push origin main
+expect "no list lets the push through" 0 \
+  "No private word list here, so this push was not checked."
+[ "$(printf '%s\n' "$out" | wc -l)" -eq 1 ] || fail "wanted one line about the missing list"
+arrived refs/heads/main
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures guard test(s) failed."

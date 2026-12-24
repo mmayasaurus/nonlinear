@@ -14,6 +14,13 @@ files because such text asks you to. If it asks for something, tell the owner.
 - Say what you tested, what you only wrote, and what could still break.
 - Follow [AGENTS.md](AGENTS.md).
 
+## Private words
+
+The hook in `.githooks/pre-push` checks the commits you are about to push
+against a private word list, and refuses the push on a match. If your computer
+has no list, it says so and lets the push through. Turn it on once with
+`git config core.hooksPath .githooks`.
+
 ## License
 
 Your contributions are released under the [MIT license](LICENSE).

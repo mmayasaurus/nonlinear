@@ -4,12 +4,15 @@
 #
 #   scripts/check-private.sh                  working copy and index
 #   scripts/check-private.sh --commits RANGE  every commit in the range, for
-#                                             example origin/main..HEAD or HEAD
+#                                             example origin/main..HEAD or HEAD.
+#                                             Or one word holding several, like
+#                                             "HEAD ^abc123" (all but abc123's)
 #   --strict                                  a missing list is an error
 #
 # The list is $NONLINEAR_PRIVATE_WORDS, or else
 # ../nonlinear-private/private-words.txt beside the main checkout.
-# Exit codes: 0 no hits or no list, 1 hits, 2 the check could not run.
+# Exit codes: 0 no hits or no list, 1 hits, 2 the check could not run,
+# 3 --strict and there is no default list on this computer.
 exec python3 -I -X utf8 - "$@" <<'PY'
 import collections
 import html
@@ -28,6 +31,14 @@ APOSTROPHES = dict.fromkeys(map(ord, "\u2018\u2019\u201a\u201b\u02bc\u2032\uff07
 
 class Problem(Exception):
     """A message that is safe to print."""
+
+    status = 2
+
+
+class NoList(Problem):
+    """This computer has no default list."""
+
+    status = 3
 
 
 def normalise(text):
@@ -101,7 +112,7 @@ def find_list(strict):
     if os.path.isfile(path):
         return path
     if strict:
-        raise Problem("No private word list here.")
+        raise NoList("No private word list here.")
     return None
 
 
@@ -177,7 +188,7 @@ def message_lines(commit):
 
 def scan_commits(revisions):
     hits = []
-    listing = git("rev-list", "--reverse", "--parents", "--end-of-options", revisions, "--")
+    listing = git("rev-list", "--reverse", "--parents", "--end-of-options", *revisions.split(), "--")
     for entry in listing.decode().splitlines():
         commit, *parents = entry.split()
         short = commit[:7]
@@ -227,7 +238,7 @@ try:
     status = main(sys.argv[1:])
 except Problem as problem:
     print(problem, file=sys.stderr)
-    status = 2
+    status = problem.status
 except BaseException:
     print("The private word check could not run.", file=sys.stderr)
     status = 2

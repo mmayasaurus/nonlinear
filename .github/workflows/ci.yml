@@ -20,6 +20,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # check-private.sh does not run here: its word list stays off GitHub.
+      # .githooks/pre-push runs it before every upload instead.
       - run: scripts/check-names.sh
       - run: scripts/test-guards.sh
 

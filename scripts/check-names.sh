@@ -41,13 +41,17 @@ alternatives="$(printf '%s\n' "$names" | sed 's/[][\.*^$+?(){}|]/\\&/g' | paste 
 pattern="(^|[^[:alnum:]])($alternatives)([^[:alnum:]]|\$)"
 
 # Search what the files say, then what files and folders are called.
+# grep exits 0 for a match, 1 for none, and higher when it fails.
+could_not_search=0
 in_files=0
 grep -rniE "$pattern" crates || in_files=$?
-paths="$(find crates)" || in_files=2
+[ "$in_files" -le 1 ] || could_not_search=1
+paths="$(find crates)" || could_not_search=1
 in_paths=0
 printf '%s\n' "$paths" | grep -iE "$pattern" || in_paths=$?
+[ "$in_paths" -le 1 ] || could_not_search=1
 
-if [ "$in_files" -gt 1 ] || [ "$in_paths" -gt 1 ]; then
+if [ "$could_not_search" -eq 1 ]; then
   echo "Could not search crates/." >&2
   exit 2
 fi
