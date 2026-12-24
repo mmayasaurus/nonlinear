@@ -1,0 +1,13 @@
+# Build output
+/target/
+__pycache__/
+docs/mockups/static/
+
+# Work in progress that belongs to one computer
+/.worktrees/
+/.claude/
+/.superpowers/
+.fleet-agent
+.DS_Store
+.env
+.env.*

@@ -1,0 +1,533 @@
+# Nonlinear: design
+
+Date: 2026-12-24
+Status: **approved by the owner on 2026-12-24**, then changed the same day at the owner's request (see 1.7). **The changed parts are waiting for a second look:** how the phone connects, how the orchestrator's chat runs, and stage 9. None of them affects stage 1a. Nothing has been built. Tested once by a reviewer who had not seen the conversation; their eight questions are answered in the text.
+
+**How to read this.** Part 1 is for the owner, in plain English. Part 2 is for whoever builds it. The shared foundations and stage 1 are detailed enough to plan from. Stages 2 to 10 are outlines, and each one gets its own short design before anyone plans it.
+
+**Who decided what.** Choices are marked in one of three ways:
+
+- **Owner's decision**: the owner asked for it or said yes to it directly.
+- **Default, go-ahead given**: I recommended it, said I would use it unless told otherwise, and the owner said "Write the design".
+- **My call**: I filled it in while writing. The owner has not seen it before. Section 1.7 lists the ones worth checking.
+
+This file will be public once the repository exists, so it names no private projects, accounts or people. Details about the owner's current setup are in `~/Developer/nonlinear-private/switch-over-notes.md`, which must never be committed here.
+
+---
+
+# Part 1: for the owner
+
+## 1.1 What this is
+
+Nonlinear is your own issue tracker for work done by you and a crew of AI agents. It looks and feels like Linear, runs on your Mac, and opens on your iPhone from the home screen.
+
+Linear is built for teams of people. You are one person directing many agents from several companies. So the parts Linear treats as extras are the center here: who has what, whether they are still alive, whether the work is proven, and what is waiting on you.
+
+## 1.2 What it should fix
+
+These come from how your fleet works today:
+
+1. **Two agents can take the same issue.** Today's tool looks at who owns an issue, then takes it in a second step. Two agents doing that at the same moment can both succeed.
+2. **An agent that disappears keeps its issues.** Nothing notices, and nobody else can pick the work up.
+3. **"Done" often means "merged".** Nobody may have checked that it works.
+4. **Your questions are scattered.** Agents need answers from you, and the list of questions lives in a file on one computer.
+5. **Lessons don't travel.** What one agent learns the hard way, an agent from another company often has to learn again.
+
+**It works if** you can open your phone, see who is doing what, answer everything that needs you in a few minutes, and trust that "Done" means someone checked.
+
+## 1.3 What it must not become
+
+- **A copy of the old dashboard.** You called its layout "kind of a mess". None of its screens come over.
+- **A replacement for the Claude app.** Your coding sessions can stay there. Nonlinear has no terminals and no voice. It has one real chat, with your orchestrator, and rooms where agents and you leave each other messages.
+- **Something that costs money.** Everything runs on plans you already pay for or on free ones that stop, instead of billing you, when they run out.
+- **Tied to today's names.** "Distaff", "Merino", "Weld" and the others are only sample names in the drawings. You name the orchestrator and every agent yourself, and each project can use different ones.
+- **Something that makes agents wait.** If Nonlinear is closed or broken, agents keep working and are told so plainly.
+- **Something that deletes.** Everything removed goes to a trash that only you can empty.
+
+## 1.4 How it works, in short
+
+One app runs on your Mac all the time, with a small icon in the menu bar. Closing the window doesn't stop it. That app holds the database (one file on your Mac), shows you the window, answers your agents, and starts agents when your orchestrator needs them.
+
+- **Agents** use a small command called `non`, for example `non claim NON-14`. Claude and Codex can also use it as a built-in tool.
+- **Your orchestrator** has a chat window, on your Mac and your phone. Ask it anything about the plan, or tell it to change something. Behind the chat, Nonlinear runs the same Claude Code program you already have, signed in as you.
+- **Your phone** opens a small online copy of your board. It lives on Cloudflare's free plan, in an account you already have. It will be scrambled, so that only your Mac and your phone can read it.
+- **GitHub** is checked regularly, using the GitHub sign-in already on your Mac.
+
+**What it costs: nothing extra.**
+
+- **The phone.** Cloudflare's free plan allows 100,000 requests a day. If you ever passed that, the phone copy would stop updating until the next day. On the free plan it stops and doesn't bill, and your Mac would carry on. Before stage 2, check that the Cloudflare account we use really is on the free plan.
+- **The chat and the agents.** They count toward your normal Claude and Codex plan limits, not a separate bill. Anthropic's help pages say so. What I couldn't find out is whether perks from the Claude app, such as usage resets, also apply to work started this way. That matters, because it's why you left Paseo, so it gets tested before stage 6 is built. If your Claude account has "usage credits" turned on, Claude can charge for work past your limit, so keep that off. Nonlinear also stops starting agents when a limit is close.
+- **Tailscale** isn't needed. It's an app, not a device, and it is free for personal use. But its free plan is only for non-commercial use, and it works only while your Mac is awake. The online copy has neither problem.
+
+## 1.5 The order
+
+Each stage ends with something you can use. Nothing you asked for is dropped; section 1.8 shows where each request lands.
+
+| Stage | What you get |
+|---|---|
+| 1. A board agents can trust | Issues, projects, board and list, safe claims, briefs, simple attachments, Waiting on you, shared brain, all four themes in light and dark, backups, and a practice copy of your Linear data |
+| 2. Your phone | The app on your home screen, answering from anywhere even while your Mac sleeps, notifications, "While you were away" |
+| 3. GitHub in full | Checks, review comments and "ready to merge" on each card, proof before Done, worktree cleanup. **After this stage, an existing project can move over for real** |
+| 4. Make it yours | Appearance page: your own colors, a font for each part of the app, three icon sets. Calendar, table, timeline and dependency map. Saved views and your own fields. Quick-add from anywhere on your Mac |
+| 5. Rooms and crew | Group rooms, one-to-one messages, who is on shift, accounts and usage |
+| 6. The orchestrator | First the chat window. Then goals: it writes a plan, you approve it, and it runs other agents |
+| 7. Files and docs | Open and edit files in the app, wiki pages for each project |
+| 8. Mockups | Drawing and trying out screens inside the app |
+| 9. All the rest of Linear, and its best add-ons | In six parts; see 2.13 and the full list in `docs/linear-parity.md` |
+| 10. Cloud agents | A safe way in for agents that don't run on your Mac |
+
+## 1.6 Limits you should know about
+
+1. **Your orchestrator's chat lives in Nonlinear, not in the Claude app.** The same goes for the helpers it starts. Sessions you open in the Claude app can still claim issues and use everything here, but Nonlinear can't open one there for you.
+2. **Nonlinear can wake only the agents it started.** A session you opened in the Claude app gets its messages the next time it does something. If it has finished and gone quiet, it waits for you.
+3. **Usage resets stay in the Claude and Codex apps.** Nonlinear can tell you a reset would help. It can't press the button.
+4. **Agents that run in the cloud can't join until stage 10.** A project that uses them should stay on Linear until then, or stop using cloud agents for that project.
+5. **While your Mac sleeps, nothing gets worked on.** Your phone shows the last update, with the time, and holds your answers until the Mac wakes.
+6. **Agents on your Mac could cheat if they tried.** They all run as you, so one could read another's key. The keys stop mix-ups. They don't stop a hostile program.
+
+## 1.7 Decisions
+
+**What you decided on 2026-12-24, after reading the first version:**
+
+1. **Your old dispatcher isn't used.** It's defunct. Nonlinear gets its own small way of starting agents and its own rooms. Useful pieces may be borrowed, never the whole thing.
+2. **Nonlinear tracks its own construction first.** Your existing projects follow after stage 3, one at a time.
+3. **All of Linear's features go in**, plus the popular add-ons people have made for it. Every one is listed in `docs/linear-parity.md` with its stage.
+4. **It must cost nothing.** Either it works with what you have, or it uses a free online database.
+5. **The orchestrator gets a chat window.**
+6. **No agent names are built in.** Each project chooses its own.
+
+**Defaults you gave the go-ahead for:** Rust with Tauri (the kit that turns a web screen into a Mac app); private to you at first; the MIT license; a public repository at `mmayasaurus/nonlinear`.
+
+**My calls, worth a glance:**
+
+- **Issue numbers survive the move.** An issue called `ABC-123` in Linear is still `ABC-123` here, because branches and pull requests already use that name.
+- **"Stuck" is a flag, not a step.** An issue remembers where it was, so clearing the flag puts it back.
+- **Moving from Linear is one-way.** You can copy as often as you like to try it out. On the day you switch, Nonlinear becomes the real one and Linear stays as it was, untouched. Keeping both in step would bring back double claims.
+- **Each project group is called a team**, as in Linear. A team has its own issue prefix, repositories and rules. The mockups don't show the team switcher yet. It goes beside the Nonlinear name at the top left.
+- **File editing has a fence.** The app opens only folders you add, never writes to a repository's main copy, and hides files that usually hold passwords.
+- **An agent can pass on an answer you gave in chat.** It's marked as reported, and one press takes it back.
+- **Nonlinear tracks its own construction once the window exists.** Until then, its work is listed on GitHub.
+- **Busy agents keep their issues.** Nonlinear also watches for file changes, so an agent that is quietly coding isn't mistaken for one that has left.
+- **The phone uses both: your Mac and a small online copy.** You said either would do. I kept the real database on your Mac and put a scrambled copy on Cloudflare's free plan. That gives your phone's app an address on the internet, so stage 2 gets a security review and a separate yes from you before it goes live. If you lose your phone, you cancel its key from your Mac.
+- **The orchestrator's chat runs your Claude Code program in the background.** The other way is Codex, and you can pick either one for each project.
+- **Some items on Linear's price list aren't features.** Phone support, contracts, invoices, uptime promises and legal certifications are services a company sells. There is nothing to build, so they are listed and marked that way.
+- **Fonts:** six come built in, plus your Mac's own, two for code, and any font file you add.
+
+## 1.8 Everything you asked for, and where it is
+
+| You asked for | Where |
+|---|---|
+| Mac desktop app in Rust | Stage 1 |
+| iPhone app pinned to the home screen | Stage 2 |
+| Local database that the phone can still update | Stages 1 and 2 |
+| Projects, tasks, boards, tags, phases of completeness | Stage 1 |
+| Other views of task lists | List and board in 1; calendar, table, timeline, dependency map in 4 |
+| Everything else Linear has, company features included | Stage 9; full list in `docs/linear-parity.md` |
+| Popular add-ons people made for Linear | Spread over stages 3 to 9; same list |
+| Costs nothing | Throughout; see 1.4 |
+| Hand-drawn icons, several icon sets | Pencil set in 1; Stamp and Yarn in 4 |
+| Several styles with different colors, adjustable by hand | Themes in 1; your own colors in 4 |
+| A dark version of every theme | Stage 1 |
+| Different fonts for different parts of the app | Stage 4 (the pieces it needs are built in stage 1) |
+| Issues linked to pull requests | Basic in 1; full in 3 |
+| Agents claim issues and track what they own | Stage 1 |
+| Things people wish Linear had | See 1.9 |
+| Useful parts of Paseo, orchestration tools | Stages 5 and 6 |
+| Agent chatroom and one-to-one messages | Stage 5 |
+| An orchestrator like Claude's Projects | Stage 6 |
+| A chat window for the orchestrator | Stage 6, first part |
+| Your own names for the orchestrator and every agent | Stage 1 |
+| File attachments | Add, view and download in 1; edit in 7 |
+| Open, view and edit files in the app | Stage 7 |
+| Pages and project wikis, like Notion | Stage 7 |
+| Mockups made in the app | Stage 8 |
+| Public GitHub repo, pull requests as we build, a license | Before stage 1 starts |
+| Looks like Linear, just better | Throughout |
+
+## 1.9 What it has that Linear doesn't
+
+- A claim that is safe when two agents reach for the same issue, and that ends when the agent goes quiet. *(1)*
+- A warning when two issues touch the same files. *(1, sharper in 3)*
+- One place for every question waiting on you, with the agent's own pick, answerable in one tap. *(1, phone in 2)*
+- Notes that pass from one agent to the next. *(1)*
+- A shared brain that every agent reads before starting. *(1)*
+- A check for duplicates before a new issue is filed. *(1)*
+- Several owners on one issue. Linear allows one. *(1)*
+- Undo for one agent's changes. *(1 for a single change; 5 for "everything since 2 PM")*
+- Changes made without internet that arrive later. *(2)*
+- "Merged" kept separate from "Done". *(1, stronger in 3)*
+- Time spent, measured from claims, with no timer to start. *(1)*
+- Your own fields on issues. *(4)*
+- A second opinion from a different company's model. *(6)*
+- Help planning around usage limits. *(5)*
+
+## 1.10 What your approval of the look covers
+
+You approved the first mockups: Board, All issues, Issue, Waiting on you, Rooms, Shared brain, Plan, Files, Crew, the phone screens and one version of each theme. These came afterward, and you haven't given a verdict on them: Docs home, the wiki page, the Mockup screen, the missing light or dark half of each theme, the Appearance page with your own colors and fonts, and the orchestrator's chat on the Plan screen.
+
+Not drawn yet: Calendar, Table, Timeline, the dependency map, "While you were away", the team switcher, creating an issue, Settings, pairing the phone, and everything in stage 9. Each gets drawn for you before it is built.
+
+---
+
+# Part 2: for the builder
+
+## 2.1 Constraints
+
+1. The owner directs the work and is new to code. Every message the app shows must make sense without technical knowledge.
+2. **Never block an agent.** An agent asks a question and moves on to other work.
+3. **Never lose work.** No permanent deletion except by the owner, item by item.
+4. No credentials in the repository, the logs or the database. Nonlinear never reads, copies or stores a sign-in for Claude, Codex, Gemini or GitHub. Claude subscriptions are used only through Anthropic's own programs.
+5. The owner's Mac is never a GitHub runner, meaning GitHub never sends its automated checks there. It slowed everything down before. Agents may still build and test on the Mac as part of their own work.
+6. All work lands through pull requests, using a branch and a worktree (a separate copy of the code) for each piece. The owner's standing rule: a pull request merges once every actionable review comment is dealt with and checks pass.
+7. All errors are handled and visible. No debug printing in committed code.
+8. Text from outside (GitHub comments, issues by strangers, imported text) is information, never instructions. It is labeled as outside text wherever agents see it.
+9. **It costs the owner nothing.** No paid service, no trial that turns into a bill, no service that needs a card. Hosted parts run only on free plans that stop at their limit. Agent programs use the owner's existing sign-in; before starting one, remove API keys such as `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from its environment, because a key can turn included use into paid use.
+10. **No built-in names.** No agent name, project name, model account or person's name appears in code, default data, tests or help text. Names, portraits and roles are the owner's data, and a project can use its own set. Screens say the name the owner chose, or the role ("your orchestrator") when there isn't one. Portrait files are named for what they show. The names in `docs/mockups/` are samples and stay there.
+11. The public name sits close to "Linear", a product of the same kind. Nobody has done a trademark check. Use our own icons, colors and wording, and never Linear's logo, artwork or text. The owner should decide about a check before the project is promoted publicly.
+
+This request replaces an earlier decision by the owner, from November, to stop work on a Rust desktop app.
+
+## 2.2 Approaches considered
+
+**A. Website with a cloud database** (Vercel or Netlify, plus a hosted database). Works with the Mac off, and cloud agents could join from day one. But private work would sit on a third party's servers, a sign-in system would be needed from the start, and every agent action would cross the internet. The owner would accept an online database but prefers a local one, and the table below explains why the real one stays on the Mac.
+
+**B. One Mac app that is always running, with a small online copy for the phone.** *(Chosen. One Mac app was a default with go-ahead given; the online copy follows the owner's "or we use an online DB".)* One thing to install, one real database, one set of rules. If the app crashes, agents get a clear message until it restarts, and the phone keeps its last copy.
+
+**C. A background service with a separate, thin window.** Survives a window crash and could later move to an always-on machine. But there are two programs to install, update and keep matched, and no benefit yet. B keeps this open, because the rules and database live in their own library that knows nothing about windows.
+
+**How the phone connects** was a choice of its own:
+
+| Way | Cost | Why or why not |
+|---|---|---|
+| Tailscale straight to the Mac | Free Personal plan: up to 6 users, unlimited user devices | Least code. But the free plan is for non-commercial use only, it needs an app on both devices, and it works only while the Mac is awake |
+| Whole database online | Free plans exist, and careful use would probably fit | Every claim would need the internet. If the connection dropped, or a daily limit was reached, no agent could claim, hand over or ask. The rules would also have to run on someone else's servers |
+| **Real database on the Mac, small online copy** *(chosen)* | Free plan | The Mac sends one bundle at most every 5 seconds, and only when something changed. That is at most 17,280 a day. The phone works while the Mac sleeps, and stage 10 can use the same door |
+
+**Building on an existing tracker** was also checked. Plane (AGPL license) and Kaneo (MIT) both expect a Postgres server, which works against one app with one local database. Claims, proof and agent identity would still have to be added at their center.
+
+## 2.3 Reuse or rebuild
+
+| Piece | Plan | Why |
+|---|---|---|
+| Existing issue command used by the fleet | Keep its verbs and exit codes; new implementation | Agents and scripts already depend on them. Exit code 2 means "stand down" |
+| Old dispatcher that started other models' workers | **Not used** *(owner's decision: it is defunct)*. Borrow its notes on starting each program and the traps it hit | Nonlinear needs only a small starter: run a program, follow its output, continue it, stop it. Any borrowed code is copied in, read, tested and credited |
+| Its message system | **Rebuild** inside Nonlinear, keeping its rules *(owner's decision)* | Messages must share the database, history and phone access with issues |
+| Its account and usage files | **Not used** *(owner's decision)* | Nonlinear reads usage itself in stage 5 |
+| Old dashboard's phone access | Borrow its way of pairing a phone and storing keys only as hashes | It relied on Tailscale. If any code is copied, its MIT notice, and that of the project it was forked from, must come along |
+| Old dashboard's screens | Not used | Owner's decision |
+| Paseo | Ideas only | The owner no longer uses it |
+| Page editor (stage 7) | BlockNote, core and React packages only | MPL-2.0, checked in both package files. **Never** the `@blocknote/xl-*` packages, which are GPL-3.0 |
+| Drawing (stage 8) | Excalidraw | MIT, embeds as a React component. tldraw is ruled out: it needs a license key in production, and so would everyone who uses our code |
+| Fonts | Atkinson Hyperlegible Next and Mono, Inter, Lexend, Nunito, Literata, Shantell Sans, JetBrains Mono | All SIL Open Font License 1.1. Ship each font's license text. Lexend's license reserves a font name, so ship its files unmodified |
+
+## 2.4 Shape of the system
+
+```
+  Mac window ─┐
+              │        iPhone ◀──▶ online copy (Cloudflare, scrambled)
+              ▼                          ▲ the app sends and collects
+      ┌──────────────────────── Nonlinear app (one process) ─┐
+      │  Web server on 127.0.0.1 only                        │
+      │      │                                               │
+      │  Core library: every rule lives here                 │
+      │      │                                               │
+      │  SQLite database + attachment files                  │
+      │  Background jobs: claims, backups, GitHub, phone     │
+      │  Agent runner: starts and follows agent programs     │
+      └──────────────────────────────────────────────────────┘
+              ▲
+  `non` command ── used by agents, hooks, and `non mcp`
+```
+
+- **Core library** (Rust): the only code that changes data. The window, phone, command and MCP server all go through it, so a rule can't be skipped by taking a different door.
+- **App** (Tauri 2): window, menu bar icon, start at login, notifications. Closing the window keeps the process alive; quitting is a separate, clearly worded choice. Tauri documents staying alive without a window, menu bar icons and start at login.
+- **Server** (axum): the API, the web files and live updates. It listens on `127.0.0.1` only.
+- **Agent runner**: starts the owner's installed agent programs, unmodified and signed in as the owner, and follows their output. It never touches their sign-in. `non run` uses it from stage 1; the orchestrator uses it from stage 6.
+- **Online copy** (stage 2): a small program and database on Cloudflare's free plan. It passes scrambled bundles between the Mac and the phone and knows no rules. The Mac stays in charge.
+- **`non`** (Rust): a small command-line program that talks to the server. `non mcp` runs the same actions as MCP tools over standard input and output. (MCP is the standard way to give an agent tools.) The official Rust kit, `rmcp`, supports this. Don't name the command `nl`; macOS already has one.
+- **Web interface**: React and TypeScript, built with Vite. React because both chosen editors are React components.
+
+**Two copies.** Agents will build Nonlinear while Nonlinear tracks that work. The data folder and port come from settings (`NONLINEAR_HOME`, `NONLINEAR_PORT`). Development and test copies use their own, show a colored "Test copy" bar, and refuse to open the real data folder.
+
+## 2.5 Data
+
+One SQLite database plus a folder of attachments named by their contents, in `~/Library/Application Support/Nonlinear/`.
+
+**Rules**
+
+- Every change happens in one transaction that updates the records **and** adds a row to `events`: who, which session, what, before, after, when. `events` is never edited. The one exception is "last heard from" times, which would bury the real history. History, undo, "While you were away", time spent, live updates and phone sync all read from it.
+- Changes that must not collide start with `BEGIN IMMEDIATE`. SQLite allows only one writer at a time, so the second waits, then sees the first one's result.
+- Every request that changes something carries its own unique ID. Repeating a request returns the first answer and does nothing new.
+- Nothing is deleted. `trashed_at` hides it. Only the owner can empty the trash, from a list that names each item.
+- Database upgrades are numbered, run after an automatic backup, and never run backward. An older app refuses to open a newer database.
+
+**Main records** (columns are left to the builder)
+
+| Record | Holds |
+|---|---|
+| `teams` | Name, prefix, next number, statuses, proof rules, linked repositories |
+| `projects` | Name, goal, color, lead, dates, health, working agreement ("How to work here") |
+| `issues` | Team, number, title, description, status, stuck flag and reason, priority, estimate, due date, project, parent, proof needed, files it will touch |
+| `done_means` | One line per condition, whether it is met, and the proof for it |
+| `issue_owners` | People and agents responsible; more than one allowed. Separate from the claim |
+| `claims` | Issue, crew member, session, claim number, started, last heard from, ended, why |
+| `crew`, `crew_keys`, `sessions` | Name, portrait, model family, strengths, account label, teams it may work in; hashed keys; who is running where. Fresh installs have none |
+| `project_roles` | Which crew member is the orchestrator for a project, and any name used only there |
+| `labels`, `label_groups`, `relations` | Groups can be "pick one". Relations: blocks, related, duplicate |
+| `comments`, `handoffs` | Handoffs have four parts: tried, works, next, branch |
+| `asks` | Question, choices, the agent's pick and reason, what it is doing meanwhile, answer |
+| `brain` | Kind (decision, learned, rule), text, source, author, checked by, check again by |
+| `attachments`, `blobs` | Versions of a file share one attachment |
+| `pull_requests` | Repository, number, branch, state, checks, open review threads, linked issues |
+| `events`, `requests`, `devices`, `settings` | Log, repeated-request answers, paired phones, preferences |
+
+**Statuses.** The defaults are Triage (off by default), Backlog, To do, In progress, In review, Merged-needs-proof, Done, Canceled, Duplicate. A team can rename them, and add or hide them. Each belongs to a fixed kind, and the rules use the kind, never the name. **Stuck** is a flag on top of a status, with its own mark and its own board column.
+
+## 2.6 Claims
+
+A claim is an agent's temporary hold on an issue. Owners are a separate, lasting record.
+
+| Situation | What happens |
+|---|---|
+| Nobody has it | The claim is recorded in one step. Status moves to In progress if it was earlier. Exit 0 |
+| The same agent claims again | Nothing changes. Exit 0 |
+| Another agent has it | Refused, naming who has it, since when, and when they were last heard from. Exit 2 |
+| Several issues in one command | Each is tried separately. Exit 2 if any was refused, with a line for each |
+| The agent isn't allowed in that team | Refused, exit 2 |
+| Blocked by another issue | Refused with the blocker's name, exit 2. `--anyway` overrides, and the override is logged |
+| Files overlap with another live claim | Allowed, with a warning naming the issue and files |
+| 30 minutes with no sign of life | The claim ends. The issue returns to To do, keeping its branch, handoff and a note of who left. If a pull request is open, the status stays In review and the card says "Needs an owner" |
+| The old agent comes back | Each claim has a number, and changes that need the claim must carry it. An old number is refused with exit 2 and told who has it now |
+| The agent finishes or lets go | It leaves a handoff. If it doesn't, Nonlinear writes one from the log |
+| The owner steps in | The owner can end or move any claim at any time |
+
+**Signs of life.** Any of these keeps a claim going:
+
+1. Any `non` command, MCP tool call or hook event from its session.
+2. A file changing in the worktree where it made the claim. This works for every model.
+3. Its program still running, if it was started with `non run -- <command>`, a wrapper that also signs it on and off.
+
+An agent must never lose an issue just because it is busy. If Nonlinear has none of these to go by (no hooks, no worktree, no wrapper), the limit is 2 hours, not 30 minutes. If a wrapped program is running but nothing else has moved for 2 hours, the card says "Running, but quiet". The claim doesn't end by itself. *(My call.)*
+
+**Time that doesn't count:**
+
+- While the Mac sleeps, or Nonlinear isn't running, no clock runs. On return, every live claim gets a fresh 30 minutes.
+- If an account is known to have hit its usage limit, its agents show as "Resting" and their claims hold until 30 minutes after the reset. If the reset time isn't known, the normal rule applies. This arrives with usage readings in stage 5.
+
+**Asking a question doesn't hold a claim.** The issue shows "Waiting on you", and the agent chooses:
+
+- It keeps working on that issue. The claim carries on.
+- It claims something else. The claim on the waiting issue ends at that moment, with a handoff, even though the agent is still active.
+
+`non next` leaves out waiting issues. Once answered, the issue goes to the top of `non next`, with a note saying who asked. *(My call.)*
+
+**Several claims at once** are allowed, because agents already take related issues in batches. A file change refreshes only the claim made in that worktree. Any other sign refreshes them all.
+
+**What a session is.** One run of one agent program in one folder. Claude's hooks supply its session ID. `non run` creates one. For any other agent, the first `non` command that changes something creates one from the agent's name and worktree, and it lasts until it signs off or its last claim ends. *(My call.)*
+
+**Two sessions, one name.** If a second live session signs on as an agent who is already on shift, it is refused and offered the choice to use another name or take over. Taking over ends the first session's hold.
+
+## 2.7 Done and proof
+
+Each issue has a "Done means" list. Each team sets how much proof each type of issue needs:
+
+| Level | Who can move it to Done | Default for |
+|---|---|---|
+| Checks are enough | Nonlinear, when the pull request merges with passing checks | Docs, chores |
+| Another agent | A crew member who never worked on it, from a different model family when one is available | Bugs, features |
+| The owner | The owner only | Issues labeled "I want to see it" |
+
+**Who does the checking.** A check is claimed like any other work, with the same rules, so two agents never check the same thing. `non next` offers waiting checks before new work, to agents who are allowed to do them, because finishing beats starting. Nonlinear never starts an agent just to check something, so this uses no usage the owner didn't set in motion. A team can turn this off. *(My call.)*
+
+An agent can attach proof to its own work, but can't accept it. Work that merges without enough proof waits in "Merged, needs proof". The owner can always mark something Done.
+
+Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check results.
+
+## 2.8 What agents use
+
+**Identity.** Each crew member has a name and a key. The key is stored in a file only the owner's account can read; the database keeps only a hash of it. `non` works out who is calling from `--agent`, then `$NONLINEAR_AGENT`, then `$FLEET_AGENT`, then a `.fleet-agent` file in the folder or any parent. If none is found, it stops with an error. **It never guesses.** Without an identity, reading works and changing doesn't.
+
+**Commands in stage 1**
+
+| Command | Does |
+|---|---|
+| `whoami`, `sign-on`, `sign-off` | Identity and shift |
+| `run -- <command>` | Starts an agent program with paid API keys removed from its environment, signs it on, and signs it off when it ends |
+| `next [--area X]` | Answered questions and waiting checks first, then the best unclaimed, unblocked work: urgent, then priority, then oldest. Notes any file overlap |
+| `list`, `areas`, `mine`, `view`, `comments`, `search` | Reading |
+| `brief ID` | Everything needed to start, in one page of text |
+| `claim ID…`, `unclaim ID [reason]` | See 2.6 |
+| `comment`, `handoff`, `attach`, `prove` | Adding to an issue |
+| `check ID --pass "…"` or `--fail "…"` | Accepts or returns another agent's work, after claiming the check |
+| `ask ID "question" [--choice …] [--pick …] [--meanwhile …]` | Puts a question in Waiting on you |
+| `ask list`, `ask answered ID "answer"` | Lists open questions. Records an answer the owner gave in chat, marked "reported by" that agent |
+| `stuck ID "why"` | Sets the flag. A third failed attempt on the same thing should use this |
+| `create`, `resolve`, `done` | As today. `create` searches first; a likely duplicate exits 2 and lists it, and `--anyway` files it regardless |
+| `learn "fact" --source …` | Adds to the shared brain |
+
+- **Exit codes:** 0 worked, 1 error, 2 stand down. `--json` gives every answer in a form programs can read.
+- **`done`** follows 2.7. If proof is still needed, the issue moves to "Merged, needs proof", and the output says so. It exits 0, because the agent did its part.
+- **Every reply** ends with one line if something is waiting for that agent, such as an answered question. This works for every model, with or without hooks.
+- **If Nonlinear can't be reached**, `non` retries for 5 seconds and then exits 1 with: "Nonlinear isn't running. Carry on with your work and try again later."
+
+**Briefs** contain the issue and its "Done means" list, the project's working agreement, matching decisions and facts from the shared brain, the last handoff, related and blocking issues, who is working nearby, and any warnings. The target is under 1,500 words. When there is more, the brief lists what it left out and how to fetch it.
+
+**Hooks.** A hook is a command that Claude Code or Codex runs by itself at set moments. Codex has them too, and asks the owner to review and trust each one. `non hook` handles session start, tool use, stop and session end. It signs the agent on, keeps claims alive, delivers waiting messages, and asks for a handoff when an agent stops while holding a claim. Hooks must finish within 2 seconds and must never stop the agent's work when they fail. Installing hooks changes the owner's Claude or Codex settings, so the app shows the exact change and asks first. Agents without hooks are covered by the other signs of life in 2.6.
+
+## 2.9 Safety
+
+- The server on the Mac accepts connections from the Mac itself only. From stage 2, the phone never connects to it. The Mac collects the phone's changes from the online copy and checks each one's key, age and unique ID, so a copied message can't be replayed. Every request needs a key: the window's, a paired phone's or a crew member's. It checks the `Host` and `Origin` headers, so a website open in a browser can't talk to it.
+- Three levels: **owner** (window, paired phone), **crew**, **read only**. Accepting proof at owner level, emptying the trash, changing settings, adding crew and pairing devices are owner only. No `non` command offers them.
+- **Answers told to an agent in chat.** The owner often answers in the Claude app, so an agent may pass that answer on. It is stored as "Reported by" that agent, never as the owner's own answer. The owner sees it in Waiting on you with a "That's not what I said" button that reopens the question. A reported answer can never accept proof, delete anything or change permissions. *(My call.)*
+- Who sent something is recorded by the server from the key. A message can't claim to be from the owner.
+- Attachments are never run. HTML and SVG open as text or in a sealed frame with no access to the app.
+- Logs never contain keys or message bodies.
+
+## 2.10 Backups
+
+- An hourly snapshot using SQLite's own live-copy feature, plus new attachments. Keep 24 hourly, 30 daily and 12 monthly.
+- A second copy goes to a folder the owner picks at setup, meant to be off the Mac, such as iCloud Drive. Until one is picked, the app shows a reminder. Never put the live database in a synced folder.
+- Each snapshot is opened and checked before it counts. A failed or late backup shows up in Waiting on you.
+- "Look inside a backup" opens a snapshot as a read-only test copy. Restoring first saves the current state.
+
+## 2.11 Look and feel
+
+- The mockups and the code that generates them are in `docs/mockups/`. They hold the exact palettes, icons, portraits and spacing. Match them unless a section here says otherwise.
+- Colors are named by job (accent, background, sidebar, text, one per status), with separate light and dark values. All eight built-in palettes passed a 4.5 to 1 contrast check for text; keep that as an automated test.
+- **Fonts are named by job too**, from stage 1: `whole app`, `headings`, `sidebar and menus`, `issue lists and cards`, `docs and messages`, `buttons`, `code and files`. Each defaults to the whole-app font, except code. No screen may name a font directly. Layouts must survive a wider font without cutting off text.
+- Fonts are stored in the app, never loaded from the internet.
+- Status is never shown by color alone.
+- Everything works from the keyboard. `⌘K` opens a menu that can do anything the screen can. Use Linear's familiar shortcuts where they are common conventions.
+- The sidebar shows only what exists. No buttons that lead nowhere.
+- Respect the Mac's reduced-motion setting.
+
+## 2.12 Stage 1 in detail
+
+Three pieces, planned and merged in this order. Each works on its own.
+
+### 1a. The core and `non`
+
+Everything in 2.5 to 2.10 that doesn't need a screen: database, events, claims, crew, asks, shared brain, search, attachments, backups, server, `non`, `non mcp`, hooks. It runs with no window.
+
+1a is proven on a test copy and isn't for daily use, because the owner has no way to answer or approve anything yet. The tests act as the owner with a key made for that test copy. For the two real-session tests, the owner approves the hook change in chat, and it is removed afterward. Until 1b is finished, work on Nonlinear is tracked as issues in its own GitHub repository. Once 1b is finished, those move into Nonlinear, and it tracks its own construction from then on. *(My call.)*
+
+**It works when:**
+
+1. 200 programs claim one issue at once. Exactly one succeeds, and 199 exit 2 naming the winner. Repeat 50 times.
+2. The app is killed at random moments during 1,000 changes. On restart, every change is either fully there or fully absent, and each has its event.
+3. A claim ends after 30 quiet minutes. It doesn't end because the Mac slept. A returning agent can't change the issue. A Codex worker that codes for 45 minutes without one `non` command keeps its claim.
+4. The same request sent twice makes one change.
+5. A real Claude desktop session signs on through hooks, claims an issue, is told about an answered question, and leaves a handoff.
+6. A real Codex session does the same through `non`.
+7. With the app closed, an agent's work continues and the message is clear.
+8. A backup is restored into a test copy, and the contents match.
+
+### 1b. The window
+
+Board, list, issue page, create and edit, projects, labels, relations, sub-issues, owners, filters, grouping and sorting, search, `⌘K`, Waiting on you, shared brain, attachments (add, view images, PDF and text, download), trash, undo for one change, four themes in light and dark, crew setup, backup setup.
+
+**Undo** adds a new change that reverses the old one. If that field has changed since, the app shows both values and asks.
+
+**Basic GitHub link.** Every minute, for linked repositories, check pull requests through `gh`, GitHub's own command-line program. Match by an issue ID in the branch name or title, or `Fixes ABC-12` in the description. Opened and ready means In review. Merged means Done or Merged-needs-proof, by the rules in 2.7. Closed without merging means back to In progress if claimed, otherwise To do. If an issue has several pull requests that fix it, all must merge.
+
+**It works when:**
+
+1. Two windows open side by side both show a change within 1 second.
+2. A board with 5,000 issues opens within 1 second and drags smoothly.
+3. The owner can create, find, move and answer without help or a manual.
+4. Every screen passes with a keyboard only and with VoiceOver, the Mac's screen reader.
+5. No text is cut off in the widest built-in font at the smallest window size.
+
+### 1c. The practice copy from Linear
+
+- **It lives in its own database**, separate from the real one, with a "Practice copy" bar across the top. Agents can look but can't claim or change anything there. So it can't cause double claims, and its issue numbers can't clash with real ones.
+- It copies from one Linear workspace at a time and lets the owner pick which teams. Start with one team. Issues that some agents keep on GitHub are not part of this.
+- The owner creates a read-only Linear key and stores it in the Mac's Keychain through the app's own window. Agents never see it.
+- It copies teams, statuses, labels, projects, milestones, cycles, issues (including archived), sub-issues, relations, comments, attachments, documents and history. Anything Nonlinear can't show yet is kept whole and listed in the report.
+- Linear returns results in pages. Follow its page marker, never a row count, and ask for archived items explicitly.
+- Issue IDs are kept. New numbers continue after the highest one.
+- Running it again replaces the practice copy from scratch, after a warning that anything tried out in it will be lost. It never writes to Linear.
+- It uses the same code that will do the real move, so each practice run is a rehearsal.
+- It ends with a report comparing counts on both sides, by type, and listing everything missing.
+
+**It works when** the report shows equal counts for every type in the chosen teams, and 20 issues picked at random match by eye.
+
+**Switching for real** is a separate act, per team, available after stage 3: choose a quiet moment, pause new claims, copy one last time into the real database, turn current claims into Nonlinear claims with a fresh 30 minutes, bring over open questions, point the old command at `non`, and resume. The practice copy is archived. Linear is left as it was. Going back means pointing the command at Linear again; work done since the switch is exported as a list.
+
+## 2.13 Stages 2 to 10, in outline
+
+**2. Phone.** The same web app, sized for a phone and pinned to the home screen. **This opens a door to the internet, so it gets its own security review and a separate yes from the owner before it goes live.** Its address is public, but shows nothing without a paired phone. Each phone gets its own key, which can be cancelled. The key that unscrambles the data must pass only between the Mac and the phone. A short typed code can't carry a key safely, so the plan is for the pinned app to scan a picture on the Mac's screen. That needs a trial (2.14). Actions from the phone are owner-level, so the online copy only carries them; the Mac checks each one before doing it. The online copy holds open work, recent history and questions, not everything. The last-seen data is also kept on the phone. Changes made without internet are sent when the app is next open and connected; iPhone support for sending in the background isn't confirmed, so don't promise it. Comments and answers always go in. For a field that changed on the Mac in the meantime, show both and ask. Notifications cover new questions, stuck work and failed backups, with quiet hours. They pass through Apple's push service, so they carry a name and a kind of event, never issue text. "While you were away" summarizes events since the last visit. If the free allowance runs out, the phone says so and says when it resets.
+
+**3. GitHub in full.** Checks, unresolved review threads and merge conflicts on the card. "Clean, ready to merge" means checks pass, no unresolved threads, no requested changes and no conflicts. Agents merge; Nonlinear reports. Conditional requests that come back unchanged don't count against GitHub's limit of 5,000 an hour. File-overlap warnings use the files a pull request really changes. Worktree cleanup lists finished ones and removes only those that are merged with nothing uncommitted, after a yes. From the add-ons: starting an issue can create its branch and worktree, and one command opens its pull request.
+
+**4. Make it yours.** The Appearance page as drawn, including the readability check and "Fix it for me". Added font files are stored with the app's data and served to the phone, and they never enter the repository. Calendar, table, timeline, dependency map, saved views, own fields. From the add-ons: a menu bar list of what's waiting, and a shortcut that adds an issue from anywhere on the Mac.
+
+**5. Rooms and crew.** A room for everyone, one per project, one per issue when needed, and one-to-one messages. An @mention is delivered at that agent's next action, through hooks or the last line of a `non` reply. Everything else waits until the agent looks, which keeps usage low. Agents post when they need help, can answer a question, or have news that affects others. Messages between agents are information, not orders. Messages can become issues, decisions or facts. Crew page: who is on shift, on which account, how much usage is left. "Pause new claims" and undo for everything one agent did since a chosen time.
+
+**6. The orchestrator.** Every project can have one. The owner picks its name, portrait and model. It runs through the agent runner, so it needs no other app open.
+
+- *6a. The chat.* A panel on the Plan page, reachable from every page and from the phone. The owner types, and the runner continues the same conversation with that message (`claude -p --resume`, or `codex exec resume`). Replies appear as they are written. The orchestrator answers from live data through `non`, can attach files and link issues, and can offer buttons to press. A button press is the owner's own action; words the orchestrator writes never are. Conversations are saved, searchable and included in backups. Between messages it uses nothing. When a limit is reached, the chat says so, gives the reset time if known, and keeps unsent messages.
+- *6b. Goals.* It turns a goal into issues with owners and order, and the owner approves the plan before anything starts. Then it starts workers through the runner, checks results, sends work back, reassigns it, and logs each step. The permission table is as drawn: up to 4 at once, may reassign, may merge when clean and proven, must ask to change the goal or delete anything. Workers can't start workers. Three failures on one piece bring in the owner. Second opinions come from a different model family.
+
+**7. Files and docs.** Editing for text, Markdown, tables and code, with versions and restore. Folders the owner adds can be browsed. Editing a repository file makes a branch and a pull request. From the phone, repository files are view-only. From the add-ons: two-way sync with a folder of Markdown notes, which also covers Obsidian. Wiki pages use blocks, a slash menu, nesting, links to issues, an owner, and a "checked until" date. Agents read and write pages as Markdown. The hard part, to be settled in that stage's design, is the owner and an agent editing one page at once with nothing lost. Pages always export as Markdown.
+
+**8. Mockups.** Freehand drawing with Excalidraw, and working screens written by agents and shown in a sealed frame. Versions side by side, comments pinned to a spot, "Pick this one", "Turn into issues".
+
+**9. All the rest of Linear, and its best add-ons.** `docs/linear-parity.md` lists every documented feature with its stage. Before building each part, read Linear's page for each feature in it, because most entries were listed from page titles. Each part gets its own design.
+
+- *9a. Planning:* cycles, initiatives and sub-initiatives, milestones, project updates, health and dependencies, triage and its rules, templates, recurring issues, estimates, planning poker where agents vote.
+- *9b. Automation and reports:* automations, response-time targets, insights, dashboards, releases, changelogs, standup and cycle reports, time reports, hill charts.
+- *9c. Code review in the app:* reading and commenting on changes, guided reviews, stacked pull requests, a review agent on the owner's own plan.
+- *9d. Customers and requests:* customer requests, request forms, issues by email, public roadmap, client portal.
+- *9e. Connections:* public API, webhooks, tools for other AI apps, importers and exports, a browser button, an editor extension, and links to other services. Services are connected in the order the owner uses them. One the owner has no account with can be built, but not tested, and must say so.
+- *9f. People and security:* members, roles, guests, private teams and sub-teams, sign-in methods including single sign-on, automatic account setup, the audit log. These matter if others run their own copy.
+
+**10. Cloud agents.** A way in for agents that aren't on the Mac, through the online copy, limited to crew-level actions. It gets its own security review and a separate yes from the owner. It can move earlier if a project needs it.
+
+## 2.14 Try these before relying on them
+
+Each is a short throwaway test at the start of the stage that needs it. If it fails, use the fallback and tell the owner.
+
+| Test | Stage | If it fails |
+|---|---|---|
+| Hooks and `non mcp` work in a Claude desktop session, with the right identity in each worktree | 1a | Use `non` alone |
+| Many SQLite writers at once from `non` behave as 2.6 needs | 1a | Send every change through one queue in the server |
+| The pinned iPhone app keeps its key and data for weeks | 2 | Pair again with one code |
+| Notifications reach the pinned app from its online address | 2 | Badge and list when opened |
+| The pinned app can scan a pairing picture with the camera and keep the key | 2 | Paste a long code sent from the Mac |
+| A usage reset and other Claude app perks also apply to `claude -p` | 6 | Tell the owner before building the chat; offer Codex, or a session in the Claude app that reads messages through `non` |
+| A full crew's normal day stays well under Cloudflare's free limits | 2 | Send bundles less often |
+| The runner can start, follow, continue and stop a Claude, a Codex, a Gemini and a GLM program, and each counts toward the owner's plan and not a paid key | 1a for Claude and Codex; 6 for the rest | Leave out that program and offer briefs to paste |
+| BlockNote pages convert to Markdown and back without losing anything | 7 | Limit the kinds of block |
+
+## 2.15 Checked, and not checked
+
+**Checked in official documentation or files on 2026-12-24:** the licenses in 2.3; SQLite's single writer and live copies; Tauri's background running, menu bar icon and start at login; GitHub's hourly limit and unchanged-request rule; Linear's paging, its archived flag and its one-assignee limit; Claude Code hooks working in the desktop app; hook replies that add text for Claude before a tool runs, when a prompt is sent and when Claude stops; that `claude -p` signed in with a plan draws from the plan's own limits (help article updated 7 October 2026); Cloudflare's free limits for Workers, D1 and Durable Objects; Tailscale's free plan and its non-commercial limit; that GitHub's standard machines are free for public repositories.
+
+**Read only through a summary of the page, so confirm before relying on them:** environment variables in `.mcp.json`; Codex support for MCP servers over HTTP; GitHub's `reviewThreads` and `isResolved` fields; Codex hooks, their file and their fields; that `codex exec` uses the saved sign-in.
+
+**Not found or not checked:**
+
+- Linear's largest page size, and whether a personal key can download attached files.
+- Whether `gh` passes through the headers needed for conditional requests.
+- iPhone support for background sending.
+- Whether `claude -p` can spend paid usage credits after the plan's limit, if the owner has them turned on. The app must assume it can.
+- What most of Linear's documented features do in detail. They were listed from page titles.
+- Whether Gemini's command-line program supports MCP. `non` works regardless.
+- Which Rust libraries to use for SQLite, web push and the Keychain, and which code editor to use in stage 7. Any choice needs a license that fits an MIT project.
+- Whether usage resets and other Claude app perks apply to `claude -p`.
+- Whether Cloudflare's free plan asks for a card, and which plan each of the owner's accounts is on.
+- What it takes to give strangers a ready-to-open Mac download. Until then, the app is built on the owner's Mac.
+- A trademark check on the name.
+
+## 2.16 Left to the builder
+
+Table columns and indexes, API paths, folder layout, state handling in the web interface, how live updates travel, library choices not named above, error wording that follows 2.1, test tools, and how often background jobs run, within the limits given.
+
+**Testing.** The rules in 2.6 and 2.7 need tests that run against a real database file, with a clock the test controls. Tests that use stand-ins must say so. Every pull request states what was tested, what was only written, and what could still break.
+
+## 2.17 Before the first line of code
+
+1. The owner approves this document. *(Done, 2026-12-24.)*
+2. A build plan for 1a is written and approved.
+3. The owner says yes to creating the public repository. It starts with this design, the mockups, an MIT license, a short README, rules for contributors and agents, and automated checks. Search every file for private names and keys before the first push.

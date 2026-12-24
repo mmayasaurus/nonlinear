@@ -1,0 +1,304 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-24T20:00:31Z"
+ },
+ "title": "Nonlinear mockups",
+ "launch": {
+  "view": "canvas",
+  "page": "screens"
+ },
+ "pages": [
+  {
+   "id": "screens",
+   "name": "Mac screens"
+  },
+  {
+   "id": "phone",
+   "name": "Phone"
+  },
+  {
+   "id": "looks",
+   "name": "Themes and icons"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Board",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "List.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1010,
+   "title": "All issues",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Issue.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "One issue",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Waiting.dc.html": {
+   "x": 0,
+   "y": 1130,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting on you",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Rooms.dc.html": {
+   "x": 1520,
+   "y": 1130,
+   "w": 1440,
+   "h": 900,
+   "title": "Rooms: agents talking together",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Brain.dc.html": {
+   "x": 3040,
+   "y": 1130,
+   "w": 1440,
+   "h": 900,
+   "title": "Shared brain",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Plan.dc.html": {
+   "x": 0,
+   "y": 2260,
+   "w": 1440,
+   "h": 900,
+   "title": "Plan: the orchestrator at work, and a chat with it",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Files.dc.html": {
+   "x": 1520,
+   "y": 2260,
+   "w": 1440,
+   "h": 900,
+   "title": "Files: open and edit in the app",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Crew.dc.html": {
+   "x": 3040,
+   "y": 2260,
+   "w": 1440,
+   "h": 1010,
+   "title": "Crew and accounts",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Appearance.dc.html": {
+   "x": 0,
+   "y": 3390,
+   "w": 1440,
+   "h": 1060,
+   "title": "Appearance: themes, your own colors and fonts",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Docs.dc.html": {
+   "x": 1520,
+   "y": 3390,
+   "w": 1440,
+   "h": 1010,
+   "title": "Docs: a wiki page with live issues",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Mockup.dc.html": {
+   "x": 3040,
+   "y": 3390,
+   "w": 1440,
+   "h": 900,
+   "title": "Mockups: drawn inside the app",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AllDocs.dc.html": {
+   "x": 0,
+   "y": 4580,
+   "w": 1440,
+   "h": 900,
+   "title": "Docs home: every wiki in one place",
+   "page": "screens",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BoardDark.dc.html": {
+   "x": 1520,
+   "y": 4580,
+   "w": 1440,
+   "h": 900,
+   "title": "Board, dark",
+   "page": "screens",
+   "expand": "fill"
+  },
+  "PhoneWaiting.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: waiting on you",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneIssues.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: issues",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneRoom.dc.html": {
+   "x": 940,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: a room",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "FleeceLight.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Fleece, light, pencil icons",
+   "page": "looks",
+   "expand": "fill"
+  },
+  "FleeceDark.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Fleece, dark, pencil icons",
+   "page": "looks",
+   "expand": "fill"
+  },
+  "SheepLight.dc.html": {
+   "x": 0,
+   "y": 1130,
+   "w": 1440,
+   "h": 900,
+   "title": "Black Sheep, light, pencil icons",
+   "page": "looks",
+   "expand": "fill"
+  },
+  "ThemeSheep.dc.html": {
+   "x": 1520,
+   "y": 1130,
+   "w": 1440,
+   "h": 900,
+   "title": "Black Sheep, dark, pencil icons",
+   "page": "looks",
+   "expand": "fill"
+  },
+  "IndigoLight.dc.html": {
+   "x": 0,
+   "y": 2260,
+   "w": 1440,
+   "h": 900,
+   "title": "Indigo, light, yarn icons",
+   "page": "looks",
+   "expand": "fill"
+  },
+  "ThemeIndigo.dc.html": {
+   "x": 1520,
+   "y": 2260,
+   "w": 1440,
+   "h": 900,
+   "title": "Indigo, dark, yarn icons",
+   "page": "looks",
+   "expand": "fill"
+  },
+  "ThemeMadder.dc.html": {
+   "x": 0,
+   "y": 3390,
+   "w": 1440,
+   "h": 900,
+   "title": "Madder, light, stamp icons",
+   "page": "looks",
+   "expand": "fill"
+  },
+  "MadderDark.dc.html": {
+   "x": 1520,
+   "y": 3390,
+   "w": 1440,
+   "h": 900,
+   "title": "Madder, dark, stamp icons",
+   "page": "looks",
+   "expand": "fill"
+  },
+  "Icons.dc.html": {
+   "x": 0,
+   "y": 4520,
+   "w": 1440,
+   "h": 760,
+   "title": "Icon sets and crew portraits",
+   "page": "looks"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "List.dc.html",
+  "Issue.dc.html",
+  "Waiting.dc.html",
+  "Rooms.dc.html",
+  "Brain.dc.html",
+  "Plan.dc.html",
+  "Files.dc.html",
+  "Crew.dc.html",
+  "Appearance.dc.html",
+  "Docs.dc.html",
+  "Mockup.dc.html",
+  "AllDocs.dc.html",
+  "BoardDark.dc.html",
+  "PhoneWaiting.dc.html",
+  "PhoneIssues.dc.html",
+  "PhoneRoom.dc.html",
+  "FleeceLight.dc.html",
+  "FleeceDark.dc.html",
+  "SheepLight.dc.html",
+  "ThemeSheep.dc.html",
+  "IndigoLight.dc.html",
+  "ThemeIndigo.dc.html",
+  "ThemeMadder.dc.html",
+  "MadderDark.dc.html",
+  "Icons.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}

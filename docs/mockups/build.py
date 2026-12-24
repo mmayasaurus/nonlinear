@@ -1,0 +1,43 @@
+"""Writes the artboards and the canvas index. build.py [names...]"""
+import sys, os, json, datetime, importlib
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kit
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "project")
+bad = kit.check_contrast()
+print("contrast problems:", bad or "none")
+todo = {"Main": ("board", "build")}
+if os.path.exists(os.path.join(os.path.dirname(OUT), "screens.py")):
+    todo.update(importlib.import_module("screens").ALL)
+for name, spec in todo.items():
+    if isinstance(spec, tuple): html = getattr(importlib.import_module(spec[0]), spec[1])()
+    else: html = spec()
+    open(os.path.join(OUT, name + ".dc.html"), "w").write(html)
+    print(f"{name:14s} {len(html)//1024} KB")
+
+W, H, G, R = 1440, 900, 80, 230
+B = {}
+def put(n, title, x, y, w=W, h=H, page="screens", app=True, inter=True):
+    if n not in todo: return
+    e = {"x": x, "y": y, "w": w, "h": h, "title": title, "page": page}
+    if app: e["expand"] = "fill"
+    if inter: e["is_interactive"] = True
+    B[n + ".dc.html"] = e
+row = lambda r: r * (H + R)
+c = lambda i: i * (W + G)
+put("Main", "Board", c(0), row(0)); put("List", "All issues", c(1), row(0), h=1010); put("Issue", "One issue", c(2), row(0))
+put("Waiting", "Waiting on you", c(0), row(1)); put("Rooms", "Rooms: agents talking together", c(1), row(1)); put("Brain", "Shared brain", c(2), row(1))
+put("Plan", "Plan: the orchestrator at work, and a chat with it", c(0), row(2)); put("Files", "Files: open and edit in the app", c(1), row(2)); put("Crew", "Crew and accounts", c(2), row(2), h=1010)
+put("Appearance", "Appearance: themes, your own colors and fonts", c(0), row(3), h=importlib.import_module("more").APH)
+put("Docs", "Docs: a wiki page with live issues", c(1), row(3), h=1010); put("Mockup", "Mockups: drawn inside the app", c(2), row(3))
+put("AllDocs", "Docs home: every wiki in one place", c(0), row(4) + 60); put("BoardDark", "Board, dark", c(1), row(4) + 60, inter=False)
+for i, (n, t) in enumerate([("PhoneWaiting", "Phone: waiting on you"), ("PhoneIssues", "Phone: issues"), ("PhoneRoom", "Phone: a room")]):
+    put(n, t, i * 470, 0, 390, 844, "phone", app=False)
+for r, (l, d, t, ic) in enumerate([("FleeceLight","FleeceDark","Fleece","pencil"),("SheepLight","ThemeSheep","Black Sheep","pencil"),("IndigoLight","ThemeIndigo","Indigo","yarn"),("ThemeMadder","MadderDark","Madder","stamp")]):
+    put(l, f"{t}, light, {ic} icons", c(0), row(r), page="looks", inter=False); put(d, f"{t}, dark, {ic} icons", c(1), row(r), page="looks", inter=False)
+put("Icons", "Icon sets and crew portraits", c(0), row(4), h=760, page="looks", app=False, inter=False)
+idx = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-12-24T20:00:31Z"},
+  "title": "Nonlinear mockups", "launch": {"view": "canvas", "page": "screens"},
+  "pages": [{"id": "screens", "name": "Mac screens"}, {"id": "phone", "name": "Phone"}, {"id": "looks", "name": "Themes and icons"}],
+  "boards": B, "order": list(B), "notes": {}, "designSystems": []}
+json.dump(idx, open(os.path.join(OUT, "canvas.json"), "w"), indent=1)
+print("artboards:", len(B))
