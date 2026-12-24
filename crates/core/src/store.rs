@@ -17,6 +17,13 @@ use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms};
 /// The upgrades, in order. The database's version is how many it has had.
 const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
 
+/// Who housekeeping is recorded as.
+const SYSTEM: Ctx = Ctx {
+    actor: Actor::System,
+    session: None,
+    request_id: None,
+};
+
 pub struct Store {
     // Declared before `home`, so the database closes before the folder unlocks.
     conn: Mutex<Connection>,
@@ -101,15 +108,10 @@ impl Store {
 
     /// The regular housekeeping, called every 30 seconds.
     pub fn tick(&self) -> Result<(), CoreError> {
-        let ctx = Ctx {
-            actor: Actor::System,
-            session: None,
-            request_id: None,
-        };
         let run = || {
             let mut conn = self.lock();
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            housekeeping(&Tx::new(&transaction, &ctx, self.clock.now()))?;
+            housekeeping(&Tx::new(&transaction, &SYSTEM, self.clock.now()))?;
             transaction.commit()?;
             Ok(())
         };
@@ -134,7 +136,8 @@ impl Store {
             return Ok(serde_json::from_str(&reply)?);
         }
         let now = self.clock.now();
-        housekeeping(&Tx::new(&outer, ctx, now))?;
+        // Housekeeping is Nonlinear's own doing, whoever's request set it off.
+        housekeeping(&Tx::new(&outer, &SYSTEM, now))?;
 
         let mut inner = outer.savepoint()?;
         match change(&Tx::new(&inner, ctx, now), op, f) {

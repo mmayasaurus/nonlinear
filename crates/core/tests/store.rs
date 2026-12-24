@@ -157,10 +157,12 @@ fn a_write_that_is_not_allowed_changes_nothing_and_the_store_keeps_answering() {
 fn a_newer_database_is_refused_untouched() {
     let dir = TempDir::new().unwrap();
     let file = dir.path().join("nonlinear.db");
-    Connection::open(&file)
-        .unwrap()
-        .pragma_update(None, "user_version", 999)
+    let newer = Connection::open(&file).unwrap();
+    newer
+        .pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))
         .unwrap();
+    newer.pragma_update(None, "user_version", 999).unwrap();
+    drop(newer);
     let before = fs::read(&file).unwrap();
     let e = open_error(dir.path());
     assert!(e.contains("newer version"), "{e}");
