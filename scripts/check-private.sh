@@ -20,7 +20,6 @@ import sys
 import unicodedata
 
 LIST_VARIABLE = "NONLINEAR_PRIVATE_WORDS"
-ALLOWED = "mmayasaurus"  # the public GitHub user name
 APOSTROPHE_ENTITY = re.compile(
     r"&(?:apos|rsquo|lsquo|#0*(?:39|8216|8217)|#[xX]0*(?:27|2018|2019));"
 )
@@ -42,7 +41,7 @@ patterns = []
 
 
 def matches(text):
-    text = normalise(text).replace(ALLOWED, " " * len(ALLOWED))
+    text = normalise(text)
     return any(p.search(text) for p in patterns)
 
 

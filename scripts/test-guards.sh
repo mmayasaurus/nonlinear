@@ -19,7 +19,7 @@ export GIT_COMMITTER_NAME=agent-b GIT_COMMITTER_EMAIL=agent-b@example.test
 composed=$'\xc3\x89clairon'     # one code point for the accented E
 decomposed=$'E\xcc\x81clairon'  # E followed by a combining accent
 curly=$'\xe2\x80\x99'
-secrets=(zorblat qxj- "velvet ocelot" clairon quimby vornal saurus)
+secrets=(zorblat qxj- "velvet ocelot" clairon quimby vornal)
 
 failures=0
 cases=0
@@ -270,8 +270,8 @@ expect "a list with no words" 2 "The private word list is empty."
 # --- matching rules
 
 new_repo
-words zorblat "QXJ-" "velvet ocelot" "$composed" saurus mmayasaurus
-printf '%s\n' ZORBLAT zorblats qxj-12 xqxj-1 "Velvet Ocelot" $'\xc3\xa9clairon' mmayasaurus \
+words zorblat "QXJ-" "velvet ocelot" "$composed"
+printf '%s\n' ZORBLAT zorblats qxj-12 xqxj-1 "Velvet Ocelot" $'\xc3\xa9clairon' prezorblatted \
   zorblat_id >"$repo/note.txt"
 private
 expect "capitals, prefix, phrase, accent, underscore" 1 "note.txt:1"
@@ -281,6 +281,12 @@ got="$(printf '%s\n' "$out" | tr '\n' ' ')"
 status=0
 out="$(cd "$repo/docs" && /bin/bash ../scripts/check-private.sh 2>&1)" || status=$?
 expect "run from a subfolder" 1 "note.txt:1"
+
+new_repo
+words vornal
+put note.txt "agentvornal vornalish prevornalness vornal9"
+private
+expect "a listed word inside a longer word is not a hit" 0
 
 # --- sample names
 
