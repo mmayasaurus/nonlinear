@@ -61,7 +61,6 @@ impl Tx<'_> {
                 after.to_string(),
             ],
         )?;
-        self.events.set(self.events.get() + 1);
         Ok(())
     }
 }

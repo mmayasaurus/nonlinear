@@ -616,3 +616,58 @@ fn an_issue_lists_the_owner_once() {
     add(2, "NULL").unwrap();
     assert_eq!(count(&b, "issue_owners"), 4);
 }
+
+#[test]
+fn a_change_whose_history_was_rolled_back_is_refused() {
+    let b = Bench::new();
+    let e = b
+        .store
+        .write(&owner_ctx(), "note", |tx| {
+            tx.conn
+                .execute("INSERT INTO settings(key, value) VALUES('a', 'b')", [])?;
+            tx.conn.execute_batch("SAVEPOINT mine")?;
+            tx.event("test.run", None, Value::Null, Value::Null)?;
+            tx.conn.execute_batch("ROLLBACK TO mine; RELEASE mine")?;
+            Ok(())
+        })
+        .unwrap_err();
+    assert!(e.to_string().contains("without saying so"), "{e}");
+    assert_eq!(count(&b, "settings"), 0);
+    assert_eq!(count(&b, "events"), 0);
+}
+
+#[test]
+fn history_cannot_be_replaced_even_with_recursive_triggers_off() {
+    let b = Bench::new();
+    b.store.write(&owner_ctx(), "note", add_note).unwrap();
+    b.store
+        .with_writer(|c| Ok(c.pragma_update(None, "recursive_triggers", false)?))
+        .unwrap();
+    // Id -1 is what a trigger sees, in practice, when no id is given. A row
+    // there would get every ordinary event refused, so there can't be one.
+    for (id, refused_as) in [
+        (1, "history can not be changed"),
+        (-1, "CHECK constraint failed: id > 0"),
+    ] {
+        let refusal = b
+            .store
+            .write(&owner_ctx(), "meddle", |tx| {
+                let result = tx.conn.execute(
+                    "INSERT OR REPLACE INTO events(id, at, actor, kind, before, after)
+                     VALUES(?1, 0, 'owner', 'x', '', '')",
+                    [id],
+                );
+                // An ordinary event still saves.
+                tx.event("test.run", None, Value::Null, Value::Null)?;
+                Ok(result.map_err(|e| e.to_string()))
+            })
+            .unwrap();
+        assert_eq!(refusal, Err(refused_as.into()), "id {id}");
+    }
+    let first: String = b
+        .store
+        .read(|c| Ok(c.query_row("SELECT kind FROM events WHERE id = 1", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(first, "brain.add");
+    assert_eq!(count(&b, "events"), 3);
+}

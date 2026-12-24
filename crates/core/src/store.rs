@@ -1,6 +1,5 @@
 //! Opening and upgrading the database, and the one way to write to it.
 
-use std::cell::Cell;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,18 +47,11 @@ pub struct Tx<'a> {
     pub conn: &'a Connection,
     pub ctx: &'a Ctx,
     pub now: Ms,
-    /// How many history rows this change has added.
-    pub(crate) events: Cell<u64>,
 }
 
 impl<'a> Tx<'a> {
     fn new(conn: &'a Connection, ctx: &'a Ctx, now: Ms) -> Self {
-        Tx {
-            conn,
-            ctx,
-            now,
-            events: Cell::new(0),
-        }
+        Tx { conn, ctx, now }
     }
 }
 
@@ -245,6 +237,7 @@ fn change<T: Serialize>(
     f: impl FnOnce(&Tx) -> Result<T, CoreError>,
 ) -> Result<T, CoreError> {
     let before = tx.conn.total_changes();
+    let history = newest_event(tx.conn)?;
     let outcome = f(tx);
     // After a full disk or a failing one, SQLite may have dropped everything
     // itself. Nothing run since can be saved, so this is a failure either way.
@@ -258,7 +251,8 @@ fn change<T: Serialize>(
         }));
     }
     let value = outcome?;
-    if tx.conn.total_changes() > before && tx.events.get() == 0 {
+    // Ask the table: a row the change added may have been rolled back since.
+    if tx.conn.total_changes() > before && newest_event(tx.conn)? <= history {
         return Err(CoreError::Internal(
             "A change was made without saying so in the history, so nothing was saved. \
              This is a bug in Nonlinear."
@@ -272,6 +266,14 @@ fn change<T: Serialize>(
         )?;
     }
     Ok(value)
+}
+
+/// The id of the latest history row, or 0. History is never removed, so it
+/// only grows.
+fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row("SELECT coalesce(max(id), 0) FROM events", [], |row| {
+        row.get(0)
+    })
 }
 
 fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
@@ -357,7 +359,11 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
     File::open(&partial)
         .and_then(|file| file.sync_all())
         .map_err(failed)?;
-    fs::rename(&partial, &copy).map_err(failed)
+    fs::rename(&partial, &copy).map_err(failed)?;
+    // The new name is only safe from a power cut once the folder is synced too.
+    File::open(&home.dir)
+        .and_then(|folder| folder.sync_all())
+        .map_err(failed)
 }
 
 #[cfg(test)]
