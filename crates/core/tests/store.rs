@@ -612,7 +612,7 @@ fn assert_against_the_rules(result: Result<(), CoreError>) {
 
 #[test]
 fn done_means_proof_must_be_a_real_attachment() {
-    let b = Bench::new();
+    let b = Bench::empty();
     add_team_issues_and_crew(&b);
     let line = |attachment: i64| {
         run(
@@ -636,7 +636,7 @@ fn done_means_proof_must_be_a_real_attachment() {
 
 #[test]
 fn an_issue_lists_the_owner_once() {
-    let b = Bench::new();
+    let b = Bench::empty();
     add_team_issues_and_crew(&b);
     let add = |issue: i64, crew: &str| {
         run(
@@ -654,7 +654,7 @@ fn an_issue_lists_the_owner_once() {
 
 #[test]
 fn a_change_whose_history_was_rolled_back_is_refused() {
-    let b = Bench::new();
+    let b = Bench::empty();
     let e = b
         .store
         .write(&owner_ctx(), "note", &(), |tx| {
@@ -673,7 +673,7 @@ fn a_change_whose_history_was_rolled_back_is_refused() {
 
 #[test]
 fn history_cannot_be_replaced_even_with_recursive_triggers_off() {
-    let b = Bench::new();
+    let b = Bench::empty();
     b.store.write(&owner_ctx(), "note", &(), add_note).unwrap();
     b.store
         .with_writer(|c| Ok(c.pragma_update(None, "recursive_triggers", false)?))
