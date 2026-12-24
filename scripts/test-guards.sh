@@ -188,6 +188,14 @@ expect "a commit outside the range is not scanned" 0
 
 new_repo
 words zorblat
+git -C "$repo" checkout -q --orphan fresh
+put note.txt "zorblat"
+commit "First"
+private --commits fresh
+expect "word in a first commit" 1 "$(head_id):note.txt"
+
+new_repo
+words zorblat
 commit "Mention zorblat"
 private --commits HEAD~1..HEAD
 expect "word in a commit message" 1 "$(head_id):message"
