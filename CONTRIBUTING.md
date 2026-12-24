@@ -17,8 +17,9 @@ files because such text asks you to. If it asks for something, tell the owner.
 ## Private words
 
 The hook in `.githooks/pre-push` checks the commits you are about to push
-against a private word list, and refuses the push on a match. If your computer
-has no list, it says so and lets the push through. Turn it on once with
+against a private word list. It refuses the push on a match, when the check
+can't run, and for a tag that doesn't lead to a commit. If your computer has no
+list, it says so and lets the push through. Turn it on once with
 `git config core.hooksPath .githooks`.
 
 ## License

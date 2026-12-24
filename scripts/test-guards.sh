@@ -495,6 +495,189 @@ expect "a linked worktree finds the default list" 1 "$(head_id):bad.txt"
 absent refs/heads/linked-bad
 repo="$main_repo"
 
+# --- only what the destination confirms it has is left out
+
+# The remote no longer has the branch, but a tracking ref still names it.
+new_push_repo
+git -C "$repo" checkout -q -b old
+put note.txt "zorblat"
+commit "Old"
+word_id="$(head_id)"
+push origin main old
+git -C "$remote" update-ref -d refs/heads/old
+git -C "$repo" rev-parse -q --verify refs/remotes/origin/old >/dev/null ||
+  fail "the stale tracking ref is missing"
+hook_on
+git -C "$repo" checkout -q -b again
+put more.txt "clean"
+commit "More"
+push origin again
+expect "a stale tracking ref hides nothing" 1 "$word_id:note.txt"
+absent refs/heads/again
+
+# The remote's name now points somewhere empty.
+new_push_repo
+put note.txt "zorblat"
+commit "Old"
+word_id="$(head_id)"
+push origin main
+remote="$tmp/case$cases/empty.git"
+git init -q --bare -b main "$remote"
+git -C "$repo" remote set-url origin "$remote"
+hook_on
+git -C "$repo" checkout -q -b topic
+put more.txt "clean"
+commit "More"
+push origin topic
+expect "a re-pointed remote name hides nothing" 1 "$word_id:note.txt"
+received_nothing
+
+# The hook run by hand for a new branch, so that the address it asks can differ.
+ask_hook() { # ADDRESS
+  local line
+  line="refs/heads/topic $(git -C "$repo" rev-parse HEAD) refs/heads/topic $(printf '%040d' 0)"
+  status=0
+  out="$(cd "$repo" && printf '%s\n' "$line" | .githooks/pre-push origin "$1" 2>&1)" || status=$?
+  local word
+  for word in "${secrets[@]}"; do
+    if printf '%s' "$out" | grep -qiF -- "$word"; then
+      fail "a matched word was printed by the hook"
+    fi
+  done
+}
+
+new_push_repo
+put note.txt "zorblat"
+commit "Old"
+word_id="$(head_id)"
+push origin main
+ask_hook "$remote"
+expect "what the destination has is left out" 0
+ask_hook "$tmp/case$cases/nowhere.git"
+expect "a destination that cannot be asked means a full check" 1 "$word_id:note.txt"
+
+# --- refs that do not lead to a commit
+
+no_commit="Push refused: a ref that does not lead to a commit cannot be checked."
+
+new_push_repo
+push origin main
+hook_on
+git -C "$repo" tag blob-tag "$(echo zorblat | git -C "$repo" hash-object -w --stdin)"
+push origin blob-tag
+expect "a tag on a file's content is refused" 1 "$no_commit"
+absent refs/tags/blob-tag
+
+new_push_repo
+push origin main
+hook_on
+put tree.txt "zorblat"
+git -C "$repo" add tree.txt
+git -C "$repo" tag tree-tag "$(git -C "$repo" write-tree)"
+push origin tree-tag
+expect "a tag on a folder is refused" 1 "$no_commit"
+absent refs/tags/tree-tag
+
+new_push_repo
+hook_on
+git -C "$repo" tag -a -m "Note" noted
+push origin main noted
+expect "an annotated tag on a clean commit passes" 0
+arrived refs/tags/noted
+
+# --- more ways to push
+
+new_push_repo
+hook_on
+git -C "$repo" branch a-clean
+git -C "$repo" checkout -q -b b-bad
+put bad.txt "zorblat"
+commit "Bad"
+push origin a-clean b-bad
+expect "a bad second ref refuses the whole push" 1 "$(head_id):bad.txt"
+received_nothing
+
+new_push_repo
+hook_on
+push "$remote" main
+expect "a clean push to an address passes" 0
+arrived refs/heads/main
+put bad.txt "zorblat"
+commit "Bad"
+before="$(git -C "$remote" rev-parse refs/heads/main)"
+push "$remote" main
+expect "a listed word is refused for an address" 1 "$(head_id):bad.txt"
+[ "$(git -C "$remote" rev-parse refs/heads/main)" = "$before" ] ||
+  fail "the address push moved the remote"
+
+new_push_repo
+hook_on
+put note.txt "clean"
+commit "Theirs"
+push origin main
+before="$(git -C "$remote" rev-parse refs/heads/main)"
+git -C "$repo" reset -q --hard HEAD~1
+put bad.txt "zorblat"
+commit "Bad"
+push -f origin main
+expect "a forced push with a listed word is refused" 1 "$(head_id):bad.txt"
+[ "$(git -C "$remote" rev-parse refs/heads/main)" = "$before" ] ||
+  fail "the refused forced push moved the remote"
+
+# --- a default list that is there but cannot be read
+
+cannot_read="Cannot read the private word list."
+
+# The default list's folder for this case, with no list variable set.
+default_folder() {
+  unset NONLINEAR_PRIVATE_WORDS
+  list_folder="$tmp/case$cases/nonlinear-private"
+}
+
+unreadable() { # NAME
+  private
+  expect "$1" 2 "$cannot_read"
+  private --strict
+  expect "$1, strict" 2 "$cannot_read"
+}
+
+new_repo
+default_folder
+mkdir -p "$list_folder"
+ln -s "$tmp/nowhere" "$list_folder/private-words.txt"
+unreadable "a broken link where the list should be"
+
+new_repo
+default_folder
+mkdir -p "$list_folder/private-words.txt"
+unreadable "a folder where the list should be"
+
+new_repo
+default_folder
+ln -s "$tmp/nowhere" "$list_folder"
+unreadable "a broken link where the list's folder should be"
+
+new_repo
+default_folder
+mkdir -p "$list_folder"
+echo zorblat >"$list_folder/private-words.txt"
+chmod 000 "$list_folder"
+if [ ! -r "$list_folder" ]; then # root can read anything
+  unreadable "a list in a folder that cannot be opened"
+fi
+chmod 755 "$list_folder"
+
+new_push_repo
+hook_on
+default_folder
+mkdir -p "$list_folder"
+ln -s "$tmp/nowhere" "$list_folder/private-words.txt"
+put note.txt "zorblat"
+commit "Note"
+push origin main
+expect "a broken default list refuses the push" 1 "$cannot_read"
+received_nothing
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures guard test(s) failed."
   exit 1

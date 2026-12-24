@@ -12,7 +12,8 @@
 # The list is $NONLINEAR_PRIVATE_WORDS, or else
 # ../nonlinear-private/private-words.txt beside the main checkout.
 # Exit codes: 0 no hits or no list, 1 hits, 2 the check could not run,
-# 3 --strict and there is no default list on this computer.
+# 3 --strict and there is nothing at all where the default list would be.
+# Something there that cannot be read as a file is exit 2.
 exec python3 -I -X utf8 - "$@" <<'PY'
 import collections
 import html
@@ -111,9 +112,24 @@ def find_list(strict):
     )
     if os.path.isfile(path):
         return path
+    if not nothing_there(path):
+        raise Problem("Cannot read the private word list.")
     if strict:
         raise NoList("No private word list here.")
     return None
+
+
+def nothing_there(path):
+    """True only when it is certain that nothing is where the list would be."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        # A broken link in place of the folder counts as something there.
+        folder = os.path.dirname(path)
+        return os.path.isdir(folder) or not os.path.lexists(folder)
+    except OSError:
+        return False
+    return False
 
 
 def scan_files():

@@ -2,28 +2,42 @@
 # Checks the commits about to be pushed for words from the private word list.
 # Turn it on with: git config core.hooksPath .githooks
 #
-# Git passes the remote's name (or address) as $1, and one line on standard
-# input for each branch or tag: local ref, local id, remote ref, remote id.
-# A new ref has an all-zero remote id. A deletion has an all-zero local id.
+# Git passes the remote's name as $1 and its address as $2, and one line on
+# standard input for each branch or tag: local ref, local id, remote ref,
+# remote id. A new ref has an all-zero remote id. A deletion has an all-zero
+# local id.
 set -euo pipefail
 
-remote="$1"
+address="$2"
 cd "$(git rev-parse --show-toplevel)"
 
 all_zero() { [[ "$1" =~ ^0+$ ]]; }
+
+# Leave out only commits the destination says it has right now. Tracking refs
+# are not used: they can name commits it no longer has. If it cannot be asked,
+# nothing is left out here, so more history is checked.
+present=""
+if listing="$(git ls-remote -- "$address" </dev/null 2>/dev/null)"; then
+  # Keep the ids that are commits here, or tags leading to one, as "^<id>".
+  present="$(printf '%s\n' "$listing" |
+    awk -F '\t' 'NF == 2 { print $1 "^{commit}" }' |
+    git --no-replace-objects cat-file --batch-check='%(objectname)' |
+    sed -n 's/^[0-9a-f][0-9a-f]*$/^&/p')"
+fi
 
 while read -r _ local_id _ remote_id; do
   if all_zero "$local_id"; then
     continue # deleting uploads nothing
   fi
 
-  # Leave out what the remote already has: its branches as last fetched, and
-  # the commit it says this ref points to now, if we have that commit.
-  range="$local_id"
-  known="$(git for-each-ref --format='^%(objectname)' "refs/remotes/$remote/" </dev/null)"
-  if [ -n "$known" ]; then
-    range="$range $known"
+  # Only commits are checked, so anything else must not go up.
+  if ! git --no-replace-objects cat-file -e "$local_id^{commit}" 2>/dev/null </dev/null; then
+    echo "Push refused: a ref that does not lead to a commit cannot be checked." >&2
+    exit 1
   fi
+
+  range="$local_id $present"
+  # What Git says this ref points to now, if we have that commit.
   if ! all_zero "$remote_id" && git cat-file -e "$remote_id^{commit}" 2>/dev/null </dev/null; then
     range="$range ^$remote_id"
   fi
