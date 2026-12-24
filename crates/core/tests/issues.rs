@@ -99,15 +99,8 @@ fn labelled(b: &Bench, labels: &[&str]) -> IssueView {
 }
 
 fn claim(b: &Bench, number: i64, agent: &Agent) {
-    let issue = row(b, number);
-    seed(
-        b,
-        &format!(
-            "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
-                 expires_at) VALUES({issue}, 'work', {}, '{}', 0, 0, 0)",
-            agent.id, agent.session
-        ),
-    );
+    let id = format!("TST-{number}");
+    b.store.claim(&agent.ctx(), &id, false).unwrap();
 }
 
 #[test]
@@ -938,6 +931,18 @@ fn lookups_made_for_each_issue_use_an_index() {
                AND s.kind NOT IN ('done', 'canceled', 'duplicate')
              ORDER BY t.prefix, i.number",
             "relations_by_to",
+        ),
+        (
+            "SELECT tried, works, next, branch, automatic, at FROM handoffs
+             WHERE issue_id = ?1 ORDER BY id DESC LIMIT 1",
+            "handoffs_by_issue",
+        ),
+        (
+            "SELECT crew.name, claims.kind, claims.started_at, claims.last_heard,
+                 claims.last_moved < 0
+             FROM claims JOIN crew ON crew.id = claims.crew_id
+             WHERE claims.issue_id = ?1 AND claims.ended_at IS NULL",
+            "one_live_claim",
         ),
     ] {
         let steps = plan(&b, sql);

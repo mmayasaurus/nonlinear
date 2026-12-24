@@ -22,6 +22,16 @@ impl Clock for SystemClock {
     }
 }
 
+/// How long ago something was, as a message says it. A time that is still to
+/// come, because the clock went back, counts as just now.
+pub(crate) fn ago(ms: Ms) -> String {
+    match ms.max(0) / 60_000 {
+        0 => "less than a minute ago".into(),
+        1 => "1 minute ago".into(),
+        minutes => format!("{minutes} minutes ago"),
+    }
+}
+
 /// How long a claim lasts with no sign of life, when the agent has hooks, a
 /// watched worktree or a wrapper.
 pub const QUIET: Ms = 30 * 60_000;

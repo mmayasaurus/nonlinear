@@ -315,7 +315,7 @@ fn a_change_without_history_is_refused() {
         })
         .unwrap_err();
     assert!(matches!(e, CoreError::Internal(_)), "{e}");
-    assert_eq!(count(&b, "settings"), 0);
+    assert_eq!(count(&b, "settings WHERE key = 'a'"), 0);
     assert_eq!(count(&b, "requests"), 0);
 }
 
@@ -541,7 +541,7 @@ fn reading_cannot_change_anything() {
         .store
         .read(|c| {
             Ok(c.query_row(
-                "SELECT (SELECT count(*) FROM settings), text FROM brain",
+                "SELECT (SELECT count(*) FROM settings WHERE key = 'a'), text FROM brain",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?)
@@ -567,7 +567,8 @@ fn one_read_sees_one_moment() {
     let b = Bench::new();
     let file = b.dir.path().join("nonlinear.db");
     let settings = |c: &Connection| -> Result<i64, CoreError> {
-        Ok(c.query_row("SELECT count(*) FROM settings", [], |r| r.get(0))?)
+        let sql = "SELECT count(*) FROM settings WHERE key = 'a'";
+        Ok(c.query_row(sql, [], |r| r.get(0))?)
     };
     b.store
         .read(|c| {

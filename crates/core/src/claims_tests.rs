@@ -1,0 +1,97 @@
+//! `free_or_mine` can't be reached from outside until something other than
+//! letting go asks it.
+
+use super::free_or_mine;
+use crate::testing::{Agent, Bench, owner_ctx};
+use crate::{Actor, CoreError, Ctx, QUIET, SignOn, StandDownCode};
+
+/// What the first issue's rule says to whoever asks.
+fn ask(b: &Bench, ctx: &Ctx) -> Result<(), CoreError> {
+    b.store.write(ctx, "ask", &(), |tx| free_or_mine(tx, 1))
+}
+
+fn code(result: Result<(), CoreError>) -> (StandDownCode, String) {
+    match result {
+        Err(CoreError::StandDown { code, message, .. }) => (code, message),
+        other => panic!("expected a stand down, not {other:?}"),
+    }
+}
+
+fn bench() -> (Bench, String, Agent, Agent) {
+    let b = Bench::new();
+    let id = b.issue("An issue");
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-z", "two");
+    (b, id, a, z)
+}
+
+#[test]
+fn an_issue_nobody_has_had_is_free_to_all() {
+    let (b, _, a, _) = bench();
+    ask(&b, &a.ctx()).unwrap();
+}
+
+#[test]
+fn the_holder_passes_and_everyone_else_is_told_who_has_it() {
+    let (b, id, a, z) = bench();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    ask(&b, &a.ctx()).unwrap();
+    let (code, message) = code(ask(&b, &z.ctx()));
+    assert_eq!(code, StandDownCode::Claimed);
+    assert!(message.contains("agent-a"), "{message}");
+}
+
+#[test]
+fn the_owner_and_the_system_always_pass() {
+    let (b, id, a, _) = bench();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    ask(&b, &owner_ctx()).unwrap();
+    let system = Ctx {
+        actor: Actor::System,
+        ..owner_ctx()
+    };
+    ask(&b, &system).unwrap();
+}
+
+#[test]
+fn an_agent_whose_claim_ended_has_to_claim_again() {
+    let (b, id, a, z) = bench();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.pass(QUIET + 60_000);
+    let (ended, message) = code(ask(&b, &a.ctx()));
+    assert_eq!(ended, StandDownCode::ClaimEnded);
+    assert!(message.contains("claim it again"), "{message}");
+    // Someone who never had it may still go ahead.
+    ask(&b, &z.ctx()).unwrap();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    ask(&b, &a.ctx()).unwrap();
+}
+
+#[test]
+fn an_old_session_cannot_change_what_a_newer_one_has() {
+    let (b, id, a, _) = bench();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    let on = SignOn {
+        program: "test".into(),
+        folder: b.dir.path().join("elsewhere"),
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: true,
+    };
+    let newer = Agent {
+        id: a.id,
+        key: a.key.clone(),
+        session: b.store.sign_on(&a.ctx(), on).unwrap(),
+    };
+    // The claim ended with the old session, so neither has it yet.
+    for ctx in [a.ctx(), newer.ctx()] {
+        assert_eq!(code(ask(&b, &ctx)).0, StandDownCode::ClaimEnded);
+    }
+    b.store.claim(&newer.ctx(), &id, false).unwrap();
+    ask(&b, &newer.ctx()).unwrap();
+    let (old, message) = code(ask(&b, &a.ctx()));
+    assert_eq!(old, StandDownCode::ClaimEnded);
+    assert!(message.contains("Another session"), "{message}");
+}

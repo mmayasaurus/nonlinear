@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
+use crate::claims::quiet_before;
 use crate::crew::{is_invisible, name_key};
 use crate::issues::{find_issue, proof_level};
 use crate::teams::{open_condition, team_id};
@@ -39,6 +40,8 @@ pub struct IssueView {
     pub parent: Option<String>,
     pub labels: Vec<String>,
     pub claim: Option<ClaimView>,
+    /// It is in review and nobody has it.
+    pub needs_owner: bool,
     pub owners: Vec<String>,
     /// The open issues that block this one.
     pub blocked_by: Vec<String>,
@@ -63,6 +66,7 @@ pub struct ClaimView {
     pub kind: String,
     pub since: Ms,
     pub last_heard: Ms,
+    /// Its program may be running, but nothing else has moved for a long time.
     pub running_quiet: bool,
 }
 
@@ -117,7 +121,10 @@ pub struct ListFilter {
 
 impl Store {
     pub fn view_issue(&self, id: &str) -> Result<IssueView, CoreError> {
-        self.read(|conn| issue_view(conn, find_issue(conn, id)?.id))
+        self.read(|conn| {
+            let quiet_before = quiet_before(conn, self.now(), self.limits())?;
+            issue_view(conn, find_issue(conn, id)?.id, quiet_before)
+        })
     }
 
     /// The open issues: urgent first, then by priority, then oldest.
@@ -150,6 +157,7 @@ impl Store {
             // As when an issue is made, an area that shows as nothing is none.
             let area = f.area.as_deref().map(name_key).filter(|a| !a.is_empty());
             let limit = if f.limit == 0 { usize::MAX } else { f.limit };
+            let quiet_before = quiet_before(conn, self.now(), self.limits())?;
             let rows = statement
                 .query_map(params![team, f.unclaimed, f.mine, crew, is_owner], |r| {
                     Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
@@ -161,7 +169,7 @@ impl Store {
                 if area.is_some() && at.as_deref().map(name_key) != area {
                     continue;
                 }
-                issues.push(issue_view(conn, issue)?);
+                issues.push(issue_view(conn, issue, quiet_before)?);
                 if issues.len() == limit {
                     break;
                 }
@@ -197,7 +205,8 @@ impl Store {
     }
 }
 
-fn issue_view(conn: &Connection, issue: i64) -> Result<IssueView, CoreError> {
+/// What `quiet_before` gives decides whether a claim is running but quiet.
+fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueView, CoreError> {
     let (mut view, touches, created_by) = conn.query_row(
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
@@ -235,6 +244,7 @@ fn issue_view(conn: &Connection, issue: i64) -> Result<IssueView, CoreError> {
                 finished_at: r.get(20)?,
                 labels: Vec::new(),
                 claim: None,
+                needs_owner: false,
                 owners: Vec::new(),
                 blocked_by: Vec::new(),
                 done_means: Vec::new(),
@@ -253,6 +263,9 @@ fn issue_view(conn: &Connection, issue: i64) -> Result<IssueView, CoreError> {
     view.proof_level = proof_level(conn, issue)?;
     view.branch_name = branch_name(&view.id, &view.title);
     view.labels = labels(conn, issue)?;
+    view.claim = live_claim(conn, issue, quiet_before)?;
+    view.needs_owner = view.status_kind == "review" && view.claim.is_none();
+    view.handoff = latest_handoff(conn, issue)?;
     view.owners = owners(conn, issue)?;
     view.blocked_by = blockers(conn, issue)?;
     view.done_means = done_means(conn, issue)?;
@@ -284,6 +297,52 @@ fn labels(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
     Ok(labels)
 }
 
+fn live_claim(
+    conn: &Connection,
+    issue: i64,
+    quiet_before: Ms,
+) -> Result<Option<ClaimView>, CoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT crew.name, claims.kind, claims.started_at, claims.last_heard,
+                 claims.last_moved < ?2
+             FROM claims JOIN crew ON crew.id = claims.crew_id
+             WHERE claims.issue_id = ?1 AND claims.ended_at IS NULL",
+            [issue, quiet_before],
+            |r| {
+                Ok(ClaimView {
+                    crew: r.get(0)?,
+                    kind: r.get(1)?,
+                    since: r.get(2)?,
+                    last_heard: r.get(3)?,
+                    running_quiet: r.get(4)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// The one written last, whatever the clock said when it was.
+pub(crate) fn latest_handoff(conn: &Connection, issue: i64) -> Result<Option<Handoff>, CoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT tried, works, next, branch, automatic, at FROM handoffs
+             WHERE issue_id = ?1 ORDER BY id DESC LIMIT 1",
+            [issue],
+            |r| {
+                Ok(Handoff {
+                    tried: r.get(0)?,
+                    works: r.get(1)?,
+                    next: r.get(2)?,
+                    branch: r.get(3)?,
+                    automatic: r.get(4)?,
+                    at: r.get(5)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
 /// The owner first, then crew by name.
 fn owners(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
     let mut statement = conn.prepare(
@@ -298,7 +357,8 @@ fn owners(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
     Ok(owners)
 }
 
-fn blockers(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
+/// The open issues that block this one.
+pub(crate) fn blockers(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
     let open = open_condition("s.kind");
     let mut statement = conn.prepare(&format!(
         "SELECT t.prefix || '-' || i.number FROM relations r

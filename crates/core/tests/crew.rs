@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, NewCrew, QUIET, QUIET_UNSEEN, SignOn, StandDownCode,
+    Actor, Clock, CoreError, Ctx, NewCrew, QUIET, QUIET_UNSEEN, Sign, SignOn, StandDownCode,
 };
 use rusqlite::params;
 use rusqlite::types::ValueRef;
@@ -572,9 +572,12 @@ fn a_quiet_session_elsewhere_is_ended() {
                     tx.event("session.watch", None, Value::Null, Value::Null)
                 })
                 .unwrap();
+            // A shorter limit applies from the next sign.
+            b.store.heard(&first, Sign::FileChange).unwrap();
         }
         let there = folder(&b, "there");
-        b.clock.advance(limit);
+        // Awake all the while: a jump would be the computer sleeping.
+        b.pass(limit);
         assert!(sign_on(&b, id, on(&there)).is_err(), "still within {limit}");
         b.clock.advance(1);
         let second = sign_on(&b, id, on(&there)).unwrap();

@@ -3,6 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
+use crate::claims::{self, Ending};
 use crate::crew::readable_name;
 use crate::{Actor, CoreError, Ctx, Store, Tx};
 
@@ -101,8 +102,21 @@ pub(crate) fn starting_status(conn: &Connection, team: i64) -> Result<i64, CoreE
     Ok(first_status(conn, team, "todo")?.id)
 }
 
-/// Moves an issue to its team's first status of a kind. An issue that is there
-/// already is left alone.
+/// Refuses a kind whose status the team has hidden, because nobody can choose
+/// that one. A rule that moves an issue doesn't ask this.
+pub(crate) fn not_hidden(conn: &Connection, team: i64, kind: &str) -> Result<(), CoreError> {
+    let status = first_status(conn, team, kind)?;
+    if status.hidden {
+        return Err(CoreError::Invalid(format!(
+            "The status \"{}\" is hidden, so an issue can't be moved to it.",
+            status.name
+        )));
+    }
+    Ok(())
+}
+
+/// Moves an issue to its team's first status of a kind, and ends its claim if
+/// that finishes it. An issue that is there already is left alone.
 pub(crate) fn move_to(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> {
     let (team, from, from_name, from_kind): (i64, i64, String, String) = tx.conn.query_row(
         "SELECT issues.team_id, statuses.id, statuses.name, statuses.kind
@@ -112,12 +126,6 @@ pub(crate) fn move_to(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> 
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     )?;
     let to = first_status(tx.conn, team, kind)?;
-    if to.hidden {
-        return Err(CoreError::Invalid(format!(
-            "The status \"{}\" is hidden, so an issue can't be moved to it.",
-            to.name
-        )));
-    }
     if to.id == from {
         return Ok(());
     }
@@ -131,7 +139,13 @@ pub(crate) fn move_to(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> 
         Some(issue),
         json!({ "status": from_name, "kind": from_kind }),
         json!({ "status": to.name, "kind": kind }),
-    )
+    )?;
+    if finished.is_some()
+        && let Some(claim) = claims::holder(tx.conn, issue)?
+    {
+        claims::end(tx, &claim, Ending::Finished, None)?;
+    }
+    Ok(())
 }
 
 fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
