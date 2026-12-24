@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Checks the commits about to be pushed for words from the private word list.
+# Turn it on with: git config core.hooksPath .githooks
+#
+# Git writes one line to standard input for each branch or tag: local ref,
+# local id, remote ref, remote id. A new ref has an all-zero remote id. A
+# deletion has an all-zero local id.
+#
+# Everything the local id leads to is checked, except what the remote id on the
+# same line leads to. The hook never works out for itself what else the
+# destination has, because a wrong answer lets a commit up unchecked. So a new
+# branch or tag is checked with its whole history.
+set -euo pipefail
+
+# A push sends the real objects, whatever `git replace` shows in their place.
+export GIT_NO_REPLACE_OBJECTS=1
+
+cd "$(git rev-parse --show-toplevel)"
+
+refuse() {
+  echo "Push refused: $1" >&2
+  exit 1
+}
+is_id() { [[ "$1" =~ ^[0-9a-f]{40,64}$ ]]; }
+is_commit() { git cat-file -e "$1^{commit}" 2>/dev/null </dev/null; }
+
+while IFS= read -r line || [ -n "$line" ]; do
+  # Take the ids from the right: the local ref is whatever was typed, which can
+  # hold spaces. The other fields cannot.
+  remote_id="${line##* }"
+  rest="${line% * *}"
+  local_id="${rest##* }"
+  if [[ "$line" != *" "*" "*" "* ]] || ! is_id "$local_id" || ! is_id "$remote_id"; then
+    refuse "could not read what Git is about to push."
+  fi
+
+  if [[ "$local_id" =~ ^0+$ ]]; then
+    continue # deleting uploads nothing
+  fi
+
+  # Only commits are checked, so anything else must not go up.
+  is_commit "$local_id" || refuse "a ref that does not lead to a commit cannot be checked."
+
+  range="$local_id"
+  if is_commit "$remote_id"; then # never true for a new ref
+    range="$range ^$remote_id"
+  fi
+
+  status=0
+  report="$(scripts/check-private.sh --strict --commits "$range" 2>&1 </dev/null)" || status=$?
+  case $status in
+    0) ;;
+    3)
+      echo "No private word list here, so this push was not checked." >&2
+      exit 0
+      ;;
+    *)
+      printf '%s\n' "$report" >&2
+      refuse "the private word check found a match or could not run."
+      ;;
+  esac
+done

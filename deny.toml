@@ -1,0 +1,20 @@
+# License check, run by cargo-deny in CI. Anything not listed here fails.
+
+[graph]
+all-features = true
+
+[licenses]
+include-dev = true
+unused-allowed-license = "allow"
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "CC0-1.0",
+    "Unlicense",
+    "Unicode-3.0",
+    "MPL-2.0",
+]
