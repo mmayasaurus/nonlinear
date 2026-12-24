@@ -1,0 +1,709 @@
+//! Crew, their keys and their sessions.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::ffi::OsStr;
+use std::fs;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+
+use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::{
+    Actor, Clock, CoreError, Ctx, NewCrew, QUIET, QUIET_UNSEEN, SignOn, StandDownCode,
+};
+use rusqlite::params;
+use rusqlite::types::ValueRef;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+const MINUTE: i64 = 60_000;
+
+fn new_crew(name: &str) -> NewCrew {
+    NewCrew {
+        name: name.into(),
+        family: "a family".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: Vec::new(),
+    }
+}
+
+fn add(b: &Bench, name: &str) -> (i64, String) {
+    b.store.add_crew(&owner_ctx(), new_crew(name)).unwrap()
+}
+
+fn ctx(actor: Actor, session: Option<&str>) -> Ctx {
+    Ctx {
+        actor,
+        session: session.map(Into::into),
+        request_id: Some(Uuid::new_v4()),
+    }
+}
+
+fn crew_ctx(id: i64) -> Ctx {
+    ctx(Actor::Crew(id), None)
+}
+
+fn on(folder: &Path) -> SignOn {
+    SignOn {
+        program: "program".into(),
+        folder: folder.into(),
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    }
+}
+
+fn folder(b: &Bench, name: &str) -> PathBuf {
+    let path = b.dir.path().join(name);
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+
+fn sign_on(b: &Bench, id: i64, on: SignOn) -> Result<String, CoreError> {
+    b.store.sign_on(&crew_ctx(id), on)
+}
+
+fn one<T: rusqlite::types::FromSql>(b: &Bench, sql: &str, p: impl rusqlite::Params) -> T {
+    b.store
+        .read(|c| Ok(c.query_row(sql, p, |r| r.get(0))?))
+        .unwrap()
+}
+
+fn count(b: &Bench, table: &str) -> i64 {
+    one(b, &format!("SELECT count(*) FROM {table}"), [])
+}
+
+fn live(b: &Bench, session: &str) -> bool {
+    one(
+        b,
+        "SELECT ended_at IS NULL FROM sessions WHERE id = ?1",
+        [session],
+    )
+}
+
+fn kinds(b: &Bench) -> Vec<String> {
+    b.store
+        .read(|c| {
+            let mut rows = c.prepare("SELECT kind FROM events ORDER BY id")?;
+            let kinds = rows
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            Ok(kinds)
+        })
+        .unwrap()
+}
+
+fn add_team(b: &Bench) {
+    b.store
+        .write(&owner_ctx(), "seed_team", |tx| {
+            tx.conn.execute(
+                "INSERT INTO teams(prefix, name, proof_rules) VALUES('TST', 'Test', '{}')",
+                [],
+            )?;
+            tx.event("team.add", None, Value::Null, json!({ "prefix": "TST" }))
+        })
+        .unwrap();
+}
+
+fn trash(b: &Bench, id: i64) {
+    b.store
+        .write(&owner_ctx(), "seed_trash", |tx| {
+            tx.conn.execute(
+                "UPDATE crew SET trashed_at = ?1 WHERE id = ?2",
+                params![tx.now, id],
+            )?;
+            tx.event("crew.trash", None, Value::Null, json!({ "crew": id }))
+        })
+        .unwrap();
+}
+
+fn revoke_keys(b: &Bench, id: i64) {
+    b.store
+        .write(&owner_ctx(), "seed_revoke", |tx| {
+            tx.conn.execute(
+                "UPDATE crew_keys SET revoked_at = ?1 WHERE crew_id = ?2",
+                params![tx.now, id],
+            )?;
+            tx.event("crew.key", None, Value::Null, json!({ "crew": id }))
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_fresh_copy_has_no_crew() {
+    let b = Bench::new();
+    assert_eq!(count(&b, "crew"), 0);
+    assert_eq!(count(&b, "crew_keys"), 0);
+    assert_eq!(b.store.crew_for_key("nlc_nothing").unwrap(), None);
+}
+
+#[test]
+fn only_the_owner_adds_or_renames_crew() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    for actor in [Actor::Crew(id), Actor::ReadOnly, Actor::System] {
+        let who = ctx(actor, None);
+        let added = b.store.add_crew(&who, new_crew("agent-b"));
+        assert!(matches!(added, Err(CoreError::Forbidden(_))), "{actor:?}");
+        let renamed = b.store.rename_crew(&who, id, "agent-b");
+        assert!(matches!(renamed, Err(CoreError::Forbidden(_))), "{actor:?}");
+    }
+    assert_eq!(count(&b, "crew"), 1);
+}
+
+#[test]
+fn unusual_names_work() {
+    let b = Bench::new();
+    for name in ["Ada Lovelace", "🐑", "Zoë", "-dash", "a/b"] {
+        let (id, key) = add(&b, name);
+        assert_eq!(b.store.crew_for_key(&key).unwrap(), Some(id));
+        let stored: String = one(&b, "SELECT name FROM crew WHERE id = ?1", [id]);
+        assert_eq!(stored, name);
+    }
+}
+
+#[test]
+fn names_are_trimmed_and_awkward_ones_refused() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "  agent-a \n");
+    let stored: String = one(&b, "SELECT name FROM crew WHERE id = ?1", [id]);
+    assert_eq!(stored, "agent-a");
+
+    let long = "x".repeat(101);
+    for bad in [
+        "",
+        "   ",
+        long.as_str(),
+        "agent\nb",
+        "agent\tb",
+        "agent\u{7}b",
+        "agent\u{2028}b",
+        "agent\u{2029}b",
+    ] {
+        let added = b.store.add_crew(&owner_ctx(), new_crew(bad));
+        assert!(matches!(added, Err(CoreError::Invalid(_))), "{bad:?}");
+        let renamed = b.store.rename_crew(&owner_ctx(), id, bad);
+        assert!(matches!(renamed, Err(CoreError::Invalid(_))), "{bad:?}");
+    }
+    assert_eq!(count(&b, "crew"), 1);
+    // A hundred characters are fine, however many bytes they take.
+    add(&b, &"ë".repeat(100));
+}
+
+#[test]
+fn names_differing_only_in_capitals_are_refused() {
+    let b = Bench::new();
+    add(&b, "agent-a");
+    let again = b.store.add_crew(&owner_ctx(), new_crew("Agent-A"));
+    assert!(matches!(again, Err(CoreError::Invalid(m)) if m.contains("already used")));
+
+    let (other, _) = add(&b, "agent-b");
+    let renamed = b.store.rename_crew(&owner_ctx(), other, "AGENT-A");
+    assert!(matches!(renamed, Err(CoreError::Invalid(m)) if m.contains("already used")));
+    b.store.rename_crew(&owner_ctx(), other, "Agent-B").unwrap();
+    let stored: String = one(&b, "SELECT name FROM crew WHERE id = ?1", [other]);
+    assert_eq!(stored, "Agent-B");
+
+    let missing = b.store.rename_crew(&owner_ctx(), 999, "agent-c");
+    assert!(matches!(missing, Err(CoreError::NotFound(_))));
+}
+
+#[test]
+fn accents_typed_two_ways_are_one_name() {
+    let b = Bench::new();
+    let (composed, decomposed) = ("Zo\u{eb}", "Zoe\u{308}");
+    assert_ne!(composed.as_bytes(), decomposed.as_bytes());
+    add(&b, composed);
+    let again = b.store.add_crew(&owner_ctx(), new_crew(decomposed));
+    assert!(matches!(again, Err(CoreError::Invalid(m)) if m.contains("already used")));
+}
+
+#[test]
+fn teams_are_looked_up_by_prefix() {
+    let b = Bench::new();
+    add_team(&b);
+    let mut wrong = new_crew("agent-a");
+    wrong.teams = vec!["TST".into(), "NOPE".into()];
+    let added = b.store.add_crew(&owner_ctx(), wrong);
+    assert!(matches!(added, Err(CoreError::Invalid(m)) if m.contains("NOPE")));
+    assert_eq!(count(&b, "crew"), 0);
+
+    let mut twice = new_crew("agent-a");
+    twice.teams = vec!["TST".into(), "tst".into()];
+    b.store.add_crew(&owner_ctx(), twice).unwrap();
+    assert_eq!(count(&b, "crew_teams"), 1);
+
+    add(&b, "agent-b");
+    assert_eq!(count(&b, "crew_teams"), 1, "no teams means no rows");
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Every value in every column of every table.
+fn everything(b: &Bench) -> Vec<Vec<u8>> {
+    b.store
+        .read(|c| {
+            let tables: Vec<String> = c
+                .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            let mut values = Vec::new();
+            for table in tables {
+                let mut statement = c.prepare(&format!("SELECT * FROM \"{table}\""))?;
+                let columns = statement.column_count();
+                let mut rows = statement.query([])?;
+                while let Some(row) = rows.next()? {
+                    for column in 0..columns {
+                        match row.get_ref(column)? {
+                            ValueRef::Text(v) | ValueRef::Blob(v) => values.push(v.to_vec()),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            Ok(values)
+        })
+        .unwrap()
+}
+
+#[test]
+fn the_key_is_never_stored() {
+    let b = Bench::new();
+    let request = owner_ctx();
+    assert!(request.request_id.is_some());
+    let (id, first) = b.store.add_crew(&request, new_crew("agent-a")).unwrap();
+    let (_, second) = b.store.add_crew(&request, new_crew("agent-a")).unwrap();
+    let project = folder(&b, "project");
+    let session = sign_on(&b, id, on(&project)).unwrap();
+    b.store
+        .sign_off(&ctx(Actor::Crew(id), Some(&session)))
+        .unwrap();
+
+    let values = everything(&b);
+    let mut files = fs::read(b.dir.path().join("nonlinear.db")).unwrap();
+    files.extend(fs::read(b.dir.path().join("nonlinear.db-wal")).unwrap());
+    // The search does find what is there.
+    assert!(contains(&files, b"agent-a"));
+    assert!(contains(&files, &Sha256::digest(second.as_bytes())[..]));
+
+    for key in [&first, &second] {
+        let random = key.strip_prefix("nlc_").unwrap();
+        // 32 bytes in base64url without padding.
+        assert_eq!(random.len(), 43);
+        assert!(!values.iter().any(|v| contains(v, random.as_bytes())));
+        assert!(!contains(&files, random.as_bytes()));
+    }
+    assert_ne!(first, second);
+
+    // Nor is a key or its hash in the history or a saved reply.
+    let hash = Sha256::digest(second.as_bytes());
+    let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    let written: String = one(
+        &b,
+        "SELECT (SELECT group_concat(before || after) FROM events)
+             || (SELECT group_concat(reply) FROM requests)",
+        [],
+    );
+    assert!(!written.contains(&hex));
+    assert!(!written.contains(&format!("{},{},{}", hash[0], hash[1], hash[2])));
+}
+
+#[test]
+fn a_repeated_add_makes_one_crew_member_and_a_working_key() {
+    let b = Bench::new();
+    let request = owner_ctx();
+    let (id, first) = b.store.add_crew(&request, new_crew("agent-a")).unwrap();
+    let before = count(&b, "events");
+    let (again, second) = b.store.add_crew(&request, new_crew("agent-a")).unwrap();
+
+    assert_eq!(again, id);
+    assert_eq!(count(&b, "crew"), 1);
+    assert_eq!(b.store.crew_for_key(&second).unwrap(), Some(id));
+    assert_eq!(b.store.crew_for_key(&first).unwrap(), None);
+    assert_eq!(count(&b, "events"), before + 1);
+}
+
+#[test]
+fn two_copies_of_an_add_at_once_leave_one_working_key() {
+    let b = Bench::new();
+    for round in 0..20 {
+        let name = format!("agent-{round}");
+        let request = owner_ctx();
+        let run = || b.store.add_crew(&request, new_crew(&name)).unwrap();
+        let (one_reply, other) = std::thread::scope(|s| {
+            let first = s.spawn(run);
+            let second = s.spawn(run);
+            (first.join().unwrap(), second.join().unwrap())
+        });
+        assert_eq!(one_reply.0, other.0);
+        let works = [&one_reply.1, &other.1]
+            .iter()
+            .filter(|key| b.store.crew_for_key(key).unwrap() == Some(one_reply.0))
+            .count();
+        assert_eq!(works, 1);
+        assert_eq!(count(&b, "crew"), round + 1);
+    }
+}
+
+#[test]
+fn repeating_the_owners_request_gets_an_agent_no_key() {
+    let b = Bench::new();
+    let request = owner_ctx();
+    let (id, key) = b.store.add_crew(&request, new_crew("agent-a")).unwrap();
+    let copied = Ctx {
+        actor: Actor::Crew(id),
+        ..request
+    };
+    let again = b.store.add_crew(&copied, new_crew("agent-a"));
+    assert!(matches!(again, Err(CoreError::Forbidden(_))));
+    assert_eq!(b.store.crew_for_key(&key).unwrap(), Some(id));
+}
+
+#[test]
+fn a_revoked_key_or_a_trashed_crew_member_is_refused() {
+    let b = Bench::new();
+    let (a, key_a) = add(&b, "agent-a");
+    let (other, key_b) = add(&b, "agent-b");
+    assert_ne!(key_a, key_b);
+    revoke_keys(&b, a);
+    assert_eq!(b.store.crew_for_key(&key_a).unwrap(), None);
+    assert_eq!(b.store.crew_for_key(&key_b).unwrap(), Some(other));
+
+    trash(&b, other);
+    assert_eq!(b.store.crew_for_key(&key_b).unwrap(), None);
+    let signed = sign_on(&b, other, on(&folder(&b, "project")));
+    assert!(matches!(signed, Err(CoreError::Forbidden(_))));
+    assert_eq!(count(&b, "sessions"), 0);
+}
+
+#[test]
+fn only_a_crew_member_signs_on() {
+    let b = Bench::new();
+    let project = folder(&b, "project");
+    for actor in [Actor::Owner, Actor::ReadOnly, Actor::System] {
+        let signed = b.store.sign_on(&ctx(actor, None), on(&project));
+        assert!(matches!(signed, Err(CoreError::Forbidden(_))), "{actor:?}");
+    }
+    let unknown = sign_on(&b, 999, on(&project));
+    assert!(matches!(unknown, Err(CoreError::Forbidden(_))));
+}
+
+#[test]
+fn a_name_on_shift_elsewhere_is_refused() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let here = folder(&b, "here");
+    let first = sign_on(&b, id, on(&here)).unwrap();
+    b.clock.advance(5 * MINUTE);
+
+    let e = sign_on(&b, id, on(&folder(&b, "there"))).unwrap_err();
+    let CoreError::StandDown {
+        code: StandDownCode::NameInUse,
+        message,
+        detail,
+    } = e
+    else {
+        panic!("expected a stand down, not {e:?}");
+    };
+    let place = fs::canonicalize(&here).unwrap();
+    let place = place.to_str().unwrap();
+    assert!(message.contains(place), "{message}");
+    assert!(message.contains("5 minutes ago"), "{message}");
+    assert!(message.contains("take over"), "{message}");
+    assert_eq!(detail["folder"], place);
+    assert_eq!(detail["worktree"], Value::Null);
+    assert_eq!(detail["last_heard"], Clock::now(&*b.clock) - 5 * MINUTE);
+    assert!(live(&b, &first));
+    assert_eq!(count(&b, "sessions"), 1);
+}
+
+#[test]
+fn taking_over_ends_the_first_session() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let first = sign_on(&b, id, on(&folder(&b, "here"))).unwrap();
+    let take = SignOn {
+        take_over: true,
+        ..on(&folder(&b, "there"))
+    };
+    let second = sign_on(&b, id, take).unwrap();
+    assert_ne!(first, second);
+    assert!(Uuid::parse_str(&second).is_ok());
+    assert!(!live(&b, &first));
+    assert!(live(&b, &second));
+    assert_eq!(
+        kinds(&b),
+        [
+            "crew.add",
+            "session.start",
+            "session.take_over",
+            "session.start"
+        ]
+    );
+}
+
+#[test]
+fn signing_on_again_in_the_same_folder_continues() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let here = folder(&b, "here");
+    let first = sign_on(&b, id, on(&here)).unwrap();
+    b.clock.advance(MINUTE);
+    let again = SignOn {
+        program: "other".into(),
+        external_id: Some("outside-1".into()),
+        hooked: false,
+        wrapped: true,
+        ..on(&here)
+    };
+    assert_eq!(sign_on(&b, id, again).unwrap(), first);
+    assert_eq!(count(&b, "sessions"), 1);
+    let row: (String, String, bool, bool, i64, i64) = b
+        .store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT program, external_id, hooked, wrapped,
+                        last_heard - started_at, last_moved - started_at FROM sessions",
+                [],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )?)
+        })
+        .unwrap();
+    assert_eq!(
+        row,
+        (
+            "other".into(),
+            "outside-1".into(),
+            false,
+            true,
+            MINUTE,
+            MINUTE
+        )
+    );
+    assert_eq!(kinds(&b), ["crew.add", "session.start", "session.continue"]);
+}
+
+#[test]
+fn a_folder_reached_through_a_link_is_the_same_place() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let real = folder(&b, "real");
+    let link = b.dir.path().join("link");
+    symlink(&real, &link).unwrap();
+    let first = sign_on(&b, id, on(&real)).unwrap();
+    assert_eq!(sign_on(&b, id, on(&link)).unwrap(), first);
+    assert_eq!(b.store.session_for(id, &link).unwrap(), Some(first));
+}
+
+#[test]
+fn the_worktree_is_the_place_when_there_is_one() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let (shared, tree, other) = (
+        folder(&b, "shared"),
+        folder(&b, "tree"),
+        folder(&b, "other"),
+    );
+    let in_tree = |start: &Path, tree: &Path| SignOn {
+        worktree: Some(tree.into()),
+        ..on(start)
+    };
+    let first = sign_on(&b, id, in_tree(&shared, &tree)).unwrap();
+    // Another folder of the same worktree continues.
+    assert_eq!(sign_on(&b, id, in_tree(&other, &tree)).unwrap(), first);
+    // The same folder with another worktree, or with none, is elsewhere.
+    assert!(sign_on(&b, id, in_tree(&shared, &other)).is_err());
+    assert!(sign_on(&b, id, on(&shared)).is_err());
+
+    assert_eq!(b.store.session_for(id, &tree).unwrap(), Some(first));
+    assert_eq!(b.store.session_for(id, &shared).unwrap(), None);
+}
+
+#[test]
+fn a_quiet_session_elsewhere_is_ended() {
+    for (hooked, wrapped, watched, limit) in [
+        (true, false, false, QUIET),
+        (false, true, false, QUIET),
+        (false, false, true, QUIET),
+        (false, false, false, QUIET_UNSEEN),
+    ] {
+        let b = Bench::new();
+        let (id, _) = add(&b, "agent-a");
+        let first = SignOn {
+            hooked,
+            wrapped,
+            ..on(&folder(&b, "here"))
+        };
+        let first = sign_on(&b, id, first).unwrap();
+        if watched {
+            b.store
+                .write(&owner_ctx(), "seed_watched", |tx| {
+                    tx.conn.execute("UPDATE sessions SET watched = 1", [])?;
+                    tx.event("session.watch", None, Value::Null, Value::Null)
+                })
+                .unwrap();
+        }
+        let there = folder(&b, "there");
+        b.clock.advance(limit);
+        assert!(sign_on(&b, id, on(&there)).is_err(), "still within {limit}");
+        b.clock.advance(1);
+        let second = sign_on(&b, id, on(&there)).unwrap();
+        assert!(!live(&b, &first));
+        assert!(live(&b, &second));
+        assert_eq!(
+            &kinds(&b)[kinds(&b).len() - 2..],
+            ["session.end", "session.start"]
+        );
+    }
+}
+
+#[test]
+fn a_clock_that_goes_back_ends_nothing() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let first = sign_on(&b, id, on(&folder(&b, "here"))).unwrap();
+    b.clock.advance(-10 * QUIET);
+    assert!(sign_on(&b, id, on(&folder(&b, "there"))).is_err());
+    assert!(live(&b, &first));
+}
+
+#[test]
+fn a_path_that_is_not_text_is_refused() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let odd = b.dir.path().join(OsStr::from_bytes(b"odd-\xff"));
+    let as_folder = sign_on(&b, id, on(&odd));
+    assert!(matches!(as_folder, Err(CoreError::Invalid(_))));
+    let as_tree = SignOn {
+        worktree: Some(odd.clone()),
+        ..on(&folder(&b, "here"))
+    };
+    assert!(matches!(
+        sign_on(&b, id, as_tree),
+        Err(CoreError::Invalid(_))
+    ));
+    assert!(matches!(
+        b.store.session_for(id, &odd),
+        Err(CoreError::Invalid(_))
+    ));
+    assert_eq!(count(&b, "sessions"), 0);
+}
+
+#[test]
+fn a_path_that_does_not_exist_is_used_as_given() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let gone = b.dir.path().join("not-there");
+    let first = sign_on(&b, id, on(&gone)).unwrap();
+    assert_eq!(b.store.session_for(id, &gone).unwrap(), Some(first));
+}
+
+#[test]
+fn session_for_finds_only_that_agents_live_session() {
+    let b = Bench::new();
+    let (a, _) = add(&b, "agent-a");
+    let (other, _) = add(&b, "agent-b");
+    let here = folder(&b, "here");
+    let session = sign_on(&b, a, on(&here)).unwrap();
+    assert_eq!(
+        b.store.session_for(a, &here).unwrap(),
+        Some(session.clone())
+    );
+    assert_eq!(b.store.session_for(other, &here).unwrap(), None);
+    b.store
+        .sign_off(&ctx(Actor::Crew(a), Some(&session)))
+        .unwrap();
+    assert_eq!(b.store.session_for(a, &here).unwrap(), None);
+}
+
+#[test]
+fn an_agent_signs_off_its_own_session_only() {
+    let b = Bench::new();
+    let (a, _) = add(&b, "agent-a");
+    let (other, _) = add(&b, "agent-b");
+    let session = sign_on(&b, a, on(&folder(&b, "here"))).unwrap();
+
+    let none = b.store.sign_off(&crew_ctx(a));
+    assert!(matches!(none, Err(CoreError::Invalid(_))));
+    let unknown = b.store.sign_off(&ctx(Actor::Crew(a), Some("nothing")));
+    assert!(matches!(unknown, Err(CoreError::NotFound(_))));
+    let theirs = b.store.sign_off(&ctx(Actor::Crew(other), Some(&session)));
+    assert!(matches!(theirs, Err(CoreError::Forbidden(_))));
+    let owner = b.store.sign_off(&ctx(Actor::Owner, Some(&session)));
+    assert!(matches!(owner, Err(CoreError::Forbidden(_))));
+    assert!(live(&b, &session));
+
+    let mine = ctx(Actor::Crew(a), Some(&session));
+    b.store.sign_off(&mine).unwrap();
+    assert!(!live(&b, &session));
+    let after = count(&b, "events");
+    b.store
+        .sign_off(&ctx(Actor::Crew(a), Some(&session)))
+        .unwrap();
+    assert_eq!(count(&b, "events"), after);
+    assert_eq!(kinds(&b).last().unwrap(), "session.end");
+}
+
+#[test]
+fn renaming_keeps_history() {
+    let b = Bench::new();
+    let (id, key) = add(&b, "agent-a");
+    sign_on(&b, id, on(&folder(&b, "here"))).unwrap();
+    b.store.rename_crew(&owner_ctx(), id, "agent-b").unwrap();
+
+    let name: String = one(
+        &b,
+        "SELECT crew.name FROM events JOIN crew ON events.actor = 'crew:' || crew.id
+         WHERE events.kind = 'session.start'",
+        [],
+    );
+    assert_eq!(name, "agent-b");
+    assert_eq!(b.store.crew_for_key(&key).unwrap(), Some(id));
+    assert_eq!(kinds(&b), ["crew.add", "session.start", "crew.rename"]);
+    let change: String = one(
+        &b,
+        "SELECT before || after FROM events WHERE kind = 'crew.rename'",
+        [],
+    );
+    assert!(change.contains("agent-a") && change.contains("agent-b"));
+}
+
+#[test]
+fn the_bench_adds_an_agent_on_shift() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "a family");
+    let other = b.agent("agent-b", "a family");
+    assert_eq!(b.store.crew_for_key(&a.key).unwrap(), Some(a.id));
+    assert!(live(&b, &a.session));
+    let hooked: bool = one(
+        &b,
+        "SELECT hooked FROM sessions WHERE id = ?1",
+        [&a.session],
+    );
+    assert!(hooked);
+    let folders: i64 = one(&b, "SELECT count(DISTINCT folder) FROM sessions", []);
+    assert_eq!(folders, 2);
+    assert_ne!(a.id, other.id);
+
+    let (first, second) = (a.ctx(), a.ctx());
+    assert_eq!(first.actor, Actor::Crew(a.id));
+    assert_eq!(first.session.as_deref(), Some(a.session.as_str()));
+    assert!(first.request_id.is_some());
+    assert_ne!(first.request_id, second.request_id);
+}
