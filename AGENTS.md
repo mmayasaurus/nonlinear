@@ -44,4 +44,5 @@ scripts/check-names.sh
 scripts/check-private.sh
 ```
 
-The last one does nothing unless a private word list is present.
+The last one skips itself, and says so, on a computer with no private word list.
+If a list is set up but can't be read, it fails.
