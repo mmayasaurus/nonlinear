@@ -546,3 +546,73 @@ fn one_read_sees_one_moment() {
         .unwrap();
     assert_eq!(b.store.read(settings).unwrap(), 1);
 }
+
+/// Makes one change with the given SQL, and history for it.
+fn run(b: &Bench, sql: &str) -> Result<(), CoreError> {
+    b.store.write(&owner_ctx(), "run", |tx| {
+        tx.conn.execute_batch(sql)?;
+        tx.event("test.run", None, Value::Null, Value::Null)?;
+        Ok(())
+    })
+}
+
+/// Team TST with issues 1 and 2, and crew 1 and 2.
+fn add_team_issues_and_crew(b: &Bench) {
+    run(
+        b,
+        "INSERT INTO teams(id, prefix, name, proof_rules) VALUES(1, 'TST', 'Test', '{}');
+         INSERT INTO statuses(id, team_id, name, kind, position) VALUES(1, 1, 'Todo', 'todo', 0);
+         INSERT INTO issues(id, team_id, number, title, status_id, created_by, created_at, updated_at)
+           VALUES(1, 1, 1, 'one', 1, 'owner', 0, 0), (2, 1, 2, 'two', 1, 'owner', 0, 0);
+         INSERT INTO crew(id, name, name_key, family)
+           VALUES(1, 'agent-a', 'agent-a', 'test'), (2, 'agent-b', 'agent-b', 'test');",
+    )
+    .unwrap();
+}
+
+fn assert_against_the_rules(result: Result<(), CoreError>) {
+    let e = result.unwrap_err().to_string();
+    assert!(e.contains("breaks one of the database's rules"), "{e}");
+}
+
+#[test]
+fn done_means_proof_must_be_a_real_attachment() {
+    let b = Bench::new();
+    add_team_issues_and_crew(&b);
+    let line = |attachment: i64| {
+        run(
+            &b,
+            &format!(
+                "INSERT INTO done_means(issue_id, position, text, attachment_id)
+                   VALUES(1, 0, 'it works', {attachment})"
+            ),
+        )
+    };
+    assert_against_the_rules(line(1));
+    assert_eq!(count(&b, "done_means"), 0);
+    run(
+        &b,
+        "INSERT INTO attachments(id, issue_id, name) VALUES(1, 1, 'proof.png')",
+    )
+    .unwrap();
+    line(1).unwrap();
+    assert_eq!(count(&b, "done_means"), 1);
+}
+
+#[test]
+fn an_issue_lists_the_owner_once() {
+    let b = Bench::new();
+    add_team_issues_and_crew(&b);
+    let add = |issue: i64, crew: &str| {
+        run(
+            &b,
+            &format!("INSERT INTO issue_owners(issue_id, crew_id) VALUES({issue}, {crew})"),
+        )
+    };
+    add(1, "NULL").unwrap();
+    assert_against_the_rules(add(1, "NULL"));
+    add(1, "1").unwrap();
+    add(1, "2").unwrap();
+    add(2, "NULL").unwrap();
+    assert_eq!(count(&b, "issue_owners"), 4);
+}
