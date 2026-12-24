@@ -326,35 +326,37 @@ fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
     Ok(Label { group, name })
 }
 
-/// Puts a label on an issue. A group is pick-one, so this takes away the
-/// issue's other label from the same group. Says whether anything changed.
+/// Puts a label on an issue. If it is pick-one, this takes away the issue's
+/// other pick-one labels from the same group. Says whether anything changed.
 fn put_label(tx: &Tx, issue: &Found, label: &Label) -> Result<bool, CoreError> {
     let group = label.group.map(name_key);
     let name = name_key(label.name);
     // Compared here because SQLite only ignores capitals in plain English
     // letters. The team's own labels come before those for every team.
     let mut statement = tx.conn.prepare(
-        "SELECT id, grp, name FROM labels
+        "SELECT id, grp, name, pick_one FROM labels
          WHERE (team_id = ?1 OR team_id IS NULL) AND trashed_at IS NULL
          ORDER BY team_id IS NULL, id",
     )?;
-    let known: Vec<(i64, Option<String>, String)> = statement
-        .query_map([issue.team], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    let known: Vec<(i64, Option<String>, String, bool)> = statement
+        .query_map([issue.team], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
         .collect::<Result<_, _>>()?;
     let same_group = |other: &Option<String>| other.as_deref().map(name_key) == group;
 
     let found = known
         .iter()
-        .find(|(_, grp, known)| same_group(grp) && name_key(known) == name);
-    let id = match found {
-        Some((id, _, _)) => *id,
+        .find(|(_, grp, known, _)| same_group(grp) && name_key(known) == name);
+    let (id, pick_one) = match found {
+        Some((id, _, _, pick_one)) => (*id, *pick_one),
         None => {
             // A group that exists keeps the way it was first written.
             let grp = label.group.map(|written| {
                 known
                     .iter()
-                    .find(|(_, grp, _)| same_group(grp))
-                    .and_then(|(_, grp, _)| grp.as_deref())
+                    .find(|(_, grp, _, _)| same_group(grp))
+                    .and_then(|(_, grp, _, _)| grp.as_deref())
                     .unwrap_or(written)
             });
             tx.conn.execute(
@@ -368,25 +370,27 @@ fn put_label(tx: &Tx, issue: &Found, label: &Label) -> Result<bool, CoreError> {
                 Value::Null,
                 json!({ "label": id, "team": issue.team, "group": grp, "name": label.name }),
             )?;
-            id
+            (id, grp.is_some())
         }
     };
 
     let mut statement = tx.conn.prepare(
-        "SELECT labels.id, labels.grp FROM issue_labels
+        "SELECT labels.id, labels.grp, labels.pick_one FROM issue_labels
          JOIN labels ON labels.id = issue_labels.label_id
          WHERE issue_labels.issue_id = ?1",
     )?;
-    let worn: Vec<(i64, Option<String>)> = statement
-        .query_map([issue.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+    let worn: Vec<(i64, Option<String>, bool)> = statement
+        .query_map([issue.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<_, _>>()?;
-    if worn.iter().any(|(worn, _)| *worn == id) {
+    if worn.iter().any(|(worn, _, _)| *worn == id) {
         return Ok(false);
     }
     let replaced: Vec<i64> = worn
         .iter()
-        .filter(|(_, grp)| group.is_some() && same_group(grp))
-        .map(|(worn, _)| *worn)
+        .filter(|(_, grp, worn_pick_one)| {
+            pick_one && *worn_pick_one && group.is_some() && same_group(grp)
+        })
+        .map(|(worn, _, _)| *worn)
         .collect();
     for old in &replaced {
         tx.conn.execute(
@@ -398,18 +402,23 @@ fn put_label(tx: &Tx, issue: &Found, label: &Label) -> Result<bool, CoreError> {
         "INSERT INTO issue_labels(issue_id, label_id) VALUES(?1, ?2)",
         [issue.id, id],
     )?;
+    let mut before = json!({ "labels": replaced });
+    let mut after = json!({ "labels": [id] });
     if group.is_none() && name == OWNER_CHECKS {
+        // The issue's own level, which is nothing while it follows the rules.
+        let own: Option<String> = tx.conn.query_row(
+            "SELECT proof_level FROM issues WHERE id = ?1",
+            [issue.id],
+            |r| r.get(0),
+        )?;
         tx.conn.execute(
             "UPDATE issues SET proof_level = 'owner' WHERE id = ?1",
             [issue.id],
         )?;
+        before["proof_level"] = json!(own);
+        after["proof_level"] = json!("owner");
     }
-    tx.event(
-        "issue.label",
-        Some(issue.id),
-        json!({ "labels": replaced }),
-        json!({ "labels": [id] }),
-    )?;
+    tx.event("issue.label", Some(issue.id), before, after)?;
     Ok(true)
 }
 

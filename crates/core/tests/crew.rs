@@ -230,7 +230,9 @@ fn teams_are_looked_up_by_prefix() {
     let mut wrong = new_crew("agent-a");
     wrong.teams = vec!["TST".into(), "NOPE".into()];
     let added = b.store.add_crew(&owner_ctx(), wrong);
-    assert!(matches!(added, Err(CoreError::Invalid(m)) if m.contains("NOPE")));
+    assert!(
+        matches!(added, Err(CoreError::NotFound(m)) if m == "There is no team with the prefix \"NOPE\".")
+    );
     assert_eq!(count(&b, "crew"), 0);
 
     let mut twice = new_crew("agent-a");
@@ -905,6 +907,41 @@ fn a_taken_name_says_who_has_it() {
     assert!(refusal("AG\u{cb}NT-A").contains("Capital letters"));
     trash(&b, id);
     assert!(refusal("Ag\u{eb}nt-a").contains("trash"));
+}
+
+#[test]
+fn names_cannot_hide_invisible_characters() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let hidden = [
+        '\u{ad}', '\u{200b}', '\u{2060}', '\u{feff}', '\u{200e}', '\u{200f}', '\u{202a}',
+        '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}',
+        '\u{2069}',
+    ];
+    for c in hidden {
+        for name in [format!("owner{c}"), format!("agent{c}-b"), format!("{c}b")] {
+            let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
+            assert!(
+                matches!(&added, CoreError::Invalid(m) if m.contains("invisible")),
+                "{name:?}: {added:?}"
+            );
+            let renamed = b.store.rename_crew(&owner_ctx(), id, &name).unwrap_err();
+            assert!(matches!(renamed, CoreError::Invalid(_)), "{name:?}");
+        }
+    }
+    // Joiners and variation selectors on their own leave nothing to read.
+    for name in ["\u{200c}", "\u{200d} \u{fe0f}", "\u{e0100}\u{180b}"] {
+        let added = b.store.add_crew(&owner_ctx(), new_crew(name)).unwrap_err();
+        assert!(
+            matches!(&added, CoreError::Invalid(m) if m == "A name can't be empty."),
+            "{name:?}: {added:?}"
+        );
+    }
+    assert_eq!(count(&b, "crew"), 1);
+    // Real words and emoji need them.
+    add(&b, "क\u{94d}\u{200d}ष");
+    add(&b, "می\u{200c}روم");
+    add(&b, "agent ❤\u{fe0f}");
 }
 
 #[test]

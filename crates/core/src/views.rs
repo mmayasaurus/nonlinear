@@ -9,7 +9,7 @@ use unicode_normalization::char::is_combining_mark;
 
 use crate::crew::name_key;
 use crate::issues::{find_issue, proof_level};
-use crate::teams::team_id;
+use crate::teams::{open_condition, team_id};
 use crate::{Actor, CoreError, Ctx, Ms, Store};
 
 const BRANCH_LIMIT: usize = 60;
@@ -129,12 +129,13 @@ impl Store {
         let is_owner = ctx.actor == Actor::Owner;
         self.read(|conn| {
             let team = f.team.as_deref().map(|p| team_id(conn, p)).transpose()?;
-            let mut statement = conn.prepare(
+            let open = open_condition("s.kind");
+            let mut statement = conn.prepare(&format!(
                 "SELECT i.id, i.area FROM issues i
                  JOIN teams t ON t.id = i.team_id
                  JOIN statuses s ON s.id = i.status_id
                  WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL
-                   AND s.kind NOT IN ('done', 'canceled', 'duplicate')
+                   AND {open}
                    AND (?1 IS NULL OR i.team_id = ?1)
                    AND (NOT ?2 OR NOT EXISTS(SELECT 1 FROM claims c
                         WHERE c.issue_id = i.id AND c.ended_at IS NULL))
@@ -144,16 +145,17 @@ impl Store {
                         OR EXISTS(SELECT 1 FROM issue_owners o WHERE o.issue_id = i.id
                                   AND (o.crew_id = ?4 OR (?5 AND o.crew_id IS NULL))))
                  ORDER BY CASE i.priority WHEN 0 THEN 5 ELSE i.priority END,
-                          i.created_at, i.id",
-            )?;
-            let open: Vec<(i64, Option<String>)> = statement
+                          i.created_at, i.id"
+            ))?;
+            let found: Vec<(i64, Option<String>)> = statement
                 .query_map(params![team, f.unclaimed, f.mine, crew, is_owner], |r| {
                     Ok((r.get(0)?, r.get(1)?))
                 })?
                 .collect::<Result<_, _>>()?;
             let area = f.area.as_deref().map(|area| name_key(area.trim()));
             let limit = if f.limit == 0 { usize::MAX } else { f.limit };
-            open.iter()
+            found
+                .iter()
                 .filter(|(_, at)| area.is_none() || at.as_deref().map(name_key) == area)
                 .take(limit)
                 .map(|(issue, _)| issue_view(conn, *issue))
@@ -165,15 +167,16 @@ impl Store {
     pub fn areas(&self, team: Option<&str>) -> Result<Vec<(String, u32)>, CoreError> {
         self.read(|conn| {
             let team = team.map(|p| team_id(conn, p)).transpose()?;
-            let mut statement = conn.prepare(
+            let open = open_condition("s.kind");
+            let mut statement = conn.prepare(&format!(
                 "SELECT i.area FROM issues i
                  JOIN teams t ON t.id = i.team_id
                  JOIN statuses s ON s.id = i.status_id
                  WHERE i.area IS NOT NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-                   AND s.kind NOT IN ('done', 'canceled', 'duplicate')
+                   AND {open}
                    AND (?1 IS NULL OR i.team_id = ?1)
-                 ORDER BY i.created_at, i.id",
-            )?;
+                 ORDER BY i.created_at, i.id"
+            ))?;
             // Names that differ only in capitals are one area, written the way
             // it was first.
             let mut areas = BTreeMap::new();
@@ -289,16 +292,17 @@ fn owners(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
 }
 
 fn blockers(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
-    let mut statement = conn.prepare(
+    let open = open_condition("s.kind");
+    let mut statement = conn.prepare(&format!(
         "SELECT t.prefix || '-' || i.number FROM relations r
          JOIN issues i ON i.id = r.from_id
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          WHERE r.to_id = ?1 AND r.kind = 'blocks'
            AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-           AND s.kind NOT IN ('done', 'canceled', 'duplicate')
-         ORDER BY t.prefix, i.number",
-    )?;
+           AND {open}
+         ORDER BY t.prefix, i.number"
+    ))?;
     let blockers = statement
         .query_map([issue], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
@@ -344,18 +348,21 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
 }
 
 /// The ID and title as a branch name: lowercase words without accents, joined
-/// by `-`, cut between words to 60 characters.
+/// by `-`, cut between words to 60 characters. Accents are the marks U+0300 to
+/// U+036F. Other scripts' marks are part of their words.
 fn branch_name(id: &str, title: &str) -> String {
     let words = |text: &str| -> Vec<String> {
         let plain: String = text
             .to_lowercase()
             .nfd()
-            .filter(|c| !is_combining_mark(*c) && !matches!(c, '\'' | '’' | '‘'))
+            .filter(|c| !matches!(c, '\u{300}'..='\u{36f}' | '\'' | '’' | '‘'))
             // Puts back together what was taken apart without having accents.
             .nfc()
             .collect();
         plain
-            .split(|c: char| !c.is_alphanumeric())
+            .split(|c: char| !c.is_alphanumeric() && !is_combining_mark(c))
+            // A mark with no letter under it, as after an emoji, is no word.
+            .map(|word| word.trim_start_matches(is_combining_mark))
             .filter(|word| !word.is_empty())
             .map(Into::into)
             .collect()

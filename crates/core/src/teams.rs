@@ -24,6 +24,15 @@ const STATUSES: [(&str, &str, bool); 9] = [
     ("Duplicate", "duplicate", false),
 ];
 
+/// The kinds of status that finish an issue. An issue of any other kind is open.
+const FINISHED: [&str; 3] = ["done", "canceled", "duplicate"];
+
+/// SQL that holds for an open issue, given the column with its status's kind.
+pub(crate) fn open_condition(kind_column: &str) -> String {
+    let finished = FINISHED.map(|kind| format!("'{kind}'")).join(", ");
+    format!("{kind_column} NOT IN ({finished})")
+}
+
 /// A status an issue can be moved to.
 struct Status {
     id: i64,
@@ -111,7 +120,7 @@ pub(crate) fn move_to(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> 
     if to.id == from {
         return Ok(());
     }
-    let finished = matches!(kind, "done" | "canceled" | "duplicate").then_some(tx.now);
+    let finished = FINISHED.contains(&kind).then_some(tx.now);
     tx.conn.execute(
         "UPDATE issues SET status_id = ?1, finished_at = ?2, updated_at = ?3 WHERE id = ?4",
         params![to.id, finished, tx.now, issue],

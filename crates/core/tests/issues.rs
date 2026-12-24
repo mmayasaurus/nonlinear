@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{Actor, Clock, CoreError, Ctx, IssueView, ListFilter, NewIssue};
+use nonlinear_core::{Actor, Clock, CoreError, Ctx, IssueView, ListFilter, NewCrew, NewIssue};
 use serde_json::json;
 
 fn new_issue(title: &str) -> NewIssue {
@@ -899,6 +899,314 @@ fn the_branch_name_holds_the_id() {
         branch(&"z".repeat(100)),
         format!("tst-6-{}", "z".repeat(54))
     );
+}
+
+/// How SQLite says it will run a query, one line for each step.
+fn plan(b: &Bench, sql: &str) -> String {
+    b.store
+        .read(|c| {
+            let mut statement = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+            let steps: Vec<String> = statement
+                .query_map([1], |r| r.get(3))?
+                .collect::<Result<_, _>>()?;
+            Ok(steps.join("\n"))
+        })
+        .unwrap()
+}
+
+/// The lookups done for every issue in a list, as views.rs asks them.
+#[test]
+fn lookups_made_for_each_issue_use_an_index() {
+    let b = Bench::new();
+    for (sql, index) in [
+        (
+            "SELECT author, kind, body, outside, at FROM comments
+             WHERE issue_id = ?1 AND trashed_at IS NULL ORDER BY at, id",
+            "comments_by_issue",
+        ),
+        (
+            "SELECT text, met_at, proof FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
+            "done_means_by_issue",
+        ),
+        (
+            "SELECT t.prefix || '-' || i.number FROM relations r
+             JOIN issues i ON i.id = r.from_id
+             JOIN teams t ON t.id = i.team_id
+             JOIN statuses s ON s.id = i.status_id
+             WHERE r.to_id = ?1 AND r.kind = 'blocks'
+               AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+               AND s.kind NOT IN ('done', 'canceled', 'duplicate')
+             ORDER BY t.prefix, i.number",
+            "relations_by_to",
+        ),
+    ] {
+        let steps = plan(&b, sql);
+        assert!(steps.contains(index), "{index}: {steps}");
+    }
+}
+
+#[test]
+fn an_ended_claim_is_not_mine_unless_i_own_the_issue() {
+    let b = Bench::new();
+    let agent = b.agent("agent-a", "one");
+    let _claimed = b.issue("claimed");
+    let owned = b.issue("owned and claimed");
+    claim(&b, 1, &agent);
+    claim(&b, 2, &agent);
+    let two = row(&b, 2);
+    seed(
+        &b,
+        &format!(
+            "INSERT INTO issue_owners(issue_id, crew_id) VALUES({two}, {});
+             UPDATE claims SET ended_at = 1",
+            agent.id
+        ),
+    );
+    let mine = ListFilter {
+        mine: true,
+        ..ListFilter::default()
+    };
+    assert_eq!(listed(&b, &agent.ctx(), mine), [owned]);
+}
+
+#[test]
+fn a_duplicate_is_saved() {
+    let b = Bench::new();
+    let (one, two) = (b.issue("a"), b.issue("b"));
+    b.store
+        .relate(&owner_ctx(), &one, "duplicate", &two)
+        .unwrap();
+    let saved: (i64, i64, String) = b
+        .store
+        .read(|c| {
+            Ok(
+                c.query_row("SELECT from_id, to_id, kind FROM relations", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })?,
+            )
+        })
+        .unwrap();
+    assert_eq!(saved, (row(&b, 1), row(&b, 2), "duplicate".into()));
+}
+
+/// The history rows of one kind: the issue, what was before and what is after.
+fn history(b: &Bench, kind: &str) -> Vec<(Option<i64>, serde_json::Value, serde_json::Value)> {
+    let rows: Vec<(Option<i64>, String, String)> = b
+        .store
+        .read(|c| {
+            let mut statement = c.prepare(
+                "SELECT issue_id, before, after FROM events WHERE kind = ?1 ORDER BY id",
+            )?;
+            let rows = statement
+                .query_map([kind], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<_, _>>()?;
+            Ok(rows)
+        })
+        .unwrap();
+    let parse = |text: &str| serde_json::from_str(text).unwrap();
+    rows.into_iter()
+        .map(|(issue, before, after)| (issue, parse(&before), parse(&after)))
+        .collect()
+}
+
+fn number(b: &Bench, sql: &str) -> i64 {
+    b.store
+        .read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?))
+        .unwrap()
+}
+
+#[test]
+fn history_says_what_changed() {
+    let b = Bench::new();
+    let team = number(&b, "SELECT id FROM teams");
+    assert_eq!(
+        history(&b, "team.add"),
+        [(
+            None,
+            json!(null),
+            json!({ "team": team, "prefix": "TST", "name": "Test" })
+        )]
+    );
+
+    let (one, two) = (b.issue("a"), b.issue("b"));
+    let (first, second) = (row(&b, 1), row(&b, 2));
+    assert_eq!(
+        history(&b, "issue.create")[0],
+        (
+            Some(first),
+            json!(null),
+            json!({ "issue": "TST-1", "title": "a" })
+        )
+    );
+
+    b.store
+        .add_label(&owner_ctx(), &one, "Type › Feature")
+        .unwrap();
+    b.store.add_label(&owner_ctx(), &one, "Type › Bug").unwrap();
+    let feature = number(&b, "SELECT id FROM labels WHERE name = 'Feature'");
+    let bug = number(&b, "SELECT id FROM labels WHERE name = 'Bug'");
+    assert_eq!(
+        history(&b, "issue.label"),
+        [
+            (
+                Some(first),
+                json!({ "labels": [] }),
+                json!({ "labels": [feature] })
+            ),
+            (
+                Some(first),
+                json!({ "labels": [feature] }),
+                json!({ "labels": [bug] })
+            ),
+        ]
+    );
+
+    b.store.set_status(&owner_ctx(), &one, "done").unwrap();
+    assert_eq!(
+        history(&b, "issue.status"),
+        [(
+            Some(first),
+            json!({ "status": "To do", "kind": "todo" }),
+            json!({ "status": "Done", "kind": "done" })
+        )]
+    );
+
+    b.store.relate(&owner_ctx(), &one, "blocks", &two).unwrap();
+    let related = json!({ "from": "TST-1", "kind": "blocks", "to": "TST-2" });
+    assert_eq!(
+        history(&b, "issue.relate"),
+        [
+            (Some(first), json!(null), related.clone()),
+            (Some(second), json!(null), related),
+        ]
+    );
+
+    let comment = b.store.comment(&owner_ctx(), &two, "hello").unwrap();
+    assert_eq!(
+        history(&b, "comment.add"),
+        [(Some(second), json!(null), json!({ "comment": comment }))]
+    );
+}
+
+#[test]
+fn history_keeps_the_level_of_proof_from_before() {
+    let b = Bench::new();
+    let id = b.issue("x");
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    let label = number(&b, "SELECT id FROM labels");
+    // No level of its own before: it followed the team's rules.
+    assert_eq!(
+        history(&b, "issue.label"),
+        [(
+            Some(row(&b, 1)),
+            json!({ "labels": [], "proof_level": null }),
+            json!({ "labels": [label], "proof_level": "owner" })
+        )]
+    );
+}
+
+#[test]
+fn values_that_later_tasks_set_are_read_back() {
+    let b = Bench::new();
+    let mut new = new_issue("x");
+    new.done_means = vec!["it works".into()];
+    let id = create(&b, new);
+    seed(
+        &b,
+        "UPDATE issues SET stuck_reason = 'no disk', stuck_at = 11, estimate = 2.5,
+             due_on = '2030-01-02';
+         UPDATE done_means SET met_at = 12, proof = 'a test'",
+    );
+    let issue = view(&b, &id);
+    assert_eq!(issue.stuck.as_deref(), Some("no disk"));
+    assert_eq!(issue.stuck_at, Some(11));
+    assert_eq!(issue.estimate, Some(2.5));
+    assert_eq!(issue.due_on.as_deref(), Some("2030-01-02"));
+    assert_eq!(issue.done_means[0].met_at, Some(12));
+    assert_eq!(issue.done_means[0].proof.as_deref(), Some("a test"));
+}
+
+#[test]
+fn the_first_status_of_a_kind_is_the_one_used() {
+    let b = Bench::new();
+    // Added last, but placed before "To do" and after "In review".
+    seed(
+        &b,
+        "INSERT INTO statuses(team_id, name, kind, position)
+         SELECT id, 'First up', 'todo', 1 FROM teams;
+         INSERT INTO statuses(team_id, name, kind, position)
+         SELECT id, 'Second look', 'review', 99 FROM teams",
+    );
+    let id = b.issue("x");
+    assert_eq!(view(&b, &id).status, "First up");
+    b.store.set_status(&owner_ctx(), &id, "review").unwrap();
+    assert_eq!(view(&b, &id).status, "In review");
+    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+    assert_eq!(view(&b, &id).status, "First up");
+}
+
+#[test]
+fn an_agent_limited_to_one_team_can_still_write_in_another() {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let crew = NewCrew {
+        name: "agent-a".into(),
+        family: "one".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: vec!["TST".into()],
+    };
+    let (agent, _) = b.store.add_crew(&owner_ctx(), crew).unwrap();
+    let ctx = Ctx {
+        actor: Actor::Crew(agent),
+        ..owner_ctx()
+    };
+    let mut new = new_issue("x");
+    new.team = "OTH".into();
+    let id = b.store.create_issue(&ctx, new, false).unwrap();
+    let ctx = Ctx {
+        actor: Actor::Crew(agent),
+        ..owner_ctx()
+    };
+    b.store.comment(&ctx, &id, "hello").unwrap();
+    assert_eq!(view(&b, &id).comments[0].author, "agent-a");
+}
+
+#[test]
+fn a_group_that_is_not_pick_one_keeps_several_labels() {
+    let b = Bench::new();
+    let id = b.issue("x");
+    let add = |label: &str| b.store.add_label(&owner_ctx(), &id, label).unwrap();
+    add("Area › One");
+    add("Area › Two");
+    // New labels in a group are pick-one.
+    assert_eq!(view(&b, &id).labels, ["Area › Two"]);
+    assert_eq!(number(&b, "SELECT min(pick_one) FROM labels"), 1);
+
+    seed(&b, "UPDATE labels SET pick_one = 0");
+    add("Area › One");
+    assert_eq!(view(&b, &id).labels, ["Area › One", "Area › Two"]);
+    // A label made now is pick-one, but takes none of the others away.
+    add("Area › Three");
+    assert_eq!(
+        view(&b, &id).labels,
+        ["Area › One", "Area › Three", "Area › Two"]
+    );
+}
+
+#[test]
+fn branch_names_keep_other_scripts_whole() {
+    let b = Bench::new();
+    let branch = |title: &str| view(&b, &b.issue(title)).branch_name;
+    assert_eq!(branch("Crème brûlée"), "tst-1-creme-brulee");
+    assert_eq!(branch("हिन्दी शीर्षक"), "tst-2-हिन्दी-शीर्षक");
+    assert_eq!(branch("ログインが壊れる"), "tst-3-ログインが壊れる");
+    // A mark with no letter under it is not a word.
+    assert_eq!(branch("Love ❤\u{fe0f} it"), "tst-4-love-it");
+    assert_eq!(branch("a❤\u{fe0f}b"), "tst-5-a-b");
 }
 
 #[test]
