@@ -171,7 +171,7 @@ impl Store {
     /// the time this takes says nothing about any of them.
     pub fn crew_for_key(&self, key: &str) -> Result<Option<i64>, CoreError> {
         let hash = key_hash(key);
-        self.read(|conn| {
+        self.read_keys(|conn| {
             let mut statement = conn.prepare(
                 "SELECT crew.id, crew_keys.hash FROM crew_keys
                  JOIN crew ON crew.id = crew_keys.crew_id
