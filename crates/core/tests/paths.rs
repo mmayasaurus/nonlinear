@@ -144,7 +144,7 @@ fn a_backup_with_a_long_path_is_told_as_that_and_so_is_the_place_for_it() {
             too_long(&deep, 491, restored);
         }
     }
-    let far = folder_of(top.path(), 600);
+    let far = folder_of(top.path(), 500);
     too_long(&far, 450, restore_into(&made, &far));
     assert!(!far.parent().unwrap().join("nonlinear.db").exists());
 }

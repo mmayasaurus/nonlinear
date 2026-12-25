@@ -9,6 +9,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -187,4 +188,31 @@ fn what_was_saved_stays_when_the_log_is_taken_away_while_it_runs() {
         let (status, added) = server.add_team("NEW");
         assert_eq!((status, &added["ok"]), (200, &json!(4)));
     }
+}
+
+/// Another program can keep some of the log from going into the database. That is
+/// no harm, but the log of the server says so, and leaves out where the folder is.
+#[test]
+fn a_log_that_somebody_still_reads_at_the_end_is_told_without_the_folder() {
+    let top = TempDir::new().unwrap();
+    let top = top.path();
+    let server = Running::start(top);
+    assert_eq!(server.add_team("TST").0, 200);
+    let mut other = Connection::open(top.join("data/nonlinear.db")).unwrap();
+    let reading = other.transaction().unwrap();
+    reading
+        .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+        .unwrap();
+    assert_eq!(server.add_team("ONE").0, 200);
+
+    server.ask_to_stop();
+    let (code, said) = server.ends();
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("nonlinear.db-wal"), "{said}");
+    assert!(said.contains("(the data folder)"), "{said}");
+    assert!(!said.contains(top.to_str().unwrap()), "{said}");
+    drop(reading);
+    drop(other);
+    let server = Running::start(top);
+    assert_eq!(server.add_team("ONE").0, 400);
 }

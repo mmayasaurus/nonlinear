@@ -34,6 +34,7 @@ pub use listen::listen;
 pub use log::{Log, quiet_crashes};
 pub use program::run;
 
+use door::without_folder;
 use listen::{Few, Link, Patience};
 use refusal::{MOVED, PUT_BACK};
 
@@ -126,10 +127,14 @@ pub async fn serve_until(
     // Last, when nothing more is saved. If the log of the database was taken away,
     // everything in it would be lost otherwise. If it wasn't, the next start goes
     // on with it, so nothing is lost by giving up.
-    let folding = away(move || store.fold_in_the_log());
+    let folded = Arc::clone(&store);
+    let folding = away(move || folded.fold_in_the_log());
     match timeout(FOLDING, folding).await {
         Ok(Ok(())) => {}
-        Ok(Err(error)) => log.line(format!("putting the log into the database failed: {error}")),
+        Ok(Err(error)) => {
+            let why = without_folder(&store, &error.to_string());
+            log.line(format!("putting the log into the database failed: {why}"));
+        }
         Err(_) => log.line("stopped without waiting any longer for the log of the database"),
     }
     ended
