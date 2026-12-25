@@ -110,6 +110,8 @@ impl Store {
         let (writer, readers, key_reader) =
             files::opened_after_clearing(&home.dir, open).map_err(|e| name_folder(e, &home.dir))?;
         home.database_is_open()?;
+        // Only now, when nothing can be refused any more. See `open_database`.
+        writer.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
         Ok(Store {
             readers,
             key_reader: Mutex::new(key_reader),
@@ -486,11 +488,15 @@ fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
     })
 }
 
+/// The connection that writes. Closing it leaves the log as it is, until whoever
+/// opens the store switches that off, once everything has worked.
+///
+/// Otherwise closing would fold a leftover log into the database and take it away.
+/// If the start is refused, that may be a newer version's database, or not even the
+/// one that the log belongs to, and then the newest work would be gone for good.
 fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
     let mut conn = Connection::open(home.database()?)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
-    // Closing would fold a leftover log into the database, which would change a
-    // newer one that is about to be refused.
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
 
     // Look before writing anything: a newer database is left exactly as it is.
@@ -503,8 +509,6 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
             &home.dir,
         )));
     }
-
-    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
 
     // This comes first, so the copy below is written safely.
     write_safely(&conn)?;
