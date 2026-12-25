@@ -7,6 +7,7 @@ mod common;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -535,7 +536,11 @@ fn whoever_has_no_good_key_makes_way_when_there_is_no_room() {
     for old in [&mut silent, &mut stranger] {
         let mut new = s.connect();
         assert_eq!(s.ask_on(&mut new, &s.reader, &whoami), 200);
-        assert_eq!(old.read(&mut [0; 1]).unwrap_or(0), 0);
+        let ended = match old.read(&mut [0; 1]) {
+            Ok(read) => read == 0,
+            Err(error) => error.kind() == ErrorKind::ConnectionReset,
+        };
+        assert!(ended);
         known.push(new);
     }
     // Now all of them are known, and the next one waits. It isn't refused.
@@ -785,7 +790,10 @@ fn a_connection_does_not_wait_for_ever_for_one_answer() {
     assert_eq!(stream.read(&mut [0; 1]).unwrap(), 0);
     clock.hold.store(false, Ordering::SeqCst);
     until("its line", || {
-        s.lines.last().contains(" crew 1 create 200 ")
+        let lines = s.lines.all();
+        lines
+            .iter()
+            .any(|line| line.contains(" crew 1 create 200 "))
     });
 }
 
@@ -853,7 +861,20 @@ fn health_proves_that_this_server_wrote_server_json() {
         serde_json::from_str(&text).unwrap()
     };
     let there = read(&s);
-    assert_eq!(there.folder, FolderId::of(s.store.dir()).unwrap());
+    let lock = fs::metadata(s.store.dir().join("nonlinear.lock")).unwrap();
+    let (device, inode) = (lock.dev(), lock.ino());
+    assert_eq!(there.folder, FolderId { device, inode });
+    assert!(there.is_about(s.store.dir()));
+    // Files on two disks can have the same number.
+    for folder in [(device + 1, inode), (device, inode + 1)] {
+        let (device, inode) = folder;
+        let folder = FolderId { device, inode };
+        let other = ServerFile {
+            folder,
+            ..there.clone()
+        };
+        assert!(!other.is_about(s.store.dir()));
+    }
     let ask = |more: &str| {
         let mut stream = s.connect();
         let head = s.head("GET /v1/health", "", more);

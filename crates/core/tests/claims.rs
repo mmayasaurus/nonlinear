@@ -1882,8 +1882,10 @@ fn a_claim_the_owner_moves_is_not_quiet_from_the_start() {
 
 #[test]
 fn the_owner_gives_nothing_to_an_agent_that_only_said_something() {
-    let (b, id, a, _) = two_agents();
-    let other = b.issue("Another");
+    let (b, id, a, z) = two_agents();
+    let (other, third) = (b.issue("Another"), b.issue("A third one"));
+    // What somebody else holds says nothing about it.
+    b.store.claim(&z.ctx(), &third, false, &[]).unwrap();
     let a = b.unseen(&a);
     let message = invalid(b.store.end_claim(&owner_ctx(), &id, Some(a.id)));
     assert!(message.contains("on shift"), "{message}");

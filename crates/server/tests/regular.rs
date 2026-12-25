@@ -266,6 +266,24 @@ fn only_a_newer_backup_ends_the_word_that_there_is_none() {
 }
 
 #[test]
+fn a_backup_that_is_gone_does_not_start_the_hours_again() {
+    let mut b = Bench::new();
+    assert!(b.round());
+    assert_eq!(b.pass(HOUR), 1);
+    let (go_on, hanging) = hang(&b);
+    b.pass(2 * HOUR);
+    // Somebody takes the newest one away, so there is only the one before it.
+    let newest = b.store.snapshots().unwrap().remove(0).dir;
+    fs::rename(&newest, b.dir.path().join("aside")).unwrap();
+    b.pass(HOUR + 10 * MINUTE);
+    let told = b.notices();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with(LATE), "{told:?}");
+    drop(go_on);
+    hanging.join().unwrap();
+}
+
+#[test]
 fn the_rounds_go_on_while_their_own_backup_hangs() {
     let mut b = Bench::new();
     let clock = Arc::clone(&b.clock);

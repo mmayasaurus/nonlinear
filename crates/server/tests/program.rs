@@ -1,6 +1,7 @@
 //! The real program: its settings, how it starts and stops, and the owner's door.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -397,6 +398,7 @@ fn health(port: u16, challenge: &str) -> Value {
 
 #[test]
 fn the_owners_key_goes_to_nobody_else() {
+    let mut asked_with = BTreeSet::new();
     for turn in ["no proof", "a made-up one", "one from before"] {
         let place = Place::new();
         let mut server = place.start();
@@ -424,6 +426,13 @@ fn the_owners_key_goes_to_nobody_else() {
         assert!(!heard.contains(&key) && !heard.to_lowercase().contains("authorization"));
         assert!(!heard.contains(there["secret"].as_str().unwrap()));
         assert!(hears.try_recv().is_err(), "{turn}");
+        // Never with the same challenge twice, or an answer from before would do.
+        let heard = heard.to_lowercase();
+        let mut lines = heard.lines();
+        let challenge = lines.find_map(|line| line.strip_prefix("nonlinear-challenge: "));
+        let challenge = challenge.expect("a challenge").to_owned();
+        assert_eq!(challenge.len(), 64);
+        assert!(asked_with.insert(challenge), "{turn}");
     }
 
     let place = Place::new();

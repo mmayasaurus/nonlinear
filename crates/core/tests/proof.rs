@@ -247,6 +247,9 @@ fn an_agent_that_only_said_something_does_not_make_others_wait() {
     let same = b.agent("agent-c", "family-x");
     let other = b.issue("Another");
     work(&b, &id, &a);
+    // What others hold says nothing about it.
+    let third = b.issue("A third one");
+    b.store.claim(&a.ctx(), &third, false, &[]).unwrap();
     // It never signed on. Its claim shows that it is there.
     let z = b.unseen(&z);
     b.store.claim(&z.ctx(), &other, false, &[]).unwrap();

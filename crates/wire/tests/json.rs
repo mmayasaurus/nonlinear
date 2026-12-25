@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_wire::{
-    Call, ErrorBody, FolderId, NextKind, Op, Outcome, OwnerOp, Reply, ServerFile, Sign,
+    Call, ErrorBody, FolderId, Health, NextKind, Op, Outcome, OwnerOp, Reply, ServerFile, Sign,
 };
 use serde_json::{Value, from_value, json, to_value};
 
@@ -100,6 +100,23 @@ fn a_proof_is_a_hash_over_the_secret_and_the_challenge() {
     }
     let text = serde_json::to_string(&there).unwrap();
     assert_eq!(serde_json::from_str::<ServerFile>(&text).unwrap(), there);
+
+    // Nothing is no proof, also when there is nothing to compare it with.
+    let health = |proof: Option<&str>| Health {
+        name: "nonlinear".into(),
+        version: "0.1.0".into(),
+        pid: there.pid,
+        proof: proof.map(str::to_owned),
+    };
+    assert!(there.is_from(&health(Some(proof)), &hex(32)));
+    assert!(!there.is_from(&health(Some(proof)), &hex(33)));
+    let broken = ServerFile {
+        secret: "0a".into(),
+        ..there.clone()
+    };
+    for (file, challenge) in [(&there, hex(32)), (&there, "0a".into()), (&broken, hex(32))] {
+        assert!(!file.is_from(&health(None), &challenge));
+    }
 }
 
 #[test]
