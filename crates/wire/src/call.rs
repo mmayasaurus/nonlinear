@@ -91,6 +91,12 @@ pub enum Op {
     Comments {
         id: String,
     },
+    /// Which file an attachment is, by its number. Without a version it is the
+    /// newest one. Answers an `AttachedFile`.
+    File {
+        id: i64,
+        version: Option<u32>,
+    },
     /// Answers a list of `Hit`.
     Search {
         words: String,
@@ -150,9 +156,10 @@ pub enum Op {
         issue: String,
         answer: Option<String>,
     },
-    /// Without `why`, the issue isn't stuck any more.
+    /// If `why` is `null`, the issue isn't stuck any more.
     Stuck {
         id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         why: Option<String>,
     },
     /// Answers the issue's ID.
@@ -210,9 +217,11 @@ pub enum OwnerOp {
     RejectReport {
         ask: i64,
     },
-    /// Ends the claim on an issue, or moves it to the crew member `move_to`.
+    /// Moves the claim on an issue to the crew member `move_to`, or ends it if
+    /// that is `null`.
     EndClaim {
         id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         move_to: Option<i64>,
     },
     /// Answers an `Outcome`.
@@ -220,10 +229,13 @@ pub enum OwnerOp {
         id: String,
         text: String,
     },
+    /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
+        #[serde(deserialize_with = "Option::deserialize")]
         folder: Option<PathBuf>,
     },
-    /// Answers `BackedUp`.
+    /// Answers `BackedUp`. Refused within a minute of the newest snapshot: each
+    /// is a whole copy of the database.
     BackUpNow,
 }
 

@@ -144,6 +144,20 @@ pub struct AttachmentView {
     pub newest: u32,
 }
 
+/// One version of an attachment, for whoever only knows the attachment's number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachedFile {
+    /// The ID of the issue that it is on.
+    pub issue: String,
+    pub name: String,
+    pub version: u32,
+    /// The attachment's newest version by now.
+    pub newest: u32,
+    pub size: u64,
+    /// What `GET /v1/blobs/{sha}` takes.
+    pub sha: String,
+}
+
 /// An attachment of an issue, with everything it has held.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileView {

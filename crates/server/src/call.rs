@@ -48,6 +48,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Mine => ("mine", Looks),
         Op::View { .. } => ("view", Looks),
         Op::Comments { .. } => ("comments", Looks),
+        Op::File { .. } => ("file", Looks),
         Op::Search { .. } => ("search", Looks),
         Op::Brief { .. } => ("brief", Looks),
         Op::AskList => ("ask list", Looks),
@@ -338,6 +339,7 @@ impl Asked<'_> {
             }
             Op::View { id } => value(store.view_issue(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
+            Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
             Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),

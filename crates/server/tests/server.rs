@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use axum::body::Body;
 use axum::http::Method;
 use common::{Agent, Answer, PORT, Server, request};
-use nonlinear_core::testing::TestClock;
+use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Home, Ms, Store, restore_into};
 use nonlinear_server::{Jobs, listen};
 use nonlinear_wire::{
@@ -396,6 +396,13 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::SignOff, false),
+        (
+            Op::File {
+                id: 1,
+                version: None,
+            },
+            true,
+        ),
     ]
 }
 
@@ -431,14 +438,22 @@ fn agent_place(op: &Op) -> usize {
         Op::Check { .. } => 25,
         Op::Unclaim { .. } => 26,
         Op::SignOff => 27,
+        Op::File { .. } => 28,
         Op::Owner(_) => usize::MAX,
     }
+}
+
+/// Makes the issue that these calls are about, with a file on it.
+async fn with_a_file(s: &Server) {
+    let id = s.issue("one").await;
+    let (sha, _) = s.store.save_blob(&owner_ctx(), &b"a file"[..]).unwrap();
+    s.store.attach(&owner_ctx(), &id, "b.txt", &sha).unwrap();
 }
 
 #[tokio::test]
 async fn the_read_only_key_can_read_but_not_change() {
     let s = Server::new();
-    s.issue("one").await;
+    with_a_file(&s).await;
     let reader = s.reader();
     let before: i64 = s.one("SELECT count(*) FROM events");
     for (at, (op, looks)) in agent_ops().into_iter().enumerate() {
@@ -460,7 +475,7 @@ async fn the_read_only_key_can_read_but_not_change() {
 #[tokio::test]
 async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
     let s = Server::new();
-    s.issue("one").await;
+    with_a_file(&s).await;
     let a = s.agent("agent-a").await;
     for (op, _) in agent_ops() {
         let answer = s.call(&a, serde_json::to_value(&op).unwrap()).await;
@@ -486,7 +501,7 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
 #[tokio::test]
 async fn the_owner_may_do_what_agents_do_and_its_own() {
     let s = Server::new();
-    s.issue("one").await;
+    with_a_file(&s).await;
     s.agent("agent-a").await;
     let owner = s.owner();
     for (op, _) in agent_ops() {

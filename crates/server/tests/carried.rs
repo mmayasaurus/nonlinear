@@ -12,9 +12,9 @@ use axum::http::Method;
 use common::{Agent, Server, request};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_wire::{
-    AskView, Attached, BackedUp, ClaimReply, CommentView, Hit, IssueView, ListFilter, Me, NewAsk,
-    NewCrew, NewHandoff, NewIssue, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, ProofFile,
-    Role, Saved, Sign,
+    AskView, Attached, AttachedFile, BackedUp, ClaimReply, CommentView, Hit, IssueView, ListFilter,
+    Me, NewAsk, NewCrew, NewHandoff, NewIssue, NextItem, NextKind, Notice, Op, Outcome, OwnerOp,
+    ProofFile, Role, Saved, Sign,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -34,7 +34,9 @@ fn seen_by(op: &Op) -> fn() {
         Op::Comment { .. } | Op::Handoff { .. } | Op::Stuck { .. } | Op::Resolve { .. } => {
             what_is_said_on_an_issue
         }
-        Op::Attach { .. } | Op::Prove { .. } => a_file_from_sending_it_to_showing_it,
+        Op::Attach { .. } | Op::Prove { .. } | Op::File { .. } => {
+            a_file_from_sending_it_to_showing_it
+        }
         Op::Done { .. } | Op::Check { .. } => the_end_of_the_work,
         Op::Ask(_) | Op::AskList | Op::AskAnswered { .. } | Op::Told { .. } => {
             a_question_and_its_answers
@@ -609,6 +611,18 @@ async fn a_file_from_sending_it_to_showing_it() {
         let got = s.raw(get.body(Body::empty()).unwrap()).await;
         let got = axum::body::to_bytes(got.into_body(), 1000).await.unwrap();
         assert_eq!(got, bytes);
+    }
+
+    // Whoever only knows its number finds each version.
+    for (version, found, bytes) in [
+        (None, 2, "a bright picture"),
+        (Some(1), 1, "a dark picture"),
+    ] {
+        let file: AttachedFile = ask(&s, &s.reader(), Op::File { id: 1, version }).await;
+        assert_eq!((&file.issue, file.name.as_str()), (&id, "lamp.png"));
+        assert_eq!((file.version, file.newest), (found, 2));
+        assert_eq!(file.sha, send_file(&s, &a, bytes).await.sha);
+        assert_eq!(file.size, bytes.len() as u64);
     }
 
     // On the second line, with the older version of the file.

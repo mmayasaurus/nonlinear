@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, Attached, CoreError, Ctx, FileView, Home, IssueView, MAX_FILE, NewCrew, NewIssue,
-    ProofFile, Store,
+    Actor, Attached, AttachedFile, CoreError, Ctx, FileView, Home, IssueView, MAX_FILE, NewCrew,
+    NewIssue, ProofFile, Store,
 };
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -1293,6 +1293,48 @@ fn an_issue_shows_its_files_oldest_first_without_the_trash() {
     let again = attach(&b, &id, "z.txt", "one");
     assert!(again != first && again != second);
     assert_eq!(files(&b, &id)[1].versions.len(), 1);
+}
+
+#[test]
+fn a_file_is_found_by_its_number_alone() {
+    let (b, id) = bench();
+    attach(&b, &id, "a.txt", "other");
+    let number = attach(&b, &id, "z.txt", "one");
+    attach(&b, &id, "z.txt", "three");
+    let found = |version| b.store.attached_file(number, version);
+    let first = AttachedFile {
+        issue: id.clone(),
+        name: "z.txt".into(),
+        version: 1,
+        newest: 2,
+        size: 3,
+        sha: save(&b, "one"),
+    };
+    assert_eq!(found(Some(1)).unwrap(), first);
+    let second = AttachedFile {
+        version: 2,
+        size: 5,
+        sha: save(&b, "three"),
+        ..first
+    };
+    assert_eq!(found(Some(2)).unwrap(), second);
+    assert_eq!(found(None).unwrap(), second);
+    let message = not_found(found(Some(3)));
+    assert!(message.contains("newest is version 2"), "{message}");
+    not_found(b.store.attached_file(number + 1, None));
+
+    // As with looking at an issue, what is in the trash isn't shown.
+    for sql in [
+        "UPDATE attachments SET trashed_at = {}",
+        "UPDATE issues SET trashed_at = {}",
+        "UPDATE teams SET trashed_at = {}",
+    ] {
+        seed(&b, &sql.replace("{}", "1"));
+        let message = not_found(found(Some(1)));
+        assert!(message.contains("in the trash"), "{message}");
+        seed(&b, &sql.replace("{}", "NULL"));
+        found(Some(1)).unwrap();
+    }
 }
 
 fn brief(b: &Bench, id: &str) -> String {

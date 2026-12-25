@@ -103,6 +103,35 @@ fn a_proof_is_a_hash_over_the_secret_and_the_challenge() {
 }
 
 #[test]
+fn what_would_undo_something_is_never_only_left_out() {
+    // Each of these takes something away without its field, so a slip in the
+    // field's name or a command that is older must not come to the same.
+    for (call, field) in [
+        (json!({ "stuck": { "id": "TST-1" } }), "why"),
+        (
+            json!({ "owner": { "set_second_backup_folder": {} } }),
+            "folder",
+        ),
+        (
+            json!({ "owner": { "end_claim": { "id": "TST-1" } } }),
+            "move_to",
+        ),
+    ] {
+        let error = serde_json::from_value::<Op>(call.clone()).unwrap_err();
+        let missing = format!("missing field `{field}`");
+        assert!(error.to_string().contains(&missing), "{error}");
+        // Saying nothing in so many words is fine.
+        let mut said = call;
+        let mut inner = &mut said;
+        while inner.as_object().is_some_and(|o| o.len() == 1) && inner.get("id").is_none() {
+            inner = inner.as_object_mut().unwrap().values_mut().next().unwrap();
+        }
+        inner[field] = Value::Null;
+        serde_json::from_value::<Op>(said).unwrap();
+    }
+}
+
+#[test]
 fn every_name_is_written_the_same_way() {
     assert_eq!(to_value(Outcome::SentBack).unwrap(), "sent_back");
     let level = "agent".to_owned();

@@ -14,8 +14,8 @@ use tempfile::{Builder, NamedTempFile};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::error::{about_path, disk_words};
-use crate::issues::{find_issue, one_line, touch};
-use crate::{Actor, Attached, CoreError, Ctx, Store, Tx};
+use crate::issues::{find_issue, issue_name, one_line, touch};
+use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, Store, Tx};
 
 /// In bytes, which is what disks count in.
 const NAME_LIMIT: usize = 255;
@@ -76,6 +76,59 @@ impl Store {
         let file = File::open(&saved.path).map_err(|_| cant_look(self.dir()))?;
         let (sha, size) = copy_and_hash(self.dir(), file, &mut io::sink(), u64::MAX)?;
         Ok((sha == saved.sha).then_some(size))
+    }
+
+    /// Which file a version of an attachment is, by the attachment's number.
+    /// Without a version it is the newest one. What is in the trash is as good as
+    /// not there, as when an issue is looked at.
+    pub fn attached_file(&self, id: i64, version: Option<u32>) -> Result<AttachedFile, CoreError> {
+        self.read(|conn| {
+            let unknown = || CoreError::NotFound(format!("There is no file number {id}."));
+            let (issue, name, trashed): (Option<i64>, String, bool) = conn
+                .query_row(
+                    "SELECT issue_id, name, trashed_at IS NOT NULL FROM attachments WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?
+                .ok_or_else(unknown)?;
+            let issue = issue_name(conn, issue.ok_or_else(unknown)?)?;
+            // Refuses an issue in the trash in its own words.
+            find_issue(conn, &issue)?;
+            if trashed {
+                return Err(CoreError::NotFound(format!(
+                    "File number {id} is in the trash."
+                )));
+            }
+            let newest: Option<u32> = conn.query_row(
+                "SELECT max(version) FROM attachment_versions WHERE attachment_id = ?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            let newest = newest.ok_or_else(unknown)?;
+            let version = version.unwrap_or(newest);
+            let (sha, size): (String, i64) = conn
+                .query_row(
+                    "SELECT sha, size FROM attachment_versions
+                     WHERE attachment_id = ?1 AND version = ?2",
+                    params![id, version],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+                .ok_or_else(|| {
+                    CoreError::NotFound(format!(
+                        "File number {id} has no version {version}. The newest is version {newest}."
+                    ))
+                })?;
+            Ok(AttachedFile {
+                issue,
+                name,
+                version,
+                newest,
+                size: size.unsigned_abs(),
+                sha,
+            })
+        })
     }
 
     /// Where the saved file with this hash is.
