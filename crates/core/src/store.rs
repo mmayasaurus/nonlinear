@@ -140,9 +140,9 @@ impl Store {
     #[cfg(feature = "testing")]
     pub fn with_writer<T>(
         &self,
-        f: impl FnOnce(&Connection) -> Result<T, CoreError>,
+        f: impl FnOnce(&mut Connection) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        f(&lock(&self.writer)).map_err(|e| name_folder(e, &self.home.dir))
+        f(&mut lock(&self.writer)).map_err(|e| name_folder(e, &self.home.dir))
     }
 
     /// Makes one change: all of it, or none of it. `op` names the kind of

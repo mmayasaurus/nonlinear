@@ -51,7 +51,10 @@ pub struct IssueView {
     pub proof_level: String,
     pub outside: bool,
     pub comments: Vec<CommentView>,
+    /// The latest one.
     pub handoff: Option<Handoff>,
+    /// The latest one that an agent wrote, when `handoff` is an automatic one.
+    pub written_handoff: Option<Handoff>,
     pub branch_name: String,
     pub created_by: String,
     pub created_at: Ms,
@@ -252,6 +255,7 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
                 proof_level: String::new(),
                 comments: Vec::new(),
                 handoff: None,
+                written_handoff: None,
                 branch_name: String::new(),
                 created_by: String::new(),
             };
@@ -265,7 +269,7 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
     view.labels = labels(conn, issue)?;
     view.claim = live_claim(conn, issue, quiet_before)?;
     view.needs_owner = view.status_kind == "review" && view.claim.is_none();
-    view.handoff = latest_handoff(conn, issue)?;
+    (view.handoff, view.written_handoff) = handoffs(conn, issue)?;
     view.owners = owners(conn, issue)?;
     view.blocked_by = blockers(conn, issue)?;
     view.done_means = done_means(conn, issue)?;
@@ -322,13 +326,31 @@ fn live_claim(
         .optional()?)
 }
 
-/// The one written last, whatever the clock said when it was.
-pub(crate) fn latest_handoff(conn: &Connection, issue: i64) -> Result<Option<Handoff>, CoreError> {
+/// The latest handoff on an issue. When that is an automatic one, also the
+/// latest that an agent wrote, so that nobody misses it.
+pub(crate) fn handoffs(
+    conn: &Connection,
+    issue: i64,
+) -> Result<(Option<Handoff>, Option<Handoff>), CoreError> {
+    let latest = latest_handoff(conn, issue, false)?;
+    let written = match &latest {
+        Some(handoff) if handoff.automatic => latest_handoff(conn, issue, true)?,
+        _ => None,
+    };
+    Ok((latest, written))
+}
+
+/// The one saved last, whatever the clock said when it was.
+fn latest_handoff(
+    conn: &Connection,
+    issue: i64,
+    only_written: bool,
+) -> Result<Option<Handoff>, CoreError> {
     Ok(conn
         .query_row(
             "SELECT tried, works, next, branch, automatic, at FROM handoffs
-             WHERE issue_id = ?1 ORDER BY id DESC LIMIT 1",
-            [issue],
+             WHERE issue_id = ?1 AND NOT (?2 AND automatic) ORDER BY id DESC LIMIT 1",
+            params![issue, only_written],
             |r| {
                 Ok(Handoff {
                     tried: r.get(0)?,

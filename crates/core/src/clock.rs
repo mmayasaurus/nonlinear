@@ -22,14 +22,23 @@ impl Clock for SystemClock {
     }
 }
 
-/// How long ago something was, as a message says it. A time that is still to
-/// come, because the clock went back, counts as just now.
-pub(crate) fn ago(ms: Ms) -> String {
-    match ms.max(0) / 60_000 {
-        0 => "less than a minute ago".into(),
-        1 => "1 minute ago".into(),
-        minutes => format!("{minutes} minutes ago"),
+/// How long ago something was, as a message says it, after words such as
+/// "claimed" or "last heard from". Less than nothing means that the clock went
+/// back: by up to `gap` that was a small correction, and by more than that
+/// nobody can tell how long ago it was.
+pub(crate) fn ago(ms: Ms, gap: Ms) -> String {
+    if ms < -gap {
+        return "at an unknown time (the clock was changed)".into();
     }
+    let minutes = ms.max(0) / 60_000;
+    let (count, unit) = match minutes {
+        0 => return "less than a minute ago".into(),
+        1..60 => (minutes, "minute"),
+        60..1440 => (minutes / 60, "hour"),
+        _ => (minutes / 1440, "day"),
+    };
+    let s = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{s} ago")
 }
 
 /// How long a claim lasts with no sign of life, when the agent has hooks, a
@@ -56,3 +65,7 @@ impl Default for Limits {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "clock_tests.rs"]
+mod clock_tests;

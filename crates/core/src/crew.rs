@@ -55,6 +55,7 @@ struct Session {
     id: String,
     folder: String,
     worktree: Option<String>,
+    external_id: Option<String>,
     last_heard: Ms,
     expires_at: Ms,
 }
@@ -64,6 +65,15 @@ impl Session {
     fn is_at(&self, place: &str) -> bool {
         let mine = self.worktree.as_deref().unwrap_or(&self.folder);
         Path::new(mine) == Path::new(place)
+    }
+
+    /// Whether this can be the run of the agent program that is signing on.
+    /// Only two names that differ show that it isn't.
+    fn may_be_run(&self, external_id: Option<&str>) -> bool {
+        match (self.external_id.as_deref(), external_id) {
+            (Some(mine), Some(theirs)) => mine == theirs,
+            _ => true,
+        }
     }
 }
 
@@ -128,7 +138,9 @@ impl Store {
     }
 
     /// Starts a session, or carries on the one already in this place, and
-    /// gives back its id. A crew member works in one place at a time.
+    /// gives back its id. A session is one run of an agent program, and a crew
+    /// member has one at a time. A second run is refused, in the same place too,
+    /// or two of them would share their claims.
     pub fn sign_on(&self, ctx: &Ctx, on: SignOn) -> Result<String, CoreError> {
         let crew = crew_member(ctx)?;
         let folder = real_path(&on.folder)?;
@@ -153,7 +165,11 @@ impl Store {
                 })?;
             let place = worktree.as_deref().unwrap_or(&folder);
             let sessions = live_sessions(tx.conn, crew)?;
-            if let Some(session) = sessions.iter().find(|s| s.is_at(place)) {
+            let run = on.external_id.as_deref();
+            if let Some(session) = sessions
+                .iter()
+                .find(|s| s.is_at(place) && s.may_be_run(run))
+            {
                 resume(tx, &session.id, &on, &folder, worktree.as_deref())?;
                 return Ok(session.id.clone());
             }
@@ -163,7 +179,7 @@ impl Store {
                 } else if on.take_over {
                     end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
                 } else {
-                    return Err(name_in_use(&name, session, tx.now));
+                    return Err(name_in_use(tx, &name, session, session.is_at(place)));
                 }
             }
             start(tx, crew, &on, &folder, worktree.as_deref())
@@ -497,7 +513,7 @@ fn not_text(path: &Path) -> CoreError {
 
 fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT id, folder, worktree, last_heard, expires_at
+        "SELECT id, folder, worktree, external_id, last_heard, expires_at
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
     )?;
     let sessions = statement
@@ -506,8 +522,9 @@ fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError
                 id: r.get(0)?,
                 folder: r.get(1)?,
                 worktree: r.get(2)?,
-                last_heard: r.get(3)?,
-                expires_at: r.get(4)?,
+                external_id: r.get(3)?,
+                last_heard: r.get(4)?,
+                expires_at: r.get(5)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -551,6 +568,8 @@ fn start(
 
 /// The same agent back in the same place, which is a sign of life. The folder
 /// and worktree are taken together, so that the place stays the one that matched.
+/// The run's name stays known if it isn't given this time, or another run
+/// couldn't be told from it.
 fn resume(
     tx: &Tx,
     id: &str,
@@ -559,8 +578,8 @@ fn resume(
     worktree: Option<&str>,
 ) -> Result<(), CoreError> {
     tx.conn.execute(
-        "UPDATE sessions SET program = ?1, external_id = ?2, hooked = ?3, wrapped = ?4,
-             folder = ?5, worktree = ?6
+        "UPDATE sessions SET program = ?1, external_id = coalesce(?2, external_id),
+             hooked = ?3, wrapped = ?4, folder = ?5, worktree = ?6
          WHERE id = ?7",
         params![
             on.program,
@@ -595,15 +614,26 @@ fn end(tx: &Tx, id: &str, kind: &str, ending: Ending) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn name_in_use(name: &str, session: &Session, now: Ms) -> CoreError {
-    let ago = ago(now - session.last_heard);
+/// `same_place` says that it is another run where this one is signing on.
+fn name_in_use(tx: &Tx, name: &str, session: &Session, same_place: bool) -> CoreError {
+    let ago = ago(tx.now - session.last_heard, tx.limits.gap);
     let place = session.worktree.as_deref().unwrap_or(&session.folder);
+    let (at, instead) = if same_place {
+        (
+            format!("in this same place, {place}, in another run"),
+            "Sign that session off first.",
+        )
+    } else {
+        (
+            format!("in {place}"),
+            "Carry on there, or sign that session off.",
+        )
+    };
     CoreError::StandDown {
         code: StandDownCode::NameInUse,
         message: format!(
-            "\"{name}\" is already working in {place}, last heard from {ago}. \
-             Carry on there, or sign that session off. If it has stopped for good, \
-             sign on here again and take over. \
+            "\"{name}\" is already working {at}, last heard from {ago}. \
+             {instead} If it has stopped for good, sign on here again and take over. \
              Or sign on under another name."
         ),
         detail: json!({

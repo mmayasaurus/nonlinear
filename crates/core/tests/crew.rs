@@ -513,6 +513,115 @@ fn signing_on_again_in_the_same_folder_continues() {
     assert_eq!(kinds(&b), ["crew.add", "session.start", "session.continue"]);
 }
 
+/// Signing on as one run of an agent program, if it says which.
+fn run(folder: &Path, external_id: Option<&str>) -> SignOn {
+    SignOn {
+        external_id: external_id.map(Into::into),
+        ..on(folder)
+    }
+}
+
+#[test]
+fn a_second_run_in_the_same_place_is_refused() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let here = folder(&b, "here");
+    let first = sign_on(&b, id, run(&here, Some("run-1"))).unwrap();
+    b.clock.advance(MINUTE);
+
+    let e = sign_on(&b, id, run(&here, Some("run-2"))).unwrap_err();
+    let CoreError::StandDown {
+        code: StandDownCode::NameInUse,
+        message,
+        detail,
+    } = e
+    else {
+        panic!("expected a stand down, not {e:?}");
+    };
+    let place = fs::canonicalize(&here).unwrap();
+    let place = place.to_str().unwrap();
+    assert!(message.contains("this same place"), "{message}");
+    assert!(message.contains(place), "{message}");
+    assert!(message.contains("1 minute ago"), "{message}");
+    assert!(message.contains("take over"), "{message}");
+    assert!(message.contains("another name"), "{message}");
+    // It hasn't been a sign of life for the first run either.
+    let heard = Clock::now(&*b.clock) - MINUTE;
+    assert_eq!(
+        detail,
+        json!({ "folder": place, "worktree": null, "last_heard": heard })
+    );
+    let kept: i64 = one(&b, "SELECT last_heard FROM sessions", []);
+    assert_eq!(kept, heard);
+    assert!(live(&b, &first));
+    // Somewhere else, it isn't said to be the same place.
+    let there = sign_on(&b, id, run(&folder(&b, "there"), Some("run-2"))).unwrap_err();
+    assert!(!there.to_string().contains("same place"), "{there}");
+}
+
+#[test]
+fn a_second_run_starts_when_the_first_is_past_its_limit() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let here = folder(&b, "here");
+    let first = sign_on(&b, id, run(&here, Some("run-1"))).unwrap();
+    b.pass(QUIET);
+    assert!(sign_on(&b, id, run(&here, Some("run-2"))).is_err());
+    b.clock.advance(1);
+    let second = sign_on(&b, id, run(&here, Some("run-2"))).unwrap();
+    assert!(!live(&b, &first));
+    assert!(live(&b, &second));
+    assert_eq!(
+        &kinds(&b)[kinds(&b).len() - 2..],
+        ["session.lapse", "session.start"]
+    );
+}
+
+#[test]
+fn a_second_run_can_take_over_in_the_same_place() {
+    let b = Bench::empty();
+    let (id, _) = add(&b, "agent-a");
+    let here = folder(&b, "here");
+    let first = sign_on(&b, id, run(&here, Some("run-1"))).unwrap();
+    let take = SignOn {
+        take_over: true,
+        ..run(&here, Some("run-2"))
+    };
+    let second = sign_on(&b, id, take).unwrap();
+    assert!(!live(&b, &first));
+    assert!(live(&b, &second));
+    assert_eq!(
+        kinds(&b),
+        [
+            "crew.add",
+            "session.start",
+            "session.take_over",
+            "session.start"
+        ]
+    );
+    assert_eq!(b.store.session_for(id, &here).unwrap(), Some(second));
+}
+
+#[test]
+fn a_run_that_may_be_the_same_one_continues() {
+    for (first, second) in [
+        (Some("run-1"), Some("run-1")),
+        (Some("run-1"), None),
+        (None, Some("run-1")),
+        (None, None),
+    ] {
+        let b = Bench::new();
+        let (id, _) = add(&b, "agent-a");
+        let here = folder(&b, "here");
+        let session = sign_on(&b, id, run(&here, first)).unwrap();
+        let again = sign_on(&b, id, run(&here, second)).unwrap();
+        assert_eq!(again, session, "{first:?} {second:?}");
+        // It stays known, or a third run couldn't be told from this one.
+        let known: Option<String> = one(&b, "SELECT external_id FROM sessions", []);
+        assert_eq!(known.as_deref(), first.or(second));
+    }
+}
+
 #[test]
 fn a_folder_reached_through_a_link_is_the_same_place() {
     let b = Bench::new();

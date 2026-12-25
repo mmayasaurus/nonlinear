@@ -12,7 +12,7 @@ use crate::clock::ago;
 use crate::issues::{Found, find_issue, issue_name, optional};
 use crate::overlaps::overlaps;
 use crate::teams::move_to;
-use crate::views::{blockers, latest_handoff};
+use crate::views::{blockers, handoffs};
 use crate::{Actor, CoreError, Ctx, Handoff, Limits, Ms, Overlap, StandDownCode, Store, Tx};
 
 /// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
@@ -42,6 +42,8 @@ pub struct ClaimReply {
     pub overlaps: Vec<Overlap>,
     /// The latest one on the issue.
     pub handoff: Option<Handoff>,
+    /// The latest one that an agent wrote, when `handoff` is an automatic one.
+    pub written_handoff: Option<Handoff>,
 }
 
 /// Why a claim ended.
@@ -53,9 +55,9 @@ pub(crate) enum Ending {
     Unclaimed,
     /// The agent signed off.
     SignedOff,
-    /// The agent took over from this session in another place.
+    /// The agent took over from this session in another one.
     TakenOver,
-    /// The session had gone quiet when the agent signed on in another place.
+    /// The session had gone quiet when the agent started another one.
     Lapsed,
     /// The owner ended it.
     Owner,
@@ -87,7 +89,7 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("quiet") => "nothing was heard from you for too long",
         Some("unclaimed") => "you let it go",
         Some("signed off") => "you signed off",
-        Some("taken over" | "lapsed") => "you signed on somewhere else",
+        Some("taken over" | "lapsed") => "you started a new session",
         Some("owner") => "the owner ended it",
         Some("moved") => "the owner gave the issue to someone else",
         Some("finished") => "the issue was finished",
@@ -131,11 +133,13 @@ impl Store {
             }
             can_be_worked_on(tx.conn, &issue)?;
             let reply = |claim, already_yours| {
+                let (handoff, written_handoff) = handoffs(tx.conn, issue.id)?;
                 Ok(ClaimReply {
                     claim,
                     already_yours,
                     overlaps: overlaps(tx.conn, &issue)?,
-                    handoff: latest_handoff(tx.conn, issue.id)?,
+                    handoff,
+                    written_handoff,
                 })
             };
             if let Some(claim) = holder(tx.conn, issue.id)? {
@@ -244,8 +248,9 @@ impl Store {
 // ---- Time ----
 
 /// Makes up for time the computer was asleep, or a clock that went back: a
-/// whole new limit for everything that is live. Runs before anything else, so
-/// that nobody can take an issue in the moment after waking.
+/// whole new limit for everything that hadn't run out at the last tick. What
+/// had stays run out. Runs before anything else, so that nobody can take an
+/// issue in the moment after waking.
 pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
     let last = last_tick(tx.conn)?;
     tx.conn.execute(
@@ -258,21 +263,33 @@ pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
         return Ok(());
     };
     let passed = tx.now - last;
-    if (0..=tx.limits.gap).contains(&passed) {
+    // Up to `gap` either way is a late tick, or a small correction of the clock.
+    if passed.abs() <= tx.limits.gap {
         return Ok(());
     }
-    let missed = passed.max(0);
+    let slept = passed > 0;
+    if !slept {
+        // By the new time these would have a while to go. They stay as long
+        // past their limit as they were.
+        tx.conn.execute(
+            "UPDATE sessions SET expires_at = expires_at + ?1
+             WHERE ended_at IS NULL AND expires_at < ?2",
+            [passed, last],
+        )?;
+    }
     for session in live_sessions(tx.conn)? {
-        let expires = tx.now + limit_of(tx, &session)?;
+        let fresh = tx.now + limit_of(tx, &session)?;
         for (table, owner) in TIMED {
-            // `last_heard` stays: nobody was heard from. `last_moved` is only
-            // for counting quiet time, which this wasn't.
+            // Sleep never makes a limit shorter. After the clock went back, the
+            // old one means nothing. `last_heard` stays: nobody was heard from.
+            // `last_moved` is only for counting quiet time, which this wasn't.
             tx.conn.execute(
                 &format!(
-                    "UPDATE {table} SET expires_at = ?1, last_moved = min(last_moved + ?2, ?3)
-                     WHERE {owner} = ?4 AND ended_at IS NULL"
+                    "UPDATE {table} SET expires_at = iif(?1, max(expires_at, ?2), ?2),
+                         last_moved = min(last_moved + ?3, ?4)
+                     WHERE {owner} = ?5 AND ended_at IS NULL AND expires_at >= ?6"
                 ),
-                params![expires, missed, tx.now, session],
+                params![slept, fresh, passed.max(0), tx.now, session, last],
             )?;
         }
     }
@@ -388,10 +405,9 @@ fn live_where(
         "SELECT claims.id, claims.issue_id, claims.crew_id, crew.name, claims.session_id,
              claims.started_at, claims.last_heard
          FROM claims JOIN crew ON crew.id = claims.crew_id
-         WHERE claims.ended_at IS NULL AND {condition}
-         ORDER BY claims.id"
+         WHERE claims.ended_at IS NULL AND {condition}"
     ))?;
-    let claims = statement
+    let mut claims: Vec<Held> = statement
         .query_map([value], |r| {
             Ok(Held {
                 id: r.get(0)?,
@@ -404,6 +420,8 @@ fn live_where(
             })
         })?
         .collect::<Result<_, _>>()?;
+    // Asked to do this, SQLite reads every claim there ever was, in order.
+    claims.sort_unstable_by_key(|claim| claim.id);
     Ok(claims)
 }
 
@@ -457,15 +475,19 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     let Some((claim, at, reason)) = ended else {
         return Ok(());
     };
+    let mut message = format!(
+        "Your claim on {} ended {}: {}. Nobody has it now.",
+        issue_name(tx.conn, issue)?,
+        ago(tx.now - at, tx.limits.gap),
+        what_happened(reason.as_deref()),
+    );
+    // A finished issue can't be claimed.
+    if reason.as_deref() != Some(Ending::Finished.reason()) {
+        message.push_str(" If you're still working on it, claim it again first.");
+    }
     Err(CoreError::StandDown {
         code: StandDownCode::ClaimEnded,
-        message: format!(
-            "Your claim on {} ended {}: {}. Nobody has it now. \
-             If you're still working on it, claim it again first.",
-            issue_name(tx.conn, issue)?,
-            ago(tx.now - at),
-            what_happened(reason.as_deref()),
-        ),
+        message,
         detail: json!({ "claim": claim, "reason": reason, "ended_at": at }),
     })
 }
@@ -639,8 +661,8 @@ fn claimed(tx: &Tx, claim: &Held, issue: &str) -> CoreError {
         message: format!(
             "\"{}\" has {issue}, claimed {} and last heard from {}. Pick something else.",
             claim.name,
-            ago(tx.now - claim.since),
-            ago(tx.now - claim.last_heard),
+            ago(tx.now - claim.since, tx.limits.gap),
+            ago(tx.now - claim.last_heard, tx.limits.gap),
         ),
         detail: json!({
             "crew": claim.name,

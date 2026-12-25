@@ -1,8 +1,15 @@
 //! Teams, their statuses, and issues.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{Actor, Clock, CoreError, Ctx, IssueView, ListFilter, NewCrew, NewIssue};
+use nonlinear_core::{
+    Actor, Clock, CoreError, Ctx, GAP, IssueView, ListFilter, NewCrew, NewIssue, QUIET, Sign,
+};
+use rusqlite::Params;
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::json;
 
 fn new_issue(title: &str) -> NewIssue {
@@ -895,12 +902,12 @@ fn the_branch_name_holds_the_id() {
 }
 
 /// How SQLite says it will run a query, one line for each step.
-fn plan(b: &Bench, sql: &str) -> String {
+fn plan(b: &Bench, sql: &str, values: impl Params) -> String {
     b.store
         .read(|c| {
             let mut statement = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
             let steps: Vec<String> = statement
-                .query_map([1], |r| r.get(3))?
+                .query_map(values, |r| r.get(3))?
                 .collect::<Result<_, _>>()?;
             Ok(steps.join("\n"))
         })
@@ -934,7 +941,7 @@ fn lookups_made_for_each_issue_use_an_index() {
         ),
         (
             "SELECT tried, works, next, branch, automatic, at FROM handoffs
-             WHERE issue_id = ?1 ORDER BY id DESC LIMIT 1",
+             WHERE issue_id = ?1 AND NOT (1 AND automatic) ORDER BY id DESC LIMIT 1",
             "handoffs_by_issue",
         ),
         (
@@ -945,9 +952,77 @@ fn lookups_made_for_each_issue_use_an_index() {
             "one_live_claim",
         ),
     ] {
-        let steps = plan(&b, sql);
+        let steps = plan(&b, sql, [1]);
         assert!(steps.contains(index), "{index}: {steps}");
     }
+}
+
+/// The indexes that hold only what hasn't ended.
+const LIVE: [&str; 4] = [
+    "one_live_claim",
+    "live_claims_by_session",
+    "live_claims_by_expiry",
+    "live_sessions_by_crew",
+];
+
+/// Writes down every statement the store runs from now on, with its values.
+fn listen(b: &Bench) -> Arc<Mutex<Vec<String>>> {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&heard);
+    let write_down = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            list.lock().unwrap().extend(statement.expanded_sql());
+        }
+    };
+    b.store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
+        .unwrap();
+    heard
+}
+
+/// Every write, tick and sign does the housekeeping first, so none of it may
+/// take longer as ended claims and sessions pile up.
+#[test]
+fn no_write_tick_or_sign_reads_what_has_ended() {
+    let b = Bench::new();
+    let id = b.issue("An issue");
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
+    let statements = listen(&b);
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    assert!(b.store.claim(&z.ctx(), &id, false).is_err());
+    b.store.heard(&a.session, Sign::Hook).unwrap();
+    b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
+    // Asleep, a clock set back, and then a claim that runs out.
+    b.sleep(GAP + 1);
+    b.store.tick().unwrap();
+    b.sleep(-GAP - 1);
+    b.store.tick().unwrap();
+    b.pass(QUIET + 1);
+    assert_eq!(view(&b, &id).claim, None);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.sign_off(&z.ctx()).unwrap();
+
+    let statements = std::mem::take(&mut *statements.lock().unwrap());
+    let mut used = HashSet::new();
+    for sql in &statements {
+        let word = sql.split_whitespace().next().unwrap_or_default();
+        if ["BEGIN", "COMMIT", "SAVEPOINT", "RELEASE", "ROLLBACK"].contains(&word) {
+            continue;
+        }
+        for step in plan(&b, sql, []).lines() {
+            // Such as "SEARCH claims USING INDEX ...".
+            let table = step.split_whitespace().nth(1).unwrap_or_default();
+            if !["claims", "sessions"].contains(&table) {
+                continue;
+            }
+            let live = LIVE.iter().find(|index| step.contains(**index));
+            used.extend(live);
+            let one_row = step.contains("sqlite_autoindex_sessions_1 (id=?)")
+                || step.contains("INTEGER PRIMARY KEY (rowid=?)");
+            assert!(live.is_some() || one_row, "{step}\n{sql}");
+        }
+    }
+    assert_eq!(used, HashSet::from_iter(&LIVE), "all of them are needed");
 }
 
 #[test]

@@ -699,12 +699,109 @@ fn only_more_than_the_gap_counts_as_sleep() {
     b.store.tick().unwrap();
     assert_eq!(events(&b, "clock.gap").len(), 1);
 
+    for small in [-1, -GAP] {
+        b.sleep(small);
+        b.store.tick().unwrap();
+        assert_eq!(events(&b, "clock.gap").len(), 1, "{small}");
+    }
     let from = b.clock.now();
-    b.sleep(-1);
+    b.sleep(-GAP - 1);
     b.store.tick().unwrap();
     let gaps = events(&b, "clock.gap");
     assert_eq!(gaps.len(), 2);
-    assert_eq!(gaps[1].after, json!({ "from": from, "to": from - 1 }));
+    assert_eq!(gaps[1].after, json!({ "from": from, "to": from - GAP - 1 }));
+}
+
+#[test]
+fn a_small_correction_of_the_clock_changes_only_the_last_tick() {
+    let (b, id, a, _) = two_agents();
+    let claim = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
+    b.pass(20 * MINUTE);
+    let before = (claim_times(&b, claim), session_times(&b, &a.session));
+    for small in [-1, -GAP] {
+        b.sleep(small);
+        b.store.tick().unwrap();
+        assert_eq!(last_tick(&b), b.clock.now());
+        assert_eq!(
+            (claim_times(&b, claim), session_times(&b, &a.session)),
+            before,
+            "{small}"
+        );
+    }
+}
+
+#[test]
+fn small_corrections_do_not_keep_a_dead_agents_claim() {
+    let (b, id, a, _) = two_agents();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    // A second back every minute, so the limit comes half a minute later.
+    for _ in 0..32 {
+        b.pass(MINUTE);
+        b.sleep(-1000);
+        b.store.tick().unwrap();
+    }
+    assert!(!held(&b, &id));
+    assert_eq!(reasons(&b), [Some("quiet".into())]);
+}
+
+#[test]
+fn an_agent_gone_before_the_sleep_stays_gone() {
+    // Back by less than it was gone for, and by more.
+    for jump in [9 * HOUR, -2 * HOUR, -9 * HOUR] {
+        let (b, id, a, _) = two_agents();
+        b.pass(5 * HOUR);
+        let heard = session_times(&b, &a.session).0;
+        b.sleep(jump);
+        // The first call after waking, and again once it has been noticed.
+        for _ in 0..2 {
+            let moved = b.store.end_claim(&owner_ctx(), &id, Some(a.id));
+            assert!(invalid(moved).contains("on shift"), "{jump}");
+        }
+        assert_eq!(session_times(&b, &a.session).0, heard, "{jump}");
+        // So its name is free to sign on somewhere else.
+        let there = on(folder(&b, "elsewhere"));
+        b.store.sign_on(&crew_ctx(a.id, None), there).unwrap();
+        assert_eq!(events(&b, "session.lapse").len(), 1, "{jump}");
+    }
+}
+
+#[test]
+fn an_agent_within_its_limit_at_the_last_tick_is_renewed() {
+    for (quiet, renewed) in [(QUIET, true), (QUIET + 1, false)] {
+        for jump in [9 * HOUR, -9 * HOUR] {
+            let (b, id, a, _) = two_agents();
+            b.pass(quiet);
+            b.sleep(jump);
+            let moved = b.store.end_claim(&owner_ctx(), &id, Some(a.id));
+            assert_eq!(moved.is_ok(), renewed, "{quiet} {jump}");
+        }
+    }
+}
+
+#[test]
+fn waking_never_shortens_a_limit() {
+    // Watched since its last sign, so the short limit is the one from now on.
+    let watched = |jump: i64| {
+        let b = bench();
+        let id = b.issue("An issue");
+        let a = agent_with(&b, "agent-a", &[], false, false);
+        let claim = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
+        let before = claim_times(&b, claim).2;
+        assert_eq!(before, b.clock.now() + QUIET_UNSEEN);
+        seed(&b, "UPDATE sessions SET watched = 1");
+        b.sleep(jump);
+        b.store.tick().unwrap();
+        let after = (claim_times(&b, claim).2, session_times(&b, &a.session).2);
+        (before, after, b.clock.now())
+    };
+    let (before, after, _) = watched(GAP + 1);
+    assert_eq!(after, (before, before));
+    // Once the old time is the shorter one, the new one counts.
+    let (_, after, now) = watched(9 * HOUR);
+    assert_eq!(after, (now + QUIET, now + QUIET));
+    // A clock that went back leaves the old time meaning nothing.
+    let (_, after, now) = watched(-9 * HOUR);
+    assert_eq!(after, (now + QUIET, now + QUIET));
 }
 
 #[test]
@@ -762,8 +859,37 @@ fn a_refusal_after_waking_says_when_the_agent_was_really_heard_from() {
     b.store.claim(&a.ctx(), &id, false).unwrap();
     b.sleep(9 * HOUR);
     let (_, message, _) = stood_down(b.store.claim(&z.ctx(), &id, false));
+    assert!(message.contains("last heard from 9 hours ago"), "{message}");
+}
+
+#[test]
+fn a_time_from_before_the_clock_went_back_is_called_unknown() {
+    let unknown = "at an unknown time (the clock was changed)";
+    let (b, id, a, z) = two_agents();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.pass(29 * MINUTE);
+    b.sleep(-3 * HOUR);
+    let (_, message, _) = stood_down(b.store.claim(&z.ctx(), &id, false));
     assert!(
-        message.contains("last heard from 540 minutes ago"),
+        message.contains(&format!("claimed {unknown} and last heard from {unknown}.")),
+        "{message}"
+    );
+    let elsewhere = b
+        .store
+        .sign_on(&crew_ctx(a.id, None), on(folder(&b, "elsewhere")));
+    let (_, message, _) = stood_down(elsewhere);
+    assert!(
+        message.contains(&format!("last heard from {unknown}.")),
+        "{message}"
+    );
+
+    let (b, id, a, _) = two_agents();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    b.sleep(-3 * HOUR);
+    let (_, message, _) = stood_down(b.store.unclaim(&a.ctx(), &id, None));
+    assert!(
+        message.contains(&format!("ended {unknown}: you let it go.")),
         "{message}"
     );
 }
@@ -1052,13 +1178,16 @@ fn sleep_does_not_count_as_running_quiet() {
 }
 
 #[test]
-fn a_small_step_back_does_not_hide_that_it_is_quiet() {
-    let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
-    only_running(&b, &a, 3 * HOUR);
-    b.sleep(-1);
-    b.store.tick().unwrap();
-    assert!(running_quiet(&b, &id));
+fn a_short_step_back_does_not_hide_that_it_is_quiet() {
+    // A correction, and the shortest step that counts as more.
+    for back in [-1, -GAP - 1] {
+        let (b, id, a, _) = two_agents();
+        b.store.claim(&a.ctx(), &id, false).unwrap();
+        only_running(&b, &a, 3 * HOUR);
+        b.sleep(back);
+        b.store.tick().unwrap();
+        assert!(running_quiet(&b, &id), "{back}");
+    }
 }
 
 // ---- Claiming ----
@@ -1262,6 +1391,57 @@ fn the_latest_handoff_comes_with_the_claim() {
     assert_eq!(view(&b, &other).handoff, None);
 }
 
+#[test]
+fn an_automatic_handoff_never_hides_what_an_agent_wrote() {
+    let (b, id, a, z) = two_agents();
+    let write = |claim: i64, next: &str| {
+        seed(
+            &b,
+            &format!(
+                "INSERT INTO handoffs(issue_id, claim_id, next, at)
+                 VALUES(1, {claim}, '{next}', 1)"
+            ),
+        );
+    };
+    // What the next agent gets, and what everybody sees.
+    let next_agent = |agent: &Agent| {
+        let reply = b.store.claim(&agent.ctx(), &id, false).unwrap();
+        let v = view(&b, &id);
+        assert_eq!(
+            (&reply.handoff, &reply.written_handoff),
+            (&v.handoff, &v.written_handoff)
+        );
+        reply
+    };
+
+    let first = next_agent(&a);
+    assert_eq!((first.handoff, first.written_handoff), (None, None));
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    // Nobody has written one yet.
+    let second = next_agent(&a);
+    assert!(second.handoff.unwrap().automatic);
+    assert_eq!(second.written_handoff, None);
+    write(second.claim, "older notes");
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let third = next_agent(&a);
+    write(third.claim, "the notes");
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+
+    // The latest is a written one, so it isn't given twice.
+    let fourth = next_agent(&z);
+    assert_eq!(fourth.handoff.unwrap().next, "the notes");
+    assert_eq!(fourth.written_handoff, None);
+    // Two agents in a row leave without writing any.
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.sign_off(&z.ctx()).unwrap();
+    let last = next_agent(&a);
+    assert!(last.handoff.unwrap().automatic);
+    let written = last.written_handoff.unwrap();
+    assert_eq!(written.next, "the notes");
+    assert!(!written.automatic);
+}
+
 // ---- Ending ----
 
 /// One way for `a`'s claim to end, given somebody else who is on shift.
@@ -1369,7 +1549,9 @@ fn a_claim_with_a_handoff_gets_no_automatic_one() {
     b.store.claim(&a.ctx(), &id, false).unwrap();
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     assert_eq!(one::<i64>(&b, "SELECT count(*) FROM handoffs", []), 2);
-    assert!(view(&b, &id).handoff.unwrap().automatic);
+    let v = view(&b, &id);
+    assert!(v.handoff.unwrap().automatic);
+    assert_eq!(v.written_handoff.unwrap().next, "the rest");
 }
 
 #[test]
@@ -1441,6 +1623,9 @@ fn an_agent_is_told_how_its_last_claim_ended() {
         let (code, message, detail) = stood_down(b.store.unclaim(ctx, &id, None));
         assert_eq!(code, StandDownCode::ClaimEnded);
         assert!(message.contains(says), "{message}");
+        // Nobody can claim an issue that is finished.
+        let advice = message.contains("claim it again");
+        assert_eq!(advice, reason != "finished", "{message}");
         assert_eq!(detail["reason"], reason);
         assert_eq!(detail["ended_at"], json!(b.clock.now()));
         let rows = claims(&b);
@@ -1461,7 +1646,7 @@ fn an_agent_is_told_how_its_last_claim_ended() {
     told(&a.ctx(), "moved", "gave the issue to someone else");
     claim(&a.ctx());
     let newer = take_over(&b, &a, "elsewhere");
-    told(&a.ctx(), "taken over", "signed on somewhere else");
+    told(&a.ctx(), "taken over", "you started a new session");
     claim(&newer.ctx());
     b.store.sign_off(&newer.ctx()).unwrap();
     told(&newer.ctx(), "signed off", "you signed off");
@@ -1486,6 +1671,33 @@ fn an_old_session_cannot_act_on_a_newer_ones_claim() {
     invalid(b.store.claim(&a.ctx(), &id, false));
     assert!(held(&b, &id));
     b.store.unclaim(&newer.ctx(), &id, None).unwrap();
+}
+
+#[test]
+fn two_runs_of_one_agent_in_one_folder_never_share_a_claim() {
+    let (b, id, _, z) = two_agents();
+    let run = |name: &str, take_over: bool| {
+        let on = SignOn {
+            external_id: Some(name.into()),
+            take_over,
+            ..on(folder(&b, "shared"))
+        };
+        b.store.sign_on(&crew_ctx(z.id, None), on)
+    };
+    b.store.sign_off(&z.ctx()).unwrap();
+    let from = |session: &str| crew_ctx(z.id, Some(session));
+    let first = run("run-1", false).unwrap();
+    b.store.claim(&from(&first), &id, false).unwrap();
+    assert_eq!(stood_down(run("run-2", false)).0, StandDownCode::NameInUse);
+    assert!(held(&b, &id));
+
+    let second = run("run-2", true).unwrap();
+    assert_eq!(reasons(&b), [Some("taken over".into())]);
+    let reply = b.store.claim(&from(&second), &id, false).unwrap();
+    assert!(!reply.already_yours);
+    // The first run can't touch what the second has now.
+    let (code, ..) = stood_down(b.store.unclaim(&from(&first), &id, None));
+    assert_eq!(code, StandDownCode::ClaimEnded);
 }
 
 #[test]
@@ -1666,11 +1878,15 @@ enum Step {
     Claim(usize, usize),
     Unclaim(usize, usize),
     Heard(usize, Sign),
+    /// The owner gives an issue to an agent.
+    Move(usize, usize),
     /// So many ticks.
     Pass(i64),
     /// So many hours, forward or back. Whole hours, so that two in a row never
     /// add up to a jump too small to be noticed.
     Sleep(i64),
+    /// The clock is set back by so many seconds, no more than the gap.
+    Correct(i64),
 }
 
 fn step() -> impl Strategy<Value = Step> {
@@ -1679,9 +1895,55 @@ fn step() -> impl Strategy<Value = Step> {
         5 => (0..4_usize, 0..3_usize).prop_map(|(agent, issue)| Step::Claim(agent, issue)),
         2 => (0..4_usize, 0..3_usize).prop_map(|(agent, issue)| Step::Unclaim(agent, issue)),
         4 => (0..4_usize, sign).prop_map(|(agent, sign)| Step::Heard(agent, sign)),
+        3 => (0..4_usize, 0..3_usize).prop_map(|(agent, issue)| Step::Move(agent, issue)),
         5 => (1..=70_i64).prop_map(Step::Pass),
         2 => prop_oneof![1..=10_i64, -10..=-1_i64].prop_map(Step::Sleep),
+        2 => (1..=GAP / 1000).prop_map(Step::Correct),
     ]
+}
+
+/// The test's own two clocks. Neither moves while the computer sleeps.
+#[derive(Debug, Clone, Copy, Default)]
+struct Awake {
+    /// How long everybody has been awake.
+    real: i64,
+    /// The same as the computer's clock counts it, small corrections and all.
+    shown: i64,
+}
+
+/// How long something has been quiet.
+#[derive(Debug, Clone, Copy)]
+struct Silence {
+    /// When its limit last began, by `Awake::real`. It can't be over before a
+    /// whole limit has passed since.
+    began: i64,
+    /// The latest that its limit can have begun, by `Awake::shown`. It must be
+    /// over once a whole limit has passed since.
+    latest: i64,
+    limit: i64,
+}
+
+impl Silence {
+    fn from(now: Awake, limit: i64) -> Silence {
+        Silence {
+            began: now.real,
+            latest: now.shown,
+            limit,
+        }
+    }
+
+    /// A whole new limit begins at the first tick after waking, or before.
+    fn slept(&mut self, now: Awake) {
+        self.latest = self.latest.max(now.shown + TICK);
+    }
+
+    fn may_be_over(&self, now: Awake) -> bool {
+        now.real - self.began > self.limit
+    }
+
+    fn must_be_over(&self, now: Awake) -> bool {
+        now.shown - self.latest > self.limit
+    }
 }
 
 /// What the test itself remembers about a claim that should be going on.
@@ -1689,8 +1951,20 @@ fn step() -> impl Strategy<Value = Step> {
 struct Kept {
     claim: i64,
     agent: usize,
-    /// The time awake when the agent last gave a sign.
-    heard: i64,
+    silence: Silence,
+}
+
+fn live_claims(b: &Bench) -> Vec<(i64, i64, i64)> {
+    b.store
+        .read(|c| {
+            let mut rows =
+                c.prepare("SELECT issue_id, id, crew_id FROM claims WHERE ended_at IS NULL")?;
+            let found = rows
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<_, _>>()?;
+            Ok(found)
+        })
+        .unwrap()
 }
 
 /// Runs the steps, and after each one compares what the store says with a
@@ -1709,13 +1983,16 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
 
     let mut kept: [Option<Kept>; 3] = [None; 3];
     let mut had: HashSet<(usize, usize)> = HashSet::new();
-    let mut awake = 0;
-    let mut last_sleep = None;
+    let mut now = Awake::default();
+    // Each agent's session, which can run out while a claim goes on.
+    let mut shifts = limits.map(|limit| Silence::from(now, limit));
     for step in steps {
         // A request is a sign of life too, whatever comes of it.
         if let Step::Claim(agent, _) | Step::Unclaim(agent, _) | Step::Heard(agent, _) = step {
+            let fresh = Silence::from(now, limits[*agent]);
+            shifts[*agent] = fresh;
             for claim in kept.iter_mut().flatten().filter(|c| c.agent == *agent) {
-                claim.heard = awake;
+                claim.silence = fresh;
             }
         }
         match step {
@@ -1729,7 +2006,7 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
                         kept[*issue] = Some(Kept {
                             claim: reply.claim,
                             agent: *agent,
-                            heard: awake,
+                            silence: Silence::from(now, limits[*agent]),
                         });
                     }
                     Some(claim) if claim.agent == *agent => {
@@ -1757,43 +2034,81 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
                 }
             }
             Step::Heard(agent, sign) => b.store.heard(&agents[*agent].session, *sign).unwrap(),
+            Step::Move(agent, issue) => {
+                let to = agents[*agent].id;
+                let result = b.store.end_claim(&owner_ctx(), &issues[*issue], Some(to));
+                let shift = shifts[*agent];
+                match kept[*issue] {
+                    // Already there, on shift or not.
+                    Some(claim) if claim.agent == *agent => result.unwrap(),
+                    _ if result.is_ok() => {
+                        prop_assert!(!shift.must_be_over(now), "gone, yet on shift: {:?}", shift);
+                        let moved = live_claims(&b)
+                            .into_iter()
+                            .find(|(at, ..)| usize::try_from(*at) == Ok(issue + 1));
+                        had.insert((*agent, *issue));
+                        kept[*issue] = Some(Kept {
+                            claim: moved.unwrap().1,
+                            agent: *agent,
+                            silence: Silence::from(now, limits[*agent]),
+                        });
+                    }
+                    _ => {
+                        prop_assert!(shift.may_be_over(now), "on shift, yet gone: {:?}", shift);
+                        prop_assert!(invalid(result).contains("on shift"));
+                    }
+                }
+            }
             Step::Pass(ticks) => {
                 b.pass(ticks * TICK);
-                awake += ticks * TICK;
+                now.real += ticks * TICK;
+                now.shown += ticks * TICK;
             }
             Step::Sleep(hours) => {
                 b.sleep(hours * HOUR);
-                last_sleep = Some(awake);
+                for shift in &mut shifts {
+                    // Whoever was gone before stays gone.
+                    if !shift.must_be_over(now) {
+                        shift.slept(now);
+                    }
+                }
+                for claim in kept.iter_mut().flatten() {
+                    claim.silence.slept(now);
+                }
+            }
+            Step::Correct(seconds) => {
+                b.sleep(-seconds * 1000);
+                // Noticed at once, or two in a row could add up to more.
+                b.store.tick().unwrap();
+                now.shown -= seconds * 1000;
             }
         }
 
-        let live: Vec<(i64, i64, i64)> = b
-            .store
-            .read(|c| {
-                let mut rows =
-                    c.prepare("SELECT issue_id, id, crew_id FROM claims WHERE ended_at IS NULL")?;
-                let found = rows
-                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                    .collect::<Result<_, _>>()?;
-                Ok(found)
-            })
-            .unwrap();
+        let live = live_claims(&b);
         for (issue, kept) in (1_i64..).zip(&mut kept) {
-            let now: Vec<_> = live.iter().filter(|(at, ..)| *at == issue).collect();
-            prop_assert!(now.len() <= 1, "two live claims on one issue: {:?}", now);
+            let there: Vec<_> = live.iter().filter(|(at, ..)| *at == issue).collect();
+            prop_assert!(
+                there.len() <= 1,
+                "two live claims on one issue: {:?}",
+                there
+            );
             let Some(claim) = *kept else {
-                prop_assert!(now.is_empty(), "a claim that should have ended: {:?}", now);
+                prop_assert!(there.is_empty(), "should have ended: {:?}", there);
                 continue;
             };
-            let limit = limits[claim.agent];
-            let quiet = awake - claim.heard;
-            if let Some((_, id, crew)) = now.first() {
+            if let Some((_, id, crew)) = there.first() {
                 prop_assert_eq!((*id, *crew), (claim.claim, agents[claim.agent].id));
-                // It may last a whole limit from the first tick after a sleep.
-                let since = last_sleep.map_or(claim.heard, |at: i64| claim.heard.max(at + TICK));
-                prop_assert!(awake - since <= limit, "kept too long: {:?}", claim);
+                prop_assert!(
+                    !claim.silence.must_be_over(now),
+                    "kept too long: {:?}",
+                    claim
+                );
             } else {
-                prop_assert!(quiet > limit, "ended after only {} ms: {:?}", quiet, claim);
+                prop_assert!(
+                    claim.silence.may_be_over(now),
+                    "ended too soon: {:?}",
+                    claim
+                );
                 *kept = None;
             }
         }
