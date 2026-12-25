@@ -9,7 +9,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
-use crate::backup_make::{Checked, DATABASE, StoredFile, copy_file, new_file};
+use crate::backup_make::{Checked, DATABASE, StoredFile, copy_file, new_file, random_ending};
 use crate::files::{cant_look, copy_kept, kept_at, look, write_failed};
 use crate::home::{is_inside, outside, real_data_folder, resolve};
 use crate::store::{newest_version, sync_folder};
@@ -62,9 +62,9 @@ fn restore(
         .create(above)
         .map_err(failed)?;
     let build = above.join(format!(
-        "{}.restoring-{:08x}",
+        "{}.restoring-{}",
         name.to_string_lossy(),
-        rand::random::<u32>()
+        random_ending()?
     ));
     DirBuilder::new()
         .mode(0o700)

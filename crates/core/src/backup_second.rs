@@ -9,6 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::backup_make::random_ending;
 use crate::backup_notices::{NO_SECOND, UNREACHABLE, no_longer_applies};
 use crate::crew::not_text;
 use crate::home::{is_inside, is_same, outside, real_data_folder};
@@ -130,7 +131,7 @@ fn setting(conn: &Connection) -> Result<Option<Chosen>, CoreError> {
 
 /// Makes a folder that nothing else uses in the chosen one.
 fn make_own(place: &Path) -> Result<PathBuf, CoreError> {
-    let own = place.join(format!("nonlinear-backup-{:08x}", rand::random::<u32>()));
+    let own = place.join(format!("nonlinear-backup-{}", random_ending()?));
     let failed = |_: io::Error| {
         CoreError::Invalid(format!(
             "Nonlinear can't make a folder in {}, so it wasn't chosen. Check that you're allowed \

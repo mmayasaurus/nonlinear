@@ -80,7 +80,7 @@ fn a_name_is_read_only_as_it_is_given() {
 #[test]
 fn a_time_that_no_calendar_has_is_said_in_plain_words() {
     let message = name_of(Ms::MAX, 1).unwrap_err().to_string();
-    assert!(message.contains("clock"), "{message}");
+    assert!(message.contains("a time that can't be right"), "{message}");
 }
 
 #[test]

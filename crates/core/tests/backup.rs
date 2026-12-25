@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -358,15 +358,23 @@ fn backing_up_during_changes_is_consistent() {
 
 #[test]
 fn nobody_waits_for_a_backup_and_it_counts_only_at_its_end() {
-    let b = Bench::new();
+    let b = Arc::new(Bench::new());
     b.issue("before");
     let seen = RefCell::new(Vec::new());
     let made = b
         .store
         .back_up_with(|copy| {
-            // Reading and writing go on.
-            assert_eq!(live(&b, "SELECT count(*) FROM issues"), 1);
-            b.issue("during");
+            // Reading and writing go on. From elsewhere, so that a backup that
+            // makes others wait fails here and doesn't just hang.
+            let (tell, told) = mpsc::channel();
+            let other = Arc::clone(&b);
+            thread::spawn(move || {
+                let before = live(&other, "SELECT count(*) FROM issues");
+                other.issue("during");
+                tell.send(before).unwrap();
+            });
+            let before = told.recv_timeout(Duration::from_secs(20));
+            assert_eq!(before, Ok(1), "someone had to wait for the backup");
             assert_eq!(b.store.snapshots().unwrap(), []);
             seen.borrow_mut().push(copy.to_owned());
         })

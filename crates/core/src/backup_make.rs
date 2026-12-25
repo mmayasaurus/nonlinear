@@ -8,6 +8,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+use rand::TryRng;
+use rand::rngs::SysRng;
 use rusqlite::{Connection, OpenFlags};
 
 use crate::backup_keep::{PARTIAL, name_of, take_away_partial, take_away_unfinished};
@@ -136,6 +138,17 @@ fn damaged() -> CoreError {
          still there. Check that the disk works and has free space, then back up again."
             .into(),
     )
+}
+
+/// Something for the end of a folder's name that nothing else will have.
+pub(crate) fn random_ending() -> Result<String, CoreError> {
+    let random = SysRng.try_next_u32().map_err(|error| {
+        CoreError::Internal(format!(
+            "The computer couldn't come up with a new name for a folder, so nothing was saved. \
+             Try again. Details: {error}"
+        ))
+    })?;
+    Ok(format!("{random:08x}"))
 }
 
 /// Makes a new, empty file for the owner alone.

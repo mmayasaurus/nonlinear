@@ -179,7 +179,8 @@ pub(crate) fn take_away_partial(dir: &Path) -> io::Result<()> {
 /// Takes away a folder that holds nothing but plain files with these names. If
 /// it is a link, or there is anything else in it, all of it stays. This never
 /// removes a folder with whatever is in it: should something arrive meanwhile,
-/// the last step fails.
+/// the last step fails. A crash just before that step leaves an empty folder,
+/// which isn't a snapshot, and stays.
 fn take_away(dir: &Path, only: &[&str]) -> io::Result<()> {
     if !fs::symlink_metadata(dir)?.is_dir() {
         return Ok(());
