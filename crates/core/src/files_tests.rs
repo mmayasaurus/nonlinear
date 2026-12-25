@@ -2,8 +2,9 @@
 //! real one, and failures that can't be brought about from outside.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::fs;
+use std::fs::{self, Permissions};
 use std::io::{self, ErrorKind, Read};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use tempfile::TempDir;
@@ -20,6 +21,10 @@ impl Read for Endless {
         self.0 += piece.len() as u64;
         Ok(piece.len())
     }
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
 }
 
 fn entries(dir: &Path) -> usize {
@@ -92,6 +97,28 @@ fn a_store_is_tried_twice_at_most() {
     });
     assert!(opened.is_err());
     assert_eq!(tries, 2);
+}
+
+#[test]
+fn a_store_is_not_tried_again_when_clearing_took_nothing_away() {
+    // Nothing there to clear, and then a copy that is in a closed folder.
+    for closed in [false, true] {
+        let (dir, left) = with_a_leftover();
+        let tmp = dir.path().join("files/tmp");
+        if closed {
+            set_mode(&tmp, 0o500);
+        } else {
+            fs::rename(&left, dir.path().join("elsewhere")).unwrap();
+        }
+        let mut tries = 0;
+        let opened: Result<(), _> = opened_after_clearing(dir.path(), || {
+            tries += 1;
+            Err(CoreError::Internal(format!("try {tries}")))
+        });
+        set_mode(&tmp, 0o700);
+        assert_eq!(tries, 1, "closed: {closed}");
+        assert_eq!(opened.unwrap_err().to_string(), "try 1");
+    }
 }
 
 #[test]

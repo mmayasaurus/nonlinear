@@ -249,15 +249,16 @@ fn make_folder(dir: &Path, path: &Path) -> Result<(), CoreError> {
 /// Opens the database, and removes the copies that a crash left unfinished.
 /// Removing them is only tidying, so it never decides whether the store opens.
 /// But one of them may be what fills the disk, so after a fault of that kind
-/// they go first and opening is tried once more. A newer version's database is
-/// refused another way, and its folder is left as it is.
+/// they go first, and if that took something away, opening is tried once more.
+/// Otherwise trying again could only repeat what failed, an upgrade and the copy
+/// kept before it included. A newer version's database is refused another way,
+/// and its folder is left as it is.
 pub(crate) fn opened_after_clearing<T>(
     dir: &Path,
     mut open: impl FnMut() -> Result<T, CoreError>,
 ) -> Result<T, CoreError> {
     let mut opened = open();
-    if matches!(opened, Err(CoreError::Internal(_))) {
-        remove_unfinished(dir);
+    if matches!(opened, Err(CoreError::Internal(_))) && remove_unfinished(dir) {
         opened = open();
     }
     let opened = opened?;
@@ -268,17 +269,19 @@ pub(crate) fn opened_after_clearing<T>(
 /// The unfinished copies are never whole, and the lock on the data folder means
 /// that nobody is writing one. Only for while the store is being opened. What
 /// can't be removed stays: a save into a folder that is closed says so itself.
-fn remove_unfinished(dir: &Path) {
+/// Says whether anything was removed.
+fn remove_unfinished(dir: &Path) -> bool {
     let files = dir.join("files");
     let tmp = files.join("tmp");
     // A link isn't followed.
     let real = |path: &Path| fs::symlink_metadata(path).is_ok_and(|found| found.is_dir());
     if !real(&files) || !real(&tmp) {
-        return;
+        return false;
     }
     let Ok(entries) = fs::read_dir(&tmp) else {
-        return;
+        return false;
     };
+    let mut removed = false;
     for entry in entries.flatten() {
         let ours = entry
             .file_name()
@@ -287,9 +290,10 @@ fn remove_unfinished(dir: &Path) {
         // Says what the entry itself is, so a link isn't taken for a file.
         if ours && entry.file_type().is_ok_and(|kind| kind.is_file()) {
             // Nothing to do about a failure but to leave it.
-            let _ = fs::remove_file(entry.path());
+            removed |= fs::remove_file(entry.path()).is_ok();
         }
     }
+    removed
 }
 
 /// The name a file gets: the last part of what was given, so that it can never
