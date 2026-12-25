@@ -275,19 +275,24 @@ fn a_link_to_another_database_never_leads_into_it() {
     let e = refused_in_time(&folder);
     assert!(e.contains("is a link"), "{e}");
 
-    // Also if the link gets there once the folder is held.
+    // Also if the link gets there once the folder is held. Nothing is made or
+    // changed where it leads, not even before it is refused.
     fs::rename(&own, dir.path().join("link")).unwrap();
-    let home = Home::open(&folder).unwrap();
-    fs::rename(dir.path().join("link"), &own).unwrap();
-    let before = inside(&other);
-    let Err(e) = Store::open(home, Arc::new(SystemClock)) else {
-        panic!("the link was followed")
-    };
-    assert!(
-        matches!(&e, CoreError::Invalid(m) if m.contains("is a link")),
-        "{e}"
-    );
-    assert_eq!(inside(&other), before);
+    symlink(other.join("new.db"), dir.path().join("link-to-nothing")).unwrap();
+    for link in ["link", "link-to-nothing"] {
+        let home = Home::open(&folder).unwrap();
+        fs::rename(dir.path().join(link), &own).unwrap();
+        let before = inside(&other);
+        let Err(e) = Store::open(home, Arc::new(SystemClock)) else {
+            panic!("the link was followed")
+        };
+        assert!(
+            matches!(&e, CoreError::Invalid(m) if m.contains("is a link")),
+            "{e}"
+        );
+        assert_eq!(inside(&other), before, "{link}");
+        fs::rename(&own, dir.path().join("used")).unwrap();
+    }
     assert_eq!(teams(&other), ["OTH"]);
 }
 

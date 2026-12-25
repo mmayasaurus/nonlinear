@@ -661,6 +661,21 @@ fn labels_are_found_without_regard_to_capitals() {
 }
 
 #[test]
+fn the_label_of_the_team_itself_comes_before_one_for_every_team() {
+    let b = Bench::new();
+    seed(
+        &b,
+        "INSERT INTO labels(name) VALUES('SAME');
+         INSERT INTO labels(team_id, name) SELECT id, 'Same' FROM teams;
+         INSERT INTO labels(grp, name) VALUES('KIND', 'Shared');
+         INSERT INTO labels(team_id, grp, name) SELECT id, 'Kind', 'Ours' FROM teams",
+    );
+    let issue = labelled(&b, &["same", "kind › new"]);
+    // A new label takes the team's own spelling of its group too.
+    assert_eq!(issue.labels, ["Kind › new", "Same"]);
+}
+
+#[test]
 fn the_last_label_of_a_group_wins_in_a_new_issue() {
     let b = Bench::new();
     let issue = labelled(&b, &["Type › Feature", "Size › Small", "Type › Bug"]);
@@ -702,6 +717,28 @@ fn the_labels_of_a_team_are_read_once_for_a_new_issue() {
     assert_eq!(count(&b, "labels"), 40);
     // One without labels has no use for them.
     assert_eq!(read(new_issue("none")), 0);
+}
+
+/// Nothing is looked up or saved for an issue that holds too much.
+#[test]
+fn an_issue_that_holds_too_much_is_refused_before_anything_else() {
+    let b = Bench::new();
+    let many = |n: usize| (0..n).map(|n| format!("number {n}")).collect();
+    let mut news = [new_issue("a"), new_issue("b"), new_issue("c")];
+    news[0].labels = many(51);
+    news[1].done_means = many(201);
+    news[2].touches = many(501);
+    for new in news {
+        let statements = listen(&b);
+        assert!(invalid(refused(&b, new)).contains("at most"));
+        let statements = statements.lock().unwrap();
+        let of_the_issue = |sql: &&String| {
+            ["labels", "teams", "INTO issues"]
+                .iter()
+                .any(|word| sql.contains(word))
+        };
+        assert_eq!(statements.iter().find(of_the_issue), None);
+    }
 }
 
 #[test]

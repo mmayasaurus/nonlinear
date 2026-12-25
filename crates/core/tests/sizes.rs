@@ -2,7 +2,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::PathBuf;
-use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -261,22 +260,20 @@ fn leaving_out_what_is_repeated_keeps_nobody_waiting() {
         new.touches.push(format!("a/{}b", "./".repeat(n % 97)));
         new.done_means.push(format!("{blanks}It works"));
     }
-    let (tell, told) = mpsc::channel();
     thread::scope(|threads| {
-        threads.spawn(|| {
+        let creating = threads.spawn(|| {
             let since = Instant::now();
             b.store.create_issue(&owner_ctx(), new, true).unwrap();
-            tell.send(since.elapsed()).unwrap();
+            since.elapsed()
         });
         let mut longest = Duration::ZERO;
-        let took = loop {
+        while !creating.is_finished() {
             let since = Instant::now();
             b.store.tick().unwrap();
             longest = longest.max(since.elapsed());
-            if let Ok(took) = told.recv_timeout(Duration::from_millis(1)) {
-                break took;
-            }
-        };
+            thread::sleep(Duration::from_millis(1));
+        }
+        let took = creating.join().unwrap();
         assert!(longest * 2 < took, "waited {longest:?} of {took:?}");
     });
     let issue = view(&b, "TST-1");

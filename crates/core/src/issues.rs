@@ -695,7 +695,8 @@ impl Labels {
     }
 
     /// Makes a label for a team and gives back its id. A group that exists keeps
-    /// the way it was first written, and a new one is pick-one.
+    /// the way it was first written, and a new one is pick-one. The label isn't
+    /// added to `known`: each is put on an issue once.
     fn make(&mut self, tx: &Tx, team: i64, label: &Label) -> Result<i64, CoreError> {
         let group = label.key.0.as_ref().zip(label.group).map(|(key, name)| {
             &*self.groups.entry(key.clone()).or_insert_with(|| Group {
@@ -720,7 +721,6 @@ impl Labels {
             Value::Null,
             json!({ "label": id, "team": team, "group": name, "name": label.name }),
         )?;
-        self.known.insert(label.key.clone(), id);
         Ok(id)
     }
 }
