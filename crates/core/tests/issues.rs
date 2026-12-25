@@ -668,6 +668,43 @@ fn the_last_label_of_a_group_wins_in_a_new_issue() {
 }
 
 #[test]
+fn a_repeated_label_keeps_its_last_place_and_its_first_spelling() {
+    let b = Bench::new();
+    let issue = labelled(&b, &["Size › Small", "Size › Large", " size›SMALL"]);
+    assert_eq!(issue.labels, ["Size › Small"]);
+    assert_eq!(count(&b, "labels"), 2);
+}
+
+/// However many labels an issue gets, the team's are read once.
+#[test]
+fn the_labels_of_a_team_are_read_once_for_a_new_issue() {
+    let b = Bench::new();
+    let labels: Vec<String> = (0..40)
+        .map(|n| match n % 4 {
+            0 => format!("Group {n} › One"),
+            1 => format!("Group › {n}"),
+            _ => format!("Loose {n}"),
+        })
+        .collect();
+    let read = |new: NewIssue| {
+        let statements = listen(&b);
+        create(&b, new);
+        let statements = statements.lock().unwrap();
+        let about_labels = |sql: &&String| sql.contains("FROM labels");
+        statements.iter().filter(about_labels).count()
+    };
+    let mut new = new_issue("inside");
+    new.labels.clone_from(&labels);
+    assert_eq!(read(new), 1);
+    assert_eq!(count(&b, "labels"), 40);
+    let all: Vec<&str> = labels.iter().map(String::as_str).collect();
+    assert_eq!(read(from_outside(&all, None)), 1);
+    assert_eq!(count(&b, "labels"), 40);
+    // One without labels has no use for them.
+    assert_eq!(read(new_issue("none")), 0);
+}
+
+#[test]
 fn the_level_of_proof_follows_the_rules_unless_the_owner_wants_to_see() {
     let b = Bench::new();
     let level = |kind: Option<&str>| {

@@ -30,28 +30,43 @@ pub(crate) struct Found {
 
 /// A label as someone wrote it.
 struct Label<'a> {
+    written: &'a str,
     group: Option<&'a str>,
     name: &'a str,
+    key: LabelKey,
 }
 
-/// A label that a team's issues can have.
-struct Known {
-    id: i64,
-    group: Option<String>,
+/// A label's group, if it has one, and its name, in the form names are compared
+/// in. Compared here because SQLite only ignores capitals in plain English
+/// letters.
+type LabelKey = (Option<String>, String);
+
+fn label_key(group: Option<&str>, name: &str) -> LabelKey {
+    (group.map(name_key), name_key(name))
+}
+
+/// The labels that a team's issues can have, and those that one issue has. Read
+/// once for however many labels the issue is given.
+#[derive(Default)]
+struct Labels {
+    known: HashMap<LabelKey, i64>,
+    /// By the form it is compared in.
+    groups: HashMap<String, Group>,
+    worn: Vec<Worn>,
+}
+
+/// A group of labels.
+struct Group {
+    /// As it was first written.
     name: String,
+    /// Decided for the group as a whole: one label with the flag is enough.
     pick_one: bool,
 }
 
-impl Known {
-    /// Whether it is in this group, given in the form names are compared in.
-    fn in_group(&self, group: &Option<String>) -> bool {
-        self.group.as_deref().map(name_key) == *group
-    }
-
-    /// Whether this is the label someone wrote.
-    fn is(&self, label: &Label) -> bool {
-        self.in_group(&label.group.map(name_key)) && name_key(&self.name) == name_key(label.name)
-    }
+/// A label that the issue has.
+struct Worn {
+    id: i64,
+    group: Option<String>,
 }
 
 impl Store {
@@ -85,7 +100,10 @@ impl Store {
     pub fn add_label(&self, ctx: &Ctx, id: &str, label: &str) -> Result<(), CoreError> {
         self.write(ctx, "add_label", &(id, label), |tx| {
             let issue = find_issue(tx.conn, id)?;
-            if put_label(tx, &issue, &parse_label(label)?)? {
+            let label = parse_label(label)?;
+            let mut labels = Labels::of_team(tx.conn, issue.team)?;
+            labels.worn = worn(tx.conn, issue.id)?;
+            if labels.put(tx, &issue, &label)? {
                 touch(tx, issue.id)?;
             }
             Ok(())
@@ -271,22 +289,23 @@ fn insert_issue(tx: &Tx, new: &NewIssue, anyway: bool) -> Result<String, CoreErr
     }
     let done_means = lines(&new.done_means, "A \"done means\" line can't be empty.")?;
     let touches = lines(&new.touches, "A file that is touched can't be empty.")?;
-    let labels = new
-        .labels
-        .iter()
-        .map(|label| parse_label(label))
-        .collect::<Result<Vec<_>, _>>()?;
+    let labels = parse_labels(&new.labels)?;
+    let mut team_labels = if labels.is_empty() {
+        Labels::default()
+    } else {
+        Labels::of_team(tx.conn, team)?
+    };
     // An area that shows as nothing is no area.
     let mut area = optional(new.area.as_deref())
         .filter(|area| !name_key(area).is_empty())
         .map(str::to_owned);
     if new.outside {
-        let known = known_labels(tx.conn, team)?;
-        for (written, label) in new.labels.iter().zip(&labels) {
-            if !known.iter().any(|known| known.is(label)) {
+        for label in &labels {
+            if !team_labels.known.contains_key(&label.key) {
                 return Err(CoreError::Invalid(format!(
                     "This issue holds text from outside, so it can only have labels the team \
-                     already has. The team has no label \"{written}\"."
+                     already has. The team has no label \"{}\".",
+                    label.written
                 )));
             }
         }
@@ -374,7 +393,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue, anyway: bool) -> Result<String, CoreErr
         json!({ "issue": issue.name, "title": title }),
     )?;
     for label in &labels {
-        put_label(tx, &issue, label)?;
+        team_labels.put(tx, &issue, label)?;
     }
     Ok(issue.name)
 }
@@ -441,7 +460,28 @@ fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
             "\"{written}\" isn't a label. Write it on one line, as Name or as Group › Name."
         )));
     }
-    Ok(Label { group, name })
+    Ok(Label {
+        written,
+        group,
+        name,
+        key: label_key(group, name),
+    })
+}
+
+/// The labels someone wrote, each of them once: spelled as at first, and in the
+/// place where it is last, because the last one of a pick-one group stays.
+fn parse_labels(written: &[String]) -> Result<Vec<Label<'_>>, CoreError> {
+    let mut found: HashMap<LabelKey, (usize, Label)> = HashMap::new();
+    for (place, written) in written.iter().enumerate() {
+        let label = parse_label(written)?;
+        found
+            .entry(label.key.clone())
+            .and_modify(|(last, _)| *last = place)
+            .or_insert((place, label));
+    }
+    let mut found: Vec<(usize, Label)> = found.into_values().collect();
+    found.sort_by_key(|(last, _)| *last);
+    Ok(found.into_iter().map(|(_, label)| label).collect())
 }
 
 /// Refuses the characters that can carry words nobody sees. `what` starts the
@@ -496,111 +536,139 @@ fn inside_spelling(conn: &Connection, team: i64, area: &str) -> Result<Option<St
     Ok(None)
 }
 
-/// The team's own labels and those for every team, leaving out the trash. The
-/// team's own come first.
-fn known_labels(conn: &Connection, team: i64) -> Result<Vec<Known>, CoreError> {
+/// The labels an issue has.
+fn worn(conn: &Connection, issue: i64) -> Result<Vec<Worn>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT id, grp, name, pick_one FROM labels
-         WHERE (team_id = ?1 OR team_id IS NULL) AND trashed_at IS NULL
-         ORDER BY team_id IS NULL, id",
-    )?;
-    let known = statement
-        .query_map([team], |r| {
-            Ok(Known {
-                id: r.get(0)?,
-                group: r.get(1)?,
-                name: r.get(2)?,
-                pick_one: r.get(3)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    Ok(known)
-}
-
-/// Puts a label on an issue. In a pick-one group, this takes away the issue's
-/// other labels of that group. Says whether anything changed.
-fn put_label(tx: &Tx, issue: &Found, label: &Label) -> Result<bool, CoreError> {
-    let group = label.group.map(name_key);
-    let name = name_key(label.name);
-    // Compared here because SQLite only ignores capitals in plain English
-    // letters.
-    let known = known_labels(tx.conn, issue.team)?;
-    let members: Vec<&Known> = known
-        .iter()
-        .filter(|known| group.is_some() && known.in_group(&group))
-        .collect();
-    // Decided for the group as a whole: one label with the flag is enough. A new
-    // group is pick-one.
-    let pick_one =
-        group.is_some() && (members.is_empty() || members.iter().any(|known| known.pick_one));
-
-    let id = match known.iter().find(|known| known.is(label)) {
-        Some(found) => found.id,
-        None => {
-            // A group that exists keeps the way it was first written.
-            let grp = members
-                .first()
-                .and_then(|known| known.group.as_deref())
-                .or(label.group);
-            tx.conn.execute(
-                "INSERT INTO labels(team_id, grp, pick_one, name) VALUES(?1, ?2, ?3, ?4)",
-                params![issue.team, grp, pick_one, label.name],
-            )?;
-            let id = tx.conn.last_insert_rowid();
-            tx.event(
-                "label.create",
-                None,
-                Value::Null,
-                json!({ "label": id, "team": issue.team, "group": grp, "name": label.name }),
-            )?;
-            id
-        }
-    };
-
-    let mut statement = tx.conn.prepare(
         "SELECT labels.id, labels.grp FROM issue_labels
          JOIN labels ON labels.id = issue_labels.label_id
          WHERE issue_labels.issue_id = ?1",
     )?;
-    let worn: Vec<(i64, Option<String>)> = statement
-        .query_map([issue.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+    let worn = statement
+        .query_map([issue], |r| {
+            Ok(Worn {
+                id: r.get(0)?,
+                group: r.get::<_, Option<String>>(1)?.as_deref().map(name_key),
+            })
+        })?
         .collect::<Result<_, _>>()?;
-    if worn.iter().any(|(worn, _)| *worn == id) {
-        return Ok(false);
+    Ok(worn)
+}
+
+impl Labels {
+    /// The team's own labels and those for every team, leaving out the trash, for
+    /// an issue that has none yet. Where two are the same, the team's own counts.
+    fn of_team(conn: &Connection, team: i64) -> Result<Labels, CoreError> {
+        let mut labels = Labels::default();
+        let mut statement = conn.prepare(
+            "SELECT id, grp, name, pick_one FROM labels
+             WHERE (team_id = ?1 OR team_id IS NULL) AND trashed_at IS NULL
+             ORDER BY team_id IS NULL, id",
+        )?;
+        let mut rows = statement.query([team])?;
+        while let Some(row) = rows.next()? {
+            let (id, group, name): (i64, Option<String>, String) =
+                (row.get(0)?, row.get(1)?, row.get(2)?);
+            let pick_one: bool = row.get(3)?;
+            let key = label_key(group.as_deref(), &name);
+            if let (Some(name), Some(key)) = (group, &key.0) {
+                labels
+                    .groups
+                    .entry(key.clone())
+                    .and_modify(|group| group.pick_one |= pick_one)
+                    .or_insert(Group { name, pick_one });
+            }
+            labels.known.entry(key).or_insert(id);
+        }
+        Ok(labels)
     }
-    let replaced: Vec<i64> = worn
-        .iter()
-        .filter(|(_, grp)| pick_one && grp.as_deref().map(name_key) == group)
-        .map(|(worn, _)| *worn)
-        .collect();
-    for old in &replaced {
+
+    /// Puts a label on the issue, making it if there is none like it. In a
+    /// pick-one group, this takes away the issue's other labels of that group.
+    /// Says whether anything changed.
+    fn put(&mut self, tx: &Tx, issue: &Found, label: &Label) -> Result<bool, CoreError> {
+        let there = self.known.get(&label.key).copied();
+        if there.is_some_and(|id| self.worn.iter().any(|worn| worn.id == id)) {
+            return Ok(false);
+        }
+        let group = &label.key.0;
+        let id = match there {
+            Some(id) => id,
+            None => self.make(tx, issue.team, label)?,
+        };
+        let pick_one = group
+            .as_ref()
+            .and_then(|group| self.groups.get(group))
+            .is_some_and(|group| group.pick_one);
+        let replaced: Vec<i64> = self
+            .worn
+            .iter()
+            .filter(|worn| pick_one && worn.group == *group)
+            .map(|worn| worn.id)
+            .collect();
+        for old in &replaced {
+            tx.conn.execute(
+                "DELETE FROM issue_labels WHERE issue_id = ?1 AND label_id = ?2",
+                [issue.id, *old],
+            )?;
+        }
         tx.conn.execute(
-            "DELETE FROM issue_labels WHERE issue_id = ?1 AND label_id = ?2",
-            [issue.id, *old],
+            "INSERT INTO issue_labels(issue_id, label_id) VALUES(?1, ?2)",
+            [issue.id, id],
         )?;
+        self.worn.retain(|worn| !replaced.contains(&worn.id));
+        self.worn.push(Worn {
+            id,
+            group: group.clone(),
+        });
+        let mut before = json!({ "labels": replaced });
+        let mut after = json!({ "labels": [id] });
+        if label.key == label_key(None, OWNER_CHECKS) {
+            // The issue's own level, which is nothing while it follows the rules.
+            let own: Option<String> = tx.conn.query_row(
+                "SELECT proof_level FROM issues WHERE id = ?1",
+                [issue.id],
+                |r| r.get(0),
+            )?;
+            tx.conn.execute(
+                "UPDATE issues SET proof_level = 'owner' WHERE id = ?1",
+                [issue.id],
+            )?;
+            before["proof_level"] = json!(own);
+            after["proof_level"] = json!("owner");
+        }
+        tx.event("issue.label", Some(issue.id), before, after)?;
+        Ok(true)
     }
-    tx.conn.execute(
-        "INSERT INTO issue_labels(issue_id, label_id) VALUES(?1, ?2)",
-        [issue.id, id],
-    )?;
-    let mut before = json!({ "labels": replaced });
-    let mut after = json!({ "labels": [id] });
-    if group.is_none() && name == name_key(OWNER_CHECKS) {
-        // The issue's own level, which is nothing while it follows the rules.
-        let own: Option<String> = tx.conn.query_row(
-            "SELECT proof_level FROM issues WHERE id = ?1",
-            [issue.id],
-            |r| r.get(0),
-        )?;
+
+    /// Makes a label for a team and gives back its id. A group that exists keeps
+    /// the way it was first written, and a new one is pick-one.
+    fn make(&mut self, tx: &Tx, team: i64, label: &Label) -> Result<i64, CoreError> {
+        let group = label.key.0.as_ref().zip(label.group).map(|(key, name)| {
+            &*self.groups.entry(key.clone()).or_insert_with(|| Group {
+                name: name.into(),
+                pick_one: true,
+            })
+        });
+        let name = group.map(|group| &group.name);
         tx.conn.execute(
-            "UPDATE issues SET proof_level = 'owner' WHERE id = ?1",
-            [issue.id],
+            "INSERT INTO labels(team_id, grp, pick_one, name) VALUES(?1, ?2, ?3, ?4)",
+            params![
+                team,
+                name,
+                group.is_some_and(|group| group.pick_one),
+                label.name
+            ],
         )?;
-        before["proof_level"] = json!(own);
-        after["proof_level"] = json!("owner");
+        let id = tx.conn.last_insert_rowid();
+        tx.event(
+            "label.create",
+            None,
+            Value::Null,
+            json!({ "label": id, "team": team, "group": name, "name": label.name }),
+        )?;
+        self.known.insert(label.key.clone(), id);
+        Ok(id)
     }
-    tx.event("issue.label", Some(issue.id), before, after)?;
-    Ok(true)
 }
 
 fn insert_relation(tx: &Tx, from: &str, kind: &str, to: &str) -> Result<(), CoreError> {

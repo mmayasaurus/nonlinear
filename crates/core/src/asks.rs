@@ -4,6 +4,8 @@
 //! A question is open while `closed_at` is empty. An answer that an agent
 //! passes on is always kept apart from the owner's own, by `reported_by`.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::{Value, json};
 
@@ -353,10 +355,11 @@ pub(crate) fn close_notice(tx: &Tx, ask: i64, answer: &'static str) -> Result<()
 /// The choices trimmed, in the order given, each of them there once.
 fn clean_choices(given: &[String]) -> Result<Vec<&str>, CoreError> {
     let mut choices = Vec::new();
+    let mut seen = HashSet::new();
     for choice in given {
         let choice = optional(Some(choice))
             .ok_or_else(|| CoreError::Invalid("A choice can't be empty.".into()))?;
-        if choices.contains(&choice) {
+        if !seen.insert(choice) {
             return Err(CoreError::Invalid(format!(
                 "The choice \"{choice}\" is there twice."
             )));
