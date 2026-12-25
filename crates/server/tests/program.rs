@@ -477,9 +477,11 @@ fn copy(from: &Path, to: &Path) {
 #[test]
 fn a_call_for_a_copied_folder_never_reaches_the_original() {
     let original = Place::new();
-    let _server = original.start();
+    let server = original.start();
     let add = |prefix: &str| json!({ "add_team": { "prefix": prefix, "name": prefix } });
     assert!(original.owner(&add("TST")).status.success());
+    // Until then a folder is there that gets another name.
+    server.wait_for(" backup made");
     let copied = Place::new();
     copy(&original.data, &copied.data);
     let refused = || {
@@ -526,6 +528,8 @@ fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
     let original = Place::new();
     let mut server = original.start();
     assert!(original.owner(&add("TST")).status.success());
+    // Until then a folder is there that gets another name.
+    server.wait_for(" backup made");
     let copied = Place::new();
     copy_with_hard_links(&original.data, &copied.data);
     let history = || -> i64 {
