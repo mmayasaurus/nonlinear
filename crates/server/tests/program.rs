@@ -126,12 +126,23 @@ fn text(bytes: &[u8]) -> String {
 
 /// It stops with exit code 1 and one line that says why, and nothing else.
 fn refuses(command: &mut Command, words: &str) {
-    let ended = command.output().unwrap();
-    let said = text(&ended.stderr);
-    assert_eq!(ended.status.code(), Some(1), "{said}");
+    let command = command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    // Not `output`, which would wait for ever for one that does start.
+    let mut running = Running {
+        child: command.spawn().unwrap(),
+        lines: mpsc::channel().1,
+    };
+    let code = running.ends_with();
+    let (mut said, mut answered) = (String::new(), String::new());
+    let child = &mut running.child;
+    let stderr = child.stderr.as_mut().unwrap();
+    stderr.read_to_string(&mut said).unwrap();
+    let stdout = child.stdout.as_mut().unwrap();
+    stdout.read_to_string(&mut answered).unwrap();
+    assert_eq!(code, Some(1), "{said}");
     assert!(said.contains(words), "{said}");
     assert_eq!(said.lines().count(), 1, "{said}");
-    assert!(ended.stdout.is_empty());
+    assert_eq!(answered, "");
 }
 
 #[test]

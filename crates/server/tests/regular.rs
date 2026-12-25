@@ -160,7 +160,18 @@ fn a_backup_from_a_clock_that_ran_ahead_does_not_count() {
     b.clock.clock.advance(-1000 * HOUR);
     assert!(b.round());
     assert_eq!(b.snapshots(), 2);
+    // The one just made is the newest, also for a server that starts now.
+    b.again();
+    assert!(!b.round());
     assert_eq!(b.pass(HOUR), 1);
+    // And one from the future keeps nobody from hearing that there is none.
+    let (go_on, hanging) = hang(&b);
+    b.pass(3 * HOUR + 10 * MINUTE);
+    let told = b.notices();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with(LATE), "{told:?}");
+    drop(go_on);
+    hanging.join().unwrap();
 }
 
 /// Keeps every other backup from starting until it is let go, as a disk that

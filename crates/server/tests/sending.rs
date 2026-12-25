@@ -190,7 +190,14 @@ impl Running {
 
     fn stop(&mut self) -> Result<(), CoreError> {
         drop(self.stop.take());
-        self.served.take().unwrap().join().unwrap()
+        self.ended()
+    }
+
+    /// Waits until it has stopped, and gives back what it says about that.
+    fn ended(&mut self) -> Result<(), CoreError> {
+        let served = self.served.take().unwrap();
+        until("the server to stop", || served.is_finished());
+        served.join().unwrap()
     }
 }
 
@@ -625,7 +632,7 @@ fn it_stops_when_the_data_folder_is_moved() {
     let data = s.store.dir().to_owned();
     let moved = data.with_extension("moved");
     fs::rename(&data, &moved).unwrap();
-    let error = s.served.take().unwrap().join().unwrap().unwrap_err();
+    let error = s.ended().unwrap_err();
     assert!(error.to_string().contains("was moved or replaced"));
     assert!(TcpStream::connect(("127.0.0.1", s.port)).is_err());
     fs::rename(&moved, &data).unwrap();

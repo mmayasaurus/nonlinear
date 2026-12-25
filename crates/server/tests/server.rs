@@ -1061,7 +1061,10 @@ async fn a_key_file_that_cannot_be_read_is_set_aside() {
             s.post(weak, Vec::new()).await.refused(401);
         }
         assert_eq!(s.read("owner.key.set-aside"), "guess me");
-        assert_eq!(s.owner().key.len(), "nlo_".len() + 43);
+        for whole in [s.owner(), s.reader()] {
+            assert_eq!(whole.key.len(), "nlo_".len() + 43);
+            s.call(&whole, json!("whoami")).await.ok();
+        }
         assert!(s.lines.all()[0].contains("keys"), "{:?}", s.lines.all());
     }
 }
