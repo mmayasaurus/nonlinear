@@ -130,7 +130,7 @@ fn a_database_that_cannot_be_written_is_named_in_plain_words() {
     drop(open(&folder).unwrap());
     let file = folder.join("nonlinear.db");
     set_mode(&file, 0o400);
-    let result = open(&folder).and_then(|s| s.write(&owner_ctx(), "note", add_note));
+    let result = open(&folder).and_then(|s| s.write(&owner_ctx(), "note", &(), add_note));
     set_mode(&file, 0o600);
     let e = result.unwrap_err().to_string();
     assert!(e.contains("can't write"), "{e}");
@@ -147,11 +147,14 @@ fn a_write_that_is_not_allowed_changes_nothing_and_the_store_keeps_answering() {
             .unwrap();
     };
     query_only(true);
-    let e = b.store.write(&owner_ctx(), "note", add_note).unwrap_err();
+    let e = b
+        .store
+        .write(&owner_ctx(), "note", &(), add_note)
+        .unwrap_err();
     assert!(e.to_string().contains("can't write"), "{e}");
     assert_eq!(count(&b, "brain"), 0);
     query_only(false);
-    b.store.write(&owner_ctx(), "note", add_note).unwrap();
+    b.store.write(&owner_ctx(), "note", &(), add_note).unwrap();
 }
 
 #[test]
@@ -196,7 +199,7 @@ fn a_newer_database_is_refused_untouched() {
 fn what_was_saved_is_there_after_reopening() {
     let dir = TempDir::new().unwrap();
     let store = open(dir.path()).unwrap();
-    store.write(&owner_ctx(), "note", add_note).unwrap();
+    store.write(&owner_ctx(), "note", &(), add_note).unwrap();
     drop(store);
     let n: i64 = open(dir.path())
         .unwrap()
@@ -228,8 +231,8 @@ fn the_database_is_opened_safely() {
 fn the_same_request_twice_makes_one_change() {
     let b = Bench::new();
     let ctx = owner_ctx();
-    let one: i64 = b.store.write(&ctx, "note", add_note).unwrap();
-    let two: i64 = b.store.write(&ctx, "note", add_note).unwrap();
+    let one: i64 = b.store.write(&ctx, "note", &(), add_note).unwrap();
+    let two: i64 = b.store.write(&ctx, "note", &(), add_note).unwrap();
     assert_eq!(one, two);
     assert_eq!(count(&b, "brain"), 1);
     assert_eq!(count(&b, "events"), 1);
@@ -239,10 +242,42 @@ fn the_same_request_twice_makes_one_change() {
 fn a_request_id_cannot_be_reused_for_something_else() {
     let b = Bench::new();
     let ctx = owner_ctx();
-    b.store.write(&ctx, "note", add_note).unwrap();
-    let e = b.store.write(&ctx, "other", add_note).unwrap_err();
+    b.store.write(&ctx, "note", &(), add_note).unwrap();
+    let e = b.store.write(&ctx, "other", &(), add_note).unwrap_err();
     assert!(matches!(e, CoreError::Invalid(_)), "{e}");
     assert_eq!(count(&b, "brain"), 1);
+}
+
+/// Refused as a reused id, with nothing more saved than the first request.
+fn assert_reused(b: &Bench, result: Result<i64, CoreError>) {
+    let e = result.unwrap_err();
+    assert!(
+        matches!(&e, CoreError::Invalid(m) if m.contains("already used for a different request")),
+        "{e}"
+    );
+    for table in ["brain", "events", "requests"] {
+        assert_eq!(count(b, table), 1, "{table}");
+    }
+}
+
+#[test]
+fn a_request_id_belongs_to_whoever_used_it() {
+    let b = Bench::new();
+    let ctx = owner_ctx();
+    b.store.write(&ctx, "note", &(), add_note).unwrap();
+    let other = Ctx {
+        actor: Actor::Crew(1),
+        ..ctx
+    };
+    assert_reused(&b, b.store.write(&other, "note", &(), add_note));
+}
+
+#[test]
+fn a_request_id_belongs_to_what_was_asked() {
+    let b = Bench::new();
+    let ctx = owner_ctx();
+    b.store.write(&ctx, "note", &("a", 1), add_note).unwrap();
+    assert_reused(&b, b.store.write(&ctx, "note", &("a", 2), add_note));
 }
 
 #[test]
@@ -251,7 +286,7 @@ fn a_refused_request_can_be_tried_again() {
     let ctx = owner_ctx();
     let e = b
         .store
-        .write::<i64>(&ctx, "note", |tx| {
+        .write::<i64>(&ctx, "note", &(), |tx| {
             add_note(tx)?;
             Err(CoreError::StandDown {
                 code: StandDownCode::Claimed,
@@ -264,7 +299,7 @@ fn a_refused_request_can_be_tried_again() {
     assert_eq!(count(&b, "brain"), 0);
     assert_eq!(count(&b, "events"), 0);
     assert_eq!(count(&b, "requests"), 0);
-    b.store.write(&ctx, "note", add_note).unwrap();
+    b.store.write(&ctx, "note", &(), add_note).unwrap();
     assert_eq!(count(&b, "brain"), 1);
 }
 
@@ -273,7 +308,7 @@ fn a_change_without_history_is_refused() {
     let b = Bench::new();
     let e = b
         .store
-        .write(&owner_ctx(), "note", |tx| {
+        .write(&owner_ctx(), "note", &(), |tx| {
             tx.conn
                 .execute("INSERT INTO settings(key, value) VALUES('a', 'b')", [])?;
             Ok(())
@@ -288,13 +323,13 @@ fn a_change_without_history_is_refused() {
 fn history_says_who_did_it() {
     let b = Bench::new();
     let owner = owner_ctx();
-    b.store.write(&owner, "note", add_note).unwrap();
+    b.store.write(&owner, "note", &(), add_note).unwrap();
     let crew = Ctx {
         actor: Actor::Crew(7),
         session: Some("s1".into()),
         request_id: None,
     };
-    b.store.write(&crew, "note", add_note).unwrap();
+    b.store.write(&crew, "note", &(), add_note).unwrap();
     type Row = (String, Option<String>, Option<String>, i64);
     let rows: Vec<Row> = b
         .store
@@ -323,7 +358,7 @@ fn a_read_only_visitor_cannot_change_anything() {
         actor: Actor::ReadOnly,
         ..owner_ctx()
     };
-    let e = b.store.write(&ctx, "note", add_note).unwrap_err();
+    let e = b.store.write(&ctx, "note", &(), add_note).unwrap_err();
     assert!(matches!(e, CoreError::Forbidden(_)), "{e}");
     assert_eq!(count(&b, "brain"), 0);
 }
@@ -331,7 +366,7 @@ fn a_read_only_visitor_cannot_change_anything() {
 #[test]
 fn history_cannot_be_edited_or_removed() {
     let b = Bench::new();
-    b.store.write(&owner_ctx(), "note", add_note).unwrap();
+    b.store.write(&owner_ctx(), "note", &(), add_note).unwrap();
     for sql in [
         "UPDATE events SET kind = 'x' WHERE id = 1",
         "DELETE FROM events WHERE id = 1",
@@ -358,27 +393,27 @@ fn a_full_disk_changes_nothing() {
     set_page_limit(&b, None);
     let e = b
         .store
-        .write(&owner_ctx(), "note", add_big_note)
+        .write(&owner_ctx(), "note", &(), add_big_note)
         .unwrap_err();
     assert!(e.to_string().contains("The disk is full"), "{e}");
     assert_eq!(count(&b, "brain"), 0);
     assert_eq!(count(&b, "events"), 0);
     set_page_limit(&b, Some(1_000_000));
-    assert!(b.store.write(&owner_ctx(), "note", add_note).is_ok());
+    assert!(b.store.write(&owner_ctx(), "note", &(), add_note).is_ok());
 }
 
 #[test]
 fn a_crash_inside_a_change_leaves_the_store_working() {
     let b = Bench::new();
     let crashed = catch_unwind(AssertUnwindSafe(|| {
-        b.store.write::<i64>(&owner_ctx(), "note", |tx| {
+        b.store.write::<i64>(&owner_ctx(), "note", &(), |tx| {
             add_note(tx)?;
             panic!("a bug in a change")
         })
     }));
     assert!(crashed.is_err());
     assert_eq!(count(&b, "brain"), 0);
-    b.store.write(&owner_ctx(), "note", add_note).unwrap();
+    b.store.write(&owner_ctx(), "note", &(), add_note).unwrap();
     assert_eq!(count(&b, "brain"), 1);
 }
 
@@ -417,7 +452,7 @@ fn a_change_that_carries_on_after_a_disk_error_saves_nothing() {
         let b = Bench::new();
         set_page_limit(&b, None);
         let ctx = owner_ctx();
-        let result = b.store.write(&ctx, "note", |tx| {
+        let result = b.store.write(&ctx, "note", &(), |tx| {
             // The full disk ends the whole transaction, and the change goes on.
             assert!(add_big_note(tx).is_err());
             let _ = add_note(tx);
@@ -439,7 +474,7 @@ fn a_change_that_carries_on_after_a_disk_error_saves_nothing() {
         assert_eq!(count(&b, "events"), 0);
         assert_eq!(count(&b, "requests"), 0);
         set_page_limit(&b, Some(1_000_000));
-        b.store.write(&ctx, "note", add_note).unwrap();
+        b.store.write(&ctx, "note", &(), add_note).unwrap();
         assert_eq!(count(&b, "brain"), 1);
     }
 }
@@ -447,7 +482,7 @@ fn a_change_that_carries_on_after_a_disk_error_saves_nothing() {
 #[test]
 fn a_change_cannot_save_itself_early() {
     let b = Bench::new();
-    let result = b.store.write(&owner_ctx(), "note", |tx| {
+    let result = b.store.write(&owner_ctx(), "note", &(), |tx| {
         add_note(tx)?;
         let _ = tx.conn.execute_batch("COMMIT");
         Ok(())
@@ -484,7 +519,7 @@ fn a_newer_database_left_by_a_killed_program_is_refused_untouched() {
 fn a_read_right_after_a_write_sees_it() {
     let b = Bench::new();
     for expected in 1..=3 {
-        b.store.write(&owner_ctx(), "note", add_note).unwrap();
+        b.store.write(&owner_ctx(), "note", &(), add_note).unwrap();
         assert_eq!(count(&b, "brain"), expected);
     }
 }
@@ -492,7 +527,7 @@ fn a_read_right_after_a_write_sees_it() {
 #[test]
 fn reading_cannot_change_anything() {
     let b = Bench::new();
-    b.store.write(&owner_ctx(), "note", add_note).unwrap();
+    b.store.write(&owner_ctx(), "note", &(), add_note).unwrap();
     for sql in [
         "INSERT INTO settings(key, value) VALUES('a', 'b')",
         "UPDATE brain SET text = 'changed' WHERE id = 1",
@@ -549,7 +584,7 @@ fn one_read_sees_one_moment() {
 
 /// Makes one change with the given SQL, and history for it.
 fn run(b: &Bench, sql: &str) -> Result<(), CoreError> {
-    b.store.write(&owner_ctx(), "run", |tx| {
+    b.store.write(&owner_ctx(), "run", &(), |tx| {
         tx.conn.execute_batch(sql)?;
         tx.event("test.run", None, Value::Null, Value::Null)?;
         Ok(())
@@ -622,7 +657,7 @@ fn a_change_whose_history_was_rolled_back_is_refused() {
     let b = Bench::new();
     let e = b
         .store
-        .write(&owner_ctx(), "note", |tx| {
+        .write(&owner_ctx(), "note", &(), |tx| {
             tx.conn
                 .execute("INSERT INTO settings(key, value) VALUES('a', 'b')", [])?;
             tx.conn.execute_batch("SAVEPOINT mine")?;
@@ -639,7 +674,7 @@ fn a_change_whose_history_was_rolled_back_is_refused() {
 #[test]
 fn history_cannot_be_replaced_even_with_recursive_triggers_off() {
     let b = Bench::new();
-    b.store.write(&owner_ctx(), "note", add_note).unwrap();
+    b.store.write(&owner_ctx(), "note", &(), add_note).unwrap();
     b.store
         .with_writer(|c| Ok(c.pragma_update(None, "recursive_triggers", false)?))
         .unwrap();
@@ -651,7 +686,7 @@ fn history_cannot_be_replaced_even_with_recursive_triggers_off() {
     ] {
         let refusal = b
             .store
-            .write(&owner_ctx(), "meddle", |tx| {
+            .write(&owner_ctx(), "meddle", &(), |tx| {
                 let result = tx.conn.execute(
                     "INSERT OR REPLACE INTO events(id, at, actor, kind, before, after)
                      VALUES(?1, 0, 'owner', 'x', '', '')",

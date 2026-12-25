@@ -1,3 +1,5 @@
+-- Nothing has been released yet, so this file is still changed in place. A test database made by an older version
+-- won't work: start a new one. From the first release on, this file never changes: add a new numbered file instead.
 CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE teams(id INTEGER PRIMARY KEY, prefix TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
   next_number INTEGER NOT NULL DEFAULT 1, proof_rules TEXT NOT NULL, agents_check INTEGER NOT NULL DEFAULT 1,
@@ -66,5 +68,6 @@ CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT
 -- With no id given, NEW.id is undefined here (-1 in practice), which the CHECK keeps out of the table.
 CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FROM events WHERE id = NEW.id)
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
-CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, reply TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
+CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, actor TEXT NOT NULL, input_hash BLOB NOT NULL,
+  reply TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
 CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize = 'porter unicode61');

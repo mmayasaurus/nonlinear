@@ -13,6 +13,7 @@ use rusqlite::{
 use rusqlite_migration::{M, Migrations};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use sha2::{Digest, Sha256};
 
 use crate::error::{DISK_FULL, cant_write, name_folder, while_reading};
 use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms};
@@ -40,6 +41,14 @@ pub struct Store {
     home: Home,
     clock: Arc<dyn Clock>,
     limits: Limits,
+}
+
+/// What makes a request the one it was, so that a saved reply is only ever
+/// given back to it.
+struct Asked<'a> {
+    op: &'a str,
+    actor: String,
+    input_hash: Vec<u8>,
 }
 
 /// One change in progress.
@@ -127,7 +136,11 @@ impl Store {
     }
 
     /// Makes one change: all of it, or none of it. `op` names the kind of
-    /// request, so a repeated request id gets the first reply back.
+    /// request and `input` is everything the caller asked for. A request id
+    /// repeated by the same actor with the same `op` and `input` gets the first
+    /// reply back; with anything different it is refused.
+    ///
+    /// Never put a key or another secret in `input`.
     ///
     /// Don't call `read` or `write` from inside `f`: a second `write` would wait
     /// for itself for ever. Inside a change, look through `tx.conn`.
@@ -135,11 +148,16 @@ impl Store {
         &self,
         ctx: &Ctx,
         op: &str,
+        input: &impl Serialize,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        // Refuses anyone who may only look.
-        ctx.actor.author()?;
-        self.transact(ctx, op, f)
+        let asked = Asked {
+            op,
+            // Refuses anyone who may only look.
+            actor: ctx.actor.author()?,
+            input_hash: Sha256::digest(serde_json::to_vec(input)?).to_vec(),
+        };
+        self.transact(ctx, &asked, f)
             .map_err(|e| name_folder(e, &self.home.dir))
     }
 
@@ -166,13 +184,13 @@ impl Store {
     fn transact<T: Serialize + DeserializeOwned>(
         &self,
         ctx: &Ctx,
-        op: &str,
+        asked: &Asked,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
         let mut conn = lock(&self.writer);
         // Dropping either of these without committing, as a crash does, rolls back.
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(reply) = earlier_reply(&outer, ctx, op)? {
+        if let Some(reply) = earlier_reply(&outer, ctx, asked)? {
             return Ok(serde_json::from_str(&reply)?);
         }
         let now = self.clock.now();
@@ -180,7 +198,7 @@ impl Store {
         housekeeping(&Tx::new(&outer, &SYSTEM, now))?;
 
         let mut inner = outer.savepoint()?;
-        match change(&Tx::new(&inner, ctx, now), op, f) {
+        match change(&Tx::new(&inner, ctx, now), asked, f) {
             Ok(value) => {
                 inner.commit()?;
                 self.commit(outer)?;
@@ -210,20 +228,20 @@ fn housekeeping(_tx: &Tx) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn earlier_reply(conn: &Connection, ctx: &Ctx, op: &str) -> Result<Option<String>, CoreError> {
+fn earlier_reply(conn: &Connection, ctx: &Ctx, asked: &Asked) -> Result<Option<String>, CoreError> {
     let Some(id) = ctx.request_id else {
         return Ok(None);
     };
-    let found: Option<(String, String)> = conn
+    let found: Option<(bool, String)> = conn
         .query_row(
-            "SELECT op, reply FROM requests WHERE id = ?1",
-            [id.to_string()],
+            "SELECT op = ?2 AND actor = ?3 AND input_hash = ?4, reply FROM requests WHERE id = ?1",
+            params![id.to_string(), asked.op, asked.actor, asked.input_hash],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
     match found {
         None => Ok(None),
-        Some((first, reply)) if first == op => Ok(Some(reply)),
+        Some((true, reply)) => Ok(Some(reply)),
         Some(_) => Err(CoreError::Invalid(
             "That request id was already used for a different request.".into(),
         )),
@@ -233,7 +251,7 @@ fn earlier_reply(conn: &Connection, ctx: &Ctx, op: &str) -> Result<Option<String
 /// Runs the change, checks it left history, and remembers the reply.
 fn change<T: Serialize>(
     tx: &Tx,
-    op: &str,
+    asked: &Asked,
     f: impl FnOnce(&Tx) -> Result<T, CoreError>,
 ) -> Result<T, CoreError> {
     let before = tx.conn.total_changes();
@@ -261,8 +279,16 @@ fn change<T: Serialize>(
     }
     if let Some(id) = tx.ctx.request_id {
         tx.conn.execute(
-            "INSERT INTO requests(id, op, reply, at) VALUES(?1, ?2, ?3, ?4)",
-            params![id.to_string(), op, serde_json::to_string(&value)?, tx.now],
+            "INSERT INTO requests(id, op, actor, input_hash, reply, at)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                id.to_string(),
+                asked.op,
+                asked.actor,
+                asked.input_hash,
+                serde_json::to_string(&value)?,
+                tx.now
+            ],
         )?;
     }
     Ok(value)

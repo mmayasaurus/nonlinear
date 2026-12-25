@@ -2,13 +2,14 @@
 //! controls.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::fs;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use crate::{Actor, Clock, Ctx, Home, Ms, Store};
+use crate::{Actor, Clock, Ctx, Home, Ms, NewCrew, SignOn, Store};
 
 /// A clock that moves only when told to.
 pub struct TestClock(AtomicI64);
@@ -63,6 +64,36 @@ impl Bench {
         }
     }
 
+    /// A crew member, added and signed on in a folder of its own, with hooks.
+    pub fn agent(&self, name: &str, family: &str) -> Agent {
+        let new = NewCrew {
+            name: name.into(),
+            family: family.into(),
+            portrait: None,
+            strengths: String::new(),
+            account_label: None,
+            teams: Vec::new(),
+        };
+        let (id, key) = self.store.add_crew(&owner_ctx(), new).expect("crew added");
+        // Named by id: a crew member's name needn't work as a folder's.
+        let folder = self.dir.path().join(format!("crew-{id}"));
+        fs::create_dir_all(&folder).expect("a folder to work in");
+        let on = SignOn {
+            program: "test".into(),
+            folder,
+            worktree: None,
+            external_id: None,
+            hooked: true,
+            wrapped: false,
+            take_over: false,
+        };
+        let session = self
+            .store
+            .sign_on(&request(Actor::Crew(id), None), on)
+            .expect("signed on");
+        Agent { id, key, session }
+    }
+
     /// One jump with no ticks: the computer slept.
     pub fn sleep(&self, ms: Ms) {
         self.clock.advance(ms);
@@ -75,11 +106,29 @@ impl Default for Bench {
     }
 }
 
+/// A crew member on shift.
+pub struct Agent {
+    pub id: i64,
+    pub key: String,
+    pub session: String,
+}
+
+impl Agent {
+    /// This agent asking from its session, with a request id of its own.
+    pub fn ctx(&self) -> Ctx {
+        request(Actor::Crew(self.id), Some(self.session.clone()))
+    }
+}
+
 /// The owner, with a request id of its own.
 pub fn owner_ctx() -> Ctx {
+    request(Actor::Owner, None)
+}
+
+fn request(actor: Actor, session: Option<String>) -> Ctx {
     Ctx {
-        actor: Actor::Owner,
-        session: None,
+        actor,
+        session,
         request_id: Some(Uuid::new_v4()),
     }
 }
