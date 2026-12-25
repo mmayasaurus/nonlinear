@@ -28,9 +28,9 @@ base64 = "0.22"
 unicode-normalization = "0.1"
 uuid = "1.30"
 jiff = "1.1"
+tempfile = "3.27"
 
 # For tests.
-tempfile = "3.27"
 assert_cmd = "2.2"
 proptest = "1.12"
 

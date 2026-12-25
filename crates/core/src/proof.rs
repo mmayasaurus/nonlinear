@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::brief_parts::who;
 use crate::claims::{
     self, Ending, Held, NEEDS_PROOF, awake_until, free_or_mine, holder, may_work_in, not_finished,
     status_kind, wrong_team,
@@ -14,6 +15,7 @@ use crate::claims::{
 use crate::crew::name_key;
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
 use crate::teams::{finishes, hand_to_checkers, move_to};
+use crate::views::shown;
 use crate::{Actor, CoreError, Ctx, Ms, StandDownCode, Store, Tx};
 
 /// What an agent leaves for whoever has the issue next.
@@ -34,6 +36,19 @@ pub enum Outcome {
     NeedsProof { level: String },
     /// Its check failed, and it is back in To do.
     SentBack,
+}
+
+/// How many versions a refusal lists.
+const VERSIONS_LISTED: usize = 10;
+
+/// An attachment given as proof.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProofFile {
+    /// The attachment's number.
+    pub id: i64,
+    /// The version that was looked at. Without one it is the newest, if the
+    /// caller added that.
+    pub version: Option<u32>,
 }
 
 impl Store {
@@ -78,15 +93,17 @@ impl Store {
         id: &str,
         line: Option<u32>,
         text: &str,
-        attachment: Option<i64>,
+        attachment: Option<ProofFile>,
     ) -> Result<(), CoreError> {
         self.write(ctx, "prove", &(id, line, text, attachment), |tx| {
             let issue = find_issue(tx.conn, id)?;
             not_finished(tx.conn, &issue)?;
             in_the_team(tx, &issue)?;
             // Whoever did the work had its claim ended when it said so, and may
-            // still show that it works.
-            if !waits_on_own_work(tx, issue.id)? {
+            // still show that it works, unless somebody is checking it.
+            if waits_on_own_work(tx, issue.id)? {
+                not_under_check(tx, &issue)?;
+            } else {
                 free_or_mine(tx, issue.id)?;
             }
             let words = Some(text).filter(|text| !text.trim().is_empty());
@@ -95,14 +112,18 @@ impl Store {
                     "Proof needs some words or an attached file.".into(),
                 ));
             }
-            if let Some(attachment) = attachment {
-                usable(tx, &issue, attachment)?;
-            }
+            let file = attachment
+                .map(|wanted| usable(tx, &issue, wanted))
+                .transpose()?;
             let (before, after) = match line {
-                Some(line) => prove_line(tx, &issue, line, words, attachment)?,
+                Some(line) => prove_line(tx, &issue, line, words, file)?,
                 None => {
-                    let comment = add_comment(tx, issue.id, "proof", text, attachment)?;
-                    let after = json!({ "comment": comment, "attachment": attachment });
+                    let comment = add_comment(tx, issue.id, "proof", text, file)?;
+                    let after = json!({
+                        "comment": comment,
+                        "attachment": file.map(|(id, _)| id),
+                        "version": file.map(|(_, version)| version),
+                    });
                     (Value::Null, after)
                 }
             };
@@ -315,6 +336,27 @@ fn waits_on_own_work(tx: &Tx, issue: i64) -> Result<bool, CoreError> {
         return Ok(false);
     };
     Ok(status_kind(tx.conn, issue)? == NEEDS_PROOF && worked_on(tx.conn, issue, crew)?)
+}
+
+/// Refuses while somebody else is checking the issue, so that a checker never
+/// passes something it didn't see. Asked about whoever counts as having worked
+/// on it, which by then may be the checker too, as `check` allows for.
+fn not_under_check(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
+    let Some(claim) = holder(tx.conn, issue.id)?.filter(|claim| claim.check) else {
+        return Ok(());
+    };
+    if tx.ctx.actor == Actor::Crew(claim.crew) {
+        return Ok(());
+    }
+    Err(CoreError::StandDown {
+        code: StandDownCode::Claimed,
+        message: format!(
+            "\"{}\" is checking {}, so its proof can't change until that is over. Leave a \
+             comment instead.",
+            claim.name, issue.name
+        ),
+        detail: json!({ "crew": claim.name, "claim": claim.id, "since": claim.since }),
+    })
 }
 
 /// Passes if whoever asks may write a note on an issue. On one that waits for
@@ -683,12 +725,14 @@ fn add_handoff(tx: &Tx, issue: i64, claim: Option<i64>, h: &NewHandoff) -> Resul
     Ok(tx.conn.last_insert_rowid())
 }
 
-fn usable(tx: &Tx, issue: &Found, attachment: i64) -> Result<(), CoreError> {
+/// The attachment and the version of it that a proof rests on, if they are ones
+/// it may.
+fn usable(tx: &Tx, issue: &Found, wanted: ProofFile) -> Result<(i64, u32), CoreError> {
     let (on, trashed): (Option<i64>, bool) = tx
         .conn
         .query_row(
             "SELECT issue_id, trashed_at IS NOT NULL FROM attachments WHERE id = ?1",
-            [attachment],
+            [wanted.id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?
@@ -704,7 +748,50 @@ fn usable(tx: &Tx, issue: &Found, attachment: i64) -> Result<(), CoreError> {
             "That attachment is in the trash.".into(),
         ));
     }
-    Ok(())
+    Ok((wanted.id, version_of(tx, wanted)?))
+}
+
+/// The version that was asked for. Without one it is the newest, but only for
+/// whoever added that: anyone else may not have seen what it holds, so they
+/// have to say which one they mean.
+fn version_of(tx: &Tx, wanted: ProofFile) -> Result<u32, CoreError> {
+    let mut statement = tx.conn.prepare(
+        "SELECT version, author FROM attachment_versions
+         WHERE attachment_id = ?1 ORDER BY version DESC",
+    )?;
+    let versions: Vec<(u32, String)> = statement
+        .query_map([wanted.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let Some((newest, author)) = versions.first() else {
+        return Err(CoreError::Invalid(
+            "That attachment has no saved version.".into(),
+        ));
+    };
+    let why = match wanted.version {
+        Some(version) if versions.iter().any(|(there, _)| *there == version) => {
+            return Ok(version);
+        }
+        Some(version) => format!("File number {} has no version {version}.", wanted.id),
+        None if *author == tx.ctx.actor.author()? => return Ok(*newest),
+        None => format!(
+            "Somebody else added the newest version of file number {}, so say which version \
+             you mean.",
+            wanted.id
+        ),
+    };
+    let mut listed = Vec::new();
+    for (version, author) in versions.iter().take(VERSIONS_LISTED) {
+        let by = who(&shown(tx.conn, author.clone())?);
+        listed.push(format!("version {version} by {by}"));
+    }
+    let older = versions.len().saturating_sub(VERSIONS_LISTED);
+    if older > 0 {
+        listed.push(format!("{older} older ones"));
+    }
+    Err(CoreError::Invalid(format!(
+        "{why} It has: {}.",
+        listed.join(", ")
+    )))
 }
 
 /// Marks a line as met with this proof, and gives back what the history keeps:
@@ -714,7 +801,7 @@ fn prove_line(
     issue: &Found,
     line: u32,
     words: Option<&str>,
-    attachment: Option<i64>,
+    file: Option<(i64, u32)>,
 ) -> Result<(Value, Value), CoreError> {
     let mut statement = tx
         .conn
@@ -738,7 +825,8 @@ fn prove_line(
         )));
     };
     let before: Value = tx.conn.query_row(
-        "SELECT met_at, proof, attachment_id, author FROM done_means WHERE id = ?1",
+        "SELECT met_at, proof, attachment_id, author, attachment_version
+         FROM done_means WHERE id = ?1",
         [id],
         |r| {
             Ok(json!({
@@ -747,14 +835,28 @@ fn prove_line(
                 "proof": r.get::<_, Option<String>>(1)?,
                 "attachment": r.get::<_, Option<i64>>(2)?,
                 "by": r.get::<_, Option<String>>(3)?,
+                "version": r.get::<_, Option<u32>>(4)?,
             }))
         },
     )?;
     tx.conn.execute(
-        "UPDATE done_means SET met_at = ?1, proof = ?2, attachment_id = ?3, author = ?4
-         WHERE id = ?5",
-        params![tx.now, words, attachment, tx.ctx.actor.author()?, id],
+        "UPDATE done_means SET met_at = ?1, proof = ?2, attachment_id = ?3,
+             attachment_version = ?4, author = ?5
+         WHERE id = ?6",
+        params![
+            tx.now,
+            words,
+            file.map(|(id, _)| id),
+            file.map(|(_, version)| version),
+            tx.ctx.actor.author()?,
+            id
+        ],
     )?;
-    let after = json!({ "line": line, "proof": words, "attachment": attachment });
+    let after = json!({
+        "line": line,
+        "proof": words,
+        "attachment": file.map(|(id, _)| id),
+        "version": file.map(|(_, version)| version),
+    });
     Ok((before, after))
 }

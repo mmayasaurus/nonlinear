@@ -4,7 +4,7 @@
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, CoreError, Ctx, Handoff, IssueView, NewAsk, NewCrew, NewHandoff, NewIssue, Outcome,
-    QUIET, SignOn, StandDownCode,
+    ProofFile, QUIET, SignOn, StandDownCode,
 };
 use serde_json::Value;
 
@@ -120,6 +120,24 @@ fn notes(next: &str) -> NewHandoff {
         next: next.into(),
         branch: Some("a-branch".into()),
     }
+}
+
+/// A first version for each of these seeded attachments, added by an agent.
+fn seed_versions(b: &Bench, crew: i64, attachments: &[i64]) {
+    for id in attachments {
+        seed(
+            b,
+            &format!(
+                "INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
+                 VALUES({id}, 1, 'x', 1, 'crew:{crew}', 0)"
+            ),
+        );
+    }
+}
+
+/// The caller's own newest version of a file, as proof.
+fn file(id: i64) -> Option<ProofFile> {
+    Some(ProofFile { id, version: None })
 }
 
 // ---- The brief's fourteen ----
@@ -438,12 +456,8 @@ fn a_worker_may_still_prove_while_it_waits() {
     b.store
         .prove(&a.ctx(), &id, None, "A picture.", None)
         .unwrap();
-    // Also while somebody checks it.
     b.store.claim(&z.ctx(), &id, false).unwrap();
-    b.store
-        .prove(&a.ctx(), &id, None, "Another.", None)
-        .unwrap();
-    // But not say that it is stuck.
+    // While somebody checks it, not say that it is stuck.
     let (code, _) = stood_down(b.store.stuck(&a.ctx(), &id, Some("x")));
     assert_eq!(code, StandDownCode::Claimed);
     // And not for one who never worked on it.
@@ -572,15 +586,16 @@ fn proof_with_a_file_shows_where_it_is_read() {
         "INSERT INTO attachments(id, issue_id, name, trashed_at)
          VALUES(1, 1, 'shot.png', NULL), (2, 2, 'other.png', NULL), (3, 1, 'old.png', 1)",
     );
+    seed_versions(&b, a.id, &[1, 2, 3]);
     for unusable in [2, 3, 4] {
         assert!(
             b.store
-                .prove(&a.ctx(), &id, None, "x", Some(unusable))
+                .prove(&a.ctx(), &id, None, "x", file(unusable))
                 .is_err(),
             "{unusable}"
         );
     }
-    b.store.prove(&a.ctx(), &id, None, "", Some(1)).unwrap();
+    b.store.prove(&a.ctx(), &id, None, "", file(1)).unwrap();
     let comment = view(&b, &id).comments.pop().unwrap();
     assert_eq!(
         (comment.kind.as_str(), comment.body.as_str()),
@@ -591,7 +606,7 @@ fn proof_with_a_file_shows_where_it_is_read() {
     let with_lines = issue_of(&b, "feature", &["first"]);
     seed(&b, "UPDATE attachments SET issue_id = 3 WHERE id = 1");
     b.store
-        .prove(&a.ctx(), &with_lines, Some(1), "", Some(1))
+        .prove(&a.ctx(), &with_lines, Some(1), "", file(1))
         .unwrap();
     assert!(view(&b, &with_lines).done_means[0].met_at.is_some());
     assert_eq!(count(&b, "done_means WHERE attachment_id = 1"), 1);
@@ -1151,10 +1166,11 @@ fn comments_with_no_words_take_no_place_in_a_handoff() {
         &b,
         "INSERT INTO attachments(id, issue_id, name) VALUES(1, 1, 'shot.png')",
     );
+    seed_versions(&b, a.id, &[1]);
     b.store.claim(&a.ctx(), &id, false).unwrap();
     b.store.comment(&a.ctx(), &id, "The real note.").unwrap();
     for _ in 0..5 {
-        b.store.prove(&a.ctx(), &id, None, "", Some(1)).unwrap();
+        b.store.prove(&a.ctx(), &id, None, "", file(1)).unwrap();
     }
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     assert_eq!(view(&b, &id).handoffs[0].tried, "The real note.");
@@ -1437,8 +1453,9 @@ fn a_proven_line_says_who_proved_it_and_shows_its_file() {
         &b,
         "INSERT INTO attachments(id, issue_id, name) VALUES(1, 2, 'shot.png')",
     );
+    seed_versions(&b, a.id, &[1]);
     b.store.claim(&a.ctx(), &id, false).unwrap();
-    b.store.prove(&a.ctx(), &id, Some(1), "", Some(1)).unwrap();
+    b.store.prove(&a.ctx(), &id, Some(1), "", file(1)).unwrap();
     let line = view(&b, &id).done_means[0].clone();
     assert_eq!(line.by.as_deref(), Some("agent-a"));
     assert_eq!(line.proof, None);
@@ -1932,4 +1949,54 @@ fn a_note_written_while_checking_is_never_the_workers() {
     b.store.unclaim(&z.ctx(), &id, None).unwrap();
     five_from_the_owner(&b, &id);
     assert_eq!(said(&b, &id), ["5", "4", "3", "2", "1"]);
+}
+
+/// A checker must not pass something it never saw.
+#[test]
+fn the_worker_cant_change_the_proof_while_it_is_checked() {
+    let (b, _, a, z) = two();
+    let id = issue_of(&b, "feature", &["first"]);
+    work(&b, &id, &a);
+    // While it waits and nobody checks, the worker still may.
+    b.store.prove(&a.ctx(), &id, Some(1), "seen", None).unwrap();
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    let before = view(&b, &id);
+    for line in [Some(1), None] {
+        let (code, message) = stood_down(b.store.prove(&a.ctx(), &id, line, "other", None));
+        assert_eq!(code, StandDownCode::Claimed);
+        assert!(message.contains("\"agent-b\" is checking"), "{message}");
+        assert!(message.contains("comment"), "{message}");
+    }
+    assert_eq!(view(&b, &id), before);
+    // The owner and the checker still may.
+    b.store
+        .prove(&owner_ctx(), &id, None, "from the owner", None)
+        .unwrap();
+    b.store
+        .prove(&z.ctx(), &id, None, "from the checker", None)
+        .unwrap();
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    b.store
+        .prove(&a.ctx(), &id, Some(1), "again", None)
+        .unwrap();
+}
+
+/// `check` allows that whoever holds the check may count as having worked on the
+/// issue by then. It is still the checker, and may still show what it saw.
+#[test]
+fn the_checker_may_prove_even_if_it_counts_as_a_worker() {
+    let (b, id, a, z) = two();
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    seed(
+        &b,
+        &format!(
+            "INSERT INTO comments(issue_id, author, kind, body, at)
+             VALUES(1, 'crew:{}', 'resolution', 'Mine too.', 0)",
+            z.id
+        ),
+    );
+    b.store
+        .prove(&z.ctx(), &id, None, "What I saw.", None)
+        .unwrap();
 }

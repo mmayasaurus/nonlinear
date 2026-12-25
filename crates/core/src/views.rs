@@ -56,6 +56,8 @@ pub struct IssueView {
     /// The open issues that block this one.
     pub blocked_by: Vec<String>,
     pub done_means: Vec<DoneMeans>,
+    /// Oldest first, leaving out the trash.
+    pub attachments: Vec<FileView>,
     pub touches: Vec<String>,
     /// The level that applies: `checks`, `agent` or `owner`.
     pub proof_level: String,
@@ -153,6 +155,30 @@ pub struct CommentView {
 pub struct AttachmentView {
     pub id: i64,
     pub name: String,
+    /// The version that was meant.
+    pub version: u32,
+    /// The attachment's newest version by now.
+    pub newest: u32,
+}
+
+/// An attachment of an issue, with everything it has held.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileView {
+    pub id: i64,
+    pub name: String,
+    /// Newest first.
+    pub versions: Vec<VersionView>,
+}
+
+/// One version of an attachment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionView {
+    pub version: u32,
+    /// What `blob_path` takes.
+    pub sha: String,
+    pub size: u64,
+    pub author: String,
+    pub at: Ms,
 }
 
 /// Which open issues to list.
@@ -301,6 +327,7 @@ pub(crate) fn issue_view(
                 owners: Vec::new(),
                 blocked_by: Vec::new(),
                 done_means: Vec::new(),
+                attachments: Vec::new(),
                 touches: Vec::new(),
                 proof_level: String::new(),
                 comments: Vec::new(),
@@ -328,6 +355,7 @@ pub(crate) fn issue_view(
     view.links = links(conn, issue)?;
     view.done_means = done_means(conn, issue)?;
     view.comments = comments(conn, issue)?;
+    view.attachments = attachments(conn, issue)?;
     (view.asks, view.waiting) = of_issue(conn, issue)?;
     Ok(view)
 }
@@ -534,10 +562,46 @@ fn links(conn: &Connection, issue: i64) -> Result<Vec<Link>, CoreError> {
     Ok(links)
 }
 
+fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError> {
+    // The authors' names come along, matched as `shown` does it, so that a
+    // long history isn't a query for each version.
+    let mut statement = conn.prepare(
+        "SELECT a.id, a.name, v.version, v.sha, v.size, coalesce(c.name, v.author), v.at
+         FROM attachments a
+         JOIN attachment_versions v ON v.attachment_id = a.id
+         LEFT JOIN crew c ON substr(v.author, 1, 5) = 'crew:' AND c.id = substr(v.author, 6)
+         WHERE a.issue_id = ?1 AND a.trashed_at IS NULL
+         ORDER BY a.id, v.version DESC",
+    )?;
+    let mut rows = statement.query([issue])?;
+    let mut files: Vec<FileView> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id = row.get(0)?;
+        let version = VersionView {
+            version: row.get(2)?,
+            sha: row.get(3)?,
+            size: row.get::<_, i64>(4)?.unsigned_abs(),
+            author: row.get(5)?,
+            at: row.get(6)?,
+        };
+        match files.last_mut().filter(|file| file.id == id) {
+            Some(file) => file.versions.push(version),
+            None => files.push(FileView {
+                id,
+                name: row.get(1)?,
+                versions: vec![version],
+            }),
+        }
+    }
+    Ok(files)
+}
+
 fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT done_means.text, done_means.met_at, done_means.proof, done_means.author,
-             attachments.id, attachments.name
+             attachments.id, attachments.name, done_means.attachment_version,
+             (SELECT max(version) FROM attachment_versions
+                 WHERE attachment_id = attachments.id)
          FROM done_means
          LEFT JOIN attachments
            ON attachments.id = done_means.attachment_id AND attachments.trashed_at IS NULL
@@ -561,13 +625,16 @@ fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError
     Ok(lines)
 }
 
-/// The file in the two columns from `at`, its id and name, if there is one.
+/// The file in the four columns from `at`, its id, name, the version meant and
+/// its newest, if there is one.
 fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
     row.get::<_, Option<i64>>(at)?
         .map(|id| {
             Ok(AttachmentView {
                 id,
                 name: row.get(at + 1)?,
+                version: row.get(at + 2)?,
+                newest: row.get(at + 3)?,
             })
         })
         .transpose()
@@ -576,7 +643,9 @@ fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
 fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT comments.author, comments.kind, comments.body, comments.outside, comments.at,
-             attachments.id, attachments.name
+             attachments.id, attachments.name, comments.attachment_version,
+             (SELECT max(version) FROM attachment_versions
+                 WHERE attachment_id = attachments.id)
          FROM comments
          LEFT JOIN attachments
            ON attachments.id = comments.attachment_id AND attachments.trashed_at IS NULL

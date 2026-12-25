@@ -1153,17 +1153,9 @@ fn names_cannot_hide_invisible_characters() {
 fn characters_a_name_may_keep_do_not_make_it_different() {
     let b = Bench::new();
     let (id, _) = add(&b, "agent-a");
-    let kept = [
-        '\u{200c}',
-        '\u{200d}',
-        '\u{fe00}',
-        '\u{fe0f}',
-        '\u{e0100}',
-        '\u{e01ef}',
-        '\u{180b}',
-    ];
+    let kept = ['\u{200c}', '\u{200d}', '\u{fe00}', '\u{fe0f}', '\u{180b}'];
     for c in kept {
-        for name in [format!("owner{c}"), format!("Sys{c}tem")] {
+        for name in [format!("{c}owner"), format!("{c}System")] {
             let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
             assert!(
                 matches!(&added, CoreError::Invalid(m) if m.contains("reserved")),
@@ -1172,7 +1164,7 @@ fn characters_a_name_may_keep_do_not_make_it_different() {
             let renamed = b.store.rename_crew(&owner_ctx(), id, &name).unwrap_err();
             assert!(matches!(renamed, CoreError::Invalid(_)), "{name:?}");
         }
-        let name = format!("agent{c}-a");
+        let name = format!("{c}agent-a");
         let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
         assert!(
             matches!(&added, CoreError::Invalid(m)
@@ -1181,6 +1173,17 @@ fn characters_a_name_may_keep_do_not_make_it_different() {
         );
     }
     assert_eq!(count(&b, "crew"), 1);
+
+    // A selector of the second set may only follow a Han character.
+    add(&b, "\u{8fbb}");
+    for c in ['\u{e0100}', '\u{e01ef}'] {
+        let name = format!("\u{8fbb}{c}");
+        let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
+        assert!(
+            matches!(&added, CoreError::Invalid(m) if m.contains("already used")),
+            "{name:?}: {added:?}"
+        );
+    }
 
     // A joined emoji is added, kept as typed, and found again without its joiner.
     let joined = "agent \u{1f469}\u{200d}\u{1f4bb}";
@@ -1238,12 +1241,19 @@ fn every_invisible_character_is_known() {
     for (first, last) in IGNORABLE {
         for code in first..=last {
             let c = char::from_u32(code).unwrap();
-            let why = if may_be_kept(code) {
+            let why = if (0xE0020..=0xE007F).contains(&code) {
+                // Outside a flag, a tag could be part of hidden words.
+                "tag characters"
+            } else if (0xE0100..=0xE01EF).contains(&code) {
+                // After a letter it picks no form, so it could spell words.
+                "hidden words"
+            } else if may_be_kept(code) {
                 "reserved"
             } else {
                 "invisible"
             };
-            let name = format!("owner{c}");
+            // In front: after a plain letter even the kept ones are refused.
+            let name = format!("{c}owner");
             let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
             assert!(
                 matches!(&added, CoreError::Invalid(m) if m.contains(why)),
@@ -1265,14 +1275,20 @@ fn invisible_characters_beside_spaces_change_nothing() {
     let b = Bench::new();
     let (id, _) = add(&b, "agent-a");
     add(&b, "agent b");
+    add(&b, "\u{e9} b");
     for (name, why) in [
-        ("owner \u{200d}", "reserved"),
+        // A space is a plain character, so a joiner can't follow one.
+        ("owner \u{200d}", "hidden words"),
         ("\u{200d} owner", "reserved"),
-        ("system \u{fe0f}", "reserved"),
-        (" \u{200c} System \u{200c} ", "reserved"),
-        ("agent-a \u{200c}", "already used"),
+        ("system \u{fe0f}", "hidden words"),
+        ("\u{fe0f} system", "reserved"),
+        (" \u{200c} System \u{200c} ", "hidden words"),
+        (" \u{200c} System ", "reserved"),
+        ("agent-a \u{200c}", "hidden words"),
+        ("\u{200c} agent-a", "already used"),
         ("\u{fe0f} agent-a", "already used"),
-        ("agent \u{200d} b", "already used"),
+        ("agent \u{200d} b", "hidden words"),
+        ("\u{e9}\u{200d} b", "already used"),
         ("agent   b", "already used"),
         ("owner \u{200b}", "invisible"),
         ("\u{200d} \u{200d}", "can't be empty"),
@@ -1287,7 +1303,7 @@ fn invisible_characters_beside_spaces_change_nothing() {
     }
     let renamed = b.store.rename_crew(&owner_ctx(), id, "owner \u{200d}");
     assert!(matches!(renamed, Err(CoreError::Invalid(_))));
-    assert_eq!(count(&b, "crew"), 2);
+    assert_eq!(count(&b, "crew"), 3);
 
     // A flag made of tag characters is a name, kept as typed.
     let flag = "agent \u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}";

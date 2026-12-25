@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::claims;
-use crate::crew::name_key;
+use crate::crew::{is_hidden, name_key};
 use crate::duplicates::refuse_copy;
 use crate::proof;
 use crate::search;
@@ -277,15 +277,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue, anyway: bool) -> Result<String, CoreErr
     if title.chars().count() > TITLE_LIMIT {
         return refuse("A title can be 500 characters at most.");
     }
-    if title.chars().any(breaks_line) {
-        return refuse("A title has to be a single line.");
-    }
-    if title.chars().any(char::is_control) {
-        return refuse("A title can't contain tabs or other hidden control characters.");
-    }
-    if title.chars().any(turns_text) {
-        return refuse("A title can't contain hidden characters that change which way text reads.");
-    }
+    one_line(title, "A title")?;
     if new.priority > 4 {
         return refuse("A priority is 0 to 4: 1 is urgent, 4 is low and 0 is none.");
     }
@@ -406,19 +398,22 @@ pub(crate) fn add_comment(
     issue: i64,
     kind: &str,
     body: &str,
-    attachment: Option<i64>,
+    // The attachment's number and the version of it.
+    file: Option<(i64, u32)>,
 ) -> Result<i64, CoreError> {
     // `outside`, which stays unset, is about who wrote this text, not what it is on.
     tx.conn.execute(
-        "INSERT INTO comments(issue_id, author, kind, body, at, attachment_id)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO comments(issue_id, author, kind, body, at, attachment_id,
+             attachment_version)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             issue,
             tx.ctx.actor.author()?,
             kind,
             body,
             tx.now,
-            attachment
+            file.map(|(id, _)| id),
+            file.map(|(_, version)| version)
         ],
     )?;
     let comment = tx.conn.last_insert_rowid();
@@ -461,9 +456,128 @@ fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
     Ok(Label { group, name })
 }
 
-/// Whether a character changes which way the text around it reads.
-pub(crate) fn turns_text(c: char) -> bool {
-    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+/// Why a character can't be taken for what it looks like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hidden {
+    /// A control character, tabs and line breaks among them.
+    Control,
+    /// One that changes which way the text around it reads.
+    Turns,
+    /// An invisible tag character outside a flag. Tags mirror the letters,
+    /// digits and signs of plain English, so they can spell words that only a
+    /// program reads.
+    Tag,
+    /// A variation selector or a joiner where no emoji or name needs one. In a
+    /// row they can spell words too.
+    Unseen,
+}
+
+/// The flags that are written with tags: England, Scotland and Wales.
+const TAGGED_FLAGS: [&str; 3] = ["gbeng", "gbsct", "gbwls"];
+
+/// Each character of a text, and why it is hidden if it is. The one place that
+/// decides this, both for what is refused and for what a brief shows as
+/// unreadable.
+pub(crate) fn hidden_in(text: &str) -> Vec<(char, Option<Hidden>)> {
+    let mut marked: Vec<(char, Option<Hidden>)> = text
+        .chars()
+        .map(|c| {
+            let why = match c {
+                '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => Some(Hidden::Turns),
+                '\u{e0000}'..='\u{e007f}' => Some(Hidden::Tag),
+                _ => c.is_control().then_some(Hidden::Control),
+            };
+            (c, why)
+        })
+        .collect();
+    let han = |c| {
+        matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
+            | '\u{20000}'..='\u{3ffff}')
+    };
+    let selector = |c| {
+        matches!(c, '\u{180b}'..='\u{180d}' | '\u{180f}' | '\u{fe00}'..='\u{fe0f}'
+            | '\u{e0100}'..='\u{e01ef}')
+    };
+    let joiner = |c| matches!(c, '\u{200c}' | '\u{200d}');
+    for at in 1..=marked.len() {
+        let (c, before) = (marked[at - 1].0, at.checked_sub(2).map(|i| marked[i].0));
+        // A selector of the second set picks a form of a Chinese or Japanese
+        // character, and means nothing anywhere else.
+        let astray = matches!(c, '\u{e0100}'..='\u{e01ef}') && !before.is_some_and(han);
+        let after_another =
+            selector(c) && before.is_some_and(selector) || joiner(c) && before.is_some_and(joiner);
+        // After a plain character none of them means anything, so one after
+        // each letter could spell words too. Only a keycap begins that way.
+        let after_plain = (selector(c) || joiner(c))
+            && before.is_some_and(|before| {
+                before.is_ascii() && !(c == '\u{fe0f}' && matches!(before, '0'..='9' | '#' | '*'))
+            });
+        // Persian joins its endings to words such as "PDF", so a joiner right
+        // before a letter of that kind is meant.
+        let joins = joiner(c)
+            && marked.get(at).is_some_and(|&(next, _)| {
+                next.is_alphabetic() && !next.is_ascii() && !is_hidden(next)
+            });
+        if astray || after_another || (after_plain && !joins) {
+            marked[at - 1].1 = Some(Hidden::Unseen);
+        }
+    }
+    for start in 0..marked.len() {
+        if marked[start].0 != '\u{1f3f4}' {
+            continue;
+        }
+        // A flag is the black flag, its code in tags, and the tag that ends it.
+        // Any other code could be a word.
+        for code in TAGGED_FLAGS {
+            // Each letter's tag is 0xE0000 further on.
+            let spelled = code
+                .chars()
+                .filter_map(|c| char::from_u32(0xe0000 + u32::from(c)))
+                .chain(['\u{e007f}']);
+            let end = start + 1 + code.len() + 1;
+            let tags = marked.get(start + 1..end);
+            if tags.is_some_and(|tags| tags.iter().map(|(c, _)| *c).eq(spelled)) {
+                for (_, why) in &mut marked[start + 1..end] {
+                    *why = None;
+                }
+            }
+        }
+    }
+    marked
+}
+
+/// Refuses the characters that can carry words nobody sees. `what` starts the
+/// sentence, such as "A title".
+pub(crate) fn no_hidden_words(text: &str, what: &'static str) -> Result<(), CoreError> {
+    let hidden = hidden_in(text);
+    let has = |wanted| hidden.iter().any(|(_, why)| *why == Some(wanted));
+    let why = if has(Hidden::Tag) {
+        "can't contain invisible tag characters, which can carry hidden words. They belong \
+         only in a flag"
+    } else if has(Hidden::Unseen) {
+        "can't contain invisible characters that can carry hidden words, such as a joiner \
+         or variation selector after a plain letter, or right after another one"
+    } else {
+        return Ok(());
+    };
+    Err(CoreError::Invalid(format!("{what} {why}.")))
+}
+
+/// Checks a single line of text that is shown to people and agents, such as a
+/// title. `what` starts each sentence.
+pub(crate) fn one_line(text: &str, what: &'static str) -> Result<(), CoreError> {
+    let hidden = hidden_in(text);
+    let has = |wanted| hidden.iter().any(|(_, why)| *why == Some(wanted));
+    let why = if text.chars().any(breaks_line) {
+        "has to be a single line"
+    } else if has(Hidden::Control) {
+        "can't contain tabs or other hidden control characters"
+    } else if has(Hidden::Turns) {
+        "can't contain hidden characters that change which way text reads"
+    } else {
+        return no_hidden_words(text, what);
+    };
+    Err(CoreError::Invalid(format!("{what} {why}.")))
 }
 
 /// How the team spells this area: as the oldest of its issues that is in it

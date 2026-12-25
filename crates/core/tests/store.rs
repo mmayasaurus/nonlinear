@@ -1,11 +1,13 @@
 //! The store against a real database file.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::fs;
+use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
 use nonlinear_core::{
@@ -85,6 +87,39 @@ fn a_second_program_cannot_open_the_same_folder() {
     );
     drop(first);
     Home::open(dir.path()).unwrap();
+}
+
+/// A program that was just started can hold a copy of the lock for a moment
+/// after its store was closed, so a lock that is let go soon is waited for.
+#[test]
+fn a_folder_that_is_let_go_in_a_moment_is_opened() {
+    let dir = TempDir::new().unwrap();
+    drop(Home::open(dir.path()).unwrap());
+    let lock = File::open(dir.path().join("nonlinear.lock")).unwrap();
+    lock.try_lock().unwrap();
+    thread::scope(|threads| {
+        threads.spawn(|| {
+            thread::sleep(Duration::from_millis(200));
+            drop(lock);
+        });
+        Home::open(dir.path()).unwrap();
+    });
+}
+
+/// One that stays open is still refused, after a second of trying.
+#[test]
+fn a_folder_that_stays_open_is_waited_for_and_then_refused() {
+    let dir = TempDir::new().unwrap();
+    let _first = Home::open(dir.path()).unwrap();
+    let since = Instant::now();
+    let e = Home::open(dir.path()).unwrap_err();
+    let waited = since.elapsed();
+    assert!(
+        matches!(&e, CoreError::Invalid(m) if m.contains("already open")),
+        "{e}"
+    );
+    assert!(waited >= Duration::from_secs(1), "{waited:?}");
+    assert!(waited < Duration::from_secs(10), "{waited:?}");
 }
 
 #[test]
@@ -615,23 +650,44 @@ fn assert_against_the_rules(result: Result<(), CoreError>) {
 fn done_means_proof_must_be_a_real_attachment() {
     let b = Bench::empty();
     add_team_issues_and_crew(&b);
-    let line = |attachment: i64| {
+    let row = |attachment: &str, version: &str| {
         run(
             &b,
             &format!(
-                "INSERT INTO done_means(issue_id, position, text, attachment_id)
-                   VALUES(1, 0, 'it works', {attachment})"
+                "INSERT INTO done_means(issue_id, position, text, attachment_id,
+                       attachment_version)
+                   VALUES(1, 0, 'it works', {attachment}, {version})"
             ),
         )
     };
+    let comment = |attachment: &str, version: &str| {
+        run(
+            &b,
+            &format!(
+                "INSERT INTO comments(issue_id, author, kind, body, at, attachment_id,
+                       attachment_version)
+                   VALUES(1, 'owner', 'proof', '', 0, {attachment}, {version})"
+            ),
+        )
+    };
+    let line = |attachment: i64| row(&attachment.to_string(), "1");
     assert_against_the_rules(line(1));
     assert_eq!(count(&b, "done_means"), 0);
     run(
         &b,
-        "INSERT INTO attachments(id, issue_id, name) VALUES(1, 1, 'proof.png')",
+        "INSERT INTO attachments(id, issue_id, name) VALUES(1, 1, 'proof.png');
+         INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
+           VALUES(1, 1, 'x', 1, 'owner', 0)",
     )
     .unwrap();
+    // A version the file doesn't have, and a file without a version or the
+    // other way round.
+    for (attachment, version) in [("1", "2"), ("1", "NULL"), ("NULL", "1")] {
+        assert_against_the_rules(row(attachment, version));
+        assert_against_the_rules(comment(attachment, version));
+    }
     line(1).unwrap();
+    comment("1", "1").unwrap();
     assert_eq!(count(&b, "done_means"), 1);
 }
 

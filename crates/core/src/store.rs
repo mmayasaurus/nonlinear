@@ -1,7 +1,8 @@
 //! Opening and upgrading the database, and the one way to write to it.
 
 use std::fs::{self, File};
-use std::io::{self, ErrorKind};
+use std::io;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -15,8 +16,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
-use crate::error::{DISK_FULL, cant_write, name_folder, while_reading};
-use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms, claims};
+use crate::error::{disk_words, name_folder, while_reading};
+use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms, claims, files};
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 
@@ -98,7 +99,8 @@ impl Store {
             let reader = open_reader(&home)?;
             Ok((writer, reader))
         };
-        let (writer, reader) = open().map_err(|e| name_folder(e, &home.dir))?;
+        let (writer, reader) =
+            files::opened_after_clearing(&home.dir, open).map_err(|e| name_folder(e, &home.dir))?;
         Ok(Store {
             reader: Mutex::new(reader),
             writer: Mutex::new(writer),
@@ -107,6 +109,11 @@ impl Store {
             clock,
             limits,
         })
+    }
+
+    /// The data folder.
+    pub(crate) fn dir(&self) -> &Path {
+        &self.home.dir
     }
 
     pub fn limits(&self) -> Limits {
@@ -392,10 +399,7 @@ fn open_reader(home: &Home) -> Result<Connection, CoreError> {
 /// Keeps a copy of the database as it was before an upgrade. An earlier copy is
 /// never written over.
 fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), CoreError> {
-    let failed = |error: io::Error| match error.kind() {
-        ErrorKind::StorageFull => CoreError::Internal(DISK_FULL.into()),
-        _ => CoreError::Internal(cant_write(&home.dir)),
-    };
+    let failed = |error: io::Error| CoreError::Internal(disk_words(&home.dir, &error));
     let mut copy = home.dir.join(format!("before-upgrade-{version}.db"));
     let mut number = 1;
     while copy.try_exists().map_err(failed)? {

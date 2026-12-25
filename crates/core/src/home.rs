@@ -3,12 +3,18 @@
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
-use std::io::{self, ErrorKind};
+use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{self, Component, Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::CoreError;
-use crate::error::{DISK_FULL, cant_write};
+use crate::error::disk_words;
+
+/// How long a held lock is waited for, and how often it is tried meanwhile.
+const LOCK_WAIT: Duration = Duration::from_secs(1);
+const LOCK_PAUSE: Duration = Duration::from_millis(20);
 
 /// The data folder, held by one program at a time.
 #[derive(Debug)]
@@ -32,10 +38,7 @@ impl Home {
     }
 
     fn open_outside(dir: &Path, real: &Path) -> Result<Home, CoreError> {
-        let failed = |error: io::Error| match error.kind() {
-            ErrorKind::StorageFull => CoreError::Invalid(DISK_FULL.into()),
-            _ => CoreError::Invalid(cant_write(dir)),
-        };
+        let failed = |error: io::Error| CoreError::Invalid(disk_words(dir, &error));
         // Decide before anything is created or changed.
         let resolved = resolve(dir).map_err(failed)?;
         if is_inside(&resolved, &resolve(real).map_err(failed)?) {
@@ -64,7 +67,7 @@ impl Home {
             .create(true)
             .open(resolved.join("nonlinear.lock"))
             .map_err(failed)?;
-        match lock.try_lock() {
+        match lock_soon(&lock) {
             Ok(()) => Ok(Home {
                 dir: resolved,
                 _lock: lock,
@@ -74,6 +77,21 @@ impl Home {
                 dir.display()
             ))),
             Err(TryLockError::Error(error)) => Err(failed(error)),
+        }
+    }
+}
+
+/// Takes the lock, trying again for a short while if it is held. A program that
+/// is being started holds a copy of every open file until it is under way, so a
+/// lock that was just let go can still look held.
+fn lock_soon(lock: &File) -> Result<(), TryLockError> {
+    let since = Instant::now();
+    loop {
+        match lock.try_lock() {
+            Err(TryLockError::WouldBlock) if since.elapsed() < LOCK_WAIT => {
+                thread::sleep(LOCK_PAUSE);
+            }
+            done => return done,
         }
     }
 }

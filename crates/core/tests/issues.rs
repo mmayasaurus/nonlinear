@@ -957,6 +957,7 @@ fn lookups_made_for_each_issue_use_an_index() {
         ("FROM claims JOIN crew", "one_live_claim"),
         ("FROM asks a", "asks_by_issue"),
         ("WITH ties", "issues_by_parent"),
+        ("FROM attachments a", "attachments_by_issue"),
     ] {
         let asked: Vec<&String> = statements.iter().filter(|sql| sql.contains(from)).collect();
         // Once for the view, and once for the one issue in the list.
@@ -1554,7 +1555,7 @@ fn branch_names_only_take_accents_off_plain_latin_letters() {
     assert_eq!(branch("1\u{fe0f}\u{20e3} fix"), "tst-4-1-fix");
     assert_eq!(branch("می\u{200c}روم"), "tst-5-میروم");
     assert_eq!(
-        branch("co\u{ad}op\u{200b}er \u{200d} ate"),
+        branch("\u{200d} co\u{ad}op\u{200b}er ate"),
         "tst-6-cooper-ate"
     );
 }
