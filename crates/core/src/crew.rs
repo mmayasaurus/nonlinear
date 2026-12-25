@@ -360,6 +360,7 @@ pub(crate) fn is_hidden(c: char) -> bool {
 
 /// The invisible characters that real words and emoji need, so that a name may
 /// hold them: the joiners, the variation selectors and the tags of flag emoji.
+/// `no_hidden_words` sees to it that tags are only ever in a flag.
 fn may_be_kept(c: char) -> bool {
     matches!(
         c,

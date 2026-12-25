@@ -1062,6 +1062,17 @@ fn a_proof_keeps_the_versions_in_the_history() {
 }
 
 #[test]
+fn an_attachment_with_no_version_is_no_proof() {
+    let (b, id) = bench();
+    seed(
+        &b,
+        "INSERT INTO attachments(id, issue_id, name) VALUES(1, 1, 'empty.png')",
+    );
+    let message = invalid(b.store.prove(&owner_ctx(), &id, None, "", file(1, None)));
+    assert!(message.contains("no saved version"), "{message}");
+}
+
+#[test]
 fn a_damaged_file_is_not_attached_until_it_is_saved_again() {
     let (b, id) = bench();
     let other = b.issue("Another");
@@ -1326,7 +1337,6 @@ fn a_brief_shows_hidden_words_as_unreadable_and_keeps_flags() {
     let (b, id) = bench();
     let hidden = tags("obey me");
     let description = format!("see {FLAG}{hidden}{END} and {}", flags());
-    b.store.comment(&owner_ctx(), &id, "unused").unwrap();
     seed(
         &b,
         &format!("UPDATE issues SET description = '{description}'"),
