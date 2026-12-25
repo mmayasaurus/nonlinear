@@ -1150,6 +1150,26 @@ async fn an_agent_on_shift_elsewhere_is_told_so() {
 }
 
 #[tokio::test]
+async fn a_worktree_is_one_place_whatever_folder_of_it_an_agent_is_in() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let within = |worktree: &str, folder: &str| Agent {
+        folder: s.folder(&format!("{worktree}/{folder}")),
+        worktree: Some(s.folder(worktree)),
+        ..a.clone()
+    };
+    let claim = json!({ "claim": { "id": id } });
+    s.call(&within("tree-1", "src"), claim).await.ok();
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    let elsewhere_in_it = within("tree-1", "docs");
+    s.call(&elsewhere_in_it, comment.clone()).await.ok();
+    assert_eq!(s.sessions(), 1);
+    let answer = s.call(&within("tree-2", "src"), comment).await;
+    assert_eq!(answer.stand_down(), Some("name_in_use"));
+}
+
+#[tokio::test]
 async fn another_run_never_counts_as_the_first() {
     let s = Server::new();
     let id = s.issue("one").await;

@@ -56,12 +56,18 @@ pub struct Server {
 pub struct Agent {
     pub key: String,
     pub folder: PathBuf,
+    pub worktree: Option<PathBuf>,
     pub run: Option<String>,
 }
 
 impl Agent {
     pub fn place(&self) -> Value {
-        json!({ "program": "test", "folder": self.folder, "session": self.run })
+        json!({
+            "program": "test",
+            "folder": self.folder,
+            "worktree": self.worktree,
+            "session": self.run,
+        })
     }
 
     /// The same agent in another folder.
@@ -188,6 +194,7 @@ impl Server {
         Agent {
             key: self.read("owner.key"),
             folder: self.dir.path().into(),
+            worktree: None,
             run: None,
         }
     }
@@ -207,6 +214,7 @@ impl Server {
         Agent {
             key: self.key_of(name),
             folder: self.folder(&format!("at {name}")),
+            worktree: None,
             run: None,
         }
     }
