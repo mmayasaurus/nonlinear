@@ -1527,10 +1527,10 @@ fn the_names_keys_are_kept_under_are_those_of_the_crew_today() {
     let (a, _) = add(&b, "Agent A");
     let (gone, _) = add(&b, "agent-b");
     let (c, _) = add(&b, "agent-c");
-    b.store.rename_crew(&owner_ctx(), c, "Zoë").unwrap();
+    b.store.rename_crew(&owner_ctx(), c, "agent-é").unwrap();
     trash(&b, gone);
     let names = b.store.crew_keys_by_name().unwrap();
-    let expected = [(a, name_key("Agent A")), (c, name_key("Zoë"))];
+    let expected = [(a, name_key("Agent A")), (c, name_key("agent-é"))];
     assert_eq!(names, expected);
 }
 

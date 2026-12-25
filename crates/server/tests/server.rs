@@ -677,6 +677,33 @@ async fn no_key_or_message_text_in_the_logs() {
     odd.run = Some("madeuprun".into());
     s.call(&odd, json!("madeupcall")).await;
     s.call(&odd, json!({ "madeupcall": "madeuptext" })).await;
+    // Folders that aren't there, aren't folders, or can't be.
+    let file = s.dir.path().join("madeupfile");
+    fs::write(&file, "x").unwrap();
+    let long = format!("/{}", "madeup".repeat(1000));
+    for folder in [
+        "/madeupfolder/inside".as_ref(),
+        "madeupfolder".as_ref(),
+        "/madeupfolder/../other".as_ref(),
+        "/madeup\0folder".as_ref(),
+        long.as_ref(),
+        file.join("inside").as_path(),
+        file.as_path(),
+    ] {
+        for place in [
+            a.at(folder),
+            Agent {
+                worktree: Some(folder.into()),
+                ..a.clone()
+            },
+        ] {
+            let comment = json!({ "comment": { "id": "TST-1", "body": "madeuptext" } });
+            let status = s.call(&place, comment).await.status;
+            // The log quotes what a 500 says.
+            assert!(status < 500, "{status} for {folder:?}");
+            sent += 1;
+        }
+    }
     s.post(&a.key, b"madeupjunk".to_vec()).await.refused(400);
     s.post("madeupkey", b"{}".to_vec()).await.refused(401);
     let nowhere = request(Method::GET, "/madeuppath?madeupquery", Some(&a.key));
@@ -906,13 +933,13 @@ async fn nobody_ever_reads_half_a_key_file() {
 #[tokio::test]
 async fn the_key_file_keeps_in_step_with_the_crew() {
     let s = Server::new();
-    let new = json!({ "owner": { "add_crew": { "name": "Zoë", "family": "one" } } });
+    let new = json!({ "owner": { "add_crew": { "name": "agent-é", "family": "one" } } });
     let (request, owner) = (Uuid::new_v4(), s.owner());
     let added = s.repeat(&owner, request, new.clone()).await;
     // The answer has the number and nothing of the key.
     assert_eq!(added.clone().ok(), 1);
     assert_eq!(added.body, json!({ "ok": 1, "notice": null }));
-    let first = s.key_of("Zoë");
+    let first = s.key_of("agent-é");
     let agent = |key: &str| Agent {
         key: key.into(),
         ..s.owner()
@@ -921,7 +948,7 @@ async fn the_key_file_keeps_in_step_with_the_crew() {
 
     // Repeating it replaces the key, and the file has the one that works.
     s.repeat(&owner, request, new).await.ok();
-    let second = s.key_of("ZOË");
+    let second = s.key_of("AGENT-É");
     assert_ne!(first, second);
     s.call(&agent(&first), json!("whoami")).await.refused(401);
     s.call(&agent(&second), json!("whoami")).await.ok();
@@ -1174,6 +1201,10 @@ async fn a_worktree_is_one_place_whatever_folder_of_it_an_agent_is_in() {
     s.call(&within("tree-1", "src"), claim).await.ok();
     let comment = json!({ "comment": { "id": id, "body": "Hello." } });
     let elsewhere_in_it = within("tree-1", "docs");
+    let me = s.call(&elsewhere_in_it, json!("whoami")).await.ok();
+    assert_ne!(me["session"], Value::Null);
+    let heard = json!({ "heard": { "sign": "hook" } });
+    s.call(&elsewhere_in_it, heard).await.ok();
     s.call(&elsewhere_in_it, comment.clone()).await.ok();
     assert_eq!(s.sessions(), 1);
     let answer = s.call(&within("tree-2", "src"), comment).await;
@@ -1469,7 +1500,9 @@ async fn an_agent_can_look_when_nothing_can_be_saved() {
     let view = json!({ "view": { "id": id } });
     s.call(&a.run("run-1"), view).await.ok();
     let comment = json!({ "comment": { "id": id, "body": "Hello." } });
-    s.call(&a, comment).await.refused(500);
+    for who in [&a, &a.run("run-1")] {
+        s.call(who, comment.clone()).await.refused(500);
+    }
 }
 
 #[tokio::test]
