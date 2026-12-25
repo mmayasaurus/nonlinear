@@ -67,7 +67,7 @@ fn one<T: rusqlite::types::FromSql>(b: &Bench, sql: &str) -> T {
         .unwrap()
 }
 
-fn count(b: &Bench, sql: &str) -> i64 {
+fn count(b: &Bench, sql: &'static str) -> i64 {
     one(b, &format!("SELECT count(*) FROM {sql}"))
 }
 
