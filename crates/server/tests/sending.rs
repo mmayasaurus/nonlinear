@@ -842,12 +842,14 @@ fn it_stops_at_the_first_call_after_its_folder_was_moved() {
     fs::rename(&data, &moved).unwrap();
     fs::create_dir(&data).unwrap();
     fs::File::create(data.join("nonlinear.lock")).unwrap();
+    fs::create_dir(data.join("files")).unwrap();
     slow.write_all(b"ile").unwrap();
     let refused = answer(slow);
     assert_eq!(refused.status, 503, "{}", refused.message());
     let error = s.ended().unwrap_err();
     assert!(error.to_string().contains("was moved or replaced"));
-    assert_eq!(fs::read_dir(&data).unwrap().count(), 1);
+    let inside = |folder: &str| fs::read_dir(data.join(folder)).unwrap().count();
+    assert_eq!((inside(""), inside("files")), (2, 0));
     fs::rename(&data, elsewhere.path().join("other")).unwrap();
     fs::rename(&moved, &data).unwrap();
     assert_eq!(s.kept().0, [] as [PathBuf; 0]);

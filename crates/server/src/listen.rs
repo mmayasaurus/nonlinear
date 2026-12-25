@@ -326,3 +326,7 @@ impl AsyncWrite for Watched {
         Pin::new(&mut self.stream).poll_shutdown(context)
     }
 }
+
+#[cfg(test)]
+#[path = "listen_tests.rs"]
+mod listen_tests;

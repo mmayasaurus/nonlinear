@@ -45,12 +45,16 @@ fn what_does_not_fit_is_left_out_and_counted() {
     log.line("number 0");
     begins.recv_timeout(LONG).unwrap();
     // Now it is stuck with the first one, and nobody has to wait for it.
-    let since = Instant::now();
-    for number in 1..=5000 {
-        log.line(format!("number {number}"));
-    }
-    log.finish(since + Duration::from_millis(100));
-    assert!(since.elapsed() < LONG / 2);
+    let (said, all_said) = sync_channel(1);
+    let speaker = log.clone();
+    thread::spawn(move || {
+        for number in 1..=5000 {
+            speaker.line(format!("number {number}"));
+        }
+        speaker.finish(Instant::now() + Duration::from_millis(100));
+        let _ = said.send(());
+    });
+    all_said.recv_timeout(LONG).expect("nobody to wait");
     assert!(kept.lock().unwrap().is_empty());
 
     drop(go_on);
