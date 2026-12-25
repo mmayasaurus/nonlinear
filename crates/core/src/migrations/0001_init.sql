@@ -66,6 +66,7 @@ CREATE TABLE asks(id INTEGER PRIMARY KEY, issue_id INTEGER REFERENCES issues, cr
   answer TEXT, answered_at INTEGER, reported_by INTEGER REFERENCES crew, told_at INTEGER, closed_at INTEGER,
   decision_id INTEGER REFERENCES brain, reopened_at INTEGER) STRICT;
 CREATE INDEX asks_by_issue ON asks(issue_id);                 -- also looked up for every issue in a list
+CREATE INDEX asks_open ON asks(closed_at) WHERE closed_at IS NULL;  -- what lists the open ones
 CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every reply looks up
 CREATE TABLE brain(id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams, project_id INTEGER REFERENCES projects,
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,

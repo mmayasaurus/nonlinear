@@ -281,9 +281,7 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
     view.blocked_by = blockers(conn, issue)?;
     view.done_means = done_means(conn, issue)?;
     view.comments = comments(conn, issue)?;
-    view.asks = of_issue(conn, issue)?;
-    // Only an open question has no answer.
-    view.waiting = view.asks.iter().any(|ask| ask.answer.is_none());
+    (view.asks, view.waiting) = of_issue(conn, issue)?;
     Ok(view)
 }
 

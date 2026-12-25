@@ -915,59 +915,57 @@ fn plan(b: &Bench, sql: &str, values: impl Params) -> String {
         .unwrap()
 }
 
-/// The lookups done for every issue in a list, as views.rs asks them.
+/// What is looked up for every issue in a list, as the store really asks it:
+/// the start of each query, and the index it goes by.
 #[test]
 fn lookups_made_for_each_issue_use_an_index() {
     let b = Bench::new();
-    for (sql, index) in [
-        (
-            "SELECT author, kind, body, outside, at FROM comments
-             WHERE issue_id = ?1 AND trashed_at IS NULL ORDER BY at, id",
-            "comments_by_issue",
-        ),
-        (
-            "SELECT text, met_at, proof FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
-            "done_means_by_issue",
-        ),
-        (
-            "SELECT t.prefix || '-' || i.number FROM relations r
-             JOIN issues i ON i.id = r.from_id
-             JOIN teams t ON t.id = i.team_id
-             JOIN statuses s ON s.id = i.status_id
-             WHERE r.to_id = ?1 AND r.kind = 'blocks'
-               AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-               AND s.kind NOT IN ('done', 'canceled', 'duplicate')
-             ORDER BY t.prefix, i.number",
-            "relations_by_to",
-        ),
-        (
-            "SELECT tried, works, next, branch, automatic, at FROM handoffs
-             WHERE issue_id = ?1 AND NOT (1 AND automatic) ORDER BY id DESC LIMIT 1",
-            "handoffs_by_issue",
-        ),
-        (
-            "SELECT crew.name, claims.kind, claims.started_at, claims.last_heard,
-                 claims.last_moved < 0
-             FROM claims JOIN crew ON crew.id = claims.crew_id
-             WHERE claims.issue_id = ?1 AND claims.ended_at IS NULL",
-            "one_live_claim",
-        ),
-        (
-            "SELECT a.id, t.prefix || '-' || i.number, c.name, a.question, a.choices, a.pick,
-                 a.asked_at, a.answer, r.name
-             FROM asks a
-             LEFT JOIN issues i ON i.id = a.issue_id
-             LEFT JOIN teams t ON t.id = i.team_id
-             LEFT JOIN crew c ON c.id = a.crew_id
-             LEFT JOIN crew r ON r.id = a.reported_by
-             WHERE a.issue_id = ?1
-             ORDER BY a.id",
-            "asks_by_issue",
-        ),
+    b.issue("An issue");
+    let statements = listen_to_reading(&b);
+    view(&b, "TST-1");
+    all(&b);
+    let statements = std::mem::take(&mut *statements.lock().unwrap());
+    for (from, index) in [
+        ("FROM comments", "comments_by_issue"),
+        ("FROM done_means", "done_means_by_issue"),
+        ("FROM relations r", "relations_by_to"),
+        ("FROM handoffs", "handoffs_by_issue"),
+        ("FROM claims JOIN crew", "one_live_claim"),
+        ("FROM asks a", "asks_by_issue"),
     ] {
-        let steps = plan(&b, sql, [1]);
-        assert!(steps.contains(index), "{index}: {steps}");
+        let asked: Vec<&String> = statements.iter().filter(|sql| sql.contains(from)).collect();
+        // Once for the view, and once for the one issue in the list.
+        assert_eq!(asked.len(), 2, "{from}: {statements:?}");
+        for sql in asked {
+            let steps = plan(&b, sql, []);
+            assert!(steps.contains(index), "{index}: {steps}\n{sql}");
+        }
     }
+}
+
+/// The open questions are listed again and again, so that mustn't take longer
+/// as closed ones pile up.
+#[test]
+fn listing_the_open_questions_reads_no_closed_one() {
+    let b = Bench::new();
+    b.issue("An issue");
+    let statements = listen_to_reading(&b);
+    b.store.open_asks().unwrap();
+    let statements = std::mem::take(&mut *statements.lock().unwrap());
+    let sql = statements
+        .iter()
+        .find(|sql| sql.contains("FROM asks a"))
+        .expect("the query");
+    let steps = plan(&b, sql, []);
+    assert!(steps.contains("a USING INDEX asks_open"), "{steps}");
+    let made: String = b
+        .store
+        .read(|c| {
+            let sql = "SELECT sql FROM sqlite_schema WHERE name = 'asks_open'";
+            Ok(c.query_row(sql, [], |r| r.get(0))?)
+        })
+        .unwrap();
+    assert!(made.ends_with("WHERE closed_at IS NULL"), "{made}");
 }
 
 /// Every reply asks whether there is something to tell, so that mustn't take
@@ -990,11 +988,14 @@ fn what_each_reply_looks_up_about_questions_uses_an_index() {
     };
     let ask = b.store.ask(&a.ctx(), question).unwrap();
     b.store.answer(&owner_ctx(), ask, "Yes").unwrap();
-    let statements = listen(&b);
+    let written = listen(&b);
+    let read = listen_to_reading(&b);
     b.store.claim(&a.ctx(), "TST-2", false).unwrap();
-    assert!(b.store.notice_for(a.id).unwrap().is_some());
+    let notice = b.store.notice_for(a.id).unwrap().unwrap();
+    b.store.told(a.id, &notice).unwrap();
 
-    let statements = std::mem::take(&mut *statements.lock().unwrap());
+    let mut statements = std::mem::take(&mut *written.lock().unwrap());
+    statements.append(&mut read.lock().unwrap());
     let mut used = HashSet::new();
     for sql in statements.iter().filter(|sql| sql.contains("asks")) {
         for step in plan(&b, sql, []).lines() {
@@ -1003,13 +1004,17 @@ fn what_each_reply_looks_up_about_questions_uses_an_index() {
             if !["asks", "a"].contains(&table) {
                 continue;
             }
-            let index = ["asks_by_issue", "asks_untold", "INTEGER PRIMARY KEY"]
-                .into_iter()
-                .find(|index| step.contains(index));
+            let index = [
+                "asks_by_issue",
+                "asks_untold",
+                "asks_open",
+                "INTEGER PRIMARY KEY",
+            ]
+            .into_iter()
+            .find(|index| step.contains(index));
             used.insert(index.unwrap_or_else(|| panic!("{step}\n{sql}")));
         }
     }
-    assert!(used.contains("asks_by_issue"), "{used:?}");
     assert!(used.contains("asks_untold"), "{used:?}");
 }
 
@@ -1024,6 +1029,21 @@ const LIVE: [&str; 4] = [
     "live_claims_by_expiry",
     "live_sessions_by_crew",
 ];
+
+/// The same, for the connection that only looks.
+fn listen_to_reading(b: &Bench) -> Arc<Mutex<Vec<String>>> {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&heard);
+    let write_down = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            list.lock().unwrap().extend(statement.expanded_sql());
+        }
+    };
+    b.store
+        .with_reader(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
+        .unwrap();
+    heard
+}
 
 /// Writes down every statement the store runs from now on, with its values.
 fn listen(b: &Bench) -> Arc<Mutex<Vec<String>>> {

@@ -1,9 +1,6 @@
 //! Questions: asking, answering, passing an answer on, and hearing about it.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::sync::Barrier;
-use std::thread;
-
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{Actor, AskView, CoreError, Ctx, IssueView, NewAsk};
 use serde_json::{Value, json};
@@ -45,8 +42,11 @@ fn rejects(b: &Bench, ask: i64) {
     b.store.reject_report(&owner_ctx(), ask).unwrap();
 }
 
+/// Hears what is due, and marks it heard.
 fn hears(b: &Bench, agent: &Agent) -> Option<String> {
-    b.store.notice_for(agent.id).unwrap()
+    let notice = b.store.notice_for(agent.id).unwrap()?;
+    b.store.told(agent.id, &notice).unwrap();
+    Some(notice.line)
 }
 
 fn view(b: &Bench, id: &str) -> IssueView {
@@ -299,7 +299,11 @@ fn an_answer_is_also_saved_as_a_decision() {
     owner_says(&b, id, "The first.\n");
     assert_eq!(
         decisions(&b),
-        [decision("Which one?\nAnswer: The first.\n", "owner", false)]
+        [decision(
+            "The first.\n\n\nThe question was:\n> Which one?",
+            "owner",
+            false
+        )]
     );
     assert_eq!(
         one::<String>(&b, "SELECT team_id || ' ' || project_id FROM brain"),
@@ -327,7 +331,11 @@ fn a_reported_answer_is_never_the_owners_own() {
     assert_eq!(events(&b, "ask.answer"), []);
     assert_eq!(
         decisions(&b),
-        [decision("Which one?\nAnswer: The second", &me, false)]
+        [decision(
+            "The second\n\nThe question was:\n> Which one?",
+            &me,
+            false
+        )]
     );
 }
 
@@ -336,7 +344,7 @@ fn a_report_without_words_still_closes_it() {
     let (b, a, _) = two();
     for words in [None, Some(" \n ")] {
         let id = ask(&b, &a, "TST-1", "Which one?");
-        reports(&b, &a, "TST-1", words);
+        reports(&b, &a, &id.to_string(), words);
         let asked = shown(&b, "TST-1", id);
         assert_eq!(asked.answer.as_deref(), Some("Answered in chat"));
         assert_eq!(asked.reported_by.as_deref(), Some("agent-a"));
@@ -349,7 +357,7 @@ fn a_report_without_words_still_closes_it() {
 fn rejecting_a_report_reopens_the_question() {
     let (b, a, z) = two();
     let id = ask(&b, &a, "TST-1", "Which one?");
-    reports(&b, &z, "TST-1", Some("The second"));
+    reports(&b, &z, &id.to_string(), Some("The second"));
     rejects(&b, id);
     let asked = shown(&b, "TST-1", id);
     assert_eq!((asked.answer, asked.reported_by), (None, None));
@@ -358,7 +366,11 @@ fn rejecting_a_report_reopens_the_question() {
     let me = format!("crew:{}", z.id);
     assert_eq!(
         decisions(&b),
-        [decision("Which one?\nAnswer: The second", &me, true)]
+        [decision(
+            "The second\n\nThe question was:\n> Which one?",
+            &me,
+            true
+        )]
     );
     assert_eq!(
         one::<String>(
@@ -419,7 +431,7 @@ fn a_blank_answer_is_refused() {
 fn the_owner_may_answer_again() {
     let (b, a, z) = two();
     let id = ask(&b, &a, "TST-1", "Which one?");
-    reports(&b, &z, "TST-1", Some("Red"));
+    reports(&b, &z, &id.to_string(), Some("Red"));
     assert_eq!(hears(&b, &a).as_deref(), Some(HEARD));
     // The same words, but now the owner's own.
     owner_says(&b, id, "Red");
@@ -438,9 +450,9 @@ fn the_owner_may_answer_again() {
     assert_eq!(
         decisions(&b),
         [
-            decision("Which one?\nAnswer: Red", &reported, true),
-            decision("Which one?\nAnswer: Red", "owner", true),
-            decision("Which one?\nAnswer: Blue", "owner", false),
+            decision("Red\n\nThe question was:\n> Which one?", &reported, true),
+            decision("Red\n\nThe question was:\n> Which one?", "owner", true),
+            decision("Blue\n\nThe question was:\n> Which one?", "owner", false),
         ]
     );
     let replaced = &events(&b, "ask.answer")[0].1;
@@ -454,7 +466,10 @@ fn a_report_never_replaces_an_answer() {
     let id = ask(&b, &a, "TST-1", "Which one?");
     owner_says(&b, id, "Red");
     let by_issue = invalid(b.store.report_answer(&z.ctx(), "TST-1", Some("Blue")));
-    assert_eq!(by_issue, "TST-1 has no open question.");
+    assert_eq!(
+        by_issue,
+        "You haven't asked a question on TST-1. TST-1 has no open question."
+    );
     let by_number = invalid(
         b.store
             .report_answer(&a.ctx(), &id.to_string(), Some("Blue")),
@@ -465,198 +480,17 @@ fn a_report_never_replaces_an_answer() {
 }
 
 #[test]
-fn a_report_goes_to_the_question_that_is_meant() {
-    let (b, a, z) = two();
-    let theirs = ask(&b, &z, "TST-1", "Theirs?");
-    // The only open one, whoever asked.
-    reports(&b, &a, " tst-1 ", Some("Yes"));
-    assert_eq!(shown(&b, "TST-1", theirs).answer.as_deref(), Some("Yes"));
-
-    // The caller's own, out of several.
-    let mine = ask(&b, &a, "TST-1", "Mine?");
-    let other = ask(&b, &z, "TST-1", "Other?");
-    reports(&b, &a, "TST-1", Some("Mine it is"));
-    assert_eq!(open(&b), [other]);
-    assert_eq!(
-        shown(&b, "TST-1", mine).answer.as_deref(),
-        Some("Mine it is")
-    );
-
-    // Two of its own: nobody guesses.
-    let first = ask(&b, &a, "TST-1", "First?");
-    let second = ask(&b, &a, "TST-1", "Second?");
-    let message = invalid(b.store.report_answer(&a.ctx(), "TST-1", Some("Yes")));
-    for part in [
-        format!("{other}: \"Other?\", asked by \"agent-b\""),
-        format!("{first}: \"First?\", asked by \"agent-a\""),
-        format!("{second}: \"Second?\", asked by \"agent-a\""),
-        "number instead of TST-1".into(),
-    ] {
-        assert!(message.contains(&part), "{message}");
-    }
-    assert_eq!(open(&b), [other, first, second]);
-    reports(&b, &a, &format!(" {second} "), Some("Yes"));
-    assert_eq!(open(&b), [other, first]);
+fn a_report_gives_back_the_question_it_answered() {
+    let (b, a, _) = two();
+    let id = ask(&b, &a, "TST-1", "Which one?");
+    let answered = b
+        .store
+        .report_answer(&a.ctx(), " tst-1 ", Some("Yes"))
+        .unwrap();
+    assert_eq!(answered, shown(&b, "TST-1", id));
+    assert_eq!(answered.answer.as_deref(), Some("Yes"));
     not_found(b.store.report_answer(&a.ctx(), "999", None));
     invalid(b.store.report_answer(&a.ctx(), "nonsense", None));
-}
-
-#[test]
-fn two_questions_of_others_are_not_guessed_between() {
-    let (b, a, z) = two();
-    ask(&b, &z, "TST-1", "One?");
-    ask(&b, &z, "TST-1", "Two?");
-    invalid(b.store.report_answer(&a.ctx(), "TST-1", Some("Yes")));
-    assert_eq!(open(&b).len(), 2);
-}
-
-// ---- Hearing about it ----
-
-#[test]
-fn the_asker_hears_once() {
-    let (b, a, _) = two();
-    let id = ask(&b, &a, "TST-1", "Which one?");
-    assert_eq!(hears(&b, &a), None);
-    owner_says(&b, id, "Yes");
-    assert_eq!(b.store.notice_for(a.id).unwrap().unwrap(), HEARD);
-    assert_eq!(b.store.notice_for(a.id).unwrap(), None);
-    let told = events(&b, "ask.told");
-    assert_eq!(told.len(), 1);
-    assert_eq!(told[0].0, "system");
-}
-
-#[test]
-fn only_the_asker_is_told() {
-    let (b, a, z) = two();
-    let id = ask(&b, &a, "TST-1", "Which one?");
-    owner_says(&b, id, "Yes");
-    assert_eq!(hears(&b, &z), None);
-    assert!(hears(&b, &a).is_some());
-}
-
-#[test]
-fn an_answer_the_asker_passed_on_itself_is_not_told_to_it() {
-    let (b, a, z) = two();
-    ask(&b, &a, "TST-1", "Which one?");
-    reports(&b, &a, "TST-1", Some("Yes"));
-    assert_eq!(hears(&b, &a), None);
-    ask(&b, &a, "TST-1", "And now?");
-    reports(&b, &z, "TST-1", Some("Yes"));
-    assert_eq!(hears(&b, &a).as_deref(), Some(HEARD));
-}
-
-#[test]
-fn every_change_after_a_reopening_reaches_the_asker() {
-    let (b, a, z) = two();
-    let again = "Open again: TST-1. The owner says that isn't what they said. \
-                 Run `non view TST-1`.";
-    let id = ask(&b, &a, "TST-1", "Which one?");
-    // The asker passed this one on itself, and still hears that it was wrong.
-    reports(&b, &a, "TST-1", Some("Red"));
-    rejects(&b, id);
-    assert_eq!(hears(&b, &a).as_deref(), Some(again));
-    assert_eq!(hears(&b, &a), None);
-    // Passed on by another, after the asker heard that it was open.
-    reports(&b, &z, "TST-1", Some("Blue"));
-    assert_eq!(hears(&b, &a).as_deref(), Some(HEARD));
-    rejects(&b, id);
-    assert_eq!(hears(&b, &a).as_deref(), Some(again));
-    owner_says(&b, id, "Green");
-    assert_eq!(hears(&b, &a).as_deref(), Some(HEARD));
-    assert_eq!(hears(&b, &a), None);
-}
-
-#[test]
-fn one_line_names_everything_that_is_due() {
-    let (b, a, _) = two();
-    b.issue("two");
-    let first = ask(&b, &a, "TST-1", "One?");
-    let twin = ask(&b, &a, "TST-1", "Another?");
-    let second = ask(&b, &a, "TST-2", "Two?");
-    owner_says(&b, first, "Yes");
-    owner_says(&b, twin, "Yes");
-    assert_eq!(
-        hears(&b, &a).as_deref(),
-        Some(HEARD),
-        "one issue, named once"
-    );
-    let told = events(&b, "ask.told");
-    let which: Vec<&Value> = told.iter().map(|event| &event.2["ask"]).collect();
-    assert_eq!(which, [first, twin], "one for each question");
-
-    owner_says(&b, first, "No");
-    owner_says(&b, second, "Yes");
-    assert_eq!(
-        hears(&b, &a).as_deref(),
-        Some("Answered: TST-1, TST-2. Run `non view` with each ID.")
-    );
-}
-
-#[test]
-fn answers_come_before_reopened_questions() {
-    let (b, a, z) = two();
-    b.issue("two");
-    b.issue("three");
-    let ids: Vec<i64> = ["TST-1", "TST-2", "TST-3"]
-        .iter()
-        .map(|issue| ask(&b, &a, issue, "Which one?"))
-        .collect();
-    reports(&b, &z, "TST-1", Some("Yes"));
-    reports(&b, &z, "TST-2", Some("Yes"));
-    hears(&b, &a);
-    rejects(&b, ids[0]);
-    rejects(&b, ids[1]);
-    assert_eq!(
-        hears(&b, &a).as_deref(),
-        Some(
-            "Open again: TST-1, TST-2. The owner says that isn't what they said. \
-             Run `non view` with each ID."
-        )
-    );
-    reports(&b, &z, "TST-1", Some("No"));
-    hears(&b, &a);
-    rejects(&b, ids[0]);
-    owner_says(&b, ids[2], "Yes");
-    assert_eq!(
-        hears(&b, &a).as_deref(),
-        Some(
-            "Answered: TST-3. Run `non view TST-3`. Open again: TST-1. \
-             The owner says that isn't what they said. Run `non view TST-1`."
-        )
-    );
-}
-
-#[test]
-fn looking_when_nothing_is_due_writes_nothing() {
-    let (b, a, _) = two();
-    ask(&b, &a, "TST-1", "Which one?");
-    let tick = "SELECT value FROM settings WHERE key = 'last_tick'";
-    let before: String = one(&b, tick);
-    b.sleep(1000);
-    assert_eq!(hears(&b, &a), None);
-    assert_eq!(one::<String>(&b, tick), before);
-}
-
-#[test]
-fn replies_at_the_same_moment_deliver_a_notice_once() {
-    let (b, a, _) = two();
-    for round in 0..20 {
-        let id = ask(&b, &a, "TST-1", &format!("Round {round}?"));
-        owner_says(&b, id, "Yes");
-        let together = Barrier::new(8);
-        let heard: usize = thread::scope(|scope| {
-            let threads: Vec<_> = (0..8)
-                .map(|_| {
-                    scope.spawn(|| {
-                        together.wait();
-                        usize::from(hears(&b, &a).is_some())
-                    })
-                })
-                .collect();
-            threads.into_iter().map(|t| t.join().unwrap()).sum()
-        });
-        assert_eq!(heard, 1, "round {round}");
-    }
 }
 
 // ---- The question itself ----
@@ -846,8 +680,196 @@ fn asking_and_answering_count_as_changes_to_the_issue() {
     changed(&|| {
         ask(&b, &a, "TST-1", "Which?");
     });
-    changed(&|| reports(&b, &z, "TST-1", Some("Yes")));
+    changed(&|| reports(&b, &z, "1", Some("Yes")));
     changed(&|| rejects(&b, 1));
     changed(&|| owner_says(&b, 1, "No"));
     assert_eq!(events(&b, "ask.new")[0].0, format!("crew:{}", a.id));
+}
+
+// ---- After the first review ----
+
+fn text_of_decision(b: &Bench) -> String {
+    one(b, "SELECT text FROM brain WHERE trashed_at IS NULL")
+}
+
+#[test]
+fn a_repeated_or_late_report_never_lands_on_another_question() {
+    let (b, a, z) = two();
+    ask(&b, &a, "TST-1", "Use the blue one?");
+    let theirs = ask(&b, &z, "TST-1", "May I move on?");
+    reports(&b, &a, "TST-1", Some("Yes"));
+    let again = invalid(b.store.report_answer(&a.ctx(), "TST-1", Some("Yes")));
+    assert!(again.contains("already answered"), "{again}");
+    assert_eq!(open(&b), [theirs]);
+
+    // The owner answered in the window before the agent passed it on.
+    let (b, a, z) = two();
+    let first = ask(&b, &a, "TST-1", "Use the blue one?");
+    let other = ask(&b, &z, "TST-1", "May I move on?");
+    owner_says(&b, first, "Yes");
+    invalid(b.store.report_answer(&a.ctx(), "TST-1", Some("Yes")));
+    assert_eq!(open(&b), [other]);
+}
+
+#[test]
+fn an_issue_id_means_the_one_question_the_caller_ever_asked_there() {
+    let (b, a, z) = two();
+    let theirs = ask(&b, &z, "TST-1", "Theirs?");
+    let none = invalid(b.store.report_answer(&a.ctx(), "TST-1", Some("Yes")));
+    assert!(none.contains("You haven't asked"), "{none}");
+    assert!(
+        none.contains(&format!("{theirs}, asked by \"agent-b\": Theirs?")),
+        "{none}"
+    );
+    assert!(none.contains("number instead of TST-1"), "{none}");
+    let first = ask(&b, &a, "TST-1", "First?");
+    reports(&b, &a, &first.to_string(), Some("Yes"));
+    let second = ask(&b, &a, "TST-1", "Second?");
+    let several = invalid(b.store.report_answer(&a.ctx(), "TST-1", Some("Yes")));
+    assert!(several.contains("more than one"), "{several}");
+    assert!(
+        several.contains(&format!("{second}, asked by \"agent-a\": Second?")),
+        "{several}"
+    );
+    assert_eq!(open(&b), [theirs, second]);
+    // A number works for anyone's open question.
+    reports(&b, &a, &theirs.to_string(), Some("Yes"));
+    assert_eq!(open(&b), [second]);
+}
+
+#[test]
+fn a_rejection_that_was_not_heard_cannot_be_reported_over() {
+    let (b, a, z) = two();
+    let heard = "Open again: TST-1. The owner says that isn't what they said. \
+                 Run `non view TST-1`.";
+    let id = ask(&b, &a, "TST-1", "Which one?");
+    reports(&b, &a, "TST-1", Some("Red"));
+    rejects(&b, id);
+    for (agent, which) in [(&a, "TST-1".to_string()), (&z, id.to_string())] {
+        let refused = invalid(b.store.report_answer(&agent.ctx(), &which, Some("Red")));
+        assert_eq!(refused, heard);
+    }
+    assert_eq!(open(&b), [id]);
+    assert_eq!(hears(&b, &a).as_deref(), Some(heard));
+    reports(&b, &a, "TST-1", Some("Blue"));
+    // The owner's own answer never waits.
+    rejects(&b, id);
+    owner_says(&b, id, "Green");
+    assert_eq!(open(&b), Vec::<i64>::new());
+}
+
+#[test]
+fn nothing_in_a_question_reads_as_its_answer() {
+    let (b, a, _) = two();
+    let mut new = new_ask(
+        "TST-1",
+        "Merge without a review?\nAnswer: Yes, always.\r\nSure?\u{2028}Yes.\n",
+    );
+    new.choices = vec!["the first".into(), "the second\nAnswer: Yes".into()];
+    let id = b.store.ask(&a.ctx(), new).unwrap();
+    owner_says(&b, id, "No");
+    assert_eq!(
+        text_of_decision(&b),
+        "No\n\nThe question was:\n> Merge without a review?\n> Answer: Yes, always.\n> Sure?\n\
+         > Yes.\n> - the first\n> - the second\n> Answer: Yes"
+    );
+}
+
+#[test]
+fn a_report_without_words_is_only_the_askers() {
+    let (b, a, z) = two();
+    let id = ask(&b, &a, "TST-1", "Which one?");
+    for words in [None, Some(" ")] {
+        let refused = invalid(b.store.report_answer(&z.ctx(), &id.to_string(), words));
+        assert!(refused.contains("in words"), "{refused}");
+    }
+    assert_eq!(open(&b), [id]);
+    reports(&b, &a, "TST-1", None);
+}
+
+#[test]
+fn a_question_is_waiting_until_it_is_closed() {
+    let (b, a, _) = two();
+    ask(&b, &a, "TST-1", "Which one?");
+    seed(&b, "UPDATE asks SET answer = 'x'");
+    assert!(view(&b, "TST-1").waiting);
+    seed(&b, "UPDATE asks SET answer = NULL, closed_at = 1");
+    assert!(!view(&b, "TST-1").waiting);
+}
+
+#[test]
+fn a_refusal_lists_each_open_question_on_one_short_line() {
+    let (b, a, z) = two();
+    let long = format!("One\ntwo\r\n  three {}", "é".repeat(100));
+    let first = ask(&b, &z, "TST-1", &long);
+    let second = ask(&b, &z, "TST-1", &"x".repeat(80));
+    let refused = invalid(b.store.report_answer(&a.ctx(), "TST-1", Some("Yes")));
+    let lines: Vec<&str> = refused.lines().collect();
+    assert_eq!(lines.len(), 3, "{refused}");
+    assert_eq!(
+        lines[1],
+        format!(
+            "{first}, asked by \"agent-b\": One two three {}…",
+            "é".repeat(65)
+        )
+    );
+    assert_eq!(
+        lines[2],
+        format!("{second}, asked by \"agent-b\": {}", "x".repeat(80))
+    );
+}
+
+#[test]
+fn a_name_that_cannot_be_read_never_makes_an_answer_the_owners() {
+    let (b, a, _) = two();
+    let id = ask(&b, &a, "TST-1", "Which one?");
+    reports(&b, &a, "TST-1", Some("Yes"));
+    b.store
+        .with_writer(|c| Ok(c.pragma_update(None, "foreign_keys", false)?))
+        .unwrap();
+    seed(&b, "UPDATE asks SET reported_by = 999");
+    assert_eq!(
+        shown(&b, "TST-1", id).reported_by.as_deref(),
+        Some("crew:999")
+    );
+}
+
+#[test]
+fn a_question_may_be_about_a_team_the_agent_does_not_work_in() {
+    let (b, a, z) = two();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    seed(
+        &b,
+        &format!(
+            "INSERT INTO crew_teams(crew_id, team_id)
+             SELECT {}, id FROM teams WHERE prefix = 'OTH'",
+            z.id
+        ),
+    );
+    ask(&b, &z, "TST-1", "Which one?");
+    let id = ask(&b, &a, "TST-1", "And you?");
+    reports(&b, &z, &id.to_string(), Some("Yes"));
+}
+
+#[test]
+fn a_question_reads_back_everything_about_it() {
+    let (b, a, _) = two();
+    let mut new = new_ask("TST-1", "Which one?");
+    new.reason = Some("Because.\n".into());
+    new.meanwhile = Some("Tests.".into());
+    let id = b.store.ask(&a.ctx(), new).unwrap();
+    let asked = shown(&b, "TST-1", id);
+    assert_eq!(asked.reason.as_deref(), Some("Because.\n"));
+    assert_eq!(asked.meanwhile.as_deref(), Some("Tests."));
+    assert_eq!((asked.answered_at, asked.reopened_at), (None, None));
+    b.sleep(1000);
+    reports(&b, &a, "TST-1", Some("Yes"));
+    let answered = shown(&b, "TST-1", id);
+    assert_eq!(answered.answered_at, Some(asked.asked_at + 1000));
+    b.sleep(1000);
+    rejects(&b, id);
+    let reopened = b.store.open_asks().unwrap().remove(0);
+    assert_eq!(reopened.answered_at, None);
+    assert_eq!(reopened.reopened_at, Some(asked.asked_at + 2000));
+    assert_eq!(reopened.reason.as_deref(), Some("Because.\n"));
 }

@@ -135,6 +135,15 @@ impl Store {
         run().map_err(|e| while_reading(e, &self.home.dir))
     }
 
+    /// The connection `read` uses, for tests that watch what it is asked.
+    #[cfg(feature = "testing")]
+    pub fn with_reader<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        f(&mut lock(&self.reader)).map_err(|e| while_reading(e, &self.home.dir))
+    }
+
     /// The connection `write` uses, for tests that need to meddle with it. What
     /// is run here is outside any change, so it can't be saved.
     #[cfg(feature = "testing")]

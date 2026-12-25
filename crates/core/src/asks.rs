@@ -1,5 +1,5 @@
-//! Questions for the owner: asking, answering, passing an answer on, and
-//! telling whoever asked.
+//! Questions for the owner: asking, answering and passing an answer on.
+//! `notices.rs` tells whoever asked.
 //!
 //! A question is open while `closed_at` is empty. An answer that an agent
 //! passes on is always kept apart from the owner's own, by `reported_by`.
@@ -9,12 +9,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::brain;
-use crate::issues::{Found, find_issue, issue_name, optional, touch};
+use crate::issues::{Found, breaks_line, find_issue, issue_name, optional, touch};
+use crate::notices::open_again;
 use crate::store::SYSTEM;
 use crate::{Actor, CoreError, Ctx, Ms, Store, Tx};
 
 /// The answer of a report that doesn't say what was said.
 const ANSWERED_IN_CHAT: &str = "Answered in chat";
+
+/// How much of a question a list of them shows, in characters.
+const START_LIMIT: usize = 80;
 
 /// A question to ask.
 #[derive(Debug, Clone, Serialize)]
@@ -41,11 +45,18 @@ pub struct AskView {
     pub question: String,
     pub choices: Vec<String>,
     pub pick: Option<String>,
+    /// Why the agent would choose that.
+    pub reason: Option<String>,
+    /// What the agent is doing while it waits.
+    pub meanwhile: Option<String>,
     pub asked_at: Ms,
     /// Empty while the question is open.
     pub answer: Option<String>,
+    pub answered_at: Option<Ms>,
     /// The agent that passed the answer on. Empty for the owner's own.
     pub reported_by: Option<String>,
+    /// When the owner last rejected a reported answer to it.
+    pub reopened_at: Option<Ms>,
 }
 
 /// A question as a change needs it.
@@ -55,27 +66,29 @@ struct Question {
     issue: Option<Found>,
     crew: Option<i64>,
     question: String,
+    choices: Vec<String>,
     answer: Option<String>,
     reported_by: Option<i64>,
     /// The decision that the answer saved.
     decision: Option<i64>,
     open: bool,
+    /// It is open again, and the asker hasn't heard that yet.
+    unheard: bool,
+    /// When it was last answered or reopened, or 0.
+    changed: Ms,
 }
 
 impl Question {
+    /// The time of a change made now. Always later than the one before, even
+    /// within a millisecond, so that a notice of the earlier one can't pass for
+    /// a notice of this one.
+    fn change_time(&self, now: Ms) -> Ms {
+        now.max(self.changed + 1)
+    }
+
     fn issue_id(&self) -> Option<i64> {
         self.issue.as_ref().map(|issue| issue.id)
     }
-}
-
-/// Something the asker hasn't heard yet.
-struct News {
-    ask: i64,
-    issue: i64,
-    /// The issue's ID.
-    name: String,
-    /// The question is open again. Otherwise it has an answer.
-    reopened: bool,
 }
 
 impl Store {
@@ -163,6 +176,7 @@ impl Store {
                 "a.closed_at IS NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
                 [],
             )
+            .map(|found| found.into_iter().map(|(view, _)| view).collect())
         })
     }
 
@@ -190,11 +204,12 @@ impl Store {
                 brain::trash(tx, question.issue_id(), decision)?;
             }
             let decision = save_decision(tx, &question, answer)?;
+            let at = question.change_time(tx.now);
             tx.conn.execute(
                 "UPDATE asks SET answer = ?1, answered_at = ?2, reported_by = NULL,
                      closed_at = ?2, told_at = NULL, decision_id = ?3
                  WHERE id = ?4",
-                params![answer, tx.now, decision, ask],
+                params![answer, at, decision, ask],
             )?;
             record(
                 tx,
@@ -210,15 +225,16 @@ impl Store {
         })
     }
 
-    /// Passes on an answer that the owner gave an agent in chat. `issue` is an
-    /// issue's ID, or a question's number. The answer is kept as the agent's
-    /// report, never as the owner's own.
+    /// Passes on an answer that the owner gave an agent in chat, and gives back
+    /// the question it answered. `issue` is a question's number, or the ID of an
+    /// issue on which the agent has asked one question only. The answer is kept
+    /// as the agent's report, never as the owner's own.
     pub fn report_answer(
         &self,
         ctx: &Ctx,
         issue: &str,
         answer: Option<&str>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<AskView, CoreError> {
         let crew = match ctx.actor {
             Actor::Crew(id) => id,
             Actor::Owner => {
@@ -235,18 +251,27 @@ impl Store {
         self.write(ctx, "report_answer", &(issue, answer), |tx| {
             let question = meant(tx.conn, issue, crew)?;
             let ask = question.id;
-            if question.issue.is_none() {
+            let Some(issue) = &question.issue else {
                 return Err(CoreError::Invalid(format!(
                     "Question {ask} is Nonlinear's own notice to the owner, so only the owner \
                      can close it."
                 )));
-            }
+            };
             if !question.open {
                 return Err(CoreError::Invalid(format!(
                     "Question {ask} is already answered, so there's nothing to pass on."
                 )));
             }
+            if question.unheard {
+                return Err(CoreError::Invalid(open_again(&[&issue.name])));
+            }
             let words = answer.filter(|words| !words.trim().is_empty());
+            if words.is_none() && question.crew != Some(crew) {
+                return Err(CoreError::Invalid(format!(
+                    "Only the agent that asked question {ask} can pass an answer on without \
+                     saying what it was. Give the owner's answer in words."
+                )));
+            }
             let decision = match words {
                 Some(words) => save_decision(tx, &question, words)?,
                 None => None,
@@ -254,11 +279,12 @@ impl Store {
             let answer = words.unwrap_or(ANSWERED_IN_CHAT);
             // An asker that passes it on itself has heard it.
             let told = (question.crew == Some(crew)).then_some(tx.now);
+            let at = question.change_time(tx.now);
             tx.conn.execute(
                 "UPDATE asks SET answer = ?1, answered_at = ?2, reported_by = ?3,
                      closed_at = ?2, told_at = ?4, decision_id = ?5
                  WHERE id = ?6",
-                params![answer, tx.now, crew, told, decision, ask],
+                params![answer, at, crew, told, decision, ask],
             )?;
             record(
                 tx,
@@ -266,7 +292,9 @@ impl Store {
                 &question,
                 Value::Null,
                 json!({ "ask": ask, "answer": answer, "reported_by": crew }),
-            )
+            )?;
+            let found = views(tx.conn, "a.id = ?1", [ask])?.pop();
+            found.map(|(view, _)| view).ok_or_else(|| no_question(ask))
         })
     }
 
@@ -293,7 +321,7 @@ impl Store {
                 "UPDATE asks SET answer = NULL, answered_at = NULL, reported_by = NULL,
                      closed_at = NULL, told_at = NULL, decision_id = NULL, reopened_at = ?1
                  WHERE id = ?2",
-                [tx.now, ask],
+                [question.change_time(tx.now), ask],
             )?;
             record(
                 tx,
@@ -302,35 +330,6 @@ impl Store {
                 json!({ "ask": ask, "answer": question.answer, "reported_by": reporter }),
                 json!({ "ask": ask }),
             )
-        })
-    }
-
-    /// One line about what a crew member's questions have come to since it was
-    /// last told, which counts as telling it. Every reply asks, so nothing is
-    /// written unless something is due.
-    pub fn notice_for(&self, crew: i64) -> Result<Option<String>, CoreError> {
-        if self.read(|conn| news(conn, crew))?.is_empty() {
-            return Ok(None);
-        }
-        self.write(&SYSTEM, "notice_for", &crew, |tx| {
-            // Looked up again: another reply may have delivered it just now.
-            let news = news(tx.conn, crew)?;
-            if news.is_empty() {
-                return Ok(None);
-            }
-            for one in &news {
-                tx.conn.execute(
-                    "UPDATE asks SET told_at = ?1 WHERE id = ?2",
-                    [tx.now, one.ask],
-                )?;
-                tx.event(
-                    "ask.told",
-                    Some(one.issue),
-                    Value::Null,
-                    json!({ "ask": one.ask, "crew": crew }),
-                )?;
-            }
-            Ok(Some(line(&news)))
         })
     }
 
@@ -401,9 +400,11 @@ fn clean_pick<'a>(pick: Option<&'a str>, choices: &[&str]) -> Result<Option<&'a 
     Ok(Some(pick))
 }
 
-/// All the questions about an issue, oldest first.
-pub(crate) fn of_issue(conn: &Connection, issue: i64) -> Result<Vec<AskView>, CoreError> {
-    views(conn, "a.issue_id = ?1", [issue])
+/// All the questions about an issue, oldest first, and whether one is open.
+pub(crate) fn of_issue(conn: &Connection, issue: i64) -> Result<(Vec<AskView>, bool), CoreError> {
+    let found = views(conn, "a.issue_id = ?1", [issue])?;
+    let waiting = found.iter().any(|(_, open)| *open);
+    Ok((found.into_iter().map(|(view, _)| view).collect(), waiting))
 }
 
 /// Whether a crew member waits for an answer on an issue.
@@ -416,15 +417,20 @@ pub(crate) fn waits(conn: &Connection, issue: i64, crew: i64) -> Result<bool, Co
     )?)
 }
 
-/// The questions that fit a condition, oldest first.
+/// The questions that fit a condition, oldest first, each with whether it is
+/// open.
 fn views(
     conn: &Connection,
     condition: &str,
     values: impl Params,
-) -> Result<Vec<AskView>, CoreError> {
+) -> Result<Vec<(AskView, bool)>, CoreError> {
+    // A reporter whose name can't be read is shown as it is stored, or its
+    // answer would look like the owner's own.
     let mut statement = conn.prepare(&format!(
         "SELECT a.id, t.prefix || '-' || i.number, c.name, a.question, a.choices, a.pick,
-             a.asked_at, a.answer, r.name
+             a.reason, a.meanwhile, a.asked_at, a.answer, a.answered_at,
+             iif(a.reported_by IS NULL, NULL, coalesce(r.name, 'crew:' || a.reported_by)),
+             a.reopened_at, a.closed_at IS NULL
          FROM asks a
          LEFT JOIN issues i ON i.id = a.issue_id
          LEFT JOIN teams t ON t.id = i.team_id
@@ -441,27 +447,33 @@ fn views(
             question: r.get(3)?,
             choices: Vec::new(),
             pick: r.get(5)?,
-            asked_at: r.get(6)?,
-            answer: r.get(7)?,
-            reported_by: r.get(8)?,
+            reason: r.get(6)?,
+            meanwhile: r.get(7)?,
+            asked_at: r.get(8)?,
+            answer: r.get(9)?,
+            answered_at: r.get(10)?,
+            reported_by: r.get(11)?,
+            reopened_at: r.get(12)?,
         };
-        Ok((view, r.get::<_, String>(4)?))
+        Ok((view, r.get::<_, String>(4)?, r.get::<_, bool>(13)?))
     })?;
     let mut views = Vec::new();
     for row in rows {
-        let (mut view, choices) = row?;
+        let (mut view, choices, open) = row?;
         view.choices = serde_json::from_str(&choices)?;
-        views.push(view);
+        views.push((view, open));
     }
     Ok(views)
 }
 
 /// A question by its number. One about an issue in the trash is out of reach.
 fn find(conn: &Connection, ask: i64) -> Result<Question, CoreError> {
-    let (mut question, issue) = conn
+    let (mut question, issue, choices) = conn
         .query_row(
             "SELECT issue_id, crew_id, question, answer, reported_by, decision_id,
-                 closed_at IS NULL
+                 closed_at IS NULL,
+                 closed_at IS NULL AND reopened_at IS NOT NULL AND told_at IS NULL,
+                 max(coalesce(answered_at, 0), coalesce(reopened_at, 0)), choices
              FROM asks WHERE id = ?1",
             [ask],
             |r| {
@@ -470,16 +482,24 @@ fn find(conn: &Connection, ask: i64) -> Result<Question, CoreError> {
                     issue: None,
                     crew: r.get(1)?,
                     question: r.get(2)?,
+                    choices: Vec::new(),
                     answer: r.get(3)?,
                     reported_by: r.get(4)?,
                     decision: r.get(5)?,
                     open: r.get(6)?,
+                    unheard: r.get(7)?,
+                    changed: r.get(8)?,
                 };
-                Ok((question, r.get::<_, Option<i64>>(0)?))
+                Ok((
+                    question,
+                    r.get::<_, Option<i64>>(0)?,
+                    r.get::<_, String>(9)?,
+                ))
             },
         )
         .optional()?
         .ok_or_else(|| no_question(ask))?;
+    question.choices = serde_json::from_str(&choices)?;
     if let Some(issue) = issue {
         question.issue = Some(find_issue(conn, &issue_name(conn, issue)?)?);
     }
@@ -490,48 +510,78 @@ fn no_question(number: impl std::fmt::Display) -> CoreError {
     CoreError::NotFound(format!("There's no question {number}."))
 }
 
-/// The question that a report is about. It is never a guess between two.
+/// The question that a report is about. An issue's ID stands for the one
+/// question the crew member ever asked there, so that a repeated or late report
+/// can't land on another.
 fn meant(conn: &Connection, given: &str, crew: i64) -> Result<Question, CoreError> {
     let given = given.trim();
     if !given.is_empty() && given.bytes().all(|b| b.is_ascii_digit()) {
         return find(conn, given.parse().map_err(|_| no_question(given))?);
     }
     let issue = find_issue(conn, given)?;
+    let name = &issue.name;
     let mut statement = conn.prepare(
-        "SELECT a.id, a.crew_id = ?2, a.question, c.name
+        "SELECT id, closed_at IS NULL FROM asks
+         WHERE issue_id = ?1 AND crew_id = ?2 ORDER BY id",
+    )?;
+    let own: Vec<(i64, bool)> = statement
+        .query_map([issue.id, crew], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let why = match own.as_slice() {
+        [(only, true)] => return find(conn, *only),
+        [] => format!("You haven't asked a question on {name}."),
+        [(only, false)] => {
+            format!("Your question on {name}, number {only}, is already answered.")
+        }
+        _ => format!("You've asked more than one question on {name}."),
+    };
+    let open = open_lines(conn, issue.id)?;
+    Err(CoreError::Invalid(if open.is_empty() {
+        format!("{why} {name} has no open question.")
+    } else {
+        format!(
+            "{why} Say which question you mean by repeating this with its number instead \
+             of {name}:\n{}",
+            open.join("\n")
+        )
+    }))
+}
+
+/// One line for each open question on an issue: its number, who asked and how
+/// it starts.
+fn open_lines(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT a.id, c.name, a.question
          FROM asks a JOIN crew c ON c.id = a.crew_id
          WHERE a.issue_id = ?1 AND a.closed_at IS NULL
          ORDER BY a.id",
     )?;
-    let open: Vec<(i64, bool, String, String)> = statement
-        .query_map([issue.id, crew], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+    let lines = statement
+        .query_map([issue], |r| {
+            let (id, asker): (i64, String) = (r.get(0)?, r.get(1)?);
+            let question: String = r.get(2)?;
+            Ok(format!(
+                "{id}, asked by \"{asker}\": {}",
+                start_of(&question)
+            ))
         })?
         .collect::<Result<_, _>>()?;
-    let own: Vec<i64> = open.iter().filter(|q| q.1).map(|q| q.0).collect();
-    let name = &issue.name;
-    match (own.as_slice(), open.as_slice()) {
-        ([only], _) => find(conn, *only),
-        (_, [(only, ..)]) => find(conn, *only),
-        (_, []) => Err(CoreError::Invalid(format!("{name} has no open question."))),
-        _ => {
-            let each: Vec<String> = open
-                .iter()
-                .map(|(id, _, question, asker)| {
-                    format!("{id}: \"{question}\", asked by \"{asker}\"")
-                })
-                .collect();
-            Err(CoreError::Invalid(format!(
-                "{name} has more than one open question, so say which one by its number \
-                 instead of {name}. {}.",
-                each.join("; ")
-            )))
-        }
-    }
+    Ok(lines)
 }
 
-/// Saves an answer as a decision, if the question is about an issue. Its text
-/// makes sense on its own, and its author is whoever is giving the answer.
+/// The start of a question, on one line.
+fn start_of(question: &str) -> String {
+    let line = question.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= START_LIMIT {
+        return line;
+    }
+    let mut start: String = line.chars().take(START_LIMIT - 1).collect();
+    start.push('…');
+    start
+}
+
+/// Saves an answer as a decision, if the question is about an issue. Its author
+/// is whoever is giving the answer.
 fn save_decision(tx: &Tx, question: &Question, answer: &str) -> Result<Option<i64>, CoreError> {
     let Some(issue) = &question.issue else {
         return Ok(None);
@@ -545,11 +595,28 @@ fn save_decision(tx: &Tx, question: &Question, answer: &str) -> Result<Option<i6
         team: Some(issue.team),
         project,
         kind: "decision",
-        text: &format!("{}\nAnswer: {answer}", question.question),
+        text: &decision_text(question, answer),
         source: Some(&issue.name),
         author: &tx.ctx.actor.author()?,
     };
     brain::add(tx, Some(issue.id), &entry).map(Some)
+}
+
+/// The answer first, then what was asked with every line marked, so that
+/// nothing an agent wrote can read as the answer.
+fn decision_text(question: &Question, answer: &str) -> String {
+    let marked = |first: &str, text: &str| {
+        let text = text.replace("\r\n", "\n");
+        let text = text.trim_end_matches(breaks_line);
+        let lines: Vec<&str> = text.split(breaks_line).collect();
+        format!("\n> {first}{}", lines.join("\n> "))
+    };
+    let mut text = format!("{answer}\n\nThe question was:");
+    text.push_str(&marked("", &question.question));
+    for choice in &question.choices {
+        text.push_str(&marked("- ", choice));
+    }
+    text
 }
 
 /// Writes a change to a question in the history, and marks its issue changed.
@@ -564,58 +631,4 @@ fn record(
         touch(tx, issue)?;
     }
     tx.event(kind, question.issue_id(), before, after)
-}
-
-/// What a crew member hasn't heard about its questions, oldest question first.
-/// Nothing is said about an issue while it is in the trash.
-fn news(conn: &Connection, crew: i64) -> Result<Vec<News>, CoreError> {
-    let mut statement = conn.prepare(
-        "SELECT a.id, a.issue_id, t.prefix || '-' || i.number, a.closed_at IS NULL
-         FROM asks a
-         JOIN issues i ON i.id = a.issue_id
-         JOIN teams t ON t.id = i.team_id
-         WHERE a.crew_id = ?1 AND a.told_at IS NULL
-           AND (a.closed_at IS NOT NULL OR a.reopened_at IS NOT NULL)
-           AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-         ORDER BY a.id",
-    )?;
-    let news = statement
-        .query_map([crew], |r| {
-            Ok(News {
-                ask: r.get(0)?,
-                issue: r.get(1)?,
-                name: r.get(2)?,
-                reopened: r.get(3)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    Ok(news)
-}
-
-/// The news as one line: answers first, each issue named once.
-fn line(news: &[News]) -> String {
-    let kinds = [
-        (false, "Answered", ""),
-        (
-            true,
-            "Open again",
-            " The owner says that isn't what they said.",
-        ),
-    ];
-    let mut parts = Vec::new();
-    for (reopened, start, why) in kinds {
-        let mut names: Vec<&str> = Vec::new();
-        for one in news.iter().filter(|one| one.reopened == reopened) {
-            if !names.contains(&one.name.as_str()) {
-                names.push(&one.name);
-            }
-        }
-        let run = match names.as_slice() {
-            [] => continue,
-            [only] => format!("Run `non view {only}`."),
-            _ => "Run `non view` with each ID.".into(),
-        };
-        parts.push(format!("{start}: {}.{why} {run}", names.join(", ")));
-    }
-    parts.join(" ")
 }
