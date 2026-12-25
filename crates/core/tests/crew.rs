@@ -1441,6 +1441,20 @@ impl Clock for Counted {
 
 #[test]
 fn of_two_runs_that_ask_at_once_one_gets_the_session() {
+    in_use(two_runs_at_once(|store, id, here| {
+        store.sign_on(&crew_ctx(id), on(here)).unwrap()
+    }));
+    // One that started by itself and holds nothing just isn't there for it.
+    let other =
+        two_runs_at_once(|store, id, here| store.start_session(id, unseen(here, None)).unwrap());
+    assert_eq!(other.unwrap(), None);
+}
+
+/// Two runs ask for a session that doesn't know its run yet. One of them gets
+/// it, and this gives back what the other gets.
+fn two_runs_at_once(
+    start: impl Fn(&Store, i64, &Path) -> String,
+) -> Result<Option<String>, CoreError> {
     let dir = TempDir::new().unwrap();
     let here = dir.path().join("here");
     fs::create_dir(&here).unwrap();
@@ -1448,7 +1462,7 @@ fn of_two_runs_that_ask_at_once_one_gets_the_session() {
     let home = Home::open(&dir.path().join("data")).unwrap();
     let store = Store::open(home, clock.clone()).unwrap();
     let (id, _) = store.add_crew(&owner_ctx(), new_crew("agent-a")).unwrap();
-    let session = store.start_session(id, unseen(&here, None)).unwrap();
+    let session = start(&store, id, &here);
     let from = |run| store.session_for(id, &at(&here, Some(run)));
 
     let before = clock.looks.load(Ordering::SeqCst);
@@ -1465,10 +1479,10 @@ fn of_two_runs_that_ask_at_once_one_gets_the_session() {
         });
         runs.unwrap().map(|run| run.join().unwrap())
     });
-    answers.sort_by_key(Result::is_err);
-    let [got, refused] = answers;
+    answers.sort_by_key(|answer| !matches!(answer, Ok(Some(_))));
+    let [got, other] = answers;
     assert_eq!(got.unwrap(), Some(session));
-    in_use(refused);
+    other
 }
 
 #[test]
@@ -1481,16 +1495,83 @@ fn a_session_can_start_by_itself_and_never_twice() {
     let again = b.store.start_session(id, unseen(&here, Some("run-1")));
     assert_eq!(again.unwrap(), session);
     assert_eq!(known_as(&b, &session).as_deref(), Some("run-1"));
+    let me = ctx(Actor::Crew(id), Some(&session));
+    b.store.claim(&me, &b.issue("one"), false, &[]).unwrap();
     in_use(b.store.start_session(id, unseen(&here, Some("run-2"))));
 
     // Not even one that asks to takes over.
     let take = SignOn {
         take_over: true,
-        ..unseen(&there, Some("run-1"))
+        ..unseen(&there, Some("run-2"))
     };
     let message = in_use(b.store.start_session(id, take));
     assert!(message.contains("here"), "{message}");
     assert!(live(&b, &session));
+}
+
+#[test]
+fn a_session_that_started_by_itself_and_holds_nothing_stops_nobody() {
+    for (place, run) in [
+        ("there", None),
+        ("there", Some("run-2")),
+        ("here", Some("run-2")),
+    ] {
+        for signs_on in [false, true] {
+            let b = Bench::new();
+            let (id, _) = add(&b, "agent-a");
+            let here = folder(&b, "here");
+            let old = b.store.start_session(id, unseen(&here, Some("run-1")));
+            let old = old.unwrap();
+            let place = folder(&b, place);
+            // For whoever only looks it isn't there, and stays as it is.
+            let found = b.store.session_for(id, &at(&place, run));
+            assert_eq!(found.unwrap(), None);
+            assert!(live(&b, &old));
+            assert_eq!(
+                b.store.session_for(id, &at(&here, None)).unwrap(),
+                Some(old.clone())
+            );
+
+            let new = if signs_on {
+                sign_on(
+                    &b,
+                    id,
+                    SignOn {
+                        take_over: true,
+                        ..unseen(&place, run)
+                    },
+                )
+            } else {
+                b.store.start_session(id, unseen(&place, run))
+            };
+            assert!(live(&b, &new.unwrap()));
+            assert!(!live(&b, &old));
+            assert_eq!(
+                kinds(&b)[kinds(&b).len() - 2..],
+                ["session.end", "session.start"]
+            );
+        }
+    }
+}
+
+#[test]
+fn a_claim_keeps_others_out_of_a_session_that_started_by_itself() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let (here, there) = (folder(&b, "here"), folder(&b, "there"));
+    let old = b
+        .store
+        .start_session(id, unseen(&here, Some("run-1")))
+        .unwrap();
+    let me = ctx(Actor::Crew(id), Some(&old));
+    let issue = b.issue("one");
+    b.store.claim(&me, &issue, false, &[]).unwrap();
+    in_use(b.store.session_for(id, &at(&here, Some("run-2"))));
+    for on in [unseen(&here, Some("run-2")), unseen(&there, None)] {
+        in_use(b.store.start_session(id, on.clone()));
+        in_use(sign_on(&b, id, on));
+    }
+    assert!(live(&b, &old));
 }
 
 #[test]

@@ -557,6 +557,31 @@ async fn the_first_changing_command_starts_a_session() {
     assert_eq!(me["session"]["id"], session);
 }
 
+#[tokio::test]
+async fn an_agent_that_only_said_something_can_go_on_anywhere() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    s.call(&a.run("run-1"), comment.clone()).await.ok();
+    // Its program was closed, and the next one starts.
+    let next = a.at(&s.folder("there"));
+    for who in [a.run("run-2"), next.clone(), next.run("run-3")] {
+        let me = s.call(&who, json!("whoami")).await.ok();
+        assert_eq!(me["name"], "agent-a");
+        s.call(&who, comment.clone()).await.ok();
+        assert_eq!(s.sessions(), 1);
+    }
+    // One that holds an issue keeps the others out.
+    s.call(&next.run("run-3"), json!({ "claim": { "id": id } }))
+        .await
+        .ok();
+    for who in [a.clone(), next.run("run-4")] {
+        let answer = s.call(&who, comment.clone()).await;
+        assert_eq!(answer.stand_down(), Some("name_in_use"));
+    }
+}
+
 /// An agent with one question on TST-1, which the owner has answered.
 async fn answered() -> (Server, Agent) {
     let s = Server::new();
@@ -609,8 +634,9 @@ async fn hearing_a_notice_for_somebody_else_does_nothing() {
         .await
         .ok();
     assert!(s.call(&a, json!("whoami")).await.notice().is_some());
-    // Nor does another run of the same agent get to say that it was heard.
-    s.call(&a.run("run-1"), json!("whoami")).await.ok();
+    // Nor does another run get to say so for one that has an issue.
+    let claim = json!({ "claim": { "id": "TST-1" } });
+    s.call(&a.run("run-1"), claim).await.ok();
     let other = a.run("run-2");
     s.call(&other, json!({ "told": { "notice": notice } }))
         .await

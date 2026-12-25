@@ -46,6 +46,8 @@ struct Session {
     external_id: Option<String>,
     last_heard: Ms,
     expires_at: Ms,
+    /// Nobody signed on to it.
+    by_itself: bool,
 }
 
 impl Session {
@@ -68,6 +70,13 @@ impl Session {
             (Some(_), None) => !self.past_limit(now),
             (None, _) => true,
         }
+    }
+
+    /// Whether this one keeps the same agent from working anywhere else. One
+    /// that started by itself and holds no claim doesn't: its agent only said
+    /// something, and may have been closed since.
+    fn keeps_others_out(&self, conn: &Connection) -> Result<bool, CoreError> {
+        Ok(!self.by_itself || !claims::held_by(conn, &self.id)?.is_empty())
     }
 }
 
@@ -217,7 +226,8 @@ impl Store {
     /// Starts a session, or carries on the one already in this place, and
     /// gives back its id. A session is one run of an agent program, and a crew
     /// member has one at a time. A second run is refused, in the same place too,
-    /// or two of them would share their claims.
+    /// or two of them would share their claims. Only a session that started by
+    /// itself and holds no claim makes way.
     pub fn sign_on(&self, ctx: &Ctx, on: SignOn) -> Result<String, CoreError> {
         self.on_shift(ctx, &on, false)
     }
@@ -225,7 +235,7 @@ impl Store {
     /// Starts a session for a crew member that asks for a change and hasn't
     /// signed on. It ends with its last claim, unless the agent signs on in the
     /// meantime. One that is open in this place is given back as it is, and one
-    /// anywhere else is never taken over.
+    /// anywhere else is never taken over, but may make way.
     pub fn start_session(&self, crew: i64, on: SignOn) -> Result<String, CoreError> {
         let ctx = Ctx {
             actor: Actor::Crew(crew),
@@ -278,6 +288,8 @@ impl Store {
             for session in &sessions {
                 if session.past_limit(tx.now) {
                     end(tx, &session.id, "session.lapse", Ending::Lapsed)?;
+                } else if !session.keeps_others_out(tx.conn)? {
+                    end(tx, &session.id, "session.end", Ending::SignedOff)?;
                 } else if on.take_over {
                     end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
                 } else {
@@ -291,7 +303,8 @@ impl Store {
 
     /// The session this crew member has open where a request comes from. A
     /// request from another run is refused, or it would count as the first
-    /// one's. A session that doesn't know its run yet takes this one.
+    /// one's. For a session that keeps nobody out there is just none for it. A
+    /// session that doesn't know its run yet takes this one.
     pub fn session_for(&self, crew: i64, from: &Place) -> Result<Option<String>, CoreError> {
         let place = real_path(from.worktree.as_deref().unwrap_or(&from.folder))?;
         let run = from.session.as_deref();
@@ -310,7 +323,7 @@ impl Store {
             if session.may_be_run(run, now) {
                 return Ok(Some(session));
             }
-            if session.past_limit(now) {
+            if session.past_limit(now) || !session.keeps_others_out(conn)? {
                 return Ok(None);
             }
             another_run(conn, crew, now, limits, &session)
@@ -332,6 +345,9 @@ impl Store {
                 return Ok(None);
             };
             if !session.may_be_run(run, tx.now) {
+                if !session.keeps_others_out(tx.conn)? {
+                    return Ok(None);
+                }
                 return another_run(tx.conn, crew, tx.now, tx.limits, &session);
             }
             take_run(tx, &session, run)?;
@@ -589,7 +605,7 @@ pub(crate) fn not_text(path: &Path) -> CoreError {
 
 fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT id, folder, worktree, external_id, last_heard, expires_at
+        "SELECT id, folder, worktree, external_id, last_heard, expires_at, by_itself
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
     )?;
     let sessions = statement
@@ -601,6 +617,7 @@ fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError
                 external_id: r.get(3)?,
                 last_heard: r.get(4)?,
                 expires_at: r.get(5)?,
+                by_itself: r.get(6)?,
             })
         })?
         .collect::<Result<_, _>>()?;
