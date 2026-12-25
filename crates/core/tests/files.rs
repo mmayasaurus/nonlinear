@@ -8,7 +8,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Barrier};
+use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -17,6 +17,8 @@ use nonlinear_core::{
     Actor, Attached, CoreError, Ctx, FileView, Home, IssueView, MAX_FILE, NewCrew, NewIssue,
     ProofFile, Store,
 };
+use rusqlite::Connection;
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -37,7 +39,10 @@ fn names(b: &Bench, id: &str) -> Vec<String> {
 }
 
 fn save(b: &Bench, content: &str) -> String {
-    b.store.save_blob(content.as_bytes()).unwrap().0
+    b.store
+        .save_blob(&owner_ctx(), content.as_bytes())
+        .unwrap()
+        .0
 }
 
 fn attach(b: &Bench, id: &str, name: &str, content: &str) -> i64 {
@@ -184,8 +189,14 @@ fn outside_issue(b: &Bench) -> String {
 #[test]
 fn the_same_file_twice_is_stored_once() {
     let b = Bench::new();
-    assert_eq!(b.store.save_blob(&b"abc"[..]).unwrap(), (ABC.into(), 3));
-    assert_eq!(b.store.save_blob(&b"abc"[..]).unwrap(), (ABC.into(), 3));
+    assert_eq!(
+        b.store.save_blob(&owner_ctx(), &b"abc"[..]).unwrap(),
+        (ABC.into(), 3)
+    );
+    assert_eq!(
+        b.store.save_blob(&owner_ctx(), &b"abc"[..]).unwrap(),
+        (ABC.into(), 3)
+    );
     assert_eq!(kept(b.dir.path()), [format!("ba/{ABC}")]);
     assert_eq!(content(&b, ABC), "abc");
 }
@@ -221,7 +232,7 @@ fn saving_the_same_content_heals_whatever_is_there() {
 #[test]
 fn an_empty_file_is_allowed() {
     let (b, id) = bench();
-    let (sha, size) = b.store.save_blob(io::empty()).unwrap();
+    let (sha, size) = b.store.save_blob(&owner_ctx(), io::empty()).unwrap();
     assert_eq!(size, 0);
     assert_eq!(content(&b, &sha), "");
     b.store
@@ -234,7 +245,7 @@ fn an_empty_file_is_allowed() {
 fn a_large_file_is_copied_whole_in_pieces() {
     let b = Bench::new();
     let content: Vec<u8> = (0..1_000_003u32).map(|n| (n % 251) as u8).collect();
-    let (sha, size) = b.store.save_blob(&content[..]).unwrap();
+    let (sha, size) = b.store.save_blob(&owner_ctx(), &content[..]).unwrap();
     assert_eq!(size, 1_000_003);
     assert_eq!(fs::read(b.store.blob_path(&sha).unwrap()).unwrap(), content);
 }
@@ -258,7 +269,7 @@ impl Read for CutOff {
 #[test]
 fn a_copy_cut_off_halfway_leaves_no_file() {
     let b = Bench::new();
-    let message = invalid(b.store.save_blob(CutOff { given: false }));
+    let message = invalid(b.store.save_blob(&owner_ctx(), CutOff { given: false }));
     assert!(message.contains("couldn't be read"), "{message}");
     assert_eq!(kept(b.dir.path()), Vec::<String>::new());
 }
@@ -285,7 +296,10 @@ impl Read for Interrupted {
 #[test]
 fn a_read_that_is_only_interrupted_carries_on() {
     let b = Bench::new();
-    let saved = b.store.save_blob(Interrupted { times: 0 }).unwrap();
+    let saved = b
+        .store
+        .save_blob(&owner_ctx(), Interrupted { times: 0 })
+        .unwrap();
     assert_eq!(saved, (ABC.into(), 3));
 }
 
@@ -294,7 +308,7 @@ fn a_folder_that_cant_be_written_says_so() {
     let b = Bench::new();
     // The folder for files isn't there yet, and can't be made.
     set_mode(b.dir.path(), 0o500);
-    let result = b.store.save_blob(&b"abc"[..]);
+    let result = b.store.save_blob(&owner_ctx(), &b"abc"[..]);
     set_mode(b.dir.path(), 0o700);
     let message = result.unwrap_err().to_string();
     assert!(message.contains("can't write to the folder"), "{message}");
@@ -306,7 +320,7 @@ fn a_folder_that_cant_be_written_says_so() {
     // Also when others could look in: only their access goes.
     for closed in [0o500, 0o555] {
         set_mode(&tmp, closed);
-        let result = b.store.save_blob(&b"abc"[..]);
+        let result = b.store.save_blob(&owner_ctx(), &b"abc"[..]);
         let left = mode(&tmp);
         set_mode(&tmp, 0o700);
         assert!(result.is_err(), "{closed:o}: {result:?}");
@@ -361,11 +375,11 @@ fn first_saves_at_once_never_close_the_folders_for_good() {
                     threads.spawn(move || {
                         barrier.wait();
                         // One may meet a folder that isn't corrected yet.
-                        let _ = store.save_blob(format!("{n}").as_bytes());
+                        let _ = store.save_blob(&owner_ctx(), format!("{n}").as_bytes());
                     });
                 }
             });
-            store.save_blob(&b"later"[..]).unwrap();
+            store.save_blob(&owner_ctx(), &b"later"[..]).unwrap();
         }
         return;
     }
@@ -396,7 +410,7 @@ fn files_and_folders_are_the_same_under_any_umask() {
     if let Some(dir) = std::env::var_os(AGAIN) {
         let home = Home::open(Path::new(&dir)).unwrap();
         let store = Store::open(home, Arc::new(TestClock::new())).unwrap();
-        store.save_blob(&b"abc"[..]).unwrap();
+        store.save_blob(&owner_ctx(), &b"abc"[..]).unwrap();
         return;
     }
     // Takes writing away from the owner, and then gives others nothing to lose.
@@ -456,7 +470,7 @@ fn changes_go_through_while_a_file_is_still_arriving() {
             go: wait,
             given: 0,
         };
-        let copy = threads.spawn(|| b.store.save_blob(slow).unwrap());
+        let copy = threads.spawn(|| b.store.save_blob(&owner_ctx(), slow).unwrap());
         has_started.recv_timeout(Duration::from_secs(10)).unwrap();
         // The unfinished copy is where, and named as, a later start looks.
         let unfinished = kept(b.dir.path());
@@ -482,7 +496,7 @@ fn nothing_is_saved_through_a_link() {
         let link = b.dir.path().join(linked);
         fs::create_dir_all(link.parent().unwrap()).unwrap();
         symlink(other.path(), &link).unwrap();
-        let message = invalid(b.store.save_blob(&b"abc"[..]));
+        let message = invalid(b.store.save_blob(&owner_ctx(), &b"abc"[..]));
         assert!(message.contains("is a link"), "{linked}: {message}");
         // So that nobody makes an empty folder and takes the files for lost.
         assert!(
@@ -515,7 +529,7 @@ fn nothing_is_looked_up_through_a_link() {
 fn a_file_where_a_folder_belongs_is_named() {
     let b = Bench::new();
     fs::write(b.dir.path().join("files"), "mine").unwrap();
-    let message = invalid(b.store.save_blob(&b"abc"[..]));
+    let message = invalid(b.store.save_blob(&owner_ctx(), &b"abc"[..]));
     assert!(message.contains("isn't a folder"), "{message}");
 }
 
@@ -912,6 +926,146 @@ fn someone_who_may_only_look_cant_attach() {
     };
     let result = b.store.attach(&ctx, &id, "a.txt", &sha);
     assert!(matches!(result, Err(CoreError::Forbidden(_))), "{result:?}");
+}
+
+/// Fails the test if anything is taken from it.
+struct Untouched;
+
+impl Read for Untouched {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        panic!("read before whoever asked was checked")
+    }
+}
+
+/// Writes down every statement one of the store's connections runs from now on.
+fn listen(b: &Bench, writer: bool) -> Arc<Mutex<Vec<String>>> {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&heard);
+    let write_down = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            list.lock().unwrap().extend(statement.expanded_sql());
+        }
+    };
+    let hook =
+        |c: &mut Connection| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?);
+    if writer {
+        b.store.with_writer(hook).unwrap();
+    } else {
+        b.store.with_reader(hook).unwrap();
+    }
+    heard
+}
+
+#[test]
+fn only_those_who_may_attach_can_save_a_file() {
+    let b = Bench::new();
+    let asked = |actor| Ctx {
+        actor,
+        session: None,
+        request_id: None,
+    };
+    let written = listen(&b, true);
+    for (actor, words) in [
+        (Actor::ReadOnly, "can only look"),
+        (Actor::System, "Only the owner or an agent can save a file"),
+    ] {
+        let result = b.store.save_blob(&asked(actor), Untouched);
+        assert!(
+            matches!(&result, Err(CoreError::Forbidden(m)) if m.contains(words)),
+            "{actor:?}: {result:?}"
+        );
+    }
+    assert!(!b.dir.path().join("files").exists());
+    assert_eq!(*written.lock().unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn saving_a_file_changes_nothing_in_the_database() {
+    let b = Bench::new();
+    let agent = b.agent("agent-a", "family-x");
+    let written = listen(&b, true);
+    for ctx in [owner_ctx(), agent.ctx()] {
+        b.store.save_blob(&ctx, &b"abc"[..]).unwrap();
+    }
+    assert_eq!(*written.lock().unwrap(), Vec::<String>::new());
+}
+
+// ---- Who added each version ----
+
+#[test]
+fn each_version_says_who_added_it() {
+    let (b, id) = bench();
+    let agent = b.agent("agent-a", "family-x");
+    let gone = b.agent("agent-b", "family-x");
+    attach(&b, &id, "a.txt", "one");
+    attach_as(&b, &agent.ctx(), &id, "a.txt", "two");
+    attach_as(&b, &gone.ctx(), &id, "a.txt", "three");
+    b.store
+        .rename_crew(&owner_ctx(), agent.id, "agent-c")
+        .unwrap();
+    // What isn't a crew member's number stays as it was written down.
+    let odd = [
+        "system".to_owned(),
+        "crew:999".to_owned(),
+        format!("crew:{}x", agent.id),
+        format!("CREW:{}", agent.id),
+    ];
+    for (version, author) in (4..).zip(&odd) {
+        seed(
+            &b,
+            &format!(
+                "INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
+                 VALUES(1, {version}, '{ABC}', 3, '{author}', 0)"
+            ),
+        );
+    }
+    let authors: Vec<String> = files(&b, &id)[0]
+        .versions
+        .iter()
+        .rev()
+        .map(|v| v.author.clone())
+        .collect();
+    let mut wanted = vec!["owner".to_owned(), "agent-c".into(), "agent-b".into()];
+    wanted.extend(odd);
+    assert_eq!(authors, wanted);
+}
+
+/// The names come with the files, in one query however many versions there are.
+#[test]
+fn who_added_the_versions_is_not_looked_up_one_by_one() {
+    let (b, id) = bench();
+    let agent = b.agent("agent-a", "family-x");
+    attach_as(&b, &agent.ctx(), &id, "a.txt", "one");
+    let heard = listen(&b, false);
+    let asked = || {
+        view(&b, &id);
+        std::mem::take(&mut *heard.lock().unwrap())
+    };
+    let with_one = asked();
+    for content in ["two", "three", "four"] {
+        attach_as(&b, &agent.ctx(), &id, "a.txt", content);
+    }
+    heard.lock().unwrap().clear();
+    let with_four = asked();
+    assert_eq!(with_four.len(), with_one.len(), "{with_four:?}");
+    // The crew are found by their number, not by going through them all.
+    let sql = with_four
+        .iter()
+        .find(|sql| sql.contains("FROM attachments a"))
+        .expect("the query");
+    let steps: Vec<String> = b
+        .store
+        .read(|c| {
+            let mut statement = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+            let steps = statement.query_map([], |r| r.get(3))?;
+            Ok(steps.collect::<Result<_, _>>()?)
+        })
+        .unwrap();
+    let steps = steps.join("\n");
+    assert!(
+        steps.contains("SEARCH c USING INTEGER PRIMARY KEY (rowid=?)"),
+        "{steps}"
+    );
 }
 
 // ---- Versions and proof ----
@@ -1449,7 +1603,7 @@ fn a_proof_says_who_added_the_file_when_the_prover_did_not() {
 }
 
 /// Invisible characters that can spell words, put where they could.
-fn spelled_unseen() -> [&'static str; 7] {
+fn spelled_unseen() -> [&'static str; 9] {
     [
         // A selector of the second set after anything but a Han character.
         "o\u{e0100}",
@@ -1461,6 +1615,9 @@ fn spelled_unseen() -> [&'static str; 7] {
         // Joiners in a row.
         "o\u{200d}\u{200c}o",
         "o\u{200d}\u{200d}o",
+        // One after each letter, so that no two are in a row.
+        "a\u{fe00}b\u{fe01}",
+        "o\u{200d}b\u{200c}e",
     ]
 }
 
@@ -1533,8 +1690,60 @@ fn a_brief_shows_words_spelled_unseen_as_unreadable() {
     );
     let text = brief(&b, &id);
     let wanted = format!(
-        "> o\u{fffd} x\u{fe0f}\u{fffd} y\u{200d}\u{fffd}z {}",
+        "> o\u{fffd} x\u{fffd}\u{fffd} y\u{fffd}\u{fffd}z {}",
         seen()
     );
     assert!(text.contains(&wanted), "{text}");
+}
+
+#[test]
+fn a_brief_shows_every_word_of_the_two_new_spellings_as_unreadable() {
+    let (b, id) = bench();
+    let description = "a\u{fe00}b\u{fe01} o\u{200d}b\u{200c}e";
+    seed(
+        &b,
+        &format!("UPDATE issues SET description = '{description}'"),
+    );
+    let text = brief(&b, &id);
+    let wanted = "> a\u{fffd}b\u{fffd} o\u{fffd}b\u{fffd}e";
+    assert!(text.contains(wanted), "{text}");
+}
+
+#[test]
+fn after_a_plain_character_every_selector_and_joiner_is_refused() {
+    let (b, id) = bench();
+    let sha = save(&b, "abc");
+    let unseen = [
+        '\u{180b}',
+        '\u{180d}',
+        '\u{180f}',
+        '\u{fe00}',
+        '\u{fe0e}',
+        '\u{fe0f}',
+        '\u{e0100}',
+        '\u{e01ef}',
+        '\u{200c}',
+        '\u{200d}',
+    ];
+    for plain in ['a', 'Z', '.', ' ', '7', '#', '*'] {
+        for c in unseen {
+            // A keycap is the one thing that begins this way.
+            let keycap = c == '\u{fe0f}' && "7#*".contains(plain);
+            let name = format!("x{plain}{c}y");
+            let result = b.store.attach(&owner_ctx(), &id, &name, &sha);
+            assert_eq!(result.is_ok(), keycap, "{name:?}: {result:?}");
+        }
+    }
+}
+
+#[test]
+fn what_other_scripts_and_keycaps_need_stays() {
+    let (b, id) = bench();
+    let sha = save(&b, "abc");
+    let kept = "\u{645}\u{6cc}\u{200c}\u{631}\u{648}\u{645} #\u{fe0f}\u{20e3} *\u{fe0f}\u{20e3}";
+    b.store.attach(&owner_ctx(), &id, kept, &sha).unwrap();
+    assert_eq!(names(&b, &id), [kept]);
+    seed(&b, &format!("UPDATE issues SET description = '{kept}'"));
+    let text = brief(&b, &id);
+    assert!(text.contains(&format!("> {kept}")), "{text}");
 }

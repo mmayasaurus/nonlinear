@@ -506,7 +506,13 @@ pub(crate) fn hidden_in(text: &str) -> Vec<(char, Option<Hidden>)> {
         let astray = matches!(c, '\u{e0100}'..='\u{e01ef}') && !before.is_some_and(han);
         let after_another =
             selector(c) && before.is_some_and(selector) || joiner(c) && before.is_some_and(joiner);
-        if astray || after_another {
+        // After a plain character none of them means anything, so one after
+        // each letter could spell words too. Only a keycap begins that way.
+        let after_plain = (selector(c) || joiner(c))
+            && before.is_some_and(|before| {
+                before.is_ascii() && !(c == '\u{fe0f}' && matches!(before, '0'..='9' | '#' | '*'))
+            });
+        if astray || after_another || after_plain {
             marked[at - 1].1 = Some(Hidden::Unseen);
         }
     }
@@ -543,8 +549,8 @@ pub(crate) fn no_hidden_words(text: &str, what: &'static str) -> Result<(), Core
         "can't contain invisible tag characters, which can carry hidden words. They belong \
          only in a flag"
     } else if has(Hidden::Unseen) {
-        "can't contain invisible characters that can carry hidden words, such as one joiner \
-         or variation selector right after another"
+        "can't contain invisible characters that can carry hidden words, such as a joiner \
+         or variation selector after a plain letter, or right after another one"
     } else {
         return Ok(());
     };
