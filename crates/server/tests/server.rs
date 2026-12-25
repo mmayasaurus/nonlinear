@@ -1241,6 +1241,36 @@ async fn a_worktree_is_one_place_whatever_folder_of_it_an_agent_is_in() {
 }
 
 #[tokio::test]
+async fn an_agent_that_changes_its_folder_is_not_refused_against_itself() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await.run("run-1");
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    let there = Agent {
+        folder: s.folder("tree/src"),
+        worktree: Some(s.folder("tree")),
+        ..a.clone()
+    };
+    let heard = "SELECT last_heard FROM claims";
+    for op in [
+        json!({ "view": { "id": id } }),
+        json!({ "comment": { "id": id, "body": "From over there." } }),
+        json!({ "heard": { "sign": "hook" } }),
+    ] {
+        s.clock.advance(MINUTE);
+        let before: Ms = s.one(heard);
+        s.call(&there, op).await.ok();
+        assert_eq!(s.one::<Ms>(heard), before + MINUTE);
+    }
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
+    // It is where it signed on last.
+    s.call(&there, json!({ "sign_on": {} })).await.ok();
+    let me = s.call(&there, json!("whoami")).await.ok();
+    assert_eq!(me["session"]["worktree"], json!(there.worktree));
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
+}
+
+#[tokio::test]
 async fn another_run_never_counts_as_the_first() {
     let s = Server::new();
     let id = s.issue("one").await;

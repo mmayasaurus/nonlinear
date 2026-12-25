@@ -1425,6 +1425,78 @@ fn a_session_without_a_run_takes_the_first_one_that_asks() {
     assert_eq!(count(&b, "events"), events);
 }
 
+/// Where a session is: its folder and its worktree.
+fn whereabouts(b: &Bench, session: &str) -> (PathBuf, Option<PathBuf>) {
+    let text = |column| {
+        let sql = format!("SELECT {column} FROM sessions WHERE id = ?1");
+        one::<Option<String>>(b, &sql, [session]).map(PathBuf::from)
+    };
+    (text("folder").unwrap(), text("worktree"))
+}
+
+#[test]
+fn a_run_is_one_session_wherever_it_asks_from() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let (other, _) = add(&b, "agent-b");
+    let [here, there, tree] =
+        ["here", "there", "tree"].map(|name| folder(&b, name).canonicalize().unwrap());
+    let session = sign_on(&b, id, run(&here, Some("run-1"))).unwrap();
+    let me = ctx(Actor::Crew(id), Some(&session));
+    let issue = b.issue("one");
+    b.store.claim(&me, &issue, false, &[]).unwrap();
+
+    // Asking from somewhere else leaves the session where it is.
+    for (folder, worktree) in [(&there, None), (&tree, Some(&tree))] {
+        let asks = Place {
+            worktree: worktree.cloned(),
+            ..at(folder, Some("run-1"))
+        };
+        let found = b.store.session_for(id, &asks).unwrap();
+        assert_eq!(found, Some(session.clone()));
+        let on = SignOn {
+            worktree: worktree.cloned(),
+            ..unseen(folder, Some("run-1"))
+        };
+        assert_eq!(b.store.start_session(id, on).unwrap(), session);
+        assert_eq!(whereabouts(&b, &session), (here.clone(), None));
+    }
+
+    // Without the run the place decides, and another run stays another one.
+    let from = |place: &Path, run| b.store.session_for(id, &at(place, run)).unwrap();
+    assert_eq!(from(&there, None), None);
+    assert_eq!(from(&there, Some("run-2")), None);
+    for run in [None, Some("run-2")] {
+        in_use(b.store.start_session(id, unseen(&there, run)));
+    }
+    // Somebody else's run with the same name isn't this one.
+    let theirs = b.store.session_for(other, &at(&here, Some("run-1")));
+    assert_eq!(theirs.unwrap(), None);
+
+    // Signing on again moves it, with what it holds.
+    let moves = SignOn {
+        take_over: true,
+        ..run(&there, Some("run-1"))
+    };
+    assert_eq!(sign_on(&b, id, moves).unwrap(), session);
+    assert_eq!(whereabouts(&b, &session), (there.clone(), None));
+    assert_eq!(from(&there, None), Some(session.clone()));
+    assert_eq!(from(&here, None), None);
+    assert_eq!(count_live_claims(&b, &session), 1);
+
+    // Once it has ended, its name finds nothing.
+    b.store.sign_off(&me_again(&me)).unwrap();
+    assert_eq!(from(&there, Some("run-1")), None);
+}
+
+fn count_live_claims(b: &Bench, session: &str) -> i64 {
+    one(
+        b,
+        "SELECT count(*) FROM claims WHERE session_id = ?1 AND ended_at IS NULL",
+        [session],
+    )
+}
+
 /// A clock that counts how often somebody has looked at it.
 #[derive(Default)]
 struct Counted {

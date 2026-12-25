@@ -39,6 +39,7 @@ pub struct SignOn {
 }
 
 /// A session that hasn't ended.
+#[derive(Clone)]
 struct Session {
     id: String,
     folder: String,
@@ -223,11 +224,12 @@ impl Store {
         })
     }
 
-    /// Starts a session, or carries on the one already in this place, and
-    /// gives back its id. A session is one run of an agent program, and a crew
-    /// member has one at a time. A second run is refused, in the same place too,
-    /// or two of them would share their claims. Only a session that started by
-    /// itself and holds no claim makes way.
+    /// Starts a session and gives back its id. One that is already in this place
+    /// carries on, and one of this very run does so too and moves here. A
+    /// session is one run of an agent program, and a crew member has one at a
+    /// time. A second run is refused, in the same place too, or two of them
+    /// would share their claims. Only a session that started by itself and holds
+    /// no claim makes way.
     pub fn sign_on(&self, ctx: &Ctx, on: SignOn) -> Result<String, CoreError> {
         self.on_shift(ctx, &on, false)
     }
@@ -274,9 +276,8 @@ impl Store {
             let place = worktree.as_deref().unwrap_or(&folder);
             let sessions = live_sessions(tx.conn, crew)?;
             let run = on.external_id.as_deref();
-            if let Some(session) = sessions
-                .iter()
-                .find(|s| s.is_at(place) && s.may_be_run(run, tx.now))
+            if let Some(session) =
+                belongs_to(&sessions, place, run).filter(|s| s.may_be_run(run, tx.now))
             {
                 if by_itself {
                     take_run(tx, session, run)?;
@@ -301,17 +302,16 @@ impl Store {
         })
     }
 
-    /// The session this crew member has open where a request comes from. A
-    /// request from another run is refused, or it would count as the first
-    /// one's. For a session that keeps nobody out there is just none for it. A
-    /// session that doesn't know its run yet takes this one.
+    /// The session this crew member has open for a request: the one of its run,
+    /// wherever that is, or else the one where it comes from. A request from
+    /// another run is refused, or it would count as the first one's. If the
+    /// session keeps nobody out, there is just none for it. A session that
+    /// doesn't know its run yet takes this one.
     pub fn session_for(&self, crew: i64, from: &Place) -> Result<Option<String>, CoreError> {
         let place = real_path(from.worktree.as_deref().unwrap_or(&from.folder))?;
         let run = from.session.as_deref();
         let here = |conn: &Connection| -> Result<Option<Session>, CoreError> {
-            Ok(live_sessions(conn, crew)?
-                .into_iter()
-                .find(|s| s.is_at(&place)))
+            Ok(belongs_to(&live_sessions(conn, crew)?, &place, run).cloned())
         };
         let limits = self.limits();
         let found = self.read(|conn| {
@@ -624,6 +624,15 @@ fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError
     Ok(sessions)
 }
 
+/// The session that a request goes to. The same run is the same session, also
+/// when the agent has changed its folder in the middle of its work. Otherwise
+/// the place decides, and whether it may be that run is still to be seen.
+fn belongs_to<'a>(sessions: &'a [Session], place: &str, run: Option<&str>) -> Option<&'a Session> {
+    let same_run = |s: &&Session| run.is_some() && s.external_id.as_deref() == run;
+    let here = || sessions.iter().find(|s| s.is_at(place));
+    sessions.iter().find(same_run).or_else(here)
+}
+
 fn start(
     tx: &Tx,
     crew: i64,
@@ -661,8 +670,9 @@ fn start(
     Ok(id)
 }
 
-/// The same agent back in the same place, which is a sign of life. The folder
-/// and worktree are taken together, so that the place stays the one that matched.
+/// The same agent back in the same place, or the same run in another one, which
+/// is a sign of life. The folder and worktree are taken together, so that the
+/// place is one that the agent was in.
 /// The run's name stays known if it isn't given this time, or another run
 /// couldn't be told from it. Whoever signs on also signs off, so the session no
 /// longer ends by itself.
