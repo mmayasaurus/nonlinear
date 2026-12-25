@@ -1,0 +1,147 @@
+//! The real program, when somebody changes its database's file while it runs.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use uuid::Uuid;
+
+const LONG: Duration = Duration::from_secs(60);
+
+/// The program on a data folder in `top`, with nothing in its environment that
+/// could lead it to anybody's real data.
+struct Running {
+    child: Child,
+    said: BufReader<std::process::ChildStderr>,
+    port: u16,
+    key: String,
+}
+
+impl Running {
+    fn start(top: &Path) -> Running {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_nonlinear-server"))
+            .env_clear()
+            .env("HOME", top)
+            .env("NONLINEAR_HOME", top.join("data"))
+            .env("NONLINEAR_PORT", "0")
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = BufReader::new(child.stderr.take().unwrap());
+        let mut line = String::new();
+        while !line.contains("is listening on 127.0.0.1:") {
+            line.clear();
+            assert!(said.read_line(&mut line).unwrap() > 0, "it doesn't start");
+        }
+        let port = line.trim().rsplit(':').next().unwrap().parse().unwrap();
+        let key = fs::read_to_string(top.join("data/owner.key")).unwrap();
+        Running {
+            child,
+            said,
+            port,
+            key,
+        }
+    }
+
+    /// Adds a team as the owner, and gives back the status and the answer.
+    fn add_team(&self, prefix: &str) -> (u16, Value) {
+        let body = json!({
+            "request_id": Uuid::new_v4(),
+            "place": { "program": "test", "folder": "/" },
+            "op": { "owner": { "add_team": { "prefix": prefix, "name": prefix } } },
+        })
+        .to_string();
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream.set_read_timeout(Some(LONG)).unwrap();
+        write!(
+            stream,
+            "POST /v1/call HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\
+             Authorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
+            self.port,
+            self.key,
+            body.len()
+        )
+        .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+        (status, serde_json::from_str(body).unwrap())
+    }
+
+    /// Waits until it has stopped by itself. Its exit code and its last words.
+    fn ends(mut self) -> (Option<i32>, String) {
+        let since = Instant::now();
+        let code = loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                break status.code();
+            }
+            assert!(since.elapsed() < LONG, "it doesn't stop");
+            thread::sleep(Duration::from_millis(5));
+        };
+        let mut said = String::new();
+        self.said.read_to_string(&mut said).unwrap();
+        (code, said)
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Otherwise it would go on and say yes, and SQLite would save into the file that
+/// was there. At the next start all of that would be gone.
+#[test]
+fn it_stops_before_it_saves_into_a_database_that_isnt_there_any_more() {
+    for what in ["another file", "no file", "a second name"] {
+        let top = TempDir::new().unwrap();
+        let top = top.path();
+        let server = Running::start(top);
+        assert_eq!(server.add_team("TST").0, 200);
+        let (db, aside) = (top.join("data/nonlinear.db"), top.join("aside"));
+        match what {
+            "another file" => {
+                fs::copy(&db, top.join("copy")).unwrap();
+                fs::rename(&db, &aside).unwrap();
+                fs::rename(top.join("copy"), &db).unwrap();
+            }
+            "no file" => fs::rename(&db, &aside).unwrap(),
+            _ => fs::hard_link(&db, &aside).unwrap(),
+        }
+
+        let (status, refused) = server.add_team("NEW");
+        assert_eq!(status, 503, "{what}: {refused}");
+        let (code, said) = server.ends();
+        assert_eq!(code, Some(1), "{what}: {said}");
+        assert!(!top.join("data/server.json").exists(), "{what}");
+        // Whoever asked and whoever started it are told the same.
+        for words in [refused["message"].as_str().unwrap(), &said] {
+            assert!(words.contains("the database in it"), "{what}: {words}");
+            assert!(words.contains("Put back what was there"), "{words}");
+            assert!(words.contains("has to stop Nonlinear first"), "{words}");
+        }
+
+        // With the file back in its place, under one name, everything is there
+        // that was answered with yes, and nothing that was refused.
+        if what == "a second name" {
+            fs::write(top.join("other"), "").unwrap();
+            fs::rename(top.join("other"), &aside).unwrap();
+        } else {
+            fs::rename(&aside, &db).unwrap();
+        }
+        let server = Running::start(top);
+        assert_eq!(server.add_team("TST").0, 400, "{what}");
+        let (status, added) = server.add_team("NEW");
+        assert_eq!((status, &added["ok"]), (200, &json!(2)), "{what}");
+    }
+}

@@ -4,6 +4,15 @@ use axum::http::StatusCode;
 use nonlinear_core::CoreError;
 use serde_json::{Value, json};
 
+/// What has happened when `Store::is_in_place` says no.
+pub(crate) const MOVED: &str = "The data folder, or the database in it, was moved or replaced \
+                                while Nonlinear was running, or that file has a second name now.";
+/// What to do about that. A new start alone would go on with whatever stands
+/// there now, or with an empty database.
+pub(crate) const PUT_BACK: &str = "Put back what was there, or set NONLINEAR_HOME to where the \
+                                   folder is now, then start it again. Whoever changes something \
+                                   in that folder has to stop Nonlinear first.";
+
 /// Why a call didn't work.
 #[derive(Debug)]
 pub(crate) struct Refusal {
@@ -46,13 +55,12 @@ impl Refusal {
         Refusal::invalid("Not all of it arrived, so nothing was done. Send it again.")
     }
 
-    /// The data folder isn't where it was, so nothing can be done any more.
+    /// The data folder or its database isn't what it was, so nothing can be done
+    /// any more.
     pub(crate) fn moved() -> Refusal {
         Refusal::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "The data folder was moved or replaced while Nonlinear was running, so nothing was \
-             done, and the server stops. Start it again with NONLINEAR_HOME set to where the \
-             folder is now.",
+            format!("{MOVED} So nothing was done, and the server stops. {PUT_BACK}"),
         )
     }
 

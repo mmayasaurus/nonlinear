@@ -87,7 +87,7 @@ impl Store {
     }
 
     fn open_with(
-        home: Home,
+        mut home: Home,
         clock: Arc<dyn Clock>,
         limits: Limits,
         migrations: &[M],
@@ -103,6 +103,7 @@ impl Store {
         };
         let (writer, reader) =
             files::opened_after_clearing(&home.dir, open).map_err(|e| name_folder(e, &home.dir))?;
+        home.database_is_open()?;
         Ok(Store {
             reader: Mutex::new(reader),
             writer: Mutex::new(writer),
@@ -119,7 +120,8 @@ impl Store {
         &self.home.dir
     }
 
-    /// Whether the data folder is still where it was when it was opened.
+    /// Whether the data folder is still where it was when it was opened, and the
+    /// database in it still the same file.
     pub fn is_in_place(&self) -> bool {
         self.home.is_in_place()
     }

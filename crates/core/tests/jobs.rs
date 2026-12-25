@@ -3,10 +3,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::Path;
 use std::sync::Arc;
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
-use nonlinear_core::{Actor, AskView, Ctx, Home, Ms, Store, Trouble};
+use nonlinear_core::{Actor, AskView, Ctx, Home, Ms, Store, Trouble, restore_into};
+use rusqlite::Connection;
 use tempfile::TempDir;
 
 const MINUTE: Ms = 60_000;
@@ -200,4 +203,114 @@ fn a_data_folder_that_was_moved_or_replaced_is_noticed() {
     fs::rename(&dir, top.path().join("aside")).unwrap();
     fs::rename(&moved, &dir).unwrap();
     assert!(store.is_in_place());
+}
+
+/// The lock counts for itself: with another one in its place, a second server
+/// could open the folder.
+#[test]
+fn a_lock_that_was_swapped_is_noticed() {
+    let b = Bench::new();
+    let (lock, aside) = (
+        b.dir.path().join("nonlinear.lock"),
+        b.dir.path().join("aside"),
+    );
+    fs::rename(&lock, &aside).unwrap();
+    assert!(!b.store.is_in_place(), "missing");
+    fs::write(&lock, "").unwrap();
+    assert!(!b.store.is_in_place(), "another one");
+    fs::rename(&aside, &lock).unwrap();
+    assert!(b.store.is_in_place());
+}
+
+/// Work that is saved into a file that isn't the folder's any more is gone at the
+/// next start.
+#[test]
+fn a_database_that_was_swapped_is_noticed() {
+    type Swap = fn(&Path, &Path);
+    let swaps: [(&str, Swap); 5] = [
+        ("missing", |_, _| ()),
+        ("a copy of itself", |db, aside| {
+            fs::copy(aside, db).unwrap();
+        }),
+        ("a link to itself", |db, aside| symlink(aside, db).unwrap()),
+        ("a folder", |db, _| fs::create_dir(db).unwrap()),
+        ("itself with a second name", |db, aside| {
+            fs::hard_link(aside, db).unwrap();
+        }),
+    ];
+    // Also one that was only just made, and one that was there.
+    for (turn, (what, swap)) in swaps.into_iter().cycle().take(10).enumerate() {
+        let top = TempDir::new().unwrap();
+        let dir = top.path().join("data");
+        let open = || Store::open(Home::open(&dir).unwrap(), Arc::new(TestClock::new())).unwrap();
+        if turn >= 5 {
+            drop(open());
+        }
+        let store = open();
+        assert!(store.is_in_place(), "{what}");
+        let (db, aside) = (dir.join("nonlinear.db"), top.path().join("aside"));
+        fs::rename(&db, &aside).unwrap();
+        swap(&db, &aside);
+        assert!(!store.is_in_place(), "{what}");
+
+        // It is in place again once the file that was there is back, under this
+        // name alone.
+        let swapped = top.path().join("swapped");
+        if fs::symlink_metadata(&db).is_ok() {
+            fs::rename(&db, &swapped).unwrap();
+        }
+        fs::rename(&aside, &db).unwrap();
+        if what == "itself with a second name" {
+            assert!(!store.is_in_place(), "it still has one");
+            let other = top.path().join("other");
+            fs::write(&other, "").unwrap();
+            fs::rename(&other, &swapped).unwrap();
+        }
+        assert!(store.is_in_place(), "{what}");
+    }
+}
+
+/// What Nonlinear and SQLite do themselves never looks like that.
+#[test]
+fn ordinary_work_never_looks_like_a_swapped_database() {
+    let b = Bench::new();
+    let place = TempDir::new().unwrap();
+    let in_place = |what: &str| assert!(b.store.is_in_place(), "{what}");
+    in_place("just made");
+    let id = b.issue("one");
+    // More than the log holds before it goes into the database.
+    for _ in 0..4 {
+        let body = "x".repeat(1_500_000);
+        b.store.comment(&owner_ctx(), &id, &body).unwrap();
+        in_place("much is written");
+    }
+    let database = b.dir.path().join("nonlinear.db");
+    let other = Connection::open(&database).unwrap();
+    other
+        .execute_batch("PRAGMA wal_checkpoint(FULL); VACUUM; PRAGMA wal_checkpoint(FULL);")
+        .unwrap();
+    drop(other);
+    in_place("rewritten as a whole");
+
+    let second = place.path().join("second");
+    fs::create_dir(&second).unwrap();
+    b.store
+        .set_second_backup_folder(&owner_ctx(), Some(&second))
+        .unwrap();
+    let made = b.store.back_up().unwrap();
+    in_place("backed up");
+    restore_into(&made.dir, &place.path().join("restored")).unwrap();
+    in_place("restored into another folder");
+    fs::copy(&database, place.path().join("copy.db")).unwrap();
+    in_place("copied");
+
+    // A disk that can't say is no sign of it either.
+    let mode = |mode| {
+        fs::set_permissions(b.dir.path(), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(0o000);
+    let said = b.store.is_in_place();
+    mode(0o700);
+    assert!(said, "it couldn't be looked at");
+    assert_eq!(b.store.view_issue(&id).unwrap().comments.len(), 4);
 }

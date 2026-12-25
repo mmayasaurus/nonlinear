@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
-use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
+use std::fs::{self, DirBuilder, File, Metadata, Permissions, TryLockError};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{self, Component, Path, PathBuf};
@@ -42,6 +42,8 @@ pub struct Home {
     pub dir: PathBuf,
     /// Locked until this is dropped.
     lock: File,
+    /// Which file the database was once it was open. Nothing before that.
+    database: Option<(u64, u64)>,
 }
 
 impl Home {
@@ -84,6 +86,7 @@ impl Home {
             Ok(()) => Ok(Home {
                 dir: resolved,
                 lock,
+                database: None,
             }),
             Err(TryLockError::WouldBlock) => Err(CoreError::Invalid(about_path(
                 "Nonlinear is already open on the folder below. Close the other copy first.",
@@ -103,17 +106,38 @@ impl Home {
         Ok(self.dir.join(DATABASE))
     }
 
-    /// Whether the folder at its path is still the one that was opened. After it
-    /// was moved or replaced, the database that is open and the files beside it
-    /// would be in two places.
+    /// Notes which file the database is, for `is_in_place`. For whoever has just
+    /// opened it: before that it may not be there yet.
+    pub(crate) fn database_is_open(&mut self) -> Result<(), CoreError> {
+        let found = fs::symlink_metadata(self.dir.join(DATABASE))
+            .map_err(|error| CoreError::Internal(disk_words(&self.dir, &error)))?;
+        self.database = Some(number(&found));
+        Ok(())
+    }
+
+    /// Whether the folder at its path is still the one that was opened, with the
+    /// database that was opened in it. After either was moved or replaced, the
+    /// database that is open and the files beside it would be in two places, and
+    /// what is saved could be gone at the next start.
     pub(crate) fn is_in_place(&self) -> bool {
-        let there = fs::symlink_metadata(self.dir.join(LOCK));
-        match (self.lock.metadata(), there) {
-            (Ok(mine), Ok(there)) => (mine.dev(), mine.ino()) == (there.dev(), there.ino()),
-            (_, Err(error)) => error.kind() != io::ErrorKind::NotFound,
-            // A disk that can't say is no sign that the folder was moved.
-            (Err(_), _) => true,
+        // A disk that can't say is no sign that something was moved.
+        let looks = |name: &str, right: &dyn Fn(&Metadata) -> bool| {
+            let there = fs::symlink_metadata(self.dir.join(name));
+            there.map_or_else(
+                |error| error.kind() != io::ErrorKind::NotFound,
+                |there| right(&there),
+            )
+        };
+        let lock = self.lock.metadata().ok().map(|mine| number(&mine));
+        if !looks(LOCK, &|there| lock.is_none_or(|mine| number(there) == mine)) {
+            return false;
         }
+        // With a second name, another folder could be writing into it.
+        self.database.is_none_or(|mine| {
+            looks(DATABASE, &|there| {
+                number(there) == mine && there.nlink() == 1
+            })
+        })
     }
 }
 
@@ -289,7 +313,12 @@ pub(crate) fn is_same(one: &Path, other: &Path) -> bool {
 
 /// What tells a folder on disk from every other.
 fn identity(path: &Path) -> Option<(u64, u64)> {
-    fs::metadata(path).map(|m| (m.dev(), m.ino())).ok()
+    fs::metadata(path).map(|found| number(&found)).ok()
+}
+
+/// The disk that a file or folder is on, and its number there.
+fn number(found: &Metadata) -> (u64, u64) {
+    (found.dev(), found.ino())
 }
 
 #[cfg(test)]
@@ -448,6 +477,24 @@ mod tests {
         ] {
             let refused = with_another_home(|home| home.join(path), false);
             assert_eq!(refused, None, "{path}");
+        }
+    }
+
+    /// Files on two disks can have the same number.
+    #[test]
+    fn a_database_on_another_disk_is_another_one() {
+        let dir = TempDir::new().unwrap();
+        let mut home =
+            Home::open_outside(&dir.path().join("data"), &dir.path().join("real")).unwrap();
+        // Before one is open, only the folder counts.
+        assert!(home.is_in_place());
+        fs::write(home.dir.join("nonlinear.db"), "").unwrap();
+        home.database_is_open().unwrap();
+        assert!(home.is_in_place());
+        let (disk, file) = home.database.unwrap();
+        for other in [(disk + 1, file), (disk, file + 1)] {
+            home.database = Some(other);
+            assert!(!home.is_in_place());
         }
     }
 

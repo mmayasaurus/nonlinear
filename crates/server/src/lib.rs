@@ -35,6 +35,7 @@ pub use log::{Log, quiet_crashes};
 pub use program::run;
 
 use listen::{Few, Link, Patience};
+use refusal::{MOVED, PUT_BACK};
 
 /// Serves a data folder on a port of this Mac until it is asked to stop, with
 /// Ctrl-C or by the system. On port 0 it takes any free one.
@@ -163,11 +164,7 @@ fn gone(dir: &Path, here: &ServerFile) {
 }
 
 fn moved() -> CoreError {
-    CoreError::Internal(
-        "The data folder was moved or replaced while Nonlinear was running, so it stopped. Start \
-         it again with NONLINEAR_HOME set to where the folder is now."
-            .into(),
-    )
+    CoreError::Internal(format!("{MOVED} So it stopped. {PUT_BACK}"))
 }
 
 /// Runs what waits for the disk where it holds up nothing else.

@@ -13,6 +13,7 @@ use nonlinear_wire::ServerFile;
 
 use crate::auth::Caller;
 use crate::log::Log;
+use crate::refusal::{MOVED, PUT_BACK};
 
 pub(crate) const OWNER: &str = "owner.key";
 const READ: &str = "read.key";
@@ -327,9 +328,10 @@ impl Unsaved {
         let advice = match self {
             Unsaved::Unknown(why) => return why.to_string(),
             Unsaved::Moved => {
-                "The data folder was moved or replaced while Nonlinear was running, so it stops. \
-                 Start it again with NONLINEAR_HOME set to where the folder is now. It makes every \
-                 key that is missing when it starts."
+                return format!(
+                    "{MOVED} So it stops. {PUT_BACK} It makes every key that is missing when it \
+                     starts."
+                );
             }
             Unsaved::Full => {
                 "The disk is full. Free up some space. Nonlinear tries again every 30 seconds."

@@ -2050,6 +2050,7 @@ async fn a_key_never_goes_into_a_folder_that_was_put_there_meanwhile() {
         *clock.then.lock().unwrap() = Some(Box::new(move || replace(&data, &moved)));
         let why = s.call(&owner, json!({ "owner": op })).await.refused(503);
         assert!(why.contains("was moved or replaced"), "{why}");
+        assert!(why.contains("Put back what was there"), "{why}");
         assert!(!why.contains("nothing was done"), "{why}");
         assert_eq!(s.read("keys.json"), "{\"OTHER\": \"theirs\"}");
     }
