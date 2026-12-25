@@ -785,12 +785,12 @@ fn an_agent_that_hangs_up_a_lot_holds_up_nobody_else() {
     for _ in 0..1500 {
         s.write_on(&mut s.connect(), &s.key, &s.call_as_json(&comment));
     }
-    let since = Instant::now();
+    // Not one of them ends before the clock goes on. So whoever gets an answer now
+    // has waited for none of them.
     let mut other = s.connect();
     let whoami = s.call_as_json(&json!("whoami"));
     assert_eq!(s.ask_on(&mut other, &s.reader, &whoami), 200);
-    let took = since.elapsed();
-    assert!(took < Duration::from_secs(1), "{took:?}");
+    assert!(clock.hold.load(Ordering::SeqCst));
     // They are all done in the end.
     clock.hold.store(false, Ordering::SeqCst);
     assert_eq!(answer(first).status, 200);
