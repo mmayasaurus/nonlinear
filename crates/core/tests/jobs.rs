@@ -133,6 +133,35 @@ fn trouble_that_the_owner_closed_stays_away_for_a_day() {
     assert_eq!(open(&b).len(), 1);
 }
 
+/// Closed by the owner means heard, but only of that trouble, as with a backup.
+#[test]
+fn trouble_that_ended_is_told_again_at_once_when_it_comes_back() {
+    for trouble in ALL {
+        let b = Bench::new();
+        b.store.tell_trouble(trouble, true).unwrap();
+        let ask = open(&b)[0].id;
+        b.store.answer(&owner_ctx(), ask, "I know.").unwrap();
+        // That something else is well says nothing about this.
+        for other in ALL.into_iter().filter(|other| *other != trouble) {
+            b.store.tell_trouble(other, false).unwrap();
+        }
+        b.store.tell_trouble(trouble, true).unwrap();
+        assert_eq!(open(&b), [], "{trouble:?}");
+
+        let events = || count(&b, "SELECT count(*) FROM events");
+        let before = events();
+        b.store.tell_trouble(trouble, false).unwrap();
+        assert_eq!(events(), before + 1, "that it is over is noted once");
+        b.store.tell_trouble(trouble, false).unwrap();
+        assert_eq!(events(), before + 1, "{trouble:?}");
+        b.clock.advance(MINUTE);
+        b.store.tell_trouble(trouble, true).unwrap();
+        assert_eq!(open(&b).len(), 1, "{trouble:?}");
+        let words = "SELECT count(*) FROM asks WHERE answer = 'I know.'";
+        assert_eq!(count(&b, words), 1, "the owner's own words stay");
+    }
+}
+
 #[test]
 fn a_late_backup_has_the_agreed_words() {
     let b = Bench::new();

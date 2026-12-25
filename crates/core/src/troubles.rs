@@ -1,6 +1,7 @@
 //! What the owner is told when one of the server's regular jobs gives trouble.
 //! As with a backup that fails: once while it lasts, not again for a day after
-//! the owner has closed it, and it closes itself when all is well again.
+//! the owner has closed it, and it closes itself when all is well again. If it
+//! comes back after that, it is new.
 
 use crate::backup_notices::{About, DAY, raise, works_again};
 use crate::store::SYSTEM;
@@ -72,21 +73,29 @@ impl Trouble {
 }
 
 impl Store {
-    /// Tells the owner about trouble that is there, or closes what was told about
-    /// it once it isn't. Most of the time there is nothing to change, and then
-    /// nothing is written.
+    /// Tells the owner about trouble that is there, or notes that it is over once
+    /// it isn't. Most of the time there is nothing to change, and then nothing is
+    /// written.
     pub fn tell_trouble(&self, trouble: Trouble, there: bool) -> Result<(), CoreError> {
         let about = trouble.about();
-        let open: bool = self.read(|conn| {
+        // One that the owner closed isn't open, but it isn't over yet either.
+        let state = if there {
+            "closed_at IS NULL"
+        } else {
+            "told_at IS NULL"
+        };
+        let found: bool = self.read(|conn| {
             Ok(conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM asks
-                     WHERE closed_at IS NULL AND issue_id IS NULL AND crew_id IS NULL
-                       AND question = ?1)",
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM asks
+                         WHERE {state} AND issue_id IS NULL AND crew_id IS NULL
+                           AND question = ?1)"
+                ),
                 [about.text()],
                 |r| r.get(0),
             )?)
         })?;
-        if open == there {
+        if found == there {
             return Ok(());
         }
         self.write(&SYSTEM, "trouble", &(), |tx| {
