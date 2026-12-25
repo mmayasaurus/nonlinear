@@ -495,10 +495,14 @@ fn a_log_that_somebody_still_reads_isnt_left_without_a_word() {
     let kept = fs::read(&log).unwrap();
     let said = b.store.fold_in_the_log().unwrap_err().to_string();
     assert!(said.contains("nonlinear.db-wal"), "{said}");
+    let close = "close it before Nonlinear is started again";
+    assert!(said.contains(close), "{said}");
     stands_alone(&said, b.store.dir().to_str().unwrap());
     assert!(kept == fs::read(&log).unwrap(), "not all of it was kept");
     drop(reading);
-    b.store.fold_in_the_log().unwrap();
+    // It is still open, but no longer in the way.
+    let in_use = b.store.fold_in_the_log().unwrap();
+    assert!(!in_use);
     assert_eq!(fs::metadata(&log).unwrap().len(), 0);
 }
 
@@ -540,7 +544,8 @@ fn a_log_that_another_program_folds_in_isnt_left_without_a_word_either() {
 }
 
 /// Whoever reads what is newest only keeps the log from being emptied. Everything
-/// is in the database, so nobody has to be told to keep the log.
+/// is in the database, so nobody has to be told to keep the log. But a start beside
+/// it could go wrong if the log was taken away, so it is told that somebody was there.
 #[test]
 fn a_reader_of_the_newest_work_doesnt_keep_any_of_it_out_of_the_database() {
     let b = Bench::new();
@@ -559,7 +564,8 @@ fn a_reader_of_the_newest_work_doesnt_keep_any_of_it_out_of_the_database() {
     assert_eq!(count(), 1);
     let log = b.dir.path().join("nonlinear.db-wal");
     let kept = fs::read(&log).unwrap();
-    b.store.fold_in_the_log().unwrap();
+    let in_use = b.store.fold_in_the_log().unwrap();
+    assert!(in_use);
     assert_eq!(alone(&database), ["newest"]);
     assert!(kept == fs::read(&log).unwrap(), "somebody still reads it");
     assert_eq!(count(), 1);

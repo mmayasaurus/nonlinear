@@ -90,7 +90,10 @@ impl About {
 /// The text of `DAMAGED`.
 pub(crate) fn damaged(earlier: bool) -> String {
     let then = if earlier {
-        format!("Then restore the newest backup into a new folder, and go on there. {STILL_THERE}")
+        format!(
+            "Then restore the newest backup into a new folder, and go on there. Until then, leave \
+             Nonlinear's data folder as it is. {STILL_THERE}"
+        )
     } else {
         "There is no backup on this Mac to go back to, so leave Nonlinear's data folder as it is. \
          If you ever chose a second backup folder, look there: a backup from it can be restored \

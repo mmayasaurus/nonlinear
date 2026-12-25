@@ -46,6 +46,11 @@ const SAVED: &str = "nonlinear.db-wal was moved or replaced, and everything is s
 const LEFT: &str = "couldn't save everything in nonlinear.db itself. Keep nonlinear.db-wal beside \
                     it. If that was moved away, put nonlinear.db-wal back before the next start";
 
+/// Also if everything is saved. It can be a backup of this server too, and that ends
+/// with it.
+const IN_USE: &str = "something else was still using the database. If that was another program, \
+                      close it before Nonlinear is started again";
+
 /// Why a server stops.
 enum Ended {
     Asked,
@@ -153,13 +158,19 @@ pub async fn serve_until(
             None,
         ),
     };
-    match (done, gone) {
-        (Err(error), _) => {
+    match done {
+        Err(error) => {
             let why = without_folder(&store, &error.to_string());
             log.line(format!("{LEFT}. What went wrong: {why}"));
         }
-        (Ok(()), Some(Moved::Log)) => log.line(SAVED),
-        (Ok(()), _) => {}
+        Ok(in_use) => {
+            if gone == Some(Moved::Log) {
+                log.line(SAVED);
+            }
+            if in_use {
+                log.line(IN_USE);
+            }
+        }
     }
     // If that is why it stops, its last words say so.
     if gone == Some(Moved::Folder) && !matches!(ended, Ended::Moved) {

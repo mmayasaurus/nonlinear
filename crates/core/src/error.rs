@@ -62,7 +62,11 @@ pub(crate) const DISK_FULL: &str =
 /// Used where the folder isn't known. `name_folder` replaces it.
 const CANT_WRITE: &str = "Nonlinear can't write to its data folder, so nothing was saved.";
 
-const DAMAGED: &str = "The database file is damaged, so nothing was saved. Restore a backup.";
+/// By hand, restoring means copying a backup. Over the files that are there, that
+/// could cost the newest work, which may be in the log beside the database.
+const DAMAGED: &str = "The database file is damaged, so nothing was saved. Restore a backup into \
+                       another folder, and leave the files in Nonlinear's data folder as they are \
+                       until then.";
 
 /// The live database is no longer in order.
 pub(crate) fn damaged() -> CoreError {

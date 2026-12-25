@@ -15,6 +15,8 @@ use tempfile::TempDir;
 use uuid::Uuid;
 
 const LONG: Duration = Duration::from_secs(60);
+/// What the server's log says if something else used the database at the end.
+const CLOSE_IT: &str = "If that was another program, close it before Nonlinear is started again";
 
 /// The program on a data folder in `top`, with nothing in its environment that
 /// could lead it to anybody's real data.
@@ -55,6 +57,16 @@ impl Running {
             said,
             port,
             key,
+        }
+    }
+
+    /// Waits until a first start has nothing more to save by itself. Its first backup
+    /// saves something once it is in its place, and is written down after that.
+    fn is_quiet(&mut self) {
+        let mut line = String::new();
+        while !line.contains("backup made") {
+            line.clear();
+            assert!(self.said.read_line(&mut line).unwrap() > 0, "it ended");
         }
     }
 
@@ -269,6 +281,7 @@ fn what_was_saved_stays_when_the_log_is_taken_away_while_it_runs() {
         let saved = "everything is saved in nonlinear.db itself";
         assert_eq!(said.matches(saved).count(), 1, "{said}");
         assert!(said.contains("Don't put the old one back"), "{said}");
+        assert!(!said.contains(CLOSE_IT), "nobody was there: {said}");
         assert!(!said.contains(top.to_str().unwrap()), "{said}");
         if call {
             is_about_the_log(&said);
@@ -352,6 +365,7 @@ fn a_log_that_somebody_still_reads_at_the_end_is_told_without_the_folder() {
     let (code, said) = server.ends();
     assert_eq!(code, Some(0), "{said}");
     assert!(said.contains("Keep nonlinear.db-wal beside it"), "{said}");
+    assert_eq!(said.matches(CLOSE_IT).count(), 1, "{said}");
     assert!(said.contains("(the data folder)"), "{said}");
     assert!(!said.contains(top.to_str().unwrap()), "{said}");
     assert!(!said.contains("everything is saved"), "{said}");
@@ -359,6 +373,39 @@ fn a_log_that_somebody_still_reads_at_the_end_is_told_without_the_folder() {
     drop(other);
     let server = Running::start(top);
     assert_eq!(server.add_team("ONE").0, 400);
+}
+
+/// Also when everything is saved, because it read the newest. With the log gone, a new
+/// start beside it could lose what is saved then.
+#[test]
+fn whoever_still_reads_at_the_end_has_to_be_closed_first() {
+    for taken_away in [false, true] {
+        let top = TempDir::new().unwrap();
+        let top = top.path();
+        let mut server = Running::start(top);
+        server.is_quiet();
+        assert_eq!(server.add_team("TST").0, 200);
+        let mut other = Connection::open(top.join("data/nonlinear.db")).unwrap();
+        let reading = other.transaction().unwrap();
+        reading
+            .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+            .unwrap();
+        if taken_away {
+            fs::rename(top.join("data/nonlinear.db-wal"), top.join("aside")).unwrap();
+        }
+
+        server.ask_to_stop();
+        let (code, said) = server.ends();
+        assert_eq!(code, Some(0), "{said}");
+        assert_eq!(said.matches(CLOSE_IT).count(), 1, "{said}");
+        assert_eq!(said.contains("everything is saved"), taken_away, "{said}");
+        assert!(!said.contains("couldn't save"), "{said}");
+        assert!(!said.contains(top.to_str().unwrap()), "{said}");
+        drop(reading);
+        drop(other);
+        let server = Running::start(top);
+        assert_eq!(server.add_team("TST").0, 400, "{taken_away}");
+    }
 }
 
 /// Then the old log has to come back, because some of the newest work is nowhere
@@ -383,6 +430,7 @@ fn a_log_that_is_gone_and_couldnt_be_saved_has_to_be_put_back() {
     assert_eq!(code, Some(0), "{said}");
     let advice = "If that was moved away, put nonlinear.db-wal back before the next start";
     assert!(said.contains(advice), "{said}");
+    assert_eq!(said.matches(CLOSE_IT).count(), 1, "{said}");
     assert!(!said.contains("everything is saved"), "{said}");
     assert!(!said.contains(top.to_str().unwrap()), "{said}");
     drop(reading);

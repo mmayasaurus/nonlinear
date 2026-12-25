@@ -149,27 +149,32 @@ impl Store {
     ///
     /// Not if the database isn't the one that was opened. The log keeps everything
     /// until that is put back.
-    pub fn fold_in_the_log(&self) -> Result<(), CoreError> {
+    ///
+    /// Gives back whether something else was using the database meanwhile. If that kept
+    /// some of it out, that is an error, whose words say so too.
+    pub fn fold_in_the_log(&self) -> Result<bool, CoreError> {
         if !self.home.has_its_database() {
-            return Ok(());
+            return Ok(false);
         }
         let run = || {
-            let all_there =
+            let (in_use, all_there) =
                 lock(&self.writer).query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
                     let (held_up, in_log, in_database): (bool, i64, i64) =
                         (r.get(0)?, r.get(1)?, r.get(2)?);
                     // Somebody who reads what is newest only keeps the log from
                     // being emptied. Below zero, SQLite couldn't even begin.
-                    Ok(!held_up || (in_log >= 0 && in_log == in_database))
+                    let all_there = !held_up || (in_log >= 0 && in_log == in_database);
+                    Ok((held_up, all_there))
                 })?;
             if !all_there {
                 return Err(CoreError::Internal(about_path(
                     "Some of the newest changes are still only in nonlinear.db-wal, because \
-                     something else was still using the database in the folder below.",
+                     something else was still using the database in the folder below. If that was \
+                     another program, close it before Nonlinear is started again.",
                     &self.home.dir,
                 )));
             }
-            Ok(())
+            Ok(in_use)
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
     }
