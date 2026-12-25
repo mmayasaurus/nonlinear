@@ -270,7 +270,8 @@ pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
     let slept = passed > 0;
     if !slept {
         // By the new time these would have a while to go. They stay as long
-        // past their limit as they were.
+        // past their limit as they were. Claims need no such thing: the change
+        // that set the last tick also ended every claim that had run out.
         tx.conn.execute(
             "UPDATE sessions SET expires_at = expires_at + ?1
              WHERE ended_at IS NULL AND expires_at < ?2",
