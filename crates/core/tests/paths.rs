@@ -15,12 +15,18 @@ use tempfile::TempDir;
 /// A folder in `top` whose path has this many bytes, in letters of two bytes each
 /// as far as possible. The last part isn't made.
 fn folder_of(top: &Path, bytes: usize) -> PathBuf {
+    folder_in(top, bytes, "é")
+}
+
+fn folder_in(top: &Path, bytes: usize, letter: &str) -> PathBuf {
     let mut path = fs::canonicalize(top).unwrap();
     loop {
         let left = bytes - path.as_os_str().len() - 1;
         // What is left after a part has to be enough for another.
         let part = if left > 200 { 100 } else { left };
-        path.push(format!("{}{}", "é".repeat(part / 2), "a".repeat(part % 2)));
+        let size = letter.len();
+        let (many, rest) = (letter.repeat(part / size), "a".repeat(part % size));
+        path.push(many + &rest);
         if part == left {
             assert_eq!(path.as_os_str().len(), bytes);
             return path;
@@ -147,4 +153,65 @@ fn a_backup_with_a_long_path_is_told_as_that_and_so_is_the_place_for_it() {
     let far = folder_of(top.path(), 500);
     too_long(&far, 450, restore_into(&made, &far));
     assert!(!far.parent().unwrap().join("nonlinear.db").exists());
+}
+
+/// A message shows 300 characters of a path, and what comes last is cut. So the
+/// name of the file that it is about stands in the sentence.
+#[test]
+fn a_message_says_which_file_it_is_about_however_long_the_path_is() {
+    let top = TempDir::new().unwrap();
+    let dir = folder_in(top.path(), 450, "a");
+    let store = open(&dir).unwrap();
+    let made = store.back_up().unwrap().dir;
+    drop(store);
+    let names = |name: &str, said: &str| {
+        assert!(said.contains(name), "{name}: {said}");
+        assert!(said.contains('…'), "{name}: {said}");
+        assert_eq!(said.lines().count(), 2, "{said}");
+    };
+    // Something else stands in the place of a file or folder for a while.
+    let instead = |path: &Path, look: &dyn Fn() -> String| {
+        let (aside, other) = (top.path().join("aside"), top.path().join("other"));
+        let there = path.exists();
+        if there {
+            fs::rename(path, &aside).unwrap();
+        }
+        symlink(top.path().join("nowhere"), path).unwrap();
+        let said = look();
+        fs::rename(path, &other).unwrap();
+        if there {
+            fs::rename(&aside, path).unwrap();
+        }
+        said
+    };
+    for name in [
+        "nonlinear.lock",
+        "nonlinear.db",
+        "nonlinear.db-wal",
+        "nonlinear.db-shm",
+        "nonlinear.db-journal",
+    ] {
+        let said = instead(&dir.join(name), &|| match open(&dir) {
+            Err(e) => e.to_string(),
+            Ok(_) => panic!("{name} was used"),
+        });
+        names(&format!("The file {name} "), &said);
+    }
+    let said = instead(&made.join("nonlinear.db"), &|| {
+        let home = top.path().join("restored");
+        restore_into(&made, &home).unwrap_err().to_string()
+    });
+    names("The database nonlinear.db ", &said);
+
+    let store = open(&dir).unwrap();
+    let save = || store.save_blob(&owner_ctx(), &b"abc"[..]);
+    save().unwrap();
+    for name in ["files", "files/tmp", "files/ba"] {
+        let said = instead(&dir.join(name), &|| save().unwrap_err().to_string());
+        names(&format!("\"{name}\""), &said);
+    }
+    let said = instead(&dir.join("backups"), &|| {
+        store.snapshots().unwrap_err().to_string()
+    });
+    names("\"backups\"", &said);
 }

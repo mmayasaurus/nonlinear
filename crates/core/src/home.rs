@@ -276,8 +276,7 @@ fn database_isnt_gone(dir: &Path) -> Result<(), CoreError> {
 /// wait for ever. No link is followed here.
 fn only_ordinary_files(dir: &Path) -> Result<(), CoreError> {
     for name in OPENED {
-        let path = dir.join(name);
-        let found = match fs::symlink_metadata(&path) {
+        let found = match fs::symlink_metadata(dir.join(name)) {
             Ok(found) => found,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(CoreError::Invalid(disk_words(dir, &error))),
@@ -303,9 +302,12 @@ fn only_ordinary_files(dir: &Path) -> Result<(), CoreError> {
         } else {
             continue;
         };
+        // The name stands in the sentence, because the end of a long path is cut.
         return Err(CoreError::Invalid(about_path(
-            &format!("The file below {why}. {STOP} {instead}, then try again."),
-            &path,
+            &format!(
+                "The file {name} in the folder below {why}. {STOP} {instead}, then try again."
+            ),
+            dir,
         )));
     }
     Ok(())

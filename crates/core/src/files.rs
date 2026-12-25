@@ -188,7 +188,7 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
     // lead anywhere.
     for folder in [dir.join("files"), folder] {
         let found = look(dir, &folder)?.ok_or_else(missing)?;
-        real_folder(&folder, &found)?;
+        real_folder(dir, &folder, &found)?;
     }
     match look(dir, &path)? {
         Some(found) if found.is_file() => Ok(Saved {
@@ -217,19 +217,25 @@ pub(crate) fn cant_look(dir: &Path) -> CoreError {
     ))
 }
 
-/// Refuses a link, or anything else, where a folder for files belongs.
-pub(crate) fn real_folder(path: &Path, found: &Metadata) -> Result<(), CoreError> {
+/// Refuses a link, or anything else, where a folder for files belongs. Nonlinear
+/// gave it its name in `dir` itself, so that can stand in the sentence. It has to,
+/// because the end of a long path is cut.
+pub(crate) fn real_folder(dir: &Path, path: &Path, found: &Metadata) -> Result<(), CoreError> {
     // An empty folder in a link's place would make the files seem lost.
     let what = if found.is_symlink() {
-        "Nonlinear keeps files only in real folders, and this one is a link. Move the folder it \
-         points to back here, so that the files in it are found."
+        "is a link. Move the folder it points to back there, so that the files in it are found."
     } else if !found.is_dir() {
-        "Nonlinear keeps files only in real folders, and this isn't a folder. Put one in its \
-         place."
+        "isn't a folder. Put one in its place."
     } else {
         return Ok(());
     };
-    Err(CoreError::Invalid(about_path(what, path)))
+    let name = path.strip_prefix(dir).unwrap_or(path).display();
+    Err(CoreError::Invalid(about_path(
+        &format!(
+            "Nonlinear keeps files only in real folders, and \"{name}\" in the folder below {what}"
+        ),
+        dir,
+    )))
 }
 
 /// Copies into a new file beside the others, and gives it its final name only
@@ -394,7 +400,7 @@ pub(crate) fn make_folder(dir: &Path, path: &Path) -> Result<(), CoreError> {
         Err(error) => return Err(failed(error)),
     };
     let found = fs::symlink_metadata(path).map_err(failed)?;
-    real_folder(path, &found)?;
+    real_folder(dir, path, &found)?;
     let mode = found.permissions().mode();
     if made || mode & 0o077 != 0 {
         let mode = if made { 0o700 } else { mode & 0o700 };

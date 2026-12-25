@@ -135,7 +135,7 @@ pub(crate) fn snapshots_in(top: &Path) -> Result<Vec<Snapshot>, CoreError> {
     let Some(found) = look(top, top)? else {
         return Ok(Vec::new());
     };
-    real_folder(top, &found)?;
+    real_folder(top.parent().unwrap_or(top), top, &found)?;
     let failed = |_| cant_look(top);
     let mut all = Vec::new();
     for entry in fs::read_dir(top).map_err(failed)? {

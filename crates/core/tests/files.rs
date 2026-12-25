@@ -12,7 +12,7 @@ use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
+use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
     Actor, Attached, AttachedFile, CoreError, Ctx, FileView, Home, IssueView, MAX_FILE, NewCrew,
     NewIssue, ProofFile, Store,
@@ -500,13 +500,11 @@ fn nothing_is_saved_through_a_link() {
         assert!(message.contains("is a link"), "{linked}: {message}");
         // So that nobody makes an empty folder and takes the files for lost.
         assert!(
-            message.contains("Move the folder it points to back here"),
+            message.contains("Move the folder it points to back there"),
             "{message}"
         );
-        assert!(
-            message.lines().any(|line| line.ends_with(linked)),
-            "{linked}: {message}"
-        );
+        assert!(message.contains(&format!("\"{linked}\" in")), "{message}");
+        stands_alone(&message, b.store.dir().to_str().unwrap());
         assert_eq!(fs::read_dir(other.path()).unwrap().count(), 0, "{linked}");
     }
 }

@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::fs::{self, DirBuilder};
 use std::os::unix::fs::DirBuilderExt;
-use std::path::Path;
+use std::path::{self, Path};
 
 use serde::{Deserialize, Serialize};
 
@@ -57,7 +57,9 @@ fn restore(
     )?;
     // Given itself, a linked database would be followed before anybody looks.
     if snapshot.ends_with(DATABASE) && snapshot.is_symlink() {
-        return Err(not_ordinary(snapshot));
+        // Given by its name alone, it is in the folder where this runs.
+        let given = path::absolute(snapshot).unwrap_or_default();
+        return Err(not_ordinary(given.parent().unwrap_or(snapshot)));
     }
     let mut snapshot = resolve(snapshot).map_err(|_| cant_look(snapshot))?;
     if snapshot.ends_with(DATABASE) && snapshot.is_file() {
@@ -172,7 +174,7 @@ fn checked(db: &Path, snapshot: &Path) -> Result<Checked, CoreError> {
     // No link is followed, and a pipe could wait for ever. A second name does no
     // harm here: it is only read.
     if !found.is_file() {
-        return Err(not_ordinary(db));
+        return Err(not_ordinary(snapshot));
     }
     let copy = Checked::open(db).ok_or_else(|| damaged(snapshot))?;
     if copy.version < 1 {
@@ -192,11 +194,12 @@ fn checked(db: &Path, snapshot: &Path) -> Result<Checked, CoreError> {
     Ok(copy)
 }
 
-fn not_ordinary(db: &Path) -> CoreError {
+/// The file is named in the sentence, because the end of a long path is cut.
+fn not_ordinary(snapshot: &Path) -> CoreError {
     CoreError::Invalid(about_path(
-        "What is below isn't an ordinary file, so nothing was restored. Choose another backup, or \
-         put the backup's own database in its place.",
-        db,
+        "The database nonlinear.db in the folder below isn't an ordinary file, so nothing was \
+         restored. Choose another backup, or put the backup's own database in its place.",
+        snapshot,
     ))
 }
 

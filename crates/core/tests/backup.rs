@@ -3395,10 +3395,10 @@ fn a_snapshot_whose_database_isnt_an_ordinary_file_is_refused() {
             .expect("an answer, and no waiting for ever")
             .unwrap_err()
             .to_string();
-        let real = fs::canonicalize(&made.dir).unwrap().join("nonlinear.db");
+        let real = fs::canonicalize(&made.dir).unwrap();
         stands_alone(&message, real.to_str().unwrap());
         assert!(
-            message.contains("isn't an ordinary file"),
+            message.contains("nonlinear.db in the folder below isn't an ordinary file"),
             "{number}: {message}"
         );
         assert!(

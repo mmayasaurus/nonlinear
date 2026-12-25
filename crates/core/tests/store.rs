@@ -278,7 +278,8 @@ fn whatever_isnt_an_ordinary_file_is_refused_before_anything_is_opened() {
             }
             let before = inside(&folder);
             let e = refused_in_time(&folder);
-            stands_alone(&e, at.to_str().unwrap());
+            stands_alone(&e, folder.to_str().unwrap());
+            assert!(e.contains(&format!("The file {name} in")), "{e}");
             assert!(e.contains(why), "{name}, {why}: {e}");
             // A server that goes on would write into the file that was there.
             let stop = "Stop Nonlinear first, if it runs on this folder.";
