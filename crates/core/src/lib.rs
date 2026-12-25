@@ -40,16 +40,15 @@ pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::SignOn;
 pub use error::{CoreError, StandDownCode};
 pub use events::{Actor, Ctx};
-pub use files::MAX_FILE;
 pub use home::Home;
 pub use keys::{key_hash, new_key, same_hash};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
 // read them without this library.
 pub use nonlinear_wire::{
     AskView, Attached, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans, FileView,
-    Handoff, Hit, IssueView, Link, ListFilter, Me, Ms, NewAsk, NewCrew, NewHandoff, NewIssue,
-    NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap, ProofFile, Role, Shift, Sign,
-    Snapshot, VersionView,
+    Handoff, Hit, IssueView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk, NewCrew, NewHandoff,
+    NewIssue, NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap, ProofFile, Role, Shift,
+    Sign, Snapshot, VersionView,
 };
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};

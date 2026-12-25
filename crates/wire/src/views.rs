@@ -234,6 +234,7 @@ pub struct NextItem {
 
 /// Why an issue is offered, in the order they come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NextKind {
     /// A question on it was answered and nobody has had it since.
     Answered,
@@ -244,6 +245,7 @@ pub enum NextKind {
 
 /// Where an issue went when somebody said it was done, or checked it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Outcome {
     /// It is finished.
     Done,

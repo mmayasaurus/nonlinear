@@ -6,7 +6,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use nonlinear_wire::{is_hidden, name_key};
+use nonlinear_wire::{MAX_FILE, is_hidden, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -16,9 +16,6 @@ use unicode_normalization::UnicodeNormalization;
 use crate::error::disk_words;
 use crate::issues::{find_issue, one_line, touch};
 use crate::{Actor, Attached, CoreError, Ctx, Store, Tx};
-
-/// The largest file that can be kept.
-pub const MAX_FILE: u64 = 500 * 1024 * 1024;
 
 /// In bytes, which is what disks count in.
 const NAME_LIMIT: usize = 255;

@@ -426,7 +426,9 @@ name = "nonlinear-wire"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "unicode-normalization",
+ "uuid",
 ]
 
 [[package]]
@@ -833,6 +835,7 @@ checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
 dependencies = [
  "getrandom",
  "js-sys",
+ "serde_core",
  "wasm-bindgen",
 ]
 

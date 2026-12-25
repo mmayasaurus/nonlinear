@@ -1,0 +1,89 @@
+//! How the messages look as JSON, which is what other programs depend on.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use nonlinear_wire::{Call, ErrorBody, NextKind, Op, Outcome, OwnerOp, Reply, Sign};
+use serde_json::{Value, from_value, json, to_value};
+
+fn call(op: Value) -> Value {
+    json!({
+        "request_id": "6f2b1c1e-0b6c-4a53-9f0e-0a4d3c1b2a19",
+        "place": { "program": "non", "folder": "/work", "worktree": null, "session": null },
+        "op": op,
+    })
+}
+
+#[test]
+fn a_call_reads_as_it_is_written() {
+    for op in [
+        json!("whoami"),
+        json!({ "sign_on": { "hooked": true, "wrapped": false, "take_over": false } }),
+        json!({ "claim": { "id": "TST-1", "anyway": false, "with": ["TST-2"] } }),
+        json!({ "heard": { "sign": "file_change" } }),
+        json!({ "owner": "back_up_now" }),
+        json!({ "owner": { "add_team": { "prefix": "TST", "name": "Test" } } }),
+    ] {
+        let read: Call = from_value(call(op.clone())).unwrap();
+        assert_eq!(to_value(&read).unwrap(), call(op));
+    }
+}
+
+#[test]
+fn what_can_be_left_out_means_no() {
+    let short = json!({ "claim": { "id": "TST-1" } });
+    let Op::Claim { anyway, with, .. } = from_value(short).unwrap() else {
+        panic!("a claim");
+    };
+    assert!(!anyway && with.is_empty());
+    let create = json!({ "create": { "issue": { "title": "Only a title" } } });
+    let Op::Create { issue, anyway } = from_value(create).unwrap() else {
+        panic!("an issue");
+    };
+    assert!(!anyway && !issue.outside && issue.team.is_none());
+    let crew = json!({ "add_crew": { "name": "agent-a", "family": "one" } });
+    assert!(from_value::<OwnerOp>(crew).is_ok());
+    // How much to give back is never guessed.
+    assert!(from_value::<Op>(json!({ "search": { "words": "x" } })).is_err());
+}
+
+#[test]
+fn what_the_server_does_not_know_is_never_ignored() {
+    for op in [
+        json!("launch"),
+        json!({ "claim": { "id": "TST-1", "force": true } }),
+        json!({ "list": { "limit": 5, "colour": "red" } }),
+        json!({ "create": { "issue": { "title": "x", "secret": true } } }),
+        json!({ "handoff": { "id": "TST-1", "handoff": { "nxet": "x" } } }),
+        json!({ "ask": { "issue": "TST-1", "question": "x", "chioces": [] } }),
+        json!({ "prove": { "id": "TST-1", "text": "", "attachment": { "id": 1, "v": 2 } } }),
+        json!({ "owner": { "add_crew": { "name": "a", "family": "b", "role": "owner" } } }),
+        json!({ "owner": { "end_claim": { "id": "TST-1", "to": 3 } } }),
+    ] {
+        assert!(from_value::<Call>(call(op.clone())).is_err(), "{op}");
+    }
+    let mut as_owner = call(json!("whoami"));
+    as_owner["actor"] = json!("system");
+    assert!(from_value::<Call>(as_owner).is_err());
+    let mut place = call(json!("whoami"));
+    place["place"]["crew"] = json!(1);
+    assert!(from_value::<Call>(place).is_err());
+}
+
+#[test]
+fn a_newer_server_may_say_more() {
+    let reply = json!({ "ok": 1, "notice": null, "more": true });
+    assert!(from_value::<Reply>(reply).is_ok());
+    let error = json!({ "stand_down": "something_new", "message": "m", "detail": null,
+                        "notice": { "line": "l", "asks": [], "more": 1 } });
+    let error: ErrorBody = from_value(error).unwrap();
+    assert_eq!(error.stand_down.as_deref(), Some("something_new"));
+}
+
+#[test]
+fn every_name_is_written_the_same_way() {
+    assert_eq!(to_value(Outcome::SentBack).unwrap(), "sent_back");
+    let level = "agent".to_owned();
+    let needs = json!({ "needs_proof": { "level": "agent" } });
+    assert_eq!(to_value(Outcome::NeedsProof { level }).unwrap(), needs);
+    assert_eq!(to_value(NextKind::Answered).unwrap(), "answered");
+    assert_eq!(to_value(Sign::Running).unwrap(), "running");
+}
