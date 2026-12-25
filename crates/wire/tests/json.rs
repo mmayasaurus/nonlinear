@@ -58,9 +58,11 @@ fn what_the_server_does_not_know_is_never_ignored() {
         json!({ "ask": { "issue": "TST-1", "question": "x", "chioces": [] } }),
         json!({ "prove": { "id": "TST-1", "text": "", "attachment": { "id": 1, "v": 2 } } }),
         json!({ "owner": { "add_crew": { "name": "a", "family": "b", "role": "owner" } } }),
-        json!({ "owner": { "end_claim": { "id": "TST-1", "to": 3 } } }),
+        json!({ "owner": { "end_claim": { "id": "TST-1", "move_to": 3, "to": 3 } } }),
     ] {
-        assert!(from_value::<Call>(call(op.clone())).is_err(), "{op}");
+        let error = from_value::<Call>(call(op.clone())).unwrap_err();
+        // For that reason, and not because something is missing.
+        assert!(error.to_string().starts_with("unknown "), "{op}: {error}");
     }
     let mut as_owner = call(json!("whoami"));
     as_owner["actor"] = json!("system");
