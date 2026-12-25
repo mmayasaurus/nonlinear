@@ -266,6 +266,16 @@ fn a_folder_that_cant_be_written_says_so() {
     let message = result.unwrap_err().to_string();
     assert!(message.contains("can't write to the folder"), "{message}");
     assert_eq!(kept(b.dir.path()), Vec::<String>::new());
+
+    // What the owner closed to writing stays closed.
+    save(&b, "xyz");
+    let tmp = b.dir.path().join("files/tmp");
+    set_mode(&tmp, 0o500);
+    let result = b.store.save_blob(&b"abc"[..]);
+    let left = mode(&tmp);
+    set_mode(&tmp, 0o700);
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(left, 0o500);
 }
 
 #[test]
@@ -353,6 +363,8 @@ fn changes_go_through_while_a_file_is_still_arriving() {
         };
         let copy = threads.spawn(|| b.store.save_blob(slow).unwrap());
         has_started.recv_timeout(Duration::from_secs(10)).unwrap();
+        // The unfinished copy is where, and named as, a later start looks.
+        let unfinished = kept(b.dir.path());
         threads.spawn(|| {
             b.store.comment(&owner_ctx(), &id, "Meanwhile.").unwrap();
             b.store.view_issue(&id).unwrap();
@@ -362,6 +374,8 @@ fn changes_go_through_while_a_file_is_still_arriving() {
         go.send(()).unwrap();
         assert_eq!(copy.join().unwrap().1, 1);
         assert!(went_through.is_ok(), "the change waited for the copy");
+        assert_eq!(unfinished.len(), 1, "{unfinished:?}");
+        assert!(unfinished[0].starts_with("tmp/save-"), "{unfinished:?}");
     });
 }
 
