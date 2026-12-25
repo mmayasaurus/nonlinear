@@ -100,9 +100,7 @@ impl Home {
             Err(TryLockError::Error(error)) => Err(failed(error)),
         }
     }
-}
 
-impl Home {
     /// Where the database is, for whoever is about to open it. Looked at again
     /// each time: something else may have been put in its place since the folder
     /// was opened.
