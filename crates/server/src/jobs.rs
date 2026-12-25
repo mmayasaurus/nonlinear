@@ -96,8 +96,8 @@ impl Jobs {
         if (0..=store.limits().gap).contains(&passed) {
             self.awake += passed;
         }
-        // One that can't be read says nothing, so what was known still counts. The
-        // next backup finds out why.
+        // A list that can't be read says nothing, so what was known still counts.
+        // The next backup finds out why.
         let list = store.snapshots();
         if let Ok(snapshots) = &list {
             let newest = newest(snapshots, now);

@@ -747,6 +747,28 @@ fn silence_is_counted_from_what_was_said_last() {
 }
 
 #[test]
+fn a_connection_that_is_used_now_and_then_stays() {
+    let silence = Duration::from_secs(3);
+    let s = running(|settings| settings.silence = silence);
+    let whoami = s.call_as_json(&json!("whoami"));
+    let (mut asks, mut writes) = (s.connect(), s.connect());
+    let since = Instant::now();
+    // One asks again and again. The other takes its time with its first lines.
+    let head = s.head("GET /v1/health", "", "");
+    let mut slowly = head.as_bytes().chunks(head.len().div_ceil(10));
+    while since.elapsed() < 2 * silence {
+        assert_eq!(s.ask_on(&mut asks, &s.key, &whoami), 200);
+        writes.write_all(slowly.next().unwrap_or_default()).unwrap();
+        thread::sleep(silence / 4);
+    }
+    for piece in slowly {
+        writes.write_all(piece).unwrap();
+    }
+    writes.write_all(b"\r\n").unwrap();
+    assert_eq!(answer(writes).status, 200);
+}
+
+#[test]
 fn an_answer_that_takes_long_is_not_a_silence() {
     let silence = Duration::from_millis(300);
     let (clock, s, stream) = held(|settings| settings.silence = silence);
