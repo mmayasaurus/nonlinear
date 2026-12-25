@@ -12,7 +12,7 @@ pub use call::{
     BackedUp, Call, ErrorBody, MAX_CALL, MAX_FILE, Op, OwnerOp, PLACE_HEADER, Place, Reply, Saved,
 };
 pub use server_file::{CHALLENGE_HEADER, FolderId, Health, ServerFile, hex};
-pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, name_key};
+pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
 pub use views::{
     AskView, Attached, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans, FileView,
     Handoff, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap,

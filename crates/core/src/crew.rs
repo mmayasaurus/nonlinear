@@ -5,7 +5,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
-use nonlinear_wire::{Place, as_seen, is_hidden, name_key};
+use nonlinear_wire::{Place, as_seen, is_hidden, is_readable_line, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::claims::{self, Ending, awake_until, refresh};
 use crate::clock::ago;
+use crate::error::about_path;
 use crate::issues::no_hidden_words;
 use crate::keys::{key_hash, new_key, same_hash};
 use crate::store::SYSTEM;
@@ -598,22 +599,32 @@ fn insert_key(tx: &Tx, crew: i64, hash: &[u8]) -> Result<(), CoreError> {
 
 /// A path as it is compared and stored: its real location, so that a link and
 /// what it points to are one place. Where the end of it doesn't exist, the real
-/// location of the part that does, with the rest added back.
+/// location of the part that does, with the rest added back. One that hides
+/// something is refused, wherever that shows: a link can lead there too.
 fn real_path(path: &Path) -> Result<String, CoreError> {
-    let shown = path.display();
-    if path.to_str().is_none() {
+    let refused = |why| CoreError::Invalid(about_path(why, path));
+    let readable = |path: String| match is_readable_line(&path) {
+        true => Ok(path),
+        false => Err(CoreError::Invalid(
+            "The real name of that folder, or of one above it, has line breaks or invisible \
+             characters in it. Give it a plain name, or use another folder."
+                .into(),
+        )),
+    };
+    let Some(given) = path.to_str() else {
         return Err(not_text(path));
-    }
+    };
+    readable(given.into())?;
     if !path.is_absolute() {
-        return Err(CoreError::Invalid(format!(
-            "The path {shown} isn't a whole path. Give all of it, starting with \"/\"."
-        )));
+        return Err(refused(
+            "This isn't a whole path. Give all of it, starting with \"/\".",
+        ));
     }
     let unreadable = || {
-        CoreError::Invalid(format!(
-            "Nonlinear can't look at the folder {shown}. Check that it can be opened, \
-             and the folders above it, then try again."
-        ))
+        refused(
+            "Nonlinear can't look at the folder below. Check that it can be opened, and the \
+             folders above it, then try again.",
+        )
     };
     // The path itself comes first, then each folder above it.
     for above in path.ancestors() {
@@ -625,25 +636,23 @@ fn real_path(path: &Path) -> Result<String, CoreError> {
         let missing = path.strip_prefix(above).map_err(|_| unreadable())?;
         for part in missing.components() {
             if part == Component::ParentDir {
-                return Err(CoreError::Invalid(format!(
-                    "The path {shown} has \"..\" after a folder that doesn't exist. \
-                     Give the path without it."
-                )));
+                return Err(refused(
+                    "This path has \"..\" after a folder that doesn't exist. Give the path \
+                     without it.",
+                ));
             }
             real.push(part);
         }
-        return real
-            .into_os_string()
-            .into_string()
-            .map_err(|_| not_text(path));
+        let real = real.into_os_string().into_string();
+        return real.map_err(|_| not_text(path)).and_then(readable);
     }
     Err(unreadable())
 }
 
 pub(crate) fn not_text(path: &Path) -> CoreError {
-    CoreError::Invalid(format!(
-        "The path {} has a name Nonlinear can't read as text. Use another folder.",
-        path.display()
+    CoreError::Invalid(about_path(
+        "The path below has a name Nonlinear can't read as text. Use another folder.",
+        path,
     ))
 }
 
@@ -820,22 +829,22 @@ fn name_in_use(
     let place = session.worktree.as_deref().unwrap_or(&session.folder);
     let (at, instead) = if same_place {
         (
-            format!("in this same place, {place}, in another run"),
+            "in this same place, the folder below, in another run",
             "Sign that session off first.",
         )
     } else {
         (
-            format!("in {place}"),
+            "in the folder below",
             "Carry on there, or sign that session off.",
         )
     };
+    let message = format!(
+        "\"{name}\" is already working {at}, last heard from {ago}. {instead} If it has stopped \
+         for good, sign on here again and take over. Or sign on under another name."
+    );
     CoreError::StandDown {
         code: StandDownCode::NameInUse,
-        message: format!(
-            "\"{name}\" is already working {at}, last heard from {ago}. \
-             {instead} If it has stopped for good, sign on here again and take over. \
-             Or sign on under another name."
-        ),
+        message: about_path(&message, Path::new(place)),
         detail: json!({
             "folder": session.folder,
             "worktree": session.worktree,

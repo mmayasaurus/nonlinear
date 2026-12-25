@@ -157,6 +157,16 @@ pub fn hidden_in(text: &str) -> Vec<(char, Option<Hidden>)> {
     marked
 }
 
+/// Whether a text is one line and can be taken for what it looks like. What
+/// isn't can't be shown to an agent as the name of something.
+pub fn is_readable_line(text: &str) -> bool {
+    // The two are line breaks that don't count as control characters.
+    let odd = |c| is_hidden(c) || matches!(c, '\u{2028}' | '\u{2029}');
+    hidden_in(text)
+        .iter()
+        .all(|(c, why)| why.is_none() && !odd(*c))
+}
+
 #[cfg(test)]
 mod tests {
     use super::name_key;

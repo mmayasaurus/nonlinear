@@ -1,9 +1,11 @@
 //! Calls: what each one is, who may make it, which session it comes from, and
 //! which part of the core does it.
 
+use std::path::Path;
+
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Store};
-use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, Sign};
+use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, Sign, is_readable_line};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -18,6 +20,8 @@ pub(crate) const UNREADABLE: &str = "unreadable call";
 
 /// How long what an agent says about its program and its run can be.
 const LABEL_LIMIT: usize = 200;
+/// The same for its folder.
+const PATH_LIMIT: usize = 1024;
 
 /// What a call does, which decides who may make it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,21 +221,24 @@ fn crew_at(caller: Caller, place: &Place) -> Result<Option<i64>, Refusal> {
     })
 }
 
-/// Refuses a program or a run whose name says nothing, or too much.
+/// Refuses a place with a name in it that says nothing, says too much or hides
+/// something. Other agents and the owner get to see them. The core looks at where
+/// a folder really is.
 fn readable(place: &Place) -> Result<(), Refusal> {
-    for (field, text) in [
-        ("program", Some(&place.program)),
-        ("session", place.session.as_ref()),
+    let path = |path: &Path| path.to_string_lossy().into_owned();
+    for (field, limit, text) in [
+        ("program", LABEL_LIMIT, Some(place.program.clone())),
+        ("session", LABEL_LIMIT, place.session.clone()),
+        ("folder", PATH_LIMIT, Some(path(&place.folder))),
+        ("worktree", PATH_LIMIT, place.worktree.as_deref().map(path)),
     ] {
         let fits = text.is_none_or(|text| {
-            !text.trim().is_empty()
-                && text.chars().count() <= LABEL_LIMIT
-                && !text.chars().any(char::is_control)
+            !text.trim().is_empty() && text.chars().count() <= limit && is_readable_line(&text)
         });
         if !fits {
             return Err(Refusal::invalid(format!(
-                "In the call's place, \"{field}\" has to be one line of 1 to {LABEL_LIMIT} \
-                 characters."
+                "In the call's place, \"{field}\" has to be one line of 1 to {limit} characters, \
+                 and none of them invisible."
             )));
         }
     }

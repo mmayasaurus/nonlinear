@@ -1347,6 +1347,59 @@ async fn what_the_server_cannot_read_is_refused_in_plain_words() {
 }
 
 #[tokio::test]
+async fn a_place_has_to_be_readable() {
+    let s = Server::new();
+    let (a, owner) = (s.agent("agent-a").await, s.owner());
+    let ask = async |who: &Agent, field: &str, text: &str| {
+        let mut place = a.place();
+        place[field] = json!(text);
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": "whoami" });
+        s.post(&who.key, serde_json::to_vec(&call).unwrap()).await
+    };
+    let here = a.folder.to_str().unwrap();
+    for (field, limit) in [
+        ("program", 200),
+        ("session", 200),
+        ("folder", 1024),
+        ("worktree", 1024),
+    ] {
+        for who in [&a, &owner] {
+            for odd in [
+                "\n",
+                "\r",
+                "\t",
+                "\u{0}",
+                "\u{85}",
+                "\u{2028}",
+                "\u{2029}",
+                "\u{202e}",
+                "\u{200b}",
+                "\u{e0041}",
+                "a\u{fe0f}",
+            ] {
+                let why = ask(who, field, &format!("{here}/x{odd}y"))
+                    .await
+                    .refused(400);
+                assert!(why.contains(&format!("\"{field}\"")), "{odd:?}: {why}");
+                assert!(!why.contains(here), "{why}");
+            }
+            for long in ["", " ", &"/a".repeat(limit / 2 + 1)] {
+                let why = ask(who, field, long).await.refused(400);
+                assert!(why.contains(&limit.to_string()), "{why}");
+            }
+        }
+        // What only looks unusual is fine.
+        let answer = ask(
+            &a,
+            field,
+            &format!("{here}/\u{fc}ber \u{1f469}\u{200d}\u{1f4bb}"),
+        )
+        .await;
+        assert_eq!(answer.status, 200, "{field}: {}", answer.body);
+    }
+}
+
+#[tokio::test]
 async fn a_call_that_is_too_long_is_refused() {
     let s = Server::with(|settings| settings.max_call = 2000);
     let a = s.agent("agent-a").await;

@@ -6,6 +6,8 @@ use std::path::Path;
 use rusqlite::ErrorCode;
 use serde_json::Value;
 
+use crate::issues::quoted;
+
 /// Why an agent has to stand down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StandDownCode {
@@ -60,11 +62,18 @@ pub(crate) const DISK_FULL: &str =
 /// Used where the folder isn't known. `name_folder` replaces it.
 const CANT_WRITE: &str = "Nonlinear can't write to its data folder, so nothing was saved.";
 
+/// A message about a path. That stands below it on lines of its own, quoted as
+/// all text from outside is: a name can hold whole sentences, and none of them may
+/// pass for what Nonlinear says.
+pub(crate) fn about_path(message: &str, path: &Path) -> String {
+    format!("{message}\n{}", quoted("", &path.to_string_lossy()))
+}
+
 pub(crate) fn cant_write(dir: &Path) -> String {
-    format!(
-        "Nonlinear can't write to the folder {}, so nothing was saved. \
+    about_path(
+        "Nonlinear can't write to the folder below, so nothing was saved. \
          Check that you're allowed to change it and the files in it, then try again.",
-        dir.display()
+        dir,
     )
 }
 
@@ -90,10 +99,10 @@ pub(crate) fn name_folder(error: CoreError, dir: &Path) -> CoreError {
 /// The same trouble, worded for someone who was only looking something up.
 pub(crate) fn while_reading(error: CoreError, dir: &Path) -> CoreError {
     match error {
-        CoreError::Internal(message) if message == CANT_WRITE => CoreError::Internal(format!(
-            "Nonlinear couldn't look that up in the folder {}. Looking can't change \
+        CoreError::Internal(message) if message == CANT_WRITE => CoreError::Internal(about_path(
+            "Nonlinear couldn't look that up in the folder below. Looking can't change \
              anything, and the folder and the files in it must be readable.",
-            dir.display()
+            dir,
         )),
         CoreError::Internal(message) => {
             CoreError::Internal(message.replace(NOT_SAVED, ", so this couldn't be looked up"))

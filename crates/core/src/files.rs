@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use tempfile::{Builder, NamedTempFile};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::error::disk_words;
+use crate::error::{about_path, disk_words};
 use crate::issues::{find_issue, one_line, touch};
 use crate::{Actor, Attached, CoreError, Ctx, Store, Tx};
 
@@ -156,10 +156,10 @@ pub(crate) fn look(dir: &Path, path: &Path) -> Result<Option<Metadata>, CoreErro
 }
 
 pub(crate) fn cant_look(dir: &Path) -> CoreError {
-    CoreError::Internal(format!(
-        "Nonlinear couldn't look at the files in the folder {}. Check that you're allowed \
+    CoreError::Internal(about_path(
+        "Nonlinear couldn't look at the files in the folder below. Check that you're allowed \
          to read it, then try again.",
-        dir.display()
+        dir,
     ))
 }
 
@@ -167,17 +167,15 @@ pub(crate) fn cant_look(dir: &Path) -> CoreError {
 pub(crate) fn real_folder(path: &Path, found: &Metadata) -> Result<(), CoreError> {
     // An empty folder in a link's place would make the files seem lost.
     let what = if found.is_symlink() {
-        "this one is a link. Move the folder it points to back here, so that the files in it \
-         are found"
+        "Nonlinear keeps files only in real folders, and this one is a link. Move the folder it \
+         points to back here, so that the files in it are found."
     } else if !found.is_dir() {
-        "this isn't a folder. Put one in its place"
+        "Nonlinear keeps files only in real folders, and this isn't a folder. Put one in its \
+         place."
     } else {
         return Ok(());
     };
-    Err(CoreError::Invalid(format!(
-        "Nonlinear keeps files only in real folders, and {what}: {}",
-        path.display()
-    )))
+    Err(CoreError::Invalid(about_path(what, path)))
 }
 
 /// Copies into a new file beside the others, and gives it its final name only
