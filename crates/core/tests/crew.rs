@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
+use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, Role, Sign, SignOn,
     StandDownCode, Store,
@@ -1100,15 +1100,6 @@ fn a_folder_that_cannot_be_looked_at_is_named() {
     assert!(message.contains(link.to_str().unwrap()), "{message}");
     refused_path(found.map(|_| String::new()));
     assert!(live(&b, &first));
-}
-
-/// The path is there once, on a line that nothing else is on.
-fn stands_alone(message: &str, path: &str) {
-    let on_its_own = format!("> {path}");
-    let lines = message.lines().filter(|line| *line == on_its_own);
-    assert_eq!(lines.count(), 1, "{message}");
-    assert_eq!(message.matches(path).count(), 1, "{message}");
-    assert!(!message.starts_with('>'), "{message}");
 }
 
 #[test]

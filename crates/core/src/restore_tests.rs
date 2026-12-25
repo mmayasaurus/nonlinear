@@ -10,7 +10,7 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 
 use super::restore;
-use crate::testing::{Bench, owner_ctx};
+use crate::testing::{Bench, owner_ctx, stands_alone};
 
 /// A bench with a snapshot of one issue and two attached files.
 fn bench() -> (Bench, PathBuf) {
@@ -82,6 +82,8 @@ fn a_restore_that_fails_leaves_everything_as_it_was() {
             .unwrap_err()
             .to_string();
         assert!(e.contains("didn't pass its check"), "{e}");
+        let above = fs::canonicalize(&place).unwrap();
+        stands_alone(&e, above.to_str().unwrap());
         assert_eq!(names(place.path()), before);
     }
     // Something arrives in the target meanwhile. It stays, and nothing else does.

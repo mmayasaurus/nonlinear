@@ -142,7 +142,9 @@ fn refuses(command: &mut Command, words: &str) {
     stdout.read_to_string(&mut answered).unwrap();
     assert_eq!(code, Some(1), "{said}");
     assert!(said.contains(words), "{said}");
-    assert_eq!(said.lines().count(), 1, "{said}");
+    // The folder that it is about stands below that.
+    let ours = said.lines().filter(|line| !line.starts_with("> "));
+    assert_eq!(ours.count(), 1, "{said}");
     assert_eq!(answered, "");
 }
 

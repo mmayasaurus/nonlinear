@@ -13,7 +13,7 @@ use nonlinear_wire::name_key;
 
 use crate::CoreError;
 use crate::backup_make::DATABASE;
-use crate::error::disk_words;
+use crate::error::{about_path, disk_words};
 use crate::overlaps::plain;
 use crate::sizes::{PATH, at_most};
 
@@ -85,9 +85,9 @@ impl Home {
                 dir: resolved,
                 lock,
             }),
-            Err(TryLockError::WouldBlock) => Err(CoreError::Invalid(format!(
-                "Nonlinear is already open on the folder {}. Close the other copy first.",
-                dir.display()
+            Err(TryLockError::WouldBlock) => Err(CoreError::Invalid(about_path(
+                "Nonlinear is already open on the folder below. Close the other copy first.",
+                dir,
             ))),
             Err(TryLockError::Error(error)) => Err(failed(error)),
         }
@@ -158,9 +158,10 @@ pub(crate) fn outside(dir: &Path, real: &Path, instead: &str) -> Result<PathBuf,
     let mut named_so = false;
     let resolved = follow(dir, |path| named_so |= reads_as_real(path)).map_err(failed)?;
     if named_so || is_inside(&resolved, &resolve(real).map_err(failed)?) {
-        return Err(CoreError::Invalid(format!(
-            "{} is the real data folder, and this test version won't use it. {instead}",
-            dir.display()
+        let why = "The folder below is the real data folder, and this test version won't use it.";
+        return Err(CoreError::Invalid(about_path(
+            &format!("{why} {instead}"),
+            dir,
         )));
     }
     Ok(resolved)
@@ -190,9 +191,9 @@ fn only_ordinary_files(dir: &Path) -> Result<(), CoreError> {
         } else {
             continue;
         };
-        return Err(CoreError::Invalid(format!(
-            "{} {why}, then try again.",
-            path.display()
+        return Err(CoreError::Invalid(about_path(
+            &format!("The file below {why}, then try again."),
+            &path,
         )));
     }
     Ok(())

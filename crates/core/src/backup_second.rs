@@ -11,6 +11,7 @@ use serde_json::json;
 use crate::backup_make::random_ending;
 use crate::backup_notices::{NO_SECOND, UNREACHABLE, no_longer_applies};
 use crate::crew::not_text;
+use crate::error::about_path;
 use crate::home::{is_inside, is_same, outside, real_data_folder};
 use crate::store::sync_folder;
 use crate::{Actor, CoreError, Ctx, Store};
@@ -109,17 +110,17 @@ impl Store {
         // It is kept as text, so find out now if it can't be.
         text(&place)?;
         if is_inside(&place, self.dir()) || is_inside(self.dir(), &place) {
-            return Err(CoreError::Invalid(format!(
+            return Err(CoreError::Invalid(about_path(
                 "The second backup folder has to be apart from Nonlinear's data folder, neither \
-                 in it nor around it, and {} isn't. Choose a different folder, best on another \
-                 disk.",
-                folder.display()
+                 in it nor around it, and the one below isn't. Choose a different folder, best on \
+                 another disk.",
+                folder,
             )));
         }
         if !fs::metadata(&place).is_ok_and(|found| found.is_dir()) {
-            return Err(CoreError::Invalid(format!(
-                "There's no folder at {}. Make it first, or choose another.",
-                folder.display()
+            return Err(CoreError::Invalid(about_path(
+                "There's no folder at the path below. Make it first, or choose another.",
+                folder,
             )));
         }
         Ok(place)
@@ -155,19 +156,20 @@ fn make_own(place: &Path) -> Result<PathBuf, CoreError> {
     let own = place.join(format!("{OWN}{}", random_ending()?));
     // Fails if there is one of that name, so an earlier one is never used again.
     DirBuilder::new().mode(0o700).create(&own).map_err(|_| {
-        CoreError::Invalid(format!(
-            "Nonlinear can't make a folder in {}, so it wasn't chosen. Check that you're allowed \
-             to change it and that its disk has free space, or choose another.",
-            place.display()
+        CoreError::Invalid(about_path(
+            "Nonlinear can't make a folder in the one below, so it wasn't chosen. Check that \
+             you're allowed to change it and that its disk has free space, or choose another.",
+            place,
         ))
     })?;
     if sync_folder(place).is_err() {
         // Each backup would fail there. This only takes one that is empty.
         let _ = fs::remove_dir(&own);
-        return Err(CoreError::Invalid(format!(
-            "The disk with {} can't be used for backups, because it doesn't tell Nonlinear when \
-             something is safely on it. So it wasn't chosen. Choose a folder on another disk.",
-            place.display()
+        return Err(CoreError::Invalid(about_path(
+            "The disk with the folder below can't be used for backups, because it doesn't tell \
+             Nonlinear when something is safely on it. So it wasn't chosen. Choose a folder on \
+             another disk.",
+            place,
         )));
     }
     Ok(own)

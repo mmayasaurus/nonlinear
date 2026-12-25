@@ -185,3 +185,13 @@ fn request(actor: Actor, session: Option<String>) -> Ctx {
         request_id: Some(Uuid::new_v4()),
     }
 }
+
+/// Holds that a message about a path has it once, on a line that nothing else is
+/// on. A name can hold whole sentences, and none may pass for one of Nonlinear's.
+pub fn stands_alone(message: &str, path: &str) {
+    let on_its_own = format!("> {path}");
+    let lines = message.lines().filter(|line| *line == on_its_own);
+    assert_eq!(lines.count(), 1, "{message}");
+    assert_eq!(message.matches(path).count(), 1, "{message}");
+    assert!(!message.starts_with('>'), "{message}");
+}

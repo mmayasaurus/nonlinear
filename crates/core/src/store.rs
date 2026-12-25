@@ -17,7 +17,7 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
 use crate::backup::Running;
-use crate::error::{disk_words, name_folder, while_reading};
+use crate::error::{about_path, disk_words, name_folder, while_reading};
 use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms, claims, files};
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -372,10 +372,10 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let version = usize::try_from(version).unwrap_or(0);
     if version > migrations.len() {
-        return Err(CoreError::Invalid(format!(
-            "The data in {} was saved by a newer version of Nonlinear. \
+        return Err(CoreError::Invalid(about_path(
+            "The data in the folder below was saved by a newer version of Nonlinear. \
              Update Nonlinear to open it.",
-            home.dir.display()
+            &home.dir,
         )));
     }
 
@@ -391,9 +391,10 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     let journal: String =
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
     if !journal.eq_ignore_ascii_case("wal") {
-        return Err(CoreError::Internal(format!(
-            "The disk holding {} can't keep the database safe. Choose a folder on this computer.",
-            home.dir.display()
+        return Err(CoreError::Internal(about_path(
+            "The disk with the folder below can't keep the database safe. Choose a folder on this \
+             computer.",
+            &home.dir,
         )));
     }
     conn.pragma_update(None, "foreign_keys", true)?;
@@ -444,9 +445,9 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
 /// doesn't exist yet or is empty. It is on the disk when this returns.
 pub(crate) fn copy_database(conn: &Connection, to: &Path, dir: &Path) -> Result<(), CoreError> {
     let Some(name) = to.to_str() else {
-        return Err(CoreError::Internal(format!(
-            "The folder {} has a name Nonlinear can't use. Choose another.",
-            dir.display()
+        return Err(CoreError::Internal(about_path(
+            "The folder below has a name Nonlinear can't use. Choose another.",
+            dir,
         )));
     };
     conn.execute("VACUUM INTO ?1", [name])
