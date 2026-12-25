@@ -5,7 +5,6 @@
 //! computer was asleep never counts against either.
 
 use rusqlite::{Connection, OptionalExtension, ToSql, params};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::asks::waits;
@@ -15,7 +14,7 @@ use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
 use crate::teams::{finishes, move_to};
 use crate::views::{blockers, branch_name, handoffs};
-use crate::{Actor, CoreError, Ctx, Handoff, Limits, Ms, Overlap, StandDownCode, Store, Tx};
+use crate::{Actor, ClaimReply, CoreError, Ctx, Limits, Ms, Sign, StandDownCode, Store, Tx};
 
 /// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
 /// `ended_at`, each with the column that says which session a row is about.
@@ -27,36 +26,6 @@ pub(crate) const NEEDS_PROOF: &str = "needs_proof";
 /// How many of its comments an automatic handoff quotes, and how much of each.
 const TRIED_COMMENTS: usize = 5;
 const TRIED_LENGTH: usize = 300;
-
-/// What shows that an agent is still there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Sign {
-    /// It ran a command or called a tool.
-    Command,
-    /// Its program reported something through a hook.
-    Hook,
-    /// A file changed where it works.
-    FileChange,
-    /// Its program is still running, which says nothing about progress.
-    Running,
-}
-
-/// What an agent gets back for a claim.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClaimReply {
-    /// The claim's number.
-    pub claim: i64,
-    /// `work`, or `check` for an issue that waits for proof.
-    pub kind: String,
-    /// It had the issue before it asked.
-    pub already_yours: bool,
-    pub overlaps: Vec<Overlap>,
-    /// As the issue shows them: the one saved last comes first.
-    pub handoffs: Vec<Handoff>,
-    /// The IDs of the issues it had and has now let go, because it has its own
-    /// open question on each and has taken this one instead.
-    pub let_go: Vec<String>,
-}
 
 /// Why a claim ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

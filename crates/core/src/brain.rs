@@ -1,10 +1,10 @@
 //! The shared brain: decisions, things learned and rules.
 
+use nonlinear_wire::name_key;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::claims::{may_work_in, wrong_team_for_a_fact};
-use crate::crew::name_key;
 use crate::issues::optional;
 use crate::search;
 use crate::{Actor, CoreError, Ctx, Store, Tx};

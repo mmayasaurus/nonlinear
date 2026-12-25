@@ -13,6 +13,7 @@ workspace = true
 testing = []
 
 [dependencies]
+nonlinear-wire = { path = "../wire" }
 base64 = { workspace = true }
 jiff = { workspace = true }
 rand = { workspace = true }

@@ -1,9 +1,11 @@
 //! A brief: everything needed to start on an issue, in about a page. This is
 //! how it is put together and kept short. `brief_parts.rs` says what is in it.
 
+use nonlinear_wire::hidden_in;
+
 use crate::brief_parts;
 use crate::claims::quiet_before;
-use crate::issues::{breaks_line, find_issue, hidden_in};
+use crate::issues::{breaks_line, find_issue};
 use crate::views::issue_view;
 use crate::{CoreError, Ctx, Store};
 

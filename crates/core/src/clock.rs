@@ -2,8 +2,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// UTC milliseconds.
-pub type Ms = i64;
+use crate::Ms;
 
 pub trait Clock: Send + Sync {
     fn now(&self) -> Ms;

@@ -3,38 +3,19 @@
 
 use std::collections::HashSet;
 
+use nonlinear_wire::{is_invisible, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize};
 use unicode_normalization::char::is_combining_mark;
 
-use crate::crew::{is_invisible, name_key};
 use crate::issues::{breaks_line, find_issue};
 use crate::views::shown;
-use crate::{CoreError, Store};
+use crate::{CoreError, Hit, Store};
 
 /// How much of a fact stands as its title, and of a description as a snippet.
 const TITLE_SHOWN: usize = 80;
 const SNIPPET_SHOWN: usize = 160;
 /// How many different words are looked for: more would keep the database busy.
 const WORDS_LOOKED_FOR: usize = 32;
-
-/// Something that was found.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Hit {
-    /// `issue`, `comment`, `decision`, `learned` or `rule`.
-    pub kind: String,
-    /// The issue's ID, also for a comment. The row's number for the others.
-    pub id: String,
-    /// The issue's title, or the start of the fact.
-    pub title: String,
-    pub snippet: String,
-    /// Some of what it shows was written by someone outside.
-    pub outside: bool,
-    /// Who wrote it: the issue, the comment or the fact.
-    pub by: String,
-    /// A decision that an agent passed on, which the owner hasn't confirmed.
-    pub reported: bool,
-}
 
 /// Adds the row that search looks through for one of `ref_id`'s table. It is
 /// written in the same change as that row. Nothing takes it away again: what is

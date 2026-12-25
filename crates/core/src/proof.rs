@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
+use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::brief_parts::who;
@@ -12,44 +12,13 @@ use crate::claims::{
     self, Ending, Held, NEEDS_PROOF, awake_until, free_or_mine, holder, may_work_in, not_finished,
     status_kind, wrong_team,
 };
-use crate::crew::name_key;
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
 use crate::teams::{finishes, hand_to_checkers, move_to};
 use crate::views::shown;
-use crate::{Actor, CoreError, Ctx, Ms, StandDownCode, Store, Tx};
-
-/// What an agent leaves for whoever has the issue next.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct NewHandoff {
-    pub tried: String,
-    pub works: String,
-    pub next: String,
-    pub branch: Option<String>,
-}
-
-/// Where an issue went when somebody said it was done, or checked it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Outcome {
-    /// It is finished.
-    Done,
-    /// It isn't yet. The level says who it waits for: `agent` or `owner`.
-    NeedsProof { level: String },
-    /// Its check failed, and it is back in To do.
-    SentBack,
-}
+use crate::{Actor, CoreError, Ctx, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx};
 
 /// How many versions a refusal lists.
 const VERSIONS_LISTED: usize = 10;
-
-/// An attachment given as proof.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProofFile {
-    /// The attachment's number.
-    pub id: i64,
-    /// The version that was looked at. Without one it is the newest, if the
-    /// caller added that.
-    pub version: Option<u32>,
-}
 
 impl Store {
     /// Writes down what was tried, what works and what comes next. The claim

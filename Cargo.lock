@@ -399,6 +399,7 @@ dependencies = [
  "base64",
  "jiff",
  "nonlinear-core",
+ "nonlinear-wire",
  "proptest",
  "rand",
  "rusqlite",
@@ -423,6 +424,10 @@ version = "0.1.0"
 [[package]]
 name = "nonlinear-wire"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "unicode-normalization",
+]
 
 [[package]]
 name = "num-traits"

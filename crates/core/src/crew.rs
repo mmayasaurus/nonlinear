@@ -7,35 +7,23 @@ use std::path::{Component, Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use nonlinear_wire::{as_seen, is_hidden, name_key};
 use rand::TryRng;
 use rand::rngs::SysRng;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
-use crate::claims::{self, Ending, Sign, refresh};
+use crate::claims::{self, Ending, refresh};
 use crate::clock::ago;
 use crate::issues::no_hidden_words;
 use crate::teams::team_id;
-use crate::{Actor, CoreError, Ctx, Ms, StandDownCode, Store, Tx};
+use crate::{Actor, CoreError, Ctx, Ms, NewCrew, Sign, StandDownCode, Store, Tx};
 
 const KEY_PREFIX: &str = "nlc_";
 const NAME_LIMIT: usize = 100;
-
-/// A crew member to add.
-#[derive(Debug, Clone, Serialize)]
-pub struct NewCrew {
-    pub name: String,
-    pub family: String,
-    pub portrait: Option<String>,
-    pub strengths: String,
-    pub account_label: Option<String>,
-    /// Team prefixes. None at all means every team.
-    pub teams: Vec<String>,
-}
 
 /// What an agent says about itself when it starts.
 #[derive(Debug, Clone, Serialize)]
@@ -322,53 +310,6 @@ pub(crate) fn readable_name(name: &str) -> Result<String, CoreError> {
     Ok(name.into())
 }
 
-/// The characters that show as nothing: Unicode 18.0.0's property
-/// Default_Ignorable_Code_Point, from
-/// <https://www.unicode.org/Public/UCD/latest/ucd/DerivedCoreProperties.txt>,
-/// with ranges that touch joined up. 4174 characters in all.
-const INVISIBLE: [(char, char); 17] = [
-    ('\u{ad}', '\u{ad}'),
-    ('\u{34f}', '\u{34f}'),
-    ('\u{61c}', '\u{61c}'),
-    ('\u{115f}', '\u{1160}'),
-    ('\u{17b4}', '\u{17b5}'),
-    ('\u{180b}', '\u{180f}'),
-    ('\u{200b}', '\u{200f}'),
-    ('\u{202a}', '\u{202e}'),
-    ('\u{2060}', '\u{206f}'),
-    ('\u{3164}', '\u{3164}'),
-    ('\u{fe00}', '\u{fe0f}'),
-    ('\u{feff}', '\u{feff}'),
-    ('\u{ffa0}', '\u{ffa0}'),
-    ('\u{fff0}', '\u{fff8}'),
-    ('\u{1bca0}', '\u{1bca3}'),
-    ('\u{1d173}', '\u{1d17a}'),
-    ('\u{e0000}', '\u{e0fff}'),
-];
-
-/// Whether a character shows as nothing.
-pub(crate) fn is_invisible(c: char) -> bool {
-    INVISIBLE
-        .iter()
-        .any(|(first, last)| (*first..=*last).contains(&c))
-}
-
-/// An invisible character that a name has no use for.
-pub(crate) fn is_hidden(c: char) -> bool {
-    is_invisible(c) && !may_be_kept(c)
-}
-
-/// The invisible characters that real words and emoji need, so that a name may
-/// hold them: the joiners, the variation selectors and the tags of flag emoji.
-/// `no_hidden_words` sees to it that tags are only ever in a flag.
-fn may_be_kept(c: char) -> bool {
-    matches!(
-        c,
-        '\u{200c}' | '\u{200d}' | '\u{180b}'..='\u{180d}' | '\u{180f}'
-            | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}' | '\u{e0020}'..='\u{e007f}'
-    )
-}
-
 /// The form names are compared in, refused if someone else has it. Crew in the
 /// trash keep their names.
 fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<String, CoreError> {
@@ -396,23 +337,6 @@ fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<Stri
         }
         _ => Ok(key),
     }
-}
-
-/// The form names, labels and areas are compared in.
-pub(crate) fn name_key(name: &str) -> String {
-    // Lowercasing alone has two Greek sigmas, by place in the word, so capitals
-    // follow.
-    as_seen(&name.nfc().collect::<String>().to_lowercase().to_uppercase())
-}
-
-/// What a reader can tell apart, capitals included: no invisible characters,
-/// one space for each run of them and none at the ends.
-fn as_seen(name: &str) -> String {
-    let visible: String = name.chars().filter(|c| !is_invisible(*c)).collect();
-    let spaced = visible.split_whitespace().collect::<Vec<_>>().join(" ");
-    // Changing case and leaving characters out can put letters and accents side
-    // by side that have a joined form, so this comes last.
-    spaced.nfc().collect()
 }
 
 /// A new key and its hash, from the operating system's secure random numbers.
@@ -655,28 +579,5 @@ fn name_in_use(tx: &Tx, name: &str, session: &Session, same_place: bool) -> Core
             "worktree": session.worktree,
             "last_heard": session.last_heard,
         }),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::name_key;
-
-    #[test]
-    fn every_letter_and_its_capitals_get_one_key() {
-        let mut split = Vec::new();
-        for c in '\0'..=char::MAX {
-            let upper: String = c.to_uppercase().collect();
-            let lower: String = c.to_lowercase().collect();
-            let own = c.to_string();
-            if upper == own && lower == own {
-                continue;
-            }
-            let keys = [name_key(&own), name_key(&upper), name_key(&lower)];
-            if keys[0] != keys[1] || keys[0] != keys[2] {
-                split.push(format!("U+{:04X} {c}: {keys:?}", u32::from(c)));
-            }
-        }
-        assert!(split.is_empty(), "{}", split.join("\n"));
     }
 }

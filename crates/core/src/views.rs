@@ -1,19 +1,21 @@
-//! The shapes that are read back, and the code that fills them.
+//! Filling the shapes that are read back.
 
 use std::collections::BTreeMap;
 
+use nonlinear_wire::{is_invisible, name_key};
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use crate::asks::of_issue;
 use crate::claims::quiet_before;
-use crate::crew::{is_invisible, name_key};
 use crate::issues::{find_issue, proof_level};
 use crate::proof::HAD_THE_WORK;
 use crate::teams::{finishes, open_condition, team_id};
-use crate::{Actor, AskView, CoreError, Ctx, Ms, Store};
+use crate::{
+    Actor, AttachmentView, ClaimView, CommentView, CoreError, Ctx, DoneMeans, FileView, Handoff,
+    IssueView, Link, ListFilter, Ms, Store, VersionView,
+};
 
 const BRANCH_LIMIT: usize = 60;
 /// The latest handoff, and up to four before it that say something.
@@ -22,177 +24,6 @@ const HANDOFFS_SHOWN: usize = 5;
 /// then by priority, then oldest.
 pub(crate) const BY_URGENCY: &str =
     "CASE i.priority WHEN 0 THEN 5 ELSE i.priority END, i.created_at, i.id";
-
-/// Everything about one issue.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct IssueView {
-    /// Such as `ABC-12`.
-    pub id: String,
-    /// The team's prefix.
-    pub team: String,
-    pub title: String,
-    pub description: String,
-    #[serde(rename = "type")]
-    pub kind: Option<String>,
-    pub area: Option<String>,
-    pub status: String,
-    pub status_kind: String,
-    /// Why it is stuck.
-    pub stuck: Option<String>,
-    pub stuck_at: Option<Ms>,
-    /// Who said why.
-    pub stuck_by: Option<String>,
-    pub priority: u8,
-    pub estimate: Option<f64>,
-    pub due_on: Option<String>,
-    pub project: Option<i64>,
-    /// The parent issue's ID.
-    pub parent: Option<String>,
-    pub labels: Vec<String>,
-    pub claim: Option<ClaimView>,
-    /// It is in review and nobody has it.
-    pub needs_owner: bool,
-    pub owners: Vec<String>,
-    /// The open issues that block this one.
-    pub blocked_by: Vec<String>,
-    pub done_means: Vec<DoneMeans>,
-    /// Oldest first, leaving out the trash.
-    pub attachments: Vec<FileView>,
-    pub touches: Vec<String>,
-    /// The level that applies: `checks`, `agent` or `owner`.
-    pub proof_level: String,
-    pub outside: bool,
-    pub comments: Vec<CommentView>,
-    /// The one saved last, then up to four before it that say something, the
-    /// newest first.
-    pub handoffs: Vec<Handoff>,
-    /// Every question asked about it, answered or not, oldest first.
-    pub asks: Vec<AskView>,
-    /// One of them is open.
-    pub waiting: bool,
-    pub branch_name: String,
-    /// Every other issue this one is tied to, finished ones too.
-    pub links: Vec<Link>,
-    pub created_by: String,
-    pub created_at: Ms,
-    pub updated_at: Ms,
-    pub finished_at: Option<Ms>,
-}
-
-/// Another issue that this one is tied to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Link {
-    /// `parent`, `child`, `blocked_by`, `blocks`, `related`, `duplicate_of` or
-    /// `duplicated_by`.
-    pub kind: String,
-    /// The other issue's ID.
-    pub issue: String,
-    pub title: String,
-    pub status: String,
-    pub open: bool,
-    pub outside: bool,
-}
-
-/// Who has an issue at the moment.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClaimView {
-    pub crew: String,
-    pub kind: String,
-    pub since: Ms,
-    pub last_heard: Ms,
-    /// Its program may be running, but nothing else has moved for a long time.
-    pub running_quiet: bool,
-}
-
-/// Another issue that touches some of the same files.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Overlap {
-    pub issue: String,
-    pub files: Vec<String>,
-}
-
-/// What the last one on an issue left for the next.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Handoff {
-    pub tried: String,
-    pub works: String,
-    pub next: String,
-    pub branch: Option<String>,
-    pub automatic: bool,
-    pub at: Ms,
-    /// Who left it. An automatic one is the agent's whose claim ended.
-    pub by: String,
-    /// When whoever had the claim was last heard from, if it came with one.
-    pub last_heard: Option<Ms>,
-}
-
-/// One line of what "done" means for an issue.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DoneMeans {
-    pub text: String,
-    pub met_at: Option<Ms>,
-    pub proof: Option<String>,
-    /// Who proved it.
-    pub by: Option<String>,
-    /// The file that proves it, unless that is in the trash.
-    pub attachment: Option<AttachmentView>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CommentView {
-    pub author: String,
-    pub kind: String,
-    pub body: String,
-    /// Written by someone other than the owner or the crew.
-    pub outside: bool,
-    pub at: Ms,
-    /// The file that came with it, unless that is in the trash.
-    pub attachment: Option<AttachmentView>,
-}
-
-/// A file as what mentions it shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AttachmentView {
-    pub id: i64,
-    pub name: String,
-    /// The version that was meant.
-    pub version: u32,
-    /// The attachment's newest version by now.
-    pub newest: u32,
-}
-
-/// An attachment of an issue, with everything it has held.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FileView {
-    pub id: i64,
-    pub name: String,
-    /// Newest first.
-    pub versions: Vec<VersionView>,
-}
-
-/// One version of an attachment.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VersionView {
-    pub version: u32,
-    /// What `blob_path` takes.
-    pub sha: String,
-    pub size: u64,
-    pub author: String,
-    pub at: Ms,
-}
-
-/// Which open issues to list.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct ListFilter {
-    /// A team's prefix.
-    pub team: Option<String>,
-    pub area: Option<String>,
-    /// Only those the caller has claimed or owns.
-    pub mine: bool,
-    pub unclaimed: bool,
-    /// 0 means no limit.
-    pub limit: usize,
-}
 
 impl Store {
     pub fn view_issue(&self, id: &str) -> Result<IssueView, CoreError> {

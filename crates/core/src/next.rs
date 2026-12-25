@@ -1,33 +1,14 @@
 //! What an agent should pick up next. It only offers what `claim` would take.
 
+use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension};
-use serde::{Deserialize, Serialize};
 
 use crate::claims::{NEEDS_PROOF, awake_until, holder, may_work_in, own_session, quiet_before};
-use crate::crew::name_key;
 use crate::issues::Found;
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
 use crate::views::{BY_URGENCY, blockers, issue_view};
-use crate::{Actor, CoreError, Ctx, IssueView, Ms, Overlap, Store};
-
-/// Why an issue is offered, in the order they come.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum NextKind {
-    /// A question on it was answered and nobody has had it since.
-    Answered,
-    /// Somebody's work waits to be checked.
-    Check,
-    Work,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct NextItem {
-    pub why: NextKind,
-    pub issue: IssueView,
-    /// As a claim would report them. None for a check, which changes no files.
-    pub overlaps: Vec<Overlap>,
-}
+use crate::{Actor, CoreError, Ctx, Ms, NextItem, NextKind, Store};
 
 /// An issue that could be offered.
 struct Candidate {

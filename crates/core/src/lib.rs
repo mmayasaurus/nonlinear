@@ -32,24 +32,19 @@ mod teams;
 pub mod testing;
 mod views;
 
-pub use asks::{AskView, NewAsk};
-pub use backup::Snapshot;
 pub use backup_keep::no_longer_needed;
-pub use claims::{ClaimReply, Sign};
-pub use clock::{Clock, GAP, Limits, Ms, QUIET, QUIET_UNSEEN, SystemClock};
-pub use crew::{NewCrew, SignOn};
+pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
+pub use crew::SignOn;
 pub use error::{CoreError, StandDownCode};
 pub use events::{Actor, Ctx};
-pub use files::{Attached, MAX_FILE};
+pub use files::MAX_FILE;
 pub use home::Home;
-pub use issues::NewIssue;
-pub use next::{NextItem, NextKind};
-pub use notices::{Notice, NoticeAsk};
-pub use proof::{NewHandoff, Outcome, ProofFile};
-pub use restore::{Restored, restore_into};
-pub use search::Hit;
-pub use store::{Store, Tx};
-pub use views::{
-    AttachmentView, ClaimView, CommentView, DoneMeans, FileView, Handoff, IssueView, Link,
-    ListFilter, Overlap, VersionView,
+// The shapes that `non` and the server exchange are in `wire`, so that `non` can
+// read them without this library.
+pub use nonlinear_wire::{
+    AskView, Attached, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans, FileView,
+    Handoff, Hit, IssueView, Link, ListFilter, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NextItem,
+    NextKind, Notice, NoticeAsk, Outcome, Overlap, ProofFile, Sign, Snapshot, VersionView,
 };
+pub use restore::{Restored, restore_into};
+pub use store::{Store, Tx};

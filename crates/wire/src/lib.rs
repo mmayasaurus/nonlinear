@@ -1,1 +1,16 @@
-//! The messages between `non` and the server.
+//! The messages between `non` and the server: shapes, with no rules in them.
+
+mod asked;
+mod text;
+mod views;
+
+pub use asked::{ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, ProofFile, Sign};
+pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, name_key};
+pub use views::{
+    AskView, Attached, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans, FileView,
+    Handoff, Hit, IssueView, Link, NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap,
+    Snapshot, VersionView,
+};
+
+/// UTC milliseconds.
+pub type Ms = i64;

@@ -6,17 +6,16 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use nonlinear_wire::{is_hidden, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::{Builder, NamedTempFile};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::crew::{is_hidden, name_key};
 use crate::error::disk_words;
 use crate::issues::{find_issue, one_line, touch};
-use crate::{Actor, CoreError, Ctx, Store, Tx};
+use crate::{Actor, Attached, CoreError, Ctx, Store, Tx};
 
 /// The largest file that can be kept.
 pub const MAX_FILE: u64 = 500 * 1024 * 1024;
@@ -98,17 +97,6 @@ fn may_attach(ctx: &Ctx) -> Result<(), CoreError> {
     }
     // Refuses anyone who may only look.
     ctx.actor.author().map(drop)
-}
-
-/// What attaching made of a file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Attached {
-    /// The attachment's number.
-    pub id: i64,
-    /// The version that holds the content.
-    pub version: u32,
-    /// The name as it is stored, which is how it was first spelled.
-    pub name: String,
 }
 
 /// A file that is kept.

@@ -4,29 +4,10 @@
 //! a notice may be heard twice, and is never lost.
 
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::store::SYSTEM;
-use crate::{CoreError, Ms, Store};
-
-/// What an agent hasn't heard about its questions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Notice {
-    /// One line for the agent.
-    pub line: String,
-    /// The questions the line is about.
-    pub asks: Vec<NoticeAsk>,
-}
-
-/// One question in a notice.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NoticeAsk {
-    /// The question's number.
-    pub ask: i64,
-    /// When it was answered or reopened, which is the change told about.
-    pub changed_at: Ms,
-}
+use crate::{CoreError, Notice, NoticeAsk, Store};
 
 /// Something the asker hasn't heard yet.
 struct News {

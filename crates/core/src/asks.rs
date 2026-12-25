@@ -5,59 +5,19 @@
 //! passes on is always kept apart from the owner's own, by `reported_by`.
 
 use rusqlite::{Connection, OptionalExtension, Params, params};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::brain;
 use crate::issues::{Found, find_issue, issue_name, optional, quoted, touch};
 use crate::notices::open_again;
 use crate::store::SYSTEM;
-use crate::{Actor, CoreError, Ctx, Ms, Store, Tx};
+use crate::{Actor, AskView, CoreError, Ctx, Ms, NewAsk, Store, Tx};
 
 /// The answer of a report that doesn't say what was said.
 const ANSWERED_IN_CHAT: &str = "Answered in chat";
 
 /// How much of a question a list of them shows, in characters.
 const START_LIMIT: usize = 80;
-
-/// A question to ask.
-#[derive(Debug, Clone, Serialize)]
-pub struct NewAsk {
-    /// The issue's ID.
-    pub issue: String,
-    pub question: String,
-    pub choices: Vec<String>,
-    /// What the agent would choose. One of the choices, if there are any.
-    pub pick: Option<String>,
-    pub reason: Option<String>,
-    /// What the agent is doing while it waits.
-    pub meanwhile: Option<String>,
-}
-
-/// A question as it is read back.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AskView {
-    pub id: i64,
-    /// The issue's ID. One of Nonlinear's own notices has none.
-    pub issue: Option<String>,
-    /// Who asked.
-    pub crew: Option<String>,
-    pub question: String,
-    pub choices: Vec<String>,
-    pub pick: Option<String>,
-    /// Why the agent would choose that.
-    pub reason: Option<String>,
-    /// What the agent is doing while it waits.
-    pub meanwhile: Option<String>,
-    pub asked_at: Ms,
-    /// Empty while the question is open.
-    pub answer: Option<String>,
-    pub answered_at: Option<Ms>,
-    /// The agent that passed the answer on. Empty for the owner's own.
-    pub reported_by: Option<String>,
-    /// When the owner last rejected a reported answer to it.
-    pub reopened_at: Option<Ms>,
-}
 
 /// A question as a change needs it.
 struct Question {

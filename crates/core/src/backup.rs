@@ -5,8 +5,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 
-use serde::{Deserialize, Serialize};
-
 use crate::backup_keep::{no_longer_needed, snapshots_in, take_away_emptied, take_away_old};
 use crate::backup_make::{DATABASE, Made, Order, copy_file, make};
 use crate::backup_notices::{
@@ -15,19 +13,7 @@ use crate::backup_notices::{
 use crate::backup_second::is_there;
 use crate::files::make_folder;
 use crate::store::{SYSTEM, copy_database};
-use crate::{CoreError, Ms, Store};
-
-/// A copy of the database that was checked when it was made.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Snapshot {
-    /// When it was made, to the second, as its name says.
-    pub at: Ms,
-    /// The folder it is in.
-    pub dir: PathBuf,
-    /// The size of its database. Attachments aren't counted: all snapshots in a
-    /// backup folder share them.
-    pub bytes: u64,
-}
+use crate::{CoreError, Ms, Snapshot, Store};
 
 /// What came of the second copy.
 enum Second {

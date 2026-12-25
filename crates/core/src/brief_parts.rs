@@ -2,6 +2,7 @@
 //! line, so that none of it can pass for a heading or for something Nonlinear
 //! says.
 
+use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::brief::{Entry, Part, Share};
@@ -9,7 +10,6 @@ use crate::brief_facts;
 use crate::brief_warnings::warnings;
 use crate::claims::NEEDS_PROOF;
 use crate::clock::ago;
-use crate::crew::name_key;
 use crate::files::plain_size;
 use crate::issues::{Found, OUTSIDE, quoted_from};
 use crate::overlaps::overlaps;
