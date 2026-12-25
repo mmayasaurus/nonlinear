@@ -3463,9 +3463,10 @@ fn the_path_of_a_backup_can_be_this_long_and_no_longer() {
     assert!(message.contains("1,024 characters at most"), "{message}");
     assert!(message.len() < 300, "{message}");
     assert!(since.elapsed() < Duration::from_secs(10));
+    // One that can be followed is still too long for SQLite.
     let part = format!("/{}", "a".repeat(255));
-    let e = restore_into(&PathBuf::from(part.repeat(4)), &home).unwrap_err();
-    assert!(!e.to_string().contains("at most"), "{e}");
+    let message = invalid(restore_into(&PathBuf::from(part.repeat(4)), &home));
+    assert!(message.contains("491 bytes at most"), "{message}");
     assert_eq!(names(place.path()), [""; 0]);
 }
 
