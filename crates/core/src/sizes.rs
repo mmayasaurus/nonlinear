@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::hash::Hash;
 
 use crate::CoreError;
-use crate::issues::optional;
+use crate::issues::{optional, quoted};
 
 /// The labels an issue can have.
 pub(crate) const LABELS: usize = 50;
@@ -85,6 +85,8 @@ pub(crate) struct List {
     many: &'static str,
     /// What to do about more, as a sentence.
     instead: &'static str,
+    /// What to say of one that is there twice. If nothing, it is only left out.
+    twice: Option<&'static str>,
 }
 
 pub(crate) const DONE_MEANS: List = List {
@@ -93,6 +95,10 @@ pub(crate) const DONE_MEANS: List = List {
     most: 200,
     many: "lines of \"done means\"",
     instead: "Make it several issues.",
+    twice: Some(
+        "The \"done means\" line below is there twice. A proof names a line by its number, so \
+         each has to be there once. Leave one of them out.",
+    ),
 };
 
 pub(crate) const TOUCHES: List = List {
@@ -101,11 +107,13 @@ pub(crate) const TOUCHES: List = List {
     most: 500,
     many: "touched files",
     instead: "Name the folders they are in.",
+    twice: None,
 };
 
 impl List {
-    /// Each line trimmed, in the order given, and once: `same` gives what makes
-    /// two of them the same. Only what is left counts.
+    /// Each line trimmed, in the order given. `same` gives what makes two of them
+    /// the same: then only the first is left, or both are refused. Only what is
+    /// left counts.
     pub(crate) fn read<'a, K: Eq + Hash>(
         &self,
         given: &'a [String],
@@ -118,7 +126,11 @@ impl List {
             let line = optional(Some(line))
                 .ok_or_else(|| CoreError::Invalid(format!("{} can't be empty.", self.one)))?;
             if !seen.insert(same(line)) {
-                continue;
+                let Some(twice) = self.twice else {
+                    continue;
+                };
+                let refusal = format!("{twice}\n{}", quoted("", line));
+                return Err(CoreError::Invalid(refusal));
             }
             if lines.len() == self.most {
                 return Err(CoreError::Invalid(format!(

@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::testing::{Agent, Bench, owner_ctx, stands_alone};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, GAP, IssueView, ListFilter, NewAsk, NewCrew, NewHandoff,
     NewIssue, QUIET, Sign,
@@ -355,6 +355,36 @@ fn a_bad_new_issue_is_refused_and_uses_no_number() {
     assert_eq!(count(&b, "issues"), 0);
     // 500 characters is fine, however many bytes they take.
     assert_eq!(create(&b, new_issue(&"é".repeat(500))), "TST-1");
+}
+
+/// A proof names a line by its number, so none may be left out without a word: the
+/// numbers after it would mean other lines than whoever wrote them thinks.
+#[test]
+fn a_done_means_line_that_is_there_twice_is_refused() {
+    let b = Bench::new();
+    let with = |lines: &[&str]| {
+        let mut new = new_issue("x");
+        new.done_means = lines.iter().map(|line| (*line).into()).collect();
+        b.store.create_issue(&owner_ctx(), new, true)
+    };
+    for lines in [
+        ["Tests pass", "It is fast", "Tests pass", "The owner saw it"],
+        ["It is fast", "  Tests pass\n", "Tests pass", "Tests pass"],
+    ] {
+        let said = invalid(with(&lines).unwrap_err());
+        assert!(said.contains("there twice"), "{said}");
+        stands_alone(&said, "Tests pass");
+    }
+    // What the line itself says doesn't pass for what Nonlinear says.
+    let said = invalid(with(&["One\nLeave it.", "One\nLeave it."]).unwrap_err());
+    assert!(said.ends_with("\n> One\n> Leave it."), "{said}");
+    assert_eq!(count(&b, "issues"), 0);
+
+    // Lines that differ in capitals are two.
+    let id = with(&["It works", "it works", "It works."]).unwrap();
+    let lines = view(&b, &id).done_means;
+    let lines: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(lines, ["It works", "it works", "It works."]);
 }
 
 #[test]

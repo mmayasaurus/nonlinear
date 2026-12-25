@@ -150,10 +150,6 @@ fn what_is_repeated_is_left_out_before_it_is_counted() {
         new.labels.push(format!("Label {n}"));
         new.labels.push(format!("LABEL  {n}"));
     }
-    for n in 0..200 {
-        new.done_means.push(format!("Line {n}"));
-        new.done_means.push(format!(" Line {n}\n"));
-    }
     for n in 0..500 {
         new.touches.push(format!("src/{n}.rs"));
         new.touches.push(format!("./src//x/../{n}.rs/"));
@@ -166,18 +162,10 @@ fn what_is_repeated_is_left_out_before_it_is_counted() {
     assert_eq!(issue.labels.len(), 50);
     assert!(issue.labels.iter().all(|label| label.starts_with("Label ")));
     // As they were first written, in the same order.
-    let lines: Vec<String> = issue.done_means.into_iter().map(|line| line.text).collect();
-    assert_eq!(lines, Vec::from_iter((0..200).map(|n| format!("Line {n}"))));
     assert_eq!(
         issue.touches,
         Vec::from_iter((0..500).map(|n| format!("src/{n}.rs")))
     );
-
-    // Lines that differ in capitals are two.
-    let mut two = new_issue();
-    two.done_means = vec!["It works".into(), "it works".into()];
-    let id = b.store.create_issue(&owner_ctx(), two, true).unwrap();
-    assert_eq!(view(&b, &id).done_means.len(), 2);
 }
 
 #[test]
@@ -460,8 +448,7 @@ fn before_and_inside(b: &Bench, call: impl FnOnce()) -> (Duration, Duration) {
     (begins - since, ends - begins)
 }
 
-/// The same few labels, files and lines again and again are left out before the
-/// change, which would make everybody else wait.
+/// The same few labels and files again and again are left out before the change, which would make everybody else wait.
 #[test]
 fn leaving_out_what_is_repeated_keeps_nobody_waiting() {
     let b = Bench::new();
@@ -471,7 +458,6 @@ fn leaving_out_what_is_repeated_keeps_nobody_waiting() {
         let blanks = " ".repeat(n % 97);
         new.labels.push(format!("a{blanks}b"));
         new.touches.push(format!("a/{}b", "./".repeat(n % 97)));
-        new.done_means.push(format!("{blanks}It works"));
     }
     keeps_nobody_waiting(&b, |_| {
         let new = new.clone();
@@ -481,7 +467,6 @@ fn leaving_out_what_is_repeated_keeps_nobody_waiting() {
     let issue = view(&b, "TST-1");
     assert_eq!(issue.labels.len(), 2, "one with a space and one without");
     assert_eq!(issue.touches, ["a/b"]);
-    assert_eq!(issue.done_means.len(), 1);
 }
 
 #[test]
