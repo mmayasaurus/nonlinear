@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::brain;
-use crate::issues::{Found, breaks_line, find_issue, issue_name, optional, touch};
+use crate::issues::{Found, find_issue, issue_name, optional, quoted, touch};
 use crate::notices::open_again;
 use crate::store::SYSTEM;
 use crate::{Actor, CoreError, Ctx, Ms, Store, Tx};
@@ -605,16 +605,11 @@ fn save_decision(tx: &Tx, question: &Question, answer: &str) -> Result<Option<i6
 /// The answer first, then what was asked with every line marked, so that
 /// nothing an agent wrote can read as the answer.
 fn decision_text(question: &Question, answer: &str) -> String {
-    let marked = |first: &str, text: &str| {
-        let text = text.replace("\r\n", "\n");
-        let text = text.trim_end_matches(breaks_line);
-        let lines: Vec<&str> = text.split(breaks_line).collect();
-        format!("\n> {first}{}", lines.join("\n> "))
-    };
     let mut text = format!("{answer}\n\nThe question was:");
-    text.push_str(&marked("", &question.question));
-    for choice in &question.choices {
-        text.push_str(&marked("- ", choice));
+    let choices = question.choices.iter().map(|choice| ("- ", choice));
+    for (first, line) in [("", &question.question)].into_iter().chain(choices) {
+        text.push('\n');
+        text.push_str(&quoted(first, line));
     }
     text
 }
