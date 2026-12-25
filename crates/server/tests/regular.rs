@@ -218,6 +218,43 @@ fn a_backup_that_hangs_is_told_after_three_hours_awake() {
 }
 
 #[test]
+fn only_a_newer_backup_ends_the_word_that_there_is_none() {
+    let mut b = Bench::new();
+    assert!(b.round());
+    let (go_on, hanging) = hang(&b);
+    b.pass(HOUR);
+    // The list can't be read for a moment, which says nothing about backups.
+    let (list, aside) = (b.store.dir().join("backups"), b.dir.path().join("aside"));
+    let unreadable = |b: &mut Bench| {
+        fs::rename(&list, &aside).unwrap();
+        fs::write(&list, "in the way").unwrap();
+        b.pass(2 * MINUTE);
+        fs::rename(&list, b.dir.path().join("in the way")).unwrap();
+        fs::rename(&aside, &list).unwrap();
+    };
+    unreadable(&mut b);
+    // The hours before it still count.
+    b.pass(2 * HOUR);
+    let told = b.notices();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with(LATE), "{told:?}");
+    unreadable(&mut b);
+    assert_eq!(b.notices(), told);
+    // A server that has just started doesn't know how long it has been, and that
+    // is no reason to say that all is well.
+    b.again();
+    assert!(!b.round());
+    b.pass(10 * MINUTE);
+    assert_eq!(b.notices(), told);
+
+    // With the one that hung made at last, all is well at once.
+    drop(go_on);
+    hanging.join().unwrap();
+    b.pass(HOUR);
+    assert_eq!(b.notices(), [] as [&str; 0]);
+}
+
+#[test]
 fn the_rounds_go_on_while_their_own_backup_hangs() {
     let mut b = Bench::new();
     let clock = Arc::clone(&b.clock);

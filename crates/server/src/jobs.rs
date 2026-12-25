@@ -27,8 +27,8 @@ pub struct Jobs {
     store: Arc<Store>,
     log: Log,
     last_round: Option<Ms>,
-    /// The time of the newest backup, and how long the Mac has been awake since
-    /// then with this server running.
+    /// The time of the newest backup that is known of, and how long the Mac has
+    /// been awake since then with this server running.
     newest: Option<Ms>,
     awake: Ms,
     last_backup: Option<Ms>,
@@ -87,22 +87,31 @@ impl Jobs {
     /// Starts a backup if one is due, and says so if there hasn't been one for
     /// too long, whatever holds it up.
     fn look_at_the_backups(&mut self, now: Ms) {
-        // A list that can't be read is as good as none: the next backup finds
-        // out why.
-        let newest = newest(&self.store.snapshots().unwrap_or_default(), now);
         // Time asleep doesn't count, and neither does a clock that was set.
         let passed = self.last_round.map_or(0, |last| now - last);
         if (0..=self.store.limits().gap).contains(&passed) {
             self.awake += passed;
         }
-        if newest != self.newest {
+        // One that can't be read says nothing, so what was known still counts. The
+        // next backup finds out why.
+        let list = self.store.snapshots();
+        if let Ok(snapshots) = &list {
+            let newest = newest(snapshots, now);
+            if newest > self.newest {
+                self.awake = 0;
+            }
             self.newest = newest;
-            self.awake = 0;
         }
-        let late = self.awake >= LATE && newest.is_none_or(|at| now - at >= LATE);
-        tell(&self.store, &self.log, Trouble::LateBackup, late);
+        let long_ago = is_due(self.newest, now, LATE);
+        if self.awake >= LATE && long_ago {
+            tell(&self.store, &self.log, Trouble::LateBackup, true);
+        } else if list.is_ok() && !long_ago {
+            tell(&self.store, &self.log, Trouble::LateBackup, false);
+        }
+        // Anything else leaves what the owner was told. A server that has just
+        // started doesn't know how long the Mac has been awake without a backup.
 
-        if is_due(newest, now, HOUR) && is_due(self.last_backup, now, HOUR) {
+        if is_due(self.newest, now, HOUR) && is_due(self.last_backup, now, HOUR) {
             self.last_backup = Some(now);
             self.backup = Some(back_up(&self.store, &self.log));
         }
