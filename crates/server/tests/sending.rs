@@ -17,6 +17,7 @@ use common::Lines;
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, CoreError, Home, Ms, NewCrew, Store};
 use nonlinear_server::{Settings, listen, serve_until};
+use nonlinear_wire::{FolderId, Health, ServerFile};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -640,6 +641,54 @@ fn it_stops_when_the_data_folder_is_moved() {
     assert!(error.to_string().contains("was moved or replaced"));
     assert!(TcpStream::connect(("127.0.0.1", s.port)).is_err());
     fs::rename(&moved, &data).unwrap();
+}
+
+#[test]
+fn health_proves_that_this_server_wrote_server_json() {
+    let s = running(|_| ());
+    let read = |s: &Running| -> ServerFile {
+        let text = fs::read_to_string(s.store.dir().join("server.json")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    };
+    let there = read(&s);
+    assert_eq!(there.folder, FolderId::of(s.store.dir()).unwrap());
+    let ask = |more: &str| {
+        let mut stream = s.connect();
+        let head = s.head("GET /v1/health", "", more);
+        write!(stream, "{head}\r\n").unwrap();
+        answer(stream)
+    };
+    // Whoever brings nothing gets what everybody gets.
+    let plain = ask("").json();
+    let expected = json!({
+        "name": "nonlinear", "version": "0.1.0", "pid": std::process::id(),
+    });
+    assert_eq!(plain, expected);
+    let mut proofs = Vec::new();
+    for challenge in ["0a".repeat(32), "0b".repeat(32)] {
+        let health = ask(&format!("Nonlinear-Challenge: {challenge}\r\n"));
+        assert!(!String::from_utf8_lossy(&health.body).contains(&there.secret));
+        let health: Health = serde_json::from_slice(&health.body).unwrap();
+        assert_eq!(health.proof, there.proof(&challenge));
+        assert!(there.is_from(&health, &challenge));
+        assert!(!there.is_from(&health, &"0c".repeat(32)));
+        proofs.push(health.proof.unwrap());
+    }
+    assert_ne!(proofs[0], proofs[1]);
+    let twice = format!("Nonlinear-Challenge: {}\r\n", "0a".repeat(32)).repeat(2);
+    for odd in [
+        "Nonlinear-Challenge: \r\n".to_owned(),
+        format!("Nonlinear-Challenge: {}\r\n", "0a".repeat(31)),
+        format!("Nonlinear-Challenge: {}\r\n", "0g".repeat(32)),
+        twice,
+    ] {
+        assert_eq!(ask(&odd).status, 400, "{odd}");
+    }
+    // It is new at each start, and nowhere but in the file.
+    assert_ne!(read(&running(|_| ())).secret, there.secret);
+    assert!(!format!("{there:?}").contains(&there.secret));
+    let lines = s.lines.all().join("\n");
+    assert!(!lines.contains(&there.secret), "{lines}");
 }
 
 #[test]

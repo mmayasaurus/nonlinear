@@ -1,7 +1,9 @@
 //! How the messages look as JSON, which is what other programs depend on.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use nonlinear_wire::{Call, ErrorBody, NextKind, Op, Outcome, OwnerOp, Reply, Sign};
+use nonlinear_wire::{
+    Call, ErrorBody, FolderId, NextKind, Op, Outcome, OwnerOp, Reply, ServerFile, Sign,
+};
 use serde_json::{Value, from_value, json, to_value};
 
 fn call(op: Value) -> Value {
@@ -76,6 +78,28 @@ fn a_newer_server_may_say_more() {
                         "notice": { "line": "l", "asks": [], "more": 1 } });
     let error: ErrorBody = from_value(error).unwrap();
     assert_eq!(error.stand_down.as_deref(), Some("something_new"));
+}
+
+#[test]
+fn a_proof_is_a_hash_over_the_secret_and_the_challenge() {
+    let hex = |from: u8| -> String { (from..from + 32).map(|b| format!("{b:02x}")).collect() };
+    let there = ServerFile {
+        port: 1,
+        pid: 2,
+        folder: FolderId {
+            device: 3,
+            inode: u64::MAX,
+        },
+        secret: hex(0),
+    };
+    // What `shasum -a 256` says about the bytes 0 to 63.
+    let proof = "fdeab9acf3710362bd2658cdc9a29e8f9c757fcf9811603a8c447cd1d9151108";
+    assert_eq!(there.proof(&hex(32)).as_deref(), Some(proof));
+    for odd in ["", "0a", &hex(32)[1..], &hex(32).replace('a', "z")] {
+        assert_eq!(there.proof(odd), None, "{odd}");
+    }
+    let text = serde_json::to_string(&there).unwrap();
+    assert_eq!(serde_json::from_str::<ServerFile>(&text).unwrap(), there);
 }
 
 #[test]

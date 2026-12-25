@@ -262,20 +262,3 @@ pub struct ErrorBody {
     pub detail: Value,
     pub notice: Option<Notice>,
 }
-
-/// What `GET /v1/health` says, to anybody who asks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Health {
-    /// Always `nonlinear`.
-    pub name: String,
-    pub version: String,
-    /// The server's process number, to compare with `ServerFile`.
-    pub pid: u32,
-}
-
-/// What is in `server.json` in the data folder while the server runs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ServerFile {
-    pub port: u16,
-    pub pid: u32,
-}

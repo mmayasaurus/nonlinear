@@ -52,20 +52,17 @@ pub async fn serve_until(
     let port = listener.local_addr().map_err(internal)?.port();
     let (log, grace, silence) = (settings.log.clone(), settings.grace, settings.silence);
     let every = settings.every;
-    let here = ServerFile {
-        port,
-        pid: std::process::id(),
-    };
     let app = {
-        let (store, here) = (Arc::clone(&store), here.clone());
+        let store = Arc::clone(&store);
         away(move || {
             let app = App::new(store, port, settings)?;
             // Last, when whoever finds it can use it.
-            keyring::say_where(app.store.dir(), &here)?;
+            keyring::say_where(app.store.dir(), &app.here)?;
             Ok(app)
         })
         .await?
     };
+    let here = app.here.clone();
     log.line(format!(
         "Nonlinear {} is listening on 127.0.0.1:{port}",
         env!("CARGO_PKG_VERSION")

@@ -41,7 +41,7 @@ pub use crew::SignOn;
 pub use error::{CoreError, StandDownCode};
 pub use events::{Actor, Ctx};
 pub use home::Home;
-pub use keys::{key_hash, new_key, same_hash};
+pub use keys::{key_hash, new_key, random_bytes, same_hash};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
 // read them without this library.
 pub use nonlinear_wire::{

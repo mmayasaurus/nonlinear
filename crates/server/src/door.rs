@@ -11,12 +11,15 @@ use axum::http::header::{
     CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, EXPECT, WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
 };
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use futures_util::FutureExt;
 use http_body_util::{BodyExt, LengthLimitError, Limited};
-use nonlinear_core::{CoreError, Store};
-use nonlinear_wire::{ErrorBody, Health, MAX_CALL, MAX_FILE, Notice, Reply};
+use nonlinear_core::{CoreError, Store, random_bytes};
+use nonlinear_wire::{
+    CHALLENGE_HEADER, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Notice, Reply, ServerFile,
+    hex,
+};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::Semaphore;
@@ -75,7 +78,8 @@ pub struct App {
     pub(crate) keys: KeyRing,
     pub(crate) settings: Settings,
     pub(crate) files: Semaphore,
-    port: u16,
+    /// What `server.json` says about this server.
+    pub(crate) here: ServerFile,
 }
 
 /// What the line in the log says about a request.
@@ -96,12 +100,25 @@ impl App {
     /// Makes the keys that are missing. `port` is the one that requests come in
     /// on, which they have to name.
     pub fn new(store: Arc<Store>, port: u16, settings: Settings) -> Result<App, CoreError> {
+        let folder = FolderId::of(store.dir()).map_err(|error| {
+            let why = without_folder(&store, &error.to_string());
+            CoreError::Internal(format!(
+                "Nonlinear can't read its own data folder. Check that you're allowed to read \
+                 what is in there, then start it again. Details: {why}"
+            ))
+        })?;
+        let here = ServerFile {
+            port,
+            pid: std::process::id(),
+            folder,
+            secret: hex(&random_bytes()?),
+        };
         Ok(App {
             keys: KeyRing::open(&store, &settings.log)?,
             store,
             settings,
             files: Semaphore::new(FILES_AT_ONCE),
-            port,
+            here,
         })
     }
 
@@ -118,11 +135,12 @@ impl App {
         body: &mut Body,
         seen: &mut Seen,
     ) -> Result<Good, Refusal> {
-        auth::at_the_right_door(request, self.port)?;
+        auth::at_the_right_door(request, self.here.port)?;
         let path = request.uri.path();
         if path == "/v1/health" {
             only_by(request, &Method::GET)?;
-            return Ok(Good::Whole(json(StatusCode::OK, &health())));
+            let health = self.health(&request.headers)?;
+            return Ok(Good::Whole(json(StatusCode::OK, &health)));
         }
         let key = auth::key(&request.headers)?.to_owned();
         let app = Arc::clone(self);
@@ -152,6 +170,29 @@ impl App {
             "Nonlinear has nothing at that address. The server may be older than the command that \
              asked. Stop the server, and start `nonlinear-server` again from the same version.",
         ))
+    }
+
+    /// What this server says about itself. Whoever brings a challenge learns
+    /// whether it is the one that wrote `server.json`, if they can read that.
+    fn health(&self, headers: &HeaderMap) -> Result<Health, Refusal> {
+        let name = HeaderName::from_static(CHALLENGE_HEADER);
+        let proof = if headers.contains_key(&name) {
+            let proof = auth::only(headers, name).and_then(|bytes| self.here.proof(bytes));
+            Some(proof.ok_or_else(|| {
+                Refusal::invalid(format!(
+                    "The header \"{CHALLENGE_HEADER}\" has to be there once, with 64 characters \
+                     from 0 to 9 and a to f, or not at all."
+                ))
+            })?)
+        } else {
+            None
+        };
+        Ok(Health {
+            name: "nonlinear".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            pid: self.here.pid,
+            proof,
+        })
     }
 
     /// The whole body of a call, if it isn't too long and arrives in time.
@@ -279,14 +320,6 @@ fn refused(refusal: Refusal, notice: Option<Notice>) -> Response {
         response.headers_mut().insert(WWW_AUTHENTICATE, bearer);
     }
     response
-}
-
-fn health() -> Health {
-    Health {
-        name: "nonlinear".into(),
-        version: env!("CARGO_PKG_VERSION").into(),
-        pid: std::process::id(),
-    }
 }
 
 fn only_by(request: &Parts, method: &Method) -> Result<(), Refusal> {

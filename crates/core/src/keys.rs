@@ -12,13 +12,19 @@ use crate::CoreError;
 /// A new key, from the operating system's secure random numbers. It starts with
 /// `prefix`, which says what kind it is.
 pub fn new_key(prefix: &str) -> Result<String, CoreError> {
+    let random = random_bytes()?;
+    Ok(format!("{prefix}{}", URL_SAFE_NO_PAD.encode(random)))
+}
+
+/// 32 bytes from the operating system's secure random numbers.
+pub fn random_bytes() -> Result<[u8; 32], CoreError> {
     let mut random = [0u8; 32];
     SysRng.try_fill_bytes(&mut random).map_err(|error| {
         CoreError::Internal(format!(
             "The computer couldn't make a secure key, so nothing was saved. Details: {error}"
         ))
     })?;
-    Ok(format!("{prefix}{}", URL_SAFE_NO_PAD.encode(random)))
+    Ok(random)
 }
 
 /// What is stored in place of a key.
