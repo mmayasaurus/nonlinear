@@ -10,7 +10,7 @@ use std::hash::Hash;
 use std::path::Path;
 
 use crate::CoreError;
-use crate::error::about_path;
+use crate::error::{about_path, given_back};
 use crate::issues::{optional, quoted};
 
 /// The labels an issue can have.
@@ -159,7 +159,7 @@ impl List {
                 let Some(twice) = self.twice else {
                     continue;
                 };
-                let refusal = format!("{twice}\n{}", quoted("", line));
+                let refusal = format!("{twice}\n{}", quoted("", &given_back(line)));
                 return Err(CoreError::Invalid(refusal));
             }
             if lines.len() == self.most {

@@ -805,16 +805,22 @@ fn a_refusal_gives_back_no_more_than_300_characters() {
         b.store.ask(&a.ctx(), new).map(drop)
     };
     let twice = |choice: &str| asks(vec![choice.into(); 2], choice);
+    let line = |line: &str| {
+        let mut new = new_issue();
+        new.done_means = vec![line.into(); 2];
+        b.store.create_issue(&owner_ctx(), new, true).map(drop)
+    };
     let pick = |choice: &str| asks(vec![choice.into()], "none of them");
     let many = |choice: &str| {
         let others = (0..20).map(|n| format!("{n}{choice}"));
         asks(others.collect(), "none of them")
     };
     type Look<'a> = &'a dyn Fn(&str) -> Result<(), CoreError>;
-    let looks: [(Look, usize); 5] = [
+    let looks: [(Look, usize); 6] = [
         (&folder, 1000),
         (&second, 1000),
         (&twice, 1000),
+        (&line, 1000),
         (&pick, 1000),
         (&many, 900),
     ];
@@ -827,7 +833,7 @@ fn a_refusal_gives_back_no_more_than_300_characters() {
         };
         // Not all of what is given back has to be the text.
         assert!((250..300).contains(&shown(most)), "{n}: {}", shown(most));
-        if n < 4 {
+        if n < 5 {
             assert_eq!(shown(250), 250, "{n}");
         }
     }
