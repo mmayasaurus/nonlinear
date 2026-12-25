@@ -37,6 +37,10 @@ const OF_THE_MAC: [&str; 3] = [".DS_Store", "._nonlinear.db", "._.DS_Store"];
 const HOUR: Ms = 60 * 60_000;
 const DAY: Ms = 24 * HOUR;
 
+/// Nothing younger than this is ever taken away. Whoever notices a mistake needs
+/// the snapshot from just before it, not the newest one of that hour.
+const YOUNG: Ms = 2 * DAY;
+
 /// Which hour, day or month a time is in, as a number that grows with time.
 type Part = fn(Ms) -> Option<i64>;
 
@@ -81,7 +85,10 @@ fn read_name(name: &str) -> Option<(Ms, u32)> {
 /// than those hours, the newest of each of the 30 newest days. Of what is older
 /// than those days, the newest of each of the 12 newest months. All in UTC. Only
 /// hours, days and months that have a snapshot count, so a time in which none
-/// was made costs nothing.
+/// was made costs nothing. That is 66 at most.
+///
+/// Everything younger than two days stays as well, however much there is of it.
+/// It is counted like the rest.
 ///
 /// A time later than `now` comes from a clock that was wrong. It isn't counted,
 /// and it stays.
@@ -111,6 +118,7 @@ pub fn no_longer_needed(all: &[Ms], now: Ms) -> Vec<Ms> {
         left = older;
     }
     gone.extend(left);
+    gone.retain(|at| *at <= now.saturating_sub(YOUNG));
     gone
 }
 
@@ -121,7 +129,8 @@ fn month(at: Ms) -> Option<i64> {
 }
 
 /// The snapshots in a backup folder, newest first. Only a real folder that is
-/// named as one, with a database in it, is a snapshot.
+/// named as one, with a database in it, is a snapshot. One that can't be looked
+/// into is left out, so that it doesn't hide the others.
 pub(crate) fn snapshots_in(top: &Path) -> Result<Vec<Snapshot>, CoreError> {
     let Some(found) = look(top, top)? else {
         return Ok(Vec::new());
@@ -135,11 +144,13 @@ pub(crate) fn snapshots_in(top: &Path) -> Result<Vec<Snapshot>, CoreError> {
             continue;
         };
         // Says what the entry itself is, so a link isn't taken for a folder.
-        if !entry.file_type().map_err(failed)?.is_dir() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
         let dir = entry.path();
-        if let Some(db) = look(top, &dir.join(DATABASE))?.filter(|db| db.is_file()) {
+        if let Ok(Some(db)) = look(top, &dir.join(DATABASE))
+            && db.is_file()
+        {
             let bytes = db.len();
             all.push((number, Snapshot { at, dir, bytes }));
         }

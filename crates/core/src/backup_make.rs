@@ -134,8 +134,8 @@ fn copy_files(copy: &Checked, from: &Path, top: &Path) -> Result<BTreeSet<String
 
 fn damaged() -> CoreError {
     CoreError::Internal(
-        "The new backup didn't pass its check, so it doesn't count. The earlier backups are \
-         still there. Check that the disk works and has free space, then back up again."
+        "The new backup didn't pass its check, so it doesn't count, and no earlier one was taken \
+         away for it. Check that the disk works and has free space, then back up again."
             .into(),
     )
 }
@@ -198,11 +198,7 @@ impl Checked {
             }
         }
         let conn = open_as_it_is(db).ok()?;
-        let found: Vec<String> = conn
-            .prepare("PRAGMA integrity_check")
-            .and_then(|mut check| check.query_map([], |row| row.get(0))?.collect())
-            .ok()?;
-        if found != ["ok"] {
+        if !is_sound(&conn).ok()? {
             return None;
         }
         let version = conn
@@ -230,6 +226,15 @@ impl Checked {
             })?
             .collect()
     }
+}
+
+/// Whether SQLite finds everything in a database in order. It reads all of it.
+pub(crate) fn is_sound(conn: &Connection) -> rusqlite::Result<bool> {
+    let found: Vec<String> = conn
+        .prepare("PRAGMA integrity_check")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(found == ["ok"])
 }
 
 /// Opens a database that nobody is changing. `immutable` keeps SQLite from

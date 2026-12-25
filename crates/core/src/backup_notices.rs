@@ -23,10 +23,19 @@ pub(crate) struct About {
 pub(crate) const FAILED: About = About {
     what: "The last backup didn't work.",
     advice: "Free up some space on the disk, and check that you're allowed to change the folder \
-             \"backups\" in Nonlinear's data folder and what is in it. Your earlier backups are \
-             still there.",
+             \"backups\" in Nonlinear's data folder and what is in it.",
     quiet: DAY,
 };
+
+/// In place of `FAILED`, when it is the database that is wrong.
+pub(crate) const DAMAGED: About = About {
+    what: "Nonlinear's database is damaged, so it can't be backed up.",
+    advice: "Stop work now, so that nothing more is lost.",
+    quiet: DAY,
+};
+
+/// Only for when there is one.
+const STILL_THERE: &str = "Your earlier backups are still there.";
 
 pub(crate) const UNREACHABLE: About = About {
     what: "The second backup folder can't be reached.",
@@ -55,6 +64,28 @@ impl About {
     }
 }
 
+/// The text of `FAILED`. `earlier` says whether there is a backup already.
+pub(crate) fn failed(earlier: bool) -> String {
+    if earlier {
+        format!("{} {STILL_THERE}", FAILED.text())
+    } else {
+        FAILED.text()
+    }
+}
+
+/// The text of `DAMAGED`.
+pub(crate) fn damaged(earlier: bool) -> String {
+    let then = if earlier {
+        format!("Then restore the newest backup into a new folder, and go on there. {STILL_THERE}")
+    } else {
+        "There is no backup on this Mac to go back to, so leave Nonlinear's data folder as it is. \
+         If you ever chose a second backup folder, look there: a backup from it can be restored \
+         into a new folder."
+            .into()
+    };
+    format!("{} {then}", DAMAGED.text())
+}
+
 /// The text of `NOT_COPIED`, which says how many.
 pub(crate) fn not_copied(many: usize) -> String {
     let files = if many == 1 { "file is" } else { "files are" };
@@ -79,6 +110,11 @@ pub(crate) fn raise(tx: &Tx, about: &About, text: &str) -> Result<(), CoreError>
         return Ok(());
     }
     add_notice(tx, text)
+}
+
+/// Closes what is open about this, because it is told in another way now.
+pub(crate) fn told_otherwise(tx: &Tx, about: &About) -> Result<(), CoreError> {
+    close(tx, about, "This no longer applies.")
 }
 
 /// Closes what is open about this, because a backup worked.

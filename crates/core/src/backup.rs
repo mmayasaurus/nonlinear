@@ -8,11 +8,13 @@ use std::sync::{Mutex, MutexGuard, TryLockError};
 use serde::{Deserialize, Serialize};
 
 use crate::backup_keep::{no_longer_needed, snapshots_in, take_away_emptied, take_away_old};
-use crate::backup_make::{DATABASE, Made, Order, copy_file, make};
+use crate::backup_make::{DATABASE, Made, Order, copy_file, is_sound, make};
 use crate::backup_notices::{
-    FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies, not_copied, raise, works_again,
+    self as notices, DAMAGED, FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies,
+    not_copied, raise, told_otherwise, works_again,
 };
 use crate::backup_second::is_there;
+use crate::error::{damaged, is_damaged};
 use crate::files::make_folder;
 use crate::store::{SYSTEM, copy_database};
 use crate::{CoreError, Ms, Store};
@@ -81,9 +83,7 @@ impl Store {
             Ok(made) => made,
             Err(error) => {
                 // If this can't be saved either, the first error says more.
-                let _ = self.write(&SYSTEM, "backup.failed", &(), |tx| {
-                    raise(tx, &FAILED, &FAILED.text())
-                });
+                let _ = self.tell_failed(is_damaged(&error));
                 return Err(error);
             }
         };
@@ -93,10 +93,16 @@ impl Store {
     }
 
     fn first_copy(&self, now: Ms, written: &dyn Fn(&Path)) -> Result<Made, CoreError> {
-        let top = self.backups();
-        make_folder(self.dir(), &top)?;
         // Neither of the store's own connections, or everyone would wait.
         let conn = self.own_reader()?;
+        // First of all. A copy of a damaged database has only what could still be
+        // read, and nothing about the copy shows that. It would count, and push
+        // out a good one.
+        if !is_sound(&conn)? {
+            return Err(damaged());
+        }
+        let top = self.backups();
+        make_folder(self.dir(), &top)?;
         let order = Order {
             top: &top,
             files_from: self.dir(),
@@ -138,6 +144,21 @@ impl Store {
         }
     }
 
+    /// Tells the owner that there is no new backup, and what to do about it.
+    fn tell_failed(&self, database_damaged: bool) -> Result<(), CoreError> {
+        // Before the change, because it looks at the disk.
+        let earlier = self.snapshots().is_ok_and(|all| !all.is_empty());
+        let (about, other, text) = if database_damaged {
+            (&DAMAGED, &FAILED, notices::damaged(earlier))
+        } else {
+            (&FAILED, &DAMAGED, notices::failed(earlier))
+        };
+        self.write(&SYSTEM, "backup.failed", &(), |tx| {
+            told_otherwise(tx, other)?;
+            raise(tx, about, &text)
+        })
+    }
+
     /// Tells the owner what went wrong with a backup that counts, and closes the
     /// notices about what is right again.
     fn tell(&self, first: &Made, second: Second) -> Result<(), CoreError> {
@@ -148,6 +169,7 @@ impl Store {
         let missing = (!missing.is_empty()).then(|| not_copied(missing.len()));
         let told = self.write(&SYSTEM, "backup.told", &(), |tx| {
             works_again(tx, &FAILED)?;
+            works_again(tx, &DAMAGED)?;
             match &missing {
                 Some(text) => raise(tx, &NOT_COPIED, text)?,
                 None => works_again(tx, &NOT_COPIED)?,

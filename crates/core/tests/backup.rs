@@ -30,6 +30,9 @@ const DAY: Ms = 24 * HOUR;
 const START: &str = "2023-11-14T22-13-20Z";
 
 const FAILED: &str = "The last backup didn't work.";
+const DAMAGED: &str = "Nonlinear's database is damaged, so it can't be backed up.";
+/// Only said when it is so.
+const STILL_THERE: &str = "Your earlier backups are still there.";
 const UNREACHABLE: &str = "The second backup folder can't be reached.";
 const NO_SECOND: &str =
     "There's no second backup folder yet, so your backups are only on this Mac.";
@@ -200,6 +203,87 @@ fn twist(copy: &Path) {
         [],
     )
     .unwrap();
+}
+
+/// A bench that doesn't wait for the disk when something in it changes. Nothing
+/// in it outlives its test.
+fn quick() -> Bench {
+    let b = Bench::empty();
+    b.store
+        .with_writer(|c| {
+            c.pragma_update(None, "synchronous", "OFF")?;
+            Ok(c.pragma_update(None, "fullfsync", false)?)
+        })
+        .unwrap();
+    b.store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    b
+}
+
+/// Closes a bench's store, does something to its database file, and opens it
+/// again.
+fn with_its_file(b: Bench, meddle: impl FnOnce(&Path)) -> Bench {
+    let Bench { store, clock, dir } = b;
+    drop(store);
+    meddle(&dir.path().join("nonlinear.db"));
+    let home = Home::open(dir.path()).unwrap();
+    let store = Store::open(home, clock.clone()).unwrap();
+    Bench { store, clock, dir }
+}
+
+/// The page that a table begins on.
+fn first_page(db: &Path, table: &str) -> usize {
+    let c = Connection::open(db).unwrap();
+    let page: i64 = c
+        .query_row(
+            "SELECT rootpage FROM sqlite_schema WHERE name = ?1",
+            [table],
+            |r| r.get(0),
+        )
+        .unwrap();
+    usize::try_from(page).unwrap()
+}
+
+/// How big a page is.
+const PAGE: usize = 4096;
+
+/// Makes half of a big table's pages belong to nothing. Whoever reads the table
+/// finds the other half, and nothing wrong with it.
+fn lose_half(db: &Path, table: &str) {
+    let at = (first_page(db, table) - 1) * PAGE;
+    let mut content = fs::read(db).unwrap();
+    assert_eq!(content[at], 5, "the table is too small for this");
+    let pages = u16::from_be_bytes([content[at + 3], content[at + 4]]);
+    content[at + 3..at + 5].copy_from_slice(&(pages / 2).to_be_bytes());
+    fs::write(db, content).unwrap();
+}
+
+/// Blanks one page of a big table.
+fn blank_a_page(db: &Path, table: &str) {
+    let at = (first_page(db, table) - 1) * PAGE;
+    let mut content = fs::read(db).unwrap();
+    assert_eq!(content[at], 5, "the table is too small for this");
+    let last: [u8; 4] = content[at + 8..at + 12].try_into().unwrap();
+    let last = usize::try_from(u32::from_be_bytes(last)).unwrap();
+    content[(last - 1) * PAGE..last * PAGE].fill(0);
+    fs::write(db, content).unwrap();
+}
+
+/// Rows in the history and facts in the brain, enough for many pages.
+fn fill(b: &Bench) {
+    b.store
+        .write(&owner_ctx(), "fill", &(), |tx| {
+            for n in 0..2000 {
+                let words = format!("fact {n}, with some words that take up room");
+                tx.conn.execute(
+                    "INSERT INTO brain(kind, text, author, at)
+                     VALUES('learned', ?1, 'owner', 1)",
+                    [&words],
+                )?;
+                tx.event("note", None, Value::Null, Value::String(words))?;
+            }
+            Ok(())
+        })
+        .unwrap();
 }
 
 /// Chooses a second folder, and gives back the folder made in it.
@@ -446,21 +530,104 @@ fn a_damaged_copy_does_not_count() {
 fn a_failed_backup_takes_nothing_away() {
     let b = Bench::new();
     let top = backups(&b);
-    // Two in one hour, so the earlier one would go.
-    plant(&top, "2023-11-14T20-10-00Z");
-    plant(&top, "2023-11-14T20-20-00Z");
-    fs::create_dir(top.join("2023-11-14T20-30-00Z")).unwrap();
+    // Two in one hour long ago, so the earlier one would go.
+    let old = [
+        "2023-10-01T20-10-00Z",
+        "2023-10-01T20-20-00Z",
+        "2023-10-01T20-30-00Z",
+    ];
+    plant(&top, old[0]);
+    plant(&top, old[1]);
+    fs::create_dir(top.join(old[2])).unwrap();
     b.store.back_up_with(damage).unwrap_err();
-    assert_eq!(
-        folders(&top),
-        [
-            "2023-11-14T20-10-00Z",
-            "2023-11-14T20-20-00Z",
-            "2023-11-14T20-30-00Z"
-        ]
-    );
+    assert_eq!(folders(&top), old);
     b.store.back_up().unwrap();
-    assert_eq!(folders(&top), ["2023-11-14T20-20-00Z", START]);
+    assert_eq!(folders(&top), [old[1], START]);
+}
+
+/// Neither table has an index with a row for each of its rows, so a copy of what
+/// is left of it is perfectly in order.
+#[test]
+fn a_live_database_that_lost_rows_is_not_backed_up() {
+    for table in ["events", "brain"] {
+        let b = quick();
+        fill(&b);
+        let chosen = TempDir::new().unwrap();
+        let own = second(&b, chosen.path());
+        let good = b.store.back_up().unwrap();
+        let rows = format!("SELECT count(*) FROM {table}");
+        let before = live(&b, &rows);
+        let b = with_its_file(b, |db| lose_half(db, table));
+        assert!(live(&b, &rows) < before, "{table}");
+
+        // Two old ones of one hour, and what a crash left: none of it goes.
+        let top = backups(&b);
+        plant(&top, "2023-10-01T20-10-00Z");
+        plant(&top, "2023-10-01T20-20-00Z");
+        plant(&top, "2023-10-01T20-30-00Z.partial");
+        let (here, there) = (folders(&top), folders(&own));
+        b.clock.advance(3 * DAY);
+        let error = b.store.back_up().unwrap_err().to_string();
+        assert!(
+            error.contains("database file is damaged"),
+            "{table}: {error}"
+        );
+        assert_eq!(folders(&top), here, "{table}");
+        assert_eq!(folders(&own), there, "{table}");
+        assert_eq!(count(&open_copy(&good.dir), &rows), before, "{table}");
+        assert_eq!(open_notices(&b, DAMAGED).len(), 1, "{table}");
+        assert_eq!(open_notices(&b, FAILED), [], "{table}");
+    }
+}
+
+#[test]
+fn a_damaged_database_is_told_as_that() {
+    let b = quick();
+    fill(&b);
+    // It was a full disk before.
+    b.store
+        .back_up_with(|copy| fs::write(copy.join("nonlinear.db"), "").unwrap())
+        .unwrap_err();
+    let failed = open_notices(&b, FAILED);
+    assert_eq!(failed.len(), 1);
+    assert!(!failed[0].1.contains(STILL_THERE), "there is none yet");
+
+    let b = with_its_file(b, |db| blank_a_page(db, "brain"));
+    b.store.back_up().unwrap_err();
+    assert_eq!(open_notices(&b, FAILED), [], "one of the two is told");
+    let first = open_notices(&b, DAMAGED);
+    assert_eq!(first.len(), 1);
+    assert!(first[0].1.contains("Stop work"), "{}", first[0].1);
+    assert!(!first[0].1.contains(STILL_THERE), "{}", first[0].1);
+
+    // With an earlier one, that is what to go back to.
+    plant(&backups(&b), "2023-10-01T20-10-00Z");
+    b.store.back_up().unwrap_err();
+    let next = open_notices(&b, DAMAGED);
+    assert_eq!(next.len(), 1, "{next:?}");
+    assert!(next[0].1.contains("new folder"), "{}", next[0].1);
+    assert!(next[0].1.contains(STILL_THERE), "{}", next[0].1);
+}
+
+#[test]
+fn a_backup_that_works_closes_all_that_was_told_of_failed_ones() {
+    let b = quick();
+    b.store.back_up().unwrap();
+    let fail = || {
+        b.store
+            .back_up_with(|copy| fs::write(copy.join("nonlinear.db"), "").unwrap())
+            .unwrap_err();
+    };
+    fail();
+    let failed = open_notices(&b, FAILED);
+    assert!(failed[0].1.contains(STILL_THERE), "{}", failed[0].1);
+    // As a damaged database left them.
+    b.store.system_notice(&format!("{DAMAGED} One.")).unwrap();
+    b.store.system_notice(&format!("{DAMAGED} Two.")).unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, FAILED), []);
+    assert_eq!(open_notices(&b, DAMAGED), []);
+    assert_eq!(answers(&b, DAMAGED), ["This works again."; 2]);
 }
 
 #[test]
@@ -688,9 +855,9 @@ fn the_right_ones_are_kept() {
     let now = ms("2026-12-25T10:30:00Z");
     let all: Vec<Ms> = (0..400 * 24).map(|n| now - n * HOUR).collect();
     let kept = left(&all, now);
-    assert_eq!(kept.len(), 24 + 30 + 12);
 
-    let mut wanted: BTreeSet<Ms> = (0..24).map(|n| now - n * HOUR).collect();
+    // Everything younger than two days, which is more than the 24 hours.
+    let mut wanted: BTreeSet<Ms> = (0..48).map(|n| now - n * HOUR).collect();
     // The hours reach back to 11:30 on the 24th, so the first day is what is
     // left of the 24th, and the others are whole.
     wanted.insert(ms("2026-12-24T10:30:00Z"));
@@ -703,13 +870,54 @@ fn the_right_ones_are_kept() {
     }
     wanted.insert(ms("2025-12-31T23:30:00Z"));
     assert_eq!(kept, wanted);
+    // 24, 30 and 12, and the 22 that are only there because they are so young.
+    assert_eq!(kept.len(), 24 + 30 + 12 + 22);
+}
+
+#[test]
+fn nothing_younger_than_two_days_goes() {
+    let now = ms("2026-12-25T10:59:59Z");
+    // One a minute for four days.
+    let all: Vec<Ms> = (0..4 * 24 * 60).map(|n| now - n * 60_000).collect();
+    let kept = left(&all, now);
+    let young = |at: &Ms| now - at < 2 * DAY;
+    assert!(
+        all.iter()
+            .filter(|at| young(at))
+            .all(|at| kept.contains(at))
+    );
+    // What is exactly as old isn't younger, and what is older goes as before.
+    assert!(!kept.contains(&(now - 2 * DAY)));
+    assert_eq!(kept.iter().filter(|at| !young(at)).count(), 2);
+}
+
+#[test]
+fn a_second_backup_in_the_hour_leaves_the_first() {
+    let b = Bench::new();
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    b.issue("good work");
+    let good = b.store.back_up().unwrap();
+    // Something goes wrong, and someone backs up what there is now.
+    b.clock.advance(10 * 60_000);
+    b.store.back_up().unwrap();
+    for _ in 0..3 {
+        b.clock.advance(12 * HOUR);
+        b.store.back_up().unwrap();
+    }
+    assert_eq!(b.store.snapshots().unwrap().len(), 5);
+    assert_eq!(folders(&own).len(), 5);
+    let place = TempDir::new().unwrap();
+    restore_into(&good.dir, &place.path().join("back")).unwrap();
 }
 
 #[test]
 fn a_mac_that_was_off_for_a_year_loses_nothing() {
     let then = ms("2025-12-25T10:30:00Z");
     let all: Vec<Ms> = (0..400 * 24).map(|n| then - n * HOUR).collect();
-    let kept: Vec<Ms> = left(&all, then).into_iter().collect();
+    // Once none of them is young any more, these are left, and no fewer.
+    let kept: Vec<Ms> = left(&all, then + 2 * DAY).into_iter().collect();
+    assert_eq!(kept.len(), 24 + 30 + 12);
     let now = then + 365 * DAY;
     assert_eq!(no_longer_needed(&kept, now), [0; 0]);
     // One new hour costs the oldest hour its place among the hours, not more.
@@ -720,9 +928,10 @@ fn a_mac_that_was_off_for_a_year_loses_nothing() {
 
 #[test]
 fn many_in_one_hour_leave_the_newest() {
-    let now = ms("2026-12-25T10:59:59Z");
-    let all: Vec<Ms> = (0..50).map(|n| now - n * 60_000).collect();
-    assert_eq!(left(&all, now), BTreeSet::from([now]));
+    let now = ms("2026-12-28T10:59:59Z");
+    let newest = ms("2026-12-25T10:59:59Z");
+    let all: Vec<Ms> = (0..50).map(|n| newest - n * 60_000).collect();
+    assert_eq!(left(&all, now), BTreeSet::from([newest]));
     // Hours are those of the clock, not sixty minutes back from now.
     let (before, after) = (ms("2026-12-25T09:59:59Z"), ms("2026-12-25T10:00:00Z"));
     assert_eq!(left(&[before, after], now).len(), 2);
@@ -731,11 +940,11 @@ fn many_in_one_hour_leave_the_newest() {
 #[test]
 fn the_oldest_kept_hour_counts_as_a_whole() {
     // Two in the 24th hour back: the earlier one isn't the newest of a day.
-    let now = ms("2026-12-25T23:30:00Z");
-    let mut all: Vec<Ms> = (0..24).map(|n| now - n * HOUR).collect();
+    let newest = ms("2026-12-25T23:30:00Z");
+    let mut all: Vec<Ms> = (0..24).map(|n| newest - n * HOUR).collect();
     let second = ms("2026-12-25T00:10:00Z");
     all.push(second);
-    assert_eq!(no_longer_needed(&all, now), [second]);
+    assert_eq!(no_longer_needed(&all, newest + 3 * DAY), [second]);
 }
 
 #[test]
@@ -770,7 +979,8 @@ fn clearing_every_hour_ends_as_clearing_once_does() {
         let gone = no_longer_needed(&kept, now);
         assert!(gone.len() <= 2, "{gone:?}");
         kept.retain(|at| !gone.contains(at));
-        assert!(kept.len() <= 66);
+        // 24, 30 and 12, and those younger than two days.
+        assert!(kept.len() <= 66 + 48);
         if n % 1000 == 999 {
             assert_eq!(
                 kept.iter().copied().collect::<BTreeSet<_>>(),
@@ -778,7 +988,7 @@ fn clearing_every_hour_ends_as_clearing_once_does() {
             );
         }
     }
-    assert_eq!(kept.len(), 66);
+    assert_eq!(kept.len(), left(&all, *all.last().unwrap()).len());
 }
 
 /// The rule again, written another way: of each hour, day or month only the
@@ -797,6 +1007,8 @@ fn by_the_rule(all: &[Ms], now: Ms) -> BTreeSet<Ms> {
             rest.retain(|at| shown(*at)[..length] != shown(newest)[..length]);
         }
     }
+    // And whatever is younger than two days.
+    kept.extend(all.iter().copied().filter(|at| now - at < 2 * DAY));
     kept
 }
 
@@ -821,7 +1033,8 @@ proptest! {
         let kept = left(&all, now);
         prop_assert!(kept.contains(&now), "the newest is always kept");
         prop_assert_eq!(&kept, &by_the_rule(&all, now));
-        prop_assert!(kept.iter().filter(|at| **at <= now).count() <= 66);
+        let old = kept.iter().filter(|at| now - **at >= 2 * DAY).count();
+        prop_assert!(old <= 66);
         // Clearing what is left takes nothing more.
         let again: Vec<Ms> = kept.into_iter().collect();
         prop_assert_eq!(no_longer_needed(&again, now), Vec::<Ms>::new());
@@ -854,7 +1067,7 @@ fn wanted_of(planted: &[String]) -> Vec<String> {
     let mut all: Vec<Ms> = planted.iter().map(time).collect();
     all.push(made);
     let kept = left(&all, made);
-    assert!(kept.len() > 24 && kept.len() < 40, "{}", kept.len());
+    assert!(kept.len() < all.len() - 20, "{}", kept.len());
     kept.into_iter().map(name).collect()
 }
 
@@ -1026,6 +1239,37 @@ fn an_attachment_that_no_snapshot_needs_stays() {
     b.store.back_up().unwrap();
     assert!(other.exists());
     assert!(stored(&top, &sha).exists());
+}
+
+#[test]
+fn one_folder_that_cant_be_read_hides_no_other() {
+    let b = Bench::new();
+    let top = backups(&b);
+    let closed = plant(&top, "2023-10-01T01-10-00Z");
+    let also = plant(&top, "2023-10-01T01-30-00Z");
+    let goes = plant(&top, "2023-10-01T02-10-00Z");
+    let stays = plant(&top, "2023-10-01T02-30-00Z");
+    set_mode(&closed, 0);
+    set_mode(&also, 0);
+    let made = b.store.back_up().unwrap();
+    let listed = b.store.snapshots();
+    set_mode(&closed, 0o700);
+    set_mode(&also, 0o700);
+    let listed: Vec<PathBuf> = listed.unwrap().into_iter().map(|s| s.dir).collect();
+    let top = made.dir.parent().unwrap();
+    assert_eq!(
+        listed,
+        [made.dir.clone(), top.join(stays.file_name().unwrap())]
+    );
+    assert!(!goes.exists(), "the others are still cleared");
+    assert_eq!(names(&closed), ["nonlinear.db"]);
+    assert_eq!(names(&also), ["nonlinear.db"]);
+
+    // The backup folder itself is another matter.
+    set_mode(top, 0);
+    let listed = b.store.snapshots();
+    set_mode(top, 0o700);
+    assert!(listed.is_err());
 }
 
 #[test]
