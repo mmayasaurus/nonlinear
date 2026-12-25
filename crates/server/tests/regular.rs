@@ -5,7 +5,7 @@
 mod common;
 
 use std::fs;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 
@@ -26,19 +26,19 @@ struct Trap {
     clock: TestClock,
     /// How many more looks crash.
     crash: AtomicUsize,
-    /// Only a backup crashes.
-    in_backup: AtomicBool,
+    /// The same, for looks from a backup.
+    crash_in_backup: AtomicUsize,
 }
 
 impl Clock for Trap {
     fn now(&self) -> Ms {
-        let backup = thread::current().name() == Some("backup");
-        assert!(!(backup && self.in_backup.load(Ordering::SeqCst)));
-        let left = self
-            .crash
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
-                left.checked_sub(1)
-            });
+        let crash = match thread::current().name() {
+            Some("backup") => &self.crash_in_backup,
+            _ => &self.crash,
+        };
+        let left = crash.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+            left.checked_sub(1)
+        });
         assert!(left.is_err(), "a secret in a crash");
         self.clock.now()
     }
@@ -222,16 +222,14 @@ fn a_backup_that_was_never_made_is_late_too() {
 #[test]
 fn a_backup_that_crashes_is_told_once_and_tried_again() {
     let mut b = Bench::new();
-    b.clock.in_backup.store(true, Ordering::SeqCst);
-    // The words for the owner can't be saved in there either, so the log is all
-    // there is until the clock works again.
+    b.clock.crash_in_backup.store(1, Ordering::SeqCst);
     assert!(!b.round());
+    let told = b.notices();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with("The last backup stopped"), "{told:?}");
     let lines = b.lines.all();
-    assert!(
-        lines.iter().any(|line| line.contains(" backup failed: ")),
-        "{lines:?}"
-    );
-    b.clock.in_backup.store(false, Ordering::SeqCst);
+    assert!(lines[0].contains(" backup failed: "), "{lines:?}");
+    assert!(!lines[0].contains("secret"), "{lines:?}");
     assert_eq!(b.pass(HOUR), 1);
     assert_eq!(b.notices(), [] as [&str; 0]);
 }

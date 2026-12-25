@@ -1426,6 +1426,22 @@ async fn a_call_that_crashes_is_a_500_and_the_server_carries_on() {
 }
 
 #[tokio::test]
+async fn an_agent_can_look_when_nothing_can_be_saved() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    s.call(&a, json!({ "sign_on": {} })).await.ok();
+    s.store
+        .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
+        .unwrap();
+    // Neither the sign of life nor which run it is can be noted.
+    let view = json!({ "view": { "id": id } });
+    s.call(&a.run("run-1"), view).await.ok();
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    s.call(&a, comment).await.refused(500);
+}
+
+#[tokio::test]
 async fn trouble_with_the_disk_is_written_down_without_the_folder() {
     let s = Server::new();
     let id = s.issue("one").await;

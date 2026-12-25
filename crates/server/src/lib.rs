@@ -83,7 +83,7 @@ pub async fn serve_until(
 
     let ended = tokio::select! {
         () = stop => Ok(()),
-        _ = &mut working => Err(moved()),
+        done = &mut working => Err(done.map_or_else(internal, |()| moved())),
         _ = &mut serving => Err(CoreError::Internal(
             "Nonlinear stopped taking calls because of a mistake of its own. Start it again."
                 .into(),
@@ -91,12 +91,13 @@ pub async fn serve_until(
     };
     log.line("stopping");
     working.abort();
-    // First, so that nobody new is sent here.
-    let _ = away(move || {
+    // First, so that nobody new is sent here. Not even for this is a disk waited
+    // for that doesn't answer.
+    let tidying = away(move || {
         gone(store.dir(), &here);
         Ok(())
-    })
-    .await;
+    });
+    let _ = timeout(Duration::from_secs(1), tidying).await;
     let _ = finish.send(());
     if !serving.is_finished() && timeout(grace, serving).await.is_err() {
         log.line("stopped without waiting any longer for what was still running");

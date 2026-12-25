@@ -318,9 +318,7 @@ impl Store {
             if session.past_limit(now) {
                 return Ok(None);
             }
-            let name: String =
-                conn.query_row("SELECT name FROM crew WHERE id = ?1", [crew], |r| r.get(0))?;
-            Err(name_in_use(now, limits, &name, &session, true))
+            another_run(conn, crew, now, limits, &session)
         })?;
         let Some(session) = found else {
             return Ok(None);
@@ -330,23 +328,25 @@ impl Store {
         }
         let ctx = Ctx {
             actor: Actor::Crew(crew),
-            session: Some(session.id),
+            session: Some(session.id.clone()),
             request_id: None,
         };
-        self.write(&ctx, "session_run", &run, |tx| {
+        let noted = self.write(&ctx, "session_run", &run, |tx| {
             // Looked up again: two runs may be asking for it at once.
             let Some(session) = here(tx.conn)? else {
                 return Ok(None);
             };
             if !session.may_be_run(run, tx.now) {
-                let name: String =
-                    tx.conn
-                        .query_row("SELECT name FROM crew WHERE id = ?1", [crew], |r| r.get(0))?;
-                return Err(name_in_use(tx.now, tx.limits, &name, &session, true));
+                return another_run(tx.conn, crew, tx.now, tx.limits, &session);
             }
             take_run(tx, &session, run)?;
             Ok(Some(session.id))
-        })
+        });
+        match noted {
+            // On a full disk nothing can be noted, and an agent can still look.
+            Err(CoreError::Internal(_)) => Ok(Some(session.id)),
+            noted => noted,
+        }
     }
 
     /// Ends the session the request comes from, and its claims. Doing it twice
@@ -727,6 +727,19 @@ fn end(tx: &Tx, id: &str, kind: &str, ending: Ending) -> Result<(), CoreError> {
         claims::end(tx, &claim, ending, None)?;
     }
     Ok(())
+}
+
+/// Refuses a request from another run than the one `session` belongs to.
+fn another_run<T>(
+    conn: &Connection,
+    crew: i64,
+    now: Ms,
+    limits: Limits,
+    session: &Session,
+) -> Result<T, CoreError> {
+    let name: String =
+        conn.query_row("SELECT name FROM crew WHERE id = ?1", [crew], |r| r.get(0))?;
+    Err(name_in_use(now, limits, &name, session, true))
 }
 
 /// `same_place` says that it is another run where this one is.
