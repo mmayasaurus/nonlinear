@@ -7,11 +7,12 @@ use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
+use crate::asks::of_issue;
 use crate::claims::quiet_before;
 use crate::crew::{is_invisible, name_key};
 use crate::issues::{find_issue, proof_level};
 use crate::teams::{open_condition, team_id};
-use crate::{Actor, CoreError, Ctx, Ms, Store};
+use crate::{Actor, AskView, CoreError, Ctx, Ms, Store};
 
 const BRANCH_LIMIT: usize = 60;
 
@@ -55,6 +56,10 @@ pub struct IssueView {
     pub handoff: Option<Handoff>,
     /// The latest one that an agent wrote, when `handoff` is an automatic one.
     pub written_handoff: Option<Handoff>,
+    /// Every question asked about it, answered or not, oldest first.
+    pub asks: Vec<AskView>,
+    /// One of them is open.
+    pub waiting: bool,
     pub branch_name: String,
     pub created_by: String,
     pub created_at: Ms,
@@ -256,6 +261,8 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
                 comments: Vec::new(),
                 handoff: None,
                 written_handoff: None,
+                asks: Vec::new(),
+                waiting: false,
                 branch_name: String::new(),
                 created_by: String::new(),
             };
@@ -274,6 +281,7 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
     view.blocked_by = blockers(conn, issue)?;
     view.done_means = done_means(conn, issue)?;
     view.comments = comments(conn, issue)?;
+    (view.asks, view.waiting) = of_issue(conn, issue)?;
     Ok(view)
 }
 

@@ -23,8 +23,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 /// The upgrades, in order. The database's version is how many it has had.
 const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
 
-/// Who housekeeping is recorded as.
-const SYSTEM: Ctx = Ctx {
+/// Who Nonlinear's own doings are recorded as.
+pub(crate) const SYSTEM: Ctx = Ctx {
     actor: Actor::System,
     session: None,
     request_id: None,
@@ -133,6 +133,15 @@ impl Store {
             f(&moment)
         };
         run().map_err(|e| while_reading(e, &self.home.dir))
+    }
+
+    /// The connection `read` uses, for tests that watch what it is asked.
+    #[cfg(feature = "testing")]
+    pub fn with_reader<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        f(&mut lock(&self.reader)).map_err(|e| while_reading(e, &self.home.dir))
     }
 
     /// The connection `write` uses, for tests that need to meddle with it. What

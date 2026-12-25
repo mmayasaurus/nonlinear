@@ -227,7 +227,7 @@ pub(crate) fn proof_level(conn: &Connection, issue: i64) -> Result<String, CoreE
     Ok(level.unwrap_or("agent").into())
 }
 
-fn breaks_line(c: char) -> bool {
+pub(crate) fn breaks_line(c: char) -> bool {
     matches!(
         c,
         '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
@@ -372,7 +372,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue) -> Result<String, CoreError> {
 }
 
 /// Records that an issue changed.
-fn touch(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+pub(crate) fn touch(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE issues SET updated_at = ?1 WHERE id = ?2",
         params![tx.now, issue],

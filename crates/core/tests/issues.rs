@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, GAP, IssueView, ListFilter, NewCrew, NewIssue, QUIET, Sign,
+    Actor, Clock, CoreError, Ctx, GAP, IssueView, ListFilter, NewAsk, NewCrew, NewIssue, QUIET,
+    Sign,
 };
 use rusqlite::Params;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -914,47 +915,107 @@ fn plan(b: &Bench, sql: &str, values: impl Params) -> String {
         .unwrap()
 }
 
-/// The lookups done for every issue in a list, as views.rs asks them.
+/// What is looked up for every issue in a list, as the store really asks it:
+/// the start of each query, and the index it goes by.
 #[test]
 fn lookups_made_for_each_issue_use_an_index() {
     let b = Bench::new();
-    for (sql, index) in [
-        (
-            "SELECT author, kind, body, outside, at FROM comments
-             WHERE issue_id = ?1 AND trashed_at IS NULL ORDER BY at, id",
-            "comments_by_issue",
-        ),
-        (
-            "SELECT text, met_at, proof FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
-            "done_means_by_issue",
-        ),
-        (
-            "SELECT t.prefix || '-' || i.number FROM relations r
-             JOIN issues i ON i.id = r.from_id
-             JOIN teams t ON t.id = i.team_id
-             JOIN statuses s ON s.id = i.status_id
-             WHERE r.to_id = ?1 AND r.kind = 'blocks'
-               AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-               AND s.kind NOT IN ('done', 'canceled', 'duplicate')
-             ORDER BY t.prefix, i.number",
-            "relations_by_to",
-        ),
-        (
-            "SELECT tried, works, next, branch, automatic, at FROM handoffs
-             WHERE issue_id = ?1 AND NOT (1 AND automatic) ORDER BY id DESC LIMIT 1",
-            "handoffs_by_issue",
-        ),
-        (
-            "SELECT crew.name, claims.kind, claims.started_at, claims.last_heard,
-                 claims.last_moved < 0
-             FROM claims JOIN crew ON crew.id = claims.crew_id
-             WHERE claims.issue_id = ?1 AND claims.ended_at IS NULL",
-            "one_live_claim",
-        ),
+    b.issue("An issue");
+    let statements = listen_to_reading(&b);
+    view(&b, "TST-1");
+    all(&b);
+    let statements = std::mem::take(&mut *statements.lock().unwrap());
+    for (from, index) in [
+        ("FROM comments", "comments_by_issue"),
+        ("FROM done_means", "done_means_by_issue"),
+        ("FROM relations r", "relations_by_to"),
+        ("FROM handoffs", "handoffs_by_issue"),
+        ("FROM claims JOIN crew", "one_live_claim"),
+        ("FROM asks a", "asks_by_issue"),
     ] {
-        let steps = plan(&b, sql, [1]);
-        assert!(steps.contains(index), "{index}: {steps}");
+        let asked: Vec<&String> = statements.iter().filter(|sql| sql.contains(from)).collect();
+        // Once for the view, and once for the one issue in the list.
+        assert_eq!(asked.len(), 2, "{from}: {statements:?}");
+        for sql in asked {
+            let steps = plan(&b, sql, []);
+            assert!(steps.contains(index), "{index}: {steps}\n{sql}");
+        }
     }
+}
+
+/// The open questions are listed again and again, so that mustn't take longer
+/// as closed ones pile up.
+#[test]
+fn listing_the_open_questions_reads_no_closed_one() {
+    let b = Bench::new();
+    b.issue("An issue");
+    let statements = listen_to_reading(&b);
+    b.store.open_asks().unwrap();
+    let statements = std::mem::take(&mut *statements.lock().unwrap());
+    let sql = statements
+        .iter()
+        .find(|sql| sql.contains("FROM asks a"))
+        .expect("the query");
+    let steps = plan(&b, sql, []);
+    assert!(steps.contains("a USING INDEX asks_open"), "{steps}");
+    let made: String = b
+        .store
+        .read(|c| {
+            let sql = "SELECT sql FROM sqlite_schema WHERE name = 'asks_open'";
+            Ok(c.query_row(sql, [], |r| r.get(0))?)
+        })
+        .unwrap();
+    assert!(made.ends_with("WHERE closed_at IS NULL"), "{made}");
+}
+
+/// Every reply asks whether there is something to tell, so that mustn't take
+/// longer as answered questions pile up. Nor must a claim's look for one that
+/// is still open.
+#[test]
+fn what_each_reply_looks_up_about_questions_uses_an_index() {
+    let b = Bench::new();
+    let id = b.issue("An issue");
+    b.issue("Another");
+    let a = b.agent("agent-a", "one");
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    let question = NewAsk {
+        issue: id,
+        question: "Which?".into(),
+        choices: Vec::new(),
+        pick: None,
+        reason: None,
+        meanwhile: None,
+    };
+    let ask = b.store.ask(&a.ctx(), question).unwrap();
+    b.store.answer(&owner_ctx(), ask, "Yes").unwrap();
+    let written = listen(&b);
+    let read = listen_to_reading(&b);
+    b.store.claim(&a.ctx(), "TST-2", false).unwrap();
+    let notice = b.store.notice_for(a.id).unwrap().unwrap();
+    b.store.told(a.id, &notice).unwrap();
+
+    let mut statements = std::mem::take(&mut *written.lock().unwrap());
+    statements.append(&mut read.lock().unwrap());
+    let mut used = HashSet::new();
+    for sql in statements.iter().filter(|sql| sql.contains("asks")) {
+        for step in plan(&b, sql, []).lines() {
+            // The table itself, or `a`, as it is called where it is joined.
+            let table = step.split_whitespace().nth(1).unwrap_or_default();
+            if !["asks", "a"].contains(&table) {
+                continue;
+            }
+            let index = [
+                "asks_by_issue",
+                "asks_untold",
+                "asks_open",
+                "INTEGER PRIMARY KEY",
+            ]
+            .into_iter()
+            .find(|index| step.contains(index));
+            used.insert(index.unwrap_or_else(|| panic!("{step}\n{sql}")));
+        }
+    }
+    assert!(used.contains("asks_untold"), "{used:?}");
 }
 
 /// The index for the one thing asked about claims that have ended, how a crew
@@ -968,6 +1029,21 @@ const LIVE: [&str; 4] = [
     "live_claims_by_expiry",
     "live_sessions_by_crew",
 ];
+
+/// The same, for the connection that only looks.
+fn listen_to_reading(b: &Bench) -> Arc<Mutex<Vec<String>>> {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&heard);
+    let write_down = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            list.lock().unwrap().extend(statement.expanded_sql());
+        }
+    };
+    b.store
+        .with_reader(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
+        .unwrap();
+    heard
+}
 
 /// Writes down every statement the store runs from now on, with its values.
 fn listen(b: &Bench) -> Arc<Mutex<Vec<String>>> {
@@ -992,7 +1068,21 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     let b = Bench::new();
     let id = b.issue("An issue");
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
+    let other = b.issue("Another");
     let statements = listen(&b);
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    // A question on what it has, so that its next claim lets that go.
+    let question = NewAsk {
+        issue: id.clone(),
+        question: "Which?".into(),
+        choices: Vec::new(),
+        pick: None,
+        reason: None,
+        meanwhile: None,
+    };
+    b.store.ask(&a.ctx(), question).unwrap();
+    let claimed = b.store.claim(&a.ctx(), &other, false).unwrap();
+    assert_eq!(claimed.let_go, std::slice::from_ref(&id));
     b.store.claim(&a.ctx(), &id, false).unwrap();
     assert!(b.store.claim(&z.ctx(), &id, false).is_err());
     b.store.heard(&a.session, Sign::Hook).unwrap();
