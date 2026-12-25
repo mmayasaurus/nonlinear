@@ -3,12 +3,12 @@
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
-use std::io::{self, ErrorKind};
+use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{self, Component, Path, PathBuf};
 
 use crate::CoreError;
-use crate::error::{DISK_FULL, cant_write};
+use crate::error::disk_words;
 
 /// The data folder, held by one program at a time.
 #[derive(Debug)]
@@ -32,10 +32,7 @@ impl Home {
     }
 
     fn open_outside(dir: &Path, real: &Path) -> Result<Home, CoreError> {
-        let failed = |error: io::Error| match error.kind() {
-            ErrorKind::StorageFull => CoreError::Invalid(DISK_FULL.into()),
-            _ => CoreError::Invalid(cant_write(dir)),
-        };
+        let failed = |error: io::Error| CoreError::Invalid(disk_words(dir, &error));
         // Decide before anything is created or changed.
         let resolved = resolve(dir).map_err(failed)?;
         if is_inside(&resolved, &resolve(real).map_err(failed)?) {

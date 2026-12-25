@@ -1,5 +1,6 @@
 //! What can go wrong, in words a person can read.
 
+use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use rusqlite::ErrorCode;
@@ -50,6 +51,15 @@ pub(crate) fn cant_write(dir: &Path) -> String {
          Check that you're allowed to change it and the files in it, then try again.",
         dir.display()
     )
+}
+
+/// A failure to write in the data folder, as a person can act on it. A used-up
+/// allowance of space is a full disk to whoever meets it.
+pub(crate) fn disk_words(dir: &Path, error: &io::Error) -> String {
+    match error.kind() {
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => DISK_FULL.into(),
+        _ => cant_write(dir),
+    }
 }
 
 /// Says which folder, when the trouble is that it can't be written.

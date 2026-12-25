@@ -7,8 +7,8 @@ use std::io::{self, Read};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::Duration;
 
@@ -157,23 +157,28 @@ fn outside_issue(b: &Bench) -> String {
 fn the_same_file_twice_is_stored_once() {
     let b = Bench::new();
     assert_eq!(b.store.save_blob(&b"abc"[..]).unwrap(), (ABC.into(), 3));
-    let first = fs::metadata(b.store.blob_path(ABC).unwrap()).unwrap().ino();
     assert_eq!(b.store.save_blob(&b"abc"[..]).unwrap(), (ABC.into(), 3));
     assert_eq!(kept(b.dir.path()), [format!("ba/{ABC}")]);
-    // The copy that was there stays.
-    let second = fs::metadata(b.store.blob_path(ABC).unwrap()).unwrap().ino();
-    assert_eq!(first, second);
     assert_eq!(content(&b, ABC), "abc");
 }
 
 #[test]
-fn a_damaged_copy_gives_way_to_the_good_one() {
+fn saving_the_same_content_heals_whatever_is_there() {
     let b = Bench::new();
     save(&b, "abc");
     let path = b.store.blob_path(ABC).unwrap();
-    fs::write(&path, "ab").unwrap();
-    save(&b, "abc");
-    assert_eq!(content(&b, ABC), "abc");
+    // Damaged, at another size and at the same one.
+    for damaged in ["ab", "abd"] {
+        fs::write(&path, damaged).unwrap();
+        save(&b, "abc");
+        assert_eq!(content(&b, ABC), "abc", "{damaged}");
+    }
+    // Left runnable, or unreadable.
+    for wrong in [0o777, 0] {
+        set_mode(&path, wrong);
+        save(&b, "abc");
+        assert_eq!(mode(&path), 0o600, "{wrong:o}");
+    }
     // A link in its place gives way too, and what it points at is left alone.
     let elsewhere = b.dir.path().join("elsewhere");
     fs::write(&elsewhere, "xyz").unwrap();
@@ -293,6 +298,65 @@ fn files_and_folders_are_only_the_owners() {
     assert_eq!(mode(&top), 0o700);
 }
 
+/// A folder nobody else can get into is left as it is, so that saving never
+/// writes back a mode that another save is just correcting.
+#[test]
+fn a_folder_closed_to_others_is_not_changed() {
+    let b = Bench::new();
+    save(&b, "abc");
+    let top = b.dir.path().join("files");
+    let changed = || {
+        let found = fs::metadata(&top).unwrap();
+        (found.ctime(), found.ctime_nsec())
+    };
+    let before = changed();
+    thread::sleep(Duration::from_millis(20));
+    save(&b, "abc");
+    assert_eq!(changed(), before);
+}
+
+#[test]
+fn first_saves_at_once_never_close_the_folders_for_good() {
+    const AGAIN: &str = "NONLINEAR_TEST_RACE";
+    if let Some(top) = std::env::var_os(AGAIN) {
+        for round in 0..40 {
+            let dir = Path::new(&top).join(round.to_string());
+            let home = Home::open(&dir).unwrap();
+            let store = Store::open(home, Arc::new(TestClock::new())).unwrap();
+            let barrier = Barrier::new(8);
+            thread::scope(|threads| {
+                for n in 0..8 {
+                    let (store, barrier) = (&store, &barrier);
+                    threads.spawn(move || {
+                        barrier.wait();
+                        // One may meet a folder that isn't corrected yet.
+                        let _ = store.save_blob(format!("{n}").as_bytes());
+                    });
+                }
+            });
+            store.save_blob(&b"later"[..]).unwrap();
+        }
+        return;
+    }
+    let dir = TempDir::new().unwrap();
+    // Made here, with the usual modes: the umask would close them.
+    for round in 0..40 {
+        fs::create_dir(dir.path().join(round.to_string())).unwrap();
+    }
+    let status = Command::new("/bin/sh")
+        .arg("-c")
+        .arg("umask 277; exec \"$0\" \"$@\"")
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "first_saves_at_once_never_close_the_folders_for_good",
+        ])
+        .env(AGAIN, dir.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
 /// The setting that takes permissions away from new files can only be changed
 /// from outside, so this runs itself again under another one.
 #[test]
@@ -379,6 +443,46 @@ fn changes_go_through_while_a_file_is_still_arriving() {
     });
 }
 
+#[test]
+fn nothing_is_saved_through_a_link() {
+    for linked in ["files", "files/tmp", "files/ba"] {
+        let b = Bench::new();
+        let other = TempDir::new().unwrap();
+        let link = b.dir.path().join(linked);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(other.path(), &link).unwrap();
+        let message = invalid(b.store.save_blob(&b"abc"[..]));
+        assert!(message.contains("is a link"), "{linked}: {message}");
+        assert!(
+            message.lines().any(|line| line.ends_with(linked)),
+            "{linked}: {message}"
+        );
+        assert_eq!(fs::read_dir(other.path()).unwrap().count(), 0, "{linked}");
+    }
+}
+
+#[test]
+fn nothing_is_looked_up_through_a_link() {
+    for linked in ["files", "files/ba"] {
+        let b = Bench::new();
+        save(&b, "abc");
+        let folder = b.dir.path().join(linked);
+        let moved = b.dir.path().join("moved");
+        fs::rename(&folder, &moved).unwrap();
+        symlink(&moved, &folder).unwrap();
+        let message = invalid(b.store.blob_path(ABC));
+        assert!(message.contains("is a link"), "{linked}: {message}");
+    }
+}
+
+#[test]
+fn a_file_where_a_folder_belongs_is_named() {
+    let b = Bench::new();
+    fs::write(b.dir.path().join("files"), "mine").unwrap();
+    let message = invalid(b.store.save_blob(&b"abc"[..]));
+    assert!(message.contains("isn't a folder"), "{message}");
+}
+
 // ---- What a crash leaves ----
 
 /// Closes the store and opens the same folder again.
@@ -417,6 +521,82 @@ fn opening_removes_copies_that_were_never_finished_and_nothing_else() {
         ]
     );
     assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "mine");
+}
+
+#[test]
+fn a_copy_that_cant_be_removed_does_not_stop_the_start() {
+    // The folder of the copy closed to writing, to listing, and to everything,
+    // and then the folder above it.
+    for (folder, closed) in [
+        ("files/tmp", 0o500),
+        ("files/tmp", 0o300),
+        ("files/tmp", 0),
+        ("files", 0),
+    ] {
+        let b = Bench::new();
+        save(&b, "abc");
+        let left = b.dir.path().join("files/tmp/save-one");
+        fs::write(&left, "half").unwrap();
+        let shut = b.dir.path().join(folder);
+        set_mode(&shut, closed);
+        let Bench { store, clock, dir } = b;
+        drop(store);
+        let again = Store::open(Home::open(dir.path()).unwrap(), clock);
+        set_mode(&shut, 0o700);
+        assert!(again.is_ok(), "{folder} {closed:o}: {:?}", again.err());
+        assert!(left.exists(), "{folder} {closed:o}");
+    }
+}
+
+/// Locked as Finder locks a file, which only a Mac can do.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_locked_copy_does_not_keep_the_others_from_being_removed() {
+    let b = Bench::new();
+    save(&b, "abc");
+    let tmp = b.dir.path().join("files/tmp");
+    let names: Vec<String> = (0..20).map(|n| format!("save-{n:02}")).collect();
+    for name in &names {
+        fs::write(tmp.join(name), "half").unwrap();
+    }
+    let lock = |flag: &str, name: &str| {
+        let status = Command::new("/usr/bin/chflags")
+            .arg(flag)
+            .arg(tmp.join(name))
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    // Several, so that some are listed before others that must still go.
+    for name in &names[..10] {
+        lock("uchg", name);
+    }
+    let Bench { store, clock, dir } = b;
+    drop(store);
+    let again = Store::open(Home::open(dir.path()).unwrap(), clock);
+    let left = kept(dir.path());
+    for name in &names[..10] {
+        lock("nouchg", name);
+    }
+    assert!(again.is_ok(), "{:?}", again.err());
+    assert_eq!(left.len(), 11, "{left:?}");
+}
+
+#[test]
+fn a_newer_version_s_copies_are_left_alone() {
+    let b = Bench::new();
+    save(&b, "abc");
+    let left = b.dir.path().join("files/tmp/save-one");
+    fs::write(&left, "half").unwrap();
+    let Bench { store, clock, dir } = b;
+    drop(store);
+    rusqlite::Connection::open(dir.path().join("nonlinear.db"))
+        .unwrap()
+        .pragma_update(None, "user_version", 99)
+        .unwrap();
+    let message = invalid(Store::open(Home::open(dir.path()).unwrap(), clock).map(|_| ()));
+    assert!(message.contains("newer version"), "{message}");
+    assert!(left.exists());
 }
 
 #[test]

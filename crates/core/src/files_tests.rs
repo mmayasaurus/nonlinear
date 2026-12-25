@@ -8,7 +8,8 @@ use std::path::Path;
 
 use tempfile::TempDir;
 
-use super::{plain_size, save, write_failed};
+use super::{opened_after_clearing, plain_size, save, write_failed};
+use crate::CoreError;
 
 /// Endless, and counts what was taken from it.
 struct Endless(u64);
@@ -55,6 +56,55 @@ fn a_full_disk_and_a_closed_folder_are_said_in_the_usual_words() {
     }
     let message = write_failed(dir, io::Error::from(ErrorKind::PermissionDenied));
     assert_eq!(message.to_string(), crate::error::cant_write(dir));
+}
+
+/// A data folder with an unfinished copy in it, which stands in for a full disk
+/// when opening is made to fail while it is there.
+fn with_a_leftover() -> (TempDir, std::path::PathBuf) {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir_all(dir.path().join("files/tmp")).unwrap();
+    let left = dir.path().join("files/tmp/save-one");
+    fs::write(&left, "half").unwrap();
+    (dir, left)
+}
+
+#[test]
+fn a_store_that_cant_open_is_tried_again_without_the_leftovers() {
+    let (dir, left) = with_a_leftover();
+    let mut tries = 0;
+    let opened = opened_after_clearing(dir.path(), || {
+        tries += 1;
+        if left.exists() {
+            return Err(CoreError::Internal("full".into()));
+        }
+        Ok(tries)
+    });
+    assert_eq!(opened.unwrap(), 2);
+}
+
+#[test]
+fn a_store_is_tried_twice_at_most() {
+    let (dir, _) = with_a_leftover();
+    let mut tries = 0;
+    let opened: Result<(), _> = opened_after_clearing(dir.path(), || {
+        tries += 1;
+        Err(CoreError::Internal("full".into()))
+    });
+    assert!(opened.is_err());
+    assert_eq!(tries, 2);
+}
+
+#[test]
+fn a_store_that_is_refused_is_not_tried_again_and_nothing_is_cleared() {
+    let (dir, left) = with_a_leftover();
+    let mut tries = 0;
+    let opened: Result<(), _> = opened_after_clearing(dir.path(), || {
+        tries += 1;
+        Err(CoreError::Invalid("newer".into()))
+    });
+    assert!(opened.is_err());
+    assert_eq!(tries, 1);
+    assert!(left.exists());
 }
 
 #[test]

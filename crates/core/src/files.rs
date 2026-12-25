@@ -1,7 +1,7 @@
 //! Attachments. What is in a file is kept once, under the hash of it, and an
 //! issue's attachments are names for such files, with their versions.
 
-use std::fs::{self, DirBuilder, File, Permissions};
+use std::fs::{self, DirBuilder, File, Metadata, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use tempfile::Builder;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::crew::name_key;
-use crate::error::{DISK_FULL, cant_write};
+use crate::error::disk_words;
 use crate::issues::{breaks_line, find_issue, touch, turns_text};
 use crate::{CoreError, Ctx, Store, Tx};
 
@@ -77,7 +77,7 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
         ));
     }
     let sha = sha.to_ascii_lowercase();
-    let (_, path) = place(dir, &sha);
+    let (folder, path) = place(dir, &sha);
     let missing = || {
         CoreError::NotFound(
             "There is no saved file with that hash. Save the file first, then use the hash \
@@ -85,15 +85,27 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
                 .into(),
         )
     };
-    // A link is never followed: it could lead anywhere.
-    match fs::symlink_metadata(&path) {
-        Ok(found) if found.is_file() => Ok(Saved {
+    // No link is followed, in the file's place or on the way to it: it could
+    // lead anywhere.
+    for folder in [dir.join("files"), folder] {
+        let found = look(dir, &folder)?.ok_or_else(missing)?;
+        real_folder(&folder, &found)?;
+    }
+    match look(dir, &path)? {
+        Some(found) if found.is_file() => Ok(Saved {
             sha,
             size: found.len(),
             path,
         }),
-        Ok(_) => Err(missing()),
-        Err(error) if error.kind() == ErrorKind::NotFound => Err(missing()),
+        _ => Err(missing()),
+    }
+}
+
+/// What is at a path, without following a link there. Nothing if nothing is.
+fn look(dir: &Path, path: &Path) -> Result<Option<Metadata>, CoreError> {
+    match fs::symlink_metadata(path) {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(_) => Err(CoreError::Internal(format!(
             "Nonlinear couldn't look at the files in the folder {}. Check that you're allowed \
              to read it, then try again.",
@@ -102,14 +114,29 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
     }
 }
 
+/// Refuses a link, or anything else, where a folder for files belongs.
+fn real_folder(path: &Path, found: &Metadata) -> Result<(), CoreError> {
+    let wrong = if found.is_symlink() {
+        "is a link"
+    } else if !found.is_dir() {
+        "isn't a folder"
+    } else {
+        return Ok(());
+    };
+    Err(CoreError::Invalid(format!(
+        "Nonlinear keeps files only in real folders. Put one in place of this, which {wrong}: {}",
+        path.display()
+    )))
+}
+
 /// Copies into a new file beside the others, and gives it its final name only
 /// once all of it is safely on the disk.
 fn save(dir: &Path, from: impl Read, limit: u64) -> Result<(String, u64), CoreError> {
     let failed = |error| write_failed(dir, error);
     let files = dir.join("files");
     let tmp = files.join("tmp");
-    make_folder(&files).map_err(failed)?;
-    make_folder(&tmp).map_err(failed)?;
+    make_folder(dir, &files)?;
+    make_folder(dir, &tmp)?;
     // Removes itself on every way out, unless it is given its final name.
     let mut copy = Builder::new()
         .prefix(UNFINISHED)
@@ -123,16 +150,12 @@ fn save(dir: &Path, from: impl Read, limit: u64) -> Result<(String, u64), CoreEr
     copy.as_file().sync_all().map_err(failed)?;
 
     let (folder, path) = place(dir, &sha);
-    make_folder(&folder).map_err(failed)?;
-    // One of another size is damaged, and the good copy takes its place.
-    let kept =
-        fs::symlink_metadata(&path).is_ok_and(|found| found.is_file() && found.len() == size);
-    if !kept {
-        copy.persist(&path).map_err(|error| failed(error.error))?;
-    }
+    make_folder(dir, &folder)?;
+    // Also over a file that is there already: by its hash the content is the
+    // same, so this heals one that was damaged or had its mode changed.
+    copy.persist(&path).map_err(|error| failed(error.error))?;
     // A new name is only safe from a power cut once its folder is synced, and
-    // so is each folder above that may be new. Also when the file was there
-    // already: whoever put it there may not have got this far.
+    // so is each folder above that may be new.
     for folder in [folder.as_path(), &files, dir] {
         File::open(folder)
             .and_then(|folder| folder.sync_all())
@@ -180,61 +203,74 @@ fn copy_and_hash(
 }
 
 fn write_failed(dir: &Path, error: io::Error) -> CoreError {
-    match error.kind() {
-        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => CoreError::Internal(DISK_FULL.into()),
-        _ => CoreError::Internal(cant_write(dir)),
-    }
+    CoreError::Internal(disk_words(dir, &error))
 }
 
 /// Makes a folder for the owner alone, whatever the umask says. One that is
-/// there already only loses other people's access, as the data folder does.
-fn make_folder(path: &Path) -> io::Result<()> {
+/// there already is changed only if others can get into it, and then loses just
+/// their access, as the data folder does. Writing its mode back otherwise could
+/// undo what another save is just correcting.
+fn make_folder(dir: &Path, path: &Path) -> Result<(), CoreError> {
+    let failed = |error| write_failed(dir, error);
     let made = match DirBuilder::new().mode(0o700).create(path) {
         Ok(()) => true,
         Err(error) if error.kind() == ErrorKind::AlreadyExists => false,
-        Err(error) => return Err(error),
+        Err(error) => return Err(failed(error)),
     };
-    let found = fs::symlink_metadata(path)?;
-    // A link someone put there is theirs, and so is what it points at.
-    if found.is_dir() {
-        let mode = if made {
-            0o700
-        } else {
-            found.permissions().mode() & 0o700
-        };
-        fs::set_permissions(path, Permissions::from_mode(mode))?;
+    let found = fs::symlink_metadata(path).map_err(failed)?;
+    real_folder(path, &found)?;
+    let mode = found.permissions().mode();
+    if made || mode & 0o077 != 0 {
+        let mode = if made { 0o700 } else { mode & 0o700 };
+        fs::set_permissions(path, Permissions::from_mode(mode)).map_err(failed)?;
     }
     Ok(())
 }
 
-/// Removes the copies that a crash left unfinished. They are never whole, and
-/// the lock on the data folder means that nobody is writing one now. Only for
-/// when the store opens.
-pub(crate) fn remove_unfinished(dir: &Path) -> Result<(), CoreError> {
-    let failed = |error| write_failed(dir, error);
+/// Opens the database, and removes the copies that a crash left unfinished.
+/// Removing them is only tidying, so it never decides whether the store opens.
+/// But one of them may be what fills the disk, so after a fault of that kind
+/// they go first and opening is tried once more. A newer version's database is
+/// refused another way, and its folder is left as it is.
+pub(crate) fn opened_after_clearing<T>(
+    dir: &Path,
+    mut open: impl FnMut() -> Result<T, CoreError>,
+) -> Result<T, CoreError> {
+    let mut opened = open();
+    if matches!(opened, Err(CoreError::Internal(_))) {
+        remove_unfinished(dir);
+        opened = open();
+    }
+    let opened = opened?;
+    remove_unfinished(dir);
+    Ok(opened)
+}
+
+/// The unfinished copies are never whole, and the lock on the data folder means
+/// that nobody is writing one. Only for while the store is being opened. What
+/// can't be removed stays: a save into a folder that is closed says so itself.
+fn remove_unfinished(dir: &Path) {
     let files = dir.join("files");
     let tmp = files.join("tmp");
-    for folder in [&files, &tmp] {
-        match fs::symlink_metadata(folder) {
-            Ok(found) if found.is_dir() => {}
-            // A link isn't followed.
-            Ok(_) => return Ok(()),
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(failed(error)),
-        }
+    // A link isn't followed.
+    let real = |path: &Path| fs::symlink_metadata(path).is_ok_and(|found| found.is_dir());
+    if !real(&files) || !real(&tmp) {
+        return;
     }
-    for entry in fs::read_dir(&tmp).map_err(failed)? {
-        let entry = entry.map_err(failed)?;
+    let Ok(entries) = fs::read_dir(&tmp) else {
+        return;
+    };
+    for entry in entries.flatten() {
         let ours = entry
             .file_name()
             .as_encoded_bytes()
             .starts_with(UNFINISHED.as_bytes());
         // Says what the entry itself is, so a link isn't taken for a file.
-        if ours && entry.file_type().map_err(failed)?.is_file() {
-            fs::remove_file(entry.path()).map_err(failed)?;
+        if ours && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            // Nothing to do about a failure but to leave it.
+            let _ = fs::remove_file(entry.path());
         }
     }
-    Ok(())
 }
 
 /// The name a file gets: the last part of what was given, so that it can never
