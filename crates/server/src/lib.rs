@@ -76,7 +76,8 @@ pub async fn serve_until(
 
     let (finish, finishing) = oneshot::channel::<()>();
     let (at_work, not_there) = (Arc::clone(&app.at_work), Arc::clone(&app.moved));
-    let router = Arc::new(app).router();
+    let app = Arc::new(app);
+    let router = Arc::clone(&app).router();
     let serving = axum::serve(
         Few::new(listener, patience),
         router.into_make_service_with_connect_info::<Link>(),
@@ -86,7 +87,7 @@ pub async fn serve_until(
         let _ = finishing.await;
     });
     let mut serving = task::spawn(serving.into_future());
-    let mut working = task::spawn(work(Arc::clone(&store), log.clone(), every));
+    let mut working = task::spawn(work(app, every));
 
     let ended = tokio::select! {
         () = stop => Ok(()),
@@ -121,11 +122,11 @@ pub async fn serve_until(
 }
 
 /// Does the regular jobs for as long as the data folder is where it was.
-async fn work(store: Arc<Store>, log: Log, every: Duration) {
+async fn work(app: Arc<App>, every: Duration) {
     let mut every = interval(every);
     // After a long one, or a sleep, one round is enough.
     every.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut jobs = Jobs::new(Arc::clone(&store), log.clone());
+    let mut jobs = Jobs::new(Arc::clone(&app));
     loop {
         every.tick().await;
         let round = task::spawn_blocking(move || {
@@ -135,7 +136,7 @@ async fn work(store: Arc<Store>, log: Log, every: Duration) {
         jobs = match round.await {
             Ok((_, Folder::Moved)) => return,
             Ok((jobs, Folder::InPlace)) => jobs,
-            Err(_) => Jobs::new(Arc::clone(&store), log.clone()),
+            Err(_) => Jobs::new(Arc::clone(&app)),
         };
     }
 }

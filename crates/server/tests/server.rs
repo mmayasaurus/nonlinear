@@ -15,7 +15,7 @@ use axum::http::Method;
 use common::{Agent, Answer, PORT, Server, request};
 use nonlinear_core::testing::TestClock;
 use nonlinear_core::{Clock, Home, Ms, Store, restore_into};
-use nonlinear_server::listen;
+use nonlinear_server::{Jobs, listen};
 use nonlinear_wire::{
     ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, Op, OwnerOp, Sign, name_key,
 };
@@ -864,9 +864,11 @@ async fn a_restored_copy_gives_agents_new_keys() {
         log: s.lines.log(),
         ..Default::default()
     };
-    let app = nonlinear_server::App::new(Arc::clone(&store), PORT, settings).unwrap();
+    let app = nonlinear_server::App::new(Arc::clone(&store), PORT, settings);
+    let app = Arc::new(app.unwrap());
     let restored = Server {
-        router: Arc::new(app).router(),
+        router: Arc::clone(&app).router(),
+        app,
         store,
         clock,
         lines: s.lines.clone(),
@@ -1033,6 +1035,140 @@ async fn the_key_file_keeps_in_step_with_the_crew() {
     s.call(&owner, refused).await.refused(400);
     assert_eq!(s.keys(), expected);
     s.call(&agent(&second), json!("whoami")).await.ok();
+}
+
+/// A name in the file never leads to the key of somebody else.
+async fn every_key_is_its_owners(s: &Server) {
+    for (name, key) in s.keys() {
+        let agent = Agent { key, ..s.owner() };
+        let me = s.call(&agent, json!("whoami")).await.ok();
+        let known = name_key(me["name"].as_str().unwrap());
+        let taken: bool = s.one(&format!(
+            "SELECT EXISTS(SELECT 1 FROM crew WHERE name_key = '{name}')"
+        ));
+        assert!(known == name || !taken, "{name} leads to {known}");
+    }
+}
+
+fn told_about_keys(s: &Server) -> usize {
+    let asks = s.store.open_asks().unwrap();
+    let about = asks
+        .iter()
+        .filter(|ask| ask.question.contains("agents' keys"));
+    about.count()
+}
+
+#[tokio::test]
+async fn a_key_file_that_cannot_be_saved_is_owed_and_tried_again() {
+    let s = Server::new();
+    s.agent("agent-a").await;
+    s.agent("agent-b").await;
+    let (a, b) = (s.key_of("agent-a"), s.key_of("agent-b"));
+    let owner = s.owner();
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    let data = s.store.dir().to_owned();
+    let close = |mode: u32| {
+        fs::set_permissions(&data, Permissions::from_mode(mode)).unwrap();
+    };
+    let rename = |id: i64, name: &str| {
+        s.call(
+            &owner,
+            json!({ "owner": { "rename_crew": { "id": id, "name": name } } }),
+        )
+    };
+    let add = |name: &str| {
+        s.call(
+            &owner,
+            json!({ "owner": { "add_crew": { "name": name, "family": "f" } } }),
+        )
+    };
+
+    close(0o500);
+    let why = rename(1, "agent-c").await.refused(500);
+    assert!(why.contains("has its new name"), "{why}");
+    assert!(why.contains("every 30 seconds"), "{why}");
+    // The next ones would make it worse: this name still leads to the first key.
+    for refused in [rename(2, "agent-a").await, add("agent-d").await] {
+        let why = refused.refused(500);
+        assert!(why.starts_with("Nothing was done"), "{why}");
+        every_key_is_its_owners(&s).await;
+    }
+    let names: String = s.one("SELECT group_concat(name) FROM crew");
+    assert_eq!(names, "agent-c,agent-b");
+    // The owner is told, once, for as long as it lasts.
+    for _ in 0..3 {
+        jobs.round();
+        assert_eq!(told_about_keys(&s), 1);
+    }
+    assert!(!s.lines.all().iter().any(|line| line.contains("agent-")));
+    close(0o700);
+    jobs.round();
+    assert_eq!(told_about_keys(&s), 0);
+    let expected = BTreeMap::from([
+        (name_key("agent-b"), b.clone()),
+        (name_key("agent-c"), a.clone()),
+    ]);
+    assert_eq!(s.keys(), expected);
+    // Nothing is owed any more, so nothing is written.
+    fs::write(s.file("keys.json"), "{}").unwrap();
+    jobs.round();
+    assert_eq!(s.read("keys.json"), "{}");
+
+    rename(2, "agent-a").await.ok();
+    close(0o500);
+    let why = add("agent-d").await.refused(500);
+    assert!(why.starts_with("The agent was added"), "{why}");
+    let id: i64 = s.one("SELECT id FROM crew WHERE name = 'agent-d'");
+    assert_eq!(id, 3);
+    close(0o700);
+    // It doesn't take a round: whatever comes next saves what is owed first.
+    let refused = rename(3, "owner").await;
+    refused.refused(400);
+    let keys = s.keys();
+    assert_eq!(keys.len(), 3);
+    assert_eq!((&keys["AGENT-A"], &keys["AGENT-C"]), (&b, &a));
+    every_key_is_its_owners(&s).await;
+    add("agent-e").await.ok();
+    assert_eq!(s.keys().len(), 4);
+    every_key_is_its_owners(&s).await;
+}
+
+#[tokio::test]
+async fn half_written_key_files_go_at_the_start_and_nothing_else_does() {
+    let s = Server::new();
+    s.agent("agent-a").await;
+    let ours = [
+        ".owner.key-aB3xYz",
+        ".read.key-000000",
+        ".keys.json-ABCDEF",
+        ".server.json-zzzzzz",
+    ];
+    let others = [
+        ".keys.json-aB3xY",
+        ".keys.json-aB3xYzz",
+        ".keys.json-aB3xY_",
+        ".keys.json-aB3x\u{e9}",
+        ".keys.jsonaB3xYz",
+        "keys.json-aB3xYz",
+        ".notes.txt-aB3xYz",
+        ".keys.json-aB3xYz.txt",
+    ];
+    for name in ours.iter().chain(&others) {
+        fs::write(s.file(name), "half").unwrap();
+    }
+    // Only a file can be one, whatever it is called.
+    fs::create_dir(s.file(".owner.key-folder")).unwrap();
+    symlink("elsewhere", s.file(".read.key-a1ink0")).unwrap();
+    let s = s.again();
+    for name in ours {
+        assert!(!s.file(name).exists(), "{name}");
+    }
+    for name in others
+        .iter()
+        .chain(&[".owner.key-folder", ".read.key-a1ink0"])
+    {
+        assert!(fs::symlink_metadata(s.file(name)).is_ok(), "{name}");
+    }
 }
 
 #[tokio::test]

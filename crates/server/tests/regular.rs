@@ -10,10 +10,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use common::Lines;
+use common::{Lines, PORT};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Ctx, Home, Limits, Ms, Store};
-use nonlinear_server::{Folder, Jobs};
+use nonlinear_server::{App, Folder, Jobs, Settings};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -59,6 +59,17 @@ struct Bench {
     dir: TempDir,
 }
 
+/// The jobs of a server that was just started.
+fn jobs(store: &Arc<Store>, lines: &Lines) -> Jobs {
+    let settings = Settings {
+        log: lines.log(),
+        ..Settings::default()
+    };
+    Jobs::new(Arc::new(
+        App::new(Arc::clone(store), PORT, settings).unwrap(),
+    ))
+}
+
 impl Bench {
     fn new() -> Bench {
         let dir = TempDir::new().unwrap();
@@ -74,7 +85,7 @@ impl Bench {
             .unwrap();
         let lines = Lines::default();
         Bench {
-            jobs: Jobs::new(Arc::clone(&store), lines.log()),
+            jobs: jobs(&store, &lines),
             store,
             clock,
             lines,
@@ -127,7 +138,7 @@ impl Bench {
 
     /// The same folder with a server that was just started.
     fn again(&mut self) {
-        self.jobs = Jobs::new(Arc::clone(&self.store), self.lines.log());
+        self.jobs = jobs(&self.store, &self.lines);
     }
 }
 
