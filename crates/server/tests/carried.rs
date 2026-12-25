@@ -205,6 +205,23 @@ async fn who_and_where() {
     assert_eq!(open, taken);
     let () = ask(&s, &other, Op::SignOff).await;
     assert_eq!(s.sessions(), 0);
+    // The same goes for a session that starts by itself.
+    let comment = Op::Comment {
+        id: s.issue("One").await,
+        body: "Hello".into(),
+    };
+    let _: i64 = ask(&s, &a, comment).await;
+    let new = |column: &str| -> String {
+        s.one(&format!(
+            "SELECT {column} FROM sessions WHERE ended_at IS NULL"
+        ))
+    };
+    assert_eq!(new("external_id"), "run-1");
+    assert_eq!(new("program"), "test");
+    assert_eq!(new("folder"), a.folder.to_str().unwrap());
+    let tree = a.worktree.as_ref().unwrap();
+    assert_eq!(new("worktree"), tree.to_str().unwrap());
+    assert!(!s.one::<bool>("SELECT hooked OR wrapped FROM sessions WHERE ended_at IS NULL"));
     let me: Me = ask(&s, &s.owner(), Op::Whoami).await;
     assert_eq!(me.role, Role::Owner);
     let me: Me = ask(&s, &s.reader(), Op::Whoami).await;

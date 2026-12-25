@@ -890,8 +890,8 @@ fn an_agent_signs_off_its_own_session_only() {
     let (other, _) = add(&b, "agent-b");
     let session = sign_on(&b, a, on(&folder(&b, "here"))).unwrap();
 
-    let none = b.store.sign_off(&crew_ctx(a));
-    assert!(matches!(none, Err(CoreError::Invalid(_))));
+    // Without a session there is nothing left to do.
+    b.store.sign_off(&crew_ctx(a)).unwrap();
     let unknown = b.store.sign_off(&ctx(Actor::Crew(a), Some("nothing")));
     assert!(matches!(unknown, Err(CoreError::NotFound(_))));
     let theirs = b.store.sign_off(&ctx(Actor::Crew(other), Some(&session)));
@@ -909,6 +909,26 @@ fn an_agent_signs_off_its_own_session_only() {
         .unwrap();
     assert_eq!(count(&b, "events"), after);
     assert_eq!(kinds(&b).last().unwrap(), "session.end");
+}
+
+#[test]
+fn signing_off_again_gets_the_first_answer_and_ends_nothing_new() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let here = folder(&b, "here");
+    let first = sign_on(&b, id, on(&here)).unwrap();
+    let request = ctx(Actor::Crew(id), Some(&first));
+    b.store.sign_off(&request).unwrap();
+    // The answer got lost. By now the session is gone, or there is another one.
+    let second = sign_on(&b, id, on(&here)).unwrap();
+    for session in [None, Some(first), Some(second.clone())] {
+        let again = Ctx {
+            session,
+            ..request.clone()
+        };
+        b.store.sign_off(&again).unwrap();
+        assert!(live(&b, &second));
+    }
 }
 
 #[test]

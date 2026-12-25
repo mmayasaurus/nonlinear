@@ -104,28 +104,38 @@ pub(crate) fn answer(
     let op = Op::deserialize(&call.op);
     let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
     let answer = || {
-        let from = &call.place;
-        let session = match &op {
-            // Signing on finds its session itself, and may take one over.
-            Ok(Op::SignOn { .. }) => None,
-            // Only that its program runs is no sign of progress, so this one
-            // isn't counted as more than it says.
-            Ok(Op::Heard { sign }) => visit(&app.store, caller, needs, from, *sign)?,
-            _ => visit(&app.store, caller, needs, from, Sign::Command)?,
-        };
-        let op = op.map_err(|why| Refusal::unreadable(&why))?;
-        allowed(caller, needs)?;
         let mut asked = Asked {
             app,
             caller,
             place: &call.place,
             ctx: Ctx {
                 actor: caller.actor(),
-                session,
+                session: None,
                 request_id: Some(call.request_id),
             },
         };
-        if needs == Needs::Works {
+        let session = match &op {
+            // Signing on finds its session itself, and may take one over.
+            Ok(Op::SignOn { .. }) => Ok(None),
+            // That it is there is all that is asked for, so it is noted later.
+            Ok(Op::Heard { .. }) => match crew_at(caller, &call.place)? {
+                Some(crew) => app.store.session_for(crew, &call.place).map_err(Into::into),
+                None => Ok(None),
+            },
+            _ => visit(&app.store, caller, needs, &call.place),
+        };
+        let mut repeated = false;
+        asked.ctx.session = match session {
+            // It gets its first answer again, whoever is on shift here by now.
+            Err(_) if needs != Needs::Looks && app.store.has_answered(&asked.ctx)? => {
+                repeated = true;
+                None
+            }
+            session => session?,
+        };
+        let op = op.map_err(|why| Refusal::unreadable(&why))?;
+        allowed(caller, needs)?;
+        if needs == Needs::Works && !repeated {
             asked.come_on_shift()?;
         }
         asked.carry_out(op)
@@ -140,10 +150,8 @@ pub(crate) fn visit(
     caller: Caller,
     needs: Needs,
     place: &Place,
-    sign: Sign,
 ) -> Result<Option<String>, Refusal> {
-    readable(place)?;
-    let Caller::Crew(crew) = caller else {
+    let Some(crew) = crew_at(caller, place)? else {
         return Ok(None);
     };
     let session = match store.session_for(crew, place) {
@@ -156,9 +164,18 @@ pub(crate) fn visit(
     };
     if let Some(session) = &session {
         // What was asked for matters more than this.
-        let _ = store.heard(session, sign);
+        let _ = store.heard(session, Sign::Command);
     }
     Ok(session)
+}
+
+/// The agent that asks, if it is one, once its place can be read.
+fn crew_at(caller: Caller, place: &Place) -> Result<Option<i64>, Refusal> {
+    readable(place)?;
+    Ok(match caller {
+        Caller::Crew(crew) => Some(crew),
+        Caller::Owner | Caller::ReadOnly => None,
+    })
 }
 
 /// Refuses a program or a run whose name says nothing, or too much.
@@ -304,15 +321,19 @@ impl Asked<'_> {
                 source,
                 project,
             } => value(store.learn(ctx, &kind, &text, source.as_deref(), project)),
-            Op::Heard { .. } => {
+            Op::Heard { sign } => {
                 self.crew()?;
-                // The sign was noted when the session was looked up.
-                match ctx.session {
-                    Some(_) => Ok(Value::Null),
-                    None => Err(Refusal::invalid(
-                        "There's no session here to keep going. Sign on first.",
-                    )),
+                // The session may have ended just now, with its last claim.
+                let open = match &ctx.session {
+                    Some(session) => store.heard(session, sign)?,
+                    None => false,
+                };
+                if open {
+                    return Ok(Value::Null);
                 }
+                Err(Refusal::invalid(
+                    "There's no session here to keep going. Sign on first.",
+                ))
             }
             Op::Told { notice } => value(store.told(self.crew()?, &notice)),
             Op::Owner(op) => self.carry_out_for_owner(op),

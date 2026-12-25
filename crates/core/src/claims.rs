@@ -243,10 +243,11 @@ impl Store {
         })
     }
 
-    /// Notes a sign of life from a session, which adds nothing to the history.
-    /// One from a session that has ended changes nothing.
-    pub fn heard(&self, session: &str, sign: Sign) -> Result<(), CoreError> {
-        let known = self.without_history(|tx| {
+    /// Notes a sign of life from a session, which adds nothing to the history,
+    /// and says whether it is still open. One from a session that has ended, if
+    /// only in this very moment, changes nothing.
+    pub fn heard(&self, session: &str, sign: Sign) -> Result<bool, CoreError> {
+        let live = self.without_history(|tx| {
             let live: Option<bool> = tx
                 .conn
                 .query_row(
@@ -258,13 +259,9 @@ impl Store {
             if live == Some(true) {
                 refresh(tx, session, sign)?;
             }
-            Ok(live.is_some())
+            Ok(live)
         })?;
-        if known {
-            Ok(())
-        } else {
-            Err(CoreError::NotFound("There's no such session.".into()))
-        }
+        live.ok_or_else(|| CoreError::NotFound("There's no such session.".into()))
     }
 }
 

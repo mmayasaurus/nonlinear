@@ -2099,7 +2099,9 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
                     None => drop(invalid(result)),
                 }
             }
-            Step::Heard(agent, sign) => b.store.heard(&agents[*agent].session, *sign).unwrap(),
+            Step::Heard(agent, sign) => {
+                b.store.heard(&agents[*agent].session, *sign).unwrap();
+            }
             Step::Move(agent, issue) => {
                 let to = agents[*agent].id;
                 let result = b.store.end_claim(&owner_ctx(), &issues[*issue], Some(to));

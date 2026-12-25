@@ -1388,8 +1388,86 @@ async fn a_program_that_only_runs_does_not_look_busy() {
     // With no session there is nothing to keep going, and none starts.
     s.call(&a, json!("sign_off")).await.ok();
     s.call(&a, hook).await.refused(400);
-    s.call(&a, json!("sign_off")).await.refused(400);
     assert_eq!(s.sessions(), 0);
+
+    // Noting which run it is counts as no more than the sign it came with.
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    let moved: Ms = s.one("SELECT last_moved FROM sessions WHERE ended_at IS NULL");
+    s.clock.advance(MINUTE);
+    let running = json!({ "heard": { "sign": "running" } });
+    s.call(&a.run("run-1"), running).await.ok();
+    let run: String = s.one("SELECT external_id FROM sessions WHERE ended_at IS NULL");
+    assert_eq!(run, "run-1");
+    let now_moved: Ms = s.one("SELECT last_moved FROM sessions WHERE ended_at IS NULL");
+    assert_eq!(now_moved, moved);
+}
+
+#[tokio::test]
+async fn a_sign_of_life_that_was_not_noted_is_not_a_yes() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let hook = json!({ "heard": { "sign": "hook" } });
+    // Its claim runs out in this very call, and the session goes with it.
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    s.pass(119 * MINUTE);
+    s.clock.advance(2 * MINUTE - 1);
+    let why = s.call(&a, hook.clone()).await.refused(400);
+    assert!(why.contains("Sign on first"), "{why}");
+    assert_eq!(s.sessions(), 0);
+
+    s.call(&a, json!({ "sign_on": {} })).await.ok();
+    s.call(&a, hook.clone()).await.ok();
+    s.store
+        .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
+        .unwrap();
+    s.call(&a, hook).await.refused(500);
+}
+
+#[tokio::test]
+async fn signing_off_is_fine_however_often() {
+    let s = Server::new();
+    let (one, two) = (s.issue("one").await, s.issue("two").await);
+    let a = s.agent("agent-a").await;
+    let claim = |id: &str| json!({ "claim": { "id": id } });
+    // One that never signed on, whose last issue ended its session.
+    s.call(&a, claim(&one)).await.ok();
+    let done = json!({ "done": { "id": one, "text": "It works." } });
+    s.call(&a, done).await.ok();
+    s.call(&a, json!("sign_off")).await.ok();
+
+    s.call(&a, json!({ "sign_on": {} })).await.ok();
+    let request = Uuid::new_v4();
+    let first = s.repeat(&a, request, json!("sign_off")).await.ok();
+    assert_eq!(s.repeat(&a, request, json!("sign_off")).await.ok(), first);
+    // By then it may have started again, here or as another run. That one stays.
+    for next in [a.clone(), a.run("run-2")] {
+        let take = json!({ "sign_on": { "take_over": true } });
+        s.call(&next, take).await.ok();
+        s.call(&next, claim(&two)).await.ok();
+        let again = s.repeat(&a.run("run-1"), request, json!("sign_off")).await;
+        assert_eq!(again.ok(), first);
+        assert_eq!(s.sessions(), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_repeated_call_gets_its_first_answer_whoever_is_on_shift_by_then() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let request = Uuid::new_v4();
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    let first = a.run("run-1");
+    let number = s.repeat(&first, request, comment.clone()).await.ok();
+    let take = json!({ "sign_on": { "take_over": true } });
+    s.call(&a.run("run-2"), take).await.ok();
+    let again = s.repeat(&first, request, comment.clone()).await.ok();
+    assert_eq!(again, number);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM comments"), 1);
+    // A new one is still refused.
+    let answer = s.call(&first, comment).await;
+    assert_eq!(answer.stand_down(), Some("name_in_use"));
 }
 
 #[tokio::test]

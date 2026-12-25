@@ -402,16 +402,15 @@ impl Store {
         })
     }
 
-    /// Ends the session the request comes from, and its claims. Doing it twice
-    /// is fine.
+    /// Ends the session the request comes from, and its claims. Without one the
+    /// agent is off shift already, which is all that was asked for. The session
+    /// isn't part of the request, so repeating it never ends a later one.
     pub fn sign_off(&self, ctx: &Ctx) -> Result<(), CoreError> {
         let crew = crew_member(ctx)?;
-        let Some(session) = ctx.session.as_deref() else {
-            return Err(CoreError::Invalid(
-                "There's no session to sign off. Sign on first.".into(),
-            ));
-        };
-        self.write(ctx, "sign_off", &session, |tx| {
+        self.write(ctx, "sign_off", &(), |tx| {
+            let Some(session) = ctx.session.as_deref() else {
+                return Ok(());
+            };
             let (holder, ended): (i64, bool) = tx
                 .conn
                 .query_row(

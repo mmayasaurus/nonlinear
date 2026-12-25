@@ -16,7 +16,7 @@ use axum::response::Response;
 use futures_util::stream;
 use http_body_util::BodyExt;
 use nonlinear_core::{CoreError, Ctx};
-use nonlinear_wire::{PLACE_HEADER, Place, Saved, Sign};
+use nonlinear_wire::{PLACE_HEADER, Place, Saved};
 use tokio::sync::mpsc;
 use tokio::task;
 use tokio::time::timeout;
@@ -213,6 +213,6 @@ async fn seen_at(
         )));
     };
     let app = Arc::clone(app);
-    blocking(move || visit(&app.store, caller, needs, &place, Sign::Command)).await??;
+    blocking(move || visit(&app.store, caller, needs, &place)).await??;
     Ok(())
 }

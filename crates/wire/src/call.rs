@@ -68,6 +68,7 @@ pub enum Op {
         #[serde(default)]
         take_over: bool,
     },
+    /// Also fine for an agent that is off shift already.
     SignOff,
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {
@@ -176,7 +177,7 @@ pub enum Op {
         source: Option<String>,
         project: Option<i64>,
     },
-    /// Only a sign of life.
+    /// Only a sign of life. Refused if there is no session to keep going.
     Heard {
         sign: Sign,
     },
