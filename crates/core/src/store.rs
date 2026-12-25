@@ -16,6 +16,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
+use crate::backup::Running;
 use crate::error::{disk_words, name_folder, while_reading};
 use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms, claims, files};
 
@@ -39,11 +40,7 @@ pub struct Store {
     /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
     may_commit: Arc<AtomicBool>,
-    /// Held by the one backup that may write in the data folder at a time.
-    pub(crate) making_first: Mutex<()>,
-    /// The same for the second backup folder. Apart, because its disk may never
-    /// answer, and that must not stop the copies here.
-    pub(crate) making_second: Mutex<()>,
+    pub(crate) running: Running,
     home: Home,
     clock: Arc<dyn Clock>,
     limits: Limits,
@@ -110,8 +107,7 @@ impl Store {
             reader: Mutex::new(reader),
             writer: Mutex::new(writer),
             may_commit,
-            making_first: Mutex::new(()),
-            making_second: Mutex::new(()),
+            running: Running::default(),
             home,
             clock,
             limits,

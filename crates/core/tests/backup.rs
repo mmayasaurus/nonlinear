@@ -1346,28 +1346,157 @@ fn a_second_copy_that_takes_for_ever_stops_nothing_else() {
     let b = Bench::new();
     let chosen = TempDir::new().unwrap();
     let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
-    let meanwhile = RefCell::new(Vec::new());
     b.store
         .back_up_with(|copy| {
             if copy.starts_with(&own) {
-                // The next hours come while that disk still hasn't answered.
-                for _ in 0..2 {
-                    b.clock.advance(HOUR);
-                    meanwhile.borrow_mut().push(b.store.back_up().unwrap());
+                // More backups come while that disk still hasn't answered. It may
+                // only be slow, so for three hours nobody is told.
+                for (later, told) in [(HOUR, 0), (2 * HOUR - 1, 0), (1, 1), (HOUR, 1)] {
+                    b.clock.advance(later);
+                    b.store.back_up().unwrap();
+                    assert_eq!(open_notices(&b, UNREACHABLE).len(), told);
                 }
-                assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
                 assert_eq!(folders(&own).len(), 1, "nothing else is written there");
             }
         })
         .unwrap();
-    assert_eq!(meanwhile.borrow().len(), 2);
-    assert_eq!(b.store.snapshots().unwrap().len(), 3);
+    assert_eq!(b.store.snapshots().unwrap().len(), 5);
     // It answered after all.
     assert_eq!(folders(&own), [START]);
     assert_eq!(open_notices(&b, UNREACHABLE), []);
     assert_eq!(open_notices(&b, FAILED), []);
     b.store.back_up().unwrap();
     assert_eq!(folders(&own).len(), 2);
+}
+
+#[test]
+fn a_second_copy_that_is_still_running_leaves_what_was_said_of_it() {
+    let b = Bench::new();
+    let chosen = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+    let away = chosen.path().join("away");
+    fs::rename(&own, &away).unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
+    fs::rename(&away, &own).unwrap();
+    b.store
+        .back_up_with(|copy| {
+            if copy.starts_with(&own) {
+                b.store.back_up().unwrap();
+                assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
+            }
+        })
+        .unwrap();
+    assert_eq!(open_notices(&b, UNREACHABLE), []);
+}
+
+/// The second copy of an earlier backup can end after later backups. What it has
+/// to say about the first folder is old by then.
+#[test]
+fn a_late_second_copy_doesnt_talk_over_a_newer_backup() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "a");
+    let chosen = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+    let fail = || {
+        b.store
+            .back_up_with(|copy| fs::write(copy.join("nonlinear.db"), "").unwrap())
+            .unwrap_err();
+    };
+    fail();
+    b.store
+        .back_up_with(|copy| {
+            if copy.starts_with(&own) {
+                // That the first copy works again was told without waiting.
+                assert_eq!(open_notices(&b, FAILED), []);
+                // A file is lost, and then a backup fails.
+                fs::write(stored(b.dir.path(), &sha), "?").unwrap();
+                fs::write(stored(&backups(&b), &sha), "too long").unwrap();
+                b.store.back_up().unwrap();
+                fail();
+            }
+        })
+        .unwrap();
+    assert_eq!(open_notices(&b, FAILED).len(), 1);
+    assert_eq!(open_notices(&b, NOT_COPIED).len(), 1);
+
+    // A newer one that failed knows nothing about the files.
+    let sha = attach(&b, &id, "b.txt", "b");
+    fs::write(stored(b.dir.path(), &sha), "?").unwrap();
+    b.store
+        .back_up_with(|copy| {
+            if copy.starts_with(&own) {
+                fail();
+            }
+        })
+        .unwrap();
+    let open = open_notices(&b, NOT_COPIED);
+    assert!(open[0].1.contains("2 files are"), "{open:?}");
+}
+
+/// What another program or another tap on "Back up now" does between the two
+/// copies of one backup.
+#[test]
+fn a_backup_between_the_two_copies_of_another_takes_nothing_from_it() {
+    let b = Bench::new();
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    let until = |done: &dyn Fn() -> bool| {
+        for _ in 0..4000 {
+            if done() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        panic!("it took too long");
+    };
+    let many = || {
+        folders(&backups(&b))
+            .iter()
+            .filter(|n| n.ends_with('Z'))
+            .count()
+    };
+    let (let_go, wait) = mpsc::channel::<()>();
+    let (tell, holding) = mpsc::channel();
+    let (first, next) = thread::scope(|s| {
+        // The first copy is made without this. Then the backup has to stop, and
+        // ask where the second one goes.
+        s.spawn(|| {
+            let wait = wait;
+            b.store
+                .with_reader(|_| {
+                    tell.send(()).unwrap();
+                    let _ = wait.recv_timeout(Duration::from_secs(30));
+                    Ok(())
+                })
+                .unwrap();
+        });
+        holding.recv().unwrap();
+        let first = s.spawn(|| b.store.back_up().unwrap());
+        until(&|| many() == 1);
+        // It has the place among the backups only once it lets go of that.
+        let next = s.spawn(|| {
+            b.clock.advance(1000);
+            loop {
+                if let Ok(made) = b.store.back_up() {
+                    break made;
+                }
+            }
+        });
+        until(&|| many() == 2);
+        thread::sleep(Duration::from_millis(100));
+        let_go.send(()).unwrap();
+        (first.join().unwrap(), next.join().unwrap())
+    });
+    assert_ne!(first.dir, next.dir);
+    assert!(
+        first.dir.exists(),
+        "it was given back, so it has to be there"
+    );
+    assert!(next.dir.exists());
+    assert!(!folders(&own).is_empty());
+    assert_eq!(b.store.open_asks().unwrap(), []);
 }
 
 #[test]
@@ -1750,6 +1879,93 @@ fn a_problem_that_was_closed_comes_back_after_a_day() {
     b.clock.advance(-2990 * DAY);
     fail();
     assert_eq!(open_notices(&b, FAILED).len(), 1);
+}
+
+/// Closed by the owner means heard, but only of that trouble.
+#[test]
+fn trouble_after_a_backup_that_worked_is_told_at_once() {
+    let b = Bench::new();
+    // Or the text would change, because there is an earlier one from then on.
+    b.store.back_up().unwrap();
+    let fail = || {
+        b.store
+            .back_up_with(|copy| fs::write(copy.join("nonlinear.db"), "").unwrap())
+            .unwrap_err();
+        open_notices(&b, FAILED).len()
+    };
+    assert_eq!(fail(), 1);
+    heard(&b, FAILED);
+    b.clock.advance(HOUR);
+    assert_eq!(fail(), 0, "it is still the same trouble");
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    assert_eq!(
+        answers(&b, FAILED),
+        ["I know"],
+        "the owner's own words stay"
+    );
+    b.clock.advance(HOUR);
+    assert_eq!(fail(), 1);
+}
+
+#[test]
+fn trouble_after_a_second_copy_that_worked_is_told_at_once() {
+    let b = Bench::new();
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    let away = chosen.path().join("away");
+    let gone = || {
+        fs::rename(&own, &away).unwrap();
+        b.store.back_up().unwrap();
+        fs::rename(&away, &own).unwrap();
+        open_notices(&b, UNREACHABLE).len()
+    };
+    assert_eq!(gone(), 1);
+    heard(&b, UNREACHABLE);
+    // The first copy works each time, which says nothing about the second.
+    b.clock.advance(DAY);
+    assert_eq!(gone(), 0);
+    b.store.back_up().unwrap();
+    assert_eq!(gone(), 1);
+    // Without one that works, it comes back after a day.
+    heard(&b, UNREACHABLE);
+    b.clock.advance(DAY);
+    assert_eq!(gone(), 0);
+    b.clock.advance(1);
+    assert_eq!(gone(), 1);
+
+    // Another folder is another matter.
+    heard(&b, UNREACHABLE);
+    let place = TempDir::new().unwrap();
+    let other = second(&b, place.path());
+    fs::rename(&other, place.path().join("away")).unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
+}
+
+#[test]
+fn an_ordinary_backup_leaves_nothing_in_the_history() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    attach(&b, &id, "a.txt", "a");
+    let chosen = TempDir::new().unwrap();
+    second(&b, chosen.path());
+    let fail = || {
+        b.store
+            .back_up_with(|copy| fs::write(copy.join("nonlinear.db"), "").unwrap())
+            .unwrap_err();
+    };
+    fail();
+    heard(&b, FAILED);
+    // This one ends the trouble, which is worth a row.
+    let history = || live(&b, "SELECT count(*) FROM events");
+    let before = history();
+    b.store.back_up().unwrap();
+    assert_eq!(history(), before + 1);
+    for _ in 0..3 {
+        b.store.back_up().unwrap();
+    }
+    assert_eq!(history(), before + 1);
 }
 
 #[test]

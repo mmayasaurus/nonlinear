@@ -3,7 +3,8 @@
 //! in `backup_keep.rs`, and the second folder is in `backup_second.rs`.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 
 use serde::{Deserialize, Serialize};
 
@@ -31,10 +32,42 @@ pub struct Snapshot {
     pub bytes: u64,
 }
 
+/// A second copy may take this long before the owner is told that its folder
+/// can't be reached. A first copy to a slow disk does take hours.
+const LATE: Ms = 3 * 60 * 60_000;
+
+/// What the backups of this program are doing.
+#[derive(Default)]
+pub(crate) struct Running {
+    /// Held by the one backup that may write in the data folder at a time.
+    first: Mutex<()>,
+    /// The same for the second backup folder. Apart, because its disk may never
+    /// answer, and that must not stop the copies here.
+    second: Mutex<()>,
+    /// When the backup that holds `second` was started.
+    second_since: Mutex<Option<Ms>>,
+    /// How many snapshots there have been.
+    made: AtomicU64,
+}
+
+impl Running {
+    fn set_second_since(&self, since: Option<Ms>) {
+        *lock(&self.second_since) = since;
+    }
+
+    /// Whether the second copy that is running now has been for too long. One
+    /// that hasn't said yet when it was started has only just been.
+    fn second_is_late(&self, now: Ms) -> bool {
+        lock(&self.second_since).is_some_and(|since| now.saturating_sub(since) >= LATE)
+    }
+}
+
 /// What came of the second copy.
 enum Second {
     /// No folder has been chosen for it.
     NotChosen,
+    /// An earlier backup is still busy with it, and hasn't been for long.
+    StillRunning,
     Copied(Made),
     Failed(CoreError),
 }
@@ -71,13 +104,19 @@ impl Store {
 
     fn back_up_in_steps(&self, written: &dyn Fn(&Path)) -> Result<Snapshot, CoreError> {
         let now = self.now();
-        let first = {
-            let Some(_only_one) = hold(&self.making_first) else {
+        let (first, number) = {
+            let Some(_only_one) = hold(&self.running.first) else {
                 return Err(CoreError::Invalid(
                     "A backup is already running. Wait until it's done, then try again.".into(),
                 ));
             };
-            self.first_copy(now, written)
+            let first = self.first_copy(now, written);
+            // One that failed has nothing to say of the attachments.
+            let made = u64::from(first.is_ok());
+            (
+                first,
+                self.running.made.fetch_add(made, Ordering::SeqCst) + 1,
+            )
         };
         let made = match first {
             Ok(made) => made,
@@ -87,8 +126,16 @@ impl Store {
                 return Err(error);
             }
         };
+        // Now, because the second copy can take long, and later backups may have
+        // something else to say by then. If this can't be saved, the next one
+        // tries again.
+        let _ = self.write(&SYSTEM, "backup.made", &(), |tx| {
+            works_again(tx, &FAILED)?;
+            works_again(tx, &DAMAGED)
+        });
         let second = self.second_copy(&made, now, written);
-        self.tell(&made, second)?;
+        let newest = self.running.made.load(Ordering::SeqCst) == number;
+        self.tell(&made, second, newest)?;
         Ok(made.snapshot)
     }
 
@@ -114,30 +161,47 @@ impl Store {
         Ok(made)
     }
 
-    /// Copies the snapshot that was just checked, with its attachments as the
-    /// first backup folder has them.
+    /// Copies the snapshot that was just checked to the second folder, unless
+    /// there is none or an earlier backup is still busy there.
     fn second_copy(&self, first: &Made, now: Ms, written: &dyn Fn(&Path)) -> Second {
         let top = match self.second_backup_folder() {
             Ok(Some(top)) => top,
             Ok(None) => return Second::NotChosen,
             Err(error) => return Second::Failed(error),
         };
+        let unreachable = || Second::Failed(CoreError::Invalid(UNREACHABLE.text()));
         // Before anything asks that disk. If it never answers, an earlier backup
         // is still waiting for it, and this one must not start to.
-        let only_one = hold(&self.making_second);
-        if only_one.is_none() || !is_there(&top) {
-            return Second::Failed(CoreError::Invalid(UNREACHABLE.text()));
-        }
+        let Some(_only_one) = hold(&self.running.second) else {
+            return if self.running.second_is_late(now) {
+                unreachable()
+            } else {
+                Second::StillRunning
+            };
+        };
+        self.running.set_second_since(Some(now));
+        let copied = if is_there(&top) {
+            self.copy_to(&top, first, now, written)
+        } else {
+            unreachable()
+        };
+        self.running.set_second_since(None);
+        copied
+    }
+
+    /// Makes the second copy, with the attachments as the first backup folder has
+    /// them.
+    fn copy_to(&self, top: &Path, first: &Made, now: Ms, written: &dyn Fn(&Path)) -> Second {
         let order = Order {
-            top: &top,
+            top,
             files_from: &self.backups(),
             now,
             version: first.version,
         };
         let from = first.snapshot.dir.join(DATABASE);
-        match make(&order, |db| copy_file(&from, db, &top), written) {
+        match make(&order, |db| copy_file(&from, db, top), written) {
             Ok(made) => {
-                clear_old(&top, now, &made.snapshot.dir);
+                clear_old(top, now, &made.snapshot.dir);
                 Second::Copied(made)
             }
             Err(error) => Second::Failed(error),
@@ -159,20 +223,21 @@ impl Store {
         })
     }
 
-    /// Tells the owner what went wrong with a backup that counts, and closes the
-    /// notices about what is right again.
-    fn tell(&self, first: &Made, second: Second) -> Result<(), CoreError> {
+    /// Tells the owner what went wrong with the attachments and the second folder
+    /// of a backup that counts, and closes the notices about what is right again.
+    /// `newest` says that no later backup has told of the attachments since.
+    fn tell(&self, first: &Made, second: Second, newest: bool) -> Result<(), CoreError> {
         let mut missing = first.missing.clone();
         if let Second::Copied(made) = &second {
             missing.extend(made.missing.iter().cloned());
         }
         let missing = (!missing.is_empty()).then(|| not_copied(missing.len()));
         let told = self.write(&SYSTEM, "backup.told", &(), |tx| {
-            works_again(tx, &FAILED)?;
-            works_again(tx, &DAMAGED)?;
-            match &missing {
-                Some(text) => raise(tx, &NOT_COPIED, text)?,
-                None => works_again(tx, &NOT_COPIED)?,
+            if newest {
+                match &missing {
+                    Some(text) => raise(tx, &NOT_COPIED, text)?,
+                    None => works_again(tx, &NOT_COPIED)?,
+                }
             }
             if !matches!(second, Second::NotChosen) {
                 // One raised while a folder was just being chosen.
@@ -183,6 +248,7 @@ impl Store {
                     no_longer_applies(tx, &UNREACHABLE)?;
                     raise(tx, &NO_SECOND, &NO_SECOND.text())
                 }
+                Second::StillRunning => Ok(()),
                 Second::Copied(_) => works_again(tx, &UNREACHABLE),
                 Second::Failed(_) => raise(tx, &UNREACHABLE, &UNREACHABLE.text()),
             }
@@ -207,6 +273,10 @@ fn clear_old(top: &Path, now: Ms, made: &Path) {
         take_away_old(&all, made, &no_longer_needed(&times, now));
     }
     take_away_emptied(top, now, made);
+}
+
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Holds a lock if nothing else does.

@@ -1,10 +1,11 @@
 //! What the owner is told about backups. Each notice is there once while it is
-//! open, stays away for a while after the owner has closed it, and closes itself
-//! when there is nothing left to tell.
+//! open, and closes itself when there is nothing left to tell. Once the owner has
+//! closed it, it stays away for a while, but only until that trouble is over: the
+//! next one is new.
 
 use rusqlite::params;
 
-use crate::asks::{add_notice, close_notice};
+use crate::asks::{add_notice, close_notice, notice_over};
 use crate::{CoreError, Ms, Tx};
 
 const DAY: Ms = 24 * 60 * 60_000;
@@ -16,7 +17,7 @@ pub(crate) struct About {
     what: &'static str,
     /// What to do about it.
     advice: &'static str,
-    /// How long it stays away after the owner has closed it.
+    /// How long it stays away after the owner has closed it, if it goes on.
     quiet: Ms,
 }
 
@@ -99,7 +100,7 @@ pub(crate) fn not_copied(many: usize) -> String {
 /// One that is open with another text says something that is no longer so.
 pub(crate) fn raise(tx: &Tx, about: &About, text: &str) -> Result<(), CoreError> {
     let mut told = false;
-    for (id, open) in open(tx, about)? {
+    for (id, open) in notices(tx, about, OPEN)? {
         if open == text {
             told = true;
         } else {
@@ -117,46 +118,60 @@ pub(crate) fn told_otherwise(tx: &Tx, about: &About) -> Result<(), CoreError> {
     close(tx, about, "This no longer applies.")
 }
 
-/// Closes what is open about this, because a backup worked.
+/// Closes what is open about this, because a backup worked, and with that the
+/// trouble is over.
 pub(crate) fn works_again(tx: &Tx, about: &About) -> Result<(), CoreError> {
-    close(tx, about, "This works again.")
+    close(tx, about, "This works again.")?;
+    over(tx, about)
 }
 
-/// Closes what is open about this, because something else was chosen.
+/// The same, because something else was chosen.
 pub(crate) fn no_longer_applies(tx: &Tx, about: &About) -> Result<(), CoreError> {
-    close(tx, about, "This no longer applies.")
+    close(tx, about, "This no longer applies.")?;
+    over(tx, about)
+}
+
+/// What the owner closed about this until now is no longer what they have heard.
+/// Leaves a row in the history only if there was something.
+fn over(tx: &Tx, about: &About) -> Result<(), CoreError> {
+    for (id, _) in notices(tx, about, "closed_at IS NOT NULL AND told_at IS NULL")? {
+        notice_over(tx, id)?;
+    }
+    Ok(())
 }
 
 fn close(tx: &Tx, about: &About, answer: &'static str) -> Result<(), CoreError> {
-    for (id, _) in open(tx, about)? {
+    for (id, _) in notices(tx, about, OPEN)? {
         close_notice(tx, id, answer)?;
     }
     Ok(())
 }
 
-/// The open notices about this: their numbers and texts.
-fn open(tx: &Tx, about: &About) -> Result<Vec<(i64, String)>, CoreError> {
-    let mut found = tx.conn.prepare(
+const OPEN: &str = "closed_at IS NULL";
+
+/// The notices about this that fit a condition: their numbers and texts.
+fn notices(
+    tx: &Tx,
+    about: &About,
+    condition: &'static str,
+) -> Result<Vec<(i64, String)>, CoreError> {
+    let mut found = tx.conn.prepare(&format!(
         "SELECT id, question FROM asks
-         WHERE closed_at IS NULL AND issue_id IS NULL AND crew_id IS NULL
-           AND substr(question, 1, length(?1)) = ?1",
-    )?;
+         WHERE {condition} AND issue_id IS NULL AND crew_id IS NULL
+           AND substr(question, 1, length(?1)) = ?1"
+    ))?;
     let rows = found.query_map([about.what], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Whether the owner closed a notice with this text lately. One that closed
-/// itself wasn't heard, and the history says who closed it. A time well ahead of
-/// now comes from a clock that was wrong, and says nothing.
+/// Whether the owner closed a notice with this text lately, and that trouble goes
+/// on. A time well ahead of now comes from a clock that was wrong, and says
+/// nothing.
 fn heard(tx: &Tx, text: &str, quiet: Ms) -> Result<bool, CoreError> {
     Ok(tx.conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM asks a
-             WHERE a.issue_id IS NULL AND a.crew_id IS NULL AND a.question = ?1
-               AND a.closed_at BETWEEN ?2 AND ?3
-               AND 'owner' = (SELECT e.actor FROM events e
-                   WHERE e.kind IN ('ask.answer', 'ask.report') AND e.issue_id IS NULL
-                     AND e.after ->> '$.ask' = a.id
-                   ORDER BY e.id DESC LIMIT 1))",
+        "SELECT EXISTS(SELECT 1 FROM asks
+             WHERE issue_id IS NULL AND crew_id IS NULL AND question = ?1
+               AND told_at IS NULL AND closed_at BETWEEN ?2 AND ?3)",
         params![text, tx.now - quiet, tx.now + quiet],
         |r| r.get(0),
     )?)
