@@ -1,7 +1,7 @@
 //! How a call is refused: a status, and words that say what to do next.
 
 use axum::http::StatusCode;
-use nonlinear_core::CoreError;
+use nonlinear_core::{CoreError, given_back};
 use serde_json::{Value, json};
 
 /// Why a call didn't work.
@@ -65,10 +65,11 @@ impl Refusal {
         )
     }
 
-    /// A call that can't be read, or that this server doesn't know.
+    /// A call that can't be read, or that this server doesn't know. The reason
+    /// names what it doesn't know, however long that is.
     pub(crate) fn unreadable(why: &serde_json::Error) -> Refusal {
         Refusal {
-            detail: json!({ "why": why.to_string() }),
+            detail: json!({ "why": given_back(&why.to_string()) }),
             ..Refusal::invalid(
                 "Nonlinear can't read that call. The server may be older than the command that \
                  sent it. Stop the server, with Ctrl-C where it runs, and start \

@@ -2192,6 +2192,65 @@ async fn a_change_waits_until_its_run_can_be_noted() {
 }
 
 #[tokio::test]
+async fn a_call_that_cannot_be_read_is_not_given_back() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let whole = |op: Value| json!({ "request_id": Uuid::new_v4(), "place": a.place(), "op": op });
+    for long in ["ø".repeat(300), "ø".repeat(100_000)] {
+        let mut odd = whole(json!("whoami"));
+        odd[&long] = json!(1);
+        for call in [
+            whole(json!(long)),
+            whole(json!({ &long: {} })),
+            whole(json!({ "heard": { "sign": long } })),
+            whole(json!({ "view": { "id": "TST-1", &long: 1 } })),
+            odd,
+        ] {
+            let answer = s.post(&a.key, serde_json::to_vec(&call).unwrap()).await;
+            let why = answer.body["detail"]["why"].as_str().unwrap().to_owned();
+            assert_eq!(why.chars().count(), 300, "{why}");
+            // It begins with what is wrong, and says that it goes on.
+            assert!(why.starts_with("unknown ") && why.ends_with('…'), "{why}");
+            assert!(!answer.refused(400).contains('ø'));
+        }
+    }
+    let half = &serde_json::to_vec(&whole(json!("whoami"))).unwrap()[..20];
+    let why = s.post(&a.key, half.to_vec()).await.body["detail"]["why"].clone();
+    assert!(why.as_str().unwrap().ends_with("column 20"), "{why}");
+}
+
+/// However long the path of the data folder is.
+#[tokio::test]
+async fn a_data_folder_with_a_long_name_stays_out_of_the_log() {
+    let top = TempDir::new().unwrap();
+    let top = top.path().canonicalize().unwrap();
+    for length in [298, 299, 300, 301, 400] {
+        let missing = length - top.to_str().unwrap().len();
+        // One name can have 255 characters at most.
+        let above = top.join("q".repeat(missing / 2 - 1));
+        fs::create_dir_all(&above).unwrap();
+        let last = "q".repeat(length - above.to_str().unwrap().len() - 1);
+        let mut named = tempfile::Builder::new();
+        let named = named.prefix(&last).rand_bytes(0).tempdir_in(&above);
+        let clock = Arc::new(TestClock::new());
+        let s = Server::on(named.unwrap(), clock.clone(), clock, |_| ());
+        assert_eq!(s.store.dir().to_str().unwrap().len(), length);
+        let owner = s.owner().at(Path::new("/"));
+        let new = json!({ "create": { "issue": { "title": "one" } } });
+        let id = s.call(&owner, new).await.ok();
+        s.store
+            .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
+            .unwrap();
+        let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+        let why = s.call(&owner, comment).await.refused(500);
+        assert!(why.contains("qqq"), "{why}");
+        let line = s.lines.last();
+        assert!(line.contains("(the data folder)"), "{length}: {line}");
+        assert!(!line.contains("qq"), "{length}: {line}");
+    }
+}
+
+#[tokio::test]
 async fn trouble_with_the_disk_is_written_down_without_the_folder() {
     let s = Server::new();
     let id = s.issue("one").await;

@@ -73,20 +73,38 @@ pub(crate) fn is_damaged(error: &CoreError) -> bool {
     matches!(error, CoreError::Internal(message) if message == DAMAGED)
 }
 
+/// How many characters a refusal gives back of what a call sent, where no lower
+/// limit holds. A call can hold megabytes.
+const GIVEN_BACK: usize = 300;
+
+/// What a call sent, as far as a refusal gives it back. It says so if there was
+/// more.
+pub fn given_back(sent: &str) -> String {
+    if sent.chars().nth(GIVEN_BACK).is_none() {
+        return sent.to_owned();
+    }
+    let start = sent.chars().take(GIVEN_BACK - 1);
+    start.chain(['…']).collect()
+}
+
 /// A message about a path. That stands below it on lines of its own, quoted as
 /// all text from outside is: a name can hold whole sentences, and none of them may
 /// pass for what Nonlinear says.
 pub(crate) fn about_path(message: &str, path: &Path) -> String {
-    format!("{message}\n{}", quoted("", &path.to_string_lossy()))
+    let path = given_back(&path.to_string_lossy());
+    format!("{message}\n{}", quoted("", &path))
 }
 
 /// A message with something else in the place of a path, for a log. A name with
-/// line breaks in it stands on several lines above, and goes from there too.
+/// line breaks in it stands on several lines above, and one that is long only
+/// begins there, by itself or as the start of a longer one. It goes from there too.
 pub fn without_path(message: &str, path: &Path, instead: &str) -> String {
     let path = path.to_string_lossy();
-    let shown = quoted("", &path);
-    let shown = shown.strip_prefix("> ").unwrap_or(&shown);
-    message.replace(shown, instead).replace(&*path, instead)
+    let longer = given_back(&format!("{path}/"));
+    let shown = [&*path, &longer].map(|path| quoted("", path));
+    let shown = shown.each_ref().map(|shown| shown.trim_start_matches("> "));
+    let message = message.replace(shown[0], instead);
+    message.replace(shown[1], instead).replace(&*path, instead)
 }
 
 pub(crate) fn cant_write(dir: &Path) -> String {
