@@ -485,7 +485,8 @@ fn before_and_inside(b: &Bench, call: impl FnOnce()) -> (Duration, Duration) {
     (begins - since, ends - begins)
 }
 
-/// The same few labels and files again and again are left out before the change, which would make everybody else wait.
+/// The same few labels and files again and again are left out before the change,
+/// which would make everybody else wait.
 #[test]
 fn leaving_out_what_is_repeated_keeps_nobody_waiting() {
     let b = Bench::new();
