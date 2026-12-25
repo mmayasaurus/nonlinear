@@ -9,16 +9,16 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Barrier};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use common::Lines;
 use nonlinear_core::testing::{TestClock, owner_ctx};
-use nonlinear_core::{Clock, CoreError, Home, Ms, NewCrew, Store};
+use nonlinear_core::{Clock, CoreError, Home, Ms, NewCrew, Spot, Store};
 use nonlinear_server::{Settings, listen, serve_until};
-use nonlinear_wire::{FolderId, Health, ServerFile};
+use nonlinear_wire::{FolderId, Health, Place, ServerFile};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -82,8 +82,13 @@ fn start(clock: Arc<dyn Clock>, change: impl FnOnce(&mut Settings)) -> Running {
             served
         })
     };
+    // `server.json` is there a moment earlier, while the start still needs its
+    // folder where it is.
+    until("it to listen", || {
+        let lines = lines.all();
+        lines.iter().any(|line| line.contains(" is listening on "))
+    });
     let place = store.dir().join("server.json");
-    until("server.json", || place.exists());
     let there: Value = serde_json::from_str(&fs::read_to_string(&place).unwrap()).unwrap();
     assert_eq!(there["pid"], std::process::id());
     let read = |name: &str| fs::read_to_string(store.dir().join(name)).unwrap();
@@ -206,6 +211,14 @@ impl Running {
             }
         }
         (kept, unfinished)
+    }
+
+    /// From here on nothing waits until it is safely on the disk. That may be
+    /// busy, and is no part of what some tests are about.
+    fn without_the_disk(&self) {
+        self.store
+            .with_writer(|conn| Ok(conn.pragma_update(None, "synchronous", false)?))
+            .unwrap();
     }
 
     fn stop(&mut self) -> Result<(), CoreError> {
@@ -520,6 +533,46 @@ fn fifty_at_once_all_get_an_answer() {
 }
 
 #[test]
+fn more_calls_at_once_than_there_is_room_for_all_get_an_answer() {
+    let create = json!({ "create": { "issue": { "title": "" }, "anyway": true } });
+    for (many, op, health_first) in [
+        (90, &create, false),
+        (110, &create, false),
+        (150, &create, false),
+        (150, &create, true),
+        (300, &json!("whoami"), true),
+    ] {
+        let s = Arc::new(running(|_| ()));
+        let all_ready = Arc::new(Barrier::new(many));
+        let calls: Vec<_> = (0..many)
+            .map(|turn| {
+                let (s, all_ready, mut op) = (s.clone(), all_ready.clone(), op.clone());
+                if let Some(title) = op.pointer_mut("/create/issue/title") {
+                    *title = json!(format!("Number {turn}"));
+                }
+                thread::spawn(move || {
+                    all_ready.wait();
+                    let mut stream = s.connect();
+                    if health_first {
+                        let head = "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1:";
+                        write!(stream, "{head}{}\r\n\r\n", s.port).unwrap();
+                        assert_eq!(answer(&stream).status, 200);
+                    }
+                    s.ask_on(&mut stream, &s.key, &s.call_as_json(&op))
+                })
+            })
+            .collect();
+        // Whoever is told to go in the middle gets none.
+        let answered = calls.into_iter().filter_map(|call| call.join().ok());
+        let good = answered.filter(|status| *status == 200).count();
+        assert_eq!(good, many, "{op}, health first: {health_first}");
+        let issues: i64 = common::one(&s.store, "SELECT count(*) FROM issues");
+        let made = if op.is_string() { 0 } else { many };
+        assert_eq!(usize::try_from(issues).unwrap(), made);
+    }
+}
+
+#[test]
 fn whoever_has_no_good_key_makes_way_when_there_is_no_room() {
     // None of this may wait for somebody to have been silent for too long.
     let s = running(|settings| settings.silence = 10 * LONG);
@@ -555,6 +608,72 @@ fn whoever_has_no_good_key_makes_way_when_there_is_no_room() {
     waiting.set_nonblocking(false).unwrap();
     drop(known.pop());
     assert_eq!(answer(&mut waiting).status, 200);
+}
+
+#[test]
+fn a_flood_of_silent_connections_makes_no_agent_wait() {
+    // The disk may be busy with something else, and then every call takes longer.
+    // So the same calls go to a second server, which nobody floods.
+    let servers = [(); 2].map(|()| {
+        let s = running(|_| ());
+        s.without_the_disk();
+        s.call(&json!({ "create": { "issue": { "title": "one" } } }));
+        Arc::new(s)
+    });
+    let port = servers[0].port;
+    let over = Arc::new(AtomicBool::new(false));
+    let flood: Vec<_> = (0..150)
+        .map(|_| {
+            let over = over.clone();
+            thread::spawn(move || {
+                while !over.load(Ordering::SeqCst) {
+                    // Until it is told to go. Then it comes back at once.
+                    let mut silent = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                    let _ = silent.read(&mut [0; 1]);
+                }
+            })
+        })
+        .collect();
+    let comment = json!({ "comment": { "id": "TST-1", "body": "Hello." } });
+    // What the flood costs three agents, in the middle.
+    let costs = || {
+        let agents = [(); 3].map(|()| {
+            let (servers, comment) = (servers.clone(), comment.clone());
+            thread::spawn(move || {
+                let mut took = Vec::new();
+                let since = Instant::now();
+                while since.elapsed() < Duration::from_secs(3) {
+                    took.push(servers.each_ref().map(|s| {
+                        let asked = Instant::now();
+                        assert_eq!(s.call(&comment).status, 200);
+                        asked.elapsed()
+                    }));
+                }
+                took
+            })
+        });
+        let took: Vec<_> = agents.into_iter().flat_map(|a| a.join().unwrap()).collect();
+        let [flooded, calm] = [0, 1].map(|server| {
+            let mut took: Vec<Duration> = took.iter().map(|both| both[server]).collect();
+            took.sort();
+            took[took.len() / 2]
+        });
+        flooded.saturating_sub(calm)
+    };
+    // A busy disk makes the two differ by chance, but not five times in a row.
+    let mut all = Vec::new();
+    let little = (0..5).any(|_| {
+        let cost = costs();
+        all.push(cost);
+        cost < Duration::from_millis(200)
+    });
+    over.store(true, Ordering::SeqCst);
+    assert!(little, "{all:?}");
+    // Those that are still open end with the server.
+    drop(servers);
+    for one in flood {
+        one.join().unwrap();
+    }
 }
 
 /// A clock that keeps whoever looks at it waiting, when it is told to.
@@ -602,6 +721,7 @@ fn held(change: impl FnOnce(&mut Settings)) -> (Arc<Slow>, Running, TcpStream) {
         let cleared = "SELECT count(*) FROM events WHERE kind = 'requests.forget'";
         common::one::<i64>(&s.store, cleared) == 1
     });
+    s.without_the_disk();
     // So from here on it is the call that looks at the clock, and nobody else.
     clock.hold.store(true, Ordering::SeqCst);
     let body = s.call_as_json(&json!({ "create": { "issue": { "title": "one" } } }));
@@ -655,6 +775,106 @@ fn a_call_that_never_ends_does_not_keep_it_from_stopping() {
     };
     ends(true);
     ends(false);
+}
+
+#[test]
+fn an_agent_that_hangs_up_a_lot_holds_up_nobody_else() {
+    let (clock, mut s, first) = held(|settings| settings.grace = LONG);
+    // One after another they wait for the first one, and their senders are gone.
+    let comment = json!({ "comment": { "id": "TST-1", "body": "Good bye." } });
+    for _ in 0..1500 {
+        s.write_on(&mut s.connect(), &s.key, &s.call_as_json(&comment));
+    }
+    // Not one of them ends before the clock goes on. So whoever gets an answer now
+    // has waited for none of them.
+    let mut other = s.connect();
+    let whoami = s.call_as_json(&json!("whoami"));
+    assert_eq!(s.ask_on(&mut other, &s.reader, &whoami), 200);
+    assert!(clock.hold.load(Ordering::SeqCst));
+    // They are all done in the end.
+    clock.hold.store(false, Ordering::SeqCst);
+    assert_eq!(answer(first).status, 200);
+    let done = || {
+        let lines = s.lines.all();
+        let of_them = lines
+            .iter()
+            .filter(|line| line.contains(" crew 1 comment 200 "));
+        of_them.count()
+    };
+    until("all of them", || done() == 1500);
+    let comments: i64 = common::one(&s.store, "SELECT count(*) FROM comments");
+    assert_eq!(comments, 1500);
+    s.stop().unwrap();
+}
+
+/// Whether the disk answers that every folder called `gone` is on.
+static ANSWERS: AtomicBool = AtomicBool::new(false);
+
+fn look_up_on_a_bad_disk(place: &Place) -> Result<Spot, CoreError> {
+    while place.folder.ends_with("gone") && !ANSWERS.load(Ordering::SeqCst) {
+        thread::sleep(Duration::from_millis(5));
+    }
+    Spot::look_up(place)
+}
+
+#[test]
+fn a_folder_that_does_not_answer_holds_up_only_whoever_is_in_it() {
+    let s = running(|settings| settings.look_up = look_up_on_a_bad_disk);
+    s.without_the_disk();
+    let create = json!({ "create": { "issue": { "title": "one" } } });
+    assert_eq!(s.call(&create).status, 200);
+    let place = json!({ "program": "test", "folder": s.dir.path().join("gone") });
+    let comment = json!({ "comment": { "id": "TST-1", "body": "Hello." } });
+    let from_there = || {
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": comment });
+        let mut stream = s.connect();
+        s.write_on(&mut stream, &s.key, &serde_json::to_vec(&call).unwrap());
+        stream
+    };
+    let since = Instant::now();
+    let mut waits = from_there();
+    let file = s.put(&format!(
+        "Content-Length: 0\r\nNonlinear-Place: {place}\r\n"
+    ));
+    // More of them than there are places for all calls.
+    for _ in 0..120 {
+        drop(from_there());
+    }
+    // The same agent goes on in another folder, and so does everybody else.
+    assert_eq!(s.call(&comment).status, 200);
+    let whoami = s.call_as_json(&json!("whoami"));
+    assert_eq!(s.ask_on(&mut s.connect(), &s.reader, &whoami), 200);
+    // None of them waited for the one that is still being looked up.
+    waits.set_nonblocking(true).unwrap();
+    let error = waits.read(&mut [0; 1]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    waits.set_nonblocking(false).unwrap();
+
+    for stream in [waits, file] {
+        let refused = answer(stream);
+        let took = since.elapsed();
+        assert!(
+            took >= Duration::from_secs(4) && took < LONG / 2,
+            "{took:?}"
+        );
+        assert_eq!(refused.status, 400);
+        let why = refused.message();
+        assert!(why.contains("doesn't answer"), "{why}");
+        assert!(why.contains("nothing was done"), "{why}");
+    }
+    // That stays so when the disk is back.
+    until("their lines", || {
+        let lines = s.lines.all();
+        let of_them = lines
+            .iter()
+            .filter(|line| line.contains(" crew 1 comment 400 "));
+        of_them.count() == 121
+    });
+    ANSWERS.store(true, Ordering::SeqCst);
+    assert_eq!(answer(from_there()).status, 200);
+    let comments: i64 = common::one(&s.store, "SELECT count(*) FROM comments");
+    assert_eq!(comments, 2);
+    assert_eq!(s.kept(), (Vec::new(), 0));
 }
 
 #[test]

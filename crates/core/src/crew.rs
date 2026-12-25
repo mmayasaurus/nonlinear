@@ -54,21 +54,29 @@ struct Session {
     by_itself: bool,
 }
 
-/// Where a request comes from, as a real path, and which run it says it is.
-struct Spot<'a> {
-    /// The worktree if there is one, otherwise the folder.
-    path: String,
-    in_worktree: bool,
-    run: Option<&'a str>,
+/// Where a request comes from, as real paths, and which run it says it is.
+#[derive(Debug, Clone)]
+pub struct Spot {
+    folder: String,
+    worktree: Option<String>,
+    run: Option<String>,
 }
 
-impl Spot<'_> {
-    fn of(from: &Place) -> Result<Spot<'_>, CoreError> {
+impl Spot {
+    /// Looks up where a place really is. This waits for the disk that the folder
+    /// is on, which may never answer. So it comes before everything else, while
+    /// nobody waits for whoever does it.
+    pub fn look_up(from: &Place) -> Result<Spot, CoreError> {
         Ok(Spot {
-            path: real_path(from.worktree.as_deref().unwrap_or(&from.folder))?,
-            in_worktree: from.worktree.is_some(),
-            run: from.session.as_deref(),
+            folder: real_path(&from.folder)?,
+            worktree: from.worktree.as_deref().map(real_path).transpose()?,
+            run: from.session.clone(),
         })
+    }
+
+    /// The worktree if there is one, otherwise the folder.
+    fn path(&self) -> &Path {
+        Path::new(self.worktree.as_ref().unwrap_or(&self.folder))
     }
 }
 
@@ -78,10 +86,10 @@ impl Session {
     /// or if neither has a name: a helper that doesn't say which run it is could
     /// be anywhere below, and would let go of what this one holds.
     fn is_at(&self, spot: &Spot) -> bool {
-        let there = Path::new(&spot.path);
+        let there = spot.path();
         match &self.worktree {
             Some(mine) => Path::new(mine) == there,
-            None if spot.in_worktree || self.external_id.as_deref() != spot.run => {
+            None if spot.worktree.is_some() || self.external_id != spot.run => {
                 Path::new(&self.folder) == there
             }
             None => there.starts_with(&self.folder),
@@ -163,7 +171,7 @@ impl Store {
     /// the time this takes says nothing about any of them.
     pub fn crew_for_key(&self, key: &str) -> Result<Option<i64>, CoreError> {
         let hash = key_hash(key);
-        self.read(|conn| {
+        self.read_keys(|conn| {
             let mut statement = conn.prepare(
                 "SELECT crew.id, crew_keys.hash FROM crew_keys
                  JOIN crew ON crew.id = crew_keys.crew_id
@@ -263,15 +271,15 @@ impl Store {
     /// time. A second run is refused, in the same place too, or two of them
     /// would share their claims. Only a session that started by itself and holds
     /// no claim makes way.
-    pub fn sign_on(&self, ctx: &Ctx, on: SignOn) -> Result<String, CoreError> {
-        self.on_shift(ctx, &on, false)
+    pub fn sign_on_at(&self, ctx: &Ctx, on: &SignOn, at: &Spot) -> Result<String, CoreError> {
+        self.on_shift(ctx, on, at, false)
     }
 
     /// Starts a session for a crew member that asks for a change and hasn't
     /// signed on. It ends with its last claim, unless the agent signs on in the
     /// meantime. One that is open in this place is given back as it is, and one
     /// anywhere else is never taken over, but may make way.
-    pub fn start_session(&self, crew: i64, on: SignOn) -> Result<String, CoreError> {
+    pub fn start_session_at(&self, crew: i64, on: SignOn, at: &Spot) -> Result<String, CoreError> {
         let ctx = Ctx {
             actor: Actor::Crew(crew),
             session: None,
@@ -281,13 +289,19 @@ impl Store {
             take_over: false,
             ..on
         };
-        self.on_shift(&ctx, &on, true)
+        self.on_shift(&ctx, &on, at, true)
     }
 
-    fn on_shift(&self, ctx: &Ctx, on: &SignOn, by_itself: bool) -> Result<String, CoreError> {
+    fn on_shift(
+        &self,
+        ctx: &Ctx,
+        on: &SignOn,
+        at: &Spot,
+        by_itself: bool,
+    ) -> Result<String, CoreError> {
         let crew = crew_member(ctx)?;
-        let folder = real_path(&on.folder)?;
-        let worktree = on.worktree.as_deref().map(real_path).transpose()?;
+        let (folder, worktree) = (&at.folder, at.worktree.as_deref());
+        let run = at.run.as_deref();
         // From no session, or signing on here would be a sign of life for one
         // that is somewhere else.
         let ctx = Ctx {
@@ -306,41 +320,28 @@ impl Store {
                 .ok_or_else(|| {
                     CoreError::Forbidden("This crew member can't sign on any more.".into())
                 })?;
-            let run = on.external_id.as_deref();
-            let spot = Spot {
-                path: worktree.as_ref().unwrap_or(&folder).clone(),
-                in_worktree: worktree.is_some(),
-                run,
-            };
             let sessions = live_sessions(tx.conn, crew)?;
-            if let Some(session) =
-                belongs_to(&sessions, &spot).filter(|s| s.may_be_run(run, tx.now))
-            {
+            if let Some(session) = belongs_to(&sessions, at).filter(|s| s.may_be_run(run, tx.now)) {
                 if by_itself {
                     take_run(tx, session, run)?;
                 } else {
                     // Coming back from a folder inside makes its place no
                     // smaller, or the agent would be elsewhere once it goes up.
                     let inside =
-                        session.is_at(&spot) && session.worktree.is_none() && worktree.is_none();
-                    let folder = if inside { &session.folder } else { &folder };
-                    resume(tx, &session.id, on, folder, worktree.as_deref())?;
+                        session.is_at(at) && session.worktree.is_none() && worktree.is_none();
+                    let folder = if inside { &session.folder } else { folder };
+                    resume(tx, &session.id, on, folder, worktree)?;
                 }
                 return Ok(session.id.clone());
             }
-            for session in &sessions {
-                if session.past_limit(tx.now) {
-                    end(tx, &session.id, "session.lapse", Ending::Lapsed)?;
-                } else if !session.keeps_others_out(tx.conn)? {
-                    end(tx, &session.id, "session.end", Ending::SignedOff)?;
-                } else if on.take_over {
-                    end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
-                } else {
-                    let same_place = session.is_at(&spot);
+            for session in in_the_way(tx, &sessions)? {
+                if !on.take_over {
+                    let same_place = session.is_at(at);
                     return Err(name_in_use(tx.now, tx.limits, &name, session, same_place));
                 }
+                end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
             }
-            start(tx, crew, on, &folder, worktree.as_deref(), by_itself)
+            start(tx, crew, on, folder, worktree, by_itself)
         })
     }
 
@@ -349,10 +350,9 @@ impl Store {
     /// another run is refused, or it would count as the first one's. If the
     /// session keeps nobody out, there is just none for it. A session that
     /// doesn't know its run yet takes this one.
-    pub fn session_for(&self, crew: i64, from: &Place) -> Result<Option<String>, CoreError> {
-        let spot = Spot::of(from)?;
-        let run = spot.run;
-        let Some(session) = self.find_session(crew, &spot)? else {
+    pub fn session_for(&self, crew: i64, from: &Spot) -> Result<Option<String>, CoreError> {
+        let run = from.run.as_deref();
+        let Some(session) = self.find_session(crew, from)? else {
             return Ok(None);
         };
         if session.external_id.is_some() || run.is_none() {
@@ -368,7 +368,7 @@ impl Store {
         self.write(&ctx, "session_run", &run, |tx| {
             // Looked up again: two runs may be asking for it at once.
             let sessions = live_sessions(tx.conn, crew)?;
-            let Some(session) = belongs_to(&sessions, &spot) else {
+            let Some(session) = belongs_to(&sessions, from) else {
                 return Ok(None);
             };
             if !session.may_be_run(run, tx.now) {
@@ -385,8 +385,8 @@ impl Store {
     /// The same, for a request that only looks while nothing can be saved. It
     /// notes nothing, so it settles nothing either: the next run that asks may
     /// get the session too.
-    pub fn session_to_look(&self, crew: i64, from: &Place) -> Result<Option<String>, CoreError> {
-        let found = self.find_session(crew, &Spot::of(from)?)?;
+    pub fn session_to_look(&self, crew: i64, from: &Spot) -> Result<Option<String>, CoreError> {
+        let found = self.find_session(crew, from)?;
         Ok(found.map(|session| session.id))
     }
 
@@ -400,7 +400,7 @@ impl Store {
             };
             // Time the computer slept doesn't count, as when signing on.
             let now = awake_until(conn, self.now(), limits)?;
-            if session.may_be_run(spot.run, now) {
+            if session.may_be_run(spot.run.as_deref(), now) {
                 return Ok(Some(session.clone()));
             }
             if session.past_limit(now) || !session.keeps_others_out(conn)? {
@@ -411,13 +411,19 @@ impl Store {
     }
 
     /// Ends the session the request comes from, and its claims. Without one the
-    /// agent is off shift already, which is all that was asked for. The session
-    /// isn't part of the request, so repeating it never ends a later one.
+    /// agent is most likely off shift already, which is all that was asked for.
+    /// If it is on shift somewhere else, this is refused, or it would go and
+    /// leave what it holds behind. The session isn't part of the request, so
+    /// repeating it never ends a later one.
     pub fn sign_off(&self, ctx: &Ctx) -> Result<(), CoreError> {
         let crew = crew_member(ctx)?;
         self.write(ctx, "sign_off", &(), |tx| {
             let Some(session) = ctx.session.as_deref() else {
-                return Ok(());
+                let sessions = live_sessions(tx.conn, crew)?;
+                return match in_the_way(tx, &sessions)?.first() {
+                    Some(session) => still_on_shift(tx, crew, session),
+                    None => Ok(()),
+                };
             };
             let (holder, ended): (i64, bool) = tx
                 .conn
@@ -719,11 +725,27 @@ fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError
     Ok(sessions)
 }
 
+/// Ends those of a crew member's sessions that keep it from nothing, and gives
+/// back the others.
+fn in_the_way<'a>(tx: &Tx, sessions: &'a [Session]) -> Result<Vec<&'a Session>, CoreError> {
+    let mut left = Vec::new();
+    for session in sessions {
+        if session.past_limit(tx.now) {
+            end(tx, &session.id, "session.lapse", Ending::Lapsed)?;
+        } else if session.keeps_others_out(tx.conn)? {
+            left.push(session);
+        } else {
+            end(tx, &session.id, "session.end", Ending::SignedOff)?;
+        }
+    }
+    Ok(left)
+}
+
 /// The session that a request goes to. The same run is the same session, also
 /// when the agent has changed its folder in the middle of its work. Otherwise
 /// the place decides, and whether it may be that run is still to be seen.
 fn belongs_to<'a>(sessions: &'a [Session], spot: &Spot) -> Option<&'a Session> {
-    let same_run = |s: &&Session| spot.run.is_some() && s.external_id.as_deref() == spot.run;
+    let same_run = |s: &&Session| spot.run.is_some() && s.external_id == spot.run;
     let here = || sessions.iter().find(|s| s.is_at(spot));
     sessions.iter().find(same_run).or_else(here)
 }
@@ -854,9 +876,33 @@ fn another_run<T>(
     limits: Limits,
     session: &Session,
 ) -> Result<T, CoreError> {
-    let name: String =
-        conn.query_row("SELECT name FROM crew WHERE id = ?1", [crew], |r| r.get(0))?;
-    Err(name_in_use(now, limits, &name, session, true))
+    Err(name_in_use(
+        now,
+        limits,
+        &name_of(conn, crew)?,
+        session,
+        true,
+    ))
+}
+
+/// Refuses to sign off from where the crew member has no session, while it has
+/// this one.
+fn still_on_shift<T>(tx: &Tx, crew: i64, session: &Session) -> Result<T, CoreError> {
+    let name = name_of(tx.conn, crew)?;
+    let ago = ago(tx.now - session.last_heard, tx.limits.gap);
+    Err(in_use(
+        session,
+        &format!(
+            "\"{name}\" is still on shift in the folder below, last heard from {ago}, so nobody \
+             was signed off. Sign off there. If that can't be done any more, run `non sign-on \
+             --take-over` here first, and then sign off."
+        ),
+    ))
+}
+
+fn name_of(conn: &Connection, crew: i64) -> Result<String, CoreError> {
+    let name = conn.query_row("SELECT name FROM crew WHERE id = ?1", [crew], |r| r.get(0))?;
+    Ok(name)
 }
 
 /// `same_place` says that it is another run where this one is.
@@ -868,7 +914,6 @@ fn name_in_use(
     same_place: bool,
 ) -> CoreError {
     let ago = ago(now - session.last_heard, limits.gap);
-    let place = session.worktree.as_deref().unwrap_or(&session.folder);
     let (at, instead) = if same_place {
         (
             "in this same place, the folder below, in another run",
@@ -880,13 +925,21 @@ fn name_in_use(
             "Carry on there, or sign that session off.",
         )
     };
-    let message = format!(
-        "\"{name}\" is already working {at}, last heard from {ago}. {instead} If it has stopped \
-         for good, sign on here again and take over. Or sign on under another name."
-    );
+    in_use(
+        session,
+        &format!(
+            "\"{name}\" is already working {at}, last heard from {ago}. {instead} If it has \
+             stopped for good, sign on here again and take over. Or sign on under another name."
+        ),
+    )
+}
+
+/// A refusal because of a session, which is where the path below `message` says.
+fn in_use(session: &Session, message: &str) -> CoreError {
+    let place = session.worktree.as_deref().unwrap_or(&session.folder);
     CoreError::StandDown {
         code: StandDownCode::NameInUse,
-        message: about_path(&message, Path::new(place)),
+        message: about_path(message, Path::new(place)),
         detail: json!({
             "folder": session.folder,
             "worktree": session.worktree,

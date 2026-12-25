@@ -18,10 +18,19 @@ use nonlinear_core::CoreError;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use tokio::time::{Instant, Sleep, sleep};
+use tokio::time::{Instant, Sleep, sleep, timeout};
 
 /// A Mac lets a program have 256 files open unless told otherwise.
 const CONNECTIONS: usize = 100;
+/// How long a connection on which something happens has to show a good key before
+/// it can be told to make way for another. Of many calls that begin at once, the
+/// first ones would otherwise go while theirs are still being read.
+const YOUNG: Duration = Duration::from_secs(1);
+/// Nothing happens on one that has been silent for this long. A flood of them,
+/// or a web page, would otherwise keep every agent waiting.
+const SILENT: Duration = Duration::from_millis(100);
+/// How often whoever waits for room asks again.
+const AGAIN: Duration = Duration::from_millis(50);
 
 /// Listens on this Mac's own address, where no other computer can reach it.
 pub async fn listen(port: u16) -> Result<TcpListener, CoreError> {
@@ -81,6 +90,23 @@ impl Few {
             count: 0,
         }
     }
+
+    /// Waits for room for one more. Meanwhile whoever has said nothing with a
+    /// good key yet makes way, the longest here first. A web page can open
+    /// connections too, and would keep the agents out. If all of them are known,
+    /// it takes until one of those ends.
+    async fn room(&self) -> Option<OwnedSemaphorePermit> {
+        loop {
+            if let Ok(room) = Arc::clone(&self.room).try_acquire_owned() {
+                return Some(room);
+            }
+            let _ = self.open.all().values().any(Link::makes_way);
+            let room = Arc::clone(&self.room).acquire_owned();
+            if let Ok(room) = timeout(AGAIN, room).await {
+                return room.ok();
+            }
+        }
+    }
 }
 
 impl Listener for Few {
@@ -89,14 +115,7 @@ impl Listener for Few {
 
     async fn accept(&mut self) -> (Watched, SocketAddr) {
         let (stream, address) = Listener::accept(&mut self.listener).await;
-        let mut room = Arc::clone(&self.room).try_acquire_owned().ok();
-        if room.is_none() {
-            // Whoever has said nothing with a good key yet makes way, the longest
-            // here first. A web page can open connections too, and would keep the
-            // agents out. If all of them are known, this one waits.
-            let _ = self.open.all().values().any(Link::makes_way);
-            room = Arc::clone(&self.room).acquire_owned().await.ok();
-        }
+        let room = self.room().await;
         self.count += 1;
         let link = Link::default();
         self.open.all().insert(self.count, link.clone());
@@ -104,7 +123,6 @@ impl Listener for Few {
             stream,
             link,
             patience: self.patience,
-            moved: Instant::now(),
             writing: false,
             ending: false,
             over: Box::pin(sleep(self.patience.silence)),
@@ -147,14 +165,38 @@ struct Shared {
     driver: AtomicWaker,
 }
 
-#[derive(Default)]
 struct Facts {
+    came: Instant,
+    /// When something was last read or written.
+    moved: Instant,
     /// It has brought a request with a good key.
     known: bool,
-    /// It has to end, to make room for another one.
-    over: bool,
-    /// Since when a request is being answered.
+    /// It was told to make way for another one.
+    told: bool,
+    /// Since when a request is being read or answered.
     answering: Option<Instant>,
+}
+
+impl Default for Facts {
+    fn default() -> Self {
+        let now = Instant::now();
+        Facts {
+            came: now,
+            moved: now,
+            known: false,
+            told: false,
+            answering: None,
+        }
+    }
+}
+
+impl Facts {
+    /// Whether it can go when there is no room for another one.
+    fn can_go(&self) -> bool {
+        let busy = self.answering.is_some() || self.moved.elapsed() < SILENT;
+        let spared = busy && self.came.elapsed() < YOUNG;
+        !self.known && !spared
+    }
 }
 
 impl Link {
@@ -174,13 +216,13 @@ impl Link {
         Answering(self.clone())
     }
 
-    /// Ends the connection if it isn't known, and says whether it does.
+    /// Tells the connection to go if it can, and says whether it was told.
     fn makes_way(&self) -> bool {
         let mut facts = self.facts();
-        if facts.known {
+        if !facts.can_go() {
             return false;
         }
-        facts.over = true;
+        facts.told = true;
         drop(facts);
         self.0.driver.wake();
         true
@@ -208,9 +250,7 @@ pub(crate) struct Watched {
     stream: TcpStream,
     link: Link,
     patience: Patience,
-    /// When something was last read or written.
-    moved: Instant,
-    /// Since then, something waits to be written that nobody takes.
+    /// Since something last moved, something waits to be written that nobody takes.
     writing: bool,
     /// The other end has gone, or stopped sending.
     ending: bool,
@@ -228,7 +268,7 @@ impl Watched {
         writing: bool,
     ) -> Poll<io::Result<T>> {
         if tried.is_ready() {
-            self.moved = Instant::now();
+            self.link.facts().moved = Instant::now();
         }
         self.writing = tried.is_pending() && (writing || self.writing);
         self.goes_on(context)?;
@@ -242,11 +282,13 @@ impl Watched {
     fn goes_on(&mut self, context: &mut Context) -> io::Result<()> {
         self.link.0.driver.register(context.waker());
         let until = {
-            let facts = self.link.facts();
-            if facts.over {
+            let mut facts = self.link.facts();
+            // Not if something has just come in after all.
+            if facts.told && facts.can_go() {
                 return Err(ErrorKind::ConnectionAborted.into());
             }
-            let silent = self.moved + self.patience.silence;
+            facts.told = false;
+            let silent = facts.moved + self.patience.silence;
             match facts.answering {
                 None => silent,
                 Some(since) => {

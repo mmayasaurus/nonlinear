@@ -1,6 +1,8 @@
 //! Search, the shared brain, `next` and briefs: finding what there is to know.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::time::{Duration, Instant};
+
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, CoreError, Ctx, Hit, IssueView, NewAsk, NewHandoff, NewIssue, NextItem, NextKind,
@@ -381,6 +383,134 @@ fn a_long_fact_is_cut_for_its_title_and_a_snippet_is_one_line() {
         "{}",
         hit.snippet
     );
+}
+
+/// What SQLite itself makes of a hit in a comment.
+fn as_sqlite_does(b: &Bench, word: &str) -> String {
+    let sql = format!(
+        "SELECT snippet(search, -1, '', '', '…', 24) FROM search
+         WHERE search MATCH '{word}' AND kind = 'comment'"
+    );
+    let snippet: String = one(b, &sql);
+    snippet.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_snippet_of_a_long_text_is_like_any_other() {
+    let b = Bench::new();
+    let id = b.issue("A walrus");
+    let say = |text: &str| b.store.comment(&owner_ctx(), &id, text).unwrap();
+    let hit = |word: &str| {
+        let hits = search(&b, word);
+        let hits = hits.into_iter().find(|hit| hit.kind == "comment");
+        hits.unwrap().snippet
+    };
+    // The same words around the same place, wherever it is in the text.
+    let filler = |from: usize, words: usize| -> String {
+        let words = (from..from + words).map(|n| {
+            if n % 9 == 8 {
+                format!("w{n}\n")
+            } else {
+                format!("w{n} ")
+            }
+        });
+        words.collect()
+    };
+    for (before, name, after) in [
+        (20, "otter", 5),
+        (20, "heron", 9_000),
+        (3_000, "badger", 9_000),
+        (3_000, "beaver", 20),
+        // Behind the first 100,000 characters.
+        (40_000, "newt", 3_000),
+    ] {
+        say(&format!(
+            "{}{name} {}",
+            filler(0, before),
+            filler(before, after)
+        ));
+        // Several of them are the same word, as when searching.
+        let several = format!("{name}s");
+        let snippet = hit(&several);
+        assert_eq!(snippet, as_sqlite_does(&b, &several), "{name}");
+        assert_eq!(snippet.split(' ').count(), 24, "{name}");
+        assert!(snippet.contains(name), "{name}");
+    }
+    // It begins or ends with the text itself only where that does.
+    let whole = format!("crane {}", filler(0, 5_000));
+    say(&whole);
+    let start = hit("crane");
+    assert!(start.starts_with("crane w0 w1 "), "{start}");
+    assert!(start.ends_with('…'), "{start}");
+    say(&format!("{}stork", filler(0, 5_000)));
+    let end = hit("stork");
+    assert!(end.starts_with('…') && end.ends_with(" stork"), "{end}");
+    // Without a line break or a space it is cut in the middle.
+    say(&format!("{} moth {}", "x".repeat(9_000), "y".repeat(9_000)));
+    assert!(hit("moth").contains(" moth "));
+    // Otherwise never in a word, whichever character the pieces end at.
+    for (at, end) in [(1_997, '\n'), (3_998, ' ')] {
+        let word = format!("gecko{at}");
+        let before = "z ".repeat(at / 2) + if at % 2 == 1 { "z" } else { "" };
+        let before = format!("{}{end}", before.trim_end());
+        say(&format!("{before}{word} {}", "z ".repeat(5_000)));
+        // The next piece begins with it, and the text doesn't.
+        assert!(hit(&word).starts_with(&format!("…{word} z")), "{at}");
+    }
+    // Two words that have to follow each other, on either side of such an end.
+    let before = format!("lark {}", "z ".repeat(993));
+    say(&format!("{before}plover quail {}", "z ".repeat(5_000)));
+    assert!(hit("plover quail").contains("plover"));
+    assert!(hit("plover-quail").starts_with("lark z z "));
+
+    // Where most of the words are together, and the first such place.
+    let place = |n: usize| format!("{} pelican swims to otter {n} ", filler(n, 900));
+    say(&format!(
+        "pelican {}otter {}{}",
+        filler(0, 900),
+        place(1_000),
+        place(2_000)
+    ));
+    let together = hit("otter pelican");
+    assert!(
+        together.contains("pelican swims to otter 1000"),
+        "{together}"
+    );
+
+    // The title only if it has more of them.
+    let issue = |title: &str| {
+        let new = NewIssue {
+            description: format!("{}raven {}", filler(0, 900), filler(900, 900)),
+            ..new_issue(title)
+        };
+        let id = file(&b, new);
+        move |hits: Vec<Hit>| hits.into_iter().find(|hit| hit.id == id).unwrap().snippet
+    };
+    let one = issue("A raven and a quail");
+    assert_eq!(one(search(&b, "raven quail")), "A raven and a quail");
+    let both = one(search(&b, "raven"));
+    assert!(both.contains("w899 raven w900"), "{both}");
+}
+
+#[test]
+fn a_word_on_every_line_of_long_logs_is_found_at_once() {
+    let b = Bench::new();
+    let id = b.issue("A build that fails");
+    let log = "12:00:01 error 17 retry\n".repeat(83_000);
+    for _ in 0..10 {
+        b.store.comment(&owner_ctx(), &id, &log).unwrap();
+    }
+    for limit in [1, 0] {
+        let since = Instant::now();
+        let hits = b.store.search("error", limit).unwrap();
+        let took = since.elapsed();
+        assert_eq!(hits.len(), if limit == 0 { 10 } else { limit });
+        for hit in hits {
+            assert!(hit.snippet.starts_with("12:00:01 error 17"), "{hit:?}");
+            assert!(hit.snippet.ends_with('…'), "{hit:?}");
+        }
+        assert!(took < Duration::from_secs(2), "limit {limit}: {took:?}");
+    }
 }
 
 // ---- Duplicates ----

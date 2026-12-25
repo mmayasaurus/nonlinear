@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
     Actor, CoreError, Ctx, IssueView, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice,
-    NoticeAsk,
+    NoticeAsk, Spot,
 };
+use nonlinear_wire::Place;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::Value;
 
@@ -774,4 +775,65 @@ fn the_path_of_a_folder_holds_this_much_and_no_more() {
     let since = Instant::now();
     refused(&b, "1,024 characters", || choose("/a".repeat(2_500_000)));
     assert!(since.elapsed() < Duration::from_secs(10));
+}
+
+/// What fits but is wrong is shown, so that whoever sent it knows it again.
+#[test]
+fn a_refusal_gives_back_no_more_than_300_characters() {
+    let b = Bench::new();
+    let (id, a) = (b.issue("one"), b.agent("agent-a", "one"));
+    let folder = |path: &str| {
+        let folder = PathBuf::from(path);
+        let (program, worktree, session) = ("test".into(), None, None);
+        let place = Place {
+            program,
+            folder,
+            worktree,
+            session,
+        };
+        Spot::look_up(&place).map(drop)
+    };
+    let second = |path: &str| {
+        let folder = PathBuf::from(format!("/{path}"));
+        b.store
+            .set_second_backup_folder(&owner_ctx(), Some(&folder))
+            .map(drop)
+    };
+    let asks = |choices: Vec<String>, pick: &str| {
+        let mut new = new_ask("Which?");
+        (new.issue, new.choices, new.pick) = (id.clone(), choices, Some(pick.into()));
+        b.store.ask(&a.ctx(), new).map(drop)
+    };
+    let twice = |choice: &str| asks(vec![choice.into(); 2], choice);
+    let pick = |choice: &str| asks(vec![choice.into()], "none of them");
+    let many = |choice: &str| {
+        let others = (0..20).map(|n| format!("{n}{choice}"));
+        asks(others.collect(), "none of them")
+    };
+    type Look<'a> = &'a dyn Fn(&str) -> Result<(), CoreError>;
+    let looks: [(Look, usize); 5] = [
+        (&folder, 1000),
+        (&second, 1000),
+        (&twice, 1000),
+        (&pick, 1000),
+        (&many, 900),
+    ];
+    for (n, (look, most)) in looks.into_iter().enumerate() {
+        let shown = |characters: usize| {
+            let given = "ø".repeat(characters);
+            let e = look(&given).unwrap_err().to_string();
+            assert!(!e.contains("at most"), "{n}: {e}");
+            e.matches('ø').count()
+        };
+        // Not all of what is given back has to be the text.
+        assert!((250..300).contains(&shown(most)), "{n}: {}", shown(most));
+        if n < 4 {
+            assert_eq!(shown(250), 250, "{n}");
+        }
+    }
+    let shown = |characters| {
+        let e = twice(&"ø".repeat(characters)).unwrap_err().to_string();
+        (e.matches('ø').count(), e.contains('…'))
+    };
+    assert_eq!([shown(300), shown(301)], [(300, false), (299, true)]);
 }

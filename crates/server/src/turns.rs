@@ -5,24 +5,26 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use tokio::sync::{Mutex as Queue, OwnedMutexGuard};
+
 /// A turn for each crew member. Only numbers of crew members whose key was good
 /// get here, so there are never more of them than there is crew.
 #[derive(Default)]
-pub(crate) struct Turns(Mutex<BTreeMap<i64, Arc<Mutex<()>>>>);
+pub(crate) struct Turns(Mutex<BTreeMap<i64, Arc<Queue<()>>>>);
+
+/// It is this crew member's turn for as long as this is there. A crash gives it
+/// back too, and leaves nothing half done.
+pub(crate) type Turn = OwnedMutexGuard<()>;
 
 impl Turns {
-    /// Does something once nothing else goes on in this crew member's turn.
-    ///
-    /// Whoever waits here holds nothing that the one before it could need: the
-    /// store's writer and the files with keys are only taken in here.
-    pub(crate) fn wait_for<T>(&self, crew: i64, work: impl FnOnce() -> T) -> T {
-        // A crash leaves nothing half done in either of them.
+    /// Waits until nothing else goes on in this crew member's turn. Whoever asked
+    /// first is first, and nobody keeps a thread while waiting.
+    pub(crate) async fn wait_for(&self, crew: i64) -> Turn {
         let turn = {
             let mut turns = self.0.lock().unwrap_or_else(PoisonError::into_inner);
             Arc::clone(turns.entry(crew).or_default())
         };
-        let _mine = turn.lock().unwrap_or_else(PoisonError::into_inner);
-        work()
+        turn.lock_owned().await
     }
 }
 

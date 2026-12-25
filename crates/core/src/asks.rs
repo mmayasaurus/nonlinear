@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::{Value, json};
 
 use crate::brain;
+use crate::error::given_back;
 use crate::issues::{Found, find_issue, issue_name, optional, quoted, touch};
 use crate::notices::open_again;
 use crate::sizes::{ATTACH, CHOICES, LINE, LONG, NAME, SHORTER, at_most, at_most_if_any};
@@ -396,7 +397,8 @@ fn clean_choices(given: &[String]) -> Result<Vec<&str>, CoreError> {
             .ok_or_else(|| CoreError::Invalid("A choice can't be empty.".into()))?;
         if !seen.insert(choice) {
             return Err(CoreError::Invalid(format!(
-                "The choice \"{choice}\" is there twice."
+                "The choice \"{}\" is there twice.",
+                given_back(choice)
             )));
         }
         if choices.len() == CHOICES {
@@ -422,7 +424,7 @@ fn clean_pick<'a>(pick: Option<&'a str>, choices: &[&str]) -> Result<Option<&'a 
     if !choices.contains(&pick) {
         return Err(CoreError::Invalid(format!(
             "The pick has to be one of the choices: \"{}\".",
-            choices.join("\", \"")
+            given_back(&choices.join("\", \""))
         )));
     }
     Ok(Some(pick))

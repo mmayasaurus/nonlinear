@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use rusqlite::config::DbConfig;
@@ -22,6 +22,9 @@ use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms, claims, files};
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 
+/// How many can look at the same time.
+const LOOKS: usize = 4;
+
 /// The upgrades, in order. The database's version is how many it has had.
 const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
 
@@ -33,9 +36,11 @@ pub(crate) const SYSTEM: Ctx = Ctx {
 };
 
 pub struct Store {
-    // Closed in this order: the reader, the writer, then the folder's lock.
-    /// Opened read-only, so looking can't change anything.
-    reader: Mutex<Connection>,
+    // Closed in this order: the readers, the writer, then the folder's lock.
+    readers: Readers,
+    /// For checking keys, which comes before every request. So no look keeps
+    /// others from getting in.
+    key_reader: Mutex<Connection>,
     writer: Mutex<Connection>,
     /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
@@ -98,14 +103,16 @@ impl Store {
             let allowed = Arc::clone(&may_commit);
             // Returning true turns the commit into a rollback.
             writer.commit_hook(Some(move || !allowed.load(Ordering::SeqCst)))?;
-            let reader = open_reader(&home)?;
-            Ok((writer, reader))
+            let readers = Readers::open(&home)?;
+            let key_reader = open_reader(&home)?;
+            Ok((writer, readers, key_reader))
         };
-        let (writer, reader) =
+        let (writer, readers, key_reader) =
             files::opened_after_clearing(&home.dir, open).map_err(|e| name_folder(e, &home.dir))?;
         home.database_is_open()?;
         Ok(Store {
-            reader: Mutex::new(reader),
+            readers,
+            key_reader: Mutex::new(key_reader),
             writer: Mutex::new(writer),
             may_commit,
             running: Running::default(),
@@ -170,30 +177,40 @@ impl Store {
     }
 
     /// For looking only: changes go through `write`. Everything `f` asks sees
-    /// the data as it was at one moment.
+    /// the data as it was at one moment, whatever is saved meanwhile. A few can
+    /// look at the same time, so nothing may count on being the only one.
     ///
-    /// Don't call `read` or `write` from inside `f`: a second `read` would wait
-    /// for itself for ever. Inside a change, look through `tx.conn`.
+    /// Don't call `read` or `write` from inside `f`: with enough others doing the
+    /// same, a second `read` would wait for itself for ever. Inside a change,
+    /// look through `tx.conn`.
     pub fn read<T>(
         &self,
         f: impl FnOnce(&Connection) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let run = || {
-            let mut reader = lock(&self.reader);
-            // Never committed: dropping it just lets go of that moment.
-            let moment = reader.transaction_with_behavior(TransactionBehavior::Deferred)?;
-            f(&moment)
-        };
-        run().map_err(|e| while_reading(e, &self.home.dir))
+        self.readers
+            .with(|reader| at_one_moment(reader, f))
+            .map_err(|e| while_reading(e, &self.home.dir))
     }
 
-    /// The connection `read` uses, for tests that watch what it is asked.
+    /// The same for checking a key. Never for anything that may take long.
+    pub(crate) fn read_keys<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        at_one_moment(&mut lock(&self.key_reader), f).map_err(|e| while_reading(e, &self.home.dir))
+    }
+
+    /// The connection that the next `read` uses, for tests that watch what it is
+    /// asked. Nobody else can `read` meanwhile.
     #[cfg(feature = "testing")]
     pub fn with_reader<T>(
         &self,
         f: impl FnOnce(&mut Connection) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        f(&mut lock(&self.reader)).map_err(|e| while_reading(e, &self.home.dir))
+        let next = self.readers.take();
+        let _others: Vec<Taken> = (1..LOOKS).map(|_| self.readers.take()).collect();
+        let result = f(&mut lock(next.connection()));
+        result.map_err(|e| while_reading(e, &self.home.dir))
     }
 
     /// The connection `write` uses, for tests that need to meddle with it. What
@@ -301,6 +318,73 @@ impl Store {
             }
         }
     }
+}
+
+/// The connections that look, all of them opened read-only, so looking can't
+/// change anything. Each one is lent to one look at a time.
+struct Readers {
+    all: Vec<Mutex<Connection>>,
+    /// The numbers of those that nobody has, the one that is lent next at the end.
+    free: Mutex<Vec<usize>>,
+    one_is_free: Condvar,
+}
+
+impl Readers {
+    fn open(home: &Home) -> Result<Readers, CoreError> {
+        let open = || open_reader(home).map(Mutex::new);
+        let all: Vec<_> = (0..LOOKS).map(|_| open()).collect::<Result<_, _>>()?;
+        Ok(Readers {
+            free: Mutex::new((0..all.len()).collect()),
+            all,
+            one_is_free: Condvar::new(),
+        })
+    }
+
+    /// Waits for the first one that is free, if none is.
+    fn take(&self) -> Taken<'_> {
+        let mut free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            if let Some(number) = free.pop() {
+                return Taken { of: self, number };
+            }
+            let woken = self.one_is_free.wait(free);
+            free = woken.unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut Connection) -> T) -> T {
+        let taken = self.take();
+        f(&mut lock(taken.connection()))
+    }
+}
+
+/// One that is lent, given back when this goes, also after a crash.
+struct Taken<'a> {
+    of: &'a Readers,
+    number: usize,
+}
+
+impl Taken<'_> {
+    fn connection(&self) -> &Mutex<Connection> {
+        &self.of.all[self.number]
+    }
+}
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        let mut free = self.of.free.lock().unwrap_or_else(PoisonError::into_inner);
+        free.push(self.number);
+        self.of.one_is_free.notify_one();
+    }
+}
+
+fn at_one_moment<T>(
+    reader: &mut Connection,
+    f: impl FnOnce(&Connection) -> Result<T, CoreError>,
+) -> Result<T, CoreError> {
+    // Never committed: dropping it just lets go of that moment.
+    let moment = reader.transaction_with_behavior(TransactionBehavior::Deferred)?;
+    f(&moment)
 }
 
 fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
@@ -440,7 +524,8 @@ fn write_safely(conn: &Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "fullfsync", true)
 }
 
-/// A second connection for `read`. Opened after the upgrade and the switch to WAL.
+/// Another connection, which can only look. Opened after the upgrade and the
+/// switch to WAL.
 fn open_reader(home: &Home) -> Result<Connection, CoreError> {
     let conn = Connection::open_with_flags(
         home.database()?,

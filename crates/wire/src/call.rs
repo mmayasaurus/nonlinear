@@ -68,7 +68,8 @@ pub enum Op {
         #[serde(default)]
         take_over: bool,
     },
-    /// Also fine for an agent that is off shift already.
+    /// Also fine for an agent that is off shift already. Refused for one that is
+    /// still on shift somewhere else.
     SignOff,
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {

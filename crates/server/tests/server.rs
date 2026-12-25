@@ -14,7 +14,7 @@ use axum::body::Body;
 use axum::http::Method;
 use common::{Agent, Answer, PORT, Server, request};
 use nonlinear_core::testing::{TestClock, owner_ctx};
-use nonlinear_core::{Clock, Home, Ms, Store, restore_into};
+use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
 use nonlinear_server::{Jobs, listen};
 use nonlinear_wire::{
     ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, Op, OwnerOp, Sign, name_key,
@@ -1674,6 +1674,56 @@ async fn signing_off_is_fine_however_often() {
 }
 
 #[tokio::test]
+async fn signing_off_from_elsewhere_is_no_yes_while_the_agent_is_on_shift() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await.run("run-1");
+    let nameless = Agent {
+        run: None,
+        ..a.clone()
+    };
+    let elsewhere = s.folder("elsewhere");
+    let live = "SELECT count(*) FROM claims WHERE ended_at IS NULL";
+    let request = Uuid::new_v4();
+    // Whether it signed on, or only holds something.
+    for signs_on in [true, false] {
+        if signs_on {
+            s.call(&a, json!({ "sign_on": {} })).await.ok();
+        }
+        s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+        for from in [
+            nameless.at(&elsewhere),
+            a.run("run-2").at(&elsewhere),
+            nameless.at(&a.folder.join("inside")),
+            a.run("run-2"),
+        ] {
+            // The same request each time: one that was refused isn't answered.
+            let answer = s.repeat(&from, request, json!("sign_off")).await;
+            assert_eq!(answer.stand_down(), Some("name_in_use"));
+            let why = answer.refused(409);
+            assert!(why.contains(a.folder.to_str().unwrap()), "{why}");
+            assert_eq!((s.sessions(), s.one::<i64>(live)), (1, 1));
+        }
+        // The same run is the same session from anywhere.
+        s.call(&a.at(&elsewhere), json!("sign_off")).await.ok();
+        assert_eq!((s.sessions(), s.one::<i64>(live)), (0, 0));
+    }
+    // One that only said something is ended, and then it is a yes for good.
+    for from in [nameless.at(&elsewhere), a.run("run-2")] {
+        let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+        s.call(&a, comment).await.ok();
+        assert_eq!(s.sessions(), 1);
+        let request = Uuid::new_v4();
+        let first = s.repeat(&from, request, json!("sign_off")).await.ok();
+        assert_eq!(s.sessions(), 0);
+        s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+        let again = s.repeat(&from, request, json!("sign_off")).await.ok();
+        assert_eq!((again, s.sessions()), (first, 1));
+        s.call(&a, json!("sign_off")).await.ok();
+    }
+}
+
+#[tokio::test]
 async fn a_repeated_call_gets_its_first_answer_whoever_is_on_shift_by_then() {
     let s = Server::new();
     let id = s.issue("one").await;
@@ -1690,6 +1740,26 @@ async fn a_repeated_call_gets_its_first_answer_whoever_is_on_shift_by_then() {
     // A new one is still refused.
     let answer = s.call(&first, comment).await;
     assert_eq!(answer.stand_down(), Some("name_in_use"));
+}
+
+#[tokio::test]
+async fn only_signing_on_again_needs_a_folder_that_can_be_looked_at() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let above = s.folder("above");
+    let a = s.agent("agent-a").await.at(&above.join("inside"));
+    let (one, two) = (Uuid::new_v4(), Uuid::new_v4());
+    let sign_on = json!({ "sign_on": {} });
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    s.repeat(&a, one, sign_on.clone()).await.ok();
+    let number = s.repeat(&a, two, comment.clone()).await.ok();
+    fs::set_permissions(&above, Permissions::from_mode(0o000)).unwrap();
+    let on = s.repeat(&a, one, sign_on).await;
+    let said = s.repeat(&a, two, comment).await;
+    fs::set_permissions(&above, Permissions::from_mode(0o700)).unwrap();
+    let why = on.refused(400);
+    assert!(why.contains("can't look at the folder"), "{why}");
+    assert_eq!(said.ok(), number);
 }
 
 #[tokio::test]
@@ -2143,6 +2213,71 @@ async fn a_change_waits_until_its_run_can_be_noted() {
 }
 
 #[tokio::test]
+async fn a_call_that_cannot_be_read_is_not_given_back() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let whole = |op: Value| json!({ "request_id": Uuid::new_v4(), "place": a.place(), "op": op });
+    for long in ["ø".repeat(300), "ø".repeat(100_000)] {
+        let mut odd = whole(json!("whoami"));
+        odd[&long] = json!(1);
+        for call in [
+            whole(json!(long)),
+            whole(json!({ &long: {} })),
+            whole(json!({ "heard": { "sign": long } })),
+            whole(json!({ "view": { "id": "TST-1", &long: 1 } })),
+            odd,
+        ] {
+            let answer = s.post(&a.key, serde_json::to_vec(&call).unwrap()).await;
+            let why = answer.body["detail"]["why"].as_str().unwrap().to_owned();
+            assert_eq!(why.chars().count(), 300, "{why}");
+            // It begins with what is wrong, and says that it goes on.
+            assert!(why.starts_with("unknown ") && why.ends_with('…'), "{why}");
+            assert!(!answer.refused(400).contains('ø'));
+        }
+    }
+    let half = &serde_json::to_vec(&whole(json!("whoami"))).unwrap()[..20];
+    let why = s.post(&a.key, half.to_vec()).await.body["detail"]["why"].clone();
+    assert!(why.as_str().unwrap().ends_with("column 20"), "{why}");
+}
+
+/// However long the path of the data folder is.
+#[tokio::test]
+async fn a_data_folder_with_a_long_name_stays_out_of_the_log() {
+    let top = TempDir::new().unwrap();
+    let top = top.path().canonicalize().unwrap();
+    for length in [298, 299, 300, 301, 400] {
+        let missing = length - top.to_str().unwrap().len();
+        // One name can have 255 characters at most.
+        let above = top.join("q".repeat(missing / 2 - 1));
+        fs::create_dir_all(&above).unwrap();
+        let last = "q".repeat(length - above.to_str().unwrap().len() - 1);
+        let mut named = tempfile::Builder::new();
+        let named = named.prefix(&last).rand_bytes(0).tempdir_in(&above);
+        let clock = Arc::new(TestClock::new());
+        let s = Server::on(named.unwrap(), clock.clone(), clock, |_| ());
+        assert_eq!(s.store.dir().to_str().unwrap().len(), length);
+        let owner = s.owner().at(Path::new("/"));
+        let new = json!({ "create": { "issue": { "title": "one" } } });
+        let id = s.call(&owner, new).await.ok();
+        s.store
+            .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
+            .unwrap();
+        let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+        let why = s.call(&owner, comment).await.refused(500);
+        assert!(why.contains("qqq"), "{why}");
+        let line = s.lines.last();
+        assert!(line.contains("(the data folder)"), "{length}: {line}");
+        assert!(!line.contains("qq"), "{length}: {line}");
+        // The same where something in it is named.
+        let file = s.store.dir().join("nonlinear.db");
+        let named = format!("Look at it.\n> {}", given_back(file.to_str().unwrap()));
+        let named = without_path(&named, s.store.dir(), "(here)");
+        assert!(named.starts_with("Look at it.\n> (here)"), "{named}");
+        assert!(!named.contains("qq"), "{length}: {named}");
+    }
+}
+
+#[tokio::test]
 async fn trouble_with_the_disk_is_written_down_without_the_folder() {
     let s = Server::new();
     let id = s.issue("one").await;
@@ -2158,4 +2293,39 @@ async fn trouble_with_the_disk_is_written_down_without_the_folder() {
     assert!(line.contains("can't write to the folder"), "{line}");
     assert!(line.contains("(the data folder)"), "{line}");
     assert!(!line.contains(folder), "{line}");
+}
+
+#[tokio::test]
+async fn a_data_folder_with_a_line_break_in_its_name_stays_out_of_the_log() {
+    for odd in [
+        "two\nparts",
+        "two\rparts",
+        "two\r\nparts",
+        "two\u{85}parts",
+        "two\u{2028}parts",
+    ] {
+        let dir = tempfile::Builder::new().prefix(odd).tempdir().unwrap();
+        let clock = Arc::new(TestClock::new());
+        let s = Server::on(dir, clock.clone(), clock, |_| ());
+        // Nobody works in there, and yet every message about the disk names it.
+        let owner = s.owner().at(Path::new("/"));
+        let new = json!({ "create": { "issue": { "title": "one" } } });
+        let id = s.call(&owner, new).await.ok();
+        s.store
+            .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
+            .unwrap();
+        let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+        s.call(&owner, comment).await.refused(500);
+        let line = s.lines.last();
+        assert!(line.contains(" owner comment 500 "), "{line:?}");
+        assert!(line.contains("(the data folder)"), "{line:?}");
+        for left in ["two", "parts", "\n", "\r", "\u{85}", "\u{2028}"] {
+            assert!(!line.contains(left), "{left:?} in {line:?}");
+        }
+        // SQLite names its file as it is.
+        let file = s.store.dir().join("nonlinear.db");
+        let said = format!("unable to open database file: {}", file.display());
+        let said = without_path(&said, s.store.dir(), "(here)");
+        assert_eq!(said, "unable to open database file: (here)/nonlinear.db");
+    }
 }

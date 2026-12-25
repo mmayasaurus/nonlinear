@@ -15,10 +15,10 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use futures_util::FutureExt;
 use http_body_util::{BodyExt, LengthLimitError, Limited};
-use nonlinear_core::{CoreError, Store, random_bytes};
+use nonlinear_core::{CoreError, Spot, Store, random_bytes, without_path};
 use nonlinear_wire::{
-    CHALLENGE_HEADER, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Notice, Reply, ServerFile,
-    hex,
+    CHALLENGE_HEADER, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Notice, Place, Reply,
+    ServerFile, hex,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -38,6 +38,10 @@ use crate::{blobs, call};
 /// How many files may be on their way in at once. Each one keeps a thread busy,
 /// and calls need threads too.
 const FILES_AT_ONCE: usize = 16;
+
+/// How many calls are worked on at once. A connection that ends makes room for
+/// the next one, but what it asked for is still done.
+const CALLS_AT_ONCE: usize = 100;
 
 /// What the log calls a health check.
 const HEALTH: &str = "health";
@@ -62,6 +66,8 @@ pub struct Settings {
     pub grace: Duration,
     /// How often there is a round of the regular jobs.
     pub every: Duration,
+    /// Looks up where a request comes from.
+    pub look_up: fn(&Place) -> Result<Spot, CoreError>,
 }
 
 impl Default for Settings {
@@ -75,6 +81,7 @@ impl Default for Settings {
             longest: Duration::from_secs(10 * 60),
             grace: Duration::from_secs(5),
             every: Duration::from_secs(30),
+            look_up: Spot::look_up,
         }
     }
 }
@@ -86,6 +93,8 @@ pub struct App {
     pub(crate) settings: Settings,
     pub(crate) files: Semaphore,
     pub(crate) turns: Turns,
+    /// A place for each call that is worked on.
+    pub(crate) at_once: Arc<Semaphore>,
     /// Held to read by every request that is being answered, so that stopping can
     /// wait for the last one.
     pub(crate) at_work: Arc<RwLock<()>>,
@@ -127,6 +136,7 @@ impl App {
             settings,
             files: Semaphore::new(FILES_AT_ONCE),
             turns: Turns::default(),
+            at_once: Arc::new(Semaphore::new(CALLS_AT_ONCE)),
             at_work: Arc::default(),
             moved: Arc::default(),
             here,
@@ -183,9 +193,7 @@ impl App {
             let call = blocking(move || Arrived::read(&bytes)).await?;
             // Before anything can go wrong with it.
             seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
-            let (app, call) = (Arc::clone(self), call?);
-            let answer = blocking(move || call::answer(&app, caller, call)).await?;
-            return answer.map(Good::Answer);
+            return call::answer(self, caller, call?).await.map(Good::Answer);
         }
         if path == "/v1/blobs" {
             only_by(request, &Method::PUT)?;
@@ -262,7 +270,7 @@ impl App {
 
 /// Text without the path of the data folder, for the log.
 pub(crate) fn without_folder(store: &Store, message: &str) -> String {
-    message.replace(&*store.dir().to_string_lossy(), "(the data folder)")
+    without_path(message, store.dir(), "(the data folder)")
 }
 
 /// Answers one request in a task of its own, which the connection only waits for.
