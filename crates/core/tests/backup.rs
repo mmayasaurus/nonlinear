@@ -187,7 +187,8 @@ fn stored(top: &Path, sha: &str) -> PathBuf {
 /// Something to put in a file whose turn to be read again comes this many hours
 /// from now. `other` makes it another one.
 fn due_in(b: &Bench, hours: i64, other: &str) -> String {
-    let turn = u8::try_from((b.clock.now() / HOUR + hours) % 256).unwrap();
+    let then = b.clock.now() + hours * HOUR;
+    let turn = u8::try_from((then / HOUR - then / DAY) % 256).unwrap();
     (0..)
         .map(|n| format!("{other} {n}"))
         .find(|content| Sha256::digest(content)[0] == turn)
@@ -848,6 +849,9 @@ fn a_file_that_went_bad_among_the_backups_is_mended_in_both_folders() {
 #[test]
 fn each_hour_some_of_the_kept_files_are_read_again() {
     let b = quick();
+    // Past midnight, because the last hour of a day and the first of the next one
+    // have the same turn.
+    b.clock.advance(2 * HOUR);
     let id = b.issue("one");
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
@@ -879,10 +883,11 @@ fn each_hour_some_of_the_kept_files_are_read_again() {
     assert_eq!(open_notices(&b, NOT_COPIED), []);
 }
 
-/// 256 hours later it is the same file's turn.
+/// Each day has 23 turns, so the same one comes again after 11 days and 3 hours.
 #[test]
-fn a_kept_file_is_read_again_every_256_hours() {
+fn a_kept_file_is_read_again_when_its_turn_comes_back() {
     let b = quick();
+    b.clock.advance(2 * HOUR);
     let id = b.issue("one");
     let content = due_in(&b, 1, "right");
     let sha = attach(&b, &id, "a.txt", &content);
@@ -890,7 +895,7 @@ fn a_kept_file_is_read_again_every_256_hours() {
     b.store.back_up().unwrap();
     let kept = stored(&backups(&b), &sha);
     spoil(&kept);
-    b.clock.advance(255 * HOUR);
+    b.clock.advance(11 * DAY + 2 * HOUR);
     b.store.back_up().unwrap();
     assert_ne!(fs::read_to_string(&kept).unwrap(), content);
     b.clock.advance(HOUR);
@@ -903,6 +908,7 @@ fn a_kept_file_is_read_again_every_256_hours() {
 fn a_file_that_is_bad_everywhere_is_told_until_it_is_whole_again() {
     for with_second in [false, true] {
         let b = quick();
+        b.clock.advance(2 * HOUR);
         let id = b.issue("one");
         let chosen = TempDir::new().unwrap();
         let mut tops = vec![b.dir.path().to_owned(), backups(&b)];
@@ -1075,9 +1081,10 @@ fn a_file_that_is_gone_for_good_is_told_once() {
     assert_eq!(open[0].1, lacking(&["a.txt (TST-1)", "b.txt (TST-1)"]));
 }
 
-/// What can't be looked at isn't known to be whole again.
+/// The first copy reads every file that was missing, so it knows when the owner
+/// has done what the notice asks for.
 #[test]
-fn files_missing_from_the_second_copy_stay_told_while_its_disk_is_out() {
+fn while_the_second_disk_is_out_the_first_copy_alone_counts() {
     let b = quick();
     let id = b.issue("one");
     let chosen = TempDir::new().unwrap();
@@ -1100,54 +1107,68 @@ fn files_missing_from_the_second_copy_stay_told_while_its_disk_is_out() {
     b.clock.advance(HOUR);
     b.store.back_up().unwrap();
     assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
-    assert_eq!(open_notices(&b, NOT_COPIED), told);
-    // It is whole again here, but it still isn't there.
+    assert_eq!(open_notices(&b, NOT_COPIED), told, "it is bad here too");
     attach(&b, &id, "a.txt", &right);
     b.store.back_up().unwrap();
-    assert_eq!(open_notices(&b, NOT_COPIED), told);
+    assert_eq!(open_notices(&b, NOT_COPIED), []);
+    assert_eq!(answers(&b, NOT_COPIED), ["This works again."]);
+    assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
 
-    // Now the first copy lacks one as well.
+    // Another one is lost, and only that one is named.
     let other = attach(&b, &id, "b.txt", "other");
     fs::write(stored(b.dir.path(), &other), "").unwrap();
     b.store.back_up().unwrap();
     let open = open_notices(&b, NOT_COPIED);
     assert_eq!(open.len(), 1);
-    assert_eq!(open[0].1, lacking(&["a.txt (TST-1)", "b.txt (TST-1)"]));
+    assert_eq!(open[0].1, lacking(&["b.txt (TST-1)"]));
     heard(&b, NOT_COPIED);
-    b.store.back_up().unwrap();
-    assert_eq!(open_notices(&b, NOT_COPIED), []);
+    for _ in 0..2 {
+        b.store.back_up().unwrap();
+        assert_eq!(open_notices(&b, NOT_COPIED), []);
+    }
 
-    // The disk is back.
+    // The disk is back. What was missing there is looked into at once, though
+    // its size is right.
+    fs::write(stored(&out, &sha), "x".repeat(right.len())).unwrap();
     fs::rename(&out, &own).unwrap();
     b.store.back_up().unwrap();
-    let open = open_notices(&b, NOT_COPIED);
-    assert_eq!(open[0].1, lacking(&["b.txt (TST-1)"]));
+    assert_eq!(kept_files(&own), [(sha, right.into_bytes())]);
+    assert_eq!(
+        open_notices(&b, NOT_COPIED),
+        [],
+        "the owner has heard of it"
+    );
     attach(&b, &id, "b.txt", "other");
     b.store.back_up().unwrap();
-    assert_eq!(open_notices(&b, NOT_COPIED), []);
     assert_eq!(kept_files(&own), kept_files(b.dir.path()));
 }
 
 #[test]
-fn a_notice_about_files_closes_only_when_both_folders_were_looked_into() {
+fn what_the_second_folder_lacks_once_it_is_back_is_told_as_new() {
     let b = quick();
     let id = b.issue("one");
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
     let out = chosen.path().join("out");
     fs::rename(&own, &out).unwrap();
-    let sha = attach(&b, &id, "a.txt", "right");
+    let right = due_in(&b, 100, "right");
+    let sha = attach(&b, &id, "a.txt", &right);
     fs::write(stored(b.dir.path(), &sha), "").unwrap();
     b.store.back_up().unwrap();
-    let told = open_notices(&b, NOT_COPIED);
-    assert_eq!(told[0].1, lacking(&["a.txt (TST-1)"]));
-    attach(&b, &id, "a.txt", "right");
+    heard(&b, NOT_COPIED);
+    attach(&b, &id, "a.txt", &right);
     b.store.back_up().unwrap();
-    assert_eq!(open_notices(&b, NOT_COPIED), told);
-    fs::rename(&out, &own).unwrap();
+    // It goes bad again where it is, and nobody has read it since.
+    for file in [b.dir.path(), &backups(&b)].map(|top| stored(top, &sha)) {
+        spoil(&file);
+    }
     b.store.back_up().unwrap();
     assert_eq!(open_notices(&b, NOT_COPIED), []);
-    assert_eq!(answers(&b, NOT_COPIED), ["This works again."]);
+    fs::rename(&out, &own).unwrap();
+    b.store.back_up().unwrap();
+    let open = open_notices(&b, NOT_COPIED);
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].1, lacking(&["a.txt (TST-1)"]));
 }
 
 // ---- What a crash leaves ----

@@ -17,6 +17,7 @@ use crate::issues::quoted;
 use crate::{CoreError, Ms, Store, Tx};
 
 const HOUR: Ms = 60 * 60_000;
+const DAY: Ms = 24 * HOUR;
 const SETTING: &str = "backup.not_copied";
 /// How many files a notice names.
 const NAMED: usize = 10;
@@ -46,9 +47,14 @@ fn has(order: &Order, file: &StoredFile) -> bool {
 }
 
 /// Whether it is a file's turn to be read again. Each hour has the hashes that
-/// begin with its own two digits, so that all have had theirs after 256 hours.
+/// begin with its own two digits, so that on a Mac that is always on all have had
+/// theirs after 12 days.
+///
+/// The days are taken off for a Mac that is on for a few hours each day. The
+/// hours alone go up by 24 from one day to the next, which divides too well into
+/// 256: some files would never have a turn. By 23 a day, all of them do.
 fn is_due(sha: &str, now: Ms) -> bool {
-    let turn = now.div_euclid(HOUR).rem_euclid(256);
+    let turn = (now.div_euclid(HOUR) - now.div_euclid(DAY)).rem_euclid(256);
     sha.starts_with(&format!("{turn:02x}"))
 }
 
@@ -60,6 +66,8 @@ pub(crate) struct Lacking {
     first: BTreeSet<String>,
     /// In the second folder, when it could last be reached.
     second: BTreeSet<String>,
+    /// Those of them that the owner was last told of.
+    told: BTreeSet<String>,
 }
 
 impl Lacking {
@@ -77,11 +85,12 @@ impl Lacking {
             .unwrap_or_default())
     }
 
+    /// All that are known, to be looked into next time.
     pub(crate) fn all(&self) -> BTreeSet<String> {
         self.first.union(&self.second).cloned().collect()
     }
 
-    /// Their names, each with the issue it is on.
+    /// The names of those to tell of, each with the issue it is on.
     fn names(&self, conn: &Connection) -> Result<Vec<String>, CoreError> {
         let mut found = conn.prepare(
             "SELECT DISTINCT a.id, a.name, t.prefix || '-' || i.number
@@ -92,7 +101,7 @@ impl Lacking {
              LEFT JOIN teams t ON t.id = i.team_id
              ORDER BY a.id",
         )?;
-        let rows = found.query_map([serde_json::to_string(&self.all())?], |r| {
+        let rows = found.query_map([serde_json::to_string(&self.told)?], |r| {
             let name: String = r.get(1)?;
             Ok(match r.get::<_, Option<String>>(2)? {
                 Some(issue) => format!("{name} ({issue})"),
@@ -107,15 +116,15 @@ impl Lacking {
 pub(crate) struct FilesNews {
     before: Lacking,
     now: Lacking,
-    /// Whether the second folder could be looked into, if one is chosen.
-    all_known: bool,
     /// The notice, if any are missing.
     pub text: Option<String>,
 }
 
 impl FilesNews {
     /// `first` and `second` are the hashes that each copy lacks. No `second`
-    /// means that nobody knows.
+    /// means that nobody knows. Then only the first copy counts: it looked into
+    /// every file that was missing, so it knows when the owner has done what the
+    /// notice asks for.
     pub(crate) fn of(
         conn: &Connection,
         first: &BTreeSet<String>,
@@ -125,12 +134,16 @@ impl FilesNews {
         let now = Lacking {
             first: first.clone(),
             second: second.unwrap_or(&before.second).clone(),
+            told: first
+                .iter()
+                .chain(second.into_iter().flatten())
+                .cloned()
+                .collect(),
         };
         let names = now.names(conn)?;
         Ok(FilesNews {
             before,
             now,
-            all_known: second.is_some(),
             text: (!names.is_empty()).then(|| text(&names)),
         })
     }
@@ -139,11 +152,7 @@ impl FilesNews {
         if self.now != self.before {
             self.save(tx)?;
         }
-        // Then nobody knows either whether all is well again.
-        if !self.all_known && self.now.first.is_empty() {
-            return Ok(());
-        }
-        if self.now.all() != self.before.all() {
+        if self.now.told != self.before.told {
             // What the owner has heard of were others.
             over(tx, &NOT_COPIED)?;
         }
@@ -161,7 +170,10 @@ impl FilesNews {
         )?;
         // How many is enough here. There can be thousands, and the history keeps
         // everything.
-        let many = |it: &Lacking| json!({ "first": it.first.len(), "second": it.second.len() });
+        let many = |it: &Lacking| {
+            let (first, second, told) = (it.first.len(), it.second.len(), it.told.len());
+            json!({ "first": first, "second": second, "told": told })
+        };
         tx.event(
             "backup.not_copied",
             None,
@@ -198,3 +210,7 @@ impl Store {
         copy_kept(self.dir(), top, sha)
     }
 }
+
+#[cfg(test)]
+#[path = "backup_files_tests.rs"]
+mod backup_files_tests;
