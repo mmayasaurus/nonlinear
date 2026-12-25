@@ -1023,6 +1023,16 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
         }
     }
     assert_eq!(used, HashSet::from_iter(&LIVE), "all of them are needed");
+    for index in LIVE {
+        let made: String = b
+            .store
+            .read(|c| {
+                let sql = "SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = ?1";
+                Ok(c.query_row(sql, [index], |r| r.get(0))?)
+            })
+            .unwrap();
+        assert!(made.ends_with("WHERE ended_at IS NULL"), "{made}");
+    }
 }
 
 #[test]

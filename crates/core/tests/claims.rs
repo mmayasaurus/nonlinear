@@ -774,6 +774,8 @@ fn an_agent_within_its_limit_at_the_last_tick_is_renewed() {
             b.sleep(jump);
             let moved = b.store.end_claim(&owner_ctx(), &id, Some(a.id));
             assert_eq!(moved.is_ok(), renewed, "{quiet} {jump}");
+            let whole = session_times(&b, &a.session).2 == b.clock.now() + QUIET;
+            assert_eq!(whole, renewed, "{quiet} {jump}");
         }
     }
 }
