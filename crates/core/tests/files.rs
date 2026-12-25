@@ -303,12 +303,15 @@ fn a_folder_that_cant_be_written_says_so() {
     // What the owner closed to writing stays closed.
     save(&b, "xyz");
     let tmp = b.dir.path().join("files/tmp");
-    set_mode(&tmp, 0o500);
-    let result = b.store.save_blob(&b"abc"[..]);
-    let left = mode(&tmp);
-    set_mode(&tmp, 0o700);
-    assert!(result.is_err(), "{result:?}");
-    assert_eq!(left, 0o500);
+    // Also when others could look in: only their access goes.
+    for closed in [0o500, 0o555] {
+        set_mode(&tmp, closed);
+        let result = b.store.save_blob(&b"abc"[..]);
+        let left = mode(&tmp);
+        set_mode(&tmp, 0o700);
+        assert!(result.is_err(), "{closed:o}: {result:?}");
+        assert_eq!(left, 0o500, "{closed:o}");
+    }
 }
 
 #[test]
