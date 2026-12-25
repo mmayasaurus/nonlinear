@@ -3466,7 +3466,7 @@ fn the_path_of_a_backup_can_be_this_long_and_no_longer() {
     // One that can be followed is still too long for SQLite.
     let part = format!("/{}", "a".repeat(255));
     let message = invalid(restore_into(&PathBuf::from(part.repeat(4)), &home));
-    assert!(message.contains("491 bytes at most"), "{message}");
+    assert!(message.contains("only 491 fit"), "{message}");
     assert_eq!(names(place.path()), [""; 0]);
 }
 

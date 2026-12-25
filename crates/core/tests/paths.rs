@@ -39,7 +39,7 @@ fn too_long<T>(path: &Path, limit: usize, result: Result<T, CoreError>) {
         panic!("a path of {} bytes was taken", path.as_os_str().len())
     };
     assert!(said.contains("too long"), "{said}");
-    assert!(said.contains(&format!("{limit} bytes at most")), "{said}");
+    assert!(said.contains(&format!("only {limit} fit")), "{said}");
     assert!(
         !said.contains("allowed") && !said.contains("disk"),
         "{said}"

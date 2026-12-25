@@ -88,9 +88,8 @@ pub(crate) fn leaves_room(limit: usize, path: &Path, instead: &str) -> Result<()
     }
     Err(CoreError::Invalid(about_path(
         &format!(
-            "The path of the folder below is too long for the files in it. It can have {limit} \
-             bytes at most and has {bytes}. A plain letter is one byte, any other is more. \
-             {instead}"
+            "The path of the folder below is too long for the files in it. It has {bytes} bytes, \
+             and only {limit} fit. A plain letter is one byte, any other is more. {instead}"
         ),
         path,
     )))
