@@ -30,6 +30,7 @@ mod replies;
 mod restore;
 mod search;
 mod sizes;
+mod snippets;
 mod store;
 mod teams;
 #[cfg(feature = "testing")]
