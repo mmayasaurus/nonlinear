@@ -1328,19 +1328,43 @@ fn paths_overlap_when_one_is_or_holds_the_other() {
         ("src/a", "src/ab", None),
         ("a.rs", "src/a.rs", None),
     ] {
-        let b = bench();
-        let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
-        let their_issue = issue_touching(&b, "TST", &[theirs]);
-        let my_issue = issue_touching(&b, "TST", &[mine]);
-        b.store.claim(&z.ctx(), &their_issue, false).unwrap();
-        let reply = b.store.claim(&a.ctx(), &my_issue, false).unwrap();
-        let files: Vec<&str> = reply
-            .overlaps
-            .iter()
-            .flat_map(|overlap| overlap.files.iter().map(String::as_str))
-            .collect();
-        assert_eq!(files, Vec::from_iter(meet), "{mine} and {theirs}");
+        assert_meet(mine, theirs, meet);
     }
+}
+
+#[test]
+fn two_dots_in_a_path_are_resolved_by_the_text_alone() {
+    for (mine, theirs, meet) in [
+        ("src/../Cargo.toml", "Cargo.toml", Some("Cargo.toml")),
+        ("a/c/d.rs", "a/b/../c", Some("a/c/d.rs")),
+        ("src", "src/x/../a.rs", Some("src/a.rs")),
+        ("a/b/../c/", "a", Some("a/c")),
+        ("a/..", "src/a.rs", Some("src/a.rs")),
+        ("a/..", ".", Some(".")),
+        ("../x", "x", None),
+        ("a/../../x", "x", None),
+        ("a/../../x", "../x", Some("../x")),
+        ("../../x", "x", None),
+        ("/../x", "/x", Some("/x")),
+    ] {
+        assert_meet(mine, theirs, meet);
+    }
+}
+
+/// What the overlap shows when two agents have issues that touch these paths.
+fn assert_meet(mine: &str, theirs: &str, meet: Option<&str>) {
+    let b = bench();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
+    let their_issue = issue_touching(&b, "TST", &[theirs]);
+    let my_issue = issue_touching(&b, "TST", &[mine]);
+    b.store.claim(&z.ctx(), &their_issue, false).unwrap();
+    let reply = b.store.claim(&a.ctx(), &my_issue, false).unwrap();
+    let files: Vec<&str> = reply
+        .overlaps
+        .iter()
+        .flat_map(|overlap| overlap.files.iter().map(String::as_str))
+        .collect();
+    assert_eq!(files, Vec::from_iter(meet), "{mine} and {theirs}");
 }
 
 #[test]
@@ -1664,10 +1688,13 @@ fn an_old_session_cannot_act_on_a_newer_ones_claim() {
     b.store.claim(&a.ctx(), &id, false).unwrap();
     let newer = take_over(&b, &a, "elsewhere");
     let claim = b.store.claim(&newer.ctx(), &id, false).unwrap().claim;
-    for ctx in [a.ctx(), crew_ctx(a.id, None)] {
+    for (ctx, says) in [
+        (a.ctx(), "Another session of yours"),
+        (crew_ctx(a.id, None), "didn't say which session"),
+    ] {
         let (code, message, detail) = stood_down(b.store.unclaim(&ctx, &id, None));
         assert_eq!(code, StandDownCode::ClaimEnded);
-        assert!(message.contains("session"), "{message}");
+        assert!(message.contains(says), "{message}");
         assert_eq!(detail["claim"], json!(claim));
     }
     invalid(b.store.claim(&a.ctx(), &id, false));

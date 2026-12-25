@@ -453,15 +453,20 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         if claim.crew != crew {
             return Err(claimed(tx, &claim, &name));
         }
-        if tx.ctx.session.as_deref() == Some(claim.session.as_str()) {
-            return Ok(());
-        }
-        return Err(CoreError::StandDown {
-            code: StandDownCode::ClaimEnded,
-            message: format!(
+        let message = match tx.ctx.session.as_deref() {
+            Some(session) if session == claim.session => return Ok(()),
+            Some(_) => format!(
                 "Another session of yours has {name} now, so this one can't change it. \
                  Carry on in that one."
             ),
+            None => format!(
+                "You have {name} in a session, and this request didn't say which session \
+                 it comes from. Sign on again in that session's folder, then repeat it."
+            ),
+        };
+        return Err(CoreError::StandDown {
+            code: StandDownCode::ClaimEnded,
+            message,
             detail: json!({ "claim": claim.id, "since": claim.since }),
         });
     }

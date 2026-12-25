@@ -95,3 +95,22 @@ fn an_old_session_cannot_change_what_a_newer_one_has() {
     assert_eq!(old, StandDownCode::ClaimEnded);
     assert!(message.contains("Another session"), "{message}");
 }
+
+#[test]
+fn a_holder_that_names_no_session_is_told_to_sign_on_again() {
+    let (b, id, a, _) = bench();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    let nameless = Ctx {
+        session: None,
+        ..a.ctx()
+    };
+    let (refused, message) = code(ask(&b, &nameless));
+    assert_eq!(refused, StandDownCode::ClaimEnded);
+    assert_eq!(
+        message,
+        format!(
+            "You have {id} in a session, and this request didn't say which session \
+             it comes from. Sign on again in that session's folder, then repeat it."
+        )
+    );
+}
