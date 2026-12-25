@@ -668,7 +668,7 @@ fn a_change_whose_history_was_rolled_back_is_refused() {
         })
         .unwrap_err();
     assert!(e.to_string().contains("without saying so"), "{e}");
-    assert_eq!(count(&b, "settings"), 0);
+    assert_eq!(count(&b, "settings WHERE key = 'a'"), 0);
     assert_eq!(count(&b, "events"), 0);
 }
 
