@@ -20,13 +20,14 @@ CREATE TABLE project_roles(project_id INTEGER NOT NULL REFERENCES projects, role
   crew_id INTEGER NOT NULL REFERENCES crew, shown_name TEXT, PRIMARY KEY(project_id, role)) STRICT;
 CREATE TABLE issues(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, number INTEGER NOT NULL,
   title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', type TEXT, area TEXT, status_id INTEGER NOT NULL REFERENCES statuses,
-  stuck_reason TEXT, stuck_at INTEGER, priority INTEGER NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 4),
+  stuck_reason TEXT, stuck_at INTEGER, stuck_by TEXT, priority INTEGER NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 4),
   estimate REAL, due_on TEXT, project_id INTEGER REFERENCES projects, parent_id INTEGER REFERENCES issues,
   proof_level TEXT CHECK(proof_level IN ('checks','agent','owner')), touches TEXT NOT NULL DEFAULT '[]',
   outside INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   finished_at INTEGER, trashed_at INTEGER, UNIQUE(team_id, number)) STRICT;
 CREATE TABLE done_means(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, position INTEGER NOT NULL,
-  text TEXT NOT NULL, met_at INTEGER, proof TEXT, attachment_id INTEGER REFERENCES attachments) STRICT;
+  text TEXT NOT NULL, met_at INTEGER, proof TEXT, attachment_id INTEGER REFERENCES attachments,
+  author TEXT) STRICT;                                        -- who proved it
 CREATE TABLE issue_owners(issue_id INTEGER NOT NULL REFERENCES issues, crew_id INTEGER REFERENCES crew,
   UNIQUE(issue_id, crew_id)) STRICT;                          -- crew_id NULL means the owner
 CREATE UNIQUE INDEX one_owner_row ON issue_owners(issue_id) WHERE crew_id IS NULL;  -- UNIQUE lets NULLs repeat
@@ -43,7 +44,9 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
 CREATE TABLE claims(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,
-  last_moved INTEGER NOT NULL, expires_at INTEGER NOT NULL, handoff_asked_at INTEGER, ended_at INTEGER, end_reason TEXT) STRICT;
+  last_moved INTEGER NOT NULL, expires_at INTEGER NOT NULL, handoff_asked_at INTEGER, ended_at INTEGER, end_reason TEXT,
+  -- Where the history and the comments stood when it started and ended, for what goes by order and not by the clock.
+  after_event INTEGER NOT NULL DEFAULT 0, after_comment INTEGER NOT NULL DEFAULT 0, ended_event INTEGER) STRICT;
 CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
 -- What every write, tick and sign looks up. Without what has ended, it stays quick as that piles up.
 CREATE INDEX live_claims_by_session ON claims(session_id) WHERE ended_at IS NULL;
@@ -52,14 +55,16 @@ CREATE INDEX live_sessions_by_crew ON sessions(crew_id) WHERE ended_at IS NULL;
 CREATE INDEX claims_by_issue ON claims(issue_id);             -- how an agent's last claim on an issue ended
 CREATE TABLE comments(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'comment' CHECK(kind IN ('comment','resolution','proof')), body TEXT NOT NULL,
-  outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER) STRICT;
+  outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER,
+  attachment_id INTEGER REFERENCES attachments) STRICT;
 -- What is looked up once for every issue in a list.
 CREATE INDEX comments_by_issue ON comments(issue_id);
 CREATE INDEX done_means_by_issue ON done_means(issue_id);
 CREATE INDEX relations_by_to ON relations(to_id);
 CREATE TABLE handoffs(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, claim_id INTEGER REFERENCES claims,
   tried TEXT NOT NULL DEFAULT '', works TEXT NOT NULL DEFAULT '', next TEXT NOT NULL DEFAULT '', branch TEXT,
-  automatic INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL) STRICT;
+  automatic INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
+  author TEXT NOT NULL) STRICT;                               -- written as a comment's author is
 CREATE INDEX handoffs_by_issue ON handoffs(issue_id);         -- also looked up for every issue in a list
 CREATE TABLE asks(id INTEGER PRIMARY KEY, issue_id INTEGER REFERENCES issues, crew_id INTEGER REFERENCES crew,
   question TEXT NOT NULL, choices TEXT NOT NULL DEFAULT '[]', pick TEXT, reason TEXT, meanwhile TEXT, asked_at INTEGER NOT NULL,
@@ -82,6 +87,7 @@ CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT
 -- With no id given, NEW.id is undefined here (-1 in practice), which the CHECK keeps out of the table.
 CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FROM events WHERE id = NEW.id)
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
+CREATE INDEX clock_gaps ON events(kind) WHERE kind = 'clock.gap';  -- what time spent leaves out
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, actor TEXT NOT NULL, input_hash BLOB NOT NULL,
   reply TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
 CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize = 'porter unicode61');

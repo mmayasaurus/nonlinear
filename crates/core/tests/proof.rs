@@ -1,0 +1,1935 @@
+//! Handoffs, proof, checks, done and stuck: when work really counts as done.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::{
+    Actor, CoreError, Ctx, Handoff, IssueView, NewAsk, NewCrew, NewHandoff, NewIssue, Outcome,
+    QUIET, SignOn, StandDownCode,
+};
+use serde_json::Value;
+
+const MINUTE: i64 = 60_000;
+
+fn view(b: &Bench, id: &str) -> IssueView {
+    b.store.view_issue(id).unwrap()
+}
+
+fn status(b: &Bench, id: &str) -> String {
+    view(b, id).status_kind
+}
+
+fn stood_down<T: std::fmt::Debug>(result: Result<T, CoreError>) -> (StandDownCode, String) {
+    match result.unwrap_err() {
+        CoreError::StandDown { code, message, .. } => (code, message),
+        other => panic!("not a stand down: {other:?}"),
+    }
+}
+
+fn own_work<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
+    let (code, message) = stood_down(result);
+    assert_eq!(code, StandDownCode::CantCheckOwnWork, "{message}");
+    message
+}
+
+fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
+    match result.unwrap_err() {
+        CoreError::Invalid(message) => message,
+        other => panic!("not invalid: {other:?}"),
+    }
+}
+
+fn forbidden<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
+    match result.unwrap_err() {
+        CoreError::Forbidden(message) => message,
+        other => panic!("not forbidden: {other:?}"),
+    }
+}
+
+fn needs_proof(level: &str) -> Outcome {
+    Outcome::NeedsProof {
+        level: level.into(),
+    }
+}
+
+/// A change made the way a later task's call will make it.
+fn seed(b: &Bench, sql: &str) {
+    b.store
+        .write(&owner_ctx(), "seed", &sql, |tx| {
+            tx.conn.execute_batch(sql)?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+}
+
+fn one<T: rusqlite::types::FromSql>(b: &Bench, sql: &str) -> T {
+    b.store
+        .read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?))
+        .unwrap()
+}
+
+fn count(b: &Bench, sql: &'static str) -> i64 {
+    one(b, &format!("SELECT count(*) FROM {sql}"))
+}
+
+/// How the latest claim ended.
+fn last_reason(b: &Bench) -> Option<String> {
+    one(b, "SELECT end_reason FROM claims ORDER BY id DESC LIMIT 1")
+}
+
+fn issue_of(b: &Bench, kind: &str, done_means: &[&str]) -> String {
+    let new = NewIssue {
+        team: "TST".into(),
+        title: "An issue".into(),
+        description: String::new(),
+        kind: Some(kind.into()),
+        area: None,
+        priority: 0,
+        project: None,
+        parent: None,
+        labels: Vec::new(),
+        done_means: done_means.iter().map(|line| (*line).into()).collect(),
+        touches: vec!["src".into()],
+        outside: false,
+    };
+    b.store.create_issue(&owner_ctx(), new, false).unwrap()
+}
+
+/// A bench with a feature, and two agents of two families on shift.
+fn two() -> (Bench, String, Agent, Agent) {
+    let b = Bench::new();
+    let id = b.issue("An issue");
+    let a = b.agent("agent-a", "family-x");
+    let z = b.agent("agent-b", "family-y");
+    (b, id, a, z)
+}
+
+/// `a` claims the issue and says it is done.
+fn work(b: &Bench, id: &str, a: &Agent) -> Outcome {
+    b.store.claim(&a.ctx(), id, false).unwrap();
+    b.store.done(&a.ctx(), id, "Built it.").unwrap()
+}
+
+fn set_status(b: &Bench, id: &str, kind: &str) {
+    b.store.set_status(&owner_ctx(), id, kind).unwrap();
+}
+
+fn notes(next: &str) -> NewHandoff {
+    NewHandoff {
+        tried: "tried this".into(),
+        works: "this works".into(),
+        next: next.into(),
+        branch: Some("a-branch".into()),
+    }
+}
+
+// ---- The brief's fourteen ----
+
+#[test]
+fn done_on_a_feature_waits_for_proof() {
+    let (b, id, a, _) = two();
+    assert_eq!(work(&b, &id, &a), needs_proof("agent"));
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "needs_proof");
+    assert_eq!(v.claim, None);
+    assert_eq!(v.handoffs, []);
+    assert_eq!(last_reason(&b).as_deref(), Some("finished"));
+    let comment = v.comments.last().unwrap();
+    assert_eq!(
+        (comment.kind.as_str(), comment.body.as_str()),
+        ("resolution", "Built it.")
+    );
+}
+
+#[test]
+fn done_on_a_chore_is_done() {
+    let (b, _, a, _) = two();
+    for kind in ["chore", "docs"] {
+        let id = issue_of(&b, kind, &[]);
+        assert_eq!(work(&b, &id, &a), Outcome::Done);
+        assert_eq!(status(&b, &id), "done");
+    }
+}
+
+#[test]
+fn an_agent_cannot_check_its_own_work() {
+    let (b, id, a, _) = two();
+    // A claim it let go long before still counts.
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    set_status(&b, &id, "needs_proof");
+    own_work(b.store.claim(&a.ctx(), &id, false));
+    // Also with nobody else there, so that the family rule isn't what refuses.
+    let b = Bench::new();
+    let id = b.issue("An issue");
+    let alone = b.agent("agent-a", "family-x");
+    work(&b, &id, &alone);
+    let message = own_work(b.store.claim(&alone.ctx(), &id, false));
+    assert!(message.contains("You worked on"), "{message}");
+}
+
+#[test]
+fn another_agent_can_claim_the_check_and_pass_it() {
+    let (b, _, a, z) = two();
+    let id = issue_of(&b, "feature", &["first", "second"]);
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store
+        .prove(&a.ctx(), &id, Some(1), "seen it", None)
+        .unwrap();
+    b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+    let reply = b.store.claim(&z.ctx(), &id, false).unwrap();
+    assert_eq!(reply.kind, "check");
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "needs_proof");
+    assert_eq!(v.claim.unwrap().kind, "check");
+
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "It works.").unwrap(),
+        Outcome::Done
+    );
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "done");
+    assert_eq!(v.claim, None);
+    assert_eq!(last_reason(&b).as_deref(), Some("finished"));
+    assert_eq!(v.done_means[0].proof.as_deref(), Some("seen it"));
+    assert_eq!(v.done_means[1].proof.as_deref(), Some("It works."));
+    assert!(v.done_means.iter().all(|line| line.met_at.is_some()));
+    let comment = v.comments.last().unwrap();
+    assert_eq!(
+        (comment.kind.as_str(), comment.body.as_str()),
+        ("proof", "It works.")
+    );
+    assert_eq!(count(&b, "events WHERE kind = 'check.pass'"), 1);
+}
+
+#[test]
+fn two_agents_cannot_check_the_same_issue() {
+    let (b, id, a, z) = two();
+    let third = b.agent("agent-c", "family-y");
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    let again = b.store.claim(&z.ctx(), &id, false).unwrap();
+    assert!(again.already_yours);
+    assert_eq!(again.kind, "check");
+    let (code, _) = stood_down(b.store.claim(&third.ctx(), &id, false));
+    assert_eq!(code, StandDownCode::Claimed);
+}
+
+#[test]
+fn the_same_model_family_waits_if_another_is_on_shift() {
+    let (b, id, a, _) = two();
+    let same = b.agent("agent-c", "family-x");
+    work(&b, &id, &a);
+    let message = own_work(b.store.claim(&same.ctx(), &id, false));
+    assert!(message.contains("family-y"), "{message}");
+}
+
+#[test]
+fn the_same_family_may_check_if_nobody_else_is_there() {
+    let b = Bench::new();
+    let id = b.issue("An issue");
+    let a = b.agent("agent-a", "family-x");
+    let same = b.agent("agent-b", "family-x");
+    work(&b, &id, &a);
+    assert_eq!(
+        b.store.claim(&same.ctx(), &id, false).unwrap().kind,
+        "check"
+    );
+}
+
+#[test]
+fn a_failed_check_goes_back_to_todo_with_the_reason() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.handoff(&a.ctx(), &id, notes("the rest")).unwrap();
+    b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    assert_eq!(
+        b.store
+            .check(&z.ctx(), &id, false, "It falls over.")
+            .unwrap(),
+        Outcome::SentBack
+    );
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "todo");
+    assert_eq!(v.claim, None);
+    assert_eq!(last_reason(&b).as_deref(), Some("checked"));
+    let handoff = v.handoffs[0].clone();
+    assert_eq!(handoff.next, "It falls over.");
+    // It holds the verdict and nobody else's words. The worker's stay beside it.
+    assert_eq!((handoff.tried.as_str(), handoff.works.as_str()), ("", ""));
+    assert_eq!(handoff.branch, None);
+    assert_eq!(v.handoffs[1].tried, "tried this");
+    assert_eq!(v.handoffs[1].by, "agent-a");
+    assert!(!handoff.automatic);
+    assert_eq!(handoff.by, "agent-b");
+    assert!(handoff.last_heard.is_some());
+    let comment = v.comments.last().unwrap();
+    assert_eq!(
+        (comment.kind.as_str(), comment.body.as_str()),
+        ("comment", "It falls over.")
+    );
+    assert_eq!(count(&b, "events WHERE kind = 'check.fail'"), 1);
+}
+
+#[test]
+fn only_the_owner_finishes_owner_level_work() {
+    let (b, id, a, z) = two();
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    assert_eq!(work(&b, &id, &a), needs_proof("owner"));
+    let message = forbidden(b.store.claim(&z.ctx(), &id, false));
+    assert!(message.contains("owner"), "{message}");
+    for pass in [true, false] {
+        forbidden(b.store.check(&z.ctx(), &id, pass, "Looks right."));
+    }
+    assert_eq!(status(&b, &id), "needs_proof");
+    b.store.check(&owner_ctx(), &id, true, "I saw it.").unwrap();
+    assert_eq!(status(&b, &id), "done");
+}
+
+#[test]
+fn the_owner_can_always_mark_done() {
+    let (b, id, a, z) = two();
+    // Somebody has it.
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    assert_eq!(b.store.done(&owner_ctx(), &id, " ").unwrap(), Outcome::Done);
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "done");
+    assert_eq!(v.claim, None);
+    assert!(v.comments.is_empty());
+    // It waits for proof, and somebody checks it.
+    let other = b.issue("Another");
+    work(&b, &other, &a);
+    b.store.claim(&z.ctx(), &other, false).unwrap();
+    b.store.done(&owner_ctx(), &other, "Good enough.").unwrap();
+    let v = view(&b, &other);
+    assert_eq!(v.status_kind, "done");
+    assert_eq!(v.claim, None);
+    assert_eq!(v.comments.last().unwrap().kind, "resolution");
+}
+
+#[test]
+fn working_after_your_claim_ended_is_refused() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.pass(QUIET + MINUTE);
+    let (code, message) = stood_down(b.store.done(&a.ctx(), &id, "Built it."));
+    assert_eq!(code, StandDownCode::ClaimEnded);
+    assert!(message.contains("claim it again"), "{message}");
+
+    // After a failed check the work may be claimed again.
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.check(&z.ctx(), &id, false, "No.").unwrap();
+    let (code, message) = stood_down(b.store.done(&a.ctx(), &id, "Built it."));
+    assert_eq!(code, StandDownCode::ClaimEnded);
+    assert!(message.contains("claim it again"), "{message}");
+
+    // Not while it waits for proof, and not once it is finished.
+    work(&b, &id, &a);
+    let (_, message) = stood_down(b.store.stuck(&a.ctx(), &id, Some("More.")));
+    assert!(!message.contains("claim it again"), "{message}");
+    assert!(message.contains("proof"), "{message}");
+    set_status(&b, &id, "done");
+    let (_, message) = stood_down(b.store.unclaim(&a.ctx(), &id, None));
+    assert!(!message.contains("claim it again"), "{message}");
+}
+
+#[test]
+fn done_on_an_issue_nobody_ever_claimed_is_allowed() {
+    let (b, id, a, _) = two();
+    assert_eq!(
+        b.store.done(&a.ctx(), &id, "Built it.").unwrap(),
+        needs_proof("agent")
+    );
+    // Saying so counts as having worked on it.
+    own_work(b.store.claim(&a.ctx(), &id, false));
+}
+
+#[test]
+fn stuck_remembers_where_it_was() {
+    let (b, id, a, _) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    let before = view(&b, &id);
+    b.pass(MINUTE);
+    b.store.stuck(&a.ctx(), &id, Some("No way in.")).unwrap();
+    let v = view(&b, &id);
+    assert_eq!(v.stuck.as_deref(), Some("No way in."));
+    assert_eq!(v.stuck_at, Some(before.updated_at + MINUTE));
+    assert_eq!(v.status, before.status);
+    assert!(v.claim.is_some());
+    b.store
+        .stuck(&a.ctx(), &id, Some("Still no way in."))
+        .unwrap();
+    assert_eq!(view(&b, &id).stuck.as_deref(), Some("Still no way in."));
+    b.store.stuck(&a.ctx(), &id, None).unwrap();
+    let v = view(&b, &id);
+    assert_eq!((v.stuck, v.stuck_at), (None, None));
+    assert_eq!(v.status, before.status);
+}
+
+#[test]
+fn time_spent_adds_up_claims() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.pass(10 * MINUTE);
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    b.pass(5 * MINUTE);
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.pass(20 * MINUTE);
+    assert_eq!(b.store.time_spent(&id).unwrap(), 30 * MINUTE);
+    b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.pass(7 * MINUTE);
+    assert_eq!(b.store.time_spent(&id).unwrap(), 30 * MINUTE);
+}
+
+// ---- One for each decision ----
+
+#[test]
+fn only_the_one_who_has_it_may_act_on_it() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    let refused = [
+        b.store.handoff(&z.ctx(), &id, notes("x")),
+        b.store.prove(&z.ctx(), &id, None, "x", None),
+        b.store.done(&z.ctx(), &id, "x").map(drop),
+        b.store.resolve(&z.ctx(), &id, "x"),
+        b.store.stuck(&z.ctx(), &id, Some("x")),
+    ];
+    for result in refused {
+        assert_eq!(stood_down(result).0, StandDownCode::Claimed);
+    }
+    b.store.handoff(&owner_ctx(), &id, notes("x")).unwrap();
+    b.store.prove(&owner_ctx(), &id, None, "x", None).unwrap();
+    b.store.resolve(&owner_ctx(), &id, "x").unwrap();
+    b.store.stuck(&owner_ctx(), &id, Some("x")).unwrap();
+}
+
+#[test]
+fn a_finished_issue_takes_nothing_but_the_owners_resolve() {
+    for kind in ["done", "canceled", "duplicate"] {
+        let (b, id, a, _) = two();
+        set_status(&b, &id, kind);
+        for ctx in [a.ctx(), owner_ctx()] {
+            let mut refused = vec![
+                b.store.handoff(&ctx, &id, notes("x")),
+                b.store.prove(&ctx, &id, None, "x", None),
+                b.store.done(&ctx, &id, "x").map(drop),
+                b.store.stuck(&ctx, &id, Some("x")),
+            ];
+            if ctx.actor != Actor::Owner {
+                refused.push(b.store.resolve(&ctx, &id, "x"));
+            }
+            for result in refused {
+                assert!(invalid(result).contains("already"), "{kind}");
+            }
+        }
+        b.store.resolve(&owner_ctx(), &id, "Why.").unwrap();
+        assert_eq!(status(&b, &id), kind);
+    }
+}
+
+#[test]
+fn a_worker_may_still_prove_while_it_waits() {
+    let (b, id, a, z) = two();
+    work(&b, &id, &a);
+    b.store
+        .prove(&a.ctx(), &id, None, "A picture.", None)
+        .unwrap();
+    // Also while somebody checks it.
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store
+        .prove(&a.ctx(), &id, None, "Another.", None)
+        .unwrap();
+    // But not say that it is stuck.
+    let (code, _) = stood_down(b.store.stuck(&a.ctx(), &id, Some("x")));
+    assert_eq!(code, StandDownCode::Claimed);
+    // And not for one who never worked on it.
+    let third = b.agent("agent-c", "family-y");
+    let (code, _) = stood_down(b.store.prove(&third.ctx(), &id, None, "x", None));
+    assert_eq!(code, StandDownCode::Claimed);
+}
+
+#[test]
+fn a_handoff_is_kept_as_written_and_leaves_the_claim() {
+    let (b, id, a, _) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    let blank = NewHandoff {
+        tried: " ".into(),
+        works: String::new(),
+        next: "\n".into(),
+        branch: Some("  ".into()),
+    };
+    invalid(b.store.handoff(&a.ctx(), &id, blank));
+    b.store.handoff(&a.ctx(), &id, notes("first")).unwrap();
+    b.pass(MINUTE);
+    b.store.handoff(&a.ctx(), &id, notes("  second\n")).unwrap();
+    let v = view(&b, &id);
+    assert!(v.claim.is_some());
+    let at = v.updated_at;
+    let expected = Handoff {
+        tried: "tried this".into(),
+        works: "this works".into(),
+        next: "  second\n".into(),
+        branch: Some("a-branch".into()),
+        automatic: false,
+        at,
+        by: "agent-a".into(),
+        last_heard: Some(at),
+    };
+    assert_eq!(v.handoffs[0], expected);
+    assert_eq!(count(&b, "events WHERE kind = 'handoff.add'"), 2);
+    // One was written, so letting go adds none.
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    assert_eq!(count(&b, "handoffs"), 2);
+    b.store.handoff(&owner_ctx(), &id, notes("mine")).unwrap();
+    let handoff = view(&b, &id).handoffs[0].clone();
+    assert_eq!((handoff.by.as_str(), handoff.last_heard), ("owner", None));
+}
+
+#[test]
+fn an_automatic_handoff_says_what_the_agent_said() {
+    let (b, id, a, z) = two();
+    b.store.comment(&a.ctx(), &id, "before the claim").unwrap();
+    b.pass(MINUTE);
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    let long = "é".repeat(301);
+    let exact = "e".repeat(300);
+    for body in ["one", "two", "three", "four", &exact, &long] {
+        b.store.comment(&a.ctx(), &id, body).unwrap();
+    }
+    b.store.comment(&z.ctx(), &id, "not mine").unwrap();
+    b.pass(MINUTE);
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let v = view(&b, &id);
+    let handoff = v.handoffs[0].clone();
+    assert!(handoff.automatic);
+    let cut = format!("{}…", "é".repeat(300));
+    assert_eq!(handoff.tried, format!("two\nthree\nfour\n{exact}\n{cut}"));
+    assert_eq!((handoff.works.as_str(), handoff.next.as_str()), ("", ""));
+    assert_eq!(handoff.branch.as_deref(), Some(v.branch_name.as_str()));
+    assert_eq!(handoff.by, "agent-a");
+    assert_eq!(handoff.last_heard, Some(handoff.at));
+}
+
+#[test]
+fn a_check_that_ends_without_a_verdict_changes_nothing_else() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.handoff(&a.ctx(), &id, notes("the rest")).unwrap();
+    b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+    for way in 0..2 {
+        b.store.claim(&z.ctx(), &id, false).unwrap();
+        if way == 0 {
+            b.store.unclaim(&z.ctx(), &id, None).unwrap();
+        } else {
+            b.pass(QUIET + MINUTE);
+        }
+        let v = view(&b, &id);
+        assert_eq!(v.claim, None);
+        assert_eq!(v.status_kind, "needs_proof");
+        assert_eq!(count(&b, "handoffs"), 1);
+    }
+}
+
+#[test]
+fn a_line_is_proven_by_its_number() {
+    let (b, _, a, _) = two();
+    let id = issue_of(&b, "feature", &["first", "second"]);
+    b.store.prove(&a.ctx(), &id, Some(2), "once", None).unwrap();
+    b.pass(MINUTE);
+    b.store
+        .prove(&a.ctx(), &id, Some(2), "again", None)
+        .unwrap();
+    let v = view(&b, &id);
+    assert_eq!(v.done_means[0].met_at, None);
+    assert_eq!(v.done_means[1].proof.as_deref(), Some("again"));
+    assert_eq!(v.done_means[1].met_at, Some(v.updated_at));
+    assert!(v.comments.is_empty());
+    for line in [0, 3] {
+        let message = invalid(b.store.prove(&a.ctx(), &id, Some(line), "x", None));
+        assert!(message.contains('2'), "{message}");
+    }
+    invalid(b.store.prove(&a.ctx(), &id, Some(1), " ", None));
+    invalid(b.store.prove(&a.ctx(), &id, None, " ", None));
+    assert_eq!(count(&b, "events WHERE kind = 'proof.add'"), 2);
+    // What was there stays in the history.
+    let before: String = one(
+        &b,
+        "SELECT before FROM events WHERE kind = 'proof.add' ORDER BY id DESC LIMIT 1",
+    );
+    assert!(before.contains("once"), "{before}");
+}
+
+#[test]
+fn proof_with_a_file_shows_where_it_is_read() {
+    let (b, id, a, _) = two();
+    b.issue("Another");
+    seed(
+        &b,
+        "INSERT INTO attachments(id, issue_id, name, trashed_at)
+         VALUES(1, 1, 'shot.png', NULL), (2, 2, 'other.png', NULL), (3, 1, 'old.png', 1)",
+    );
+    for unusable in [2, 3, 4] {
+        assert!(
+            b.store
+                .prove(&a.ctx(), &id, None, "x", Some(unusable))
+                .is_err(),
+            "{unusable}"
+        );
+    }
+    b.store.prove(&a.ctx(), &id, None, "", Some(1)).unwrap();
+    let comment = view(&b, &id).comments.pop().unwrap();
+    assert_eq!(
+        (comment.kind.as_str(), comment.body.as_str()),
+        ("proof", "")
+    );
+    let attached = comment.attachment.unwrap();
+    assert_eq!((attached.id, attached.name.as_str()), (1, "shot.png"));
+    let with_lines = issue_of(&b, "feature", &["first"]);
+    seed(&b, "UPDATE attachments SET issue_id = 3 WHERE id = 1");
+    b.store
+        .prove(&a.ctx(), &with_lines, Some(1), "", Some(1))
+        .unwrap();
+    assert!(view(&b, &with_lines).done_means[0].met_at.is_some());
+    assert_eq!(count(&b, "done_means WHERE attachment_id = 1"), 1);
+}
+
+#[test]
+fn an_agent_must_say_what_it_did() {
+    let (b, id, a, _) = two();
+    invalid(b.store.done(&a.ctx(), &id, "  "));
+    invalid(b.store.resolve(&a.ctx(), &id, "  "));
+    invalid(b.store.stuck(&a.ctx(), &id, Some("  ")));
+    assert_eq!(status(&b, &id), "todo");
+    b.store.resolve(&a.ctx(), &id, "Found why.").unwrap();
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "todo");
+    assert_eq!(v.comments.last().unwrap().kind, "resolution");
+    own_work_after_resolving(&b, &id, &a);
+}
+
+/// Writing a resolution counts as having worked on an issue.
+fn own_work_after_resolving(b: &Bench, id: &str, a: &Agent) {
+    set_status(b, id, "needs_proof");
+    own_work(b.store.claim(&a.ctx(), id, false));
+}
+
+#[test]
+fn a_chore_with_an_unproven_line_waits() {
+    let (b, _, a, z) = two();
+    let id = issue_of(&b, "chore", &["first", "second"]);
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.prove(&a.ctx(), &id, Some(1), "seen", None).unwrap();
+    assert_eq!(
+        b.store.done(&a.ctx(), &id, "Built it.").unwrap(),
+        needs_proof("agent")
+    );
+    // Somebody else can see to it.
+    assert_eq!(b.store.claim(&z.ctx(), &id, false).unwrap().kind, "check");
+
+    let proven = issue_of(&b, "chore", &["only"]);
+    b.store.claim(&a.ctx(), &proven, false).unwrap();
+    b.store
+        .prove(&a.ctx(), &proven, Some(1), "seen", None)
+        .unwrap();
+    assert_eq!(
+        b.store.done(&a.ctx(), &proven, "Built it.").unwrap(),
+        Outcome::Done
+    );
+}
+
+#[test]
+fn saying_done_twice_says_who_it_waits_for() {
+    let (b, id, a, _) = two();
+    work(&b, &id, &a);
+    let message = invalid(b.store.done(&a.ctx(), &id, "Again."));
+    assert!(message.contains("another agent"), "{message}");
+    seed(&b, "UPDATE teams SET agents_check = 0");
+    let message = invalid(b.store.done(&a.ctx(), &id, "Again."));
+    assert!(!message.contains("another agent"), "{message}");
+    assert!(message.contains("owner"), "{message}");
+}
+
+#[test]
+fn being_stuck_ends_when_the_work_does() {
+    let (b, id, a, _) = two();
+    b.store.stuck(&a.ctx(), &id, Some("Hm.")).unwrap();
+    work(&b, &id, &a);
+    assert_eq!(view(&b, &id).stuck, None);
+    for kind in ["done", "canceled", "duplicate"] {
+        let id = b.issue("Another");
+        b.store.stuck(&owner_ctx(), &id, Some("Hm.")).unwrap();
+        set_status(&b, &id, kind);
+        let v = view(&b, &id);
+        assert_eq!((v.stuck, v.stuck_at), (None, None), "{kind}");
+    }
+}
+
+#[test]
+fn a_call_that_changes_nothing_records_nothing() {
+    let (b, id, a, _) = two();
+    let events = || count(&b, "events");
+    let before = events();
+    b.store.stuck(&a.ctx(), &id, None).unwrap();
+    assert_eq!(events(), before);
+    b.store.stuck(&a.ctx(), &id, Some("Hm.")).unwrap();
+    let before = events();
+    b.store.stuck(&a.ctx(), &id, Some("Hm.")).unwrap();
+    assert_eq!(events(), before);
+}
+
+#[test]
+fn a_team_can_keep_its_checks_for_the_owner() {
+    let (b, id, a, z) = two();
+    work(&b, &id, &a);
+    seed(&b, "UPDATE teams SET agents_check = 0");
+    let message = invalid(b.store.claim(&z.ctx(), &id, false));
+    assert!(message.contains("owner"), "{message}");
+}
+
+#[test]
+fn a_check_may_be_claimed_on_a_blocked_issue_and_overlaps_nothing() {
+    let (b, _, a, z) = two();
+    let id = issue_of(&b, "feature", &[]);
+    let busy = issue_of(&b, "feature", &[]);
+    let third = b.agent("agent-c", "family-y");
+    work(&b, &id, &a);
+    b.store.relate(&owner_ctx(), &busy, "blocks", &id).unwrap();
+    b.store.claim(&third.ctx(), &busy, false).unwrap();
+    let reply = b.store.claim(&z.ctx(), &id, false).unwrap();
+    assert_eq!(reply.overlaps, []);
+    assert_eq!(b.store.claim(&z.ctx(), &id, false).unwrap().overlaps, []);
+    // Nor does the check count against others.
+    b.store.unclaim(&third.ctx(), &busy, None).unwrap();
+    let reply = b.store.claim(&third.ctx(), &busy, true).unwrap();
+    assert_eq!(reply.overlaps, []);
+}
+
+#[test]
+fn claiming_a_check_lets_go_of_what_waits() {
+    let (b, id, a, z) = two();
+    let waiting = b.issue("Another");
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &waiting, false).unwrap();
+    let question = NewAsk {
+        issue: waiting.clone(),
+        question: "Which?".into(),
+        choices: Vec::new(),
+        pick: None,
+        reason: None,
+        meanwhile: None,
+    };
+    b.store.ask(&z.ctx(), question).unwrap();
+    let reply = b.store.claim(&z.ctx(), &id, false).unwrap();
+    assert_eq!(reply.let_go, [waiting]);
+}
+
+#[test]
+fn another_family_is_not_kept_waiting_by_a_third() {
+    let (b, id, a, z) = two();
+    b.agent("agent-c", "family-z");
+    work(&b, &id, &a);
+    assert_eq!(b.store.claim(&z.ctx(), &id, false).unwrap().kind, "check");
+}
+
+#[test]
+fn a_worker_may_not_prove_once_the_issue_is_open_again() {
+    let (b, id, a, _) = two();
+    work(&b, &id, &a);
+    b.store.check(&owner_ctx(), &id, false, "No.").unwrap();
+    let (code, _) = stood_down(b.store.prove(&a.ctx(), &id, None, "x", None));
+    assert_eq!(code, StandDownCode::ClaimEnded);
+}
+
+#[test]
+fn the_owners_handoff_does_not_stand_in_for_the_agents() {
+    let (b, id, a, _) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.handoff(&owner_ctx(), &id, notes("mine")).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let v = view(&b, &id);
+    assert!(v.handoffs[0].automatic);
+    assert_eq!(v.handoffs[1].by, "owner");
+}
+
+#[test]
+fn an_automatic_handoff_quotes_only_what_was_said_on_its_claim() {
+    let (b, id, a, _) = two();
+    b.store.comment(&a.ctx(), &id, "before the claim").unwrap();
+    b.pass(MINUTE);
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    assert_eq!(view(&b, &id).handoffs[0].tried, "");
+}
+
+#[test]
+fn hours_the_clock_covered_twice_are_taken_out_once() {
+    let (b, id, a, _) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.pass(10 * MINUTE);
+    b.sleep(60 * MINUTE);
+    b.store.tick().unwrap();
+    // Set back to before the sleep, and then it sleeps over the same hour.
+    b.sleep(-60 * MINUTE);
+    b.store.tick().unwrap();
+    b.sleep(60 * MINUTE);
+    b.store.tick().unwrap();
+    b.pass(20 * MINUTE);
+    assert_eq!(b.store.time_spent(&id).unwrap(), 30 * MINUTE);
+}
+
+/// A crew member with teams of its own.
+fn in_team(b: &Bench, name: &str, family: &str, team: &str) -> Agent {
+    let new = NewCrew {
+        name: name.into(),
+        family: family.into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: vec![team.into()],
+    };
+    let (id, key) = b.store.add_crew(&owner_ctx(), new).unwrap();
+    let folder = b.dir.path().join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    let on = SignOn {
+        program: "test".into(),
+        folder,
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    let ctx = Ctx {
+        actor: Actor::Crew(id),
+        session: None,
+        request_id: None,
+    };
+    let session = b.store.sign_on(&ctx, on).unwrap();
+    Agent { id, key, session }
+}
+
+/// Whether an agent of the worker's family may check, given what is done with
+/// the only agent of another family before it asks.
+fn same_family_may(other: impl FnOnce(&Bench, &str)) {
+    let b = Bench::new();
+    let id = b.issue("An issue");
+    let a = b.agent("agent-a", "family-x");
+    let same = b.agent("agent-b", "Family-X");
+    other(&b, &id);
+    work(&b, &id, &a);
+    let reply = b.store.claim(&same.ctx(), &id, false).unwrap();
+    assert_eq!(reply.kind, "check");
+}
+
+#[test]
+fn only_one_who_could_check_now_makes_the_same_family_wait() {
+    // Signed off.
+    same_family_may(|b, _| {
+        let other = b.agent("agent-c", "family-y");
+        b.store.sign_off(&other.ctx()).unwrap();
+    });
+    // Quiet for longer than its limit, though it never signed off.
+    same_family_may(|b, _| {
+        b.agent("agent-c", "family-y");
+        b.pass(QUIET + MINUTE);
+    });
+    // Doesn't work in this team.
+    same_family_may(|b, _| {
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        in_team(b, "agent-c", "family-y", "OTH");
+    });
+    // Worked on it, which also puts its family among those that did.
+    same_family_may(|b, id| {
+        let other = b.agent("agent-c", "family-y");
+        b.store.claim(&other.ctx(), id, false).unwrap();
+        b.store.unclaim(&other.ctx(), id, None).unwrap();
+    });
+    // Of the same family, written another way.
+    same_family_may(|b, _| {
+        b.agent("agent-c", "FAMILY-X");
+    });
+}
+
+#[test]
+fn a_family_that_only_said_done_counts_too() {
+    let (b, id, a, z) = two();
+    let same = b.agent("agent-c", "family-y");
+    b.store.resolve(&z.ctx(), &id, "I helped.").unwrap();
+    work(&b, &id, &a);
+    // Both families worked on it, so there is nobody better to wait for.
+    assert_eq!(
+        b.store.claim(&same.ctx(), &id, false).unwrap().kind,
+        "check"
+    );
+}
+
+#[test]
+fn a_verdict_needs_the_callers_own_check_claim() {
+    let (b, id, a, z) = two();
+    let third = b.agent("agent-c", "family-y");
+    // Not waiting for proof yet.
+    invalid(b.store.check(&z.ctx(), &id, true, "Good."));
+    invalid(b.store.check(&owner_ctx(), &id, true, "Good."));
+    work(&b, &id, &a);
+    let message = invalid(b.store.check(&z.ctx(), &id, true, "Good."));
+    assert!(message.contains("laim"), "{message}");
+    own_work(b.store.check(&a.ctx(), &id, true, "Good."));
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    let (code, _) = stood_down(b.store.check(&third.ctx(), &id, true, "Good."));
+    assert_eq!(code, StandDownCode::Claimed);
+    for session in [None, Some("another".to_owned())] {
+        let ctx = Ctx { session, ..z.ctx() };
+        let (code, _) = stood_down(b.store.check(&ctx, &id, true, "Good."));
+        assert_eq!(code, StandDownCode::ClaimEnded);
+    }
+    invalid(b.store.check(&z.ctx(), &id, true, " "));
+    invalid(b.store.check(&owner_ctx(), &id, false, " "));
+    assert_eq!(status(&b, &id), "needs_proof");
+    // A checker whose claim ran out is told how to check it after all.
+    b.pass(QUIET + MINUTE);
+    let (_, message) = stood_down(b.store.check(&z.ctx(), &id, true, "Good."));
+    assert!(message.contains("claim it again"), "{message}");
+}
+
+#[test]
+fn the_owner_fails_anyones_check() {
+    let (b, id, a, z) = two();
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.check(&owner_ctx(), &id, false, "Not yet.").unwrap();
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "todo");
+    assert_eq!(v.claim, None);
+    assert_eq!(last_reason(&b).as_deref(), Some("checked"));
+    let handoff = v.handoffs[0].clone();
+    assert_eq!(
+        (handoff.by.as_str(), handoff.next.as_str()),
+        ("owner", "Not yet.")
+    );
+    assert_eq!(handoff.last_heard, None);
+    assert_eq!(count(&b, "handoffs WHERE claim_id IS NOT NULL"), 0);
+}
+
+#[test]
+fn a_claim_ends_when_the_owner_moves_it_across_needs_proof() {
+    // A check claim, moved out to every kind of place.
+    for kind in ["todo", "progress", "review", "done", "canceled"] {
+        let (b, id, a, z) = two();
+        work(&b, &id, &a);
+        b.store.claim(&z.ctx(), &id, false).unwrap();
+        set_status(&b, &id, kind);
+        let v = view(&b, &id);
+        assert_eq!(v.claim, None, "{kind}");
+        assert_eq!(v.status_kind, kind);
+        assert_eq!(last_reason(&b).as_deref(), Some("owner"), "{kind}");
+        assert_eq!(count(&b, "handoffs"), 0, "{kind}");
+    }
+    // A work claim, moved in.
+    let (b, id, a, _) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    set_status(&b, &id, "needs_proof");
+    let v = view(&b, &id);
+    assert_eq!(v.claim, None);
+    assert_eq!(v.status_kind, "needs_proof");
+    assert_eq!(last_reason(&b).as_deref(), Some("owner"));
+    assert!(v.handoffs[0].automatic);
+    // No hop through To do on the way.
+    assert_eq!(count(&b, "events WHERE kind = 'issue.status'"), 2);
+    // Elsewhere a claim stays.
+    let other = b.issue("Another");
+    b.store.claim(&a.ctx(), &other, false).unwrap();
+    set_status(&b, &other, "review");
+    assert!(view(&b, &other).claim.is_some());
+}
+
+#[test]
+fn every_change_updates_the_issue() {
+    let (b, id, a, z) = two();
+    let updated = |b: &Bench| view(b, &id).updated_at;
+    let step = |change: &dyn Fn()| {
+        b.pass(MINUTE);
+        change();
+        assert_eq!(updated(&b), one::<i64>(&b, "SELECT max(at) FROM events"));
+    };
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    step(&|| b.store.handoff(&a.ctx(), &id, notes("x")).unwrap());
+    step(&|| b.store.prove(&a.ctx(), &id, None, "x", None).unwrap());
+    step(&|| b.store.resolve(&a.ctx(), &id, "x").unwrap());
+    step(&|| b.store.stuck(&a.ctx(), &id, Some("x")).unwrap());
+    step(&|| b.store.stuck(&a.ctx(), &id, None).unwrap());
+    step(&|| drop(b.store.done(&a.ctx(), &id, "x").unwrap()));
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    step(&|| drop(b.store.check(&z.ctx(), &id, false, "x").unwrap()));
+}
+
+#[test]
+fn time_asleep_is_not_time_spent() {
+    let (b, id, a, _) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.pass(10 * MINUTE);
+    b.sleep(60 * MINUTE);
+    // Before anything has made up for the sleep, and after.
+    assert_eq!(b.store.time_spent(&id).unwrap(), 10 * MINUTE);
+    b.store.tick().unwrap();
+    b.pass(20 * MINUTE);
+    assert_eq!(b.store.time_spent(&id).unwrap(), 30 * MINUTE);
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    b.sleep(60 * MINUTE);
+    b.store.tick().unwrap();
+    assert_eq!(b.store.time_spent(&id).unwrap(), 30 * MINUTE);
+    // A clock set back to before a claim began: what was worked still counts.
+    let other = b.issue("Another");
+    b.store.claim(&a.ctx(), &other, false).unwrap();
+    b.pass(10 * MINUTE);
+    b.sleep(-30 * MINUTE);
+    b.store.tick().unwrap();
+    assert_eq!(b.store.time_spent(&other).unwrap(), 10 * MINUTE);
+}
+
+// ---- After the review ----
+
+/// What the history of one kind holds, latest last.
+fn history(b: &Bench, kind: &'static str) -> Vec<(Value, Value)> {
+    b.store
+        .read(|c| {
+            let mut rows =
+                c.prepare("SELECT before, after FROM events WHERE kind = ?1 ORDER BY id")?;
+            let found = rows
+                .query_map([kind], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?
+                .collect::<Result<Vec<(String, String)>, _>>()?;
+            Ok(found)
+        })
+        .unwrap()
+        .into_iter()
+        .map(|(before, after)| {
+            (
+                serde_json::from_str(&before).unwrap(),
+                serde_json::from_str(&after).unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_chore_that_failed_a_check_is_not_finished_by_its_worker_alone() {
+    // The owner says no to a line nobody had proven.
+    let (b, _, a, z) = two();
+    let id = issue_of(&b, "chore", &["only"]);
+    work(&b, &id, &a);
+    b.store
+        .check(&owner_ctx(), &id, false, "This is wrong.")
+        .unwrap();
+    assert_eq!(view(&b, &id).proof_level, "agent");
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store
+        .prove(&a.ctx(), &id, Some(1), "it is fine", None)
+        .unwrap();
+    assert_eq!(
+        b.store.done(&a.ctx(), &id, "Fine now.").unwrap(),
+        needs_proof("agent")
+    );
+    let failed = history(&b, "check.fail");
+    assert_eq!(failed[0].0["proof_level"], "checks");
+    assert_eq!(failed[0].1["proof_level"], "agent");
+
+    // Another agent says no, with one line proven and one not.
+    let id = issue_of(&b, "chore", &["first", "second"]);
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.prove(&a.ctx(), &id, Some(1), "seen", None).unwrap();
+    b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store
+        .check(&z.ctx(), &id, false, "Line 1 is wrong too.")
+        .unwrap();
+    // Proof already given stays.
+    assert!(view(&b, &id).done_means[0].met_at.is_some());
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.prove(&a.ctx(), &id, Some(2), "seen", None).unwrap();
+    assert_eq!(
+        b.store.done(&a.ctx(), &id, "Built it.").unwrap(),
+        needs_proof("agent")
+    );
+}
+
+#[test]
+fn leaving_a_handoff_counts_as_having_worked_on_it() {
+    let b = Bench::new();
+    let id = issue_of(&b, "feature", &["only"]);
+    let a = b.agent("agent-a", "family-x");
+    let z = b.agent("agent-b", "family-x");
+    b.store.handoff(&a.ctx(), &id, notes("the rest")).unwrap();
+    b.store
+        .prove(&a.ctx(), &id, Some(1), "I built it and it runs.", None)
+        .unwrap();
+    work(&b, &id, &z);
+    let message = own_work(b.store.claim(&a.ctx(), &id, false));
+    assert!(message.contains("You worked on"), "{message}");
+}
+
+#[test]
+fn a_handoff_written_while_checking_is_not_work() {
+    let (b, id, a, z) = two();
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.handoff(&z.ctx(), &id, notes("look here")).unwrap();
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    assert_eq!(b.store.claim(&z.ctx(), &id, false).unwrap().kind, "check");
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Good.").unwrap(),
+        Outcome::Done
+    );
+}
+
+#[test]
+fn a_checker_is_told_to_give_a_verdict() {
+    let (b, id, a, z) = two();
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    for message in [
+        invalid(b.store.done(&z.ctx(), &id, "It works.")),
+        invalid(b.store.resolve(&z.ctx(), &id, "It works.")),
+    ] {
+        assert!(message.contains("You're checking TST-1."), "{message}");
+        assert!(message.contains("with check"), "{message}");
+    }
+    assert_eq!(view(&b, &id).comments.len(), 1);
+    // The level changes under it.
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    let message = forbidden(b.store.check(&z.ctx(), &id, true, "Good."));
+    assert!(message.contains("Let it go"), "{message}");
+}
+
+#[test]
+fn work_done_during_a_check_is_not_accepted_by_the_one_who_did_it() {
+    let (b, id, a, z) = two();
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    // No call lets a checker do this, so it is written straight in.
+    seed(
+        &b,
+        &format!(
+            "INSERT INTO comments(issue_id, author, kind, body, at)
+             VALUES(1, 'crew:{}', 'resolution', 'I fixed it too.', 1)",
+            z.id
+        ),
+    );
+    let message = own_work(b.store.check(&z.ctx(), &id, true, "Good."));
+    assert!(message.contains("Let it go"), "{message}");
+    assert_eq!(status(&b, &id), "needs_proof");
+}
+
+#[test]
+fn what_was_said_during_a_claim_goes_by_order_not_by_the_clock() {
+    let (b, id, a, _) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.sleep(-60 * MINUTE);
+    b.store.comment(&a.ctx(), &id, "Found the cause.").unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    assert_eq!(view(&b, &id).handoffs.len(), 1);
+    assert_eq!(view(&b, &id).handoffs[0].tried, "Found the cause.");
+
+    let other = b.issue("Another");
+    b.store
+        .comment(&a.ctx(), &other, "before the claim")
+        .unwrap();
+    b.sleep(-60 * MINUTE);
+    b.store.claim(&a.ctx(), &other, false).unwrap();
+    b.store.unclaim(&a.ctx(), &other, None).unwrap();
+    assert_eq!(view(&b, &other).handoffs[0].tried, "");
+}
+
+#[test]
+fn comments_with_no_words_take_no_place_in_a_handoff() {
+    let (b, id, a, _) = two();
+    seed(
+        &b,
+        "INSERT INTO attachments(id, issue_id, name) VALUES(1, 1, 'shot.png')",
+    );
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.comment(&a.ctx(), &id, "The real note.").unwrap();
+    for _ in 0..5 {
+        b.store.prove(&a.ctx(), &id, None, "", Some(1)).unwrap();
+    }
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    assert_eq!(view(&b, &id).handoffs[0].tried, "The real note.");
+}
+
+#[test]
+fn an_agent_outside_the_team_cannot_change_its_issues() {
+    let b = Bench::new();
+    let id = issue_of(&b, "chore", &[]);
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let away = in_team(&b, "agent-a", "family-x", "OTH");
+    let refused = [
+        b.store.handoff(&away.ctx(), &id, notes("x")),
+        b.store.prove(&away.ctx(), &id, None, "x", None),
+        b.store.done(&away.ctx(), &id, "x").map(drop),
+        b.store.resolve(&away.ctx(), &id, "x"),
+        b.store.stuck(&away.ctx(), &id, Some("x")),
+    ];
+    for result in refused {
+        let (code, message) = stood_down(result);
+        assert_eq!(code, StandDownCode::WrongTeam, "{message}");
+        assert!(message.contains("change"), "{message}");
+        assert!(!message.contains("claim"), "{message}");
+    }
+    assert_eq!(status(&b, &id), "todo");
+
+    // One whose teams the owner changed while it had the issue keeps it.
+    let a = b.agent("agent-b", "family-x");
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    seed(
+        &b,
+        &format!(
+            "INSERT INTO crew_teams(crew_id, team_id)
+             SELECT {}, id FROM teams WHERE prefix = 'OTH'",
+            a.id
+        ),
+    );
+    b.store.handoff(&a.ctx(), &id, notes("x")).unwrap();
+    b.store.prove(&a.ctx(), &id, None, "x", None).unwrap();
+    b.store.stuck(&a.ctx(), &id, Some("x")).unwrap();
+    b.store.resolve(&a.ctx(), &id, "x").unwrap();
+    b.store.done(&a.ctx(), &id, "x").unwrap();
+}
+
+#[test]
+fn sleep_before_a_claim_began_never_counts_against_it() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.pass(10 * MINUTE);
+    b.sleep(60 * MINUTE);
+    b.store.tick().unwrap();
+    b.sleep(-60 * MINUTE);
+    b.store.tick().unwrap();
+    // These twenty minutes read as the ones the computer slept through.
+    let other = b.issue("Another");
+    b.store.claim(&z.ctx(), &other, false).unwrap();
+    b.pass(20 * MINUTE);
+    assert_eq!(b.store.time_spent(&other).unwrap(), 20 * MINUTE);
+}
+
+#[test]
+fn with_agent_checks_off_done_says_it_waits_for_the_owner() {
+    let (b, id, a, z) = two();
+    seed(&b, "UPDATE teams SET agents_check = 0");
+    assert_eq!(work(&b, &id, &a), needs_proof("owner"));
+    // And asking for a verdict says the same as claiming the check would.
+    let message = invalid(b.store.check(&z.ctx(), &id, true, "Good."));
+    assert!(
+        message.contains("owner does this team's checks"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_verdict_without_a_claim_says_why_no_claim_would_be_taken() {
+    let (b, id, a, _) = two();
+    let same = b.agent("agent-c", "family-x");
+    work(&b, &id, &a);
+    let message = own_work(b.store.check(&same.ctx(), &id, true, "Good."));
+    assert!(message.contains("family"), "{message}");
+}
+
+#[test]
+fn the_history_says_what_done_and_a_check_changed() {
+    let (b, _, a, z) = two();
+    let id = issue_of(&b, "feature", &["first", "second"]);
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.stuck(&a.ctx(), &id, Some("Hm.")).unwrap();
+    b.store.prove(&a.ctx(), &id, Some(1), "seen", None).unwrap();
+    b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+    let moved = history(&b, "issue.status");
+    assert_eq!(moved.last().unwrap().0["stuck"], "Hm.");
+    assert_eq!(view(&b, &id).stuck, None);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Good.").unwrap();
+    assert_eq!(
+        history(&b, "check.pass")[0].1["lines"],
+        serde_json::json!([2])
+    );
+    let kinds: Vec<Value> = history(&b, "claim.start")
+        .into_iter()
+        .map(|(_, after)| after["kind"].clone())
+        .collect();
+    assert_eq!(kinds, ["work", "check"]);
+}
+
+#[test]
+fn the_reasons_to_refuse_a_check_come_in_order() {
+    let (b, id, a, z) = two();
+    work(&b, &id, &a);
+    // Already its own, before anything about the level.
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    assert!(b.store.claim(&z.ctx(), &id, false).unwrap().already_yours);
+    // Somebody else has it, before the level too.
+    let (code, _) = stood_down(b.store.claim(&a.ctx(), &id, false));
+    assert_eq!(code, StandDownCode::Claimed);
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    // The level, before the team's setting and before having worked on it.
+    seed(&b, "UPDATE teams SET agents_check = 0");
+    forbidden(b.store.claim(&a.ctx(), &id, false));
+    // The team's setting, before having worked on it.
+    let other = b.issue("Another");
+    seed(&b, "UPDATE teams SET agents_check = 1");
+    work(&b, &other, &a);
+    seed(&b, "UPDATE teams SET agents_check = 0");
+    invalid(b.store.claim(&a.ctx(), &other, false));
+    // Having worked on it, before the family.
+    seed(&b, "UPDATE teams SET agents_check = 1");
+    let message = own_work(b.store.claim(&a.ctx(), &other, false));
+    assert!(message.contains("You worked on"), "{message}");
+}
+
+/// Who wrote each handoff shown, what it says comes next, and what was tried.
+fn shown(b: &Bench, id: &str) -> Vec<(String, String, String)> {
+    view(b, id)
+        .handoffs
+        .into_iter()
+        .map(|h| (h.by, h.tried, h.next))
+        .collect()
+}
+
+fn entry(by: &str, tried: &str, next: &str) -> (String, String, String) {
+    (by.into(), tried.into(), next.into())
+}
+
+fn tried(text: &str) -> NewHandoff {
+    NewHandoff {
+        tried: text.into(),
+        ..NewHandoff::default()
+    }
+}
+
+#[test]
+fn a_verdict_never_puts_one_authors_words_under_anothers_name() {
+    // The agent's words, when the owner fails the check.
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store
+        .handoff(&a.ctx(), &id, notes("the agent's"))
+        .unwrap();
+    b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+    assert_eq!(
+        b.store.check(&owner_ctx(), &id, false, "Not yet.").unwrap(),
+        Outcome::SentBack
+    );
+    assert_eq!(
+        shown(&b, &id),
+        [
+            entry("owner", "", "Not yet."),
+            entry("agent-a", "tried this", "the agent's")
+        ]
+    );
+    // The owner's words, when an agent fails the check.
+    let id = b.issue("Another");
+    b.store
+        .handoff(&owner_ctx(), &id, tried("The owner's."))
+        .unwrap();
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.check(&z.ctx(), &id, false, "No.").unwrap();
+    assert_eq!(
+        shown(&b, &id),
+        [
+            entry("agent-b", "", "No."),
+            entry("owner", "The owner's.", "")
+        ]
+    );
+}
+
+#[test]
+fn the_workers_notes_stay_beside_what_the_checker_wrote() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.handoff(&a.ctx(), &id, tried("A's.")).unwrap();
+    b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.handoff(&z.ctx(), &id, tried("B's.")).unwrap();
+    // A check that ends without a verdict.
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    assert_eq!(
+        shown(&b, &id),
+        [entry("agent-b", "B's.", ""), entry("agent-a", "A's.", "")]
+    );
+    // And one that fails.
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.check(&z.ctx(), &id, false, "No.").unwrap();
+    assert_eq!(
+        shown(&b, &id),
+        [
+            entry("agent-b", "", "No."),
+            entry("agent-b", "B's.", ""),
+            entry("agent-a", "A's.", "")
+        ]
+    );
+}
+
+#[test]
+fn an_automatic_handoff_stays_in_sight_after_a_failed_check() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store
+        .comment(&a.ctx(), &id, "The parser is the slow part.")
+        .unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.check(&z.ctx(), &id, false, "No.").unwrap();
+    let v = view(&b, &id);
+    assert_eq!(
+        shown(&b, &id),
+        [
+            entry("agent-b", "", "No."),
+            entry("agent-a", "The parser is the slow part.", "")
+        ]
+    );
+    assert_eq!(
+        v.handoffs[1].branch.as_deref(),
+        Some(v.branch_name.as_str())
+    );
+}
+
+#[test]
+fn a_later_writer_does_not_hide_an_earlier_one() {
+    let (b, id, a, z) = two();
+    b.store.handoff(&a.ctx(), &id, tried("A's.")).unwrap();
+    b.store.handoff(&z.ctx(), &id, tried("B's.")).unwrap();
+    assert_eq!(
+        shown(&b, &id),
+        [entry("agent-b", "B's.", ""), entry("agent-a", "A's.", "")]
+    );
+}
+
+#[test]
+fn five_handoffs_are_shown_at_most_in_the_order_they_were_saved() {
+    let (b, id, a, _) = two();
+    for number in 1..=6 {
+        b.sleep(-MINUTE);
+        b.store
+            .handoff(&a.ctx(), &id, tried(&number.to_string()))
+            .unwrap();
+    }
+    // One that says nothing: shown while it is the latest, then not.
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let said: Vec<String> = shown(&b, &id).into_iter().map(|h| h.1).collect();
+    assert_eq!(said, ["", "6", "5", "4", "3"]);
+    b.store.handoff(&owner_ctx(), &id, tried("7")).unwrap();
+    let said: Vec<String> = shown(&b, &id).into_iter().map(|h| h.1).collect();
+    assert_eq!(said, ["7", "6", "5", "4", "3"]);
+}
+
+#[test]
+fn a_proven_line_says_who_proved_it_and_shows_its_file() {
+    let (b, _, a, z) = two();
+    let id = issue_of(&b, "feature", &["first", "second"]);
+    seed(
+        &b,
+        "INSERT INTO attachments(id, issue_id, name) VALUES(1, 2, 'shot.png')",
+    );
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.prove(&a.ctx(), &id, Some(1), "", Some(1)).unwrap();
+    let line = view(&b, &id).done_means[0].clone();
+    assert_eq!(line.by.as_deref(), Some("agent-a"));
+    assert_eq!(line.proof, None);
+    assert_eq!(line.attachment.unwrap().name, "shot.png");
+    assert_eq!(view(&b, &id).done_means[1].by, None);
+    // Another may prove it again, the owner's proof included.
+    b.store
+        .prove(&owner_ctx(), &id, Some(1), "Only half works.", None)
+        .unwrap();
+    let line = view(&b, &id).done_means[0].clone();
+    assert_eq!(line.by.as_deref(), Some("owner"));
+    assert_eq!(line.attachment, None);
+    b.store
+        .prove(&a.ctx(), &id, Some(1), "It all works.", None)
+        .unwrap();
+    assert_eq!(view(&b, &id).done_means[0].by.as_deref(), Some("agent-a"));
+    assert_eq!(history(&b, "proof.add")[2].0["by"], "owner");
+    b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Good.").unwrap();
+    let v = view(&b, &id);
+    assert_eq!(v.done_means[0].by.as_deref(), Some("agent-a"));
+    assert_eq!(v.done_means[1].by.as_deref(), Some("agent-b"));
+}
+
+// ---- After the re-review ----
+
+/// The branches of the handoffs shown.
+fn branches(b: &Bench, id: &str) -> Vec<Option<String>> {
+    view(b, id).handoffs.into_iter().map(|h| h.branch).collect()
+}
+
+fn only_a_branch() -> NewHandoff {
+    NewHandoff {
+        branch: Some("fix/parser-lock".into()),
+        ..NewHandoff::default()
+    }
+}
+
+#[test]
+fn a_written_branch_stays_in_sight() {
+    let fix = Some("fix/parser-lock".to_owned());
+    // Somebody leaves without a word afterwards.
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.handoff(&a.ctx(), &id, only_a_branch()).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    assert!(branches(&b, &id).contains(&fix));
+    // A check fails.
+    let other = b.issue("Another");
+    b.store.claim(&a.ctx(), &other, false).unwrap();
+    b.store.handoff(&a.ctx(), &other, only_a_branch()).unwrap();
+    b.store.done(&a.ctx(), &other, "Built it.").unwrap();
+    b.store.claim(&z.ctx(), &other, false).unwrap();
+    b.store.check(&z.ctx(), &other, false, "No.").unwrap();
+    assert!(branches(&b, &other).contains(&fix));
+}
+
+#[test]
+fn what_the_worker_wrote_keeps_a_place_among_the_five() {
+    // Five later ones that the app wrote.
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store
+        .handoff(&a.ctx(), &id, tried("The lock is taken twice."))
+        .unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    for _ in 0..5 {
+        b.store.claim(&z.ctx(), &id, false).unwrap();
+        b.store.comment(&z.ctx(), &id, "looking").unwrap();
+        b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    }
+    let said: Vec<String> = shown(&b, &id).into_iter().map(|h| h.1).collect();
+    assert_eq!(
+        said,
+        [
+            "looking",
+            "looking",
+            "looking",
+            "looking",
+            "The lock is taken twice."
+        ]
+    );
+    // A checker with four notes, and its verdict.
+    let other = b.issue("Another");
+    b.store.claim(&a.ctx(), &other, false).unwrap();
+    b.store.handoff(&a.ctx(), &other, tried("A's.")).unwrap();
+    b.store.done(&a.ctx(), &other, "Built it.").unwrap();
+    b.store.claim(&z.ctx(), &other, false).unwrap();
+    for number in ["1", "2", "3", "4"] {
+        b.store.handoff(&z.ctx(), &other, tried(number)).unwrap();
+    }
+    b.store.check(&z.ctx(), &other, false, "No.").unwrap();
+    let said: Vec<String> = shown(&b, &other).into_iter().map(|h| h.1).collect();
+    assert_eq!(said, ["", "4", "3", "2", "A's."]);
+}
+
+#[test]
+fn on_a_waiting_issue_notes_are_for_those_who_have_a_part_in_it() {
+    let (b, id, a, z) = two();
+    work(&b, &id, &a);
+    for message in [
+        invalid(b.store.handoff(&z.ctx(), &id, notes("I ran them."))),
+        invalid(b.store.resolve(&z.ctx(), &id, "I ran them.")),
+    ] {
+        assert!(message.contains("leave a comment"), "{message}");
+    }
+    // So it is not barred from checking.
+    assert_eq!(b.store.claim(&z.ctx(), &id, false).unwrap().kind, "check");
+    b.store.handoff(&z.ctx(), &id, notes("looking")).unwrap();
+    // The worker may, though its claim has ended and another checks.
+    b.store.handoff(&a.ctx(), &id, notes("see this")).unwrap();
+    b.store.resolve(&a.ctx(), &id, "Why it was.").unwrap();
+    b.store.handoff(&owner_ctx(), &id, notes("mine")).unwrap();
+    b.store.resolve(&owner_ctx(), &id, "Mine.").unwrap();
+    // While another checks, a third is told who has it.
+    let third = b.agent("agent-c", "family-y");
+    let (code, _) = stood_down(b.store.handoff(&third.ctx(), &id, notes("x")));
+    assert_eq!(code, StandDownCode::Claimed);
+}
+
+#[test]
+fn a_checker_whose_claim_ran_out_is_not_sent_in_a_circle() {
+    let (b, id, a, c) = two();
+    b.store.sign_off(&c.ctx()).unwrap();
+    let same = b.agent("agent-c", "family-x");
+    work(&b, &id, &a);
+    b.store.claim(&same.ctx(), &id, false).unwrap();
+    b.store.unclaim(&same.ctx(), &id, None).unwrap();
+    b.agent("agent-d", "family-y");
+    let message = own_work(b.store.check(&same.ctx(), &id, true, "Good."));
+    assert!(message.contains("family"), "{message}");
+}
+
+#[test]
+fn a_clock_set_back_during_a_claim_takes_no_time_from_it() {
+    let (b, id, a, _) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.pass(10 * MINUTE);
+    b.sleep(60 * MINUTE);
+    b.store.tick().unwrap();
+    b.sleep(-60 * MINUTE);
+    b.store.tick().unwrap();
+    b.pass(20 * MINUTE);
+    assert_eq!(b.store.time_spent(&id).unwrap(), 30 * MINUTE);
+}
+
+#[test]
+fn at_the_owners_level_a_checker_is_only_told_to_let_go() {
+    let (b, id, a, z) = two();
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    let message = forbidden(b.store.check(&z.ctx(), &id, true, "Good."));
+    assert!(message.ends_with("Let it go."), "{message}");
+}
+
+#[test]
+fn moving_a_waiting_chore_back_by_hand_counts_like_a_failed_check() {
+    let (b, _, a, _) = two();
+    for kind in ["backlog", "todo", "progress", "review"] {
+        let id = issue_of(&b, "chore", &["only"]);
+        work(&b, &id, &a);
+        set_status(&b, &id, kind);
+        assert_eq!(view(&b, &id).proof_level, "agent", "{kind}");
+    }
+    let changed = history(&b, "issue.proof_level");
+    assert_eq!(changed.len(), 4);
+    assert_eq!(changed[0].0["proof_level"], "checks");
+    assert_eq!(changed[0].1["proof_level"], "agent");
+    // Not when it is finished instead, or was never waiting.
+    for kind in ["done", "canceled", "duplicate"] {
+        let id = issue_of(&b, "chore", &["only"]);
+        work(&b, &id, &a);
+        set_status(&b, &id, kind);
+        assert_eq!(view(&b, &id).proof_level, "checks", "{kind}");
+    }
+    let id = issue_of(&b, "chore", &[]);
+    set_status(&b, &id, "backlog");
+    assert_eq!(view(&b, &id).proof_level, "checks");
+}
+
+#[test]
+fn a_stuck_reason_says_who_gave_it() {
+    let (b, id, a, _) = two();
+    let by = |b: &Bench| view(b, &id).stuck_by;
+    assert_eq!(by(&b), None);
+    b.store.stuck(&a.ctx(), &id, Some("No way in.")).unwrap();
+    assert_eq!(by(&b).as_deref(), Some("agent-a"));
+    b.store
+        .stuck(&owner_ctx(), &id, Some("Ask first."))
+        .unwrap();
+    assert_eq!(by(&b).as_deref(), Some("owner"));
+    b.store.stuck(&owner_ctx(), &id, None).unwrap();
+    assert_eq!(by(&b), None);
+    // It goes with the reason, however that is cleared.
+    for way in ["done", "finished"] {
+        let id = b.issue("Another");
+        b.store.stuck(&a.ctx(), &id, Some("Hm.")).unwrap();
+        if way == "done" {
+            b.store.done(&a.ctx(), &id, "Got through.").unwrap();
+        } else {
+            set_status(&b, &id, "canceled");
+        }
+        assert_eq!(view(&b, &id).stuck_by, None, "{way}");
+        assert_eq!(count(&b, "issues WHERE stuck_by IS NOT NULL"), 0, "{way}");
+    }
+}
+
+#[test]
+fn a_verdict_from_outside_the_team_is_refused_as_a_claim_would_be() {
+    let (b, id, a, _) = two();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let away = in_team(&b, "agent-c", "family-y", "OTH");
+    work(&b, &id, &a);
+    let (code, message) = stood_down(b.store.check(&away.ctx(), &id, true, "Good."));
+    assert_eq!(code, StandDownCode::WrongTeam, "{message}");
+    assert!(message.contains("can't check TST-1"), "{message}");
+}
+
+/// The claim the handoff with this `tried` was saved under.
+fn claim_of(b: &Bench, tried: &str) -> Option<i64> {
+    b.store
+        .read(|c| {
+            let sql = "SELECT claim_id FROM handoffs WHERE tried = ?1";
+            Ok(c.query_row(sql, [tried], |r| r.get(0))?)
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_late_correction_is_not_pushed_out_by_an_older_note() {
+    for (old, checkers) in [(true, 3), (false, 4)] {
+        let (b, id, a, z) = two();
+        b.store.claim(&a.ctx(), &id, false).unwrap();
+        if old {
+            b.store
+                .handoff(&a.ctx(), &id, tried("Use the cache."))
+                .unwrap();
+        }
+        b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+        b.store
+            .handoff(&a.ctx(), &id, tried("The cache is wrong."))
+            .unwrap();
+        b.store.claim(&z.ctx(), &id, false).unwrap();
+        for number in 1..=checkers {
+            b.store
+                .handoff(&z.ctx(), &id, tried(&number.to_string()))
+                .unwrap();
+        }
+        b.store.check(&z.ctx(), &id, false, "No.").unwrap();
+        let said: Vec<String> = shown(&b, &id).into_iter().map(|h| h.1).collect();
+        assert_eq!(said.len(), 5);
+        assert_eq!(said[4], "The cache is wrong.");
+    }
+}
+
+#[test]
+fn a_late_note_is_saved_under_no_claim_and_is_still_own_work() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    work(&b, &id, &a);
+    b.store.handoff(&a.ctx(), &id, tried("late")).unwrap();
+    assert_eq!(claim_of(&b, "late"), None);
+    // Its own work still, so somebody else has to check it.
+    own_work(b.store.claim(&a.ctx(), &id, false));
+    // Nor for one who said done without ever claiming.
+    let other = b.issue("Another");
+    b.store.done(&z.ctx(), &other, "Built it.").unwrap();
+    b.store.handoff(&z.ctx(), &other, tried("never")).unwrap();
+    assert_eq!(claim_of(&b, "never"), None);
+}
+
+#[test]
+fn a_late_note_leaves_automatic_handoffs_as_they_were() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.comment(&a.ctx(), &id, "First go.").unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    // A late note goes under no claim, and the automatic one stays.
+    set_status(&b, &id, "needs_proof");
+    b.store.handoff(&a.ctx(), &id, tried("late")).unwrap();
+    let said: Vec<String> = shown(&b, &id).into_iter().map(|h| h.1).collect();
+    assert_eq!(said, ["late", "First go."]);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.check(&z.ctx(), &id, false, "No.").unwrap();
+    // The next claim gets its own.
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.comment(&a.ctx(), &id, "Second go.").unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let latest = view(&b, &id).handoffs[0].clone();
+    assert!(latest.automatic);
+    assert_eq!(latest.tried, "Second go.");
+}
+
+#[test]
+fn a_late_note_says_nothing_of_when_its_writer_was_heard() {
+    let (b, id, a, _) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.handoff(&a.ctx(), &id, tried("during")).unwrap();
+    b.sleep(MINUTE);
+    b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+    b.sleep(MINUTE);
+    b.store.handoff(&a.ctx(), &id, tried("late")).unwrap();
+    let notes = view(&b, &id).handoffs;
+    assert_eq!(notes[0].last_heard, None);
+    assert!(notes[1].last_heard.is_some());
+}
+
+#[test]
+fn one_who_cannot_check_is_told_to_leave_a_comment() {
+    for level in ["agent", "owner"] {
+        let (b, id, a, z) = two();
+        if level == "owner" {
+            b.store
+                .add_label(&owner_ctx(), &id, "I want to see it")
+                .unwrap();
+        }
+        assert_eq!(work(&b, &id, &a), needs_proof(level));
+        let message = invalid(b.store.handoff(&z.ctx(), &id, notes("x")));
+        assert!(
+            message.ends_with("claim the check first, or leave a comment."),
+            "{message}"
+        );
+        // Claiming the check never lets anyone resolve.
+        let message = invalid(b.store.resolve(&z.ctx(), &id, "x"));
+        assert!(
+            message.ends_with("To say something about it, leave a comment."),
+            "{message}"
+        );
+        b.store.comment(&z.ctx(), &id, "I ran them.").unwrap();
+        // The comment bars nobody.
+        if level == "agent" {
+            b.store.claim(&z.ctx(), &id, false).unwrap();
+        }
+    }
+}
+
+/// Nonlinear itself asking, which no call from outside does.
+fn system_ctx() -> Ctx {
+    Ctx {
+        actor: Actor::System,
+        session: None,
+        request_id: None,
+    }
+}
+
+#[test]
+fn the_system_cannot_say_done() {
+    let (b, id, _, _) = two();
+    let message = forbidden(b.store.done(&system_ctx(), &id, "Merged."));
+    assert!(message.contains("Leave it"), "{message}");
+    assert_eq!(status(&b, &id), "todo");
+    assert_eq!(view(&b, &id).comments.len(), 0);
+}
+
+#[test]
+fn the_system_cannot_give_a_verdict() {
+    let (b, id, a, _) = two();
+    work(&b, &id, &a);
+    for pass in [true, false] {
+        let message = forbidden(b.store.check(&system_ctx(), &id, pass, "Checks passed."));
+        assert!(message.contains("Leave it"), "{message}");
+    }
+    assert_eq!(status(&b, &id), "needs_proof");
+    assert_eq!(view(&b, &id).comments.len(), 1);
+}
+
+#[test]
+fn the_newer_of_two_older_worker_notes_keeps_the_last_place() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.handoff(&a.ctx(), &id, tried("older")).unwrap();
+    b.store.handoff(&a.ctx(), &id, tried("newer")).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    // Five later ones that the app wrote.
+    for number in ["1", "2", "3", "4", "5"] {
+        b.store.claim(&z.ctx(), &id, false).unwrap();
+        b.store.comment(&z.ctx(), &id, number).unwrap();
+        b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    }
+    let said: Vec<String> = shown(&b, &id).into_iter().map(|h| h.1).collect();
+    assert_eq!(said, ["5", "4", "3", "2", "newer"]);
+}
+
+#[test]
+fn trashed_crew_who_worked_on_it_still_count() {
+    let (b, id, a, _) = two();
+    let same = b.agent("agent-c", "family-x");
+    work(&b, &id, &a);
+    seed(&b, "UPDATE crew SET trashed_at = 1 WHERE name = 'agent-a'");
+    let message = own_work(b.store.claim(&same.ctx(), &id, false));
+    assert!(message.contains("family"), "{message}");
+}
+
+#[test]
+fn a_finished_chore_needs_no_check_where_the_owner_does_them() {
+    let (b, _, a, _) = two();
+    seed(&b, "UPDATE teams SET agents_check = 0");
+    let proven = issue_of(&b, "chore", &["only"]);
+    b.store.claim(&a.ctx(), &proven, false).unwrap();
+    b.store
+        .prove(&a.ctx(), &proven, Some(1), "seen", None)
+        .unwrap();
+    assert_eq!(
+        b.store.done(&a.ctx(), &proven, "Built it.").unwrap(),
+        Outcome::Done
+    );
+    let unproven = issue_of(&b, "chore", &["only"]);
+    assert_eq!(work(&b, &unproven, &a), needs_proof("owner"));
+}
+
+#[test]
+fn turning_agent_checks_off_stops_a_check_already_started() {
+    let (b, id, a, z) = two();
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    seed(&b, "UPDATE teams SET agents_check = 0");
+    for pass in [true, false] {
+        let message = forbidden(b.store.check(&z.ctx(), &id, pass, "Good."));
+        assert!(
+            message.contains("owner does this team's checks"),
+            "{message}"
+        );
+        assert!(message.ends_with("Let it go."), "{message}");
+    }
+    assert_eq!(status(&b, &id), "needs_proof");
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+}
+
+#[test]
+fn a_check_once_started_is_kept_whoever_signs_on_later() {
+    let (b, id, a, z) = two();
+    b.store.sign_off(&z.ctx()).unwrap();
+    let same = b.agent("agent-c", "family-x");
+    work(&b, &id, &a);
+    b.store.claim(&same.ctx(), &id, false).unwrap();
+    b.agent("agent-d", "family-y");
+    assert_eq!(
+        b.store.check(&same.ctx(), &id, true, "Good.").unwrap(),
+        Outcome::Done
+    );
+}
+
+/// Five handoffs by the owner, later than whatever is there.
+fn five_from_the_owner(b: &Bench, id: &str) {
+    for number in ["1", "2", "3", "4", "5"] {
+        b.store.handoff(&owner_ctx(), id, tried(number)).unwrap();
+    }
+}
+
+fn said(b: &Bench, id: &str) -> Vec<String> {
+    shown(b, id).into_iter().map(|h| h.1).collect()
+}
+
+#[test]
+fn one_who_said_done_without_claiming_keeps_the_last_place() {
+    let (b, id, a, z) = two();
+    b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+    b.store.handoff(&a.ctx(), &id, tried("A's.")).unwrap();
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    for number in ["1", "2", "3", "4"] {
+        b.store.handoff(&z.ctx(), &id, tried(number)).unwrap();
+    }
+    b.store.check(&z.ctx(), &id, false, "No.").unwrap();
+    assert_eq!(said(&b, &id), ["", "4", "3", "2", "A's."]);
+}
+
+#[test]
+fn a_passer_bys_note_takes_no_kept_place() {
+    let (b, id, a, _) = two();
+    b.store.handoff(&a.ctx(), &id, tried("Passing.")).unwrap();
+    five_from_the_owner(&b, &id);
+    assert_eq!(said(&b, &id), ["5", "4", "3", "2", "1"]);
+}
+
+#[test]
+fn a_note_written_while_checking_is_never_the_workers() {
+    let (b, id, a, z) = two();
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.handoff(&z.ctx(), &id, tried("Looking.")).unwrap();
+    // The checker has the work afterwards, and writes nothing by hand.
+    set_status(&b, &id, "todo");
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    five_from_the_owner(&b, &id);
+    assert_eq!(said(&b, &id), ["5", "4", "3", "2", "1"]);
+}

@@ -210,7 +210,7 @@ fn claiming_something_else_lets_the_waiting_one_go() {
         let issue = view(&b, id);
         assert_eq!(issue.claim, None, "{id}");
         assert_eq!(issue.status_kind, "todo", "{id}");
-        assert!(issue.handoff.unwrap().automatic, "{id}");
+        assert!(issue.handoffs[0].automatic, "{id}");
         assert!(issue.waiting, "{id}");
     }
     assert!(held(&b, "TST-2") && held(&b, "TST-4"));

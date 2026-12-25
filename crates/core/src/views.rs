@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -11,10 +11,13 @@ use crate::asks::of_issue;
 use crate::claims::quiet_before;
 use crate::crew::{is_invisible, name_key};
 use crate::issues::{find_issue, proof_level};
+use crate::proof::HAD_THE_WORK;
 use crate::teams::{open_condition, team_id};
 use crate::{Actor, AskView, CoreError, Ctx, Ms, Store};
 
 const BRANCH_LIMIT: usize = 60;
+/// The latest handoff, and up to four before it that say something.
+const HANDOFFS_SHOWN: usize = 5;
 
 /// Everything about one issue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33,6 +36,8 @@ pub struct IssueView {
     /// Why it is stuck.
     pub stuck: Option<String>,
     pub stuck_at: Option<Ms>,
+    /// Who said why.
+    pub stuck_by: Option<String>,
     pub priority: u8,
     pub estimate: Option<f64>,
     pub due_on: Option<String>,
@@ -52,10 +57,9 @@ pub struct IssueView {
     pub proof_level: String,
     pub outside: bool,
     pub comments: Vec<CommentView>,
-    /// The latest one.
-    pub handoff: Option<Handoff>,
-    /// The latest one that an agent wrote, when `handoff` is an automatic one.
-    pub written_handoff: Option<Handoff>,
+    /// The one saved last, then up to four before it that say something, the
+    /// newest first.
+    pub handoffs: Vec<Handoff>,
     /// Every question asked about it, answered or not, oldest first.
     pub asks: Vec<AskView>,
     /// One of them is open.
@@ -94,6 +98,10 @@ pub struct Handoff {
     pub branch: Option<String>,
     pub automatic: bool,
     pub at: Ms,
+    /// Who left it. An automatic one is the agent's whose claim ended.
+    pub by: String,
+    /// When whoever had the claim was last heard from, if it came with one.
+    pub last_heard: Option<Ms>,
 }
 
 /// One line of what "done" means for an issue.
@@ -102,6 +110,10 @@ pub struct DoneMeans {
     pub text: String,
     pub met_at: Option<Ms>,
     pub proof: Option<String>,
+    /// Who proved it.
+    pub by: Option<String>,
+    /// The file that proves it, unless that is in the trash.
+    pub attachment: Option<AttachmentView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +124,15 @@ pub struct CommentView {
     /// Written by someone other than the owner or the crew.
     pub outside: bool,
     pub at: Ms,
+    /// The file that came with it, unless that is in the trash.
+    pub attachment: Option<AttachmentView>,
+}
+
+/// A file as what mentions it shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentView {
+    pub id: i64,
+    pub name: String,
 }
 
 /// Which open issues to list.
@@ -219,7 +240,7 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
-             i.updated_at, i.finished_at
+             i.updated_at, i.finished_at, i.stuck_by
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -241,6 +262,7 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
                 status_kind: r.get(7)?,
                 stuck: r.get(8)?,
                 stuck_at: r.get(9)?,
+                stuck_by: r.get(21)?,
                 priority: r.get(10)?,
                 estimate: r.get(11)?,
                 due_on: r.get(12)?,
@@ -259,8 +281,7 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
                 touches: Vec::new(),
                 proof_level: String::new(),
                 comments: Vec::new(),
-                handoff: None,
-                written_handoff: None,
+                handoffs: Vec::new(),
                 asks: Vec::new(),
                 waiting: false,
                 branch_name: String::new(),
@@ -271,12 +292,13 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
     )?;
     view.touches = serde_json::from_str(&touches)?;
     view.created_by = shown(conn, created_by)?;
+    view.stuck_by = view.stuck_by.take().map(|by| shown(conn, by)).transpose()?;
     view.proof_level = proof_level(conn, issue)?;
     view.branch_name = branch_name(&view.id, &view.title);
     view.labels = labels(conn, issue)?;
     view.claim = live_claim(conn, issue, quiet_before)?;
     view.needs_owner = view.status_kind == "review" && view.claim.is_none();
-    (view.handoff, view.written_handoff) = handoffs(conn, issue)?;
+    view.handoffs = handoffs(conn, issue)?;
     view.owners = owners(conn, issue)?;
     view.blocked_by = blockers(conn, issue)?;
     view.done_means = done_means(conn, issue)?;
@@ -334,43 +356,81 @@ fn live_claim(
         .optional()?)
 }
 
-/// The latest handoff on an issue. When that is an automatic one, also the
-/// latest that an agent wrote, so that nobody misses it.
-pub(crate) fn handoffs(
-    conn: &Connection,
-    issue: i64,
-) -> Result<(Option<Handoff>, Option<Handoff>), CoreError> {
-    let latest = latest_handoff(conn, issue, false)?;
-    let written = match &latest {
-        Some(handoff) if handoff.automatic => latest_handoff(conn, issue, true)?,
-        _ => None,
-    };
-    Ok((latest, written))
+pub(crate) fn handoffs(conn: &Connection, issue: i64) -> Result<Vec<Handoff>, CoreError> {
+    // By the order they were saved in, whatever the clock said.
+    let mut statement = conn.prepare(
+        "SELECT handoffs.tried, handoffs.works, handoffs.next, handoffs.branch,
+             handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard, handoffs.id
+         FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
+         WHERE handoffs.issue_id = ?1
+         ORDER BY handoffs.id DESC",
+    )?;
+    // The latest, then more that say something. Read one at a time, so that no
+    // more are read than are wanted.
+    let mut found: Vec<(i64, Handoff)> = Vec::new();
+    for row in statement.query_map([issue], handoff_row)? {
+        let (id, handoff) = row?;
+        // An automatic one's branch is only the default name.
+        let branch = handoff.branch.as_deref().filter(|_| !handoff.automatic);
+        let says = [
+            &handoff.tried,
+            &handoff.works,
+            &handoff.next,
+            branch.unwrap_or_default(),
+        ]
+        .iter()
+        .any(|text| !text.trim().is_empty());
+        if found.is_empty() || says {
+            found.push((id, handoff));
+        }
+        if found.len() == HANDOFFS_SHOWN {
+            break;
+        }
+    }
+    // The last place is kept for the latest the worker wrote by hand.
+    if found.len() == HANDOFFS_SHOWN {
+        let workers = conn
+            .query_row(
+                &format!(
+                    "SELECT handoffs.tried, handoffs.works, handoffs.next, handoffs.branch,
+                         handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard,
+                         handoffs.id
+                     FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
+                     JOIN crew ON handoffs.author = 'crew:' || crew.id
+                     WHERE handoffs.issue_id = ?1 AND NOT handoffs.automatic
+                         AND claims.kind IS NOT 'check' AND {HAD_THE_WORK}
+                     ORDER BY handoffs.id DESC LIMIT 1"
+                ),
+                [issue],
+                handoff_row,
+            )
+            .optional()?;
+        if let Some(workers) = workers
+            && found.iter().all(|(id, _)| *id != workers.0)
+        {
+            found[HANDOFFS_SHOWN - 1] = workers;
+        }
+    }
+    let mut found: Vec<Handoff> = found.into_iter().map(|(_, handoff)| handoff).collect();
+    for handoff in &mut found {
+        handoff.by = shown(conn, std::mem::take(&mut handoff.by))?;
+    }
+    Ok(found)
 }
 
-/// The one saved last, whatever the clock said when it was.
-fn latest_handoff(
-    conn: &Connection,
-    issue: i64,
-    only_written: bool,
-) -> Result<Option<Handoff>, CoreError> {
-    Ok(conn
-        .query_row(
-            "SELECT tried, works, next, branch, automatic, at FROM handoffs
-             WHERE issue_id = ?1 AND NOT (?2 AND automatic) ORDER BY id DESC LIMIT 1",
-            params![issue, only_written],
-            |r| {
-                Ok(Handoff {
-                    tried: r.get(0)?,
-                    works: r.get(1)?,
-                    next: r.get(2)?,
-                    branch: r.get(3)?,
-                    automatic: r.get(4)?,
-                    at: r.get(5)?,
-                })
-            },
-        )
-        .optional()?)
+/// A handoff and its number, its author still as it is stored.
+fn handoff_row(r: &Row) -> rusqlite::Result<(i64, Handoff)> {
+    let handoff = Handoff {
+        tried: r.get(0)?,
+        works: r.get(1)?,
+        next: r.get(2)?,
+        branch: r.get(3)?,
+        automatic: r.get(4)?,
+        at: r.get(5)?,
+        by: r.get(6)?,
+        last_heard: r.get(7)?,
+    };
+    Ok((r.get(8)?, handoff))
 }
 
 /// The owner first, then crew by name.
@@ -408,24 +468,52 @@ pub(crate) fn blockers(conn: &Connection, issue: i64) -> Result<Vec<String>, Cor
 
 fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT text, met_at, proof FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
+        "SELECT done_means.text, done_means.met_at, done_means.proof, done_means.author,
+             attachments.id, attachments.name
+         FROM done_means
+         LEFT JOIN attachments
+           ON attachments.id = done_means.attachment_id AND attachments.trashed_at IS NULL
+         WHERE done_means.issue_id = ?1
+         ORDER BY done_means.position, done_means.id",
     )?;
-    let lines = statement
+    let mut lines: Vec<DoneMeans> = statement
         .query_map([issue], |r| {
             Ok(DoneMeans {
                 text: r.get(0)?,
                 met_at: r.get(1)?,
                 proof: r.get(2)?,
+                by: r.get(3)?,
+                attachment: attached(r, 4)?,
             })
         })?
         .collect::<Result<_, _>>()?;
+    for line in &mut lines {
+        line.by = line.by.take().map(|by| shown(conn, by)).transpose()?;
+    }
     Ok(lines)
+}
+
+/// The file in the two columns from `at`, its id and name, if there is one.
+fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
+    row.get::<_, Option<i64>>(at)?
+        .map(|id| {
+            Ok(AttachmentView {
+                id,
+                name: row.get(at + 1)?,
+            })
+        })
+        .transpose()
 }
 
 fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT author, kind, body, outside, at FROM comments
-         WHERE issue_id = ?1 AND trashed_at IS NULL ORDER BY at, id",
+        "SELECT comments.author, comments.kind, comments.body, comments.outside, comments.at,
+             attachments.id, attachments.name
+         FROM comments
+         LEFT JOIN attachments
+           ON attachments.id = comments.attachment_id AND attachments.trashed_at IS NULL
+         WHERE comments.issue_id = ?1 AND comments.trashed_at IS NULL
+         ORDER BY comments.at, comments.id",
     )?;
     let mut comments: Vec<CommentView> = statement
         .query_map([issue], |r| {
@@ -435,6 +523,7 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
                 body: r.get(2)?,
                 outside: r.get(3)?,
                 at: r.get(4)?,
+                attachment: attached(r, 5)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -446,7 +535,7 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
 
 /// The ID and title as a branch name: lowercase words without accents, joined
 /// by `-`, cut between words to 60 characters.
-fn branch_name(id: &str, title: &str) -> String {
+pub(crate) fn branch_name(id: &str, title: &str) -> String {
     let words = |text: &str| -> Vec<String> {
         let mut letter = ' ';
         let plain: String = text

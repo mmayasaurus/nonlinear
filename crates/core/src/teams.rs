@@ -29,6 +29,11 @@ const STATUSES: [(&str, &str, bool); 9] = [
 /// The kinds of status that finish an issue. An issue of any other kind is open.
 const FINISHED: [&str; 3] = ["done", "canceled", "duplicate"];
 
+/// Whether a kind of status finishes an issue.
+pub(crate) fn finishes(kind: &str) -> bool {
+    FINISHED.contains(&kind)
+}
+
 /// SQL that holds for an open issue, given the column with its status's kind.
 pub(crate) fn open_condition(kind_column: &str) -> String {
     let finished = FINISHED.map(|kind| format!("'{kind}'")).join(", ");
@@ -118,26 +123,46 @@ pub(crate) fn not_hidden(conn: &Connection, team: i64, kind: &str) -> Result<(),
 /// Moves an issue to its team's first status of a kind, and ends its claim if
 /// that finishes it. An issue that is there already is left alone.
 pub(crate) fn move_to(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> {
-    let (team, from, from_name, from_kind): (i64, i64, String, String) = tx.conn.query_row(
-        "SELECT issues.team_id, statuses.id, statuses.name, statuses.kind
-         FROM issues JOIN statuses ON statuses.id = issues.status_id
-         WHERE issues.id = ?1",
-        [issue],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-    )?;
+    // A finished issue isn't stuck.
+    move_issue(tx, issue, kind, finishes(kind))
+}
+
+/// Moves an issue on to wait to be checked. Whoever did it isn't stuck on it
+/// any more.
+pub(crate) fn hand_to_checkers(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+    move_issue(tx, issue, claims::NEEDS_PROOF, true)
+}
+
+fn move_issue(tx: &Tx, issue: i64, kind: &str, unstick: bool) -> Result<(), CoreError> {
+    let (team, from, from_name, from_kind, stuck): (i64, i64, String, String, Option<String>) =
+        tx.conn.query_row(
+            "SELECT issues.team_id, statuses.id, statuses.name, statuses.kind, issues.stuck_reason
+             FROM issues JOIN statuses ON statuses.id = issues.status_id
+             WHERE issues.id = ?1",
+            [issue],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )?;
     let to = first_status(tx.conn, team, kind)?;
     if to.id == from {
         return Ok(());
     }
-    let finished = FINISHED.contains(&kind).then_some(tx.now);
+    let finished = finishes(kind).then_some(tx.now);
     tx.conn.execute(
-        "UPDATE issues SET status_id = ?1, finished_at = ?2, updated_at = ?3 WHERE id = ?4",
-        params![to.id, finished, tx.now, issue],
+        "UPDATE issues SET status_id = ?1, finished_at = ?2, updated_at = ?3,
+             stuck_reason = iif(?5, NULL, stuck_reason),
+             stuck_at = iif(?5, NULL, stuck_at),
+             stuck_by = iif(?5, NULL, stuck_by)
+         WHERE id = ?4",
+        params![to.id, finished, tx.now, issue, unstick],
     )?;
+    let mut before = json!({ "status": from_name, "kind": from_kind });
+    if let Some(stuck) = stuck.filter(|_| unstick) {
+        before["stuck"] = json!(stuck);
+    }
     tx.event(
         "issue.status",
         Some(issue),
-        json!({ "status": from_name, "kind": from_kind }),
+        before,
         json!({ "status": to.name, "kind": kind }),
     )?;
     if finished.is_some()

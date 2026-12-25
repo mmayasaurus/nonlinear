@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, GAP, IssueView, ListFilter, NewAsk, NewCrew, NewIssue, QUIET,
-    Sign,
+    Actor, Clock, CoreError, Ctx, GAP, IssueView, ListFilter, NewAsk, NewCrew, NewHandoff,
+    NewIssue, QUIET, Sign,
 };
 use rusqlite::Params;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -308,7 +308,7 @@ fn a_new_issue_starts_in_to_do_with_every_field() {
     assert_eq!(issue.finished_at, None);
     assert_eq!((issue.stuck, issue.stuck_at), (None, None));
     assert_eq!((issue.estimate, issue.due_on), (None, None));
-    assert!(issue.claim.is_none() && issue.handoff.is_none());
+    assert!(issue.claim.is_none() && issue.handoffs.is_empty());
     assert!(issue.owners.is_empty() && issue.blocked_by.is_empty());
     assert!(issue.comments.is_empty() && issue.labels.is_empty());
     assert!(!issue.outside);
@@ -943,6 +943,28 @@ fn lookups_made_for_each_issue_use_an_index() {
     }
 }
 
+/// How long an issue was worked on leaves out the sleeps, which are looked up
+/// among all of history.
+#[test]
+fn looking_up_the_sleeps_reads_nothing_else_of_history() {
+    let b = Bench::new();
+    let id = b.issue("An issue");
+    // The sleeps are looked up once for each claim.
+    let a = b.agent("agent-a", "family-x");
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    let statements = listen_to_reading(&b);
+    b.store.time_spent(&id).unwrap();
+    let statements = std::mem::take(&mut *statements.lock().unwrap());
+    let sql = statements
+        .iter()
+        .find(|sql| sql.contains("clock.gap"))
+        .expect("the query");
+    let steps = plan(&b, sql, []);
+    assert!(steps.contains("clock_gaps"), "{steps}");
+    // And only those recorded during the claim.
+    assert!(steps.contains("rowid>? AND rowid<?"), "{steps}");
+}
+
 /// The open questions are listed again and again, so that mustn't take longer
 /// as closed ones pile up.
 #[test]
@@ -1069,6 +1091,8 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     let id = b.issue("An issue");
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
     let other = b.issue("Another");
+    // One that never works on the first issue, so it may check it.
+    let c = b.agent("agent-c", "two");
     let statements = listen(&b);
     b.store.claim(&a.ctx(), &id, false).unwrap();
     // A question on what it has, so that its next claim lets that go.
@@ -1100,6 +1124,26 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     }
     b.store.claim(&z.ctx(), &id, false).unwrap();
     b.store.sign_off(&z.ctx()).unwrap();
+    // Handing off, proof, done, both verdicts and the owner's hand.
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    let notes = NewHandoff {
+        next: "The rest.".into(),
+        ..NewHandoff::default()
+    };
+    b.store.handoff(&a.ctx(), &id, notes).unwrap();
+    b.store.stuck(&a.ctx(), &id, Some("Hm.")).unwrap();
+    b.store.resolve(&a.ctx(), &id, "Found why.").unwrap();
+    for pass in [false, true] {
+        b.store.claim(&a.ctx(), &id, false).unwrap();
+        b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+        b.store.prove(&a.ctx(), &id, None, "Seen.", None).unwrap();
+        b.store.claim(&c.ctx(), &id, false).unwrap();
+        b.store.check(&c.ctx(), &id, pass, "Looked.").unwrap();
+    }
+    b.store.claim(&a.ctx(), &other, false).unwrap();
+    b.store
+        .set_status(&owner_ctx(), &other, "needs_proof")
+        .unwrap();
 
     let statements = std::mem::take(&mut *statements.lock().unwrap());
     let mut used = HashSet::new();
