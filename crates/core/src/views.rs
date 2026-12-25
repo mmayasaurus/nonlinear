@@ -147,20 +147,26 @@ impl Store {
                  ORDER BY CASE i.priority WHEN 0 THEN 5 ELSE i.priority END,
                           i.created_at, i.id"
             ))?;
-            let found: Vec<(i64, Option<String>)> = statement
-                .query_map(params![team, f.unclaimed, f.mine, crew, is_owner], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })?
-                .collect::<Result<_, _>>()?;
             // As when an issue is made, an area that shows as nothing is none.
             let area = f.area.as_deref().map(name_key).filter(|a| !a.is_empty());
             let limit = if f.limit == 0 { usize::MAX } else { f.limit };
-            found
-                .iter()
-                .filter(|(_, at)| area.is_none() || at.as_deref().map(name_key) == area)
-                .take(limit)
-                .map(|(issue, _)| issue_view(conn, *issue))
-                .collect()
+            let rows = statement
+                .query_map(params![team, f.unclaimed, f.mine, crew, is_owner], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
+                })?;
+            // Read one at a time, so that no more are read than are wanted.
+            let mut issues = Vec::new();
+            for row in rows {
+                let (issue, at) = row?;
+                if area.is_some() && at.as_deref().map(name_key) != area {
+                    continue;
+                }
+                issues.push(issue_view(conn, issue)?);
+                if issues.len() == limit {
+                    break;
+                }
+            }
+            Ok(issues)
         })
     }
 

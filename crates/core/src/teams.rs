@@ -3,6 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
+use crate::crew::readable_name;
 use crate::{Actor, CoreError, Ctx, Store, Tx};
 
 const PREFIX_LIMIT: usize = 7;
@@ -144,10 +145,7 @@ fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
         ));
     }
     let prefix = prefix.to_ascii_uppercase();
-    let name = name.trim();
-    if name.is_empty() {
-        return Err(CoreError::Invalid("A team's name can't be empty.".into()));
-    }
+    let name = readable_name(name)?;
     let holder: Option<bool> = tx
         .conn
         .query_row(

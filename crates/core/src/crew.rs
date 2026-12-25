@@ -259,8 +259,21 @@ fn crew_member(ctx: &Ctx) -> Result<i64, CoreError> {
     }
 }
 
-/// The name as it will be stored.
+/// A crew member's name as it will be stored.
 fn clean_name(name: &str) -> Result<String, CoreError> {
+    let name = readable_name(name)?;
+    // So that nobody can pass for the owner or for Nonlinear itself.
+    if ["owner", "system"].map(name_key).contains(&name_key(&name)) {
+        return Err(CoreError::Invalid(format!(
+            "The name \"{name}\" is reserved. Choose another."
+        )));
+    }
+    Ok(name)
+}
+
+/// A name as it will be stored, checked for what every name needs: something to
+/// read, a sensible length and nothing hidden.
+pub(crate) fn readable_name(name: &str) -> Result<String, CoreError> {
     let name = name.trim();
     let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
     // Nothing to read, whether or not there are characters in it.
@@ -281,12 +294,6 @@ fn clean_name(name: &str) -> Result<String, CoreError> {
     }
     if name.chars().any(|c| is_invisible(c) && !may_be_kept(c)) {
         return refuse("A name can't contain invisible characters, such as a zero-width space.");
-    }
-    // So that nobody can pass for the owner or for Nonlinear itself.
-    if ["owner", "system"].map(name_key).contains(&name_key(name)) {
-        return Err(CoreError::Invalid(format!(
-            "The name \"{name}\" is reserved. Choose another."
-        )));
     }
     Ok(name.into())
 }

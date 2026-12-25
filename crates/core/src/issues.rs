@@ -35,7 +35,10 @@ pub struct NewIssue {
     pub labels: Vec<String>,
     pub done_means: Vec<String>,
     pub touches: Vec<String>,
-    /// The text came from outside the owner and the crew.
+    /// The text came from outside the owner and the crew. Labels and areas show
+    /// up away from the issue, where nothing marks them, so such an issue can
+    /// only have labels its team already has, and an area that another of the
+    /// team's issues is in, one neither from outside nor in the trash.
     pub outside: bool,
 }
 
@@ -51,6 +54,26 @@ pub(crate) struct Found {
 struct Label<'a> {
     group: Option<&'a str>,
     name: &'a str,
+}
+
+/// A label that a team's issues can have.
+struct Known {
+    id: i64,
+    group: Option<String>,
+    name: String,
+    pick_one: bool,
+}
+
+impl Known {
+    /// Whether it is in this group, given in the form names are compared in.
+    fn in_group(&self, group: &Option<String>) -> bool {
+        self.group.as_deref().map(name_key) == *group
+    }
+
+    /// Whether this is the label someone wrote.
+    fn is(&self, label: &Label) -> bool {
+        self.in_group(&label.group.map(name_key)) && name_key(&self.name) == name_key(label.name)
+    }
 }
 
 impl Store {
@@ -214,7 +237,8 @@ fn insert_issue(tx: &Tx, new: &NewIssue) -> Result<String, CoreError> {
     let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
     let team = team_id(tx.conn, &new.team)?;
     let title = new.title.trim();
-    if title.is_empty() {
+    // Nothing to read, whether or not there are characters in it.
+    if name_key(title).is_empty() {
         return refuse("A title can't be empty.");
     }
     if title.chars().count() > TITLE_LIMIT {
@@ -222,6 +246,9 @@ fn insert_issue(tx: &Tx, new: &NewIssue) -> Result<String, CoreError> {
     }
     if title.chars().any(breaks_line) {
         return refuse("A title has to be a single line.");
+    }
+    if title.chars().any(turns_text) {
+        return refuse("A title can't contain hidden characters that change which way text reads.");
     }
     if new.priority > 4 {
         return refuse("A priority is 0 to 4: 1 is urgent, 4 is low and 0 is none.");
@@ -233,6 +260,28 @@ fn insert_issue(tx: &Tx, new: &NewIssue) -> Result<String, CoreError> {
         .iter()
         .map(|label| parse_label(label))
         .collect::<Result<Vec<_>, _>>()?;
+    // An area that shows as nothing is no area.
+    let area = optional(new.area.as_deref()).filter(|area| !name_key(area).is_empty());
+    if new.outside {
+        let known = known_labels(tx.conn, team)?;
+        for (written, label) in new.labels.iter().zip(&labels) {
+            if !known.iter().any(|known| known.is(label)) {
+                return Err(CoreError::Invalid(format!(
+                    "This issue holds text from outside, so it can only have labels the team \
+                     already has. The team has no label \"{written}\"."
+                )));
+            }
+        }
+        if let Some(area) = area
+            && !used_inside(tx.conn, team, area)?
+        {
+            return Err(CoreError::Invalid(format!(
+                "This issue holds text from outside, so it can only be in an area the team \
+                 already uses. The area \"{area}\" isn't on any of the team's issues, leaving \
+                 out those from outside or in the trash."
+            )));
+        }
+    }
     if let Some(project) = new.project {
         let there: bool = tx.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM projects
@@ -268,8 +317,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue) -> Result<String, CoreError> {
             title,
             new.description,
             optional(new.kind.as_deref()).map(str::to_lowercase),
-            // An area that shows as nothing is no area.
-            optional(new.area.as_deref()).filter(|area| !name_key(area).is_empty()),
+            area,
             starting_status(tx.conn, team)?,
             new.priority,
             new.project,
@@ -331,40 +379,73 @@ fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
     Ok(Label { group, name })
 }
 
-/// Puts a label on an issue. If it is pick-one, this takes away the issue's
-/// other pick-one labels from the same group. Says whether anything changed.
-fn put_label(tx: &Tx, issue: &Found, label: &Label) -> Result<bool, CoreError> {
-    let group = label.group.map(name_key);
-    let name = name_key(label.name);
-    // Compared here because SQLite only ignores capitals in plain English
-    // letters. The team's own labels come before those for every team.
-    let mut statement = tx.conn.prepare(
+/// Whether a character changes which way the text around it reads.
+fn turns_text(c: char) -> bool {
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Whether one of the team's issues is in this area, leaving out those from
+/// outside or in the trash.
+fn used_inside(conn: &Connection, team: i64, area: &str) -> Result<bool, CoreError> {
+    let wanted = name_key(area);
+    let mut statement = conn.prepare(
+        "SELECT area FROM issues
+         WHERE team_id = ?1 AND area IS NOT NULL AND NOT outside AND trashed_at IS NULL",
+    )?;
+    for used in statement.query_map([team], |r| r.get::<_, String>(0))? {
+        if name_key(&used?) == wanted {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The team's own labels and those for every team, leaving out the trash. The
+/// team's own come first.
+fn known_labels(conn: &Connection, team: i64) -> Result<Vec<Known>, CoreError> {
+    let mut statement = conn.prepare(
         "SELECT id, grp, name, pick_one FROM labels
          WHERE (team_id = ?1 OR team_id IS NULL) AND trashed_at IS NULL
          ORDER BY team_id IS NULL, id",
     )?;
-    let known: Vec<(i64, Option<String>, String, bool)> = statement
-        .query_map([issue.team], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+    let known = statement
+        .query_map([team], |r| {
+            Ok(Known {
+                id: r.get(0)?,
+                group: r.get(1)?,
+                name: r.get(2)?,
+                pick_one: r.get(3)?,
+            })
         })?
         .collect::<Result<_, _>>()?;
-    let same_group = |other: &Option<String>| other.as_deref().map(name_key) == group;
+    Ok(known)
+}
 
-    let found = known
+/// Puts a label on an issue. In a pick-one group, this takes away the issue's
+/// other labels of that group. Says whether anything changed.
+fn put_label(tx: &Tx, issue: &Found, label: &Label) -> Result<bool, CoreError> {
+    let group = label.group.map(name_key);
+    let name = name_key(label.name);
+    // Compared here because SQLite only ignores capitals in plain English
+    // letters.
+    let known = known_labels(tx.conn, issue.team)?;
+    let members: Vec<&Known> = known
         .iter()
-        .find(|(_, grp, known, _)| same_group(grp) && name_key(known) == name);
-    let (id, pick_one) = match found {
-        Some((id, _, _, pick_one)) => (*id, *pick_one),
+        .filter(|known| group.is_some() && known.in_group(&group))
+        .collect();
+    // Decided for the group as a whole: one label with the flag is enough. A new
+    // group is pick-one.
+    let pick_one =
+        group.is_some() && (members.is_empty() || members.iter().any(|known| known.pick_one));
+
+    let id = match known.iter().find(|known| known.is(label)) {
+        Some(found) => found.id,
         None => {
-            // A group that exists keeps the way it was first written and
-            // whether it is pick-one. A new group is pick-one.
-            let existing = label
-                .group
-                .and_then(|_| known.iter().find(|(_, grp, _, _)| same_group(grp)));
-            let grp = existing
-                .and_then(|(_, grp, _, _)| grp.as_deref())
+            // A group that exists keeps the way it was first written.
+            let grp = members
+                .first()
+                .and_then(|known| known.group.as_deref())
                 .or(label.group);
-            let pick_one = existing.map_or(grp.is_some(), |(_, _, _, pick_one)| *pick_one);
             tx.conn.execute(
                 "INSERT INTO labels(team_id, grp, pick_one, name) VALUES(?1, ?2, ?3, ?4)",
                 params![issue.team, grp, pick_one, label.name],
@@ -376,27 +457,25 @@ fn put_label(tx: &Tx, issue: &Found, label: &Label) -> Result<bool, CoreError> {
                 Value::Null,
                 json!({ "label": id, "team": issue.team, "group": grp, "name": label.name }),
             )?;
-            (id, pick_one)
+            id
         }
     };
 
     let mut statement = tx.conn.prepare(
-        "SELECT labels.id, labels.grp, labels.pick_one FROM issue_labels
+        "SELECT labels.id, labels.grp FROM issue_labels
          JOIN labels ON labels.id = issue_labels.label_id
          WHERE issue_labels.issue_id = ?1",
     )?;
-    let worn: Vec<(i64, Option<String>, bool)> = statement
-        .query_map([issue.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    let worn: Vec<(i64, Option<String>)> = statement
+        .query_map([issue.id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    if worn.iter().any(|(worn, _, _)| *worn == id) {
+    if worn.iter().any(|(worn, _)| *worn == id) {
         return Ok(false);
     }
     let replaced: Vec<i64> = worn
         .iter()
-        .filter(|(_, grp, worn_pick_one)| {
-            pick_one && *worn_pick_one && group.is_some() && same_group(grp)
-        })
-        .map(|(worn, _, _)| *worn)
+        .filter(|(_, grp)| pick_one && grp.as_deref().map(name_key) == group)
+        .map(|(worn, _)| *worn)
         .collect();
     for old in &replaced {
         tx.conn.execute(

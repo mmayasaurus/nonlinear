@@ -1303,3 +1303,230 @@ fn the_bench_makes_a_feature_in_its_one_team() {
     assert_eq!(count(&b, "teams"), 1);
     assert_eq!(count(&Bench::empty(), "teams"), 0);
 }
+
+#[test]
+fn a_limit_and_an_area_give_the_first_matches_in_order() {
+    let b = Bench::new();
+    let make = |area: &str, priority: u8| {
+        b.clock.advance(10);
+        let mut new = new_issue("x");
+        new.area = Some(area.into());
+        new.priority = priority;
+        create(&b, new)
+    };
+    let last = make("Sync", 0);
+    make("Login", 1);
+    let third = make("sync", 3);
+    make("Login", 2);
+    let first = make("SYNC", 1);
+    let second = make("Sync", 2);
+    let narrowed = |limit: usize| {
+        let filter = ListFilter {
+            area: Some("sync".into()),
+            limit,
+            ..ListFilter::default()
+        };
+        listed(&b, &owner_ctx(), filter)
+    };
+    let matches = [first, second, third, last];
+    assert_eq!(narrowed(0), matches);
+    assert_eq!(narrowed(1), matches[..1]);
+    assert_eq!(narrowed(3), matches[..3]);
+    assert_eq!(narrowed(9), matches);
+}
+
+#[test]
+fn one_flagged_label_makes_the_whole_group_pick_one() {
+    let b = Bench::new();
+    seed(
+        &b,
+        "INSERT INTO labels(team_id, grp, pick_one, name) SELECT id, 'Stage', 1, 'Ours' FROM teams;
+         INSERT INTO labels(grp, pick_one, name) VALUES('Stage', 0, 'Shared')",
+    );
+    for (first, then) in [("Ours", "Shared"), ("Shared", "Ours")] {
+        let id = b.issue(first);
+        for name in [first, then] {
+            b.store
+                .add_label(&owner_ctx(), &id, &format!("Stage › {name}"))
+                .unwrap();
+        }
+        assert_eq!(view(&b, &id).labels, [format!("Stage › {then}")]);
+    }
+}
+
+#[test]
+fn a_new_label_takes_the_setting_of_the_whole_group() {
+    let b = Bench::new();
+    // The team's own label has no flag and is the one looked at first.
+    seed(
+        &b,
+        "INSERT INTO labels(team_id, grp, pick_one, name) SELECT id, 'Stage', 0, 'Ours' FROM teams;
+         INSERT INTO labels(grp, pick_one, name) VALUES('Stage', 1, 'Shared')",
+    );
+    let issue = labelled(&b, &["Stage › Ours", "stage › New"]);
+    assert_eq!(issue.labels, ["Stage › New"]);
+    assert_eq!(
+        number(&b, "SELECT pick_one FROM labels WHERE name = 'New'"),
+        1
+    );
+}
+
+#[test]
+fn only_labels_the_team_can_use_make_a_group_pick_one() {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    seed(
+        &b,
+        "INSERT INTO labels(team_id, grp, pick_one, name)
+             SELECT id, 'Stage', 0, 'One' FROM teams WHERE prefix = 'TST';
+         INSERT INTO labels(grp, pick_one, name) VALUES('Stage', 0, 'Two');
+         INSERT INTO labels(team_id, grp, pick_one, name)
+             SELECT id, 'Stage', 1, 'Theirs' FROM teams WHERE prefix = 'OTH';
+         INSERT INTO labels(grp, pick_one, name, trashed_at) VALUES('Stage', 1, 'Gone', 1)",
+    );
+    let issue = labelled(&b, &["Stage › One", "Stage › Two"]);
+    assert_eq!(issue.labels, ["Stage › One", "Stage › Two"]);
+}
+
+/// An outside issue of team TST with these labels and this area.
+fn from_outside(labels: &[&str], area: Option<&str>) -> NewIssue {
+    let mut new = new_issue("From outside");
+    new.labels = labels.iter().map(|l| (*l).into()).collect();
+    new.area = area.map(Into::into);
+    new.outside = true;
+    new
+}
+
+#[test]
+fn an_outside_issue_cannot_make_a_label_or_an_area() {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let mut theirs = new_issue("x");
+    theirs.team = "OTH".into();
+    theirs.area = Some("Elsewhere".into());
+    theirs.labels = vec!["Theirs".into()];
+    create(&b, theirs);
+    let mut ours = new_issue("x");
+    ours.area = Some("Binned".into());
+    ours.labels = vec!["Old".into(), "Type › Bug".into()];
+    create(&b, ours);
+    // An area that only an outside issue is in.
+    let mut outsider = new_issue("x");
+    outsider.area = Some("Planted".into());
+    let outsider = create(&b, outsider);
+    seed(
+        &b,
+        "UPDATE issues SET outside = 1 WHERE area = 'Planted';
+         UPDATE issues SET trashed_at = 1 WHERE area = 'Binned';
+         UPDATE labels SET trashed_at = 1 WHERE name = 'Old'",
+    );
+    assert_eq!(view(&b, &outsider).area.as_deref(), Some("Planted"));
+
+    let next = "SELECT next_number FROM teams WHERE prefix = 'TST'";
+    let before = (
+        number(&b, next),
+        count(&b, "issues"),
+        count(&b, "labels"),
+        count(&b, "events"),
+    );
+    // A label that is new, another team's, in the trash, or in another group.
+    for label in ["New", "Theirs", "Old", "Bug", "Kind › Bug", "Type › New"] {
+        let message = invalid(refused(&b, from_outside(&["Type › Bug", label], None)));
+        assert!(message.contains(&format!("\"{label}\"")), "{message}");
+        assert!(message.contains("outside"), "{message}");
+    }
+    for area in ["New", "Elsewhere", "Binned", "Planted"] {
+        let message = invalid(refused(&b, from_outside(&[], Some(area))));
+        assert!(message.contains(&format!("\"{area}\"")), "{message}");
+        assert!(message.contains("outside"), "{message}");
+    }
+    let after = (
+        number(&b, next),
+        count(&b, "issues"),
+        count(&b, "labels"),
+        count(&b, "events"),
+    );
+    assert_eq!(after, before);
+}
+
+#[test]
+fn an_outside_issue_can_use_what_the_team_has() {
+    let b = Bench::new();
+    let mut ours = new_issue("x");
+    ours.area = Some("Log in".into());
+    ours.labels = vec!["Type › Bug".into()];
+    let ours = create(&b, ours);
+    seed(&b, "INSERT INTO labels(name) VALUES('Everywhere')");
+    // Finished issues count: only the trash and outside ones don't.
+    b.store.set_status(&owner_ctx(), &ours, "done").unwrap();
+
+    let new = from_outside(&["type › BUG", "everywhere"], Some(" LOG  IN "));
+    let id = create(&b, new);
+    assert_eq!(view(&b, &id).labels, ["Everywhere", "Type › Bug"]);
+    assert_eq!(view(&b, &id).area.as_deref(), Some("LOG  IN"));
+    assert_eq!(count(&b, "labels"), 2);
+
+    let id = create(&b, from_outside(&[], Some(" \u{200d} ")));
+    assert_eq!(view(&b, &id).area, None);
+}
+
+#[test]
+fn a_title_that_looks_blank_is_refused() {
+    let b = Bench::new();
+    for blank in ["\u{200b}", " \u{200d} \u{3164} ", "\u{2067}\u{2069}"] {
+        assert_eq!(
+            invalid(refused(&b, new_issue(blank))),
+            "A title can't be empty.",
+            "{blank:?}"
+        );
+    }
+    assert_eq!(count(&b, "issues"), 0);
+}
+
+#[test]
+fn a_title_cannot_change_which_way_text_reads() {
+    let b = Bench::new();
+    for hidden in ('\u{202a}'..='\u{202e}').chain('\u{2066}'..='\u{2069}') {
+        assert_eq!(
+            invalid(refused(&b, new_issue(&format!("a{hidden}b")))),
+            "A title can't contain hidden characters that change which way text reads.",
+            "{hidden:?}"
+        );
+    }
+    assert_eq!(count(&b, "issues"), 0);
+    for title in [
+        "שלום مرحبا",
+        "a\u{200e}b\u{200f}c",
+        "می\u{200c}روم",
+        "👩\u{200d}💻 \u{2764}\u{fe0f}",
+        "a\u{200b}b",
+    ] {
+        let id = create(&b, new_issue(title));
+        assert_eq!(view(&b, &id).title, title);
+    }
+}
+
+#[test]
+fn a_team_name_is_checked_like_a_crew_name() {
+    let b = Bench::empty();
+    let add = |prefix: &str, name: &str| b.store.add_team(&owner_ctx(), prefix, name);
+    for bad in [
+        "",
+        "\u{200d}",
+        " \u{3164} ",
+        "a\tb",
+        "a\nb",
+        "a\u{2028}b",
+        "a\u{200b}b",
+        "a\u{202e}b",
+        "a\u{2066}b",
+        &"é".repeat(101),
+    ] {
+        invalid(add("TST", bad).unwrap_err());
+    }
+    assert_eq!(count(&b, "teams"), 0);
+    add("TSTA", "Owner").unwrap();
+    add("TSTB", "System").unwrap();
+    add("TSTC", "می\u{200c}روم").unwrap();
+    add("TSTD", &"é".repeat(100)).unwrap();
+}
