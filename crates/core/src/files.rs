@@ -13,9 +13,9 @@ use sha2::{Digest, Sha256};
 use tempfile::Builder;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::crew::name_key;
+use crate::crew::{is_hidden, name_key};
 use crate::error::disk_words;
-use crate::issues::{breaks_line, find_issue, touch, turns_text};
+use crate::issues::{find_issue, one_line, touch};
 use crate::{CoreError, Ctx, Store, Tx};
 
 /// The largest file that can be kept.
@@ -305,15 +305,10 @@ fn file_name(given: &str) -> Result<String, CoreError> {
     if name.len() > NAME_LIMIT {
         return refuse("A file name can be 255 bytes at most. Give the file a shorter one.");
     }
-    if name.chars().any(breaks_line) {
-        return refuse("A file name has to be a single line.");
-    }
-    if name.chars().any(char::is_control) {
-        return refuse("A file name can't contain tabs or other hidden control characters.");
-    }
-    if name.chars().any(turns_text) {
+    one_line(&name, "A file name")?;
+    if name.chars().any(is_hidden) {
         return refuse(
-            "A file name can't contain hidden characters that change which way text reads.",
+            "A file name can't contain invisible characters, such as a zero-width space.",
         );
     }
     Ok(name)

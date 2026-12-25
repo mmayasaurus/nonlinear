@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use crate::claims::{self, Ending, Sign, refresh};
 use crate::clock::ago;
+use crate::issues::no_hidden_words;
 use crate::teams::team_id;
 use crate::{Actor, CoreError, Ctx, Ms, StandDownCode, Store, Tx};
 
@@ -314,9 +315,10 @@ pub(crate) fn readable_name(name: &str) -> Result<String, CoreError> {
             "A name can't contain line breaks, tabs or other hidden control characters.",
         );
     }
-    if name.chars().any(|c| is_invisible(c) && !may_be_kept(c)) {
+    if name.chars().any(is_hidden) {
         return refuse("A name can't contain invisible characters, such as a zero-width space.");
     }
+    no_hidden_words(name, "A name")?;
     Ok(name.into())
 }
 
@@ -349,6 +351,11 @@ pub(crate) fn is_invisible(c: char) -> bool {
     INVISIBLE
         .iter()
         .any(|(first, last)| (*first..=*last).contains(&c))
+}
+
+/// An invisible character that a name has no use for.
+pub(crate) fn is_hidden(c: char) -> bool {
+    is_invisible(c) && !may_be_kept(c)
 }
 
 /// The invisible characters that real words and emoji need, so that a name may

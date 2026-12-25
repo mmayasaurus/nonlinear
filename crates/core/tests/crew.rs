@@ -1238,7 +1238,10 @@ fn every_invisible_character_is_known() {
     for (first, last) in IGNORABLE {
         for code in first..=last {
             let c = char::from_u32(code).unwrap();
-            let why = if may_be_kept(code) {
+            let why = if (0xE0020..=0xE007F).contains(&code) {
+                // Outside a flag, a tag could be part of hidden words.
+                "tag characters"
+            } else if may_be_kept(code) {
                 "reserved"
             } else {
                 "invisible"
