@@ -11,6 +11,7 @@ use crate::asks::of_issue;
 use crate::claims::quiet_before;
 use crate::crew::{is_invisible, name_key};
 use crate::issues::{find_issue, proof_level};
+use crate::proof::HAD_THE_WORK;
 use crate::teams::{open_condition, team_id};
 use crate::{Actor, AskView, CoreError, Ctx, Ms, Store};
 
@@ -99,8 +100,7 @@ pub struct Handoff {
     pub at: Ms,
     /// Who left it. An automatic one is the agent's whose claim ended.
     pub by: String,
-    /// When whoever had the claim was last heard from, if it was left no later
-    /// than the claim ended.
+    /// When whoever had the claim was last heard from, if it came with one.
     pub last_heard: Option<Ms>,
 }
 
@@ -360,32 +360,16 @@ pub(crate) fn handoffs(conn: &Connection, issue: i64) -> Result<Vec<Handoff>, Co
     // By the order they were saved in, whatever the clock said.
     let mut statement = conn.prepare(
         "SELECT handoffs.tried, handoffs.works, handoffs.next, handoffs.branch,
-             handoffs.automatic, handoffs.at, handoffs.author,
-             iif(handoffs.at > claims.ended_at, NULL, claims.last_heard),
-             NOT handoffs.automatic AND claims.kind IS 'work'
+             handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard, handoffs.id
          FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
          WHERE handoffs.issue_id = ?1
          ORDER BY handoffs.id DESC",
     )?;
-    let saved = statement.query_map([issue], |r| {
-        let handoff = Handoff {
-            tried: r.get(0)?,
-            works: r.get(1)?,
-            next: r.get(2)?,
-            branch: r.get(3)?,
-            automatic: r.get(4)?,
-            at: r.get(5)?,
-            by: r.get(6)?,
-            last_heard: r.get(7)?,
-        };
-        Ok((handoff, r.get::<_, bool>(8)?))
-    })?;
-    // Read one at a time, so that no more are read than are wanted.
-    let mut found: Vec<Handoff> = Vec::new();
-    // Whether one of them was written by hand by whoever had the work.
-    let mut has_workers = false;
-    for row in saved {
-        let (handoff, workers) = row?;
+    // The latest, then more that say something. Read one at a time, so that no
+    // more are read than are wanted.
+    let mut found: Vec<(i64, Handoff)> = Vec::new();
+    for row in statement.query_map([issue], handoff_row)? {
+        let (id, handoff) = row?;
         // An automatic one's branch is only the default name.
         let branch = handoff.branch.as_deref().filter(|_| !handoff.automatic);
         let says = [
@@ -396,22 +380,57 @@ pub(crate) fn handoffs(conn: &Connection, issue: i64) -> Result<Vec<Handoff>, Co
         ]
         .iter()
         .any(|text| !text.trim().is_empty());
-        let room = found.len() < HANDOFFS_SHOWN;
-        if room && (found.is_empty() || says) {
-            found.push(handoff);
-        } else if !room && workers {
-            // The last place is kept for what the worker wrote.
-            found[HANDOFFS_SHOWN - 1] = handoff;
+        if found.is_empty() || says {
+            found.push((id, handoff));
         }
-        has_workers |= workers;
-        if found.len() == HANDOFFS_SHOWN && has_workers {
+        if found.len() == HANDOFFS_SHOWN {
             break;
         }
     }
+    // The last place is kept for the latest the worker wrote by hand.
+    if found.len() == HANDOFFS_SHOWN {
+        let workers = conn
+            .query_row(
+                &format!(
+                    "SELECT handoffs.tried, handoffs.works, handoffs.next, handoffs.branch,
+                         handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard,
+                         handoffs.id
+                     FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
+                     JOIN crew ON handoffs.author = 'crew:' || crew.id
+                     WHERE handoffs.issue_id = ?1 AND NOT handoffs.automatic
+                         AND claims.kind IS NOT 'check' AND {HAD_THE_WORK}
+                     ORDER BY handoffs.id DESC LIMIT 1"
+                ),
+                [issue],
+                handoff_row,
+            )
+            .optional()?;
+        if let Some(workers) = workers
+            && found.iter().all(|(id, _)| *id != workers.0)
+        {
+            found[HANDOFFS_SHOWN - 1] = workers;
+        }
+    }
+    let mut found: Vec<Handoff> = found.into_iter().map(|(_, handoff)| handoff).collect();
     for handoff in &mut found {
         handoff.by = shown(conn, std::mem::take(&mut handoff.by))?;
     }
     Ok(found)
+}
+
+/// A handoff and its number, its author still as it is stored.
+fn handoff_row(r: &Row) -> rusqlite::Result<(i64, Handoff)> {
+    let handoff = Handoff {
+        tried: r.get(0)?,
+        works: r.get(1)?,
+        next: r.get(2)?,
+        branch: r.get(3)?,
+        automatic: r.get(4)?,
+        at: r.get(5)?,
+        by: r.get(6)?,
+        last_heard: r.get(7)?,
+    };
+    Ok((r.get(8)?, handoff))
 }
 
 /// The owner first, then crew by name.
