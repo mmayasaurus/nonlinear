@@ -54,21 +54,9 @@ impl Store {
             }
             // Only an agent's handoff stands in for its claim's automatic one.
             let claim = match tx.ctx.actor {
-                Actor::Crew(crew) => match holder(tx.conn, issue.id)? {
-                    Some(claim) if claim.crew == crew => Some(claim.id),
-                    // Only on work that waits is one with an ended claim let
-                    // this far. Its note goes under the latest it worked under.
-                    _ => tx
-                        .conn
-                        .query_row(
-                            "SELECT id FROM claims
-                             WHERE issue_id = ?1 AND crew_id = ?2 AND kind = 'work'
-                             ORDER BY id DESC LIMIT 1",
-                            [issue.id, crew],
-                            |r| r.get(0),
-                        )
-                        .optional()?,
-                },
+                Actor::Crew(crew) => holder(tx.conn, issue.id)?
+                    .filter(|claim| claim.crew == crew)
+                    .map(|claim| claim.id),
                 _ => None,
             };
             let handoff = add_handoff(tx, issue.id, claim, &h)?;
@@ -130,7 +118,14 @@ impl Store {
             let issue = find_issue(tx.conn, id)?;
             not_finished(tx.conn, &issue)?;
             let says = !text.trim().is_empty();
-            if !matches!(tx.ctx.actor, Actor::Crew(_)) {
+            if tx.ctx.actor == Actor::System {
+                return Err(CoreError::Forbidden(format!(
+                    "Only the owner or an agent can say that {} is done. Leave it for one of \
+                     them.",
+                    issue.name
+                )));
+            }
+            if tx.ctx.actor == Actor::Owner {
                 if says {
                     add_comment(tx, issue.id, "resolution", text, None)?;
                 }
@@ -153,6 +148,9 @@ impl Store {
                 [issue.id],
                 |r| r.get(0),
             )?;
+            // At this level, with every line proven, nobody has to look. So it is
+            // done even where the owner does the team's checks: that setting only
+            // says who looks at work that needs a look.
             if level == "checks" && !unproven {
                 move_to(tx, issue.id, "done")?;
                 return Ok(Outcome::Done);
@@ -186,7 +184,15 @@ impl Store {
             // The claim of the agent that gives the verdict. The owner has none.
             let mine = match tx.ctx.actor {
                 Actor::Crew(crew) => Some(own_check(tx, &issue, crew, &level)?),
-                _ => None,
+                Actor::Owner => None,
+                // Whoever may only look was refused before this.
+                Actor::System | Actor::ReadOnly => {
+                    return Err(CoreError::Forbidden(format!(
+                        "Only the owner or an agent that claimed the check can give a verdict \
+                         on {}. Leave it for one of them.",
+                        issue.name
+                    )));
+                }
             };
             if text.trim().is_empty() {
                 return Err(CoreError::Invalid("Say what you found.".into()));
@@ -255,24 +261,19 @@ impl Store {
 
     /// How long agents have worked on an issue: the lengths of their claims,
     /// leaving out checks, less every jump of the clock while each was live,
-    /// which is a sleep or a clock that was set.
+    /// which is a sleep or a clock that was set. A correction of the clock under
+    /// two minutes (`Limits::gap`) isn't recorded, so the time can be off by
+    /// that much.
     pub fn time_spent(&self, id: &str) -> Result<Ms, CoreError> {
         self.read(|conn| {
             let issue = find_issue(conn, id)?;
             let now = awake_until(conn, self.now(), self.limits())?;
-            let mut statement =
-                conn.prepare("SELECT id, after FROM events WHERE kind = 'clock.gap' ORDER BY id")?;
-            // Each jump with its place in the history, forward or back.
-            let mut jumps = Vec::new();
-            for gap in
-                statement.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
-            {
-                let (at, gap) = gap?;
-                let gap: Value = serde_json::from_str(&gap)?;
-                if let (Some(from), Some(to)) = (gap["from"].as_i64(), gap["to"].as_i64()) {
-                    jumps.push((at, to - from));
-                }
-            }
+            // Only what was recorded while a claim was live, from its place in the
+            // history to where it ended.
+            let mut jumps = conn.prepare(
+                "SELECT coalesce(sum((after ->> 'to') - (after ->> 'from')), 0) FROM events
+                 WHERE kind = 'clock.gap' AND id > ?1 AND id <= ?2",
+            )?;
             let mut statement = conn.prepare(
                 "SELECT started_at, ended_at, after_event, ended_event FROM claims
                  WHERE issue_id = ?1 AND kind = 'work'",
@@ -289,12 +290,8 @@ impl Store {
             for claim in claims {
                 let (start, end, after, until) = claim?;
                 let end = end.unwrap_or(now);
-                // Only what was recorded while the claim was live.
-                let jumped: Ms = jumps
-                    .iter()
-                    .filter(|(at, _)| *at > after && until.is_none_or(|until| *at <= until))
-                    .map(|(_, by)| by)
-                    .sum();
+                let jumped: Ms =
+                    jumps.query_row([after, until.unwrap_or(i64::MAX)], |r| r.get(0))?;
                 spent += (end - start - jumped).max(0);
             }
             Ok(spent)
@@ -404,20 +401,35 @@ fn not_checking(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// Whether a crew member ever worked on an issue: it had a claim to work on it,
-/// wrote how it was resolved, or left a handoff that wasn't a checker's.
+/// Whether a `crew` row had the work on the issue `?1`: by a claim to work on
+/// it, or by writing how it was resolved. An author is written as
+/// `Actor::author` writes it.
+macro_rules! had_the_work {
+    () => {
+        "(EXISTS(SELECT 1 FROM claims
+              WHERE issue_id = ?1 AND crew_id = crew.id AND kind = 'work')
+          OR EXISTS(SELECT 1 FROM comments
+              WHERE issue_id = ?1 AND author = 'crew:' || crew.id AND kind = 'resolution'))"
+    };
+}
+
+/// Whose note written by hand counts as the worker's.
+pub(crate) const HAD_THE_WORK: &str = had_the_work!();
+
+/// Who ever worked on an issue: whoever had the work, or left a handoff that
+/// wasn't a checker's.
+const WORKED_ON_IT: &str = concat!(
+    "(",
+    had_the_work!(),
+    " OR EXISTS(SELECT 1 FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
+          WHERE handoffs.issue_id = ?1 AND handoffs.author = 'crew:' || crew.id
+            AND claims.kind IS NOT 'check'))"
+);
+
+/// Whether a crew member ever worked on an issue.
 fn worked_on(conn: &Connection, issue: i64, crew: i64) -> Result<bool, CoreError> {
-    Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM claims
-                 WHERE issue_id = ?1 AND crew_id = ?2 AND kind = 'work')
-             OR EXISTS(SELECT 1 FROM comments
-                 WHERE issue_id = ?1 AND author = ?3 AND kind = 'resolution')
-             OR EXISTS(SELECT 1 FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
-                 WHERE handoffs.issue_id = ?1 AND handoffs.author = ?3
-                   AND claims.kind IS NOT 'check')",
-        params![issue, crew, Actor::Crew(crew).author()?],
-        |r| r.get(0),
-    )?)
+    let sql = format!("SELECT EXISTS(SELECT 1 FROM crew WHERE id = ?2 AND {WORKED_ON_IT})");
+    Ok(conn.query_row(&sql, [issue, crew], |r| r.get(0))?)
 }
 
 fn own_work(message: String) -> CoreError {
@@ -476,15 +488,13 @@ pub(crate) fn may_take_check(
 /// The families of those who worked on an issue, by the form they are compared
 /// in.
 fn worked_families(conn: &Connection, issue: i64) -> Result<BTreeMap<String, String>, CoreError> {
-    let mut statement = conn.prepare("SELECT id, family FROM crew ORDER BY id")?;
-    let crew: Vec<(i64, String)> = statement
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
+    let mut statement = conn.prepare(&format!(
+        "SELECT family FROM crew WHERE {WORKED_ON_IT} ORDER BY id"
+    ))?;
     let mut families = BTreeMap::new();
-    for (crew, family) in crew {
-        if worked_on(conn, issue, crew)? {
-            families.entry(name_key(&family)).or_insert(family);
-        }
+    for family in statement.query_map([issue], |r| r.get::<_, String>(0))? {
+        let family = family?;
+        families.entry(name_key(&family)).or_insert(family);
     }
     Ok(families)
 }
@@ -554,14 +564,25 @@ const LET_IT_GO: &str = "Let it go.";
 /// The check claim that this request's verdict comes with.
 fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, CoreError> {
     let claim = holder(tx.conn, issue.id)?;
+    let holds = claim
+        .as_ref()
+        .is_some_and(|claim| claim.check && claim.crew == crew);
     if level == "owner" {
-        let holds = claim.is_some_and(|claim| claim.check && claim.crew == crew);
         return Err(match waits_for_owner(&issue.name) {
             CoreError::Forbidden(why) if holds => {
                 CoreError::Forbidden(format!("{why} {LET_IT_GO}"))
             }
             refused => refused,
         });
+    }
+    // The owner may have taken the team's checks over since the claim. The model
+    // family rule is not asked again: a check once started is kept, whoever
+    // signs on later.
+    if holds && only_the_owner_checks(tx, issue, level)? {
+        return Err(CoreError::Forbidden(format!(
+            "The owner does this team's checks, so {} waits for the owner. {LET_IT_GO}",
+            issue.name
+        )));
     }
     // With nobody on it, what a claim would be refused for comes first, so that
     // nobody is told to claim what they can't.

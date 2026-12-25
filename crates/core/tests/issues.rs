@@ -974,6 +974,9 @@ fn lookups_made_for_each_issue_use_an_index() {
 fn looking_up_the_sleeps_reads_nothing_else_of_history() {
     let b = Bench::new();
     let id = b.issue("An issue");
+    // The sleeps are looked up once for each claim.
+    let a = b.agent("agent-a", "family-x");
+    b.store.claim(&a.ctx(), &id, false).unwrap();
     let statements = listen_to_reading(&b);
     b.store.time_spent(&id).unwrap();
     let statements = std::mem::take(&mut *statements.lock().unwrap());
@@ -983,6 +986,8 @@ fn looking_up_the_sleeps_reads_nothing_else_of_history() {
         .expect("the query");
     let steps = plan(&b, sql, []);
     assert!(steps.contains("clock_gaps"), "{steps}");
+    // And only those recorded during the claim.
+    assert!(steps.contains("rowid>? AND rowid<?"), "{steps}");
 }
 
 /// The open questions are listed again and again, so that mustn't take longer
