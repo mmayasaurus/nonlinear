@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tempfile::Builder;
+use tempfile::{Builder, NamedTempFile};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::crew::{is_hidden, name_key};
@@ -146,7 +146,7 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
 }
 
 /// What is at a path, without following a link there. Nothing if nothing is.
-fn look(dir: &Path, path: &Path) -> Result<Option<Metadata>, CoreError> {
+pub(crate) fn look(dir: &Path, path: &Path) -> Result<Option<Metadata>, CoreError> {
     match fs::symlink_metadata(path) {
         Ok(found) => Ok(Some(found)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
@@ -154,7 +154,7 @@ fn look(dir: &Path, path: &Path) -> Result<Option<Metadata>, CoreError> {
     }
 }
 
-fn cant_look(dir: &Path) -> CoreError {
+pub(crate) fn cant_look(dir: &Path) -> CoreError {
     CoreError::Internal(format!(
         "Nonlinear couldn't look at the files in the folder {}. Check that you're allowed \
          to read it, then try again.",
@@ -163,7 +163,7 @@ fn cant_look(dir: &Path) -> CoreError {
 }
 
 /// Refuses a link, or anything else, where a folder for files belongs.
-fn real_folder(path: &Path, found: &Metadata) -> Result<(), CoreError> {
+pub(crate) fn real_folder(path: &Path, found: &Metadata) -> Result<(), CoreError> {
     // An empty folder in a link's place would make the files seem lost.
     let what = if found.is_symlink() {
         "this one is a link. Move the folder it points to back here, so that the files in it \
@@ -182,12 +182,66 @@ fn real_folder(path: &Path, found: &Metadata) -> Result<(), CoreError> {
 /// Copies into a new file beside the others, and gives it its final name only
 /// once all of it is safely on the disk.
 fn save(dir: &Path, from: impl Read, limit: u64) -> Result<(String, u64), CoreError> {
+    let (copy, sha, size) = unfinished(dir, from, limit)?;
+    finish(dir, copy, &sha)?;
+    Ok((sha, size))
+}
+
+/// Copies the kept file with this hash from the files in one folder to those in
+/// another. Says no, and keeps nothing, if it is missing or damaged where it
+/// comes from.
+pub(crate) fn copy_kept(from: &Path, to: &Path, sha: &str) -> Result<bool, CoreError> {
+    let Ok(source) = saved(from, sha) else {
+        return Ok(false);
+    };
+    let Ok(file) = File::open(&source.path) else {
+        return Ok(false);
+    };
+    let (copy, found, _) = unfinished(to, UntilTrouble(file), u64::MAX)?;
+    if found != source.sha {
+        return Ok(false);
+    }
+    finish(to, copy, &found)?;
+    Ok(true)
+}
+
+/// Where the files in a folder have the one with this hash, if they do. No link
+/// is followed to it, and whatever isn't a hash is never made into a path.
+pub(crate) fn kept_at(dir: &Path, sha: &str) -> Option<PathBuf> {
+    saved(dir, sha).ok().map(|saved| saved.path)
+}
+
+/// Whether the files in a folder have one with this hash, of the size it should
+/// be. Reading all of them each time would take too long.
+pub(crate) fn is_kept(dir: &Path, sha: &str, size: u64) -> bool {
+    saved(dir, sha).is_ok_and(|saved| saved.size == size)
+}
+
+/// Ends where reading fails. The hash then shows that not all of it came, and
+/// what went wrong while writing stays apart from what went wrong here.
+struct UntilTrouble<R>(R);
+
+impl<R: Read> Read for UntilTrouble<R> {
+    fn read(&mut self, piece: &mut [u8]) -> io::Result<usize> {
+        match self.0.read(piece) {
+            Err(error) if error.kind() != ErrorKind::Interrupted => Ok(0),
+            other => other,
+        }
+    }
+}
+
+/// Copies into a new file beside the others, with its hash and size. It removes
+/// itself on every way out, unless `finish` gives it its name.
+fn unfinished(
+    dir: &Path,
+    from: impl Read,
+    limit: u64,
+) -> Result<(NamedTempFile, String, u64), CoreError> {
     let failed = |error| write_failed(dir, error);
     let files = dir.join("files");
     let tmp = files.join("tmp");
     make_folder(dir, &files)?;
     make_folder(dir, &tmp)?;
-    // Removes itself on every way out, unless it is given its final name.
     let mut copy = Builder::new()
         .prefix(UNFINISHED)
         .tempfile_in(&tmp)
@@ -198,8 +252,14 @@ fn save(dir: &Path, from: impl Read, limit: u64) -> Result<(String, u64), CoreEr
         .map_err(failed)?;
     let (sha, size) = copy_and_hash(dir, from, copy.as_file_mut(), limit)?;
     copy.as_file().sync_all().map_err(failed)?;
+    Ok((copy, sha, size))
+}
 
-    let (folder, path) = place(dir, &sha);
+/// Gives a copy the name that its hash makes.
+fn finish(dir: &Path, copy: NamedTempFile, sha: &str) -> Result<(), CoreError> {
+    let failed = |error| write_failed(dir, error);
+    let files = dir.join("files");
+    let (folder, path) = place(dir, sha);
     make_folder(dir, &folder)?;
     // Also over a file that is there already: by its hash the content is the
     // same, so this heals one that was damaged or had its mode changed.
@@ -211,7 +271,7 @@ fn save(dir: &Path, from: impl Read, limit: u64) -> Result<(String, u64), CoreEr
             .and_then(|folder| folder.sync_all())
             .map_err(failed)?;
     }
-    Ok((sha, size))
+    Ok(())
 }
 
 /// Copies piece by piece, stopping at the first byte over the limit.
@@ -252,7 +312,7 @@ fn copy_and_hash(
     Ok((sha, size))
 }
 
-fn write_failed(dir: &Path, error: io::Error) -> CoreError {
+pub(crate) fn write_failed(dir: &Path, error: io::Error) -> CoreError {
     CoreError::Internal(disk_words(dir, &error))
 }
 
@@ -260,7 +320,7 @@ fn write_failed(dir: &Path, error: io::Error) -> CoreError {
 /// there already is changed only if others can get into it, and then loses just
 /// their access, as the data folder does. Writing its mode back otherwise could
 /// undo what another save is just correcting.
-fn make_folder(dir: &Path, path: &Path) -> Result<(), CoreError> {
+pub(crate) fn make_folder(dir: &Path, path: &Path) -> Result<(), CoreError> {
     let failed = |error| write_failed(dir, error);
     let made = match DirBuilder::new().mode(0o700).create(path) {
         Ok(()) => true,
@@ -300,11 +360,12 @@ pub(crate) fn opened_after_clearing<T>(
     Ok(opened)
 }
 
-/// The unfinished copies are never whole, and the lock on the data folder means
-/// that nobody is writing one. Only for while the store is being opened. What
-/// can't be removed stays: a save into a folder that is closed says so itself.
-/// Says whether anything was removed.
-fn remove_unfinished(dir: &Path) -> bool {
+/// The unfinished copies are never whole. Only for while nobody is writing one:
+/// in the data folder that is while the store is being opened, because of the
+/// lock, and in a backup folder while a backup starts, because one runs at a
+/// time. What can't be removed stays: a save into a folder that is closed says
+/// so itself. Says whether anything was removed.
+pub(crate) fn remove_unfinished(dir: &Path) -> bool {
     let files = dir.join("files");
     let tmp = files.join("tmp");
     // A link isn't followed.

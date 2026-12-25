@@ -518,7 +518,7 @@ fn real_path(path: &Path) -> Result<String, CoreError> {
     Err(unreadable())
 }
 
-fn not_text(path: &Path) -> CoreError {
+pub(crate) fn not_text(path: &Path) -> CoreError {
     CoreError::Invalid(format!(
         "The path {} has a name Nonlinear can't read as text. Use another folder.",
         path.display()

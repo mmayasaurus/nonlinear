@@ -39,6 +39,8 @@ pub struct Store {
     /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
     may_commit: Arc<AtomicBool>,
+    /// Held by the one backup that may run at a time.
+    pub(crate) backing_up: Mutex<()>,
     home: Home,
     clock: Arc<dyn Clock>,
     limits: Limits,
@@ -105,6 +107,7 @@ impl Store {
             reader: Mutex::new(reader),
             writer: Mutex::new(writer),
             may_commit,
+            backing_up: Mutex::new(()),
             home,
             clock,
             limits,
@@ -118,6 +121,14 @@ impl Store {
 
     pub fn limits(&self) -> Limits {
         self.limits
+    }
+
+    /// Another connection that can only read, for work that would keep the
+    /// others waiting. What it copies the database into is written safely.
+    pub(crate) fn own_reader(&self) -> Result<Connection, CoreError> {
+        let conn = open_reader(&self.home)?;
+        write_safely(&conn)?;
+        Ok(conn)
     }
 
     pub(crate) fn now(&self) -> Ms {
@@ -364,9 +375,8 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
 
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
 
-    // These two come first, so the copy below is written safely.
-    conn.pragma_update(None, "synchronous", "FULL")?;
-    conn.pragma_update(None, "fullfsync", true)?;
+    // This comes first, so the copy below is written safely.
+    write_safely(&conn)?;
     if version > 0 && version < migrations.len() {
         copy_aside(&conn, home, version)?;
     }
@@ -384,6 +394,12 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     // Without this, INSERT OR REPLACE could overwrite history without firing its guard.
     conn.pragma_update(None, "recursive_triggers", true)?;
     Ok(conn)
+}
+
+/// Waits for the disk itself, so that a power cut can't undo what was saved.
+fn write_safely(conn: &Connection) -> rusqlite::Result<()> {
+    conn.pragma_update(None, "synchronous", "FULL")?;
+    conn.pragma_update(None, "fullfsync", true)
 }
 
 /// A second connection for `read`. Opened after the upgrade and the switch to WAL.
@@ -414,21 +430,41 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
     if partial.try_exists().map_err(failed)? {
         fs::remove_file(&partial).map_err(failed)?;
     }
-    let Some(name) = partial.to_str() else {
+    copy_database(conn, &partial, &home.dir)?;
+    rename_in(&home.dir, &partial, &copy).map_err(failed)
+}
+
+/// Writes all of the database, as it is at one moment, into a file in `dir` that
+/// doesn't exist yet or is empty. It is on the disk when this returns.
+pub(crate) fn copy_database(conn: &Connection, to: &Path, dir: &Path) -> Result<(), CoreError> {
+    let Some(name) = to.to_str() else {
         return Err(CoreError::Internal(format!(
             "The folder {} has a name Nonlinear can't use. Choose another.",
-            home.dir.display()
+            dir.display()
         )));
     };
-    conn.execute("VACUUM INTO ?1", [name])?;
-    File::open(&partial)
+    conn.execute("VACUUM INTO ?1", [name])
+        .map_err(|error| name_folder(error.into(), dir))?;
+    File::open(to)
         .and_then(|file| file.sync_all())
-        .map_err(failed)?;
-    fs::rename(&partial, &copy).map_err(failed)?;
-    // The new name is only safe from a power cut once the folder is synced too.
-    File::open(&home.dir)
-        .and_then(|folder| folder.sync_all())
-        .map_err(failed)
+        .map_err(|error| CoreError::Internal(disk_words(dir, &error)))
+}
+
+/// Gives what is in `dir` another name there. The new name is only safe from a
+/// power cut once the folder is synced too.
+pub(crate) fn rename_in(dir: &Path, from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)?;
+    sync_folder(dir)
+}
+
+/// Waits until the names in a folder are on the disk.
+pub(crate) fn sync_folder(dir: &Path) -> io::Result<()> {
+    File::open(dir)?.sync_all()
+}
+
+/// The newest version a database can have here.
+pub(crate) fn newest_version() -> i64 {
+    i64::try_from(MIGRATIONS.len()).unwrap_or(i64::MAX)
 }
 
 #[cfg(test)]

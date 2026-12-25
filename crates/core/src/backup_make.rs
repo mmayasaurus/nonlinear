@@ -1,0 +1,244 @@
+//! Making one snapshot in a backup folder, and checking a copy of the database.
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::fs::{self, DirBuilder, File};
+use std::io;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+use rusqlite::{Connection, OpenFlags};
+
+use crate::backup_keep::{PARTIAL, name_of, take_away_partial, take_away_unfinished};
+use crate::files::{copy_kept, is_kept, look, remove_unfinished, write_failed};
+use crate::store::rename_in;
+use crate::{CoreError, Ms, Snapshot};
+
+pub(crate) const DATABASE: &str = "nonlinear.db";
+
+/// A snapshot to make.
+pub(crate) struct Order<'a> {
+    /// The backup folder it goes in.
+    pub top: &'a Path,
+    /// The folder whose files have its attachments.
+    pub files_from: &'a Path,
+    pub now: Ms,
+    /// The version its database has to have.
+    pub version: i64,
+}
+
+/// A snapshot that counts.
+pub(crate) struct Made {
+    pub snapshot: Snapshot,
+    pub version: i64,
+    /// The hashes of the attachments that couldn't be copied.
+    pub missing: BTreeSet<String>,
+}
+
+/// Makes a snapshot. `write` fills a new, empty file with the database, and
+/// `written` is told before that copy is checked.
+///
+/// Everything happens in a folder with another name, and only the last step
+/// makes it count. Only for while no other backup is running.
+pub(crate) fn make(
+    order: &Order,
+    write: impl FnOnce(&Path) -> Result<(), CoreError>,
+    written: &dyn Fn(&Path),
+) -> Result<Made, CoreError> {
+    let top = order.top;
+    // What a crash left.
+    take_away_unfinished(top);
+    remove_unfinished(top);
+
+    let at = order.now.div_euclid(1000).saturating_mul(1000);
+    let (dir, partial) = free_place(top, at)?;
+    // Never with the folders above it. If those are gone, a disk isn't
+    // connected, and it must not turn into a folder on this one.
+    DirBuilder::new()
+        .mode(0o700)
+        .create(&partial)
+        .map_err(|error| write_failed(top, error))?;
+    let made = fill(order, &partial, write, written).and_then(|made| {
+        rename_in(top, &partial, &dir).map_err(|error| write_failed(top, error))?;
+        Ok(made)
+    });
+    if made.is_err() {
+        // What can't be removed now goes when the next backup starts.
+        let _ = take_away_partial(&partial);
+    }
+    let (bytes, missing) = made?;
+    Ok(Made {
+        snapshot: Snapshot { at, dir, bytes },
+        version: order.version,
+        missing,
+    })
+}
+
+/// Everything but the name: the database, its check, and the attachments. Gives
+/// back the database's size, and the attachments that couldn't be copied.
+fn fill(
+    order: &Order,
+    partial: &Path,
+    write: impl FnOnce(&Path) -> Result<(), CoreError>,
+    written: &dyn Fn(&Path),
+) -> Result<(u64, BTreeSet<String>), CoreError> {
+    let failed = |error| write_failed(order.top, error);
+    let db = partial.join(DATABASE);
+    new_file(&db).map_err(failed)?;
+    write(&db)?;
+    written(partial);
+    let copy = Checked::open(&db)
+        .filter(|copy| copy.version == order.version)
+        .ok_or_else(damaged)?;
+    let missing = copy_files(&copy, order.files_from, order.top)?;
+    File::open(partial)
+        .and_then(|folder| folder.sync_all())
+        .map_err(failed)?;
+    Ok((fs::metadata(&db).map_err(failed)?.len(), missing))
+}
+
+/// The first name for this time that nothing has, neither a snapshot nor one
+/// that isn't finished, and the name to use until it is.
+fn free_place(top: &Path, at: Ms) -> Result<(PathBuf, PathBuf), CoreError> {
+    let mut number = 1;
+    loop {
+        let name = name_of(at, number)?;
+        let dir = top.join(&name);
+        let partial = top.join(format!("{name}{PARTIAL}"));
+        if look(top, &dir)?.is_none() && look(top, &partial)?.is_none() {
+            return Ok((dir, partial));
+        }
+        number += 1;
+    }
+}
+
+/// Copies the attachments of a snapshot into the files of its backup folder, but
+/// for those that are there already. Gives back the ones that are missing or
+/// damaged where they come from.
+fn copy_files(copy: &Checked, from: &Path, top: &Path) -> Result<BTreeSet<String>, CoreError> {
+    let mut seen = BTreeSet::new();
+    let mut missing = BTreeSet::new();
+    for file in copy.files().map_err(|_| damaged())? {
+        if seen.insert(file.sha.clone())
+            && !is_kept(top, &file.sha, file.size)
+            && !copy_kept(from, top, &file.sha)?
+        {
+            missing.insert(file.sha);
+        }
+    }
+    Ok(missing)
+}
+
+fn damaged() -> CoreError {
+    CoreError::Internal(
+        "The new backup didn't pass its check, so it doesn't count. The earlier backups are \
+         still there. Check that the disk works and has free space, then back up again."
+            .into(),
+    )
+}
+
+/// Makes a new, empty file for the owner alone.
+pub(crate) fn new_file(path: &Path) -> io::Result<File> {
+    File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+}
+
+/// Fills a new, empty file with what is in another, and waits until it is on the
+/// disk. `dir` is the folder to name if that fails.
+pub(crate) fn copy_file(from: &Path, to: &Path, dir: &Path) -> Result<(), CoreError> {
+    let copy = || {
+        let mut to = File::options().write(true).open(to)?;
+        io::copy(&mut File::open(from)?, &mut to)?;
+        to.sync_all()
+    };
+    copy().map_err(|error| write_failed(dir, error))
+}
+
+/// A copy of the database that passed its check. Looking at it changes neither
+/// the copy nor the folder it is in.
+pub(crate) struct Checked {
+    conn: Connection,
+    pub version: i64,
+}
+
+/// One version of an attachment, as a database has it.
+pub(crate) struct StoredFile {
+    /// The attachment's number.
+    pub attachment: i64,
+    pub name: String,
+    pub sha: String,
+    pub size: u64,
+}
+
+impl Checked {
+    /// Nothing if it can't be read, or anything about it is wrong.
+    pub(crate) fn open(db: &Path) -> Option<Checked> {
+        // With changes beside it that never made it in, what is in it may be
+        // half of something, or older than it seems.
+        for beside in ["nonlinear.db-journal", "nonlinear.db-wal"] {
+            if fs::metadata(db.with_file_name(beside)).is_ok_and(|found| found.len() > 0) {
+                return None;
+            }
+        }
+        let conn = open_as_it_is(db).ok()?;
+        let found: Vec<String> = conn
+            .prepare("PRAGMA integrity_check")
+            .and_then(|mut check| check.query_map([], |row| row.get(0))?.collect())
+            .ok()?;
+        if found != ["ok"] {
+            return None;
+        }
+        let version = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .ok()?;
+        Some(Checked { conn, version })
+    }
+
+    /// Every version of every attachment, in the trash or not.
+    pub(crate) fn files(&self) -> rusqlite::Result<Vec<StoredFile>> {
+        self.conn
+            .prepare(
+                "SELECT a.id, a.name, v.sha, v.size
+                 FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id
+                 ORDER BY a.id, v.version",
+            )?
+            .query_map([], |row| {
+                Ok(StoredFile {
+                    attachment: row.get(0)?,
+                    name: row.get(1)?,
+                    sha: row.get(2)?,
+                    // No file has a size below nothing, so this fits none.
+                    size: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(u64::MAX),
+                })
+            })?
+            .collect()
+    }
+}
+
+/// Opens a database that nobody is changing. `immutable` keeps SQLite from
+/// putting anything beside it, which it may otherwise do even to read.
+fn open_as_it_is(db: &Path) -> rusqlite::Result<Connection> {
+    let mut address = String::from("file:");
+    for byte in db.as_os_str().as_bytes() {
+        // Anything else could mean something in an address.
+        if byte.is_ascii_alphanumeric() || b"/-_.".contains(byte) {
+            address.push(char::from(*byte));
+        } else {
+            // Writing to a string can't fail.
+            let _ = write!(address, "%{byte:02x}");
+        }
+    }
+    address.push_str("?immutable=1");
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
+        | OpenFlags::SQLITE_OPEN_URI
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    Connection::open_with_flags(address, flags)
+}
+
+#[cfg(test)]
+#[path = "backup_make_tests.rs"]
+mod backup_make_tests;

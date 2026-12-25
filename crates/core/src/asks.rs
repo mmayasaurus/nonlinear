@@ -350,19 +350,44 @@ impl Store {
             if open {
                 return Ok(());
             }
-            tx.conn.execute(
-                "INSERT INTO asks(question, asked_at) VALUES(?1, ?2)",
-                params![text, tx.now],
-            )?;
-            let id = tx.conn.last_insert_rowid();
-            tx.event(
-                "ask.new",
-                None,
-                Value::Null,
-                json!({ "ask": id, "question": text }),
-            )
+            add_notice(tx, text)
         })
     }
+}
+
+/// Adds one of Nonlinear's own notices to the owner.
+pub(crate) fn add_notice(tx: &Tx, text: &str) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "INSERT INTO asks(question, asked_at) VALUES(?1, ?2)",
+        params![text, tx.now],
+    )?;
+    let id = tx.conn.last_insert_rowid();
+    tx.event(
+        "ask.new",
+        None,
+        Value::Null,
+        json!({ "ask": id, "question": text }),
+    )
+}
+
+/// Closes one of Nonlinear's own notices, because it is no longer so. That is
+/// Nonlinear's own doing, whoever's request set it off: the owner hasn't said
+/// anything to it.
+pub(crate) fn close_notice(tx: &Tx, ask: i64, answer: &'static str) -> Result<(), CoreError> {
+    let tx = Tx {
+        ctx: &SYSTEM,
+        ..*tx
+    };
+    tx.conn.execute(
+        "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2 WHERE id = ?3",
+        params![answer, tx.now, ask],
+    )?;
+    tx.event(
+        "ask.answer",
+        None,
+        json!({ "ask": ask }),
+        json!({ "ask": ask, "answer": answer }),
+    )
 }
 
 /// The choices trimmed, in the order given, each of them there once.

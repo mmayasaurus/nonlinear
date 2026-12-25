@@ -21,27 +21,13 @@ pub struct Home {
 impl Home {
     /// Opens a data folder, making it if needed. The real data folder is refused.
     pub fn open(dir: &Path) -> Result<Home, CoreError> {
-        let Some(user) = std::env::home_dir() else {
-            return Err(CoreError::Internal(
-                "Nonlinear can't find your home folder, so it can't tell which data folder \
-                 is the real one."
-                    .into(),
-            ));
-        };
-        Home::open_outside(dir, &user.join("Library/Application Support/Nonlinear"))
+        Home::open_outside(dir, &real_data_folder()?)
     }
 
     fn open_outside(dir: &Path, real: &Path) -> Result<Home, CoreError> {
         let failed = |error: io::Error| CoreError::Invalid(disk_words(dir, &error));
         // Decide before anything is created or changed.
-        let resolved = resolve(dir).map_err(failed)?;
-        if is_inside(&resolved, &resolve(real).map_err(failed)?) {
-            return Err(CoreError::Invalid(format!(
-                "{} is the real data folder, and this test version won't use it. \
-                 Set NONLINEAR_HOME to a different folder.",
-                dir.display()
-            )));
-        }
+        let resolved = outside(dir, real, "Set NONLINEAR_HOME to a different folder.")?;
 
         DirBuilder::new()
             .recursive(true)
@@ -75,9 +61,35 @@ impl Home {
     }
 }
 
+/// Where the owner's real data is.
+pub(crate) fn real_data_folder() -> Result<PathBuf, CoreError> {
+    match std::env::home_dir() {
+        Some(user) => Ok(user.join("Library/Application Support/Nonlinear")),
+        None => Err(CoreError::Internal(
+            "Nonlinear can't find your home folder, so it can't tell which data folder \
+             is the real one."
+                .into(),
+        )),
+    }
+}
+
+/// Where a path leads, as `resolve` gives it. Refused, with what to do instead,
+/// if that is the real data folder or somewhere in it.
+pub(crate) fn outside(dir: &Path, real: &Path, instead: &str) -> Result<PathBuf, CoreError> {
+    let failed = |error: io::Error| CoreError::Invalid(disk_words(dir, &error));
+    let resolved = resolve(dir).map_err(failed)?;
+    if is_inside(&resolved, &resolve(real).map_err(failed)?) {
+        return Err(CoreError::Invalid(format!(
+            "{} is the real data folder, and this test version won't use it. {instead}",
+            dir.display()
+        )));
+    }
+    Ok(resolved)
+}
+
 /// The path with every link followed and every ".." applied, whether or not it
 /// exists yet.
-fn resolve(path: &Path) -> io::Result<PathBuf> {
+pub(crate) fn resolve(path: &Path) -> io::Result<PathBuf> {
     let parts = |path: &Path| -> Vec<OsString> {
         path.components()
             .filter(|part| *part != Component::CurDir)
@@ -109,15 +121,25 @@ fn resolve(path: &Path) -> io::Result<PathBuf> {
 }
 
 /// Whether `dir` is `real` or somewhere in it.
-fn is_inside(dir: &Path, real: &Path) -> bool {
+pub(crate) fn is_inside(dir: &Path, real: &Path) -> bool {
     // The usual Mac disk ignores capital letters.
     let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
     if lower(dir).starts_with(lower(real)) {
         return true;
     }
     // One folder can have two paths, so compare what is on disk too.
-    let identity = |path: &Path| fs::metadata(path).map(|m| (m.dev(), m.ino())).ok();
     identity(real).is_some_and(|real| dir.ancestors().any(|a| identity(a) == Some(real)))
+}
+
+/// Whether two paths are one folder. Unlike in `is_inside`, names that differ
+/// only in capitals count only if the disk says so.
+pub(crate) fn is_same(one: &Path, other: &Path) -> bool {
+    one == other || identity(one).is_some_and(|one| identity(other) == Some(one))
+}
+
+/// What tells a folder on disk from every other.
+fn identity(path: &Path) -> Option<(u64, u64)> {
+    fs::metadata(path).map(|m| (m.dev(), m.ino())).ok()
 }
 
 #[cfg(test)]
