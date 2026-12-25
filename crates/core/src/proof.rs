@@ -101,7 +101,9 @@ impl Store {
             in_the_team(tx, &issue)?;
             // Whoever did the work had its claim ended when it said so, and may
             // still show that it works.
-            if !waits_on_own_work(tx, issue.id)? {
+            if waits_on_own_work(tx, issue.id)? {
+                not_under_check(tx, &issue)?;
+            } else {
                 free_or_mine(tx, issue.id)?;
             }
             let words = Some(text).filter(|text| !text.trim().is_empty());
@@ -334,6 +336,26 @@ fn waits_on_own_work(tx: &Tx, issue: i64) -> Result<bool, CoreError> {
         return Ok(false);
     };
     Ok(status_kind(tx.conn, issue)? == NEEDS_PROOF && worked_on(tx.conn, issue, crew)?)
+}
+
+/// Refuses whoever did the work while somebody else checks it, so that the
+/// checker never passes something it didn't see.
+fn not_under_check(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
+    let Some(claim) = holder(tx.conn, issue.id)? else {
+        return Ok(());
+    };
+    if !claim.check || tx.ctx.actor == Actor::Crew(claim.crew) {
+        return Ok(());
+    }
+    Err(CoreError::StandDown {
+        code: StandDownCode::Claimed,
+        message: format!(
+            "\"{}\" is checking {}, so its proof can't change until that is over. Leave a \
+             comment instead.",
+            claim.name, issue.name
+        ),
+        detail: json!({ "crew": claim.name, "claim": claim.id, "since": claim.since }),
+    })
 }
 
 /// Passes if whoever asks may write a note on an issue. On one that waits for

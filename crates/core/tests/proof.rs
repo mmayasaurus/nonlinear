@@ -456,12 +456,8 @@ fn a_worker_may_still_prove_while_it_waits() {
     b.store
         .prove(&a.ctx(), &id, None, "A picture.", None)
         .unwrap();
-    // Also while somebody checks it.
     b.store.claim(&z.ctx(), &id, false).unwrap();
-    b.store
-        .prove(&a.ctx(), &id, None, "Another.", None)
-        .unwrap();
-    // But not say that it is stuck.
+    // While somebody checks it, not say that it is stuck.
     let (code, _) = stood_down(b.store.stuck(&a.ctx(), &id, Some("x")));
     assert_eq!(code, StandDownCode::Claimed);
     // And not for one who never worked on it.
@@ -1953,4 +1949,34 @@ fn a_note_written_while_checking_is_never_the_workers() {
     b.store.unclaim(&z.ctx(), &id, None).unwrap();
     five_from_the_owner(&b, &id);
     assert_eq!(said(&b, &id), ["5", "4", "3", "2", "1"]);
+}
+
+/// A checker must not pass something it never saw.
+#[test]
+fn the_worker_cant_change_the_proof_while_it_is_checked() {
+    let (b, _, a, z) = two();
+    let id = issue_of(&b, "feature", &["first"]);
+    work(&b, &id, &a);
+    // While it waits and nobody checks, the worker still may.
+    b.store.prove(&a.ctx(), &id, Some(1), "seen", None).unwrap();
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    let before = view(&b, &id);
+    for line in [Some(1), None] {
+        let (code, message) = stood_down(b.store.prove(&a.ctx(), &id, line, "other", None));
+        assert_eq!(code, StandDownCode::Claimed);
+        assert!(message.contains("\"agent-b\" is checking"), "{message}");
+        assert!(message.contains("comment"), "{message}");
+    }
+    assert_eq!(view(&b, &id), before);
+    // The owner and the checker still may.
+    b.store
+        .prove(&owner_ctx(), &id, None, "from the owner", None)
+        .unwrap();
+    b.store
+        .prove(&z.ctx(), &id, None, "from the checker", None)
+        .unwrap();
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    b.store
+        .prove(&a.ctx(), &id, Some(1), "again", None)
+        .unwrap();
 }
