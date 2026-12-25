@@ -920,7 +920,11 @@ fn health_proves_that_this_server_wrote_server_json() {
 fn it_leaves_the_place_of_another_server_alone() {
     let mut s = running(|_| ());
     let place = s.store.dir().join("server.json");
-    let other = json!({ "port": 1, "pid": 1 }).to_string();
+    // Only its secret is another one. The rest could be the same by chance.
+    let there = fs::read_to_string(&place).unwrap();
+    let mut other: ServerFile = serde_json::from_str(&there).unwrap();
+    other.secret = "0b".repeat(32);
+    let other = serde_json::to_string(&other).unwrap();
     fs::write(&place, &other).unwrap();
     s.stop().unwrap();
     assert_eq!(fs::read_to_string(&place).unwrap(), other);
