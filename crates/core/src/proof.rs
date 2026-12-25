@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -317,7 +317,7 @@ fn waits_on_own_work(tx: &Tx, issue: i64) -> Result<bool, CoreError> {
     let Actor::Crew(crew) = tx.ctx.actor else {
         return Ok(false);
     };
-    Ok(status_kind(tx.conn, issue)? == NEEDS_PROOF && worked_on(tx, issue, crew)?)
+    Ok(status_kind(tx.conn, issue)? == NEEDS_PROOF && worked_on(tx.conn, issue, crew)?)
 }
 
 /// Passes if whoever asks may write a note on an issue. On one that waits for
@@ -406,8 +406,8 @@ fn not_checking(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
 
 /// Whether a crew member ever worked on an issue: it had a claim to work on it,
 /// wrote how it was resolved, or left a handoff that wasn't a checker's.
-fn worked_on(tx: &Tx, issue: i64, crew: i64) -> Result<bool, CoreError> {
-    Ok(tx.conn.query_row(
+fn worked_on(conn: &Connection, issue: i64, crew: i64) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM claims
                  WHERE issue_id = ?1 AND crew_id = ?2 AND kind = 'work')
              OR EXISTS(SELECT 1 FROM comments
@@ -434,30 +434,34 @@ fn worked_on_it(issue: &str) -> CoreError {
     ))
 }
 
-/// Refuses a claim to check an issue to whoever may not check it.
-pub(crate) fn may_take_check(tx: &Tx, crew: i64, issue: &Found) -> Result<(), CoreError> {
-    if proof_level(tx.conn, issue.id)? == "owner" {
+/// Refuses a claim to check an issue to whoever may not check it. It only
+/// reads, so that `next` can ask it too. `now` decides who is on shift.
+pub(crate) fn may_take_check(
+    conn: &Connection,
+    now: Ms,
+    crew: i64,
+    issue: &Found,
+) -> Result<(), CoreError> {
+    if proof_level(conn, issue.id)? == "owner" {
         return Err(waits_for_owner(&issue.name));
     }
-    if !agents_check(tx, issue.team)? {
+    if !agents_check(conn, issue.team)? {
         return Err(CoreError::Invalid(format!(
             "The owner does this team's checks, so {} waits for the owner.",
             issue.name
         )));
     }
-    if worked_on(tx, issue.id, crew)? {
+    if worked_on(conn, issue.id, crew)? {
         return Err(worked_on_it(&issue.name));
     }
-    let worked = worked_families(tx, issue.id)?;
-    let better = families_on_shift(tx, issue, &worked)?;
+    let worked = worked_families(conn, issue.id)?;
+    let better = families_on_shift(conn, now, issue, &worked)?;
     if better.is_empty() {
         return Ok(());
     }
-    let mine: String = tx
-        .conn
-        .query_row("SELECT family FROM crew WHERE id = ?1", [crew], |r| {
-            r.get(0)
-        })?;
+    let mine: String = conn.query_row("SELECT family FROM crew WHERE id = ?1", [crew], |r| {
+        r.get(0)
+    })?;
     if !worked.contains_key(&name_key(&mine)) {
         return Ok(());
     }
@@ -471,14 +475,14 @@ pub(crate) fn may_take_check(tx: &Tx, crew: i64, issue: &Found) -> Result<(), Co
 
 /// The families of those who worked on an issue, by the form they are compared
 /// in.
-fn worked_families(tx: &Tx, issue: i64) -> Result<BTreeMap<String, String>, CoreError> {
-    let mut statement = tx.conn.prepare("SELECT id, family FROM crew ORDER BY id")?;
+fn worked_families(conn: &Connection, issue: i64) -> Result<BTreeMap<String, String>, CoreError> {
+    let mut statement = conn.prepare("SELECT id, family FROM crew ORDER BY id")?;
     let crew: Vec<(i64, String)> = statement
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
     let mut families = BTreeMap::new();
     for (crew, family) in crew {
-        if worked_on(tx, issue, crew)? {
+        if worked_on(conn, issue, crew)? {
             families.entry(name_key(&family)).or_insert(family);
         }
     }
@@ -488,32 +492,33 @@ fn worked_families(tx: &Tx, issue: i64) -> Result<BTreeMap<String, String>, Core
 /// The families, none of which worked on the issue, of those on shift who could
 /// check it now.
 fn families_on_shift(
-    tx: &Tx,
+    conn: &Connection,
+    now: Ms,
     issue: &Found,
     worked: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, String>, CoreError> {
-    let mut statement = tx.conn.prepare(
+    let mut statement = conn.prepare(
         "SELECT crew.id, crew.family FROM crew
          JOIN sessions ON sessions.crew_id = crew.id AND sessions.ended_at IS NULL
          WHERE crew.trashed_at IS NULL AND sessions.expires_at >= ?1
          ORDER BY crew.id",
     )?;
     let on_shift: Vec<(i64, String)> = statement
-        .query_map([tx.now], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map([now], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
     let mut families = BTreeMap::new();
     for (crew, family) in on_shift {
         // One who worked on it has a family that did, so this leaves it out too.
         let key = name_key(&family);
-        if !worked.contains_key(&key) && may_work_in(tx.conn, crew, issue.team)? {
+        if !worked.contains_key(&key) && may_work_in(conn, crew, issue.team)? {
             families.entry(key).or_insert(family);
         }
     }
     Ok(families)
 }
 
-fn agents_check(tx: &Tx, team: i64) -> Result<bool, CoreError> {
-    Ok(tx.conn.query_row(
+fn agents_check(conn: &Connection, team: i64) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
         "SELECT agents_check FROM teams WHERE id = ?1",
         [team],
         |r| r.get(0),
@@ -526,7 +531,7 @@ fn waits_for_owner(issue: &str) -> CoreError {
 
 /// Whether no agent may check an issue with this level.
 fn only_the_owner_checks(tx: &Tx, issue: &Found, level: &str) -> Result<bool, CoreError> {
-    Ok(level == "owner" || !agents_check(tx, issue.team)?)
+    Ok(level == "owner" || !agents_check(tx.conn, issue.team)?)
 }
 
 fn already_waits(tx: &Tx, issue: &Found) -> Result<CoreError, CoreError> {
@@ -564,7 +569,7 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
         if !may_work_in(tx.conn, crew, issue.team)? {
             return Err(wrong_team(tx.conn, issue, "check")?);
         }
-        may_take_check(tx, crew, issue)?;
+        may_take_check(tx.conn, tx.now, crew, issue)?;
     }
     free_or_mine(tx, issue.id)?;
     let Some(claim) = claim.filter(|claim| claim.check) else {
@@ -574,7 +579,7 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
         )));
     };
     // Asked again now: it may have worked on the issue since it claimed it.
-    if worked_on(tx, issue.id, crew)? {
+    if worked_on(tx.conn, issue.id, crew)? {
         return Err(own_work(format!(
             "You worked on {}, so you can't check it. Let it go, so that somebody else can \
              check it.",

@@ -185,7 +185,7 @@ impl Store {
             }
             // Being blocked doesn't keep work from being checked.
             let blocked_by = if waits_for_proof {
-                may_take_check(tx, crew, &issue)?;
+                may_take_check(tx.conn, tx.now, crew, &issue)?;
                 Vec::new()
             } else {
                 blockers(tx.conn, issue.id)?
