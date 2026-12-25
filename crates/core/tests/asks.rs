@@ -249,8 +249,9 @@ fn only_ones_own_open_question_lets_a_claim_go() {
     assert!(held(&b, "TST-1"));
 }
 
-#[test]
-fn a_claim_that_is_refused_or_already_mine_or_moved_lets_nothing_go() {
+/// A bench where `agent-a` has TST-1, with an open question, and TST-3.
+/// `agent-b` has TST-2, which blocks TST-4. TST-5 is free.
+fn waiting_on_one() -> (Bench, Agent) {
     let (b, a, z) = two();
     for title in ["two", "three", "blocked", "moved"] {
         b.issue(title);
@@ -262,9 +263,22 @@ fn a_claim_that_is_refused_or_already_mine_or_moved_lets_nothing_go() {
         .relate(&owner_ctx(), "TST-2", "blocks", "TST-4")
         .unwrap();
     ask(&b, &a, "TST-1", "Which one?");
+    (b, a)
+}
+
+#[test]
+fn a_refused_claim_lets_nothing_go() {
+    let (b, a) = waiting_on_one();
     assert!(b.store.claim(&a.ctx(), "TST-2", false).is_err());
     assert!(b.store.claim(&a.ctx(), "TST-4", false).is_err());
-    assert_eq!(claim(&b, &a, "TST-3"), Vec::<String>::new(), "already mine");
+    assert!(held(&b, "TST-1"));
+}
+
+#[test]
+fn a_claim_that_is_already_mine_or_moved_lets_nothing_go() {
+    let (b, a) = waiting_on_one();
+    assert_eq!(claim(&b, &a, "TST-3"), Vec::<String>::new());
+    assert!(held(&b, "TST-1"));
     b.store
         .end_claim(&owner_ctx(), "TST-5", Some(a.id))
         .unwrap();
@@ -566,6 +580,9 @@ fn one_line_names_everything_that_is_due() {
         Some(HEARD),
         "one issue, named once"
     );
+    let told = events(&b, "ask.told");
+    let which: Vec<&Value> = told.iter().map(|event| &event.2["ask"]).collect();
+    assert_eq!(which, [first, twin], "one for each question");
 
     owner_says(&b, first, "No");
     owner_says(&b, second, "Yes");
