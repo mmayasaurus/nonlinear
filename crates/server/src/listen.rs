@@ -18,10 +18,16 @@ use nonlinear_core::CoreError;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use tokio::time::{Instant, Sleep, sleep};
+use tokio::time::{Instant, Sleep, sleep, timeout};
 
 /// A Mac lets a program have 256 files open unless told otherwise.
 const CONNECTIONS: usize = 100;
+/// How long every connection has to show a good key before it can be told to make
+/// way for another. Of many calls that begin at once, the first ones would
+/// otherwise go while theirs is still being read.
+const AT_LEAST: Duration = Duration::from_secs(1);
+/// How often whoever waits for room asks again.
+const AGAIN: Duration = Duration::from_millis(50);
 
 /// Listens on this Mac's own address, where no other computer can reach it.
 pub async fn listen(port: u16) -> Result<TcpListener, CoreError> {
@@ -61,12 +67,12 @@ pub(crate) struct Few {
     count: u64,
 }
 
-/// The connections that are open, the one that came first in front.
+/// The connections that are open and when each one came, the first in front.
 #[derive(Default)]
-struct Open(Mutex<BTreeMap<u64, Link>>);
+struct Open(Mutex<BTreeMap<u64, (Instant, Link)>>);
 
 impl Open {
-    fn all(&self) -> MutexGuard<'_, BTreeMap<u64, Link>> {
+    fn all(&self) -> MutexGuard<'_, BTreeMap<u64, (Instant, Link)>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -81,6 +87,27 @@ impl Few {
             count: 0,
         }
     }
+
+    /// Waits for room for one more. Meanwhile whoever has said nothing with a
+    /// good key yet makes way, the longest here first. A web page can open
+    /// connections too, and would keep the agents out. If all of them are known,
+    /// it takes until one of those ends.
+    async fn room(&self) -> Option<OwnedSemaphorePermit> {
+        let makes_way = |(came, link): &(Instant, Link)| {
+            // Nobody younger is told.
+            came.elapsed() >= AT_LEAST && link.makes_way()
+        };
+        loop {
+            if let Ok(room) = Arc::clone(&self.room).try_acquire_owned() {
+                return Some(room);
+            }
+            let _ = self.open.all().values().any(makes_way);
+            let room = Arc::clone(&self.room).acquire_owned();
+            if let Ok(room) = timeout(AGAIN, room).await {
+                return room.ok();
+            }
+        }
+    }
 }
 
 impl Listener for Few {
@@ -89,17 +116,11 @@ impl Listener for Few {
 
     async fn accept(&mut self) -> (Watched, SocketAddr) {
         let (stream, address) = Listener::accept(&mut self.listener).await;
-        let mut room = Arc::clone(&self.room).try_acquire_owned().ok();
-        if room.is_none() {
-            // Whoever has said nothing with a good key yet makes way, the longest
-            // here first. A web page can open connections too, and would keep the
-            // agents out. If all of them are known, this one waits.
-            let _ = self.open.all().values().any(Link::makes_way);
-            room = Arc::clone(&self.room).acquire_owned().await.ok();
-        }
+        let room = self.room().await;
         self.count += 1;
         let link = Link::default();
-        self.open.all().insert(self.count, link.clone());
+        let came = (Instant::now(), link.clone());
+        self.open.all().insert(self.count, came);
         let watched = Watched {
             stream,
             link,

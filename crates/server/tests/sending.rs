@@ -9,8 +9,8 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Barrier};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -522,6 +522,46 @@ fn fifty_at_once_all_get_an_answer() {
     }
     let issues: i64 = common::one(&s.store, "SELECT count(*) FROM issues");
     assert_eq!(issues, 50);
+}
+
+#[test]
+fn more_calls_at_once_than_there_is_room_for_all_get_an_answer() {
+    let create = json!({ "create": { "issue": { "title": "" }, "anyway": true } });
+    for (many, op, health_first) in [
+        (90, &create, false),
+        (110, &create, false),
+        (150, &create, false),
+        (150, &create, true),
+        (300, &json!("whoami"), true),
+    ] {
+        let s = Arc::new(running(|_| ()));
+        let all_ready = Arc::new(Barrier::new(many));
+        let calls: Vec<_> = (0..many)
+            .map(|turn| {
+                let (s, all_ready, mut op) = (s.clone(), all_ready.clone(), op.clone());
+                if let Some(title) = op.pointer_mut("/create/issue/title") {
+                    *title = json!(format!("Number {turn}"));
+                }
+                thread::spawn(move || {
+                    all_ready.wait();
+                    let mut stream = s.connect();
+                    if health_first {
+                        let head = "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1:";
+                        write!(stream, "{head}{}\r\n\r\n", s.port).unwrap();
+                        assert_eq!(answer(&stream).status, 200);
+                    }
+                    s.ask_on(&mut stream, &s.key, &s.call_as_json(&op))
+                })
+            })
+            .collect();
+        // Whoever is told to go in the middle gets none.
+        let answered = calls.into_iter().filter_map(|call| call.join().ok());
+        let good = answered.filter(|status| *status == 200).count();
+        assert_eq!(good, many, "{op}, health first: {health_first}");
+        let issues: i64 = common::one(&s.store, "SELECT count(*) FROM issues");
+        let made = if op.is_string() { 0 } else { many };
+        assert_eq!(usize::try_from(issues).unwrap(), made);
+    }
 }
 
 #[test]
