@@ -190,7 +190,8 @@ fn save(dir: &Path, from: impl Read, limit: u64) -> Result<(String, u64), CoreEr
 
 /// Copies the kept file with this hash from the files in one folder to those in
 /// another. Says no, and keeps nothing, if it is missing or damaged where it
-/// comes from.
+/// comes from. If the folder there can't be looked into, or is a link, that goes
+/// for all of its files.
 pub(crate) fn copy_kept(from: &Path, to: &Path, sha: &str) -> Result<bool, CoreError> {
     let Ok(source) = saved(from, sha) else {
         return Ok(false);
@@ -216,6 +217,18 @@ pub(crate) fn kept_at(dir: &Path, sha: &str) -> Option<PathBuf> {
 /// be. Reading all of them each time would take too long.
 pub(crate) fn is_kept(dir: &Path, sha: &str, size: u64) -> bool {
     saved(dir, sha).is_ok_and(|saved| saved.size == size)
+}
+
+/// Whether the files in a folder have one with this hash, and what is in it still
+/// fits. Reads all of it.
+pub(crate) fn is_whole(dir: &Path, sha: &str) -> bool {
+    let Some(saved) = saved(dir, sha).ok() else {
+        return false;
+    };
+    File::open(&saved.path)
+        .ok()
+        .and_then(|file| copy_and_hash(dir, file, &mut io::sink(), u64::MAX).ok())
+        .is_some_and(|(found, _)| found == saved.sha)
 }
 
 /// Ends where reading fails. The hash then shows that not all of it came, and

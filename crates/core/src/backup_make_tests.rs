@@ -1,6 +1,8 @@
 //! What only the inside of `backup_make.rs` can reach.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::BTreeSet;
+
 use tempfile::TempDir;
 
 use super::{Order, make};
@@ -12,9 +14,10 @@ fn a_backup_folder_that_is_gone_is_never_made() {
     let top = disk.path().join("disk/nonlinear-backup-0123abcd");
     let order = Order {
         top: &top,
-        files_from: disk.path(),
         now: 0,
         version: 1,
+        fetch: &|_| panic!("nothing to copy into"),
+        doubted: &BTreeSet::new(),
     };
     let made = make(&order, |_| panic!("nothing to write into"), &|_| ());
     assert!(made.is_err());

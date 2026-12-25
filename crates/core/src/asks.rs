@@ -339,14 +339,15 @@ pub(crate) fn add_notice(tx: &Tx, text: &str) -> Result<(), CoreError> {
 
 /// Closes one of Nonlinear's own notices, because it is no longer so. That is
 /// Nonlinear's own doing, whoever's request set it off: the owner hasn't said
-/// anything to it.
+/// anything to it. So it is over as well.
 pub(crate) fn close_notice(tx: &Tx, ask: i64, answer: &'static str) -> Result<(), CoreError> {
     let tx = Tx {
         ctx: &SYSTEM,
         ..*tx
     };
     tx.conn.execute(
-        "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2 WHERE id = ?3",
+        "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2, told_at = ?2
+         WHERE id = ?3",
         params![answer, tx.now, ask],
     )?;
     tx.event(
@@ -355,6 +356,21 @@ pub(crate) fn close_notice(tx: &Tx, ask: i64, answer: &'static str) -> Result<()
         json!({ "ask": ask }),
         json!({ "ask": ask, "answer": answer }),
     )
+}
+
+/// Notes that what the owner closed a notice about is over, so that their closing
+/// says nothing about the next time. Whoever asked a question notes in `told_at`
+/// that they have heard the answer, and here that is Nonlinear.
+pub(crate) fn notice_over(tx: &Tx, ask: i64) -> Result<(), CoreError> {
+    let tx = Tx {
+        ctx: &SYSTEM,
+        ..*tx
+    };
+    tx.conn.execute(
+        "UPDATE asks SET told_at = ?1 WHERE id = ?2",
+        params![tx.now, ask],
+    )?;
+    tx.event("ask.over", None, Value::Null, json!({ "ask": ask }))
 }
 
 /// Refuses a question with a text that is too long.

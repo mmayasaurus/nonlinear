@@ -25,27 +25,27 @@ const LATE: About = About {
     advice: "A disk that doesn't answer can hold one up. Check the disk that the second backup \
              folder is on, then stop Nonlinear and start it again. It makes a backup when it \
              starts.",
-    quiet: DAY,
+    quiet: Some(DAY),
 };
 
 const BACKUP: About = About {
     what: "The last backup stopped because of a mistake in Nonlinear.",
     advice: "It is tried again every hour. Your earlier backups are still there.",
-    quiet: DAY,
+    quiet: Some(DAY),
 };
 
 const HOUSEKEEPING: About = About {
     what: "Nonlinear can't do its regular housekeeping.",
     advice: "Until it can, an issue stays with an agent that has stopped. Check that the disk has \
              free space. It is tried again every 30 seconds.",
-    quiet: DAY,
+    quiet: Some(DAY),
 };
 
 const REPLIES: About = About {
     what: "Nonlinear can't clear away the old copies of its replies.",
     advice: "Nothing is lost, but its database grows. Check that the disk has free space. It is \
              tried again every day.",
-    quiet: DAY,
+    quiet: Some(DAY),
 };
 
 impl Trouble {

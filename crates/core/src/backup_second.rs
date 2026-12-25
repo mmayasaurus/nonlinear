@@ -1,7 +1,6 @@
 //! The folder that every backup is copied to as well, meant to be off this Mac.
 
 use std::fs::{self, DirBuilder};
-use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
@@ -17,6 +16,8 @@ use crate::store::sync_folder;
 use crate::{Actor, CoreError, Ctx, Store};
 
 const SETTING: &str = "backup.second_folder";
+/// How the name of a folder for second copies starts.
+const OWN: &str = "nonlinear-backup-";
 
 /// What the setting holds. Both, because a restored copy has the setting too:
 /// it must not write into the original's folder, or clear old backups there.
@@ -25,6 +26,15 @@ struct Chosen {
     folder: String,
     /// The data folder that it was chosen for.
     data_folder: String,
+}
+
+/// What a backup finds chosen when it wants to make its second copy.
+pub(crate) struct Choice {
+    /// As it is kept. Each choice makes a folder with a name of its own, so this
+    /// also tells whether something else has been chosen since.
+    pub kept: Option<String>,
+    /// The folder, if it was chosen for the data folder that is open.
+    pub folder: Option<PathBuf>,
 }
 
 impl Store {
@@ -52,7 +62,7 @@ impl Store {
         let asked = folder.map(Path::to_string_lossy);
         let mut used = false;
         let set = self.write(ctx, "set_second_backup_folder", &asked, |tx| {
-            let before = setting(tx.conn)?;
+            let before = read_choice(kept_choice(tx.conn)?.as_deref())?;
             let chosen = match made? {
                 Some(own) => Some(Chosen {
                     folder: text(&own)?,
@@ -83,16 +93,14 @@ impl Store {
         set
     }
 
-    /// The folder for second copies, if one was chosen for the data folder that
-    /// is open. Its disk isn't asked anything here.
-    pub(crate) fn second_backup_folder(&self) -> Result<Option<PathBuf>, CoreError> {
-        let Some(chosen) = self.read(setting)? else {
-            return Ok(None);
-        };
-        if !is_same(Path::new(&chosen.data_folder), self.dir()) {
-            return Ok(None);
-        }
-        Ok(Some(PathBuf::from(chosen.folder)))
+    /// What is chosen for second copies. The disk of that folder isn't asked
+    /// anything here.
+    pub(crate) fn second_choice(&self) -> Result<Choice, CoreError> {
+        let kept = self.read(kept_choice)?;
+        let folder = read_choice(kept.as_deref())?
+            .filter(|chosen| is_same(Path::new(&chosen.data_folder), self.dir()))
+            .map(|chosen| PathBuf::from(chosen.folder));
+        Ok(Choice { kept, folder })
     }
 
     /// Where a folder really is, if backups can be copied into it.
@@ -125,8 +133,8 @@ pub(crate) fn is_there(folder: &Path) -> bool {
     fs::symlink_metadata(folder).is_ok_and(|found| found.is_dir())
 }
 
-/// What was chosen, for whichever data folder.
-fn setting(conn: &Connection) -> Result<Option<Chosen>, CoreError> {
+/// What is chosen, as it is kept, for whichever data folder. Nothing if none is.
+pub(crate) fn kept_choice(conn: &Connection) -> Result<Option<String>, CoreError> {
     let value: Option<String> = conn
         .query_row(
             "SELECT value FROM settings WHERE key = ?1",
@@ -134,27 +142,44 @@ fn setting(conn: &Connection) -> Result<Option<Chosen>, CoreError> {
             |r| r.get(0),
         )
         .optional()?;
-    match value {
-        // "null" once none was chosen again.
-        Some(value) => Ok(serde_json::from_str(&value)?),
-        None => Ok(None),
-    }
+    // "null" once none was chosen again.
+    Ok(value.filter(|value| value != "null"))
+}
+
+fn read_choice(kept: Option<&str>) -> Result<Option<Chosen>, CoreError> {
+    Ok(kept.map(serde_json::from_str).transpose()?)
 }
 
 /// Makes a folder that nothing else uses in the chosen one.
 fn make_own(place: &Path) -> Result<PathBuf, CoreError> {
-    let own = place.join(format!("nonlinear-backup-{}", random_ending()?));
-    let failed = |_: io::Error| {
+    let own = place.join(format!("{OWN}{}", random_ending()?));
+    // Fails if there is one of that name, so an earlier one is never used again.
+    DirBuilder::new().mode(0o700).create(&own).map_err(|_| {
         CoreError::Invalid(format!(
             "Nonlinear can't make a folder in {}, so it wasn't chosen. Check that you're allowed \
              to change it and that its disk has free space, or choose another.",
             place.display()
         ))
-    };
-    // Fails if there is one of that name, so an earlier one is never used again.
-    DirBuilder::new().mode(0o700).create(&own).map_err(failed)?;
-    sync_folder(place).map_err(failed)?;
+    })?;
+    if sync_folder(place).is_err() {
+        // Each backup would fail there. This only takes one that is empty.
+        let _ = fs::remove_dir(&own);
+        return Err(CoreError::Invalid(format!(
+            "The disk with {} can't be used for backups, because it doesn't tell Nonlinear when \
+             something is safely on it. So it wasn't chosen. Choose a folder on another disk.",
+            place.display()
+        )));
+    }
     Ok(own)
+}
+
+/// Whether this is a folder for second copies, by its name.
+pub(crate) fn is_own(folder: &Path) -> bool {
+    folder.file_name().is_some_and(|name| {
+        // The usual Mac disk ignores capital letters.
+        let name = name.to_string_lossy().to_lowercase();
+        name.starts_with(OWN)
+    })
 }
 
 fn text(path: &Path) -> Result<String, CoreError> {

@@ -103,7 +103,7 @@ impl Store {
 /// The text with every character that could hide or reorder what is around it,
 /// or that carries words nobody sees, shown as `�`. Line breaks, tabs and flags
 /// stay.
-fn shown_safely(text: &str) -> String {
+pub(crate) fn shown_safely(text: &str) -> String {
     hidden_in(text)
         .into_iter()
         .map(|(c, why)| {
