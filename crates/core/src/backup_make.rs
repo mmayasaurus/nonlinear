@@ -12,8 +12,9 @@ use rand::TryRng;
 use rand::rngs::SysRng;
 use rusqlite::{Connection, OpenFlags};
 
+use crate::backup_files::copy_files;
 use crate::backup_keep::{PARTIAL, name_of, take_away_partial, take_away_unfinished};
-use crate::files::{copy_kept, is_kept, look, remove_unfinished, write_failed};
+use crate::files::{look, remove_unfinished, write_failed};
 use crate::store::rename_in;
 use crate::{CoreError, Ms, Snapshot};
 
@@ -23,11 +24,14 @@ pub(crate) const DATABASE: &str = "nonlinear.db";
 pub(crate) struct Order<'a> {
     /// The backup folder it goes in.
     pub top: &'a Path,
-    /// The folder whose files have its attachments.
-    pub files_from: &'a Path,
     pub now: Ms,
     /// The version its database has to have.
     pub version: i64,
+    /// Brings the attachment with a hash into the backup folder's files. Says no
+    /// if it can't be had.
+    pub fetch: &'a dyn Fn(&str) -> Result<bool, CoreError>,
+    /// The hashes of those that were bad before.
+    pub doubted: &'a BTreeSet<String>,
 }
 
 /// A snapshot that counts.
@@ -93,7 +97,7 @@ fn fill(
     let copy = Checked::open(&db)
         .filter(|copy| copy.version == order.version)
         .ok_or_else(damaged)?;
-    let missing = copy_files(&copy, order.files_from, order.top)?;
+    let missing = copy_files(copy.files().map_err(|_| damaged())?, order)?;
     File::open(partial)
         .and_then(|folder| folder.sync_all())
         .map_err(failed)?;
@@ -113,23 +117,6 @@ fn free_place(top: &Path, at: Ms) -> Result<(PathBuf, PathBuf), CoreError> {
         }
         number += 1;
     }
-}
-
-/// Copies the attachments of a snapshot into the files of its backup folder, but
-/// for those that are there already. Gives back the ones that are missing or
-/// damaged where they come from.
-fn copy_files(copy: &Checked, from: &Path, top: &Path) -> Result<BTreeSet<String>, CoreError> {
-    let mut seen = BTreeSet::new();
-    let mut missing = BTreeSet::new();
-    for file in copy.files().map_err(|_| damaged())? {
-        if seen.insert(file.sha.clone())
-            && !is_kept(top, &file.sha, file.size)
-            && !copy_kept(from, top, &file.sha)?
-        {
-            missing.insert(file.sha);
-        }
-    }
-    Ok(missing)
 }
 
 fn damaged() -> CoreError {

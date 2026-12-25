@@ -233,6 +233,18 @@ pub(crate) fn is_kept(dir: &Path, sha: &str, size: u64) -> bool {
     saved(dir, sha).is_ok_and(|saved| saved.size == size)
 }
 
+/// Whether the files in a folder have one with this hash, and what is in it still
+/// fits. Reads all of it.
+pub(crate) fn is_whole(dir: &Path, sha: &str) -> bool {
+    let Some(saved) = saved(dir, sha).ok() else {
+        return false;
+    };
+    File::open(&saved.path)
+        .ok()
+        .and_then(|file| copy_and_hash(dir, file, &mut io::sink(), u64::MAX).ok())
+        .is_some_and(|(found, _)| found == saved.sha)
+}
+
 /// Ends where reading fails. The hash then shows that not all of it came, and
 /// what went wrong while writing stays apart from what went wrong here.
 struct UntilTrouble<R>(R);

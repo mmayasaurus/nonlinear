@@ -2,21 +2,23 @@
 //! all of them once. How one is made is in `backup_make.rs`, which ones stay is
 //! in `backup_keep.rs`, and the second folder is in `backup_second.rs`.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 
 use serde::{Deserialize, Serialize};
 
+use crate::backup_files::{FilesNews, Lacking};
 use crate::backup_keep::{no_longer_needed, snapshots_in, take_away_emptied, take_away_old};
 use crate::backup_make::{DATABASE, Made, Order, copy_file, is_sound, make};
 use crate::backup_notices::{
-    self as notices, DAMAGED, FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies,
-    not_copied, raise, told_otherwise, works_again,
+    self as notices, DAMAGED, FAILED, NO_SECOND, UNREACHABLE, no_longer_applies, raise,
+    told_otherwise, works_again,
 };
 use crate::backup_second::is_there;
 use crate::error::{damaged, is_damaged};
-use crate::files::make_folder;
+use crate::files::{copy_kept, make_folder};
 use crate::store::{SYSTEM, copy_database};
 use crate::{CoreError, Ms, Store};
 
@@ -98,7 +100,7 @@ impl Store {
         snapshots_in(&self.backups())
     }
 
-    fn backups(&self) -> PathBuf {
+    pub(crate) fn backups(&self) -> PathBuf {
         self.dir().join("backups")
     }
 
@@ -152,8 +154,9 @@ impl Store {
         make_folder(self.dir(), &top)?;
         let order = Order {
             top: &top,
-            files_from: self.dir(),
             now,
+            fetch: &|sha| copy_kept(self.dir(), &top, sha),
+            doubted: &Lacking::of(&conn)?.all(),
             version: conn.query_row("PRAGMA user_version", [], |row| row.get(0))?,
         };
         let made = make(&order, |db| copy_database(&conn, db, &top), written)?;
@@ -189,14 +192,15 @@ impl Store {
         copied
     }
 
-    /// Makes the second copy, with the attachments as the first backup folder has
-    /// them.
+    /// Makes the second copy.
     fn copy_to(&self, top: &Path, first: &Made, now: Ms, written: &dyn Fn(&Path)) -> Second {
         let order = Order {
             top,
-            files_from: &self.backups(),
             now,
             version: first.version,
+            // The first copy just looked in vain for the ones it lacks.
+            fetch: &|sha| Ok(!first.missing.contains(sha) && self.fetch_for_second(top, sha)?),
+            doubted: &self.read(Lacking::of).unwrap_or_default().all(),
         };
         let from = first.snapshot.dir.join(DATABASE);
         match make(&order, |db| copy_file(&from, db, top), written) {
@@ -206,6 +210,13 @@ impl Store {
             }
             Err(error) => Second::Failed(error),
         }
+    }
+
+    /// Does something in the first backup folder that no other backup may meet.
+    /// Waits for one that is running there.
+    pub(crate) fn while_no_first_copy(&self, work: impl FnOnce()) {
+        let _only_one = lock(&self.running.first);
+        work();
     }
 
     /// Tells the owner that there is no new backup, and what to do about it.
@@ -227,17 +238,16 @@ impl Store {
     /// of a backup that counts, and closes the notices about what is right again.
     /// `newest` says that no later backup has told of the attachments since.
     fn tell(&self, first: &Made, second: Second, newest: bool) -> Result<(), CoreError> {
-        let mut missing = first.missing.clone();
-        if let Second::Copied(made) = &second {
-            missing.extend(made.missing.iter().cloned());
-        }
-        let missing = (!missing.is_empty()).then(|| not_copied(missing.len()));
+        let none = BTreeSet::new();
+        let missing_there = match &second {
+            Second::NotChosen => Some(&none),
+            Second::Copied(made) => Some(&made.missing),
+            Second::StillRunning | Second::Failed(_) => None,
+        };
+        let files = self.read(|conn| FilesNews::of(conn, &first.missing, missing_there))?;
         let told = self.write(&SYSTEM, "backup.told", &(), |tx| {
             if newest {
-                match &missing {
-                    Some(text) => raise(tx, &NOT_COPIED, text)?,
-                    None => works_again(tx, &NOT_COPIED)?,
-                }
+                files.tell(tx)?;
             }
             if !matches!(second, Second::NotChosen) {
                 // One raised while a folder was just being chosen.
@@ -253,7 +263,7 @@ impl Store {
                 Second::Failed(_) => raise(tx, &UNREACHABLE, &UNREACHABLE.text()),
             }
         });
-        match (told, second, missing) {
+        match (told, second, files.text) {
             (Ok(()), ..) => Ok(()),
             // Nobody would hear of the trouble, so it is given back instead.
             (Err(_), Second::Failed(error), _) => Err(error),

@@ -2,6 +2,7 @@
 
 mod asks;
 mod backup;
+mod backup_files;
 mod backup_keep;
 mod backup_make;
 mod backup_notices;
