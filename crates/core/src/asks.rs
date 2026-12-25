@@ -421,7 +421,7 @@ pub(crate) fn waits(conn: &Connection, issue: i64, crew: i64) -> Result<bool, Co
 /// open.
 fn views(
     conn: &Connection,
-    condition: &str,
+    condition: &'static str,
     values: impl Params,
 ) -> Result<Vec<(AskView, bool)>, CoreError> {
     // A reporter whose name can't be read is shown as it is stored, or its
