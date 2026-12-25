@@ -179,20 +179,32 @@ fn only_ordinary_files(dir: &Path) -> Result<(), CoreError> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(CoreError::Invalid(disk_words(dir, &error))),
         };
-        let why = if found.is_symlink() {
-            "is a link, and Nonlinear follows none there, because it could lead into other data. \
-             If it points to your own data, put that file itself in its place. If not, move the \
-             link somewhere else"
+        let (why, instead) = if found.is_symlink() {
+            (
+                "is a link, and Nonlinear follows none there, because it could lead into other \
+                 data",
+                "If the link points to your own data, put that file itself in its place. If not, \
+                 move the link somewhere else",
+            )
         } else if !found.is_file() {
-            "isn't an ordinary file, so Nonlinear can't use it. Move it somewhere else"
+            (
+                "isn't an ordinary file, so Nonlinear can't use it",
+                "Move it somewhere else",
+            )
         } else if found.nlink() > 1 {
-            "is the same file as another one somewhere else, so a change here would change that \
-             one too. Put a copy of it in its place"
+            (
+                "is the same file as another one somewhere else, so a change here would change \
+                 that one too",
+                "Put a copy of the file in its place",
+            )
         } else {
             continue;
         };
+        // This is asked before each backup too. A server that runs would go on
+        // writing into the file that was there.
+        let stop = "Stop Nonlinear first, if it runs on this folder.";
         return Err(CoreError::Invalid(about_path(
-            &format!("The file below {why}, then try again."),
+            &format!("The file below {why}. {stop} {instead}, then try again."),
             &path,
         )));
     }
