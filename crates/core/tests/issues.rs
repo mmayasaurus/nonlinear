@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, GAP, IssueView, ListFilter, NewAsk, NewCrew, NewIssue, QUIET,
-    Sign,
+    Actor, Clock, CoreError, Ctx, GAP, IssueView, ListFilter, NewAsk, NewCrew, NewHandoff,
+    NewIssue, QUIET, Sign,
 };
 use rusqlite::Params;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -1069,6 +1069,8 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     let id = b.issue("An issue");
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
     let other = b.issue("Another");
+    // One that never works on the first issue, so it may check it.
+    let c = b.agent("agent-c", "two");
     let statements = listen(&b);
     b.store.claim(&a.ctx(), &id, false).unwrap();
     // A question on what it has, so that its next claim lets that go.
@@ -1100,6 +1102,26 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     }
     b.store.claim(&z.ctx(), &id, false).unwrap();
     b.store.sign_off(&z.ctx()).unwrap();
+    // Handing off, proof, done, both verdicts and the owner's hand.
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    let notes = NewHandoff {
+        next: "The rest.".into(),
+        ..NewHandoff::default()
+    };
+    b.store.handoff(&a.ctx(), &id, notes).unwrap();
+    b.store.stuck(&a.ctx(), &id, Some("Hm.")).unwrap();
+    b.store.resolve(&a.ctx(), &id, "Found why.").unwrap();
+    for pass in [false, true] {
+        b.store.claim(&a.ctx(), &id, false).unwrap();
+        b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+        b.store.prove(&a.ctx(), &id, None, "Seen.", None).unwrap();
+        b.store.claim(&c.ctx(), &id, false).unwrap();
+        b.store.check(&c.ctx(), &id, pass, "Looked.").unwrap();
+    }
+    b.store.claim(&a.ctx(), &other, false).unwrap();
+    b.store
+        .set_status(&owner_ctx(), &other, "needs_proof")
+        .unwrap();
 
     let statements = std::mem::take(&mut *statements.lock().unwrap());
     let mut used = HashSet::new();

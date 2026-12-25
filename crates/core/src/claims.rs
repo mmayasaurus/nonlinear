@@ -12,13 +12,21 @@ use crate::asks::waits;
 use crate::clock::ago;
 use crate::issues::{Found, find_issue, issue_name, optional};
 use crate::overlaps::overlaps;
-use crate::teams::move_to;
-use crate::views::{blockers, handoffs};
+use crate::proof::may_take_check;
+use crate::teams::{finishes, move_to};
+use crate::views::{blockers, branch_name, handoffs};
 use crate::{Actor, CoreError, Ctx, Handoff, Limits, Ms, Overlap, StandDownCode, Store, Tx};
 
 /// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
 /// `ended_at`, each with the column that says which session a row is about.
 const TIMED: [(&str, &str); 2] = [("sessions", "id"), ("claims", "session_id")];
+
+/// The kind of status in which finished work waits to be checked.
+pub(crate) const NEEDS_PROOF: &str = "needs_proof";
+
+/// How many of its comments an automatic handoff quotes, and how much of each.
+const TRIED_COMMENTS: u32 = 5;
+const TRIED_LENGTH: usize = 300;
 
 /// What shows that an agent is still there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +46,8 @@ pub enum Sign {
 pub struct ClaimReply {
     /// The claim's number.
     pub claim: i64,
+    /// `work`, or `check` for an issue that waits for proof.
+    pub kind: String,
     /// It had the issue before it asked.
     pub already_yours: bool,
     pub overlaps: Vec<Overlap>,
@@ -71,6 +81,11 @@ pub(crate) enum Ending {
     Finished,
     /// The agent claimed something else while its question here was open.
     Waiting,
+    /// The check gave its verdict: it failed.
+    Checked,
+    /// The owner moved the issue into or out of waiting for proof. Kept as the
+    /// owner's, and ending it leaves the status the owner chose.
+    Overruled,
 }
 
 impl Ending {
@@ -82,10 +97,11 @@ impl Ending {
             Ending::SignedOff => "signed off",
             Ending::TakenOver => "taken over",
             Ending::Lapsed => "lapsed",
-            Ending::Owner => "owner",
+            Ending::Owner | Ending::Overruled => "owner",
             Ending::Moved => "moved",
             Ending::Finished => "finished",
             Ending::Waiting => "waiting",
+            Ending::Checked => "checked",
         }
     }
 }
@@ -101,6 +117,7 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("moved") => "the owner gave the issue to someone else",
         Some("finished") => "the issue was finished",
         Some("waiting") => "you claimed something else while it waited for an answer",
+        Some("checked") => "the check got its verdict",
         _ => "it was ended",
     }
 }
@@ -109,6 +126,8 @@ fn what_happened(reason: Option<&str>) -> &'static str {
 pub(crate) struct Held {
     pub id: i64,
     pub issue: i64,
+    /// It is a claim to check the work, not to do it.
+    pub check: bool,
     pub crew: i64,
     /// The crew member's name.
     pub name: String,
@@ -139,13 +158,22 @@ impl Store {
             if !may_work_in(tx.conn, crew, issue.team)? {
                 return Err(wrong_team(tx.conn, &issue)?);
             }
-            can_be_worked_on(tx.conn, &issue)?;
-            let reply = |claim, already_yours, let_go| {
+            // An issue that waits for proof is claimed to be checked.
+            let waits_for_proof = status_kind(tx.conn, issue.id)? == NEEDS_PROOF;
+            if !waits_for_proof {
+                can_be_worked_on(tx.conn, &issue)?;
+            }
+            let reply = |claim, check: bool, already_yours, let_go| {
                 let (handoff, written_handoff) = handoffs(tx.conn, issue.id)?;
                 Ok(ClaimReply {
                     claim,
+                    kind: kind_name(check).into(),
                     already_yours,
-                    overlaps: overlaps(tx.conn, &issue)?,
+                    overlaps: if check {
+                        Vec::new()
+                    } else {
+                        overlaps(tx.conn, &issue)?
+                    },
                     handoff,
                     written_handoff,
                     let_go,
@@ -153,12 +181,18 @@ impl Store {
             };
             if let Some(claim) = holder(tx.conn, issue.id)? {
                 return if claim.session == session {
-                    reply(claim.id, true, Vec::new())
+                    reply(claim.id, claim.check, true, Vec::new())
                 } else {
                     Err(claimed(tx, &claim, &issue.name))
                 };
             }
-            let blocked_by = blockers(tx.conn, issue.id)?;
+            // Being blocked doesn't keep work from being checked.
+            let blocked_by = if waits_for_proof {
+                may_take_check(tx, crew, &issue)?;
+                Vec::new()
+            } else {
+                blockers(tx.conn, issue.id)?
+            };
             if !blocked_by.is_empty() {
                 if !anyway {
                     return Err(blocked(&issue.name, &blocked_by));
@@ -170,10 +204,10 @@ impl Store {
                     json!({ "blocked_by": blocked_by }),
                 )?;
             }
-            let claim = start(tx, issue.id, session)?;
+            let claim = start(tx, issue.id, session, waits_for_proof)?;
             // Before the reply, so that what is let go isn't named as overlapping.
             let let_go = let_go_waiting(tx, crew, issue.id)?;
-            reply(claim, false, let_go)
+            reply(claim, waits_for_proof, false, let_go)
         })
     }
 
@@ -227,7 +261,7 @@ impl Store {
             if let Some(claim) = claim {
                 end(tx, &claim, Ending::Moved, None)?;
             }
-            start(tx, issue.id, &session)?;
+            start(tx, issue.id, &session, false)?;
             Ok(())
         })
     }
@@ -335,13 +369,16 @@ fn last_tick(conn: &Connection) -> Result<Option<Ms>, CoreError> {
 
 /// A live claim that last moved before this is running but quiet.
 pub(crate) fn quiet_before(conn: &Connection, now: Ms, limits: Limits) -> Result<Ms, CoreError> {
-    // Someone may look before `catch_up` has made up for a sleep. The time
-    // since the last tick doesn't count then.
-    let awake = match last_tick(conn)? {
+    Ok(awake_until(conn, now, limits)? - limits.unseen)
+}
+
+/// Now, as far as time counts. Someone may look before `catch_up` has made up
+/// for a sleep, and the time since the last tick doesn't count then.
+pub(crate) fn awake_until(conn: &Connection, now: Ms, limits: Limits) -> Result<Ms, CoreError> {
+    Ok(match last_tick(conn)? {
         Some(last) if now - last > limits.gap => last,
         _ => now,
-    };
-    Ok(awake - limits.unseen)
+    })
 }
 
 /// How long a session may stay quiet. The one place that decides it.
@@ -418,7 +455,7 @@ fn live_where(
 ) -> Result<Vec<Held>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT claims.id, claims.issue_id, claims.crew_id, crew.name, claims.session_id,
-             claims.started_at, claims.last_heard
+             claims.started_at, claims.last_heard, claims.kind = 'check'
          FROM claims JOIN crew ON crew.id = claims.crew_id
          WHERE claims.ended_at IS NULL AND {condition}"
     ))?;
@@ -432,6 +469,7 @@ fn live_where(
                 session: r.get(4)?,
                 since: r.get(5)?,
                 last_heard: r.get(6)?,
+                check: r.get(7)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -495,14 +533,22 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     let Some((claim, at, reason)) = ended else {
         return Ok(());
     };
+    let status = status_kind(tx.conn, issue)?;
+    // `done` ends a claim as finished, though the issue may only wait for proof,
+    // or be open again after a check that failed.
+    let happened = match reason.as_deref() {
+        Some("finished") if !finishes(&status) => "you said it was done, or it was finished",
+        reason => what_happened(reason),
+    };
     let mut message = format!(
-        "Your claim on {} ended {}: {}. Nobody has it now.",
+        "Your claim on {} ended {}: {happened}. Nobody has it now.",
         issue_name(tx.conn, issue)?,
         ago(tx.now - at, tx.limits.gap),
-        what_happened(reason.as_deref()),
     );
-    // A finished issue can't be claimed.
-    if reason.as_deref() != Some(Ending::Finished.reason()) {
+    // By what the issue is now, whatever ended the claim.
+    if status == NEEDS_PROOF {
+        message.push_str(" It waits for proof that it works.");
+    } else if !finishes(&status) {
         message.push_str(" If you're still working on it, claim it again first.");
     }
     Err(CoreError::StandDown {
@@ -514,17 +560,18 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
 
 // ---- Starting and ending ----
 
-/// Gives an issue nobody has to a live session, with a whole limit from now,
-/// and moves it to in progress if it was earlier. Gives back the claim's number.
-fn start(tx: &Tx, issue: i64, session: &str) -> Result<i64, CoreError> {
+/// Gives an issue nobody has to a live session, with a whole limit from now. A
+/// claim to work on it moves it to in progress if it was earlier. Gives back the
+/// claim's number.
+fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreError> {
     let expires = tx.now + limit_of(tx, session)?;
     // `last_heard` is the session's own: the owner may be the one doing this.
     let (claim, crew): (i64, i64) = tx.conn.query_row(
         "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
              last_moved, expires_at)
-         SELECT ?1, 'work', crew_id, id, ?2, last_heard, ?2, ?3 FROM sessions WHERE id = ?4
+         SELECT ?1, ?5, crew_id, id, ?2, last_heard, ?2, ?3 FROM sessions WHERE id = ?4
          RETURNING id, crew_id",
-        params![issue, tx.now, expires, session],
+        params![issue, tx.now, expires, session, kind_name(check)],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     tx.event(
@@ -533,10 +580,12 @@ fn start(tx: &Tx, issue: i64, session: &str) -> Result<i64, CoreError> {
         Value::Null,
         json!({ "claim": claim, "crew": crew, "session": session }),
     )?;
-    if matches!(
-        status_kind(tx.conn, issue)?.as_str(),
-        "triage" | "backlog" | "todo"
-    ) {
+    if !check
+        && matches!(
+            status_kind(tx.conn, issue)?.as_str(),
+            "triage" | "backlog" | "todo"
+        )
+    {
         move_to(tx, issue, "progress")?;
     }
     Ok(claim)
@@ -553,13 +602,9 @@ pub(crate) fn end(
         "UPDATE claims SET ended_at = ?1, end_reason = ?2 WHERE id = ?3",
         params![tx.now, ending.reason(), claim.id],
     )?;
-    if ending != Ending::Finished {
-        tx.conn.execute(
-            "INSERT INTO handoffs(issue_id, claim_id, automatic, at)
-             SELECT ?1, ?2, 1, ?3
-             WHERE NOT EXISTS(SELECT 1 FROM handoffs WHERE issue_id = ?1 AND claim_id = ?2)",
-            params![claim.issue, claim.id, tx.now],
-        )?;
+    // A check leaves the work as it was, so it has nothing to hand on.
+    if !claim.check && ending != Ending::Finished {
+        hand_on(tx, claim)?;
     }
     tx.event(
         "claim.end",
@@ -567,9 +612,80 @@ pub(crate) fn end(
         json!({ "claim": claim.id, "crew": claim.crew, "session": claim.session }),
         json!({ "reason": ending.reason(), "words": words }),
     )?;
-    // One that is moved goes straight to whoever has it next.
-    if ending != Ending::Moved && status_kind(tx.conn, claim.issue)? == "progress" {
+    // One that is moved goes straight to whoever has it next, and the owner's
+    // own choice of status stands.
+    if !claim.check
+        && !matches!(ending, Ending::Moved | Ending::Overruled)
+        && status_kind(tx.conn, claim.issue)? == "progress"
+    {
         move_to(tx, claim.issue, "todo")?;
+    }
+    Ok(())
+}
+
+/// Writes the automatic handoff for a claim that has none: what the agent said
+/// last, and the branch.
+fn hand_on(tx: &Tx, claim: &Held) -> Result<(), CoreError> {
+    let written: bool = tx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM handoffs WHERE issue_id = ?1 AND claim_id = ?2)",
+        [claim.issue, claim.id],
+        |r| r.get(0),
+    )?;
+    if written {
+        return Ok(());
+    }
+    let author = Actor::Crew(claim.crew).author()?;
+    let mut statement = tx.conn.prepare(
+        "SELECT body FROM comments
+         WHERE issue_id = ?1 AND author = ?2 AND at >= ?3 AND trashed_at IS NULL
+         ORDER BY id DESC LIMIT ?4",
+    )?;
+    let mut said: Vec<String> = statement
+        .query_map(
+            params![claim.issue, author, claim.since, TRIED_COMMENTS],
+            |r| r.get(0),
+        )?
+        .collect::<Result<_, _>>()?;
+    said.reverse();
+    let tried: Vec<String> = said.into_iter().map(cut).collect();
+    let title: String = tx.conn.query_row(
+        "SELECT title FROM issues WHERE id = ?1",
+        [claim.issue],
+        |r| r.get(0),
+    )?;
+    let branch = branch_name(&issue_name(tx.conn, claim.issue)?, &title);
+    tx.conn.execute(
+        "INSERT INTO handoffs(issue_id, claim_id, tried, branch, automatic, at, author)
+         VALUES(?1, ?2, ?3, ?4, 1, ?5, ?6)",
+        params![
+            claim.issue,
+            claim.id,
+            tried.join("\n"),
+            branch,
+            tx.now,
+            author
+        ],
+    )?;
+    Ok(())
+}
+
+/// A comment as an automatic handoff quotes it.
+fn cut(body: String) -> String {
+    match body.char_indices().nth(TRIED_LENGTH) {
+        Some((end, _)) => format!("{}…", &body[..end]),
+        None => body,
+    }
+}
+
+/// Ends the claim on an issue that the owner is moving into or out of waiting
+/// for proof, so that a claim's kind always fits the status.
+pub(crate) fn end_at_the_boundary(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreError> {
+    let from = status_kind(tx.conn, issue)?;
+    if from != to
+        && (from == NEEDS_PROOF || to == NEEDS_PROOF)
+        && let Some(claim) = holder(tx.conn, issue)?
+    {
+        end(tx, &claim, Ending::Overruled, None)?;
     }
     Ok(())
 }
@@ -595,7 +711,11 @@ pub(crate) fn let_go_waiting(tx: &Tx, crew: i64, taken: i64) -> Result<Vec<Strin
     Ok(let_go)
 }
 
-fn status_kind(conn: &Connection, issue: i64) -> Result<String, CoreError> {
+fn kind_name(check: bool) -> &'static str {
+    if check { "check" } else { "work" }
+}
+
+pub(crate) fn status_kind(conn: &Connection, issue: i64) -> Result<String, CoreError> {
     Ok(conn.query_row(
         "SELECT statuses.kind FROM issues JOIN statuses ON statuses.id = issues.status_id
          WHERE issues.id = ?1",
@@ -618,7 +738,7 @@ fn crew_member(ctx: &Ctx, owner_instead: &str) -> Result<i64, CoreError> {
 }
 
 /// Whether a crew member may work in a team. One with no teams may in any.
-fn may_work_in(conn: &Connection, crew: i64, team: i64) -> Result<bool, CoreError> {
+pub(crate) fn may_work_in(conn: &Connection, crew: i64, team: i64) -> Result<bool, CoreError> {
     Ok(conn.query_row(
         "SELECT NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1)
              OR EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1 AND team_id = ?2)",
@@ -648,17 +768,27 @@ fn wrong_team(conn: &Connection, issue: &Found) -> Result<CoreError, CoreError> 
     })
 }
 
-/// Refuses an issue that is finished, or that only needs proof.
-fn can_be_worked_on(conn: &Connection, issue: &Found) -> Result<(), CoreError> {
+/// Refuses an issue that is finished.
+pub(crate) fn not_finished(conn: &Connection, issue: &Found) -> Result<(), CoreError> {
     let why = match status_kind(conn, issue.id)?.as_str() {
         "done" => "is already done",
         "canceled" => "is already canceled",
         "duplicate" => "is already marked as a duplicate",
-        // Claiming one to check it comes with proof.
-        "needs_proof" => "is merged and only waits for proof that it works",
         _ => return Ok(()),
     };
     Err(CoreError::Invalid(format!("{} {why}.", issue.name)))
+}
+
+/// Refuses an issue that is finished, or that only needs proof.
+fn can_be_worked_on(conn: &Connection, issue: &Found) -> Result<(), CoreError> {
+    not_finished(conn, issue)?;
+    if status_kind(conn, issue.id)? == NEEDS_PROOF {
+        return Err(CoreError::Invalid(format!(
+            "{} is merged and only waits for proof that it works.",
+            issue.name
+        )));
+    }
+    Ok(())
 }
 
 /// The session in which a crew member could take an issue right now.

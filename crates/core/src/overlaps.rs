@@ -7,8 +7,8 @@ use rusqlite::Connection;
 use crate::issues::Found;
 use crate::{CoreError, Overlap};
 
-/// The other issues in the same team that someone has now and that touch some
-/// of the same files.
+/// The other issues in the same team that someone works on now and that touch
+/// some of the same files. A check changes no files, so it doesn't count.
 pub(crate) fn overlaps(conn: &Connection, issue: &Found) -> Result<Vec<Overlap>, CoreError> {
     let mine: String = conn.query_row(
         "SELECT touches FROM issues WHERE id = ?1",
@@ -21,7 +21,8 @@ pub(crate) fn overlaps(conn: &Connection, issue: &Found) -> Result<Vec<Overlap>,
          FROM claims
          JOIN issues ON issues.id = claims.issue_id
          JOIN teams ON teams.id = issues.team_id
-         WHERE claims.ended_at IS NULL AND issues.team_id = ?1 AND issues.id <> ?2
+         WHERE claims.ended_at IS NULL AND claims.kind = 'work'
+           AND issues.team_id = ?1 AND issues.id <> ?2
          ORDER BY issues.number",
     )?;
     let others: Vec<(String, String)> = statement

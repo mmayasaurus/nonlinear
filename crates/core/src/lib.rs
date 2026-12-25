@@ -11,6 +11,7 @@ mod home;
 mod issues;
 mod notices;
 mod overlaps;
+mod proof;
 mod store;
 mod teams;
 #[cfg(feature = "testing")]
@@ -26,5 +27,8 @@ pub use events::{Actor, Ctx};
 pub use home::Home;
 pub use issues::NewIssue;
 pub use notices::{Notice, NoticeAsk};
+pub use proof::{NewHandoff, Outcome};
 pub use store::{Store, Tx};
-pub use views::{ClaimView, CommentView, DoneMeans, Handoff, IssueView, ListFilter, Overlap};
+pub use views::{
+    AttachmentView, ClaimView, CommentView, DoneMeans, Handoff, IssueView, ListFilter, Overlap,
+};

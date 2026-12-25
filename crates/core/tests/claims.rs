@@ -1231,8 +1231,9 @@ fn a_finished_issue_cannot_be_claimed() {
         set_status(&b, &id, kind);
         assert_eq!(invalid(b.store.claim(&a.ctx(), &id, true)), says);
     }
+    // One that only waits for proof can't be given to anyone to work on.
     set_status(&b, &id, "needs_proof");
-    let message = invalid(b.store.claim(&a.ctx(), &id, true));
+    let message = invalid(b.store.end_claim(&owner_ctx(), &id, Some(a.id)));
     assert!(message.contains("proof"), "{message}");
     let unknown = b.store.claim(&a.ctx(), "TST-99", false);
     assert!(matches!(unknown, Err(CoreError::NotFound(_))));
@@ -1401,8 +1402,8 @@ fn the_latest_handoff_comes_with_the_claim() {
     // Written later, on a clock that has gone back since.
     seed(
         &b,
-        "INSERT INTO handoffs(issue_id, tried, works, next, branch, at)
-         VALUES(1, 'one way', 'half of it', 'the rest', 'a-branch', 5)",
+        "INSERT INTO handoffs(issue_id, tried, works, next, branch, at, author)
+         VALUES(1, 'one way', 'half of it', 'the rest', 'a-branch', 5, 'owner')",
     );
     let reply = b.store.claim(&z.ctx(), &id, false).unwrap();
     let handoff = reply.handoff.unwrap();
@@ -1424,8 +1425,8 @@ fn an_automatic_handoff_never_hides_what_an_agent_wrote() {
         seed(
             &b,
             &format!(
-                "INSERT INTO handoffs(issue_id, claim_id, next, at)
-                 VALUES(1, {claim}, '{next}', 1)"
+                "INSERT INTO handoffs(issue_id, claim_id, next, at, author)
+                 VALUES(1, {claim}, '{next}', 1, 'owner')"
             ),
         );
     };
@@ -1565,7 +1566,8 @@ fn a_claim_with_a_handoff_gets_no_automatic_one() {
     seed(
         &b,
         &format!(
-            "INSERT INTO handoffs(issue_id, claim_id, next, at) VALUES(1, {claim}, 'the rest', 1)"
+            "INSERT INTO handoffs(issue_id, claim_id, next, at, author)
+             VALUES(1, {claim}, 'the rest', 1, 'owner')"
         ),
     );
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
@@ -1594,7 +1596,7 @@ fn finishing_an_issue_in_any_way_ends_its_claim() {
     }
     let (b, id, a, _) = two_agents();
     b.store.claim(&a.ctx(), &id, false).unwrap();
-    for kind in ["backlog", "review", "needs_proof"] {
+    for kind in ["backlog", "review"] {
         set_status(&b, &id, kind);
         assert!(held(&b, &id), "{kind} doesn't finish it");
     }

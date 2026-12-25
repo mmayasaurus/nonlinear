@@ -94,6 +94,10 @@ pub struct Handoff {
     pub branch: Option<String>,
     pub automatic: bool,
     pub at: Ms,
+    /// Who left it. An automatic one is the agent's whose claim ended.
+    pub by: String,
+    /// When whoever had the claim was last heard from, if it came with one.
+    pub last_heard: Option<Ms>,
 }
 
 /// One line of what "done" means for an issue.
@@ -112,6 +116,15 @@ pub struct CommentView {
     /// Written by someone other than the owner or the crew.
     pub outside: bool,
     pub at: Ms,
+    /// The file that came with it, unless that is in the trash.
+    pub attachment: Option<AttachmentView>,
+}
+
+/// A file as what mentions it shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentView {
+    pub id: i64,
+    pub name: String,
 }
 
 /// Which open issues to list.
@@ -354,10 +367,13 @@ fn latest_handoff(
     issue: i64,
     only_written: bool,
 ) -> Result<Option<Handoff>, CoreError> {
-    Ok(conn
+    let found = conn
         .query_row(
-            "SELECT tried, works, next, branch, automatic, at FROM handoffs
-             WHERE issue_id = ?1 AND NOT (?2 AND automatic) ORDER BY id DESC LIMIT 1",
+            "SELECT handoffs.tried, handoffs.works, handoffs.next, handoffs.branch,
+                 handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard
+             FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
+             WHERE handoffs.issue_id = ?1 AND NOT (?2 AND handoffs.automatic)
+             ORDER BY handoffs.id DESC LIMIT 1",
             params![issue, only_written],
             |r| {
                 Ok(Handoff {
@@ -367,10 +383,18 @@ fn latest_handoff(
                     branch: r.get(3)?,
                     automatic: r.get(4)?,
                     at: r.get(5)?,
+                    by: r.get(6)?,
+                    last_heard: r.get(7)?,
                 })
             },
         )
-        .optional()?)
+        .optional()?;
+    found
+        .map(|mut handoff| {
+            handoff.by = shown(conn, std::mem::take(&mut handoff.by))?;
+            Ok(handoff)
+        })
+        .transpose()
 }
 
 /// The owner first, then crew by name.
@@ -424,8 +448,13 @@ fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError
 
 fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT author, kind, body, outside, at FROM comments
-         WHERE issue_id = ?1 AND trashed_at IS NULL ORDER BY at, id",
+        "SELECT comments.author, comments.kind, comments.body, comments.outside, comments.at,
+             attachments.id, attachments.name
+         FROM comments
+         LEFT JOIN attachments
+           ON attachments.id = comments.attachment_id AND attachments.trashed_at IS NULL
+         WHERE comments.issue_id = ?1 AND comments.trashed_at IS NULL
+         ORDER BY comments.at, comments.id",
     )?;
     let mut comments: Vec<CommentView> = statement
         .query_map([issue], |r| {
@@ -435,6 +464,15 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
                 body: r.get(2)?,
                 outside: r.get(3)?,
                 at: r.get(4)?,
+                attachment: r
+                    .get::<_, Option<i64>>(5)?
+                    .map(|id| {
+                        Ok::<_, rusqlite::Error>(AttachmentView {
+                            id,
+                            name: r.get(6)?,
+                        })
+                    })
+                    .transpose()?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -446,7 +484,7 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
 
 /// The ID and title as a branch name: lowercase words without accents, joined
 /// by `-`, cut between words to 60 characters.
-fn branch_name(id: &str, title: &str) -> String {
+pub(crate) fn branch_name(id: &str, title: &str) -> String {
     let words = |text: &str| -> Vec<String> {
         let mut letter = ' ';
         let plain: String = text

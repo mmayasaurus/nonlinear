@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::claims;
 use crate::crew::name_key;
 use crate::teams::{move_to, not_hidden, starting_status, team_id};
 use crate::{Actor, CoreError, Ctx, Store, Tx};
@@ -100,20 +101,7 @@ impl Store {
             if body.trim().is_empty() {
                 return Err(CoreError::Invalid("A comment can't be empty.".into()));
             }
-            // `outside` is about who wrote this text, not what it is on.
-            tx.conn.execute(
-                "INSERT INTO comments(issue_id, author, body, at) VALUES(?1, ?2, ?3, ?4)",
-                params![issue.id, tx.ctx.actor.author()?, body, tx.now],
-            )?;
-            let comment = tx.conn.last_insert_rowid();
-            touch(tx, issue.id)?;
-            tx.event(
-                "comment.add",
-                Some(issue.id),
-                Value::Null,
-                json!({ "comment": comment }),
-            )?;
-            Ok(comment)
+            add_comment(tx, issue.id, "comment", body, None)
         })
     }
 
@@ -146,6 +134,8 @@ impl Store {
         self.write(ctx, "set_status", &(id, kind), |tx| {
             let issue = find_issue(tx.conn, id)?;
             not_hidden(tx.conn, issue.team, kind)?;
+            // Before the move, so that ending the claim can't move it again.
+            claims::end_at_the_boundary(tx, issue.id, kind)?;
             move_to(tx, issue.id, kind)
         })
     }
@@ -369,6 +359,39 @@ fn insert_issue(tx: &Tx, new: &NewIssue) -> Result<String, CoreError> {
         put_label(tx, &issue, label)?;
     }
     Ok(issue.name)
+}
+
+/// Adds a comment of a kind, by whoever asks, and gives back its id. The text
+/// is kept exactly as written.
+pub(crate) fn add_comment(
+    tx: &Tx,
+    issue: i64,
+    kind: &str,
+    body: &str,
+    attachment: Option<i64>,
+) -> Result<i64, CoreError> {
+    // `outside`, which stays unset, is about who wrote this text, not what it is on.
+    tx.conn.execute(
+        "INSERT INTO comments(issue_id, author, kind, body, at, attachment_id)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            issue,
+            tx.ctx.actor.author()?,
+            kind,
+            body,
+            tx.now,
+            attachment
+        ],
+    )?;
+    let comment = tx.conn.last_insert_rowid();
+    touch(tx, issue)?;
+    tx.event(
+        "comment.add",
+        Some(issue),
+        Value::Null,
+        json!({ "comment": comment }),
+    )?;
+    Ok(comment)
 }
 
 /// Records that an issue changed.
