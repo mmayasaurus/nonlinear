@@ -153,6 +153,7 @@ fn it_stops_before_it_saves_into_a_database_that_isnt_there_any_more() {
             assert!(words.contains("has to stop Nonlinear first"), "{words}");
             assert!(!words.contains("nonlinear.db-wal"), "{words}");
         }
+        assert_eq!(said.matches("Put back what was there").count(), 1, "{said}");
 
         // With the file back in its place, under one name, everything is there
         // that was answered with yes, and nothing that was refused.
@@ -166,6 +167,55 @@ fn it_stops_before_it_saves_into_a_database_that_isnt_there_any_more() {
         assert_eq!(server.add_team("TST").0, 400, "{what}");
         let (status, added) = server.add_team("NEW");
         assert_eq!((status, &added["ok"]), (200, &json!(2)), "{what}");
+    }
+}
+
+/// Nobody has asked for anything since, so the last step is the first to see it. The
+/// next start would go on with whatever stands there now.
+#[test]
+fn what_was_swapped_is_told_at_the_end_too_if_it_was_asked_to_stop() {
+    for what in ["another database", "no database", "another folder"] {
+        let top = TempDir::new().unwrap();
+        let top = top.path();
+        let server = Running::start(top);
+        assert_eq!(server.add_team("TST").0, 200);
+        let (data, aside) = (top.join("data"), top.join("aside"));
+        let db = data.join("nonlinear.db");
+        match what {
+            "another database" => {
+                fs::copy(&db, top.join("copy")).unwrap();
+                fs::rename(&db, &aside).unwrap();
+                fs::rename(top.join("copy"), &db).unwrap();
+            }
+            "no database" => fs::rename(&db, &aside).unwrap(),
+            _ => {
+                fs::rename(&data, &aside).unwrap();
+                fs::create_dir(&data).unwrap();
+            }
+        }
+
+        server.ask_to_stop();
+        let (code, said) = server.ends();
+        assert_eq!(code, Some(0), "{what}: {said}");
+        for part in [
+            "the database in it, was moved or replaced while Nonlinear was running",
+            "Put back what was there",
+            "set NONLINEAR_HOME to where the folder is now",
+            "has to stop Nonlinear first",
+        ] {
+            assert_eq!(said.matches(part).count(), 1, "{what}, {part}: {said}");
+        }
+        assert!(!said.contains(top.to_str().unwrap()), "{what}: {said}");
+
+        // As it says.
+        if what == "another folder" {
+            fs::rename(&data, top.join("other")).unwrap();
+            fs::rename(&aside, &data).unwrap();
+        } else {
+            fs::rename(&aside, &db).unwrap();
+        }
+        let server = Running::start(top);
+        assert_eq!(server.add_team("TST").0, 400, "{what}");
     }
 }
 

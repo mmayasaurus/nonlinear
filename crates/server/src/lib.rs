@@ -161,6 +161,11 @@ pub async fn serve_until(
         (Ok(()), Some(Moved::Log)) => log.line(SAVED),
         (Ok(()), _) => {}
     }
+    // If that is why it stops, its last words say so.
+    if gone == Some(Moved::Folder) && !matches!(ended, Ended::Moved) {
+        let folder = Moved::Folder;
+        log.line(format!("{} {}", folder.what(), folder.advice()));
+    }
     match ended {
         Ended::Asked => Ok(()),
         // If the disk didn't say, putting everything back is right in any case.
