@@ -51,11 +51,23 @@ struct Session {
     by_itself: bool,
 }
 
-impl Session {
+/// Where a request comes from, as a real path.
+struct Spot {
     /// The worktree if there is one, otherwise the folder.
-    fn is_at(&self, place: &str) -> bool {
-        let mine = self.worktree.as_deref().unwrap_or(&self.folder);
-        Path::new(mine) == Path::new(place)
+    path: String,
+    in_worktree: bool,
+}
+
+impl Session {
+    /// Whether that is the same place: the same worktree or, without git on
+    /// both sides, this folder or one inside it.
+    fn is_at(&self, spot: &Spot) -> bool {
+        let there = Path::new(&spot.path);
+        match &self.worktree {
+            Some(mine) => Path::new(mine) == there,
+            None if spot.in_worktree => Path::new(&self.folder) == there,
+            None => there.starts_with(&self.folder),
+        }
     }
 
     fn past_limit(&self, now: Ms) -> bool {
@@ -273,16 +285,24 @@ impl Store {
                 .ok_or_else(|| {
                     CoreError::Forbidden("This crew member can't sign on any more.".into())
                 })?;
-            let place = worktree.as_deref().unwrap_or(&folder);
+            let spot = Spot {
+                path: worktree.as_ref().unwrap_or(&folder).clone(),
+                in_worktree: worktree.is_some(),
+            };
             let sessions = live_sessions(tx.conn, crew)?;
             let run = on.external_id.as_deref();
             if let Some(session) =
-                belongs_to(&sessions, place, run).filter(|s| s.may_be_run(run, tx.now))
+                belongs_to(&sessions, &spot, run).filter(|s| s.may_be_run(run, tx.now))
             {
                 if by_itself {
                     take_run(tx, session, run)?;
                 } else {
-                    resume(tx, &session.id, on, &folder, worktree.as_deref())?;
+                    // Coming back from a folder inside makes its place no
+                    // smaller, or the agent would be elsewhere once it goes up.
+                    let inside =
+                        session.is_at(&spot) && session.worktree.is_none() && worktree.is_none();
+                    let folder = if inside { &session.folder } else { &folder };
+                    resume(tx, &session.id, on, folder, worktree.as_deref())?;
                 }
                 return Ok(session.id.clone());
             }
@@ -294,7 +314,7 @@ impl Store {
                 } else if on.take_over {
                     end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
                 } else {
-                    let same_place = session.is_at(place);
+                    let same_place = session.is_at(&spot);
                     return Err(name_in_use(tx.now, tx.limits, &name, session, same_place));
                 }
             }
@@ -308,10 +328,13 @@ impl Store {
     /// session keeps nobody out, there is just none for it. A session that
     /// doesn't know its run yet takes this one.
     pub fn session_for(&self, crew: i64, from: &Place) -> Result<Option<String>, CoreError> {
-        let place = real_path(from.worktree.as_deref().unwrap_or(&from.folder))?;
+        let spot = Spot {
+            path: real_path(from.worktree.as_deref().unwrap_or(&from.folder))?,
+            in_worktree: from.worktree.is_some(),
+        };
         let run = from.session.as_deref();
         let here = |conn: &Connection| -> Result<Option<Session>, CoreError> {
-            Ok(belongs_to(&live_sessions(conn, crew)?, &place, run).cloned())
+            Ok(belongs_to(&live_sessions(conn, crew)?, &spot, run).cloned())
         };
         let limits = self.limits();
         let found = self.read(|conn| {
@@ -627,9 +650,9 @@ fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError
 /// The session that a request goes to. The same run is the same session, also
 /// when the agent has changed its folder in the middle of its work. Otherwise
 /// the place decides, and whether it may be that run is still to be seen.
-fn belongs_to<'a>(sessions: &'a [Session], place: &str, run: Option<&str>) -> Option<&'a Session> {
+fn belongs_to<'a>(sessions: &'a [Session], spot: &Spot, run: Option<&str>) -> Option<&'a Session> {
     let same_run = |s: &&Session| run.is_some() && s.external_id.as_deref() == run;
-    let here = || sessions.iter().find(|s| s.is_at(place));
+    let here = || sessions.iter().find(|s| s.is_at(spot));
     sessions.iter().find(same_run).or_else(here)
 }
 

@@ -1263,11 +1263,20 @@ async fn an_agent_that_changes_its_folder_is_not_refused_against_itself() {
         assert_eq!(s.one::<Ms>(heard), before + MINUTE);
     }
     assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
+    // Without git and without a run, a folder in there is still the same place.
+    let b = s.agent("agent-b").await;
+    let other = s.issue("two").await;
+    s.call(&b, json!({ "claim": { "id": other } })).await.ok();
+    let inside = b.at(&b.folder.join("src"));
+    let comment = json!({ "comment": { "id": other, "body": "From in there." } });
+    s.call(&inside, comment).await.ok();
+    assert_eq!(s.sessions(), 2);
+
     // It is where it signed on last.
     s.call(&there, json!({ "sign_on": {} })).await.ok();
     let me = s.call(&there, json!("whoami")).await.ok();
     assert_eq!(me["session"]["worktree"], json!(there.worktree));
-    assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
+    assert_eq!(s.sessions(), 2);
 }
 
 #[tokio::test]

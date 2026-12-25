@@ -1489,6 +1489,49 @@ fn a_run_is_one_session_wherever_it_asks_from() {
     assert_eq!(from(&there, Some("run-1")), None);
 }
 
+#[test]
+fn without_git_a_folder_inside_is_the_same_place() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let here = folder(&b, "above/here").canonicalize().unwrap();
+    let inside = here.join("src/deep");
+    fs::create_dir_all(&inside).unwrap();
+    let session = sign_on(&b, id, on(&here)).unwrap();
+    let from = |folder: &Path, worktree: Option<&Path>| {
+        let asks = Place {
+            worktree: worktree.map(Into::into),
+            ..at(folder, None)
+        };
+        b.store.session_for(id, &asks).unwrap()
+    };
+    for folder in [&here, &inside, &here.join("not made yet")] {
+        assert_eq!(from(folder, None), Some(session.clone()), "{folder:?}");
+        let on = b.store.start_session(id, unseen(folder, None));
+        assert_eq!(on.unwrap(), session);
+    }
+    // What is above it isn't, nor what only begins with the same name.
+    for folder in [here.parent().unwrap(), &here.with_file_name("here too")] {
+        assert_eq!(from(folder, None), None, "{folder:?}");
+        in_use(b.store.start_session(id, unseen(folder, None)));
+    }
+    // With git on one side only the worktree itself counts.
+    assert_eq!(from(&inside, Some(&inside)), None);
+    assert_eq!(from(&inside, Some(&here)), Some(session.clone()));
+
+    // Signing on again in there doesn't make its place smaller.
+    assert_eq!(sign_on(&b, id, on(&inside)).unwrap(), session);
+    assert_eq!(whereabouts(&b, &session), (here.clone(), None));
+    assert_eq!(from(&here, None), Some(session.clone()));
+
+    let tree = SignOn {
+        worktree: Some(here.clone()),
+        ..on(&here)
+    };
+    assert_eq!(sign_on(&b, id, tree).unwrap(), session);
+    assert_eq!(from(&inside, None), None);
+    assert_eq!(from(&here, None), Some(session));
+}
+
 fn count_live_claims(b: &Bench, session: &str) -> i64 {
     one(
         b,
