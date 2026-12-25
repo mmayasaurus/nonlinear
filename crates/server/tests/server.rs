@@ -2158,3 +2158,27 @@ async fn trouble_with_the_disk_is_written_down_without_the_folder() {
     assert!(line.contains("(the data folder)"), "{line}");
     assert!(!line.contains(folder), "{line}");
 }
+
+#[tokio::test]
+async fn a_data_folder_with_a_line_break_in_its_name_stays_out_of_the_log() {
+    for odd in ["two\nparts", "two\rparts", "two\r\nparts", "two\u{85}parts", "two\u{2028}parts"] {
+        let dir = tempfile::Builder::new().prefix(odd).tempdir().unwrap();
+        let clock = Arc::new(TestClock::new());
+        let s = Server::on(dir, clock.clone(), clock, |_| ());
+        // Nobody works in there, and yet every message about the disk names it.
+        let owner = s.owner().at(Path::new("/"));
+        let new = json!({ "create": { "issue": { "title": "one" } } });
+        let id = s.call(&owner, new).await.ok();
+        s.store
+            .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
+            .unwrap();
+        let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+        s.call(&owner, comment).await.refused(500);
+        let line = s.lines.last();
+        assert!(line.contains(" owner comment 500 "), "{line:?}");
+        assert!(line.contains("(the data folder)"), "{line:?}");
+        for left in ["two", "parts", "\n", "\r", "\u{85}", "\u{2028}"] {
+            assert!(!line.contains(left), "{left:?} in {line:?}");
+        }
+    }
+}

@@ -15,7 +15,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use futures_util::FutureExt;
 use http_body_util::{BodyExt, LengthLimitError, Limited};
-use nonlinear_core::{CoreError, Store, random_bytes};
+use nonlinear_core::{CoreError, Store, random_bytes, without_path};
 use nonlinear_wire::{
     CHALLENGE_HEADER, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Notice, Reply, ServerFile,
     hex,
@@ -262,7 +262,7 @@ impl App {
 
 /// Text without the path of the data folder, for the log.
 pub(crate) fn without_folder(store: &Store, message: &str) -> String {
-    message.replace(&*store.dir().to_string_lossy(), "(the data folder)")
+    without_path(message, store.dir(), "(the data folder)")
 }
 
 /// Answers one request in a task of its own, which the connection only waits for.

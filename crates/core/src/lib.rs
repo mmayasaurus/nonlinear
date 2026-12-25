@@ -40,7 +40,7 @@ mod views;
 pub use backup_keep::no_longer_needed;
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::SignOn;
-pub use error::{CoreError, StandDownCode};
+pub use error::{CoreError, StandDownCode, without_path};
 pub use events::{Actor, Ctx};
 pub use home::Home;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};

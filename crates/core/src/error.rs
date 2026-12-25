@@ -80,6 +80,15 @@ pub(crate) fn about_path(message: &str, path: &Path) -> String {
     format!("{message}\n{}", quoted("", &path.to_string_lossy()))
 }
 
+/// A message with something else in the place of a path, for a log. A name with
+/// line breaks in it stands on several lines above, and goes from there too.
+pub fn without_path(message: &str, path: &Path, instead: &str) -> String {
+    let path = path.to_string_lossy();
+    let shown = quoted("", &path);
+    let shown = shown.strip_prefix("> ").unwrap_or(&shown);
+    message.replace(shown, instead).replace(&*path, instead)
+}
+
 pub(crate) fn cant_write(dir: &Path) -> String {
     about_path(
         "Nonlinear can't write to the folder below, so nothing was saved. \
