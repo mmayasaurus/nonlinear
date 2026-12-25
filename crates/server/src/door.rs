@@ -153,11 +153,11 @@ impl App {
     /// the server stopped. The database that is open and the files beside it
     /// would be in two places, and one of them may be somebody else's.
     pub(crate) fn in_place(&self) -> Result<(), Refusal> {
-        if self.store.is_in_place() {
+        let Some(moved) = self.store.moved() else {
             return Ok(());
-        }
+        };
         self.moved.notify_one();
-        Err(Refusal::moved())
+        Err(Refusal::moved(moved))
     }
 
     /// Looks up who sent a request, and gives it to whatever it asks for.

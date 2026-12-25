@@ -568,6 +568,8 @@ fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
 
         let said = made.unwrap_err().to_string();
         assert!(said.contains("moved or replaced"), "{when}: {said}");
+        assert!(said.contains("Put back what was there"), "{when}: {said}");
+        assert!(!said.contains("nonlinear.db-wal"), "{when}: {said}");
         stands_alone(&said, b.store.dir().to_str().unwrap());
         assert!(all_of(&other) == before, "{when}");
         assert_eq!(folders(&own), Vec::<String>::new(), "{when}");
@@ -593,7 +595,18 @@ fn a_backup_doesnt_count_when_the_log_is_taken_away_meanwhile() {
     let log = b.dir.path().join("nonlinear.db-wal");
     let take = |_: &Path| fs::rename(&log, aside.path().join("log")).unwrap();
     let said = b.store.back_up_with(take).unwrap_err().to_string();
-    assert!(said.contains("moved or replaced"), "{said}");
+    // Putting it back is right only before the next start.
+    for words in [
+        "The file nonlinear.db-wal in the data folder below",
+        "doesn't count",
+        "Start Nonlinear again",
+        "don't put the old file back after that, because it would undo newer work",
+        "put the old file back before the next start",
+    ] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+    assert!(!said.contains("Put back what was there"), "{said}");
+    stands_alone(&said, b.store.dir().to_str().unwrap());
     assert_eq!(folders(&backups(&b)), Vec::<String>::new());
 }
 

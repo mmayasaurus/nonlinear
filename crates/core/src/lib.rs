@@ -23,6 +23,7 @@ mod home;
 mod issues;
 mod keys;
 mod labels;
+mod moved;
 mod next;
 mod notices;
 mod overlaps;
@@ -48,6 +49,7 @@ pub use home::Home;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
 // read them without this library.
+pub use moved::Moved;
 pub use nonlinear_wire::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, Hit, IssueView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk, NewCrew,

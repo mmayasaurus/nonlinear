@@ -2126,6 +2126,63 @@ async fn a_key_never_goes_into_a_folder_that_was_put_there_meanwhile() {
     }
 }
 
+/// A server that can't start saves nothing itself, so a log that went away between
+/// opening and starting has to come back.
+#[test]
+fn a_start_whose_files_go_away_says_which_and_what_to_do() {
+    for (file, words) in [
+        ("nonlinear.db", "Set NONLINEAR_HOME to where it is now"),
+        (
+            "nonlinear.db-wal",
+            "nonlinear.db-wal in it was moved. Put it back",
+        ),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let data = dir.path().join("data");
+        let home = Home::open(&data).unwrap();
+        let store = Arc::new(Store::open(home, Arc::new(TestClock::new())).unwrap());
+        fs::rename(data.join(file), dir.path().join("aside")).unwrap();
+        let Err(e) = nonlinear_server::App::new(store, PORT, Default::default()) else {
+            panic!("it starts without {file}")
+        };
+        let said = e.to_string();
+        assert!(said.contains(words), "{file}: {said}");
+        assert!(said.contains("then start Nonlinear again"), "{said}");
+        assert!(!said.contains(dir.path().to_str().unwrap()), "{said}");
+    }
+}
+
+/// The key is kept in the crew, so none is lost, and the words are those for the
+/// log alone.
+#[tokio::test]
+async fn a_key_that_cant_be_saved_without_the_log_is_told_as_that() {
+    let clock = Arc::new(Meanwhile::default());
+    let dir = TempDir::new().unwrap();
+    let s = Server::on(dir, Arc::default(), clock.clone(), |_| ());
+    let elsewhere = TempDir::new().unwrap();
+    let (log, gone) = (
+        s.store.dir().join("nonlinear.db-wal"),
+        elsewhere.path().join("log"),
+    );
+    *clock.then.lock().unwrap() = Some(Box::new(move || fs::rename(log, gone).unwrap()));
+    let op = json!({ "add_crew": { "name": "agent-b", "family": "b" } });
+    let why = s
+        .call(&s.owner(), json!({ "owner": op }))
+        .await
+        .refused(503);
+    assert!(why.contains("The file nonlinear.db-wal"), "{why}");
+    assert!(
+        why.contains("don't put the old file back after that"),
+        "{why}"
+    );
+    assert!(!why.contains("Put back what was there"), "{why}");
+    assert!(!why.contains("nothing was done"), "{why}");
+    assert!(
+        why.contains("every key that is missing when it starts"),
+        "{why}"
+    );
+}
+
 #[tokio::test]
 async fn an_agent_can_look_when_nothing_can_be_saved() {
     let s = Server::new();

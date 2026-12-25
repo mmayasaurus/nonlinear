@@ -137,6 +137,7 @@ fn it_stops_before_it_saves_into_a_database_that_isnt_there_any_more() {
             assert!(words.contains("the database in it"), "{what}: {words}");
             assert!(words.contains("Put back what was there"), "{words}");
             assert!(words.contains("has to stop Nonlinear first"), "{words}");
+            assert!(!words.contains("nonlinear.db-wal"), "{words}");
         }
 
         // With the file back in its place, under one name, everything is there
@@ -152,6 +153,23 @@ fn it_stops_before_it_saves_into_a_database_that_isnt_there_any_more() {
         let (status, added) = server.add_team("NEW");
         assert_eq!((status, &added["ok"]), (200, &json!(2)), "{what}");
     }
+}
+
+/// What to do once only the log is gone. Putting it back later would undo what was
+/// saved since.
+fn is_about_the_log(words: &str) {
+    for part in [
+        "The file nonlinear.db-wal in the data folder, where the newest work is kept, was moved \
+         or replaced while Nonlinear was running.",
+        "Start Nonlinear again, and don't put the old file back after that, because it would \
+         undo newer work.",
+        "If the server's log says that it couldn't save everything, put the old file back before \
+         the next start.",
+        "has to stop Nonlinear first.",
+    ] {
+        assert!(words.contains(part), "{part}: {words}");
+    }
+    assert!(!words.contains("Put back what was there"), "{words}");
 }
 
 /// The newest work is only in the log at first. Whoever keeps only the database, or
@@ -172,6 +190,11 @@ fn what_was_saved_stays_when_the_log_is_taken_away_while_it_runs() {
             // It says no from then on, and stops by itself.
             let (status, refused) = server.add_team("NEW");
             assert_eq!(status, 503, "{refused}");
+            let refused = refused["message"].as_str().unwrap();
+            is_about_the_log(refused);
+            assert!(refused.contains("nothing was done"), "{refused}");
+            let saves = "the server saves everything into the database itself and stops";
+            assert!(refused.contains(saves), "{refused}");
         } else {
             // Before it has noticed.
             server.ask_to_stop();
@@ -179,6 +202,14 @@ fn what_was_saved_stays_when_the_log_is_taken_away_while_it_runs() {
         let (code, said) = server.ends();
         assert_eq!(code, Some(i32::from(call)), "{said}");
         assert!(!log.exists());
+        // Whoever only sees the log hears of it too, once.
+        let saved = "everything is saved in nonlinear.db itself";
+        assert_eq!(said.matches(saved).count(), 1, "{said}");
+        assert!(said.contains("Don't put the old one back"), "{said}");
+        assert!(!said.contains(top.to_str().unwrap()), "{said}");
+        if call {
+            is_about_the_log(&said);
+        }
 
         let server = Running::start(top);
         for prefix in ["TST", "ONE", "TWO"] {
@@ -208,11 +239,48 @@ fn a_log_that_somebody_still_reads_at_the_end_is_told_without_the_folder() {
     server.ask_to_stop();
     let (code, said) = server.ends();
     assert_eq!(code, Some(0), "{said}");
-    assert!(said.contains("nonlinear.db-wal"), "{said}");
+    assert!(said.contains("Keep nonlinear.db-wal beside it"), "{said}");
     assert!(said.contains("(the data folder)"), "{said}");
     assert!(!said.contains(top.to_str().unwrap()), "{said}");
+    assert!(!said.contains("everything is saved"), "{said}");
     drop(reading);
     drop(other);
     let server = Running::start(top);
     assert_eq!(server.add_team("ONE").0, 400);
+}
+
+/// Then the old log has to come back, because some of the newest work is nowhere
+/// else.
+#[test]
+fn a_log_that_is_gone_and_couldnt_be_saved_has_to_be_put_back() {
+    let top = TempDir::new().unwrap();
+    let top = top.path();
+    let server = Running::start(top);
+    assert_eq!(server.add_team("TST").0, 200);
+    let mut other = Connection::open(top.join("data/nonlinear.db")).unwrap();
+    let reading = other.transaction().unwrap();
+    reading
+        .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+        .unwrap();
+    assert_eq!(server.add_team("ONE").0, 200);
+    let (log, aside) = (top.join("data/nonlinear.db-wal"), top.join("aside"));
+    fs::rename(&log, &aside).unwrap();
+
+    server.ask_to_stop();
+    let (code, said) = server.ends();
+    assert_eq!(code, Some(0), "{said}");
+    let advice = "If that was moved away, put nonlinear.db-wal back before the next start";
+    assert!(said.contains(advice), "{said}");
+    assert!(!said.contains("everything is saved"), "{said}");
+    assert!(!said.contains(top.to_str().unwrap()), "{said}");
+    drop(reading);
+    drop(other);
+    if log.exists() {
+        fs::rename(&log, top.join("other")).unwrap();
+    }
+    fs::rename(&aside, &log).unwrap();
+    let server = Running::start(top);
+    for prefix in ["TST", "ONE"] {
+        assert_eq!(server.add_team(prefix).0, 400, "{prefix} is gone");
+    }
 }

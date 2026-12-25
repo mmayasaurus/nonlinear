@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 use crate::backup::Running;
 use crate::error::{about_path, disk_words, name_folder, while_reading};
-use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms, claims, files};
+use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Moved, Ms, claims, files};
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 
@@ -130,7 +130,12 @@ impl Store {
     /// Whether the data folder is still where it was when it was opened, and the
     /// database in it and its log still the same files.
     pub fn is_in_place(&self) -> bool {
-        self.home.is_in_place()
+        self.moved().is_none()
+    }
+
+    /// Which of them isn't, if one isn't.
+    pub fn moved(&self) -> Option<Moved> {
+        self.home.moved()
     }
 
     /// Puts what is only in the log so far into the database, for whoever is about
@@ -148,9 +153,8 @@ impl Store {
                 lock(&self.writer).query_row("PRAGMA wal_checkpoint(FULL)", [], |r| r.get(0))?;
             if held_up {
                 return Err(CoreError::Internal(about_path(
-                    "Some of the newest changes are still only in nonlinear.db-wal in the folder \
-                     below, because something was still reading the database. Keep that file and \
-                     nonlinear.db together, and the next start goes on with both.",
+                    "Some of the newest changes are still only in nonlinear.db-wal, because \
+                     something was still reading the database in the folder below.",
                     &self.home.dir,
                 )));
             }

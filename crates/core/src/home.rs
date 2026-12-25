@@ -14,6 +14,7 @@ use nonlinear_wire::name_key;
 use crate::CoreError;
 use crate::backup_make::DATABASE;
 use crate::error::{about_path, disk_words};
+use crate::moved::Moved;
 use crate::overlaps::plain;
 use crate::sizes::{DATA_FOLDER, PATH, at_most, leaves_room};
 
@@ -109,8 +110,8 @@ impl Home {
         Ok(self.dir.join(DATABASE))
     }
 
-    /// Notes which files the database and its log are, for `is_in_place`. For
-    /// whoever has just opened it: before that they may not be there yet.
+    /// Notes which files the database and its log are, for `moved`. For whoever
+    /// has just opened it: before that they may not be there yet.
     ///
     /// SQLite goes on with the same log for as long as one connection is open,
     /// whatever it puts from there into the database and whoever else comes and
@@ -126,18 +127,22 @@ impl Home {
         Ok(())
     }
 
-    /// Whether the folder at its path is still the one that was opened, with the
-    /// database that was opened in it and its log. After any of them was moved or
+    /// What isn't where it was when it was opened, if anything: the folder at its
+    /// path, the database in it, or its log. After any of them was moved or
     /// replaced, the database that is open and the files beside it would be in two
     /// places, and what is saved could be gone at the next start.
     ///
     /// A file that was copied into the one that is there can't be seen.
-    pub(crate) fn is_in_place(&self) -> bool {
+    pub(crate) fn moved(&self) -> Option<Moved> {
         let lock = self.lock.metadata().ok().map(|mine| number(&mine));
-        self.looks(LOCK, |there| lock.is_none_or(|mine| number(there) == mine))
+        let folder = self.looks(LOCK, |there| lock.is_none_or(|mine| number(there) == mine))
             // With a second name, another folder could be writing into it.
-            && self.is_the_one(DATABASE, self.database, |there| there.nlink() == 1)
-            && self.is_the_one(LOG, self.log, |_| true)
+            && self.is_the_one(DATABASE, self.database, |there| there.nlink() == 1);
+        if !folder {
+            return Some(Moved::Folder);
+        }
+        let log = self.is_the_one(LOG, self.log, |_| true);
+        (!log).then_some(Moved::Log)
     }
 
     /// Whether the database that was opened is still where it was, whatever has
@@ -407,7 +412,7 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use super::Home;
+    use super::{Home, Moved};
 
     /// A stand-in for the real data folder, so a mistake here touches nothing real.
     fn check(build: impl FnOnce(&Path) -> PathBuf, exists: bool) {
@@ -565,22 +570,22 @@ mod tests {
         let mut home =
             Home::open_outside(&dir.path().join("data"), &dir.path().join("real")).unwrap();
         // Before one is open, only the folder counts.
-        assert!(home.is_in_place());
+        assert_eq!(home.moved(), None);
         fs::write(home.dir.join("nonlinear.db"), "").unwrap();
         fs::write(home.dir.join("nonlinear.db-wal"), "").unwrap();
         home.database_is_open().unwrap();
-        assert!(home.is_in_place());
+        assert_eq!(home.moved(), None);
         let other = |(disk, file)| [Some((disk + 1, file)), Some((disk, file + 1))];
         let (database, log) = (home.database, home.log);
         for log in other(log.unwrap()) {
             home.log = log;
-            assert!(!home.is_in_place());
+            assert_eq!(home.moved(), Some(Moved::Log));
             assert!(home.has_its_database());
         }
         home.log = log;
         for database in other(database.unwrap()) {
             home.database = database;
-            assert!(!home.is_in_place());
+            assert_eq!(home.moved(), Some(Moved::Folder));
             assert!(!home.has_its_database());
         }
     }

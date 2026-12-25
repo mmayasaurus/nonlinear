@@ -21,7 +21,7 @@ use crate::backup_second::{Choice, is_there, kept_choice};
 use crate::error::{about_path, damaged, is_damaged};
 use crate::files::{copy_kept, make_folder};
 use crate::store::{SYSTEM, copy_database};
-use crate::{CoreError, Ms, Snapshot, Store, Tx};
+use crate::{CoreError, Moved, Ms, Snapshot, Store, Tx};
 
 /// A second copy may take this long before the owner is told that its folder
 /// can't be reached. A first copy to a slow disk does take hours.
@@ -220,15 +220,23 @@ impl Store {
     /// is made in it goes by its path, and that leads into another one then, which
     /// has backups of its own.
     fn still_in_place(&self) -> Result<(), CoreError> {
-        if self.is_in_place() {
-            return Ok(());
-        }
-        Err(CoreError::Internal(about_path(
-            "The data folder below, or the database in it, was moved or replaced during the \
-             backup, so this backup doesn't count. Put back what was there, start Nonlinear again, \
-             then back up again.",
-            self.dir(),
-        )))
+        let said = match self.moved() {
+            None => return Ok(()),
+            Some(Moved::Folder) => {
+                "The data folder below, or the database in it, was moved or replaced during the \
+                 backup, so this backup doesn't count. Put back what was there, start Nonlinear \
+                 again, then back up again."
+                    .into()
+            }
+            Some(Moved::Log) => format!(
+                "The file nonlinear.db-wal in the data folder below, where the newest work is \
+                 kept, was moved or replaced during the backup, so this backup doesn't count. The \
+                 server {}. {}",
+                Moved::Log.then(),
+                Moved::Log.advice()
+            ),
+        };
+        Err(CoreError::Internal(about_path(&said, self.dir())))
     }
 
     fn first_copy(&self, now: Ms, written: &dyn Fn(&Path)) -> Result<Made, CoreError> {

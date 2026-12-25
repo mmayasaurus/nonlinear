@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
-use nonlinear_core::{Actor, AskView, Ctx, Home, Ms, Store, Trouble, restore_into};
+use nonlinear_core::{Actor, AskView, Ctx, Home, Moved, Ms, Store, Trouble, restore_into};
 use rusqlite::Connection;
 use tempfile::TempDir;
 
@@ -225,7 +225,7 @@ fn a_data_folder_that_was_moved_or_replaced_is_noticed() {
     assert!(store.is_in_place());
 
     fs::rename(&dir, &moved).unwrap();
-    assert!(!store.is_in_place());
+    assert_eq!(store.moved(), Some(Moved::Folder));
     // Another one in its place isn't the one that was opened.
     let other = Store::open(Home::open(&dir).unwrap(), Arc::new(TestClock::new())).unwrap();
     assert!(!store.is_in_place());
@@ -283,7 +283,7 @@ fn a_database_that_was_swapped_is_noticed() {
         let (db, aside) = (dir.join("nonlinear.db"), top.path().join("aside"));
         fs::rename(&db, &aside).unwrap();
         swap(&db, &aside);
-        assert!(!store.is_in_place(), "{what}");
+        assert_eq!(store.moved(), Some(Moved::Folder), "{what}");
 
         // It is in place again once the file that was there is back, under this
         // name alone.
@@ -336,13 +336,19 @@ fn a_log_that_was_swapped_is_noticed() {
         let (log, aside) = (dir.join("nonlinear.db-wal"), top.path().join("aside"));
         fs::rename(&log, &aside).unwrap();
         swap(&log, &aside);
-        assert!(!store.is_in_place(), "{what}");
+        assert_eq!(store.moved(), Some(Moved::Log), "{what}");
+        // With the database gone as well, it isn't only the log.
+        let database = dir.join("nonlinear.db");
+        fs::rename(&database, top.path().join("database")).unwrap();
+        assert_eq!(store.moved(), Some(Moved::Folder), "{what}");
+        fs::rename(top.path().join("database"), &database).unwrap();
 
         if fs::symlink_metadata(&log).is_ok() {
             fs::rename(&log, top.path().join("swapped")).unwrap();
         }
         fs::rename(&aside, &log).unwrap();
         assert!(store.is_in_place(), "{what}");
+        assert_eq!(store.moved(), None, "{what}");
     }
 }
 

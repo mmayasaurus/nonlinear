@@ -1,17 +1,8 @@
 //! How a call is refused: a status, and words that say what to do next.
 
 use axum::http::StatusCode;
-use nonlinear_core::{CoreError, given_back};
+use nonlinear_core::{CoreError, Moved, given_back};
 use serde_json::{Value, json};
-
-/// What has happened when `Store::is_in_place` says no.
-pub(crate) const MOVED: &str = "The data folder, or the database in it, was moved or replaced \
-                                while Nonlinear was running, or that file has a second name now.";
-/// What to do about that. A new start alone would go on with whatever stands
-/// there now, or with an empty database.
-pub(crate) const PUT_BACK: &str = "Put back what was there, or set NONLINEAR_HOME to where the \
-                                   folder is now, then start it again. Whoever changes something \
-                                   in that folder has to stop Nonlinear first.";
 
 /// Why a call didn't work.
 #[derive(Debug)]
@@ -55,12 +46,13 @@ impl Refusal {
         Refusal::invalid("Not all of it arrived, so nothing was done. Send it again.")
     }
 
-    /// The data folder or its database isn't what it was, so nothing can be done
-    /// any more.
-    pub(crate) fn moved() -> Refusal {
+    /// The data folder, its database or the log of that isn't what it was, so
+    /// nothing can be done any more.
+    pub(crate) fn moved(moved: Moved) -> Refusal {
+        let (what, then, advice) = (moved.what(), moved.then(), moved.advice());
         Refusal::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            format!("{MOVED} So nothing was done, and the server stops. {PUT_BACK}"),
+            format!("{what} So nothing was done, and the server {then}. {advice}"),
         )
     }
 

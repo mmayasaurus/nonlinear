@@ -20,7 +20,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use nonlinear_core::{CoreError, Store};
+use nonlinear_core::{CoreError, Moved, Store};
 use nonlinear_wire::ServerFile;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -36,10 +36,23 @@ pub use program::run;
 
 use door::without_folder;
 use listen::{Few, Link, Patience};
-use refusal::{MOVED, PUT_BACK};
 
 /// How long is waited at the end until everything is in the database itself.
 const FOLDING: Duration = Duration::from_secs(10);
+/// For the log, if only the database's own log was gone.
+const SAVED: &str = "nonlinear.db-wal was moved or replaced, and everything is saved in \
+                     nonlinear.db itself now. Don't put the old one back once Nonlinear runs \
+                     again, because it would undo newer work";
+/// The same, if some of it may be in nothing but that log.
+const LEFT: &str = "couldn't save everything in nonlinear.db itself. Keep nonlinear.db-wal beside \
+                    it. If that was moved away, put nonlinear.db-wal back before the next start";
+
+/// Why a server stops.
+enum Ended {
+    Asked,
+    Moved,
+    Broken(CoreError),
+}
 
 /// Serves a data folder on a port of this Mac until it is asked to stop, with
 /// Ctrl-C or by the system. On port 0 it takes any free one.
@@ -95,10 +108,10 @@ pub async fn serve_until(
     let mut working = task::spawn(work(app, every));
 
     let ended = tokio::select! {
-        () = stop => Ok(()),
-        done = &mut working => Err(done.map_or_else(internal, |()| moved())),
-        () = not_there.notified() => Err(moved()),
-        _ = &mut serving => Err(CoreError::Internal(
+        () = stop => Ended::Asked,
+        done = &mut working => done.map_or_else(|e| Ended::Broken(internal(e)), |()| Ended::Moved),
+        () = not_there.notified() => Ended::Moved,
+        _ = &mut serving => Ended::Broken(CoreError::Internal(
             "Nonlinear stopped taking calls because of a mistake of its own. Start it again."
                 .into(),
         )),
@@ -128,16 +141,33 @@ pub async fn serve_until(
     // everything in it would be lost otherwise. If it wasn't, the next start goes
     // on with it, so nothing is lost by giving up.
     let folded = Arc::clone(&store);
-    let folding = away(move || folded.fold_in_the_log());
-    match timeout(FOLDING, folding).await {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => {
+    let folding = away(move || {
+        let done = folded.fold_in_the_log();
+        // Only now, because more may be gone than when it was noticed.
+        Ok((done, folded.moved()))
+    });
+    let (done, gone) = match timeout(FOLDING, folding).await {
+        Ok(Ok((done, gone))) => (done, gone),
+        Ok(Err(error)) => (Err(error), None),
+        Err(_) => (
+            Err(CoreError::Internal("The disk took too long.".into())),
+            None,
+        ),
+    };
+    match (done, gone) {
+        (Err(error), _) => {
             let why = without_folder(&store, &error.to_string());
-            log.line(format!("putting the log into the database failed: {why}"));
+            log.line(format!("{LEFT}. What went wrong: {why}"));
         }
-        Err(_) => log.line("stopped without waiting any longer for the log of the database"),
+        (Ok(()), Some(Moved::Log)) => log.line(SAVED),
+        (Ok(()), _) => {}
     }
-    ended
+    match ended {
+        Ended::Asked => Ok(()),
+        // If the disk didn't say, putting everything back is right in any case.
+        Ended::Moved => Err(moved(gone.unwrap_or(Moved::Folder))),
+        Ended::Broken(error) => Err(error),
+    }
 }
 
 /// Does the regular jobs for as long as the data folder is where it was.
@@ -181,8 +211,9 @@ fn gone(dir: &Path, here: &ServerFile) {
     }
 }
 
-fn moved() -> CoreError {
-    CoreError::Internal(format!("{MOVED} So it stopped. {PUT_BACK}"))
+fn moved(moved: Moved) -> CoreError {
+    let (what, advice) = (moved.what(), moved.advice());
+    CoreError::Internal(format!("{what} So it stopped. {advice}"))
 }
 
 /// Runs what waits for the disk where it holds up nothing else.

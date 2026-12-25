@@ -8,12 +8,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use nonlinear_core::{CoreError, Ctx, NewCrew, Store, key_hash, new_key, same_hash};
+use nonlinear_core::{CoreError, Ctx, Moved, NewCrew, Store, key_hash, new_key, same_hash};
 use nonlinear_wire::ServerFile;
 
 use crate::auth::Caller;
 use crate::log::Log;
-use crate::refusal::{MOVED, PUT_BACK};
 
 pub(crate) const OWNER: &str = "owner.key";
 const READ: &str = "read.key";
@@ -293,8 +292,8 @@ fn set_aside(dir: &Path, name: &str, log: &Log) -> Result<(), CoreError> {
 /// whoever reads it gets all of the old one or all of the new one.
 fn write_private(store: &Store, name: &str, bytes: &[u8]) -> Result<(), Unsaved> {
     // Another folder there has keys of its own.
-    if !store.is_in_place() {
-        return Err(Unsaved::Moved);
+    if let Some(moved) = store.moved() {
+        return Err(Unsaved::Moved(moved));
     }
     let dir = store.dir();
     let mut file = tempfile::Builder::new()
@@ -315,7 +314,7 @@ fn write_private(store: &Store, name: &str, bytes: &[u8]) -> Result<(), Unsaved>
 /// Why a file couldn't be saved.
 #[derive(Debug)]
 enum Unsaved {
-    Moved,
+    Moved(Moved),
     Full,
     Denied,
     /// It isn't known what belongs in it. The database says why.
@@ -327,10 +326,11 @@ impl Unsaved {
     fn advice(&self) -> String {
         let advice = match self {
             Unsaved::Unknown(why) => return why.to_string(),
-            Unsaved::Moved => {
+            Unsaved::Moved(moved) => {
+                let (what, then, advice) = (moved.what(), moved.then(), moved.advice());
                 return format!(
-                    "{MOVED} So it stops. {PUT_BACK} It makes every key that is missing when it \
-                     starts."
+                    "{what} So it {then}. {advice} It makes every key that is missing when \
+                     it starts."
                 );
             }
             Unsaved::Full => {
@@ -364,7 +364,11 @@ impl From<io::Error> for Unsaved {
 fn cant_start(name: &str, why: &Unsaved) -> CoreError {
     let why = match why {
         Unsaved::Unknown(why) => return CoreError::Internal(why.to_string()),
-        Unsaved::Moved => "The folder was moved. Set NONLINEAR_HOME to where it is now",
+        Unsaved::Moved(Moved::Folder) => {
+            "The folder was moved. Set NONLINEAR_HOME to where it is now"
+        }
+        // Nothing was saved since it was opened, so it has all that it had.
+        Unsaved::Moved(Moved::Log) => "The file nonlinear.db-wal in it was moved. Put it back",
         Unsaved::Full => "The disk is full. Free up some space",
         Unsaved::Denied => "Check that you're allowed to change the data folder and what is in it",
     };
