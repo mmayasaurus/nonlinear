@@ -155,16 +155,13 @@ fn it_stops_before_it_saves_into_a_database_that_isnt_there_any_more() {
     }
 }
 
-/// What to do once only the log is gone. Putting it back later would undo what was
-/// saved since.
+/// What to do once only the log is gone.
 fn is_about_the_log(words: &str) {
     for part in [
         "The file nonlinear.db-wal in the data folder, where the newest work is kept, was moved \
          or replaced while Nonlinear was running.",
-        "Start Nonlinear again, and don't put the old file back after that, because it would \
-         undo newer work.",
-        "If the server's log says that it couldn't save everything, put the old file back before \
-         the next start.",
+        "Start Nonlinear again. Only if the server's log says that it couldn't save everything, \
+         put the old file back first.",
         "has to stop Nonlinear first.",
     ] {
         assert!(words.contains(part), "{part}: {words}");
@@ -218,6 +215,55 @@ fn what_was_saved_stays_when_the_log_is_taken_away_while_it_runs() {
         }
         let (status, added) = server.add_team("NEW");
         assert_eq!((status, &added["ok"]), (200, &json!(4)));
+    }
+}
+
+/// An old log would otherwise be read as if it were the newest work, and undo what
+/// was saved since, or damage the database.
+#[test]
+fn an_old_log_that_is_put_back_undoes_nothing() {
+    for newer in [0, 1, 30] {
+        let top = TempDir::new().unwrap();
+        let top = top.path();
+        let server = Running::start(top);
+        let mut prefixes = vec!["TST".to_string(), "ONE".to_string()];
+        for prefix in &prefixes {
+            assert_eq!(server.add_team(prefix).0, 200);
+        }
+        let (log, aside) = (top.join("data/nonlinear.db-wal"), top.join("aside"));
+        fs::rename(&log, &aside).unwrap();
+        server.ask_to_stop();
+        let (code, said) = server.ends();
+        assert_eq!(code, Some(0), "{said}");
+
+        if newer > 0 {
+            let server = Running::start(top);
+            for team in 0..newer {
+                prefixes.push(format!("N{team}"));
+                assert_eq!(server.add_team(&prefixes[team + 2]).0, 200);
+            }
+            server.ask_to_stop();
+            let (code, said) = server.ends();
+            assert_eq!(code, Some(0), "{said}");
+        }
+        if log.exists() {
+            fs::rename(&log, top.join("newer")).unwrap();
+        }
+        fs::rename(&aside, &log).unwrap();
+
+        let server = Running::start(top);
+        for prefix in &prefixes {
+            let (status, answer) = server.add_team(prefix);
+            assert_eq!(status, 400, "{prefix} of {newer} is gone: {answer}");
+        }
+        server.ask_to_stop();
+        let (code, said) = server.ends();
+        assert_eq!(code, Some(0), "{said}");
+        let database = Connection::open(top.join("data/nonlinear.db")).unwrap();
+        let sound: String = database
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(sound, "ok", "{newer}");
     }
 }
 

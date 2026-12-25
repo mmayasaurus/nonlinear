@@ -595,13 +595,12 @@ fn a_backup_doesnt_count_when_the_log_is_taken_away_meanwhile() {
     let log = b.dir.path().join("nonlinear.db-wal");
     let take = |_: &Path| fs::rename(&log, aside.path().join("log")).unwrap();
     let said = b.store.back_up_with(take).unwrap_err().to_string();
-    // Putting it back is right only before the next start.
+    // Putting it back is only right if the server couldn't save what is in it.
     for words in [
         "The file nonlinear.db-wal in the data folder below",
         "doesn't count",
-        "Start Nonlinear again",
-        "don't put the old file back after that, because it would undo newer work",
-        "put the old file back before the next start",
+        "Start Nonlinear again.",
+        "couldn't save everything, put the old file back first",
     ] {
         assert!(said.contains(words), "{words}: {said}");
     }

@@ -5,7 +5,8 @@
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
+use std::thread;
 use std::time::Duration;
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
@@ -438,8 +439,9 @@ fn what_was_saved_is_in_the_database_after_folding_in_a_log_that_is_gone() {
 
     b.store.fold_in_the_log().unwrap();
     assert_eq!(alone(&database), ["before", "after"]);
+    // Whoever puts it back does no harm then, not even once there is newer work.
+    assert_eq!(fs::metadata(&gone).unwrap().len(), 0);
 
-    // Whoever puts it back then does no harm.
     let place = TempDir::new().unwrap();
     fs::copy(&database, place.path().join("nonlinear.db")).unwrap();
     fs::copy(&gone, place.path().join("nonlinear.db-wal")).unwrap();
@@ -461,6 +463,9 @@ fn nothing_is_folded_into_a_database_that_was_swapped() {
     let database = b.dir.path().join("nonlinear.db");
     let gone = aside.path().join("database");
     fs::rename(&database, &gone).unwrap();
+    let log = b.dir.path().join("nonlinear.db-wal");
+    let kept = fs::read(&log).unwrap();
+    assert!(!kept.is_empty());
     for there in [false, true] {
         if there {
             fs::copy(&gone, &database).unwrap();
@@ -468,6 +473,7 @@ fn nothing_is_folded_into_a_database_that_was_swapped() {
         let before = fs::read(&gone).unwrap();
         b.store.fold_in_the_log().unwrap();
         assert!(before == fs::read(&gone).unwrap(), "{there}");
+        assert!(kept == fs::read(&log).unwrap(), "{there}");
     }
 }
 
@@ -485,11 +491,78 @@ fn a_log_that_somebody_still_reads_isnt_left_without_a_word() {
         .query_row("SELECT count(*) FROM comments", [], |_| Ok(()))
         .unwrap();
     b.store.comment(&owner_ctx(), &id, "newer").unwrap();
+    let log = b.dir.path().join("nonlinear.db-wal");
+    let kept = fs::read(&log).unwrap();
     let said = b.store.fold_in_the_log().unwrap_err().to_string();
     assert!(said.contains("nonlinear.db-wal"), "{said}");
     stands_alone(&said, b.store.dir().to_str().unwrap());
+    assert!(kept == fs::read(&log).unwrap(), "not all of it was kept");
     drop(reading);
     b.store.fold_in_the_log().unwrap();
+    assert_eq!(fs::metadata(&log).unwrap().len(), 0);
+}
+
+/// SQLite can't even say then how much of the log is in the database.
+#[test]
+fn a_log_that_another_program_folds_in_isnt_left_without_a_word_either() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let database = b.dir.path().join("nonlinear.db");
+    let mut reader = Connection::open(&database).unwrap();
+    let reading = reader.transaction().unwrap();
+    reading
+        .query_row("SELECT count(*) FROM comments", [], |_| Ok(()))
+        .unwrap();
+    b.store.comment(&owner_ctx(), &id, "newer").unwrap();
+    // It has begun, and waits for the one that reads.
+    let mut other = Connection::open(&database).unwrap();
+    let (begins, begun) = mpsc::channel();
+    let (go_on, goes_on) = mpsc::channel::<()>();
+    other
+        .busy_handler(Some(move |_| {
+            begins.send(()).unwrap();
+            // Until the other end is gone.
+            let _ = goes_on.recv();
+            false
+        }))
+        .unwrap();
+    let folds = thread::spawn(move || {
+        other
+            .query_row("PRAGMA wal_checkpoint(FULL)", [], |_| Ok(()))
+            .unwrap();
+    });
+    begun.recv_timeout(Duration::from_secs(60)).unwrap();
+    let said = b.store.fold_in_the_log();
+    drop(go_on);
+    folds.join().unwrap();
+    let said = said.unwrap_err().to_string();
+    assert!(said.contains("nonlinear.db-wal"), "{said}");
+}
+
+/// Whoever reads what is newest only keeps the log from being emptied. Everything
+/// is in the database, so nobody has to be told to keep the log.
+#[test]
+fn a_reader_of_the_newest_work_doesnt_keep_any_of_it_out_of_the_database() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    b.store
+        .with_writer(|c| Ok(c.busy_timeout(Duration::from_millis(1))?))
+        .unwrap();
+    b.store.comment(&owner_ctx(), &id, "newest").unwrap();
+    let database = b.dir.path().join("nonlinear.db");
+    let mut other = Connection::open(&database).unwrap();
+    let reading = other.transaction().unwrap();
+    let count = || -> i64 {
+        let asked = "SELECT count(*) FROM comments";
+        reading.query_row(asked, [], |row| row.get(0)).unwrap()
+    };
+    assert_eq!(count(), 1);
+    let log = b.dir.path().join("nonlinear.db-wal");
+    let kept = fs::read(&log).unwrap();
+    b.store.fold_in_the_log().unwrap();
+    assert_eq!(alone(&database), ["newest"]);
+    assert!(kept == fs::read(&log).unwrap(), "somebody still reads it");
+    assert_eq!(count(), 1);
 }
 
 /// What Nonlinear and SQLite do themselves never looks like that.

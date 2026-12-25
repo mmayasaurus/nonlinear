@@ -142,6 +142,9 @@ impl Store {
     /// to stop. What was saved is there then, even if the log was taken away
     /// meanwhile: SQLite still has that file open.
     ///
+    /// Once all of it is there, the log is emptied. An old one that is put back
+    /// later would undo newer work otherwise, or damage the database.
+    ///
     /// Not if the database isn't the one that was opened. The log keeps everything
     /// until that is put back.
     pub fn fold_in_the_log(&self) -> Result<(), CoreError> {
@@ -149,12 +152,18 @@ impl Store {
             return Ok(());
         }
         let run = || {
-            let held_up: bool =
-                lock(&self.writer).query_row("PRAGMA wal_checkpoint(FULL)", [], |r| r.get(0))?;
-            if held_up {
+            let all_there =
+                lock(&self.writer).query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                    let (held_up, saved, there): (bool, i64, i64) =
+                        (r.get(0)?, r.get(1)?, r.get(2)?);
+                    // Somebody who reads what is newest only keeps the log from
+                    // being emptied. Below zero, SQLite couldn't even begin.
+                    Ok(!held_up || (saved >= 0 && saved == there))
+                })?;
+            if !all_there {
                 return Err(CoreError::Internal(about_path(
                     "Some of the newest changes are still only in nonlinear.db-wal, because \
-                     something was still reading the database in the folder below.",
+                     something else was still using the database in the folder below.",
                     &self.home.dir,
                 )));
             }

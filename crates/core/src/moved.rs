@@ -36,7 +36,7 @@ impl Moved {
 
     /// What to do about it. A new start alone would go on with whatever stands
     /// there now, or with an empty database. But if only the log is gone, that is
-    /// all it takes: once there is newer work, the old log would undo it.
+    /// all it takes, because the server saves what is in it before it stops.
     pub fn advice(self) -> &'static str {
         match self {
             Moved::Folder => {
@@ -45,10 +45,9 @@ impl Moved {
                  first."
             }
             Moved::Log => {
-                "Start Nonlinear again, and don't put the old file back after that, because it \
-                 would undo newer work. If the server's log says that it couldn't save everything, \
-                 put the old file back before the next start. Whoever changes something in that \
-                 folder has to stop Nonlinear first."
+                "Start Nonlinear again. Only if the server's log says that it couldn't save \
+                 everything, put the old file back first. Whoever changes something in that folder \
+                 has to stop Nonlinear first."
             }
         }
     }

@@ -41,8 +41,7 @@ use listen::{Few, Link, Patience};
 const FOLDING: Duration = Duration::from_secs(10);
 /// For the log, if only the database's own log was gone.
 const SAVED: &str = "nonlinear.db-wal was moved or replaced, and everything is saved in \
-                     nonlinear.db itself now. Don't put the old one back once Nonlinear runs \
-                     again, because it would undo newer work";
+                     nonlinear.db itself now. Don't put the old one back";
 /// The same, if some of it may be in nothing but that log.
 const LEFT: &str = "couldn't save everything in nonlinear.db itself. Keep nonlinear.db-wal beside \
                     it. If that was moved away, put nonlinear.db-wal back before the next start";

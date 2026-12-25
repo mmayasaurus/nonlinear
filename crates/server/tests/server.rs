@@ -2171,10 +2171,7 @@ async fn a_key_that_cant_be_saved_without_the_log_is_told_as_that() {
         .await
         .refused(503);
     assert!(why.contains("The file nonlinear.db-wal"), "{why}");
-    assert!(
-        why.contains("don't put the old file back after that"),
-        "{why}"
-    );
+    assert!(why.contains("put the old file back first"), "{why}");
     assert!(!why.contains("Put back what was there"), "{why}");
     assert!(!why.contains("nothing was done"), "{why}");
     assert!(
