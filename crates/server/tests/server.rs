@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::body::Body;
 use axum::http::Method;
-use common::{Agent, PORT, Server, request};
+use common::{Agent, Answer, PORT, Server, request};
 use nonlinear_core::testing::TestClock;
 use nonlinear_core::{Clock, Home, Ms, Store, restore_into};
 use nonlinear_server::listen;
@@ -20,6 +20,7 @@ use nonlinear_wire::{
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use tokio::sync::Barrier;
 use uuid::Uuid;
 
 const MINUTE: Ms = 60_000;
@@ -1561,6 +1562,65 @@ async fn first_calls_at_once_start_one_session() {
     assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
     let held = s.call(&a, json!("mine")).await.ok();
     assert_eq!(held.as_array().unwrap().len(), 8);
+}
+
+/// Two calls at the same moment, from threads of their own.
+async fn at_once(s: &Arc<Server>, calls: [(Agent, Value); 2]) -> [Answer; 2] {
+    let start = Arc::new(Barrier::new(2));
+    let [one, two] = calls.map(|(who, op)| {
+        let (s, start) = (Arc::clone(s), Arc::clone(&start));
+        tokio::spawn(async move {
+            start.wait().await;
+            s.call(&who, op).await
+        })
+    });
+    [one.await.unwrap(), two.await.unwrap()]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_lets_go_of_one_thing_and_takes_another_at_once() {
+    let s = Arc::new(Server::new());
+    let a = s.agent("agent-a").await;
+    let claim = |id: &str| json!({ "claim": { "id": id } });
+    let mut mine = s.issue("issue 0").await;
+    s.call(&a, claim(&mine)).await.ok();
+    for turn in 1..=100 {
+        // It never signed on, so its session ends with the last claim.
+        let next = s.issue(&format!("issue {turn}")).await;
+        let over = match turn % 2 {
+            0 => json!({ "unclaim": { "id": mine } }),
+            _ => json!({ "done": { "id": mine, "text": "It works." } }),
+        };
+        let calls = [(a.clone(), over), (a.clone(), claim(&next))];
+        for answer in at_once(&s, calls).await {
+            answer.ok();
+        }
+        let held = s.call(&a, json!("mine")).await.ok();
+        let held: Vec<_> = held.as_array().unwrap().iter().map(|i| &i["id"]).collect();
+        assert_eq!(held, [&json!(next)], "turn {turn}");
+        mine = next;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn of_two_runs_that_claim_at_once_one_stands_down() {
+    let s = Arc::new(Server::new());
+    let (one, two) = (s.issue("one").await, s.issue("two").await);
+    let a = s.agent("agent-a").await;
+    let runs = [("run-1", &one), ("run-2", &two)];
+    let calls = runs.map(|(run, id)| (a.run(run), json!({ "claim": { "id": id } })));
+    for turn in 1..=150 {
+        let answers = at_once(&s, calls.clone()).await;
+        let mut got: Vec<_> = answers.iter().map(|a| (a.status, a.stand_down())).collect();
+        got.sort();
+        let want = [(200, None), (409, Some("name_in_use"))];
+        assert_eq!(got, want, "turn {turn}: {answers:?}");
+        let first = answers.iter().position(|a| a.status == 200).unwrap();
+        let (who, op) = &calls[first];
+        let id = &op["claim"]["id"];
+        s.call(who, json!({ "unclaim": { "id": id } })).await.ok();
+        assert_eq!(s.sessions(), 0, "turn {turn}");
+    }
 }
 
 // ---- What the calls carry ----

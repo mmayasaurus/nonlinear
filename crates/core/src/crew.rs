@@ -51,30 +51,36 @@ struct Session {
     by_itself: bool,
 }
 
-/// Where a request comes from, as a real path.
-struct Spot {
+/// Where a request comes from, as a real path, and which run it says it is.
+struct Spot<'a> {
     /// The worktree if there is one, otherwise the folder.
     path: String,
     in_worktree: bool,
+    run: Option<&'a str>,
 }
 
-impl Spot {
-    fn of(from: &Place) -> Result<Spot, CoreError> {
+impl Spot<'_> {
+    fn of(from: &Place) -> Result<Spot<'_>, CoreError> {
         Ok(Spot {
             path: real_path(from.worktree.as_deref().unwrap_or(&from.folder))?,
             in_worktree: from.worktree.is_some(),
+            run: from.session.as_deref(),
         })
     }
 }
 
 impl Session {
     /// Whether that is the same place: the same worktree or, without git on
-    /// both sides, this folder or one inside it.
+    /// both sides, this folder or one inside it. Inside only for the same run,
+    /// or if neither has a name: a helper that doesn't say which run it is could
+    /// be anywhere below, and would let go of what this one holds.
     fn is_at(&self, spot: &Spot) -> bool {
         let there = Path::new(&spot.path);
         match &self.worktree {
             Some(mine) => Path::new(mine) == there,
-            None if spot.in_worktree => Path::new(&self.folder) == there,
+            None if spot.in_worktree || self.external_id.as_deref() != spot.run => {
+                Path::new(&self.folder) == there
+            }
             None => there.starts_with(&self.folder),
         }
     }
@@ -96,7 +102,8 @@ impl Session {
 
     /// Whether this one keeps the same agent from working anywhere else. One
     /// that started by itself and holds no claim doesn't: its agent only said
-    /// something, and may have been closed since.
+    /// something, and may have been closed since. `claims::ON_SHIFT` asks the
+    /// same for everybody else.
     fn keeps_others_out(&self, conn: &Connection) -> Result<bool, CoreError> {
         Ok(!self.by_itself || !claims::held_by(conn, &self.id)?.is_empty())
     }
@@ -294,14 +301,15 @@ impl Store {
                 .ok_or_else(|| {
                     CoreError::Forbidden("This crew member can't sign on any more.".into())
                 })?;
+            let run = on.external_id.as_deref();
             let spot = Spot {
                 path: worktree.as_ref().unwrap_or(&folder).clone(),
                 in_worktree: worktree.is_some(),
+                run,
             };
             let sessions = live_sessions(tx.conn, crew)?;
-            let run = on.external_id.as_deref();
             if let Some(session) =
-                belongs_to(&sessions, &spot, run).filter(|s| s.may_be_run(run, tx.now))
+                belongs_to(&sessions, &spot).filter(|s| s.may_be_run(run, tx.now))
             {
                 if by_itself {
                     take_run(tx, session, run)?;
@@ -338,8 +346,8 @@ impl Store {
     /// doesn't know its run yet takes this one.
     pub fn session_for(&self, crew: i64, from: &Place) -> Result<Option<String>, CoreError> {
         let spot = Spot::of(from)?;
-        let run = from.session.as_deref();
-        let Some(session) = self.find_session(crew, &spot, run)? else {
+        let run = spot.run;
+        let Some(session) = self.find_session(crew, &spot)? else {
             return Ok(None);
         };
         if session.external_id.is_some() || run.is_none() {
@@ -355,7 +363,7 @@ impl Store {
         self.write(&ctx, "session_run", &run, |tx| {
             // Looked up again: two runs may be asking for it at once.
             let sessions = live_sessions(tx.conn, crew)?;
-            let Some(session) = belongs_to(&sessions, &spot, run) else {
+            let Some(session) = belongs_to(&sessions, &spot) else {
                 return Ok(None);
             };
             if !session.may_be_run(run, tx.now) {
@@ -373,26 +381,21 @@ impl Store {
     /// notes nothing, so it settles nothing either: the next run that asks may
     /// get the session too.
     pub fn session_to_look(&self, crew: i64, from: &Place) -> Result<Option<String>, CoreError> {
-        let found = self.find_session(crew, &Spot::of(from)?, from.session.as_deref())?;
+        let found = self.find_session(crew, &Spot::of(from)?)?;
         Ok(found.map(|session| session.id))
     }
 
     /// The session that a request goes to, if it may be its run.
-    fn find_session(
-        &self,
-        crew: i64,
-        spot: &Spot,
-        run: Option<&str>,
-    ) -> Result<Option<Session>, CoreError> {
+    fn find_session(&self, crew: i64, spot: &Spot) -> Result<Option<Session>, CoreError> {
         let limits = self.limits();
         self.read(|conn| {
             let sessions = live_sessions(conn, crew)?;
-            let Some(session) = belongs_to(&sessions, spot, run) else {
+            let Some(session) = belongs_to(&sessions, spot) else {
                 return Ok(None);
             };
             // Time the computer slept doesn't count, as when signing on.
             let now = awake_until(conn, self.now(), limits)?;
-            if session.may_be_run(run, now) {
+            if session.may_be_run(spot.run, now) {
                 return Ok(Some(session.clone()));
             }
             if session.past_limit(now) || !session.keeps_others_out(conn)? {
@@ -668,8 +671,8 @@ fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError
 /// The session that a request goes to. The same run is the same session, also
 /// when the agent has changed its folder in the middle of its work. Otherwise
 /// the place decides, and whether it may be that run is still to be seen.
-fn belongs_to<'a>(sessions: &'a [Session], spot: &Spot, run: Option<&str>) -> Option<&'a Session> {
-    let same_run = |s: &&Session| run.is_some() && s.external_id.as_deref() == run;
+fn belongs_to<'a>(sessions: &'a [Session], spot: &Spot) -> Option<&'a Session> {
+    let same_run = |s: &&Session| spot.run.is_some() && s.external_id.as_deref() == spot.run;
     let here = || sessions.iter().find(|s| s.is_at(spot));
     sessions.iter().find(same_run).or_else(here)
 }

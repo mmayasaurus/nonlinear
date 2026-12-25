@@ -1552,6 +1552,32 @@ fn without_git_a_folder_inside_is_the_same_place() {
     assert_eq!(from(&here, None), Some(session));
 }
 
+#[test]
+fn a_folder_inside_is_the_same_place_only_for_the_same_run_or_none() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let here = folder(&b, "here").canonicalize().unwrap();
+    let inside = here.join("src");
+    let from = |folder: &Path, run| b.store.session_for(id, &at(folder, run));
+    let session = sign_on(&b, id, run(&here, Some("run-1"))).unwrap();
+    // Whoever doesn't say which run it is may be anybody's helper in there, and
+    // would otherwise let go of what this one holds.
+    assert_eq!(from(&inside, None).unwrap(), None);
+    assert_eq!(from(&here, None).unwrap(), Some(session.clone()));
+    assert_eq!(from(&inside, Some("run-1")).unwrap(), Some(session.clone()));
+    let message = in_use(sign_on(&b, id, on(&inside)));
+    assert!(!message.contains("in this same place"), "{message}");
+
+    // Nor does a session that doesn't know its run take one from in there.
+    b.store
+        .sign_off(&ctx(Actor::Crew(id), Some(&session)))
+        .unwrap();
+    let session = sign_on(&b, id, on(&here)).unwrap();
+    assert_eq!(from(&inside, Some("run-2")).unwrap(), None);
+    assert_eq!(known_as(&b, &session), None);
+    assert_eq!(from(&inside, None).unwrap(), Some(session));
+}
+
 fn count_live_claims(b: &Bench, session: &str) -> i64 {
     one(
         b,

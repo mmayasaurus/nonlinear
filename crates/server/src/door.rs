@@ -30,6 +30,7 @@ use crate::auth::{self, Caller};
 use crate::keyring::KeyRing;
 use crate::log::Log;
 use crate::refusal::Refusal;
+use crate::turns::Turns;
 use crate::{blobs, call};
 
 /// How many files may be on their way in at once. Each one keeps a thread busy,
@@ -78,6 +79,7 @@ pub struct App {
     pub(crate) keys: KeyRing,
     pub(crate) settings: Settings,
     pub(crate) files: Semaphore,
+    pub(crate) turns: Turns,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
 }
@@ -118,6 +120,7 @@ impl App {
             store,
             settings,
             files: Semaphore::new(FILES_AT_ONCE),
+            turns: Turns::default(),
             here,
         })
     }

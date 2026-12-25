@@ -140,7 +140,13 @@ pub(crate) fn answer(
         }
         asked.carry_out(op)
     };
-    (name, answer())
+    let answer = match caller {
+        // From finding its session to the end. Looking changes nothing, so it
+        // waits for nothing.
+        Caller::Crew(crew) if needs != Needs::Looks => app.turns.wait_for(crew, answer),
+        Caller::Crew(_) | Caller::Owner | Caller::ReadOnly => answer(),
+    };
+    (name, answer)
 }
 
 /// Finds the session that an agent's request comes from, and notes that the
