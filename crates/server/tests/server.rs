@@ -779,6 +779,32 @@ async fn a_line_says_who_what_how_it_went_and_how_long() {
 }
 
 #[tokio::test]
+async fn only_a_refused_health_check_is_worth_a_line() {
+    let s = Server::new();
+    let ask = async |method: Method, origin: Option<&str>| {
+        let mut asks = request(method, "/v1/health", None);
+        if let Some(origin) = origin {
+            asks = asks.header("origin", origin);
+        }
+        let before = s.lines.all().len();
+        let response = s.raw(asks.body(Body::empty()).unwrap()).await;
+        let lines = s.lines.all().split_off(before);
+        (response.status().as_u16(), lines)
+    };
+    assert_eq!(ask(Method::GET, None).await, (200, Vec::new()));
+    for (method, origin, status) in [
+        (Method::GET, Some("https://example.com"), 403),
+        (Method::POST, None, 405),
+    ] {
+        let (got, lines) = ask(method, origin).await;
+        assert_eq!(got, status);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let says = format!(" nobody health {status} ");
+        assert!(lines[0].contains(&says), "{lines:?}");
+    }
+}
+
+#[tokio::test]
 async fn it_listens_on_this_mac_only() {
     let listener = listen(0).await.unwrap();
     let address = listener.local_addr().unwrap();

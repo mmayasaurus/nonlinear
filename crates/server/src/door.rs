@@ -33,6 +33,9 @@ use crate::{blobs, call};
 /// and calls need threads too.
 const FILES_AT_ONCE: usize = 16;
 
+/// What the log calls a health check.
+const HEALTH: &str = "health";
+
 /// What can differ from one server to another. The usual values are what the
 /// program uses. Tests need others.
 #[derive(Debug, Clone)]
@@ -191,7 +194,8 @@ pub(crate) fn without_folder(store: &Store, message: &str) -> String {
     message.replace(&*store.dir().to_string_lossy(), "(the data folder)")
 }
 
-/// Answers one request, whatever becomes of it, and writes one line about it.
+/// Answers one request, whatever becomes of it, and writes one line about it,
+/// unless it was a health check that went well.
 async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
     let started = Instant::now();
     let (request, mut body) = request.into_parts();
@@ -219,6 +223,10 @@ async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
             refused(refusal, notice)
         }
     };
+    // Programs ask that before each call, and an answer says nothing new.
+    if seen.name == HEALTH && response.status() == StatusCode::OK {
+        return response;
+    }
     let caller = seen.caller.map_or("nobody".into(), |who| who.to_string());
     app.settings.log.line(format!(
         "{caller} {} {} {} ms{trouble}",
@@ -232,7 +240,7 @@ async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
 /// What the log calls an address, until it is known what the call is.
 fn address(path: &str) -> &'static str {
     match path {
-        "/v1/health" => "health",
+        "/v1/health" => HEALTH,
         "/v1/call" => "call",
         "/v1/blobs" => "save file",
         _ if path.starts_with("/v1/blobs/") => "fetch file",
