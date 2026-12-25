@@ -38,9 +38,13 @@ pub(crate) fn ask(home: &Path, call: &OsStr) -> Result<(), CoreError> {
     };
     // In a copy of a data folder the file is about the original, which this call
     // isn't for.
-    let there = keyring::where_it_is(home)
-        .filter(|there| there.is_about(home))
-        .ok_or_else(not_running)?;
+    let there = keyring::where_it_is(home).ok_or_else(not_running)?;
+    let about = there
+        .is_about(home)
+        .map_err(|error| CoreError::Invalid(error.to_string()))?;
+    if !about {
+        return Err(not_running());
+    }
     let agent: Agent = Agent::config_builder()
         // The key is for this Mac. No proxy gets to see it, and it is never sent
         // on to another address.

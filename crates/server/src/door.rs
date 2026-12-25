@@ -113,13 +113,8 @@ impl App {
     /// Makes the keys that are missing. `port` is the one that requests come in
     /// on, which they have to name.
     pub fn new(store: Arc<Store>, port: u16, settings: Settings) -> Result<App, CoreError> {
-        let folder = FolderId::of(store.dir()).map_err(|error| {
-            let why = without_folder(&store, &error.to_string());
-            CoreError::Internal(format!(
-                "Nonlinear can't read its own data folder. Check that you're allowed to read \
-                 what is in there, then start it again. Details: {why}"
-            ))
-        })?;
+        let folder =
+            FolderId::of(store.dir()).map_err(|error| CoreError::Invalid(error.to_string()))?;
         let here = ServerFile {
             port,
             pid: std::process::id(),

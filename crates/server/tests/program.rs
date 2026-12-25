@@ -11,6 +11,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use nonlinear_wire::{FolderId, ServerFile};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -363,6 +364,11 @@ fn the_owner_can_ask_from_the_command_line() {
 /// Something else that listens, and tells what it was sent. It answers with
 /// `body`, as somebody who wants a key would.
 fn stranger(port: u16, body: String) -> (u16, Receiver<String>) {
+    listens(port, move |_| body.clone())
+}
+
+/// Listens, tells what it was sent, and answers that.
+fn listens(port: u16, says: impl Fn(&str) -> String + Send + 'static) -> (u16, Receiver<String>) {
     let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
     let port = listener.local_addr().unwrap().port();
     let (heard, hears) = mpsc::channel();
@@ -371,12 +377,14 @@ fn stranger(port: u16, body: String) -> (u16, Receiver<String>) {
             let mut stream = stream.unwrap();
             let mut piece = [0; 4096];
             let read = stream.read(&mut piece).unwrap();
+            let asked = text(&piece[..read]);
+            let body = says(&asked);
             let _ = write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
-            if heard.send(text(&piece[..read])).is_err() {
+            if heard.send(asked).is_err() {
                 break;
             }
         }
@@ -492,5 +500,82 @@ fn a_call_for_a_copied_folder_never_reaches_the_original() {
     assert_eq!(text(&added.stdout), "{\"ok\":2,\"notice\":null}\n");
     let _own = copied.start();
     let added = copied.owner(&add("CPY"));
+    assert_eq!(text(&added.stdout), "{\"ok\":2,\"notice\":null}\n");
+}
+
+/// The same with hard links: the files have a second name and are no copies, the
+/// one that carries the lock included.
+fn copy_with_hard_links(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let there = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_with_hard_links(&entry.path(), &there);
+        } else {
+            fs::hard_link(entry.path(), there).unwrap();
+        }
+    }
+}
+
+/// Such a copy can't be told from the original by the lock, so the call would
+/// change that one.
+#[test]
+fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
+    let add = |prefix: &str| json!({ "add_team": { "prefix": prefix, "name": prefix } });
+    let original = Place::new();
+    let mut server = original.start();
+    assert!(original.owner(&add("TST")).status.success());
+    let copied = Place::new();
+    copy_with_hard_links(&original.data, &copied.data);
+    let history = || -> i64 {
+        let database = original.data.join("nonlinear.db");
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY;
+        let database = Connection::open_with_flags(database, flags).unwrap();
+        let sql = "SELECT count(*) FROM events";
+        database.query_row(sql, [], |row| row.get(0)).unwrap()
+    };
+    let refused = |place: &Place| {
+        let asked = place.owner(&add("CPY"));
+        assert_eq!(asked.status.code(), Some(1), "{}", text(&asked.stdout));
+        let said = text(&asked.stderr);
+        assert!(said.contains("a copy with hard links"), "{said}");
+        assert!(said.contains("Make that copy again"), "{said}");
+        assert_eq!(said.lines().count(), 1, "{said}");
+    };
+    let before = history();
+    refused(&copied);
+    // From here it could be the copy that is meant just as well.
+    refused(&original);
+    assert_eq!(history(), before);
+
+    // Not even something that passes for the server gets to hear of it.
+    let there = fs::read_to_string(original.server_file()).unwrap();
+    let there: ServerFile = serde_json::from_str(&there).unwrap();
+    server.signal("-KILL");
+    server.ends_with();
+    let (port, folder) = (there.port, there.folder);
+    let (_, hears) = listens(port, move |asked| {
+        let asked = asked.to_lowercase();
+        let mut lines = asked.lines();
+        let challenge = lines.find_map(|line| line.strip_prefix("nonlinear-challenge: "));
+        let proof = challenge.and_then(|challenge| there.proof(challenge));
+        json!({ "name": "nonlinear", "version": "", "pid": there.pid, "proof": proof }).to_string()
+    });
+    refused(&copied);
+    refused(&original);
+    assert!(hears.try_recv().is_err(), "it was asked something");
+    // It would have got the key if there were no such copy.
+    drop(copied);
+    assert_eq!(FolderId::of(&original.data).unwrap(), folder);
+    original.owner(&add("CPY"));
+    let heard: Vec<String> = hears.try_iter().collect();
+    let key = fs::read_to_string(original.data.join("owner.key")).unwrap();
+    assert_eq!(heard.len(), 2, "{heard:?}");
+    assert!(heard[1].contains(&key));
+
+    // And the original is as it was.
+    let _server = original.start();
+    let added = original.owner(&add("CPY"));
     assert_eq!(text(&added.stdout), "{\"ok\":2,\"notice\":null}\n");
 }

@@ -4,10 +4,10 @@
 
 mod common;
 
-use std::fs;
+use std::fs::{self, Permissions};
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -866,7 +866,7 @@ fn health_proves_that_this_server_wrote_server_json() {
     let lock = fs::metadata(s.store.dir().join("nonlinear.lock")).unwrap();
     let (device, inode) = (lock.dev(), lock.ino());
     assert_eq!(there.folder, FolderId { device, inode });
-    assert!(there.is_about(s.store.dir()));
+    assert!(there.is_about(s.store.dir()).unwrap());
     // Files on two disks can have the same number.
     for folder in [(device + 1, inode), (device, inode + 1)] {
         let (device, inode) = folder;
@@ -875,7 +875,7 @@ fn health_proves_that_this_server_wrote_server_json() {
             folder,
             ..there.clone()
         };
-        assert!(!other.is_about(s.store.dir()));
+        assert!(!other.is_about(s.store.dir()).unwrap());
     }
     let ask = |more: &str| {
         let mut stream = s.connect();
@@ -914,6 +914,54 @@ fn health_proves_that_this_server_wrote_server_json() {
     assert!(!format!("{there:?}").contains(&there.secret));
     let lines = s.lines.all().join("\n");
     assert!(!lines.contains(&there.secret), "{lines}");
+}
+
+/// Which folder is meant goes by the file that carries the lock, so that has to be
+/// one file in one place.
+#[test]
+fn a_folder_is_known_only_by_a_lock_of_its_own() {
+    let top = TempDir::new().unwrap();
+    let folder = top.path().join("data");
+    fs::create_dir(&folder).unwrap();
+    let lock = folder.join("nonlinear.lock");
+    fs::write(&lock, "").unwrap();
+    let there = ServerFile {
+        port: 1,
+        pid: 1,
+        folder: FolderId::of(&folder).unwrap(),
+        secret: String::new(),
+    };
+    assert!(there.is_about(&folder).unwrap());
+    let refused = |words: &str| {
+        for error in [
+            FolderId::of(&folder).unwrap_err(),
+            there.is_about(&folder).unwrap_err(),
+        ] {
+            let said = error.to_string();
+            assert!(said.contains(words), "{said}");
+            assert!(said.ends_with("then try again."), "{said}");
+            assert!(!said.contains("os error"), "{said}");
+        }
+    };
+    let second = top.path().join("second");
+    fs::hard_link(&lock, &second).unwrap();
+    refused("a copy with hard links");
+
+    // A folder without one is no folder that a server runs on.
+    fs::rename(&lock, top.path().join("first")).unwrap();
+    assert!(!there.is_about(&folder).unwrap());
+    let missing = FolderId::of(&folder).unwrap_err();
+    assert_eq!(missing.kind(), ErrorKind::NotFound);
+    symlink(&second, &lock).unwrap();
+    refused("isn't an ordinary file");
+    fs::rename(&lock, top.path().join("link")).unwrap();
+    fs::create_dir(&lock).unwrap();
+    refused("isn't an ordinary file");
+    let mode = |mode| fs::set_permissions(&folder, Permissions::from_mode(mode)).unwrap();
+    mode(0o000);
+    let closed = FolderId::of(&folder).unwrap_err().to_string();
+    mode(0o700);
+    assert!(closed.contains("Check that you're allowed"), "{closed}");
 }
 
 #[test]

@@ -3,7 +3,7 @@
 //! on both.
 
 use std::fmt;
-use std::io;
+use std::io::{self, ErrorKind};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -17,8 +17,8 @@ pub const CHALLENGE_HEADER: &str = "nonlinear-challenge";
 /// The file in a data folder that carries the lock.
 const LOCK: &str = "nonlinear.lock";
 
-/// Which data folder this is, by the file in it that carries the lock. A copy of
-/// a folder has another one.
+/// Which data folder this is, by the file in it that carries the lock. A real copy
+/// of a folder has another one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderId {
     pub device: u64,
@@ -26,9 +26,39 @@ pub struct FolderId {
 }
 
 impl FolderId {
-    /// That of a data folder. An error if nothing in it carries a lock.
+    /// That of a data folder, or an error in words that say what to do. A lock
+    /// with a second name is in two folders, as in a copy made with hard links. So
+    /// it says of neither which one it is, and a call for one would change the
+    /// other.
     pub fn of(data_folder: &Path) -> io::Result<FolderId> {
-        let lock = data_folder.join(LOCK).symlink_metadata()?;
+        let lock = data_folder.join(LOCK).symlink_metadata();
+        let lock = lock.map_err(|error| {
+            let why = match error.kind() {
+                ErrorKind::NotFound => {
+                    "There is no file nonlinear.lock in that data folder, so Nonlinear doesn't \
+                     run on it. Start Nonlinear on it, then try again."
+                }
+                _ => {
+                    "The file nonlinear.lock in the data folder can't be looked at. Check that \
+                     you're allowed to read what is in there, then try again."
+                }
+            };
+            io::Error::new(error.kind(), why)
+        })?;
+        if !lock.is_file() {
+            return Err(io::Error::other(
+                "The file nonlinear.lock in the data folder isn't an ordinary file, so nobody can \
+                 tell which folder that is. Move it somewhere else, start Nonlinear on the \
+                 folder, then try again.",
+            ));
+        }
+        if lock.nlink() > 1 {
+            return Err(io::Error::other(
+                "The file nonlinear.lock in the data folder is in another folder too, as after \
+                 a copy with hard links, so nobody can tell which of the two is meant. Make that \
+                 copy again with files of its own, then try again.",
+            ));
+        }
         Ok(FolderId {
             device: lock.dev(),
             inode: lock.ino(),
@@ -65,9 +95,14 @@ pub struct ServerFile {
 impl ServerFile {
     /// Whether this is about the data folder that the file was found in. In a
     /// copy of a data folder it is about the original, and a call that was meant
-    /// for the copy would change that one.
-    pub fn is_about(&self, data_folder: &Path) -> bool {
-        FolderId::of(data_folder).is_ok_and(|here| here == self.folder)
+    /// for the copy would change that one. If nobody can tell, the error says what
+    /// to do, and no key may be sent then either.
+    pub fn is_about(&self, data_folder: &Path) -> io::Result<bool> {
+        match FolderId::of(data_folder) {
+            Ok(here) => Ok(here == self.folder),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     /// Whether the server that answered a health check with this challenge is the
