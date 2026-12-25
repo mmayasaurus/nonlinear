@@ -224,6 +224,65 @@ fn a_port_that_is_taken_is_left_alone() {
 }
 
 #[test]
+fn a_log_that_nobody_reads_holds_up_nothing() {
+    let place = Place::new();
+    let mut command = place.command();
+    command.env("NONLINEAR_PORT", "0").stderr(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let mut unread = child.stderr.take().unwrap();
+    let mut running = Running {
+        child,
+        lines: mpsc::channel().1,
+    };
+    let since = Instant::now();
+    let there: Value = loop {
+        assert!(since.elapsed() < LONG, "it doesn't start");
+        thread::sleep(Duration::from_millis(5));
+        if let Ok(there) = fs::read(place.server_file()) {
+            break serde_json::from_slice(&there).unwrap();
+        }
+    };
+    let port = u16::try_from(there["port"].as_u64().unwrap()).unwrap();
+    // Each gets a line, and all of them are several times what a pipe holds.
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(LONG)).unwrap();
+    let ask = format!(
+        "GET /v1/blobs/{} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n",
+        "0".repeat(64)
+    );
+    let mut answers = BufReader::new(stream.try_clone().unwrap());
+    for turn in 0..5000 {
+        stream.write_all(ask.as_bytes()).unwrap();
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            assert!(answers.read_line(&mut line).unwrap() > 0, "turn {turn}");
+            if let Some(given) = line.to_lowercase().strip_prefix("content-length: ") {
+                length = given.trim().parse().unwrap();
+            }
+            if line == "\r\n" {
+                break;
+            }
+        }
+        answers.read_exact(&mut vec![0; length]).unwrap();
+    }
+    running.signal("-TERM");
+    assert_eq!(running.ends_with(), Some(0));
+    assert!(!place.server_file().exists());
+    // What was written before the pipe was full are whole lines.
+    let mut log = Vec::new();
+    unread.read_to_end(&mut log).unwrap();
+    let log = text(&log);
+    assert!(log.len() > 10_000, "{}", log.len());
+    assert!(
+        log.lines()
+            .skip(1)
+            .take(100)
+            .all(|l| l.contains(" nobody fetch file 401 "))
+    );
+}
+
+#[test]
 fn quiet_minutes_decide_how_long_a_claim_lasts() {
     let place = Place::new();
     let _server = place.start_with(|command| {
