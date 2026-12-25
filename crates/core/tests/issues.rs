@@ -1413,9 +1413,18 @@ fn history_says_what_changed() {
     b.store
         .add_label(&owner_ctx(), &one, "Type › Feature")
         .unwrap();
-    b.store.add_label(&owner_ctx(), &one, "Type › Bug").unwrap();
+    b.store.add_label(&owner_ctx(), &one, "TYPE › Bug").unwrap();
     let feature = number(&b, "SELECT id FROM labels WHERE name = 'Feature'");
     let bug = number(&b, "SELECT id FROM labels WHERE name = 'Bug'");
+    // The group is named as it is kept, however it was written this time.
+    let made = |label: i64, name: &str| json!({ "label": label, "team": team, "group": "Type", "name": name });
+    assert_eq!(
+        history(&b, "label.create"),
+        [
+            (None, json!(null), made(feature, "Feature")),
+            (None, json!(null), made(bug, "Bug")),
+        ]
+    );
     assert_eq!(
         history(&b, "issue.label"),
         [
