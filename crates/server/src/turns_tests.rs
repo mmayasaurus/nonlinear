@@ -1,12 +1,14 @@
 //! Who waits for an agent's turn, and who doesn't.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::fs;
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
 use nonlinear_core::testing::Bench;
 use serde_json::{Value, json};
+use tempfile::TempDir;
 use uuid::Uuid;
 
 use crate::auth::Caller;
@@ -31,7 +33,10 @@ fn only_changes_of_the_same_agent_wait_for_its_turn() {
         let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
         let call = Arrived::read(&serde_json::to_vec(&call).unwrap()).unwrap();
         let (app, (done, answered)) = (Arc::clone(&app), mpsc::channel());
-        thread::spawn(move || done.send(answer(&app, Caller::Crew(crew), call).is_ok()));
+        thread::spawn(move || {
+            let answer = answer(&app, Caller::Crew(crew), call);
+            done.send(answer.map_or_else(|refusal| refusal.status.as_u16(), |_| 200))
+        });
         answered
     };
     let comment = json!({ "comment": { "id": id, "body": "Hello." } });
@@ -42,10 +47,19 @@ fn only_changes_of_the_same_agent_wait_for_its_turn() {
             (a.id, json!({ "next": { "limit": 0 } })),
             (z.id, comment.clone()),
         ] {
-            assert!(ask(crew, op).recv_timeout(LONG).unwrap());
+            assert_eq!(ask(crew, op).recv_timeout(LONG).unwrap(), 200);
         }
         assert_eq!(waits.try_recv(), Err(mpsc::TryRecvError::Empty));
         waits
     });
-    assert!(waits.recv_timeout(LONG).unwrap());
+    assert_eq!(waits.recv_timeout(LONG).unwrap(), 200);
+
+    // Whoever had to wait looks again whether the data folder is still there.
+    let elsewhere = TempDir::new().unwrap();
+    let waits = app.turns.wait_for(a.id, || {
+        let waits = ask(a.id, comment);
+        fs::rename(&folder, elsewhere.path().join("moved")).unwrap();
+        waits
+    });
+    assert_eq!(waits.recv_timeout(LONG).unwrap(), 503);
 }
