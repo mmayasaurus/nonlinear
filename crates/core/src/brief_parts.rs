@@ -2,6 +2,8 @@
 //! line, so that none of it can pass for a heading or for something Nonlinear
 //! says.
 
+use std::cmp::Reverse;
+
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::brief::{Entry, Part, Share};
@@ -14,10 +16,12 @@ use crate::files::plain_size;
 use crate::issues::{Found, quoted_from};
 use crate::overlaps::overlaps;
 use crate::views::shown;
-use crate::{Actor, CoreError, Ctx, IssueView, Ms, Overlap};
+use crate::{Actor, CoreError, Ctx, FileView, IssueView, Ms, Overlap};
 
 /// How many agents nearby are shown.
 const NEARBY: usize = 10;
+/// How many of an issue's files are named.
+const FILES_NAMED: usize = 10;
 /// How many handoffs are never left out.
 const HANDOFFS_WHOLE: usize = 2;
 
@@ -175,20 +179,7 @@ impl About<'_> {
         if !view.description.trim().is_empty() {
             lines.push(field("Description", &view.description, outside));
         }
-        for file in &view.attachments {
-            let Some(newest) = file.versions.first() else {
-                continue;
-            };
-            let versions = file.versions.len();
-            let s = if versions == 1 { "" } else { "s" };
-            // The number is what a proof names the file by.
-            let label = format!(
-                "File number {}, {}, {versions} version{s}. Its name",
-                file.id,
-                plain_size(newest.size)
-            );
-            lines.push(field(&label, &file.name, outside));
-        }
+        lines.extend(self.files());
         let comments = view.comments.len();
         if comments > 0 {
             let s = if comments == 1 { "" } else { "s" };
@@ -198,6 +189,43 @@ impl About<'_> {
             ));
         }
         Ok(lines.join("\n"))
+    }
+
+    /// The files that changed last, and how many others there are. The part
+    /// they are in is never shortened, so the list has to end by itself.
+    fn files(&self) -> Vec<String> {
+        let view = self.view;
+        let newest = |file: &FileView| file.versions.first().map(|v| (v.at, file.id));
+        let mut latest: Vec<&FileView> = view.attachments.iter().collect();
+        latest.sort_by_key(|file| Reverse(newest(file)));
+        let mut named: Vec<&FileView> = latest.into_iter().take(FILES_NAMED).collect();
+        // Read in the order they were first attached.
+        named.sort_by_key(|file| file.id);
+        let mut lines: Vec<String> = named
+            .into_iter()
+            .filter_map(|file| {
+                let newest = file.versions.first()?;
+                let versions = file.versions.len();
+                let s = if versions == 1 { "" } else { "s" };
+                // The number is what a proof names the file by.
+                let label = format!(
+                    "File number {}, {}, {versions} version{s}, the newest by {}. Its name",
+                    file.id,
+                    plain_size(newest.size),
+                    who(&newest.author)
+                );
+                Some(field(&label, &file.name, view.outside))
+            })
+            .collect();
+        let more = view.attachments.len().saturating_sub(FILES_NAMED);
+        if more > 0 {
+            let s = if more == 1 { "" } else { "s" };
+            lines.push(format!(
+                "{more} more file{s}. To see them all: non view {}",
+                view.id
+            ));
+        }
+        lines
     }
 
     /// The name, goal and working agreement of the issue's project.
