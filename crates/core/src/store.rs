@@ -2,6 +2,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -16,7 +17,7 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
 use crate::error::{DISK_FULL, cant_write, name_folder, while_reading};
-use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms, claims};
+use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms, claims, files};
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 
@@ -99,6 +100,8 @@ impl Store {
             Ok((writer, reader))
         };
         let (writer, reader) = open().map_err(|e| name_folder(e, &home.dir))?;
+        // After the database, so that a newer version's data is left as it is.
+        files::remove_unfinished(&home.dir)?;
         Ok(Store {
             reader: Mutex::new(reader),
             writer: Mutex::new(writer),
@@ -107,6 +110,11 @@ impl Store {
             clock,
             limits,
         })
+    }
+
+    /// The data folder.
+    pub(crate) fn dir(&self) -> &Path {
+        &self.home.dir
     }
 
     pub fn limits(&self) -> Limits {

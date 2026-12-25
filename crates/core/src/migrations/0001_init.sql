@@ -81,6 +81,7 @@ CREATE TABLE brain(id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams, pro
 CREATE TABLE attachments(id INTEGER PRIMARY KEY, issue_id INTEGER REFERENCES issues, name TEXT NOT NULL, trashed_at INTEGER) STRICT;
 CREATE TABLE attachment_versions(attachment_id INTEGER NOT NULL REFERENCES attachments, version INTEGER NOT NULL,
   sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(attachment_id, version)) STRICT;
+CREATE INDEX attachments_by_issue ON attachments(issue_id);   -- also looked up for every issue in a list
 CREATE TABLE events(id INTEGER PRIMARY KEY CHECK(id > 0), at INTEGER NOT NULL, actor TEXT NOT NULL, session_id TEXT, request_id TEXT,
   kind TEXT NOT NULL, issue_id INTEGER, before TEXT NOT NULL, after TEXT NOT NULL) STRICT;
 CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;

@@ -10,6 +10,7 @@ use crate::brief_warnings::warnings;
 use crate::claims::NEEDS_PROOF;
 use crate::clock::ago;
 use crate::crew::name_key;
+use crate::files::plain_size;
 use crate::issues::{Found, quoted_from};
 use crate::overlaps::overlaps;
 use crate::views::shown;
@@ -174,6 +175,20 @@ impl About<'_> {
         if !view.description.trim().is_empty() {
             lines.push(field("Description", &view.description, outside));
         }
+        for file in &view.attachments {
+            let Some(newest) = file.versions.first() else {
+                continue;
+            };
+            let versions = file.versions.len();
+            let s = if versions == 1 { "" } else { "s" };
+            // The number is what a proof names the file by.
+            let label = format!(
+                "File number {}, {}, {versions} version{s}. Its name",
+                file.id,
+                plain_size(newest.size)
+            );
+            lines.push(field(&label, &file.name, outside));
+        }
         let comments = view.comments.len();
         if comments > 0 {
             let s = if comments == 1 { "" } else { "s" };
@@ -213,7 +228,8 @@ impl About<'_> {
                     entry = format!("{entry}\n{}", field("Proof", proof, false));
                 }
                 if let Some(file) = &line.attachment {
-                    entry = format!("{entry}\n{}", field("File", &file.name, false));
+                    let name = field("File", &file.name, self.view.outside);
+                    entry = format!("{entry}\n{name}");
                 }
                 Entry::whole(entry)
             })

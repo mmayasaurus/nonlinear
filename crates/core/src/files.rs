@@ -1,0 +1,356 @@
+//! Attachments. What is in a file is kept once, under the hash of it, and an
+//! issue's attachments are names for such files, with their versions.
+
+use std::fs::{self, DirBuilder, File, Permissions};
+use std::io::{self, ErrorKind, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+use rusqlite::{OptionalExtension, params};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tempfile::Builder;
+use unicode_normalization::UnicodeNormalization;
+
+use crate::crew::name_key;
+use crate::error::{DISK_FULL, cant_write};
+use crate::issues::{breaks_line, find_issue, touch, turns_text};
+use crate::{CoreError, Ctx, Store, Tx};
+
+/// The largest file that can be kept.
+pub const MAX_FILE: u64 = 500 * 1024 * 1024;
+
+/// In bytes, which is what disks count in.
+const NAME_LIMIT: usize = 255;
+/// How much of a file is held at once while it is copied.
+const PIECE: usize = 64 * 1024;
+/// How the name of a copy starts until it is whole.
+const UNFINISHED: &str = "save-";
+
+impl Store {
+    /// Keeps a copy of what `from` gives, and gives back its hash and size. The
+    /// database isn't held meanwhile, so a large file holds nobody up.
+    pub fn save_blob(&self, from: impl Read) -> Result<(String, u64), CoreError> {
+        save(self.dir(), from, MAX_FILE)
+    }
+
+    /// Puts a saved file on an issue under a name, and gives back the
+    /// attachment's number. A name the issue already has gets a new version.
+    pub fn attach(&self, ctx: &Ctx, issue: &str, name: &str, sha: &str) -> Result<i64, CoreError> {
+        self.write(ctx, "attach", &(issue, name, sha), |tx| {
+            let issue = find_issue(tx.conn, issue)?;
+            let name = file_name(name)?;
+            let saved = saved(self.dir(), sha)?;
+            add_version(tx, issue.id, &name, &saved)
+        })
+    }
+
+    /// Where the saved file with this hash is.
+    pub fn blob_path(&self, sha: &str) -> Result<PathBuf, CoreError> {
+        Ok(saved(self.dir(), sha)?.path)
+    }
+}
+
+/// A file that is kept.
+struct Saved {
+    /// In lowercase, as it is stored.
+    sha: String,
+    size: u64,
+    path: PathBuf,
+}
+
+/// Where the file with a hash belongs: in a folder for its first two characters,
+/// so that no one folder gets too full.
+fn place(dir: &Path, sha: &str) -> (PathBuf, PathBuf) {
+    let folder = dir.join("files").join(&sha[..2]);
+    let path = folder.join(sha);
+    (folder, path)
+}
+
+fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
+    // Checked before it becomes part of a path.
+    if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(CoreError::Invalid(
+            "That isn't a file's hash. A hash is the 64 characters, 0 to 9 and a to f, that \
+             saving the file gave back."
+                .into(),
+        ));
+    }
+    let sha = sha.to_ascii_lowercase();
+    let (_, path) = place(dir, &sha);
+    let missing = || {
+        CoreError::NotFound(
+            "There is no saved file with that hash. Save the file first, then use the hash \
+             that gives back."
+                .into(),
+        )
+    };
+    // A link is never followed: it could lead anywhere.
+    match fs::symlink_metadata(&path) {
+        Ok(found) if found.is_file() => Ok(Saved {
+            sha,
+            size: found.len(),
+            path,
+        }),
+        Ok(_) => Err(missing()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Err(missing()),
+        Err(_) => Err(CoreError::Internal(format!(
+            "Nonlinear couldn't look at the files in the folder {}. Check that you're allowed \
+             to read it, then try again.",
+            dir.display()
+        ))),
+    }
+}
+
+/// Copies into a new file beside the others, and gives it its final name only
+/// once all of it is safely on the disk.
+fn save(dir: &Path, from: impl Read, limit: u64) -> Result<(String, u64), CoreError> {
+    let failed = |error| write_failed(dir, error);
+    let files = dir.join("files");
+    let tmp = files.join("tmp");
+    make_folder(&files).map_err(failed)?;
+    make_folder(&tmp).map_err(failed)?;
+    // Removes itself on every way out, unless it is given its final name.
+    let mut copy = Builder::new()
+        .prefix(UNFINISHED)
+        .tempfile_in(&tmp)
+        .map_err(failed)?;
+    // Set here because the umask has a say in what a new file gets.
+    copy.as_file()
+        .set_permissions(Permissions::from_mode(0o600))
+        .map_err(failed)?;
+    let (sha, size) = copy_and_hash(dir, from, copy.as_file_mut(), limit)?;
+    copy.as_file().sync_all().map_err(failed)?;
+
+    let (folder, path) = place(dir, &sha);
+    make_folder(&folder).map_err(failed)?;
+    // One of another size is damaged, and the good copy takes its place.
+    let kept =
+        fs::symlink_metadata(&path).is_ok_and(|found| found.is_file() && found.len() == size);
+    if !kept {
+        copy.persist(&path).map_err(|error| failed(error.error))?;
+    }
+    // A new name is only safe from a power cut once its folder is synced, and
+    // so is each folder above that may be new. Also when the file was there
+    // already: whoever put it there may not have got this far.
+    for folder in [folder.as_path(), &files, dir] {
+        File::open(folder)
+            .and_then(|folder| folder.sync_all())
+            .map_err(failed)?;
+    }
+    Ok((sha, size))
+}
+
+/// Copies piece by piece, stopping at the first byte over the limit.
+fn copy_and_hash(
+    dir: &Path,
+    from: impl Read,
+    to: &mut impl Write,
+    limit: u64,
+) -> Result<(String, u64), CoreError> {
+    let mut from = from.take(limit.saturating_add(1));
+    let mut piece = vec![0; PIECE];
+    let mut hash = Sha256::new();
+    let mut size = 0;
+    loop {
+        let read = match from.read(&mut piece) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => {
+                return Err(CoreError::Invalid(
+                    "The file couldn't be read to its end, so nothing was saved. Try again.".into(),
+                ));
+            }
+        };
+        size += read as u64;
+        if size > limit {
+            return Err(CoreError::Invalid(format!(
+                "That file is too big, so nothing was saved. A file can be {} at most. \
+                 Make it smaller, or attach only the part that matters.",
+                plain_size(limit)
+            )));
+        }
+        hash.update(&piece[..read]);
+        to.write_all(&piece[..read])
+            .map_err(|error| write_failed(dir, error))?;
+    }
+    let sha = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    Ok((sha, size))
+}
+
+fn write_failed(dir: &Path, error: io::Error) -> CoreError {
+    match error.kind() {
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => CoreError::Internal(DISK_FULL.into()),
+        _ => CoreError::Internal(cant_write(dir)),
+    }
+}
+
+/// Makes a folder for the owner alone, whatever the umask says. One that is
+/// there already only loses other people's access, as the data folder does.
+fn make_folder(path: &Path) -> io::Result<()> {
+    let made = match DirBuilder::new().mode(0o700).create(path) {
+        Ok(()) => true,
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => false,
+        Err(error) => return Err(error),
+    };
+    let found = fs::symlink_metadata(path)?;
+    // A link someone put there is theirs, and so is what it points at.
+    if found.is_dir() {
+        let mode = if made {
+            0o700
+        } else {
+            found.permissions().mode() & 0o700
+        };
+        fs::set_permissions(path, Permissions::from_mode(mode))?;
+    }
+    Ok(())
+}
+
+/// Removes the copies that a crash left unfinished. They are never whole, and
+/// the lock on the data folder means that nobody is writing one now. Only for
+/// when the store opens.
+pub(crate) fn remove_unfinished(dir: &Path) -> Result<(), CoreError> {
+    let failed = |error| write_failed(dir, error);
+    let files = dir.join("files");
+    let tmp = files.join("tmp");
+    for folder in [&files, &tmp] {
+        match fs::symlink_metadata(folder) {
+            Ok(found) if found.is_dir() => {}
+            // A link isn't followed.
+            Ok(_) => return Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(failed(error)),
+        }
+    }
+    for entry in fs::read_dir(&tmp).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        let ours = entry
+            .file_name()
+            .as_encoded_bytes()
+            .starts_with(UNFINISHED.as_bytes());
+        // Says what the entry itself is, so a link isn't taken for a file.
+        if ours && entry.file_type().map_err(failed)?.is_file() {
+            fs::remove_file(entry.path()).map_err(failed)?;
+        }
+    }
+    Ok(())
+}
+
+/// The name a file gets: the last part of what was given, so that it can never
+/// say where to put anything.
+fn file_name(given: &str) -> Result<String, CoreError> {
+    let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
+    let last = given.rsplit(['/', '\\']).next().unwrap_or(given);
+    let name: String = last.trim().nfc().collect();
+    // By what shows, so that hidden characters don't make ".." another name.
+    if matches!(name_key(&name).as_str(), "" | "." | "..") {
+        return refuse("A file needs a name, and \".\" and \"..\" aren't names.");
+    }
+    if name.len() > NAME_LIMIT {
+        return refuse("A file name can be 255 bytes at most. Give the file a shorter one.");
+    }
+    if name.chars().any(breaks_line) {
+        return refuse("A file name has to be a single line.");
+    }
+    if name.chars().any(char::is_control) {
+        return refuse("A file name can't contain tabs or other hidden control characters.");
+    }
+    if name.chars().any(turns_text) {
+        return refuse(
+            "A file name can't contain hidden characters that change which way text reads.",
+        );
+    }
+    Ok(name)
+}
+
+/// The issue's attachment of this name, leaving out the trash: its number and
+/// how it was first spelled.
+fn attachment_named(tx: &Tx, issue: i64, name: &str) -> Result<Option<(i64, String)>, CoreError> {
+    let wanted = name_key(name);
+    let mut statement = tx.conn.prepare(
+        "SELECT id, name FROM attachments
+         WHERE issue_id = ?1 AND trashed_at IS NULL ORDER BY id",
+    )?;
+    for row in statement.query_map([issue], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))? {
+        let (id, name) = row?;
+        if name_key(&name) == wanted {
+            return Ok(Some((id, name)));
+        }
+    }
+    Ok(None)
+}
+
+/// Adds the file as the newest version under this name, and gives back the
+/// attachment's number. If the newest version holds this already, nothing
+/// changes.
+fn add_version(tx: &Tx, issue: i64, name: &str, saved: &Saved) -> Result<i64, CoreError> {
+    let (id, name, version) = match attachment_named(tx, issue, name)? {
+        Some((id, first)) => {
+            let newest: Option<(u32, String)> = tx
+                .conn
+                .query_row(
+                    "SELECT version, sha FROM attachment_versions
+                     WHERE attachment_id = ?1 ORDER BY version DESC LIMIT 1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            if newest.as_ref().is_some_and(|(_, sha)| *sha == saved.sha) {
+                return Ok(id);
+            }
+            (id, first, newest.map_or(1, |(version, _)| version + 1))
+        }
+        None => {
+            tx.conn.execute(
+                "INSERT INTO attachments(issue_id, name) VALUES(?1, ?2)",
+                params![issue, name],
+            )?;
+            (tx.conn.last_insert_rowid(), name.to_owned(), 1)
+        }
+    };
+    // No file is near too big for this.
+    let size = i64::try_from(saved.size).unwrap_or(i64::MAX);
+    tx.conn.execute(
+        "INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+        params![id, version, saved.sha, size, tx.ctx.actor.author()?, tx.now],
+    )?;
+    touch(tx, issue)?;
+    tx.event(
+        "attachment.add",
+        Some(issue),
+        Value::Null,
+        json!({ "attachment": id, "name": name, "version": version, "sha": saved.sha }),
+    )?;
+    Ok(id)
+}
+
+/// A size as a person says it, to one decimal at most.
+pub(crate) fn plain_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        let s = if bytes == 1 { "" } else { "s" };
+        return format!("{bytes} byte{s}");
+    }
+    let mut unit = 1024;
+    let mut name = "KB";
+    let tenths = |unit: u64| bytes.saturating_mul(10).saturating_add(unit / 2) / unit;
+    for larger in ["MB", "GB"] {
+        // What would round to 1024 is one of the next unit up.
+        if tenths(unit) < 10_240 {
+            break;
+        }
+        unit *= 1024;
+        name = larger;
+    }
+    let (whole, tenth) = (tenths(unit) / 10, tenths(unit) % 10);
+    if tenth == 0 {
+        format!("{whole} {name}")
+    } else {
+        format!("{whole}.{tenth} {name}")
+    }
+}
+
+#[cfg(test)]
+#[path = "files_tests.rs"]
+mod files_tests;

@@ -957,6 +957,7 @@ fn lookups_made_for_each_issue_use_an_index() {
         ("FROM claims JOIN crew", "one_live_claim"),
         ("FROM asks a", "asks_by_issue"),
         ("WITH ties", "issues_by_parent"),
+        ("FROM attachments a", "attachments_by_issue"),
     ] {
         let asked: Vec<&String> = statements.iter().filter(|sql| sql.contains(from)).collect();
         // Once for the view, and once for the one issue in the list.
