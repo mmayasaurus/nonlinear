@@ -198,6 +198,42 @@ fn the_labels_an_issue_has_count_with_the_one_that_is_added() {
     assert_eq!(view(&b, &id).labels.len(), 50);
 }
 
+/// It can have more from before there was a limit, or once labels come back from
+/// the trash.
+#[test]
+fn an_issue_with_too_many_labels_can_still_swap_one() {
+    let b = Bench::new();
+    let mut new = new_issue();
+    new.labels = different(48);
+    new.labels.push("Size › Small".into());
+    new.labels.push("Kind › Old".into());
+    let id = b.store.create_issue(&owner_ctx(), new, true).unwrap();
+    seed(
+        &b,
+        "WITH RECURSIVE n(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 10)
+         INSERT INTO labels(team_id, name) SELECT 1, 'old ' || n FROM n;
+         INSERT INTO issue_labels(issue_id, label_id)
+             SELECT 1, id FROM labels WHERE name LIKE 'old %';
+         UPDATE labels SET trashed_at = 1 WHERE name = 'Old'",
+    );
+    let add = |label: &str| b.store.add_label(&owner_ctx(), &id, label);
+    assert_eq!(view(&b, &id).labels.len(), 59);
+
+    add("Size › Large").unwrap();
+    let labels = view(&b, &id).labels;
+    assert_eq!(labels.len(), 59);
+    assert!(labels.contains(&"Size › Large".into()), "{labels:?}");
+    assert!(!labels.contains(&"Size › Small".into()), "{labels:?}");
+
+    // One more is one more. So is one in the place of a label that doesn't show.
+    for more in ["One too many", "Kind › New"] {
+        refused(&b, "50 labels", || add(more));
+        let said = add(more).unwrap_err().to_string();
+        assert!(said.contains("in a comment"), "{said}");
+    }
+    assert_eq!(view(&b, &id).labels, labels);
+}
+
 #[test]
 fn a_text_on_an_issue_holds_this_much_and_no_more() {
     let b = Bench::new();

@@ -651,8 +651,14 @@ impl Labels {
             .worn
             .iter()
             .partition(|worn| pick_one && worn.group == *group);
-        if kept.iter().filter(|worn| worn.shows).count() >= LABELS {
-            return Err(too_many_labels());
+        let shown = |of: &[&Worn]| of.iter().filter(|worn| worn.shows).count();
+        // It may have more than that already, and then it can still swap one.
+        if shown(&kept) >= LABELS && shown(&replaced) == 0 {
+            // No call takes a label away, so nobody can be told to do that.
+            return Err(CoreError::Invalid(format!(
+                "An issue can have {LABELS} labels at most, and this one has no room for \
+                 another. Say it in a comment instead."
+            )));
         }
         let replaced: Vec<i64> = replaced.iter().map(|worn| worn.id).collect();
         let id = match there {
