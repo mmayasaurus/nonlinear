@@ -20,7 +20,7 @@ CREATE TABLE project_roles(project_id INTEGER NOT NULL REFERENCES projects, role
   crew_id INTEGER NOT NULL REFERENCES crew, shown_name TEXT, PRIMARY KEY(project_id, role)) STRICT;
 CREATE TABLE issues(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, number INTEGER NOT NULL,
   title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', type TEXT, area TEXT, status_id INTEGER NOT NULL REFERENCES statuses,
-  stuck_reason TEXT, stuck_at INTEGER, priority INTEGER NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 4),
+  stuck_reason TEXT, stuck_at INTEGER, stuck_by TEXT, priority INTEGER NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 4),
   estimate REAL, due_on TEXT, project_id INTEGER REFERENCES projects, parent_id INTEGER REFERENCES issues,
   proof_level TEXT CHECK(proof_level IN ('checks','agent','owner')), touches TEXT NOT NULL DEFAULT '[]',
   outside INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,

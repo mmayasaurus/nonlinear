@@ -13,7 +13,7 @@ use crate::claims::{
 };
 use crate::crew::name_key;
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
-use crate::teams::{hand_to_checkers, move_to};
+use crate::teams::{finishes, hand_to_checkers, move_to};
 use crate::{Actor, CoreError, Ctx, Ms, StandDownCode, Store, Tx};
 
 /// What an agent leaves for whoever has the issue next.
@@ -41,7 +41,10 @@ impl Store {
     /// stays as it is.
     pub fn handoff(&self, ctx: &Ctx, id: &str, h: NewHandoff) -> Result<(), CoreError> {
         self.write(ctx, "handoff", &(id, &h), |tx| {
-            let issue = open_to_act(tx, id)?;
+            let issue = find_issue(tx.conn, id)?;
+            not_finished(tx.conn, &issue)?;
+            in_the_team(tx, &issue)?;
+            may_leave_a_note(tx, &issue)?;
             let branch = h.branch.as_deref().unwrap_or_default();
             if [&h.tried, &h.works, &h.next, branch]
                 .iter()
@@ -83,13 +86,7 @@ impl Store {
             in_the_team(tx, &issue)?;
             // Whoever did the work had its claim ended when it said so, and may
             // still show that it works.
-            let shows_own_work = match tx.ctx.actor {
-                Actor::Crew(crew) => {
-                    status_kind(tx.conn, issue.id)? == NEEDS_PROOF && worked_on(tx, issue.id, crew)?
-                }
-                _ => false,
-            };
-            if !shows_own_work {
+            if !waits_on_own_work(tx, issue.id)? {
                 free_or_mine(tx, issue.id)?;
             }
             let words = Some(text).filter(|text| !text.trim().is_empty());
@@ -186,7 +183,7 @@ impl Store {
                 accept(tx, &issue, text)?;
                 Ok(Outcome::Done)
             } else {
-                send_back(tx, &issue, mine, &level, text)?;
+                send_back(tx, &issue, mine, text)?;
                 Ok(Outcome::SentBack)
             }
         })
@@ -202,7 +199,7 @@ impl Store {
             }
             in_the_team(tx, &issue)?;
             not_checking(tx, &issue)?;
-            free_or_mine(tx, issue.id)?;
+            may_leave_a_note(tx, &issue)?;
             if text.trim().is_empty() {
                 return Err(CoreError::Invalid("A resolution can't be empty.".into()));
             }
@@ -228,9 +225,10 @@ impl Store {
                 return Ok(());
             }
             tx.conn.execute(
-                "UPDATE issues SET stuck_reason = ?1, stuck_at = iif(?1 IS NULL, NULL, ?2)
-                 WHERE id = ?3",
-                params![why, tx.now, issue.id],
+                "UPDATE issues SET stuck_reason = ?1, stuck_at = iif(?1 IS NULL, NULL, ?2),
+                     stuck_by = iif(?1 IS NULL, NULL, ?3)
+                 WHERE id = ?4",
+                params![why, tx.now, tx.ctx.actor.author()?, issue.id],
             )?;
             touch(tx, issue.id)?;
             tx.event(
@@ -243,25 +241,23 @@ impl Store {
     }
 
     /// How long agents have worked on an issue: the lengths of their claims,
-    /// leaving out checks and the time the computer slept.
+    /// leaving out checks, less every jump of the clock while each was live,
+    /// which is a sleep or a clock that was set.
     pub fn time_spent(&self, id: &str) -> Result<Ms, CoreError> {
         self.read(|conn| {
             let issue = find_issue(conn, id)?;
             let now = awake_until(conn, self.now(), self.limits())?;
             let mut statement =
                 conn.prepare("SELECT id, after FROM events WHERE kind = 'clock.gap' ORDER BY id")?;
-            // Each with its place in the history.
-            let mut slept = Vec::new();
+            // Each jump with its place in the history, forward or back.
+            let mut jumps = Vec::new();
             for gap in
                 statement.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
             {
                 let (at, gap) = gap?;
                 let gap: Value = serde_json::from_str(&gap)?;
-                // One that went back is a clock that was set, not a sleep.
-                if let (Some(from), Some(to)) = (gap["from"].as_i64(), gap["to"].as_i64())
-                    && to > from
-                {
-                    slept.push((at, from, to));
+                if let (Some(from), Some(to)) = (gap["from"].as_i64(), gap["to"].as_i64()) {
+                    jumps.push((at, to - from));
                 }
             }
             let mut statement = conn.prepare(
@@ -281,34 +277,16 @@ impl Store {
                 let (start, end, after, until) = claim?;
                 let end = end.unwrap_or(now);
                 // Only what was recorded while the claim was live.
-                let while_live = slept
+                let jumped: Ms = jumps
                     .iter()
-                    .filter(|(at, ..)| *at > after && until.is_none_or(|until| *at <= until))
-                    .map(|&(_, from, to)| (from, to));
-                let asleep: Ms = apart(while_live)
-                    .iter()
-                    .map(|(from, to)| (end.min(*to) - start.max(*from)).max(0))
+                    .filter(|(at, _)| *at > after && until.is_none_or(|until| *at <= until))
+                    .map(|(_, by)| by)
                     .sum();
-                spent += (end - start - asleep).max(0);
+                spent += (end - start - jumped).max(0);
             }
             Ok(spent)
         })
     }
-}
-
-/// The same stretches of time with none covering another. After a clock was set
-/// back, two sleeps can cover the same hours.
-fn apart(stretches: impl Iterator<Item = (Ms, Ms)>) -> Vec<(Ms, Ms)> {
-    let mut stretches: Vec<(Ms, Ms)> = stretches.collect();
-    stretches.sort_unstable();
-    let mut apart: Vec<(Ms, Ms)> = Vec::new();
-    for (from, to) in stretches {
-        match apart.last_mut() {
-            Some(last) if from <= last.1 => last.1 = last.1.max(to),
-            _ => apart.push((from, to)),
-        }
-    }
-    apart
 }
 
 /// The issue, if whoever asks may act on it as the one who works on it.
@@ -318,6 +296,69 @@ fn open_to_act(tx: &Tx, id: &str) -> Result<Found, CoreError> {
     in_the_team(tx, &issue)?;
     free_or_mine(tx, issue.id)?;
     Ok(issue)
+}
+
+/// Whether the issue waits for proof and whoever asks worked on it. Its claim
+/// ended when it said so, and it may still speak for its work.
+fn waits_on_own_work(tx: &Tx, issue: i64) -> Result<bool, CoreError> {
+    let Actor::Crew(crew) = tx.ctx.actor else {
+        return Ok(false);
+    };
+    Ok(status_kind(tx.conn, issue)? == NEEDS_PROOF && worked_on(tx, issue, crew)?)
+}
+
+/// Passes if whoever asks may write a note on an issue. On one that waits for
+/// proof, only the owner, whoever worked on it and whoever is checking it may:
+/// a note from anyone else would bar it, and its model family, from checking.
+fn may_leave_a_note(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
+    if waits_on_own_work(tx, issue.id)? {
+        return Ok(());
+    }
+    free_or_mine(tx, issue.id)?;
+    let Actor::Crew(crew) = tx.ctx.actor else {
+        return Ok(());
+    };
+    if status_kind(tx.conn, issue.id)? == NEEDS_PROOF
+        && !holder(tx.conn, issue.id)?.is_some_and(|claim| claim.check && claim.crew == crew)
+    {
+        return Err(CoreError::Invalid(format!(
+            "{} waits to be checked. To say something about it, claim the check first.",
+            issue.name
+        )));
+    }
+    Ok(())
+}
+
+/// Moving an issue by hand from waiting for proof back to open work says no to
+/// it as a failed check does.
+pub(crate) fn moved_by_hand(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreError> {
+    if status_kind(tx.conn, issue)? == NEEDS_PROOF
+        && to != NEEDS_PROOF
+        && !finishes(to)
+        && ask_for_a_checker(tx, issue)?
+    {
+        tx.event(
+            "issue.proof_level",
+            Some(issue),
+            json!({ "proof_level": "checks" }),
+            json!({ "proof_level": "agent" }),
+        )?;
+        touch(tx, issue)?;
+    }
+    Ok(())
+}
+
+/// Somebody looked at the work and said no, so checks alone won't pass it
+/// again. Says whether that changed its level.
+fn ask_for_a_checker(tx: &Tx, issue: i64) -> Result<bool, CoreError> {
+    if proof_level(tx.conn, issue)? != "checks" {
+        return Ok(false);
+    }
+    tx.conn.execute(
+        "UPDATE issues SET proof_level = 'agent' WHERE id = ?1",
+        [issue],
+    )?;
+    Ok(true)
 }
 
 /// Refuses an agent that may not work in the issue's team, unless it has the
@@ -489,7 +530,7 @@ fn already_waits(tx: &Tx, issue: &Found) -> Result<CoreError, CoreError> {
 
 /// What a refusal of a verdict ends with for an agent that holds the check and
 /// can never give it.
-const LET_IT_GO: &str = "Let it go, so that somebody else can check it.";
+const LET_IT_GO: &str = "Let it go.";
 
 /// The check claim that this request's verdict comes with.
 fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, CoreError> {
@@ -503,13 +544,16 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
             refused => refused,
         });
     }
-    free_or_mine(tx, issue.id)?;
-    let Some(claim) = claim.filter(|claim| claim.check) else {
-        // What a claim would be refused for says more than "claim it first".
+    // With nobody on it, what a claim would be refused for comes first, so that
+    // nobody is told to claim what they can't.
+    if claim.is_none() {
         if !may_work_in(tx.conn, crew, issue.team)? {
             return Err(wrong_team(tx.conn, issue, "check")?);
         }
         may_take_check(tx, crew, issue)?;
+    }
+    free_or_mine(tx, issue.id)?;
+    let Some(claim) = claim.filter(|claim| claim.check) else {
         return Err(CoreError::Invalid(format!(
             "Claim {} first, then check it.",
             issue.name
@@ -518,7 +562,8 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
     // Asked again now: it may have worked on the issue since it claimed it.
     if worked_on(tx, issue.id, crew)? {
         return Err(own_work(format!(
-            "You worked on {}, so you can't check it. {LET_IT_GO}",
+            "You worked on {}, so you can't check it. Let it go, so that somebody else can \
+             check it.",
             issue.name
         )));
     }
@@ -557,13 +602,7 @@ fn accept(tx: &Tx, issue: &Found, text: &str) -> Result<(), CoreError> {
 /// A check that failed: back to To do, with the reason for whoever takes it.
 /// The handoff holds only that reason, so that nobody's words stand under
 /// another's name. What the worker wrote is shown beside it.
-fn send_back(
-    tx: &Tx,
-    issue: &Found,
-    mine: Option<Held>,
-    level: &str,
-    text: &str,
-) -> Result<(), CoreError> {
+fn send_back(tx: &Tx, issue: &Found, mine: Option<Held>, text: &str) -> Result<(), CoreError> {
     let comment = add_comment(tx, issue.id, "comment", text, None)?;
     // The owner ends whatever check there is.
     let checking = holder(tx.conn, issue.id)?.filter(|claim| claim.check);
@@ -578,13 +617,8 @@ fn send_back(
     let handoff = add_handoff(tx, issue.id, mine.map(|claim| claim.id), &verdict)?;
     let mut before = json!({});
     let mut after = json!({ "comment": comment, "handoff": handoff });
-    // Somebody looked and said no, so checks alone won't pass it again.
-    if level == "checks" {
-        tx.conn.execute(
-            "UPDATE issues SET proof_level = 'agent' WHERE id = ?1",
-            [issue.id],
-        )?;
-        before["proof_level"] = json!(level);
+    if ask_for_a_checker(tx, issue.id)? {
+        before["proof_level"] = json!("checks");
         after["proof_level"] = json!("agent");
     }
     tx.event("check.fail", Some(issue.id), before, after)

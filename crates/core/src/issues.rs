@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::claims;
 use crate::crew::name_key;
+use crate::proof;
 use crate::teams::{move_to, not_hidden, starting_status, team_id};
 use crate::{Actor, CoreError, Ctx, Store, Tx};
 
@@ -136,6 +137,7 @@ impl Store {
             not_hidden(tx.conn, issue.team, kind)?;
             // Before the move, so that ending the claim can't move it again.
             claims::end_at_the_boundary(tx, issue.id, kind)?;
+            proof::moved_by_hand(tx, issue.id, kind)?;
             move_to(tx, issue.id, kind)
         })
     }

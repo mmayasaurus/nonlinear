@@ -150,7 +150,8 @@ fn move_issue(tx: &Tx, issue: i64, kind: &str, unstick: bool) -> Result<(), Core
     tx.conn.execute(
         "UPDATE issues SET status_id = ?1, finished_at = ?2, updated_at = ?3,
              stuck_reason = iif(?5, NULL, stuck_reason),
-             stuck_at = iif(?5, NULL, stuck_at)
+             stuck_at = iif(?5, NULL, stuck_at),
+             stuck_by = iif(?5, NULL, stuck_by)
          WHERE id = ?4",
         params![to.id, finished, tx.now, issue, unstick],
     )?;

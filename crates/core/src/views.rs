@@ -15,7 +15,7 @@ use crate::teams::{open_condition, team_id};
 use crate::{Actor, AskView, CoreError, Ctx, Ms, Store};
 
 const BRANCH_LIMIT: usize = 60;
-/// The latest handoff, and up to four before it.
+/// The latest handoff, and up to four before it that say something.
 const HANDOFFS_SHOWN: usize = 5;
 
 /// Everything about one issue.
@@ -35,6 +35,8 @@ pub struct IssueView {
     /// Why it is stuck.
     pub stuck: Option<String>,
     pub stuck_at: Option<Ms>,
+    /// Who said why.
+    pub stuck_by: Option<String>,
     pub priority: u8,
     pub estimate: Option<f64>,
     pub due_on: Option<String>,
@@ -237,7 +239,7 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
-             i.updated_at, i.finished_at
+             i.updated_at, i.finished_at, i.stuck_by
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -259,6 +261,7 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
                 status_kind: r.get(7)?,
                 stuck: r.get(8)?,
                 stuck_at: r.get(9)?,
+                stuck_by: r.get(21)?,
                 priority: r.get(10)?,
                 estimate: r.get(11)?,
                 due_on: r.get(12)?,
@@ -288,6 +291,7 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
     )?;
     view.touches = serde_json::from_str(&touches)?;
     view.created_by = shown(conn, created_by)?;
+    view.stuck_by = view.stuck_by.take().map(|by| shown(conn, by)).transpose()?;
     view.proof_level = proof_level(conn, issue)?;
     view.branch_name = branch_name(&view.id, &view.title);
     view.labels = labels(conn, issue)?;
@@ -355,13 +359,14 @@ pub(crate) fn handoffs(conn: &Connection, issue: i64) -> Result<Vec<Handoff>, Co
     // By the order they were saved in, whatever the clock said.
     let mut statement = conn.prepare(
         "SELECT handoffs.tried, handoffs.works, handoffs.next, handoffs.branch,
-             handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard
+             handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard,
+             NOT handoffs.automatic AND claims.kind IS 'work'
          FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
          WHERE handoffs.issue_id = ?1
          ORDER BY handoffs.id DESC",
     )?;
     let saved = statement.query_map([issue], |r| {
-        Ok(Handoff {
+        let handoff = Handoff {
             tried: r.get(0)?,
             works: r.get(1)?,
             next: r.get(2)?,
@@ -370,22 +375,39 @@ pub(crate) fn handoffs(conn: &Connection, issue: i64) -> Result<Vec<Handoff>, Co
             at: r.get(5)?,
             by: r.get(6)?,
             last_heard: r.get(7)?,
-        })
+        };
+        Ok((handoff, r.get::<_, bool>(8)?))
     })?;
     // Read one at a time, so that no more are read than are wanted.
-    let mut found = Vec::new();
-    for handoff in saved {
-        let mut handoff = handoff?;
-        let says = [&handoff.tried, &handoff.works, &handoff.next]
-            .iter()
-            .any(|text| !text.trim().is_empty());
-        if found.is_empty() || says {
-            handoff.by = shown(conn, std::mem::take(&mut handoff.by))?;
+    let mut found: Vec<Handoff> = Vec::new();
+    // Whether one of them was written by hand by whoever had the work.
+    let mut has_workers = false;
+    for row in saved {
+        let (handoff, workers) = row?;
+        // An automatic one's branch is only the default name.
+        let branch = handoff.branch.as_deref().filter(|_| !handoff.automatic);
+        let says = [
+            &handoff.tried,
+            &handoff.works,
+            &handoff.next,
+            branch.unwrap_or_default(),
+        ]
+        .iter()
+        .any(|text| !text.trim().is_empty());
+        let room = found.len() < HANDOFFS_SHOWN;
+        if room && (found.is_empty() || says) {
             found.push(handoff);
+        } else if !room && workers {
+            // The last place is kept for what the worker wrote.
+            found[HANDOFFS_SHOWN - 1] = handoff;
         }
-        if found.len() == HANDOFFS_SHOWN {
+        has_workers |= workers;
+        if found.len() == HANDOFFS_SHOWN && has_workers {
             break;
         }
+    }
+    for handoff in &mut found {
+        handoff.by = shown(conn, std::mem::take(&mut handoff.by))?;
     }
     Ok(found)
 }
