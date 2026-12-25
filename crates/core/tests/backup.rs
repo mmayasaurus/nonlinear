@@ -543,13 +543,15 @@ fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
         b.issue("one");
         let top = TempDir::new().unwrap();
         let chosen = TempDir::new().unwrap();
-        let own = second(&b, chosen.path());
+        let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
         let (dir, aside) = (b.dir.path(), top.path().join("aside"));
         let other = another(top.path());
         let before = all_of(&other);
+        let swapped = RefCell::new(false);
         let swap = || {
             fs::rename(dir, &aside).unwrap();
             fs::rename(&other, dir).unwrap();
+            swapped.replace(true);
         };
         let made = match when {
             "before it starts" => {
@@ -563,6 +565,7 @@ fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
                 }
             }),
         };
+        assert!(swapped.take(), "{when}: the folder was never swapped");
         fs::rename(dir, &other).unwrap();
         fs::rename(&aside, dir).unwrap();
 
