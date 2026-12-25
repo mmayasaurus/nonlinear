@@ -41,6 +41,13 @@ impl Running {
             line.clear();
             assert!(said.read_line(&mut line).unwrap() > 0, "it doesn't start");
         }
+        // The first backup reads the database too, and takes long on a busy disk. As
+        // long as it does, not all of the log may get into the database.
+        let since = Instant::now();
+        while !has_a_backup(&top.join("data/backups")) {
+            assert!(since.elapsed() < LONG, "it makes no backup");
+            thread::sleep(Duration::from_millis(5));
+        }
         let port = line.trim().rsplit(':').next().unwrap().parse().unwrap();
         let key = fs::read_to_string(top.join("data/owner.key")).unwrap();
         Running {
@@ -98,6 +105,13 @@ impl Running {
         self.said.read_to_string(&mut said).unwrap();
         (code, said)
     }
+}
+
+fn has_a_backup(backups: &Path) -> bool {
+    let all = fs::read_dir(backups).into_iter().flatten().flatten();
+    // Until it is finished, its name ends with more than the time.
+    all.map(|one| one.file_name())
+        .any(|name| name.to_string_lossy().ends_with('Z'))
 }
 
 impl Drop for Running {
@@ -198,8 +212,8 @@ fn what_was_saved_stays_when_the_log_is_taken_away_while_it_runs() {
         }
         let (code, said) = server.ends();
         assert_eq!(code, Some(i32::from(call)), "{said}");
-        // A backup that opens the database just then can leave a new one there, but
-        // with nothing in it.
+        // Another program that opens the database just then can leave a new one there,
+        // but with nothing in it.
         assert_eq!(fs::metadata(&log).map_or(0, |new| new.len()), 0);
         // Whoever only sees the log hears of it too, once.
         let saved = "everything is saved in nonlinear.db itself";

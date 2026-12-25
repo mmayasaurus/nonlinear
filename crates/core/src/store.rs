@@ -154,11 +154,11 @@ impl Store {
         let run = || {
             let all_there =
                 lock(&self.writer).query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
-                    let (held_up, saved, there): (bool, i64, i64) =
+                    let (held_up, in_log, in_database): (bool, i64, i64) =
                         (r.get(0)?, r.get(1)?, r.get(2)?);
                     // Somebody who reads what is newest only keeps the log from
                     // being emptied. Below zero, SQLite couldn't even begin.
-                    Ok(!held_up || (saved >= 0 && saved == there))
+                    Ok(!held_up || (in_log >= 0 && in_log == in_database))
                 })?;
             if !all_there {
                 return Err(CoreError::Internal(about_path(
