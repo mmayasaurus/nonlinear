@@ -4,7 +4,7 @@ use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::claims::{NEEDS_PROOF, awake_until, holder, may_work_in, own_session, quiet_before};
-use crate::issues::Found;
+use crate::issues::{Found, area_key};
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
 use crate::views::{BY_URGENCY, blockers, issue_view};
@@ -33,6 +33,7 @@ impl Store {
                     .into(),
             ));
         };
+        let area = area_key(area)?;
         self.read(|conn| {
             // As a claim asks it, so that the two can't disagree.
             if own_session(conn, ctx)?.is_none() {
@@ -44,7 +45,6 @@ impl Store {
             }
             // Time the computer slept doesn't count, as for a claim.
             let now = awake_until(conn, self.now(), self.limits())?;
-            let area = area.map(name_key).filter(|area| !area.is_empty());
             let mut offered = Vec::new();
             for candidate in candidates(conn)? {
                 if area.is_some() && candidate.area.as_deref().map(name_key) != area {

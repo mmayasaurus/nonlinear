@@ -1692,6 +1692,19 @@ fn only_labels_the_team_can_use_make_a_group_pick_one() {
     assert_eq!(issue.labels, ["Stage › One", "Stage › Two"]);
 }
 
+#[test]
+fn a_group_with_all_its_labels_in_the_trash_is_new_again() {
+    let b = Bench::new();
+    let issue = labelled(&b, &["Stage › Old", "loose"]);
+    seed(&b, "UPDATE labels SET trashed_at = 1 WHERE name = 'Old'");
+    b.store
+        .add_label(&owner_ctx(), &issue.id, "Stage › New")
+        .unwrap();
+    // Taken away, so that it isn't there again when the trash gives it back.
+    seed(&b, "UPDATE labels SET trashed_at = NULL");
+    assert_eq!(view(&b, &issue.id).labels, ["loose", "Stage › New"]);
+}
+
 /// An outside issue of team TST with these labels and this area.
 fn from_outside(labels: &[&str], area: Option<&str>) -> NewIssue {
     let mut new = new_issue("From outside");

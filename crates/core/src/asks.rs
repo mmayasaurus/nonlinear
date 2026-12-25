@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use crate::brain;
 use crate::issues::{Found, find_issue, issue_name, optional, quoted, touch};
 use crate::notices::open_again;
+use crate::sizes::{ATTACH, CHOICES, LINE, LONG, SHORTER, at_most, at_most_if_any};
 use crate::store::SYSTEM;
 use crate::{Actor, AskView, CoreError, Ctx, Ms, NewAsk, Store, Tx};
 
@@ -73,12 +74,14 @@ impl Store {
                 ));
             }
         };
+        // Before the change, which makes everyone else wait.
+        let choices = fits(&new).and_then(|()| clean_choices(&new.choices));
         self.write(ctx, "ask", &new, |tx| {
+            let choices = choices?;
             let issue = find_issue(tx.conn, &new.issue)?;
             if new.question.trim().is_empty() {
                 return Err(CoreError::Invalid("A question can't be empty.".into()));
             }
-            let choices = clean_choices(&new.choices)?;
             let pick = clean_pick(new.pick.as_deref(), &choices)?;
             let choices = serde_json::to_string(&choices)?;
             let same: Option<i64> = tx
@@ -152,6 +155,7 @@ impl Store {
             ));
         }
         self.write(ctx, "answer", &(ask, answer), |tx| {
+            at_most(LONG, answer, "An answer", SHORTER)?;
             if answer.trim().is_empty() {
                 return Err(CoreError::Invalid("An answer can't be empty.".into()));
             }
@@ -211,6 +215,7 @@ impl Store {
             }
         };
         self.write(ctx, "report_answer", &(issue, answer), |tx| {
+            at_most_if_any(LONG, answer, "An answer", SHORTER)?;
             let question = meant(tx.conn, issue, crew)?;
             let ask = question.id;
             let Some(issue) = &question.issue else {
@@ -352,16 +357,35 @@ pub(crate) fn close_notice(tx: &Tx, ask: i64, answer: &'static str) -> Result<()
     )
 }
 
+/// Refuses a question with a text that is too long.
+fn fits(new: &NewAsk) -> Result<(), CoreError> {
+    at_most(LONG, &new.question, "A question", ATTACH)?;
+    for (text, what) in [
+        (&new.pick, "A pick"),
+        (&new.reason, "A reason"),
+        (&new.meanwhile, "What you do meanwhile"),
+    ] {
+        at_most_if_any(LONG, text.as_deref(), what, SHORTER)?;
+    }
+    Ok(())
+}
+
 /// The choices trimmed, in the order given, each of them there once.
 fn clean_choices(given: &[String]) -> Result<Vec<&str>, CoreError> {
     let mut choices = Vec::new();
     let mut seen = HashSet::new();
     for choice in given {
+        at_most(LINE, choice, "A choice", SHORTER)?;
         let choice = optional(Some(choice))
             .ok_or_else(|| CoreError::Invalid("A choice can't be empty.".into()))?;
         if !seen.insert(choice) {
             return Err(CoreError::Invalid(format!(
                 "The choice \"{choice}\" is there twice."
+            )));
+        }
+        if choices.len() == CHOICES {
+            return Err(CoreError::Invalid(format!(
+                "A question can have {CHOICES} choices at most. Offer the best of them."
             )));
         }
         choices.push(choice);

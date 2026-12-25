@@ -15,6 +15,7 @@ use crate::CoreError;
 use crate::backup_make::DATABASE;
 use crate::error::disk_words;
 use crate::overlaps::plain;
+use crate::sizes::{PATH, at_most};
 
 /// What to do about a refused data folder.
 const INSTEAD: &str = "Set NONLINEAR_HOME to a different folder.";
@@ -147,6 +148,13 @@ fn reads_as_real(path: &Path) -> bool {
 /// refused too: as it is given, and after each link on the way.
 pub(crate) fn outside(dir: &Path, real: &Path, instead: &str) -> Result<PathBuf, CoreError> {
     let failed = |error: io::Error| CoreError::Invalid(disk_words(dir, &error));
+    // Each part is looked at, so millions of them would take very long.
+    at_most(
+        PATH,
+        &dir.to_string_lossy(),
+        "The path of a folder",
+        instead,
+    )?;
     let mut named_so = false;
     let resolved = follow(dir, |path| named_so |= reads_as_real(path)).map_err(failed)?;
     if named_so || is_inside(&resolved, &resolve(real).map_err(failed)?) {

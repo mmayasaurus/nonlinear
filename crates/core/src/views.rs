@@ -9,7 +9,7 @@ use unicode_normalization::char::is_combining_mark;
 
 use crate::asks::of_issue;
 use crate::claims::quiet_before;
-use crate::issues::{find_issue, proof_level};
+use crate::issues::{area_key, find_issue, proof_level};
 use crate::proof::HAD_THE_WORK;
 use crate::teams::{finishes, open_condition, team_id};
 use crate::{
@@ -40,6 +40,8 @@ impl Store {
             _ => None,
         };
         let is_owner = ctx.actor == Actor::Owner;
+        // As when an issue is made, an area that shows as nothing is none.
+        let area = area_key(f.area.as_deref())?;
         self.read(|conn| {
             let team = f.team.as_deref().map(|p| team_id(conn, p)).transpose()?;
             let open = open_condition("s.kind");
@@ -59,8 +61,6 @@ impl Store {
                                   AND (o.crew_id = ?4 OR (?5 AND o.crew_id IS NULL))))
                  ORDER BY {BY_URGENCY}"
             ))?;
-            // As when an issue is made, an area that shows as nothing is none.
-            let area = f.area.as_deref().map(name_key).filter(|a| !a.is_empty());
             let limit = if f.limit == 0 { usize::MAX } else { f.limit };
             let quiet_before = quiet_before(conn, self.now(), self.limits())?;
             let rows = statement

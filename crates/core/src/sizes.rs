@@ -1,0 +1,136 @@
+//! How much one call can hold. A list or a text without a limit could keep the
+//! database busy while everybody else waits, or fill the memory.
+//!
+//! Ask these before anything is compared or saved, and outside the change where
+//! that is possible: a change makes everybody else wait. Give the refusal back
+//! inside it, so that the request still counts as a sign of life.
+
+use std::collections::HashSet;
+use std::hash::Hash;
+
+use crate::CoreError;
+use crate::issues::optional;
+
+/// The labels an issue can have.
+pub(crate) const LABELS: usize = 50;
+/// The choices a question can offer.
+pub(crate) const CHOICES: usize = 20;
+/// The questions that one notice is about.
+pub(crate) const NEWS: usize = 100;
+
+/// How many characters the name of an area or a type can have, as other names.
+pub(crate) const NAME: usize = 100;
+/// The same for a label, written with its group.
+pub(crate) const LABEL: usize = 200;
+/// For what is a line or so: a choice, a line of "done means", what a fact goes
+/// by, and a search.
+pub(crate) const LINE: usize = 1000;
+/// For a path. No program can open a longer one on a Mac.
+pub(crate) const PATH: usize = 1024;
+/// For a question and what goes with it, an answer and a fact.
+pub(crate) const LONG: usize = 100_000;
+/// For a description and a comment, which are kept as they are given, a log of
+/// 1 MB included.
+pub(crate) const WHOLE: usize = 2_000_000;
+
+/// What to do about a text that is too long.
+pub(crate) const SHORTER: &str = "Make it shorter.";
+pub(crate) const ATTACH: &str = "Put the rest in a file and attach it.";
+
+/// Refuses a text with more characters than this. `what` starts the sentence,
+/// and `instead` is a sentence that says what to do.
+pub(crate) fn at_most(
+    limit: usize,
+    text: &str,
+    what: &str,
+    instead: &str,
+) -> Result<(), CoreError> {
+    // No character is smaller than a byte.
+    if text.len() <= limit || text.chars().nth(limit).is_none() {
+        return Ok(());
+    }
+    Err(CoreError::Invalid(format!(
+        "{what} can be {} characters at most. {instead}",
+        with_commas(limit)
+    )))
+}
+
+/// The same for a text that may be missing.
+pub(crate) fn at_most_if_any(
+    limit: usize,
+    text: Option<&str>,
+    what: &str,
+    instead: &str,
+) -> Result<(), CoreError> {
+    text.map_or(Ok(()), |text| at_most(limit, text, what, instead))
+}
+
+/// A list of lines in a new issue.
+pub(crate) struct List {
+    /// One of them, as a sentence starts.
+    one: &'static str,
+    longest: usize,
+    most: usize,
+    /// What several of them are called.
+    many: &'static str,
+    /// What to do about more, as a sentence.
+    instead: &'static str,
+}
+
+pub(crate) const DONE_MEANS: List = List {
+    one: "A \"done means\" line",
+    longest: LINE,
+    most: 200,
+    many: "lines of \"done means\"",
+    instead: "Make it several issues.",
+};
+
+pub(crate) const TOUCHES: List = List {
+    one: "A file that is touched",
+    longest: PATH,
+    most: 500,
+    many: "touched files",
+    instead: "Name the folders they are in.",
+};
+
+impl List {
+    /// Each line trimmed, in the order given, and once: `same` gives what makes
+    /// two of them the same. Only what is left counts.
+    pub(crate) fn read<'a, K: Eq + Hash>(
+        &self,
+        given: &'a [String],
+        same: impl Fn(&'a str) -> K,
+    ) -> Result<Vec<&'a str>, CoreError> {
+        let mut seen = HashSet::new();
+        let mut lines = Vec::new();
+        for line in given {
+            at_most(self.longest, line, self.one, SHORTER)?;
+            let line = optional(Some(line))
+                .ok_or_else(|| CoreError::Invalid(format!("{} can't be empty.", self.one)))?;
+            if !seen.insert(same(line)) {
+                continue;
+            }
+            if lines.len() == self.most {
+                return Err(CoreError::Invalid(format!(
+                    "An issue can have {} {} at most. {}",
+                    self.most, self.many, self.instead
+                )));
+            }
+            lines.push(line);
+        }
+        Ok(lines)
+    }
+}
+
+/// A number as people write it, such as `1,000`.
+fn with_commas(number: usize) -> String {
+    let digits = number.to_string();
+    let mut written = String::new();
+    for (place, digit) in digits.chars().enumerate() {
+        if place > 0 && (digits.len() - place).is_multiple_of(3) {
+            written.push(',');
+        }
+        written.push(digit);
+    }
+    written
+}

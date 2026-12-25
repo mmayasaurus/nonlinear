@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use unicode_normalization::char::is_combining_mark;
 
 use crate::issues::{breaks_line, find_issue};
+use crate::sizes::{LINE, at_most};
 use crate::views::shown;
 use crate::{CoreError, Hit, Store};
 
@@ -81,14 +82,30 @@ pub(crate) fn any_of_every(words: &[String]) -> Option<String> {
     query_of(different(words.iter().cloned()), " OR ")
 }
 
-/// A query for what someone typed, where every piece has to match.
+/// A query for what someone typed, where every piece has to match. A piece such
+/// as `a-b` counts as the words it is cut into, and one that there isn't room for
+/// is looked for by its first words.
 fn all_typed(typed: &str) -> Option<String> {
     let pieces = typed
         .split_whitespace()
         // A NUL would end the query in the middle.
         .map(|piece| visible(&piece.replace('\0', "")))
         .filter(|piece| piece.chars().any(char::is_alphanumeric));
-    query_of(different(pieces).take(WORDS_LOOKED_FOR), " ")
+    let mut room = WORDS_LOOKED_FOR;
+    let mut fitting = Vec::new();
+    for piece in different(pieces) {
+        if room == 0 {
+            break;
+        }
+        let inside = words(&piece);
+        if inside.len() > room {
+            fitting.push(inside[..room].join(" "));
+            break;
+        }
+        room -= inside.len();
+        fitting.push(piece);
+    }
+    query_of(fitting.into_iter(), " ")
 }
 
 impl Store {
@@ -96,6 +113,7 @@ impl Store {
     /// first and then the newest. An issue's ID finds that issue first. 0 means
     /// no limit.
     pub fn search(&self, words: &str, limit: usize) -> Result<Vec<Hit>, CoreError> {
+        at_most(LINE, words, "A search", "Look for fewer words.")?;
         self.read(|conn| {
             let mut hits: Vec<Hit> = by_id(conn, words)?.into_iter().collect();
             let named = hits.first().map(|hit| hit.id.clone());

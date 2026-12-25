@@ -1,6 +1,7 @@
 //! Issues, their labels, comments and relations.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::Path;
 
 use nonlinear_wire::{Hidden, hidden_in, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -8,8 +9,12 @@ use serde_json::{Value, json};
 
 use crate::claims;
 use crate::duplicates::refuse_copy;
+use crate::overlaps::plain;
 use crate::proof;
 use crate::search;
+use crate::sizes::{
+    ATTACH, DONE_MEANS, LABEL, LABELS, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any,
+};
 use crate::teams::{move_to, not_hidden, only_team, starting_status, team_id};
 use crate::{Actor, CoreError, Ctx, NewIssue, Store, Tx};
 
@@ -67,6 +72,8 @@ struct Group {
 struct Worn {
     id: i64,
     group: Option<String>,
+    /// It isn't in the trash, so it shows.
+    shows: bool,
 }
 
 impl Store {
@@ -78,8 +85,10 @@ impl Store {
         new: NewIssue,
         anyway: bool,
     ) -> Result<String, CoreError> {
+        // Before the change, which makes everyone else wait.
+        let given = Given::read(&new);
         self.write(ctx, "create_issue", &(&new, anyway), |tx| {
-            insert_issue(tx, &new, anyway)
+            insert_issue(tx, &new, given?, anyway)
         })
     }
 
@@ -261,44 +270,73 @@ pub(crate) fn optional(text: Option<&str>) -> Option<&str> {
     text.map(str::trim).filter(|text| !text.is_empty())
 }
 
-/// Each line trimmed, in the order given.
-fn lines<'a>(given: &'a [String], empty: &str) -> Result<Vec<&'a str>, CoreError> {
-    given
-        .iter()
-        .map(|line| optional(Some(line)).ok_or_else(|| CoreError::Invalid(empty.into())))
-        .collect()
+/// What a new issue is given, after every check that needs no database.
+struct Given<'a> {
+    title: &'a str,
+    kind: Option<String>,
+    area: Option<String>,
+    labels: Vec<Label<'a>>,
+    done_means: Vec<&'a str>,
+    touches: Vec<&'a str>,
 }
 
-fn insert_issue(tx: &Tx, new: &NewIssue, anyway: bool) -> Result<String, CoreError> {
-    let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
+impl Given<'_> {
+    fn read(new: &NewIssue) -> Result<Given<'_>, CoreError> {
+        let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
+        let title = new.title.trim();
+        at_most(
+            TITLE_LIMIT,
+            title,
+            "A title",
+            "Put the rest in the description.",
+        )?;
+        // Nothing to read, whether or not there are characters in it.
+        if name_key(title).is_empty() {
+            return refuse("A title can't be empty.");
+        }
+        one_line(title, "A title")?;
+        at_most(WHOLE, &new.description, "A description", ATTACH)?;
+        if new.priority > 4 {
+            return refuse("A priority is 0 to 4: 1 is urgent, 4 is low and 0 is none.");
+        }
+        at_most_if_any(NAME, new.kind.as_deref(), "A type", SHORTER)?;
+        // An area that shows as nothing is no area.
+        let area = area_key(new.area.as_deref())?.and(optional(new.area.as_deref()));
+        Ok(Given {
+            title,
+            kind: optional(new.kind.as_deref()).map(str::to_lowercase),
+            area: area.map(str::to_owned),
+            labels: parse_labels(&new.labels)?,
+            done_means: DONE_MEANS.read(&new.done_means, |line| line)?,
+            touches: TOUCHES.read(&new.touches, |path| plain(Path::new(path)))?,
+        })
+    }
+}
+
+/// An area in the form names are compared in, or none if it shows as nothing.
+pub(crate) fn area_key(area: Option<&str>) -> Result<Option<String>, CoreError> {
+    at_most_if_any(NAME, area, "An area", SHORTER)?;
+    Ok(area.map(name_key).filter(|area| !area.is_empty()))
+}
+
+fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<String, CoreError> {
+    let Given {
+        title,
+        kind,
+        mut area,
+        labels,
+        done_means,
+        touches,
+    } = given;
     let team = match &new.team {
         Some(prefix) => team_id(tx.conn, prefix)?,
         None => only_team(tx)?,
     };
-    let title = new.title.trim();
-    // Nothing to read, whether or not there are characters in it.
-    if name_key(title).is_empty() {
-        return refuse("A title can't be empty.");
-    }
-    if title.chars().count() > TITLE_LIMIT {
-        return refuse("A title can be 500 characters at most.");
-    }
-    one_line(title, "A title")?;
-    if new.priority > 4 {
-        return refuse("A priority is 0 to 4: 1 is urgent, 4 is low and 0 is none.");
-    }
-    let done_means = lines(&new.done_means, "A \"done means\" line can't be empty.")?;
-    let touches = lines(&new.touches, "A file that is touched can't be empty.")?;
-    let labels = parse_labels(&new.labels)?;
     let mut team_labels = if labels.is_empty() {
         Labels::default()
     } else {
         Labels::of_team(tx.conn, team)?
     };
-    // An area that shows as nothing is no area.
-    let mut area = optional(new.area.as_deref())
-        .filter(|area| !name_key(area).is_empty())
-        .map(str::to_owned);
     if new.outside {
         for label in &labels {
             if !team_labels.known.contains_key(&label.key) {
@@ -359,7 +397,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue, anyway: bool) -> Result<String, CoreErr
             number,
             title,
             new.description,
-            optional(new.kind.as_deref()).map(str::to_lowercase),
+            kind,
             area,
             starting_status(tx.conn, team)?,
             new.priority,
@@ -408,6 +446,7 @@ pub(crate) fn add_comment(
     // The attachment's number and the version of it.
     file: Option<(i64, u32)>,
 ) -> Result<i64, CoreError> {
+    at_most(WHOLE, body, "One text", ATTACH)?;
     // `outside`, which stays unset, is about who wrote this text, not what it is on.
     tx.conn.execute(
         "INSERT INTO comments(issue_id, author, kind, body, at, attachment_id,
@@ -445,6 +484,7 @@ pub(crate) fn touch(tx: &Tx, issue: i64) -> Result<(), CoreError> {
 }
 
 fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
+    at_most(LABEL, written, "A label", SHORTER)?;
     let (group, name) = match written.split_once('›') {
         Some((group, name)) => (Some(group.trim()), name.trim()),
         None => (None, written.trim()),
@@ -468,6 +508,12 @@ fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
     })
 }
 
+fn too_many_labels() -> CoreError {
+    CoreError::Invalid(format!(
+        "An issue can have {LABELS} labels at most. Leave out the ones that matter least."
+    ))
+}
+
 /// The labels someone wrote, each of them once: spelled as at first, and in the
 /// place where it is last, because the last one of a pick-one group stays.
 fn parse_labels(written: &[String]) -> Result<Vec<Label<'_>>, CoreError> {
@@ -478,6 +524,9 @@ fn parse_labels(written: &[String]) -> Result<Vec<Label<'_>>, CoreError> {
             .entry(label.key.clone())
             .and_modify(|(last, _)| *last = place)
             .or_insert((place, label));
+        if found.len() > LABELS {
+            return Err(too_many_labels());
+        }
     }
     let mut found: Vec<(usize, Label)> = found.into_values().collect();
     found.sort_by_key(|(last, _)| *last);
@@ -536,10 +585,10 @@ fn inside_spelling(conn: &Connection, team: i64, area: &str) -> Result<Option<St
     Ok(None)
 }
 
-/// The labels an issue has.
+/// The labels an issue has, those in the trash too.
 fn worn(conn: &Connection, issue: i64) -> Result<Vec<Worn>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT labels.id, labels.grp FROM issue_labels
+        "SELECT labels.id, labels.grp, labels.trashed_at IS NULL FROM issue_labels
          JOIN labels ON labels.id = issue_labels.label_id
          WHERE issue_labels.issue_id = ?1",
     )?;
@@ -548,6 +597,7 @@ fn worn(conn: &Connection, issue: i64) -> Result<Vec<Worn>, CoreError> {
             Ok(Worn {
                 id: r.get(0)?,
                 group: r.get::<_, Option<String>>(1)?.as_deref().map(name_key),
+                shows: r.get(2)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -591,20 +641,23 @@ impl Labels {
             return Ok(false);
         }
         let group = &label.key.0;
+        // A new group is pick-one, also one whose labels are all in the trash.
+        let pick_one = group.as_ref().is_some_and(|group| {
+            let there = self.groups.get(group);
+            there.is_none_or(|group| group.pick_one)
+        });
+        let (replaced, kept): (Vec<&Worn>, Vec<&Worn>) = self
+            .worn
+            .iter()
+            .partition(|worn| pick_one && worn.group == *group);
+        if kept.iter().filter(|worn| worn.shows).count() >= LABELS {
+            return Err(too_many_labels());
+        }
+        let replaced: Vec<i64> = replaced.iter().map(|worn| worn.id).collect();
         let id = match there {
             Some(id) => id,
             None => self.make(tx, issue.team, label)?,
         };
-        let pick_one = group
-            .as_ref()
-            .and_then(|group| self.groups.get(group))
-            .is_some_and(|group| group.pick_one);
-        let replaced: Vec<i64> = self
-            .worn
-            .iter()
-            .filter(|worn| pick_one && worn.group == *group)
-            .map(|worn| worn.id)
-            .collect();
         for old in &replaced {
             tx.conn.execute(
                 "DELETE FROM issue_labels WHERE issue_id = ?1 AND label_id = ?2",
@@ -619,6 +672,7 @@ impl Labels {
         self.worn.push(Worn {
             id,
             group: group.clone(),
+            shows: true,
         });
         let mut before = json!({ "labels": replaced });
         let mut after = json!({ "labels": [id] });

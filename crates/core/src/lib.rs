@@ -28,6 +28,7 @@ mod proof;
 mod replies;
 mod restore;
 mod search;
+mod sizes;
 mod store;
 mod teams;
 #[cfg(feature = "testing")]
