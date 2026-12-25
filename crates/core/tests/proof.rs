@@ -1651,3 +1651,14 @@ fn a_stuck_reason_says_who_gave_it() {
         assert_eq!(count(&b, "issues WHERE stuck_by IS NOT NULL"), 0, "{way}");
     }
 }
+
+#[test]
+fn a_verdict_from_outside_the_team_is_refused_as_a_claim_would_be() {
+    let (b, id, a, _) = two();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let away = in_team(&b, "agent-c", "family-y", "OTH");
+    work(&b, &id, &a);
+    let (code, message) = stood_down(b.store.check(&away.ctx(), &id, true, "Good."));
+    assert_eq!(code, StandDownCode::WrongTeam, "{message}");
+    assert!(message.contains("can't check TST-1"), "{message}");
+}
