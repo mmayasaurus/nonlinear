@@ -20,6 +20,10 @@ use crate::store::{newest_version, sync_folder};
 pub struct Restored {
     /// The names of the attachments that have a file missing or damaged in the
     /// backup, each of them once.
+    ///
+    /// All of them are here if the folder `files` beside the snapshots is a link
+    /// or can't be looked into. Whoever shows this should say so: then the files
+    /// may well be there.
     pub missing: Vec<String>,
 }
 

@@ -56,7 +56,9 @@ pub(crate) const NO_SECOND: About = About {
 
 pub(crate) const NOT_COPIED: About = About {
     what: "Some attached files couldn't be copied into the last backup.",
-    advice: "Everything else is in it. If you still have those files, attach them again.",
+    advice: "If it's all of them, check that the folder \"files\" in Nonlinear's data folder is \
+             there, that it's a real folder and not a link, and that you're allowed to open it. \
+             Everything else is in the backup. If you still have those files, attach them again.",
     // What is lost stays lost, and the owner has seen which files they are.
     quiet: None,
 };

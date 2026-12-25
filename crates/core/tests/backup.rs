@@ -39,6 +39,10 @@ const UNREACHABLE: &str = "The second backup folder can't be reached.";
 const NO_SECOND: &str =
     "There's no second backup folder yet, so your backups are only on this Mac.";
 const NOT_COPIED: &str = "Some attached files couldn't be copied into the last backup.";
+const NOT_COPIED_ADVICE: &str = "If it's all of them, check that the folder \"files\" in \
+     Nonlinear's data folder is there, that it's a real folder and not a link, and that you're \
+     allowed to open it. Everything else is in the backup. If you still have those files, attach \
+     them again.";
 
 // ---- Looking ----
 
@@ -343,10 +347,7 @@ fn open_notices(b: &Bench, about: &str) -> Vec<(i64, String)> {
 /// The notice that files are missing, with these lines in it.
 fn lacking(files: &[&str]) -> String {
     let files: String = files.iter().map(|file| format!("> {file}\n")).collect();
-    format!(
-        "{NOT_COPIED} Missing or damaged:\n{files}Everything else is in it. If you still have \
-         those files, attach them again."
-    )
+    format!("{NOT_COPIED} Missing or damaged:\n{files}{NOT_COPIED_ADVICE}")
 }
 
 /// The answers that such notices were closed with.
@@ -792,6 +793,44 @@ fn a_missing_or_damaged_attachment_is_named_and_the_snapshot_counts() {
     assert_eq!(kept_files(&backups(&b)).len(), 4);
 }
 
+/// Then every one of them seems lost, and attaching them again wouldn't help.
+#[test]
+fn a_live_folder_that_cant_be_looked_into_is_told_as_that() {
+    for closed in [false, true] {
+        let b = quick();
+        let id = b.issue("one");
+        for name in ["a.txt", "b.txt"] {
+            attach(&b, &id, name, name);
+        }
+        let files = b.dir.path().join("files");
+        let away = b.dir.path().join("away");
+        if closed {
+            set_mode(&files, 0);
+        } else {
+            fs::rename(&files, &away).unwrap();
+            symlink(&away, &files).unwrap();
+        }
+        let made = b.store.back_up();
+        if closed {
+            set_mode(&files, 0o700);
+        }
+        assert_eq!(b.store.snapshots().unwrap(), [made.unwrap()]);
+        let open = open_notices(&b, NOT_COPIED);
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0].1, lacking(&["a.txt (TST-1)", "b.txt (TST-1)"]));
+        assert!(open[0].1.contains("not a link"), "{}", open[0].1);
+
+        // Doing what it says is enough.
+        if !closed {
+            fs::rename(&files, b.dir.path().join("the-link")).unwrap();
+            fs::rename(&away, &files).unwrap();
+        }
+        b.store.back_up().unwrap();
+        assert_eq!(open_notices(&b, NOT_COPIED), []);
+        assert_eq!(kept_files(&backups(&b)).len(), 2);
+    }
+}
+
 #[test]
 fn a_whole_copy_outlives_the_live_file() {
     let b = quick();
@@ -1015,7 +1054,7 @@ fn ten_missing_files_are_named_and_the_rest_counted() {
     let ten: Vec<String> = (1..=10).map(|n| format!("> {n}.txt (TST-1)\n")).collect();
     let text = told().unwrap();
     assert!(
-        text.contains(&format!(":\n{}And 2 more.\nEverything", ten.concat())),
+        text.contains(&format!(":\n{}And 2 more.\nIf it's all", ten.concat())),
         "{text}"
     );
 
@@ -1031,7 +1070,7 @@ fn ten_missing_files_are_named_and_the_rest_counted() {
     attach(&b, &id, "13.txt", "file 13");
     let all = told().unwrap();
     assert!(
-        all.contains(&format!(":\n{}Everything", ten.concat())),
+        all.contains(&format!(":\n{}If it's all", ten.concat())),
         "{all}"
     );
 }

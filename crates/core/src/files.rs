@@ -205,7 +205,8 @@ fn save(dir: &Path, from: impl Read, limit: u64) -> Result<(String, u64), CoreEr
 
 /// Copies the kept file with this hash from the files in one folder to those in
 /// another. Says no, and keeps nothing, if it is missing or damaged where it
-/// comes from.
+/// comes from. If the folder there can't be looked into, or is a link, that goes
+/// for all of its files.
 pub(crate) fn copy_kept(from: &Path, to: &Path, sha: &str) -> Result<bool, CoreError> {
     let Ok(source) = saved(from, sha) else {
         return Ok(false);
