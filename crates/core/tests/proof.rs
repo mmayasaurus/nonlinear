@@ -158,6 +158,13 @@ fn an_agent_cannot_check_its_own_work() {
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     set_status(&b, &id, "needs_proof");
     own_work(b.store.claim(&a.ctx(), &id, false));
+    // Also with nobody else there, so that the family rule isn't what refuses.
+    let b = Bench::new();
+    let id = b.issue("An issue");
+    let alone = b.agent("agent-a", "family-x");
+    work(&b, &id, &alone);
+    let message = own_work(b.store.claim(&alone.ctx(), &id, false));
+    assert!(message.contains("You worked on"), "{message}");
 }
 
 #[test]
@@ -720,6 +727,79 @@ fn claiming_a_check_lets_go_of_what_waits() {
     assert_eq!(reply.let_go, [waiting]);
 }
 
+#[test]
+fn another_family_is_not_kept_waiting_by_a_third() {
+    let (b, id, a, z) = two();
+    b.agent("agent-c", "family-z");
+    work(&b, &id, &a);
+    assert_eq!(b.store.claim(&z.ctx(), &id, false).unwrap().kind, "check");
+}
+
+#[test]
+fn a_worker_may_not_prove_once_the_issue_is_open_again() {
+    let (b, id, a, _) = two();
+    work(&b, &id, &a);
+    b.store.check(&owner_ctx(), &id, false, "No.").unwrap();
+    let (code, _) = stood_down(b.store.prove(&a.ctx(), &id, None, "x", None));
+    assert_eq!(code, StandDownCode::ClaimEnded);
+}
+
+#[test]
+fn the_owners_handoff_does_not_stand_in_for_the_agents() {
+    let (b, id, a, _) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.handoff(&owner_ctx(), &id, notes("mine")).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let v = view(&b, &id);
+    assert!(v.handoff.unwrap().automatic);
+    assert_eq!(v.written_handoff.unwrap().by, "owner");
+}
+
+#[test]
+fn an_automatic_handoff_quotes_only_what_was_said_on_its_claim() {
+    let (b, id, a, _) = two();
+    b.store.comment(&a.ctx(), &id, "before the claim").unwrap();
+    b.pass(MINUTE);
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    assert_eq!(view(&b, &id).handoff.unwrap().tried, "");
+}
+
+#[test]
+fn a_failed_check_copies_what_was_written_not_what_was_automatic() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.handoff(&a.ctx(), &id, notes("the rest")).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.comment(&a.ctx(), &id, "a passing remark").unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.check(&z.ctx(), &id, false, "No.").unwrap();
+    let handoff = view(&b, &id).handoff.unwrap();
+    assert_eq!(
+        (handoff.tried.as_str(), handoff.works.as_str()),
+        ("tried this", "this works")
+    );
+}
+
+#[test]
+fn hours_the_clock_covered_twice_are_taken_out_once() {
+    let (b, id, a, _) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.pass(10 * MINUTE);
+    b.sleep(60 * MINUTE);
+    b.store.tick().unwrap();
+    // Set back to before the sleep, and then it sleeps over the same hour.
+    b.sleep(-60 * MINUTE);
+    b.store.tick().unwrap();
+    b.sleep(60 * MINUTE);
+    b.store.tick().unwrap();
+    b.pass(20 * MINUTE);
+    assert_eq!(b.store.time_spent(&id).unwrap(), 30 * MINUTE);
+}
+
 /// A crew member with teams of its own.
 fn in_team(b: &Bench, name: &str, family: &str, team: &str) -> Agent {
     let new = NewCrew {
@@ -829,6 +909,10 @@ fn a_verdict_needs_the_callers_own_check_claim() {
     invalid(b.store.check(&z.ctx(), &id, true, " "));
     invalid(b.store.check(&owner_ctx(), &id, false, " "));
     assert_eq!(status(&b, &id), "needs_proof");
+    // A checker whose claim ran out is told how to check it after all.
+    b.pass(QUIET + MINUTE);
+    let (_, message) = stood_down(b.store.check(&z.ctx(), &id, true, "Good."));
+    assert!(message.contains("claim it again"), "{message}");
 }
 
 #[test]

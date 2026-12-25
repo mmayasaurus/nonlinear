@@ -521,16 +521,16 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         });
     }
     // Nobody has it, so all of this crew member's claims on it have ended.
-    let ended: Option<(i64, Ms, Option<String>)> = tx
+    let ended: Option<(i64, Ms, Option<String>, bool)> = tx
         .conn
         .query_row(
-            "SELECT id, ended_at, end_reason FROM claims
+            "SELECT id, ended_at, end_reason, kind = 'check' FROM claims
              WHERE issue_id = ?1 AND crew_id = ?2 ORDER BY id DESC LIMIT 1",
             [issue, crew],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    let Some((claim, at, reason)) = ended else {
+    let Some((claim, at, reason, checking)) = ended else {
         return Ok(());
     };
     let status = status_kind(tx.conn, issue)?;
@@ -548,6 +548,9 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     // By what the issue is now, whatever ended the claim.
     if status == NEEDS_PROOF {
         message.push_str(" It waits for proof that it works.");
+        if checking {
+            message.push_str(" To go on checking it, claim it again first.");
+        }
     } else if !finishes(&status) {
         message.push_str(" If you're still working on it, claim it again first.");
     }
