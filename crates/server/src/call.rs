@@ -1,8 +1,6 @@
 //! Calls: what each one is, who may make it, which session it comes from, and
 //! which part of the core does it.
 
-use std::path::Path;
-
 use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Store};
 use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, Sign};
 use serde::{Deserialize, Serialize};
@@ -146,7 +144,7 @@ pub(crate) fn visit(
     let Caller::Crew(crew) = caller else {
         return Ok(None);
     };
-    let session = store.session_for(crew, at(place), place.session.as_deref())?;
+    let session = store.session_for(crew, place)?;
     if let Some(session) = &session {
         // What was asked for matters more than this.
         let _ = store.heard(session, sign);
@@ -175,11 +173,6 @@ fn readable(place: &Place) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Where a session is looked for: the worktree if there is one.
-fn at(place: &Place) -> &Path {
-    place.worktree.as_deref().unwrap_or(&place.folder)
-}
-
 /// A call that its caller may make.
 struct Asked<'a> {
     app: &'a App,
@@ -197,8 +190,7 @@ impl Asked<'_> {
         let store = &self.app.store;
         // Looked up again: noting the sign of life may have ended the last claim
         // of a session that started by itself, and the session with it.
-        let run = self.place.session.as_deref();
-        self.ctx.session = store.session_for(crew, at(self.place), run)?;
+        self.ctx.session = store.session_for(crew, self.place)?;
         // Repeating a request that was answered does nothing, so it needs none.
         if self.ctx.session.is_none() && !store.has_answered(&self.ctx)? {
             let on = self.signing_on(false, false, false);
@@ -223,8 +215,7 @@ impl Asked<'_> {
         readable(self.place)?;
         let store = &self.app.store;
         let session = store.sign_on(&self.ctx, on.clone())?;
-        let run = on.external_id.as_deref();
-        let open = store.session_for(self.crew()?, at(self.place), run)?;
+        let open = store.session_for(self.crew()?, self.place)?;
         if open.as_ref() == Some(&session) {
             return Ok(session);
         }

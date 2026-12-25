@@ -5,7 +5,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
-use nonlinear_wire::{as_seen, is_hidden, name_key};
+use nonlinear_wire::{Place, as_seen, is_hidden, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -289,17 +289,12 @@ impl Store {
         })
     }
 
-    /// The session this crew member has open in a worktree or folder, for a
-    /// request that comes from the run `run` of its program. A request from
-    /// another run is refused, or it would count as the first one's. A session
-    /// that doesn't know its run yet takes this one.
-    pub fn session_for(
-        &self,
-        crew: i64,
-        worktree_or_folder: &Path,
-        run: Option<&str>,
-    ) -> Result<Option<String>, CoreError> {
-        let place = real_path(worktree_or_folder)?;
+    /// The session this crew member has open where a request comes from. A
+    /// request from another run is refused, or it would count as the first
+    /// one's. A session that doesn't know its run yet takes this one.
+    pub fn session_for(&self, crew: i64, from: &Place) -> Result<Option<String>, CoreError> {
+        let place = real_path(from.worktree.as_deref().unwrap_or(&from.folder))?;
+        let run = from.session.as_deref();
         let here = |conn: &Connection| -> Result<Option<Session>, CoreError> {
             Ok(live_sessions(conn, crew)?
                 .into_iter()

@@ -16,7 +16,7 @@ use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, Role, Sign, SignOn,
     StandDownCode, Store,
 };
-use nonlinear_wire::name_key;
+use nonlinear_wire::{Place, name_key};
 use rusqlite::params;
 use rusqlite::types::ValueRef;
 use serde_json::{Value, json};
@@ -69,6 +69,16 @@ fn folder(b: &Bench, name: &str) -> PathBuf {
     let path = b.dir.path().join(name);
     fs::create_dir_all(&path).unwrap();
     path
+}
+
+/// Where a request comes from, without git.
+fn at(folder: &Path, run: Option<&str>) -> Place {
+    Place {
+        program: "program".into(),
+        folder: folder.into(),
+        worktree: None,
+        session: run.map(Into::into),
+    }
 }
 
 fn sign_on(b: &Bench, id: i64, on: SignOn) -> Result<String, CoreError> {
@@ -606,7 +616,10 @@ fn a_second_run_can_take_over_in_the_same_place() {
             "session.start"
         ]
     );
-    assert_eq!(b.store.session_for(id, &here, None).unwrap(), Some(second));
+    assert_eq!(
+        b.store.session_for(id, &at(&here, None)).unwrap(),
+        Some(second)
+    );
 }
 
 fn known_as(b: &Bench, session: &str) -> Option<String> {
@@ -709,7 +722,10 @@ fn a_run_that_ended_without_a_word_is_not_in_the_way_of_the_next() {
         }
     );
     assert!(in_use, "{e:?}");
-    assert_eq!(b.store.session_for(id, &here, None).unwrap(), Some(session));
+    assert_eq!(
+        b.store.session_for(id, &at(&here, None)).unwrap(),
+        Some(session)
+    );
     assert_eq!(
         kinds(&b),
         [
@@ -731,7 +747,10 @@ fn a_folder_reached_through_a_link_is_the_same_place() {
     symlink(&real, &link).unwrap();
     let first = sign_on(&b, id, on(&real)).unwrap();
     assert_eq!(sign_on(&b, id, on(&link)).unwrap(), first);
-    assert_eq!(b.store.session_for(id, &link, None).unwrap(), Some(first));
+    assert_eq!(
+        b.store.session_for(id, &at(&link, None)).unwrap(),
+        Some(first)
+    );
 }
 
 #[test]
@@ -754,8 +773,11 @@ fn the_worktree_is_the_place_when_there_is_one() {
     assert!(sign_on(&b, id, in_tree(&shared, &other)).is_err());
     assert!(sign_on(&b, id, on(&shared)).is_err());
 
-    assert_eq!(b.store.session_for(id, &tree, None).unwrap(), Some(first));
-    assert_eq!(b.store.session_for(id, &shared, None).unwrap(), None);
+    assert_eq!(
+        b.store.session_for(id, &at(&tree, None)).unwrap(),
+        Some(first)
+    );
+    assert_eq!(b.store.session_for(id, &at(&shared, None)).unwrap(), None);
 }
 
 #[test]
@@ -825,7 +847,7 @@ fn a_path_that_is_not_text_is_refused() {
         Err(CoreError::Invalid(_))
     ));
     assert!(matches!(
-        b.store.session_for(id, &odd, None),
+        b.store.session_for(id, &at(&odd, None)),
         Err(CoreError::Invalid(_))
     ));
     assert_eq!(count(&b, "sessions"), 0);
@@ -837,7 +859,10 @@ fn a_folder_that_does_not_exist_yet_can_be_signed_on_to() {
     let (id, _) = add(&b, "agent-a");
     let gone = b.dir.path().join("not-there");
     let first = sign_on(&b, id, on(&gone)).unwrap();
-    assert_eq!(b.store.session_for(id, &gone, None).unwrap(), Some(first));
+    assert_eq!(
+        b.store.session_for(id, &at(&gone, None)).unwrap(),
+        Some(first)
+    );
 }
 
 #[test]
@@ -848,14 +873,14 @@ fn session_for_finds_only_that_agents_live_session() {
     let here = folder(&b, "here");
     let session = sign_on(&b, a, on(&here)).unwrap();
     assert_eq!(
-        b.store.session_for(a, &here, None).unwrap(),
+        b.store.session_for(a, &at(&here, None)).unwrap(),
         Some(session.clone())
     );
-    assert_eq!(b.store.session_for(other, &here, None).unwrap(), None);
+    assert_eq!(b.store.session_for(other, &at(&here, None)).unwrap(), None);
     b.store
         .sign_off(&ctx(Actor::Crew(a), Some(&session)))
         .unwrap();
-    assert_eq!(b.store.session_for(a, &here, None).unwrap(), None);
+    assert_eq!(b.store.session_for(a, &at(&here, None)).unwrap(), None);
 }
 
 #[test]
@@ -989,7 +1014,7 @@ fn a_path_must_be_the_whole_path() {
         refused_path(sign_on(&b, id, tree));
         refused_path(
             b.store
-                .session_for(id, relative, None)
+                .session_for(id, &at(relative, None))
                 .map(|_| String::new()),
         );
     }
@@ -1009,7 +1034,7 @@ fn a_folder_that_comes_and_goes_behind_a_link_is_one_place() {
     let same = |when: &str| {
         for path in [&through, &direct] {
             assert_eq!(
-                b.store.session_for(id, path, None).unwrap(),
+                b.store.session_for(id, &at(path, None)).unwrap(),
                 Some(first.clone()),
                 "{when}: {path:?}"
             );
@@ -1048,7 +1073,7 @@ fn a_folder_that_cannot_be_looked_at_is_named() {
     let mode = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
     mode(0o000);
     let signed = sign_on(&b, id, on(&link));
-    let found = b.store.session_for(id, &link, None);
+    let found = b.store.session_for(id, &at(&link, None));
     mode(0o700);
 
     let message = refused_path(signed);
@@ -1074,7 +1099,7 @@ fn a_session_that_continues_takes_the_new_folder() {
     assert_eq!(sign_on(&b, id, in_tree(&sub)).unwrap(), first);
     assert_eq!(stored(), canonical(&sub));
     assert_eq!(
-        b.store.session_for(id, &tree, None).unwrap(),
+        b.store.session_for(id, &at(&tree, None)).unwrap(),
         Some(first.clone())
     );
     assert_eq!(sign_on(&b, id, in_tree(&tree)).unwrap(), first);
@@ -1366,7 +1391,7 @@ fn a_request_from_another_run_never_counts_as_the_first_ones() {
     let (id, _) = add(&b, "agent-a");
     let here = folder(&b, "here");
     let session = sign_on(&b, id, run(&here, Some("run-1"))).unwrap();
-    let from = |run| b.store.session_for(id, &here, run);
+    let from = |run| b.store.session_for(id, &at(&here, run));
     assert_eq!(from(Some("run-1")).unwrap(), Some(session.clone()));
     // One that doesn't say who it is may be the same.
     assert_eq!(from(None).unwrap(), Some(session.clone()));
@@ -1387,7 +1412,7 @@ fn a_session_without_a_run_takes_the_first_one_that_asks() {
     let (id, _) = add(&b, "agent-a");
     let here = folder(&b, "here");
     let session = sign_on(&b, id, on(&here)).unwrap();
-    let from = |run| b.store.session_for(id, &here, run);
+    let from = |run| b.store.session_for(id, &at(&here, run));
     assert_eq!(from(None).unwrap(), Some(session.clone()));
     assert_eq!(known_as(&b, &session), None);
 
@@ -1424,7 +1449,7 @@ fn of_two_runs_that_ask_at_once_one_gets_the_session() {
     let store = Store::open(home, clock.clone()).unwrap();
     let (id, _) = store.add_crew(&owner_ctx(), new_crew("agent-a")).unwrap();
     let session = store.start_session(id, unseen(&here, None)).unwrap();
-    let from = |run| store.session_for(id, &here, Some(run));
+    let from = |run| store.session_for(id, &at(&here, Some(run)));
 
     let before = clock.looks.load(Ordering::SeqCst);
     let mut answers = thread::scope(|scope| {
