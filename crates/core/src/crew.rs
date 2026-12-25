@@ -600,7 +600,8 @@ fn insert_key(tx: &Tx, crew: i64, hash: &[u8]) -> Result<(), CoreError> {
 /// A path as it is compared and stored: its real location, so that a link and
 /// what it points to are one place. Where the end of it doesn't exist, the real
 /// location of the part that does, with the rest added back. One that hides
-/// something is refused, wherever that shows: a link can lead there too.
+/// something is refused. A link with a plain name can lead there too, so only the
+/// real location shows that.
 fn real_path(path: &Path) -> Result<String, CoreError> {
     let refused = |why| CoreError::Invalid(about_path(why, path));
     let readable = |path: String| match is_readable_line(&path) {
@@ -611,10 +612,9 @@ fn real_path(path: &Path) -> Result<String, CoreError> {
                 .into(),
         )),
     };
-    let Some(given) = path.to_str() else {
+    if path.to_str().is_none() {
         return Err(not_text(path));
-    };
-    readable(given.into())?;
+    }
     if !path.is_absolute() {
         return Err(refused(
             "This isn't a whole path. Give all of it, starting with \"/\".",
