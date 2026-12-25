@@ -810,4 +810,9 @@ fn a_refusal_gives_back_no_more_than_300_characters() {
             assert_eq!(shown(250), 250, "{n}");
         }
     }
+    let shown = |characters| {
+        let e = twice(&"ø".repeat(characters)).unwrap_err().to_string();
+        (e.matches('ø').count(), e.contains('…'))
+    };
+    assert_eq!([shown(300), shown(301)], [(300, false), (299, true)]);
 }

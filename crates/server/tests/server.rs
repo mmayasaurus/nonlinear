@@ -14,7 +14,7 @@ use axum::body::Body;
 use axum::http::Method;
 use common::{Agent, Answer, PORT, Server, request};
 use nonlinear_core::testing::{TestClock, owner_ctx};
-use nonlinear_core::{Clock, Home, Ms, Store, restore_into};
+use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
 use nonlinear_server::{Jobs, listen};
 use nonlinear_wire::{
     ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, Op, OwnerOp, Sign, name_key,
@@ -1743,6 +1743,26 @@ async fn a_repeated_call_gets_its_first_answer_whoever_is_on_shift_by_then() {
 }
 
 #[tokio::test]
+async fn only_signing_on_again_needs_a_folder_that_can_be_looked_at() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let above = s.folder("above");
+    let a = s.agent("agent-a").await.at(&above.join("inside"));
+    let (one, two) = (Uuid::new_v4(), Uuid::new_v4());
+    let sign_on = json!({ "sign_on": {} });
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    s.repeat(&a, one, sign_on.clone()).await.ok();
+    let number = s.repeat(&a, two, comment.clone()).await.ok();
+    fs::set_permissions(&above, Permissions::from_mode(0o000)).unwrap();
+    let on = s.repeat(&a, one, sign_on).await;
+    let said = s.repeat(&a, two, comment).await;
+    fs::set_permissions(&above, Permissions::from_mode(0o700)).unwrap();
+    let why = on.refused(400);
+    assert!(why.contains("can't look at the folder"), "{why}");
+    assert_eq!(said.ok(), number);
+}
+
+#[tokio::test]
 async fn a_session_that_nobody_signed_on_to_ends_with_its_last_claim() {
     let s = Server::new();
     let (one, two) = (s.issue("one").await, s.issue("two").await);
@@ -2247,6 +2267,12 @@ async fn a_data_folder_with_a_long_name_stays_out_of_the_log() {
         let line = s.lines.last();
         assert!(line.contains("(the data folder)"), "{length}: {line}");
         assert!(!line.contains("qq"), "{length}: {line}");
+        // The same where something in it is named.
+        let file = s.store.dir().join("nonlinear.db");
+        let named = format!("Look at it.\n> {}", given_back(file.to_str().unwrap()));
+        let named = without_path(&named, s.store.dir(), "(here)");
+        assert!(named.starts_with("Look at it.\n> (here)"), "{named}");
+        assert!(!named.contains("qq"), "{length}: {named}");
     }
 }
 
@@ -2295,5 +2321,10 @@ async fn a_data_folder_with_a_line_break_in_its_name_stays_out_of_the_log() {
         for left in ["two", "parts", "\n", "\r", "\u{85}", "\u{2028}"] {
             assert!(!line.contains(left), "{left:?} in {line:?}");
         }
+        // SQLite names its file as it is.
+        let file = s.store.dir().join("nonlinear.db");
+        let said = format!("unable to open database file: {}", file.display());
+        let said = without_path(&said, s.store.dir(), "(here)");
+        assert_eq!(said, "unable to open database file: (here)/nonlinear.db");
     }
 }

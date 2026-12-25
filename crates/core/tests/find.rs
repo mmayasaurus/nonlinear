@@ -448,6 +448,14 @@ fn a_snippet_of_a_long_text_is_like_any_other() {
     // Without a line break or a space it is cut in the middle.
     say(&format!("{} moth {}", "x".repeat(9_000), "y".repeat(9_000)));
     assert!(hit("moth").contains(" moth "));
+    // Otherwise never in a word, whichever character the pieces end at.
+    for (at, end) in [(1_997, '\n'), (3_998, ' ')] {
+        let word = format!("gecko{at}");
+        let before = "z ".repeat(at / 2) + if at % 2 == 1 { "z" } else { "" };
+        let before = format!("{}{end}", before.trim_end());
+        say(&format!("{before}{word} {}", "z ".repeat(5_000)));
+        assert!(hit(&word).contains(&word), "{at}");
+    }
 
     // Where most of the words are together, and the first such place.
     let place = |n: usize| format!("{} pelican swims to otter {n} ", filler(n, 900));
