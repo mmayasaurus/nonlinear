@@ -471,7 +471,8 @@ fn nothing_is_folded_into_a_database_that_was_swapped() {
             fs::copy(&gone, &database).unwrap();
         }
         let before = fs::read(&gone).unwrap();
-        b.store.fold_in_the_log().unwrap();
+        let in_use = b.store.fold_in_the_log().unwrap();
+        assert!(!in_use, "nobody was asked");
         assert!(before == fs::read(&gone).unwrap(), "{there}");
         assert!(kept == fs::read(&log).unwrap(), "{there}");
     }

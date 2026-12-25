@@ -296,6 +296,7 @@ fn what_was_saved_stays_when_the_log_is_taken_away_while_it_runs() {
         let saved = "everything is saved in nonlinear.db itself";
         assert_eq!(said.matches(saved).count(), 1, "{said}");
         assert!(said.contains("Don't put the old one back"), "{said}");
+        assert!(!said.contains("Put back what was there"), "{said}");
         assert!(!said.contains(CLOSE_IT), "nobody was there: {said}");
         assert!(!said.contains(top.to_str().unwrap()), "{said}");
         if call {
