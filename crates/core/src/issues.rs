@@ -467,6 +467,9 @@ pub(crate) enum Hidden {
     /// digits and signs of plain English, so they can spell words that only a
     /// program reads.
     Tag,
+    /// A variation selector or a joiner where no emoji or name needs one. In a
+    /// row they can spell words too.
+    Unseen,
 }
 
 /// The flags that are written with tags: England, Scotland and Wales.
@@ -487,6 +490,26 @@ pub(crate) fn hidden_in(text: &str) -> Vec<(char, Option<Hidden>)> {
             (c, why)
         })
         .collect();
+    let han = |c| {
+        matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
+            | '\u{20000}'..='\u{3ffff}')
+    };
+    let selector = |c| {
+        matches!(c, '\u{180b}'..='\u{180d}' | '\u{180f}' | '\u{fe00}'..='\u{fe0f}'
+            | '\u{e0100}'..='\u{e01ef}')
+    };
+    let joiner = |c| matches!(c, '\u{200c}' | '\u{200d}');
+    for at in 1..=marked.len() {
+        let (c, before) = (marked[at - 1].0, at.checked_sub(2).map(|i| marked[i].0));
+        // A selector of the second set picks a form of a Chinese or Japanese
+        // character, and means nothing anywhere else.
+        let astray = matches!(c, '\u{e0100}'..='\u{e01ef}') && !before.is_some_and(han);
+        let after_another =
+            selector(c) && before.is_some_and(selector) || joiner(c) && before.is_some_and(joiner);
+        if astray || after_another {
+            marked[at - 1].1 = Some(Hidden::Unseen);
+        }
+    }
     for start in 0..marked.len() {
         if marked[start].0 != '\u{1f3f4}' {
             continue;
@@ -511,18 +534,21 @@ pub(crate) fn hidden_in(text: &str) -> Vec<(char, Option<Hidden>)> {
     marked
 }
 
-/// Refuses hidden tag characters. `what` starts the sentence, such as "A title".
+/// Refuses the characters that can carry words nobody sees. `what` starts the
+/// sentence, such as "A title".
 pub(crate) fn no_hidden_words(text: &str, what: &'static str) -> Result<(), CoreError> {
-    if hidden_in(text)
-        .iter()
-        .any(|(_, why)| *why == Some(Hidden::Tag))
-    {
-        return Err(CoreError::Invalid(format!(
-            "{what} can't contain invisible tag characters, which can carry hidden words. \
-             They belong only in a flag."
-        )));
-    }
-    Ok(())
+    let hidden = hidden_in(text);
+    let has = |wanted| hidden.iter().any(|(_, why)| *why == Some(wanted));
+    let why = if has(Hidden::Tag) {
+        "can't contain invisible tag characters, which can carry hidden words. They belong \
+         only in a flag"
+    } else if has(Hidden::Unseen) {
+        "can't contain invisible characters that can carry hidden words, such as one joiner \
+         or variation selector right after another"
+    } else {
+        return Ok(());
+    };
+    Err(CoreError::Invalid(format!("{what} {why}.")))
 }
 
 /// Checks a single line of text that is shown to people and agents, such as a

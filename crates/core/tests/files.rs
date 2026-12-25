@@ -484,6 +484,11 @@ fn nothing_is_saved_through_a_link() {
         symlink(other.path(), &link).unwrap();
         let message = invalid(b.store.save_blob(&b"abc"[..]));
         assert!(message.contains("is a link"), "{linked}: {message}");
+        // So that nobody makes an empty folder and takes the files for lost.
+        assert!(
+            message.contains("Move the folder it points to back here"),
+            "{message}"
+        );
         assert!(
             message.lines().any(|line| line.ends_with(linked)),
             "{linked}: {message}"
@@ -1160,7 +1165,8 @@ fn a_name_on_an_outside_issue_is_marked_as_outside_text() {
         .store
         .brief(&owner_ctx(), &id, Some("done-means"))
         .unwrap();
-    let wanted = format!("File number {number}, version 1. Its name:\n{marked}");
+    let wanted =
+        format!("File number {number}, version 1, added by the owner. Its name:\n{marked}");
     assert!(part.contains(&wanted), "{part}");
 }
 
@@ -1343,5 +1349,192 @@ fn a_brief_shows_hidden_words_as_unreadable_and_keeps_flags() {
     );
     let text = brief(&b, &id);
     let wanted = format!("> see {FLAG}{} and {}", "\u{fffd}".repeat(8), flags());
+    assert!(text.contains(&wanted), "{text}");
+}
+
+#[test]
+fn a_file_damaged_before_its_first_attach_is_refused() {
+    let (b, id) = bench();
+    save(&b, "abc");
+    let path = b.store.blob_path(ABC).unwrap();
+    // Cut short, and changed at the same size.
+    for damaged in ["a", "abd"] {
+        fs::write(&path, damaged).unwrap();
+        let message = invalid(b.store.attach(&owner_ctx(), &id, "a.txt", ABC));
+        assert!(message.contains("damaged"), "{damaged}: {message}");
+    }
+    assert_eq!(files(&b, &id), []);
+    save(&b, "abc");
+    b.store.attach(&owner_ctx(), &id, "a.txt", ABC).unwrap();
+    assert_eq!(files(&b, &id)[0].versions[0].size, 3);
+}
+
+#[test]
+fn a_wrong_record_does_not_block_a_good_file() {
+    let (b, id) = bench();
+    let other = b.issue("Another");
+    save(&b, "abc");
+    seed(
+        &b,
+        &format!(
+            "INSERT INTO attachments(id, issue_id, name) VALUES(9, 2, 'old.txt');
+             INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
+             VALUES(9, 1, '{ABC}', 1, 'owner', 0)"
+        ),
+    );
+    b.store.attach(&owner_ctx(), &id, "a.txt", ABC).unwrap();
+    assert_eq!(files(&b, &id)[0].versions[0].size, 3);
+    assert_eq!(files(&b, &other)[0].versions[0].size, 1);
+    // Also once there is a right record beside the wrong one.
+    b.store.attach(&owner_ctx(), &id, "b.txt", ABC).unwrap();
+}
+
+#[test]
+fn a_repeated_attach_gets_its_first_answer_whatever_happened_to_the_file() {
+    let (b, id) = bench();
+    let sha = save(&b, "abc");
+    let ctx = owner_ctx();
+    let first = b.store.attach(&ctx, &id, "a.txt", &sha).unwrap();
+    fs::write(b.store.blob_path(&sha).unwrap(), "a").unwrap();
+    assert_eq!(b.store.attach(&ctx, &id, "a.txt", &sha).unwrap(), first);
+}
+
+#[test]
+fn the_file_attached_last_is_named_whatever_the_clock_says() {
+    let (b, id) = bench();
+    for n in 1..=12 {
+        b.clock.advance(1000);
+        attach(&b, &id, &format!("file-{n:02}"), "one");
+    }
+    // The clock is set back an hour.
+    b.clock.advance(-3_600_000);
+    attach(&b, &id, "file-13", "one");
+    let text = brief(&b, &id);
+    assert!(text.contains("> file-13"), "{text}");
+    assert!(!text.contains("> file-03"), "{text}");
+}
+
+#[test]
+fn a_proof_says_who_added_the_file_when_the_prover_did_not() {
+    let (b, _) = bench();
+    let id = with_lines(&b);
+    let agent = b.agent("agent-a", "family-x");
+    let number = attach(&b, &id, "plan.png", "mine");
+    let done_means = || {
+        b.store
+            .brief(&owner_ctx(), &id, Some("done-means"))
+            .unwrap()
+    };
+    b.store
+        .prove(&agent.ctx(), &id, Some(1), "", file(number, Some(1)))
+        .unwrap();
+    let part = done_means();
+    let wanted = format!("File number {number}, version 1, added by the owner. Its name:");
+    assert!(part.contains(&wanted), "{part}");
+    // One's own file needs no such word.
+    attach_as(&b, &agent.ctx(), &id, "plan.png", "theirs");
+    b.store
+        .prove(&agent.ctx(), &id, Some(1), "", file(number, None))
+        .unwrap();
+    let part = done_means();
+    let wanted = format!("File number {number}, version 2. Its name:");
+    assert!(part.contains(&wanted), "{part}");
+    // And the other way round.
+    b.store
+        .prove(&owner_ctx(), &id, Some(1), "", file(number, Some(2)))
+        .unwrap();
+    let part = done_means();
+    let wanted = format!("File number {number}, version 2, added by \"agent-a\". Its name:");
+    assert!(part.contains(&wanted), "{part}");
+}
+
+/// Invisible characters that can spell words, put where they could.
+fn spelled_unseen() -> [&'static str; 7] {
+    [
+        // A selector of the second set after anything but a Han character.
+        "o\u{e0100}",
+        // Selectors in a row, of either set, after a Han character too.
+        "o\u{fe0f}\u{fe0f}",
+        "o\u{fe00}\u{fe01}",
+        "\u{8fbb}\u{e0100}\u{e0101}",
+        "\u{2764}\u{fe0f}\u{e0100}",
+        // Joiners in a row.
+        "o\u{200d}\u{200c}o",
+        "o\u{200d}\u{200d}o",
+    ]
+}
+
+/// What emoji and names are really written with: a family, a heart on fire, a
+/// flag, a keycap and a Japanese name's form of a character.
+fn seen() -> String {
+    format!(
+        "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} \u{2764}\u{fe0f}\u{200d}\u{1f525} {} \
+         1\u{fe0f}\u{20e3} \u{8fbb}\u{e0100}",
+        flags()
+    )
+}
+
+#[test]
+fn words_spelled_in_selectors_and_joiners_are_refused() {
+    let (b, id) = bench();
+    let sha = save(&b, "abc");
+    let title = |title: String| {
+        let new = NewIssue {
+            team: "TST".into(),
+            title,
+            description: String::new(),
+            kind: None,
+            area: None,
+            priority: 0,
+            project: None,
+            parent: None,
+            labels: Vec::new(),
+            done_means: Vec::new(),
+            touches: Vec::new(),
+            outside: false,
+        };
+        b.store.create_issue(&owner_ctx(), new, true)
+    };
+    let crew = |name: String| {
+        let new = NewCrew {
+            name,
+            family: "family-x".into(),
+            portrait: None,
+            strengths: String::new(),
+            account_label: None,
+            teams: Vec::new(),
+        };
+        b.store.add_crew(&owner_ctx(), new)
+    };
+    for hidden in spelled_unseen() {
+        let text = format!("a {hidden}");
+        for message in [
+            invalid(b.store.attach(&owner_ctx(), &id, &text, &sha)),
+            invalid(title(text.clone())),
+            invalid(crew(text.clone())),
+        ] {
+            assert!(message.contains("hidden words"), "{text:?}: {message}");
+        }
+    }
+    let shown = seen();
+    b.store.attach(&owner_ctx(), &id, &shown, &sha).unwrap();
+    title(shown.clone()).unwrap();
+    crew(shown.clone()).unwrap();
+    assert_eq!(names(&b, &id), [shown]);
+}
+
+#[test]
+fn a_brief_shows_words_spelled_unseen_as_unreadable() {
+    let (b, id) = bench();
+    let description = format!("o\u{e0100} x\u{fe0f}\u{fe0f} y\u{200d}\u{200c}z {}", seen());
+    seed(
+        &b,
+        &format!("UPDATE issues SET description = '{description}'"),
+    );
+    let text = brief(&b, &id);
+    let wanted = format!(
+        "> o\u{fffd} x\u{fe0f}\u{fffd} y\u{200d}\u{fffd}z {}",
+        seen()
+    );
     assert!(text.contains(&wanted), "{text}");
 }

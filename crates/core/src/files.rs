@@ -6,7 +6,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -44,13 +44,38 @@ impl Store {
         name: &str,
         sha: &str,
     ) -> Result<Attached, CoreError> {
+        // Before the change, which makes everyone else wait.
+        let checked = self.checked(sha);
         self.write(ctx, "attach", &(issue, name, sha), |tx| {
             let issue = find_issue(tx.conn, issue)?;
             let name = file_name(name)?;
             let saved = saved(self.dir(), sha)?;
-            as_recorded(tx, &saved)?;
+            // Versions are never edited, so a wrong size would stay for good.
+            if !recorded(tx.conn, &saved)? && checked? != Some(saved.size) {
+                return Err(CoreError::Invalid(
+                    "The stored file with that hash is damaged: what is in it no longer \
+                     matches the hash. Save the file again, then attach it."
+                        .into(),
+                ));
+            }
             add_version(tx, issue.id, &name, &saved)
         })
+    }
+
+    /// Unless what was written down before already bears out a stored file's
+    /// size, reads all of it and compares it with its hash. Gives back its size
+    /// if it was read and is whole.
+    fn checked(&self, sha: &str) -> Result<Option<u64>, CoreError> {
+        // Whatever is wrong with the hash or the file, the change says so.
+        let Ok(saved) = saved(self.dir(), sha) else {
+            return Ok(None);
+        };
+        if self.read(|conn| recorded(conn, &saved))? {
+            return Ok(None);
+        }
+        let file = File::open(&saved.path).map_err(|_| cant_look(self.dir()))?;
+        let (sha, size) = copy_and_hash(self.dir(), file, &mut io::sink(), u64::MAX)?;
+        Ok((sha == saved.sha).then_some(size))
     }
 
     /// Where the saved file with this hash is.
@@ -125,25 +150,31 @@ fn look(dir: &Path, path: &Path) -> Result<Option<Metadata>, CoreError> {
     match fs::symlink_metadata(path) {
         Ok(found) => Ok(Some(found)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(_) => Err(CoreError::Internal(format!(
-            "Nonlinear couldn't look at the files in the folder {}. Check that you're allowed \
-             to read it, then try again.",
-            dir.display()
-        ))),
+        Err(_) => Err(cant_look(dir)),
     }
+}
+
+fn cant_look(dir: &Path) -> CoreError {
+    CoreError::Internal(format!(
+        "Nonlinear couldn't look at the files in the folder {}. Check that you're allowed \
+         to read it, then try again.",
+        dir.display()
+    ))
 }
 
 /// Refuses a link, or anything else, where a folder for files belongs.
 fn real_folder(path: &Path, found: &Metadata) -> Result<(), CoreError> {
-    let wrong = if found.is_symlink() {
-        "is a link"
+    // An empty folder in a link's place would make the files seem lost.
+    let what = if found.is_symlink() {
+        "this one is a link. Move the folder it points to back here, so that the files in it \
+         are found"
     } else if !found.is_dir() {
-        "isn't a folder"
+        "this isn't a folder. Put one in its place"
     } else {
         return Ok(());
     };
     Err(CoreError::Invalid(format!(
-        "Nonlinear keeps files only in real folders. Put one in place of this, which {wrong}: {}",
+        "Nonlinear keeps files only in real folders, and {what}: {}",
         path.display()
     )))
 }
@@ -251,8 +282,11 @@ fn make_folder(dir: &Path, path: &Path) -> Result<(), CoreError> {
 /// But one of them may be what fills the disk, so after a fault of that kind
 /// they go first, and if that took something away, opening is tried once more.
 /// Otherwise trying again could only repeat what failed, an upgrade and the copy
-/// kept before it included. A newer version's database is refused another way,
-/// and its folder is left as it is.
+/// kept before it included.
+///
+/// A newer version's database is refused another way, so with room on the disk
+/// nothing of that version's is touched. On a full disk its number can't be read
+/// first, so its unfinished copies may be cleared. They are never whole.
 pub(crate) fn opened_after_clearing<T>(
     dir: &Path,
     mut open: impl FnMut() -> Result<T, CoreError>,
@@ -335,22 +369,16 @@ fn attachment_named(tx: &Tx, issue: i64, name: &str) -> Result<Option<(i64, Stri
     Ok(None)
 }
 
-/// Refuses a stored file whose size isn't the one that was written down for its
-/// hash. Versions are never edited, so a wrong size would stay.
-fn as_recorded(tx: &Tx, saved: &Saved) -> Result<(), CoreError> {
-    let damaged: bool = tx.conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1 AND size <> ?2)",
-        params![saved.sha, size_column(saved.size)],
+/// Whether this hash has been written down, and always with the size that the
+/// file has now.
+fn recorded(conn: &Connection, saved: &Saved) -> Result<bool, CoreError> {
+    let size = size_column(saved.size);
+    Ok(conn.query_row(
+        "SELECT coalesce(min(size) = ?2 AND max(size) = ?2, 0)
+         FROM attachment_versions WHERE sha = ?1",
+        params![saved.sha, size],
         |r| r.get(0),
-    )?;
-    if damaged {
-        return Err(CoreError::Invalid(
-            "The stored file with that hash is damaged: its size isn't the one that was \
-             recorded. Save the file again, then attach it."
-                .into(),
-        ));
-    }
-    Ok(())
+    )?)
 }
 
 /// A size as the database holds it.

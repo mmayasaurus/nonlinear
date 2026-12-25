@@ -1153,15 +1153,7 @@ fn names_cannot_hide_invisible_characters() {
 fn characters_a_name_may_keep_do_not_make_it_different() {
     let b = Bench::new();
     let (id, _) = add(&b, "agent-a");
-    let kept = [
-        '\u{200c}',
-        '\u{200d}',
-        '\u{fe00}',
-        '\u{fe0f}',
-        '\u{e0100}',
-        '\u{e01ef}',
-        '\u{180b}',
-    ];
+    let kept = ['\u{200c}', '\u{200d}', '\u{fe00}', '\u{fe0f}', '\u{180b}'];
     for c in kept {
         for name in [format!("owner{c}"), format!("Sys{c}tem")] {
             let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
@@ -1181,6 +1173,17 @@ fn characters_a_name_may_keep_do_not_make_it_different() {
         );
     }
     assert_eq!(count(&b, "crew"), 1);
+
+    // A selector of the second set may only follow a Han character.
+    add(&b, "\u{8fbb}");
+    for c in ['\u{e0100}', '\u{e01ef}'] {
+        let name = format!("\u{8fbb}{c}");
+        let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
+        assert!(
+            matches!(&added, CoreError::Invalid(m) if m.contains("already used")),
+            "{name:?}: {added:?}"
+        );
+    }
 
     // A joined emoji is added, kept as typed, and found again without its joiner.
     let joined = "agent \u{1f469}\u{200d}\u{1f4bb}";
@@ -1241,6 +1244,9 @@ fn every_invisible_character_is_known() {
             let why = if (0xE0020..=0xE007F).contains(&code) {
                 // Outside a flag, a tag could be part of hidden words.
                 "tag characters"
+            } else if (0xE0100..=0xE01EF).contains(&code) {
+                // After a letter it picks no form, so it could spell words.
+                "hidden words"
             } else if may_be_kept(code) {
                 "reserved"
             } else {

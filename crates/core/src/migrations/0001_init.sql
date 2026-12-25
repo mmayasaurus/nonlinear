@@ -84,8 +84,9 @@ CREATE TABLE brain(id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams, pro
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
   at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT, last_used_at INTEGER, trashed_at INTEGER) STRICT;
 CREATE TABLE attachments(id INTEGER PRIMARY KEY, issue_id INTEGER REFERENCES issues, name TEXT NOT NULL, trashed_at INTEGER) STRICT;
-CREATE TABLE attachment_versions(attachment_id INTEGER NOT NULL REFERENCES attachments, version INTEGER NOT NULL,
-  sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(attachment_id, version)) STRICT;
+CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they were saved in, whatever the clock said
+  attachment_id INTEGER NOT NULL REFERENCES attachments, version INTEGER NOT NULL,
+  sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE(attachment_id, version)) STRICT;
 CREATE INDEX attachments_by_issue ON attachments(issue_id);   -- also looked up for every issue in a list
 CREATE INDEX versions_by_sha ON attachment_versions(sha);      -- every attach asks what size a hash has
 CREATE TABLE events(id INTEGER PRIMARY KEY CHECK(id > 0), at INTEGER NOT NULL, actor TEXT NOT NULL, session_id TEXT, request_id TEXT,

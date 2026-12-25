@@ -2,8 +2,6 @@
 //! line, so that none of it can pass for a heading or for something Nonlinear
 //! says.
 
-use std::cmp::Reverse;
-
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::brief::{Entry, Part, Share};
@@ -16,12 +14,12 @@ use crate::files::plain_size;
 use crate::issues::{Found, OUTSIDE, quoted_from};
 use crate::overlaps::overlaps;
 use crate::views::shown;
-use crate::{Actor, CoreError, Ctx, FileView, IssueView, Ms, Overlap};
+use crate::{Actor, CoreError, Ctx, IssueView, Ms, Overlap};
 
 /// How many agents nearby are shown.
 const NEARBY: usize = 10;
 /// How many of an issue's files are named.
-const FILES_NAMED: usize = 10;
+const FILES_NAMED: i64 = 10;
 /// How many handoffs are never left out.
 const HANDOFFS_WHOLE: usize = 2;
 /// How many accounts of how it was resolved a checker reads.
@@ -191,7 +189,7 @@ impl About<'_> {
         if !view.description.trim().is_empty() {
             lines.push(field("Description", &view.description, outside));
         }
-        lines.extend(self.files());
+        lines.extend(self.files()?);
         let comments = view.comments.len();
         if comments > 0 {
             let s = if comments == 1 { "" } else { "s" };
@@ -205,14 +203,20 @@ impl About<'_> {
 
     /// The files that changed last, and how many others there are. The part
     /// they are in is never shortened, so the list has to end by itself.
-    fn files(&self) -> Vec<String> {
+    fn files(&self) -> Result<Vec<String>, CoreError> {
         let view = self.view;
-        let newest = |file: &FileView| file.versions.first().map(|v| (v.at, file.id));
-        let mut latest: Vec<&FileView> = view.attachments.iter().collect();
-        latest.sort_by_key(|file| Reverse(newest(file)));
-        let mut named: Vec<&FileView> = latest.into_iter().take(FILES_NAMED).collect();
+        // By the order in which they were saved, whatever the clock said.
+        let mut statement = self.conn.prepare(
+            "SELECT a.id FROM attachments a
+             JOIN attachment_versions v ON v.attachment_id = a.id
+             WHERE a.issue_id = ?1 AND a.trashed_at IS NULL
+             GROUP BY a.id ORDER BY max(v.id) DESC LIMIT ?2",
+        )?;
+        let latest: Vec<i64> = statement
+            .query_map(params![self.issue.id, FILES_NAMED], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         // Read in the order they were first attached.
-        named.sort_by_key(|file| file.id);
+        let named = view.attachments.iter().filter(|f| latest.contains(&f.id));
         let mut lines: Vec<String> = named
             .into_iter()
             .filter_map(|file| {
@@ -229,7 +233,7 @@ impl About<'_> {
                 Some(field(&label, &file.name, view.outside))
             })
             .collect();
-        let more = view.attachments.len().saturating_sub(FILES_NAMED);
+        let more = view.attachments.len().saturating_sub(latest.len());
         if more > 0 {
             let s = if more == 1 { "" } else { "s" };
             lines.push(format!(
@@ -237,7 +241,20 @@ impl About<'_> {
                 view.id
             ));
         }
-        lines
+        Ok(lines)
+    }
+
+    /// Who added a version of a file, if it wasn't whoever proved with it: a
+    /// checker would take the file for the prover's own.
+    fn added_by(&self, file: i64, version: u32, prover: Option<&str>) -> String {
+        self.view
+            .attachments
+            .iter()
+            .filter(|attachment| attachment.id == file)
+            .flat_map(|attachment| &attachment.versions)
+            .find(|one| one.version == version && Some(one.author.as_str()) != prover)
+            .map(|one| format!(", added by {}", who(&one.author)))
+            .unwrap_or_default()
     }
 
     /// The name, goal and working agreement of the issue's project.
@@ -273,8 +290,9 @@ impl About<'_> {
                     } else {
                         String::new()
                     };
+                    let added = self.added_by(file.id, file.version, line.by.as_deref());
                     let label = format!(
-                        "File number {}, version {}{newer}. Its name",
+                        "File number {}, version {}{added}{newer}. Its name",
                         file.id, file.version
                     );
                     let name = field(&label, &file.name, self.view.outside);
