@@ -602,6 +602,14 @@ fn a_second_run_can_take_over_in_the_same_place() {
     assert_eq!(b.store.session_for(id, &here).unwrap(), Some(second));
 }
 
+fn known_as(b: &Bench, session: &str) -> Option<String> {
+    one(
+        b,
+        "SELECT external_id FROM sessions WHERE id = ?1",
+        [session],
+    )
+}
+
 #[test]
 fn a_run_that_may_be_the_same_one_continues() {
     for (first, second) in [
@@ -610,16 +618,101 @@ fn a_run_that_may_be_the_same_one_continues() {
         (None, Some("run-1")),
         (None, None),
     ] {
+        for wait in [0, QUIET] {
+            let b = Bench::new();
+            let (id, _) = add(&b, "agent-a");
+            let here = folder(&b, "here");
+            let session = sign_on(&b, id, run(&here, first)).unwrap();
+            b.pass(wait);
+            let again = sign_on(&b, id, run(&here, second)).unwrap();
+            assert_eq!(again, session, "{first:?} {second:?} {wait}");
+            // It stays known, or a third run couldn't be told from this one.
+            assert_eq!(known_as(&b, &session).as_deref(), first.or(second));
+        }
+    }
+}
+
+#[test]
+fn past_its_limit_a_named_run_continues_only_under_its_own_name() {
+    for (first, second, continues) in [
+        (Some("run-1"), Some("run-1"), true),
+        (Some("run-1"), None, false),
+        (Some("run-1"), Some("run-2"), false),
+        // It never had a name, so nothing shows that this is another run.
+        (None, Some("run-1"), true),
+        (None, None, true),
+    ] {
         let b = Bench::new();
         let (id, _) = add(&b, "agent-a");
         let here = folder(&b, "here");
-        let session = sign_on(&b, id, run(&here, first)).unwrap();
-        let again = sign_on(&b, id, run(&here, second)).unwrap();
-        assert_eq!(again, session, "{first:?} {second:?}");
-        // It stays known, or a third run couldn't be told from this one.
-        let known: Option<String> = one(&b, "SELECT external_id FROM sessions", []);
-        assert_eq!(known.as_deref(), first.or(second));
+        let old = sign_on(&b, id, run(&here, first)).unwrap();
+        b.pass(QUIET + 1);
+        let session = sign_on(&b, id, run(&here, second)).unwrap();
+        assert_eq!(session == old, continues, "{first:?} {second:?}");
+        assert_eq!(live(&b, &old), continues, "{first:?} {second:?}");
+        assert!(live(&b, &session));
+        let known = if continues { first.or(second) } else { second };
+        assert_eq!(known_as(&b, &session).as_deref(), known);
+        let last: &[&str] = if continues {
+            &["session.start", "session.continue"]
+        } else {
+            &["session.lapse", "session.start"]
+        };
+        assert_eq!(&kinds(&b)[kinds(&b).len() - 2..], last);
     }
+}
+
+/// A run ends without signing off. Hours later a wrapper signs on there before
+/// the agent program in it has said which run it is.
+#[test]
+fn a_run_that_ended_without_a_word_is_not_in_the_way_of_the_next() {
+    let b = Bench::empty();
+    let (id, _) = add(&b, "agent-a");
+    let here = folder(&b, "here");
+    let old = sign_on(&b, id, run(&here, Some("run-1"))).unwrap();
+    b.pass(QUIET_UNSEEN + MINUTE);
+
+    let wrapper = SignOn {
+        hooked: false,
+        wrapped: true,
+        ..run(&here, None)
+    };
+    let session = sign_on(&b, id, wrapper).unwrap();
+    assert_ne!(session, old);
+    assert!(!live(&b, &old));
+    assert_eq!(known_as(&b, &session), None);
+    assert_eq!(known_as(&b, &old).as_deref(), Some("run-1"));
+
+    // The wrapper keeps saying that it runs, and then the hook signs on.
+    for _ in 0..3 {
+        b.pass(MINUTE);
+        b.store.heard(&session, Sign::Running).unwrap();
+    }
+    let hook = sign_on(&b, id, run(&here, Some("run-2"))).unwrap();
+    assert_eq!(hook, session);
+    assert_eq!(known_as(&b, &session).as_deref(), Some("run-2"));
+
+    // From here on it is told from any other run.
+    let e = sign_on(&b, id, run(&here, Some("run-3"))).unwrap_err();
+    let in_use = matches!(
+        e,
+        CoreError::StandDown {
+            code: StandDownCode::NameInUse,
+            ..
+        }
+    );
+    assert!(in_use, "{e:?}");
+    assert_eq!(b.store.session_for(id, &here).unwrap(), Some(session));
+    assert_eq!(
+        kinds(&b),
+        [
+            "crew.add",
+            "session.start",
+            "session.lapse",
+            "session.start",
+            "session.continue"
+        ]
+    );
 }
 
 #[test]

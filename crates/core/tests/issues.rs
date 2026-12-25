@@ -957,6 +957,10 @@ fn lookups_made_for_each_issue_use_an_index() {
     }
 }
 
+/// The index for the one thing asked about claims that have ended, how a crew
+/// member's last claim on an issue went, used to look at that issue's only.
+const PAST: &str = "claims_by_issue (issue_id=?)";
+
 /// The indexes that hold only what hasn't ended.
 const LIVE: [&str; 4] = [
     "one_live_claim",
@@ -981,7 +985,8 @@ fn listen(b: &Bench) -> Arc<Mutex<Vec<String>>> {
 }
 
 /// Every write, tick and sign does the housekeeping first, so none of it may
-/// take longer as ended claims and sessions pile up.
+/// take longer as ended claims and sessions pile up. Only an agent acting on an
+/// issue nobody has asks about ended claims, and then only that issue's.
 #[test]
 fn no_write_tick_or_sign_reads_what_has_ended() {
     let b = Bench::new();
@@ -999,6 +1004,10 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     b.store.tick().unwrap();
     b.pass(QUIET + 1);
     assert_eq!(view(&b, &id).claim, None);
+    for agent in [&a, &z] {
+        let e = b.store.unclaim(&agent.ctx(), &id, None).unwrap_err();
+        assert!(e.to_string().contains("Your claim on"), "{e}");
+    }
     b.store.claim(&z.ctx(), &id, false).unwrap();
     b.store.sign_off(&z.ctx()).unwrap();
 
@@ -1015,14 +1024,21 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
             if !["claims", "sessions"].contains(&table) {
                 continue;
             }
-            let live = LIVE.iter().find(|index| step.contains(**index));
-            used.extend(live);
+            // What asks for live claims must not go through the ended ones too.
+            let indexes = if sql.contains("ended_at IS NULL") {
+                &LIVE[..]
+            } else {
+                &[PAST]
+            };
+            let index = indexes.iter().find(|index| step.contains(**index));
+            used.extend(index);
             let one_row = step.contains("sqlite_autoindex_sessions_1 (id=?)")
                 || step.contains("INTEGER PRIMARY KEY (rowid=?)");
-            assert!(live.is_some() || one_row, "{step}\n{sql}");
+            assert!(index.is_some() || one_row, "{step}\n{sql}");
         }
     }
-    assert_eq!(used, HashSet::from_iter(&LIVE), "all of them are needed");
+    let all = LIVE.iter().chain([&PAST]);
+    assert_eq!(used, all.collect(), "all of them are needed");
     for index in LIVE {
         let made: String = b
             .store

@@ -67,12 +67,18 @@ impl Session {
         Path::new(mine) == Path::new(place)
     }
 
+    fn past_limit(&self, now: Ms) -> bool {
+        now > self.expires_at
+    }
+
     /// Whether this can be the run of the agent program that is signing on.
-    /// Only two names that differ show that it isn't.
-    fn may_be_run(&self, external_id: Option<&str>) -> bool {
+    /// Two names that differ show that it isn't. Past its limit, a run with a
+    /// name has most likely ended, so one that gives no name is another run.
+    fn may_be_run(&self, external_id: Option<&str>, now: Ms) -> bool {
         match (self.external_id.as_deref(), external_id) {
             (Some(mine), Some(theirs)) => mine == theirs,
-            _ => true,
+            (Some(_), None) => !self.past_limit(now),
+            (None, _) => true,
         }
     }
 }
@@ -168,13 +174,13 @@ impl Store {
             let run = on.external_id.as_deref();
             if let Some(session) = sessions
                 .iter()
-                .find(|s| s.is_at(place) && s.may_be_run(run))
+                .find(|s| s.is_at(place) && s.may_be_run(run, tx.now))
             {
                 resume(tx, &session.id, &on, &folder, worktree.as_deref())?;
                 return Ok(session.id.clone());
             }
             for session in &sessions {
-                if tx.now > session.expires_at {
+                if session.past_limit(tx.now) {
                     end(tx, &session.id, "session.lapse", Ending::Lapsed)?;
                 } else if on.take_over {
                     end(tx, &session.id, "session.take_over", Ending::TakenOver)?;

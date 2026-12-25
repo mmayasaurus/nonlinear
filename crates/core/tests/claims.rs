@@ -1702,6 +1702,34 @@ fn two_runs_of_one_agent_in_one_folder_never_share_a_claim() {
     assert_eq!(code, StandDownCode::ClaimEnded);
 }
 
+/// The owner gives a run an issue late in its session's limit, so the claim
+/// outlives the session. Whoever signs on there next isn't handed it, unless
+/// it is that same run.
+#[test]
+fn a_run_past_its_limit_leaves_no_claim_to_a_run_without_a_name() {
+    for (next, keeps) in [(Some("run-1"), true), (None, false)] {
+        let (b, id, _, z) = two_agents();
+        b.store.sign_off(&z.ctx()).unwrap();
+        let run = |name: Option<&str>| {
+            let on = SignOn {
+                external_id: name.map(Into::into),
+                ..on(folder(&b, "shared"))
+            };
+            b.store.sign_on(&crew_ctx(z.id, None), on).unwrap()
+        };
+        run(Some("run-1"));
+        b.pass(25 * MINUTE);
+        b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
+        b.pass(6 * MINUTE);
+        assert!(held(&b, &id));
+
+        run(next);
+        assert_eq!(held(&b, &id), keeps, "{next:?}");
+        let reason = (!keeps).then(|| "lapsed".to_owned());
+        assert_eq!(reasons(&b), [reason]);
+    }
+}
+
 #[test]
 fn only_the_owner_ends_or_moves_a_claim() {
     let (b, id, a, z) = two_agents();
