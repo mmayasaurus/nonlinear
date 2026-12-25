@@ -25,3 +25,7 @@ impl Turns {
         work()
     }
 }
+
+#[cfg(test)]
+#[path = "turns_tests.rs"]
+mod turns_tests;

@@ -52,11 +52,6 @@ fn start(clock: Arc<dyn Clock>, change: impl FnOnce(&mut Settings)) -> Running {
     let dir = TempDir::new().unwrap();
     let store = Arc::new(Store::open(Home::open(dir.path()).unwrap(), clock).unwrap());
     let lines = Lines::default();
-    let mut settings = Settings {
-        log: lines.log(),
-        ..Settings::default()
-    };
-    change(&mut settings);
     let new = NewCrew {
         name: "agent-a".into(),
         family: "one".into(),
@@ -67,6 +62,11 @@ fn start(clock: Arc<dyn Clock>, change: impl FnOnce(&mut Settings)) -> Running {
     };
     store.add_team(&owner_ctx(), "TST", "Test").unwrap();
     store.add_crew(&owner_ctx(), new).unwrap();
+    let mut settings = Settings {
+        log: lines.log(),
+        ..Settings::default()
+    };
+    change(&mut settings);
     let (stop, stopped) = oneshot::channel();
     let served = {
         let store = Arc::clone(&store);
@@ -587,10 +587,17 @@ fn slow() -> Arc<Slow> {
 /// A server with a call in it that doesn't get on.
 fn held(change: impl FnOnce(&mut Settings)) -> (Arc<Slow>, Running, TcpStream) {
     let clock = slow();
-    let s = start(clock.clone(), change);
-    until("the first backup", || {
-        s.lines.all().iter().any(|line| line.contains("backup"))
+    let s = start(clock.clone(), |settings| {
+        // The replies to what was done until now are old, so the first round has
+        // something to clear away. That is the last thing it does.
+        clock.clock.advance(8 * 24 * 60 * 60_000);
+        change(settings);
     });
+    until("the end of the first round", || {
+        let cleared = "SELECT count(*) FROM events WHERE kind = 'requests.forget'";
+        common::one::<i64>(&s.store, cleared) == 1
+    });
+    // So from here on it is the call that looks at the clock, and nobody else.
     clock.hold.store(true, Ordering::SeqCst);
     let body = s.call_as_json(&json!({ "create": { "issue": { "title": "one" } } }));
     let mut stream = s.connect();
