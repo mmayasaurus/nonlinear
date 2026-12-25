@@ -373,7 +373,7 @@ fn heard(b: &Bench, about: &str) {
 
 #[test]
 fn a_snapshot_is_named_by_its_time_and_kept_private() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let sha = attach(&b, &id, "notes.txt", "some notes");
     let first = b.store.back_up().unwrap();
@@ -409,7 +409,7 @@ fn a_snapshot_is_named_by_its_time_and_kept_private() {
 
 #[test]
 fn snapshots_are_listed_newest_first() {
-    let b = Bench::new();
+    let b = quick();
     assert_eq!(b.store.snapshots().unwrap(), []);
     let mut made: Vec<Snapshot> = Vec::new();
     for ms in [0, 0, HOUR, HOUR + 1500] {
@@ -435,7 +435,7 @@ fn snapshots_are_listed_newest_first() {
 #[test]
 fn backing_up_during_changes_is_consistent() {
     const CHANGES: usize = 500;
-    let b = Bench::new();
+    let b = quick();
     let done = AtomicUsize::new(0);
     let copies: Vec<Snapshot> = thread::scope(|s| {
         s.spawn(|| {
@@ -472,7 +472,7 @@ fn backing_up_during_changes_is_consistent() {
 
 #[test]
 fn nobody_waits_for_a_backup_and_it_counts_only_at_its_end() {
-    let b = Arc::new(Bench::new());
+    let b = Arc::new(quick());
     b.issue("before");
     let seen = RefCell::new(Vec::new());
     let made = b
@@ -504,7 +504,7 @@ fn nobody_waits_for_a_backup_and_it_counts_only_at_its_end() {
 
 #[test]
 fn one_backup_runs_at_a_time() {
-    let b = Bench::new();
+    let b = quick();
     b.store
         .back_up_with(|_| {
             let message = invalid(b.store.back_up());
@@ -541,7 +541,7 @@ fn a_damaged_copy_does_not_count() {
         }),
     ];
     for (what, spoil) in spoils {
-        let b = Bench::new();
+        let b = quick();
         b.issue("one");
         // More than fits on a page or two, so that the damage hits something.
         for n in 0..40 {
@@ -558,7 +558,7 @@ fn a_damaged_copy_does_not_count() {
 
 #[test]
 fn a_failed_backup_takes_nothing_away() {
-    let b = Bench::new();
+    let b = quick();
     let top = backups(&b);
     // Two in one hour long ago, so the earlier one would go.
     let old = [
@@ -694,7 +694,7 @@ fn a_backup_that_works_closes_all_that_was_told_of_failed_ones() {
 
 #[test]
 fn a_backup_folder_that_cant_be_used_is_told() {
-    let b = Bench::new();
+    let b = quick();
     b.store.back_up().unwrap();
     let top = backups(&b);
     set_mode(&top, 0o500);
@@ -722,7 +722,7 @@ fn a_backup_folder_that_cant_be_used_is_told() {
 
 #[test]
 fn attachments_are_kept_once_for_all_snapshots() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let first = attach(&b, &id, "a.txt", "first");
     b.store.back_up().unwrap();
@@ -750,7 +750,7 @@ fn attachments_are_kept_once_for_all_snapshots() {
 
 #[test]
 fn a_missing_or_damaged_attachment_is_named_and_the_snapshot_counts() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let whole = attach(&b, &id, "whole.txt", "whole");
     let gone = attach(&b, &id, "gone.txt", "gone");
@@ -793,7 +793,7 @@ fn a_missing_or_damaged_attachment_is_named_and_the_snapshot_counts() {
 
 #[test]
 fn a_whole_copy_outlives_the_live_file() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let sha = attach(&b, &id, "a.txt", "right");
     b.store.back_up().unwrap();
@@ -806,7 +806,7 @@ fn a_whole_copy_outlives_the_live_file() {
 /// What is in the trash can be brought back, so it is still the owner's.
 #[test]
 fn attachments_in_the_trash_are_in_a_backup() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let sha = attach(&b, &id, "a.txt", "in the trash");
     b.store
@@ -827,7 +827,7 @@ fn attachments_in_the_trash_are_in_a_backup() {
 
 #[test]
 fn a_file_that_went_bad_among_the_backups_is_mended_in_both_folders() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     // It isn't its turn, so only copying it on can show it.
     let content = due_in(&b, 100, "right");
@@ -847,7 +847,7 @@ fn a_file_that_went_bad_among_the_backups_is_mended_in_both_folders() {
 
 #[test]
 fn each_hour_some_of_the_kept_files_are_read_again() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
@@ -882,7 +882,7 @@ fn each_hour_some_of_the_kept_files_are_read_again() {
 /// 256 hours later it is the same file's turn.
 #[test]
 fn a_kept_file_is_read_again_every_256_hours() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let content = due_in(&b, 1, "right");
     let sha = attach(&b, &id, "a.txt", &content);
@@ -902,7 +902,7 @@ fn a_kept_file_is_read_again_every_256_hours() {
 #[test]
 fn a_file_that_is_bad_everywhere_is_told_until_it_is_whole_again() {
     for with_second in [false, true] {
-        let b = Bench::new();
+        let b = quick();
         let id = b.issue("one");
         let chosen = TempDir::new().unwrap();
         let mut tops = vec![b.dir.path().to_owned(), backups(&b)];
@@ -943,7 +943,7 @@ fn a_file_that_is_bad_everywhere_is_told_until_it_is_whole_again() {
 /// mends a file for that.
 #[test]
 fn mending_a_file_waits_for_a_backup_that_is_running() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let content = due_in(&b, 100, "right");
     let sha = attach(&b, &id, "a.txt", &content);
@@ -1032,7 +1032,7 @@ fn ten_missing_files_are_named_and_the_rest_counted() {
 
 #[test]
 fn nothing_in_a_files_name_passes_for_what_nonlinear_says() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let sha = attach(&b, &id, "a.txt", "a");
     fs::write(stored(b.dir.path(), &sha), "").unwrap();
@@ -1078,7 +1078,7 @@ fn a_file_that_is_gone_for_good_is_told_once() {
 /// What can't be looked at isn't known to be whole again.
 #[test]
 fn files_missing_from_the_second_copy_stay_told_while_its_disk_is_out() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
@@ -1130,7 +1130,7 @@ fn files_missing_from_the_second_copy_stay_told_while_its_disk_is_out() {
 
 #[test]
 fn a_notice_about_files_closes_only_when_both_folders_were_looked_into() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
@@ -1154,7 +1154,7 @@ fn a_notice_about_files_closes_only_when_both_folders_were_looked_into() {
 
 #[test]
 fn what_a_crash_left_is_cleared_by_the_next_backup() {
-    let b = Bench::new();
+    let b = quick();
     let chosen = TempDir::new().unwrap();
     let away = second(&b, chosen.path());
     for top in [backups(&b), away] {
@@ -1186,7 +1186,7 @@ fn what_a_crash_left_is_cleared_by_the_next_backup() {
 
 #[test]
 fn a_leftover_that_holds_or_is_anything_else_stays() {
-    let b = Bench::new();
+    let b = quick();
     let top = backups(&b);
     let elsewhere = TempDir::new().unwrap();
     let outside = plant(elsewhere.path(), "outside");
@@ -1233,7 +1233,7 @@ fn a_leftover_that_holds_or_is_anything_else_stays() {
 
 #[test]
 fn a_name_that_a_leftover_holds_is_taken() {
-    let b = Bench::new();
+    let b = quick();
     let top = backups(&b);
     let left = plant(&top, &format!("{START}.partial"));
     fs::write(left.join("mine.txt"), "mine").unwrap();
@@ -1305,7 +1305,7 @@ fn nothing_younger_than_two_days_goes() {
 
 #[test]
 fn a_second_backup_in_the_hour_leaves_the_first() {
-    let b = Bench::new();
+    let b = quick();
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
     b.issue("good work");
@@ -1485,7 +1485,7 @@ fn wanted_of(planted: &[String]) -> Vec<String> {
 
 #[test]
 fn old_snapshots_go_once_a_new_one_counts() {
-    let b = Bench::new();
+    let b = quick();
     let top = backups(&b);
     let planted = plant_many(&top);
     b.store.back_up().unwrap();
@@ -1494,7 +1494,7 @@ fn old_snapshots_go_once_a_new_one_counts() {
 
 #[test]
 fn an_old_snapshot_with_anything_unexpected_stays() {
-    let b = Bench::new();
+    let b = quick();
     let top = backups(&b);
     let elsewhere = TempDir::new().unwrap();
     let outside = plant(elsewhere.path(), "outside");
@@ -1556,7 +1556,7 @@ const OF_THE_MAC: [&str; 3] = [".DS_Store", "._nonlinear.db", "._.DS_Store"];
 
 #[test]
 fn what_the_mac_puts_there_keeps_nothing() {
-    let b = Bench::new();
+    let b = quick();
     let top = backups(&b);
     let plant_with = |name: &str, more: &[&str]| {
         let dir = plant(&top, name);
@@ -1588,7 +1588,7 @@ fn what_the_mac_puts_there_keeps_nothing() {
 
 #[test]
 fn a_folder_that_a_crash_emptied_goes() {
-    let b = Bench::new();
+    let b = quick();
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
     let empty = |top: &Path, name: &str| {
@@ -1624,7 +1624,7 @@ fn a_folder_that_a_crash_emptied_goes() {
 
 #[test]
 fn snapshots_from_a_wrong_clock_stay() {
-    let b = Bench::new();
+    let b = quick();
     let top = backups(&b);
     let ahead: Vec<PathBuf> = [10, 20, 30, 40]
         .map(|minute| plant(&top, &format!("2031-01-01T10-{minute}-00Z")))
@@ -1640,7 +1640,7 @@ fn snapshots_from_a_wrong_clock_stay() {
 
 #[test]
 fn an_attachment_that_no_snapshot_needs_stays() {
-    let b = Bench::new();
+    let b = quick();
     let top = backups(&b);
     let id = b.issue("one");
     let sha = attach(&b, &id, "a.txt", "a");
@@ -1655,7 +1655,7 @@ fn an_attachment_that_no_snapshot_needs_stays() {
 
 #[test]
 fn one_folder_that_cant_be_read_hides_no_other() {
-    let b = Bench::new();
+    let b = quick();
     let top = backups(&b);
     let closed = plant(&top, "2023-10-01T01-10-00Z");
     let also = plant(&top, "2023-10-01T01-30-00Z");
@@ -1686,7 +1686,7 @@ fn one_folder_that_cant_be_read_hides_no_other() {
 
 #[test]
 fn an_old_snapshot_that_cant_be_removed_doesnt_fail_the_backup() {
-    let b = Bench::new();
+    let b = quick();
     let top = backups(&b);
     let stuck = plant(&top, "2023-10-01T01-10-00Z");
     plant(&top, "2023-10-01T01-30-00Z");
@@ -1705,7 +1705,7 @@ fn an_old_snapshot_that_cant_be_removed_doesnt_fail_the_backup() {
 
 #[test]
 fn a_second_copy_goes_to_a_folder_of_its_own() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let sha = attach(&b, &id, "a.txt", "a");
     let chosen = TempDir::new().unwrap();
@@ -1743,7 +1743,7 @@ fn a_second_copy_goes_to_a_folder_of_its_own() {
 
 #[test]
 fn old_ones_go_in_the_second_folder_by_its_own_count() {
-    let b = Bench::new();
+    let b = quick();
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
     let planted = plant_many(&own);
@@ -1756,7 +1756,7 @@ fn old_ones_go_in_the_second_folder_by_its_own_count() {
 /// The second copy is of what was just checked, not of what changed since.
 #[test]
 fn a_second_copy_is_made_from_the_first() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let sha = attach(&b, &id, "a.txt", "right");
     b.store.back_up().unwrap();
@@ -1782,7 +1782,7 @@ fn a_second_copy_is_made_from_the_first() {
 
 #[test]
 fn a_second_copy_that_takes_for_ever_stops_nothing_else() {
-    let b = Bench::new();
+    let b = quick();
     let chosen = TempDir::new().unwrap();
     let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
     b.store
@@ -1822,7 +1822,7 @@ fn a_second_copy_that_takes_for_ever_stops_nothing_else() {
 
 #[test]
 fn a_second_copy_that_is_still_running_leaves_what_was_said_of_it() {
-    let b = Bench::new();
+    let b = quick();
     let chosen = TempDir::new().unwrap();
     let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
     let away = chosen.path().join("away");
@@ -1845,7 +1845,7 @@ fn a_second_copy_that_is_still_running_leaves_what_was_said_of_it() {
 /// to say about the first folder is old by then.
 #[test]
 fn a_late_second_copy_doesnt_talk_over_a_newer_backup() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let sha = attach(&b, &id, "a.txt", "a");
     let chosen = TempDir::new().unwrap();
@@ -1907,7 +1907,7 @@ fn a_late_second_copy_doesnt_talk_over_a_newer_backup() {
 /// copies of one backup.
 #[test]
 fn a_backup_between_the_two_copies_of_another_takes_nothing_from_it() {
-    let b = Bench::new();
+    let b = quick();
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
     let until = |done: &dyn Fn() -> bool| {
@@ -1969,7 +1969,7 @@ fn a_backup_between_the_two_copies_of_another_takes_nothing_from_it() {
 
 #[test]
 fn a_problem_with_the_second_copy_leaves_the_first() {
-    let b = Bench::new();
+    let b = quick();
     b.issue("one");
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
@@ -1993,7 +1993,7 @@ fn a_problem_with_the_second_copy_leaves_the_first() {
 
 #[test]
 fn a_missing_second_folder_is_reported_not_fatal() {
-    let b = Bench::new();
+    let b = quick();
     let disk = TempDir::new().unwrap();
     let chosen = disk.path().join("disk/inside");
     fs::create_dir_all(&chosen).unwrap();
@@ -2033,7 +2033,7 @@ fn a_missing_second_folder_is_reported_not_fatal() {
 
 #[test]
 fn only_the_owner_chooses_the_second_folder() {
-    let b = Bench::new();
+    let b = quick();
     let agent = b.agent("agent-a", "one");
     let chosen = TempDir::new().unwrap();
     let e = b
@@ -2105,7 +2105,7 @@ fn the_real_data_folder_cant_be_the_second_one() {
     let real = home.join("Library/Application Support/Nonlinear");
     fs::create_dir_all(real.join("inside")).unwrap();
     symlink(&real, home.join("link")).unwrap();
-    let b = Bench::new();
+    let b = quick();
     for folder in [
         real.clone(),
         real.join("inside"),
@@ -2124,7 +2124,7 @@ fn the_real_data_folder_cant_be_the_second_one() {
 
 #[test]
 fn a_disk_that_cant_say_what_is_saved_cant_serve() {
-    let b = Bench::new();
+    let b = quick();
     let chosen = TempDir::new().unwrap();
     // Something can be made in it, but it can't be opened to wait for the disk.
     set_mode(chosen.path(), 0o300);
@@ -2143,7 +2143,7 @@ fn a_disk_that_cant_say_what_is_saved_cant_serve() {
 
 #[test]
 fn every_choice_gets_a_folder_of_its_own() {
-    let b = Bench::new();
+    let b = quick();
     let chosen = TempDir::new().unwrap();
     let first = second(&b, chosen.path());
     // What an earlier start left there, more than would be kept.
@@ -2166,7 +2166,7 @@ fn every_choice_gets_a_folder_of_its_own() {
 
 #[test]
 fn a_choice_that_isnt_saved_leaves_no_folder() {
-    let b = Bench::new();
+    let b = quick();
     let chosen = TempDir::new().unwrap();
     fs::write(chosen.path().join("mine.txt"), "mine").unwrap();
     let read_only = |on: bool| {
@@ -2195,7 +2195,7 @@ fn a_choice_that_isnt_saved_leaves_no_folder() {
 
 #[test]
 fn a_slow_disk_holds_nobody_up_while_a_folder_is_made_on_it() {
-    let b = Bench::new();
+    let b = quick();
     let chosen = TempDir::new().unwrap();
     let (let_go, wait) = mpsc::channel::<()>();
     let (tell, holding) = mpsc::channel();
@@ -2231,7 +2231,7 @@ fn a_slow_disk_holds_nobody_up_while_a_folder_is_made_on_it() {
 
 #[test]
 fn choosing_none_stops_the_second_copy_and_leaves_what_is_there() {
-    let b = Bench::new();
+    let b = quick();
     b.store
         .set_second_backup_folder(&owner_ctx(), None)
         .unwrap();
@@ -2252,7 +2252,7 @@ fn choosing_none_stops_the_second_copy_and_leaves_what_is_there() {
 
 #[test]
 fn a_restored_copy_leaves_the_second_folder_alone() {
-    let b = Bench::new();
+    let b = quick();
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
     let made = b.store.back_up().unwrap();
@@ -2301,7 +2301,7 @@ fn upper(dir: &Path) -> PathBuf {
 
 #[test]
 fn no_second_folder_gives_one_reminder() {
-    let b = Bench::new();
+    let b = quick();
     for _ in 0..5 {
         b.store.back_up().unwrap();
         b.clock.advance(HOUR);
@@ -2327,7 +2327,7 @@ fn no_second_folder_gives_one_reminder() {
 
 #[test]
 fn trouble_with_a_folder_that_is_no_longer_chosen_is_over() {
-    let b = Bench::new();
+    let b = quick();
     let place = TempDir::new().unwrap();
     let chosen = place.path().join("chosen");
     let gone = || {
@@ -2374,7 +2374,7 @@ fn trouble_with_a_folder_that_is_no_longer_chosen_is_over() {
 /// An agent can begin a question with any words.
 #[test]
 fn only_notices_close_by_themselves() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let agent = b.agent("agent-a", "one");
     let chosen = TempDir::new().unwrap();
@@ -2408,7 +2408,7 @@ fn only_notices_close_by_themselves() {
 
 #[test]
 fn a_reminder_that_was_closed_comes_back_after_a_week() {
-    let b = Bench::new();
+    let b = quick();
     b.store.back_up().unwrap();
     heard(&b, NO_SECOND);
     b.clock.advance(7 * DAY);
@@ -2421,7 +2421,7 @@ fn a_reminder_that_was_closed_comes_back_after_a_week() {
 
 #[test]
 fn a_problem_that_was_closed_comes_back_after_a_day() {
-    let b = Bench::new();
+    let b = quick();
     let fail = || {
         b.store
             .back_up_with(|copy| fs::write(copy.join("nonlinear.db"), "").unwrap())
@@ -2448,7 +2448,7 @@ fn a_problem_that_was_closed_comes_back_after_a_day() {
 /// Closed by the owner means heard, but only of that trouble.
 #[test]
 fn trouble_after_a_backup_that_worked_is_told_at_once() {
-    let b = Bench::new();
+    let b = quick();
     // Or the text would change, because there is an earlier one from then on.
     b.store.back_up().unwrap();
     let fail = || {
@@ -2474,7 +2474,7 @@ fn trouble_after_a_backup_that_worked_is_told_at_once() {
 
 #[test]
 fn trouble_after_a_second_copy_that_worked_is_told_at_once() {
-    let b = Bench::new();
+    let b = quick();
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
     let away = chosen.path().join("away");
@@ -2513,7 +2513,7 @@ fn trouble_after_a_second_copy_that_worked_is_told_at_once() {
 
 #[test]
 fn an_ordinary_backup_leaves_nothing_in_the_history() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     attach(&b, &id, "a.txt", "a");
     let chosen = TempDir::new().unwrap();
@@ -2538,7 +2538,7 @@ fn an_ordinary_backup_leaves_nothing_in_the_history() {
 
 #[test]
 fn a_problem_that_mended_itself_is_told_again_at_once() {
-    let b = Bench::new();
+    let b = quick();
     let fail = || b.store.back_up_with(damage).unwrap_err();
     for n in 0..40 {
         b.issue(&format!("filler {n}"));
@@ -2568,7 +2568,7 @@ fn a_problem_that_mended_itself_is_told_again_at_once() {
 
 #[test]
 fn if_the_notice_cant_be_saved_the_first_error_is_given() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let read_only = |on: bool| {
         b.store
@@ -2611,7 +2611,7 @@ fn if_the_notice_cant_be_saved_the_first_error_is_given() {
 
 #[test]
 fn a_restored_copy_matches() {
-    let b = Bench::new();
+    let b = quick();
     let agent = b.agent("agent-a", "one");
     let id = b.issue("With files");
     b.issue("A quiet one with \"quotes\" and ünïcode");
@@ -2652,7 +2652,7 @@ fn a_restored_copy_matches() {
 
 #[test]
 fn an_agent_can_claim_an_issue_in_a_restored_copy() {
-    let b = Bench::new();
+    let b = quick();
     let agent = b.agent("agent-a", "one");
     let id = b.issue("one");
     let made = b.store.back_up().unwrap();
@@ -2702,7 +2702,7 @@ fn an_agent_can_claim_an_issue_in_a_restored_copy() {
 
 #[test]
 fn missing_and_damaged_files_are_named_and_dont_stop_it() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     let whole = attach(&b, &id, "whole.txt", "whole");
     let gone = attach(&b, &id, "gone.txt", "gone");
@@ -2731,7 +2731,7 @@ fn missing_and_damaged_files_are_named_and_dont_stop_it() {
 
 #[test]
 fn restoring_never_overwrites() {
-    let b = Bench::new();
+    let b = quick();
     b.issue("one");
     let made = b.store.back_up().unwrap();
     let place = TempDir::new().unwrap();
@@ -2760,7 +2760,7 @@ fn restoring_never_overwrites() {
 
 #[test]
 fn an_empty_folder_and_a_new_one_are_both_fine() {
-    let b = Bench::new();
+    let b = quick();
     b.issue("one");
     let made = b.store.back_up().unwrap();
     let place = TempDir::new().unwrap();
@@ -2778,7 +2778,7 @@ fn an_empty_folder_and_a_new_one_are_both_fine() {
 
 #[test]
 fn a_place_among_the_backups_is_refused() {
-    let b = Bench::new();
+    let b = quick();
     b.issue("one");
     let made = b.store.back_up().unwrap();
     let top = made.dir.parent().unwrap().to_owned();
@@ -2800,7 +2800,7 @@ fn a_place_among_the_backups_is_refused() {
 
 #[test]
 fn a_place_that_is_nonlinears_already_is_refused() {
-    let b = Bench::new();
+    let b = quick();
     b.issue("one");
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
@@ -2841,7 +2841,7 @@ fn a_place_that_is_nonlinears_already_is_refused() {
 
 #[test]
 fn a_place_with_a_very_long_name_is_fine() {
-    let b = Bench::new();
+    let b = quick();
     b.issue("one");
     let made = b.store.back_up().unwrap();
     let place = TempDir::new().unwrap();
@@ -2854,7 +2854,7 @@ fn a_place_with_a_very_long_name_is_fine() {
 
 #[test]
 fn the_file_of_a_backup_stands_for_its_folder() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     attach(&b, &id, "a.txt", "a");
     let made = b.store.back_up().unwrap();
@@ -2873,7 +2873,7 @@ fn the_file_of_a_backup_stands_for_its_folder() {
 
 #[test]
 fn a_snapshot_is_only_read() {
-    let b = Bench::new();
+    let b = quick();
     let id = b.issue("one");
     attach(&b, &id, "a.txt", "a");
     let made = b.store.back_up().unwrap();
@@ -2899,7 +2899,7 @@ fn a_snapshot_is_only_read() {
 
 #[test]
 fn a_snapshot_whose_path_has_odd_characters_can_be_read() {
-    let b = Bench::new();
+    let b = quick();
     b.issue("one");
     let made = b.store.back_up().unwrap();
     let place = TempDir::new().unwrap();
@@ -2917,7 +2917,7 @@ fn a_snapshot_whose_path_has_odd_characters_can_be_read() {
 
 #[test]
 fn a_snapshot_that_cant_be_trusted_is_refused_before_anything_is_made() {
-    let b = Bench::new();
+    let b = quick();
     for n in 0..40 {
         b.issue(&format!("filler {n}"));
     }
