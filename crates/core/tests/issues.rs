@@ -30,8 +30,9 @@ fn new_issue(title: &str) -> NewIssue {
     }
 }
 
+/// Tests reuse titles, so this files an issue even if it looks like a duplicate.
 fn create(b: &Bench, new: NewIssue) -> String {
-    b.store.create_issue(&owner_ctx(), new, false).unwrap()
+    b.store.create_issue(&owner_ctx(), new, true).unwrap()
 }
 
 fn refused(b: &Bench, new: NewIssue) -> CoreError {
@@ -902,6 +903,29 @@ fn the_branch_name_holds_the_id() {
     );
 }
 
+#[test]
+fn next_looks_up_the_newest_answer_by_index() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    b.issue("An issue");
+    let question = NewAsk {
+        issue: "TST-1".into(),
+        question: "Which?".into(),
+        choices: Vec::new(),
+        pick: None,
+        reason: None,
+        meanwhile: None,
+    };
+    let question = b.store.ask(&a.ctx(), question).unwrap();
+    b.store.answer(&owner_ctx(), question, "This.").unwrap();
+    let statements = listen_to_reading(&b);
+    assert_eq!(b.store.next(&a.ctx(), None, 0).unwrap().len(), 1);
+    let statements = std::mem::take(&mut *statements.lock().unwrap());
+    let asked = statements.iter().find(|sql| sql.contains("WITH newest"));
+    let steps = plan(&b, asked.unwrap(), []);
+    assert!(steps.contains("answers_by_issue"), "{steps}");
+}
+
 /// How SQLite says it will run a query, one line for each step.
 fn plan(b: &Bench, sql: &str, values: impl Params) -> String {
     b.store
@@ -932,6 +956,7 @@ fn lookups_made_for_each_issue_use_an_index() {
         ("FROM handoffs", "handoffs_by_issue"),
         ("FROM claims JOIN crew", "one_live_claim"),
         ("FROM asks a", "asks_by_issue"),
+        ("WITH ties", "issues_by_parent"),
     ] {
         let asked: Vec<&String> = statements.iter().filter(|sql| sql.contains(from)).collect();
         // Once for the view, and once for the one issue in the list.
@@ -1149,7 +1174,8 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     let mut used = HashSet::new();
     for sql in &statements {
         let word = sql.split_whitespace().next().unwrap_or_default();
-        if ["BEGIN", "COMMIT", "SAVEPOINT", "RELEASE", "ROLLBACK"].contains(&word) {
+        // "--" starts what SQLite runs for itself, such as inside search.
+        if ["--", "BEGIN", "COMMIT", "SAVEPOINT", "RELEASE", "ROLLBACK"].contains(&word) {
             continue;
         }
         for step in plan(&b, sql, []).lines() {

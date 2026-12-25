@@ -1,0 +1,377 @@
+//! What each part of a brief holds. Every piece of free text is quoted line by
+//! line, so that none of it can pass for a heading or for something Nonlinear
+//! says.
+
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::brief::{Entry, Part, Share};
+use crate::brief_facts;
+use crate::brief_warnings::warnings;
+use crate::claims::NEEDS_PROOF;
+use crate::clock::ago;
+use crate::crew::name_key;
+use crate::issues::{Found, OUTSIDE, quoted_from};
+use crate::overlaps::overlaps;
+use crate::views::shown;
+use crate::{Actor, CoreError, Ctx, IssueView, Ms, Overlap};
+
+/// How many agents nearby are shown.
+const NEARBY: usize = 10;
+/// How many handoffs are never left out.
+const HANDOFFS_WHOLE: usize = 2;
+/// How many accounts of how it was resolved a checker reads.
+const RESOLUTIONS: i64 = 3;
+
+/// What the parts are made from.
+pub(crate) struct About<'a> {
+    pub conn: &'a Connection,
+    pub ctx: &'a Ctx,
+    now: Ms,
+    gap: Ms,
+    pub issue: &'a Found,
+    pub view: &'a IssueView,
+}
+
+/// The nine parts, in the order they are read.
+pub(crate) fn parts(
+    conn: &Connection,
+    ctx: &Ctx,
+    now: Ms,
+    gap: Ms,
+    issue: &Found,
+    view: &IssueView,
+) -> Result<Vec<Part>, CoreError> {
+    let about = About {
+        conn,
+        ctx,
+        now,
+        gap,
+        issue,
+        view,
+    };
+    let overlaps = overlaps(conn, issue)?;
+    let part = |name, heading, empty, entries| Part {
+        name,
+        heading,
+        empty,
+        entries,
+    };
+    Ok(vec![
+        part(
+            "issue",
+            "Issue",
+            "",
+            vec![Entry::whole(about.issue_itself()?)],
+        ),
+        part(
+            "done-means",
+            "Done means",
+            "No \"done means\" lines are written.",
+            about.done_means(),
+        ),
+        part(
+            "how",
+            "How to work here",
+            "No working agreement or rules are written for this.",
+            brief_facts::how(&about)?,
+        ),
+        part(
+            "decided",
+            "Decided",
+            "No decisions apply.",
+            brief_facts::decided(&about)?,
+        ),
+        part(
+            "learned",
+            "Learned",
+            "Nothing that was learned applies.",
+            brief_facts::learned(&about)?,
+        ),
+        part(
+            "handoff",
+            "Last handoff",
+            "Nobody has left a handoff.",
+            about.handoffs()?,
+        ),
+        part(
+            "related",
+            "Related",
+            "No other issue is tied to this one.",
+            about.related(),
+        ),
+        part(
+            "nearby",
+            "Nearby",
+            "No other agent is working nearby.",
+            about.nearby(&overlaps)?,
+        ),
+        part(
+            "warnings",
+            "Warnings",
+            "Nothing to warn about.",
+            warnings(&about, &overlaps)?,
+        ),
+    ])
+}
+
+/// Free text on quoted lines under its label, marked if it is from outside.
+pub(crate) fn field(label: &str, text: &str, outside: bool) -> String {
+    format!("{label}:\n{}", quoted_from(text, outside))
+}
+
+/// An agent's name in quotation marks, or the owner.
+pub(crate) fn who(name: &str) -> String {
+    if name == "owner" {
+        "the owner".into()
+    } else {
+        format!("\"{name}\"")
+    }
+}
+
+impl About<'_> {
+    fn issue_itself(&self) -> Result<String, CoreError> {
+        let view = self.view;
+        let outside = view.outside;
+        let mut lines = vec![format!("ID: {}", view.id)];
+        // Without this, an agent's description reads like the owner's.
+        lines.push(format!(
+            "Filed by {}, {}.",
+            who(&view.created_by),
+            self.ago(view.created_at)
+        ));
+        if outside {
+            // The owner may have filed it, but didn't write it.
+            lines.push(OUTSIDE.into());
+        }
+        lines.push(field("Title", &view.title, outside));
+        lines.push(format!("Status: {}", view.status));
+        if let Some(kind) = &view.kind {
+            lines.push(field("Type", kind, outside));
+        }
+        if let Some(area) = &view.area {
+            lines.push(field("Area", area, outside));
+        }
+        let priority = match view.priority {
+            1 => Some("urgent"),
+            2 => Some("high"),
+            3 => Some("medium"),
+            4 => Some("low"),
+            _ => None,
+        };
+        if let Some(priority) = priority {
+            lines.push(format!("Priority: {priority}"));
+        }
+        if let Some((name, goal, _)) = self.project()? {
+            lines.push(field("Project", &name, false));
+            if !goal.trim().is_empty() {
+                lines.push(field("Project goal", &goal, false));
+            }
+        }
+        if let Some(due) = &view.due_on {
+            lines.push(field("Due", due, false));
+        }
+        if !view.owners.is_empty() {
+            lines.push(field("Owners", &view.owners.join("\n"), false));
+        }
+        // The branch is named after the title.
+        lines.push(field("Branch", &view.branch_name, outside));
+        if !view.touches.is_empty() {
+            lines.push(field("Touched files", &view.touches.join("\n"), outside));
+        }
+        if let Some(why) = &view.stuck {
+            let by = view.stuck_by.as_deref().unwrap_or("someone");
+            let label = format!("Why it is stuck, as said by {}", who(by));
+            lines.push(field(&label, why, false));
+        }
+        if !view.description.trim().is_empty() {
+            lines.push(field("Description", &view.description, outside));
+        }
+        let comments = view.comments.len();
+        if comments > 0 {
+            let s = if comments == 1 { "" } else { "s" };
+            lines.push(format!(
+                "It has {comments} comment{s}. To read them: non comments {}",
+                view.id
+            ));
+        }
+        Ok(lines.join("\n"))
+    }
+
+    /// The name, goal and working agreement of the issue's project.
+    pub(crate) fn project(&self) -> Result<Option<(String, String, String)>, CoreError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT name, goal, agreement FROM projects
+                 WHERE id = ?1 AND trashed_at IS NULL",
+                [self.view.project],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?)
+    }
+
+    fn done_means(&self) -> Vec<Entry> {
+        (1..)
+            .zip(&self.view.done_means)
+            .map(|(number, line): (usize, _)| {
+                let met = match (line.met_at, &line.by) {
+                    (Some(_), Some(by)) => format!("Met. Proved by {}.", who(by)),
+                    (Some(_), None) => "Met.".into(),
+                    (None, _) => "Not met.".into(),
+                };
+                let label = format!("{number}. {met} It says");
+                let mut entry = field(&label, &line.text, self.view.outside);
+                if let Some(proof) = &line.proof {
+                    entry = format!("{entry}\n{}", field("Proof", proof, false));
+                }
+                if let Some(file) = &line.attachment {
+                    entry = format!("{entry}\n{}", field("File", &file.name, false));
+                }
+                Entry::whole(entry)
+            })
+            .collect()
+    }
+
+    /// The newest handoffs first. While the issue waits to be checked, the
+    /// newest accounts of how it was resolved come before them.
+    fn handoffs(&self) -> Result<Vec<Entry>, CoreError> {
+        let mut entries = Vec::new();
+        if self.view.status_kind == NEEDS_PROOF {
+            entries.extend(self.resolutions()?);
+        }
+        for (place, handoff) in self.view.handoffs.iter().enumerate() {
+            let mut entry = format!("By {}, {}.", who(&handoff.by), self.ago(handoff.at));
+            if handoff.automatic {
+                entry.push_str(" Nonlinear wrote this when the claim ended.");
+            }
+            let said = [
+                ("Branch", handoff.branch.as_deref().unwrap_or_default()),
+                ("Tried", &handoff.tried),
+                ("Works", &handoff.works),
+                ("Next", &handoff.next),
+            ];
+            for (label, text) in said {
+                if !text.trim().is_empty() {
+                    // An automatic branch is named after the title.
+                    let outside = label == "Branch" && self.view.outside;
+                    entry = format!("{entry}\n{}", field(label, text, outside));
+                }
+            }
+            entries.push(if place < HANDOFFS_WHOLE {
+                Entry::whole(entry)
+            } else {
+                Entry::shared(Share::Handoff, entry)
+            });
+        }
+        Ok(entries)
+    }
+
+    /// The newest accounts of how the issue was resolved, the newest first.
+    /// More than one, so that a later note can't hide what was said at `done`.
+    fn resolutions(&self) -> Result<Vec<Entry>, CoreError> {
+        let mut statement = self.conn.prepare(
+            "SELECT author, body, outside, at FROM comments
+             WHERE issue_id = ?1 AND kind = 'resolution' AND trashed_at IS NULL
+             ORDER BY id DESC LIMIT ?2",
+        )?;
+        let found: Vec<(String, String, bool, Ms)> = statement
+            .query_map([self.issue.id, RESOLUTIONS], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        let mut entries = Vec::new();
+        for (author, body, outside, at) in found {
+            let by = who(&shown(self.conn, author)?);
+            let label = format!("How it was resolved, by {by}, {}", self.ago(at));
+            entries.push(Entry::whole(field(&label, &body, outside)));
+        }
+        Ok(entries)
+    }
+
+    fn related(&self) -> Vec<Entry> {
+        self.view
+            .links
+            .iter()
+            .map(|link| {
+                let tie = match link.kind.as_str() {
+                    "parent" => "Parent",
+                    "child" => "Child",
+                    "blocked_by" => "Blocked by",
+                    "blocks" => "Blocks",
+                    "duplicate_of" => "Duplicate of",
+                    "duplicated_by" => "Duplicated by",
+                    _ => "Related to",
+                };
+                let entry = format!(
+                    "- {tie} {}, which is {}:\n{}",
+                    link.issue,
+                    link.status,
+                    quoted_from(&link.title, link.outside)
+                );
+                Entry::shared(Share::Related, entry)
+            })
+            .collect()
+    }
+
+    /// Other agents' work in the same team: first what touches the same files,
+    /// then what is in the same area, then in the same project.
+    fn nearby(&self, overlaps: &[Overlap]) -> Result<Vec<Entry>, CoreError> {
+        let mine = match self.ctx.actor {
+            Actor::Crew(id) => Some(id),
+            _ => None,
+        };
+        let area = self.view.area.as_deref().map(name_key);
+        let mut statement = self.conn.prepare(
+            "SELECT t.prefix || '-' || i.number, i.title, i.outside, i.area, i.project_id,
+                 crew.name, claims.started_at
+             FROM claims
+             JOIN issues i ON i.id = claims.issue_id
+             JOIN teams t ON t.id = i.team_id
+             JOIN crew ON crew.id = claims.crew_id
+             WHERE claims.ended_at IS NULL AND claims.kind = 'work' AND i.trashed_at IS NULL
+               AND i.team_id = ?1 AND i.id <> ?2 AND claims.crew_id IS NOT ?3
+             ORDER BY claims.started_at, claims.id",
+        )?;
+        let mut rows = statement.query(params![self.issue.team, self.issue.id, mine])?;
+        let mut near = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let outside: bool = row.get(2)?;
+            let theirs: Option<String> = row.get(3)?;
+            let project: Option<i64> = row.get(4)?;
+            let files = overlaps.iter().find(|overlap| overlap.issue == id);
+            let rank = if files.is_some() {
+                0
+            } else if area.is_some() && theirs.as_deref().map(name_key) == area {
+                1
+            } else if project.is_some() && project == self.view.project {
+                2
+            } else {
+                continue;
+            };
+            let mut entry = format!(
+                "- {id} is claimed by \"{}\", {}:\n{}",
+                row.get::<_, String>(5)?,
+                self.ago(row.get(6)?),
+                quoted_from(&row.get::<_, String>(1)?, outside),
+            );
+            if let Some(overlap) = files {
+                // Either of the two may be where a path's text came from.
+                let outside = outside || self.view.outside;
+                let files = field("Same files", &overlap.files.join("\n"), outside);
+                entry = format!("{entry}\n{files}");
+            }
+            near.push((rank, entry));
+        }
+        near.sort_by_key(|(rank, _)| *rank);
+        Ok(near
+            .into_iter()
+            .take(NEARBY)
+            .map(|(_, entry)| Entry::shared(Share::Nearby, entry))
+            .collect())
+    }
+
+    pub(crate) fn ago(&self, at: Ms) -> String {
+        ago(self.now - at, self.gap)
+    }
+}

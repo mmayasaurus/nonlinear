@@ -261,7 +261,7 @@ fn issue_touching(b: &Bench, team: &str, touches: &[&str]) -> String {
         touches: touches.iter().map(|path| (*path).into()).collect(),
         outside: false,
     };
-    b.store.create_issue(&owner_ctx(), new, false).unwrap()
+    b.store.create_issue(&owner_ctx(), new, true).unwrap()
 }
 
 fn set_status(b: &Bench, id: &str, kind: &str) {

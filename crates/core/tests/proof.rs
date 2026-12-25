@@ -91,7 +91,7 @@ fn issue_of(b: &Bench, kind: &str, done_means: &[&str]) -> String {
         touches: vec!["src".into()],
         outside: false,
     };
-    b.store.create_issue(&owner_ctx(), new, false).unwrap()
+    b.store.create_issue(&owner_ctx(), new, true).unwrap()
 }
 
 /// A bench with a feature, and two agents of two families on shift.

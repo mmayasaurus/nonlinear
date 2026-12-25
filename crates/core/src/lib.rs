@@ -2,16 +2,23 @@
 
 mod asks;
 mod brain;
+mod brief;
+mod brief_facts;
+mod brief_parts;
+mod brief_warnings;
 mod claims;
 mod clock;
 mod crew;
+mod duplicates;
 mod error;
 mod events;
 mod home;
 mod issues;
+mod next;
 mod notices;
 mod overlaps;
 mod proof;
+mod search;
 mod store;
 mod teams;
 #[cfg(feature = "testing")]
@@ -26,9 +33,12 @@ pub use error::{CoreError, StandDownCode};
 pub use events::{Actor, Ctx};
 pub use home::Home;
 pub use issues::NewIssue;
+pub use next::{NextItem, NextKind};
 pub use notices::{Notice, NoticeAsk};
 pub use proof::{NewHandoff, Outcome};
+pub use search::Hit;
 pub use store::{Store, Tx};
 pub use views::{
-    AttachmentView, ClaimView, CommentView, DoneMeans, Handoff, IssueView, ListFilter, Overlap,
+    AttachmentView, ClaimView, CommentView, DoneMeans, Handoff, IssueView, Link, ListFilter,
+    Overlap,
 };

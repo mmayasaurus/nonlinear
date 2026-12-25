@@ -145,7 +145,7 @@ impl Store {
              Set the issue's status or its owners instead.",
         )?;
         self.write(ctx, "claim", &(id, anyway), |tx| {
-            let session = own_session(tx)?.ok_or_else(|| {
+            let session = own_session(tx.conn, tx.ctx)?.ok_or_else(|| {
                 CoreError::Invalid(
                     "You can only claim an issue while you're on shift. \
                      Sign on first, then try again."
@@ -185,7 +185,7 @@ impl Store {
             }
             // Being blocked doesn't keep work from being checked.
             let blocked_by = if waits_for_proof {
-                may_take_check(tx, crew, &issue)?;
+                may_take_check(tx.conn, tx.now, crew, &issue)?;
                 Vec::new()
             } else {
                 blockers(tx.conn, issue.id)?
@@ -412,7 +412,7 @@ pub(crate) fn refresh(tx: &Tx, session: &str, sign: Sign) -> Result<(), CoreErro
 /// Counts a request as a sign of life, if it comes from a live session of the
 /// crew member's own.
 pub(crate) fn asked(tx: &Tx) -> Result<(), CoreError> {
-    match own_session(tx)? {
+    match own_session(tx.conn, tx.ctx)? {
         Some(session) => refresh(tx, session, Sign::Command),
         None => Ok(()),
     }
@@ -421,11 +421,14 @@ pub(crate) fn asked(tx: &Tx) -> Result<(), CoreError> {
 // ---- Who has what ----
 
 /// The session a request comes from, if it is live and the crew member's own.
-fn own_session<'a>(tx: &Tx<'a>) -> Result<Option<&'a str>, CoreError> {
-    let (Actor::Crew(crew), Some(session)) = (tx.ctx.actor, tx.ctx.session.as_deref()) else {
+pub(crate) fn own_session<'a>(
+    conn: &Connection,
+    ctx: &'a Ctx,
+) -> Result<Option<&'a str>, CoreError> {
+    let (Actor::Crew(crew), Some(session)) = (ctx.actor, ctx.session.as_deref()) else {
         return Ok(None);
     };
-    let live: bool = tx.conn.query_row(
+    let live: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sessions
              WHERE id = ?1 AND crew_id = ?2 AND ended_at IS NULL)",
         params![session, crew],
@@ -768,6 +771,23 @@ fn team_prefix(conn: &Connection, team: i64) -> Result<String, CoreError> {
     )
 }
 
+/// The refusal for one who may not work in a project's team, and so can't add a
+/// fact to it.
+pub(crate) fn wrong_team_for_a_fact(conn: &Connection, team: i64) -> Result<CoreError, CoreError> {
+    let team = team_prefix(conn, team)?;
+    let instead = "Name a project of a team of yours.";
+    Ok(not_in_team(team, "add a fact to its projects", instead))
+}
+
+/// The words every such refusal has, whatever it was that couldn't be done.
+fn not_in_team(team: String, cant: &str, instead: &str) -> CoreError {
+    CoreError::StandDown {
+        code: StandDownCode::WrongTeam,
+        message: format!("You don't work in the team {team}, so you can't {cant}. {instead}"),
+        detail: json!({ "team": team }),
+    }
+}
+
 /// The refusal for one who may not work in the issue's team, and so can't do
 /// this to it.
 pub(crate) fn wrong_team(
@@ -776,15 +796,12 @@ pub(crate) fn wrong_team(
     act: &'static str,
 ) -> Result<CoreError, CoreError> {
     let team = team_prefix(conn, issue.team)?;
-    Ok(CoreError::StandDown {
-        code: StandDownCode::WrongTeam,
-        message: format!(
-            "You don't work in the team {team}, so you can't {act} {}. \
-             Pick an issue from a team of yours.",
-            issue.name
-        ),
-        detail: json!({ "team": team }),
-    })
+    let cant = format!("{act} {}", issue.name);
+    Ok(not_in_team(
+        team,
+        &cant,
+        "Pick an issue from a team of yours.",
+    ))
 }
 
 /// Refuses an issue that is finished.

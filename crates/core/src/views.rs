@@ -12,12 +12,16 @@ use crate::claims::quiet_before;
 use crate::crew::{is_invisible, name_key};
 use crate::issues::{find_issue, proof_level};
 use crate::proof::HAD_THE_WORK;
-use crate::teams::{open_condition, team_id};
+use crate::teams::{finishes, open_condition, team_id};
 use crate::{Actor, AskView, CoreError, Ctx, Ms, Store};
 
 const BRANCH_LIMIT: usize = 60;
 /// The latest handoff, and up to four before it that say something.
 const HANDOFFS_SHOWN: usize = 5;
+/// How open issues are ordered, in a query that calls them `i`: urgent first,
+/// then by priority, then oldest.
+pub(crate) const BY_URGENCY: &str =
+    "CASE i.priority WHEN 0 THEN 5 ELSE i.priority END, i.created_at, i.id";
 
 /// Everything about one issue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,10 +69,26 @@ pub struct IssueView {
     /// One of them is open.
     pub waiting: bool,
     pub branch_name: String,
+    /// Every other issue this one is tied to, finished ones too.
+    pub links: Vec<Link>,
     pub created_by: String,
     pub created_at: Ms,
     pub updated_at: Ms,
     pub finished_at: Option<Ms>,
+}
+
+/// Another issue that this one is tied to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    /// `parent`, `child`, `blocked_by`, `blocks`, `related`, `duplicate_of` or
+    /// `duplicated_by`.
+    pub kind: String,
+    /// The other issue's ID.
+    pub issue: String,
+    pub title: String,
+    pub status: String,
+    pub open: bool,
+    pub outside: bool,
 }
 
 /// Who has an issue at the moment.
@@ -180,8 +200,7 @@ impl Store {
                                   AND c.ended_at IS NULL AND c.crew_id = ?4)
                         OR EXISTS(SELECT 1 FROM issue_owners o WHERE o.issue_id = i.id
                                   AND (o.crew_id = ?4 OR (?5 AND o.crew_id IS NULL))))
-                 ORDER BY CASE i.priority WHEN 0 THEN 5 ELSE i.priority END,
-                          i.created_at, i.id"
+                 ORDER BY {BY_URGENCY}"
             ))?;
             // As when an issue is made, an area that shows as nothing is none.
             let area = f.area.as_deref().map(name_key).filter(|a| !a.is_empty());
@@ -235,7 +254,11 @@ impl Store {
 }
 
 /// What `quiet_before` gives decides whether a claim is running but quiet.
-fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueView, CoreError> {
+pub(crate) fn issue_view(
+    conn: &Connection,
+    issue: i64,
+    quiet_before: Ms,
+) -> Result<IssueView, CoreError> {
     let (mut view, touches, created_by) = conn.query_row(
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
@@ -285,6 +308,7 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
                 asks: Vec::new(),
                 waiting: false,
                 branch_name: String::new(),
+                links: Vec::new(),
                 created_by: String::new(),
             };
             Ok((view, r.get::<_, String>(15)?, r.get::<_, String>(17)?))
@@ -301,6 +325,7 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
     view.handoffs = handoffs(conn, issue)?;
     view.owners = owners(conn, issue)?;
     view.blocked_by = blockers(conn, issue)?;
+    view.links = links(conn, issue)?;
     view.done_means = done_means(conn, issue)?;
     view.comments = comments(conn, issue)?;
     (view.asks, view.waiting) = of_issue(conn, issue)?;
@@ -308,7 +333,7 @@ fn issue_view(conn: &Connection, issue: i64, quiet_before: Ms) -> Result<IssueVi
 }
 
 /// An author as a person reads it: the crew member's name of today.
-fn shown(conn: &Connection, author: String) -> Result<String, CoreError> {
+pub(crate) fn shown(conn: &Connection, author: String) -> Result<String, CoreError> {
     let Some(id) = author.strip_prefix("crew:") else {
         return Ok(author);
     };
@@ -464,6 +489,49 @@ pub(crate) fn blockers(conn: &Connection, issue: i64) -> Result<Vec<String>, Cor
         .query_map([issue], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     Ok(blockers)
+}
+
+/// Every issue tied to this one that isn't in the trash: its parent and
+/// children, what blocks it and what it blocks, the related ones and the
+/// duplicates.
+fn links(conn: &Connection, issue: i64) -> Result<Vec<Link>, CoreError> {
+    let mut statement = conn.prepare(
+        "WITH ties(place, kind, other) AS (
+             SELECT 0, 'parent', parent_id FROM issues WHERE id = ?1
+             UNION ALL SELECT 1, 'child', id FROM issues WHERE parent_id = ?1
+             UNION ALL SELECT 2, 'blocked_by', from_id FROM relations
+                 WHERE to_id = ?1 AND kind = 'blocks'
+             UNION ALL SELECT 3, 'blocks', to_id FROM relations
+                 WHERE from_id = ?1 AND kind = 'blocks'
+             UNION ALL SELECT 4, 'related', to_id FROM relations
+                 WHERE from_id = ?1 AND kind = 'related'
+             UNION ALL SELECT 4, 'related', from_id FROM relations
+                 WHERE to_id = ?1 AND kind = 'related'
+             UNION ALL SELECT 5, 'duplicate_of', to_id FROM relations
+                 WHERE from_id = ?1 AND kind = 'duplicate'
+             UNION ALL SELECT 6, 'duplicated_by', from_id FROM relations
+                 WHERE to_id = ?1 AND kind = 'duplicate')
+         SELECT ties.kind, t.prefix || '-' || i.number, i.title, s.name, s.kind, i.outside
+         FROM ties
+         JOIN issues i ON i.id = ties.other
+         JOIN teams t ON t.id = i.team_id
+         JOIN statuses s ON s.id = i.status_id
+         WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL
+         ORDER BY ties.place, t.prefix, i.number",
+    )?;
+    let links = statement
+        .query_map([issue], |r| {
+            Ok(Link {
+                kind: r.get(0)?,
+                issue: r.get(1)?,
+                title: r.get(2)?,
+                status: r.get(3)?,
+                open: !finishes(&r.get::<_, String>(4)?),
+                outside: r.get(5)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(links)
 }
 
 fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError> {

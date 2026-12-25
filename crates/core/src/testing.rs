@@ -64,7 +64,8 @@ impl Bench {
         Bench { store, clock, dir }
     }
 
-    /// A feature in team `TST`, created by the owner. Gives back its ID.
+    /// A feature in team `TST`, created by the owner. Gives back its ID. Tests
+    /// reuse titles, so it is filed even if it looks like a duplicate.
     pub fn issue(&self, title: &str) -> String {
         let new = NewIssue {
             team: "TST".into(),
@@ -81,7 +82,7 @@ impl Bench {
             outside: false,
         };
         self.store
-            .create_issue(&owner_ctx(), new, false)
+            .create_issue(&owner_ctx(), new, true)
             .expect("an issue")
     }
 
