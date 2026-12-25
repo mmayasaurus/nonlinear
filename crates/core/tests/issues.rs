@@ -1,8 +1,15 @@
 //! Teams, their statuses, and issues.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{Actor, Clock, CoreError, Ctx, IssueView, ListFilter, NewCrew, NewIssue};
+use nonlinear_core::{
+    Actor, Clock, CoreError, Ctx, GAP, IssueView, ListFilter, NewCrew, NewIssue, QUIET, Sign,
+};
+use rusqlite::Params;
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::json;
 
 fn new_issue(title: &str) -> NewIssue {
@@ -99,15 +106,8 @@ fn labelled(b: &Bench, labels: &[&str]) -> IssueView {
 }
 
 fn claim(b: &Bench, number: i64, agent: &Agent) {
-    let issue = row(b, number);
-    seed(
-        b,
-        &format!(
-            "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
-                 expires_at) VALUES({issue}, 'work', {}, '{}', 0, 0, 0)",
-            agent.id, agent.session
-        ),
-    );
+    let id = format!("TST-{number}");
+    b.store.claim(&agent.ctx(), &id, false).unwrap();
 }
 
 #[test]
@@ -902,12 +902,12 @@ fn the_branch_name_holds_the_id() {
 }
 
 /// How SQLite says it will run a query, one line for each step.
-fn plan(b: &Bench, sql: &str) -> String {
+fn plan(b: &Bench, sql: &str, values: impl Params) -> String {
     b.store
         .read(|c| {
             let mut statement = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
             let steps: Vec<String> = statement
-                .query_map([1], |r| r.get(3))?
+                .query_map(values, |r| r.get(3))?
                 .collect::<Result<_, _>>()?;
             Ok(steps.join("\n"))
         })
@@ -939,9 +939,115 @@ fn lookups_made_for_each_issue_use_an_index() {
              ORDER BY t.prefix, i.number",
             "relations_by_to",
         ),
+        (
+            "SELECT tried, works, next, branch, automatic, at FROM handoffs
+             WHERE issue_id = ?1 AND NOT (1 AND automatic) ORDER BY id DESC LIMIT 1",
+            "handoffs_by_issue",
+        ),
+        (
+            "SELECT crew.name, claims.kind, claims.started_at, claims.last_heard,
+                 claims.last_moved < 0
+             FROM claims JOIN crew ON crew.id = claims.crew_id
+             WHERE claims.issue_id = ?1 AND claims.ended_at IS NULL",
+            "one_live_claim",
+        ),
     ] {
-        let steps = plan(&b, sql);
+        let steps = plan(&b, sql, [1]);
         assert!(steps.contains(index), "{index}: {steps}");
+    }
+}
+
+/// The index for the one thing asked about claims that have ended, how a crew
+/// member's last claim on an issue went, used to look at that issue's only.
+const PAST: &str = "claims_by_issue (issue_id=?)";
+
+/// The indexes that hold only what hasn't ended.
+const LIVE: [&str; 4] = [
+    "one_live_claim",
+    "live_claims_by_session",
+    "live_claims_by_expiry",
+    "live_sessions_by_crew",
+];
+
+/// Writes down every statement the store runs from now on, with its values.
+fn listen(b: &Bench) -> Arc<Mutex<Vec<String>>> {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&heard);
+    let write_down = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            list.lock().unwrap().extend(statement.expanded_sql());
+        }
+    };
+    b.store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
+        .unwrap();
+    heard
+}
+
+/// Every write, tick and sign does the housekeeping first, so none of it may
+/// take longer as ended claims and sessions pile up. Only an agent acting on an
+/// issue nobody has asks about ended claims, and then only that issue's.
+#[test]
+fn no_write_tick_or_sign_reads_what_has_ended() {
+    let b = Bench::new();
+    let id = b.issue("An issue");
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
+    let statements = listen(&b);
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    assert!(b.store.claim(&z.ctx(), &id, false).is_err());
+    b.store.heard(&a.session, Sign::Hook).unwrap();
+    b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
+    // Asleep, a clock set back, and then a claim that runs out.
+    b.sleep(GAP + 1);
+    b.store.tick().unwrap();
+    b.sleep(-GAP - 1);
+    b.store.tick().unwrap();
+    b.pass(QUIET + 1);
+    assert_eq!(view(&b, &id).claim, None);
+    for agent in [&a, &z] {
+        let e = b.store.unclaim(&agent.ctx(), &id, None).unwrap_err();
+        assert!(e.to_string().contains("Your claim on"), "{e}");
+    }
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.sign_off(&z.ctx()).unwrap();
+
+    let statements = std::mem::take(&mut *statements.lock().unwrap());
+    let mut used = HashSet::new();
+    for sql in &statements {
+        let word = sql.split_whitespace().next().unwrap_or_default();
+        if ["BEGIN", "COMMIT", "SAVEPOINT", "RELEASE", "ROLLBACK"].contains(&word) {
+            continue;
+        }
+        for step in plan(&b, sql, []).lines() {
+            // Such as "SEARCH claims USING INDEX ...".
+            let table = step.split_whitespace().nth(1).unwrap_or_default();
+            if !["claims", "sessions"].contains(&table) {
+                continue;
+            }
+            // What asks for live claims must not go through the ended ones too.
+            let indexes = if sql.contains("ended_at IS NULL") {
+                &LIVE[..]
+            } else {
+                &[PAST]
+            };
+            let index = indexes.iter().find(|index| step.contains(**index));
+            used.extend(index);
+            let one_row = step.contains("sqlite_autoindex_sessions_1 (id=?)")
+                || step.contains("INTEGER PRIMARY KEY (rowid=?)");
+            assert!(index.is_some() || one_row, "{step}\n{sql}");
+        }
+    }
+    let all = LIVE.iter().chain([&PAST]);
+    assert_eq!(used, all.collect(), "all of them are needed");
+    for index in LIVE {
+        let made: String = b
+            .store
+            .read(|c| {
+                let sql = "SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = ?1";
+                Ok(c.query_row(sql, [index], |r| r.get(0))?)
+            })
+            .unwrap();
+        assert!(made.ends_with("WHERE ended_at IS NULL"), "{made}");
     }
 }
 

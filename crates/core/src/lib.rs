@@ -1,17 +1,20 @@
 //! Every rule, and the only code that touches the database.
 
+mod claims;
 mod clock;
 mod crew;
 mod error;
 mod events;
 mod home;
 mod issues;
+mod overlaps;
 mod store;
 mod teams;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod views;
 
+pub use claims::{ClaimReply, Sign};
 pub use clock::{Clock, GAP, Limits, Ms, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{NewCrew, SignOn};
 pub use error::{CoreError, StandDownCode};

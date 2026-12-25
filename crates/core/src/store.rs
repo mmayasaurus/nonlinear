@@ -16,7 +16,7 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
 use crate::error::{DISK_FULL, cant_write, name_folder, while_reading};
-use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms};
+use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms, claims};
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 
@@ -35,7 +35,7 @@ pub struct Store {
     /// Opened read-only, so looking can't change anything.
     reader: Mutex<Connection>,
     writer: Mutex<Connection>,
-    /// True only while `write` or `tick` is committing. SQLite can end a
+    /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
     may_commit: Arc<AtomicBool>,
     home: Home,
@@ -56,11 +56,17 @@ pub struct Tx<'a> {
     pub conn: &'a Connection,
     pub ctx: &'a Ctx,
     pub now: Ms,
+    pub limits: Limits,
 }
 
 impl<'a> Tx<'a> {
-    fn new(conn: &'a Connection, ctx: &'a Ctx, now: Ms) -> Self {
-        Tx { conn, ctx, now }
+    fn new(conn: &'a Connection, ctx: &'a Ctx, now: Ms, limits: Limits) -> Self {
+        Tx {
+            conn,
+            ctx,
+            now,
+            limits,
+        }
     }
 }
 
@@ -107,6 +113,10 @@ impl Store {
         self.limits
     }
 
+    pub(crate) fn now(&self) -> Ms {
+        self.clock.now()
+    }
+
     /// For looking only: changes go through `write`. Everything `f` asks sees
     /// the data as it was at one moment.
     ///
@@ -130,9 +140,9 @@ impl Store {
     #[cfg(feature = "testing")]
     pub fn with_writer<T>(
         &self,
-        f: impl FnOnce(&Connection) -> Result<T, CoreError>,
+        f: impl FnOnce(&mut Connection) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        f(&lock(&self.writer)).map_err(|e| name_folder(e, &self.home.dir))
+        f(&mut lock(&self.writer)).map_err(|e| name_folder(e, &self.home.dir))
     }
 
     /// Makes one change: all of it, or none of it. `op` names the kind of
@@ -163,12 +173,24 @@ impl Store {
 
     /// The regular housekeeping, called every 30 seconds.
     pub fn tick(&self) -> Result<(), CoreError> {
+        self.without_history(|_| Ok(()))
+    }
+
+    /// Does the housekeeping, then `f`, and saves both. Nothing checks that `f`
+    /// says what it changed in the history, so this is only for signs of life,
+    /// which would bury the rest. Every other change goes through `write`.
+    pub(crate) fn without_history<T>(
+        &self,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
         let run = || {
             let mut conn = lock(&self.writer);
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            housekeeping(&Tx::new(&transaction, &SYSTEM, self.clock.now()))?;
+            let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits);
+            housekeeping(&tx)?;
+            let value = f(&tx)?;
             self.commit(transaction)?;
-            Ok(())
+            Ok(value)
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
     }
@@ -193,19 +215,21 @@ impl Store {
         if let Some(reply) = earlier_reply(&outer, ctx, asked)? {
             return Ok(serde_json::from_str(&reply)?);
         }
-        let now = self.clock.now();
+        let now = self.now();
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.
-        housekeeping(&Tx::new(&outer, &SYSTEM, now))?;
+        housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits))?;
+        // Asking is a sign of life, whatever the answer turns out to be.
+        claims::asked(&Tx::new(&outer, ctx, now, self.limits))?;
 
         let mut inner = outer.savepoint()?;
-        match change(&Tx::new(&inner, ctx, now), asked, f) {
+        match change(&Tx::new(&inner, ctx, now, self.limits), asked, f) {
             Ok(value) => {
                 inner.commit()?;
                 self.commit(outer)?;
                 Ok(value)
             }
             Err(error) => {
-                // Drop what this request did and keep the housekeeping. After
+                // Drop what this request did and keep what came before it. After
                 // some errors SQLite has already dropped both. A failure here
                 // drops both too, and the request's own error is the one to report.
                 if !inner.is_autocommit() && inner.rollback().and_then(|()| inner.commit()).is_ok()
@@ -223,9 +247,11 @@ fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
     conn.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What has to happen before any change. Claims that expire will be handled here.
-fn housekeeping(_tx: &Tx) -> Result<(), CoreError> {
-    Ok(())
+/// What has to happen before any change. Time asleep is made up for first, so
+/// that it can't end a claim.
+fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
+    claims::catch_up(tx)?;
+    claims::end_quiet(tx)
 }
 
 fn earlier_reply(conn: &Connection, ctx: &Ctx, asked: &Asked) -> Result<Option<String>, CoreError> {

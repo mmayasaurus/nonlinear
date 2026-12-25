@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::crew::name_key;
-use crate::teams::{move_to, starting_status, team_id};
+use crate::teams::{move_to, not_hidden, starting_status, team_id};
 use crate::{Actor, CoreError, Ctx, Store, Tx};
 
 const TITLE_LIMIT: usize = 500;
@@ -144,7 +144,9 @@ impl Store {
             ));
         }
         self.write(ctx, "set_status", &(id, kind), |tx| {
-            move_to(tx, find_issue(tx.conn, id)?.id, kind)
+            let issue = find_issue(tx.conn, id)?;
+            not_hidden(tx.conn, issue.team, kind)?;
+            move_to(tx, issue.id, kind)
         })
     }
 }
@@ -192,6 +194,17 @@ pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError
     })
 }
 
+/// An issue's ID as it is shown, such as `ABC-12`.
+pub(crate) fn issue_name(conn: &Connection, issue: i64) -> Result<String, CoreError> {
+    Ok(conn.query_row(
+        "SELECT teams.prefix || '-' || issues.number
+         FROM issues JOIN teams ON teams.id = issues.team_id
+         WHERE issues.id = ?1",
+        [issue],
+        |r| r.get(0),
+    )?)
+}
+
 /// The level of proof that applies to an issue: its own if it has one,
 /// otherwise what its team's rules say for its type today.
 pub(crate) fn proof_level(conn: &Connection, issue: i64) -> Result<String, CoreError> {
@@ -222,7 +235,7 @@ fn breaks_line(c: char) -> bool {
 }
 
 /// Trimmed, and nothing at all if that leaves it empty.
-fn optional(text: Option<&str>) -> Option<&str> {
+pub(crate) fn optional(text: Option<&str>) -> Option<&str> {
     text.map(str::trim).filter(|text| !text.is_empty())
 }
 
@@ -547,15 +560,8 @@ fn insert_relation(tx: &Tx, from: &str, kind: &str, to: &str) -> Result<(), Core
         let mut message = format!("That would make a circle: {} blocks {}", from.name, to.name);
         // The chain starts at `to`, which the message has named already.
         for id in &chain[1..] {
-            let name: String = tx.conn.query_row(
-                "SELECT teams.prefix || '-' || issues.number
-                 FROM issues JOIN teams ON teams.id = issues.team_id
-                 WHERE issues.id = ?1",
-                [id],
-                |r| r.get(0),
-            )?;
             message.push_str(", which blocks ");
-            message.push_str(&name);
+            message.push_str(&issue_name(tx.conn, *id)?);
         }
         message.push('.');
         return Err(CoreError::Invalid(message));

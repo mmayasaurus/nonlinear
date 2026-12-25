@@ -1,0 +1,698 @@
+//! Claims: an agent's temporary hold on an issue. Who may take one, what keeps
+//! it going, and every way it ends.
+//!
+//! A sign of life refreshes a session and its live claims together. Time the
+//! computer was asleep never counts against either.
+
+use rusqlite::{Connection, OptionalExtension, ToSql, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::clock::ago;
+use crate::issues::{Found, find_issue, issue_name, optional};
+use crate::overlaps::overlaps;
+use crate::teams::move_to;
+use crate::views::{blockers, handoffs};
+use crate::{Actor, CoreError, Ctx, Handoff, Limits, Ms, Overlap, StandDownCode, Store, Tx};
+
+/// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
+/// `ended_at`, each with the column that says which session a row is about.
+const TIMED: [(&str, &str); 2] = [("sessions", "id"), ("claims", "session_id")];
+
+/// What shows that an agent is still there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sign {
+    /// It ran a command or called a tool.
+    Command,
+    /// Its program reported something through a hook.
+    Hook,
+    /// A file changed where it works.
+    FileChange,
+    /// Its program is still running, which says nothing about progress.
+    Running,
+}
+
+/// What an agent gets back for a claim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimReply {
+    /// The claim's number.
+    pub claim: i64,
+    /// It had the issue before it asked.
+    pub already_yours: bool,
+    pub overlaps: Vec<Overlap>,
+    /// The latest one on the issue.
+    pub handoff: Option<Handoff>,
+    /// The latest one that an agent wrote, when `handoff` is an automatic one.
+    pub written_handoff: Option<Handoff>,
+}
+
+/// Why a claim ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ending {
+    /// Nothing was heard from the agent for too long.
+    Quiet,
+    /// The agent let it go.
+    Unclaimed,
+    /// The agent signed off.
+    SignedOff,
+    /// The agent took over from this session in another one.
+    TakenOver,
+    /// The session had gone quiet when the agent started another one.
+    Lapsed,
+    /// The owner ended it.
+    Owner,
+    /// The owner gave the issue to someone else.
+    Moved,
+    /// The issue was finished.
+    Finished,
+}
+
+impl Ending {
+    /// As it is stored.
+    fn reason(self) -> &'static str {
+        match self {
+            Ending::Quiet => "quiet",
+            Ending::Unclaimed => "unclaimed",
+            Ending::SignedOff => "signed off",
+            Ending::TakenOver => "taken over",
+            Ending::Lapsed => "lapsed",
+            Ending::Owner => "owner",
+            Ending::Moved => "moved",
+            Ending::Finished => "finished",
+        }
+    }
+}
+
+/// What happened to a claim, for the agent that had it, from the stored reason.
+fn what_happened(reason: Option<&str>) -> &'static str {
+    match reason {
+        Some("quiet") => "nothing was heard from you for too long",
+        Some("unclaimed") => "you let it go",
+        Some("signed off") => "you signed off",
+        Some("taken over" | "lapsed") => "you started a new session",
+        Some("owner") => "the owner ended it",
+        Some("moved") => "the owner gave the issue to someone else",
+        Some("finished") => "the issue was finished",
+        _ => "it was ended",
+    }
+}
+
+/// A claim that hasn't ended.
+pub(crate) struct Held {
+    pub id: i64,
+    pub issue: i64,
+    pub crew: i64,
+    /// The crew member's name.
+    pub name: String,
+    pub session: String,
+    pub since: Ms,
+    pub last_heard: Ms,
+}
+
+impl Store {
+    /// Takes an issue for the agent that asks. `anyway` takes one that is
+    /// blocked, and nothing else that would be refused.
+    pub fn claim(&self, ctx: &Ctx, id: &str, anyway: bool) -> Result<ClaimReply, CoreError> {
+        // Checked here because a repeated request never reaches the change.
+        let crew = crew_member(
+            ctx,
+            "Claims are how agents hold an issue while they work on it, so you don't need one. \
+             Set the issue's status or its owners instead.",
+        )?;
+        self.write(ctx, "claim", &(id, anyway), |tx| {
+            let session = own_session(tx)?.ok_or_else(|| {
+                CoreError::Invalid(
+                    "You can only claim an issue while you're on shift. \
+                     Sign on first, then try again."
+                        .into(),
+                )
+            })?;
+            let issue = find_issue(tx.conn, id)?;
+            if !may_work_in(tx.conn, crew, issue.team)? {
+                return Err(wrong_team(tx.conn, &issue)?);
+            }
+            can_be_worked_on(tx.conn, &issue)?;
+            let reply = |claim, already_yours| {
+                let (handoff, written_handoff) = handoffs(tx.conn, issue.id)?;
+                Ok(ClaimReply {
+                    claim,
+                    already_yours,
+                    overlaps: overlaps(tx.conn, &issue)?,
+                    handoff,
+                    written_handoff,
+                })
+            };
+            if let Some(claim) = holder(tx.conn, issue.id)? {
+                return if claim.session == session {
+                    reply(claim.id, true)
+                } else {
+                    Err(claimed(tx, &claim, &issue.name))
+                };
+            }
+            let blocked_by = blockers(tx.conn, issue.id)?;
+            if !blocked_by.is_empty() {
+                if !anyway {
+                    return Err(blocked(&issue.name, &blocked_by));
+                }
+                tx.event(
+                    "claim.override",
+                    Some(issue.id),
+                    Value::Null,
+                    json!({ "blocked_by": blocked_by }),
+                )?;
+            }
+            reply(start(tx, issue.id, session)?, false)
+        })
+    }
+
+    /// Lets go of an issue the agent has now. `reason` is kept in the history.
+    pub fn unclaim(&self, ctx: &Ctx, id: &str, reason: Option<&str>) -> Result<(), CoreError> {
+        crew_member(
+            ctx,
+            "Only the agent that has an issue can let it go. \
+             As the owner, you can end its claim or move it to someone else.",
+        )?;
+        self.write(ctx, "unclaim", &(id, reason), |tx| {
+            let issue = find_issue(tx.conn, id)?;
+            free_or_mine(tx, issue.id)?;
+            let claim = holder(tx.conn, issue.id)?.ok_or_else(|| {
+                CoreError::Invalid(format!(
+                    "You don't have {}, so there's nothing to let go of.",
+                    issue.name
+                ))
+            })?;
+            end(tx, &claim, Ending::Unclaimed, optional(reason))
+        })
+    }
+
+    /// Ends whatever claim there is on an issue, or gives the issue to the
+    /// crew member `move_to`. Owner only.
+    pub fn end_claim(&self, ctx: &Ctx, id: &str, move_to: Option<i64>) -> Result<(), CoreError> {
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can end or move a claim. To let go of an issue you have, \
+                 unclaim it."
+                    .into(),
+            ));
+        }
+        self.write(ctx, "end_claim", &(id, move_to), |tx| {
+            let issue = find_issue(tx.conn, id)?;
+            let claim = holder(tx.conn, issue.id)?;
+            let Some(crew) = move_to else {
+                let claim = claim.ok_or_else(|| {
+                    CoreError::Invalid(format!(
+                        "Nobody has {}, so there's no claim to end.",
+                        issue.name
+                    ))
+                })?;
+                return end(tx, &claim, Ending::Owner, None);
+            };
+            if claim.as_ref().is_some_and(|claim| claim.crew == crew) {
+                return Ok(());
+            }
+            can_be_worked_on(tx.conn, &issue)?;
+            let session = ready_to_take(tx, crew, &issue)?;
+            if let Some(claim) = claim {
+                end(tx, &claim, Ending::Moved, None)?;
+            }
+            start(tx, issue.id, &session)?;
+            Ok(())
+        })
+    }
+
+    /// Notes a sign of life from a session, which adds nothing to the history.
+    /// One from a session that has ended changes nothing.
+    pub fn heard(&self, session: &str, sign: Sign) -> Result<(), CoreError> {
+        let known = self.without_history(|tx| {
+            let live: Option<bool> = tx
+                .conn
+                .query_row(
+                    "SELECT ended_at IS NULL FROM sessions WHERE id = ?1",
+                    [session],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if live == Some(true) {
+                refresh(tx, session, sign)?;
+            }
+            Ok(live.is_some())
+        })?;
+        if known {
+            Ok(())
+        } else {
+            Err(CoreError::NotFound("There's no such session.".into()))
+        }
+    }
+}
+
+// ---- Time ----
+
+/// Makes up for time the computer was asleep, or a clock that went back: a
+/// whole new limit for everything that hadn't run out at the last tick. What
+/// had stays run out. Runs before anything else, so that nobody can take an
+/// issue in the moment after waking.
+pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
+    let last = last_tick(tx.conn)?;
+    tx.conn.execute(
+        "INSERT INTO settings(key, value) VALUES('last_tick', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [tx.now.to_string()],
+    )?;
+    // The first time there is nothing to make up for.
+    let Some(last) = last else {
+        return Ok(());
+    };
+    let passed = tx.now - last;
+    // Up to `gap` either way is a late tick, or a small correction of the clock.
+    if passed.abs() <= tx.limits.gap {
+        return Ok(());
+    }
+    let slept = passed > 0;
+    if !slept {
+        // By the new time these would have a while to go. They stay as long
+        // past their limit as they were. Claims need no such thing: the change
+        // that set the last tick also ended every claim that had run out.
+        tx.conn.execute(
+            "UPDATE sessions SET expires_at = expires_at + ?1
+             WHERE ended_at IS NULL AND expires_at < ?2",
+            [passed, last],
+        )?;
+    }
+    for session in live_sessions(tx.conn)? {
+        let fresh = tx.now + limit_of(tx, &session)?;
+        for (table, owner) in TIMED {
+            // Sleep never makes a limit shorter. After the clock went back, the
+            // old one means nothing. `last_heard` stays: nobody was heard from.
+            // `last_moved` is only for counting quiet time, which this wasn't.
+            tx.conn.execute(
+                &format!(
+                    "UPDATE {table} SET expires_at = iif(?1, max(expires_at, ?2), ?2),
+                         last_moved = min(last_moved + ?3, ?4)
+                     WHERE {owner} = ?5 AND ended_at IS NULL AND expires_at >= ?6"
+                ),
+                params![slept, fresh, passed.max(0), tx.now, session, last],
+            )?;
+        }
+    }
+    tx.event(
+        "clock.gap",
+        None,
+        Value::Null,
+        json!({ "from": last, "to": tx.now }),
+    )
+}
+
+/// Ends the claims that have run out.
+pub(crate) fn end_quiet(tx: &Tx) -> Result<(), CoreError> {
+    for claim in live_where(tx.conn, "claims.expires_at < ?1", tx.now)? {
+        end(tx, &claim, Ending::Quiet, None)?;
+    }
+    Ok(())
+}
+
+/// When the housekeeping last ran.
+fn last_tick(conn: &Connection) -> Result<Option<Ms>, CoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'last_tick'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// A live claim that last moved before this is running but quiet.
+pub(crate) fn quiet_before(conn: &Connection, now: Ms, limits: Limits) -> Result<Ms, CoreError> {
+    // Someone may look before `catch_up` has made up for a sleep. The time
+    // since the last tick doesn't count then.
+    let awake = match last_tick(conn)? {
+        Some(last) if now - last > limits.gap => last,
+        _ => now,
+    };
+    Ok(awake - limits.unseen)
+}
+
+/// How long a session may stay quiet. The one place that decides it.
+pub(crate) fn limit_of(tx: &Tx, session: &str) -> Result<Ms, CoreError> {
+    let seen: bool = tx.conn.query_row(
+        "SELECT hooked OR wrapped OR watched FROM sessions WHERE id = ?1",
+        [session],
+        |r| r.get(0),
+    )?;
+    Ok(if seen {
+        tx.limits.quiet
+    } else {
+        tx.limits.unseen
+    })
+}
+
+/// Notes a sign of life for a session that hasn't ended and for its live
+/// claims. What has ended stays as it is.
+pub(crate) fn refresh(tx: &Tx, session: &str, sign: Sign) -> Result<(), CoreError> {
+    let expires = tx.now + limit_of(tx, session)?;
+    for (table, owner) in TIMED {
+        tx.conn.execute(
+            &format!(
+                "UPDATE {table} SET last_heard = ?1, expires_at = ?2,
+                     last_moved = iif(?3, ?1, last_moved)
+                 WHERE {owner} = ?4 AND ended_at IS NULL"
+            ),
+            params![tx.now, expires, sign != Sign::Running, session],
+        )?;
+    }
+    Ok(())
+}
+
+/// Counts a request as a sign of life, if it comes from a live session of the
+/// crew member's own.
+pub(crate) fn asked(tx: &Tx) -> Result<(), CoreError> {
+    match own_session(tx)? {
+        Some(session) => refresh(tx, session, Sign::Command),
+        None => Ok(()),
+    }
+}
+
+// ---- Who has what ----
+
+/// The session a request comes from, if it is live and the crew member's own.
+fn own_session<'a>(tx: &Tx<'a>) -> Result<Option<&'a str>, CoreError> {
+    let (Actor::Crew(crew), Some(session)) = (tx.ctx.actor, tx.ctx.session.as_deref()) else {
+        return Ok(None);
+    };
+    let live: bool = tx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sessions
+             WHERE id = ?1 AND crew_id = ?2 AND ended_at IS NULL)",
+        params![session, crew],
+        |r| r.get(0),
+    )?;
+    Ok(live.then_some(session))
+}
+
+fn live_sessions(conn: &Connection) -> Result<Vec<String>, CoreError> {
+    let mut statement = conn.prepare("SELECT id FROM sessions WHERE ended_at IS NULL")?;
+    let sessions = statement
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(sessions)
+}
+
+/// The live claims that fit a condition on one value, oldest first. The
+/// condition goes into the query as it is, so it has to be text from this
+/// program (`'static`), never text that came in.
+fn live_where(
+    conn: &Connection,
+    condition: &'static str,
+    value: impl ToSql,
+) -> Result<Vec<Held>, CoreError> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT claims.id, claims.issue_id, claims.crew_id, crew.name, claims.session_id,
+             claims.started_at, claims.last_heard
+         FROM claims JOIN crew ON crew.id = claims.crew_id
+         WHERE claims.ended_at IS NULL AND {condition}"
+    ))?;
+    let mut claims: Vec<Held> = statement
+        .query_map([value], |r| {
+            Ok(Held {
+                id: r.get(0)?,
+                issue: r.get(1)?,
+                crew: r.get(2)?,
+                name: r.get(3)?,
+                session: r.get(4)?,
+                since: r.get(5)?,
+                last_heard: r.get(6)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    // Asked to do this, SQLite reads every claim there ever was, in order.
+    claims.sort_unstable_by_key(|claim| claim.id);
+    Ok(claims)
+}
+
+/// The live claim on an issue. There is never more than one.
+pub(crate) fn holder(conn: &Connection, issue: i64) -> Result<Option<Held>, CoreError> {
+    Ok(live_where(conn, "claims.issue_id = ?1", issue)?.pop())
+}
+
+/// The live claims of a session.
+pub(crate) fn held_by(conn: &Connection, session: &str) -> Result<Vec<Held>, CoreError> {
+    live_where(conn, "claims.session_id = ?1", session)
+}
+
+/// Passes if whoever asks may change an issue as the one who works on it: they
+/// have it from this very session, or nobody has it and they never did. The
+/// owner always may.
+pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+    let crew = match tx.ctx.actor {
+        Actor::Crew(id) => id,
+        Actor::Owner | Actor::System => return Ok(()),
+        // Refused here.
+        Actor::ReadOnly => return tx.ctx.actor.author().map(drop),
+    };
+    if let Some(claim) = holder(tx.conn, issue)? {
+        let name = issue_name(tx.conn, issue)?;
+        if claim.crew != crew {
+            return Err(claimed(tx, &claim, &name));
+        }
+        let message = match tx.ctx.session.as_deref() {
+            Some(session) if session == claim.session => return Ok(()),
+            Some(_) => format!(
+                "Another session of yours has {name} now, so this one can't change it. \
+                 Carry on in that one."
+            ),
+            None => format!(
+                "You have {name} in a session, and this request didn't say which session \
+                 it comes from. Sign on again in that session's folder, then repeat it."
+            ),
+        };
+        return Err(CoreError::StandDown {
+            code: StandDownCode::ClaimEnded,
+            message,
+            detail: json!({ "claim": claim.id, "since": claim.since }),
+        });
+    }
+    // Nobody has it, so all of this crew member's claims on it have ended.
+    let ended: Option<(i64, Ms, Option<String>)> = tx
+        .conn
+        .query_row(
+            "SELECT id, ended_at, end_reason FROM claims
+             WHERE issue_id = ?1 AND crew_id = ?2 ORDER BY id DESC LIMIT 1",
+            [issue, crew],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((claim, at, reason)) = ended else {
+        return Ok(());
+    };
+    let mut message = format!(
+        "Your claim on {} ended {}: {}. Nobody has it now.",
+        issue_name(tx.conn, issue)?,
+        ago(tx.now - at, tx.limits.gap),
+        what_happened(reason.as_deref()),
+    );
+    // A finished issue can't be claimed.
+    if reason.as_deref() != Some(Ending::Finished.reason()) {
+        message.push_str(" If you're still working on it, claim it again first.");
+    }
+    Err(CoreError::StandDown {
+        code: StandDownCode::ClaimEnded,
+        message,
+        detail: json!({ "claim": claim, "reason": reason, "ended_at": at }),
+    })
+}
+
+// ---- Starting and ending ----
+
+/// Gives an issue nobody has to a live session, with a whole limit from now,
+/// and moves it to in progress if it was earlier. Gives back the claim's number.
+fn start(tx: &Tx, issue: i64, session: &str) -> Result<i64, CoreError> {
+    let expires = tx.now + limit_of(tx, session)?;
+    // `last_heard` is the session's own: the owner may be the one doing this.
+    let (claim, crew): (i64, i64) = tx.conn.query_row(
+        "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
+             last_moved, expires_at)
+         SELECT ?1, 'work', crew_id, id, ?2, last_heard, ?2, ?3 FROM sessions WHERE id = ?4
+         RETURNING id, crew_id",
+        params![issue, tx.now, expires, session],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    tx.event(
+        "claim.start",
+        Some(issue),
+        Value::Null,
+        json!({ "claim": claim, "crew": crew, "session": session }),
+    )?;
+    if matches!(
+        status_kind(tx.conn, issue)?.as_str(),
+        "triage" | "backlog" | "todo"
+    ) {
+        move_to(tx, issue, "progress")?;
+    }
+    Ok(claim)
+}
+
+/// Ends a claim. Nothing else does. `words` are the agent's own, if it gave any.
+pub(crate) fn end(
+    tx: &Tx,
+    claim: &Held,
+    ending: Ending,
+    words: Option<&str>,
+) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE claims SET ended_at = ?1, end_reason = ?2 WHERE id = ?3",
+        params![tx.now, ending.reason(), claim.id],
+    )?;
+    if ending != Ending::Finished {
+        tx.conn.execute(
+            "INSERT INTO handoffs(issue_id, claim_id, automatic, at)
+             SELECT ?1, ?2, 1, ?3
+             WHERE NOT EXISTS(SELECT 1 FROM handoffs WHERE issue_id = ?1 AND claim_id = ?2)",
+            params![claim.issue, claim.id, tx.now],
+        )?;
+    }
+    tx.event(
+        "claim.end",
+        Some(claim.issue),
+        json!({ "claim": claim.id, "crew": claim.crew, "session": claim.session }),
+        json!({ "reason": ending.reason(), "words": words }),
+    )?;
+    // One that is moved goes straight to whoever has it next.
+    if ending != Ending::Moved && status_kind(tx.conn, claim.issue)? == "progress" {
+        move_to(tx, claim.issue, "todo")?;
+    }
+    Ok(())
+}
+
+fn status_kind(conn: &Connection, issue: i64) -> Result<String, CoreError> {
+    Ok(conn.query_row(
+        "SELECT statuses.kind FROM issues JOIN statuses ON statuses.id = issues.status_id
+         WHERE issues.id = ?1",
+        [issue],
+        |r| r.get(0),
+    )?)
+}
+
+// ---- Checks before a claim, and how they refuse ----
+
+/// Which crew member is asking. The owner is told what to do instead.
+fn crew_member(ctx: &Ctx, owner_instead: &str) -> Result<i64, CoreError> {
+    match ctx.actor {
+        Actor::Crew(id) => Ok(id),
+        Actor::Owner => Err(CoreError::Forbidden(owner_instead.into())),
+        Actor::ReadOnly | Actor::System => Err(CoreError::Forbidden(
+            "Only a crew member can claim an issue or let one go.".into(),
+        )),
+    }
+}
+
+/// Whether a crew member may work in a team. One with no teams may in any.
+fn may_work_in(conn: &Connection, crew: i64, team: i64) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1)
+             OR EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1 AND team_id = ?2)",
+        [crew, team],
+        |r| r.get(0),
+    )?)
+}
+
+fn team_prefix(conn: &Connection, team: i64) -> Result<String, CoreError> {
+    Ok(
+        conn.query_row("SELECT prefix FROM teams WHERE id = ?1", [team], |r| {
+            r.get(0)
+        })?,
+    )
+}
+
+fn wrong_team(conn: &Connection, issue: &Found) -> Result<CoreError, CoreError> {
+    let team = team_prefix(conn, issue.team)?;
+    Ok(CoreError::StandDown {
+        code: StandDownCode::WrongTeam,
+        message: format!(
+            "You don't work in the team {team}, so you can't claim {}. \
+             Pick an issue from a team of yours.",
+            issue.name
+        ),
+        detail: json!({ "team": team }),
+    })
+}
+
+/// Refuses an issue that is finished, or that only needs proof.
+fn can_be_worked_on(conn: &Connection, issue: &Found) -> Result<(), CoreError> {
+    let why = match status_kind(conn, issue.id)?.as_str() {
+        "done" => "is already done",
+        "canceled" => "is already canceled",
+        "duplicate" => "is already marked as a duplicate",
+        // Claiming one to check it comes with proof.
+        "needs_proof" => "is merged and only waits for proof that it works",
+        _ => return Ok(()),
+    };
+    Err(CoreError::Invalid(format!("{} {why}.", issue.name)))
+}
+
+/// The session in which a crew member could take an issue right now.
+fn ready_to_take(tx: &Tx, crew: i64, issue: &Found) -> Result<String, CoreError> {
+    let name: String = tx
+        .conn
+        .query_row(
+            "SELECT name FROM crew WHERE id = ?1 AND trashed_at IS NULL",
+            [crew],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::NotFound("There's no such crew member.".into()))?;
+    if !may_work_in(tx.conn, crew, issue.team)? {
+        return Err(CoreError::Invalid(format!(
+            "\"{name}\" doesn't work in the team {}, so {} can't go there.",
+            team_prefix(tx.conn, issue.team)?,
+            issue.name
+        )));
+    }
+    tx.conn
+        .query_row(
+            "SELECT id FROM sessions
+             WHERE crew_id = ?1 AND ended_at IS NULL AND expires_at >= ?2",
+            [crew, tx.now],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| {
+            CoreError::Invalid(format!(
+                "\"{name}\" isn't on shift, so {} can't go there now.",
+                issue.name
+            ))
+        })
+}
+
+/// Someone else has the issue.
+fn claimed(tx: &Tx, claim: &Held, issue: &str) -> CoreError {
+    CoreError::StandDown {
+        code: StandDownCode::Claimed,
+        message: format!(
+            "\"{}\" has {issue}, claimed {} and last heard from {}. Pick something else.",
+            claim.name,
+            ago(tx.now - claim.since, tx.limits.gap),
+            ago(tx.now - claim.last_heard, tx.limits.gap),
+        ),
+        detail: json!({
+            "crew": claim.name,
+            "claim": claim.id,
+            "since": claim.since,
+            "last_heard": claim.last_heard,
+        }),
+    }
+}
+
+fn blocked(issue: &str, by: &[String]) -> CoreError {
+    CoreError::StandDown {
+        code: StandDownCode::Blocked,
+        message: format!(
+            "{issue} is blocked until this is finished: {}. \
+             Pick something else, or claim it anyway if you're sure that you can start.",
+            by.join(", ")
+        ),
+        detail: json!({ "blocked_by": by }),
+    }
+}
+
+#[cfg(test)]
+#[path = "claims_tests.rs"]
+mod claims_tests;

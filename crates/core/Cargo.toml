@@ -28,4 +28,7 @@ tempfile = { workspace = true, optional = true }
 [dev-dependencies]
 # Turns the bench on for this crate's own tests, so plain `cargo test` runs them.
 nonlinear-core = { path = ".", features = ["testing"] }
+proptest = { workspace = true }
+# Lets a test see every statement the store runs.
+rusqlite = { workspace = true, features = ["trace"] }
 tempfile = { workspace = true }
