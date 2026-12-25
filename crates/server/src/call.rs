@@ -1,0 +1,350 @@
+//! Calls: what each one is, who may make it, which session it comes from, and
+//! which part of the core does it.
+
+use std::path::Path;
+
+use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Store};
+use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, Sign};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::auth::Caller;
+use crate::door::App;
+use crate::jobs;
+use crate::refusal::Refusal;
+
+/// How long what an agent says about its program and its run can be.
+const LABEL_LIMIT: usize = 200;
+
+/// What a call does, which decides who may make it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Needs {
+    /// It only looks.
+    Looks,
+    /// It changes something as crew. An agent without a session gets one.
+    Works,
+    /// It is about the agent's session itself, and never starts one by itself.
+    Shift,
+    /// It is the owner's.
+    Owner,
+}
+
+/// The name of each call and what it does. There is no "everything else": a new
+/// one doesn't compile until somebody has decided this for it.
+fn rule(op: &Op) -> (&'static str, Needs) {
+    use Needs::{Looks, Owner, Shift, Works};
+    match op {
+        Op::Whoami => ("whoami", Looks),
+        Op::Next { .. } => ("next", Looks),
+        Op::List(_) => ("list", Looks),
+        Op::Areas { .. } => ("areas", Looks),
+        Op::Mine => ("mine", Looks),
+        Op::View { .. } => ("view", Looks),
+        Op::Comments { .. } => ("comments", Looks),
+        Op::Search { .. } => ("search", Looks),
+        Op::Brief { .. } => ("brief", Looks),
+        Op::AskList => ("ask list", Looks),
+        Op::SignOn { .. } => ("sign on", Shift),
+        Op::SignOff => ("sign off", Shift),
+        Op::Heard { .. } => ("heard", Shift),
+        Op::Told { .. } => ("told", Shift),
+        Op::Claim { .. } => ("claim", Works),
+        Op::Unclaim { .. } => ("unclaim", Works),
+        Op::Comment { .. } => ("comment", Works),
+        Op::Handoff { .. } => ("handoff", Works),
+        Op::Attach { .. } => ("attach", Works),
+        Op::Prove { .. } => ("prove", Works),
+        Op::Check { .. } => ("check", Works),
+        Op::Ask(_) => ("ask", Works),
+        Op::AskAnswered { .. } => ("ask answered", Works),
+        Op::Stuck { .. } => ("stuck", Works),
+        Op::Create { .. } => ("create", Works),
+        Op::Resolve { .. } => ("resolve", Works),
+        Op::Done { .. } => ("done", Works),
+        Op::Learn { .. } => ("learn", Works),
+        Op::Owner(OwnerOp::AddTeam { .. }) => ("add team", Owner),
+        Op::Owner(OwnerOp::AddCrew(_)) => ("add crew", Owner),
+        Op::Owner(OwnerOp::RenameCrew { .. }) => ("rename crew", Owner),
+        Op::Owner(OwnerOp::Answer { .. }) => ("answer", Owner),
+        Op::Owner(OwnerOp::RejectReport { .. }) => ("reject report", Owner),
+        Op::Owner(OwnerOp::EndClaim { .. }) => ("end claim", Owner),
+        Op::Owner(OwnerOp::MarkDone { .. }) => ("mark done", Owner),
+        Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
+        Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
+    }
+}
+
+/// Refuses whoever may not do this. The core refuses them too.
+pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
+    match (caller, needs) {
+        (Caller::Owner, Needs::Looks | Needs::Works | Needs::Shift | Needs::Owner)
+        | (Caller::Crew(_), Needs::Looks | Needs::Works | Needs::Shift)
+        | (Caller::ReadOnly, Needs::Looks) => Ok(()),
+        (Caller::Crew(_), Needs::Owner) => Err(Refusal::forbidden(
+            "Only the owner can do that. If you need it, ask the owner.",
+        )),
+        (Caller::ReadOnly, Needs::Works | Needs::Shift | Needs::Owner) => Err(Refusal::forbidden(
+            "This key can only look, not change anything. To change something, use the key of \
+                 a crew member.",
+        )),
+    }
+}
+
+/// Answers a call. Gives back its name too, for the log.
+pub(crate) fn answer(
+    app: &App,
+    caller: Caller,
+    bytes: &[u8],
+) -> (&'static str, Result<Value, Refusal>) {
+    const UNREADABLE: &str = "unreadable call";
+    // In two steps, so that a call this server doesn't know still says where it
+    // comes from, and counts as a sign of life.
+    let call: Call<Value> = match serde_json::from_slice(bytes) {
+        Ok(call) => call,
+        Err(why) => return (UNREADABLE, Err(Refusal::unreadable(&why))),
+    };
+    let op = Op::deserialize(&call.op);
+    let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
+    let answer = || {
+        let session = match &op {
+            // Signing on finds its session itself, and may take one over.
+            Ok(Op::SignOn { .. }) => None,
+            // Only that its program runs is no sign of progress, so this one
+            // isn't counted as more than it says.
+            Ok(Op::Heard { sign }) => visit(&app.store, caller, &call.place, *sign)?,
+            _ => visit(&app.store, caller, &call.place, Sign::Command)?,
+        };
+        let op = op.map_err(|why| Refusal::unreadable(&why))?;
+        allowed(caller, needs)?;
+        let mut asked = Asked {
+            app,
+            caller,
+            place: &call.place,
+            ctx: Ctx {
+                actor: caller.actor(),
+                session,
+                request_id: Some(call.request_id),
+            },
+        };
+        if needs == Needs::Works {
+            asked.come_on_shift()?;
+        }
+        asked.carry_out(op)
+    };
+    (name, answer())
+}
+
+/// Finds the session that an agent's request comes from, and notes that the
+/// agent is there. That is so whatever becomes of the request.
+pub(crate) fn visit(
+    store: &Store,
+    caller: Caller,
+    place: &Place,
+    sign: Sign,
+) -> Result<Option<String>, Refusal> {
+    readable(place)?;
+    let Caller::Crew(crew) = caller else {
+        return Ok(None);
+    };
+    let session = store.session_for(crew, at(place), place.session.as_deref())?;
+    if let Some(session) = &session {
+        // What was asked for matters more than this.
+        let _ = store.heard(session, sign);
+    }
+    Ok(session)
+}
+
+/// Refuses a program or a run whose name says nothing, or too much.
+fn readable(place: &Place) -> Result<(), Refusal> {
+    for (field, text) in [
+        ("program", Some(&place.program)),
+        ("session", place.session.as_ref()),
+    ] {
+        let fits = text.is_none_or(|text| {
+            !text.trim().is_empty()
+                && text.chars().count() <= LABEL_LIMIT
+                && !text.chars().any(char::is_control)
+        });
+        if !fits {
+            return Err(Refusal::invalid(format!(
+                "In the call's place, \"{field}\" has to be one line of 1 to {LABEL_LIMIT} \
+                 characters."
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Where a session is looked for: the worktree if there is one.
+fn at(place: &Place) -> &Path {
+    place.worktree.as_deref().unwrap_or(&place.folder)
+}
+
+/// A call that its caller may make.
+struct Asked<'a> {
+    app: &'a App,
+    caller: Caller,
+    place: &'a Place,
+    ctx: Ctx,
+}
+
+impl Asked<'_> {
+    /// Starts a session for an agent that changes something and has none.
+    fn come_on_shift(&mut self) -> Result<(), Refusal> {
+        let Caller::Crew(crew) = self.caller else {
+            return Ok(());
+        };
+        let store = &self.app.store;
+        // Looked up again: noting the sign of life may have ended the last claim
+        // of a session that started by itself, and the session with it.
+        let run = self.place.session.as_deref();
+        self.ctx.session = store.session_for(crew, at(self.place), run)?;
+        // Repeating a request that was answered does nothing, so it needs none.
+        if self.ctx.session.is_none() && !store.has_answered(&self.ctx)? {
+            let on = self.signing_on(false, false, false);
+            self.ctx.session = Some(store.start_session(crew, on)?);
+        }
+        Ok(())
+    }
+
+    fn signing_on(&self, hooked: bool, wrapped: bool, take_over: bool) -> SignOn {
+        SignOn {
+            program: self.place.program.clone(),
+            folder: self.place.folder.clone(),
+            worktree: self.place.worktree.clone(),
+            external_id: self.place.session.clone(),
+            hooked,
+            wrapped,
+            take_over,
+        }
+    }
+
+    fn sign_on(&self, on: SignOn) -> Result<String, Refusal> {
+        readable(self.place)?;
+        let store = &self.app.store;
+        let session = store.sign_on(&self.ctx, on.clone())?;
+        let run = on.external_id.as_deref();
+        let open = store.session_for(self.crew()?, at(self.place), run)?;
+        if open.as_ref() == Some(&session) {
+            return Ok(session);
+        }
+        // A repeated request gets the first answer again, and that session has
+        // ended since. Whoever took over from it meanwhile stays.
+        let ctx = Ctx {
+            request_id: None,
+            ..self.ctx.clone()
+        };
+        let again = SignOn {
+            take_over: false,
+            ..on
+        };
+        Ok(store.sign_on(&ctx, again)?)
+    }
+
+    /// The number of the crew member that asks.
+    fn crew(&self) -> Result<i64, Refusal> {
+        match self.caller {
+            Caller::Crew(id) => Ok(id),
+            Caller::Owner | Caller::ReadOnly => {
+                Err(Refusal::forbidden("Only an agent can do that, for itself."))
+            }
+        }
+    }
+
+    fn carry_out(&self, op: Op) -> Result<Value, Refusal> {
+        let (store, ctx) = (&self.app.store, &self.ctx);
+        match op {
+            Op::Whoami => value(store.whoami(ctx)),
+            Op::SignOn {
+                hooked,
+                wrapped,
+                take_over,
+            } => value(Ok(
+                self.sign_on(self.signing_on(hooked, wrapped, take_over))?
+            )),
+            Op::SignOff => value(store.sign_off(ctx)),
+            Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
+            Op::List(filter) => value(store.list_issues(ctx, filter)),
+            Op::Areas { team } => value(store.areas(team.as_deref())),
+            Op::Mine => {
+                let mine = ListFilter {
+                    mine: true,
+                    ..ListFilter::default()
+                };
+                value(store.list_issues(ctx, mine))
+            }
+            Op::View { id } => value(store.view_issue(&id)),
+            Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
+            Op::Search { words, limit } => value(store.search(&words, limit)),
+            Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
+            Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),
+            Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
+            Op::Comment { id, body } => value(store.comment(ctx, &id, &body)),
+            Op::Handoff { id, handoff } => value(store.handoff(ctx, &id, handoff)),
+            Op::Attach { issue, name, sha } => value(store.attach(ctx, &issue, &name, &sha)),
+            Op::Prove {
+                id,
+                line,
+                text,
+                attachment,
+            } => value(store.prove(ctx, &id, line, &text, attachment)),
+            Op::Check { id, pass, text } => value(store.check(ctx, &id, pass, &text)),
+            Op::Ask(new) => value(store.ask(ctx, new)),
+            Op::AskList => value(store.open_asks()),
+            Op::AskAnswered { issue, answer } => {
+                value(store.report_answer(ctx, &issue, answer.as_deref()))
+            }
+            Op::Stuck { id, why } => value(store.stuck(ctx, &id, why.as_deref())),
+            Op::Create { issue, anyway } => value(store.create_issue(ctx, issue, anyway)),
+            Op::Resolve { id, text } => value(store.resolve(ctx, &id, &text)),
+            Op::Done { id, text } => value(store.done(ctx, &id, &text)),
+            Op::Learn {
+                kind,
+                text,
+                source,
+                project,
+            } => value(store.learn(ctx, &kind, &text, source.as_deref(), project)),
+            Op::Heard { .. } => {
+                self.crew()?;
+                // The sign was noted when the session was looked up.
+                match ctx.session {
+                    Some(_) => Ok(Value::Null),
+                    None => Err(Refusal::invalid(
+                        "There's no session here to keep going. Sign on first.",
+                    )),
+                }
+            }
+            Op::Told { notice } => value(store.told(self.crew()?, &notice)),
+            Op::Owner(op) => self.carry_out_for_owner(op),
+        }
+    }
+
+    fn carry_out_for_owner(&self, op: OwnerOp) -> Result<Value, Refusal> {
+        let (store, ctx) = (&self.app.store, &self.ctx);
+        let keys = &self.app.keys;
+        match op {
+            OwnerOp::AddTeam { prefix, name } => value(store.add_team(ctx, &prefix, &name)),
+            OwnerOp::AddCrew(new) => value(keys.add_crew(store, ctx, new)),
+            OwnerOp::RenameCrew { id, name } => value(keys.rename_crew(store, ctx, id, &name)),
+            OwnerOp::Answer { ask, answer } => value(store.answer(ctx, ask, &answer)),
+            OwnerOp::RejectReport { ask } => value(store.reject_report(ctx, ask)),
+            OwnerOp::EndClaim { id, move_to } => value(store.end_claim(ctx, &id, move_to)),
+            OwnerOp::MarkDone { id, text } => value(store.done(ctx, &id, &text)),
+            OwnerOp::SetSecondBackupFolder { folder } => {
+                value(store.set_second_backup_folder(ctx, folder.as_deref()))
+            }
+            OwnerOp::BackUpNow => {
+                let backup = jobs::back_up(store, &self.app.settings.log);
+                value(match backup.recv_timeout(jobs::WAIT_FOR_BACKUP) {
+                    Ok(made) => made.map(BackedUp::Made),
+                    Err(_) => Ok(BackedUp::StillRunning),
+                })
+            }
+        }
+    }
+}
+
+fn value<T: Serialize>(result: Result<T, CoreError>) -> Result<Value, Refusal> {
+    let value = serde_json::to_value(result?).map_err(CoreError::from)?;
+    Ok(value)
+}

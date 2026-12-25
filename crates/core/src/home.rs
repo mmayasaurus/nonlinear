@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use crate::CoreError;
 use crate::error::disk_words;
 
+/// What to do about a refused data folder.
+const INSTEAD: &str = "Set NONLINEAR_HOME to a different folder.";
 /// The file that carries the lock.
 const LOCK: &str = "nonlinear.lock";
 /// How long a held lock is waited for, and how often it is tried meanwhile.
@@ -32,10 +34,16 @@ impl Home {
         Home::open_outside(dir, &real_data_folder()?)
     }
 
+    /// Where a data folder is, for a program that only reads what the server left
+    /// there. The real data folder is refused, as when opening one.
+    pub fn place(dir: &Path) -> Result<PathBuf, CoreError> {
+        outside(dir, &real_data_folder()?, INSTEAD)
+    }
+
     fn open_outside(dir: &Path, real: &Path) -> Result<Home, CoreError> {
         let failed = |error: io::Error| CoreError::Invalid(disk_words(dir, &error));
         // Decide before anything is created or changed.
-        let resolved = outside(dir, real, "Set NONLINEAR_HOME to a different folder.")?;
+        let resolved = outside(dir, real, INSTEAD)?;
 
         DirBuilder::new()
             .recursive(true)

@@ -1,0 +1,319 @@
+//! The one way in. Every request goes through `door`: where it was sent, whose
+//! key it brought, what it asks for, what is written down about it.
+
+use std::panic::AssertUnwindSafe;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::body::{Body, Bytes};
+use axum::extract::{Request, State};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, EXPECT, WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
+};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::response::Response;
+use futures_util::FutureExt;
+use http_body_util::{BodyExt, LengthLimitError, Limited};
+use nonlinear_core::{CoreError, Store};
+use nonlinear_wire::{ErrorBody, Health, MAX_CALL, MAX_FILE, Notice, Reply};
+use serde::Serialize;
+use serde_json::Value;
+use tokio::sync::Semaphore;
+use tokio::task;
+use tokio::time::timeout;
+
+use crate::auth::{self, Caller};
+use crate::keyring::KeyRing;
+use crate::log::Log;
+use crate::refusal::Refusal;
+use crate::{blobs, call};
+
+/// How many files may be on their way in at once. Each one keeps a thread busy,
+/// and calls need threads too.
+const FILES_AT_ONCE: usize = 16;
+
+/// What can differ from one server to another. The usual values are what the
+/// program uses. Tests need others.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    pub log: Log,
+    /// The largest call and the largest file, in bytes.
+    pub max_call: usize,
+    pub max_file: u64,
+    /// How long a sender may say nothing in the middle of something.
+    pub patience: Duration,
+    /// How long a connection may stay open with nothing moving on it. Longer
+    /// than any call takes.
+    pub silence: Duration,
+    /// How long is waited for the calls that are still running when it stops.
+    pub grace: Duration,
+    /// How often there is a round of the regular jobs.
+    pub every: Duration,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            log: Log::standard(),
+            max_call: MAX_CALL,
+            max_file: MAX_FILE,
+            patience: Duration::from_secs(30),
+            silence: Duration::from_secs(60),
+            grace: Duration::from_secs(5),
+            every: Duration::from_secs(30),
+        }
+    }
+}
+
+/// Everything a request needs.
+pub struct App {
+    pub(crate) store: Arc<Store>,
+    pub(crate) keys: KeyRing,
+    pub(crate) settings: Settings,
+    pub(crate) files: Semaphore,
+    port: u16,
+}
+
+/// What the line in the log says about a request.
+struct Seen {
+    caller: Option<Caller>,
+    name: &'static str,
+}
+
+/// What a request gets if it isn't refused.
+pub(crate) enum Good {
+    /// Goes into a `Reply`, which carries a notice for an agent.
+    Answer(Value),
+    /// As it is.
+    Whole(Response),
+}
+
+impl App {
+    /// Makes the keys that are missing. `port` is the one that requests come in
+    /// on, which they have to name.
+    pub fn new(store: Arc<Store>, port: u16, settings: Settings) -> Result<App, CoreError> {
+        Ok(App {
+            keys: KeyRing::open(&store, &settings.log)?,
+            store,
+            settings,
+            files: Semaphore::new(FILES_AT_ONCE),
+            port,
+        })
+    }
+
+    /// What answers requests.
+    pub fn router(self: Arc<Self>) -> axum::Router {
+        // One handler for everything, so that no address can miss a check.
+        axum::Router::new().fallback(door).with_state(self)
+    }
+
+    /// Looks up who sent a request, and gives it to whatever it asks for.
+    async fn answer(
+        self: &Arc<Self>,
+        request: &Parts,
+        body: &mut Body,
+        seen: &mut Seen,
+    ) -> Result<Good, Refusal> {
+        auth::at_the_right_door(request, self.port)?;
+        let path = request.uri.path();
+        if path == "/v1/health" {
+            seen.name = "health";
+            only_by(request, &Method::GET)?;
+            return Ok(Good::Whole(json(StatusCode::OK, &health())));
+        }
+        let key = auth::key(&request.headers)?.to_owned();
+        let app = Arc::clone(self);
+        let caller = blocking(move || app.keys.whose(&app.store, &key))
+            .await??
+            .ok_or_else(auth::unknown_key)?;
+        seen.caller = Some(caller);
+
+        if path == "/v1/call" {
+            seen.name = "unread call";
+            only_by(request, &Method::POST)?;
+            let bytes = self.whole_call(&request.headers, body).await?;
+            let app = Arc::clone(self);
+            let (name, answer) = blocking(move || call::answer(&app, caller, &bytes)).await?;
+            seen.name = name;
+            return answer.map(Good::Answer);
+        }
+        if path == "/v1/blobs" {
+            seen.name = "save file";
+            only_by(request, &Method::PUT)?;
+            return blobs::save(self, caller, &request.headers, body).await;
+        }
+        if let Some(sha) = path.strip_prefix("/v1/blobs/") {
+            seen.name = "fetch file";
+            only_by(request, &Method::GET)?;
+            return blobs::fetch(self, caller, &request.headers, sha).await;
+        }
+        Err(Refusal::new(
+            StatusCode::NOT_FOUND,
+            "Nonlinear has nothing at that address. The server may be older than the command that \
+             asked. Stop the server, and start `nonlinear-server` again from the same version.",
+        ))
+    }
+
+    /// The whole body of a call, if it isn't too long and arrives in time.
+    async fn whole_call(&self, headers: &HeaderMap, body: &mut Body) -> Result<Bytes, Refusal> {
+        let max = self.settings.max_call;
+        let too_large = || {
+            Refusal::too_large(format!(
+                "That is too long, so nothing was done. A call can be {} MB at most. Send a long \
+                 text as a file, and attach that.",
+                max.div_ceil(1024 * 1024)
+            ))
+        };
+        if length(headers).is_some_and(|length| length > max as u64) {
+            return Err(too_large());
+        }
+        let whole = Limited::new(body, max).collect();
+        match timeout(self.settings.patience, whole).await {
+            Err(_) => Err(Refusal::too_slow()),
+            Ok(Ok(whole)) => Ok(whole.to_bytes()),
+            Ok(Err(error)) if error.is::<LengthLimitError>() => Err(too_large()),
+            Ok(Err(_)) => Err(Refusal::cut_off()),
+        }
+    }
+
+    /// What an agent hasn't heard yet. Trouble with that never spoils an answer.
+    async fn notice(self: &Arc<Self>, caller: Option<Caller>) -> Option<Notice> {
+        let Some(Caller::Crew(crew)) = caller else {
+            return None;
+        };
+        let app = Arc::clone(self);
+        blocking(move || app.store.notice_for(crew))
+            .await
+            .ok()?
+            .ok()?
+    }
+}
+
+/// Text without the path of the data folder, for the log.
+pub(crate) fn without_folder(store: &Store, message: &str) -> String {
+    message.replace(&*store.dir().to_string_lossy(), "(the data folder)")
+}
+
+/// Answers one request, whatever becomes of it, and writes one line about it.
+async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
+    let started = Instant::now();
+    let (request, mut body) = request.into_parts();
+    let mut seen = Seen {
+        caller: None,
+        name: "unknown address",
+    };
+    let answer = AssertUnwindSafe(app.answer(&request, &mut body, &mut seen))
+        .catch_unwind()
+        .await
+        .unwrap_or_else(|_| Err(Refusal::crashed()));
+    let mut trouble = String::new();
+    let response = match answer {
+        Ok(Good::Whole(response)) => response,
+        Ok(Good::Answer(ok)) => {
+            let notice = app.notice(seen.caller).await;
+            json(StatusCode::OK, &Reply { ok, notice })
+        }
+        Err(refusal) => {
+            if refusal.status == StatusCode::INTERNAL_SERVER_ERROR {
+                trouble = format!(": {}", without_folder(&app.store, &refusal.message));
+            }
+            read_the_rest(&request.headers, body);
+            let notice = app.notice(seen.caller).await;
+            refused(refusal, notice)
+        }
+    };
+    let caller = seen.caller.map_or("nobody".into(), |who| who.to_string());
+    app.settings.log.line(format!(
+        "{caller} {} {} {} ms{trouble}",
+        seen.name,
+        response.status().as_u16(),
+        started.elapsed().as_millis(),
+    ));
+    response
+}
+
+/// Goes on taking what a refused sender is still sending, for a moment and into
+/// nothing. If the connection closed on it instead, it might never see why.
+fn read_the_rest(headers: &HeaderMap, mut body: Body) {
+    const MOMENT: Duration = Duration::from_secs(2);
+    // Whoever asked first whether to send it hasn't sent anything.
+    if headers.contains_key(EXPECT) {
+        return;
+    }
+    task::spawn(async move {
+        let _ = timeout(MOMENT, async {
+            while let Some(Ok(_)) = body.frame().await {}
+        })
+        .await;
+    });
+}
+
+fn refused(refusal: Refusal, notice: Option<Notice>) -> Response {
+    let mut response = json(
+        refusal.status,
+        &ErrorBody {
+            stand_down: refusal.stand_down.map(str::to_owned),
+            message: refusal.message,
+            detail: refusal.detail,
+            notice,
+        },
+    );
+    if refusal.status == StatusCode::UNAUTHORIZED {
+        let bearer = HeaderValue::from_static("Bearer");
+        response.headers_mut().insert(WWW_AUTHENTICATE, bearer);
+    }
+    response
+}
+
+fn health() -> Health {
+    Health {
+        name: "nonlinear".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        pid: std::process::id(),
+    }
+}
+
+fn only_by(request: &Parts, method: &Method) -> Result<(), Refusal> {
+    if request.method == method {
+        return Ok(());
+    }
+    Err(Refusal::new(
+        StatusCode::METHOD_NOT_ALLOWED,
+        format!("That address only takes {method}."),
+    ))
+}
+
+/// How long a body says it is, if it does.
+pub(crate) fn length(headers: &HeaderMap) -> Option<u64> {
+    headers.get(CONTENT_LENGTH)?.to_str().ok()?.parse().ok()
+}
+
+fn json(status: StatusCode, body: &impl Serialize) -> Response {
+    let (status, bytes) = match serde_json::to_vec(body) {
+        Ok(bytes) => (status, bytes),
+        // Nothing that is sent holds what can't be written as JSON.
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Vec::new()),
+    };
+    let mut response = Response::new(Body::from(bytes));
+    *response.status_mut() = status;
+    let headers = response.headers_mut();
+    for (name, value) in [
+        (CONTENT_TYPE, "application/json"),
+        (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (CACHE_CONTROL, "no-store"),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    response
+}
+
+/// Runs what may wait for the disk away from what answers requests. A crash in
+/// it is a refusal, and the server goes on.
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Refusal> {
+    task::spawn_blocking(work)
+        .await
+        .map_err(|_| Refusal::crashed())
+}

@@ -1,0 +1,213 @@
+//! Files on their way in and out. Neither way holds a whole file in memory, or
+//! keeps the database waiting.
+
+use std::fs::File;
+use std::io::{self, Read};
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::body::{Body, Bytes};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE,
+    X_CONTENT_TYPE_OPTIONS,
+};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
+use axum::response::Response;
+use futures_util::stream;
+use http_body_util::BodyExt;
+use nonlinear_core::{CoreError, Ctx};
+use nonlinear_wire::{PLACE_HEADER, Place, Saved, Sign};
+use tokio::sync::mpsc;
+use tokio::task;
+use tokio::time::timeout;
+
+use crate::auth::{Caller, only};
+use crate::call::{Needs, allowed, visit};
+use crate::door::{App, Good, blocking, length};
+use crate::refusal::Refusal;
+
+/// How many pieces of a file wait in memory at most.
+const WAITING: usize = 4;
+/// How much of a file is read at once on its way out.
+const PIECE: usize = 64 * 1024;
+
+/// Keeps a file that is sent, and answers with its hash and size.
+pub(crate) async fn save(
+    app: &Arc<App>,
+    caller: Caller,
+    headers: &HeaderMap,
+    body: &mut Body,
+) -> Result<Good, Refusal> {
+    seen_at(app, caller, headers).await?;
+    allowed(caller, Needs::Works)?;
+    let max = app.settings.max_file;
+    if length(headers).is_some_and(|length| length > max) {
+        return Err(too_large(max));
+    }
+    let Ok(_one_of_a_few) = app.files.try_acquire() else {
+        return Err(Refusal::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Too many files are being sent at once. Send this one again in a moment.",
+        ));
+    };
+    let (pieces, arriving) = mpsc::channel(WAITING);
+    let from = Arriving {
+        pieces: arriving,
+        now: Bytes::new(),
+        whole: false,
+    };
+    let store = Arc::clone(&app.store);
+    let ctx = Ctx {
+        actor: caller.actor(),
+        session: None,
+        request_id: None,
+    };
+    let saving = task::spawn_blocking(move || store.save_blob(&ctx, from));
+    let passed_on = pass_on(app, body, pieces).await;
+    // Waited for in any case: whatever was written of a file that didn't arrive
+    // whole is gone by the time the sender hears of it.
+    let saved = saving.await.map_err(|_| Refusal::crashed())?;
+    passed_on?;
+    let (sha, size) = saved?;
+    // It may have taken long, and the agent was there all the time. The file is
+    // kept, whatever comes of saying so.
+    let _ = seen_at(app, caller, headers).await;
+    let saved = serde_json::to_value(Saved { sha, size }).map_err(CoreError::from)?;
+    Ok(Good::Answer(saved))
+}
+
+/// Passes on what arrives, piece by piece, and says when that was all. Without
+/// that last word the file doesn't count.
+async fn pass_on(app: &App, body: &mut Body, to: mpsc::Sender<Piece>) -> Result<(), Refusal> {
+    let mut left = app.settings.max_file;
+    loop {
+        let piece = match timeout(app.settings.patience, body.frame()).await {
+            Err(_) => return Err(Refusal::too_slow()),
+            Ok(Some(Err(_))) => return Err(Refusal::cut_off()),
+            Ok(Some(Ok(frame))) => match frame.into_data() {
+                Ok(data) => Piece::Data(data),
+                // Only what comes after a body, such as a checksum.
+                Err(_) => continue,
+            },
+            Ok(None) => Piece::Last,
+        };
+        if let Piece::Data(data) = &piece {
+            left = left
+                .checked_sub(data.len() as u64)
+                .ok_or_else(|| too_large(app.settings.max_file))?;
+        }
+        let last = matches!(piece, Piece::Last);
+        // Nobody takes it any more when saving failed, which says why itself.
+        if to.send(piece).await.is_err() || last {
+            return Ok(());
+        }
+    }
+}
+
+fn too_large(max: u64) -> Refusal {
+    Refusal::too_large(format!(
+        "That file is too big, so nothing was saved. A file can be {} MB at most. Make it \
+         smaller, or attach only the part that matters.",
+        max.div_ceil(1024 * 1024)
+    ))
+}
+
+enum Piece {
+    Data(Bytes),
+    /// The file is whole.
+    Last,
+}
+
+/// The pieces as the core reads them.
+struct Arriving {
+    pieces: mpsc::Receiver<Piece>,
+    now: Bytes,
+    whole: bool,
+}
+
+impl Read for Arriving {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        while self.now.is_empty() && !self.whole {
+            match self.pieces.blocking_recv() {
+                Some(Piece::Data(data)) => self.now = data,
+                Some(Piece::Last) => self.whole = true,
+                // The sender went away in the middle.
+                None => return Err(io::ErrorKind::UnexpectedEof.into()),
+            }
+        }
+        let size = self.now.len().min(into.len());
+        into[..size].copy_from_slice(&self.now.split_to(size));
+        Ok(size)
+    }
+}
+
+/// Gives back a file by its hash: always as something to save, never as a page.
+pub(crate) async fn fetch(
+    app: &Arc<App>,
+    caller: Caller,
+    headers: &HeaderMap,
+    sha: &str,
+) -> Result<Good, Refusal> {
+    seen_at(app, caller, headers).await?;
+    allowed(caller, Needs::Looks)?;
+    let (store, sha) = (Arc::clone(&app.store), sha.to_owned());
+    let (file, size) = blocking(move || open(&store.blob_path(&sha)?)).await??;
+    let pieces = stream::try_unfold(file, |mut file| async move {
+        let read = move || {
+            let mut piece = vec![0; PIECE];
+            let size = file.read(&mut piece)?;
+            io::Result::Ok((Bytes::from(piece).slice(..size), file))
+        };
+        let (piece, file) = task::spawn_blocking(read)
+            .await
+            .map_err(io::Error::other)??;
+        io::Result::Ok((!piece.is_empty()).then_some((piece, file)))
+    });
+    let mut response = Response::new(Body::from_stream(pieces));
+    let headers = response.headers_mut();
+    for (name, value) in [
+        (CONTENT_TYPE, "application/octet-stream"),
+        (CONTENT_DISPOSITION, "attachment"),
+        (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'"),
+        (CACHE_CONTROL, "no-store"),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(size));
+    Ok(Good::Whole(response))
+}
+
+fn open(path: &Path) -> Result<(File, u64), CoreError> {
+    let open = || {
+        let file = File::open(path)?;
+        let size = file.metadata()?.len();
+        io::Result::Ok((file, size))
+    };
+    open().map_err(|_| {
+        CoreError::Internal(
+            "Nonlinear can't read that file in its data folder. Check that you're allowed to \
+             read what is in there, then try again."
+                .into(),
+        )
+    })
+}
+
+/// Notes that an agent is there, if it says where it is.
+async fn seen_at(app: &Arc<App>, caller: Caller, headers: &HeaderMap) -> Result<(), Refusal> {
+    let name = HeaderName::from_static(PLACE_HEADER);
+    if !headers.contains_key(&name) {
+        return Ok(());
+    }
+    let place: Option<Place> =
+        only(headers, name).and_then(|place| serde_json::from_str(place).ok());
+    let Some(place) = place else {
+        return Err(Refusal::invalid(format!(
+            "The header \"{PLACE_HEADER}\" can't be read. Send the place as JSON in plain ASCII, \
+             or leave it out."
+        )));
+    };
+    let app = Arc::clone(app);
+    blocking(move || visit(&app.store, caller, &place, Sign::Command)).await??;
+    Ok(())
+}

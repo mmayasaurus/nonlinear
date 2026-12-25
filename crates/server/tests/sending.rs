@@ -1,0 +1,611 @@
+//! Over a real connection: files in and out, senders that are slow, stop halfway
+//! or send too much, and stopping while a call runs.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs;
+use std::io::{ErrorKind, Read, Write};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use common::Lines;
+use nonlinear_core::testing::{TestClock, owner_ctx};
+use nonlinear_core::{Clock, CoreError, Home, Ms, NewCrew, Store};
+use nonlinear_server::{Settings, listen, serve_until};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tempfile::TempDir;
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+/// Long enough for any computer, and never waited for when all is well.
+const LONG: Duration = Duration::from_secs(20);
+
+/// A server on a free port, in a thread of its own.
+struct Running {
+    port: u16,
+    key: String,
+    reader: String,
+    store: Arc<Store>,
+    lines: Lines,
+    stop: Option<oneshot::Sender<()>>,
+    served: Option<JoinHandle<Result<(), CoreError>>>,
+    dir: TempDir,
+}
+
+/// Waits until something is so.
+fn until(what: &str, so: impl Fn() -> bool) {
+    let since = Instant::now();
+    while !so() {
+        assert!(since.elapsed() < LONG, "waited too long for: {what}");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn start(clock: Arc<dyn Clock>, change: impl FnOnce(&mut Settings)) -> Running {
+    let dir = TempDir::new().unwrap();
+    let store = Arc::new(Store::open(Home::open(dir.path()).unwrap(), clock).unwrap());
+    let lines = Lines::default();
+    let mut settings = Settings {
+        log: lines.log(),
+        ..Settings::default()
+    };
+    change(&mut settings);
+    let new = NewCrew {
+        name: "agent-a".into(),
+        family: "one".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: Vec::new(),
+    };
+    store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    store.add_crew(&owner_ctx(), new).unwrap();
+    let (stop, stopped) = oneshot::channel();
+    let served = {
+        let store = Arc::clone(&store);
+        thread::spawn(move || {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            let served = runtime.block_on(async {
+                let listener = listen(0).await?;
+                let stop = async { drop(stopped.await) };
+                serve_until(store, listener, settings, stop).await
+            });
+            runtime.shutdown_background();
+            served
+        })
+    };
+    let place = store.dir().join("server.json");
+    until("server.json", || place.exists());
+    let there: Value = serde_json::from_str(&fs::read_to_string(&place).unwrap()).unwrap();
+    assert_eq!(there["pid"], std::process::id());
+    let read = |name: &str| fs::read_to_string(store.dir().join(name)).unwrap();
+    let keys: Value = serde_json::from_str(&read("keys.json")).unwrap();
+    Running {
+        port: u16::try_from(there["port"].as_u64().unwrap()).unwrap(),
+        key: keys["AGENT-A"].as_str().unwrap().into(),
+        reader: read("read.key"),
+        store,
+        lines,
+        stop: Some(stop),
+        served: Some(served),
+        dir,
+    }
+}
+
+fn running(change: impl FnOnce(&mut Settings)) -> Running {
+    start(Arc::new(TestClock::new()), change)
+}
+
+/// An answer: its status, its headers in small letters, and its body.
+struct Answer {
+    status: u16,
+    headers: String,
+    body: Vec<u8>,
+}
+
+impl Answer {
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).expect("JSON")
+    }
+
+    fn message(&self) -> String {
+        self.json()["message"].as_str().unwrap().into()
+    }
+}
+
+impl Running {
+    fn connect(&self) -> TcpStream {
+        let stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream.set_read_timeout(Some(LONG)).unwrap();
+        stream
+    }
+
+    /// The first lines of a request, without the empty one that ends them.
+    fn head(&self, what: &str, key: &str, more: &str) -> String {
+        format!(
+            "{what} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {key}\r\n\
+             Connection: close\r\n{more}",
+            self.port
+        )
+    }
+
+    fn put(&self, more: &str) -> TcpStream {
+        let mut stream = self.connect();
+        let head = self.head("PUT /v1/blobs", &self.key, more);
+        write!(stream, "{head}\r\n").unwrap();
+        stream
+    }
+
+    fn save(&self, bytes: &[u8]) -> Answer {
+        let mut stream = self.put(&format!("Content-Length: {}\r\n", bytes.len()));
+        stream.write_all(bytes).unwrap();
+        answer(stream)
+    }
+
+    fn call_as_json(&self, op: &Value) -> Vec<u8> {
+        let place = json!({ "program": "test", "folder": self.dir.path() });
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+        serde_json::to_vec(&call).unwrap()
+    }
+
+    fn call(&self, op: &Value) -> Answer {
+        let mut stream = self.connect();
+        let body = self.call_as_json(op);
+        let length = format!("Content-Length: {}\r\n", body.len());
+        let head = self.head("POST /v1/call", &self.key, &length);
+        write!(stream, "{head}\r\n").unwrap();
+        stream.write_all(&body).unwrap();
+        answer(stream)
+    }
+
+    fn fetch(&self, sha: &str, key: &str) -> Answer {
+        let mut stream = self.connect();
+        let head = self.head(&format!("GET /v1/blobs/{sha}"), key, "");
+        write!(stream, "{head}\r\n").unwrap();
+        answer(stream)
+    }
+
+    /// The files that are kept, and the ones that are being written.
+    fn kept(&self) -> (Vec<PathBuf>, usize) {
+        let files = self.store.dir().join("files");
+        let mut kept = Vec::new();
+        let mut unfinished = 0;
+        for folder in fs::read_dir(files).into_iter().flatten().flatten() {
+            for file in fs::read_dir(folder.path()).into_iter().flatten().flatten() {
+                if folder.file_name() == "tmp" {
+                    unfinished += 1;
+                } else {
+                    kept.push(file.path());
+                }
+            }
+        }
+        (kept, unfinished)
+    }
+
+    fn stop(&mut self) -> Result<(), CoreError> {
+        drop(self.stop.take());
+        self.served.take().unwrap().join().unwrap()
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        drop(self.stop.take());
+    }
+}
+
+/// Reads an answer to its end. The body has its length said in these tests.
+fn answer(mut stream: TcpStream) -> Answer {
+    let mut all = Vec::new();
+    let mut piece = [0; 64 * 1024];
+    let (end, length) = loop {
+        let read = stream.read(&mut piece).unwrap();
+        assert!(read > 0, "no answer: {}", String::from_utf8_lossy(&all));
+        all.extend_from_slice(&piece[..read]);
+        // What comes before the answer to a careful sender isn't the answer.
+        if let Some(rest) = all.strip_prefix(b"HTTP/1.1 100 Continue\r\n\r\n") {
+            all = rest.to_vec();
+        }
+        let Some(end) = all.windows(4).position(|four| four == b"\r\n\r\n") else {
+            continue;
+        };
+        let head = String::from_utf8(all[..end].to_vec())
+            .unwrap()
+            .to_lowercase();
+        let length: usize = head
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length: "))
+            .map_or(0, |length| length.parse().unwrap());
+        break (end + 4, length);
+    };
+    while all.len() < end + length {
+        let read = stream.read(&mut piece).unwrap();
+        assert!(read > 0, "the answer was cut off");
+        all.extend_from_slice(&piece[..read]);
+    }
+    let headers = String::from_utf8(all[..end].to_vec())
+        .unwrap()
+        .to_lowercase();
+    Answer {
+        status: headers[9..12].parse().unwrap(),
+        body: all[end..end + length].to_vec(),
+        headers,
+    }
+}
+
+fn sha(bytes: &[u8]) -> String {
+    let hash = Sha256::digest(bytes);
+    hash.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Bytes that aren't text and don't repeat with the size of a piece.
+fn some_bytes(size: usize) -> Vec<u8> {
+    (0..size)
+        .map(|at| u8::try_from(at % 251).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_file_comes_back_as_it_was_and_never_as_a_page() {
+    let s = running(|_| ());
+    for size in [0, 1, 64 * 1024, 3_000_001] {
+        let bytes = some_bytes(size);
+        let saved = s.save(&bytes);
+        assert_eq!(saved.status, 200, "{size}");
+        let sha = sha(&bytes);
+        let expected = json!({ "ok": { "sha": sha, "size": size }, "notice": null });
+        assert_eq!(saved.json(), expected);
+        for key in [&s.key, &s.reader] {
+            let back = s.fetch(&sha, key);
+            assert_eq!(back.status, 200);
+            assert!(back.body == bytes, "{size}");
+            for header in [
+                "content-type: application/octet-stream",
+                "content-disposition: attachment",
+                "x-content-type-options: nosniff",
+                "content-security-policy: sandbox; default-src 'none'",
+                "cache-control: no-store",
+            ] {
+                assert!(back.headers.contains(&format!("{header}\r\n")), "{header}");
+            }
+        }
+    }
+    // One that looks like a page is no different, and one that isn't there is
+    // said to be missing.
+    let page = b"<html><script>alert(1)</script>";
+    s.save(page);
+    let back = s.fetch(&sha(page), &s.key);
+    assert!(back.headers.contains("application/octet-stream"));
+    assert_eq!(s.fetch(&"0".repeat(64), &s.key).status, 404);
+}
+
+#[test]
+fn whoever_may_only_look_saves_nothing() {
+    let s = running(|_| ());
+    let mut stream = s.connect();
+    let head = s.head("PUT /v1/blobs", &s.reader, "Content-Length: 5\r\n");
+    write!(stream, "{head}\r\nhello").unwrap();
+    let refused = answer(stream);
+    assert_eq!(refused.status, 403);
+    assert!(refused.message().contains("can only look"));
+    assert_eq!(s.kept(), (Vec::new(), 0));
+}
+
+#[test]
+fn a_body_may_come_in_pieces_or_ask_first() {
+    let s = running(|_| ());
+    // A file, without saying how long it is.
+    let mut stream = s.put("Transfer-Encoding: chunked\r\n");
+    for piece in ["hel", "lo"] {
+        write!(stream, "{:x}\r\n{piece}\r\n", piece.len()).unwrap();
+    }
+    write!(stream, "0\r\n\r\n").unwrap();
+    let saved = answer(stream);
+    assert_eq!(saved.json()["ok"]["sha"], sha(b"hello"));
+
+    // A call, from a sender that waits until it is told to go on.
+    let body = s.call_as_json(&json!("whoami"));
+    let more = format!("Content-Length: {}\r\nExpect: 100-continue\r\n", body.len());
+    let mut stream = s.connect();
+    let head = s.head("POST /v1/call", &s.key, &more);
+    write!(stream, "{head}\r\n").unwrap();
+    let mut go_on = [0; 25];
+    stream.read_exact(&mut go_on).unwrap();
+    assert_eq!(&go_on, b"HTTP/1.1 100 Continue\r\n\r\n");
+    stream.write_all(&body).unwrap();
+    assert_eq!(answer(stream).json()["ok"]["name"], "agent-a");
+
+    // One that would be refused isn't told to send it all first.
+    let mut stream = s.connect();
+    let head = s.head("PUT /v1/blobs", "nobody", "Content-Length: 5000000\r\n");
+    write!(stream, "{head}Expect: 100-continue\r\n\r\n").unwrap();
+    let mut first = [0; 12];
+    stream.read_exact(&mut first).unwrap();
+    assert_eq!(&first, b"HTTP/1.1 401");
+}
+
+#[test]
+fn a_sender_that_goes_away_halfway_leaves_nothing_behind() {
+    let s = running(|_| ());
+    let half = some_bytes(300_000);
+    for more in [
+        "Content-Length: 600000\r\n",
+        "Transfer-Encoding: chunked\r\n",
+    ] {
+        let mut stream = s.put(more);
+        if more.starts_with('T') {
+            write!(stream, "{:x}\r\n", 600_000).unwrap();
+        }
+        stream.write_all(&half).unwrap();
+        until("the file to be started", || s.kept().1 == 1);
+        drop(stream);
+        until("the half to be gone", || s.kept().1 == 0);
+        assert_eq!(s.kept().0, [] as [PathBuf; 0]);
+    }
+    // The server is none the worse for it.
+    assert_eq!(s.save(b"hello").status, 200);
+}
+
+#[test]
+fn a_sender_that_stops_halfway_is_not_waited_for_for_ever() {
+    let s = running(|settings| settings.patience = Duration::from_millis(300));
+    let mut file = s.put("Content-Length: 600000\r\n");
+    file.write_all(&some_bytes(300_000)).unwrap();
+    let refused = answer(file);
+    assert_eq!(refused.status, 408);
+    assert!(refused.message().contains("Send it again"));
+    assert_eq!(s.kept(), (Vec::new(), 0));
+
+    let mut call = s.connect();
+    let head = s.head("POST /v1/call", &s.key, "Content-Length: 50\r\n");
+    write!(call, "{head}\r\n{{\"request_id\"").unwrap();
+    assert_eq!(answer(call).status, 408);
+}
+
+#[test]
+fn a_slow_sender_holds_nobody_up() {
+    let s = running(|settings| settings.patience = LONG);
+    let bytes = some_bytes(300_000);
+    let mut slow = s.put(&format!("Content-Length: {}\r\n", bytes.len()));
+    slow.write_all(&bytes[..200_000]).unwrap();
+    until("the file to be started", || s.kept().1 == 1);
+    // Reading, writing, and another file, all while the first is on its way.
+    let new = json!({ "create": { "issue": { "title": "one" } } });
+    assert_eq!(s.call(&new).json()["ok"], "TST-1");
+    let view = json!({ "view": { "id": "TST-1" } });
+    assert_eq!(s.call(&view).status, 200);
+    assert_eq!(s.save(b"hello").status, 200);
+    slow.write_all(&bytes[200_000..]).unwrap();
+    assert_eq!(answer(slow).json()["ok"]["sha"], sha(&bytes));
+}
+
+#[test]
+fn too_many_files_at_once_leave_room_for_calls() {
+    let s = running(|settings| settings.patience = LONG);
+    let mut slow: Vec<TcpStream> = Vec::new();
+    for sent in 1..=16 {
+        let mut stream = s.put("Content-Length: 10\r\n");
+        stream.write_all(b"half").unwrap();
+        until("the file to be started", || s.kept().1 == sent);
+        slow.push(stream);
+    }
+    let refused = s.save(b"one more");
+    assert_eq!(refused.status, 503);
+    assert!(refused.message().contains("in a moment"));
+    assert_eq!(s.call(&json!("whoami")).status, 200);
+    // One that is through makes room for the next.
+    let mut first = slow.remove(0);
+    first.write_all(b"done!!").unwrap();
+    assert_eq!(answer(first).status, 200);
+    assert_eq!(s.save(b"one more").status, 200);
+}
+
+#[test]
+fn too_much_is_refused_in_words_that_arrive() {
+    let s = running(|settings| {
+        settings.max_file = 2_000_000;
+        settings.max_call = 1_000_000;
+    });
+    // To the last byte that fits.
+    assert_eq!(s.save(&some_bytes(2_000_000)).status, 200);
+    let (before, _) = s.kept();
+    let bytes = some_bytes(2_000_001);
+    let refused = s.save(&bytes);
+    assert_eq!(refused.status, 413);
+    assert!(refused.message().contains("too big"));
+    // Without saying it first, it is only found out on the way.
+    let mut stream = s.put("Transfer-Encoding: chunked\r\n");
+    write!(stream, "{:x}\r\n", bytes.len()).unwrap();
+    stream.write_all(&bytes).unwrap();
+    write!(stream, "\r\n0\r\n\r\n").unwrap();
+    assert_eq!(answer(stream).status, 413);
+    assert_eq!(s.kept(), (before, 0));
+
+    let long = json!({ "comment": { "id": "TST-1", "body": "x".repeat(8_000_000) } });
+    let refused = s.call(&long);
+    assert_eq!(refused.status, 413);
+    assert!(refused.message().contains("too long"));
+}
+
+#[test]
+fn sending_a_file_is_a_sign_of_life_if_it_says_from_where() {
+    let clock = Arc::new(TestClock::new());
+    let s = start(clock.clone(), |_| ());
+    s.call(&json!({ "sign_on": {} }));
+    let heard = || common::one::<Ms>(&s.store, "SELECT last_heard FROM sessions");
+    let before = heard();
+    clock.advance(60_000);
+    assert_eq!(s.save(b"hello").status, 200);
+    assert_eq!(heard(), before);
+
+    let send = |place: &str| {
+        let more = format!("Content-Length: 5\r\nNonlinear-Place: {place}\r\n");
+        let mut stream = s.put(&more);
+        stream.write_all(b"hello").unwrap();
+        answer(stream)
+    };
+    let here = json!({ "program": "test", "folder": s.dir.path(), "session": "run-1" });
+    assert_eq!(send(&here.to_string()).status, 200);
+    assert_eq!(heard(), before + 60_000);
+    // A second run is no sign of the first one, and can't send as if it were.
+    clock.advance(60_000);
+    let other = json!({ "program": "test", "folder": s.dir.path(), "session": "run-2" });
+    let refused = send(&other.to_string());
+    assert_eq!(refused.json()["stand_down"], "name_in_use");
+    assert_eq!(send("nonsense").status, 400);
+    assert_eq!(heard(), before + 60_000);
+}
+
+#[test]
+fn fifty_at_once_all_get_an_answer() {
+    let s = Arc::new(running(|_| ()));
+    let calls: Vec<_> = (0..50)
+        .map(|turn| {
+            let s = Arc::clone(&s);
+            thread::spawn(move || {
+                let title = format!("Number {turn}");
+                let issue = json!({ "issue": { "title": title }, "anyway": true });
+                s.call(&json!({ "create": issue })).status
+            })
+        })
+        .collect();
+    for call in calls {
+        assert_eq!(call.join().unwrap(), 200);
+    }
+    let issues: i64 = common::one(&s.store, "SELECT count(*) FROM issues");
+    assert_eq!(issues, 50);
+}
+
+#[test]
+fn connections_that_say_nothing_leave_files_to_open_for_the_rest() {
+    let s = running(|_| ());
+    let mut silent: Vec<TcpStream> = Vec::new();
+    for _ in 0..100 {
+        silent.push(s.connect());
+    }
+    // The next one waits until there is room. It isn't refused.
+    let mut waiting = s.connect();
+    let head = s.head("GET /v1/health", "", "");
+    write!(waiting, "{head}\r\n").unwrap();
+    waiting
+        .set_read_timeout(Some(Duration::from_millis(300)))
+        .unwrap();
+    let error = waiting.read(&mut [0; 1]).unwrap_err();
+    assert!(matches!(
+        error.kind(),
+        ErrorKind::WouldBlock | ErrorKind::TimedOut
+    ));
+    waiting.set_read_timeout(Some(LONG)).unwrap();
+    drop(silent.pop());
+    assert_eq!(answer(waiting).status, 200);
+}
+
+/// A clock that keeps whoever looks at it waiting, when it is told to.
+struct Slow {
+    clock: TestClock,
+    hold: AtomicBool,
+    held: AtomicBool,
+}
+
+impl Clock for Slow {
+    fn now(&self) -> Ms {
+        while self.hold.load(Ordering::SeqCst) {
+            self.held.store(true, Ordering::SeqCst);
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.clock.now()
+    }
+}
+
+fn slow() -> Arc<Slow> {
+    Arc::new(Slow {
+        clock: TestClock::new(),
+        hold: AtomicBool::new(false),
+        held: AtomicBool::new(false),
+    })
+}
+
+/// A server with a call in it that doesn't get on.
+fn held(grace: Duration) -> (Arc<Slow>, Running, TcpStream) {
+    let clock = slow();
+    let s = start(clock.clone(), |settings| settings.grace = grace);
+    until("the first backup", || {
+        s.lines.all().iter().any(|line| line.contains("backup"))
+    });
+    clock.hold.store(true, Ordering::SeqCst);
+    let body = s.call_as_json(&json!({ "create": { "issue": { "title": "one" } } }));
+    let mut stream = s.connect();
+    let length = format!("Content-Length: {}\r\n", body.len());
+    let head = s.head("POST /v1/call", &s.key, &length);
+    write!(stream, "{head}\r\n").unwrap();
+    stream.write_all(&body).unwrap();
+    until("the call to begin", || clock.held.load(Ordering::SeqCst));
+    (clock, s, stream)
+}
+
+#[test]
+fn a_running_call_is_finished_before_it_stops() {
+    let (clock, mut s, stream) = held(LONG);
+    let place = s.store.dir().join("server.json");
+    drop(s.stop.take());
+    // Nobody new is sent here, and nobody new gets in.
+    until("server.json to go", || !place.exists());
+    until("the door to close", || {
+        TcpStream::connect(("127.0.0.1", s.port)).is_err()
+    });
+    clock.hold.store(false, Ordering::SeqCst);
+    assert_eq!(answer(stream).json()["ok"], "TST-1");
+    s.stop().unwrap();
+}
+
+#[test]
+fn a_call_that_never_ends_does_not_keep_it_from_stopping() {
+    let (clock, mut s, _stream) = held(Duration::from_millis(200));
+    let since = Instant::now();
+    s.stop().unwrap();
+    assert!(since.elapsed() < LONG / 2);
+    clock.hold.store(false, Ordering::SeqCst);
+}
+
+#[test]
+fn a_connection_with_nothing_moving_on_it_ends() {
+    let s = running(|settings| settings.silence = Duration::from_millis(300));
+    let mut silent = s.connect();
+    assert_eq!(silent.read(&mut [0; 1]).unwrap(), 0);
+    // One that sends now and then is left alone, however long it takes.
+    let bytes = some_bytes(8);
+    let mut slow = s.put("Content-Length: 8\r\n");
+    for byte in bytes.chunks(1) {
+        thread::sleep(Duration::from_millis(60));
+        slow.write_all(byte).unwrap();
+    }
+    assert_eq!(answer(slow).status, 200);
+}
+
+#[test]
+fn it_stops_when_the_data_folder_is_moved() {
+    let mut s = running(|settings| settings.every = Duration::from_millis(20));
+    let data = s.store.dir().to_owned();
+    let moved = data.with_extension("moved");
+    fs::rename(&data, &moved).unwrap();
+    let error = s.served.take().unwrap().join().unwrap().unwrap_err();
+    assert!(error.to_string().contains("was moved or replaced"));
+    assert!(TcpStream::connect(("127.0.0.1", s.port)).is_err());
+    fs::rename(&moved, &data).unwrap();
+}
+
+#[test]
+fn it_leaves_the_place_of_another_server_alone() {
+    let mut s = running(|_| ());
+    let place = s.store.dir().join("server.json");
+    let other = json!({ "port": 1, "pid": 1 }).to_string();
+    fs::write(&place, &other).unwrap();
+    s.stop().unwrap();
+    assert_eq!(fs::read_to_string(&place).unwrap(), other);
+}

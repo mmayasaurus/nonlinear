@@ -18,6 +18,21 @@ pub enum StandDownCode {
     CantCheckOwnWork,
 }
 
+impl StandDownCode {
+    /// As it is written in an answer.
+    pub fn name(self) -> &'static str {
+        match self {
+            StandDownCode::Claimed => "claimed",
+            StandDownCode::ClaimEnded => "claim_ended",
+            StandDownCode::WrongTeam => "wrong_team",
+            StandDownCode::Blocked => "blocked",
+            StandDownCode::NameInUse => "name_in_use",
+            StandDownCode::LikelyDuplicate => "likely_duplicate",
+            StandDownCode::CantCheckOwnWork => "cant_check_own_work",
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
     #[error("{message}")]
