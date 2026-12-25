@@ -13,6 +13,7 @@ use crate::backup_make::{Checked, DATABASE, StoredFile, copy_file, new_file, ran
 use crate::backup_second::is_own;
 use crate::files::{cant_look, copy_kept, kept_at, look, write_failed};
 use crate::home::{is_inside, outside, real_data_folder, resolve};
+use crate::sizes::{PATH, at_most};
 use crate::store::{newest_version, sync_folder};
 
 /// What restoring couldn't bring back.
@@ -46,6 +47,17 @@ fn restore(
     copied: &dyn Fn(&Path),
 ) -> Result<Restored, CoreError> {
     let target = outside(new_home, real, "Choose a different folder.")?;
+    let instead = "Give the folder of one backup.";
+    at_most(
+        PATH,
+        &snapshot.to_string_lossy(),
+        "The path of a backup",
+        instead,
+    )?;
+    // Given itself, a linked database would be followed before anybody looks.
+    if snapshot.ends_with(DATABASE) && snapshot.is_symlink() {
+        return Err(not_ordinary(snapshot));
+    }
     let mut snapshot = resolve(snapshot).map_err(|_| cant_look(snapshot))?;
     if snapshot.ends_with(DATABASE) && snapshot.is_file() {
         snapshot.pop();
@@ -154,11 +166,7 @@ fn checked(db: &Path, snapshot: &Path) -> Result<Checked, CoreError> {
     // No link is followed, and a pipe could wait for ever. A second name does no
     // harm here: it is only read.
     if !found.is_file() {
-        return Err(CoreError::Invalid(format!(
-            "{} isn't an ordinary file, so nothing was restored. Choose another backup, or put \
-             the backup's own database in its place.",
-            db.display()
-        )));
+        return Err(not_ordinary(db));
     }
     let copy = Checked::open(db).ok_or_else(|| damaged(snapshot))?;
     if copy.version < 1 {
@@ -176,6 +184,14 @@ fn checked(db: &Path, snapshot: &Path) -> Result<Checked, CoreError> {
         )));
     }
     Ok(copy)
+}
+
+fn not_ordinary(db: &Path) -> CoreError {
+    CoreError::Invalid(format!(
+        "{} isn't an ordinary file, so nothing was restored. Choose another backup, or put the \
+         backup's own database in its place.",
+        db.display()
+    ))
 }
 
 fn damaged(snapshot: &Path) -> CoreError {

@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -3307,12 +3307,66 @@ fn a_snapshot_whose_database_isnt_an_ordinary_file_is_refused() {
         );
         assert_eq!(names(place.path()), [""; 0], "{number}");
     }
+}
 
-    // One that has a second name is only read, so it is fine.
-    let made = b.store.back_up().unwrap();
+/// A backup can also be given by its database, and that is no way around it.
+#[test]
+fn a_linked_database_isnt_followed_when_it_is_what_is_given() {
+    let (b, other) = (quick(), quick());
+    b.issue("one");
+    other.issue("not this one");
+    let (made, theirs) = (b.store.back_up().unwrap(), other.store.back_up().unwrap());
+    let place = TempDir::new().unwrap();
     let db = made.dir.join("nonlinear.db");
-    fs::hard_link(&db, place.path().join("second-name")).unwrap();
-    restore_into(&made.dir, &place.path().join("home")).unwrap();
+    fs::rename(&db, made.dir.join("moved.db")).unwrap();
+    symlink(theirs.dir.join("nonlinear.db"), &db).unwrap();
+    for given in [&made.dir, &db] {
+        let message = invalid(restore_into(given, &place.path().join("home")));
+        assert!(message.contains("isn't an ordinary file"), "{message}");
+        assert_eq!(names(place.path()), [""; 0]);
+    }
+}
+
+/// What restoring makes has to pass what opening asks for: ordinary files, each
+/// with one name, whatever the backup's own has.
+#[test]
+fn a_folder_that_was_just_restored_opens_and_backs_up() {
+    let b = quick();
+    let id = b.issue("one");
+    attach(&b, &id, "a.txt", "a");
+    let made = b.store.back_up().unwrap();
+    let place = TempDir::new().unwrap();
+    fs::hard_link(made.dir.join("nonlinear.db"), place.path().join("second")).unwrap();
+    let home = place.path().join("home");
+    for given in [made.dir.clone(), made.dir.join("nonlinear.db")] {
+        assert_eq!(restore_into(&given, &home).unwrap().missing, [""; 0]);
+        let found = fs::symlink_metadata(home.join("nonlinear.db")).unwrap();
+        assert!(found.is_file());
+        assert_eq!(found.nlink(), 1);
+        let store = open(&home);
+        assert_eq!(store.view_issue(&id).unwrap().attachments.len(), 1);
+        store.back_up().unwrap();
+        // And once more, with what was left beside the database.
+        drop(store);
+        open(&home).view_issue(&id).unwrap();
+        fs::rename(&home, place.path().join(given.file_name().unwrap())).unwrap();
+    }
+}
+
+#[test]
+fn the_path_of_a_backup_can_be_this_long_and_no_longer() {
+    let place = TempDir::new().unwrap();
+    let home = place.path().join("home");
+    let since = Instant::now();
+    // Following one of so many parts would take very long.
+    let message = invalid(restore_into(&PathBuf::from("/a".repeat(500_000)), &home));
+    assert!(message.contains("1,024 characters at most"), "{message}");
+    assert!(message.len() < 300, "{message}");
+    assert!(since.elapsed() < Duration::from_secs(10));
+    let part = format!("/{}", "a".repeat(255));
+    let e = restore_into(&PathBuf::from(part.repeat(4)), &home).unwrap_err();
+    assert!(!e.to_string().contains("at most"), "{e}");
+    assert_eq!(names(place.path()), [""; 0]);
 }
 
 #[test]
