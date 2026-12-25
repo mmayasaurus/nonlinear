@@ -610,6 +610,53 @@ fn whoever_has_no_good_key_makes_way_when_there_is_no_room() {
     assert_eq!(answer(&mut waiting).status, 200);
 }
 
+#[test]
+fn a_flood_of_silent_connections_makes_no_agent_wait() {
+    let s = Arc::new(running(|_| ()));
+    s.without_the_disk();
+    s.call(&json!({ "create": { "issue": { "title": "one" } } }));
+    let over = Arc::new(AtomicBool::new(false));
+    let flood: Vec<_> = (0..150)
+        .map(|_| {
+            let (port, over) = (s.port, over.clone());
+            thread::spawn(move || {
+                while !over.load(Ordering::SeqCst) {
+                    // Until it is told to go. Then it comes back at once.
+                    let mut silent = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                    let _ = silent.read(&mut [0; 1]);
+                }
+            })
+        })
+        .collect();
+    let comment = json!({ "comment": { "id": "TST-1", "body": "Hello." } });
+    let agents: Vec<_> = (0..3)
+        .map(|_| {
+            let (s, comment) = (s.clone(), comment.clone());
+            thread::spawn(move || {
+                let mut took = Vec::new();
+                let since = Instant::now();
+                while since.elapsed() < Duration::from_secs(3) {
+                    let asked = Instant::now();
+                    assert_eq!(s.call(&comment).status, 200);
+                    took.push(asked.elapsed());
+                }
+                took
+            })
+        })
+        .collect();
+    let agents = agents.into_iter().map(|agent| agent.join().unwrap());
+    let mut took: Vec<Duration> = agents.flatten().collect();
+    over.store(true, Ordering::SeqCst);
+    took.sort();
+    let median = took[took.len() / 2];
+    assert!(median < Duration::from_millis(200), "{median:?}");
+    // Those that are still open end with the server.
+    drop(s);
+    for one in flood {
+        one.join().unwrap();
+    }
+}
+
 /// A clock that keeps whoever looks at it waiting, when it is told to.
 struct Slow {
     clock: TestClock,
