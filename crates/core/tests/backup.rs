@@ -11,7 +11,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
 use nonlinear_core::{
@@ -1303,6 +1303,17 @@ fn nothing_younger_than_two_days_goes() {
     assert_eq!(kept.iter().filter(|at| !young(at)).count(), 2);
 }
 
+/// They have one time, so none of them pushes the other out.
+#[test]
+fn two_snapshots_of_one_second_stay_or_go_together() {
+    let b = quick();
+    b.store.back_up().unwrap();
+    b.store.back_up().unwrap();
+    b.clock.advance(3 * DAY);
+    b.store.back_up().unwrap();
+    assert_eq!(b.store.snapshots().unwrap().len(), 3);
+}
+
 #[test]
 fn a_second_backup_in_the_hour_leaves_the_first() {
     let b = quick();
@@ -1946,9 +1957,11 @@ fn a_backup_between_the_two_copies_of_another_takes_nothing_from_it() {
         // It has the place among the backups only once it lets go of that.
         let next = s.spawn(|| {
             b.clock.advance(1000);
+            let since = Instant::now();
             loop {
-                if let Ok(made) = b.store.back_up() {
-                    break made;
+                match b.store.back_up() {
+                    Ok(made) => break made,
+                    Err(e) => assert!(since.elapsed() < Duration::from_secs(20), "{e}"),
                 }
             }
         });
