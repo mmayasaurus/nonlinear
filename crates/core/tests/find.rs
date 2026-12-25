@@ -1335,6 +1335,20 @@ fn one_long_entry_does_not_empty_the_brief() {
     assert!(text.contains("How to work here: 2 entries"), "{text}");
     let whole = b.store.brief(&owner_ctx(), &id, Some("how")).unwrap();
     assert!(whole.contains("> Short end.") && words(&whole) > 1450);
+
+    // Elsewhere a smaller entry still goes in after one that didn't fit.
+    b.store.set_status(&owner_ctx(), &blocker, "done").unwrap();
+    for tried in [
+        "Oldest try.".into(),
+        filler("on", 1450),
+        "Third.".into(),
+        "Last.".into(),
+    ] {
+        hand_off(&b, &id, &a, tried);
+    }
+    let handoff = part(&brief(&b, &id), "Last handoff");
+    assert!(handoff.contains("Oldest try."), "{handoff}");
+    assert!(!handoff.contains("on on"), "{handoff}");
 }
 
 /// A crafted title that would read as Nonlinear's or the owner's words.
@@ -1518,6 +1532,17 @@ fn a_checker_reads_what_the_worker_said_when_done() {
         "UPDATE issues SET description = replace(hex(zeroblob(2000)), '00', 'long ')",
     );
     assert!(brief(&b, &id).contains("> Run menu to see it."));
+    // The newest one, and whole even when it is long.
+    b.store
+        .check(&z.ctx(), &id, false, "It doesn't open.")
+        .unwrap();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    let second = format!("Second go. {}", filler("step", 500));
+    b.store.done(&a.ctx(), &id, &second).unwrap();
+    let text = brief(&b, &id);
+    assert_eq!(text.matches("step").count(), 500);
+    assert!(!text.contains("> Run menu to see it."), "{text}");
+    b.store.claim(&z.ctx(), &id, false).unwrap();
     // Once it is finished it is a comment like any other.
     b.store.check(&z.ctx(), &id, true, "Works.").unwrap();
     assert!(!brief(&b, &id).contains("How it was resolved"));
@@ -1556,6 +1581,17 @@ fn a_brief_says_when_its_reader_cannot_take_or_accept_it() {
         "UPDATE teams SET agents_check = 1; UPDATE issues SET proof_level = 'owner'",
     );
     assert!(warnings(&z).contains(owners), "{}", warnings(&z));
+    // Work that checks alone can pass is only the owner's once it waits to be
+    // looked at.
+    seed(
+        &b,
+        "UPDATE teams SET agents_check = 0; UPDATE issues SET proof_level = 'checks'",
+    );
+    assert_eq!(warnings(&z), "Nothing to warn about.");
+    b.store
+        .set_status(&owner_ctx(), &id, "needs_proof")
+        .unwrap();
+    assert!(warnings(&z).contains(owners), "{}", warnings(&z));
 }
 
 #[test]
@@ -1574,6 +1610,15 @@ fn an_answer_in_chat_without_words_stands_in_decided() {
     ] {
         assert!(decided.contains(wanted), "no {wanted} in {decided}");
     }
+    // One that was passed on in words is a decision like any other.
+    let other = b.issue("Door");
+    ask(&b, &other, &a);
+    b.store
+        .report_answer(&a.ctx(), &other, Some("Left."))
+        .unwrap();
+    let decided = part(&brief(&b, &other), "Decided");
+    assert!(decided.contains("> Left."), "{decided}");
+    assert!(!decided.contains("weren't written down"), "{decided}");
 }
 
 #[test]
@@ -1642,7 +1687,28 @@ fn each_word_is_looked_for_once_and_32_at_most() {
         Vec::<String>::new()
     );
     // Repeats don't use up the room.
-    let repeated = format!("{}absent", "W0 w0 ".repeat(40));
+    // Also the same word in 40 different mixes of capitals.
+    let mixed: Vec<String> = (0..40u32)
+        .map(|n| {
+            "abcdefgh"
+                .chars()
+                .enumerate()
+                .map(|(at, c)| {
+                    if n >> at & 1 == 1 {
+                        c.to_ascii_uppercase()
+                    } else {
+                        c
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    seed(
+        &b,
+        "UPDATE search SET body = 'abcdefgh' WHERE kind = 'issue'",
+    );
+    assert_eq!(found(&b, &mixed.join(" ")), [format!("issue {id}")]);
+    let repeated = format!("{} absent", mixed.join(" "));
     assert_eq!(found(&b, &repeated), Vec::<String>::new());
 
     // The same for a brief, which looks for the words of the title.
