@@ -165,6 +165,24 @@ impl Running {
         answer(stream)
     }
 
+    /// Sends a call on a connection that stays open after it.
+    fn write_on(&self, stream: &mut TcpStream, key: &str, call: &[u8]) {
+        let head = format!(
+            "POST /v1/call HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {key}\r\n\
+             Content-Length: {}\r\n\r\n",
+            self.port,
+            call.len()
+        );
+        // At once, or a sender that goes away would leave half of it.
+        stream.write_all(&[head.as_bytes(), call].concat()).unwrap();
+    }
+
+    /// The status of a call on a connection that stays open after it.
+    fn ask_on(&self, stream: &mut TcpStream, key: &str, call: &[u8]) -> u16 {
+        self.write_on(stream, key, call);
+        answer(stream).status
+    }
+
     fn fetch(&self, sha: &str, key: &str) -> Answer {
         let mut stream = self.connect();
         let head = self.head(&format!("GET /v1/blobs/{sha}"), key, "");
@@ -209,7 +227,7 @@ impl Drop for Running {
 }
 
 /// Reads an answer to its end. The body has its length said in these tests.
-fn answer(mut stream: TcpStream) -> Answer {
+fn answer(mut stream: impl Read) -> Answer {
     let mut all = Vec::new();
     let mut piece = [0; 64 * 1024];
     let (end, length) = loop {
@@ -501,27 +519,37 @@ fn fifty_at_once_all_get_an_answer() {
 }
 
 #[test]
-fn connections_that_say_nothing_leave_files_to_open_for_the_rest() {
-    let s = running(|_| ());
-    let mut silent: Vec<TcpStream> = Vec::new();
-    for _ in 0..100 {
-        silent.push(s.connect());
+fn whoever_has_no_good_key_makes_way_when_there_is_no_room() {
+    // None of this may wait for somebody to have been silent for too long.
+    let s = running(|settings| settings.silence = 10 * LONG);
+    let whoami = s.call_as_json(&json!("whoami"));
+    let mut known: Vec<TcpStream> = (0..98).map(|_| s.connect()).collect();
+    for stream in &mut known {
+        assert_eq!(s.ask_on(stream, &s.key, &whoami), 200);
     }
-    // The next one waits until there is room. It isn't refused.
+    // One that says nothing, and one that has no key that works.
+    let mut silent = s.connect();
+    let mut stranger = s.connect();
+    assert_eq!(s.ask_on(&mut stranger, "nlc_wrong", &whoami), 401);
+    // The one that came first makes way first.
+    for old in [&mut silent, &mut stranger] {
+        let mut new = s.connect();
+        assert_eq!(s.ask_on(&mut new, &s.reader, &whoami), 200);
+        assert_eq!(old.read(&mut [0; 1]).unwrap_or(0), 0);
+        known.push(new);
+    }
+    // Now all of them are known, and the next one waits. It isn't refused.
     let mut waiting = s.connect();
-    let head = s.head("GET /v1/health", "", "");
-    write!(waiting, "{head}\r\n").unwrap();
-    waiting
-        .set_read_timeout(Some(Duration::from_millis(300)))
-        .unwrap();
+    s.write_on(&mut waiting, &s.key, &whoami);
+    for stream in &mut known {
+        assert_eq!(s.ask_on(stream, &s.key, &whoami), 200);
+    }
+    waiting.set_nonblocking(true).unwrap();
     let error = waiting.read(&mut [0; 1]).unwrap_err();
-    assert!(matches!(
-        error.kind(),
-        ErrorKind::WouldBlock | ErrorKind::TimedOut
-    ));
-    waiting.set_read_timeout(Some(LONG)).unwrap();
-    drop(silent.pop());
-    assert_eq!(answer(waiting).status, 200);
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    waiting.set_nonblocking(false).unwrap();
+    drop(known.pop());
+    assert_eq!(answer(&mut waiting).status, 200);
 }
 
 /// A clock that keeps whoever looks at it waiting, when it is told to.
@@ -557,26 +585,23 @@ fn slow() -> Arc<Slow> {
 }
 
 /// A server with a call in it that doesn't get on.
-fn held(grace: Duration) -> (Arc<Slow>, Running, TcpStream) {
+fn held(change: impl FnOnce(&mut Settings)) -> (Arc<Slow>, Running, TcpStream) {
     let clock = slow();
-    let s = start(clock.clone(), |settings| settings.grace = grace);
+    let s = start(clock.clone(), change);
     until("the first backup", || {
         s.lines.all().iter().any(|line| line.contains("backup"))
     });
     clock.hold.store(true, Ordering::SeqCst);
     let body = s.call_as_json(&json!({ "create": { "issue": { "title": "one" } } }));
     let mut stream = s.connect();
-    let length = format!("Content-Length: {}\r\n", body.len());
-    let head = s.head("POST /v1/call", &s.key, &length);
-    write!(stream, "{head}\r\n").unwrap();
-    stream.write_all(&body).unwrap();
+    s.write_on(&mut stream, &s.key, &body);
     until("the call to begin", || clock.held.load(Ordering::SeqCst));
     (clock, s, stream)
 }
 
 #[test]
 fn a_running_call_is_finished_before_it_stops() {
-    let (clock, mut s, stream) = held(LONG);
+    let (clock, mut s, stream) = held(|settings| settings.grace = LONG);
     let place = s.store.dir().join("server.json");
     drop(s.stop.take());
     // Nobody new is sent here, and nobody new gets in.
@@ -590,12 +615,74 @@ fn a_running_call_is_finished_before_it_stops() {
 }
 
 #[test]
-fn a_call_that_never_ends_does_not_keep_it_from_stopping() {
-    let (clock, mut s, _stream) = held(Duration::from_millis(200));
-    let since = Instant::now();
-    s.stop().unwrap();
-    assert!(since.elapsed() < LONG / 2);
+fn a_call_goes_on_and_gets_its_line_when_nobody_waits_for_it() {
+    let (clock, mut s, stream) = held(|settings| settings.grace = LONG);
+    drop(stream);
+    let place = s.store.dir().join("server.json");
+    drop(s.stop.take());
+    until("server.json to go", || !place.exists());
+    // Stopping waits for it all the same.
     clock.hold.store(false, Ordering::SeqCst);
+    s.stop().unwrap();
+    let issues: i64 = common::one(&s.store, "SELECT count(*) FROM issues");
+    assert_eq!(issues, 1);
+    let lines = s.lines.all();
+    let of_it = lines.iter().filter(|line| line.contains(" crew 1 create "));
+    assert_eq!(of_it.count(), 1, "{lines:?}");
+}
+
+#[test]
+fn a_call_that_never_ends_does_not_keep_it_from_stopping() {
+    let ends = |stays: bool| {
+        let (clock, mut s, stream) = held(|settings| settings.grace = Duration::from_millis(200));
+        let _still_there = stays.then_some(stream);
+        let since = Instant::now();
+        s.stop().unwrap();
+        assert!(since.elapsed() < LONG / 2);
+        clock.hold.store(false, Ordering::SeqCst);
+    };
+    ends(true);
+    ends(false);
+}
+
+#[test]
+fn every_request_that_was_read_gets_its_line() {
+    let mut s = running(|_| ());
+    let issue = json!({ "create": { "issue": { "title": "one" } } });
+    s.call(&issue);
+    let comment = json!({ "comment": { "id": "TST-1", "body": "Good bye." } });
+    let team = json!({ "owner": { "add_team": { "prefix": "NEW", "name": "New" } } });
+    for (key, op, line) in [
+        (s.key.as_str(), &comment, " crew 1 comment 200 "),
+        (s.key.as_str(), &team, " crew 1 add team 403 "),
+        (s.reader.as_str(), &comment, " read only comment 403 "),
+        ("nlc_wrong", &comment, " nobody call 401 "),
+    ] {
+        for turn in 0..80 {
+            let mut stream = s.connect();
+            s.write_on(&mut stream, key, &s.call_as_json(op));
+            // Gone at once, or while it is being answered.
+            thread::sleep(Duration::from_millis(turn % 2));
+            drop(stream);
+        }
+        let lines = || s.lines.all().iter().filter(|l| l.contains(line)).count();
+        until(line, || lines() >= 80);
+        assert_eq!(lines(), 80, "{line}");
+    }
+    // One without a body has been read whole when the sender turns out to be gone.
+    let refused = " nobody fetch file 401 ";
+    for _ in 0..80 {
+        let head = s.head("GET /v1/blobs/00", "nlc_wrong", "");
+        write!(s.connect(), "{head}\r\n").unwrap();
+    }
+    let lines = || {
+        let all = s.lines.all();
+        all.iter().filter(|line| line.contains(refused)).count()
+    };
+    until(refused, || lines() >= 80);
+    s.stop().unwrap();
+    let comments: i64 = common::one(&s.store, "SELECT count(*) FROM comments");
+    assert_eq!(comments, 80);
 }
 
 #[test]
@@ -629,6 +716,64 @@ fn a_connection_with_nothing_moving_on_it_ends() {
     }
     assert!(since.elapsed() > silence);
     assert_eq!(answer(slow).status, 200);
+}
+
+#[test]
+fn silence_is_counted_from_what_was_said_last() {
+    let silence = Duration::from_secs(5);
+    let s = running(|settings| settings.silence = silence);
+    let mut never = s.connect();
+    let mut once = s.connect();
+    let since = Instant::now();
+    assert_eq!(
+        s.ask_on(&mut once, &s.key, &s.call_as_json(&json!("whoami"))),
+        200
+    );
+    for (name, stream) in [("never", &mut never), ("once", &mut once)] {
+        assert_eq!(stream.read(&mut [0; 1]).unwrap(), 0, "{name}");
+        let after = since.elapsed();
+        assert!(
+            after >= silence / 2 && after < silence * 9 / 5,
+            "{name}: {after:?}"
+        );
+    }
+}
+
+#[test]
+fn an_answer_that_takes_long_is_not_a_silence() {
+    let silence = Duration::from_millis(300);
+    let (clock, s, stream) = held(|settings| settings.silence = silence);
+    thread::sleep(4 * silence);
+    clock.hold.store(false, Ordering::SeqCst);
+    assert_eq!(answer(stream).json()["ok"], "TST-1");
+    drop(s);
+}
+
+#[test]
+fn a_connection_does_not_wait_for_ever_for_one_answer() {
+    let (clock, s, mut stream) = held(|settings| settings.longest = Duration::from_millis(500));
+    // Without a word, because whoever answers is still at it.
+    assert_eq!(stream.read(&mut [0; 1]).unwrap(), 0);
+    clock.hold.store(false, Ordering::SeqCst);
+    until("its line", || {
+        s.lines.last().contains(" crew 1 create 200 ")
+    });
+}
+
+#[test]
+fn whoever_does_not_take_what_it_asked_for_is_silent() {
+    let s = running(|settings| settings.silence = Duration::from_secs(1));
+    // More than the two ends of a connection keep for each other.
+    let bytes = some_bytes(30 * 1024 * 1024);
+    let saved = s.save(&bytes).json();
+    let sha = saved["ok"]["sha"].as_str().unwrap();
+    let mut stream = s.connect();
+    let head = s.head(&format!("GET /v1/blobs/{sha}"), &s.key, "");
+    write!(stream, "{head}\r\n").unwrap();
+    thread::sleep(Duration::from_secs(4));
+    let mut got = Vec::new();
+    let _ = stream.read_to_end(&mut got);
+    assert!(got.len() < bytes.len(), "all {} bytes came", got.len());
 }
 
 #[test]

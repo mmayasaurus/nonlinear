@@ -2,15 +2,18 @@
 //! stay open without a word. Every one costs an open file, and the database needs
 //! some too.
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use axum::serve::Listener;
+use axum::extract::connect_info::Connected;
+use axum::serve::{IncomingStream, Listener};
+use futures_util::task::AtomicWaker;
 use nonlinear_core::CoreError;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
@@ -39,20 +42,43 @@ pub async fn listen(port: u16) -> Result<TcpListener, CoreError> {
         })
 }
 
+/// How long a connection may stay open.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Patience {
+    /// With nothing moving on it, while no request is being answered.
+    pub silence: Duration,
+    /// With one and the same request.
+    pub longest: Duration,
+}
+
 /// A listener that holds no more than so many connections at once.
 pub(crate) struct Few {
     listener: TcpListener,
+    patience: Patience,
     room: Arc<Semaphore>,
-    silence: Duration,
+    open: Arc<Open>,
+    /// How many there have been.
+    count: u64,
+}
+
+/// The connections that are open, the one that came first in front.
+#[derive(Default)]
+struct Open(Mutex<BTreeMap<u64, Link>>);
+
+impl Open {
+    fn all(&self) -> MutexGuard<'_, BTreeMap<u64, Link>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Few {
-    /// `silence` is how long a connection may stay open with nothing moving on it.
-    pub(crate) fn new(listener: TcpListener, silence: Duration) -> Few {
+    pub(crate) fn new(listener: TcpListener, patience: Patience) -> Few {
         Few {
             listener,
-            silence,
+            patience,
             room: Arc::new(Semaphore::new(CONNECTIONS)),
+            open: Arc::default(),
+            count: 0,
         }
     }
 }
@@ -62,16 +88,31 @@ impl Listener for Few {
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Watched, SocketAddr) {
-        // First the room, then the connection: until there is room the others
-        // wait where they cost nothing here.
-        let room = Arc::clone(&self.room).acquire_owned().await.ok();
         let (stream, address) = Listener::accept(&mut self.listener).await;
+        let mut room = Arc::clone(&self.room).try_acquire_owned().ok();
+        if room.is_none() {
+            // Whoever has said nothing with a good key yet makes way, the longest
+            // here first. A web page can open connections too, and would keep the
+            // agents out. If all of them are known, this one waits.
+            let _ = self.open.all().values().any(Link::makes_way);
+            room = Arc::clone(&self.room).acquire_owned().await.ok();
+        }
+        self.count += 1;
+        let link = Link::default();
+        self.open.all().insert(self.count, link.clone());
         let watched = Watched {
             stream,
-            silence: self.silence,
-            over: Box::pin(sleep(self.silence)),
-            waiting: false,
-            _room: room,
+            link,
+            patience: self.patience,
+            moved: Instant::now(),
+            writing: false,
+            ending: false,
+            over: Box::pin(sleep(self.patience.silence)),
+            _seat: Seat {
+                open: Arc::clone(&self.open),
+                number: self.count,
+                _room: room,
+            },
         };
         (watched, address)
     }
@@ -81,37 +122,149 @@ impl Listener for Few {
     }
 }
 
-/// A connection that ends when nothing has moved on it for too long, either way.
-pub(crate) struct Watched {
-    stream: TcpStream,
-    silence: Duration,
-    over: Pin<Box<Sleep>>,
-    /// The time runs. It only does while something is waited for, or a call that
-    /// the disk holds up would count as silence.
-    waiting: bool,
+/// A place among the open connections, given back when the connection ends.
+struct Seat {
+    open: Arc<Open>,
+    number: u64,
     _room: Option<OwnedSemaphorePermit>,
 }
 
+impl Drop for Seat {
+    fn drop(&mut self) {
+        self.open.all().remove(&self.number);
+    }
+}
+
+/// What has to be known about a connection on both sides: where its bytes come
+/// in, and where its requests are answered.
+#[derive(Clone, Default)]
+pub(crate) struct Link(Arc<Shared>);
+
+#[derive(Default)]
+struct Shared {
+    facts: Mutex<Facts>,
+    /// Wakes whatever drives the connection.
+    driver: AtomicWaker,
+}
+
+#[derive(Default)]
+struct Facts {
+    /// It has brought a request with a good key.
+    known: bool,
+    /// It has to end, to make room for another one.
+    over: bool,
+    /// Since when a request is being answered.
+    answering: Option<Instant>,
+}
+
+impl Link {
+    fn facts(&self) -> MutexGuard<'_, Facts> {
+        self.0.facts.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Notes that whoever is at the other end has a good key.
+    pub(crate) fn has_good_key(&self) {
+        self.facts().known = true;
+    }
+
+    /// Notes that a request is being answered, for as long as what this gives
+    /// back is there.
+    pub(crate) fn answering(&self) -> Answering {
+        self.facts().answering = Some(Instant::now());
+        Answering(self.clone())
+    }
+
+    /// Ends the connection if it isn't known, and says whether it does.
+    fn makes_way(&self) -> bool {
+        let mut facts = self.facts();
+        if facts.known {
+            return false;
+        }
+        facts.over = true;
+        drop(facts);
+        self.0.driver.wake();
+        true
+    }
+}
+
+impl Connected<IncomingStream<'_, Few>> for Link {
+    fn connect_info(stream: IncomingStream<'_, Few>) -> Link {
+        stream.io().link.clone()
+    }
+}
+
+/// A request is being answered while this is there.
+pub(crate) struct Answering(Link);
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        self.0.facts().answering = None;
+    }
+}
+
+/// A connection that ends when it has been open for too long, or has to make
+/// room.
+pub(crate) struct Watched {
+    stream: TcpStream,
+    link: Link,
+    patience: Patience,
+    /// When something was last read or written.
+    moved: Instant,
+    /// Since then, something waits to be written that nobody takes.
+    writing: bool,
+    /// The other end has gone, or stopped sending.
+    ending: bool,
+    over: Pin<Box<Sleep>>,
+    _seat: Seat,
+}
+
 impl Watched {
-    /// Passes on what came of trying to read or write, and ends the wait for it
-    /// if that has gone on for too long.
-    fn or_too_long<T>(
+    /// Passes on what came of trying to read or write, unless this connection has
+    /// to end.
+    fn watch<T>(
         &mut self,
         context: &mut Context,
         tried: Poll<io::Result<T>>,
+        writing: bool,
     ) -> Poll<io::Result<T>> {
         if tried.is_ready() {
-            self.waiting = false;
-            return tried;
+            self.moved = Instant::now();
         }
-        if !self.waiting {
-            self.waiting = true;
-            let over = Instant::now() + self.silence;
-            self.over.as_mut().reset(over);
-        }
+        self.writing = tried.is_pending() && (writing || self.writing);
+        self.goes_on(context)?;
+        tried
+    }
+
+    /// An error once this connection has to end. Until then whatever drives it is
+    /// woken when that may be so. The time is counted from when something last
+    /// moved: the library that reads and writes here doesn't ask again right
+    /// after an answer, but only when something wakes it.
+    fn goes_on(&mut self, context: &mut Context) -> io::Result<()> {
+        self.link.0.driver.register(context.waker());
+        let until = {
+            let facts = self.link.facts();
+            if facts.over {
+                return Err(ErrorKind::ConnectionAborted.into());
+            }
+            let silent = self.moved + self.patience.silence;
+            match facts.answering {
+                None => silent,
+                Some(since) => {
+                    // The other end has nothing to say while it waits. But it has
+                    // to take what it asked for.
+                    let longest = since + self.patience.longest;
+                    if self.writing {
+                        silent.min(longest)
+                    } else {
+                        longest
+                    }
+                }
+            }
+        };
+        self.over.as_mut().reset(until);
         match self.over.as_mut().poll(context) {
-            Poll::Ready(()) => Poll::Ready(Err(ErrorKind::TimedOut.into())),
-            Poll::Pending => Poll::Pending,
+            Poll::Ready(()) => Err(ErrorKind::TimedOut.into()),
+            Poll::Pending => Ok(()),
         }
     }
 }
@@ -122,8 +275,21 @@ impl AsyncRead for Watched {
         context: &mut Context,
         into: &mut ReadBuf,
     ) -> Poll<io::Result<()>> {
+        let before = into.filled().len();
         let tried = Pin::new(&mut self.stream).poll_read(context, into);
-        self.or_too_long(context, tried)
+        let ends = match &tried {
+            Poll::Ready(Ok(())) => into.filled().len() == before,
+            Poll::Ready(Err(_)) => true,
+            Poll::Pending => false,
+        };
+        if ends && !self.ending {
+            // Held back for one more round. The library drops a request when the
+            // end comes right behind it, and nobody would have seen it.
+            self.ending = true;
+            context.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        self.watch(context, tried, false)
     }
 }
 
@@ -134,7 +300,7 @@ impl AsyncWrite for Watched {
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
         let tried = Pin::new(&mut self.stream).poll_write(context, bytes);
-        self.or_too_long(context, tried)
+        self.watch(context, tried, true)
     }
 
     fn poll_write_vectored(
@@ -143,7 +309,7 @@ impl AsyncWrite for Watched {
         pieces: &[io::IoSlice],
     ) -> Poll<io::Result<usize>> {
         let tried = Pin::new(&mut self.stream).poll_write_vectored(context, pieces);
-        self.or_too_long(context, tried)
+        self.watch(context, tried, true)
     }
 
     fn is_write_vectored(&self) -> bool {
@@ -151,6 +317,8 @@ impl AsyncWrite for Watched {
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context) -> Poll<io::Result<()>> {
+        // Nothing moves here, but this is asked in every round.
+        self.goes_on(context)?;
         Pin::new(&mut self.stream).poll_flush(context)
     }
 

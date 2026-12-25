@@ -5,11 +5,15 @@ use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Store};
 use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, Sign};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use uuid::Uuid;
 
 use crate::auth::Caller;
 use crate::door::App;
 use crate::jobs;
 use crate::refusal::Refusal;
+
+/// What the log calls a call that can't be read.
+pub(crate) const UNREADABLE: &str = "unreadable call";
 
 /// How long what an agent says about its program and its run can be.
 const LABEL_LIMIT: usize = 200;
@@ -88,21 +92,37 @@ pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
     }
 }
 
-/// Answers a call. Gives back its name too, for the log.
-pub(crate) fn answer(
-    app: &App,
-    caller: Caller,
-    bytes: &[u8],
-) -> (&'static str, Result<Value, Refusal>) {
-    const UNREADABLE: &str = "unreadable call";
-    // In two steps, so that a call this server doesn't know still says where it
-    // comes from, and counts as a sign of life.
-    let call: Call<Value> = match serde_json::from_slice(bytes) {
-        Ok(call) => call,
-        Err(why) => return (UNREADABLE, Err(Refusal::unreadable(&why))),
-    };
-    let op = Op::deserialize(&call.op);
-    let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
+/// A call as it arrived.
+pub(crate) struct Arrived {
+    /// For the log.
+    pub name: &'static str,
+    needs: Needs,
+    request_id: Uuid,
+    place: Place,
+    op: Result<Op, serde_json::Error>,
+}
+
+impl Arrived {
+    /// Reads a call in two steps, so that one this server doesn't know still says
+    /// where it comes from, and counts as a sign of life.
+    pub(crate) fn read(bytes: &[u8]) -> Result<Arrived, Refusal> {
+        let call: Call<Value> =
+            serde_json::from_slice(bytes).map_err(|why| Refusal::unreadable(&why))?;
+        let op = Op::deserialize(&call.op);
+        let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
+        Ok(Arrived {
+            name,
+            needs,
+            request_id: call.request_id,
+            place: call.place,
+            op,
+        })
+    }
+}
+
+/// Answers a call.
+pub(crate) fn answer(app: &App, caller: Caller, call: Arrived) -> Result<Value, Refusal> {
+    let Arrived { needs, op, .. } = call;
     let answer = || {
         let mut asked = Asked {
             app,
@@ -140,13 +160,12 @@ pub(crate) fn answer(
         }
         asked.carry_out(op)
     };
-    let answer = match caller {
+    match caller {
         // From finding its session to the end. Looking changes nothing, so it
         // waits for nothing.
         Caller::Crew(crew) if needs != Needs::Looks => app.turns.wait_for(crew, answer),
         Caller::Crew(_) | Caller::Owner | Caller::ReadOnly => answer(),
-    };
-    (name, answer)
+    }
 }
 
 /// Finds the session that an agent's request comes from, and notes that the

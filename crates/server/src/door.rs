@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
-use axum::extract::{Request, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::{
     CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, EXPECT, WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
 };
@@ -22,12 +22,14 @@ use nonlinear_wire::{
 };
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::Semaphore;
+use tokio::sync::{RwLock, Semaphore};
 use tokio::task;
 use tokio::time::timeout;
 
 use crate::auth::{self, Caller};
+use crate::call::Arrived;
 use crate::keyring::KeyRing;
+use crate::listen::Link;
 use crate::log::Log;
 use crate::refusal::Refusal;
 use crate::turns::Turns;
@@ -50,9 +52,12 @@ pub struct Settings {
     pub max_file: u64,
     /// How long a sender may say nothing in the middle of something.
     pub patience: Duration,
-    /// How long a connection may stay open with nothing moving on it. Longer
-    /// than any call takes.
+    /// How long a connection may stay open with nothing moving on it, while no
+    /// request is being answered.
     pub silence: Duration,
+    /// How long one may stay open with one and the same request, in case that
+    /// never gets an answer.
+    pub longest: Duration,
     /// How long is waited for the calls that are still running when it stops.
     pub grace: Duration,
     /// How often there is a round of the regular jobs.
@@ -67,6 +72,7 @@ impl Default for Settings {
             max_file: MAX_FILE,
             patience: Duration::from_secs(30),
             silence: Duration::from_secs(60),
+            longest: Duration::from_secs(10 * 60),
             grace: Duration::from_secs(5),
             every: Duration::from_secs(30),
         }
@@ -80,6 +86,9 @@ pub struct App {
     pub(crate) settings: Settings,
     pub(crate) files: Semaphore,
     pub(crate) turns: Turns,
+    /// Held to read by every request that is being answered, so that stopping can
+    /// wait for the last one.
+    pub(crate) at_work: Arc<RwLock<()>>,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
 }
@@ -121,6 +130,7 @@ impl App {
             settings,
             files: Semaphore::new(FILES_AT_ONCE),
             turns: Turns::default(),
+            at_work: Arc::default(),
             here,
         })
     }
@@ -136,6 +146,7 @@ impl App {
         self: &Arc<Self>,
         request: &Parts,
         body: &mut Body,
+        link: Option<&Link>,
         seen: &mut Seen,
     ) -> Result<Good, Refusal> {
         auth::at_the_right_door(request, self.here.port)?;
@@ -151,13 +162,18 @@ impl App {
             .await??
             .ok_or_else(auth::unknown_key)?;
         seen.caller = Some(caller);
+        if let Some(link) = link {
+            link.has_good_key();
+        }
 
         if path == "/v1/call" {
             only_by(request, &Method::POST)?;
             let bytes = self.whole_call(&request.headers, body).await?;
-            let app = Arc::clone(self);
-            let (name, answer) = blocking(move || call::answer(&app, caller, &bytes)).await?;
-            seen.name = name;
+            let call = blocking(move || Arrived::read(&bytes)).await?;
+            // Before anything can go wrong with it.
+            seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
+            let (app, call) = (Arc::clone(self), call?);
+            let answer = blocking(move || call::answer(&app, caller, call)).await?;
             return answer.map(Good::Answer);
         }
         if path == "/v1/blobs" {
@@ -238,16 +254,41 @@ pub(crate) fn without_folder(store: &Store, message: &str) -> String {
     message.replace(&*store.dir().to_string_lossy(), "(the data folder)")
 }
 
-/// Answers one request, whatever becomes of it, and writes one line about it,
-/// unless it was a health check that went well.
+/// Answers one request in a task of its own, which the connection only waits for.
+/// If the sender goes away, the work goes on, and so it gets its line in the log.
 async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
+    let link = request.extensions().get::<ConnectInfo<Link>>();
+    let link = link.map(|ConnectInfo(link)| link.clone());
+    let answering = link.as_ref().map(Link::answering);
+    let at_work = Arc::clone(&app.at_work).read_owned().await;
+    let work = task::spawn(async move {
+        let response = respond(&app, request, link.as_ref()).await;
+        drop(at_work);
+        response
+    });
+    let response = match work.await {
+        Ok(response) => response,
+        Err(_) => refused(Refusal::crashed(), None),
+    };
+    // It is being answered until the last piece of a file is on its way.
+    response.map(|body| {
+        Body::new(body.map_err(move |error| {
+            let _until_then = &answering;
+            error
+        }))
+    })
+}
+
+/// Answers a request, whatever becomes of it, and writes one line about it,
+/// unless it was a health check that went well.
+async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Response {
     let started = Instant::now();
     let (request, mut body) = request.into_parts();
     let mut seen = Seen {
         caller: None,
         name: address(request.uri.path()),
     };
-    let answer = AssertUnwindSafe(app.answer(&request, &mut body, &mut seen))
+    let answer = AssertUnwindSafe(app.answer(&request, &mut body, link, &mut seen))
         .catch_unwind()
         .await
         .unwrap_or_else(|_| Err(Refusal::crashed()));

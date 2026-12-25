@@ -1736,7 +1736,9 @@ async fn a_call_that_crashes_is_a_500_and_the_server_carries_on() {
         let why = s.call(&s.owner(), comment.clone()).await.refused(500);
         assert!(why.contains("Something went wrong inside"), "{why}");
         assert!(!why.contains("secret"), "{why}");
-        assert!(s.lines.last().contains(" owner "), "{}", s.lines.last());
+        // It says which call that was.
+        let line = s.lines.last();
+        assert!(line.contains(" owner comment 500 "), "{line}");
         assert!(!s.lines.last().contains("secret"));
         trap.set.store(false, Ordering::SeqCst);
         s.call(&s.owner(), comment.clone()).await.ok();

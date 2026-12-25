@@ -34,6 +34,8 @@ pub use listen::listen;
 pub use log::{Log, quiet_crashes};
 pub use program::run;
 
+use listen::{Few, Link, Patience};
+
 /// Serves a data folder on a port of this Mac until it is asked to stop, with
 /// Ctrl-C or by the system. On port 0 it takes any free one.
 pub async fn serve(store: Arc<Store>, port: u16) -> Result<(), CoreError> {
@@ -51,8 +53,11 @@ pub async fn serve_until(
     stop: impl Future<Output = ()>,
 ) -> Result<(), CoreError> {
     let port = listener.local_addr().map_err(internal)?.port();
-    let (log, grace, silence) = (settings.log.clone(), settings.grace, settings.silence);
-    let every = settings.every;
+    let (log, grace, every) = (settings.log.clone(), settings.grace, settings.every);
+    let patience = Patience {
+        silence: settings.silence,
+        longest: settings.longest,
+    };
     let app = {
         let store = Arc::clone(&store);
         away(move || {
@@ -70,12 +75,16 @@ pub async fn serve_until(
     ));
 
     let (finish, finishing) = oneshot::channel::<()>();
+    let at_work = Arc::clone(&app.at_work);
     let router = Arc::new(app).router();
-    let serving =
-        axum::serve(listen::Few::new(listener, silence), router).with_graceful_shutdown(async {
-            // Also when the other end is gone.
-            let _ = finishing.await;
-        });
+    let serving = axum::serve(
+        Few::new(listener, patience),
+        router.into_make_service_with_connect_info::<Link>(),
+    )
+    .with_graceful_shutdown(async {
+        // Also when the other end is gone.
+        let _ = finishing.await;
+    });
     let mut serving = task::spawn(serving.into_future());
     let mut working = task::spawn(work(Arc::clone(&store), log.clone(), every));
 
@@ -97,7 +106,14 @@ pub async fn serve_until(
     });
     let _ = timeout(Duration::from_secs(1), tidying).await;
     let _ = finish.send(());
-    if !serving.is_finished() && timeout(grace, serving).await.is_err() {
+    let finished = async {
+        if !serving.is_finished() {
+            let _ = serving.await;
+        }
+        // Then for what nobody waits for any more. No new ones begin by now.
+        let _ = at_work.write().await;
+    };
+    if timeout(grace, finished).await.is_err() {
         log.line("stopped without waiting any longer for what was still running");
     }
     ended
