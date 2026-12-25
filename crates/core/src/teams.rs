@@ -1,0 +1,186 @@
+//! Teams and their statuses.
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+
+use crate::crew::readable_name;
+use crate::{Actor, CoreError, Ctx, Store, Tx};
+
+const PREFIX_LIMIT: usize = 7;
+
+/// How much proof an issue needs, by its type. `*` is every other type.
+const PROOF_RULES: &str = r#"{"docs":"checks","chore":"checks","*":"agent"}"#;
+
+/// A new team's statuses, in order: name, kind, hidden. Rules go by the kind,
+/// never the name.
+const STATUSES: [(&str, &str, bool); 9] = [
+    ("Triage", "triage", true),
+    ("Backlog", "backlog", false),
+    ("To do", "todo", false),
+    ("In progress", "progress", false),
+    ("In review", "review", false),
+    ("Merged, needs proof", "needs_proof", false),
+    ("Done", "done", false),
+    ("Canceled", "canceled", false),
+    ("Duplicate", "duplicate", false),
+];
+
+/// The kinds of status that finish an issue. An issue of any other kind is open.
+const FINISHED: [&str; 3] = ["done", "canceled", "duplicate"];
+
+/// SQL that holds for an open issue, given the column with its status's kind.
+pub(crate) fn open_condition(kind_column: &str) -> String {
+    let finished = FINISHED.map(|kind| format!("'{kind}'")).join(", ");
+    format!("{kind_column} NOT IN ({finished})")
+}
+
+/// A status an issue can be moved to.
+struct Status {
+    id: i64,
+    name: String,
+    hidden: bool,
+}
+
+impl Store {
+    /// Adds a team with its statuses and gives back its id. Owner only.
+    pub fn add_team(&self, ctx: &Ctx, prefix: &str, name: &str) -> Result<i64, CoreError> {
+        // Checked here because a repeated request never reaches the change.
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can add a team.".into(),
+            ));
+        }
+        self.write(ctx, "add_team", &(prefix, name), |tx| {
+            insert_team(tx, prefix, name)
+        })
+    }
+}
+
+/// The id of the team with this prefix, in any capitals.
+pub(crate) fn team_id(conn: &Connection, prefix: &str) -> Result<i64, CoreError> {
+    conn.query_row(
+        "SELECT id FROM teams WHERE prefix = ?1 AND trashed_at IS NULL",
+        [prefix],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| CoreError::NotFound(format!("There is no team with the prefix \"{prefix}\".")))
+}
+
+/// The team's first status of a kind.
+fn first_status(conn: &Connection, team: i64, kind: &str) -> Result<Status, CoreError> {
+    if !STATUSES.iter().any(|(_, known, _)| *known == kind) {
+        let choices: Vec<&str> = STATUSES
+            .iter()
+            .filter(|(_, _, hidden)| !hidden)
+            .map(|(_, known, _)| *known)
+            .collect();
+        return Err(CoreError::Invalid(format!(
+            "There is no kind of status called \"{kind}\". Choose one of: {}.",
+            choices.join(", ")
+        )));
+    }
+    conn.query_row(
+        "SELECT id, name, hidden FROM statuses WHERE team_id = ?1 AND kind = ?2
+         ORDER BY position, id LIMIT 1",
+        params![team, kind],
+        |r| {
+            Ok(Status {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                hidden: r.get(2)?,
+            })
+        },
+    )
+    .optional()?
+    .ok_or_else(|| CoreError::Invalid(format!("This team has no status of the kind \"{kind}\".")))
+}
+
+/// The id of the status a new issue starts in.
+pub(crate) fn starting_status(conn: &Connection, team: i64) -> Result<i64, CoreError> {
+    Ok(first_status(conn, team, "todo")?.id)
+}
+
+/// Moves an issue to its team's first status of a kind. An issue that is there
+/// already is left alone.
+pub(crate) fn move_to(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> {
+    let (team, from, from_name, from_kind): (i64, i64, String, String) = tx.conn.query_row(
+        "SELECT issues.team_id, statuses.id, statuses.name, statuses.kind
+         FROM issues JOIN statuses ON statuses.id = issues.status_id
+         WHERE issues.id = ?1",
+        [issue],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+    let to = first_status(tx.conn, team, kind)?;
+    if to.hidden {
+        return Err(CoreError::Invalid(format!(
+            "The status \"{}\" is hidden, so an issue can't be moved to it.",
+            to.name
+        )));
+    }
+    if to.id == from {
+        return Ok(());
+    }
+    let finished = FINISHED.contains(&kind).then_some(tx.now);
+    tx.conn.execute(
+        "UPDATE issues SET status_id = ?1, finished_at = ?2, updated_at = ?3 WHERE id = ?4",
+        params![to.id, finished, tx.now, issue],
+    )?;
+    tx.event(
+        "issue.status",
+        Some(issue),
+        json!({ "status": from_name, "kind": from_kind }),
+        json!({ "status": to.name, "kind": kind }),
+    )
+}
+
+fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
+    let starts_with_letter = prefix.starts_with(|c: char| c.is_ascii_alphabetic());
+    if !starts_with_letter
+        || prefix.len() > PREFIX_LIMIT
+        || !prefix.chars().all(|c| c.is_ascii_alphanumeric())
+    {
+        return Err(CoreError::Invalid(
+            "A team's prefix is 1 to 7 letters or digits, and starts with a letter.".into(),
+        ));
+    }
+    let prefix = prefix.to_ascii_uppercase();
+    let name = readable_name(name)?;
+    let holder: Option<bool> = tx
+        .conn
+        .query_row(
+            "SELECT trashed_at IS NOT NULL FROM teams WHERE prefix = ?1",
+            [&prefix],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(trashed) = holder {
+        let place = if trashed {
+            ", which is in the trash"
+        } else {
+            ""
+        };
+        return Err(CoreError::Invalid(format!(
+            "The prefix \"{prefix}\" is already used by a team{place}."
+        )));
+    }
+    tx.conn.execute(
+        "INSERT INTO teams(prefix, name, proof_rules) VALUES(?1, ?2, ?3)",
+        params![prefix, name, PROOF_RULES],
+    )?;
+    let id = tx.conn.last_insert_rowid();
+    for (position, (status, kind, hidden)) in (0_i64..).zip(STATUSES) {
+        tx.conn.execute(
+            "INSERT INTO statuses(team_id, name, kind, position, hidden)
+             VALUES(?1, ?2, ?3, ?4, ?5)",
+            params![id, status, kind, position, hidden],
+        )?;
+    }
+    tx.event(
+        "team.add",
+        None,
+        Value::Null,
+        json!({ "team": id, "prefix": prefix, "name": name }),
+    )?;
+    Ok(id)
+}

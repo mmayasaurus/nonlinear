@@ -1,0 +1,1580 @@
+//! Teams, their statuses, and issues.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::{Actor, Clock, CoreError, Ctx, IssueView, ListFilter, NewCrew, NewIssue};
+use serde_json::json;
+
+fn new_issue(title: &str) -> NewIssue {
+    NewIssue {
+        team: "TST".into(),
+        title: title.into(),
+        description: String::new(),
+        kind: None,
+        area: None,
+        priority: 0,
+        project: None,
+        parent: None,
+        labels: Vec::new(),
+        done_means: Vec::new(),
+        touches: Vec::new(),
+        outside: false,
+    }
+}
+
+fn create(b: &Bench, new: NewIssue) -> String {
+    b.store.create_issue(&owner_ctx(), new, false).unwrap()
+}
+
+fn refused(b: &Bench, new: NewIssue) -> CoreError {
+    b.store.create_issue(&owner_ctx(), new, false).unwrap_err()
+}
+
+fn view(b: &Bench, id: &str) -> IssueView {
+    b.store.view_issue(id).unwrap()
+}
+
+fn invalid(error: CoreError) -> String {
+    match error {
+        CoreError::Invalid(message) => message,
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+}
+
+fn not_found(error: CoreError) -> String {
+    match error {
+        CoreError::NotFound(message) => message,
+        other => panic!("expected NotFound, got {other:?}"),
+    }
+}
+
+fn forbidden(error: CoreError) {
+    assert!(matches!(error, CoreError::Forbidden(_)), "{error:?}");
+}
+
+fn count(b: &Bench, table: &str) -> i64 {
+    b.store
+        .read(|c| Ok(c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?))
+        .unwrap()
+}
+
+/// Changes the database the way a later task's call will.
+fn seed(b: &Bench, sql: &str) {
+    b.store
+        .write(&owner_ctx(), "seed", &sql, |tx| {
+            tx.conn.execute_batch(sql)?;
+            tx.event("seed", None, json!(null), json!(null))
+        })
+        .unwrap();
+}
+
+/// The database id of an issue of team TST.
+fn row(b: &Bench, number: i64) -> i64 {
+    b.store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT issues.id FROM issues JOIN teams ON teams.id = team_id
+                 WHERE prefix = 'TST' AND number = ?1",
+                [number],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap()
+}
+
+fn listed(b: &Bench, ctx: &Ctx, filter: ListFilter) -> Vec<String> {
+    let issues = b.store.list_issues(ctx, filter).unwrap();
+    issues.into_iter().map(|i| i.id).collect()
+}
+
+fn all(b: &Bench) -> Vec<String> {
+    listed(b, &owner_ctx(), ListFilter::default())
+}
+
+fn labelled(b: &Bench, labels: &[&str]) -> IssueView {
+    let mut new = new_issue("Labelled");
+    new.labels = labels.iter().map(|l| (*l).into()).collect();
+    let id = create(b, new);
+    view(b, &id)
+}
+
+fn claim(b: &Bench, number: i64, agent: &Agent) {
+    let issue = row(b, number);
+    seed(
+        b,
+        &format!(
+            "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
+                 expires_at) VALUES({issue}, 'work', {}, '{}', 0, 0, 0)",
+            agent.id, agent.session
+        ),
+    );
+}
+
+#[test]
+fn numbers_count_up_per_team() {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    assert_eq!(b.issue("one"), "TST-1");
+    assert_eq!(b.issue("two"), "TST-2");
+    let mut other = new_issue("three");
+    other.team = "oth".into();
+    assert_eq!(create(&b, other), "OTH-1");
+}
+
+#[test]
+fn a_new_team_has_the_nine_statuses_with_triage_hidden() {
+    let b = Bench::new();
+    let statuses: Vec<(String, String, bool)> = b
+        .store
+        .read(|c| {
+            let mut statement =
+                c.prepare("SELECT name, kind, hidden FROM statuses ORDER BY position")?;
+            let rows = statement
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<_, _>>()?;
+            Ok(rows)
+        })
+        .unwrap();
+    let expected = [
+        ("Triage", "triage"),
+        ("Backlog", "backlog"),
+        ("To do", "todo"),
+        ("In progress", "progress"),
+        ("In review", "review"),
+        ("Merged, needs proof", "needs_proof"),
+        ("Done", "done"),
+        ("Canceled", "canceled"),
+        ("Duplicate", "duplicate"),
+    ]
+    .map(|(name, kind)| (name.to_string(), kind.to_string(), kind == "triage"));
+    assert_eq!(statuses, expected);
+    let rules: String = b
+        .store
+        .read(|c| Ok(c.query_row("SELECT proof_rules FROM teams", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&rules).unwrap(),
+        json!({ "docs": "checks", "chore": "checks", "*": "agent" })
+    );
+}
+
+#[test]
+fn only_the_owner_adds_a_team() {
+    let b = Bench::new();
+    let agent = b.agent("agent-a", "one");
+    let ctx = agent.ctx();
+    forbidden(b.store.add_team(&ctx, "OTH", "Other").unwrap_err());
+    assert_eq!(count(&b, "teams"), 1);
+}
+
+#[test]
+fn a_prefix_is_short_stored_in_capitals_and_never_used_twice() {
+    let b = Bench::empty();
+    for bad in ["", "1AB", "A-B", "ABCDEFGH", "A B", "É", " AB"] {
+        invalid(b.store.add_team(&owner_ctx(), bad, "Name").unwrap_err());
+    }
+    invalid(b.store.add_team(&owner_ctx(), "ok", "  ").unwrap_err());
+    b.store.add_team(&owner_ctx(), "ab12345", " Name ").unwrap();
+    let stored: (String, String) = b
+        .store
+        .read(|c| {
+            Ok(c.query_row("SELECT prefix, name FROM teams", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?)
+        })
+        .unwrap();
+    assert_eq!(stored, ("AB12345".into(), "Name".into()));
+    invalid(
+        b.store
+            .add_team(&owner_ctx(), "Ab12345", "Two")
+            .unwrap_err(),
+    );
+    seed(&b, "UPDATE teams SET trashed_at = 1");
+    invalid(
+        b.store
+            .add_team(&owner_ctx(), "AB12345", "Two")
+            .unwrap_err(),
+    );
+    b.store.add_team(&owner_ctx(), "Z", "One letter").unwrap();
+}
+
+#[test]
+fn a_prefix_with_digits_works_in_ids() {
+    let b = Bench::empty();
+    b.store.add_team(&owner_ctx(), "A2", "Digits").unwrap();
+    let mut new = new_issue("x");
+    new.team = "a2".into();
+    assert_eq!(create(&b, new), "A2-1");
+    assert_eq!(view(&b, "a2-1").id, "A2-1");
+}
+
+#[test]
+fn ids_ignore_capitals() {
+    let b = Bench::new();
+    b.issue("one");
+    assert_eq!(view(&b, "tst-1").id, "TST-1");
+    assert_eq!(view(&b, "  Tst-1 ").id, "TST-1");
+}
+
+#[test]
+fn an_unknown_id_says_so_plainly() {
+    let b = Bench::new();
+    assert_eq!(
+        not_found(b.store.view_issue("tst-99").unwrap_err()),
+        "There is no issue TST-99."
+    );
+    assert_eq!(
+        not_found(b.store.view_issue("NOPE-1").unwrap_err()),
+        "There is no issue NOPE-1."
+    );
+    not_found(
+        b.store
+            .view_issue("TST-99999999999999999999999")
+            .unwrap_err(),
+    );
+    for bad in ["", "TST", "TST-", "-1", "TST-x", "TST-+1", "1-1", "T T-1"] {
+        let message = invalid(b.store.view_issue(bad).unwrap_err());
+        assert!(message.contains("ABC-12"), "{message}");
+    }
+}
+
+#[test]
+fn an_issue_in_the_trash_says_so() {
+    let b = Bench::new();
+    b.issue("one");
+    seed(&b, "UPDATE issues SET trashed_at = 1");
+    let message = not_found(b.store.view_issue("TST-1").unwrap_err());
+    assert!(message.contains("in the trash"), "{message}");
+    let error = b.store.comment(&owner_ctx(), "TST-1", "hello").unwrap_err();
+    not_found(error);
+    assert!(all(&b).is_empty());
+
+    // A team in the trash takes its issues with it.
+    seed(
+        &b,
+        "UPDATE issues SET trashed_at = NULL; UPDATE teams SET trashed_at = 1",
+    );
+    let message = not_found(b.store.view_issue("TST-1").unwrap_err());
+    assert!(message.contains("in the trash"), "{message}");
+    assert!(all(&b).is_empty());
+    assert!(b.store.areas(None).unwrap().is_empty());
+}
+
+#[test]
+fn a_new_issue_starts_in_to_do_with_every_field() {
+    let b = Bench::new();
+    let parent = b.issue("parent");
+    seed(
+        &b,
+        "INSERT INTO projects(id, team_id, name) SELECT 7, id, 'p' FROM teams",
+    );
+    let new = NewIssue {
+        team: "tst".into(),
+        title: "  A title\t ".into(),
+        description: "  -x \"$(y)\"\n\n".into(),
+        kind: Some("  BUG ".into()),
+        area: Some(" Login ".into()),
+        priority: 4,
+        project: Some(7),
+        parent: Some(parent.to_lowercase()),
+        labels: Vec::new(),
+        done_means: vec![" second ".into(), "first".into()],
+        touches: vec![" b.rs ".into(), "a.rs".into()],
+        outside: false,
+    };
+    let now = b.clock.now();
+    let id = create(&b, new);
+    let issue = view(&b, &id);
+    assert_eq!(issue.team, "TST");
+    assert_eq!(issue.title, "A title");
+    assert_eq!(issue.description, "  -x \"$(y)\"\n\n");
+    assert_eq!(issue.kind.as_deref(), Some("bug"));
+    assert_eq!(issue.area.as_deref(), Some("Login"));
+    assert_eq!(issue.status, "To do");
+    assert_eq!(issue.status_kind, "todo");
+    assert_eq!(issue.priority, 4);
+    assert_eq!(issue.project, Some(7));
+    assert_eq!(issue.parent.as_deref(), Some("TST-1"));
+    let lines: Vec<&str> = issue.done_means.iter().map(|d| d.text.as_str()).collect();
+    assert_eq!(lines, ["second", "first"]);
+    assert_eq!(issue.done_means[0].met_at, None);
+    assert_eq!(issue.done_means[0].proof, None);
+    assert_eq!(issue.touches, ["b.rs", "a.rs"]);
+    assert_eq!(issue.proof_level, "agent");
+    assert_eq!(issue.created_by, "owner");
+    assert_eq!(issue.created_at, now);
+    assert_eq!(issue.updated_at, now);
+    assert_eq!(issue.finished_at, None);
+    assert_eq!((issue.stuck, issue.stuck_at), (None, None));
+    assert_eq!((issue.estimate, issue.due_on), (None, None));
+    assert!(issue.claim.is_none() && issue.handoff.is_none());
+    assert!(issue.owners.is_empty() && issue.blocked_by.is_empty());
+    assert!(issue.comments.is_empty() && issue.labels.is_empty());
+    assert!(!issue.outside);
+
+    let sent = serde_json::to_value(view(&b, &id)).unwrap();
+    assert_eq!(sent["type"], json!("bug"));
+    assert!(sent.get("kind").is_none());
+    let back: IssueView = serde_json::from_value(sent).unwrap();
+    assert_eq!(back.kind.as_deref(), Some("bug"));
+}
+
+#[test]
+fn a_bad_new_issue_is_refused_and_uses_no_number() {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    seed(
+        &b,
+        "INSERT INTO projects(id, team_id, name) SELECT 7, id, 'p' FROM teams WHERE prefix = 'OTH'",
+    );
+    for title in ["", "   ", "a\nb", "a\rb", "a\u{2028}b", &"é".repeat(501)] {
+        invalid(refused(&b, new_issue(title)));
+    }
+    let mut new = new_issue("x");
+    new.priority = 5;
+    invalid(refused(&b, new));
+    for project in [7, 8] {
+        let mut new = new_issue("x");
+        new.project = Some(project);
+        not_found(refused(&b, new));
+    }
+    let mut new = new_issue("x");
+    new.parent = Some("TST-50".into());
+    assert_eq!(not_found(refused(&b, new)), "There is no issue TST-50.");
+    let mut new = new_issue("x");
+    new.team = "NOPE".into();
+    assert!(not_found(refused(&b, new)).contains("NOPE"));
+    let mut new = new_issue("x");
+    new.done_means = vec!["fine".into(), "  ".into()];
+    invalid(refused(&b, new));
+    let mut new = new_issue("x");
+    new.touches = vec![String::new()];
+    invalid(refused(&b, new));
+    assert_eq!(count(&b, "issues"), 0);
+    // 500 characters is fine, however many bytes they take.
+    assert_eq!(create(&b, new_issue(&"é".repeat(500))), "TST-1");
+}
+
+#[test]
+fn a_repeated_request_makes_one_issue() {
+    let b = Bench::new();
+    let ctx = owner_ctx();
+    let first = b.store.create_issue(&ctx, new_issue("x"), false).unwrap();
+    let again = b.store.create_issue(&ctx, new_issue("x"), false).unwrap();
+    assert_eq!(first, again);
+    assert_eq!(count(&b, "issues"), 1);
+    invalid(
+        b.store
+            .create_issue(&ctx, new_issue("x"), true)
+            .unwrap_err(),
+    );
+}
+
+#[test]
+fn any_crew_member_may_create_comment_relate_and_label() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let first = b
+        .store
+        .create_issue(&a.ctx(), new_issue("a"), false)
+        .unwrap();
+    let second = b
+        .store
+        .create_issue(&a.ctx(), new_issue("b"), false)
+        .unwrap();
+    b.store.comment(&a.ctx(), &first, "hello").unwrap();
+    b.store.relate(&a.ctx(), &first, "blocks", &second).unwrap();
+    b.store.add_label(&a.ctx(), &first, "urgent-ish").unwrap();
+    let issue = view(&b, &first);
+    assert_eq!(issue.created_by, "agent-a");
+    assert_eq!(issue.comments[0].author, "agent-a");
+    assert_eq!(issue.comments[0].kind, "comment");
+
+    // Shown under the name of today.
+    b.store.rename_crew(&owner_ctx(), a.id, "agent-b").unwrap();
+    assert_eq!(view(&b, &first).created_by, "agent-b");
+    assert_eq!(view(&b, &first).comments[0].author, "agent-b");
+
+    let looker = Ctx {
+        actor: Actor::ReadOnly,
+        ..owner_ctx()
+    };
+    forbidden(
+        b.store
+            .create_issue(&looker, new_issue("c"), false)
+            .unwrap_err(),
+    );
+    forbidden(b.store.comment(&looker, &first, "no").unwrap_err());
+}
+
+#[test]
+fn a_comment_is_kept_as_written_and_cannot_be_blank() {
+    let b = Bench::new();
+    let id = b.issue("x");
+    for blank in ["", "  \n\t "] {
+        invalid(b.store.comment(&owner_ctx(), &id, blank).unwrap_err());
+    }
+    let long = format!("  - \"$(x)\"\n{}\n", "y".repeat(1_000_000));
+    b.clock.advance(5);
+    b.store.comment(&owner_ctx(), &id, &long).unwrap();
+    let issue = view(&b, &id);
+    assert_eq!(issue.comments.len(), 1);
+    assert_eq!(issue.comments[0].body, long);
+    assert_eq!(issue.comments[0].at, b.clock.now());
+    assert_eq!(issue.updated_at, b.clock.now());
+    assert!(issue.created_at < issue.updated_at);
+    seed(&b, "UPDATE comments SET trashed_at = 1");
+    assert!(view(&b, &id).comments.is_empty());
+}
+
+#[test]
+fn renamed_statuses_keep_their_rules() {
+    let b = Bench::new();
+    let id = b.issue("x");
+    seed(
+        &b,
+        "UPDATE statuses SET name = 'Up next' WHERE kind = 'todo'",
+    );
+    let issues = b
+        .store
+        .list_issues(&owner_ctx(), ListFilter::default())
+        .unwrap();
+    assert_eq!(issues[0].id, id);
+    assert_eq!(issues[0].status, "Up next");
+    assert_eq!(issues[0].status_kind, "todo");
+    b.store.set_status(&owner_ctx(), &id, "done").unwrap();
+    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+    assert_eq!(view(&b, &id).status, "Up next");
+}
+
+#[test]
+fn set_status_moves_and_keeps_the_finishing_time() {
+    let b = Bench::new();
+    let id = b.issue("x");
+    for kind in ["done", "canceled", "duplicate"] {
+        b.clock.advance(10);
+        b.store.set_status(&owner_ctx(), &id, kind).unwrap();
+        let issue = view(&b, &id);
+        assert_eq!(issue.status_kind, kind);
+        assert_eq!(issue.finished_at, Some(b.clock.now()));
+        assert_eq!(issue.updated_at, b.clock.now());
+        assert!(all(&b).is_empty());
+    }
+    b.clock.advance(10);
+    let system = Ctx {
+        actor: Actor::System,
+        ..owner_ctx()
+    };
+    b.store.set_status(&system, &id, "review").unwrap();
+    let issue = view(&b, &id);
+    assert_eq!(
+        (issue.status_kind.as_str(), issue.finished_at),
+        ("review", None)
+    );
+    assert_eq!(all(&b), std::slice::from_ref(&id));
+
+    let events = count(&b, "events");
+    b.clock.advance(10);
+    b.store.set_status(&owner_ctx(), &id, "review").unwrap();
+    assert_eq!(count(&b, "events"), events);
+    assert_eq!(view(&b, &id).updated_at, issue.updated_at);
+}
+
+#[test]
+fn set_status_is_refused_when_it_should_be() {
+    let b = Bench::new();
+    let id = b.issue("x");
+    let a = b.agent("agent-a", "one");
+    forbidden(b.store.set_status(&a.ctx(), &id, "done").unwrap_err());
+    let message = invalid(b.store.set_status(&owner_ctx(), &id, "Done").unwrap_err());
+    for kind in [
+        "backlog",
+        "todo",
+        "progress",
+        "review",
+        "needs_proof",
+        "done",
+    ] {
+        assert!(message.contains(kind), "{message}");
+    }
+    invalid(b.store.set_status(&owner_ctx(), &id, "triage").unwrap_err());
+    assert_eq!(view(&b, &id).status_kind, "todo");
+}
+
+#[test]
+fn blocks_cannot_go_in_a_circle() {
+    let b = Bench::new();
+    let (one, two, three) = (b.issue("a"), b.issue("b"), b.issue("c"));
+    b.store.relate(&owner_ctx(), &one, "blocks", &two).unwrap();
+    b.store
+        .relate(&owner_ctx(), &two, "blocks", &three)
+        .unwrap();
+    let message = invalid(
+        b.store
+            .relate(&owner_ctx(), &three, "blocks", &one)
+            .unwrap_err(),
+    );
+    for id in [&one, &two, &three] {
+        assert!(message.contains(id.as_str()), "{message}");
+    }
+    invalid(
+        b.store
+            .relate(&owner_ctx(), &two, "blocks", &one)
+            .unwrap_err(),
+    );
+    invalid(
+        b.store
+            .relate(&owner_ctx(), &one, "blocks", &one)
+            .unwrap_err(),
+    );
+    assert_eq!(count(&b, "relations"), 2);
+    // Two ways to the same issue are not a circle.
+    b.store
+        .relate(&owner_ctx(), &one, "blocks", &three)
+        .unwrap();
+}
+
+#[test]
+fn relations_are_recorded_once() {
+    let b = Bench::new();
+    let (one, two) = (b.issue("a"), b.issue("b"));
+    b.clock.advance(10);
+    b.store.relate(&owner_ctx(), &one, "related", &two).unwrap();
+    assert_eq!(view(&b, &one).updated_at, b.clock.now());
+    assert_eq!(view(&b, &two).updated_at, b.clock.now());
+    let (events, then) = (count(&b, "events"), b.clock.now());
+    b.clock.advance(10);
+    b.store.relate(&owner_ctx(), &one, "related", &two).unwrap();
+    b.store.relate(&owner_ctx(), &two, "related", &one).unwrap();
+    assert_eq!(count(&b, "relations"), 1);
+    assert_eq!(count(&b, "events"), events);
+    assert_eq!(view(&b, &one).updated_at, then);
+    assert!(view(&b, &two).blocked_by.is_empty());
+
+    b.store
+        .relate(&owner_ctx(), &one, "duplicate", &two)
+        .unwrap();
+    assert_eq!(view(&b, &one).status_kind, "todo");
+    assert_eq!(view(&b, &two).status_kind, "todo");
+    let message = invalid(
+        b.store
+            .relate(&owner_ctx(), &one, "causes", &two)
+            .unwrap_err(),
+    );
+    assert!(message.contains("blocks"), "{message}");
+    invalid(
+        b.store
+            .relate(&owner_ctx(), &one, "related", &one)
+            .unwrap_err(),
+    );
+    not_found(
+        b.store
+            .relate(&owner_ctx(), &one, "related", "TST-9")
+            .unwrap_err(),
+    );
+}
+
+#[test]
+fn only_open_blockers_block() {
+    let b = Bench::new();
+    let blocked = b.issue("blocked");
+    let blockers: Vec<String> = ["open", "done", "canceled", "duplicate", "trashed"]
+        .iter()
+        .map(|title| {
+            let id = b.issue(title);
+            b.store
+                .relate(&owner_ctx(), &id, "blocks", &blocked)
+                .unwrap();
+            id
+        })
+        .collect();
+    assert_eq!(view(&b, &blocked).blocked_by, blockers);
+    for (id, kind) in blockers[1..4].iter().zip(["done", "canceled", "duplicate"]) {
+        b.store.set_status(&owner_ctx(), id, kind).unwrap();
+    }
+    seed(
+        &b,
+        "UPDATE issues SET trashed_at = 1 WHERE title = 'trashed'",
+    );
+    assert_eq!(view(&b, &blocked).blocked_by, [blockers[0].clone()]);
+}
+
+#[test]
+fn a_pick_one_group_keeps_one_label() {
+    let b = Bench::new();
+    let id = b.issue("x");
+    b.store
+        .add_label(&owner_ctx(), &id, "Type › Feature")
+        .unwrap();
+    b.store.add_label(&owner_ctx(), &id, "loose").unwrap();
+    b.clock.advance(10);
+    b.store.add_label(&owner_ctx(), &id, "type›bug").unwrap();
+    let issue = view(&b, &id);
+    assert_eq!(issue.labels, ["loose", "Type › bug"]);
+    assert_eq!(issue.updated_at, b.clock.now());
+}
+
+#[test]
+fn labels_are_found_without_regard_to_capitals() {
+    let b = Bench::new();
+    let issue = labelled(&b, &["Area › Écran", "Plain", "AREA  ›  écran ", "plain"]);
+    assert_eq!(issue.labels, ["Area › Écran", "Plain"]);
+    assert_eq!(count(&b, "labels"), 2);
+    let events: i64 = b
+        .store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM events WHERE kind = 'label.create'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(events, 2);
+
+    let events = count(&b, "events");
+    let before = issue.updated_at;
+    b.clock.advance(10);
+    b.store.add_label(&owner_ctx(), &issue.id, "PLAIN").unwrap();
+    assert_eq!(count(&b, "events"), events);
+    assert_eq!(view(&b, &issue.id).updated_at, before);
+
+    // A label for every team is used, not copied.
+    seed(&b, "INSERT INTO labels(name) VALUES('Everywhere')");
+    assert_eq!(labelled(&b, &["everywhere"]).labels, ["Everywhere"]);
+    assert_eq!(count(&b, "labels"), 3);
+
+    // Another team's label of the same name is its own.
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let mut new = new_issue("x");
+    new.team = "OTH".into();
+    new.labels = vec!["plain".into()];
+    let other = create(&b, new);
+    assert_eq!(view(&b, &other).labels, ["plain"]);
+    assert_eq!(count(&b, "labels"), 4);
+
+    for bad in ["", " ", "› x", "x ›", "a › b › c", "a\nb"] {
+        invalid(b.store.add_label(&owner_ctx(), &issue.id, bad).unwrap_err());
+    }
+}
+
+#[test]
+fn the_last_label_of_a_group_wins_in_a_new_issue() {
+    let b = Bench::new();
+    let issue = labelled(&b, &["Type › Feature", "Size › Small", "Type › Bug"]);
+    assert_eq!(issue.labels, ["Size › Small", "Type › Bug"]);
+}
+
+#[test]
+fn the_level_of_proof_follows_the_rules_unless_the_owner_wants_to_see() {
+    let b = Bench::new();
+    let level = |kind: Option<&str>| {
+        let mut new = new_issue("x");
+        new.kind = kind.map(Into::into);
+        create(&b, new)
+    };
+    let (docs, chore, bug, none) = (
+        level(Some("Docs")),
+        level(Some("chore")),
+        level(Some("bug")),
+        level(None),
+    );
+    assert_eq!(view(&b, &docs).proof_level, "checks");
+    assert_eq!(view(&b, &chore).proof_level, "checks");
+    assert_eq!(view(&b, &bug).proof_level, "agent");
+    assert_eq!(view(&b, &none).proof_level, "agent");
+
+    b.store
+        .add_label(&owner_ctx(), &docs, "i WANT to see it")
+        .unwrap();
+    assert_eq!(view(&b, &docs).proof_level, "owner");
+    assert_eq!(labelled(&b, &["I want to see it"]).proof_level, "owner");
+
+    // Changing the rules later still counts.
+    seed(
+        &b,
+        r#"UPDATE teams SET proof_rules = '{"bug":"owner","*":"checks"}'"#,
+    );
+    assert_eq!(view(&b, &bug).proof_level, "owner");
+    assert_eq!(view(&b, &none).proof_level, "checks");
+    assert_eq!(view(&b, &docs).proof_level, "owner");
+    let stored: i64 = b
+        .store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM issues WHERE proof_level IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(stored, 2);
+}
+
+#[test]
+fn outside_text_is_marked() {
+    let b = Bench::new();
+    let mut new = new_issue("x");
+    new.outside = true;
+    let id = create(&b, new);
+    b.store.comment(&owner_ctx(), &id, "mine").unwrap();
+    let issue = row(&b, 1);
+    seed(
+        &b,
+        &format!(
+            "INSERT INTO comments(issue_id, author, body, outside, at)
+             VALUES({issue}, 'system', 'theirs', 1, 9999999999999)"
+        ),
+    );
+    let seen = view(&b, &id);
+    assert!(seen.outside);
+    let marks: Vec<(&str, &str, bool)> = seen
+        .comments
+        .iter()
+        .map(|c| (c.author.as_str(), c.body.as_str(), c.outside))
+        .collect();
+    assert_eq!(
+        marks,
+        [("owner", "mine", false), ("system", "theirs", true)]
+    );
+}
+
+#[test]
+fn list_puts_urgent_first_then_priority_then_oldest() {
+    let b = Bench::new();
+    let make = |priority: u8| {
+        b.clock.advance(10);
+        let mut new = new_issue("x");
+        new.priority = priority;
+        create(&b, new)
+    };
+    let none = make(0);
+    let low = make(4);
+    let medium = make(3);
+    let high = make(2);
+    let urgent = make(1);
+    let later_urgent = make(1);
+    assert_eq!(all(&b), [urgent, later_urgent, high, medium, low, none]);
+}
+
+#[test]
+fn list_narrows_by_team_area_claim_owner_and_limit() {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let agent = b.agent("agent-a", "one");
+    let other_agent = b.agent("agent-b", "one");
+    let with_area = |team: &str, area: Option<&str>| {
+        b.clock.advance(10);
+        let mut new = new_issue("x");
+        new.team = team.into();
+        new.area = area.map(Into::into);
+        create(&b, new)
+    };
+    let claimed = with_area("TST", Some("Écran"));
+    let owned = with_area("TST", Some("écran"));
+    let free = with_area("TST", Some("Sync"));
+    let other = with_area("OTH", None);
+
+    claim(&b, 1, &agent);
+    let two = row(&b, 2);
+    seed(
+        &b,
+        &format!(
+            "INSERT INTO issue_owners(issue_id, crew_id) VALUES({two}, {}), ({two}, NULL)",
+            agent.id
+        ),
+    );
+    assert_eq!(view(&b, &owned).owners, ["owner", "agent-a"]);
+
+    let filter = |f: fn(&mut ListFilter)| {
+        let mut filter = ListFilter::default();
+        f(&mut filter);
+        filter
+    };
+    let mine = filter(|f| f.mine = true);
+    assert_eq!(
+        listed(&b, &agent.ctx(), mine.clone()),
+        [claimed.clone(), owned.clone()]
+    );
+    assert!(listed(&b, &other_agent.ctx(), mine.clone()).is_empty());
+    assert_eq!(
+        listed(&b, &owner_ctx(), mine.clone()),
+        std::slice::from_ref(&owned)
+    );
+    assert_eq!(
+        listed(&b, &owner_ctx(), filter(|f| f.unclaimed = true)),
+        [owned.clone(), free.clone(), other.clone()]
+    );
+    assert_eq!(
+        listed(&b, &owner_ctx(), filter(|f| f.team = Some("oth".into()))),
+        std::slice::from_ref(&other)
+    );
+    assert_eq!(
+        listed(&b, &owner_ctx(), filter(|f| f.area = Some("ÉCRAN".into()))),
+        [claimed.clone(), owned.clone()]
+    );
+    let narrowed = filter(|f| {
+        f.area = Some("sync".into());
+        f.limit = 1;
+    });
+    assert_eq!(
+        listed(&b, &owner_ctx(), narrowed),
+        std::slice::from_ref(&free)
+    );
+    assert_eq!(
+        listed(&b, &owner_ctx(), filter(|f| f.limit = 2)),
+        [claimed.clone(), owned]
+    );
+    assert_eq!(all(&b).len(), 4);
+    let error = b
+        .store
+        .list_issues(&owner_ctx(), filter(|f| f.team = Some("NOPE".into())))
+        .unwrap_err();
+    assert!(not_found(error).contains("NOPE"));
+
+    // A claim that has ended no longer counts.
+    seed(&b, "UPDATE claims SET ended_at = 1");
+    assert!(all(&b).contains(&claimed));
+    assert_eq!(
+        listed(&b, &owner_ctx(), filter(|f| f.unclaimed = true)).len(),
+        4
+    );
+}
+
+#[test]
+fn areas_count_open_issues_by_name() {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    for (team, area) in [
+        ("TST", Some("Sync")),
+        ("TST", Some("Login")),
+        ("TST", Some("sync")),
+        ("TST", None),
+        ("TST", Some("Gone")),
+        ("TST", Some("Binned")),
+        ("OTH", Some("Sync")),
+    ] {
+        let mut new = new_issue("x");
+        new.team = team.into();
+        new.area = area.map(Into::into);
+        create(&b, new);
+    }
+    b.store.set_status(&owner_ctx(), "TST-5", "done").unwrap();
+    seed(&b, "UPDATE issues SET trashed_at = 1 WHERE area = 'Binned'");
+    let named = |list: &[(&str, u32)]| -> Vec<(String, u32)> {
+        list.iter().map(|(a, n)| ((*a).into(), *n)).collect()
+    };
+    assert_eq!(
+        b.store.areas(None).unwrap(),
+        named(&[("Login", 1), ("Sync", 3)])
+    );
+    assert_eq!(
+        b.store.areas(Some("tst")).unwrap(),
+        named(&[("Login", 1), ("Sync", 2)])
+    );
+    not_found(b.store.areas(Some("NOPE")).unwrap_err());
+}
+
+#[test]
+fn the_branch_name_holds_the_id() {
+    let b = Bench::new();
+    let branch = |title: &str| view(&b, &b.issue(title)).branch_name;
+    assert_eq!(
+        branch("Two agents can't claim"),
+        "tst-1-two-agents-cant-claim"
+    );
+    assert_eq!(
+        branch("Écran: l’été, ‘déjà’ -- v2.0!"),
+        "tst-2-ecran-lete-deja-v2-0"
+    );
+    assert_eq!(branch("🎉 --- !"), "tst-3");
+    // Six characters of ID, then whole words up to 60.
+    assert_eq!(
+        branch(&"word ".repeat(30)),
+        format!("tst-4{}", "-word".repeat(11))
+    );
+    let exact = format!("{} b", "a".repeat(54));
+    assert_eq!(branch(&exact), format!("tst-5-{}", "a".repeat(54)));
+    assert_eq!(
+        branch(&"z".repeat(100)),
+        format!("tst-6-{}", "z".repeat(54))
+    );
+}
+
+/// How SQLite says it will run a query, one line for each step.
+fn plan(b: &Bench, sql: &str) -> String {
+    b.store
+        .read(|c| {
+            let mut statement = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+            let steps: Vec<String> = statement
+                .query_map([1], |r| r.get(3))?
+                .collect::<Result<_, _>>()?;
+            Ok(steps.join("\n"))
+        })
+        .unwrap()
+}
+
+/// The lookups done for every issue in a list, as views.rs asks them.
+#[test]
+fn lookups_made_for_each_issue_use_an_index() {
+    let b = Bench::new();
+    for (sql, index) in [
+        (
+            "SELECT author, kind, body, outside, at FROM comments
+             WHERE issue_id = ?1 AND trashed_at IS NULL ORDER BY at, id",
+            "comments_by_issue",
+        ),
+        (
+            "SELECT text, met_at, proof FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
+            "done_means_by_issue",
+        ),
+        (
+            "SELECT t.prefix || '-' || i.number FROM relations r
+             JOIN issues i ON i.id = r.from_id
+             JOIN teams t ON t.id = i.team_id
+             JOIN statuses s ON s.id = i.status_id
+             WHERE r.to_id = ?1 AND r.kind = 'blocks'
+               AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+               AND s.kind NOT IN ('done', 'canceled', 'duplicate')
+             ORDER BY t.prefix, i.number",
+            "relations_by_to",
+        ),
+    ] {
+        let steps = plan(&b, sql);
+        assert!(steps.contains(index), "{index}: {steps}");
+    }
+}
+
+#[test]
+fn an_ended_claim_is_not_mine_unless_i_own_the_issue() {
+    let b = Bench::new();
+    let agent = b.agent("agent-a", "one");
+    let _claimed = b.issue("claimed");
+    let owned = b.issue("owned and claimed");
+    claim(&b, 1, &agent);
+    claim(&b, 2, &agent);
+    let two = row(&b, 2);
+    seed(
+        &b,
+        &format!(
+            "INSERT INTO issue_owners(issue_id, crew_id) VALUES({two}, {});
+             UPDATE claims SET ended_at = 1",
+            agent.id
+        ),
+    );
+    let mine = ListFilter {
+        mine: true,
+        ..ListFilter::default()
+    };
+    assert_eq!(listed(&b, &agent.ctx(), mine), [owned]);
+}
+
+#[test]
+fn a_duplicate_is_saved() {
+    let b = Bench::new();
+    let (one, two) = (b.issue("a"), b.issue("b"));
+    b.store
+        .relate(&owner_ctx(), &one, "duplicate", &two)
+        .unwrap();
+    let saved: (i64, i64, String) = b
+        .store
+        .read(|c| {
+            Ok(
+                c.query_row("SELECT from_id, to_id, kind FROM relations", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })?,
+            )
+        })
+        .unwrap();
+    assert_eq!(saved, (row(&b, 1), row(&b, 2), "duplicate".into()));
+}
+
+/// The history rows of one kind: the issue, what was before and what is after.
+fn history(b: &Bench, kind: &str) -> Vec<(Option<i64>, serde_json::Value, serde_json::Value)> {
+    let rows: Vec<(Option<i64>, String, String)> = b
+        .store
+        .read(|c| {
+            let mut statement = c.prepare(
+                "SELECT issue_id, before, after FROM events WHERE kind = ?1 ORDER BY id",
+            )?;
+            let rows = statement
+                .query_map([kind], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<_, _>>()?;
+            Ok(rows)
+        })
+        .unwrap();
+    let parse = |text: &str| serde_json::from_str(text).unwrap();
+    rows.into_iter()
+        .map(|(issue, before, after)| (issue, parse(&before), parse(&after)))
+        .collect()
+}
+
+fn number(b: &Bench, sql: &str) -> i64 {
+    b.store
+        .read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?))
+        .unwrap()
+}
+
+#[test]
+fn history_says_what_changed() {
+    let b = Bench::new();
+    let team = number(&b, "SELECT id FROM teams");
+    assert_eq!(
+        history(&b, "team.add"),
+        [(
+            None,
+            json!(null),
+            json!({ "team": team, "prefix": "TST", "name": "Test" })
+        )]
+    );
+
+    let (one, two) = (b.issue("a"), b.issue("b"));
+    let (first, second) = (row(&b, 1), row(&b, 2));
+    assert_eq!(
+        history(&b, "issue.create")[0],
+        (
+            Some(first),
+            json!(null),
+            json!({ "issue": "TST-1", "title": "a" })
+        )
+    );
+
+    b.store
+        .add_label(&owner_ctx(), &one, "Type › Feature")
+        .unwrap();
+    b.store.add_label(&owner_ctx(), &one, "Type › Bug").unwrap();
+    let feature = number(&b, "SELECT id FROM labels WHERE name = 'Feature'");
+    let bug = number(&b, "SELECT id FROM labels WHERE name = 'Bug'");
+    assert_eq!(
+        history(&b, "issue.label"),
+        [
+            (
+                Some(first),
+                json!({ "labels": [] }),
+                json!({ "labels": [feature] })
+            ),
+            (
+                Some(first),
+                json!({ "labels": [feature] }),
+                json!({ "labels": [bug] })
+            ),
+        ]
+    );
+
+    b.store.set_status(&owner_ctx(), &one, "done").unwrap();
+    assert_eq!(
+        history(&b, "issue.status"),
+        [(
+            Some(first),
+            json!({ "status": "To do", "kind": "todo" }),
+            json!({ "status": "Done", "kind": "done" })
+        )]
+    );
+
+    b.store.relate(&owner_ctx(), &one, "blocks", &two).unwrap();
+    let related = json!({ "from": "TST-1", "kind": "blocks", "to": "TST-2" });
+    assert_eq!(
+        history(&b, "issue.relate"),
+        [
+            (Some(first), json!(null), related.clone()),
+            (Some(second), json!(null), related),
+        ]
+    );
+
+    let comment = b.store.comment(&owner_ctx(), &two, "hello").unwrap();
+    assert_eq!(
+        history(&b, "comment.add"),
+        [(Some(second), json!(null), json!({ "comment": comment }))]
+    );
+}
+
+#[test]
+fn history_keeps_the_level_of_proof_from_before() {
+    let b = Bench::new();
+    let id = b.issue("x");
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    let label = number(&b, "SELECT id FROM labels");
+    // No level of its own before: it followed the team's rules.
+    assert_eq!(
+        history(&b, "issue.label"),
+        [(
+            Some(row(&b, 1)),
+            json!({ "labels": [], "proof_level": null }),
+            json!({ "labels": [label], "proof_level": "owner" })
+        )]
+    );
+}
+
+#[test]
+fn values_that_later_tasks_set_are_read_back() {
+    let b = Bench::new();
+    let mut new = new_issue("x");
+    new.done_means = vec!["it works".into()];
+    let id = create(&b, new);
+    seed(
+        &b,
+        "UPDATE issues SET stuck_reason = 'no disk', stuck_at = 11, estimate = 2.5,
+             due_on = '2030-01-02';
+         UPDATE done_means SET met_at = 12, proof = 'a test'",
+    );
+    let issue = view(&b, &id);
+    assert_eq!(issue.stuck.as_deref(), Some("no disk"));
+    assert_eq!(issue.stuck_at, Some(11));
+    assert_eq!(issue.estimate, Some(2.5));
+    assert_eq!(issue.due_on.as_deref(), Some("2030-01-02"));
+    assert_eq!(issue.done_means[0].met_at, Some(12));
+    assert_eq!(issue.done_means[0].proof.as_deref(), Some("a test"));
+}
+
+#[test]
+fn the_first_status_of_a_kind_is_the_one_used() {
+    let b = Bench::new();
+    // Added last, but placed before "To do" and after "In review".
+    seed(
+        &b,
+        "INSERT INTO statuses(team_id, name, kind, position)
+         SELECT id, 'First up', 'todo', 1 FROM teams;
+         INSERT INTO statuses(team_id, name, kind, position)
+         SELECT id, 'Second look', 'review', 99 FROM teams",
+    );
+    let id = b.issue("x");
+    assert_eq!(view(&b, &id).status, "First up");
+    b.store.set_status(&owner_ctx(), &id, "review").unwrap();
+    assert_eq!(view(&b, &id).status, "In review");
+    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+    assert_eq!(view(&b, &id).status, "First up");
+}
+
+#[test]
+fn an_agent_limited_to_one_team_can_still_write_in_another() {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let crew = NewCrew {
+        name: "agent-a".into(),
+        family: "one".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: vec!["TST".into()],
+    };
+    let (agent, _) = b.store.add_crew(&owner_ctx(), crew).unwrap();
+    let ctx = Ctx {
+        actor: Actor::Crew(agent),
+        ..owner_ctx()
+    };
+    let mut new = new_issue("x");
+    new.team = "OTH".into();
+    let id = b.store.create_issue(&ctx, new, false).unwrap();
+    let ctx = Ctx {
+        actor: Actor::Crew(agent),
+        ..owner_ctx()
+    };
+    b.store.comment(&ctx, &id, "hello").unwrap();
+    assert_eq!(view(&b, &id).comments[0].author, "agent-a");
+}
+
+#[test]
+fn a_group_that_is_not_pick_one_keeps_several_labels() {
+    let b = Bench::new();
+    let id = b.issue("x");
+    let add = |label: &str| b.store.add_label(&owner_ctx(), &id, label).unwrap();
+    add("Area › One");
+    add("Area › Two");
+    // New labels in a group are pick-one.
+    assert_eq!(view(&b, &id).labels, ["Area › Two"]);
+    assert_eq!(number(&b, "SELECT min(pick_one) FROM labels"), 1);
+
+    seed(&b, "UPDATE labels SET pick_one = 0");
+    add("Area › One");
+    assert_eq!(view(&b, &id).labels, ["Area › One", "Area › Two"]);
+    // New labels take the group's setting, so both of these stay.
+    add("area › Three");
+    add("Area › Four");
+    assert_eq!(
+        view(&b, &id).labels,
+        ["Area › Four", "Area › One", "Area › Three", "Area › Two"]
+    );
+    assert_eq!(number(&b, "SELECT max(pick_one) FROM labels"), 0);
+
+    // The first label of a new group is pick-one, and one with no group is not.
+    add("Size › Small");
+    add("loose");
+    assert_eq!(
+        number(&b, "SELECT pick_one FROM labels WHERE name = 'Small'"),
+        1
+    );
+    assert_eq!(
+        number(&b, "SELECT pick_one FROM labels WHERE name = 'loose'"),
+        0
+    );
+}
+
+#[test]
+fn branch_names_keep_other_scripts_whole() {
+    let b = Bench::new();
+    let branch = |title: &str| view(&b, &b.issue(title)).branch_name;
+    assert_eq!(branch("Crème brûlée"), "tst-1-creme-brulee");
+    assert_eq!(branch("हिन्दी शीर्षक"), "tst-2-हिन्दी-शीर्षक");
+    assert_eq!(branch("ログインが壊れる"), "tst-3-ログインが壊れる");
+    // A mark with no letter under it is not a word.
+    assert_eq!(branch("Love ❤\u{fe0f} it"), "tst-4-love-it");
+    assert_eq!(branch("a❤\u{fe0f}b"), "tst-5-a-b");
+}
+
+#[test]
+fn labels_look_past_what_cannot_be_seen() {
+    let b = Bench::new();
+    for written in [
+        "I want to see it \u{200d}",
+        "\u{200b} I want to see it",
+        "I want  to \u{34f} see it",
+    ] {
+        let issue = labelled(&b, &[written]);
+        assert_eq!(issue.proof_level, "owner", "{written:?}");
+    }
+    assert_eq!(count(&b, "labels"), 1);
+
+    let issue = labelled(&b, &["Bug", "Bug \u{200d}", "\u{200c} bug"]);
+    assert_eq!(issue.labels, ["Bug"]);
+    let issue = labelled(&b, &["Type › Bug", "Type \u{200d} › Bug \u{fe0f}"]);
+    assert_eq!(issue.labels, ["Type › Bug"]);
+    assert_eq!(count(&b, "labels"), 3);
+
+    let id = b.issue("x");
+    for bad in [
+        "\u{200d}",
+        " \u{200b} \u{3164} ",
+        "Type › \u{200d}",
+        "\u{200d} › x",
+    ] {
+        invalid(b.store.add_label(&owner_ctx(), &id, bad).unwrap_err());
+    }
+    assert_eq!(count(&b, "labels"), 3);
+}
+
+#[test]
+fn an_area_that_cannot_be_seen_is_no_area() {
+    let b = Bench::new();
+    let in_area = |area: &str| {
+        let mut new = new_issue("x");
+        new.area = Some(area.into());
+        create(&b, new)
+    };
+    let hidden = in_area(" \u{200d} \u{200b} ");
+    let (first, second) = (in_area("Log in"), in_area("log \u{200d}  in \u{fe0f}"));
+    assert_eq!(view(&b, &hidden).area, None);
+    assert_eq!(b.store.areas(None).unwrap(), [("Log in".to_string(), 2)]);
+    let filter = |area: &str| ListFilter {
+        area: Some(area.into()),
+        ..ListFilter::default()
+    };
+    assert_eq!(
+        listed(&b, &owner_ctx(), filter("LOG IN \u{200c}")),
+        [first, second]
+    );
+    assert_eq!(listed(&b, &owner_ctx(), filter("\u{200d}")).len(), 3);
+}
+
+#[test]
+fn branch_names_only_take_accents_off_plain_latin_letters() {
+    let b = Bench::new();
+    let branch = |title: &str| view(&b, &b.issue(title)).branch_name;
+    assert_eq!(branch("йод ёлка"), "tst-1-йод-ёлка");
+    assert_eq!(branch("ế Ñandú ά"), "tst-2-e-nandu-ά");
+    // The same accents, typed apart from their letters.
+    assert_eq!(branch("e\u{302}\u{301} и\u{306}"), "tst-3-e-й");
+    assert_eq!(branch("1\u{fe0f}\u{20e3} fix"), "tst-4-1-fix");
+    assert_eq!(branch("می\u{200c}روم"), "tst-5-میروم");
+    assert_eq!(
+        branch("co\u{ad}op\u{200b}er \u{200d} ate"),
+        "tst-6-cooper-ate"
+    );
+}
+
+#[test]
+fn the_bench_makes_a_feature_in_its_one_team() {
+    let b = Bench::new();
+    let id = b.issue("x");
+    let issue = view(&b, &id);
+    assert_eq!(issue.kind.as_deref(), Some("feature"));
+    assert_eq!(issue.created_by, "owner");
+    assert_eq!(count(&b, "teams"), 1);
+    assert_eq!(count(&Bench::empty(), "teams"), 0);
+}
+
+#[test]
+fn a_limit_and_an_area_give_the_first_matches_in_order() {
+    let b = Bench::new();
+    let make = |area: &str, priority: u8| {
+        b.clock.advance(10);
+        let mut new = new_issue("x");
+        new.area = Some(area.into());
+        new.priority = priority;
+        create(&b, new)
+    };
+    let last = make("Sync", 0);
+    make("Login", 1);
+    let third = make("sync", 3);
+    make("Login", 2);
+    let first = make("SYNC", 1);
+    let second = make("Sync", 2);
+    let narrowed = |limit: usize| {
+        let filter = ListFilter {
+            area: Some("sync".into()),
+            limit,
+            ..ListFilter::default()
+        };
+        listed(&b, &owner_ctx(), filter)
+    };
+    let matches = [first, second, third, last];
+    assert_eq!(narrowed(0), matches);
+    assert_eq!(narrowed(1), matches[..1]);
+    assert_eq!(narrowed(3), matches[..3]);
+    assert_eq!(narrowed(9), matches);
+}
+
+#[test]
+fn one_flagged_label_makes_the_whole_group_pick_one() {
+    let b = Bench::new();
+    seed(
+        &b,
+        "INSERT INTO labels(team_id, grp, pick_one, name) SELECT id, 'Stage', 1, 'Ours' FROM teams;
+         INSERT INTO labels(grp, pick_one, name) VALUES('Stage', 0, 'Shared')",
+    );
+    for (first, then) in [("Ours", "Shared"), ("Shared", "Ours")] {
+        let id = b.issue(first);
+        for name in [first, then] {
+            b.store
+                .add_label(&owner_ctx(), &id, &format!("Stage › {name}"))
+                .unwrap();
+        }
+        assert_eq!(view(&b, &id).labels, [format!("Stage › {then}")]);
+    }
+}
+
+#[test]
+fn a_new_label_takes_the_setting_of_the_whole_group() {
+    let b = Bench::new();
+    // The team's own label has no flag and is the one looked at first.
+    seed(
+        &b,
+        "INSERT INTO labels(team_id, grp, pick_one, name) SELECT id, 'Stage', 0, 'Ours' FROM teams;
+         INSERT INTO labels(grp, pick_one, name) VALUES('Stage', 1, 'Shared')",
+    );
+    let issue = labelled(&b, &["Stage › Ours", "stage › New"]);
+    assert_eq!(issue.labels, ["Stage › New"]);
+    assert_eq!(
+        number(&b, "SELECT pick_one FROM labels WHERE name = 'New'"),
+        1
+    );
+}
+
+#[test]
+fn only_labels_the_team_can_use_make_a_group_pick_one() {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    seed(
+        &b,
+        "INSERT INTO labels(team_id, grp, pick_one, name)
+             SELECT id, 'Stage', 0, 'One' FROM teams WHERE prefix = 'TST';
+         INSERT INTO labels(grp, pick_one, name) VALUES('Stage', 0, 'Two');
+         INSERT INTO labels(team_id, grp, pick_one, name)
+             SELECT id, 'Stage', 1, 'Theirs' FROM teams WHERE prefix = 'OTH';
+         INSERT INTO labels(grp, pick_one, name, trashed_at) VALUES('Stage', 1, 'Gone', 1)",
+    );
+    let issue = labelled(&b, &["Stage › One", "Stage › Two"]);
+    assert_eq!(issue.labels, ["Stage › One", "Stage › Two"]);
+}
+
+/// An outside issue of team TST with these labels and this area.
+fn from_outside(labels: &[&str], area: Option<&str>) -> NewIssue {
+    let mut new = new_issue("From outside");
+    new.labels = labels.iter().map(|l| (*l).into()).collect();
+    new.area = area.map(Into::into);
+    new.outside = true;
+    new
+}
+
+#[test]
+fn an_outside_issue_cannot_make_a_label_or_an_area() {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let mut theirs = new_issue("x");
+    theirs.team = "OTH".into();
+    theirs.area = Some("Elsewhere".into());
+    theirs.labels = vec!["Theirs".into()];
+    create(&b, theirs);
+    let mut ours = new_issue("x");
+    ours.area = Some("Binned".into());
+    ours.labels = vec!["Old".into(), "Type › Bug".into()];
+    create(&b, ours);
+    // An area that only an outside issue is in.
+    let mut outsider = new_issue("x");
+    outsider.area = Some("Planted".into());
+    let outsider = create(&b, outsider);
+    seed(
+        &b,
+        "UPDATE issues SET outside = 1 WHERE area = 'Planted';
+         UPDATE issues SET trashed_at = 1 WHERE area = 'Binned';
+         UPDATE labels SET trashed_at = 1 WHERE name = 'Old'",
+    );
+    assert_eq!(view(&b, &outsider).area.as_deref(), Some("Planted"));
+
+    let next = "SELECT next_number FROM teams WHERE prefix = 'TST'";
+    let before = (
+        number(&b, next),
+        count(&b, "issues"),
+        count(&b, "labels"),
+        count(&b, "events"),
+    );
+    // A label that is new, another team's, in the trash, or in another group.
+    for label in ["New", "Theirs", "Old", "Bug", "Kind › Bug", "Type › New"] {
+        let message = invalid(refused(&b, from_outside(&["Type › Bug", label], None)));
+        assert!(message.contains(&format!("\"{label}\"")), "{message}");
+        assert!(message.contains("outside"), "{message}");
+    }
+    for area in ["New", "Elsewhere", "Binned", "Planted"] {
+        let message = invalid(refused(&b, from_outside(&[], Some(area))));
+        assert!(message.contains(&format!("\"{area}\"")), "{message}");
+        assert!(message.contains("outside"), "{message}");
+    }
+    let after = (
+        number(&b, next),
+        count(&b, "issues"),
+        count(&b, "labels"),
+        count(&b, "events"),
+    );
+    assert_eq!(after, before);
+}
+
+#[test]
+fn an_outside_issue_can_use_what_the_team_has() {
+    let b = Bench::new();
+    let mut ours = new_issue("x");
+    ours.area = Some("Log in".into());
+    ours.labels = vec!["Type › Bug".into()];
+    let ours = create(&b, ours);
+    seed(&b, "INSERT INTO labels(name) VALUES('Everywhere')");
+    // Finished issues count: only the trash and outside ones don't.
+    b.store.set_status(&owner_ctx(), &ours, "done").unwrap();
+
+    let new = from_outside(&["type › BUG", "everywhere"], Some(" LOG  IN "));
+    let id = create(&b, new);
+    assert_eq!(view(&b, &id).labels, ["Everywhere", "Type › Bug"]);
+    assert_eq!(view(&b, &id).area.as_deref(), Some("Log in"));
+    assert_eq!(count(&b, "labels"), 2);
+
+    let id = create(&b, from_outside(&[], Some(" \u{200d} ")));
+    assert_eq!(view(&b, &id).area, None);
+}
+
+#[test]
+fn an_outside_issue_takes_the_spelling_of_the_team_area() {
+    let b = Bench::new();
+    let in_area = |area: &str| {
+        b.clock.advance(10);
+        let mut new = new_issue("x");
+        new.area = Some(area.into());
+        create(&b, new)
+    };
+    // Older than the one whose spelling counts, but from outside or in the trash.
+    in_area("LogiN");
+    in_area("LOgin");
+    seed(
+        &b,
+        "UPDATE issues SET outside = 1 WHERE area = 'LogiN';
+         UPDATE issues SET trashed_at = 1 WHERE area = 'LOgin'",
+    );
+    let oldest = in_area("Login");
+    let newer = in_area("LOGIN");
+
+    b.clock.advance(10);
+    let id = create(&b, from_outside(&[], Some("lOG\u{202e}IN")));
+    assert_eq!(view(&b, &id).area.as_deref(), Some("Login"));
+
+    // Leaves the new issue as the only open one in the area.
+    for finished in [&oldest, &newer] {
+        b.store.set_status(&owner_ctx(), finished, "done").unwrap();
+    }
+    b.store.set_status(&owner_ctx(), "TST-1", "done").unwrap();
+    assert_eq!(b.store.areas(None).unwrap(), [("Login".to_string(), 1)]);
+}
+
+#[test]
+fn a_title_that_looks_blank_is_refused() {
+    let b = Bench::new();
+    for blank in ["\u{200b}", " \u{200d} \u{3164} ", "\u{2067}\u{2069}"] {
+        assert_eq!(
+            invalid(refused(&b, new_issue(blank))),
+            "A title can't be empty.",
+            "{blank:?}"
+        );
+    }
+    assert_eq!(count(&b, "issues"), 0);
+}
+
+#[test]
+fn a_title_cannot_change_which_way_text_reads() {
+    let b = Bench::new();
+    for hidden in ('\u{202a}'..='\u{202e}').chain('\u{2066}'..='\u{2069}') {
+        assert_eq!(
+            invalid(refused(&b, new_issue(&format!("a{hidden}b")))),
+            "A title can't contain hidden characters that change which way text reads.",
+            "{hidden:?}"
+        );
+    }
+    assert_eq!(count(&b, "issues"), 0);
+    for title in [
+        "שלום مرحبا",
+        "a\u{200e}b\u{200f}c",
+        "می\u{200c}روم",
+        "👩\u{200d}💻 \u{2764}\u{fe0f}",
+        "a\u{200b}b",
+    ] {
+        let id = create(&b, new_issue(title));
+        assert_eq!(view(&b, &id).title, title);
+    }
+}
+
+#[test]
+fn a_title_cannot_hold_control_characters() {
+    let b = Bench::new();
+    for title in ["\u{1}", "a\u{1b}[31mb", "a\tb"] {
+        assert_eq!(
+            invalid(refused(&b, new_issue(title))),
+            "A title can't contain tabs or other hidden control characters.",
+            "{title:?}"
+        );
+    }
+    assert_eq!(count(&b, "issues"), 0);
+    let id = create(&b, new_issue("  a title  "));
+    assert_eq!(id, "TST-1");
+    assert_eq!(view(&b, &id).title, "a title");
+}
+
+#[test]
+fn a_team_name_is_checked_like_a_crew_name() {
+    let b = Bench::empty();
+    let add = |prefix: &str, name: &str| b.store.add_team(&owner_ctx(), prefix, name);
+    for bad in [
+        "",
+        "\u{200d}",
+        " \u{3164} ",
+        "a\tb",
+        "a\nb",
+        "a\u{2028}b",
+        "a\u{200b}b",
+        "a\u{202e}b",
+        "a\u{2066}b",
+        &"é".repeat(101),
+    ] {
+        invalid(add("TST", bad).unwrap_err());
+    }
+    assert_eq!(count(&b, "teams"), 0);
+    add("TSTA", "Owner").unwrap();
+    add("TSTB", "System").unwrap();
+    add("TSTC", "می\u{200c}روم").unwrap();
+    add("TSTD", &"é".repeat(100)).unwrap();
+}

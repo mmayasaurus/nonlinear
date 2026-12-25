@@ -225,12 +225,14 @@ fn accents_typed_two_ways_are_one_name() {
 
 #[test]
 fn teams_are_looked_up_by_prefix() {
-    let b = Bench::new();
+    let b = Bench::empty();
     add_team(&b);
     let mut wrong = new_crew("agent-a");
     wrong.teams = vec!["TST".into(), "NOPE".into()];
     let added = b.store.add_crew(&owner_ctx(), wrong);
-    assert!(matches!(added, Err(CoreError::Invalid(m)) if m.contains("NOPE")));
+    assert!(
+        matches!(added, Err(CoreError::NotFound(m)) if m == "There is no team with the prefix \"NOPE\".")
+    );
     assert_eq!(count(&b, "crew"), 0);
 
     let mut twice = new_crew("agent-a");
@@ -438,7 +440,7 @@ fn a_name_on_shift_elsewhere_is_refused() {
 
 #[test]
 fn taking_over_ends_the_first_session() {
-    let b = Bench::new();
+    let b = Bench::empty();
     let (id, _) = add(&b, "agent-a");
     let first = sign_on(&b, id, on(&folder(&b, "here"))).unwrap();
     let take = SignOn {
@@ -463,7 +465,7 @@ fn taking_over_ends_the_first_session() {
 
 #[test]
 fn signing_on_again_in_the_same_folder_continues() {
-    let b = Bench::new();
+    let b = Bench::empty();
     let (id, _) = add(&b, "agent-a");
     let here = folder(&b, "here");
     let first = sign_on(&b, id, on(&here)).unwrap();
@@ -674,7 +676,7 @@ fn an_agent_signs_off_its_own_session_only() {
 
 #[test]
 fn renaming_keeps_history() {
-    let b = Bench::new();
+    let b = Bench::empty();
     let (id, key) = add(&b, "agent-a");
     sign_on(&b, id, on(&folder(&b, "here"))).unwrap();
     b.store.rename_crew(&owner_ctx(), id, "agent-b").unwrap();
@@ -905,4 +907,199 @@ fn a_taken_name_says_who_has_it() {
     assert!(refusal("AG\u{cb}NT-A").contains("Capital letters"));
     trash(&b, id);
     assert!(refusal("Ag\u{eb}nt-a").contains("trash"));
+}
+
+#[test]
+fn names_cannot_hide_invisible_characters() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let hidden = [
+        '\u{ad}', '\u{200b}', '\u{2060}', '\u{feff}', '\u{200e}', '\u{200f}', '\u{202a}',
+        '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}',
+        '\u{2069}',
+    ];
+    for c in hidden {
+        for name in [format!("owner{c}"), format!("agent{c}-b"), format!("{c}b")] {
+            let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
+            assert!(
+                matches!(&added, CoreError::Invalid(m) if m.contains("invisible")),
+                "{name:?}: {added:?}"
+            );
+            let renamed = b.store.rename_crew(&owner_ctx(), id, &name).unwrap_err();
+            assert!(matches!(renamed, CoreError::Invalid(_)), "{name:?}");
+        }
+    }
+    // Joiners and variation selectors on their own leave nothing to read.
+    for name in ["\u{200c}", "\u{200d} \u{fe0f}", "\u{e0100}\u{180b}"] {
+        let added = b.store.add_crew(&owner_ctx(), new_crew(name)).unwrap_err();
+        assert!(
+            matches!(&added, CoreError::Invalid(m) if m == "A name can't be empty."),
+            "{name:?}: {added:?}"
+        );
+    }
+    assert_eq!(count(&b, "crew"), 1);
+    // Real words and emoji need them.
+    add(&b, "क\u{94d}\u{200d}ष");
+    add(&b, "می\u{200c}روم");
+    add(&b, "agent ❤\u{fe0f}");
+}
+
+#[test]
+fn characters_a_name_may_keep_do_not_make_it_different() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let kept = [
+        '\u{200c}',
+        '\u{200d}',
+        '\u{fe00}',
+        '\u{fe0f}',
+        '\u{e0100}',
+        '\u{e01ef}',
+        '\u{180b}',
+    ];
+    for c in kept {
+        for name in [format!("owner{c}"), format!("Sys{c}tem")] {
+            let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
+            assert!(
+                matches!(&added, CoreError::Invalid(m) if m.contains("reserved")),
+                "{name:?}: {added:?}"
+            );
+            let renamed = b.store.rename_crew(&owner_ctx(), id, &name).unwrap_err();
+            assert!(matches!(renamed, CoreError::Invalid(_)), "{name:?}");
+        }
+        let name = format!("agent{c}-a");
+        let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
+        assert!(
+            matches!(&added, CoreError::Invalid(m)
+                if m.contains("already used by \"agent-a\"") && !m.contains("Capital")),
+            "{name:?}: {added:?}"
+        );
+    }
+    assert_eq!(count(&b, "crew"), 1);
+
+    // A joined emoji is added, kept as typed, and found again without its joiner.
+    let joined = "agent \u{1f469}\u{200d}\u{1f4bb}";
+    let (emoji, _) = add(&b, joined);
+    let stored: String = one(&b, "SELECT name FROM crew WHERE id = ?1", [emoji]);
+    assert_eq!(stored, joined);
+    let unjoined = new_crew("Agent \u{1f469}\u{1f4bb}");
+    let again = b.store.add_crew(&owner_ctx(), unjoined).unwrap_err();
+    assert!(
+        matches!(&again, CoreError::Invalid(m) if m.contains(joined) && m.contains("Capital")),
+        "{again:?}"
+    );
+}
+
+/// Unicode 18.0.0's Default_Ignorable_Code_Point, typed from
+/// DerivedCoreProperties.txt: 4174 characters.
+const IGNORABLE: [(u32, u32); 17] = [
+    (0x00AD, 0x00AD),
+    (0x034F, 0x034F),
+    (0x061C, 0x061C),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x206F),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFF8),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+];
+
+/// The invisible characters that real words and emoji need.
+fn may_be_kept(c: u32) -> bool {
+    matches!(
+        c,
+        0x200C
+            | 0x200D
+            | 0x180B..=0x180D
+            | 0x180F
+            | 0xFE00..=0xFE0F
+            | 0xE0100..=0xE01EF
+            | 0xE0020..=0xE007F
+    )
+}
+
+#[test]
+fn every_invisible_character_is_known() {
+    let b = Bench::new();
+    let mut seen = 0;
+    for (first, last) in IGNORABLE {
+        for code in first..=last {
+            let c = char::from_u32(code).unwrap();
+            let why = if may_be_kept(code) {
+                "reserved"
+            } else {
+                "invisible"
+            };
+            let name = format!("owner{c}");
+            let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
+            assert!(
+                matches!(&added, CoreError::Invalid(m) if m.contains(why)),
+                "U+{code:04X}: {added:?}"
+            );
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 4174);
+    assert_eq!(count(&b, "crew"), 0);
+    // Their neighbours can be seen, so they are letters like any other.
+    for c in ['\u{ae}', '\u{2070}', '\u{fff9}', '\u{e1000}'] {
+        add(&b, &format!("owner{c}"));
+    }
+}
+
+#[test]
+fn invisible_characters_beside_spaces_change_nothing() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    add(&b, "agent b");
+    for (name, why) in [
+        ("owner \u{200d}", "reserved"),
+        ("\u{200d} owner", "reserved"),
+        ("system \u{fe0f}", "reserved"),
+        (" \u{200c} System \u{200c} ", "reserved"),
+        ("agent-a \u{200c}", "already used"),
+        ("\u{fe0f} agent-a", "already used"),
+        ("agent \u{200d} b", "already used"),
+        ("agent   b", "already used"),
+        ("owner \u{200b}", "invisible"),
+        ("\u{200d} \u{200d}", "can't be empty"),
+        ("\u{200b}", "can't be empty"),
+        (" \u{3164} \u{34f} ", "can't be empty"),
+    ] {
+        let added = b.store.add_crew(&owner_ctx(), new_crew(name)).unwrap_err();
+        assert!(
+            matches!(&added, CoreError::Invalid(m) if m.contains(why) && !m.contains("Capital")),
+            "{name:?}: {added:?}"
+        );
+    }
+    let renamed = b.store.rename_crew(&owner_ctx(), id, "owner \u{200d}");
+    assert!(matches!(renamed, Err(CoreError::Invalid(_))));
+    assert_eq!(count(&b, "crew"), 2);
+
+    // A flag made of tag characters is a name, kept as typed.
+    let flag = "agent \u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}";
+    let (flagged, _) = add(&b, flag);
+    let stored: String = one(&b, "SELECT name FROM crew WHERE id = ?1", [flagged]);
+    assert_eq!(stored, flag);
+}
+
+#[test]
+fn nobody_can_take_the_name_of_the_owner_or_the_system() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    for name in ["owner", " OwNeR ", "system", "SYSTEM"] {
+        let added = b.store.add_crew(&owner_ctx(), new_crew(name)).unwrap_err();
+        assert!(matches!(added, CoreError::Invalid(_)), "{added:?}");
+        let renamed = b.store.rename_crew(&owner_ctx(), id, name).unwrap_err();
+        assert!(matches!(renamed, CoreError::Invalid(_)), "{renamed:?}");
+    }
+    assert_eq!(count(&b, "crew"), 1);
 }

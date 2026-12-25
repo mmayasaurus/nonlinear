@@ -48,6 +48,10 @@ CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
 CREATE TABLE comments(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'comment' CHECK(kind IN ('comment','resolution','proof')), body TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER) STRICT;
+-- What is looked up once for every issue in a list.
+CREATE INDEX comments_by_issue ON comments(issue_id);
+CREATE INDEX done_means_by_issue ON done_means(issue_id);
+CREATE INDEX relations_by_to ON relations(to_id);
 CREATE TABLE handoffs(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, claim_id INTEGER REFERENCES claims,
   tried TEXT NOT NULL DEFAULT '', works TEXT NOT NULL DEFAULT '', next TEXT NOT NULL DEFAULT '', branch TEXT,
   automatic INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL) STRICT;

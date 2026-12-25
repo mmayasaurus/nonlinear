@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use crate::{Actor, Clock, Ctx, Home, Ms, NewCrew, SignOn, Store};
+use crate::{Actor, Clock, Ctx, Home, Ms, NewCrew, NewIssue, SignOn, Store};
 
 /// A clock that moves only when told to.
 pub struct TestClock(AtomicI64);
@@ -45,12 +45,44 @@ pub struct Bench {
 }
 
 impl Bench {
+    /// A bench with one team, whose prefix is `TST`.
     pub fn new() -> Bench {
+        let bench = Bench::empty();
+        bench
+            .store
+            .add_team(&owner_ctx(), "TST", "Test")
+            .expect("a team");
+        bench
+    }
+
+    /// A bench with nothing in it.
+    pub fn empty() -> Bench {
         let dir = TempDir::new().expect("a temporary folder");
         let clock = Arc::new(TestClock::new());
         let home = Home::open(dir.path()).expect("the folder opens");
         let store = Store::open(home, clock.clone()).expect("the store opens");
         Bench { store, clock, dir }
+    }
+
+    /// A feature in team `TST`, created by the owner. Gives back its ID.
+    pub fn issue(&self, title: &str) -> String {
+        let new = NewIssue {
+            team: "TST".into(),
+            title: title.into(),
+            description: String::new(),
+            kind: Some("feature".into()),
+            area: None,
+            priority: 0,
+            project: None,
+            parent: None,
+            labels: Vec::new(),
+            done_means: Vec::new(),
+            touches: Vec::new(),
+            outside: false,
+        };
+        self.store
+            .create_issue(&owner_ctx(), new, false)
+            .expect("an issue")
     }
 
     /// Time passes in 30-second steps, with the housekeeping running.
