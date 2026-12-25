@@ -130,6 +130,12 @@ impl Store {
         snapshots_in(&self.backups())
     }
 
+    /// Whether there is a backup already. Nobody may be told that there are
+    /// earlier ones without asking this.
+    pub fn has_a_backup(&self) -> bool {
+        self.snapshots().is_ok_and(|all| !all.is_empty())
+    }
+
     pub(crate) fn backups(&self) -> PathBuf {
         self.dir().join("backups")
     }
@@ -305,11 +311,11 @@ impl Store {
     /// Tells the owner that there is no new backup, and what to do about it.
     fn tell_failed(&self, database_damaged: bool) -> Result<(), CoreError> {
         // Before the change, because it looks at the disk.
-        let earlier = self.snapshots().is_ok_and(|all| !all.is_empty());
+        let earlier = self.has_a_backup();
         let (about, other, text) = if database_damaged {
             (&DAMAGED, &FAILED, notices::damaged(earlier))
         } else {
-            (&FAILED, &DAMAGED, notices::failed(earlier))
+            (&FAILED, &DAMAGED, FAILED.with_earlier(earlier))
         };
         self.write(&SYSTEM, "backup.failed", &(), |tx| {
             told_otherwise(tx, other)?;

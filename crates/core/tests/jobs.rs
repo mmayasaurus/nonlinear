@@ -184,6 +184,37 @@ fn a_late_backup_has_the_agreed_words() {
     );
 }
 
+/// Also after the very first backup has crashed.
+#[test]
+fn earlier_backups_are_spoken_of_only_when_there_are_some() {
+    const THERE: &str = " Your earlier backups are still there.";
+    let b = Bench::new();
+    let told = || {
+        b.store.tell_trouble(Trouble::Backup, true).unwrap();
+        let told = open(&b);
+        assert_eq!(told.len(), 1, "{told:?}");
+        told[0].question.clone()
+    };
+    let first = told();
+    assert!(!first.contains("earlier"), "{first}");
+    assert_eq!(told(), first);
+
+    // What was told is about none, and it ends with the trouble all the same.
+    let made = b.store.back_up().unwrap();
+    b.store.tell_trouble(Trouble::Backup, false).unwrap();
+    assert!(!open(&b).iter().any(|ask| ask.question == first));
+    let heard = |ask: &AskView| ask.question.starts_with("There's no second backup folder");
+    for ask in open(&b).iter().filter(|ask| heard(ask)) {
+        b.store.answer(&owner_ctx(), ask.id, "I know.").unwrap();
+    }
+    b.clock.advance(MINUTE);
+    assert_eq!(told(), format!("{first}{THERE}"));
+
+    // The words change with what is there.
+    fs::rename(&made.dir, b.dir.path().join("aside")).unwrap();
+    assert_eq!(told(), first);
+}
+
 // ---- The data folder ----
 
 #[test]

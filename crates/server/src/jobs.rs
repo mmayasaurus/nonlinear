@@ -191,11 +191,12 @@ pub(crate) fn back_up(store: &Arc<Store>, log: &Log) -> Receiver<Result<Snapshot
             let made = catch_unwind(AssertUnwindSafe(|| store.back_up()));
             let crashed = made.is_err();
             let made = made.unwrap_or_else(|_| {
-                Err(CoreError::Internal(
-                    "The backup stopped because of a mistake in Nonlinear. Your earlier backups \
-                     are still there."
-                        .into(),
-                ))
+                let mut said =
+                    String::from("The backup stopped because of a mistake in Nonlinear.");
+                if store.has_a_backup() {
+                    said.push_str(" Your earlier backups are still there.");
+                }
+                Err(CoreError::Internal(said))
             });
             match &made {
                 Ok(_) => log.line("backup made"),

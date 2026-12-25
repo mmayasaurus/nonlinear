@@ -68,21 +68,22 @@ impl About {
         format!("{} {}", self.what, self.advice)
     }
 
+    /// The text about a backup that there isn't. `earlier` says whether there is
+    /// one already.
+    pub(crate) fn with_earlier(&self, earlier: bool) -> String {
+        if earlier {
+            format!("{} {STILL_THERE}", self.text())
+        } else {
+            self.text()
+        }
+    }
+
     /// With the files it is about, each on a line of its own.
     pub(crate) fn listing(&self, files: &str) -> String {
         format!(
             "{} Missing or damaged:\n{files}\n{}",
             self.what, self.advice
         )
-    }
-}
-
-/// The text of `FAILED`. `earlier` says whether there is a backup already.
-pub(crate) fn failed(earlier: bool) -> String {
-    if earlier {
-        format!("{} {STILL_THERE}", FAILED.text())
-    } else {
-        FAILED.text()
     }
 }
 

@@ -33,7 +33,7 @@ const LATE: About = About {
 
 const BACKUP: About = About {
     what: "The last backup stopped because of a mistake in Nonlinear.",
-    advice: "It is tried again every hour. Your earlier backups are still there.",
+    advice: "It is tried again every hour.",
     quiet: Some(DAY),
 };
 
@@ -78,20 +78,28 @@ impl Store {
     /// written.
     pub fn tell_trouble(&self, trouble: Trouble, there: bool) -> Result<(), CoreError> {
         let about = trouble.about();
-        // One that the owner closed isn't open, but it isn't over yet either.
-        let state = if there {
-            "closed_at IS NULL"
+        // Before anything else, because it looks at the disk.
+        let text = match trouble {
+            Trouble::Backup => about.with_earlier(self.has_a_backup()),
+            _ => about.text(),
+        };
+        let (state, words) = if there {
+            ("closed_at IS NULL AND question = ?1", text.as_str())
         } else {
-            "told_at IS NULL"
+            // One that the owner closed isn't open, but it isn't over yet either.
+            // It counts whatever it said to do.
+            (
+                "told_at IS NULL AND substr(question, 1, length(?1)) = ?1",
+                about.what,
+            )
         };
         let found: bool = self.read(|conn| {
             Ok(conn.query_row(
                 &format!(
                     "SELECT EXISTS(SELECT 1 FROM asks
-                         WHERE {state} AND issue_id IS NULL AND crew_id IS NULL
-                           AND question = ?1)"
+                         WHERE {state} AND issue_id IS NULL AND crew_id IS NULL)"
                 ),
-                [about.text()],
+                [words],
                 |r| r.get(0),
             )?)
         })?;
@@ -100,7 +108,7 @@ impl Store {
         }
         self.write(&SYSTEM, "trouble", &(), |tx| {
             if there {
-                raise(tx, about, &about.text())
+                raise(tx, about, &text)
             } else {
                 works_again(tx, about)
             }

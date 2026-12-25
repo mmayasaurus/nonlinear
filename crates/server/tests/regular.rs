@@ -346,6 +346,27 @@ fn a_backup_that_crashes_is_told_once_and_tried_again() {
     assert_eq!(b.notices(), [] as [&str; 0]);
 }
 
+/// Whoever asked for it and the notice say the same.
+#[test]
+fn a_backup_that_crashes_speaks_of_earlier_ones_only_if_there_are_some() {
+    const THERE: &str = "Your earlier backups are still there.";
+    let mut b = Bench::new();
+    for earlier in [false, true] {
+        b.clock.crash_in_backup.store(1, Ordering::SeqCst);
+        assert_eq!(b.jobs.round(), Folder::InPlace);
+        let made = b.jobs.last_backup().unwrap().recv().unwrap();
+        let said = made.unwrap_err().to_string();
+        assert!(said.contains("a mistake in Nonlinear."), "{said}");
+        assert_eq!(said.contains(THERE), earlier, "{said}");
+        let told = b.notices();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0].contains(THERE), earlier, "{told:?}");
+        // The next one works, and an hour after that it is time again.
+        assert_eq!(b.pass(HOUR), 1);
+        b.clock.clock.advance(HOUR);
+    }
+}
+
 #[test]
 fn a_job_that_crashes_is_told_once_and_stops_nothing() {
     let mut b = Bench::new();
