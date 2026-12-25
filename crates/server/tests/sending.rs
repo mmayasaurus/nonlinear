@@ -520,12 +520,18 @@ fn connections_that_say_nothing_leave_files_to_open_for_the_rest() {
 struct Slow {
     clock: TestClock,
     hold: AtomicBool,
+    /// The same, for backups and nobody else.
+    hold_backups: AtomicBool,
     held: AtomicBool,
 }
 
 impl Clock for Slow {
     fn now(&self) -> Ms {
-        while self.hold.load(Ordering::SeqCst) {
+        let hold = match thread::current().name() {
+            Some("backup") => &self.hold_backups,
+            _ => &self.hold,
+        };
+        while hold.load(Ordering::SeqCst) {
             self.held.store(true, Ordering::SeqCst);
             thread::sleep(Duration::from_millis(5));
         }
@@ -537,6 +543,7 @@ fn slow() -> Arc<Slow> {
     Arc::new(Slow {
         clock: TestClock::new(),
         hold: AtomicBool::new(false),
+        hold_backups: AtomicBool::new(false),
         held: AtomicBool::new(false),
     })
 }
@@ -581,6 +588,20 @@ fn a_call_that_never_ends_does_not_keep_it_from_stopping() {
     s.stop().unwrap();
     assert!(since.elapsed() < LONG / 2);
     clock.hold.store(false, Ordering::SeqCst);
+}
+
+#[test]
+fn a_backup_that_hangs_holds_up_neither_calls_nor_stopping() {
+    let clock = slow();
+    clock.hold_backups.store(true, Ordering::SeqCst);
+    let mut s = start(clock.clone(), |settings| settings.grace = LONG);
+    until("the backup to hang", || clock.held.load(Ordering::SeqCst));
+    let create = json!({ "create": { "issue": { "title": "one" } } });
+    assert_eq!(s.call(&create).status, 200);
+    let since = Instant::now();
+    s.stop().unwrap();
+    assert!(since.elapsed() < LONG / 2);
+    clock.hold_backups.store(false, Ordering::SeqCst);
 }
 
 #[test]

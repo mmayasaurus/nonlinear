@@ -6,8 +6,9 @@ mod common;
 
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use common::Lines;
 use nonlinear_core::testing::{TestClock, owner_ctx};
@@ -20,7 +21,8 @@ const MINUTE: Ms = 60_000;
 const HOUR: Ms = 60 * MINUTE;
 const LATE: &str = "There hasn't been a backup for 3 hours. ";
 
-/// A clock that crashes whoever looks at it, when it is told to.
+/// A clock that crashes whoever looks at it, or keeps a backup waiting, when it
+/// is told to.
 #[derive(Default)]
 struct Trap {
     clock: TestClock,
@@ -28,12 +30,17 @@ struct Trap {
     crash: AtomicUsize,
     /// The same, for looks from a backup.
     crash_in_backup: AtomicUsize,
+    /// Whoever holds this makes every backup hang.
+    stuck: Mutex<()>,
 }
 
 impl Clock for Trap {
     fn now(&self) -> Ms {
         let crash = match thread::current().name() {
-            Some("backup") => &self.crash_in_backup,
+            Some("backup") => {
+                drop(self.stuck.lock());
+                &self.crash_in_backup
+            }
             _ => &self.crash,
         };
         let left = crash.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
@@ -195,6 +202,34 @@ fn a_backup_that_hangs_is_told_after_three_hours_awake() {
     // It closes itself with the next one that works.
     drop(go_on);
     hanging.join().unwrap();
+    b.pass(2 * HOUR);
+    assert_eq!(b.notices(), [] as [&str; 0]);
+}
+
+#[test]
+fn the_rounds_go_on_while_their_own_backup_hangs() {
+    let mut b = Bench::new();
+    let clock = Arc::clone(&b.clock);
+    let stuck = clock.stuck.lock().unwrap();
+    let (done, wait) = mpsc::channel();
+    // Apart, or a round that waits would keep this waiting too.
+    thread::spawn(move || {
+        assert_eq!(b.jobs.round(), Folder::InPlace);
+        let first = b.jobs.last_backup().unwrap();
+        assert!(first.try_recv().is_err());
+        for _ in 0..=3 * HOUR / MINUTE {
+            b.clock.clock.advance(MINUTE);
+            assert_eq!(b.jobs.round(), Folder::InPlace);
+        }
+        done.send((b, first)).unwrap();
+    });
+    let (mut b, first) = wait.recv_timeout(Duration::from_secs(20)).unwrap();
+    let told = b.notices();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with(LATE), "{told:?}");
+
+    drop(stuck);
+    let _ = first.recv().unwrap();
     b.pass(2 * HOUR);
     assert_eq!(b.notices(), [] as [&str; 0]);
 }
