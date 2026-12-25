@@ -15,8 +15,8 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use futures_util::stream;
 use http_body_util::BodyExt;
-use nonlinear_core::{CoreError, Ctx};
-use nonlinear_wire::{PLACE_HEADER, Place, Saved, Sign};
+use nonlinear_core::{CoreError, Ctx, Store};
+use nonlinear_wire::{PLACE_HEADER, Place, Saved};
 use tokio::sync::mpsc;
 use tokio::task;
 use tokio::time::timeout;
@@ -55,6 +55,7 @@ pub(crate) async fn save(
         pieces: arriving,
         now: Bytes::new(),
         whole: false,
+        store: Arc::clone(&app.store),
     };
     let store = Arc::clone(&app.store);
     let ctx = Ctx {
@@ -67,6 +68,10 @@ pub(crate) async fn save(
     // Waited for in any case: whatever was written of a file that didn't arrive
     // whole is gone by the time the sender hears of it.
     let saved = saving.await.map_err(|_| Refusal::crashed())?;
+    if saved.is_err() {
+        let app = Arc::clone(app);
+        blocking(move || app.in_place()).await??;
+    }
     passed_on?;
     let (sha, size) = saved?;
     // It may have taken long, and the agent was there all the time. The file is
@@ -123,6 +128,7 @@ struct Arriving {
     pieces: mpsc::Receiver<Piece>,
     now: Bytes,
     whole: bool,
+    store: Arc<Store>,
 }
 
 impl Read for Arriving {
@@ -130,6 +136,11 @@ impl Read for Arriving {
         while self.now.is_empty() && !self.whole {
             match self.pieces.blocking_recv() {
                 Some(Piece::Data(data)) => self.now = data,
+                // It may have taken long, and what comes next is putting it with
+                // the others.
+                Some(Piece::Last) if !self.store.is_in_place() => {
+                    return Err(io::Error::other("the data folder was moved"));
+                }
                 Some(Piece::Last) => self.whole = true,
                 // The sender went away in the middle.
                 None => return Err(io::ErrorKind::UnexpectedEof.into()),
@@ -213,6 +224,6 @@ async fn seen_at(
         )));
     };
     let app = Arc::clone(app);
-    blocking(move || visit(&app.store, caller, needs, &place, Sign::Command)).await??;
+    blocking(move || visit(&app.store, caller, needs, &place)).await??;
     Ok(())
 }

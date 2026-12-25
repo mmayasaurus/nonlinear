@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use rusqlite::{Connection, OptionalExtension, ToSql, params};
+use rusqlite::{Connection, OptionalExtension, ToSql, named_params, params};
 use serde_json::{Value, json};
 
 use crate::asks::waits;
@@ -22,6 +22,14 @@ use crate::{Actor, ClaimReply, CoreError, Ctx, Limits, Ms, Sign, StandDownCode, 
 /// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
 /// `ended_at`, each with the column that says which session a row is about.
 const TIMED: [(&str, &str); 2] = [("sessions", "id"), ("claims", "session_id")];
+
+/// Which sessions count as being on shift, for whoever wants to give work to
+/// their agent or waits for it. One that started by itself and holds no claim
+/// doesn't: its agent only said something, and may have been closed since.
+pub(crate) const ON_SHIFT: &str = "sessions.ended_at IS NULL AND sessions.expires_at >= :now
+     AND (NOT sessions.by_itself OR EXISTS(
+         SELECT 1 FROM claims
+         WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL))";
 
 /// The kind of status in which finished work waits to be checked.
 pub(crate) const NEEDS_PROOF: &str = "needs_proof";
@@ -243,10 +251,11 @@ impl Store {
         })
     }
 
-    /// Notes a sign of life from a session, which adds nothing to the history.
-    /// One from a session that has ended changes nothing.
-    pub fn heard(&self, session: &str, sign: Sign) -> Result<(), CoreError> {
-        let known = self.without_history(|tx| {
+    /// Notes a sign of life from a session, which adds nothing to the history,
+    /// and says whether it is still open. One from a session that has ended, if
+    /// only in this very moment, changes nothing.
+    pub fn heard(&self, session: &str, sign: Sign) -> Result<bool, CoreError> {
+        let live = self.without_history(|tx| {
             let live: Option<bool> = tx
                 .conn
                 .query_row(
@@ -258,13 +267,9 @@ impl Store {
             if live == Some(true) {
                 refresh(tx, session, sign)?;
             }
-            Ok(live.is_some())
+            Ok(live)
         })?;
-        if known {
-            Ok(())
-        } else {
-            Err(CoreError::NotFound("There's no such session.".into()))
-        }
+        live.ok_or_else(|| CoreError::NotFound("There's no such session.".into()))
     }
 }
 
@@ -840,9 +845,8 @@ fn ready_to_take(tx: &Tx, crew: i64, issue: &Found) -> Result<String, CoreError>
     }
     tx.conn
         .query_row(
-            "SELECT id FROM sessions
-             WHERE crew_id = ?1 AND ended_at IS NULL AND expires_at >= ?2",
-            [crew, tx.now],
+            &format!("SELECT id FROM sessions WHERE crew_id = :crew AND {ON_SHIFT}"),
+            named_params! { ":crew": crew, ":now": tx.now },
             |r| r.get(0),
         )
         .optional()?

@@ -44,6 +44,7 @@ impl Lines {
 
 pub struct Server {
     pub router: Router,
+    pub app: Arc<App>,
     pub store: Arc<Store>,
     pub clock: Arc<TestClock>,
     pub lines: Lines,
@@ -143,9 +144,10 @@ impl Server {
             ..Settings::default()
         };
         change(&mut settings);
-        let app = App::new(Arc::clone(&store), PORT, settings).unwrap();
+        let app = Arc::new(App::new(Arc::clone(&store), PORT, settings).unwrap());
         Server {
-            router: Arc::new(app).router(),
+            router: Arc::clone(&app).router(),
+            app,
             store,
             clock,
             lines,
@@ -162,12 +164,13 @@ impl Server {
     pub fn again(self) -> Server {
         let Server {
             router,
+            app,
             store,
             clock,
             dir,
             ..
         } = self;
-        drop(router);
+        drop((router, app));
         drop(store);
         Server::on(dir, clock.clone(), clock, |_| ())
     }

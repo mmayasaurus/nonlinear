@@ -6,8 +6,8 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
-use nonlinear_core::CoreError;
-use nonlinear_wire::{Call, Health, Op, OwnerOp, Place};
+use nonlinear_core::{CoreError, random_bytes};
+use nonlinear_wire::{CHALLENGE_HEADER, Call, Health, Op, OwnerOp, Place, hex};
 use ureq::Agent;
 use uuid::Uuid;
 
@@ -31,12 +31,16 @@ pub(crate) fn ask(home: &Path, call: &OsStr) -> Result<(), CoreError> {
         })?;
     let not_running = || {
         CoreError::Invalid(
-            "Nonlinear isn't running on that data folder. Start `nonlinear-server` with the same \
+            "Nonlinear isn't running on this data folder. Start `nonlinear-server` with the same \
              NONLINEAR_HOME first."
                 .into(),
         )
     };
-    let there = keyring::where_it_is(home).ok_or_else(not_running)?;
+    // In a copy of a data folder the file is about the original, which this call
+    // isn't for.
+    let there = keyring::where_it_is(home)
+        .filter(|there| there.is_about(home))
+        .ok_or_else(not_running)?;
     let agent: Agent = Agent::config_builder()
         // The key is for this Mac. No proxy gets to see it, and it is never sent
         // on to another address.
@@ -48,14 +52,16 @@ pub(crate) fn ask(home: &Path, call: &OsStr) -> Result<(), CoreError> {
         .into();
     let at = format!("http://127.0.0.1:{}", there.port);
     // The file may be left from a server that crashed, and something else may
-    // listen there by now. So first without the key.
+    // listen there by now. So it first has to prove that it wrote the file.
+    let challenge = hex(&random_bytes()?);
     let health: Option<Health> = agent
         .get(format!("{at}/v1/health"))
+        .header(CHALLENGE_HEADER, &challenge)
         .call()
         .ok()
         .and_then(|mut answer| answer.body_mut().read_to_string().ok())
         .and_then(|text| serde_json::from_str(&text).ok());
-    if !health.is_some_and(|health| health.name == "nonlinear" && health.pid == there.pid) {
+    if !health.is_some_and(|health| there.is_from(&health, &challenge)) {
         return Err(not_running());
     }
     let key = keyring::owner_key(home).ok_or_else(|| {

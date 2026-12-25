@@ -19,6 +19,9 @@ const READ: &str = "read.key";
 const CREW: &str = "keys.json";
 pub(crate) const SERVER: &str = "server.json";
 
+/// How many letters and digits at random the name of an unfinished file ends with.
+const RANDOM: usize = 6;
+
 /// How long a key is, without what it starts with: 32 bytes in base64.
 const KEY_LENGTH: usize = 43;
 
@@ -27,8 +30,16 @@ const KEY_LENGTH: usize = 43;
 pub(crate) struct KeyRing {
     owner: Vec<u8>,
     read: Vec<u8>,
+    crew: Mutex<Crew>,
+}
+
+/// The crew's keys, and whether `keys.json` says the same.
+#[derive(Default)]
+struct Crew {
     /// By the crew member's number, so that a new name changes nothing here.
-    crew: Mutex<BTreeMap<i64, String>>,
+    keys: BTreeMap<i64, String>,
+    /// The file may be behind the database.
+    owed: bool,
 }
 
 impl KeyRing {
@@ -37,11 +48,12 @@ impl KeyRing {
     /// newest ones.
     pub(crate) fn open(store: &Store, log: &Log) -> Result<KeyRing, CoreError> {
         let dir = store.dir();
+        take_away_unfinished(dir);
         // For test copies only. The app keeps the owner's key out of files.
-        let owner = single(dir, OWNER, "nlo_", log)?;
-        let read = single(dir, READ, "nlr_", log)?;
+        let owner = single(store, OWNER, "nlo_", log)?;
+        let read = single(store, READ, "nlr_", log)?;
         let found = crew_file(dir, log)?;
-        let mut crew = BTreeMap::new();
+        let mut crew = Crew::default();
         for (id, name) in store.crew_keys_by_name()? {
             let works = match found.get(&name) {
                 Some(key) => store.crew_for_key(key)? == Some(id),
@@ -51,15 +63,14 @@ impl KeyRing {
                 Some(key) if works => key.clone(),
                 _ => store.issue_key(id)?,
             };
-            crew.insert(id, key);
+            crew.keys.insert(id, key);
         }
-        let ring = KeyRing {
+        save(store, &mut crew).map_err(|why| cant_start(CREW, &why))?;
+        Ok(KeyRing {
             owner: key_hash(&owner),
             read: key_hash(&read),
             crew: Mutex::new(crew),
-        };
-        ring.save(store, &ring.crew())?;
-        Ok(ring)
+        })
     }
 
     /// Whose key this is. All of them are compared, whichever it turns out to be.
@@ -85,11 +96,13 @@ impl KeyRing {
         ctx: &Ctx,
         new: NewCrew,
     ) -> Result<i64, CoreError> {
-        let mut crew = self.crew();
-        let (id, key) = store.add_crew(ctx, new)?;
-        crew.insert(id, key);
-        self.save(store, &crew)?;
-        Ok(id)
+        const DONE: &str = "The agent was added, but its key couldn't be saved in keys.json. \
+                            Don't add it again.";
+        self.change(store, DONE, |keys| {
+            let (id, key) = store.add_crew(ctx, new)?;
+            keys.insert(id, key);
+            Ok(id)
+        })
     }
 
     /// Gives a crew member another name, in the file too.
@@ -100,30 +113,99 @@ impl KeyRing {
         id: i64,
         name: &str,
     ) -> Result<(), CoreError> {
-        let crew = self.crew();
-        store.rename_crew(ctx, id, name)?;
-        self.save(store, &crew)
+        const DONE: &str = "The agent has its new name, but it couldn't be saved in keys.json.";
+        self.change(store, DONE, |_| store.rename_crew(ctx, id, name))
     }
 
-    fn crew(&self) -> MutexGuard<'_, BTreeMap<i64, String>> {
-        // A crash leaves the map as it was before or after the change.
-        self.crew.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Writes `keys.json` as the crew is now.
-    fn save(&self, store: &Store, crew: &BTreeMap<i64, String>) -> Result<(), CoreError> {
-        let mut file: BTreeMap<String, &str> = BTreeMap::new();
-        for (id, name) in store.crew_keys_by_name()? {
-            if let Some(key) = crew.get(&id) {
-                file.insert(name, key);
-            }
+    /// Changes the crew and then the file. What the file still owes comes first:
+    /// if a name was given away that it doesn't know of yet, the next one to get
+    /// that name would find somebody else's key under it.
+    fn change<T>(
+        &self,
+        store: &Store,
+        done: &str,
+        change: impl FnOnce(&mut BTreeMap<i64, String>) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        let mut crew = self.crew();
+        if crew.owed {
+            save(store, &mut crew).map_err(|why| {
+                CoreError::Internal(format!(
+                    "Nothing was done, because an earlier change couldn't be saved in keys.json \
+                     yet. {}",
+                    why.advice()
+                ))
+            })?;
         }
-        write_private(store.dir(), CREW, &serde_json::to_vec_pretty(&file)?)
+        // Before the change, and it stays if that fails: saving once too often
+        // does no harm.
+        crew.owed = true;
+        let changed = change(&mut crew.keys)?;
+        save(store, &mut crew)
+            .map_err(|why| CoreError::Internal(format!("{done} {}", why.advice())))?;
+        Ok(changed)
+    }
+
+    /// Tries again to write what the file still owes, if anything.
+    pub(crate) fn save_what_is_owed(&self, store: &Store) -> Result<(), CoreError> {
+        let mut crew = self.crew();
+        if !crew.owed {
+            return Ok(());
+        }
+        save(store, &mut crew).map_err(|why| {
+            CoreError::Internal(format!("keys.json is behind the crew. {}", why.advice()))
+        })
+    }
+
+    fn crew(&self) -> MutexGuard<'_, Crew> {
+        // A crash leaves the keys as they were before or after the change, and
+        // the file is owed.
+        self.crew.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
+/// Writes `keys.json` as the crew is now.
+fn save(store: &Store, crew: &mut Crew) -> Result<(), Unsaved> {
+    let mut file: BTreeMap<String, &str> = BTreeMap::new();
+    for (id, name) in store.crew_keys_by_name()? {
+        if let Some(key) = crew.keys.get(&id) {
+            file.insert(name, key);
+        }
+    }
+    let bytes = serde_json::to_vec_pretty(&file).map_err(CoreError::from)?;
+    write_private(store, CREW, &bytes)?;
+    crew.owed = false;
+    Ok(())
+}
+
+/// Takes away what a server that was stopped hard in the middle of `write_private`
+/// has left. They can hold keys. Only ordinary files with exactly such a name are
+/// its own, and only the server that holds the lock writes here.
+fn take_away_unfinished(dir: &Path) {
+    let ours = |name: &str| {
+        let random = [OWNER, READ, CREW, SERVER]
+            .iter()
+            .find_map(|file| name.strip_prefix(&unfinished(file)));
+        random.is_some_and(|random| {
+            random.len() == RANDOM && random.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+    };
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let is_file = entry.file_type().is_ok_and(|kind| kind.is_file());
+        if is_file && entry.file_name().to_str().is_some_and(ours) {
+            // One that stays does no harm, and the next start tries again.
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// What the name of a file begins with until it is whole.
+fn unfinished(name: &str) -> String {
+    format!(".{name}-")
+}
+
 /// The one key in a file, made if there is none that Nonlinear could have made.
-fn single(dir: &Path, name: &str, starts: &str, log: &Log) -> Result<String, CoreError> {
+fn single(store: &Store, name: &str, starts: &str, log: &Log) -> Result<String, CoreError> {
+    let dir = store.dir();
     let path = dir.join(name);
     match read_private(&path) {
         Ok(Some(text)) => {
@@ -143,7 +225,7 @@ fn single(dir: &Path, name: &str, starts: &str, log: &Log) -> Result<String, Cor
         Err(_) => set_aside(dir, name, log)?,
     }
     let key = new_key(starts)?;
-    write_private(dir, name, key.as_bytes())?;
+    write_private(store, name, key.as_bytes()).map_err(|why| cant_start(name, &why))?;
     Ok(key)
 }
 
@@ -182,7 +264,7 @@ fn read_private(path: &Path) -> io::Result<Option<String>> {
 
 /// Gives a file that can't be used another name, so that nothing in it is lost.
 fn set_aside(dir: &Path, name: &str, log: &Log) -> Result<(), CoreError> {
-    let failed = |error: io::Error| cant_save(name, &error);
+    let failed = |error: io::Error| cant_start(name, &Unsaved::from(error));
     let mut number = 1;
     let aside = loop {
         let aside = match number {
@@ -208,27 +290,81 @@ fn set_aside(dir: &Path, name: &str, log: &Log) -> Result<(), CoreError> {
 
 /// Writes a file for the owner's account alone, beside its place first, so that
 /// whoever reads it gets all of the old one or all of the new one.
-fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), CoreError> {
-    let write = || -> io::Result<()> {
-        let mut file = tempfile::Builder::new()
-            .prefix(&format!(".{name}-"))
-            .permissions(Permissions::from_mode(0o600))
-            .tempfile_in(dir)?;
-        // Said again, because the umask has a say in what a new file gets.
-        file.as_file()
-            .set_permissions(Permissions::from_mode(0o600))?;
-        file.write_all(bytes)?;
-        file.as_file().sync_all()?;
-        file.persist(dir.join(name)).map_err(|error| error.error)?;
-        File::open(dir)?.sync_all()
-    };
-    write().map_err(|error| cant_save(name, &error))
+fn write_private(store: &Store, name: &str, bytes: &[u8]) -> Result<(), Unsaved> {
+    // Another folder there has keys of its own.
+    if !store.is_in_place() {
+        return Err(Unsaved::Moved);
+    }
+    let dir = store.dir();
+    let mut file = tempfile::Builder::new()
+        .prefix(&unfinished(name))
+        .rand_bytes(RANDOM)
+        .permissions(Permissions::from_mode(0o600))
+        .tempfile_in(dir)?;
+    // Said again, because the umask has a say in what a new file gets.
+    file.as_file()
+        .set_permissions(Permissions::from_mode(0o600))?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist(dir.join(name)).map_err(|error| error.error)?;
+    File::open(dir)?.sync_all()?;
+    Ok(())
 }
 
-fn cant_save(name: &str, error: &io::Error) -> CoreError {
-    let why = match error.kind() {
-        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "The disk is full. Free up some space",
-        _ => "Check that you're allowed to change the data folder and what is in it",
+/// Why a file couldn't be saved.
+#[derive(Debug)]
+enum Unsaved {
+    Moved,
+    Full,
+    Denied,
+    /// It isn't known what belongs in it. The database says why.
+    Unknown(CoreError),
+}
+
+impl Unsaved {
+    /// What to do about it while the server runs.
+    fn advice(&self) -> String {
+        let advice = match self {
+            Unsaved::Unknown(why) => return why.to_string(),
+            Unsaved::Moved => {
+                "The data folder was moved or replaced while Nonlinear was running, so it stops. \
+                 Start it again with NONLINEAR_HOME set to where the folder is now. It makes every \
+                 key that is missing when it starts."
+            }
+            Unsaved::Full => {
+                "The disk is full. Free up some space. Nonlinear tries again every 30 seconds."
+            }
+            Unsaved::Denied => {
+                "Check that you're allowed to change the data folder and what is in it. Nonlinear \
+                 tries again every 30 seconds."
+            }
+        };
+        advice.into()
+    }
+}
+
+impl From<CoreError> for Unsaved {
+    fn from(error: CoreError) -> Unsaved {
+        Unsaved::Unknown(error)
+    }
+}
+
+impl From<io::Error> for Unsaved {
+    fn from(error: io::Error) -> Unsaved {
+        match error.kind() {
+            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Unsaved::Full,
+            _ => Unsaved::Denied,
+        }
+    }
+}
+
+/// A server without its key files doesn't start.
+fn cant_start(name: &str, why: &Unsaved) -> CoreError {
+    let why = match why {
+        Unsaved::Unknown(why) => return CoreError::Internal(why.to_string()),
+        Unsaved::Moved => "The folder was moved. Set NONLINEAR_HOME to where it is now",
+        Unsaved::Full => "The disk is full. Free up some space",
+        Unsaved::Denied => "Check that you're allowed to change the data folder and what is in it",
     };
     CoreError::Internal(format!(
         "Nonlinear can't save the file {name} in its data folder. {why}, then start Nonlinear \
@@ -237,8 +373,8 @@ fn cant_save(name: &str, error: &io::Error) -> CoreError {
 }
 
 /// Says where the server listens, for the programs that look for it.
-pub(crate) fn say_where(dir: &Path, here: &ServerFile) -> Result<(), CoreError> {
-    write_private(dir, SERVER, &serde_json::to_vec(here)?)
+pub(crate) fn say_where(store: &Store, here: &ServerFile) -> Result<(), CoreError> {
+    write_private(store, SERVER, &serde_json::to_vec(here)?).map_err(|why| cant_start(SERVER, &why))
 }
 
 /// What `server.json` says, if it is there and can be read.

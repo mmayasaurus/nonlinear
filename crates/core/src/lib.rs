@@ -43,14 +43,14 @@ pub use crew::SignOn;
 pub use error::{CoreError, StandDownCode};
 pub use events::{Actor, Ctx};
 pub use home::Home;
-pub use keys::{key_hash, new_key, same_hash};
+pub use keys::{key_hash, new_key, random_bytes, same_hash};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
 // read them without this library.
 pub use nonlinear_wire::{
-    AskView, Attached, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans, FileView,
-    Handoff, Hit, IssueView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap, ProofFile, Role, Shift,
-    Sign, Snapshot, VersionView,
+    AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
+    FileView, Handoff, Hit, IssueView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap, ProofFile, Role,
+    Shift, Sign, Snapshot, VersionView,
 };
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};

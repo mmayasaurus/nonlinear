@@ -10,10 +10,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use common::Lines;
+use common::{Lines, PORT};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Ctx, Home, Limits, Ms, Store};
-use nonlinear_server::{Folder, Jobs};
+use nonlinear_server::{App, Folder, Jobs, Settings};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -59,6 +59,17 @@ struct Bench {
     dir: TempDir,
 }
 
+/// The jobs of a server that was just started.
+fn jobs(store: &Arc<Store>, lines: &Lines) -> Jobs {
+    let settings = Settings {
+        log: lines.log(),
+        ..Settings::default()
+    };
+    Jobs::new(Arc::new(
+        App::new(Arc::clone(store), PORT, settings).unwrap(),
+    ))
+}
+
 impl Bench {
     fn new() -> Bench {
         let dir = TempDir::new().unwrap();
@@ -74,7 +85,7 @@ impl Bench {
             .unwrap();
         let lines = Lines::default();
         Bench {
-            jobs: Jobs::new(Arc::clone(&store), lines.log()),
+            jobs: jobs(&store, &lines),
             store,
             clock,
             lines,
@@ -127,7 +138,7 @@ impl Bench {
 
     /// The same folder with a server that was just started.
     fn again(&mut self) {
-        self.jobs = Jobs::new(Arc::clone(&self.store), self.lines.log());
+        self.jobs = jobs(&self.store, &self.lines);
     }
 }
 
@@ -215,6 +226,61 @@ fn a_backup_that_hangs_is_told_after_three_hours_awake() {
     hanging.join().unwrap();
     b.pass(2 * HOUR);
     assert_eq!(b.notices(), [] as [&str; 0]);
+}
+
+#[test]
+fn only_a_newer_backup_ends_the_word_that_there_is_none() {
+    let mut b = Bench::new();
+    assert!(b.round());
+    let (go_on, hanging) = hang(&b);
+    b.pass(HOUR);
+    // The list can't be read for a moment, which says nothing about backups.
+    let (list, aside) = (b.store.dir().join("backups"), b.dir.path().join("aside"));
+    let unreadable = |b: &mut Bench| {
+        fs::rename(&list, &aside).unwrap();
+        fs::write(&list, "in the way").unwrap();
+        b.pass(2 * MINUTE);
+        fs::rename(&list, b.dir.path().join("in the way")).unwrap();
+        fs::rename(&aside, &list).unwrap();
+    };
+    unreadable(&mut b);
+    // The hours before it still count.
+    b.pass(2 * HOUR);
+    let told = b.notices();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with(LATE), "{told:?}");
+    unreadable(&mut b);
+    assert_eq!(b.notices(), told);
+    // A server that has just started doesn't know how long it has been, and that
+    // is no reason to say that all is well.
+    b.again();
+    assert!(!b.round());
+    b.pass(10 * MINUTE);
+    assert_eq!(b.notices(), told);
+
+    // With the one that hung made at last, all is well at once.
+    drop(go_on);
+    hanging.join().unwrap();
+    b.pass(HOUR);
+    assert_eq!(b.notices(), [] as [&str; 0]);
+}
+
+#[test]
+fn a_backup_that_is_gone_does_not_start_the_hours_again() {
+    let mut b = Bench::new();
+    assert!(b.round());
+    assert_eq!(b.pass(HOUR), 1);
+    let (go_on, hanging) = hang(&b);
+    b.pass(2 * HOUR);
+    // Somebody takes the newest one away, so there is only the one before it.
+    let newest = b.store.snapshots().unwrap().remove(0).dir;
+    fs::rename(&newest, b.dir.path().join("aside")).unwrap();
+    b.pass(HOUR + 10 * MINUTE);
+    let told = b.notices();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with(LATE), "{told:?}");
+    drop(go_on);
+    hanging.join().unwrap();
 }
 
 #[test]

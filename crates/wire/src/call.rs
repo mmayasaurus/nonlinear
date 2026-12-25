@@ -68,6 +68,7 @@ pub enum Op {
         #[serde(default)]
         take_over: bool,
     },
+    /// Also fine for an agent that is off shift already.
     SignOff,
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {
@@ -89,6 +90,12 @@ pub enum Op {
     /// Answers a list of `CommentView`, oldest first.
     Comments {
         id: String,
+    },
+    /// Which file an attachment is, by its number. Without a version it is the
+    /// newest one. Answers an `AttachedFile`.
+    File {
+        id: i64,
+        version: Option<u32>,
     },
     /// Answers a list of `Hit`.
     Search {
@@ -149,9 +156,10 @@ pub enum Op {
         issue: String,
         answer: Option<String>,
     },
-    /// Without `why`, the issue isn't stuck any more.
+    /// If `why` is `null`, the issue isn't stuck any more.
     Stuck {
         id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         why: Option<String>,
     },
     /// Answers the issue's ID.
@@ -176,7 +184,7 @@ pub enum Op {
         source: Option<String>,
         project: Option<i64>,
     },
-    /// Only a sign of life.
+    /// Only a sign of life. Refused if there is no session to keep going.
     Heard {
         sign: Sign,
     },
@@ -209,9 +217,11 @@ pub enum OwnerOp {
     RejectReport {
         ask: i64,
     },
-    /// Ends the claim on an issue, or moves it to the crew member `move_to`.
+    /// Moves the claim on an issue to the crew member `move_to`, or ends it if
+    /// that is `null`.
     EndClaim {
         id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
         move_to: Option<i64>,
     },
     /// Answers an `Outcome`.
@@ -219,10 +229,13 @@ pub enum OwnerOp {
         id: String,
         text: String,
     },
+    /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
+        #[serde(deserialize_with = "Option::deserialize")]
         folder: Option<PathBuf>,
     },
-    /// Answers `BackedUp`.
+    /// Answers `BackedUp`. Refused within a minute of the newest snapshot: each
+    /// is a whole copy of the database.
     BackUpNow,
 }
 
@@ -260,21 +273,4 @@ pub struct ErrorBody {
     pub message: String,
     pub detail: Value,
     pub notice: Option<Notice>,
-}
-
-/// What `GET /v1/health` says, to anybody who asks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Health {
-    /// Always `nonlinear`.
-    pub name: String,
-    pub version: String,
-    /// The server's process number, to compare with `ServerFile`.
-    pub pid: u32,
-}
-
-/// What is in `server.json` in the data folder while the server runs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ServerFile {
-    pub port: u16,
-    pub pid: u32,
 }

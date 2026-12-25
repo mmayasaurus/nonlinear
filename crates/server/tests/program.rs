@@ -1,6 +1,7 @@
 //! The real program: its settings, how it starts and stops, and the owner's door.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -224,6 +225,65 @@ fn a_port_that_is_taken_is_left_alone() {
 }
 
 #[test]
+fn a_log_that_nobody_reads_holds_up_nothing() {
+    let place = Place::new();
+    let mut command = place.command();
+    command.env("NONLINEAR_PORT", "0").stderr(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let mut unread = child.stderr.take().unwrap();
+    let mut running = Running {
+        child,
+        lines: mpsc::channel().1,
+    };
+    let since = Instant::now();
+    let there: Value = loop {
+        assert!(since.elapsed() < LONG, "it doesn't start");
+        thread::sleep(Duration::from_millis(5));
+        if let Ok(there) = fs::read(place.server_file()) {
+            break serde_json::from_slice(&there).unwrap();
+        }
+    };
+    let port = u16::try_from(there["port"].as_u64().unwrap()).unwrap();
+    // Each gets a line, and all of them are several times what a pipe holds.
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(LONG)).unwrap();
+    let ask = format!(
+        "GET /v1/blobs/{} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n",
+        "0".repeat(64)
+    );
+    let mut answers = BufReader::new(stream.try_clone().unwrap());
+    for turn in 0..5000 {
+        stream.write_all(ask.as_bytes()).unwrap();
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            assert!(answers.read_line(&mut line).unwrap() > 0, "turn {turn}");
+            if let Some(given) = line.to_lowercase().strip_prefix("content-length: ") {
+                length = given.trim().parse().unwrap();
+            }
+            if line == "\r\n" {
+                break;
+            }
+        }
+        answers.read_exact(&mut vec![0; length]).unwrap();
+    }
+    running.signal("-TERM");
+    assert_eq!(running.ends_with(), Some(0));
+    assert!(!place.server_file().exists());
+    // What was written before the pipe was full are whole lines.
+    let mut log = Vec::new();
+    unread.read_to_end(&mut log).unwrap();
+    let log = text(&log);
+    assert!(log.len() > 10_000, "{}", log.len());
+    assert!(
+        log.lines()
+            .skip(1)
+            .take(100)
+            .all(|l| l.contains(" nobody fetch file 401 "))
+    );
+}
+
+#[test]
 fn quiet_minutes_decide_how_long_a_claim_lasts() {
     let place = Place::new();
     let _server = place.start_with(|command| {
@@ -300,8 +360,8 @@ fn the_owner_can_ask_from_the_command_line() {
 
 /// Something else that listens, and tells what it was sent. It answers with
 /// `body`, as somebody who wants a key would.
-fn stranger(body: String) -> (u16, Receiver<String>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+fn stranger(port: u16, body: String) -> (u16, Receiver<String>) {
+    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
     let port = listener.local_addr().unwrap().port();
     let (heard, hears) = mpsc::channel();
     thread::spawn(move || {
@@ -322,28 +382,62 @@ fn stranger(body: String) -> (u16, Receiver<String>) {
     (port, hears)
 }
 
-#[test]
-fn the_owners_key_goes_to_nobody_else() {
-    let place = Place::new();
-    drop(place.start());
-    let key = fs::read_to_string(place.data.join("owner.key")).unwrap();
-    // The server crashed, and something else listens where it was.
-    let health = json!({ "name": "nonlinear", "version": "0.1.0", "pid": 1 });
-    let (port, hears) = stranger(health.to_string());
-    fs::write(
-        place.server_file(),
-        json!({ "port": port, "pid": 2 }).to_string(),
+/// What a server says about itself to anybody who asks.
+fn health(port: u16, challenge: &str) -> Value {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(
+        stream,
+        "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\
+         Nonlinear-Challenge: {challenge}\r\n\r\n"
     )
     .unwrap();
-    let asked = place.owner(&json!("back_up_now"));
-    assert!(text(&asked.stderr).contains("isn't running"));
-    let heard = hears.recv_timeout(LONG).unwrap();
-    assert!(heard.starts_with("GET /v1/health "), "{heard}");
-    assert!(!heard.contains(&key) && !heard.to_lowercase().contains("authorization"));
-    assert!(hears.try_recv().is_err());
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    serde_json::from_str(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
+}
 
+#[test]
+fn the_owners_key_goes_to_nobody_else() {
+    let mut asked_with = BTreeSet::new();
+    for turn in ["no proof", "a made-up one", "one from before"] {
+        let place = Place::new();
+        let mut server = place.start();
+        let key = fs::read_to_string(place.data.join("owner.key")).unwrap();
+        let there = fs::read_to_string(place.server_file()).unwrap();
+        let there: Value = serde_json::from_str(&there).unwrap();
+        let port = u16::try_from(there["port"].as_u64().unwrap()).unwrap();
+        // All that a stranger can know: it asked while the server still ran.
+        let mut says = health(port, &"0a".repeat(32));
+        assert_eq!(says["pid"], there["pid"]);
+        match turn {
+            "no proof" => drop(says.as_object_mut().unwrap().remove("proof")),
+            "a made-up one" => says["proof"] = json!("0".repeat(64)),
+            _ => assert!(says["proof"].is_string()),
+        }
+        // The server crashes, and the stranger listens where it was.
+        server.signal("-KILL");
+        server.ends_with();
+        let (_, hears) = stranger(port, says.to_string());
+        let asked = place.owner(&json!("back_up_now"));
+        assert_eq!(asked.status.code(), Some(1), "{turn}");
+        assert!(text(&asked.stderr).contains("isn't running"), "{turn}");
+        let heard = hears.recv_timeout(LONG).unwrap();
+        assert!(heard.starts_with("GET /v1/health "), "{heard}");
+        assert!(!heard.contains(&key) && !heard.to_lowercase().contains("authorization"));
+        assert!(!heard.contains(there["secret"].as_str().unwrap()));
+        assert!(hears.try_recv().is_err(), "{turn}");
+        // Never with the same challenge twice, or an answer from before would do.
+        let heard = heard.to_lowercase();
+        let mut lines = heard.lines();
+        let challenge = lines.find_map(|line| line.strip_prefix("nonlinear-challenge: "));
+        let challenge = challenge.expect("a challenge").to_owned();
+        assert_eq!(challenge.len(), 64);
+        assert!(asked_with.insert(challenge), "{turn}");
+    }
+
+    let place = Place::new();
     // Nor to a proxy, whatever the environment says.
-    let (proxy, hears) = stranger(String::new());
+    let (proxy, hears) = stranger(0, String::new());
     let _server = place.start();
     let mut command = place.command();
     for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
@@ -353,4 +447,48 @@ fn the_owners_key_goes_to_nobody_else() {
     let added = command.args(["owner", &team.to_string()]).output().unwrap();
     assert!(added.status.success(), "{}", text(&added.stderr));
     assert!(hears.try_recv().is_err());
+}
+
+/// Copies a folder and everything in it, as somebody does who wants to try
+/// something without touching the real one.
+fn copy(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let there = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy(&entry.path(), &there);
+        } else {
+            fs::copy(entry.path(), there).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_call_for_a_copied_folder_never_reaches_the_original() {
+    let original = Place::new();
+    let _server = original.start();
+    let add = |prefix: &str| json!({ "add_team": { "prefix": prefix, "name": prefix } });
+    assert!(original.owner(&add("TST")).status.success());
+    let copied = Place::new();
+    copy(&original.data, &copied.data);
+    let refused = || {
+        let asked = copied.owner(&add("CPY"));
+        assert_eq!(asked.status.code(), Some(1), "{}", text(&asked.stdout));
+        let said = text(&asked.stderr);
+        assert!(said.contains("isn't running on this data folder"), "{said}");
+    };
+    refused();
+    // A copy without the file that carries the lock says nothing about itself.
+    let lock = copied.data.join("nonlinear.lock");
+    fs::rename(&lock, copied.data.join("elsewhere")).unwrap();
+    refused();
+
+    // The original never heard of it, and with a server of its own the copy
+    // takes the same call.
+    let added = original.owner(&add("CPY"));
+    assert_eq!(text(&added.stdout), "{\"ok\":2,\"notice\":null}\n");
+    let _own = copied.start();
+    let added = copied.owner(&add("CPY"));
+    assert_eq!(text(&added.stdout), "{\"ok\":2,\"notice\":null}\n");
 }

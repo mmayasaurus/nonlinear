@@ -1881,6 +1881,21 @@ fn a_claim_the_owner_moves_is_not_quiet_from_the_start() {
 }
 
 #[test]
+fn the_owner_gives_nothing_to_an_agent_that_only_said_something() {
+    let (b, id, a, z) = two_agents();
+    let (other, third) = (b.issue("Another"), b.issue("A third one"));
+    // What somebody else holds says nothing about it.
+    b.store.claim(&z.ctx(), &third, false, &[]).unwrap();
+    let a = b.unseen(&a);
+    let message = invalid(b.store.end_claim(&owner_ctx(), &id, Some(a.id)));
+    assert!(message.contains("on shift"), "{message}");
+    // With work of its own it is there.
+    b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
+    b.store.end_claim(&owner_ctx(), &id, Some(a.id)).unwrap();
+    assert_eq!(holder(&b, &id).as_deref(), Some("agent-a"));
+}
+
+#[test]
 fn an_agent_past_its_limit_is_not_on_shift_until_it_is_heard_from() {
     let (b, id, a, _) = two_agents();
     b.pass(QUIET);
@@ -2099,7 +2114,9 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
                     None => drop(invalid(result)),
                 }
             }
-            Step::Heard(agent, sign) => b.store.heard(&agents[*agent].session, *sign).unwrap(),
+            Step::Heard(agent, sign) => {
+                b.store.heard(&agents[*agent].session, *sign).unwrap();
+            }
             Step::Move(agent, issue) => {
                 let to = agents[*agent].id;
                 let result = b.store.end_claim(&owner_ctx(), &issues[*issue], Some(to));

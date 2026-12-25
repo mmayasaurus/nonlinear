@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -111,20 +112,26 @@ impl Bench {
         // Named by id: a crew member's name needn't work as a folder's.
         let folder = self.dir.path().join(format!("crew-{id}"));
         fs::create_dir_all(&folder).expect("a folder to work in");
-        let on = SignOn {
-            program: "test".into(),
-            folder,
-            worktree: None,
-            external_id: None,
-            hooked: true,
-            wrapped: false,
-            take_over: false,
-        };
         let session = self
             .store
-            .sign_on(&request(Actor::Crew(id), None), on)
+            .sign_on(&request(Actor::Crew(id), None), hooked_in(folder))
             .expect("signed on");
         Agent { id, key, session }
+    }
+
+    /// The same crew member signed off, and then in a session that started by
+    /// itself.
+    pub fn unseen(&self, agent: &Agent) -> Agent {
+        self.store.sign_off(&agent.ctx()).expect("signed off");
+        let folder = self.dir.path().join(format!("crew-{}", agent.id));
+        let session = self
+            .store
+            .start_session(agent.id, hooked_in(folder))
+            .expect("a session");
+        Agent {
+            session,
+            ..agent.clone()
+        }
     }
 
     /// One jump with no ticks: the computer slept.
@@ -139,7 +146,20 @@ impl Default for Bench {
     }
 }
 
+fn hooked_in(folder: PathBuf) -> SignOn {
+    SignOn {
+        program: "test".into(),
+        folder,
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    }
+}
+
 /// A crew member on shift.
+#[derive(Clone)]
 pub struct Agent {
     pub id: i64,
     pub key: String,

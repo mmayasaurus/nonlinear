@@ -1,5 +1,5 @@
 //! What the server does regularly, whoever asks for what: the housekeeping, the
-//! backups, and clearing away old replies. Each job stands alone. One that fails
+//! backups, saving keys that couldn't be saved, and clearing away old replies. Each job stands alone. One that fails
 //! or crashes is written down, told to the owner once, and tried again.
 
 use std::fmt;
@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use nonlinear_core::{CoreError, Ms, Snapshot, Store, Trouble};
 
-use crate::door::without_folder;
+use crate::door::{App, without_folder};
 use crate::log::Log;
 
 /// How long a call that asks for a backup waits for it.
@@ -24,11 +24,10 @@ const DAY: Ms = 24 * HOUR;
 
 /// The regular jobs, and what they remember between rounds.
 pub struct Jobs {
-    store: Arc<Store>,
-    log: Log,
+    app: Arc<App>,
     last_round: Option<Ms>,
-    /// The time of the newest backup, and how long the Mac has been awake since
-    /// then with this server running.
+    /// The time of the newest backup that is known of, and how long the Mac has
+    /// been awake since then with this server running.
     newest: Option<Ms>,
     awake: Ms,
     last_backup: Option<Ms>,
@@ -44,10 +43,9 @@ pub enum Folder {
 }
 
 impl Jobs {
-    pub fn new(store: Arc<Store>, log: Log) -> Jobs {
+    pub fn new(app: Arc<App>) -> Jobs {
         Jobs {
-            store,
-            log,
+            app,
             last_round: None,
             newest: None,
             awake: 0,
@@ -60,19 +58,24 @@ impl Jobs {
     /// Does whatever is due. Nothing at all once the data folder was moved: half
     /// of it would go to one place and half to another.
     pub fn round(&mut self) -> Folder {
-        if !self.store.is_in_place() {
+        if !self.app.store.is_in_place() {
             return Folder::Moved;
         }
-        self.job("housekeeping", Trouble::Housekeeping, |store| store.tick());
-        let now = match catch_unwind(AssertUnwindSafe(|| self.store.now())) {
+        self.job("housekeeping", Trouble::Housekeeping, |app| {
+            app.store.tick()
+        });
+        self.job("saving the agents' keys", Trouble::AgentKeys, |app| {
+            app.keys.save_what_is_owed(&app.store)
+        });
+        let now = match catch_unwind(AssertUnwindSafe(|| self.app.store.now())) {
             Ok(now) => now,
             Err(_) => return Folder::InPlace,
         };
         self.look_at_the_backups(now);
         if is_due(self.last_clearing, now, DAY) {
             self.last_clearing = Some(now);
-            self.job("clearing old replies", Trouble::OldReplies, |store| {
-                store.forget_old_replies()
+            self.job("clearing old replies", Trouble::OldReplies, |app| {
+                app.store.forget_old_replies()
             });
         }
         self.last_round = Some(now);
@@ -87,45 +90,51 @@ impl Jobs {
     /// Starts a backup if one is due, and says so if there hasn't been one for
     /// too long, whatever holds it up.
     fn look_at_the_backups(&mut self, now: Ms) {
-        // A list that can't be read is as good as none: the next backup finds
-        // out why.
-        let newest = newest(&self.store.snapshots().unwrap_or_default(), now);
+        let (store, log) = (&self.app.store, &self.app.settings.log);
         // Time asleep doesn't count, and neither does a clock that was set.
         let passed = self.last_round.map_or(0, |last| now - last);
-        if (0..=self.store.limits().gap).contains(&passed) {
+        if (0..=store.limits().gap).contains(&passed) {
             self.awake += passed;
         }
-        if newest != self.newest {
+        // A list that can't be read says nothing, so what was known still counts.
+        // The next backup finds out why.
+        let list = store.snapshots();
+        if let Ok(snapshots) = &list {
+            let newest = newest(snapshots, now);
+            if newest > self.newest {
+                self.awake = 0;
+            }
             self.newest = newest;
-            self.awake = 0;
         }
-        let late = self.awake >= LATE && newest.is_none_or(|at| now - at >= LATE);
-        tell(&self.store, &self.log, Trouble::LateBackup, late);
+        let long_ago = is_due(self.newest, now, LATE);
+        if self.awake >= LATE && long_ago {
+            tell(store, log, Trouble::LateBackup, true);
+        } else if list.is_ok() && !long_ago {
+            tell(store, log, Trouble::LateBackup, false);
+        }
+        // Anything else leaves what the owner was told. A server that has just
+        // started doesn't know how long the Mac has been awake without a backup.
 
-        if is_due(newest, now, HOUR) && is_due(self.last_backup, now, HOUR) {
+        if is_due(self.newest, now, HOUR) && is_due(self.last_backup, now, HOUR) {
             self.last_backup = Some(now);
-            self.backup = Some(back_up(&self.store, &self.log));
+            self.backup = Some(back_up(store, log));
         }
     }
 
-    fn job(
-        &self,
-        name: &str,
-        trouble: Trouble,
-        work: impl FnOnce(&Store) -> Result<(), CoreError>,
-    ) {
-        let failed = match catch_unwind(AssertUnwindSafe(|| work(&self.store))) {
+    fn job(&self, name: &str, trouble: Trouble, work: impl FnOnce(&App) -> Result<(), CoreError>) {
+        let (store, log) = (&self.app.store, &self.app.settings.log);
+        let failed = match catch_unwind(AssertUnwindSafe(|| work(&self.app))) {
             Ok(Ok(())) => false,
             Ok(Err(error)) => {
-                write_down(&self.store, &self.log, name, &error);
+                write_down(store, log, name, &error);
                 true
             }
             Err(_) => {
-                self.log.line(format!("{name} crashed"));
+                log.line(format!("{name} crashed"));
                 true
             }
         };
-        tell(&self.store, &self.log, trouble, failed);
+        tell(store, log, trouble, failed);
     }
 }
 

@@ -1,18 +1,27 @@
 //! Calls: what each one is, who may make it, which session it comes from, and
 //! which part of the core does it.
 
+use std::path::Path;
+
+use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Store};
-use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, Sign};
+use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, Sign, is_readable_line};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use uuid::Uuid;
 
 use crate::auth::Caller;
 use crate::door::App;
 use crate::jobs;
 use crate::refusal::Refusal;
 
+/// What the log calls a call that can't be read.
+pub(crate) const UNREADABLE: &str = "unreadable call";
+
 /// How long what an agent says about its program and its run can be.
 const LABEL_LIMIT: usize = 200;
+/// The same for its folder.
+const PATH_LIMIT: usize = 1024;
 
 /// What a call does, which decides who may make it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +48,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Mine => ("mine", Looks),
         Op::View { .. } => ("view", Looks),
         Op::Comments { .. } => ("comments", Looks),
+        Op::File { .. } => ("file", Looks),
         Op::Search { .. } => ("search", Looks),
         Op::Brief { .. } => ("brief", Looks),
         Op::AskList => ("ask list", Looks),
@@ -88,49 +98,93 @@ pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
     }
 }
 
-/// Answers a call. Gives back its name too, for the log.
-pub(crate) fn answer(
-    app: &App,
-    caller: Caller,
-    bytes: &[u8],
-) -> (&'static str, Result<Value, Refusal>) {
-    const UNREADABLE: &str = "unreadable call";
-    // In two steps, so that a call this server doesn't know still says where it
-    // comes from, and counts as a sign of life.
-    let call: Call<Value> = match serde_json::from_slice(bytes) {
-        Ok(call) => call,
-        Err(why) => return (UNREADABLE, Err(Refusal::unreadable(&why))),
-    };
-    let op = Op::deserialize(&call.op);
-    let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
+/// A call as it arrived.
+pub(crate) struct Arrived {
+    /// For the log.
+    pub name: &'static str,
+    needs: Needs,
+    request_id: Uuid,
+    place: Place,
+    op: Result<Op, serde_json::Error>,
+}
+
+impl Arrived {
+    /// Reads a call in two steps, so that one this server doesn't know still says
+    /// where it comes from, and counts as a sign of life.
+    pub(crate) fn read(bytes: &[u8]) -> Result<Arrived, Refusal> {
+        let call: Call<Value> =
+            serde_json::from_slice(bytes).map_err(|why| Refusal::unreadable(&why))?;
+        let op = Op::deserialize(&call.op);
+        let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
+        Ok(Arrived {
+            name,
+            needs,
+            request_id: call.request_id,
+            place: call.place,
+            op,
+        })
+    }
+}
+
+/// Answers a call.
+pub(crate) fn answer(app: &App, caller: Caller, call: Arrived) -> Result<Value, Refusal> {
+    let Arrived { needs, op, .. } = call;
     let answer = || {
-        let from = &call.place;
-        let session = match &op {
-            // Signing on finds its session itself, and may take one over.
-            Ok(Op::SignOn { .. }) => None,
-            // Only that its program runs is no sign of progress, so this one
-            // isn't counted as more than it says.
-            Ok(Op::Heard { sign }) => visit(&app.store, caller, needs, from, *sign)?,
-            _ => visit(&app.store, caller, needs, from, Sign::Command)?,
-        };
-        let op = op.map_err(|why| Refusal::unreadable(&why))?;
-        allowed(caller, needs)?;
+        // Again, because it may have waited for its turn.
+        app.in_place()?;
         let mut asked = Asked {
             app,
             caller,
             place: &call.place,
             ctx: Ctx {
                 actor: caller.actor(),
-                session,
+                session: None,
                 request_id: Some(call.request_id),
             },
         };
-        if needs == Needs::Works {
+        let session = match &op {
+            // Signing on finds its session itself, and may take one over.
+            Ok(Op::SignOn { .. }) => Ok(None),
+            // That it is there is all that is asked for, so it is noted later.
+            Ok(Op::Heard { .. }) => match crew_at(caller, &call.place)? {
+                Some(crew) => app.store.session_for(crew, &call.place).map_err(Into::into),
+                None => Ok(None),
+            },
+            _ => visit(&app.store, caller, needs, &call.place),
+        };
+        let mut repeated = false;
+        asked.ctx.session = match session {
+            // It gets its first answer again, whoever is on shift here by now.
+            Err(_) if needs != Needs::Looks && app.store.has_answered(&asked.ctx)? => {
+                repeated = true;
+                None
+            }
+            session => session?,
+        };
+        let op = op.map_err(|why| Refusal::unreadable(&why))?;
+        allowed(caller, needs)?;
+        if needs == Needs::Works && !repeated {
             asked.come_on_shift()?;
         }
         asked.carry_out(op)
     };
-    (name, answer())
+    let answer = match caller {
+        // From finding its session to the end. Looking changes nothing, so it
+        // waits for nothing.
+        Caller::Crew(crew) if needs != Needs::Looks => app.turns.wait_for(crew, answer),
+        Caller::Crew(_) | Caller::Owner | Caller::ReadOnly => answer(),
+    };
+    answer.map_err(|refusal| {
+        let broke = refusal.status == StatusCode::INTERNAL_SERVER_ERROR;
+        if !broke || app.in_place().is_ok() {
+            return refusal;
+        }
+        // The folder went away in the middle. The words say what was done.
+        Refusal {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            ..refusal
+        }
+    })
 }
 
 /// Finds the session that an agent's request comes from, and notes that the
@@ -140,10 +194,8 @@ pub(crate) fn visit(
     caller: Caller,
     needs: Needs,
     place: &Place,
-    sign: Sign,
 ) -> Result<Option<String>, Refusal> {
-    readable(place)?;
-    let Caller::Crew(crew) = caller else {
+    let Some(crew) = crew_at(caller, place)? else {
         return Ok(None);
     };
     let session = match store.session_for(crew, place) {
@@ -156,26 +208,38 @@ pub(crate) fn visit(
     };
     if let Some(session) = &session {
         // What was asked for matters more than this.
-        let _ = store.heard(session, sign);
+        let _ = store.heard(session, Sign::Command);
     }
     Ok(session)
 }
 
-/// Refuses a program or a run whose name says nothing, or too much.
+/// The agent that asks, if it is one, once its place can be read.
+fn crew_at(caller: Caller, place: &Place) -> Result<Option<i64>, Refusal> {
+    readable(place)?;
+    Ok(match caller {
+        Caller::Crew(crew) => Some(crew),
+        Caller::Owner | Caller::ReadOnly => None,
+    })
+}
+
+/// Refuses a place with a name in it that says nothing, says too much or hides
+/// something. Other agents and the owner get to see them. The core looks at where
+/// a folder really is.
 fn readable(place: &Place) -> Result<(), Refusal> {
-    for (field, text) in [
-        ("program", Some(&place.program)),
-        ("session", place.session.as_ref()),
+    let path = |path: &Path| path.to_string_lossy().into_owned();
+    for (field, limit, text) in [
+        ("program", LABEL_LIMIT, Some(place.program.clone())),
+        ("session", LABEL_LIMIT, place.session.clone()),
+        ("folder", PATH_LIMIT, Some(path(&place.folder))),
+        ("worktree", PATH_LIMIT, place.worktree.as_deref().map(path)),
     ] {
         let fits = text.is_none_or(|text| {
-            !text.trim().is_empty()
-                && text.chars().count() <= LABEL_LIMIT
-                && !text.chars().any(char::is_control)
+            !text.trim().is_empty() && text.chars().count() <= limit && is_readable_line(&text)
         });
         if !fits {
             return Err(Refusal::invalid(format!(
-                "In the call's place, \"{field}\" has to be one line of 1 to {LABEL_LIMIT} \
-                 characters."
+                "In the call's place, \"{field}\" has to be one line of 1 to {limit} characters, \
+                 and none of them invisible."
             )));
         }
     }
@@ -275,6 +339,7 @@ impl Asked<'_> {
             }
             Op::View { id } => value(store.view_issue(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
+            Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
             Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),
@@ -304,15 +369,19 @@ impl Asked<'_> {
                 source,
                 project,
             } => value(store.learn(ctx, &kind, &text, source.as_deref(), project)),
-            Op::Heard { .. } => {
+            Op::Heard { sign } => {
                 self.crew()?;
-                // The sign was noted when the session was looked up.
-                match ctx.session {
-                    Some(_) => Ok(Value::Null),
-                    None => Err(Refusal::invalid(
-                        "There's no session here to keep going. Sign on first.",
-                    )),
+                // The session may have ended just now, with its last claim.
+                let open = match &ctx.session {
+                    Some(session) => store.heard(session, sign)?,
+                    None => false,
+                };
+                if open {
+                    return Ok(Value::Null);
                 }
+                Err(Refusal::invalid(
+                    "There's no session here to keep going. Sign on first.",
+                ))
             }
             Op::Told { notice } => value(store.told(self.crew()?, &notice)),
             Op::Owner(op) => self.carry_out_for_owner(op),

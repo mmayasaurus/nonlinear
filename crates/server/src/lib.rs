@@ -12,6 +12,7 @@ mod log;
 mod owner;
 mod program;
 mod refusal;
+mod turns;
 
 use std::fs;
 use std::future::{Future, IntoFuture};
@@ -33,6 +34,8 @@ pub use listen::listen;
 pub use log::{Log, quiet_crashes};
 pub use program::run;
 
+use listen::{Few, Link, Patience};
+
 /// Serves a data folder on a port of this Mac until it is asked to stop, with
 /// Ctrl-C or by the system. On port 0 it takes any free one.
 pub async fn serve(store: Arc<Store>, port: u16) -> Result<(), CoreError> {
@@ -50,40 +53,46 @@ pub async fn serve_until(
     stop: impl Future<Output = ()>,
 ) -> Result<(), CoreError> {
     let port = listener.local_addr().map_err(internal)?.port();
-    let (log, grace, silence) = (settings.log.clone(), settings.grace, settings.silence);
-    let every = settings.every;
-    let here = ServerFile {
-        port,
-        pid: std::process::id(),
+    let (log, grace, every) = (settings.log.clone(), settings.grace, settings.every);
+    let patience = Patience {
+        silence: settings.silence,
+        longest: settings.longest,
     };
     let app = {
-        let (store, here) = (Arc::clone(&store), here.clone());
+        let store = Arc::clone(&store);
         away(move || {
             let app = App::new(store, port, settings)?;
             // Last, when whoever finds it can use it.
-            keyring::say_where(app.store.dir(), &here)?;
+            keyring::say_where(&app.store, &app.here)?;
             Ok(app)
         })
         .await?
     };
+    let here = app.here.clone();
     log.line(format!(
         "Nonlinear {} is listening on 127.0.0.1:{port}",
         env!("CARGO_PKG_VERSION")
     ));
 
     let (finish, finishing) = oneshot::channel::<()>();
-    let router = Arc::new(app).router();
-    let serving =
-        axum::serve(listen::Few::new(listener, silence), router).with_graceful_shutdown(async {
-            // Also when the other end is gone.
-            let _ = finishing.await;
-        });
+    let (at_work, not_there) = (Arc::clone(&app.at_work), Arc::clone(&app.moved));
+    let app = Arc::new(app);
+    let router = Arc::clone(&app).router();
+    let serving = axum::serve(
+        Few::new(listener, patience),
+        router.into_make_service_with_connect_info::<Link>(),
+    )
+    .with_graceful_shutdown(async {
+        // Also when the other end is gone.
+        let _ = finishing.await;
+    });
     let mut serving = task::spawn(serving.into_future());
-    let mut working = task::spawn(work(Arc::clone(&store), log.clone(), every));
+    let mut working = task::spawn(work(app, every));
 
     let ended = tokio::select! {
         () = stop => Ok(()),
         done = &mut working => Err(done.map_or_else(internal, |()| moved())),
+        () = not_there.notified() => Err(moved()),
         _ = &mut serving => Err(CoreError::Internal(
             "Nonlinear stopped taking calls because of a mistake of its own. Start it again."
                 .into(),
@@ -99,18 +108,25 @@ pub async fn serve_until(
     });
     let _ = timeout(Duration::from_secs(1), tidying).await;
     let _ = finish.send(());
-    if !serving.is_finished() && timeout(grace, serving).await.is_err() {
+    let finished = async {
+        if !serving.is_finished() {
+            let _ = serving.await;
+        }
+        // Then for what nobody waits for any more. No new ones begin by now.
+        let _ = at_work.write().await;
+    };
+    if timeout(grace, finished).await.is_err() {
         log.line("stopped without waiting any longer for what was still running");
     }
     ended
 }
 
 /// Does the regular jobs for as long as the data folder is where it was.
-async fn work(store: Arc<Store>, log: Log, every: Duration) {
+async fn work(app: Arc<App>, every: Duration) {
     let mut every = interval(every);
     // After a long one, or a sleep, one round is enough.
     every.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut jobs = Jobs::new(Arc::clone(&store), log.clone());
+    let mut jobs = Jobs::new(Arc::clone(&app));
     loop {
         every.tick().await;
         let round = task::spawn_blocking(move || {
@@ -120,7 +136,7 @@ async fn work(store: Arc<Store>, log: Log, every: Duration) {
         jobs = match round.await {
             Ok((_, Folder::Moved)) => return,
             Ok((jobs, Folder::InPlace)) => jobs,
-            Err(_) => Jobs::new(Arc::clone(&store), log.clone()),
+            Err(_) => Jobs::new(Arc::clone(&app)),
         };
     }
 }

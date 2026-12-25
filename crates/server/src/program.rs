@@ -3,11 +3,11 @@
 
 use std::env;
 use std::ffi::OsString;
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::str::FromStr;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use nonlinear_core::{CoreError, Home, Limits, Ms, Store, SystemClock};
 use tokio::runtime::Runtime;
@@ -20,9 +20,23 @@ const PORT: u16 = 47321;
 const USAGE: &str = "Run `nonlinear-server` alone to start it, or \
                      `nonlinear-server owner '<a call as JSON>'` to ask for something as the owner.";
 
+/// How long the log is waited for at the end.
+const MOMENT: Duration = Duration::from_secs(1);
+
+/// Has the log written when the program ends, also when it crashes. If nobody
+/// takes it, it ends all the same.
+struct Finish(Log);
+
+impl Drop for Finish {
+    fn drop(&mut self) {
+        self.0.finish(Instant::now() + MOMENT);
+    }
+}
+
 /// Runs the program and returns its exit code.
 pub fn run() -> ExitCode {
-    quiet_crashes(Log::standard());
+    let finish = Finish(Log::standard());
+    quiet_crashes(finish.0.clone());
     let given: Vec<OsString> = env::args_os().skip(1).collect();
     let done = match given.as_slice() {
         [] => start(),
@@ -35,7 +49,7 @@ pub fn run() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // With nowhere to write to, the exit code says it.
-            let _ = writeln!(io::stderr().lock(), "{error}");
+            finish.0.write(error.to_string());
             ExitCode::FAILURE
         }
     }

@@ -13,9 +13,9 @@ use sha2::{Digest, Sha256};
 use tempfile::{Builder, NamedTempFile};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::error::disk_words;
-use crate::issues::{find_issue, one_line, touch};
-use crate::{Actor, Attached, CoreError, Ctx, Store, Tx};
+use crate::error::{about_path, disk_words};
+use crate::issues::{find_issue, issue_name, one_line, touch};
+use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, Store, Tx};
 
 /// In bytes, which is what disks count in.
 const NAME_LIMIT: usize = 255;
@@ -76,6 +76,59 @@ impl Store {
         let file = File::open(&saved.path).map_err(|_| cant_look(self.dir()))?;
         let (sha, size) = copy_and_hash(self.dir(), file, &mut io::sink(), u64::MAX)?;
         Ok((sha == saved.sha).then_some(size))
+    }
+
+    /// Which file a version of an attachment is, by the attachment's number.
+    /// Without a version it is the newest one. What is in the trash is as good as
+    /// not there, as when an issue is looked at.
+    pub fn attached_file(&self, id: i64, version: Option<u32>) -> Result<AttachedFile, CoreError> {
+        self.read(|conn| {
+            let unknown = || CoreError::NotFound(format!("There is no file number {id}."));
+            let (issue, name, trashed): (Option<i64>, String, bool) = conn
+                .query_row(
+                    "SELECT issue_id, name, trashed_at IS NOT NULL FROM attachments WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?
+                .ok_or_else(unknown)?;
+            let issue = issue_name(conn, issue.ok_or_else(unknown)?)?;
+            // Refuses an issue in the trash in its own words.
+            find_issue(conn, &issue)?;
+            if trashed {
+                return Err(CoreError::NotFound(format!(
+                    "File number {id} is in the trash."
+                )));
+            }
+            let newest: Option<u32> = conn.query_row(
+                "SELECT max(version) FROM attachment_versions WHERE attachment_id = ?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            let newest = newest.ok_or_else(unknown)?;
+            let version = version.unwrap_or(newest);
+            let (sha, size): (String, i64) = conn
+                .query_row(
+                    "SELECT sha, size FROM attachment_versions
+                     WHERE attachment_id = ?1 AND version = ?2",
+                    params![id, version],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+                .ok_or_else(|| {
+                    CoreError::NotFound(format!(
+                        "File number {id} has no version {version}. The newest is version {newest}."
+                    ))
+                })?;
+            Ok(AttachedFile {
+                issue,
+                name,
+                version,
+                newest,
+                size: size.unsigned_abs(),
+                sha,
+            })
+        })
     }
 
     /// Where the saved file with this hash is.
@@ -156,10 +209,10 @@ pub(crate) fn look(dir: &Path, path: &Path) -> Result<Option<Metadata>, CoreErro
 }
 
 pub(crate) fn cant_look(dir: &Path) -> CoreError {
-    CoreError::Internal(format!(
-        "Nonlinear couldn't look at the files in the folder {}. Check that you're allowed \
+    CoreError::Internal(about_path(
+        "Nonlinear couldn't look at the files in the folder below. Check that you're allowed \
          to read it, then try again.",
-        dir.display()
+        dir,
     ))
 }
 
@@ -167,17 +220,15 @@ pub(crate) fn cant_look(dir: &Path) -> CoreError {
 pub(crate) fn real_folder(path: &Path, found: &Metadata) -> Result<(), CoreError> {
     // An empty folder in a link's place would make the files seem lost.
     let what = if found.is_symlink() {
-        "this one is a link. Move the folder it points to back here, so that the files in it \
-         are found"
+        "Nonlinear keeps files only in real folders, and this one is a link. Move the folder it \
+         points to back here, so that the files in it are found."
     } else if !found.is_dir() {
-        "this isn't a folder. Put one in its place"
+        "Nonlinear keeps files only in real folders, and this isn't a folder. Put one in its \
+         place."
     } else {
         return Ok(());
     };
-    Err(CoreError::Invalid(format!(
-        "Nonlinear keeps files only in real folders, and {what}: {}",
-        path.display()
-    )))
+    Err(CoreError::Invalid(about_path(what, path)))
 }
 
 /// Copies into a new file beside the others, and gives it its final name only

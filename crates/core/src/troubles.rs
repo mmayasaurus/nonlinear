@@ -18,6 +18,8 @@ pub enum Trouble {
     Housekeeping,
     /// `forget_old_replies`
     OldReplies,
+    /// The file with the agents' keys is behind the crew.
+    AgentKeys,
 }
 
 const LATE: About = About {
@@ -48,6 +50,15 @@ const REPLIES: About = About {
     quiet: Some(DAY),
 };
 
+const KEYS: About = About {
+    what: "Nonlinear can't save the file with the agents' keys.",
+    advice: "An agent that was just added or renamed isn't found in it, and until it is saved no \
+             other can be added or renamed. Check that the disk has free space, and that you're \
+             allowed to change Nonlinear's data folder and the file keys.json in it. It is tried \
+             again every 30 seconds.",
+    quiet: Some(DAY),
+};
+
 impl Trouble {
     fn about(self) -> &'static About {
         match self {
@@ -55,6 +66,7 @@ impl Trouble {
             Trouble::Backup => &BACKUP,
             Trouble::Housekeeping => &HOUSEKEEPING,
             Trouble::OldReplies => &REPLIES,
+            Trouble::AgentKeys => &KEYS,
         }
     }
 }
