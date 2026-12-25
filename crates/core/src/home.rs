@@ -25,13 +25,15 @@ const LOCK: &str = "nonlinear.lock";
 const REAL: [&str; 3] = ["Library", "Application Support", "Nonlinear"];
 /// The files that are opened by name in a data folder: the lock, the database and
 /// what SQLite may keep beside it.
-const OPENED: [&str; 5] = [
-    LOCK,
-    DATABASE,
-    "nonlinear.db-wal",
-    "nonlinear.db-shm",
-    "nonlinear.db-journal",
-];
+const OPENED: [&str; 5] = [LOCK, DATABASE, LOG, "nonlinear.db-shm", JOURNAL];
+/// Where SQLite keeps the newest changes until it puts them into the database.
+const LOG: &str = "nonlinear.db-wal";
+/// Where it keeps what was in the database before a change, but only until the
+/// database has a log.
+const JOURNAL: &str = "nonlinear.db-journal";
+/// What to do before any of these files is touched. The checks run before each
+/// backup too, and a server would go on writing into the file that was there.
+const STOP: &str = "Stop Nonlinear first, if it runs on this folder.";
 /// How long a held lock is waited for, and how often it is tried meanwhile.
 const LOCK_WAIT: Duration = Duration::from_secs(1);
 const LOCK_PAUSE: Duration = Duration::from_millis(20);
@@ -62,7 +64,7 @@ impl Home {
         let failed = |error: io::Error| CoreError::Invalid(disk_words(dir, &error));
         // Decide before anything is created or changed.
         let resolved = outside(dir, real, INSTEAD)?;
-        only_ordinary_files(&resolved)?;
+        can_be_opened(&resolved)?;
 
         DirBuilder::new()
             .recursive(true)
@@ -102,7 +104,7 @@ impl Home {
     /// each time: something else may have been put in its place since the folder
     /// was opened.
     pub(crate) fn database(&self) -> Result<PathBuf, CoreError> {
-        only_ordinary_files(&self.dir)?;
+        can_be_opened(&self.dir)?;
         Ok(self.dir.join(DATABASE))
     }
 
@@ -191,6 +193,49 @@ pub(crate) fn outside(dir: &Path, real: &Path, instead: &str) -> Result<PathBuf,
     Ok(resolved)
 }
 
+/// Refuses a data folder that SQLite must not get to open as it is now.
+fn can_be_opened(dir: &Path) -> Result<(), CoreError> {
+    only_ordinary_files(dir)?;
+    database_isnt_gone(dir)
+}
+
+/// Refuses a data folder whose database is gone while what belongs to it is still
+/// there. SQLite would begin an empty one and clear that away, and the newest work
+/// would be lost even if the database came back.
+///
+/// A first start that was cut off never looks like that. It makes the database
+/// before anything else, and has filled it before there is a log. In between it
+/// leaves an empty one with a journal, which holds nothing.
+fn database_isnt_gone(dir: &Path) -> Result<(), CoreError> {
+    let size = |name: &str| match fs::symlink_metadata(dir.join(name)) {
+        Ok(found) => Ok(Some(found.len())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(CoreError::Invalid(disk_words(dir, &error))),
+    };
+    let holds = |name: &str| Ok::<_, CoreError>(size(name)?.is_some_and(|size| size > 0));
+    let database = size(DATABASE)?;
+    let gone = match database {
+        None => holds(LOG)? || holds(JOURNAL)?,
+        Some(0) => holds(LOG)?,
+        Some(_) => false,
+    };
+    if !gone {
+        return Ok(());
+    }
+    let what = match database {
+        None => "missing",
+        Some(_) => "empty",
+    };
+    Err(CoreError::Invalid(about_path(
+        &format!(
+            "The database nonlinear.db in the folder below is {what}, but a file beside it still \
+             holds a part of it, the newest work too, and starting now would lose that. {STOP} Put \
+             nonlinear.db back, then try again, or restore a backup into another folder."
+        ),
+        dir,
+    )))
+}
+
 /// Refuses a data folder in which a file that will be opened is anything but an
 /// ordinary file with one name. Through a link or a second name, a test copy
 /// would write into another database, the real one too, and opening a pipe can
@@ -224,11 +269,8 @@ fn only_ordinary_files(dir: &Path) -> Result<(), CoreError> {
         } else {
             continue;
         };
-        // This is asked before each backup too. A server that runs would go on
-        // writing into the file that was there.
-        let stop = "Stop Nonlinear first, if it runs on this folder.";
         return Err(CoreError::Invalid(about_path(
-            &format!("The file below {why}. {stop} {instead}, then try again."),
+            &format!("The file below {why}. {STOP} {instead}, then try again."),
             &path,
         )));
     }

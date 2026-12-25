@@ -291,6 +291,95 @@ fn whatever_isnt_an_ordinary_file_is_refused_before_anything_is_opened() {
     }
 }
 
+/// The database and its log as a server that was cut off leaves them, in a folder
+/// with nothing else. The team `LOG` is only in the log.
+fn cut_off() -> (TempDir, PathBuf) {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "LOG", "Test").unwrap();
+    let dir = TempDir::new().unwrap();
+    let folder = fs::canonicalize(dir.path()).unwrap().join("data");
+    fs::create_dir(&folder).unwrap();
+    for name in ["nonlinear.db", "nonlinear.db-wal"] {
+        fs::copy(b.dir.path().join(name), folder.join(name)).unwrap();
+    }
+    (dir, folder)
+}
+
+/// SQLite would begin an empty database there and clear away what is beside it,
+/// and putting the database back afterwards would no longer help.
+#[test]
+fn a_log_whose_database_is_gone_is_never_cleared_away() {
+    for (what, name) in [
+        ("missing", "nonlinear.db-wal"),
+        ("empty", "nonlinear.db-wal"),
+        ("missing", "nonlinear.db-journal"),
+    ] {
+        let (dir, folder) = cut_off();
+        let (db, aside) = (folder.join("nonlinear.db"), dir.path().join("aside"));
+        fs::rename(&db, &aside).unwrap();
+        fs::rename(folder.join("nonlinear.db-wal"), folder.join(name)).unwrap();
+        if what == "empty" {
+            fs::write(&db, "").unwrap();
+        }
+        let content = |folder: &Path| -> Vec<Vec<u8>> {
+            let names = inside(folder).into_iter();
+            names
+                .map(|(name, _)| fs::read(folder.join(name)).unwrap())
+                .collect()
+        };
+        let before = (inside(&folder), content(&folder));
+        let e = open_error(&folder);
+        stands_alone(&e, folder.to_str().unwrap());
+        assert!(e.contains("Put nonlinear.db back"), "{what}, {name}: {e}");
+        assert!(e.contains("restore a backup into another folder"), "{e}");
+        assert!(e.contains("Stop Nonlinear first"), "{e}");
+        assert_eq!(
+            (inside(&folder), content(&folder)),
+            before,
+            "{what}, {name}"
+        );
+
+        if name == "nonlinear.db-wal" {
+            fs::rename(&aside, &db).unwrap();
+            drop(open(&folder).unwrap());
+            assert_eq!(teams(&folder), ["TST", "LOG"], "{what}");
+        }
+    }
+}
+
+/// What is there when a first start is cut off, tried before each of the changes
+/// that it makes to a file. None of it holds anything, and nobody is locked out.
+#[test]
+fn a_first_start_that_was_cut_off_can_begin_again() {
+    let empty_with = |beside: &str, content: &[u8]| {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("nonlinear.lock"), "").unwrap();
+        fs::write(dir.path().join("nonlinear.db"), "").unwrap();
+        fs::write(dir.path().join(beside), content).unwrap();
+        dir
+    };
+    // SQLite's own journal from the middle of filling a new database.
+    let halfway = TempDir::new().unwrap();
+    let conn = Connection::open(halfway.path().join("new.db")).unwrap();
+    conn.execute_batch("BEGIN; CREATE TABLE a(b);").unwrap();
+    assert_eq!(fs::read(halfway.path().join("new.db")).unwrap(), b"");
+    let journal = fs::read(halfway.path().join("new.db-journal")).unwrap();
+    assert!(!journal.is_empty());
+
+    let only_the_lock = TempDir::new().unwrap();
+    fs::write(only_the_lock.path().join("nonlinear.lock"), "").unwrap();
+    for (what, dir) in [
+        ("only a folder", TempDir::new().unwrap()),
+        ("only the lock", only_the_lock),
+        ("an empty log", empty_with("nonlinear.db-wal", b"")),
+        ("an empty journal", empty_with("nonlinear.db-journal", b"")),
+        ("a journal", empty_with("nonlinear.db-journal", &journal)),
+    ] {
+        let store = open(dir.path()).unwrap_or_else(|e| panic!("{what}: {e}"));
+        store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    }
+}
+
 #[test]
 fn a_link_to_another_database_never_leads_into_it() {
     let (_theirs, other) = used_folder("OTH");
