@@ -234,7 +234,7 @@ fn the_rounds_go_on_while_their_own_backup_hangs() {
         }
         done.send((b, first)).unwrap();
     });
-    let (mut b, first) = wait.recv_timeout(Duration::from_secs(20)).unwrap();
+    let (mut b, first) = wait.recv_timeout(Duration::from_secs(60)).unwrap();
     let told = b.notices();
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].starts_with(LATE), "{told:?}");

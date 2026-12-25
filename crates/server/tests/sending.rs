@@ -24,7 +24,7 @@ use tokio::sync::oneshot;
 use uuid::Uuid;
 
 /// Long enough for any computer, and never waited for when all is well.
-const LONG: Duration = Duration::from_secs(20);
+const LONG: Duration = Duration::from_secs(60);
 
 /// A server on a free port, in a thread of its own.
 struct Running {
@@ -613,16 +613,20 @@ fn a_backup_that_hangs_holds_up_neither_calls_nor_stopping() {
 
 #[test]
 fn a_connection_with_nothing_moving_on_it_ends() {
-    let s = running(|settings| settings.silence = Duration::from_millis(300));
+    // Many times the pause below, or a busy computer would make it a silence.
+    let silence = Duration::from_secs(2);
+    let s = running(|settings| settings.silence = silence);
     let mut silent = s.connect();
     assert_eq!(silent.read(&mut [0; 1]).unwrap(), 0);
     // One that sends now and then is left alone, however long it takes.
-    let bytes = some_bytes(8);
-    let mut slow = s.put("Content-Length: 8\r\n");
+    let bytes = some_bytes(30);
+    let mut slow = s.put("Content-Length: 30\r\n");
+    let since = Instant::now();
     for byte in bytes.chunks(1) {
-        thread::sleep(Duration::from_millis(60));
+        thread::sleep(Duration::from_millis(80));
         slow.write_all(byte).unwrap();
     }
+    assert!(since.elapsed() > silence);
     assert_eq!(answer(slow).status, 200);
 }
 

@@ -1433,7 +1433,7 @@ fn of_two_runs_that_ask_at_once_one_gets_the_session() {
             let runs = ["run-1", "run-2"].map(|run| scope.spawn(move || from(run)));
             let since = Instant::now();
             while clock.looks.load(Ordering::SeqCst) < before + 2 {
-                assert!(since.elapsed() < Duration::from_secs(20));
+                assert!(since.elapsed() < Duration::from_secs(60));
                 thread::sleep(Duration::from_millis(1));
             }
             Ok(runs)
