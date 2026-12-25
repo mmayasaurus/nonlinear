@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::claims;
-use crate::crew::name_key;
+use crate::crew::{is_hidden, name_key};
 use crate::duplicates::refuse_copy;
 use crate::proof;
 use crate::search;
@@ -512,7 +512,13 @@ pub(crate) fn hidden_in(text: &str) -> Vec<(char, Option<Hidden>)> {
             && before.is_some_and(|before| {
                 before.is_ascii() && !(c == '\u{fe0f}' && matches!(before, '0'..='9' | '#' | '*'))
             });
-        if astray || after_another || after_plain {
+        // Persian joins its endings to words such as "PDF", so a joiner right
+        // before a letter of that kind is meant.
+        let joins = joiner(c)
+            && marked.get(at).is_some_and(|&(next, _)| {
+                next.is_alphabetic() && !next.is_ascii() && !is_hidden(next)
+            });
+        if astray || after_another || (after_plain && !joins) {
             marked[at - 1].1 = Some(Hidden::Unseen);
         }
     }

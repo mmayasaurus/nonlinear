@@ -967,7 +967,10 @@ fn only_those_who_may_attach_can_save_a_file() {
     let written = listen(&b, true);
     for (actor, words) in [
         (Actor::ReadOnly, "can only look"),
-        (Actor::System, "Only the owner or an agent can save a file"),
+        (
+            Actor::System,
+            "Only the owner or an agent can save or attach a file",
+        ),
     ] {
         let result = b.store.save_blob(&asked(actor), Untouched);
         assert!(
@@ -977,6 +980,26 @@ fn only_those_who_may_attach_can_save_a_file() {
     }
     assert!(!b.dir.path().join("files").exists());
     assert_eq!(*written.lock().unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn nonlinear_itself_cant_attach_either() {
+    let (b, id) = bench();
+    let sha = save(&b, "abc");
+    let ctx = Ctx {
+        actor: Actor::System,
+        session: None,
+        request_id: None,
+    };
+    let before = history(&b);
+    let result = b.store.attach(&ctx, &id, "a.txt", &sha);
+    assert!(
+        matches!(&result, Err(CoreError::Forbidden(m))
+            if m.contains("Only the owner or an agent can save or attach a file")),
+        "{result:?}"
+    );
+    assert_eq!(files(&b, &id), []);
+    assert_eq!(history(&b), before);
 }
 
 #[test]
@@ -1746,4 +1769,57 @@ fn what_other_scripts_and_keycaps_need_stays() {
     seed(&b, &format!("UPDATE issues SET description = '{kept}'"));
     let text = brief(&b, &id);
     assert!(text.contains(&format!("> {kept}")), "{text}");
+}
+
+/// Persian joins its endings to words such as "PDF" with a joiner.
+#[test]
+fn a_joiner_before_a_letter_that_isnt_ascii_stays() {
+    let (b, id) = bench();
+    let sha = save(&b, "abc");
+    let word = "PDF\u{200c}\u{647}\u{627}";
+    let joined = format!("{word} PDF\u{200d}\u{647}");
+    b.store.attach(&owner_ctx(), &id, &joined, &sha).unwrap();
+    assert_eq!(names(&b, &id), std::slice::from_ref(&joined));
+    let new = NewIssue {
+        team: "TST".into(),
+        title: joined.clone(),
+        description: joined.clone(),
+        kind: None,
+        area: None,
+        priority: 0,
+        project: None,
+        parent: None,
+        labels: Vec::new(),
+        done_means: Vec::new(),
+        touches: Vec::new(),
+        outside: false,
+    };
+    let made = b.store.create_issue(&owner_ctx(), new, true).unwrap();
+    assert_eq!(view(&b, &made).title, joined);
+    let text = brief(&b, &made);
+    assert!(text.contains(&format!("> {joined}")), "{text}");
+    b.agent(word, "family-x");
+}
+
+/// Only a joiner, and only with such a letter right after it.
+#[test]
+fn a_letter_further_on_or_one_that_shows_nothing_excuses_no_joiner() {
+    let (b, id) = bench();
+    let sha = save(&b, "abc");
+    for name in [
+        "PDF\u{200c}",
+        "PDF\u{200c}s",
+        "PDF\u{200c} \u{647}",
+        "PDF\u{200c}\u{6f1}",
+        "PDF\u{200c}\u{200d}\u{647}",
+        "PDF\u{fe00}\u{647}",
+        "PDF\u{200c}\u{3164}",
+    ] {
+        let message = invalid(b.store.attach(&owner_ctx(), &id, name, &sha));
+        assert!(message.contains("invisible"), "{name:?}: {message}");
+    }
+    // A brief has no rule for names to fall back on.
+    seed(&b, "UPDATE issues SET description = 'a\u{200d}\u{3164}'");
+    let text = brief(&b, &id);
+    assert!(text.contains("> a\u{fffd}\u{3164}"), "{text}");
 }
