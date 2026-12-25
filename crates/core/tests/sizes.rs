@@ -769,7 +769,7 @@ fn the_path_of_a_folder_holds_this_much_and_no_more() {
         choose(format!("{}/", part.repeat(4)))
     });
     let e = choose(part.repeat(4)).unwrap_err().to_string();
-    assert!(!e.contains("at most"), "{e}");
+    assert!(!e.contains("1,024"), "{e}");
     // Following one of millions of parts would take the square of the time.
     let since = Instant::now();
     refused(&b, "1,024 characters", || choose("/a".repeat(2_500_000)));

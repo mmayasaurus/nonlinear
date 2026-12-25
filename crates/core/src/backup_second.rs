@@ -13,6 +13,7 @@ use crate::backup_notices::{NO_SECOND, UNREACHABLE, no_longer_applies};
 use crate::crew::not_text;
 use crate::error::about_path;
 use crate::home::{is_inside, is_same, outside, real_data_folder};
+use crate::sizes::SECOND_FOLDER;
 use crate::store::sync_folder;
 use crate::{Actor, CoreError, Ctx, Store};
 
@@ -106,7 +107,8 @@ impl Store {
 
     /// Where a folder really is, if backups can be copied into it.
     fn can_serve(&self, folder: &Path) -> Result<PathBuf, CoreError> {
-        let place = outside(folder, &real_data_folder()?, "Choose a different folder.")?;
+        let real = real_data_folder()?;
+        let place = outside(folder, &real, SECOND_FOLDER, "Choose a different folder.")?;
         // It is kept as text, so find out now if it can't be.
         text(&place)?;
         if is_inside(&place, self.dir()) || is_inside(self.dir(), &place) {

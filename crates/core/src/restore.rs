@@ -14,7 +14,7 @@ use crate::backup_second::is_own;
 use crate::error::about_path;
 use crate::files::{cant_look, copy_kept, kept_at, look, write_failed};
 use crate::home::{is_inside, outside, real_data_folder, resolve};
-use crate::sizes::{PATH, at_most};
+use crate::sizes::{DATA_FOLDER, ONE_BACKUP, PATH, at_most, leaves_room};
 use crate::store::{newest_version, sync_folder};
 
 /// What restoring couldn't bring back.
@@ -47,7 +47,7 @@ fn restore(
     real: &Path,
     copied: &dyn Fn(&Path),
 ) -> Result<Restored, CoreError> {
-    let target = outside(new_home, real, "Choose a different folder.")?;
+    let target = outside(new_home, real, DATA_FOLDER, "Choose a different folder.")?;
     let instead = "Give the folder of one backup.";
     at_most(
         PATH,
@@ -63,6 +63,11 @@ fn restore(
     if snapshot.ends_with(DATABASE) && snapshot.is_file() {
         snapshot.pop();
     }
+    leaves_room(
+        ONE_BACKUP,
+        &snapshot,
+        "Move the folder with all the backups to a shorter path, then restore from there.",
+    )?;
     let (Some(top), Some(above)) = (snapshot.parent(), target.parent()) else {
         return Err(CoreError::Invalid(
             "The whole disk can't be a backup or a place to restore one. Choose a folder on it."

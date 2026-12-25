@@ -15,7 +15,7 @@ use crate::CoreError;
 use crate::backup_make::DATABASE;
 use crate::error::{about_path, disk_words};
 use crate::overlaps::plain;
-use crate::sizes::{PATH, at_most};
+use crate::sizes::{DATA_FOLDER, PATH, at_most, leaves_room};
 
 /// What to do about a refused data folder.
 const INSTEAD: &str = "Set NONLINEAR_HOME to a different folder.";
@@ -59,13 +59,13 @@ impl Home {
     /// Where a data folder is, for a program that only reads what the server left
     /// there. The real data folder is refused, as when opening one.
     pub fn place(dir: &Path) -> Result<PathBuf, CoreError> {
-        outside(dir, &real_data_folder()?, INSTEAD)
+        outside(dir, &real_data_folder()?, DATA_FOLDER, INSTEAD)
     }
 
     fn open_outside(dir: &Path, real: &Path) -> Result<Home, CoreError> {
         let failed = |error: io::Error| CoreError::Invalid(disk_words(dir, &error));
         // Decide before anything is created or changed.
-        let resolved = outside(dir, real, INSTEAD)?;
+        let resolved = outside(dir, real, DATA_FOLDER, INSTEAD)?;
         can_be_opened(&resolved)?;
 
         DirBuilder::new()
@@ -200,8 +200,14 @@ fn reads_as_real(path: &Path) -> bool {
 /// Where a path leads, as `resolve` gives it. Refused, with what to do instead,
 /// if that is the real data folder or somewhere in it. `real` goes by `HOME`,
 /// which test runs set to another folder, so whatever is named as the real one is
-/// refused too: as it is given, and after each link on the way.
-pub(crate) fn outside(dir: &Path, real: &Path, instead: &str) -> Result<PathBuf, CoreError> {
+/// refused too: as it is given, and after each link on the way. So is a path that
+/// has more bytes than `room` in the end.
+pub(crate) fn outside(
+    dir: &Path,
+    real: &Path,
+    room: usize,
+    instead: &str,
+) -> Result<PathBuf, CoreError> {
     let failed = |error: io::Error| CoreError::Invalid(disk_words(dir, &error));
     // Each part is looked at, so millions of them would take very long.
     at_most(
@@ -219,6 +225,7 @@ pub(crate) fn outside(dir: &Path, real: &Path, instead: &str) -> Result<PathBuf,
             dir,
         )));
     }
+    leaves_room(room, &resolved, instead)?;
     Ok(resolved)
 }
 

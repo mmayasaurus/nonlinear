@@ -7,8 +7,10 @@
 
 use std::collections::HashSet;
 use std::hash::Hash;
+use std::path::Path;
 
 use crate::CoreError;
+use crate::error::about_path;
 use crate::issues::{optional, quoted};
 
 /// The labels an issue can have.
@@ -43,6 +45,18 @@ pub(crate) const LONG: usize = 100_000;
 /// 1 MB included.
 pub(crate) const WHOLE: usize = 2_000_000;
 
+/// How many bytes the path of a database can have. SQLite takes 512 and keeps 8 of
+/// them for the "-journal" that it puts after the name.
+const DATABASE_PATH: usize = 504;
+/// The longest path below a folder with backups that SQLite opens: a copy that
+/// isn't finished, with a third number after its time.
+const COPY: usize = "/2026-12-25T07-00-00Z-999.partial/nonlinear.db".len();
+/// How many bytes the path of a folder can have, so that everything in it can be
+/// opened: a data folder, one that backups are copied into, and one backup.
+pub(crate) const DATA_FOLDER: usize = DATABASE_PATH - "/backups".len() - COPY;
+pub(crate) const SECOND_FOLDER: usize = DATABASE_PATH - "/nonlinear-backup-0123abcd".len() - COPY;
+pub(crate) const ONE_BACKUP: usize = DATABASE_PATH - "/nonlinear.db".len();
+
 /// What to do about a text that is too long.
 pub(crate) const SHORTER: &str = "Make it shorter.";
 pub(crate) const ATTACH: &str = "Put the rest in a file and attach it.";
@@ -65,7 +79,24 @@ pub(crate) fn at_most(
     )))
 }
 
-/// The same for a text that may be missing.
+/// Refuses a folder whose path leaves too little room for what is in it. `path` is
+/// where it really is, with every link followed.
+pub(crate) fn leaves_room(limit: usize, path: &Path, instead: &str) -> Result<(), CoreError> {
+    let bytes = path.as_os_str().len();
+    if bytes <= limit {
+        return Ok(());
+    }
+    Err(CoreError::Invalid(about_path(
+        &format!(
+            "The path of the folder below is too long for the files in it. It can have {limit} \
+             bytes at most and has {bytes}. A plain letter is one byte, any other is more. \
+             {instead}"
+        ),
+        path,
+    )))
+}
+
+/// `at_most` for a text that may be missing.
 pub(crate) fn at_most_if_any(
     limit: usize,
     text: Option<&str>,
