@@ -521,6 +521,82 @@ fn one_backup_runs_at_a_time() {
     b.store.back_up().unwrap();
 }
 
+/// Another data folder with a backup of its own, which nobody has open.
+fn another(top: &Path) -> PathBuf {
+    let dir = top.join("another");
+    let store = open(&dir);
+    store.add_team(&owner_ctx(), "TST", "Theirs").unwrap();
+    store.back_up().unwrap();
+    dir
+}
+
+/// It would be the newest one there, with the work of this folder in it, and
+/// whoever restores it later would get the wrong data.
+#[test]
+fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
+    for when in [
+        "before it starts",
+        "while it is copied",
+        "at the second copy",
+    ] {
+        let b = quick();
+        b.issue("one");
+        let top = TempDir::new().unwrap();
+        let chosen = TempDir::new().unwrap();
+        let own = second(&b, chosen.path());
+        let (dir, aside) = (b.dir.path(), top.path().join("aside"));
+        let other = another(top.path());
+        let before = all_of(&other);
+        let swap = || {
+            fs::rename(dir, &aside).unwrap();
+            fs::rename(&other, dir).unwrap();
+        };
+        let made = match when {
+            "before it starts" => {
+                swap();
+                b.store.back_up()
+            }
+            "while it is copied" => b.store.back_up_with(|_| swap()),
+            _ => b.store.back_up_with(|copy| {
+                if copy.starts_with(&own) {
+                    swap();
+                }
+            }),
+        };
+        fs::rename(dir, &other).unwrap();
+        fs::rename(&aside, dir).unwrap();
+
+        let said = made.unwrap_err().to_string();
+        assert!(said.contains("moved or replaced"), "{when}: {said}");
+        stands_alone(&said, b.store.dir().to_str().unwrap());
+        assert!(all_of(&other) == before, "{when}");
+        assert_eq!(folders(&own), Vec::<String>::new(), "{when}");
+        // The disk is fine, so nobody is told to look after it.
+        assert_eq!(b.store.open_asks().unwrap().len(), 0, "{when}");
+
+        // With the folder back in its place the next one works, and nothing
+        // unfinished is left.
+        b.clock.advance(1000);
+        b.store.back_up().unwrap();
+        let there = folders(&backups(&b)).len();
+        assert_eq!(there, if when == "at the second copy" { 2 } else { 1 });
+        assert_eq!(folders(&own).len(), 1, "{when}");
+    }
+}
+
+/// The folder is still the right one then, so nothing stays in it.
+#[test]
+fn a_backup_doesnt_count_when_the_log_is_taken_away_meanwhile() {
+    let b = quick();
+    b.issue("one");
+    let aside = TempDir::new().unwrap();
+    let log = b.dir.path().join("nonlinear.db-wal");
+    let take = |_: &Path| fs::rename(&log, aside.path().join("log")).unwrap();
+    let said = b.store.back_up_with(take).unwrap_err().to_string();
+    assert!(said.contains("moved or replaced"), "{said}");
+    assert_eq!(folders(&backups(&b)), Vec::<String>::new());
+}
+
 #[test]
 fn a_damaged_copy_does_not_count() {
     type Spoil = fn(&Path);

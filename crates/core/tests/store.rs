@@ -414,14 +414,21 @@ fn a_link_to_another_database_never_leads_into_it() {
 #[test]
 fn a_backup_never_reads_through_a_link_either() {
     let (_theirs, other) = used_folder("OTH");
-    let b = Bench::new();
-    let own = b.dir.path().join("nonlinear.db");
-    let moved = b.dir.path().join("moved.db");
-    fs::rename(&own, &moved).unwrap();
-    symlink(other.join("nonlinear.db"), &own).unwrap();
-    let e = b.store.back_up().unwrap_err().to_string();
-    assert!(e.contains("is a link"), "{e}");
-    assert_eq!(b.store.snapshots().unwrap(), []);
+    for (file, why) in [
+        ("nonlinear.db", "moved or replaced"),
+        // Nothing is lost without this one, so it may be gone, but not lead away.
+        ("nonlinear.db-shm", "is a link"),
+    ] {
+        let b = Bench::new();
+        let own = b.dir.path().join(file);
+        fs::rename(&own, b.dir.path().join("moved")).unwrap();
+        symlink(other.join(file), &own).unwrap();
+        let before = inside(&other);
+        let e = b.store.back_up().unwrap_err().to_string();
+        assert!(e.contains(why), "{file}: {e}");
+        assert_eq!(b.store.snapshots().unwrap(), []);
+        assert_eq!(inside(&other), before, "{file}");
+    }
 }
 
 #[test]

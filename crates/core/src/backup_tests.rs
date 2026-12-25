@@ -2,6 +2,7 @@
 //! else holds the store's writer, so that nothing can be told.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
@@ -12,6 +13,8 @@ use tempfile::TempDir;
 
 use super::{LATE, Made, Running, Second, lock};
 use crate::backup_files::Lacking;
+use crate::backup_keep::snapshots_in;
+use crate::backup_make::DATABASE;
 use crate::backup_second::Choice;
 use crate::testing::{Bench, owner_ctx};
 use crate::{Snapshot, Store};
@@ -232,4 +235,93 @@ fn a_place_goes_back_after_a_crash_too() {
     assert!(place.is_some());
     assert!(running.begin(folder, 0).is_none());
     assert!(running.begin(Path::new("/other"), 0).is_some());
+}
+
+/// Another data folder in the place of the bench's own, which is put aside.
+struct Swapped {
+    aside: TempDir,
+}
+
+impl Swapped {
+    /// `fill` is given the folder that comes, before it is there.
+    fn new(b: &Bench, fill: impl FnOnce(&Path)) -> Swapped {
+        let aside = TempDir::new().unwrap();
+        let other = aside.path().join("other");
+        fs::create_dir(&other).unwrap();
+        fill(&other);
+        fs::rename(b.dir.path(), aside.path().join("own")).unwrap();
+        fs::rename(&other, b.dir.path()).unwrap();
+        Swapped { aside }
+    }
+
+    fn put_back(self, b: &Bench) {
+        fs::rename(b.dir.path(), self.aside.path().join("other")).unwrap();
+        fs::rename(self.aside.path().join("own"), b.dir.path()).unwrap();
+    }
+}
+
+/// Checking a large database takes a while.
+#[test]
+fn a_folder_that_was_swapped_during_the_check_gets_nothing() {
+    let b = Bench::new();
+    let conn = b.store.own_reader().unwrap();
+    let copy = || b.store.copy_checked(&conn, b.store.now(), &|_| ());
+    let swapped = Swapped::new(&b, |_| ());
+    let said = copy().map(|made| made.snapshot).unwrap_err().to_string();
+    assert!(said.contains("moved or replaced"), "{said}");
+    assert_eq!(fs::read_dir(b.dir.path()).unwrap().count(), 0);
+
+    swapped.put_back(&b);
+    copy().unwrap();
+}
+
+#[test]
+fn old_backups_in_a_folder_that_was_swapped_are_left_alone() {
+    let b = Bench::new();
+    let made = b.store.back_up().unwrap();
+    // Two of the same hour, and only the newer one of them stays.
+    let old = Path::new("backups/2020-01-01T10-10-00Z");
+    let plant = |dir: &Path| {
+        for one in [old, Path::new("backups/2020-01-01T10-50-00Z")] {
+            fs::create_dir_all(dir.join(one)).unwrap();
+            fs::write(dir.join(one).join(DATABASE), "an old one").unwrap();
+        }
+    };
+    plant(b.dir.path());
+    let clear = || b.store.clear_own(b.store.now(), &made.dir);
+    let swapped = Swapped::new(&b, plant);
+    let said = clear().unwrap_err().to_string();
+    assert!(said.contains("moved or replaced"), "{said}");
+    assert!(b.dir.path().join(old).exists());
+
+    swapped.put_back(&b);
+    clear().unwrap();
+    assert!(!b.dir.path().join(old).exists());
+}
+
+/// Two programs that start in the same second name their backups alike.
+#[test]
+fn a_second_copy_is_never_made_of_another_folders_backup() {
+    let b = Bench::new();
+    let first = b.store.first_copy(b.store.now(), &|_| ()).unwrap();
+    let disk = TempDir::new().unwrap();
+    let own = choose(&b, disk.path());
+    let copy = || b.store.second_copy(&own, &first, b.store.now(), &|_| ());
+    let swapped = Swapped::new(&b, |dir| {
+        let theirs = first.snapshot.dir.strip_prefix(b.store.dir()).unwrap();
+        fs::create_dir_all(dir.join(theirs)).unwrap();
+        fs::copy(
+            first.snapshot.dir.join(DATABASE),
+            dir.join(theirs).join(DATABASE),
+        )
+        .unwrap();
+    });
+    let Second::Failed(error) = copy() else {
+        panic!("it was made");
+    };
+    assert!(error.to_string().contains("moved or replaced"), "{error}");
+    assert_eq!(snapshots_in(&own).unwrap().len(), 0);
+
+    swapped.put_back(&b);
+    assert!(matches!(copy(), Second::Copied(_)));
 }

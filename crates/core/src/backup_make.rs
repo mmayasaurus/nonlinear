@@ -32,6 +32,8 @@ pub(crate) struct Order<'a> {
     pub fetch: &'a dyn Fn(&str) -> Result<bool, CoreError>,
     /// The hashes of those that were bad before.
     pub doubted: &'a BTreeSet<String>,
+    /// Asked right before it counts. If this refuses, it never does.
+    pub may_count: &'a dyn Fn() -> Result<(), CoreError>,
 }
 
 /// A snapshot that counts.
@@ -66,6 +68,7 @@ pub(crate) fn make(
         .create(&partial)
         .map_err(|error| write_failed(top, error))?;
     let made = fill(order, &partial, write, written).and_then(|made| {
+        (order.may_count)()?;
         rename_in(top, &partial, &dir).map_err(|error| write_failed(top, error))?;
         Ok(made)
     });
