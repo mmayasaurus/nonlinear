@@ -953,6 +953,25 @@ fn an_ended_session_is_never_brought_back() {
 }
 
 #[test]
+fn an_ended_claim_stays_as_it_was_while_its_session_goes_on() {
+    let (b, id, a, _) = two_agents();
+    let second = b.issue("Another");
+    let ended = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
+    let live = b.store.claim(&a.ctx(), &second, false).unwrap().claim;
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let before = claim_times(&b, ended);
+    b.pass(MINUTE);
+    for sign in EVERY_SIGN {
+        b.store.heard(&a.session, sign).unwrap();
+    }
+    b.sleep(9 * HOUR);
+    b.store.tick().unwrap();
+    assert_eq!(claim_times(&b, ended), before);
+    assert!(!held(&b, &id));
+    assert_eq!(claim_times(&b, live).2, b.clock.now() + QUIET);
+}
+
+#[test]
 fn a_sign_from_an_unknown_session_is_not_found() {
     let (b, id, a, _) = two_agents();
     b.store.claim(&a.ctx(), &id, false).unwrap();
@@ -1413,6 +1432,43 @@ fn only_the_holder_can_let_go() {
     assert_eq!(detail["claim"], json!(claims(&b)[0].id));
     // It has never been this one's.
     invalid(b.store.unclaim(&z.ctx(), &id, None));
+}
+
+#[test]
+fn an_agent_is_told_how_its_last_claim_ended() {
+    let (b, id, a, z) = two_agents();
+    let told = |ctx: &Ctx, reason: &str, says: &str| {
+        let (code, message, detail) = stood_down(b.store.unclaim(ctx, &id, None));
+        assert_eq!(code, StandDownCode::ClaimEnded);
+        assert!(message.contains(says), "{message}");
+        assert_eq!(detail["reason"], reason);
+        assert_eq!(detail["ended_at"], json!(b.clock.now()));
+        let rows = claims(&b);
+        let mine = rows.iter().rfind(|row| row.session != z.session);
+        assert_eq!(detail["claim"], json!(mine.unwrap().id));
+    };
+    let claim = |ctx: &Ctx| b.store.claim(ctx, &id, false).unwrap();
+
+    claim(&a.ctx());
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    told(&a.ctx(), "unclaimed", "you let it go");
+    claim(&a.ctx());
+    b.store.end_claim(&owner_ctx(), &id, None).unwrap();
+    told(&a.ctx(), "owner", "the owner ended it");
+    claim(&a.ctx());
+    b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    told(&a.ctx(), "moved", "gave the issue to someone else");
+    claim(&a.ctx());
+    let newer = take_over(&b, &a, "elsewhere");
+    told(&a.ctx(), "taken over", "signed on somewhere else");
+    claim(&newer.ctx());
+    b.store.sign_off(&newer.ctx()).unwrap();
+    told(&newer.ctx(), "signed off", "you signed off");
+    let back = take_over(&b, &a, "elsewhere");
+    claim(&back.ctx());
+    set_status(&b, &id, "done");
+    told(&back.ctx(), "finished", "the issue was finished");
 }
 
 #[test]
