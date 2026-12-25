@@ -68,6 +68,8 @@ impl Store {
     }
 
     /// Adds a comment, kept exactly as written, and gives back its id.
+    /// This is for the owner, the crew and the app itself. Text from outside will
+    /// come in with the GitHub import, which has to mark it as outside.
     pub fn comment(&self, ctx: &Ctx, id: &str, body: &str) -> Result<i64, CoreError> {
         self.write(ctx, "comment", &(id, body), |tx| {
             let issue = find_issue(tx.conn, id)?;
