@@ -6,16 +6,22 @@ use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
-use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, NewCrew, QUIET, QUIET_UNSEEN, Role, Sign, SignOn, StandDownCode,
+    Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, Role, Sign, SignOn,
+    StandDownCode, Store,
 };
 use nonlinear_wire::name_key;
 use rusqlite::params;
 use rusqlite::types::ValueRef;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tempfile::TempDir;
 use uuid::Uuid;
 
 const MINUTE: i64 = 60_000;
@@ -1392,6 +1398,52 @@ fn a_session_without_a_run_takes_the_first_one_that_asks() {
     let events = count(&b, "events");
     assert_eq!(from(Some("run-1")).unwrap(), Some(session));
     assert_eq!(count(&b, "events"), events);
+}
+
+/// A clock that counts how often somebody has looked at it.
+#[derive(Default)]
+struct Counted {
+    clock: TestClock,
+    looks: AtomicUsize,
+}
+
+impl Clock for Counted {
+    fn now(&self) -> Ms {
+        self.looks.fetch_add(1, Ordering::SeqCst);
+        self.clock.now()
+    }
+}
+
+#[test]
+fn of_two_runs_that_ask_at_once_one_gets_the_session() {
+    let dir = TempDir::new().unwrap();
+    let here = dir.path().join("here");
+    fs::create_dir(&here).unwrap();
+    let clock = Arc::new(Counted::default());
+    let home = Home::open(&dir.path().join("data")).unwrap();
+    let store = Store::open(home, clock.clone()).unwrap();
+    let (id, _) = store.add_crew(&owner_ctx(), new_crew("agent-a")).unwrap();
+    let session = store.start_session(id, unseen(&here, None)).unwrap();
+    let from = |run| store.session_for(id, &here, Some(run));
+
+    let before = clock.looks.load(Ordering::SeqCst);
+    let mut answers = thread::scope(|scope| {
+        // Nothing can be written until both have seen that it has no run yet.
+        let runs = store.with_writer(|_| {
+            let runs = ["run-1", "run-2"].map(|run| scope.spawn(move || from(run)));
+            let since = Instant::now();
+            while clock.looks.load(Ordering::SeqCst) < before + 2 {
+                assert!(since.elapsed() < Duration::from_secs(20));
+                thread::sleep(Duration::from_millis(1));
+            }
+            Ok(runs)
+        });
+        runs.unwrap().map(|run| run.join().unwrap())
+    });
+    answers.sort_by_key(Result::is_err);
+    let [got, refused] = answers;
+    assert_eq!(got.unwrap(), Some(session));
+    in_use(refused);
 }
 
 #[test]
