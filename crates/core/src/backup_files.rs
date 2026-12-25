@@ -110,63 +110,12 @@ impl Lacking {
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
-}
 
-/// What there is to tell about the attachments after a backup.
-pub(crate) struct FilesNews {
-    before: Lacking,
-    now: Lacking,
-    /// The notice, if any are missing.
-    pub text: Option<String>,
-}
-
-impl FilesNews {
-    /// `first` and `second` are the hashes that each copy lacks. No `second`
-    /// means that nobody knows. Then only the first copy counts: it looked into
-    /// every file that was missing, so it knows when the owner has done what the
-    /// notice asks for.
-    pub(crate) fn of(
-        conn: &Connection,
-        first: &BTreeSet<String>,
-        second: Option<&BTreeSet<String>>,
-    ) -> Result<FilesNews, CoreError> {
-        let before = Lacking::of(conn)?;
-        let now = Lacking {
-            first: first.clone(),
-            second: second.unwrap_or(&before.second).clone(),
-            told: first
-                .iter()
-                .chain(second.into_iter().flatten())
-                .cloned()
-                .collect(),
-        };
-        let names = now.names(conn)?;
-        Ok(FilesNews {
-            before,
-            now,
-            text: (!names.is_empty()).then(|| text(&names)),
-        })
-    }
-
-    pub(crate) fn tell(&self, tx: &Tx) -> Result<(), CoreError> {
-        if self.now != self.before {
-            self.save(tx)?;
-        }
-        if self.now.told != self.before.told {
-            // What the owner has heard of were others.
-            over(tx, &NOT_COPIED)?;
-        }
-        match &self.text {
-            Some(text) => raise(tx, &NOT_COPIED, text),
-            None => works_again(tx, &NOT_COPIED),
-        }
-    }
-
-    fn save(&self, tx: &Tx) -> Result<(), CoreError> {
+    fn save(&self, tx: &Tx, before: &Lacking) -> Result<(), CoreError> {
         tx.conn.execute(
             "INSERT INTO settings(key, value) VALUES(?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![SETTING, serde_json::to_string(&self.now)?],
+            params![SETTING, serde_json::to_string(self)?],
         )?;
         // How many is enough here. There can be thousands, and the history keeps
         // everything.
@@ -174,12 +123,43 @@ impl FilesNews {
             let (first, second, told) = (it.first.len(), it.second.len(), it.told.len());
             json!({ "first": first, "second": second, "told": told })
         };
-        tx.event(
-            "backup.not_copied",
-            None,
-            many(&self.before),
-            many(&self.now),
-        )
+        tx.event("backup.not_copied", None, many(before), many(self))
+    }
+}
+
+/// Tells the owner which attachments the last copies lack, or closes the notice.
+///
+/// `first` and `second` are the hashes that each copy lacks. No `second` means
+/// that nobody knows. Then only the first copy counts: it looked into every file
+/// that was missing, so it knows when the owner has done what the notice asks
+/// for.
+pub(crate) fn tell_of_files(
+    tx: &Tx,
+    first: &BTreeSet<String>,
+    second: Option<&BTreeSet<String>>,
+) -> Result<(), CoreError> {
+    let before = Lacking::of(tx.conn)?;
+    let now = Lacking {
+        first: first.clone(),
+        second: second.unwrap_or(&before.second).clone(),
+        told: first
+            .iter()
+            .chain(second.into_iter().flatten())
+            .cloned()
+            .collect(),
+    };
+    if now != before {
+        now.save(tx, &before)?;
+    }
+    if now.told != before.told {
+        // What the owner has heard of were others.
+        over(tx, &NOT_COPIED)?;
+    }
+    let names = now.names(tx.conn)?;
+    if names.is_empty() {
+        works_again(tx, &NOT_COPIED)
+    } else {
+        raise(tx, &NOT_COPIED, &text(&names))
     }
 }
 

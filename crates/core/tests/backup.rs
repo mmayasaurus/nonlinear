@@ -2000,6 +2000,134 @@ fn a_late_second_copy_doesnt_talk_over_a_newer_backup() {
     assert_eq!(open_notices(&b, NOT_COPIED), []);
 }
 
+/// What came of a copy to a folder that is no longer chosen concerns nobody.
+/// Choosing closed what was open, and the next backup speaks for the new choice.
+#[test]
+fn a_choice_during_the_second_copy_ends_what_there_was_to_tell_of_it() {
+    for (another, works) in [(true, true), (true, false), (false, true), (false, false)] {
+        let what = format!("another {another}, works {works}");
+        let b = quick();
+        let id = b.issue("one");
+        let content = due_in(&b, 100, "right");
+        let sha = attach(&b, &id, "a.txt", &content);
+        b.store.back_up().unwrap();
+        // Only copying it on shows that it is lost.
+        for top in [b.dir.path(), &backups(&b)] {
+            spoil(&stored(top, &sha));
+        }
+        let (old, new) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let own = fs::canonicalize(second(&b, old.path())).unwrap();
+        b.store
+            .back_up_with(|copy| {
+                if copy.starts_with(&own) {
+                    let folder = another.then_some(new.path());
+                    b.store
+                        .set_second_backup_folder(&owner_ctx(), folder)
+                        .unwrap();
+                    if !works {
+                        fs::write(copy.join("nonlinear.db"), "").unwrap();
+                    }
+                }
+            })
+            .unwrap();
+        assert_eq!(folders(&own).len(), usize::from(works), "{what}");
+        assert_eq!(b.store.open_asks().unwrap(), [], "{what}");
+        let kept = "SELECT count(*) FROM settings WHERE key = 'backup.not_copied'";
+        assert_eq!(live(&b, kept), 0, "{what}");
+
+        b.store.back_up().unwrap();
+        let told = |about| open_notices(&b, about).len();
+        assert_eq!(told(UNREACHABLE), 0, "{what}");
+        assert_eq!(told(NO_SECOND), usize::from(!another), "{what}");
+        // The new folder lacks the file as well, and nobody else would notice.
+        assert_eq!(told(NOT_COPIED), usize::from(another), "{what}");
+    }
+}
+
+/// A disk that never answers is why the owner chooses another folder.
+#[test]
+fn a_second_copy_that_hangs_blocks_only_its_own_folder() {
+    let b = quick();
+    let id = b.issue("one");
+    let content = due_in(&b, 100, "right");
+    let sha = attach(&b, &id, "a.txt", &content);
+    let (old, new) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let own = fs::canonicalize(second(&b, old.path())).unwrap();
+    let kept = "SELECT count(*) FROM settings WHERE key = 'backup.not_copied'";
+    b.store
+        .back_up_with(|copy| {
+            if copy.starts_with(&own) {
+                b.clock.advance(3 * HOUR);
+                b.store.back_up().unwrap();
+                assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
+                let next = second(&b, new.path());
+                for made in 1..=2 {
+                    b.store.back_up().unwrap();
+                    assert_eq!(folders(&next).len(), made);
+                    assert_eq!(b.store.open_asks().unwrap(), []);
+                    b.clock.advance(4 * HOUR);
+                }
+                // The old one goes on, and finds a file that is lost by now.
+                for top in [b.dir.path(), &backups(&b)] {
+                    spoil(&stored(top, &sha));
+                }
+            }
+        })
+        .unwrap();
+    assert_eq!(folders(&own), [START]);
+    assert!(!stored(&own, &sha).exists());
+    assert_eq!(b.store.open_asks().unwrap(), []);
+    assert_eq!(live(&b, kept), 0);
+}
+
+/// Or an older one could be told of after a newer one, and say what is no longer
+/// so.
+#[test]
+fn what_came_of_a_first_copy_is_told_before_another_one_starts() {
+    for works in [false, true] {
+        let b = quick();
+        thread::scope(|s| {
+            let store = &b.store;
+            let long = Duration::from_secs(20);
+            let (let_go, wait) = mpsc::channel::<()>();
+            let (tell, holding) = mpsc::channel();
+            let (copied, is_copied) = mpsc::channel();
+            // Nothing can be told while someone has this.
+            s.spawn(move || {
+                store
+                    .with_writer(|_| {
+                        tell.send(()).unwrap();
+                        let _ = wait.recv_timeout(long);
+                        Ok(())
+                    })
+                    .unwrap();
+            });
+            holding.recv_timeout(long).unwrap();
+            let first = s.spawn(move || {
+                let made = store.back_up_with(|copy| {
+                    if !works {
+                        fs::write(copy.join("nonlinear.db"), "").unwrap();
+                    }
+                    copied.send(()).unwrap();
+                });
+                assert_eq!(made.is_ok(), works);
+            });
+            is_copied.recv_timeout(long).unwrap();
+            let since = Instant::now();
+            while since.elapsed() < Duration::from_millis(200) {
+                let next = store.back_up_with(|_| panic!("another one started"));
+                assert!(invalid(next).contains("already running"));
+                thread::sleep(Duration::from_millis(5));
+            }
+            let_go.send(()).unwrap();
+            first.join().unwrap();
+        });
+        assert_eq!(open_notices(&b, FAILED).len(), usize::from(!works));
+        b.store.back_up().unwrap();
+        assert_eq!(open_notices(&b, FAILED), []);
+    }
+}
+
 /// What another program or another tap on "Back up now" does between the two
 /// copies of one backup.
 #[test]
@@ -2714,13 +2842,91 @@ fn if_the_notice_cant_be_saved_the_first_error_is_given() {
     );
     fs::rename(chosen.path().join("moved"), &own).unwrap();
 
-    // And so would a file that couldn't be copied.
+    // So would a second copy that takes too long.
+    let own = fs::canonicalize(own).unwrap();
+    b.store
+        .back_up_with(|copy| {
+            if copy.starts_with(&own) {
+                b.clock.advance(3 * HOUR - 1);
+                b.store.back_up().unwrap();
+                b.clock.advance(1);
+                let error = b.store.back_up().unwrap_err().to_string();
+                assert!(error.starts_with(UNREACHABLE), "{error}");
+            }
+        })
+        .unwrap();
+
+    // And so would a file that couldn't be copied, to the second folder alone or
+    // to both.
     read_only(false);
-    let sha = attach(&b, &id, "a.txt", "right");
+    let sha = attach(&b, &id, "a.txt", &due_in(&b, 100, "right"));
+    fs::rename(&own, chosen.path().join("moved")).unwrap();
+    b.store.back_up().unwrap();
+    fs::rename(chosen.path().join("moved"), &own).unwrap();
     read_only(true);
-    fs::write(stored(b.dir.path(), &sha), "wrong").unwrap();
-    let error = b.store.back_up().unwrap_err().to_string();
-    assert!(error.starts_with(NOT_COPIED), "{error}");
+    spoil(&stored(b.dir.path(), &sha));
+    let kept = stored(&backups(&b), &sha);
+    for with_another_size in [false, true] {
+        spoil(&kept);
+        if with_another_size {
+            fs::write(&kept, "").unwrap();
+        }
+        let error = b.store.back_up().unwrap_err().to_string();
+        assert_eq!(error, format!("{NOT_COPIED} {NOT_COPIED_ADVICE}"));
+    }
+}
+
+/// Only by one of the store's two connections: a table of its own, with nothing
+/// to read in it, hides the settings from it.
+#[test]
+fn settings_that_cant_be_read_are_an_error_only_if_there_is_trouble_to_tell() {
+    const HIDE: &str = "CREATE TEMP TABLE settings(other)";
+    for by_the_writer in [false, true] {
+        let hide = |b: &Bench| {
+            let hidden = if by_the_writer {
+                b.store.write(&owner_ctx(), "hide", &(), |tx| {
+                    Ok(tx.conn.execute_batch(HIDE)?)
+                })
+            } else {
+                b.store.with_reader(|c| Ok(c.execute_batch(HIDE)?))
+            };
+            hidden.unwrap();
+        };
+        // Nothing is wrong, and no second folder is chosen.
+        let b = quick();
+        hide(&b);
+        b.store.back_up().unwrap();
+        assert_eq!(b.store.snapshots().unwrap().len(), 1);
+        assert_eq!(open_notices(&b, UNREACHABLE), []);
+
+        // A file is lost.
+        let b = quick();
+        let id = b.issue("one");
+        let sha = attach(&b, &id, "a.txt", "right");
+        fs::write(stored(b.dir.path(), &sha), "").unwrap();
+        hide(&b);
+        let made = b.store.back_up();
+        assert_eq!(b.store.snapshots().unwrap().len(), 1, "it counts");
+        if by_the_writer {
+            let error = made.unwrap_err().to_string();
+            assert_eq!(error, format!("{NOT_COPIED} {NOT_COPIED_ADVICE}"));
+        } else {
+            made.unwrap();
+            let open = open_notices(&b, NOT_COPIED);
+            assert_eq!(open[0].1, lacking(&["a.txt (TST-1)"]));
+        }
+
+        // There is a second folder. The writer isn't asked where.
+        let b = quick();
+        let chosen = TempDir::new().unwrap();
+        let own = second(&b, chosen.path());
+        hide(&b);
+        b.store.back_up().unwrap();
+        assert_eq!(b.store.snapshots().unwrap().len(), 1, "it counts");
+        assert_eq!(folders(&own).len(), usize::from(by_the_writer));
+        let told = open_notices(&b, UNREACHABLE).len();
+        assert_eq!(told, usize::from(!by_the_writer));
+    }
 }
 
 // ---- Restoring ----

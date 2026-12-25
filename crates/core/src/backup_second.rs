@@ -28,6 +28,15 @@ struct Chosen {
     data_folder: String,
 }
 
+/// What a backup finds chosen when it wants to make its second copy.
+pub(crate) struct Choice {
+    /// As it is kept. Each choice makes a folder with a name of its own, so this
+    /// also tells whether something else has been chosen since.
+    pub kept: Option<String>,
+    /// The folder, if it was chosen for the data folder that is open.
+    pub folder: Option<PathBuf>,
+}
+
 impl Store {
     /// Chooses where backups are copied to as well, or with none, that they
     /// aren't. Each choice gets a new folder of its own inside the one given, so
@@ -53,7 +62,7 @@ impl Store {
         let asked = folder.map(Path::to_string_lossy);
         let mut used = false;
         let set = self.write(ctx, "set_second_backup_folder", &asked, |tx| {
-            let before = setting(tx.conn)?;
+            let before = read_choice(kept_choice(tx.conn)?.as_deref())?;
             let chosen = match made? {
                 Some(own) => Some(Chosen {
                     folder: text(&own)?,
@@ -84,16 +93,14 @@ impl Store {
         set
     }
 
-    /// The folder for second copies, if one was chosen for the data folder that
-    /// is open. Its disk isn't asked anything here.
-    pub(crate) fn second_backup_folder(&self) -> Result<Option<PathBuf>, CoreError> {
-        let Some(chosen) = self.read(setting)? else {
-            return Ok(None);
-        };
-        if !is_same(Path::new(&chosen.data_folder), self.dir()) {
-            return Ok(None);
-        }
-        Ok(Some(PathBuf::from(chosen.folder)))
+    /// What is chosen for second copies. The disk of that folder isn't asked
+    /// anything here.
+    pub(crate) fn second_choice(&self) -> Result<Choice, CoreError> {
+        let kept = self.read(kept_choice)?;
+        let folder = read_choice(kept.as_deref())?
+            .filter(|chosen| is_same(Path::new(&chosen.data_folder), self.dir()))
+            .map(|chosen| PathBuf::from(chosen.folder));
+        Ok(Choice { kept, folder })
     }
 
     /// Where a folder really is, if backups can be copied into it.
@@ -126,8 +133,8 @@ pub(crate) fn is_there(folder: &Path) -> bool {
     fs::symlink_metadata(folder).is_ok_and(|found| found.is_dir())
 }
 
-/// What was chosen, for whichever data folder.
-fn setting(conn: &Connection) -> Result<Option<Chosen>, CoreError> {
+/// What is chosen, as it is kept, for whichever data folder. Nothing if none is.
+pub(crate) fn kept_choice(conn: &Connection) -> Result<Option<String>, CoreError> {
     let value: Option<String> = conn
         .query_row(
             "SELECT value FROM settings WHERE key = ?1",
@@ -135,11 +142,12 @@ fn setting(conn: &Connection) -> Result<Option<Chosen>, CoreError> {
             |r| r.get(0),
         )
         .optional()?;
-    match value {
-        // "null" once none was chosen again.
-        Some(value) => Ok(serde_json::from_str(&value)?),
-        None => Ok(None),
-    }
+    // "null" once none was chosen again.
+    Ok(value.filter(|value| value != "null"))
+}
+
+fn read_choice(kept: Option<&str>) -> Result<Option<Chosen>, CoreError> {
+    Ok(kept.map(serde_json::from_str).transpose()?)
 }
 
 /// Makes a folder that nothing else uses in the chosen one.
