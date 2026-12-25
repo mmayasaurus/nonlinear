@@ -338,15 +338,13 @@ fn waits_on_own_work(tx: &Tx, issue: i64) -> Result<bool, CoreError> {
     Ok(status_kind(tx.conn, issue)? == NEEDS_PROOF && worked_on(tx.conn, issue, crew)?)
 }
 
-/// Refuses whoever did the work while somebody else checks it, so that the
-/// checker never passes something it didn't see.
+/// Refuses while the issue is being checked, so that the checker never passes
+/// something it didn't see. Only for whoever did the work, who is never the one
+/// checking it.
 fn not_under_check(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
-    let Some(claim) = holder(tx.conn, issue.id)? else {
+    let Some(claim) = holder(tx.conn, issue.id)?.filter(|claim| claim.check) else {
         return Ok(());
     };
-    if !claim.check || tx.ctx.actor == Actor::Crew(claim.crew) {
-        return Ok(());
-    }
     Err(CoreError::StandDown {
         code: StandDownCode::Claimed,
         message: format!(
