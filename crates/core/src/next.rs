@@ -1,6 +1,6 @@
 //! What an agent should pick up next. It only offers what `claim` would take.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::claims::{NEEDS_PROOF, awake_until, holder, may_work_in, own_session, quiet_before};
@@ -160,24 +160,28 @@ fn rank(
 }
 
 /// Whether an answer on the issue is news: no claim on it has started or ended
-/// since the newest one. If so, says whether this agent asked a question there.
-/// Goes by the order of the history, never by the clock.
+/// since the newest one. If so, says whether this agent asked the question that
+/// got it. Goes by the order of the history, never by the clock.
 fn news(conn: &Connection, issue: i64, crew: i64) -> Result<Option<bool>, CoreError> {
-    let (answered, asked_it): (bool, bool) = conn.query_row(
-        "SELECT count(*) > 0, ifnull(max(crew_id = ?2), 0) FROM asks
-         WHERE issue_id = ?1 AND answer IS NOT NULL",
-        [issue, crew],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    if !answered {
+    let newest: Option<(i64, bool)> = conn
+        .query_row(
+            "WITH newest AS (SELECT e.id, a.crew_id FROM events e
+                 JOIN asks a ON a.id = e.after ->> 'ask'
+                 WHERE e.issue_id = ?1 AND e.kind IN ('ask.answer', 'ask.report')
+                   AND a.answer IS NOT NULL
+                 ORDER BY e.id DESC LIMIT 1)
+             SELECT id, ifnull(crew_id = ?2, 0) FROM newest",
+            [issue, crew],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((answered, asked_it)) = newest else {
         return Ok(None);
-    }
+    };
     let since: bool = conn.query_row(
-        "WITH newest(id) AS (SELECT max(id) FROM events
-             WHERE issue_id = ?1 AND kind IN ('ask.answer', 'ask.report'))
-         SELECT EXISTS(SELECT 1 FROM claims, newest WHERE claims.issue_id = ?1
-             AND (claims.after_event >= newest.id OR claims.ended_event >= newest.id))",
-        [issue],
+        "SELECT EXISTS(SELECT 1 FROM claims WHERE issue_id = ?1
+             AND (after_event >= ?2 OR ended_event >= ?2))",
+        [issue, answered],
         |r| r.get(0),
     )?;
     Ok((!since).then_some(asked_it))

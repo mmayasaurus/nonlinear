@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::crew::name_key;
 use crate::issues::quoted_from;
-use crate::search::{any_of, words};
+use crate::search::{any_of_every, words};
 use crate::{CoreError, Ms, StandDownCode};
 
 /// Work finished longer ago than this may well be wanted again.
@@ -46,7 +46,8 @@ pub(crate) fn refuse_copy(
     parent: Option<i64>,
 ) -> Result<(), CoreError> {
     let mine = words(title);
-    let Some(any) = any_of(&telling(&mine)) else {
+    // Every word, or a long title could share only the ones not looked for.
+    let Some(any) = any_of_every(&telling(&mine)) else {
         return Ok(());
     };
     // Every issue that shares a word is compared: any limit here could leave out
