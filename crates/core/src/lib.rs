@@ -22,6 +22,7 @@ mod files;
 mod home;
 mod issues;
 mod keys;
+mod labels;
 mod next;
 mod notices;
 mod overlaps;
