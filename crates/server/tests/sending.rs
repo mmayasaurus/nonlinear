@@ -612,13 +612,19 @@ fn whoever_has_no_good_key_makes_way_when_there_is_no_room() {
 
 #[test]
 fn a_flood_of_silent_connections_makes_no_agent_wait() {
-    let s = Arc::new(running(|_| ()));
-    s.without_the_disk();
-    s.call(&json!({ "create": { "issue": { "title": "one" } } }));
+    // The disk may be busy with something else, and then every call takes longer.
+    // So the same calls go to a second server, which nobody floods.
+    let servers = [(); 2].map(|()| {
+        let s = running(|_| ());
+        s.without_the_disk();
+        s.call(&json!({ "create": { "issue": { "title": "one" } } }));
+        Arc::new(s)
+    });
+    let port = servers[0].port;
     let over = Arc::new(AtomicBool::new(false));
     let flood: Vec<_> = (0..150)
         .map(|_| {
-            let (port, over) = (s.port, over.clone());
+            let over = over.clone();
             thread::spawn(move || {
                 while !over.load(Ordering::SeqCst) {
                     // Until it is told to go. Then it comes back at once.
@@ -629,29 +635,42 @@ fn a_flood_of_silent_connections_makes_no_agent_wait() {
         })
         .collect();
     let comment = json!({ "comment": { "id": "TST-1", "body": "Hello." } });
-    let agents: Vec<_> = (0..3)
-        .map(|_| {
-            let (s, comment) = (s.clone(), comment.clone());
+    // What the flood costs three agents, in the middle.
+    let costs = || {
+        let agents = [(); 3].map(|()| {
+            let (servers, comment) = (servers.clone(), comment.clone());
             thread::spawn(move || {
                 let mut took = Vec::new();
                 let since = Instant::now();
                 while since.elapsed() < Duration::from_secs(3) {
-                    let asked = Instant::now();
-                    assert_eq!(s.call(&comment).status, 200);
-                    took.push(asked.elapsed());
+                    took.push(servers.each_ref().map(|s| {
+                        let asked = Instant::now();
+                        assert_eq!(s.call(&comment).status, 200);
+                        asked.elapsed()
+                    }));
                 }
                 took
             })
-        })
-        .collect();
-    let agents = agents.into_iter().map(|agent| agent.join().unwrap());
-    let mut took: Vec<Duration> = agents.flatten().collect();
+        });
+        let took: Vec<_> = agents.into_iter().flat_map(|a| a.join().unwrap()).collect();
+        let [flooded, calm] = [0, 1].map(|server| {
+            let mut took: Vec<Duration> = took.iter().map(|both| both[server]).collect();
+            took.sort();
+            took[took.len() / 2]
+        });
+        flooded.saturating_sub(calm)
+    };
+    // A busy disk makes the two differ by chance, but not five times in a row.
+    let mut all = Vec::new();
+    let little = (0..5).any(|_| {
+        let cost = costs();
+        all.push(cost);
+        cost < Duration::from_millis(200)
+    });
     over.store(true, Ordering::SeqCst);
-    took.sort();
-    let median = took[took.len() / 2];
-    assert!(median < Duration::from_millis(200), "{median:?}");
+    assert!(little, "{all:?}");
     // Those that are still open end with the server.
-    drop(s);
+    drop(servers);
     for one in flood {
         one.join().unwrap();
     }

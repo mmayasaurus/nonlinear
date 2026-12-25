@@ -154,7 +154,12 @@ async fn a_call_keeps_its_turn_and_its_place_until_it_is_done() {
     });
     holds.recv_timeout(LONG).unwrap();
     let first = s.ask(s.a, comment());
-    a_while().await;
+    let has_a_place = async {
+        while s.app.at_once.available_permits() == 100 {
+            sleep(Duration::from_millis(1)).await;
+        }
+    };
+    timeout(LONG, has_a_place).await.unwrap();
     // Nobody waits for it any more.
     first.abort();
     assert!(first.await.unwrap_err().is_cancelled());
