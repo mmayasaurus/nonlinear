@@ -2,10 +2,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs::{self, File};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::process::Command;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -143,6 +144,164 @@ fn the_real_folder_is_refused() {
     let e = Home::open(&real).unwrap_err();
     assert!(matches!(e, CoreError::Invalid(_)), "{e}");
     assert_eq!(real.exists(), before);
+}
+
+/// Test runs set `HOME` to another folder, so it can't be all that this goes by.
+#[test]
+fn a_folder_named_as_the_real_one_is_refused_under_any_home() {
+    let dir = TempDir::new().unwrap();
+    let real = dir
+        .path()
+        .join("somebody/Library/Application Support/Nonlinear");
+    let refused = |e: CoreError| {
+        assert!(
+            matches!(&e, CoreError::Invalid(m) if m.contains("is the real data folder")),
+            "{e}"
+        );
+    };
+    refused(Home::open(&real).unwrap_err());
+    refused(Home::place(&real).unwrap_err());
+    refused(Home::open(&real.join("inside")).unwrap_err());
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+/// The files that a data folder's database and its lock are made of.
+const OWN_FILES: [&str; 5] = [
+    "nonlinear.db",
+    "nonlinear.db-wal",
+    "nonlinear.db-shm",
+    "nonlinear.db-journal",
+    "nonlinear.lock",
+];
+
+fn make_pipe(path: &Path) {
+    let made = Command::new("mkfifo").arg(path).status().unwrap();
+    assert!(made.success());
+}
+
+/// Why a folder can't be opened. Opening a pipe can wait for ever, so this
+/// doesn't.
+fn refused_in_time(dir: &Path) -> String {
+    let dir = dir.to_owned();
+    let (tell, told) = mpsc::channel();
+    thread::spawn(move || tell.send(open_error(&dir)));
+    told.recv_timeout(Duration::from_secs(20))
+        .expect("an answer, and no waiting for ever")
+}
+
+/// A data folder that was used and closed, by its real path.
+fn used_folder(prefix: &str) -> (TempDir, PathBuf) {
+    let dir = TempDir::new().unwrap();
+    let folder = fs::canonicalize(dir.path()).unwrap().join("data");
+    let store = open(&folder).unwrap();
+    store.add_team(&owner_ctx(), prefix, "Test").unwrap();
+    drop(store);
+    (dir, folder)
+}
+
+fn teams(folder: &Path) -> Vec<String> {
+    let conn = Connection::open(folder.join("nonlinear.db")).unwrap();
+    let mut statement = conn
+        .prepare("SELECT prefix FROM teams ORDER BY id")
+        .unwrap();
+    let found = statement.query_map([], |r| r.get(0)).unwrap();
+    found.collect::<Result<_, _>>().unwrap()
+}
+
+/// What is directly in a folder: each name, and whether it is a link.
+fn inside(folder: &Path) -> Vec<(String, bool)> {
+    let mut found: Vec<(String, bool)> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            let name = entry.file_name().into_string().unwrap();
+            (name, entry.file_type().unwrap().is_symlink())
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn whatever_isnt_an_ordinary_file_is_refused_before_anything_is_opened() {
+    type Put = fn(&Path, &Path);
+    let odd: [(&str, Put); 5] = [
+        ("is a link", |at, other| symlink(other, at).unwrap()),
+        ("is a link", |at, other| {
+            symlink(other.with_file_name("nothing"), at).unwrap();
+        }),
+        ("isn't an ordinary file", |at, _| {
+            fs::create_dir(at).unwrap()
+        }),
+        ("isn't an ordinary file", |at, _| make_pipe(at)),
+        ("the same file as another", |at, other| {
+            fs::hard_link(other, at).unwrap();
+        }),
+    ];
+    for name in OWN_FILES {
+        for (why, put) in odd {
+            let (dir, folder) = used_folder("TST");
+            let at = folder.join(name);
+            if at.exists() {
+                fs::rename(&at, dir.path().join("moved")).unwrap();
+            }
+            let other = dir.path().join("other");
+            fs::write(&other, "somebody else's").unwrap();
+            put(&at, &other);
+            // So that a lock that is made before the check shows.
+            if name != "nonlinear.lock" {
+                let lock = folder.join("nonlinear.lock");
+                fs::rename(lock, dir.path().join("lock")).unwrap();
+            }
+            let before = inside(&folder);
+            let e = refused_in_time(&folder);
+            assert!(e.contains(at.to_str().unwrap()), "{name}: {e}");
+            assert!(e.contains(why), "{name}, {why}: {e}");
+            assert!(e.contains("then try again"), "{name}: {e}");
+            assert_eq!(e.lines().count(), 1, "{e}");
+            assert_eq!(inside(&folder), before, "{name}, {why}");
+            assert_eq!(fs::read_to_string(&other).unwrap(), "somebody else's");
+        }
+    }
+}
+
+#[test]
+fn a_link_to_another_database_never_leads_into_it() {
+    let (_theirs, other) = used_folder("OTH");
+    let (dir, folder) = used_folder("TST");
+    let own = folder.join("nonlinear.db");
+    fs::rename(&own, dir.path().join("moved")).unwrap();
+    symlink(other.join("nonlinear.db"), &own).unwrap();
+    let e = refused_in_time(&folder);
+    assert!(e.contains("is a link"), "{e}");
+
+    // Also if the link gets there once the folder is held.
+    fs::rename(&own, dir.path().join("link")).unwrap();
+    let home = Home::open(&folder).unwrap();
+    fs::rename(dir.path().join("link"), &own).unwrap();
+    let before = inside(&other);
+    let Err(e) = Store::open(home, Arc::new(SystemClock)) else {
+        panic!("the link was followed")
+    };
+    assert!(
+        matches!(&e, CoreError::Invalid(m) if m.contains("is a link")),
+        "{e}"
+    );
+    assert_eq!(inside(&other), before);
+    assert_eq!(teams(&other), ["OTH"]);
+}
+
+#[test]
+fn a_backup_never_reads_through_a_link_either() {
+    let (_theirs, other) = used_folder("OTH");
+    let b = Bench::new();
+    let own = b.dir.path().join("nonlinear.db");
+    let moved = b.dir.path().join("moved.db");
+    fs::rename(&own, &moved).unwrap();
+    symlink(other.join("nonlinear.db"), &own).unwrap();
+    let e = b.store.back_up().unwrap_err().to_string();
+    assert!(e.contains("is a link"), "{e}");
+    assert_eq!(b.store.snapshots().unwrap(), []);
 }
 
 #[test]

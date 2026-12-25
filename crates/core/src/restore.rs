@@ -130,11 +130,20 @@ fn can_take_it(target: &Path, top: &Path) -> Result<(), CoreError> {
 
 /// The snapshot's database, if it can be restored.
 fn checked(db: &Path, snapshot: &Path) -> Result<Checked, CoreError> {
-    if !look(snapshot, db)?.is_some_and(|found| found.is_file()) {
+    let Some(found) = look(snapshot, db)? else {
         return Err(CoreError::NotFound(format!(
             "There's no backup in {}. Give the folder of one backup, whose name is the time it \
              was made.",
             snapshot.display()
+        )));
+    };
+    // No link is followed, and a pipe could wait for ever. A second name does no
+    // harm here: it is only read.
+    if !found.is_file() {
+        return Err(CoreError::Invalid(format!(
+            "{} isn't an ordinary file, so nothing was restored. Choose another backup, or put \
+             the backup's own database in its place.",
+            db.display()
         )));
     }
     let copy = Checked::open(db).ok_or_else(|| damaged(snapshot))?;

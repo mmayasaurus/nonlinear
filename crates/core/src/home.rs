@@ -9,13 +9,28 @@ use std::path::{self, Component, Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use nonlinear_wire::name_key;
+
 use crate::CoreError;
+use crate::backup_make::DATABASE;
 use crate::error::disk_words;
+use crate::overlaps::plain;
 
 /// What to do about a refused data folder.
 const INSTEAD: &str = "Set NONLINEAR_HOME to a different folder.";
 /// The file that carries the lock.
 const LOCK: &str = "nonlinear.lock";
+/// Where the real data folder is in a person's home.
+const REAL: [&str; 3] = ["Library", "Application Support", "Nonlinear"];
+/// The files that are opened by name in a data folder: the lock, the database and
+/// what SQLite may keep beside it.
+const OPENED: [&str; 5] = [
+    LOCK,
+    DATABASE,
+    "nonlinear.db-wal",
+    "nonlinear.db-shm",
+    "nonlinear.db-journal",
+];
 /// How long a held lock is waited for, and how often it is tried meanwhile.
 const LOCK_WAIT: Duration = Duration::from_secs(1);
 const LOCK_PAUSE: Duration = Duration::from_millis(20);
@@ -44,6 +59,7 @@ impl Home {
         let failed = |error: io::Error| CoreError::Invalid(disk_words(dir, &error));
         // Decide before anything is created or changed.
         let resolved = outside(dir, real, INSTEAD)?;
+        only_ordinary_files(&resolved)?;
 
         DirBuilder::new()
             .recursive(true)
@@ -78,6 +94,14 @@ impl Home {
 }
 
 impl Home {
+    /// Where the database is, for whoever is about to open it. Looked at again
+    /// each time: something else may have been put in its place since the folder
+    /// was opened.
+    pub(crate) fn database(&self) -> Result<PathBuf, CoreError> {
+        only_ordinary_files(&self.dir)?;
+        Ok(self.dir.join(DATABASE))
+    }
+
     /// Whether the folder at its path is still the one that was opened. After it
     /// was moved or replaced, the database that is open and the files beside it
     /// would be in two places.
@@ -92,10 +116,10 @@ impl Home {
     }
 }
 
-/// Where the owner's real data is.
+/// Where the owner's real data is, going by `HOME`.
 pub(crate) fn real_data_folder() -> Result<PathBuf, CoreError> {
     match std::env::home_dir() {
-        Some(user) => Ok(user.join("Library/Application Support/Nonlinear")),
+        Some(user) => Ok(user.join(PathBuf::from_iter(REAL))),
         None => Err(CoreError::Internal(
             "Nonlinear can't find your home folder, so it can't tell which data folder \
              is the real one."
@@ -104,18 +128,66 @@ pub(crate) fn real_data_folder() -> Result<PathBuf, CoreError> {
     }
 }
 
+/// Whether a path reads as the real data folder, or as something in it, in
+/// anybody's home. Compared as names are, so that neither capitals nor the way a
+/// letter is put together make a difference.
+fn reads_as_real(path: &Path) -> bool {
+    let names: Vec<String> = plain(path)
+        .components()
+        .map(|part| name_key(&part.as_os_str().to_string_lossy()))
+        .collect();
+    names
+        .windows(REAL.len())
+        .any(|some| some == REAL.map(name_key))
+}
+
 /// Where a path leads, as `resolve` gives it. Refused, with what to do instead,
-/// if that is the real data folder or somewhere in it.
+/// if that is the real data folder or somewhere in it. `real` goes by `HOME`,
+/// which test runs set to another folder, so whatever is named as the real one is
+/// refused too: as it is given, and after each link on the way.
 pub(crate) fn outside(dir: &Path, real: &Path, instead: &str) -> Result<PathBuf, CoreError> {
     let failed = |error: io::Error| CoreError::Invalid(disk_words(dir, &error));
-    let resolved = resolve(dir).map_err(failed)?;
-    if is_inside(&resolved, &resolve(real).map_err(failed)?) {
+    let mut named_so = false;
+    let resolved = follow(dir, |path| named_so |= reads_as_real(path)).map_err(failed)?;
+    if named_so || is_inside(&resolved, &resolve(real).map_err(failed)?) {
         return Err(CoreError::Invalid(format!(
             "{} is the real data folder, and this test version won't use it. {instead}",
             dir.display()
         )));
     }
     Ok(resolved)
+}
+
+/// Refuses a data folder in which a file that will be opened is anything but an
+/// ordinary file with one name. Through a link or a second name, a test copy
+/// would write into another database, the real one too, and opening a pipe can
+/// wait for ever. No link is followed here.
+fn only_ordinary_files(dir: &Path) -> Result<(), CoreError> {
+    for name in OPENED {
+        let path = dir.join(name);
+        let found = match fs::symlink_metadata(&path) {
+            Ok(found) => found,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(CoreError::Invalid(disk_words(dir, &error))),
+        };
+        let why = if found.is_symlink() {
+            "is a link, and Nonlinear follows none there, because it could lead into other data. \
+             If it points to your own data, put that file itself in its place. If not, move the \
+             link somewhere else"
+        } else if !found.is_file() {
+            "isn't an ordinary file, so Nonlinear can't use it. Move it somewhere else"
+        } else if found.nlink() > 1 {
+            "is the same file as another one somewhere else, so a change here would change that \
+             one too. Put a copy of it in its place"
+        } else {
+            continue;
+        };
+        return Err(CoreError::Invalid(format!(
+            "{} {why}, then try again.",
+            path.display()
+        )));
+    }
+    Ok(())
 }
 
 /// Takes the lock, trying again for a short while if it is held. A program that
@@ -136,13 +208,21 @@ fn lock_soon(lock: &File) -> Result<(), TryLockError> {
 /// The path with every link followed and every ".." applied, whether or not it
 /// exists yet.
 pub(crate) fn resolve(path: &Path) -> io::Result<PathBuf> {
+    follow(path, |_| ())
+}
+
+/// `resolve`, which tells `reads` the whole path as it is given, and again after
+/// each link. The last of them is where it leads.
+fn follow(path: &Path, mut reads: impl FnMut(&Path)) -> io::Result<PathBuf> {
     let parts = |path: &Path| -> Vec<OsString> {
         path.components()
             .filter(|part| *part != Component::CurDir)
             .map(|part| part.as_os_str().to_owned())
             .collect()
     };
-    let mut ahead: VecDeque<OsString> = parts(&path::absolute(path)?).into();
+    let given = path::absolute(path)?;
+    reads(&given);
+    let mut ahead: VecDeque<OsString> = parts(&given).into();
     let mut done = PathBuf::new();
     let mut links = 0;
     while let Some(part) = ahead.pop_front() {
@@ -161,6 +241,9 @@ pub(crate) fn resolve(path: &Path) -> io::Result<PathBuf> {
             for part in parts(&target).into_iter().rev() {
                 ahead.push_front(part);
             }
+            let mut whole = done.clone();
+            whole.extend(&ahead);
+            reads(&whole);
         }
     }
     Ok(done)
@@ -239,6 +322,111 @@ mod tests {
                 },
                 exists,
             );
+        }
+    }
+
+    /// A folder in somebody's home, with `HOME` naming a home that has nothing to
+    /// do with it. Gives back what opening it came to.
+    fn with_another_home(build: impl FnOnce(&Path) -> PathBuf, exists: bool) -> Option<String> {
+        let dir = TempDir::new().unwrap();
+        let top = dir.path();
+        let home = top.join("Users/somebody");
+        let support = home.join("Library/Application Support");
+        let real = support.join("Nonlinear");
+        fs::create_dir_all(support.join("other")).unwrap();
+        if exists {
+            fs::create_dir(&real).unwrap();
+        }
+        let elsewhere = top.join("scratch/Library/Application Support/Nonlinear");
+        let tried = build(&home);
+        let refused = Home::open_outside(&tried, &elsewhere).err()?.to_string();
+        assert!(!elsewhere.exists());
+        // One that a test itself put there may be a link.
+        if exists {
+            assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
+        } else {
+            assert!(!real.exists() || real.is_symlink());
+        }
+        Some(refused)
+    }
+
+    #[test]
+    fn the_real_folder_is_refused_whatever_home_says() {
+        type Build = fn(&Path) -> PathBuf;
+        let builds: [Build; 14] = [
+            |home| home.join("Library/Application Support/Nonlinear"),
+            |home| home.join("Library/Application Support/Nonlinear/"),
+            |home| home.join("LIBRARY/application support/nonLinear"),
+            // The disk takes this old form of the letter s for the same one.
+            |home| home.join("Library/Application \u{17f}upport/Nonlinear"),
+            |home| home.join("Library/Application Support/Nonlinear/inside/deeper"),
+            |home| home.join("library/application support/nonlinear/inside"),
+            |home| home.join("Library/Application Support/other/../Nonlinear"),
+            |home| home.join("Library/Application Support/missing/../Nonlinear"),
+            // Another home, with its accent written in two ways.
+            |home| home.join("../Andr\u{e9}/Library/Application Support/Nonlinear"),
+            |home| home.join("../Andre\u{301}/Library/Application Support/Nonlinear"),
+            |home| {
+                let link = home.join("link");
+                symlink(home.join("Library/Application Support/Nonlinear"), &link).unwrap();
+                link
+            },
+            |home| {
+                symlink("Library/Application Support", home.join("link")).unwrap();
+                home.join("link/Nonlinear/inside")
+            },
+            |home| {
+                symlink("Application Support", home.join("Library/one")).unwrap();
+                symlink("Library/one/Nonlinear", home.join("two")).unwrap();
+                home.join("two")
+            },
+            |home| {
+                symlink("..", home.join("Library/Application Support/up")).unwrap();
+                home.join("Library/Application Support/up/Application Support/Nonlinear")
+            },
+        ];
+        for (number, build) in builds.into_iter().enumerate() {
+            for exists in [true, false] {
+                let refused = with_another_home(build, exists);
+                let refused = refused.unwrap_or_else(|| panic!("{number} was opened"));
+                assert!(refused.contains("real data folder"), "{number}: {refused}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_real_folder_that_is_a_link_is_known_by_its_name() {
+        // As when the owner keeps it on another disk.
+        let moved = |home: &Path| {
+            let disk = home.join("disk");
+            fs::create_dir(&disk).unwrap();
+            let real = home.join("Library/Application Support/Nonlinear");
+            symlink(&disk, &real).unwrap();
+            real
+        };
+        let refused = with_another_home(moved, false).expect("refused by its own name");
+        assert!(refused.contains("real data folder"), "{refused}");
+        let through = |home: &Path| {
+            let link = home.join("link");
+            symlink(moved(home), &link).unwrap();
+            link
+        };
+        let refused = with_another_home(through, false).expect("refused through a link");
+        assert!(refused.contains("real data folder"), "{refused}");
+    }
+
+    #[test]
+    fn a_folder_that_only_looks_a_little_like_the_real_one_is_allowed() {
+        for path in [
+            "Library/Application Support/Nonlinear-test",
+            "Library/Application Support/other",
+            "Library/Application Support/other/Nonlinear",
+            "Library/Nonlinear",
+            "Application Support/Nonlinear",
+            "Library/Application Support/Nonlinear/../another",
+        ] {
+            let refused = with_another_home(|home| home.join(path), false);
+            assert_eq!(refused, None, "{path}");
         }
     }
 

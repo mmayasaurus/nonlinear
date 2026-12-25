@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -1243,6 +1244,31 @@ fn a_second_folder_that_cant_serve_is_refused() {
         .unwrap();
 }
 
+/// Test runs set `HOME` to another folder, so it can't be all that this goes by.
+#[test]
+fn no_backup_goes_into_a_folder_named_as_the_real_one() {
+    let b = Bench::new();
+    let made = b.store.back_up().unwrap();
+    let top = TempDir::new().unwrap();
+    let support = top.path().join("somebody/Library/Application Support");
+    let real = support.join("Nonlinear");
+    let message = invalid(restore_into(&made.dir, &real));
+    assert!(message.contains("is the real data folder"), "{message}");
+    assert!(message.contains("Choose a different folder"), "{message}");
+    assert_eq!(names(top.path()), [""; 0]);
+
+    fs::create_dir_all(real.join("inside")).unwrap();
+    for folder in [real.clone(), real.join("inside"), support.join("NONLINEAR")] {
+        let set = b
+            .store
+            .set_second_backup_folder(&owner_ctx(), Some(&folder));
+        let message = invalid(set);
+        assert!(message.contains("is the real data folder"), "{message}");
+    }
+    assert_eq!(names(&real), ["inside"]);
+    assert_eq!(names(&real.join("inside")), [""; 0]);
+}
+
 #[test]
 fn every_choice_gets_a_folder_of_its_own() {
     let b = Bench::new();
@@ -1812,6 +1838,59 @@ fn a_snapshot_whose_path_has_odd_characters_can_be_read() {
     restore_into(&copy, &home).unwrap();
     assert_eq!(dump_file(&home), dump_file(&made.dir));
     assert_eq!(names(&copy), ["nonlinear.db"]);
+}
+
+#[test]
+fn a_snapshot_whose_database_isnt_an_ordinary_file_is_refused() {
+    let b = Bench::new();
+    b.issue("one");
+    let place = TempDir::new().unwrap();
+    type Put = fn(&Path, &Path);
+    let odd: [Put; 4] = [
+        |at, moved| symlink(moved, at).unwrap(),
+        |at, moved| symlink(moved.with_file_name("nothing"), at).unwrap(),
+        |at, _| fs::create_dir(at).unwrap(),
+        |at, _| {
+            let made = Command::new("mkfifo").arg(at).status().unwrap();
+            assert!(made.success());
+        },
+    ];
+    for (number, put) in odd.into_iter().enumerate() {
+        let made = b.store.back_up().unwrap();
+        let db = made.dir.join("nonlinear.db");
+        let moved = made.dir.join("moved.db");
+        fs::rename(&db, &moved).unwrap();
+        put(&db, &moved);
+        let home = place.path().join("home");
+        let (tell, told) = mpsc::channel();
+        let (from, to) = (made.dir.clone(), home.clone());
+        thread::spawn(move || tell.send(restore_into(&from, &to)));
+        let message = told
+            .recv_timeout(Duration::from_secs(20))
+            .expect("an answer, and no waiting for ever")
+            .unwrap_err()
+            .to_string();
+        let real = fs::canonicalize(&made.dir).unwrap().join("nonlinear.db");
+        assert!(
+            message.contains(real.to_str().unwrap()),
+            "{number}: {message}"
+        );
+        assert!(
+            message.contains("isn't an ordinary file"),
+            "{number}: {message}"
+        );
+        assert!(
+            message.contains("Choose another backup"),
+            "{number}: {message}"
+        );
+        assert_eq!(names(place.path()), [""; 0], "{number}");
+    }
+
+    // One that has a second name is only read, so it is fine.
+    let made = b.store.back_up().unwrap();
+    let db = made.dir.join("nonlinear.db");
+    fs::hard_link(&db, place.path().join("second-name")).unwrap();
+    restore_into(&made.dir, &place.path().join("home")).unwrap();
 }
 
 #[test]

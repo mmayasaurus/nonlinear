@@ -366,7 +366,7 @@ fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
 }
 
 fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
-    let mut conn = Connection::open(home.dir.join("nonlinear.db"))?;
+    let mut conn = Connection::open(home.database()?)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     // Closing would fold a leftover log into the database, which would change a
     // newer one that is about to be refused.
@@ -415,7 +415,7 @@ fn write_safely(conn: &Connection) -> rusqlite::Result<()> {
 /// A second connection for `read`. Opened after the upgrade and the switch to WAL.
 fn open_reader(home: &Home) -> Result<Connection, CoreError> {
     let conn = Connection::open_with_flags(
-        home.dir.join("nonlinear.db"),
+        home.database()?,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     conn.busy_timeout(BUSY_TIMEOUT)?;

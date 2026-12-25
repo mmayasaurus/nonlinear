@@ -51,10 +51,10 @@ pub(crate) fn overlaps(conn: &Connection, issue: &Found) -> Result<Vec<Overlap>,
 /// agent's worktree, not to the folder this program is in. `..` takes away the
 /// ordinary part before it and otherwise stays, but right after the root it
 /// means the root.
-fn plain(path: &str) -> PathBuf {
+pub(crate) fn plain(path: &Path) -> PathBuf {
     let mut parts = Vec::new();
     // Comparing by parts leaves a slash at the end out of it.
-    for part in Path::new(path).components() {
+    for part in path.components() {
         match (part, parts.last()) {
             (Component::CurDir, _) | (Component::ParentDir, Some(Component::RootDir)) => {}
             (Component::ParentDir, Some(Component::Normal(_))) => {
@@ -69,7 +69,7 @@ fn plain(path: &str) -> PathBuf {
 /// The narrower of two paths, if they are the same or one is a folder that
 /// holds the other.
 fn meet(one: &str, other: &str) -> Option<String> {
-    let (one, other) = (plain(one), plain(other));
+    let (one, other) = (plain(Path::new(one)), plain(Path::new(other)));
     let narrower = if one.starts_with(&other) {
         one
     } else if other.starts_with(&one) {
