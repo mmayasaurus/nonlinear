@@ -45,7 +45,8 @@ CREATE TABLE relations(from_id INTEGER NOT NULL REFERENCES issues, to_id INTEGER
 CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES crew, program TEXT NOT NULL,
   folder TEXT NOT NULL, worktree TEXT, external_id TEXT, hooked INTEGER NOT NULL DEFAULT 0, wrapped INTEGER NOT NULL DEFAULT 0,
   watched INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL, last_moved INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL, ended_at INTEGER) STRICT;
+  expires_at INTEGER NOT NULL, ended_at INTEGER,
+  by_itself INTEGER NOT NULL DEFAULT 0) STRICT;               -- nobody signed on, so it ends with its last claim
 CREATE TABLE claims(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,

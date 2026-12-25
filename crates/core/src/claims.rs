@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::asks::waits;
 use crate::clock::ago;
+use crate::crew;
 use crate::issues::{Found, find_issue, issue_name, optional, shown_id};
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
@@ -607,7 +608,7 @@ pub(crate) fn end(
     {
         move_to(tx, claim.issue, "todo")?;
     }
-    Ok(())
+    crew::end_with_last_claim(tx, &claim.session)
 }
 
 /// Writes the automatic handoff for a claim that has none: what the agent said

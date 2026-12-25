@@ -16,11 +16,11 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::claims::{self, Ending, refresh};
+use crate::claims::{self, Ending, awake_until, refresh};
 use crate::clock::ago;
 use crate::issues::no_hidden_words;
 use crate::teams::team_id;
-use crate::{Actor, CoreError, Ctx, Ms, NewCrew, Sign, StandDownCode, Store, Tx};
+use crate::{Actor, CoreError, Ctx, Limits, Ms, NewCrew, Sign, StandDownCode, Store, Tx};
 
 const KEY_PREFIX: &str = "nlc_";
 const NAME_LIMIT: usize = 100;
@@ -137,6 +137,27 @@ impl Store {
     /// member has one at a time. A second run is refused, in the same place too,
     /// or two of them would share their claims.
     pub fn sign_on(&self, ctx: &Ctx, on: SignOn) -> Result<String, CoreError> {
+        self.on_shift(ctx, &on, false)
+    }
+
+    /// Starts a session for a crew member that asks for a change and hasn't
+    /// signed on. It ends with its last claim, unless the agent signs on in the
+    /// meantime. One that is open in this place is given back as it is, and one
+    /// anywhere else is never taken over.
+    pub fn start_session(&self, crew: i64, on: SignOn) -> Result<String, CoreError> {
+        let ctx = Ctx {
+            actor: Actor::Crew(crew),
+            session: None,
+            request_id: None,
+        };
+        let on = SignOn {
+            take_over: false,
+            ..on
+        };
+        self.on_shift(&ctx, &on, true)
+    }
+
+    fn on_shift(&self, ctx: &Ctx, on: &SignOn, by_itself: bool) -> Result<String, CoreError> {
         let crew = crew_member(ctx)?;
         let folder = real_path(&on.folder)?;
         let worktree = on.worktree.as_deref().map(real_path).transpose()?;
@@ -146,7 +167,7 @@ impl Store {
             session: None,
             ..ctx.clone()
         };
-        self.write(&ctx, "sign_on", &on, |tx| {
+        self.write(&ctx, "sign_on", on, |tx| {
             let name: String = tx
                 .conn
                 .query_row(
@@ -165,7 +186,11 @@ impl Store {
                 .iter()
                 .find(|s| s.is_at(place) && s.may_be_run(run, tx.now))
             {
-                resume(tx, &session.id, &on, &folder, worktree.as_deref())?;
+                if by_itself {
+                    take_run(tx, session, run)?;
+                } else {
+                    resume(tx, &session.id, on, &folder, worktree.as_deref())?;
+                }
                 return Ok(session.id.clone());
             }
             for session in &sessions {
@@ -174,25 +199,71 @@ impl Store {
                 } else if on.take_over {
                     end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
                 } else {
-                    return Err(name_in_use(tx, &name, session, session.is_at(place)));
+                    let same_place = session.is_at(place);
+                    return Err(name_in_use(tx.now, tx.limits, &name, session, same_place));
                 }
             }
-            start(tx, crew, &on, &folder, worktree.as_deref())
+            start(tx, crew, on, &folder, worktree.as_deref(), by_itself)
         })
     }
 
-    /// The session this crew member has open in a worktree or folder.
+    /// The session this crew member has open in a worktree or folder, for a
+    /// request that comes from the run `run` of its program. A request from
+    /// another run is refused, or it would count as the first one's. A session
+    /// that doesn't know its run yet takes this one.
     pub fn session_for(
         &self,
         crew: i64,
         worktree_or_folder: &Path,
+        run: Option<&str>,
     ) -> Result<Option<String>, CoreError> {
         let place = real_path(worktree_or_folder)?;
-        self.read(|conn| {
+        let here = |conn: &Connection| -> Result<Option<Session>, CoreError> {
             Ok(live_sessions(conn, crew)?
                 .into_iter()
-                .find(|s| s.is_at(&place))
-                .map(|s| s.id))
+                .find(|s| s.is_at(&place)))
+        };
+        let limits = self.limits();
+        let found = self.read(|conn| {
+            let Some(session) = here(conn)? else {
+                return Ok(None);
+            };
+            // Time the computer slept doesn't count, as when signing on.
+            let now = awake_until(conn, self.now(), limits)?;
+            if session.may_be_run(run, now) {
+                return Ok(Some(session));
+            }
+            if session.past_limit(now) {
+                return Ok(None);
+            }
+            let name: String =
+                conn.query_row("SELECT name FROM crew WHERE id = ?1", [crew], |r| r.get(0))?;
+            Err(name_in_use(now, limits, &name, &session, true))
+        })?;
+        let Some(session) = found else {
+            return Ok(None);
+        };
+        if session.external_id.is_some() || run.is_none() {
+            return Ok(Some(session.id));
+        }
+        let ctx = Ctx {
+            actor: Actor::Crew(crew),
+            session: Some(session.id),
+            request_id: None,
+        };
+        self.write(&ctx, "session_run", &run, |tx| {
+            // Looked up again: two runs may be asking for it at once.
+            let Some(session) = here(tx.conn)? else {
+                return Ok(None);
+            };
+            if !session.may_be_run(run, tx.now) {
+                let name: String =
+                    tx.conn
+                        .query_row("SELECT name FROM crew WHERE id = ?1", [crew], |r| r.get(0))?;
+                return Err(name_in_use(tx.now, tx.limits, &name, &session, true));
+            }
+            take_run(tx, &session, run)?;
+            Ok(Some(session.id))
         })
     }
 
@@ -475,12 +546,13 @@ fn start(
     on: &SignOn,
     folder: &str,
     worktree: Option<&str>,
+    by_itself: bool,
 ) -> Result<String, CoreError> {
     let id = Uuid::new_v4().to_string();
     tx.conn.execute(
         "INSERT INTO sessions(id, crew_id, program, folder, worktree, external_id, hooked,
-             wrapped, started_at, last_heard, last_moved, expires_at)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9)",
+             wrapped, started_at, last_heard, last_moved, expires_at, by_itself)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10)",
         params![
             id,
             crew,
@@ -490,7 +562,8 @@ fn start(
             on.external_id,
             on.hooked,
             on.wrapped,
-            tx.now
+            tx.now,
+            by_itself
         ],
     )?;
     // Gives it its limit.
@@ -507,7 +580,8 @@ fn start(
 /// The same agent back in the same place, which is a sign of life. The folder
 /// and worktree are taken together, so that the place stays the one that matched.
 /// The run's name stays known if it isn't given this time, or another run
-/// couldn't be told from it.
+/// couldn't be told from it. Whoever signs on also signs off, so the session no
+/// longer ends by itself.
 fn resume(
     tx: &Tx,
     id: &str,
@@ -517,7 +591,7 @@ fn resume(
 ) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE sessions SET program = ?1, external_id = coalesce(?2, external_id),
-             hooked = ?3, wrapped = ?4, folder = ?5, worktree = ?6
+             hooked = ?3, wrapped = ?4, folder = ?5, worktree = ?6, by_itself = 0
          WHERE id = ?7",
         params![
             on.program,
@@ -538,6 +612,37 @@ fn resume(
     )
 }
 
+/// Notes which run a session is, if it didn't know that yet.
+fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<(), CoreError> {
+    let (None, Some(run)) = (&session.external_id, run) else {
+        return Ok(());
+    };
+    tx.conn.execute(
+        "UPDATE sessions SET external_id = ?1 WHERE id = ?2",
+        params![run, session.id],
+    )?;
+    tx.event(
+        "session.run",
+        None,
+        Value::Null,
+        json!({ "session": session.id, "run": run }),
+    )
+}
+
+/// Ends a session that started by itself, once it has no claim left. Called
+/// whenever one of its claims has ended.
+pub(crate) fn end_with_last_claim(tx: &Tx, id: &str) -> Result<(), CoreError> {
+    let over: bool = tx.conn.query_row(
+        "SELECT by_itself AND ended_at IS NULL FROM sessions WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    if over && claims::held_by(tx.conn, id)?.is_empty() {
+        end(tx, id, "session.end", Ending::SignedOff)?;
+    }
+    Ok(())
+}
+
 /// Ends a session and its claims. `kind` says why in the history, and `ending`
 /// says it for the claims.
 fn end(tx: &Tx, id: &str, kind: &str, ending: Ending) -> Result<(), CoreError> {
@@ -552,9 +657,15 @@ fn end(tx: &Tx, id: &str, kind: &str, ending: Ending) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// `same_place` says that it is another run where this one is signing on.
-fn name_in_use(tx: &Tx, name: &str, session: &Session, same_place: bool) -> CoreError {
-    let ago = ago(tx.now - session.last_heard, tx.limits.gap);
+/// `same_place` says that it is another run where this one is.
+fn name_in_use(
+    now: Ms,
+    limits: Limits,
+    name: &str,
+    session: &Session,
+    same_place: bool,
+) -> CoreError {
+    let ago = ago(now - session.last_heard, limits.gap);
     let place = session.worktree.as_deref().unwrap_or(&session.folder);
     let (at, instead) = if same_place {
         (

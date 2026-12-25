@@ -599,7 +599,7 @@ fn a_second_run_can_take_over_in_the_same_place() {
             "session.start"
         ]
     );
-    assert_eq!(b.store.session_for(id, &here).unwrap(), Some(second));
+    assert_eq!(b.store.session_for(id, &here, None).unwrap(), Some(second));
 }
 
 fn known_as(b: &Bench, session: &str) -> Option<String> {
@@ -702,7 +702,7 @@ fn a_run_that_ended_without_a_word_is_not_in_the_way_of_the_next() {
         }
     );
     assert!(in_use, "{e:?}");
-    assert_eq!(b.store.session_for(id, &here).unwrap(), Some(session));
+    assert_eq!(b.store.session_for(id, &here, None).unwrap(), Some(session));
     assert_eq!(
         kinds(&b),
         [
@@ -724,7 +724,7 @@ fn a_folder_reached_through_a_link_is_the_same_place() {
     symlink(&real, &link).unwrap();
     let first = sign_on(&b, id, on(&real)).unwrap();
     assert_eq!(sign_on(&b, id, on(&link)).unwrap(), first);
-    assert_eq!(b.store.session_for(id, &link).unwrap(), Some(first));
+    assert_eq!(b.store.session_for(id, &link, None).unwrap(), Some(first));
 }
 
 #[test]
@@ -747,8 +747,8 @@ fn the_worktree_is_the_place_when_there_is_one() {
     assert!(sign_on(&b, id, in_tree(&shared, &other)).is_err());
     assert!(sign_on(&b, id, on(&shared)).is_err());
 
-    assert_eq!(b.store.session_for(id, &tree).unwrap(), Some(first));
-    assert_eq!(b.store.session_for(id, &shared).unwrap(), None);
+    assert_eq!(b.store.session_for(id, &tree, None).unwrap(), Some(first));
+    assert_eq!(b.store.session_for(id, &shared, None).unwrap(), None);
 }
 
 #[test]
@@ -818,7 +818,7 @@ fn a_path_that_is_not_text_is_refused() {
         Err(CoreError::Invalid(_))
     ));
     assert!(matches!(
-        b.store.session_for(id, &odd),
+        b.store.session_for(id, &odd, None),
         Err(CoreError::Invalid(_))
     ));
     assert_eq!(count(&b, "sessions"), 0);
@@ -830,7 +830,7 @@ fn a_folder_that_does_not_exist_yet_can_be_signed_on_to() {
     let (id, _) = add(&b, "agent-a");
     let gone = b.dir.path().join("not-there");
     let first = sign_on(&b, id, on(&gone)).unwrap();
-    assert_eq!(b.store.session_for(id, &gone).unwrap(), Some(first));
+    assert_eq!(b.store.session_for(id, &gone, None).unwrap(), Some(first));
 }
 
 #[test]
@@ -841,14 +841,14 @@ fn session_for_finds_only_that_agents_live_session() {
     let here = folder(&b, "here");
     let session = sign_on(&b, a, on(&here)).unwrap();
     assert_eq!(
-        b.store.session_for(a, &here).unwrap(),
+        b.store.session_for(a, &here, None).unwrap(),
         Some(session.clone())
     );
-    assert_eq!(b.store.session_for(other, &here).unwrap(), None);
+    assert_eq!(b.store.session_for(other, &here, None).unwrap(), None);
     b.store
         .sign_off(&ctx(Actor::Crew(a), Some(&session)))
         .unwrap();
-    assert_eq!(b.store.session_for(a, &here).unwrap(), None);
+    assert_eq!(b.store.session_for(a, &here, None).unwrap(), None);
 }
 
 #[test]
@@ -980,7 +980,11 @@ fn a_path_must_be_the_whole_path() {
             ..on(&folder(&b, "here"))
         };
         refused_path(sign_on(&b, id, tree));
-        refused_path(b.store.session_for(id, relative).map(|_| String::new()));
+        refused_path(
+            b.store
+                .session_for(id, relative, None)
+                .map(|_| String::new()),
+        );
     }
     assert_eq!(count(&b, "sessions"), 0);
 }
@@ -998,7 +1002,7 @@ fn a_folder_that_comes_and_goes_behind_a_link_is_one_place() {
     let same = |when: &str| {
         for path in [&through, &direct] {
             assert_eq!(
-                b.store.session_for(id, path).unwrap(),
+                b.store.session_for(id, path, None).unwrap(),
                 Some(first.clone()),
                 "{when}: {path:?}"
             );
@@ -1037,7 +1041,7 @@ fn a_folder_that_cannot_be_looked_at_is_named() {
     let mode = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
     mode(0o000);
     let signed = sign_on(&b, id, on(&link));
-    let found = b.store.session_for(id, &link);
+    let found = b.store.session_for(id, &link, None);
     mode(0o700);
 
     let message = refused_path(signed);
@@ -1062,7 +1066,10 @@ fn a_session_that_continues_takes_the_new_folder() {
     // Now it says which worktree it is in. The place must not move with the folder.
     assert_eq!(sign_on(&b, id, in_tree(&sub)).unwrap(), first);
     assert_eq!(stored(), canonical(&sub));
-    assert_eq!(b.store.session_for(id, &tree).unwrap(), Some(first.clone()));
+    assert_eq!(
+        b.store.session_for(id, &tree, None).unwrap(),
+        Some(first.clone())
+    );
     assert_eq!(sign_on(&b, id, in_tree(&tree)).unwrap(), first);
     assert_eq!(stored(), canonical(&tree));
 }
@@ -1323,4 +1330,167 @@ fn nobody_can_take_the_name_of_the_owner_or_the_system() {
         assert!(matches!(renamed, CoreError::Invalid(_)), "{renamed:?}");
     }
     assert_eq!(count(&b, "crew"), 1);
+}
+
+// ---- Sessions that start by themselves ----
+
+fn in_use<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
+    match result {
+        Err(CoreError::StandDown {
+            code: StandDownCode::NameInUse,
+            message,
+            ..
+        }) => message,
+        other => panic!("expected a stand down, not {other:?}"),
+    }
+}
+
+/// What the server says about an agent that hasn't signed on.
+fn unseen(folder: &Path, external_id: Option<&str>) -> SignOn {
+    SignOn {
+        hooked: false,
+        ..run(folder, external_id)
+    }
+}
+
+#[test]
+fn a_request_from_another_run_never_counts_as_the_first_ones() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let here = folder(&b, "here");
+    let session = sign_on(&b, id, run(&here, Some("run-1"))).unwrap();
+    let from = |run| b.store.session_for(id, &here, run);
+    assert_eq!(from(Some("run-1")).unwrap(), Some(session.clone()));
+    // One that doesn't say who it is may be the same.
+    assert_eq!(from(None).unwrap(), Some(session.clone()));
+    let message = in_use(from(Some("run-2")));
+    assert!(message.contains("in another run"), "{message}");
+
+    // Past its limit the first one is gone, so nobody is refused for it. It
+    // still knows its own name.
+    b.pass(QUIET + 1);
+    assert_eq!(from(Some("run-2")).unwrap(), None);
+    assert_eq!(from(None).unwrap(), None);
+    assert_eq!(from(Some("run-1")).unwrap(), Some(session));
+}
+
+#[test]
+fn a_session_without_a_run_takes_the_first_one_that_asks() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let here = folder(&b, "here");
+    let session = sign_on(&b, id, on(&here)).unwrap();
+    let from = |run| b.store.session_for(id, &here, run);
+    assert_eq!(from(None).unwrap(), Some(session.clone()));
+    assert_eq!(known_as(&b, &session), None);
+
+    assert_eq!(from(Some("run-1")).unwrap(), Some(session.clone()));
+    assert_eq!(known_as(&b, &session).as_deref(), Some("run-1"));
+    assert_eq!(kinds(&b).last().unwrap(), "session.run");
+    in_use(from(Some("run-2")));
+    let events = count(&b, "events");
+    assert_eq!(from(Some("run-1")).unwrap(), Some(session));
+    assert_eq!(count(&b, "events"), events);
+}
+
+#[test]
+fn a_session_can_start_by_itself_and_never_twice() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let (here, there) = (folder(&b, "here"), folder(&b, "there"));
+    let session = b.store.start_session(id, unseen(&here, None)).unwrap();
+    assert!(live(&b, &session));
+    let again = b.store.start_session(id, unseen(&here, Some("run-1")));
+    assert_eq!(again.unwrap(), session);
+    assert_eq!(known_as(&b, &session).as_deref(), Some("run-1"));
+    in_use(b.store.start_session(id, unseen(&here, Some("run-2"))));
+
+    // Not even one that asks to takes over.
+    let take = SignOn {
+        take_over: true,
+        ..unseen(&there, Some("run-1"))
+    };
+    let message = in_use(b.store.start_session(id, take));
+    assert!(message.contains("here"), "{message}");
+    assert!(live(&b, &session));
+}
+
+#[test]
+fn starting_by_itself_leaves_a_session_that_signed_on_as_it_is() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let here = folder(&b, "here");
+    let wrapped = SignOn {
+        wrapped: true,
+        ..on(&here)
+    };
+    let session = sign_on(&b, id, wrapped).unwrap();
+    let same = b.store.start_session(id, unseen(&here, None)).unwrap();
+    assert_eq!(same, session);
+    let seen: bool = one(
+        &b,
+        "SELECT hooked AND wrapped FROM sessions WHERE id = ?1",
+        [&session],
+    );
+    assert!(seen);
+    let claim = b.issue("one");
+    let me = ctx(Actor::Crew(id), Some(&session));
+    b.store.claim(&me, &claim, false, &[]).unwrap();
+    b.store.unclaim(&me_again(&me), &claim, None).unwrap();
+    assert!(live(&b, &session));
+}
+
+/// The same agent with another request.
+fn me_again(me: &Ctx) -> Ctx {
+    Ctx {
+        request_id: Some(Uuid::new_v4()),
+        ..me.clone()
+    }
+}
+
+#[test]
+fn a_session_that_started_by_itself_ends_with_its_last_claim() {
+    type End = fn(&Bench, &Ctx, &str);
+    let ways: [(&str, End); 5] = [
+        ("letting go", |b, me, id| {
+            b.store.unclaim(&me_again(me), id, None).unwrap();
+        }),
+        ("done", |b, me, id| {
+            b.store.done(&me_again(me), id, "It works.").unwrap();
+        }),
+        ("the owner", |b, _, id| {
+            b.store.end_claim(&owner_ctx(), id, None).unwrap();
+        }),
+        ("moved", |b, _, id| {
+            let other = b.agent("agent-b", "two");
+            b.store.end_claim(&owner_ctx(), id, Some(other.id)).unwrap();
+        }),
+        ("nothing heard", |b, _, _| b.pass(QUIET_UNSEEN + MINUTE)),
+    ];
+    for (way, end) in ways {
+        for signed_on in [false, true] {
+            let b = Bench::new();
+            let (id, _) = add(&b, "agent-a");
+            let here = folder(&b, "here");
+            let session = b.store.start_session(id, unseen(&here, None)).unwrap();
+            if signed_on {
+                // From then on it lasts until it signs off.
+                assert_eq!(sign_on(&b, id, unseen(&here, None)).unwrap(), session);
+            }
+            let me = ctx(Actor::Crew(id), Some(&session));
+            let first = b.issue("one");
+            b.store.claim(&me_again(&me), &first, false, &[]).unwrap();
+            if way != "nothing heard" {
+                // With another claim it goes on.
+                let second = b.issue("two");
+                b.store.claim(&me_again(&me), &second, false, &[]).unwrap();
+                b.store.unclaim(&me_again(&me), &second, None).unwrap();
+                assert!(live(&b, &session), "{way}");
+            }
+            end(&b, &me, &first);
+            assert_eq!(live(&b, &session), signed_on, "{way}");
+            let ends = kinds(&b).iter().filter(|k| *k == "session.end").count();
+            assert_eq!(ends, usize::from(!signed_on), "{way}");
+        }
+    }
 }
