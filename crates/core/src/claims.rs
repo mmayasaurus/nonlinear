@@ -395,10 +395,12 @@ fn live_sessions(conn: &Connection) -> Result<Vec<String>, CoreError> {
     Ok(sessions)
 }
 
-/// The live claims that fit a condition on one value, oldest first.
+/// The live claims that fit a condition on one value, oldest first. The
+/// condition goes into the query as it is, so it has to be text from this
+/// program (`'static`), never text that came in.
 fn live_where(
     conn: &Connection,
-    condition: &str,
+    condition: &'static str,
     value: impl ToSql,
 ) -> Result<Vec<Held>, CoreError> {
     let mut statement = conn.prepare(&format!(
