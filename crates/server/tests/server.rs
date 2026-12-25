@@ -1674,6 +1674,56 @@ async fn signing_off_is_fine_however_often() {
 }
 
 #[tokio::test]
+async fn signing_off_from_elsewhere_is_no_yes_while_the_agent_is_on_shift() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await.run("run-1");
+    let nameless = Agent {
+        run: None,
+        ..a.clone()
+    };
+    let elsewhere = s.folder("elsewhere");
+    let live = "SELECT count(*) FROM claims WHERE ended_at IS NULL";
+    let request = Uuid::new_v4();
+    // Whether it signed on, or only holds something.
+    for signs_on in [true, false] {
+        if signs_on {
+            s.call(&a, json!({ "sign_on": {} })).await.ok();
+        }
+        s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+        for from in [
+            nameless.at(&elsewhere),
+            a.run("run-2").at(&elsewhere),
+            nameless.at(&a.folder.join("inside")),
+            a.run("run-2"),
+        ] {
+            // The same request each time: one that was refused isn't answered.
+            let answer = s.repeat(&from, request, json!("sign_off")).await;
+            assert_eq!(answer.stand_down(), Some("name_in_use"));
+            let why = answer.refused(409);
+            assert!(why.contains(a.folder.to_str().unwrap()), "{why}");
+            assert_eq!((s.sessions(), s.one::<i64>(live)), (1, 1));
+        }
+        // The same run is the same session from anywhere.
+        s.call(&a.at(&elsewhere), json!("sign_off")).await.ok();
+        assert_eq!((s.sessions(), s.one::<i64>(live)), (0, 0));
+    }
+    // One that only said something is ended, and then it is a yes for good.
+    for from in [nameless.at(&elsewhere), a.run("run-2")] {
+        let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+        s.call(&a, comment).await.ok();
+        assert_eq!(s.sessions(), 1);
+        let request = Uuid::new_v4();
+        let first = s.repeat(&from, request, json!("sign_off")).await.ok();
+        assert_eq!(s.sessions(), 0);
+        s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+        let again = s.repeat(&from, request, json!("sign_off")).await.ok();
+        assert_eq!((again, s.sessions()), (first, 1));
+        s.call(&a, json!("sign_off")).await.ok();
+    }
+}
+
+#[tokio::test]
 async fn a_repeated_call_gets_its_first_answer_whoever_is_on_shift_by_then() {
     let s = Server::new();
     let id = s.issue("one").await;
@@ -2161,7 +2211,13 @@ async fn trouble_with_the_disk_is_written_down_without_the_folder() {
 
 #[tokio::test]
 async fn a_data_folder_with_a_line_break_in_its_name_stays_out_of_the_log() {
-    for odd in ["two\nparts", "two\rparts", "two\r\nparts", "two\u{85}parts", "two\u{2028}parts"] {
+    for odd in [
+        "two\nparts",
+        "two\rparts",
+        "two\r\nparts",
+        "two\u{85}parts",
+        "two\u{2028}parts",
+    ] {
         let dir = tempfile::Builder::new().prefix(odd).tempdir().unwrap();
         let clock = Arc::new(TestClock::new());
         let s = Server::on(dir, clock.clone(), clock, |_| ());

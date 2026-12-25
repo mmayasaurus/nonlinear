@@ -890,8 +890,6 @@ fn an_agent_signs_off_its_own_session_only() {
     let (other, _) = add(&b, "agent-b");
     let session = sign_on(&b, a, on(&folder(&b, "here"))).unwrap();
 
-    // Without a session there is nothing left to do.
-    b.store.sign_off(&crew_ctx(a)).unwrap();
     let unknown = b.store.sign_off(&ctx(Actor::Crew(a), Some("nothing")));
     assert!(matches!(unknown, Err(CoreError::NotFound(_))));
     let theirs = b.store.sign_off(&ctx(Actor::Crew(other), Some(&session)));
@@ -1812,6 +1810,54 @@ fn a_claim_keeps_others_out_of_a_session_that_started_by_itself() {
         in_use(sign_on(&b, id, on));
     }
     assert!(live(&b, &old));
+}
+
+/// An agent that signs off without having a session where it asks from.
+#[test]
+fn signing_off_is_a_yes_only_once_the_agent_is_off_shift() {
+    let b = Bench::new();
+    let (id, _) = add(&b, "agent-a");
+    let here = folder(&b, "here");
+    let off = || b.store.sign_off(&me_again(&crew_ctx(id)));
+    // It is off shift already.
+    off().unwrap();
+
+    // It isn't, whether it signed on or only holds a claim.
+    let signed_on = sign_on(&b, id, on(&here)).unwrap();
+    let message = in_use(off());
+    let place = here.canonicalize().unwrap();
+    stands_alone(&message, place.to_str().unwrap());
+    assert!(message.contains("still on shift"), "{message}");
+    assert!(message.contains("Sign off there"), "{message}");
+    assert!(message.contains("`non sign-on --take-over`"), "{message}");
+    assert!(live(&b, &signed_on));
+    b.store
+        .sign_off(&ctx(Actor::Crew(id), Some(&signed_on)))
+        .unwrap();
+    let working = b.store.start_session(id, unseen(&here, None)).unwrap();
+    let me = ctx(Actor::Crew(id), Some(&working));
+    let issue = b.issue("one");
+    b.store.claim(&me, &issue, false, &[]).unwrap();
+    in_use(off());
+    assert_eq!(count_live_claims(&b, &working), 1);
+
+    // One that holds nothing any more is ended, and so is one past its limit.
+    b.store.unclaim(&me_again(&me), &issue, None).unwrap();
+    let nothing = b.store.start_session(id, unseen(&here, None)).unwrap();
+    off().unwrap();
+    assert!(!live(&b, &nothing));
+    assert_eq!(kinds(&b).last().unwrap(), "session.end");
+    let quiet = sign_on(&b, id, on(&here)).unwrap();
+    b.pass(QUIET);
+    b.clock.advance(1);
+    off().unwrap();
+    assert!(!live(&b, &quiet));
+    assert_eq!(kinds(&b).last().unwrap(), "session.lapse");
+    // Somebody else's is nobody's business.
+    let (other, _) = add(&b, "agent-b");
+    let theirs = sign_on(&b, other, on(&here)).unwrap();
+    off().unwrap();
+    assert!(live(&b, &theirs));
 }
 
 #[test]
