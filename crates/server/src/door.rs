@@ -118,7 +118,6 @@ impl App {
         auth::at_the_right_door(request, self.port)?;
         let path = request.uri.path();
         if path == "/v1/health" {
-            seen.name = "health";
             only_by(request, &Method::GET)?;
             return Ok(Good::Whole(json(StatusCode::OK, &health())));
         }
@@ -130,7 +129,6 @@ impl App {
         seen.caller = Some(caller);
 
         if path == "/v1/call" {
-            seen.name = "unread call";
             only_by(request, &Method::POST)?;
             let bytes = self.whole_call(&request.headers, body).await?;
             let app = Arc::clone(self);
@@ -139,12 +137,10 @@ impl App {
             return answer.map(Good::Answer);
         }
         if path == "/v1/blobs" {
-            seen.name = "save file";
             only_by(request, &Method::PUT)?;
             return blobs::save(self, caller, &request.headers, body).await;
         }
         if let Some(sha) = path.strip_prefix("/v1/blobs/") {
-            seen.name = "fetch file";
             only_by(request, &Method::GET)?;
             return blobs::fetch(self, caller, &request.headers, sha).await;
         }
@@ -201,7 +197,7 @@ async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
     let (request, mut body) = request.into_parts();
     let mut seen = Seen {
         caller: None,
-        name: "unknown address",
+        name: address(request.uri.path()),
     };
     let answer = AssertUnwindSafe(app.answer(&request, &mut body, &mut seen))
         .catch_unwind()
@@ -231,6 +227,17 @@ async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
         started.elapsed().as_millis(),
     ));
     response
+}
+
+/// What the log calls an address, until it is known what the call is.
+fn address(path: &str) -> &'static str {
+    match path {
+        "/v1/health" => "health",
+        "/v1/call" => "call",
+        "/v1/blobs" => "save file",
+        _ if path.starts_with("/v1/blobs/") => "fetch file",
+        _ => "unknown address",
+    }
 }
 
 /// Goes on taking what a refused sender is still sending, for a moment and into

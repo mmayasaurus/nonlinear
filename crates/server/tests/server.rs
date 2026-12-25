@@ -130,6 +130,9 @@ async fn a_borrowed_name_is_refused() {
     assert_eq!(ask(whole, &["127.0.0.1:4321"]).await, 403);
 }
 
+/// How the door refuses the key that may only look.
+const LOOKS: &str = "This key can only look, not change anything.";
+
 fn owner_ops() -> Vec<OwnerOp> {
     let crew = NewCrew {
         name: "agent-x".into(),
@@ -193,8 +196,10 @@ async fn an_agent_cannot_use_owner_ops() {
     for (at, op) in owner_ops().into_iter().enumerate() {
         assert_eq!(owner_place(&op), at);
         let op = serde_json::to_value(Op::Owner(op)).unwrap();
-        for who in [&a, &s.reader()] {
-            s.call(who, op.clone()).await.refused(403);
+        // The door says so itself. The core would too, for most of them.
+        for (who, words) in [(&a, "Only the owner can do that."), (&s.reader(), LOOKS)] {
+            let why = s.call(who, op.clone()).await.refused(403);
+            assert!(why.starts_with(words), "{op}: {why}");
         }
     }
     assert_eq!(s.one::<i64>("SELECT count(*) FROM events"), before);
@@ -427,7 +432,7 @@ async fn the_read_only_key_can_read_but_not_change() {
             (_, true) => assert_eq!(answer.status, 200, "{op:?}: {}", answer.body),
             (_, false) => {
                 let why = answer.refused(403);
-                assert!(why.contains("can only look"), "{op:?}: {why}");
+                assert!(why.starts_with(LOOKS), "{op:?}: {why}");
             }
         }
     }
@@ -714,6 +719,9 @@ async fn a_line_says_who_what_how_it_went_and_how_long() {
         assert!(s.lines.last().contains(says), "{}", s.lines.last());
     }
     s.post("nothing", Vec::new()).await;
+    assert!(s.lines.last().contains(" nobody call 401 "));
+    let nowhere = request(Method::GET, "/keys.json", None);
+    s.raw(nowhere.body(Body::empty()).unwrap()).await;
     assert!(s.lines.last().contains(" nobody unknown address 401 "));
 }
 
@@ -1361,6 +1369,23 @@ async fn issues_of_one_command_are_claimed_together() {
     s.call(&a, json!({ "unclaim": { "id": two } })).await.ok();
     let reply = s.call(&a, claim(&[])).await.ok();
     assert_eq!(reply["let_go"], json!([one]));
+}
+
+#[tokio::test]
+async fn a_check_says_what_came_of_it() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let done = json!({ "done": { "id": id, "text": "It works." } });
+    let check = |pass: bool| json!({ "check": { "id": id, "pass": pass, "text": "I looked." } });
+    for (pass, outcome) in [(false, "sent_back"), (true, "done")] {
+        s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+        let waits = s.call(&a, done.clone()).await.ok();
+        assert_eq!(waits, json!({ "needs_proof": { "level": "agent" } }));
+        let claimed = s.call(&b, json!({ "claim": { "id": id } })).await.ok();
+        assert_eq!(claimed["kind"], "check");
+        assert_eq!(s.call(&b, check(pass)).await.ok(), outcome);
+    }
 }
 
 // ---- Trouble inside ----
