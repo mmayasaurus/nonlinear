@@ -978,17 +978,23 @@ fn a_connection_that_is_used_now_and_then_stays() {
     let whoami = s.call_as_json(&json!("whoami"));
     let (mut asks, mut writes) = (s.connect(), s.connect());
     let since = Instant::now();
-    // One asks again and again. The other takes its time with its first lines.
+    // One asks again and again. The other takes its time with its first lines. It
+    // doesn't wait for the calls, because one can take so long on a busy disk that
+    // it would really be silent.
     let head = s.head("GET /v1/health", "", "");
-    let mut slowly = head.as_bytes().chunks(head.len().div_ceil(10));
-    while since.elapsed() < 2 * silence {
-        assert_eq!(s.ask_on(&mut asks, &s.key, &whoami), 200);
-        writes.write_all(slowly.next().unwrap_or_default()).unwrap();
-        thread::sleep(silence / 4);
-    }
-    for piece in slowly {
-        writes.write_all(piece).unwrap();
-    }
+    thread::scope(|both| {
+        both.spawn(|| {
+            while since.elapsed() < 2 * silence {
+                assert_eq!(s.ask_on(&mut asks, &s.key, &whoami), 200);
+                thread::sleep(silence / 4);
+            }
+        });
+        for piece in head.as_bytes().chunks(head.len().div_ceil(10)) {
+            writes.write_all(piece).unwrap();
+            thread::sleep(silence / 4);
+        }
+    });
+    assert!(since.elapsed() > 2 * silence);
     writes.write_all(b"\r\n").unwrap();
     assert_eq!(answer(writes).status, 200);
 }
