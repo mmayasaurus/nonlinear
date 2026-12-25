@@ -59,8 +59,13 @@ impl Running {
 
     /// Whether the second copy that is running now has been for too long. One
     /// that hasn't said yet when it was started has only just been.
+    ///
+    /// If it was started later than now, the clock went back. Then it counts as
+    /// started now, or it wouldn't be late until the clock has caught up.
     fn second_is_late(&self, now: Ms) -> bool {
-        lock(&self.second_since).is_some_and(|since| now.saturating_sub(since) >= LATE)
+        let mut started = lock(&self.second_since);
+        *started = started.map(|since| since.min(now));
+        started.is_some_and(|since| now.saturating_sub(since) >= LATE)
     }
 }
 

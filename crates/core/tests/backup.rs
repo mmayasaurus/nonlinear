@@ -1852,6 +1852,32 @@ fn a_second_copy_that_takes_for_ever_stops_nothing_else() {
         .unwrap();
 }
 
+/// Or nobody would hear of the disk until the clock has caught up.
+#[test]
+fn a_clock_that_goes_back_gives_a_slow_second_copy_three_more_hours_at_most() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+    b.store
+        .back_up_with(|copy| {
+            if copy.starts_with(&own) {
+                for (later, told) in [
+                    (2 * HOUR, 0),
+                    (-30 * DAY, 0),
+                    (3 * HOUR - 1, 0),
+                    (1, 1),
+                    // Going back again closes nothing.
+                    (-DAY, 1),
+                ] {
+                    b.clock.advance(later);
+                    b.store.back_up().unwrap();
+                    assert_eq!(open_notices(&b, UNREACHABLE).len(), told, "{later}");
+                }
+            }
+        })
+        .unwrap();
+}
+
 #[test]
 fn a_second_copy_that_is_still_running_leaves_what_was_said_of_it() {
     let b = quick();
@@ -2477,6 +2503,23 @@ fn a_problem_that_was_closed_comes_back_after_a_day() {
     b.clock.advance(-2990 * DAY);
     fail();
     assert_eq!(open_notices(&b, FAILED).len(), 1);
+}
+
+#[test]
+fn a_damaged_database_is_told_again_after_a_day() {
+    let b = quick();
+    fill(&b);
+    let b = with_its_file(b, |db| drop(blank_a_page(db, "brain")));
+    let told = || {
+        b.store.back_up().unwrap_err();
+        open_notices(&b, DAMAGED).len()
+    };
+    assert_eq!(told(), 1);
+    heard(&b, DAMAGED);
+    b.clock.advance(DAY);
+    assert_eq!(told(), 0);
+    b.clock.advance(1);
+    assert_eq!(told(), 1);
 }
 
 /// Closed by the owner means heard, but only of that trouble.
