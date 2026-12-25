@@ -13,7 +13,7 @@ use axum::extract::{ConnectInfo, Request};
 use axum::serve::Listener;
 use nonlinear_core::testing::Bench;
 use tokio::io::{AsyncRead, ReadBuf};
-use tokio::time::{Instant, sleep};
+use tokio::time::{Instant, sleep, timeout};
 use tower::ServiceExt;
 
 use super::{Few, Link, Patience, SILENT, Watched, listen};
@@ -98,7 +98,9 @@ async fn whoever_is_told_to_go_stays_if_something_comes_in_after_all() {
     other_end.write_all(b"GET").unwrap();
     here.stream.peek(&mut [0; 1]).await.unwrap();
     assert_eq!(read(&mut here).await.unwrap(), 3);
+    // By now another one has gone instead. So it stays, however silent it is.
     sleep(2 * SILENT).await;
+    assert!(timeout(SILENT, read(&mut here)).await.is_err());
     assert!(here.link.makes_way());
     let error = read(&mut here).await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::ConnectionAborted);
