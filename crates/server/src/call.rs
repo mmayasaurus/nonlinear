@@ -2,6 +2,7 @@
 //! which part of the core does it.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Store};
@@ -11,7 +12,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::auth::Caller;
-use crate::door::App;
+use crate::door::{App, blocking};
 use crate::jobs;
 use crate::refusal::Refusal;
 
@@ -127,10 +128,36 @@ impl Arrived {
 }
 
 /// Answers a call.
-pub(crate) fn answer(app: &App, caller: Caller, call: Arrived) -> Result<Value, Refusal> {
+pub(crate) async fn answer(
+    app: &Arc<App>,
+    caller: Caller,
+    call: Arrived,
+) -> Result<Value, Refusal> {
+    // Its turn comes first, from finding its session to the end, and its place
+    // among those that are worked on second. So whoever has a place waits for no
+    // turn, and the places can't fill up with calls that wait for a call without
+    // one. Nor can all the calls of one agent take more than one of them.
+    let turn = match caller {
+        // Looking changes nothing, so it waits for nobody.
+        Caller::Crew(crew) if call.needs != Needs::Looks => Some(app.turns.wait_for(crew).await),
+        Caller::Crew(_) | Caller::Owner | Caller::ReadOnly => None,
+    };
+    let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
+    let app = Arc::clone(app);
+    blocking(move || {
+        let answer = work_on(&app, caller, call);
+        // Not before it is done, whether or not anybody still waits for it.
+        drop((place, turn));
+        answer
+    })
+    .await?
+}
+
+/// Does what a call asks for, once it is its turn.
+fn work_on(app: &App, caller: Caller, call: Arrived) -> Result<Value, Refusal> {
     let Arrived { needs, op, .. } = call;
     let answer = || {
-        // Again, because it may have waited for its turn.
+        // Again, because it may have waited.
         app.in_place()?;
         let mut asked = Asked {
             app,
@@ -168,13 +195,7 @@ pub(crate) fn answer(app: &App, caller: Caller, call: Arrived) -> Result<Value, 
         }
         asked.carry_out(op)
     };
-    let answer = match caller {
-        // From finding its session to the end. Looking changes nothing, so it
-        // waits for nothing.
-        Caller::Crew(crew) if needs != Needs::Looks => app.turns.wait_for(crew, answer),
-        Caller::Crew(_) | Caller::Owner | Caller::ReadOnly => answer(),
-    };
-    answer.map_err(|refusal| {
+    answer().map_err(|refusal| {
         let broke = refusal.status == StatusCode::INTERNAL_SERVER_ERROR;
         if !broke || app.in_place().is_ok() {
             return refusal;

@@ -39,6 +39,10 @@ use crate::{blobs, call};
 /// and calls need threads too.
 const FILES_AT_ONCE: usize = 16;
 
+/// How many calls are worked on at once. A connection that ends makes room for
+/// the next one, but what it asked for is still done.
+const CALLS_AT_ONCE: usize = 100;
+
 /// What the log calls a health check.
 const HEALTH: &str = "health";
 
@@ -86,6 +90,8 @@ pub struct App {
     pub(crate) settings: Settings,
     pub(crate) files: Semaphore,
     pub(crate) turns: Turns,
+    /// A place for each call that is worked on.
+    pub(crate) at_once: Arc<Semaphore>,
     /// Held to read by every request that is being answered, so that stopping can
     /// wait for the last one.
     pub(crate) at_work: Arc<RwLock<()>>,
@@ -127,6 +133,7 @@ impl App {
             settings,
             files: Semaphore::new(FILES_AT_ONCE),
             turns: Turns::default(),
+            at_once: Arc::new(Semaphore::new(CALLS_AT_ONCE)),
             at_work: Arc::default(),
             moved: Arc::default(),
             here,
@@ -183,9 +190,7 @@ impl App {
             let call = blocking(move || Arrived::read(&bytes)).await?;
             // Before anything can go wrong with it.
             seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
-            let (app, call) = (Arc::clone(self), call?);
-            let answer = blocking(move || call::answer(&app, caller, call)).await?;
-            return answer.map(Good::Answer);
+            return call::answer(self, caller, call?).await.map(Good::Answer);
         }
         if path == "/v1/blobs" {
             only_by(request, &Method::PUT)?;

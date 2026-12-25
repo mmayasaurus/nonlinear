@@ -647,6 +647,10 @@ fn held(change: impl FnOnce(&mut Settings)) -> (Arc<Slow>, Running, TcpStream) {
         let cleared = "SELECT count(*) FROM events WHERE kind = 'requests.forget'";
         common::one::<i64>(&s.store, cleared) == 1
     });
+    // The disk is no part of what these tests are about, and may be busy.
+    s.store
+        .with_writer(|conn| Ok(conn.pragma_update(None, "synchronous", false)?))
+        .unwrap();
     // So from here on it is the call that looks at the clock, and nobody else.
     clock.hold.store(true, Ordering::SeqCst);
     let body = s.call_as_json(&json!({ "create": { "issue": { "title": "one" } } }));
@@ -700,6 +704,36 @@ fn a_call_that_never_ends_does_not_keep_it_from_stopping() {
     };
     ends(true);
     ends(false);
+}
+
+#[test]
+fn an_agent_that_hangs_up_a_lot_holds_up_nobody_else() {
+    let (clock, mut s, first) = held(|settings| settings.grace = LONG);
+    // One after another they wait for the first one, and their senders are gone.
+    let comment = json!({ "comment": { "id": "TST-1", "body": "Good bye." } });
+    for _ in 0..1500 {
+        s.write_on(&mut s.connect(), &s.key, &s.call_as_json(&comment));
+    }
+    let since = Instant::now();
+    let mut other = s.connect();
+    let whoami = s.call_as_json(&json!("whoami"));
+    assert_eq!(s.ask_on(&mut other, &s.reader, &whoami), 200);
+    let took = since.elapsed();
+    assert!(took < Duration::from_secs(1), "{took:?}");
+    // They are all done in the end.
+    clock.hold.store(false, Ordering::SeqCst);
+    assert_eq!(answer(first).status, 200);
+    let done = || {
+        let lines = s.lines.all();
+        let of_them = lines
+            .iter()
+            .filter(|line| line.contains(" crew 1 comment 200 "));
+        of_them.count()
+    };
+    until("all of them", || done() == 1500);
+    let comments: i64 = common::one(&s.store, "SELECT count(*) FROM comments");
+    assert_eq!(comments, 1500);
+    s.stop().unwrap();
 }
 
 #[test]
