@@ -454,7 +454,8 @@ fn a_snippet_of_a_long_text_is_like_any_other() {
         let before = "z ".repeat(at / 2) + if at % 2 == 1 { "z" } else { "" };
         let before = format!("{}{end}", before.trim_end());
         say(&format!("{before}{word} {}", "z ".repeat(5_000)));
-        assert!(hit(&word).contains(&word), "{at}");
+        // The next piece begins with it, and the text doesn't.
+        assert!(hit(&word).starts_with(&format!("…{word} z")), "{at}");
     }
 
     // Where most of the words are together, and the first such place.
