@@ -3,10 +3,13 @@
 
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 
 use tempfile::TempDir;
 
-use super::{name_of, read_name, snapshots_in, take_away, take_away_old};
+use super::{
+    name_of, read_name, snapshots_in, take_away, take_away_emptied, take_away_old, take_file,
+};
 use crate::Ms;
 
 const NOON: Ms = 1_766_664_000_000;
@@ -36,6 +39,41 @@ fn the_newest_and_the_one_just_made_stay_whatever_is_said() {
         .map(|snapshot| snapshot.dir)
         .collect();
     assert_eq!(left, [top.join(name_of(times[4], 2).unwrap()), made]);
+}
+
+#[test]
+fn an_empty_folder_stays_if_it_is_the_one_just_made() {
+    let top = TempDir::new().unwrap();
+    let [made, other] = [NOON, NOON - 1000].map(|at| top.path().join(name_of(at, 1).unwrap()));
+    fs::create_dir(&made).unwrap();
+    fs::create_dir(&other).unwrap();
+    take_away_emptied(top.path(), NOON, &made);
+    assert!(made.exists());
+    assert!(!other.exists());
+}
+
+/// Marks a file so that nobody can remove it, or takes the mark off.
+fn lock(file: &Path, on: bool) {
+    let mark = if on { "uchg" } else { "nouchg" };
+    let done = Command::new("chflags").arg(mark).arg(file).status();
+    assert!(done.unwrap().success());
+}
+
+#[test]
+fn the_database_goes_first_so_that_what_a_crash_leaves_counts_as_empty() {
+    let top = TempDir::new().unwrap();
+    plant(top.path(), NOON, 1);
+    let dir = top.path().join(name_of(NOON, 1).unwrap());
+    let shown = dir.join(".DS_Store");
+    fs::write(&shown, "the Mac's").unwrap();
+    lock(&shown, true);
+    let stopped = take_away(&dir, &["nonlinear.db"]);
+    lock(&shown, false);
+    assert!(stopped.is_err());
+    assert!(shown.exists());
+    assert!(!dir.join("nonlinear.db").exists());
+    take_away_emptied(top.path(), NOON, top.path());
+    assert!(!dir.exists());
 }
 
 #[test]
@@ -81,6 +119,18 @@ fn a_name_is_read_only_as_it_is_given() {
 fn a_time_that_no_calendar_has_is_said_in_plain_words() {
     let message = name_of(Ms::MAX, 1).unwrap_err().to_string();
     assert!(message.contains("a time that can't be right"), "{message}");
+}
+
+#[test]
+fn a_file_that_went_with_another_is_no_trouble() {
+    let top = TempDir::new().unwrap();
+    let file = top.path().join("._nonlinear.db");
+    fs::write(&file, "the Mac's").unwrap();
+    take_file(&file).unwrap();
+    assert!(!file.exists());
+    take_file(&file).unwrap();
+    assert!(take_file(top.path()).is_err(), "only files");
+    assert!(top.path().exists());
 }
 
 #[test]

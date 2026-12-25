@@ -449,10 +449,15 @@ fn a_failed_backup_takes_nothing_away() {
     // Two in one hour, so the earlier one would go.
     plant(&top, "2023-11-14T20-10-00Z");
     plant(&top, "2023-11-14T20-20-00Z");
+    fs::create_dir(top.join("2023-11-14T20-30-00Z")).unwrap();
     b.store.back_up_with(damage).unwrap_err();
     assert_eq!(
         folders(&top),
-        ["2023-11-14T20-10-00Z", "2023-11-14T20-20-00Z"]
+        [
+            "2023-11-14T20-10-00Z",
+            "2023-11-14T20-20-00Z",
+            "2023-11-14T20-30-00Z"
+        ]
     );
     b.store.back_up().unwrap();
     assert_eq!(folders(&top), ["2023-11-14T20-20-00Z", START]);
@@ -653,11 +658,13 @@ fn a_name_that_a_leftover_holds_is_taken() {
     let top = backups(&b);
     let left = plant(&top, &format!("{START}.partial"));
     fs::write(left.join("mine.txt"), "mine").unwrap();
-    fs::create_dir(top.join(format!("{START}-2"))).unwrap();
+    let other = top.join(format!("{START}-2"));
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join("mine.txt"), "mine").unwrap();
     let made = b.store.back_up().unwrap();
     assert!(made.dir.ends_with(format!("{START}-3")));
     assert_eq!(names(&left), ["mine.txt", "nonlinear.db"]);
-    assert_eq!(names(&top.join(format!("{START}-2"))), [""; 0]);
+    assert_eq!(names(&other), ["mine.txt"]);
 }
 
 // ---- Which ones are kept ----
@@ -886,9 +893,6 @@ fn an_old_snapshot_with_anything_unexpected_stays() {
     // A folder where the file belongs.
     let folder = old(5);
     fs::create_dir_all(folder.join("nonlinear.db")).unwrap();
-    // Holding nothing at all.
-    let empty = old(6);
-    fs::create_dir(&empty).unwrap();
     // Not named as a snapshot is, in an hour that has two.
     for other in [
         "before-upgrade-1",
@@ -910,7 +914,6 @@ fn an_old_snapshot_with_anything_unexpected_stays() {
     assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
     assert_eq!(names(&inner), ["nonlinear.db"]);
     assert_eq!(names(&folder), ["nonlinear.db"]);
-    assert!(empty.exists());
     assert_eq!(names(&outside), ["nonlinear.db"]);
     for other in [
         "before-upgrade-1",
@@ -921,6 +924,77 @@ fn an_old_snapshot_with_anything_unexpected_stays() {
     }
     assert!(top.join("before-upgrade-1.db").exists());
     assert!(b.dir.path().join("before-upgrade-1.db").exists());
+}
+
+/// Files that the Mac puts beside others by itself.
+const OF_THE_MAC: [&str; 3] = [".DS_Store", "._nonlinear.db", "._.DS_Store"];
+
+#[test]
+fn what_the_mac_puts_there_keeps_nothing() {
+    let b = Bench::new();
+    let top = backups(&b);
+    let plant_with = |name: &str, more: &[&str]| {
+        let dir = plant(&top, name);
+        for file in more {
+            fs::write(dir.join(file), "the Mac's").unwrap();
+        }
+        dir
+    };
+    let old = plant_with("2023-10-01T01-10-00Z", &OF_THE_MAC);
+    let kept = plant_with("2023-10-01T01-30-00Z", &OF_THE_MAC);
+    let partial = plant_with("2023-10-01T02-30-00Z.partial", &OF_THE_MAC);
+    // The same names, but not plain files, and names that are only like them.
+    let not_plain = plant_with("2023-10-01T01-11-00Z", &[]);
+    fs::create_dir(not_plain.join(".DS_Store")).unwrap();
+    let link = plant_with("2023-10-01T01-12-00Z", &[]);
+    symlink(b.dir.path(), link.join(".DS_Store")).unwrap();
+    let more = plant_with("2023-10-01T01-13-00Z", &[".DS_Store", "._mine.txt"]);
+    let left = plant_with("2023-10-01T02-31-00Z.partial", &[".DS_Store", ".mine"]);
+
+    b.store.back_up().unwrap();
+    assert!(!old.exists());
+    assert!(!partial.exists());
+    assert_eq!(names(&kept).len(), 4, "nothing is taken out of what stays");
+    assert_eq!(names(&not_plain), [".DS_Store", "nonlinear.db"]);
+    assert_eq!(names(&link), [".DS_Store", "nonlinear.db"]);
+    assert_eq!(names(&more), [".DS_Store", "._mine.txt", "nonlinear.db"]);
+    assert_eq!(names(&left), [".DS_Store", ".mine", "nonlinear.db"]);
+}
+
+#[test]
+fn a_folder_that_a_crash_emptied_goes() {
+    let b = Bench::new();
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    let empty = |top: &Path, name: &str| {
+        let dir = top.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    };
+    for top in [&backups(&b), &own] {
+        empty(top, "2023-10-01T01-10-00Z");
+        empty(top, "2023-10-01T01-10-00Z-2");
+        let shown = empty(top, "2023-10-01T01-20-00Z");
+        fs::write(shown.join(".DS_Store"), "the Mac's").unwrap();
+        // From the future, with anything in it, or not named as a snapshot.
+        empty(top, "2031-10-01T01-10-00Z");
+        fs::write(empty(top, "2023-10-01T01-30-00Z").join(".mine"), "").unwrap();
+        empty(top, "2023-10-01T01-40-00Z/mine");
+        empty(top, "2023-10-01T01-50-00Z copy");
+    }
+    b.store.back_up().unwrap();
+    for top in [&backups(&b), &own] {
+        assert_eq!(
+            folders(top),
+            [
+                "2023-10-01T01-30-00Z",
+                "2023-10-01T01-40-00Z",
+                "2023-10-01T01-50-00Z copy",
+                START,
+                "2031-10-01T01-10-00Z"
+            ]
+        );
+    }
 }
 
 #[test]
@@ -1021,6 +1095,35 @@ fn old_ones_go_in_the_second_folder_by_its_own_count() {
     b.store.back_up().unwrap();
     assert_eq!(folders(&own), wanted_of(&planted));
     assert!(only_here.exists());
+}
+
+#[test]
+fn a_second_copy_that_takes_for_ever_stops_nothing_else() {
+    let b = Bench::new();
+    let chosen = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+    let meanwhile = RefCell::new(Vec::new());
+    b.store
+        .back_up_with(|copy| {
+            if copy.starts_with(&own) {
+                // The next hours come while that disk still hasn't answered.
+                for _ in 0..2 {
+                    b.clock.advance(HOUR);
+                    meanwhile.borrow_mut().push(b.store.back_up().unwrap());
+                }
+                assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
+                assert_eq!(folders(&own).len(), 1, "nothing else is written there");
+            }
+        })
+        .unwrap();
+    assert_eq!(meanwhile.borrow().len(), 2);
+    assert_eq!(b.store.snapshots().unwrap().len(), 3);
+    // It answered after all.
+    assert_eq!(folders(&own), [START]);
+    assert_eq!(open_notices(&b, UNREACHABLE), []);
+    assert_eq!(open_notices(&b, FAILED), []);
+    b.store.back_up().unwrap();
+    assert_eq!(folders(&own).len(), 2);
 }
 
 #[test]
@@ -1161,6 +1264,71 @@ fn every_choice_gets_a_folder_of_its_own() {
             .unwrap();
     }
     assert_eq!(names(chosen.path()).len(), 3);
+}
+
+#[test]
+fn a_choice_that_isnt_saved_leaves_no_folder() {
+    let b = Bench::new();
+    let chosen = TempDir::new().unwrap();
+    fs::write(chosen.path().join("mine.txt"), "mine").unwrap();
+    let read_only = |on: bool| {
+        b.store
+            .with_writer(|c| Ok(c.pragma_update(None, "query_only", on)?))
+            .unwrap();
+    };
+    read_only(true);
+    b.store
+        .set_second_backup_folder(&owner_ctx(), Some(chosen.path()))
+        .unwrap_err();
+    read_only(false);
+    assert_eq!(names(chosen.path()), ["mine.txt"]);
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, NO_SECOND).len(), 1, "nothing was chosen");
+
+    // Refused at the very last step.
+    b.store
+        .with_writer(|c| Ok(c.commit_hook(Some(|| true))?))
+        .unwrap();
+    b.store
+        .set_second_backup_folder(&owner_ctx(), Some(chosen.path()))
+        .unwrap_err();
+    assert_eq!(names(chosen.path()), ["mine.txt"]);
+}
+
+#[test]
+fn a_slow_disk_holds_nobody_up_while_a_folder_is_made_on_it() {
+    let b = Bench::new();
+    let chosen = TempDir::new().unwrap();
+    let (let_go, wait) = mpsc::channel::<()>();
+    let (tell, holding) = mpsc::channel();
+    thread::scope(|s| {
+        // Someone's change is running, so no other can begin.
+        s.spawn(|| {
+            let wait = wait;
+            b.store
+                .write(&owner_ctx(), "wait", &(), |tx| {
+                    tell.send(()).unwrap();
+                    let _ = wait.recv_timeout(Duration::from_secs(20));
+                    tx.event("wait", None, Value::Null, Value::Null)
+                })
+                .unwrap();
+        });
+        holding.recv().unwrap();
+        s.spawn(|| {
+            b.store
+                .set_second_backup_folder(&owner_ctx(), Some(chosen.path()))
+                .unwrap();
+        });
+        // The folder is made all the same, so not inside the change.
+        let made = (0..1000).any(|_| {
+            thread::sleep(Duration::from_millis(5));
+            names(chosen.path()).len() == 1
+        });
+        let_go.send(()).unwrap();
+        assert!(made);
+    });
+    b.store.back_up().unwrap();
+    assert_eq!(b.store.open_asks().unwrap(), []);
 }
 
 #[test]

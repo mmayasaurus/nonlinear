@@ -3,15 +3,16 @@
 //! in `backup_keep.rs`, and the second folder is in `backup_second.rs`.
 
 use std::path::{Path, PathBuf};
-use std::sync::TryLockError;
+use std::sync::{Mutex, MutexGuard, TryLockError};
 
 use serde::{Deserialize, Serialize};
 
-use crate::backup_keep::{no_longer_needed, snapshots_in, take_away_old};
+use crate::backup_keep::{no_longer_needed, snapshots_in, take_away_emptied, take_away_old};
 use crate::backup_make::{DATABASE, Made, Order, copy_file, make};
 use crate::backup_notices::{
     FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies, not_copied, raise, works_again,
 };
+use crate::backup_second::is_there;
 use crate::files::make_folder;
 use crate::store::{SYSTEM, copy_database};
 use crate::{CoreError, Ms, Store};
@@ -43,6 +44,9 @@ impl Store {
     /// Trouble with an attachment or with the second folder doesn't undo the
     /// snapshot. It is told in a notice, and is an error only if the notice
     /// can't be saved.
+    ///
+    /// The snapshot is made whatever the second folder's disk does. If that
+    /// never answers, only the backup that asked it first waits.
     pub fn back_up(&self) -> Result<Snapshot, CoreError> {
         self.back_up_in_steps(&|_| ())
     }
@@ -64,18 +68,16 @@ impl Store {
     }
 
     fn back_up_in_steps(&self, written: &dyn Fn(&Path)) -> Result<Snapshot, CoreError> {
-        let _only_one = match self.backing_up.try_lock() {
-            Ok(held) => held,
-            // A crash in an earlier one left nothing in here to be wrong.
-            Err(TryLockError::Poisoned(held)) => held.into_inner(),
-            Err(TryLockError::WouldBlock) => {
+        let now = self.now();
+        let first = {
+            let Some(_only_one) = hold(&self.making_first) else {
                 return Err(CoreError::Invalid(
                     "A backup is already running. Wait until it's done, then try again.".into(),
                 ));
-            }
+            };
+            self.first_copy(now, written)
         };
-        let now = self.now();
-        let made = match self.first_copy(now, written) {
+        let made = match first {
             Ok(made) => made,
             Err(error) => {
                 // If this can't be saved either, the first error says more.
@@ -114,6 +116,12 @@ impl Store {
             Ok(None) => return Second::NotChosen,
             Err(error) => return Second::Failed(error),
         };
+        // Before anything asks that disk. If it never answers, an earlier backup
+        // is still waiting for it, and this one must not start to.
+        let only_one = hold(&self.making_second);
+        if only_one.is_none() || !is_there(&top) {
+            return Second::Failed(CoreError::Invalid(UNREACHABLE.text()));
+        }
         let order = Order {
             top: &top,
             files_from: &self.backups(),
@@ -175,5 +183,16 @@ fn clear_old(top: &Path, now: Ms, made: &Path) {
     if let Ok(all) = snapshots_in(top) {
         let times: Vec<Ms> = all.iter().map(|snapshot| snapshot.at).collect();
         take_away_old(&all, made, &no_longer_needed(&times, now));
+    }
+    take_away_emptied(top, now, made);
+}
+
+/// Holds a lock if nothing else does.
+fn hold(lock: &Mutex<()>) -> Option<MutexGuard<'_, ()>> {
+    match lock.try_lock() {
+        Ok(held) => Some(held),
+        // A crash in an earlier backup left nothing in here to be wrong.
+        Err(TryLockError::Poisoned(held)) => Some(held.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
     }
 }

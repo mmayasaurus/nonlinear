@@ -43,14 +43,19 @@ impl Store {
             ));
         }
         let data_folder = text(self.dir())?;
-        // Before the change, which makes everyone else wait.
-        let place = folder.map(|folder| self.can_serve(folder)).transpose();
+        // All of it before the change, which makes everyone else wait: the disk
+        // may take long to answer.
+        let made = folder
+            .map(|folder| make_own(&self.can_serve(folder)?))
+            .transpose();
+        let own = made.as_ref().ok().cloned().flatten();
         let asked = folder.map(Path::to_string_lossy);
-        self.write(ctx, "set_second_backup_folder", &asked, |tx| {
+        let mut used = false;
+        let set = self.write(ctx, "set_second_backup_folder", &asked, |tx| {
             let before = setting(tx.conn)?;
-            let chosen = match place? {
-                Some(place) => Some(Chosen {
-                    folder: text(&make_own(&place)?)?,
+            let chosen = match made? {
+                Some(own) => Some(Chosen {
+                    folder: text(&own)?,
                     data_folder,
                 }),
                 None if before.is_none() => return Ok(()),
@@ -64,16 +69,22 @@ impl Store {
             tx.event("backup.second_folder", None, json!(before), json!(chosen))?;
             // The next backup says so if the new one can't be reached either.
             no_longer_applies(tx, &UNREACHABLE)?;
-            match chosen {
-                Some(_) => no_longer_applies(tx, &NO_SECOND),
-                None => Ok(()),
+            if chosen.is_some() {
+                no_longer_applies(tx, &NO_SECOND)?;
             }
-        })
+            used = true;
+            Ok(())
+        });
+        // Refused, or a repeat of an earlier request: the folder made for it is
+        // nobody's. This only takes one that is empty.
+        if let Some(own) = own.filter(|_| !used || set.is_err()) {
+            let _ = fs::remove_dir(own);
+        }
+        set
     }
 
     /// The folder for second copies, if one was chosen for the data folder that
-    /// is open. It is an error if that isn't there: it is never made again,
-    /// because a disk that isn't connected would turn into a folder on this one.
+    /// is open. Its disk isn't asked anything here.
     pub(crate) fn second_backup_folder(&self) -> Result<Option<PathBuf>, CoreError> {
         let Some(chosen) = self.read(setting)? else {
             return Ok(None);
@@ -81,13 +92,7 @@ impl Store {
         if !is_same(Path::new(&chosen.data_folder), self.dir()) {
             return Ok(None);
         }
-        let folder = PathBuf::from(chosen.folder);
-        // A link isn't followed: it could lead anywhere.
-        if fs::symlink_metadata(&folder).is_ok_and(|found| found.is_dir()) {
-            Ok(Some(folder))
-        } else {
-            Err(CoreError::Invalid(UNREACHABLE.text()))
-        }
+        Ok(Some(PathBuf::from(chosen.folder)))
     }
 
     /// Where a folder really is, if backups can be copied into it.
@@ -111,6 +116,13 @@ impl Store {
         }
         Ok(place)
     }
+}
+
+/// Whether the folder for second copies is where it was. If not, it is never made
+/// again: a disk that isn't connected would turn into a folder on this one. A
+/// link isn't followed, because it could lead anywhere.
+pub(crate) fn is_there(folder: &Path) -> bool {
+    fs::symlink_metadata(folder).is_ok_and(|found| found.is_dir())
 }
 
 /// What was chosen, for whichever data folder.

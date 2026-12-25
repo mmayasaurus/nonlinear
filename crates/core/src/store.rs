@@ -39,8 +39,11 @@ pub struct Store {
     /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
     may_commit: Arc<AtomicBool>,
-    /// Held by the one backup that may run at a time.
-    pub(crate) backing_up: Mutex<()>,
+    /// Held by the one backup that may write in the data folder at a time.
+    pub(crate) making_first: Mutex<()>,
+    /// The same for the second backup folder. Apart, because its disk may never
+    /// answer, and that must not stop the copies here.
+    pub(crate) making_second: Mutex<()>,
     home: Home,
     clock: Arc<dyn Clock>,
     limits: Limits,
@@ -107,7 +110,8 @@ impl Store {
             reader: Mutex::new(reader),
             writer: Mutex::new(writer),
             may_commit,
-            backing_up: Mutex::new(()),
+            making_first: Mutex::new(()),
+            making_second: Mutex::new(()),
             home,
             clock,
             limits,

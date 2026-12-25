@@ -3,7 +3,7 @@
 
 use std::cmp::Reverse;
 use std::fs;
-use std::io;
+use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use jiff::Timestamp;
@@ -29,6 +29,10 @@ const UNFINISHED: [&str; 4] = [
     "nonlinear.db-wal",
     "nonlinear.db-shm",
 ];
+
+/// What the Mac itself puts in a folder: how it is shown, and what some disks
+/// can't keep in the file it belongs to. None of it is anyone's work.
+const OF_THE_MAC: [&str; 3] = [".DS_Store", "._nonlinear.db", "._.DS_Store"];
 
 const HOUR: Ms = 60 * 60_000;
 const DAY: Ms = 24 * HOUR;
@@ -155,6 +159,22 @@ pub(crate) fn take_away_old(all: &[Snapshot], made: &Path, gone: &[Ms]) {
     }
 }
 
+/// Takes away the folders that a crash left when it came between an old
+/// snapshot's file and its folder: named as a snapshot, with nothing in them any
+/// more. Never one from the future, or the one just made.
+pub(crate) fn take_away_emptied(top: &Path, now: Ms, made: &Path) {
+    let Ok(entries) = fs::read_dir(top) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let named = entry.file_name().to_str().and_then(read_name);
+        if named.is_some_and(|(at, _)| at <= now) && entry.path() != made {
+            // Nothing to do about a failure but to leave it.
+            let _ = take_away(&entry.path(), &[]);
+        }
+    }
+}
+
 /// Takes away the copies that a crash left unfinished in a backup folder. Only
 /// for while nothing is being written there.
 pub(crate) fn take_away_unfinished(top: &Path) {
@@ -176,28 +196,39 @@ pub(crate) fn take_away_partial(dir: &Path) -> io::Result<()> {
     take_away(dir, &UNFINISHED)
 }
 
-/// Takes away a folder that holds nothing but plain files with these names. If
-/// it is a link, or there is anything else in it, all of it stays. This never
-/// removes a folder with whatever is in it: should something arrive meanwhile,
-/// the last step fails. A crash just before that step leaves an empty folder,
-/// which isn't a snapshot, and stays.
+/// Takes away a folder that holds nothing but plain files with these names, and
+/// what the Mac itself put there. If it is a link, or there is anything else in
+/// it, all of it stays. This never removes a folder with whatever is in it:
+/// should something arrive meanwhile, the last step fails.
 fn take_away(dir: &Path, only: &[&str]) -> io::Result<()> {
     if !fs::symlink_metadata(dir)?.is_dir() {
         return Ok(());
     }
-    let mut files = Vec::new();
+    // In the order in which they go. What a crash leaves of it is then either
+    // whole or counts as empty.
+    let names: Vec<&str> = only.iter().chain(&OF_THE_MAC).copied().collect();
+    let mut found = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
-        let known = only.iter().any(|name| entry.file_name() == *name);
-        if !known || !entry.file_type()?.is_file() {
-            return Ok(());
+        let name = names.iter().find(|name| entry.file_name() == **name);
+        match name {
+            Some(name) if entry.file_type()?.is_file() => found.push(*name),
+            _ => return Ok(()),
         }
-        files.push(entry.path());
     }
-    for file in files {
-        fs::remove_file(file)?;
+    for name in names.iter().filter(|name| found.contains(name)) {
+        take_file(&dir.join(name))?;
     }
     fs::remove_dir(dir)
+}
+
+/// Takes one file away, if it is still there: some disks take a "._" file away
+/// with the one it belongs to.
+fn take_file(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
 }
 
 #[cfg(test)]
