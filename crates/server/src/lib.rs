@@ -37,6 +37,9 @@ pub use program::run;
 use listen::{Few, Link, Patience};
 use refusal::{MOVED, PUT_BACK};
 
+/// How long is waited at the end until everything is in the database itself.
+const FOLDING: Duration = Duration::from_secs(10);
+
 /// Serves a data folder on a port of this Mac until it is asked to stop, with
 /// Ctrl-C or by the system. On port 0 it takes any free one.
 pub async fn serve(store: Arc<Store>, port: u16) -> Result<(), CoreError> {
@@ -103,8 +106,9 @@ pub async fn serve_until(
     working.abort();
     // First, so that nobody new is sent here. Not even for this is a disk waited
     // for that doesn't answer.
+    let tidied = Arc::clone(&store);
     let tidying = away(move || {
-        gone(store.dir(), &here);
+        gone(tidied.dir(), &here);
         Ok(())
     });
     let _ = timeout(Duration::from_secs(1), tidying).await;
@@ -118,6 +122,15 @@ pub async fn serve_until(
     };
     if timeout(grace, finished).await.is_err() {
         log.line("stopped without waiting any longer for what was still running");
+    }
+    // Last, when nothing more is saved. If the log of the database was taken away,
+    // everything in it would be lost otherwise. If it wasn't, the next start goes
+    // on with it, so nothing is lost by giving up.
+    let folding = away(move || store.fold_in_the_log());
+    match timeout(FOLDING, folding).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => log.line(format!("putting the log into the database failed: {error}")),
+        Err(_) => log.line("stopped without waiting any longer for the log of the database"),
     }
     ended
 }

@@ -44,8 +44,10 @@ pub struct Home {
     pub dir: PathBuf,
     /// Locked until this is dropped.
     lock: File,
-    /// Which file the database was once it was open. Nothing before that.
+    /// Which files the database and its log were once it was open. Nothing before
+    /// that.
     database: Option<(u64, u64)>,
+    log: Option<(u64, u64)>,
 }
 
 impl Home {
@@ -89,6 +91,7 @@ impl Home {
                 dir: resolved,
                 lock,
                 database: None,
+                log: None,
             }),
             Err(TryLockError::WouldBlock) => Err(CoreError::Invalid(about_path(
                 "Nonlinear is already open on the folder below. Close the other copy first.",
@@ -108,38 +111,64 @@ impl Home {
         Ok(self.dir.join(DATABASE))
     }
 
-    /// Notes which file the database is, for `is_in_place`. For whoever has just
-    /// opened it: before that it may not be there yet.
+    /// Notes which files the database and its log are, for `is_in_place`. For
+    /// whoever has just opened it: before that they may not be there yet.
+    ///
+    /// SQLite goes on with the same log for as long as one connection is open,
+    /// whatever it puts from there into the database and whoever else comes and
+    /// goes. It takes the file away only when the last one closes.
     pub(crate) fn database_is_open(&mut self) -> Result<(), CoreError> {
-        let found = fs::symlink_metadata(self.dir.join(DATABASE))
-            .map_err(|error| CoreError::Internal(disk_words(&self.dir, &error)))?;
-        self.database = Some(number(&found));
+        let file = |name: &str| {
+            fs::symlink_metadata(self.dir.join(name))
+                .map(|found| number(&found))
+                .map_err(|error| CoreError::Internal(disk_words(&self.dir, &error)))
+        };
+        let (database, log) = (file(DATABASE)?, file(LOG)?);
+        (self.database, self.log) = (Some(database), Some(log));
         Ok(())
     }
 
     /// Whether the folder at its path is still the one that was opened, with the
-    /// database that was opened in it. After either was moved or replaced, the
-    /// database that is open and the files beside it would be in two places, and
-    /// what is saved could be gone at the next start.
+    /// database that was opened in it and its log. After any of them was moved or
+    /// replaced, the database that is open and the files beside it would be in two
+    /// places, and what is saved could be gone at the next start.
+    ///
+    /// A file that was copied into the one that is there can't be seen.
     pub(crate) fn is_in_place(&self) -> bool {
-        // A disk that can't say is no sign that something was moved.
-        let looks = |name: &str, right: &dyn Fn(&Metadata) -> bool| {
-            let there = fs::symlink_metadata(self.dir.join(name));
-            there.map_or_else(
-                |error| error.kind() != io::ErrorKind::NotFound,
-                |there| right(&there),
-            )
-        };
         let lock = self.lock.metadata().ok().map(|mine| number(&mine));
-        if !looks(LOCK, &|there| lock.is_none_or(|mine| number(there) == mine)) {
-            return false;
-        }
-        // With a second name, another folder could be writing into it.
-        self.database.is_none_or(|mine| {
-            looks(DATABASE, &|there| {
-                number(there) == mine && there.nlink() == 1
-            })
-        })
+        self.looks(LOCK, |there| lock.is_none_or(|mine| number(there) == mine))
+            // With a second name, another folder could be writing into it.
+            && self.is_the_one(DATABASE, self.database, |there| there.nlink() == 1)
+            && self.is_the_one(LOG, self.log, |_| true)
+    }
+
+    /// Whether the database that was opened is still where it was, whatever has
+    /// become of the log.
+    pub(crate) fn has_its_database(&self) -> bool {
+        self.is_the_one(DATABASE, self.database, |_| true)
+    }
+
+    /// Whether a file is still the one that was noted, if one was, and is right
+    /// besides.
+    fn is_the_one(
+        &self,
+        name: &str,
+        noted: Option<(u64, u64)>,
+        right: impl Fn(&Metadata) -> bool,
+    ) -> bool {
+        noted.is_none_or(|mine| self.looks(name, |there| number(there) == mine && right(there)))
+    }
+
+    /// Whether what is there under a name looks right. A disk that can't say is no
+    /// sign that something was moved.
+    ///
+    /// Never by opening it: when a program closes a file of its own, the system
+    /// lets go of all the locks that it has on that file, SQLite's too.
+    fn looks(&self, name: &str, right: impl Fn(&Metadata) -> bool) -> bool {
+        fs::symlink_metadata(self.dir.join(name)).map_or_else(
+            |error| error.kind() != io::ErrorKind::NotFound,
+            |there| right(&there),
+        )
     }
 }
 
@@ -531,12 +560,21 @@ mod tests {
         // Before one is open, only the folder counts.
         assert!(home.is_in_place());
         fs::write(home.dir.join("nonlinear.db"), "").unwrap();
+        fs::write(home.dir.join("nonlinear.db-wal"), "").unwrap();
         home.database_is_open().unwrap();
         assert!(home.is_in_place());
-        let (disk, file) = home.database.unwrap();
-        for other in [(disk + 1, file), (disk, file + 1)] {
-            home.database = Some(other);
+        let other = |(disk, file)| [Some((disk + 1, file)), Some((disk, file + 1))];
+        let (database, log) = (home.database, home.log);
+        for log in other(log.unwrap()) {
+            home.log = log;
             assert!(!home.is_in_place());
+            assert!(home.has_its_database());
+        }
+        home.log = log;
+        for database in other(database.unwrap()) {
+            home.database = database;
+            assert!(!home.is_in_place());
+            assert!(!home.has_its_database());
         }
     }
 

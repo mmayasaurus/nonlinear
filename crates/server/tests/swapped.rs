@@ -1,4 +1,4 @@
-//! The real program, when somebody changes its database's file while it runs.
+//! The real program, when somebody changes the files of its database while it runs.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
@@ -76,7 +76,14 @@ impl Running {
         (status, serde_json::from_str(body).unwrap())
     }
 
-    /// Waits until it has stopped by itself. Its exit code and its last words.
+    /// Asks it to stop, as the system does.
+    fn ask_to_stop(&self) {
+        let pid = self.child.id().to_string();
+        let mut signal = Command::new("/bin/kill");
+        assert!(signal.args(["-TERM", &pid]).status().unwrap().success());
+    }
+
+    /// Waits until it has stopped. Its exit code and its last words.
     fn ends(mut self) -> (Option<i32>, String) {
         let since = Instant::now();
         let code = loop {
@@ -143,5 +150,41 @@ fn it_stops_before_it_saves_into_a_database_that_isnt_there_any_more() {
         assert_eq!(server.add_team("TST").0, 400, "{what}");
         let (status, added) = server.add_team("NEW");
         assert_eq!((status, &added["ok"]), (200, &json!(2)), "{what}");
+    }
+}
+
+/// The newest work is only in the log at first. Whoever keeps only the database, or
+/// lets a program clean up, would lose all that was answered with yes.
+#[test]
+fn what_was_saved_stays_when_the_log_is_taken_away_while_it_runs() {
+    for call in [true, false] {
+        let top = TempDir::new().unwrap();
+        let top = top.path();
+        let server = Running::start(top);
+        for prefix in ["TST", "ONE", "TWO"] {
+            assert_eq!(server.add_team(prefix).0, 200);
+        }
+        let (log, aside) = (top.join("data/nonlinear.db-wal"), top.join("aside"));
+        fs::rename(&log, &aside).unwrap();
+
+        if call {
+            // It says no from then on, and stops by itself.
+            let (status, refused) = server.add_team("NEW");
+            assert_eq!(status, 503, "{refused}");
+        } else {
+            // Before it has noticed.
+            server.ask_to_stop();
+        }
+        let (code, said) = server.ends();
+        assert_eq!(code, Some(i32::from(call)), "{said}");
+        assert!(!log.exists());
+
+        let server = Running::start(top);
+        for prefix in ["TST", "ONE", "TWO"] {
+            let (status, answer) = server.add_team(prefix);
+            assert_eq!(status, 400, "{prefix} is gone: {answer}");
+        }
+        let (status, added) = server.add_team("NEW");
+        assert_eq!((status, &added["ok"]), (200, &json!(4)));
     }
 }

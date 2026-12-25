@@ -121,9 +121,35 @@ impl Store {
     }
 
     /// Whether the data folder is still where it was when it was opened, and the
-    /// database in it still the same file.
+    /// database in it and its log still the same files.
     pub fn is_in_place(&self) -> bool {
         self.home.is_in_place()
+    }
+
+    /// Puts what is only in the log so far into the database, for whoever is about
+    /// to stop. What was saved is there then, even if the log was taken away
+    /// meanwhile: SQLite still has that file open.
+    ///
+    /// Not if the database isn't the one that was opened. The log keeps everything
+    /// until that is put back.
+    pub fn fold_in_the_log(&self) -> Result<(), CoreError> {
+        if !self.home.has_its_database() {
+            return Ok(());
+        }
+        let run = || {
+            let held_up: bool =
+                lock(&self.writer).query_row("PRAGMA wal_checkpoint(FULL)", [], |r| r.get(0))?;
+            if held_up {
+                return Err(CoreError::Internal(about_path(
+                    "Some of the newest changes are still only in nonlinear.db-wal in the folder \
+                     below, because something was still reading the database. Keep that file and \
+                     nonlinear.db together, and the next start goes on with both.",
+                    &self.home.dir,
+                )));
+            }
+            Ok(())
+        };
+        run().map_err(|e| name_folder(e, &self.home.dir))
     }
 
     pub fn limits(&self) -> Limits {
@@ -402,6 +428,9 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     conn.pragma_update(None, "foreign_keys", true)?;
     // Without this, INSERT OR REPLACE could overwrite history without firing its guard.
     conn.pragma_update(None, "recursive_triggers", true)?;
+    // SQLite makes the log only when it first reads or writes with one. From here
+    // on it is there, and `Home` can note which file it is.
+    conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
     Ok(conn)
 }
 

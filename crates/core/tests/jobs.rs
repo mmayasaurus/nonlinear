@@ -3,11 +3,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
-use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
+use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{Actor, AskView, Ctx, Home, Ms, Store, Trouble, restore_into};
 use rusqlite::Connection;
 use tempfile::TempDir;
@@ -268,6 +269,190 @@ fn a_database_that_was_swapped_is_noticed() {
         }
         assert!(store.is_in_place(), "{what}");
     }
+}
+
+/// The newest work is only in the log at first. If that was taken away, SQLite
+/// would go on writing into it, and none of it is there at the next start.
+#[test]
+fn a_log_that_was_swapped_is_noticed() {
+    type Swap = fn(&Path, &Path);
+    let swaps: [(&str, Swap); 4] = [
+        ("missing", |_, _| ()),
+        ("a copy of itself", |log, aside| {
+            fs::copy(aside, log).unwrap();
+        }),
+        ("a link to itself", |log, aside| {
+            symlink(aside, log).unwrap()
+        }),
+        ("another one of SQLite's", |log, _| {
+            let other = Connection::open(log.with_file_name("nonlinear.db")).unwrap();
+            // It can't read what was in the one that is gone, but it makes one.
+            let _ = other.query_row("SELECT count(*) FROM issues", [], |_| Ok(()));
+            assert!(log.exists());
+        }),
+    ];
+    // Also in a folder that was only just made, and in one that was there.
+    for (turn, (what, swap)) in swaps.into_iter().cycle().take(8).enumerate() {
+        let top = TempDir::new().unwrap();
+        let dir = top.path().join("data");
+        let open = || Store::open(Home::open(&dir).unwrap(), Arc::new(TestClock::new())).unwrap();
+        if turn >= 4 {
+            drop(open());
+        }
+        // Before anything is saved, too.
+        let store = open();
+        assert!(store.is_in_place(), "{what}");
+        let (log, aside) = (dir.join("nonlinear.db-wal"), top.path().join("aside"));
+        fs::rename(&log, &aside).unwrap();
+        swap(&log, &aside);
+        assert!(!store.is_in_place(), "{what}");
+
+        if fs::symlink_metadata(&log).is_ok() {
+            fs::rename(&log, top.path().join("swapped")).unwrap();
+        }
+        fs::rename(&aside, &log).unwrap();
+        assert!(store.is_in_place(), "{what}");
+    }
+}
+
+/// Or everybody's work would stop for nothing.
+#[test]
+fn the_log_stays_the_same_file_as_long_as_the_store_is_open() {
+    let b = Bench::new();
+    let place = TempDir::new().unwrap();
+    let id = b.issue("one");
+    let second = place.path().join("second");
+    fs::create_dir(&second).unwrap();
+    b.store
+        .set_second_backup_folder(&owner_ctx(), Some(&second))
+        .unwrap();
+    let database = b.dir.path().join("nonlinear.db");
+    let log = b.dir.path().join("nonlinear.db-wal");
+    let first = fs::metadata(&log).unwrap().ino();
+    let same = |what: &str| {
+        assert!(b.store.is_in_place(), "{what}");
+        assert_eq!(fs::metadata(&log).unwrap().ino(), first, "{what}");
+    };
+    let modes = ["PASSIVE", "FULL", "RESTART"];
+    for turn in 0..24 {
+        // SQLite puts the log into the database by itself after some of these.
+        for size in [10, 1_000_000, 200_000] {
+            let body = "x".repeat(size);
+            b.store.comment(&owner_ctx(), &id, &body).unwrap();
+        }
+        same("written");
+        // Others that come and go while the store has it open.
+        let other = Connection::open(&database).unwrap();
+        let mode = modes[turn % modes.len()];
+        other
+            .query_row(&format!("PRAGMA wal_checkpoint({mode})"), [], |_| Ok(()))
+            .unwrap();
+        same(mode);
+        if turn % 8 == 1 {
+            other.execute_batch("VACUUM").unwrap();
+            same("rewritten as a whole");
+        }
+        // Without a log there would be no file for it either.
+        let left = other.query_row("PRAGMA journal_mode=PERSIST", [], |_| Ok(()));
+        assert!(left.is_err());
+        drop(other);
+        same("closed by another one");
+        if turn % 8 == 2 {
+            b.clock.advance(MINUTE);
+            b.store.back_up().unwrap();
+            same("backed up");
+        }
+        b.store.tick().unwrap();
+        let comments = b.store.view_issue(&id).unwrap().comments.len();
+        assert_eq!(comments, 3 * (turn + 1));
+        same("read");
+    }
+    b.store.fold_in_the_log().unwrap();
+    same("folded in");
+    b.store.comment(&owner_ctx(), &id, "after").unwrap();
+    same("written after that");
+}
+
+/// The comments that a database file has by itself, without what is beside it.
+fn alone(database: &Path) -> Vec<String> {
+    let place = TempDir::new().unwrap();
+    let copy = place.path().join("nonlinear.db");
+    fs::copy(database, &copy).unwrap();
+    let conn = Connection::open(&copy).unwrap();
+    let mut asked = conn
+        .prepare("SELECT body FROM comments ORDER BY id")
+        .unwrap();
+    let found = asked.query_map([], |row| row.get(0)).unwrap();
+    found.map(Result::unwrap).collect()
+}
+
+#[test]
+fn what_was_saved_is_in_the_database_after_folding_in_a_log_that_is_gone() {
+    let b = Bench::new();
+    let aside = TempDir::new().unwrap();
+    let id = b.issue("one");
+    let say = |text: &str| b.store.comment(&owner_ctx(), &id, text).unwrap();
+    say("before");
+    let database = b.dir.path().join("nonlinear.db");
+    let log = b.dir.path().join("nonlinear.db-wal");
+    let gone = aside.path().join("log");
+    fs::rename(&log, &gone).unwrap();
+    say("after");
+
+    b.store.fold_in_the_log().unwrap();
+    assert_eq!(alone(&database), ["before", "after"]);
+
+    // Whoever puts it back then does no harm.
+    let place = TempDir::new().unwrap();
+    fs::copy(&database, place.path().join("nonlinear.db")).unwrap();
+    fs::copy(&gone, place.path().join("nonlinear.db-wal")).unwrap();
+    let again = Home::open(place.path()).unwrap();
+    let again = Store::open(again, Arc::new(TestClock::new())).unwrap();
+    let comments = again.view_issue(&id).unwrap().comments;
+    let said: Vec<_> = comments.iter().map(|c| c.body.as_str()).collect();
+    assert_eq!(said, ["before", "after"]);
+}
+
+/// What was opened is somewhere else then, and may be anybody's by now. The log
+/// still has everything, for when it is put back.
+#[test]
+fn nothing_is_folded_into_a_database_that_was_swapped() {
+    let b = Bench::new();
+    let aside = TempDir::new().unwrap();
+    let id = b.issue("one");
+    b.store.comment(&owner_ctx(), &id, "saved").unwrap();
+    let database = b.dir.path().join("nonlinear.db");
+    let gone = aside.path().join("database");
+    fs::rename(&database, &gone).unwrap();
+    for there in [false, true] {
+        if there {
+            fs::copy(&gone, &database).unwrap();
+        }
+        let before = fs::read(&gone).unwrap();
+        b.store.fold_in_the_log().unwrap();
+        assert!(before == fs::read(&gone).unwrap(), "{there}");
+    }
+}
+
+/// Then not all of it can be folded in, and whoever stops has to know.
+#[test]
+fn a_log_that_somebody_still_reads_isnt_left_without_a_word() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    b.store
+        .with_writer(|c| Ok(c.busy_timeout(Duration::from_millis(1))?))
+        .unwrap();
+    let mut other = Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
+    let reading = other.transaction().unwrap();
+    reading
+        .query_row("SELECT count(*) FROM comments", [], |_| Ok(()))
+        .unwrap();
+    b.store.comment(&owner_ctx(), &id, "newer").unwrap();
+    let said = b.store.fold_in_the_log().unwrap_err().to_string();
+    assert!(said.contains("nonlinear.db-wal"), "{said}");
+    stands_alone(&said, b.store.dir().to_str().unwrap());
+    drop(reading);
+    b.store.fold_in_the_log().unwrap();
 }
 
 /// What Nonlinear and SQLite do themselves never looks like that.
