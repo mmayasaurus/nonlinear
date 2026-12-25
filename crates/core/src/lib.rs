@@ -7,6 +7,7 @@ mod error;
 mod events;
 mod home;
 mod issues;
+mod overlaps;
 mod store;
 mod teams;
 #[cfg(feature = "testing")]
