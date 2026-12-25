@@ -22,7 +22,7 @@ pub(crate) fn overlaps(conn: &Connection, issue: &Found) -> Result<Vec<Overlap>,
          JOIN issues ON issues.id = claims.issue_id
          JOIN teams ON teams.id = issues.team_id
          WHERE claims.ended_at IS NULL AND claims.kind = 'work'
-           AND issues.team_id = ?1 AND issues.id <> ?2
+           AND issues.team_id = ?1 AND issues.id <> ?2 AND issues.trashed_at IS NULL
          ORDER BY issues.number",
     )?;
     let others: Vec<(String, String)> = statement

@@ -1,17 +1,22 @@
 //! Search: the rows it looks through, how typed words are read and what comes
 //! back.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::char::is_combining_mark;
 
-use crate::crew::is_invisible;
+use crate::crew::{is_invisible, name_key};
 use crate::issues::{breaks_line, find_issue};
+use crate::views::shown;
 use crate::{CoreError, Store};
 
 /// How much of a fact stands as its title, and of a description as a snippet.
 const TITLE_SHOWN: usize = 80;
 const SNIPPET_SHOWN: usize = 160;
+/// How many different words are looked for: more would keep the database busy.
+const WORDS_LOOKED_FOR: usize = 32;
 
 /// Something that was found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +30,10 @@ pub struct Hit {
     pub snippet: String,
     /// Some of what it shows was written by someone outside.
     pub outside: bool,
+    /// Who wrote it: the issue, the comment or the fact.
+    pub by: String,
+    /// A decision that an agent passed on, which the owner hasn't confirmed.
+    pub reported: bool,
 }
 
 /// Adds the row that search looks through for one of `ref_id`'s table. It is
@@ -63,20 +72,34 @@ fn quoted_term(piece: &str) -> String {
     format!("\"{}\"", piece.replace('"', "\"\""))
 }
 
+/// Each word once, however it is written, and no more than are looked for.
+fn first_different(words: impl Iterator<Item = String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    words
+        .filter(|word| seen.insert(name_key(word)))
+        .take(WORDS_LOOKED_FOR)
+        .collect()
+}
+
 /// A query that any one of these words satisfies, if there is one.
 pub(crate) fn any_of(words: &[String]) -> Option<String> {
-    let terms: Vec<String> = words.iter().map(|word| quoted_term(word)).collect();
+    let terms: Vec<String> = first_different(words.iter().cloned())
+        .iter()
+        .map(|word| quoted_term(word))
+        .collect();
     (!terms.is_empty()).then(|| terms.join(" OR "))
 }
 
 /// A query for what someone typed, where every piece has to match.
 fn all_typed(typed: &str) -> Option<String> {
-    let terms: Vec<String> = typed
+    let pieces = typed
         .split_whitespace()
         // A NUL would end the query in the middle.
         .map(|piece| piece.replace('\0', ""))
-        .filter(|piece| piece.chars().any(char::is_alphanumeric))
-        .map(|piece| quoted_term(&piece))
+        .filter(|piece| piece.chars().any(char::is_alphanumeric));
+    let terms: Vec<String> = first_different(pieces)
+        .iter()
+        .map(|piece| quoted_term(piece))
         .collect();
     (!terms.is_empty()).then(|| terms.join(" "))
 }
@@ -98,7 +121,8 @@ impl Store {
             let mut statement = conn.prepare(
                 "SELECT search.kind, search.ref, snippet(search, -1, '', '', '…', 24),
                      t.prefix || '-' || i.number, i.title, i.outside OR ifnull(c.outside, 0),
-                     b.text
+                     b.text, coalesce(c.author, b.author, i.created_by),
+                     ifnull(b.kind = 'decision' AND b.author <> 'owner', 0)
                  FROM search
                  LEFT JOIN comments c ON search.kind = 'comment' AND c.id = search.ref
                  LEFT JOIN issues i ON i.id =
@@ -127,6 +151,8 @@ impl Store {
                     Some(id) => Hit {
                         title: row.get(4)?,
                         outside: row.get(5)?,
+                        by: row.get(7)?,
+                        reported: row.get(8)?,
                         kind,
                         id,
                         snippet,
@@ -135,6 +161,8 @@ impl Store {
                         id: row.get::<_, i64>(1)?.to_string(),
                         title: title_of(&row.get::<_, String>(6)?),
                         outside: false,
+                        by: row.get(7)?,
+                        reported: row.get(8)?,
                         kind,
                         snippet,
                     },
@@ -144,6 +172,9 @@ impl Store {
                     continue;
                 }
                 hits.push(hit);
+            }
+            for hit in &mut hits {
+                hit.by = shown(conn, std::mem::take(&mut hit.by))?;
             }
             Ok(hits)
         })
@@ -160,7 +191,7 @@ fn by_id(conn: &Connection, typed: &str) -> Result<Option<Hit>, CoreError> {
     };
     Ok(conn
         .query_row(
-            "SELECT title, description, outside FROM issues WHERE id = ?1",
+            "SELECT title, description, outside, created_by FROM issues WHERE id = ?1",
             [issue.id],
             |r| {
                 let description: String = r.get(1)?;
@@ -170,6 +201,8 @@ fn by_id(conn: &Connection, typed: &str) -> Result<Option<Hit>, CoreError> {
                     title: r.get(0)?,
                     snippet: cut(&one_line(&description), SNIPPET_SHOWN),
                     outside: r.get(2)?,
+                    by: r.get(3)?,
+                    reported: false,
                 })
             },
         )

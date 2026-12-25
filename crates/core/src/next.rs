@@ -1,9 +1,9 @@
 //! What an agent should pick up next. It only offers what `claim` would take.
 
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use crate::claims::{NEEDS_PROOF, awake_until, holder, may_work_in, quiet_before};
+use crate::claims::{NEEDS_PROOF, awake_until, holder, may_work_in, own_session, quiet_before};
 use crate::crew::name_key;
 use crate::issues::Found;
 use crate::overlaps::overlaps;
@@ -53,7 +53,14 @@ impl Store {
             ));
         };
         self.read(|conn| {
-            on_shift(conn, crew, ctx.session.as_deref())?;
+            // As a claim asks it, so that the two can't disagree.
+            if own_session(conn, ctx)?.is_none() {
+                return Err(CoreError::Invalid(
+                    "You're only offered work while you're on shift. Sign on first, then try \
+                     again."
+                        .into(),
+                ));
+            }
             // Time the computer slept doesn't count, as for a claim.
             let now = awake_until(conn, self.now(), self.limits())?;
             let area = area.map(name_key).filter(|area| !area.is_empty());
@@ -78,31 +85,16 @@ impl Store {
                     Ok(NextItem {
                         why,
                         issue: issue_view(conn, candidate.issue.id, quiet_before)?,
-                        overlaps: match why {
-                            NextKind::Check => Vec::new(),
-                            _ => overlaps(conn, &candidate.issue)?,
+                        // An answered one may be a check too.
+                        overlaps: if candidate.status_kind == NEEDS_PROOF {
+                            Vec::new()
+                        } else {
+                            overlaps(conn, &candidate.issue)?
                         },
                     })
                 })
                 .collect()
         })
-    }
-}
-
-/// Refuses an agent that couldn't claim anything, as a claim does.
-fn on_shift(conn: &Connection, crew: i64, session: Option<&str>) -> Result<(), CoreError> {
-    let live: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sessions
-             WHERE id = ?1 AND crew_id = ?2 AND ended_at IS NULL)",
-        params![session, crew],
-        |r| r.get(0),
-    )?;
-    if live {
-        Ok(())
-    } else {
-        Err(CoreError::Invalid(
-            "You're only offered work while you're on shift. Sign on first, then try again.".into(),
-        ))
     }
 }
 
@@ -147,22 +139,23 @@ fn rank(
     if !may_work_in(conn, crew, issue.team)? || holder(conn, issue.id)?.is_some() {
         return Ok(None);
     }
-    if candidate.status_kind == NEEDS_PROOF {
-        return match may_take_check(conn, now, crew, issue) {
-            Ok(()) => Ok(Some((NextKind::Check, false))),
+    let otherwise = if candidate.status_kind == NEEDS_PROOF {
+        match may_take_check(conn, now, crew, issue) {
+            Ok(()) => NextKind::Check,
             // It may not check this one.
             Err(CoreError::StandDown { .. } | CoreError::Forbidden(_) | CoreError::Invalid(_)) => {
-                Ok(None)
+                return Ok(None);
             }
-            Err(error) => Err(error),
-        };
-    }
-    if !blockers(conn, issue.id)?.is_empty() {
+            Err(error) => return Err(error),
+        }
+    } else if blockers(conn, issue.id)?.is_empty() {
+        NextKind::Work
+    } else {
         return Ok(None);
-    }
+    };
     Ok(Some(match news(conn, issue.id, crew)? {
         Some(asked_it) => (NextKind::Answered, !asked_it),
-        None => (NextKind::Work, false),
+        None => (otherwise, false),
     }))
 }
 

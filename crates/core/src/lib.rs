@@ -5,6 +5,7 @@ mod brain;
 mod brief;
 mod brief_facts;
 mod brief_parts;
+mod brief_warnings;
 mod claims;
 mod clock;
 mod crew;

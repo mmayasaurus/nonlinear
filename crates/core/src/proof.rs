@@ -527,7 +527,7 @@ fn families_on_shift(
     Ok(families)
 }
 
-fn agents_check(conn: &Connection, team: i64) -> Result<bool, CoreError> {
+pub(crate) fn agents_check(conn: &Connection, team: i64) -> Result<bool, CoreError> {
     Ok(conn.query_row(
         "SELECT agents_check FROM teams WHERE id = ?1",
         [team],

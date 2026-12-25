@@ -145,7 +145,7 @@ impl Store {
              Set the issue's status or its owners instead.",
         )?;
         self.write(ctx, "claim", &(id, anyway), |tx| {
-            let session = own_session(tx)?.ok_or_else(|| {
+            let session = own_session(tx.conn, tx.ctx)?.ok_or_else(|| {
                 CoreError::Invalid(
                     "You can only claim an issue while you're on shift. \
                      Sign on first, then try again."
@@ -412,7 +412,7 @@ pub(crate) fn refresh(tx: &Tx, session: &str, sign: Sign) -> Result<(), CoreErro
 /// Counts a request as a sign of life, if it comes from a live session of the
 /// crew member's own.
 pub(crate) fn asked(tx: &Tx) -> Result<(), CoreError> {
-    match own_session(tx)? {
+    match own_session(tx.conn, tx.ctx)? {
         Some(session) => refresh(tx, session, Sign::Command),
         None => Ok(()),
     }
@@ -421,11 +421,14 @@ pub(crate) fn asked(tx: &Tx) -> Result<(), CoreError> {
 // ---- Who has what ----
 
 /// The session a request comes from, if it is live and the crew member's own.
-fn own_session<'a>(tx: &Tx<'a>) -> Result<Option<&'a str>, CoreError> {
-    let (Actor::Crew(crew), Some(session)) = (tx.ctx.actor, tx.ctx.session.as_deref()) else {
+pub(crate) fn own_session<'a>(
+    conn: &Connection,
+    ctx: &'a Ctx,
+) -> Result<Option<&'a str>, CoreError> {
+    let (Actor::Crew(crew), Some(session)) = (ctx.actor, ctx.session.as_deref()) else {
         return Ok(None);
     };
-    let live: bool = tx.conn.query_row(
+    let live: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sessions
              WHERE id = ?1 AND crew_id = ?2 AND ended_at IS NULL)",
         params![session, crew],

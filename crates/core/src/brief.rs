@@ -3,12 +3,56 @@
 
 use crate::brief_parts;
 use crate::claims::quiet_before;
-use crate::issues::find_issue;
+use crate::issues::{breaks_line, find_issue, turns_text};
 use crate::views::issue_view;
 use crate::{CoreError, Ctx, Store};
 
 /// A brief stays under this many words, as far as it may be shortened.
 const WORD_LIMIT: usize = 1500;
+/// What may be left out still gets this many words, however long the rest is.
+const LEAST_SHARED: usize = 400;
+
+/// What may be left out, in the order in which room is given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Share {
+    /// A paragraph of the project's working agreement. The first that doesn't
+    /// fit ends it, so that it never has a gap.
+    Agreement,
+    Handoff,
+    Decision,
+    Fact,
+    Related,
+    Nearby,
+}
+
+const SHARES: [Share; 6] = [
+    Share::Agreement,
+    Share::Handoff,
+    Share::Decision,
+    Share::Fact,
+    Share::Related,
+    Share::Nearby,
+];
+
+/// One thing a part says.
+pub(crate) struct Entry {
+    text: String,
+    /// Empty for what is never left out.
+    share: Option<Share>,
+}
+
+impl Entry {
+    pub(crate) fn whole(text: String) -> Entry {
+        Entry { text, share: None }
+    }
+
+    pub(crate) fn shared(share: Share, text: String) -> Entry {
+        Entry {
+            text,
+            share: Some(share),
+        }
+    }
+}
 
 /// One part of a brief.
 pub(crate) struct Part {
@@ -17,19 +61,8 @@ pub(crate) struct Part {
     pub heading: &'static str,
     /// What it says when there is nothing in it.
     pub empty: &'static str,
-    pub entries: Vec<String>,
+    pub entries: Vec<Entry>,
 }
-
-/// The parts that can be shortened, the first to go first, each with how many of
-/// its first entries stay. The others are never shortened.
-const CUT: [(&str, usize); 6] = [
-    ("nearby", 0),
-    ("related", 0),
-    ("learned", 0),
-    ("decided", 0),
-    ("handoff", 2),
-    ("how", 0),
-];
 
 impl Store {
     /// The brief of an issue, as Markdown. `part` gives that part alone, whole.
@@ -41,7 +74,7 @@ impl Store {
             let gap = self.limits().gap;
             let parts = brief_parts::parts(conn, ctx, self.now(), gap, &issue, &view)?;
             let Some(name) = part else {
-                return Ok(shortened(parts, &issue.name));
+                return Ok(shown_safely(&shortened(&parts, &issue.name)));
             };
             let Some(one) = parts.iter().find(|part| part.name == name) else {
                 let names: Vec<&str> = parts.iter().map(|part| part.name).collect();
@@ -50,45 +83,101 @@ impl Store {
                     names.join(", ")
                 )));
             };
-            Ok(written(one, 0))
+            Ok(shown_safely(&written(one, &vec![true; one.entries.len()])))
         })
     }
 }
 
-/// The whole brief. When it is too long, whole entries are left out, the last
-/// of a part first, and it ends by saying how to see them.
-fn shortened(mut parts: Vec<Part>, id: &str) -> String {
-    let mut left = vec![0; parts.len()];
-    let mut text = whole(&parts, &left, id);
-    for (name, keep) in CUT {
-        let Some(at) = parts.iter().position(|part| part.name == name) else {
-            continue;
-        };
-        while text.split_whitespace().count() >= WORD_LIMIT && parts[at].entries.len() > keep {
-            parts[at].entries.pop();
-            left[at] += 1;
-            text = whole(&parts, &left, id);
-        }
-    }
-    text
+/// The text with every character that could hide or reorder what is around it
+/// shown as `�`. Line breaks and tabs stay.
+fn shown_safely(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            let hides = c.is_control() && c != '\t' && !breaks_line(c);
+            if hides || turns_text(c) {
+                '\u{fffd}'
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
-fn whole(parts: &[Part], left: &[usize], id: &str) -> String {
+fn words(text: &str) -> usize {
+    text.split_whitespace().count()
+}
+
+/// The whole brief. When it is too long, what doesn't fit is left out, and the
+/// brief ends by saying how to see it.
+fn shortened(parts: &[Part], id: &str) -> String {
+    let all: Vec<Vec<bool>> = parts.iter().map(|p| vec![true; p.entries.len()]).collect();
+    let text = whole(parts, &all, id);
+    if words(&text) < WORD_LIMIT {
+        return text;
+    }
+    whole(parts, &fitting(parts), id)
+}
+
+/// Which entries of each part fit: what is never left out, then whatever else
+/// there is room for, one share after the other. Each entry is counted once.
+fn fitting(parts: &[Part]) -> Vec<Vec<bool>> {
+    let mut taken: Vec<Vec<bool>> = parts
+        .iter()
+        .map(|part| part.entries.iter().map(|e| e.share.is_none()).collect())
+        .collect();
+    let mut total: usize = parts
+        .iter()
+        .zip(&taken)
+        .map(|(part, taken)| words(&written(part, taken)))
+        .sum();
+    let limit = (WORD_LIMIT - 1).max(total + LEAST_SHARED);
+    for share in SHARES {
+        for (part, taken) in parts.iter().zip(&mut taken) {
+            for (at, entry) in part.entries.iter().enumerate() {
+                if entry.share != Some(share) {
+                    continue;
+                }
+                // The first entry of a part takes the place of the sentence
+                // that says it was left out.
+                let replaced = if taken.contains(&true) {
+                    0
+                } else {
+                    words(LEFT_OUT)
+                };
+                let size = words(&entry.text);
+                if total + size <= limit + replaced {
+                    taken[at] = true;
+                    total = total + size - replaced;
+                } else if share == Share::Agreement {
+                    break;
+                }
+            }
+        }
+    }
+    taken
+}
+
+/// What a part says when all it holds was left out.
+const LEFT_OUT: &str = "Left out to keep this short. See the end.";
+
+fn whole(parts: &[Part], taken: &[Vec<bool>], id: &str) -> String {
     let mut text: Vec<String> = parts
         .iter()
-        .zip(left)
-        .map(|(part, left)| written(part, *left))
+        .zip(taken)
+        .map(|(part, taken)| written(part, taken))
         .collect();
     let missing: Vec<String> = parts
         .iter()
-        .zip(left)
-        .filter(|(_, left)| **left > 0)
-        .map(|(part, left)| {
-            let entries = if *left == 1 { "entry" } else { "entries" };
-            format!(
-                "- {}: {left} {entries}. Run: non brief {id} --part {}",
-                part.heading, part.name
-            )
+        .zip(taken)
+        .filter_map(|(part, taken)| {
+            let left = taken.iter().filter(|taken| !**taken).count();
+            let entries = if left == 1 { "entry" } else { "entries" };
+            (left > 0).then(|| {
+                format!(
+                    "- {}: {left} {entries}. Run: non brief {id} --part {}",
+                    part.heading, part.name
+                )
+            })
         })
         .collect();
     if !missing.is_empty() {
@@ -97,12 +186,20 @@ fn whole(parts: &[Part], left: &[usize], id: &str) -> String {
     text.join("\n\n")
 }
 
-/// A part under its heading. `left` is how many of its entries aren't there.
-fn written(part: &Part, left: usize) -> String {
-    let body = match (part.entries.is_empty(), left) {
-        (false, _) => part.entries.join("\n\n"),
-        (true, 0) => part.empty.into(),
-        (true, _) => "Left out to keep this short. See the end.".into(),
+/// A part under its heading, with the entries that are taken.
+fn written(part: &Part, taken: &[bool]) -> String {
+    let entries: Vec<&str> = part
+        .entries
+        .iter()
+        .zip(taken)
+        .filter_map(|(entry, taken)| taken.then_some(entry.text.as_str()))
+        .collect();
+    let body = if !entries.is_empty() {
+        entries.join("\n\n")
+    } else if part.entries.is_empty() {
+        part.empty.into()
+    } else {
+        LEFT_OUT.into()
     };
     format!("## {}\n{body}", part.heading)
 }

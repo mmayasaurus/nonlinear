@@ -7,11 +7,15 @@ use rusqlite::{Connection, params};
 use serde_json::json;
 
 use crate::crew::name_key;
+use crate::issues::quoted_from;
 use crate::search::{any_of, words};
 use crate::{CoreError, Ms, StandDownCode};
 
 /// Work finished longer ago than this may well be wanted again.
 const FINISHED_COUNTS: Ms = 30 * 24 * 60 * 60 * 1000;
+
+/// How many likely originals a refusal names.
+const NAMED: usize = 10;
 
 /// Words that say nothing about what the work is. Verbs such as "add" and "fix"
 /// do, and so does "not".
@@ -43,7 +47,8 @@ pub(crate) fn refuse_copy(
     let Some(any) = any_of(&telling(&mine)) else {
         return Ok(());
     };
-    // What doesn't count is left out before the ten are taken.
+    // Every issue that shares a word is compared: any limit here could leave out
+    // the original.
     let mut statement = conn.prepare(
         "SELECT t.prefix || '-' || i.number, i.title, s.name, i.outside
          FROM search
@@ -52,8 +57,7 @@ pub(crate) fn refuse_copy(
          JOIN statuses s ON s.id = i.status_id
          WHERE search MATCH ?1 AND i.team_id = ?2 AND i.trashed_at IS NULL
            AND (i.finished_at IS NULL OR i.finished_at >= ?3)
-         ORDER BY bm25(search, 1.0, 1.0, 5.0, 1.0), i.id DESC
-         LIMIT 10",
+         ORDER BY bm25(search, 1.0, 1.0, 5.0, 1.0), i.id DESC",
     )?;
     let query = format!("title : ({any})");
     let mut rows = statement.query(params![query, team, now - FINISHED_COUNTS])?;
@@ -75,7 +79,7 @@ pub(crate) fn refuse_copy(
     }
     // The closest first. Equal ones stay in the order they were found.
     likely.sort_by(|a, b| (b.share.0 * a.share.1).cmp(&(a.share.0 * b.share.1)));
-    Err(refusal(&likely))
+    Err(refusal(&likely[..likely.len().min(NAMED)]))
 }
 
 fn is_common(key: &str) -> bool {
@@ -120,23 +124,20 @@ fn same_work(mine: &[String], theirs: &[String]) -> Option<(usize, usize)> {
     }
     let shared = mine.intersection(&theirs).count();
     let all = mine.union(&theirs).count();
-    // Six in ten, or more.
-    (all > 0 && shared * 5 >= all * 3).then_some((shared, all))
+    // Six in ten will do when one title holds every word of the other. When each
+    // has a word of its own, as in "for search" and "for briefs", it takes three
+    // in four.
+    let holds = shared == mine.len() || shared == theirs.len();
+    let (of, needs) = if holds { (5, 3) } else { (4, 3) };
+    (all > 0 && shared * of >= all * needs).then_some((shared, all))
 }
 
 fn refusal(likely: &[Likely]) -> CoreError {
     let named: Vec<String> = likely
         .iter()
         .map(|issue| {
-            let outside = if issue.outside {
-                " (written by someone outside)"
-            } else {
-                ""
-            };
-            format!(
-                "{} \"{}\"{outside}, which is {}",
-                issue.id, issue.title, issue.status
-            )
+            let title = quoted_from(&issue.title, issue.outside);
+            format!("{}, which is {}:\n{title}", issue.id, issue.status)
         })
         .collect();
     let issues: Vec<_> = likely
@@ -153,9 +154,9 @@ fn refusal(likely: &[Likely]) -> CoreError {
     CoreError::StandDown {
         code: StandDownCode::LikelyDuplicate,
         message: format!(
-            "This looks like it is filed already: {}. Nothing was saved. \
+            "This looks like it is filed already, so nothing was saved:\n{}\n\
              If yours is different work, file it again and add anyway.",
-            named.join("; ")
+            named.join("\n")
         ),
         detail: json!({ "issues": issues }),
     }
