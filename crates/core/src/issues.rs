@@ -38,7 +38,8 @@ pub struct NewIssue {
     /// The text came from outside the owner and the crew. Labels and areas show
     /// up away from the issue, where nothing marks them, so such an issue can
     /// only have labels its team already has, and an area that another of the
-    /// team's issues is in, one neither from outside nor in the trash.
+    /// team's issues is in, one neither from outside nor in the trash. The area
+    /// is stored as the oldest such issue spells it.
     pub outside: bool,
 }
 
@@ -261,7 +262,9 @@ fn insert_issue(tx: &Tx, new: &NewIssue) -> Result<String, CoreError> {
         .map(|label| parse_label(label))
         .collect::<Result<Vec<_>, _>>()?;
     // An area that shows as nothing is no area.
-    let area = optional(new.area.as_deref()).filter(|area| !name_key(area).is_empty());
+    let mut area = optional(new.area.as_deref())
+        .filter(|area| !name_key(area).is_empty())
+        .map(str::to_owned);
     if new.outside {
         let known = known_labels(tx.conn, team)?;
         for (written, label) in new.labels.iter().zip(&labels) {
@@ -272,14 +275,15 @@ fn insert_issue(tx: &Tx, new: &NewIssue) -> Result<String, CoreError> {
                 )));
             }
         }
-        if let Some(area) = area
-            && !used_inside(tx.conn, team, area)?
-        {
-            return Err(CoreError::Invalid(format!(
-                "This issue holds text from outside, so it can only be in an area the team \
-                 already uses. The area \"{area}\" isn't on any of the team's issues, leaving \
-                 out those from outside or in the trash."
-            )));
+        if let Some(written) = area {
+            // The team's spelling is kept, not the outside text's.
+            area = Some(inside_spelling(tx.conn, team, &written)?.ok_or_else(|| {
+                CoreError::Invalid(format!(
+                    "This issue holds text from outside, so it can only be in an area the team \
+                     already uses. The area \"{written}\" isn't on any of the team's issues, \
+                     leaving out those from outside or in the trash."
+                ))
+            })?);
         }
     }
     if let Some(project) = new.project {
@@ -384,20 +388,22 @@ fn turns_text(c: char) -> bool {
     matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
-/// Whether one of the team's issues is in this area, leaving out those from
-/// outside or in the trash.
-fn used_inside(conn: &Connection, team: i64, area: &str) -> Result<bool, CoreError> {
+/// How the team spells this area: as the oldest of its issues that is in it
+/// does, leaving out those from outside or in the trash. Nothing if none is.
+fn inside_spelling(conn: &Connection, team: i64, area: &str) -> Result<Option<String>, CoreError> {
     let wanted = name_key(area);
     let mut statement = conn.prepare(
         "SELECT area FROM issues
-         WHERE team_id = ?1 AND area IS NOT NULL AND NOT outside AND trashed_at IS NULL",
+         WHERE team_id = ?1 AND area IS NOT NULL AND NOT outside AND trashed_at IS NULL
+         ORDER BY created_at, id",
     )?;
     for used in statement.query_map([team], |r| r.get::<_, String>(0))? {
-        if name_key(&used?) == wanted {
-            return Ok(true);
+        let used = used?;
+        if name_key(&used) == wanted {
+            return Ok(Some(used));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 /// The team's own labels and those for every team, leaving out the trash. The

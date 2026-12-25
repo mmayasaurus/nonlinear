@@ -1463,11 +1463,43 @@ fn an_outside_issue_can_use_what_the_team_has() {
     let new = from_outside(&["type › BUG", "everywhere"], Some(" LOG  IN "));
     let id = create(&b, new);
     assert_eq!(view(&b, &id).labels, ["Everywhere", "Type › Bug"]);
-    assert_eq!(view(&b, &id).area.as_deref(), Some("LOG  IN"));
+    assert_eq!(view(&b, &id).area.as_deref(), Some("Log in"));
     assert_eq!(count(&b, "labels"), 2);
 
     let id = create(&b, from_outside(&[], Some(" \u{200d} ")));
     assert_eq!(view(&b, &id).area, None);
+}
+
+#[test]
+fn an_outside_issue_takes_the_spelling_of_the_team_area() {
+    let b = Bench::new();
+    let in_area = |area: &str| {
+        b.clock.advance(10);
+        let mut new = new_issue("x");
+        new.area = Some(area.into());
+        create(&b, new)
+    };
+    // Older than the one whose spelling counts, but from outside or in the trash.
+    in_area("LogiN");
+    in_area("LOgin");
+    seed(
+        &b,
+        "UPDATE issues SET outside = 1 WHERE area = 'LogiN';
+         UPDATE issues SET trashed_at = 1 WHERE area = 'LOgin'",
+    );
+    let oldest = in_area("Login");
+    let newer = in_area("LOGIN");
+
+    b.clock.advance(10);
+    let id = create(&b, from_outside(&[], Some("lOG\u{202e}IN")));
+    assert_eq!(view(&b, &id).area.as_deref(), Some("Login"));
+
+    // Leaves the new issue as the only open one in the area.
+    for finished in [&oldest, &newer] {
+        b.store.set_status(&owner_ctx(), finished, "done").unwrap();
+    }
+    b.store.set_status(&owner_ctx(), "TST-1", "done").unwrap();
+    assert_eq!(b.store.areas(None).unwrap(), [("Login".to_string(), 1)]);
 }
 
 #[test]
