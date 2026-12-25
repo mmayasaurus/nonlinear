@@ -63,7 +63,10 @@ CREATE TABLE handoffs(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENC
 CREATE INDEX handoffs_by_issue ON handoffs(issue_id);         -- also looked up for every issue in a list
 CREATE TABLE asks(id INTEGER PRIMARY KEY, issue_id INTEGER REFERENCES issues, crew_id INTEGER REFERENCES crew,
   question TEXT NOT NULL, choices TEXT NOT NULL DEFAULT '[]', pick TEXT, reason TEXT, meanwhile TEXT, asked_at INTEGER NOT NULL,
-  answer TEXT, answered_at INTEGER, reported_by INTEGER REFERENCES crew, told_at INTEGER, closed_at INTEGER) STRICT;
+  answer TEXT, answered_at INTEGER, reported_by INTEGER REFERENCES crew, told_at INTEGER, closed_at INTEGER,
+  decision_id INTEGER REFERENCES brain, reopened_at INTEGER) STRICT;
+CREATE INDEX asks_by_issue ON asks(issue_id);                 -- also looked up for every issue in a list
+CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every reply looks up
 CREATE TABLE brain(id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams, project_id INTEGER REFERENCES projects,
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
   at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT, last_used_at INTEGER, trashed_at INTEGER) STRICT;

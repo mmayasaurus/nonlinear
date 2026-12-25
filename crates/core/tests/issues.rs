@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, GAP, IssueView, ListFilter, NewCrew, NewIssue, QUIET, Sign,
+    Actor, Clock, CoreError, Ctx, GAP, IssueView, ListFilter, NewAsk, NewCrew, NewIssue, QUIET,
+    Sign,
 };
 use rusqlite::Params;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -951,10 +952,65 @@ fn lookups_made_for_each_issue_use_an_index() {
              WHERE claims.issue_id = ?1 AND claims.ended_at IS NULL",
             "one_live_claim",
         ),
+        (
+            "SELECT a.id, t.prefix || '-' || i.number, c.name, a.question, a.choices, a.pick,
+                 a.asked_at, a.answer, r.name
+             FROM asks a
+             LEFT JOIN issues i ON i.id = a.issue_id
+             LEFT JOIN teams t ON t.id = i.team_id
+             LEFT JOIN crew c ON c.id = a.crew_id
+             LEFT JOIN crew r ON r.id = a.reported_by
+             WHERE a.issue_id = ?1
+             ORDER BY a.id",
+            "asks_by_issue",
+        ),
     ] {
         let steps = plan(&b, sql, [1]);
         assert!(steps.contains(index), "{index}: {steps}");
     }
+}
+
+/// Every reply asks whether there is something to tell, so that mustn't take
+/// longer as answered questions pile up. Nor must a claim's look for one that
+/// is still open.
+#[test]
+fn what_each_reply_looks_up_about_questions_uses_an_index() {
+    let b = Bench::new();
+    let id = b.issue("An issue");
+    b.issue("Another");
+    let a = b.agent("agent-a", "one");
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    let question = NewAsk {
+        issue: id,
+        question: "Which?".into(),
+        choices: Vec::new(),
+        pick: None,
+        reason: None,
+        meanwhile: None,
+    };
+    let ask = b.store.ask(&a.ctx(), question).unwrap();
+    b.store.answer(&owner_ctx(), ask, "Yes").unwrap();
+    let statements = listen(&b);
+    b.store.claim(&a.ctx(), "TST-2", false).unwrap();
+    assert!(b.store.notice_for(a.id).unwrap().is_some());
+
+    let statements = std::mem::take(&mut *statements.lock().unwrap());
+    let mut used = HashSet::new();
+    for sql in statements.iter().filter(|sql| sql.contains("asks")) {
+        for step in plan(&b, sql, []).lines() {
+            // The table itself, or `a`, as it is called where it is joined.
+            let table = step.split_whitespace().nth(1).unwrap_or_default();
+            if !["asks", "a"].contains(&table) {
+                continue;
+            }
+            let index = ["asks_by_issue", "asks_untold", "INTEGER PRIMARY KEY"]
+                .into_iter()
+                .find(|index| step.contains(index));
+            used.insert(index.unwrap_or_else(|| panic!("{step}\n{sql}")));
+        }
+    }
+    assert!(used.contains("asks_by_issue"), "{used:?}");
+    assert!(used.contains("asks_untold"), "{used:?}");
 }
 
 /// The index for the one thing asked about claims that have ended, how a crew
@@ -992,7 +1048,21 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     let b = Bench::new();
     let id = b.issue("An issue");
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
+    let other = b.issue("Another");
     let statements = listen(&b);
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    // A question on what it has, so that its next claim lets that go.
+    let question = NewAsk {
+        issue: id.clone(),
+        question: "Which?".into(),
+        choices: Vec::new(),
+        pick: None,
+        reason: None,
+        meanwhile: None,
+    };
+    b.store.ask(&a.ctx(), question).unwrap();
+    let claimed = b.store.claim(&a.ctx(), &other, false).unwrap();
+    assert_eq!(claimed.let_go, std::slice::from_ref(&id));
     b.store.claim(&a.ctx(), &id, false).unwrap();
     assert!(b.store.claim(&z.ctx(), &id, false).is_err());
     b.store.heard(&a.session, Sign::Hook).unwrap();

@@ -1,5 +1,7 @@
 //! Every rule, and the only code that touches the database.
 
+mod asks;
+mod brain;
 mod claims;
 mod clock;
 mod crew;
@@ -14,6 +16,7 @@ mod teams;
 pub mod testing;
 mod views;
 
+pub use asks::{AskView, NewAsk};
 pub use claims::{ClaimReply, Sign};
 pub use clock::{Clock, GAP, Limits, Ms, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{NewCrew, SignOn};

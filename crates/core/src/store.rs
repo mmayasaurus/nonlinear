@@ -23,8 +23,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 /// The upgrades, in order. The database's version is how many it has had.
 const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
 
-/// Who housekeeping is recorded as.
-const SYSTEM: Ctx = Ctx {
+/// Who Nonlinear's own doings are recorded as.
+pub(crate) const SYSTEM: Ctx = Ctx {
     actor: Actor::System,
     session: None,
     request_id: None,

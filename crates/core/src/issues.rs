@@ -372,7 +372,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue) -> Result<String, CoreError> {
 }
 
 /// Records that an issue changed.
-fn touch(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+pub(crate) fn touch(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE issues SET updated_at = ?1 WHERE id = ?2",
         params![tx.now, issue],

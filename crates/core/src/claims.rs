@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, ToSql, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::asks::waits;
 use crate::clock::ago;
 use crate::issues::{Found, find_issue, issue_name, optional};
 use crate::overlaps::overlaps;
@@ -44,6 +45,9 @@ pub struct ClaimReply {
     pub handoff: Option<Handoff>,
     /// The latest one that an agent wrote, when `handoff` is an automatic one.
     pub written_handoff: Option<Handoff>,
+    /// The IDs of the issues it had and has now let go, because it has its own
+    /// open question on each and has taken this one instead.
+    pub let_go: Vec<String>,
 }
 
 /// Why a claim ended.
@@ -65,6 +69,8 @@ pub(crate) enum Ending {
     Moved,
     /// The issue was finished.
     Finished,
+    /// The agent claimed something else while its question here was open.
+    Waiting,
 }
 
 impl Ending {
@@ -79,6 +85,7 @@ impl Ending {
             Ending::Owner => "owner",
             Ending::Moved => "moved",
             Ending::Finished => "finished",
+            Ending::Waiting => "waiting",
         }
     }
 }
@@ -93,6 +100,7 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("owner") => "the owner ended it",
         Some("moved") => "the owner gave the issue to someone else",
         Some("finished") => "the issue was finished",
+        Some("waiting") => "you claimed something else while it waited for an answer",
         _ => "it was ended",
     }
 }
@@ -132,7 +140,7 @@ impl Store {
                 return Err(wrong_team(tx.conn, &issue)?);
             }
             can_be_worked_on(tx.conn, &issue)?;
-            let reply = |claim, already_yours| {
+            let reply = |claim, already_yours, let_go| {
                 let (handoff, written_handoff) = handoffs(tx.conn, issue.id)?;
                 Ok(ClaimReply {
                     claim,
@@ -140,11 +148,12 @@ impl Store {
                     overlaps: overlaps(tx.conn, &issue)?,
                     handoff,
                     written_handoff,
+                    let_go,
                 })
             };
             if let Some(claim) = holder(tx.conn, issue.id)? {
                 return if claim.session == session {
-                    reply(claim.id, true)
+                    reply(claim.id, true, Vec::new())
                 } else {
                     Err(claimed(tx, &claim, &issue.name))
                 };
@@ -161,7 +170,10 @@ impl Store {
                     json!({ "blocked_by": blocked_by }),
                 )?;
             }
-            reply(start(tx, issue.id, session)?, false)
+            let claim = start(tx, issue.id, session)?;
+            // Before the reply, so that what is let go isn't named as overlapping.
+            let let_go = let_go_waiting(tx, crew, issue.id)?;
+            reply(claim, false, let_go)
         })
     }
 
@@ -560,6 +572,27 @@ pub(crate) fn end(
         move_to(tx, claim.issue, "todo")?;
     }
     Ok(())
+}
+
+/// Ends the claims a crew member has on issues where it waits for an answer,
+/// because it has taken `taken` instead. Gives back their IDs. For an agent's
+/// own new claim, not for one that the owner moves to it.
+pub(crate) fn let_go_waiting(tx: &Tx, crew: i64, taken: i64) -> Result<Vec<String>, CoreError> {
+    // Through the live sessions, so that no ended claim is read.
+    let held = live_where(
+        tx.conn,
+        "claims.session_id IN
+             (SELECT id FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL)",
+        crew,
+    )?;
+    let mut let_go = Vec::new();
+    for claim in held {
+        if claim.issue != taken && waits(tx.conn, claim.issue, crew)? {
+            let_go.push(issue_name(tx.conn, claim.issue)?);
+            end(tx, &claim, Ending::Waiting, None)?;
+        }
+    }
+    Ok(let_go)
 }
 
 fn status_kind(conn: &Connection, issue: i64) -> Result<String, CoreError> {
