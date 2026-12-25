@@ -100,7 +100,7 @@ impl Store {
             not_finished(tx.conn, &issue)?;
             in_the_team(tx, &issue)?;
             // Whoever did the work had its claim ended when it said so, and may
-            // still show that it works.
+            // still show that it works, unless somebody is checking it.
             if waits_on_own_work(tx, issue.id)? {
                 not_under_check(tx, &issue)?;
             } else {
@@ -338,13 +338,16 @@ fn waits_on_own_work(tx: &Tx, issue: i64) -> Result<bool, CoreError> {
     Ok(status_kind(tx.conn, issue)? == NEEDS_PROOF && worked_on(tx.conn, issue, crew)?)
 }
 
-/// Refuses while the issue is being checked, so that the checker never passes
-/// something it didn't see. Only for whoever did the work, who is never the one
-/// checking it.
+/// Refuses while somebody else is checking the issue, so that a checker never
+/// passes something it didn't see. Asked about whoever counts as having worked
+/// on it, which by then may be the checker too, as `check` allows for.
 fn not_under_check(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     let Some(claim) = holder(tx.conn, issue.id)?.filter(|claim| claim.check) else {
         return Ok(());
     };
+    if tx.ctx.actor == Actor::Crew(claim.crew) {
+        return Ok(());
+    }
     Err(CoreError::StandDown {
         code: StandDownCode::Claimed,
         message: format!(

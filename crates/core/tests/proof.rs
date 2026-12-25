@@ -1980,3 +1980,23 @@ fn the_worker_cant_change_the_proof_while_it_is_checked() {
         .prove(&a.ctx(), &id, Some(1), "again", None)
         .unwrap();
 }
+
+/// `check` allows that whoever holds the check may count as having worked on the
+/// issue by then. It is still the checker, and may still show what it saw.
+#[test]
+fn the_checker_may_prove_even_if_it_counts_as_a_worker() {
+    let (b, id, a, z) = two();
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    seed(
+        &b,
+        &format!(
+            "INSERT INTO comments(issue_id, author, kind, body, at)
+             VALUES(1, 'crew:{}', 'resolution', 'Mine too.', 0)",
+            z.id
+        ),
+    );
+    b.store
+        .prove(&z.ctx(), &id, None, "What I saw.", None)
+        .unwrap();
+}
