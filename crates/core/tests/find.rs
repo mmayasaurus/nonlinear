@@ -457,6 +457,11 @@ fn a_snippet_of_a_long_text_is_like_any_other() {
         // The next piece begins with it, and the text doesn't.
         assert!(hit(&word).starts_with(&format!("…{word} z")), "{at}");
     }
+    // Two words that have to follow each other, on either side of such an end.
+    let before = format!("lark {}", "z ".repeat(993));
+    say(&format!("{before}plover quail {}", "z ".repeat(5_000)));
+    assert!(hit("plover quail").contains("plover"));
+    assert!(hit("plover-quail").starts_with("lark z z "));
 
     // Where most of the words are together, and the first such place.
     let place = |n: usize| format!("{} pelican swims to otter {n} ", filler(n, 900));

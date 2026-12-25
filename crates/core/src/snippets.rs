@@ -61,7 +61,8 @@ fn of_pieces(title: &str, body: &str, typed: &[String]) -> Result<String, CoreEr
         let most = found.iter().max().copied().unwrap_or_default();
         let best = found.iter().position(|words| *words == most && most > 0);
         let Some(best) = best else {
-            // The search found it, so this doesn't happen.
+            // Something like `a-b` is looked for as words that follow each other. A
+            // text that was cut between them has it in none of its pieces.
             return Ok(cut(&one_line(body), SNIPPET_SHOWN));
         };
         let mut snippet: String = index.query_row(
