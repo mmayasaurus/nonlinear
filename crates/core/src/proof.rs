@@ -44,7 +44,7 @@ impl Store {
             let issue = find_issue(tx.conn, id)?;
             not_finished(tx.conn, &issue)?;
             in_the_team(tx, &issue)?;
-            may_leave_a_note(tx, &issue)?;
+            may_leave_a_note(tx, &issue, "claim the check first, or leave a comment")?;
             let branch = h.branch.as_deref().unwrap_or_default();
             if [&h.tried, &h.works, &h.next, branch]
                 .iter()
@@ -54,9 +54,21 @@ impl Store {
             }
             // Only an agent's handoff stands in for its claim's automatic one.
             let claim = match tx.ctx.actor {
-                Actor::Crew(crew) => holder(tx.conn, issue.id)?
-                    .filter(|claim| claim.crew == crew)
-                    .map(|claim| claim.id),
+                Actor::Crew(crew) => match holder(tx.conn, issue.id)? {
+                    Some(claim) if claim.crew == crew => Some(claim.id),
+                    // Only on work that waits is one with an ended claim let
+                    // this far. Its note goes under the latest it worked under.
+                    _ => tx
+                        .conn
+                        .query_row(
+                            "SELECT id FROM claims
+                             WHERE issue_id = ?1 AND crew_id = ?2 AND kind = 'work'
+                             ORDER BY id DESC LIMIT 1",
+                            [issue.id, crew],
+                            |r| r.get(0),
+                        )
+                        .optional()?,
+                },
                 _ => None,
             };
             let handoff = add_handoff(tx, issue.id, claim, &h)?;
@@ -199,7 +211,8 @@ impl Store {
             }
             in_the_team(tx, &issue)?;
             not_checking(tx, &issue)?;
-            may_leave_a_note(tx, &issue)?;
+            // Having the check would not let it resolve, so that isn't offered.
+            may_leave_a_note(tx, &issue, "leave a comment")?;
             if text.trim().is_empty() {
                 return Err(CoreError::Invalid("A resolution can't be empty.".into()));
             }
@@ -310,7 +323,8 @@ fn waits_on_own_work(tx: &Tx, issue: i64) -> Result<bool, CoreError> {
 /// Passes if whoever asks may write a note on an issue. On one that waits for
 /// proof, only the owner, whoever worked on it and whoever is checking it may:
 /// a note from anyone else would bar it, and its model family, from checking.
-fn may_leave_a_note(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
+/// The refusal tells the others what to do instead.
+fn may_leave_a_note(tx: &Tx, issue: &Found, instead: &str) -> Result<(), CoreError> {
     if waits_on_own_work(tx, issue.id)? {
         return Ok(());
     }
@@ -322,7 +336,7 @@ fn may_leave_a_note(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
         && !holder(tx.conn, issue.id)?.is_some_and(|claim| claim.check && claim.crew == crew)
     {
         return Err(CoreError::Invalid(format!(
-            "{} waits to be checked. To say something about it, claim the check first.",
+            "{} waits to be checked. To say something about it, {instead}.",
             issue.name
         )));
     }

@@ -99,7 +99,8 @@ pub struct Handoff {
     pub at: Ms,
     /// Who left it. An automatic one is the agent's whose claim ended.
     pub by: String,
-    /// When whoever had the claim was last heard from, if it came with one.
+    /// When whoever had the claim was last heard from, if it was left no later
+    /// than the claim ended.
     pub last_heard: Option<Ms>,
 }
 
@@ -359,7 +360,8 @@ pub(crate) fn handoffs(conn: &Connection, issue: i64) -> Result<Vec<Handoff>, Co
     // By the order they were saved in, whatever the clock said.
     let mut statement = conn.prepare(
         "SELECT handoffs.tried, handoffs.works, handoffs.next, handoffs.branch,
-             handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard,
+             handoffs.automatic, handoffs.at, handoffs.author,
+             iif(handoffs.at > claims.ended_at, NULL, claims.last_heard),
              NOT handoffs.automatic AND claims.kind IS 'work'
          FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
          WHERE handoffs.issue_id = ?1

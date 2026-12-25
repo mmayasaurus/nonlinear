@@ -1546,7 +1546,7 @@ fn on_a_waiting_issue_notes_are_for_those_who_have_a_part_in_it() {
         invalid(b.store.handoff(&z.ctx(), &id, notes("I ran them."))),
         invalid(b.store.resolve(&z.ctx(), &id, "I ran them.")),
     ] {
-        assert!(message.contains("laim the check"), "{message}");
+        assert!(message.contains("leave a comment"), "{message}");
     }
     // So it is not barred from checking.
     assert_eq!(b.store.claim(&z.ctx(), &id, false).unwrap().kind, "check");
@@ -1661,4 +1661,120 @@ fn a_verdict_from_outside_the_team_is_refused_as_a_claim_would_be() {
     let (code, message) = stood_down(b.store.check(&away.ctx(), &id, true, "Good."));
     assert_eq!(code, StandDownCode::WrongTeam, "{message}");
     assert!(message.contains("can't check TST-1"), "{message}");
+}
+
+/// The claim the handoff with this `tried` was saved under.
+fn claim_of(b: &Bench, tried: &str) -> Option<i64> {
+    let sql = format!("SELECT claim_id FROM handoffs WHERE tried = '{tried}'");
+    one(b, &sql)
+}
+
+#[test]
+fn a_late_correction_is_not_pushed_out_by_an_older_note() {
+    for (old, checkers) in [(true, 3), (false, 4)] {
+        let (b, id, a, z) = two();
+        b.store.claim(&a.ctx(), &id, false).unwrap();
+        if old {
+            b.store
+                .handoff(&a.ctx(), &id, tried("Use the cache."))
+                .unwrap();
+        }
+        b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+        b.store
+            .handoff(&a.ctx(), &id, tried("The cache is wrong."))
+            .unwrap();
+        b.store.claim(&z.ctx(), &id, false).unwrap();
+        for number in 1..=checkers {
+            b.store
+                .handoff(&z.ctx(), &id, tried(&number.to_string()))
+                .unwrap();
+        }
+        b.store.check(&z.ctx(), &id, false, "No.").unwrap();
+        let said: Vec<String> = shown(&b, &id).into_iter().map(|h| h.1).collect();
+        assert_eq!(said.len(), 5);
+        assert_eq!(said[4], "The cache is wrong.");
+    }
+}
+
+#[test]
+fn a_late_note_goes_under_the_workers_latest_work_claim() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    work(&b, &id, &a);
+    b.store.handoff(&a.ctx(), &id, tried("late")).unwrap();
+    let latest: i64 = one(&b, "SELECT max(id) FROM claims WHERE kind = 'work'");
+    assert_eq!(claim_of(&b, "late"), Some(latest));
+    // Its own work still, so somebody else has to check it.
+    own_work(b.store.claim(&a.ctx(), &id, false));
+    // One who said done without a claim has none to put it under.
+    let other = b.issue("Another");
+    b.store.done(&z.ctx(), &other, "Built it.").unwrap();
+    b.store.handoff(&z.ctx(), &other, tried("never")).unwrap();
+    assert_eq!(claim_of(&b, "never"), None);
+}
+
+#[test]
+fn a_late_note_leaves_automatic_handoffs_as_they_were() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.comment(&a.ctx(), &id, "First go.").unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    // Under a claim that already has the automatic one, which stays.
+    set_status(&b, &id, "needs_proof");
+    b.store.handoff(&a.ctx(), &id, tried("late")).unwrap();
+    let said: Vec<String> = shown(&b, &id).into_iter().map(|h| h.1).collect();
+    assert_eq!(said, ["late", "First go."]);
+    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.check(&z.ctx(), &id, false, "No.").unwrap();
+    // The next claim gets its own.
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.comment(&a.ctx(), &id, "Second go.").unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let latest = view(&b, &id).handoffs[0].clone();
+    assert!(latest.automatic);
+    assert_eq!(latest.tried, "Second go.");
+}
+
+#[test]
+fn a_late_note_says_nothing_of_when_its_writer_was_heard() {
+    let (b, id, a, _) = two();
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.handoff(&a.ctx(), &id, tried("during")).unwrap();
+    b.sleep(MINUTE);
+    b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+    b.sleep(MINUTE);
+    b.store.handoff(&a.ctx(), &id, tried("late")).unwrap();
+    let notes = view(&b, &id).handoffs;
+    assert_eq!(notes[0].last_heard, None);
+    assert!(notes[1].last_heard.is_some());
+}
+
+#[test]
+fn one_who_cannot_check_is_told_to_leave_a_comment() {
+    for level in ["agent", "owner"] {
+        let (b, id, a, z) = two();
+        if level == "owner" {
+            b.store
+                .add_label(&owner_ctx(), &id, "I want to see it")
+                .unwrap();
+        }
+        assert_eq!(work(&b, &id, &a), needs_proof(level));
+        let message = invalid(b.store.handoff(&z.ctx(), &id, notes("x")));
+        assert!(
+            message.ends_with("claim the check first, or leave a comment."),
+            "{message}"
+        );
+        // Claiming the check never lets anyone resolve.
+        let message = invalid(b.store.resolve(&z.ctx(), &id, "x"));
+        assert!(
+            message.ends_with("To say something about it, leave a comment."),
+            "{message}"
+        );
+        b.store.comment(&z.ctx(), &id, "I ran them.").unwrap();
+        // The comment bars nobody.
+        if level == "agent" {
+            b.store.claim(&z.ctx(), &id, false).unwrap();
+        }
+    }
 }
