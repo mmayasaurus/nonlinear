@@ -1,6 +1,7 @@
 //! Calls: what each one is, who may make it, which session it comes from, and
 //! which part of the core does it.
 
+use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Store};
 use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, Sign};
 use serde::{Deserialize, Serialize};
@@ -124,6 +125,8 @@ impl Arrived {
 pub(crate) fn answer(app: &App, caller: Caller, call: Arrived) -> Result<Value, Refusal> {
     let Arrived { needs, op, .. } = call;
     let answer = || {
+        // Again, because it may have waited for its turn.
+        app.in_place()?;
         let mut asked = Asked {
             app,
             caller,
@@ -160,12 +163,23 @@ pub(crate) fn answer(app: &App, caller: Caller, call: Arrived) -> Result<Value, 
         }
         asked.carry_out(op)
     };
-    match caller {
+    let answer = match caller {
         // From finding its session to the end. Looking changes nothing, so it
         // waits for nothing.
         Caller::Crew(crew) if needs != Needs::Looks => app.turns.wait_for(crew, answer),
         Caller::Crew(_) | Caller::Owner | Caller::ReadOnly => answer(),
-    }
+    };
+    answer.map_err(|refusal| {
+        let broke = refusal.status == StatusCode::INTERNAL_SERVER_ERROR;
+        if !broke || app.in_place().is_ok() {
+            return refusal;
+        }
+        // The folder went away in the middle. The words say what was done.
+        Refusal {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            ..refusal
+        }
+    })
 }
 
 /// Finds the session that an agent's request comes from, and notes that the

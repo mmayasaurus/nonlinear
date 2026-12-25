@@ -6,8 +6,9 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use axum::http::Method;
@@ -91,6 +92,22 @@ async fn another_website_is_refused() {
             // Nothing that would let a browser show the page any of it.
             let headers = answer.headers();
             assert!(!headers.keys().any(|h| h.as_str().contains("allow")));
+        }
+    }
+}
+
+#[tokio::test]
+async fn whatever_a_browser_sends_is_refused() {
+    let s = Server::new();
+    let key = s.owner().key;
+    for path in ["/v1/health", "/v1/call", "/v1/blobs", "/v1/blobs/00", "/"] {
+        // A page that shows a picture from here says no origin, only this. So
+        // does an address that somebody typed.
+        for site in ["cross-site", "same-origin", "none", ""] {
+            let asked = request(Method::GET, path, Some(&key)).header("sec-fetch-site", site);
+            let answer = s.send(asked.body(Body::empty()).unwrap()).await;
+            let why = answer.refused(403);
+            assert!(why.contains("web pages"), "{path} {site}: {why}");
         }
     }
 }
@@ -1742,6 +1759,95 @@ async fn a_call_that_crashes_is_a_500_and_the_server_carries_on() {
         assert!(!s.lines.last().contains("secret"));
         trap.set.store(false, Ordering::SeqCst);
         s.call(&s.owner(), comment.clone()).await.ok();
+    }
+}
+
+/// A clock that does something the next time somebody looks at it.
+#[derive(Default)]
+struct Meanwhile {
+    clock: TestClock,
+    then: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl Clock for Meanwhile {
+    fn now(&self) -> Ms {
+        let then = self.then.lock().unwrap().take();
+        if let Some(then) = then {
+            then();
+        }
+        self.clock.now()
+    }
+}
+
+/// Moves this data folder away, and puts another one in its place, which has
+/// keys too.
+fn replace(data: &Path, moved: &Path) {
+    fs::rename(data, moved).unwrap();
+    fs::create_dir(data).unwrap();
+    fs::copy(moved.join("nonlinear.lock"), data.join("nonlinear.lock")).unwrap();
+    fs::write(data.join("keys.json"), "{\"OTHER\": \"theirs\"}").unwrap();
+}
+
+/// What is in a folder, with the text of each file.
+fn all_in(folder: &Path) -> BTreeMap<PathBuf, String> {
+    let entries = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path());
+    entries
+        .map(|path| (path.clone(), fs::read_to_string(path).unwrap_or_default()))
+        .collect()
+}
+
+#[tokio::test]
+async fn nothing_is_done_once_another_folder_is_in_its_place() {
+    let s = Server::new();
+    let (a, owner) = (s.agent("agent-a").await, s.owner());
+    let data = s.store.dir().to_owned();
+    let changes = "SELECT count(*) FROM events";
+    let before: i64 = s.one(changes);
+    let elsewhere = TempDir::new().unwrap();
+    replace(&data, &elsewhere.path().join("moved"));
+    let theirs = all_in(&data);
+    let new = json!({ "owner": { "add_crew": { "name": "agent-b", "family": "b" } } });
+    for (who, op) in [
+        (&owner, new),
+        (&a, json!({ "sign_on": {} })),
+        (&a, json!("whoami")),
+    ] {
+        let why = s.call(who, op).await.refused(503);
+        assert!(why.contains("was moved or replaced"), "{why}");
+        assert!(why.contains("nothing was done"), "{why}");
+    }
+    let one = format!("/v1/blobs/{}", "0".repeat(64));
+    for (method, path) in [(Method::PUT, "/v1/blobs"), (Method::GET, &one)] {
+        let place = a.place().to_string();
+        let asked = request(method, path, Some(&a.key)).header("nonlinear-place", place);
+        let asked = asked.body(Body::from("a file")).unwrap();
+        s.send(asked).await.refused(503);
+    }
+    assert_eq!(all_in(&data), theirs);
+    assert_eq!(s.one::<i64>(changes), before);
+}
+
+#[tokio::test]
+async fn a_key_never_goes_into_a_folder_that_was_put_there_meanwhile() {
+    for op in [
+        json!({ "add_crew": { "name": "agent-b", "family": "b" } }),
+        json!({ "rename_crew": { "id": 1, "name": "agent-c" } }),
+    ] {
+        let clock = Arc::new(Meanwhile::default());
+        let dir = TempDir::new().unwrap();
+        let s = Server::on(dir, Arc::default(), clock.clone(), |_| ());
+        s.agent("agent-a").await;
+        let owner = s.owner();
+        // It is there when the call begins, and another one before it ends.
+        let elsewhere = TempDir::new().unwrap();
+        let (data, moved) = (s.store.dir().to_owned(), elsewhere.path().join("moved"));
+        *clock.then.lock().unwrap() = Some(Box::new(move || replace(&data, &moved)));
+        let why = s.call(&owner, json!({ "owner": op })).await.refused(503);
+        assert!(why.contains("was moved or replaced"), "{why}");
+        assert!(!why.contains("nothing was done"), "{why}");
+        assert_eq!(s.read("keys.json"), "{\"OTHER\": \"theirs\"}");
     }
 }
 

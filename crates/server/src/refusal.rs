@@ -46,6 +46,16 @@ impl Refusal {
         Refusal::invalid("Not all of it arrived, so nothing was done. Send it again.")
     }
 
+    /// The data folder isn't where it was, so nothing can be done any more.
+    pub(crate) fn moved() -> Refusal {
+        Refusal::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The data folder was moved or replaced while Nonlinear was running, so nothing was \
+             done, and the server stops. Start it again with NONLINEAR_HOME set to where the \
+             folder is now.",
+        )
+    }
+
     /// A crash. What it said isn't passed on.
     pub(crate) fn crashed() -> Refusal {
         Refusal::new(

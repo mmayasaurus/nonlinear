@@ -789,6 +789,34 @@ fn it_stops_when_the_data_folder_is_moved() {
 }
 
 #[test]
+fn it_stops_at_the_first_call_after_its_folder_was_moved() {
+    // No round of its regular jobs finds out before.
+    let mut s = running(|settings| settings.every = 10 * LONG);
+    until("the first round", || {
+        s.lines.all().iter().any(|line| line.contains("backup"))
+    });
+    // A file that is on its way meanwhile isn't kept in either place.
+    let mut slow = s.put("Content-Length: 6\r\n");
+    slow.write_all(b"a f").unwrap();
+    until("the file to begin", || s.kept().1 == 1);
+    let data = s.store.dir().to_owned();
+    let elsewhere = TempDir::new().unwrap();
+    let moved = elsewhere.path().join("moved");
+    fs::rename(&data, &moved).unwrap();
+    fs::create_dir(&data).unwrap();
+    fs::File::create(data.join("nonlinear.lock")).unwrap();
+    slow.write_all(b"ile").unwrap();
+    let refused = answer(slow);
+    assert_eq!(refused.status, 503, "{}", refused.message());
+    let error = s.ended().unwrap_err();
+    assert!(error.to_string().contains("was moved or replaced"));
+    assert_eq!(fs::read_dir(&data).unwrap().count(), 1);
+    fs::rename(&data, elsewhere.path().join("other")).unwrap();
+    fs::rename(&moved, &data).unwrap();
+    assert_eq!(s.kept().0, [] as [PathBuf; 0]);
+}
+
+#[test]
 fn health_proves_that_this_server_wrote_server_json() {
     let s = running(|_| ());
     let read = |s: &Running| -> ServerFile {

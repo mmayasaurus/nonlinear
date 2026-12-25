@@ -22,7 +22,7 @@ use nonlinear_wire::{
 };
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::{RwLock, Semaphore};
+use tokio::sync::{Notify, RwLock, Semaphore};
 use tokio::task;
 use tokio::time::timeout;
 
@@ -89,6 +89,8 @@ pub struct App {
     /// Held to read by every request that is being answered, so that stopping can
     /// wait for the last one.
     pub(crate) at_work: Arc<RwLock<()>>,
+    /// Told when a request finds that the data folder was moved.
+    pub(crate) moved: Arc<Notify>,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
 }
@@ -131,6 +133,7 @@ impl App {
             files: Semaphore::new(FILES_AT_ONCE),
             turns: Turns::default(),
             at_work: Arc::default(),
+            moved: Arc::default(),
             here,
         })
     }
@@ -139,6 +142,17 @@ impl App {
     pub fn router(self: Arc<Self>) -> axum::Router {
         // One handler for everything, so that no address can miss a check.
         axum::Router::new().fallback(door).with_state(self)
+    }
+
+    /// Refuses to do anything once the data folder was moved or replaced, and has
+    /// the server stopped. The database that is open and the files beside it
+    /// would be in two places, and one of them may be somebody else's.
+    pub(crate) fn in_place(&self) -> Result<(), Refusal> {
+        if self.store.is_in_place() {
+            return Ok(());
+        }
+        self.moved.notify_one();
+        Err(Refusal::moved())
     }
 
     /// Looks up who sent a request, and gives it to whatever it asks for.
@@ -158,9 +172,11 @@ impl App {
         }
         let key = auth::key(&request.headers)?.to_owned();
         let app = Arc::clone(self);
-        let caller = blocking(move || app.keys.whose(&app.store, &key))
-            .await??
-            .ok_or_else(auth::unknown_key)?;
+        let whose = move || {
+            app.in_place()?;
+            app.keys.whose(&app.store, &key).map_err(Refusal::from)
+        };
+        let caller = blocking(whose).await??.ok_or_else(auth::unknown_key)?;
         seen.caller = Some(caller);
         if let Some(link) = link {
             link.has_good_key();

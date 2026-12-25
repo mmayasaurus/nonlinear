@@ -38,8 +38,8 @@ impl KeyRing {
     pub(crate) fn open(store: &Store, log: &Log) -> Result<KeyRing, CoreError> {
         let dir = store.dir();
         // For test copies only. The app keeps the owner's key out of files.
-        let owner = single(dir, OWNER, "nlo_", log)?;
-        let read = single(dir, READ, "nlr_", log)?;
+        let owner = single(store, OWNER, "nlo_", log)?;
+        let read = single(store, READ, "nlr_", log)?;
         let found = crew_file(dir, log)?;
         let mut crew = BTreeMap::new();
         for (id, name) in store.crew_keys_by_name()? {
@@ -118,12 +118,13 @@ impl KeyRing {
                 file.insert(name, key);
             }
         }
-        write_private(store.dir(), CREW, &serde_json::to_vec_pretty(&file)?)
+        write_private(store, CREW, &serde_json::to_vec_pretty(&file)?)
     }
 }
 
 /// The one key in a file, made if there is none that Nonlinear could have made.
-fn single(dir: &Path, name: &str, starts: &str, log: &Log) -> Result<String, CoreError> {
+fn single(store: &Store, name: &str, starts: &str, log: &Log) -> Result<String, CoreError> {
+    let dir = store.dir();
     let path = dir.join(name);
     match read_private(&path) {
         Ok(Some(text)) => {
@@ -143,7 +144,7 @@ fn single(dir: &Path, name: &str, starts: &str, log: &Log) -> Result<String, Cor
         Err(_) => set_aside(dir, name, log)?,
     }
     let key = new_key(starts)?;
-    write_private(dir, name, key.as_bytes())?;
+    write_private(store, name, key.as_bytes())?;
     Ok(key)
 }
 
@@ -208,7 +209,16 @@ fn set_aside(dir: &Path, name: &str, log: &Log) -> Result<(), CoreError> {
 
 /// Writes a file for the owner's account alone, beside its place first, so that
 /// whoever reads it gets all of the old one or all of the new one.
-fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), CoreError> {
+fn write_private(store: &Store, name: &str, bytes: &[u8]) -> Result<(), CoreError> {
+    // Another folder there has keys of its own.
+    if !store.is_in_place() {
+        return Err(CoreError::Internal(format!(
+            "The file {name} can't be saved: the data folder was moved or replaced while \
+             Nonlinear was running, so it stops. Start it again with NONLINEAR_HOME set to where \
+             the folder is now. It makes every key that is missing when it starts."
+        )));
+    }
+    let dir = store.dir();
     let write = || -> io::Result<()> {
         let mut file = tempfile::Builder::new()
             .prefix(&format!(".{name}-"))
@@ -237,8 +247,8 @@ fn cant_save(name: &str, error: &io::Error) -> CoreError {
 }
 
 /// Says where the server listens, for the programs that look for it.
-pub(crate) fn say_where(dir: &Path, here: &ServerFile) -> Result<(), CoreError> {
-    write_private(dir, SERVER, &serde_json::to_vec(here)?)
+pub(crate) fn say_where(store: &Store, here: &ServerFile) -> Result<(), CoreError> {
+    write_private(store, SERVER, &serde_json::to_vec(here)?)
 }
 
 /// What `server.json` says, if it is there and can be read.

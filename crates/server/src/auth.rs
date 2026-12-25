@@ -56,7 +56,10 @@ pub(crate) fn at_the_right_door(request: &Parts, port: u16) -> Result<(), Refusa
             "Nonlinear only answers to its own address on this Mac. Use http://127.0.0.1:{port}."
         )));
     }
-    if request.headers.contains_key(ORIGIN) {
+    // Only browsers say the second, about whatever they load for a page or for
+    // somebody who typed the address.
+    let site = HeaderName::from_static("sec-fetch-site");
+    if request.headers.contains_key(ORIGIN) || request.headers.contains_key(site) {
         return Err(Refusal::forbidden(
             "Nonlinear doesn't answer web pages. Use the command instead.",
         ));

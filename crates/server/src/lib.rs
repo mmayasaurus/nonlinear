@@ -63,7 +63,7 @@ pub async fn serve_until(
         away(move || {
             let app = App::new(store, port, settings)?;
             // Last, when whoever finds it can use it.
-            keyring::say_where(app.store.dir(), &app.here)?;
+            keyring::say_where(&app.store, &app.here)?;
             Ok(app)
         })
         .await?
@@ -75,7 +75,7 @@ pub async fn serve_until(
     ));
 
     let (finish, finishing) = oneshot::channel::<()>();
-    let at_work = Arc::clone(&app.at_work);
+    let (at_work, not_there) = (Arc::clone(&app.at_work), Arc::clone(&app.moved));
     let router = Arc::new(app).router();
     let serving = axum::serve(
         Few::new(listener, patience),
@@ -91,6 +91,7 @@ pub async fn serve_until(
     let ended = tokio::select! {
         () = stop => Ok(()),
         done = &mut working => Err(done.map_or_else(internal, |()| moved())),
+        () = not_there.notified() => Err(moved()),
         _ = &mut serving => Err(CoreError::Internal(
             "Nonlinear stopped taking calls because of a mistake of its own. Start it again."
                 .into(),
