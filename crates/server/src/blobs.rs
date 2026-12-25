@@ -38,7 +38,7 @@ pub(crate) async fn save(
     headers: &HeaderMap,
     body: &mut Body,
 ) -> Result<Good, Refusal> {
-    seen_at(app, caller, headers).await?;
+    seen_at(app, caller, Needs::Works, headers).await?;
     allowed(caller, Needs::Works)?;
     let max = app.settings.max_file;
     if length(headers).is_some_and(|length| length > max) {
@@ -71,7 +71,7 @@ pub(crate) async fn save(
     let (sha, size) = saved?;
     // It may have taken long, and the agent was there all the time. The file is
     // kept, whatever comes of saying so.
-    let _ = seen_at(app, caller, headers).await;
+    let _ = seen_at(app, caller, Needs::Works, headers).await;
     let saved = serde_json::to_value(Saved { sha, size }).map_err(CoreError::from)?;
     Ok(Good::Answer(saved))
 }
@@ -148,7 +148,7 @@ pub(crate) async fn fetch(
     headers: &HeaderMap,
     sha: &str,
 ) -> Result<Good, Refusal> {
-    seen_at(app, caller, headers).await?;
+    seen_at(app, caller, Needs::Looks, headers).await?;
     allowed(caller, Needs::Looks)?;
     let (store, sha) = (Arc::clone(&app.store), sha.to_owned());
     let (file, size) = blocking(move || open(&store.blob_path(&sha)?)).await??;
@@ -194,7 +194,12 @@ fn open(path: &Path) -> Result<(File, u64), CoreError> {
 }
 
 /// Notes that an agent is there, if it says where it is.
-async fn seen_at(app: &Arc<App>, caller: Caller, headers: &HeaderMap) -> Result<(), Refusal> {
+async fn seen_at(
+    app: &Arc<App>,
+    caller: Caller,
+    needs: Needs,
+    headers: &HeaderMap,
+) -> Result<(), Refusal> {
     let name = HeaderName::from_static(PLACE_HEADER);
     if !headers.contains_key(&name) {
         return Ok(());
@@ -208,6 +213,6 @@ async fn seen_at(app: &Arc<App>, caller: Caller, headers: &HeaderMap) -> Result<
         )));
     };
     let app = Arc::clone(app);
-    blocking(move || visit(&app.store, caller, &place, Sign::Command)).await??;
+    blocking(move || visit(&app.store, caller, needs, &place, Sign::Command)).await??;
     Ok(())
 }

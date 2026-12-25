@@ -1589,12 +1589,80 @@ async fn an_agent_can_look_when_nothing_can_be_saved() {
         .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
         .unwrap();
     // Neither the sign of life nor which run it is can be noted.
-    let view = json!({ "view": { "id": id } });
-    s.call(&a.run("run-1"), view).await.ok();
+    for op in [
+        json!({ "view": { "id": id } }),
+        json!({ "next": { "limit": 0 } }),
+    ] {
+        s.call(&a.run("run-1"), op).await.ok();
+    }
     let comment = json!({ "comment": { "id": id, "body": "Hello." } });
     for who in [&a, &a.run("run-1")] {
         s.call(who, comment.clone()).await.refused(500);
     }
+}
+
+#[tokio::test]
+async fn a_change_waits_until_its_run_can_be_noted() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    let sent = |method: Method, path: String, key: &str, place: &Value| {
+        request(method, &path, Some(key))
+            .header("nonlinear-place", place.to_string())
+            .body(Body::from("hello"))
+            .unwrap()
+    };
+    let saved = s
+        .send(sent(Method::PUT, "/v1/blobs".into(), &a.key, &a.place()))
+        .await;
+    let sha = saved.ok()["sha"].as_str().unwrap().to_owned();
+
+    // Everything else can be saved, so nothing but this check stops a change.
+    let change = |sql: &'static str| {
+        s.store
+            .write(&nonlinear_core::testing::owner_ctx(), "break", &(), |tx| {
+                tx.conn.execute_batch(sql)?;
+                tx.event("break", None, Value::Null, Value::Null)
+            })
+            .unwrap();
+    };
+    change(
+        "CREATE TRIGGER no_run BEFORE UPDATE OF external_id ON sessions
+         BEGIN SELECT RAISE(FAIL, 'broken'); END",
+    );
+    s.clock.advance(MINUTE);
+    let run = a.run("run-1");
+    let heard = "SELECT last_heard FROM sessions";
+    let before: Ms = s.one(heard);
+    for op in [
+        json!({ "comment": { "id": id, "body": "Whose is this?" } }),
+        json!({ "unclaim": { "id": id } }),
+        json!({ "heard": { "sign": "hook" } }),
+        json!("sign_off"),
+    ] {
+        s.call(&run, op).await.refused(500);
+    }
+    let put = sent(Method::PUT, "/v1/blobs".into(), &run.key, &run.place());
+    s.send(put).await.refused(500);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM comments"), 0);
+
+    // Looking goes on in the session, and is no sign of life for it.
+    let me = s.call(&run, json!("whoami")).await.ok();
+    assert_ne!(me["session"], Value::Null);
+    let get = sent(
+        Method::GET,
+        format!("/v1/blobs/{sha}"),
+        &run.key,
+        &run.place(),
+    );
+    assert_eq!(s.raw(get).await.status(), 200);
+    assert_eq!(s.one::<Ms>(heard), before);
+    assert_eq!(s.sessions(), 1);
+
+    change("DROP TRIGGER no_run");
+    let comment = json!({ "comment": { "id": id, "body": "It is mine." } });
+    s.call(&run, comment).await.ok();
 }
 
 #[tokio::test]

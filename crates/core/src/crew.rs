@@ -58,6 +58,15 @@ struct Spot {
     in_worktree: bool,
 }
 
+impl Spot {
+    fn of(from: &Place) -> Result<Spot, CoreError> {
+        Ok(Spot {
+            path: real_path(from.worktree.as_deref().unwrap_or(&from.folder))?,
+            in_worktree: from.worktree.is_some(),
+        })
+    }
+}
+
 impl Session {
     /// Whether that is the same place: the same worktree or, without git on
     /// both sides, this folder or one inside it.
@@ -328,59 +337,69 @@ impl Store {
     /// session keeps nobody out, there is just none for it. A session that
     /// doesn't know its run yet takes this one.
     pub fn session_for(&self, crew: i64, from: &Place) -> Result<Option<String>, CoreError> {
-        let spot = Spot {
-            path: real_path(from.worktree.as_deref().unwrap_or(&from.folder))?,
-            in_worktree: from.worktree.is_some(),
-        };
+        let spot = Spot::of(from)?;
         let run = from.session.as_deref();
-        let here = |conn: &Connection| -> Result<Option<Session>, CoreError> {
-            Ok(belongs_to(&live_sessions(conn, crew)?, &spot, run).cloned())
-        };
-        let limits = self.limits();
-        let found = self.read(|conn| {
-            let Some(session) = here(conn)? else {
-                return Ok(None);
-            };
-            // Time the computer slept doesn't count, as when signing on.
-            let now = awake_until(conn, self.now(), limits)?;
-            if session.may_be_run(run, now) {
-                return Ok(Some(session));
-            }
-            if session.past_limit(now) || !session.keeps_others_out(conn)? {
-                return Ok(None);
-            }
-            another_run(conn, crew, now, limits, &session)
-        })?;
-        let Some(session) = found else {
+        let Some(session) = self.find_session(crew, &spot, run)? else {
             return Ok(None);
         };
         if session.external_id.is_some() || run.is_none() {
             return Ok(Some(session.id));
         }
+        // From no session: it may turn out to be another run's request, which is
+        // no sign of life for this one.
         let ctx = Ctx {
             actor: Actor::Crew(crew),
-            session: Some(session.id.clone()),
+            session: None,
             request_id: None,
         };
-        let noted = self.write(&ctx, "session_run", &run, |tx| {
+        self.write(&ctx, "session_run", &run, |tx| {
             // Looked up again: two runs may be asking for it at once.
-            let Some(session) = here(tx.conn)? else {
+            let sessions = live_sessions(tx.conn, crew)?;
+            let Some(session) = belongs_to(&sessions, &spot, run) else {
                 return Ok(None);
             };
             if !session.may_be_run(run, tx.now) {
                 if !session.keeps_others_out(tx.conn)? {
                     return Ok(None);
                 }
-                return another_run(tx.conn, crew, tx.now, tx.limits, &session);
+                return another_run(tx.conn, crew, tx.now, tx.limits, session);
             }
-            take_run(tx, &session, run)?;
-            Ok(Some(session.id))
-        });
-        match noted {
-            // On a full disk nothing can be noted, and an agent can still look.
-            Err(CoreError::Internal(_)) => Ok(Some(session.id)),
-            noted => noted,
-        }
+            take_run(tx, session, run)?;
+            Ok(Some(session.id.clone()))
+        })
+    }
+
+    /// The same, for a request that only looks while nothing can be saved. It
+    /// notes nothing, so it settles nothing either: the next run that asks may
+    /// get the session too.
+    pub fn session_to_look(&self, crew: i64, from: &Place) -> Result<Option<String>, CoreError> {
+        let found = self.find_session(crew, &Spot::of(from)?, from.session.as_deref())?;
+        Ok(found.map(|session| session.id))
+    }
+
+    /// The session that a request goes to, if it may be its run.
+    fn find_session(
+        &self,
+        crew: i64,
+        spot: &Spot,
+        run: Option<&str>,
+    ) -> Result<Option<Session>, CoreError> {
+        let limits = self.limits();
+        self.read(|conn| {
+            let sessions = live_sessions(conn, crew)?;
+            let Some(session) = belongs_to(&sessions, spot, run) else {
+                return Ok(None);
+            };
+            // Time the computer slept doesn't count, as when signing on.
+            let now = awake_until(conn, self.now(), limits)?;
+            if session.may_be_run(run, now) {
+                return Ok(Some(session.clone()));
+            }
+            if session.past_limit(now) || !session.keeps_others_out(conn)? {
+                return Ok(None);
+            }
+            another_run(conn, crew, now, limits, session)
+        })
     }
 
     /// Ends the session the request comes from, and its claims. Doing it twice

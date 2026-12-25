@@ -104,13 +104,14 @@ pub(crate) fn answer(
     let op = Op::deserialize(&call.op);
     let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
     let answer = || {
+        let from = &call.place;
         let session = match &op {
             // Signing on finds its session itself, and may take one over.
             Ok(Op::SignOn { .. }) => None,
             // Only that its program runs is no sign of progress, so this one
             // isn't counted as more than it says.
-            Ok(Op::Heard { sign }) => visit(&app.store, caller, &call.place, *sign)?,
-            _ => visit(&app.store, caller, &call.place, Sign::Command)?,
+            Ok(Op::Heard { sign }) => visit(&app.store, caller, needs, from, *sign)?,
+            _ => visit(&app.store, caller, needs, from, Sign::Command)?,
         };
         let op = op.map_err(|why| Refusal::unreadable(&why))?;
         allowed(caller, needs)?;
@@ -137,6 +138,7 @@ pub(crate) fn answer(
 pub(crate) fn visit(
     store: &Store,
     caller: Caller,
+    needs: Needs,
     place: &Place,
     sign: Sign,
 ) -> Result<Option<String>, Refusal> {
@@ -144,7 +146,14 @@ pub(crate) fn visit(
     let Caller::Crew(crew) = caller else {
         return Ok(None);
     };
-    let session = store.session_for(crew, place)?;
+    let session = match store.session_for(crew, place) {
+        // Which run this is can't be noted, such as on a full disk. Looking goes
+        // on. A change could be another run's, and waits until it can be.
+        Err(CoreError::Internal(_)) if needs == Needs::Looks => {
+            return Ok(store.session_to_look(crew, place)?);
+        }
+        session => session?,
+    };
     if let Some(session) = &session {
         // What was asked for matters more than this.
         let _ = store.heard(session, sign);
