@@ -26,7 +26,8 @@ CREATE TABLE issues(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES 
   outside INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   finished_at INTEGER, trashed_at INTEGER, UNIQUE(team_id, number)) STRICT;
 CREATE TABLE done_means(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, position INTEGER NOT NULL,
-  text TEXT NOT NULL, met_at INTEGER, proof TEXT, attachment_id INTEGER REFERENCES attachments) STRICT;
+  text TEXT NOT NULL, met_at INTEGER, proof TEXT, attachment_id INTEGER REFERENCES attachments,
+  author TEXT) STRICT;                                        -- who proved it
 CREATE TABLE issue_owners(issue_id INTEGER NOT NULL REFERENCES issues, crew_id INTEGER REFERENCES crew,
   UNIQUE(issue_id, crew_id)) STRICT;                          -- crew_id NULL means the owner
 CREATE UNIQUE INDEX one_owner_row ON issue_owners(issue_id) WHERE crew_id IS NULL;  -- UNIQUE lets NULLs repeat
@@ -43,7 +44,9 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
 CREATE TABLE claims(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,
-  last_moved INTEGER NOT NULL, expires_at INTEGER NOT NULL, handoff_asked_at INTEGER, ended_at INTEGER, end_reason TEXT) STRICT;
+  last_moved INTEGER NOT NULL, expires_at INTEGER NOT NULL, handoff_asked_at INTEGER, ended_at INTEGER, end_reason TEXT,
+  -- Where the history and the comments stood when it started and ended, for what goes by order and not by the clock.
+  after_event INTEGER NOT NULL DEFAULT 0, after_comment INTEGER NOT NULL DEFAULT 0, ended_event INTEGER) STRICT;
 CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
 -- What every write, tick and sign looks up. Without what has ended, it stays quick as that piles up.
 CREATE INDEX live_claims_by_session ON claims(session_id) WHERE ended_at IS NULL;
@@ -84,6 +87,7 @@ CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT
 -- With no id given, NEW.id is undefined here (-1 in practice), which the CHECK keeps out of the table.
 CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FROM events WHERE id = NEW.id)
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
+CREATE INDEX clock_gaps ON events(kind) WHERE kind = 'clock.gap';  -- what time spent leaves out
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, actor TEXT NOT NULL, input_hash BLOB NOT NULL,
   reply TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
 CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize = 'porter unicode61');

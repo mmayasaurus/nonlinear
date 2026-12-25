@@ -123,6 +123,17 @@ pub(crate) fn not_hidden(conn: &Connection, team: i64, kind: &str) -> Result<(),
 /// Moves an issue to its team's first status of a kind, and ends its claim if
 /// that finishes it. An issue that is there already is left alone.
 pub(crate) fn move_to(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> {
+    // A finished issue isn't stuck.
+    move_issue(tx, issue, kind, finishes(kind))
+}
+
+/// Moves an issue on to wait to be checked. Whoever did it isn't stuck on it
+/// any more.
+pub(crate) fn hand_to_checkers(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+    move_issue(tx, issue, claims::NEEDS_PROOF, true)
+}
+
+fn move_issue(tx: &Tx, issue: i64, kind: &str, unstick: bool) -> Result<(), CoreError> {
     let (team, from, from_name, from_kind, stuck): (i64, i64, String, String, Option<String>) =
         tx.conn.query_row(
             "SELECT issues.team_id, statuses.id, statuses.name, statuses.kind, issues.stuck_reason
@@ -136,16 +147,15 @@ pub(crate) fn move_to(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> 
         return Ok(());
     }
     let finished = finishes(kind).then_some(tx.now);
-    // A finished issue isn't stuck.
     tx.conn.execute(
         "UPDATE issues SET status_id = ?1, finished_at = ?2, updated_at = ?3,
-             stuck_reason = iif(?2 IS NULL, stuck_reason, NULL),
-             stuck_at = iif(?2 IS NULL, stuck_at, NULL)
+             stuck_reason = iif(?5, NULL, stuck_reason),
+             stuck_at = iif(?5, NULL, stuck_at)
          WHERE id = ?4",
-        params![to.id, finished, tx.now, issue],
+        params![to.id, finished, tx.now, issue, unstick],
     )?;
     let mut before = json!({ "status": from_name, "kind": from_kind });
-    if let Some(stuck) = stuck.filter(|_| finished.is_some()) {
+    if let Some(stuck) = stuck.filter(|_| unstick) {
         before["stuck"] = json!(stuck);
     }
     tx.event(

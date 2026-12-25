@@ -25,7 +25,7 @@ const TIMED: [(&str, &str); 2] = [("sessions", "id"), ("claims", "session_id")];
 pub(crate) const NEEDS_PROOF: &str = "needs_proof";
 
 /// How many of its comments an automatic handoff quotes, and how much of each.
-const TRIED_COMMENTS: u32 = 5;
+const TRIED_COMMENTS: usize = 5;
 const TRIED_LENGTH: usize = 300;
 
 /// What shows that an agent is still there.
@@ -51,10 +51,8 @@ pub struct ClaimReply {
     /// It had the issue before it asked.
     pub already_yours: bool,
     pub overlaps: Vec<Overlap>,
-    /// The latest one on the issue.
-    pub handoff: Option<Handoff>,
-    /// The latest one that an agent wrote, when `handoff` is an automatic one.
-    pub written_handoff: Option<Handoff>,
+    /// As the issue shows them: the one saved last comes first.
+    pub handoffs: Vec<Handoff>,
     /// The IDs of the issues it had and has now let go, because it has its own
     /// open question on each and has taken this one instead.
     pub let_go: Vec<String>,
@@ -156,7 +154,7 @@ impl Store {
             })?;
             let issue = find_issue(tx.conn, id)?;
             if !may_work_in(tx.conn, crew, issue.team)? {
-                return Err(wrong_team(tx.conn, &issue)?);
+                return Err(wrong_team(tx.conn, &issue, "claim")?);
             }
             // An issue that waits for proof is claimed to be checked.
             let waits_for_proof = status_kind(tx.conn, issue.id)? == NEEDS_PROOF;
@@ -164,7 +162,7 @@ impl Store {
                 can_be_worked_on(tx.conn, &issue)?;
             }
             let reply = |claim, check: bool, already_yours, let_go| {
-                let (handoff, written_handoff) = handoffs(tx.conn, issue.id)?;
+                let handoffs = handoffs(tx.conn, issue.id)?;
                 Ok(ClaimReply {
                     claim,
                     kind: kind_name(check).into(),
@@ -174,8 +172,7 @@ impl Store {
                     } else {
                         overlaps(tx.conn, &issue)?
                     },
-                    handoff,
-                    written_handoff,
+                    handoffs,
                     let_go,
                 })
             };
@@ -571,8 +568,11 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
     // `last_heard` is the session's own: the owner may be the one doing this.
     let (claim, crew): (i64, i64) = tx.conn.query_row(
         "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
-             last_moved, expires_at)
-         SELECT ?1, ?5, crew_id, id, ?2, last_heard, ?2, ?3 FROM sessions WHERE id = ?4
+             last_moved, expires_at, after_event, after_comment)
+         SELECT ?1, ?5, crew_id, id, ?2, last_heard, ?2, ?3,
+             (SELECT coalesce(max(id), 0) FROM events),
+             (SELECT coalesce(max(id), 0) FROM comments)
+         FROM sessions WHERE id = ?4
          RETURNING id, crew_id",
         params![issue, tx.now, expires, session, kind_name(check)],
         |r| Ok((r.get(0)?, r.get(1)?)),
@@ -581,7 +581,7 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
         "claim.start",
         Some(issue),
         Value::Null,
-        json!({ "claim": claim, "crew": crew, "session": session }),
+        json!({ "claim": claim, "crew": crew, "session": session, "kind": kind_name(check) }),
     )?;
     if !check
         && matches!(
@@ -602,7 +602,9 @@ pub(crate) fn end(
     words: Option<&str>,
 ) -> Result<(), CoreError> {
     tx.conn.execute(
-        "UPDATE claims SET ended_at = ?1, end_reason = ?2 WHERE id = ?3",
+        "UPDATE claims SET ended_at = ?1, end_reason = ?2,
+             ended_event = (SELECT coalesce(max(id), 0) FROM events)
+         WHERE id = ?3",
         params![tx.now, ending.reason(), claim.id],
     )?;
     // A check leaves the work as it was, so it has nothing to hand on.
@@ -638,19 +640,27 @@ fn hand_on(tx: &Tx, claim: &Held) -> Result<(), CoreError> {
         return Ok(());
     }
     let author = Actor::Crew(claim.crew).author()?;
+    // By the order they were saved in: the clock can go backward.
     let mut statement = tx.conn.prepare(
         "SELECT body FROM comments
-         WHERE issue_id = ?1 AND author = ?2 AND at >= ?3 AND trashed_at IS NULL
-         ORDER BY id DESC LIMIT ?4",
+         WHERE issue_id = ?1 AND author = ?2 AND trashed_at IS NULL
+           AND id > (SELECT after_comment FROM claims WHERE claims.id = ?3)
+         ORDER BY id DESC",
     )?;
-    let mut said: Vec<String> = statement
-        .query_map(
-            params![claim.issue, author, claim.since, TRIED_COMMENTS],
-            |r| r.get(0),
-        )?
-        .collect::<Result<_, _>>()?;
+    let mut said = Vec::new();
+    for body in statement.query_map(params![claim.issue, author, claim.id], |r| {
+        r.get::<_, String>(0)
+    })? {
+        let body = body?;
+        // Proof that is only a file has no words to quote.
+        if !body.trim().is_empty() {
+            said.push(cut(body));
+        }
+        if said.len() == TRIED_COMMENTS {
+            break;
+        }
+    }
     said.reverse();
-    let tried: Vec<String> = said.into_iter().map(cut).collect();
     let title: String = tx.conn.query_row(
         "SELECT title FROM issues WHERE id = ?1",
         [claim.issue],
@@ -663,7 +673,7 @@ fn hand_on(tx: &Tx, claim: &Held) -> Result<(), CoreError> {
         params![
             claim.issue,
             claim.id,
-            tried.join("\n"),
+            said.join("\n"),
             branch,
             tx.now,
             author
@@ -758,12 +768,18 @@ fn team_prefix(conn: &Connection, team: i64) -> Result<String, CoreError> {
     )
 }
 
-fn wrong_team(conn: &Connection, issue: &Found) -> Result<CoreError, CoreError> {
+/// The refusal for one who may not work in the issue's team, and so can't do
+/// this to it.
+pub(crate) fn wrong_team(
+    conn: &Connection,
+    issue: &Found,
+    act: &'static str,
+) -> Result<CoreError, CoreError> {
     let team = team_prefix(conn, issue.team)?;
     Ok(CoreError::StandDown {
         code: StandDownCode::WrongTeam,
         message: format!(
-            "You don't work in the team {team}, so you can't claim {}. \
+            "You don't work in the team {team}, so you can't {act} {}. \
              Pick an issue from a team of yours.",
             issue.name
         ),

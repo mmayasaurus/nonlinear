@@ -9,11 +9,11 @@ use serde_json::{Value, json};
 
 use crate::claims::{
     self, Ending, Held, NEEDS_PROOF, awake_until, free_or_mine, holder, may_work_in, not_finished,
-    status_kind,
+    status_kind, wrong_team,
 };
 use crate::crew::name_key;
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
-use crate::teams::move_to;
+use crate::teams::{hand_to_checkers, move_to};
 use crate::{Actor, CoreError, Ctx, Ms, StandDownCode, Store, Tx};
 
 /// What an agent leaves for whoever has the issue next.
@@ -32,6 +32,8 @@ pub enum Outcome {
     Done,
     /// It isn't yet. The level says who it waits for: `agent` or `owner`.
     NeedsProof { level: String },
+    /// Its check failed, and it is back in To do.
+    SentBack,
 }
 
 impl Store {
@@ -78,6 +80,7 @@ impl Store {
         self.write(ctx, "prove", &(id, line, text, attachment), |tx| {
             let issue = find_issue(tx.conn, id)?;
             not_finished(tx.conn, &issue)?;
+            in_the_team(tx, &issue)?;
             // Whoever did the work had its claim ended when it said so, and may
             // still show that it works.
             let shows_own_work = match tx.ctx.actor {
@@ -125,6 +128,8 @@ impl Store {
                 move_to(tx, issue.id, "done")?;
                 return Ok(Outcome::Done);
             }
+            in_the_team(tx, &issue)?;
+            not_checking(tx, &issue)?;
             if status_kind(tx.conn, issue.id)? == NEEDS_PROOF {
                 return Err(already_waits(tx, &issue)?);
             }
@@ -143,17 +148,17 @@ impl Store {
                 move_to(tx, issue.id, "done")?;
                 return Ok(Outcome::Done);
             }
-            tx.conn.execute(
-                "UPDATE issues SET stuck_reason = NULL, stuck_at = NULL
-                 WHERE id = ?1 AND stuck_reason IS NOT NULL",
-                [issue.id],
-            )?;
             // Moved first: ending a claim on work in progress would move it too.
-            move_to(tx, issue.id, NEEDS_PROOF)?;
+            hand_to_checkers(tx, issue.id)?;
             if let Some(claim) = holder(tx.conn, issue.id)? {
                 claims::end(tx, &claim, Ending::Finished, None)?;
             }
-            Ok(needs_proof(&level))
+            let owners = only_the_owner_checks(tx, &issue, &level)?;
+            // Work that checks alone would have passed still needs a look.
+            let level = if owners { "owner" } else { "agent" };
+            Ok(Outcome::NeedsProof {
+                level: level.into(),
+            })
         })
     }
 
@@ -181,8 +186,8 @@ impl Store {
                 accept(tx, &issue, text)?;
                 Ok(Outcome::Done)
             } else {
-                send_back(tx, &issue, mine, text)?;
-                Ok(needs_proof(&level))
+                send_back(tx, &issue, mine, &level, text)?;
+                Ok(Outcome::SentBack)
             }
         })
     }
@@ -195,6 +200,8 @@ impl Store {
             if tx.ctx.actor != Actor::Owner {
                 not_finished(tx.conn, &issue)?;
             }
+            in_the_team(tx, &issue)?;
+            not_checking(tx, &issue)?;
             free_or_mine(tx, issue.id)?;
             if text.trim().is_empty() {
                 return Err(CoreError::Invalid("A resolution can't be empty.".into()));
@@ -242,37 +249,43 @@ impl Store {
             let issue = find_issue(conn, id)?;
             let now = awake_until(conn, self.now(), self.limits())?;
             let mut statement =
-                conn.prepare("SELECT after FROM events WHERE kind = 'clock.gap' ORDER BY id")?;
+                conn.prepare("SELECT id, after FROM events WHERE kind = 'clock.gap' ORDER BY id")?;
+            // Each with its place in the history.
             let mut slept = Vec::new();
-            for gap in statement.query_map([], |r| r.get::<_, String>(0))? {
-                let gap: Value = serde_json::from_str(&gap?)?;
+            for gap in
+                statement.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+            {
+                let (at, gap) = gap?;
+                let gap: Value = serde_json::from_str(&gap)?;
                 // One that went back is a clock that was set, not a sleep.
                 if let (Some(from), Some(to)) = (gap["from"].as_i64(), gap["to"].as_i64())
                     && to > from
                 {
-                    slept.push((from, to));
-                }
-            }
-            // After a clock was set back, two can cover the same hours.
-            slept.sort_unstable();
-            let mut apart: Vec<(Ms, Ms)> = Vec::new();
-            for (from, to) in slept {
-                match apart.last_mut() {
-                    Some(last) if from <= last.1 => last.1 = last.1.max(to),
-                    _ => apart.push((from, to)),
+                    slept.push((at, from, to));
                 }
             }
             let mut statement = conn.prepare(
-                "SELECT started_at, ended_at FROM claims WHERE issue_id = ?1 AND kind = 'work'",
+                "SELECT started_at, ended_at, after_event, ended_event FROM claims
+                 WHERE issue_id = ?1 AND kind = 'work'",
             )?;
             let mut spent = 0;
             let claims = statement.query_map([issue.id], |r| {
-                Ok((r.get::<_, Ms>(0)?, r.get::<_, Option<Ms>>(1)?))
+                Ok((
+                    r.get::<_, Ms>(0)?,
+                    r.get::<_, Option<Ms>>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
+                ))
             })?;
             for claim in claims {
-                let (start, end) = claim?;
+                let (start, end, after, until) = claim?;
                 let end = end.unwrap_or(now);
-                let asleep: Ms = apart
+                // Only what was recorded while the claim was live.
+                let while_live = slept
+                    .iter()
+                    .filter(|(at, ..)| *at > after && until.is_none_or(|until| *at <= until))
+                    .map(|&(_, from, to)| (from, to));
+                let asleep: Ms = apart(while_live)
                     .iter()
                     .map(|(from, to)| (end.min(*to) - start.max(*from)).max(0))
                     .sum();
@@ -283,22 +296,70 @@ impl Store {
     }
 }
 
+/// The same stretches of time with none covering another. After a clock was set
+/// back, two sleeps can cover the same hours.
+fn apart(stretches: impl Iterator<Item = (Ms, Ms)>) -> Vec<(Ms, Ms)> {
+    let mut stretches: Vec<(Ms, Ms)> = stretches.collect();
+    stretches.sort_unstable();
+    let mut apart: Vec<(Ms, Ms)> = Vec::new();
+    for (from, to) in stretches {
+        match apart.last_mut() {
+            Some(last) if from <= last.1 => last.1 = last.1.max(to),
+            _ => apart.push((from, to)),
+        }
+    }
+    apart
+}
+
 /// The issue, if whoever asks may act on it as the one who works on it.
 fn open_to_act(tx: &Tx, id: &str) -> Result<Found, CoreError> {
     let issue = find_issue(tx.conn, id)?;
     not_finished(tx.conn, &issue)?;
+    in_the_team(tx, &issue)?;
     free_or_mine(tx, issue.id)?;
     Ok(issue)
 }
 
+/// Refuses an agent that may not work in the issue's team, unless it has the
+/// claim: the owner may have changed its teams since, and its notes must not be
+/// lost.
+fn in_the_team(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
+    let Actor::Crew(crew) = tx.ctx.actor else {
+        return Ok(());
+    };
+    if may_work_in(tx.conn, crew, issue.team)?
+        || holder(tx.conn, issue.id)?.is_some_and(|claim| claim.crew == crew)
+    {
+        return Ok(());
+    }
+    Err(wrong_team(tx.conn, issue, "change")?)
+}
+
+/// Refuses the agent that is checking an issue what its worker would say.
+fn not_checking(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
+    let Actor::Crew(crew) = tx.ctx.actor else {
+        return Ok(());
+    };
+    if holder(tx.conn, issue.id)?.is_some_and(|claim| claim.check && claim.crew == crew) {
+        return Err(CoreError::Invalid(format!(
+            "You're checking {}. Say whether it passed or failed with check.",
+            issue.name
+        )));
+    }
+    Ok(())
+}
+
 /// Whether a crew member ever worked on an issue: it had a claim to work on it,
-/// or wrote how it was resolved. Checking it doesn't count.
+/// wrote how it was resolved, or left a handoff that wasn't a checker's.
 fn worked_on(tx: &Tx, issue: i64, crew: i64) -> Result<bool, CoreError> {
     Ok(tx.conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM claims
                  WHERE issue_id = ?1 AND crew_id = ?2 AND kind = 'work')
              OR EXISTS(SELECT 1 FROM comments
-                 WHERE issue_id = ?1 AND author = ?3 AND kind = 'resolution')",
+                 WHERE issue_id = ?1 AND author = ?3 AND kind = 'resolution')
+             OR EXISTS(SELECT 1 FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
+                 WHERE handoffs.issue_id = ?1 AND handoffs.author = ?3
+                   AND claims.kind IS NOT 'check')",
         params![issue, crew, Actor::Crew(crew).author()?],
         |r| r.get(0),
     )?)
@@ -332,7 +393,8 @@ pub(crate) fn may_take_check(tx: &Tx, crew: i64, issue: &Found) -> Result<(), Co
     if worked_on(tx, issue.id, crew)? {
         return Err(worked_on_it(&issue.name));
     }
-    let better = families_on_shift(tx, issue)?;
+    let worked = worked_families(tx, issue.id)?;
+    let better = families_on_shift(tx, issue, &worked)?;
     if better.is_empty() {
         return Ok(());
     }
@@ -341,7 +403,7 @@ pub(crate) fn may_take_check(tx: &Tx, crew: i64, issue: &Found) -> Result<(), Co
         .query_row("SELECT family FROM crew WHERE id = ?1", [crew], |r| {
             r.get(0)
         })?;
-    if !worked_families(tx, issue.id)?.contains_key(&name_key(&mine)) {
+    if !worked.contains_key(&name_key(&mine)) {
         return Ok(());
     }
     Err(own_work(format!(
@@ -370,7 +432,11 @@ fn worked_families(tx: &Tx, issue: i64) -> Result<BTreeMap<String, String>, Core
 
 /// The families, none of which worked on the issue, of those on shift who could
 /// check it now.
-fn families_on_shift(tx: &Tx, issue: &Found) -> Result<BTreeMap<String, String>, CoreError> {
+fn families_on_shift(
+    tx: &Tx,
+    issue: &Found,
+    worked: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, CoreError> {
     let mut statement = tx.conn.prepare(
         "SELECT crew.id, crew.family FROM crew
          JOIN sessions ON sessions.crew_id = crew.id AND sessions.ended_at IS NULL
@@ -380,7 +446,6 @@ fn families_on_shift(tx: &Tx, issue: &Found) -> Result<BTreeMap<String, String>,
     let on_shift: Vec<(i64, String)> = statement
         .query_map([tx.now], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    let worked = worked_families(tx, issue.id)?;
     let mut families = BTreeMap::new();
     for (crew, family) in on_shift {
         // One who worked on it has a family that did, so this leaves it out too.
@@ -404,8 +469,14 @@ fn waits_for_owner(issue: &str) -> CoreError {
     CoreError::Forbidden(format!("Only the owner can check {issue}, so it waits."))
 }
 
+/// Whether no agent may check an issue with this level.
+fn only_the_owner_checks(tx: &Tx, issue: &Found, level: &str) -> Result<bool, CoreError> {
+    Ok(level == "owner" || !agents_check(tx, issue.team)?)
+}
+
 fn already_waits(tx: &Tx, issue: &Found) -> Result<CoreError, CoreError> {
-    let who = if proof_level(tx.conn, issue.id)? == "owner" || !agents_check(tx, issue.team)? {
+    let level = proof_level(tx.conn, issue.id)?;
+    let who = if only_the_owner_checks(tx, issue, &level)? {
         "the owner"
     } else {
         "another agent, or the owner,"
@@ -416,26 +487,40 @@ fn already_waits(tx: &Tx, issue: &Found) -> Result<CoreError, CoreError> {
     )))
 }
 
-fn needs_proof(level: &str) -> Outcome {
-    // Work that checks alone would have passed still needs somebody to look.
-    let level = if level == "owner" { "owner" } else { "agent" };
-    Outcome::NeedsProof {
-        level: level.into(),
-    }
-}
+/// What a refusal of a verdict ends with for an agent that holds the check and
+/// can never give it.
+const LET_IT_GO: &str = "Let it go, so that somebody else can check it.";
 
 /// The check claim that this request's verdict comes with.
 fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, CoreError> {
+    let claim = holder(tx.conn, issue.id)?;
     if level == "owner" {
-        return Err(waits_for_owner(&issue.name));
+        let holds = claim.is_some_and(|claim| claim.check && claim.crew == crew);
+        return Err(match waits_for_owner(&issue.name) {
+            CoreError::Forbidden(why) if holds => {
+                CoreError::Forbidden(format!("{why} {LET_IT_GO}"))
+            }
+            refused => refused,
+        });
     }
     free_or_mine(tx, issue.id)?;
-    let claim = holder(tx.conn, issue.id)?
-        .filter(|claim| claim.check)
-        .ok_or_else(|| CoreError::Invalid(format!("Claim {} first, then check it.", issue.name)))?;
+    let Some(claim) = claim.filter(|claim| claim.check) else {
+        // What a claim would be refused for says more than "claim it first".
+        if !may_work_in(tx.conn, crew, issue.team)? {
+            return Err(wrong_team(tx.conn, issue, "check")?);
+        }
+        may_take_check(tx, crew, issue)?;
+        return Err(CoreError::Invalid(format!(
+            "Claim {} first, then check it.",
+            issue.name
+        )));
+    };
     // Asked again now: it may have worked on the issue since it claimed it.
     if worked_on(tx, issue.id, crew)? {
-        return Err(worked_on_it(&issue.name));
+        return Err(own_work(format!(
+            "You worked on {}, so you can't check it. {LET_IT_GO}",
+            issue.name
+        )));
     }
     Ok(claim)
 }
@@ -443,22 +528,42 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
 /// A check that passed: every line is met, and the issue is done.
 fn accept(tx: &Tx, issue: &Found, text: &str) -> Result<(), CoreError> {
     let comment = add_comment(tx, issue.id, "proof", text, None)?;
+    let mut statement = tx.conn.prepare(
+        "SELECT met_at IS NULL FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
+    )?;
+    let unmet: Vec<bool> = statement
+        .query_map([issue.id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    // Numbered from 1, as the issue shows them.
+    let lines: Vec<usize> = (1..)
+        .zip(unmet)
+        .filter_map(|(line, unmet)| unmet.then_some(line))
+        .collect();
     tx.conn.execute(
-        "UPDATE done_means SET met_at = ?1, proof = ?2 WHERE issue_id = ?3 AND met_at IS NULL",
-        params![tx.now, text, issue.id],
+        "UPDATE done_means SET met_at = ?1, proof = ?2, author = ?3
+         WHERE issue_id = ?4 AND met_at IS NULL",
+        params![tx.now, text, tx.ctx.actor.author()?, issue.id],
     )?;
     tx.event(
         "check.pass",
         Some(issue.id),
         Value::Null,
-        json!({ "comment": comment }),
+        json!({ "comment": comment, "lines": lines }),
     )?;
     // Finishing it ends the claim, whoever's it is.
     move_to(tx, issue.id, "done")
 }
 
 /// A check that failed: back to To do, with the reason for whoever takes it.
-fn send_back(tx: &Tx, issue: &Found, mine: Option<Held>, text: &str) -> Result<(), CoreError> {
+/// The handoff holds only that reason, so that nobody's words stand under
+/// another's name. What the worker wrote is shown beside it.
+fn send_back(
+    tx: &Tx,
+    issue: &Found,
+    mine: Option<Held>,
+    level: &str,
+    text: &str,
+) -> Result<(), CoreError> {
     let comment = add_comment(tx, issue.id, "comment", text, None)?;
     // The owner ends whatever check there is.
     let checking = holder(tx.conn, issue.id)?.filter(|claim| claim.check);
@@ -466,30 +571,23 @@ fn send_back(tx: &Tx, issue: &Found, mine: Option<Held>, text: &str) -> Result<(
         claims::end(tx, &claim, Ending::Checked, None)?;
     }
     move_to(tx, issue.id, "todo")?;
-    // What the worker knew stays in front of whoever comes next.
-    let (tried, works, branch) = tx
-        .conn
-        .query_row(
-            "SELECT tried, works, branch FROM handoffs
-             WHERE issue_id = ?1 AND NOT automatic ORDER BY id DESC LIMIT 1",
-            [issue.id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()?
-        .unwrap_or_default();
-    let next = NewHandoff {
-        tried,
-        works,
+    let verdict = NewHandoff {
         next: text.into(),
-        branch,
+        ..NewHandoff::default()
     };
-    let handoff = add_handoff(tx, issue.id, mine.map(|claim| claim.id), &next)?;
-    tx.event(
-        "check.fail",
-        Some(issue.id),
-        Value::Null,
-        json!({ "comment": comment, "handoff": handoff }),
-    )
+    let handoff = add_handoff(tx, issue.id, mine.map(|claim| claim.id), &verdict)?;
+    let mut before = json!({});
+    let mut after = json!({ "comment": comment, "handoff": handoff });
+    // Somebody looked and said no, so checks alone won't pass it again.
+    if level == "checks" {
+        tx.conn.execute(
+            "UPDATE issues SET proof_level = 'agent' WHERE id = ?1",
+            [issue.id],
+        )?;
+        before["proof_level"] = json!(level);
+        after["proof_level"] = json!("agent");
+    }
+    tx.event("check.fail", Some(issue.id), before, after)
 }
 
 /// Saves a handoff that somebody wrote, and gives back its id.
@@ -566,7 +664,7 @@ fn prove_line(
         )));
     };
     let before: Value = tx.conn.query_row(
-        "SELECT met_at, proof, attachment_id FROM done_means WHERE id = ?1",
+        "SELECT met_at, proof, attachment_id, author FROM done_means WHERE id = ?1",
         [id],
         |r| {
             Ok(json!({
@@ -574,12 +672,14 @@ fn prove_line(
                 "met_at": r.get::<_, Option<Ms>>(0)?,
                 "proof": r.get::<_, Option<String>>(1)?,
                 "attachment": r.get::<_, Option<i64>>(2)?,
+                "by": r.get::<_, Option<String>>(3)?,
             }))
         },
     )?;
     tx.conn.execute(
-        "UPDATE done_means SET met_at = ?1, proof = ?2, attachment_id = ?3 WHERE id = ?4",
-        params![tx.now, words, attachment, id],
+        "UPDATE done_means SET met_at = ?1, proof = ?2, attachment_id = ?3, author = ?4
+         WHERE id = ?5",
+        params![tx.now, words, attachment, tx.ctx.actor.author()?, id],
     )?;
     let after = json!({ "line": line, "proof": words, "attachment": attachment });
     Ok((before, after))

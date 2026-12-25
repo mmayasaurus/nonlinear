@@ -308,7 +308,7 @@ fn a_new_issue_starts_in_to_do_with_every_field() {
     assert_eq!(issue.finished_at, None);
     assert_eq!((issue.stuck, issue.stuck_at), (None, None));
     assert_eq!((issue.estimate, issue.due_on), (None, None));
-    assert!(issue.claim.is_none() && issue.handoff.is_none());
+    assert!(issue.claim.is_none() && issue.handoffs.is_empty());
     assert!(issue.owners.is_empty() && issue.blocked_by.is_empty());
     assert!(issue.comments.is_empty() && issue.labels.is_empty());
     assert!(!issue.outside);
@@ -941,6 +941,23 @@ fn lookups_made_for_each_issue_use_an_index() {
             assert!(steps.contains(index), "{index}: {steps}\n{sql}");
         }
     }
+}
+
+/// How long an issue was worked on leaves out the sleeps, which are looked up
+/// among all of history.
+#[test]
+fn looking_up_the_sleeps_reads_nothing_else_of_history() {
+    let b = Bench::new();
+    let id = b.issue("An issue");
+    let statements = listen_to_reading(&b);
+    b.store.time_spent(&id).unwrap();
+    let statements = std::mem::take(&mut *statements.lock().unwrap());
+    let sql = statements
+        .iter()
+        .find(|sql| sql.contains("clock.gap"))
+        .expect("the query");
+    let steps = plan(&b, sql, []);
+    assert!(steps.contains("clock_gaps"), "{steps}");
 }
 
 /// The open questions are listed again and again, so that mustn't take longer
