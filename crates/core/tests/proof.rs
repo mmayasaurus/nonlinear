@@ -1723,7 +1723,7 @@ fn a_late_note_leaves_automatic_handoffs_as_they_were() {
     b.store.claim(&a.ctx(), &id, false).unwrap();
     b.store.comment(&a.ctx(), &id, "First go.").unwrap();
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
-    // Under a claim that already has the automatic one, which stays.
+    // A late note goes under no claim, and the automatic one stays.
     set_status(&b, &id, "needs_proof");
     b.store.handoff(&a.ctx(), &id, tried("late")).unwrap();
     let said: Vec<String> = shown(&b, &id).into_iter().map(|h| h.1).collect();
@@ -1834,10 +1834,7 @@ fn trashed_crew_who_worked_on_it_still_count() {
     let (b, id, a, _) = two();
     let same = b.agent("agent-c", "family-x");
     work(&b, &id, &a);
-    seed(
-        &b,
-        &format!("UPDATE crew SET trashed_at = 1 WHERE id = {}", a.id),
-    );
+    seed(&b, "UPDATE crew SET trashed_at = 1 WHERE name = 'agent-a'");
     let message = own_work(b.store.claim(&same.ctx(), &id, false));
     assert!(message.contains("family"), "{message}");
 }
