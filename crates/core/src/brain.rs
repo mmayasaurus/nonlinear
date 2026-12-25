@@ -3,6 +3,7 @@
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
+use crate::claims::{may_work_in, wrong_team_for_a_fact};
 use crate::crew::name_key;
 use crate::issues::optional;
 use crate::search;
@@ -24,7 +25,9 @@ pub(crate) struct Entry<'a> {
 impl Store {
     /// Adds to the shared brain and gives back the row's number. With a project
     /// it counts in that project, and without one everywhere. The same words
-    /// again give back the first row. An agent may only add what it learned.
+    /// again give back the first row. An agent may only add what it learned, and
+    /// only where it may work: without a project, one that is limited to a team
+    /// adds to that team.
     pub fn learn(
         &self,
         ctx: &Ctx,
@@ -53,8 +56,8 @@ impl Store {
             if key.is_empty() {
                 return Err(CoreError::Invalid("A fact can't be empty.".into()));
             }
-            let team = project.map(|project| team_of(tx, project)).transpose()?;
-            if let Some(there) = same(tx, kind, &key, project)? {
+            let team = filed_under(tx, project)?;
+            if let Some(there) = same(tx, kind, &key, team, project)? {
                 return Ok(there);
             }
             let entry = Entry {
@@ -67,6 +70,42 @@ impl Store {
             };
             add(tx, None, &entry)
         })
+    }
+}
+
+/// The team a fact is filed under: its project's, or without a project the only
+/// one the agent works in. None is for everywhere.
+fn filed_under(tx: &Tx, project: Option<i64>) -> Result<Option<i64>, CoreError> {
+    let Some(project) = project else {
+        return only_team(tx);
+    };
+    let team = team_of(tx, project)?;
+    if let Actor::Crew(crew) = tx.ctx.actor
+        && !may_work_in(tx.conn, crew, team)?
+    {
+        return Err(wrong_team_for_a_fact(tx.conn, team)?);
+    }
+    Ok(Some(team))
+}
+
+/// The one team an agent is limited to. None for the owner and for an agent that
+/// isn't limited. One with several teams has to say which project it means.
+fn only_team(tx: &Tx) -> Result<Option<i64>, CoreError> {
+    let Actor::Crew(crew) = tx.ctx.actor else {
+        return Ok(None);
+    };
+    let mut statement = tx
+        .conn
+        .prepare("SELECT team_id FROM crew_teams WHERE crew_id = ?1")?;
+    let teams: Vec<i64> = statement
+        .query_map([crew], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    match teams.as_slice() {
+        [] => Ok(None),
+        [team] => Ok(Some(*team)),
+        _ => Err(CoreError::Invalid(
+            "You work in more than one team, so say which project this fact belongs to.".into(),
+        )),
     }
 }
 
@@ -84,15 +123,21 @@ fn team_of(tx: &Tx, project: i64) -> Result<i64, CoreError> {
 }
 
 /// The row of this kind, in this place, that says the same. The place is a
-/// project, or everywhere.
-fn same(tx: &Tx, kind: &str, key: &str, project: Option<i64>) -> Result<Option<i64>, CoreError> {
+/// project, a team without a project, or everywhere.
+fn same(
+    tx: &Tx,
+    kind: &str,
+    key: &str,
+    team: Option<i64>,
+    project: Option<i64>,
+) -> Result<Option<i64>, CoreError> {
     let mut statement = tx.conn.prepare(
         "SELECT id, text FROM brain
-         WHERE kind = ?1 AND project_id IS ?2 AND (?2 IS NOT NULL OR team_id IS NULL)
+         WHERE kind = ?1 AND project_id IS ?2 AND (?2 IS NOT NULL OR team_id IS ?3)
            AND trashed_at IS NULL
          ORDER BY id",
     )?;
-    let mut rows = statement.query(params![kind, project])?;
+    let mut rows = statement.query(params![kind, project, team])?;
     while let Some(row) = rows.next()? {
         if name_key(&row.get::<_, String>(1)?) == key {
             return Ok(Some(row.get(0)?));

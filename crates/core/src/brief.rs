@@ -15,6 +15,8 @@ const LEAST_SHARED: usize = 400;
 /// What may be left out, in the order in which room is given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Share {
+    /// What an agent passed on as decided here. The owner hasn't confirmed it.
+    Reported,
     /// A paragraph of the project's working agreement. The first that doesn't
     /// fit ends it, so that it never has a gap.
     Agreement,
@@ -25,7 +27,8 @@ pub(crate) enum Share {
     Nearby,
 }
 
-const SHARES: [Share; 6] = [
+const SHARES: [Share; 7] = [
+    Share::Reported,
     Share::Agreement,
     Share::Handoff,
     Share::Decision,
@@ -117,12 +120,13 @@ fn shortened(parts: &[Part], id: &str) -> String {
     if words(&text) < WORD_LIMIT {
         return text;
     }
-    whole(parts, &fitting(parts), id)
+    whole(parts, &fitting(parts, id), id)
 }
 
 /// Which entries of each part fit: what is never left out, then whatever else
 /// there is room for, one share after the other. Each entry is counted once.
-fn fitting(parts: &[Part]) -> Vec<Vec<bool>> {
+/// The list of what was left out needs room too.
+fn fitting(parts: &[Part], id: &str) -> Vec<Vec<bool>> {
     let mut taken: Vec<Vec<bool>> = parts
         .iter()
         .map(|part| part.entries.iter().map(|e| e.share.is_none()).collect())
@@ -132,25 +136,37 @@ fn fitting(parts: &[Part]) -> Vec<Vec<bool>> {
         .zip(&taken)
         .map(|(part, taken)| words(&written(part, taken)))
         .sum();
-    let limit = (WORD_LIMIT - 1).max(total + LEAST_SHARED);
+    // When what is always there leaves less than the least that is shared, the
+    // brief is over its length anyway, and the list comes on top.
+    let least = total + LEAST_SHARED;
+    let over = least >= WORD_LIMIT;
+    let limit = if over { least } else { WORD_LIMIT - 1 };
     for share in SHARES {
-        for (part, taken) in parts.iter().zip(&mut taken) {
+        for (at_part, part) in parts.iter().enumerate() {
             for (at, entry) in part.entries.iter().enumerate() {
                 if entry.share != Some(share) {
                     continue;
                 }
                 // The first entry of a part takes the place of the sentence
                 // that says it was left out.
-                let replaced = if taken.contains(&true) {
+                let replaced = if taken[at_part].contains(&true) {
                     0
                 } else {
                     words(LEFT_OUT)
                 };
                 let size = words(&entry.text);
-                if total + size <= limit + replaced {
-                    taken[at] = true;
+                taken[at_part][at] = true;
+                // As the list would be if this entry went in.
+                let list = match left_out(parts, &taken, id) {
+                    Some(list) if !over => words(&list),
+                    _ => 0,
+                };
+                if total + size + list <= limit + replaced {
                     total = total + size - replaced;
-                } else if share == Share::Agreement {
+                    continue;
+                }
+                taken[at_part][at] = false;
+                if share == Share::Agreement {
                     break;
                 }
             }
@@ -168,6 +184,12 @@ fn whole(parts: &[Part], taken: &[Vec<bool>], id: &str) -> String {
         .zip(taken)
         .map(|(part, taken)| written(part, taken))
         .collect();
+    text.extend(left_out(parts, taken, id));
+    text.join("\n\n")
+}
+
+/// The list that says what was left out and how to see it, if anything was.
+fn left_out(parts: &[Part], taken: &[Vec<bool>], id: &str) -> Option<String> {
     let missing: Vec<String> = parts
         .iter()
         .zip(taken)
@@ -182,10 +204,7 @@ fn whole(parts: &[Part], taken: &[Vec<bool>], id: &str) -> String {
             })
         })
         .collect();
-    if !missing.is_empty() {
-        text.push(format!("Left out:\n{}", missing.join("\n")));
-    }
-    text.join("\n\n")
+    (!missing.is_empty()).then(|| format!("Left out:\n{}", missing.join("\n")))
 }
 
 /// A part under its heading, with the entries that are taken.

@@ -38,7 +38,8 @@ pub struct Hit {
 
 /// Adds the row that search looks through for one of `ref_id`'s table. It is
 /// written in the same change as that row. Nothing takes it away again: what is
-/// in the trash is left out when searching.
+/// in the trash is left out when searching. Invisible characters are left out of
+/// the row, or they would cut a word in two.
 pub(crate) fn add_row(
     conn: &Connection,
     kind: &str,
@@ -48,16 +49,20 @@ pub(crate) fn add_row(
 ) -> Result<(), CoreError> {
     conn.execute(
         "INSERT INTO search(kind, ref, title, body) VALUES(?1, ?2, ?3, ?4)",
-        params![kind, ref_id, title, body],
+        params![kind, ref_id, visible(title), visible(body)],
     )?;
     Ok(())
+}
+
+/// The text without its invisible characters.
+fn visible(text: &str) -> String {
+    text.chars().filter(|c| !is_invisible(*c)).collect()
 }
 
 /// The words of a text: runs of letters and digits, with the marks that belong
 /// to them.
 pub(crate) fn words(text: &str) -> Vec<String> {
-    let visible: String = text.chars().filter(|c| !is_invisible(*c)).collect();
-    visible
+    visible(text)
         .split(|c: char| !c.is_alphanumeric() && !is_combining_mark(c))
         // A mark with no letter under it is no word.
         .map(|word| word.trim_start_matches(is_combining_mark))
@@ -72,22 +77,27 @@ fn quoted_term(piece: &str) -> String {
     format!("\"{}\"", piece.replace('"', "\"\""))
 }
 
-/// Each word once, however it is written, and no more than are looked for.
-fn first_different(words: impl Iterator<Item = String>) -> Vec<String> {
+/// Each word once, however it is written.
+fn different(words: impl Iterator<Item = String>) -> impl Iterator<Item = String> {
     let mut seen = HashSet::new();
-    words
-        .filter(|word| seen.insert(name_key(word)))
-        .take(WORDS_LOOKED_FOR)
-        .collect()
+    words.filter(move |word| seen.insert(name_key(word)))
 }
 
-/// A query that any one of these words satisfies, if there is one.
+/// The words as quoted strings with `between` them, if there are any.
+fn query_of(words: impl Iterator<Item = String>, between: &str) -> Option<String> {
+    let terms: Vec<String> = words.map(|word| quoted_term(&word)).collect();
+    (!terms.is_empty()).then(|| terms.join(between))
+}
+
+/// A query that any one of the first words satisfies, if there is one.
 pub(crate) fn any_of(words: &[String]) -> Option<String> {
-    let terms: Vec<String> = first_different(words.iter().cloned())
-        .iter()
-        .map(|word| quoted_term(word))
-        .collect();
-    (!terms.is_empty()).then(|| terms.join(" OR "))
+    let first = different(words.iter().cloned()).take(WORDS_LOOKED_FOR);
+    query_of(first, " OR ")
+}
+
+/// The same, for every one of the words. Only for a short text such as a title.
+pub(crate) fn any_of_every(words: &[String]) -> Option<String> {
+    query_of(different(words.iter().cloned()), " OR ")
 }
 
 /// A query for what someone typed, where every piece has to match.
@@ -95,13 +105,9 @@ fn all_typed(typed: &str) -> Option<String> {
     let pieces = typed
         .split_whitespace()
         // A NUL would end the query in the middle.
-        .map(|piece| piece.replace('\0', ""))
+        .map(|piece| visible(&piece.replace('\0', "")))
         .filter(|piece| piece.chars().any(char::is_alphanumeric));
-    let terms: Vec<String> = first_different(pieces)
-        .iter()
-        .map(|piece| quoted_term(piece))
-        .collect();
-    (!terms.is_empty()).then(|| terms.join(" "))
+    query_of(different(pieces).take(WORDS_LOOKED_FOR), " ")
 }
 
 impl Store {

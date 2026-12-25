@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::crew::name_key;
 use crate::issues::quoted_from;
-use crate::search::{any_of, words};
+use crate::search::{any_of_every, words};
 use crate::{CoreError, Ms, StandDownCode};
 
 /// Work finished longer ago than this may well be wanted again.
@@ -36,15 +36,18 @@ struct Likely {
 }
 
 /// Refuses a title that is likely the same work as an issue of the team that is
-/// open or was finished lately.
+/// open or was finished lately. The new issue's own parent doesn't count: a part
+/// of the work is often named after the whole.
 pub(crate) fn refuse_copy(
     conn: &Connection,
     now: Ms,
     team: i64,
     title: &str,
+    parent: Option<i64>,
 ) -> Result<(), CoreError> {
     let mine = words(title);
-    let Some(any) = any_of(&telling(&mine)) else {
+    // Every word, or a long title could share only the ones not looked for.
+    let Some(any) = any_of_every(&telling(&mine)) else {
         return Ok(());
     };
     // Every issue that shares a word is compared: any limit here could leave out
@@ -56,11 +59,11 @@ pub(crate) fn refuse_copy(
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          WHERE search MATCH ?1 AND i.team_id = ?2 AND i.trashed_at IS NULL
-           AND (i.finished_at IS NULL OR i.finished_at >= ?3)
+           AND (i.finished_at IS NULL OR i.finished_at >= ?3) AND i.id IS NOT ?4
          ORDER BY bm25(search, 1.0, 1.0, 5.0, 1.0), i.id DESC",
     )?;
     let query = format!("title : ({any})");
-    let mut rows = statement.query(params![query, team, now - FINISHED_COUNTS])?;
+    let mut rows = statement.query(params![query, team, now - FINISHED_COUNTS, parent])?;
     let mut likely = Vec::new();
     while let Some(row) = rows.next()? {
         let theirs: String = row.get(1)?;

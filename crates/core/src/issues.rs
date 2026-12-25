@@ -333,7 +333,8 @@ fn insert_issue(tx: &Tx, new: &NewIssue, anyway: bool) -> Result<String, CoreErr
         .transpose()?;
     // After every other check, and before a number is used up.
     if !anyway {
-        refuse_copy(tx.conn, tx.now, team, title)?;
+        let parent = parent.as_ref().map(|parent| parent.id);
+        refuse_copy(tx.conn, tx.now, team, title, parent)?;
     }
 
     let (number, prefix): (i64, String) = tx.conn.query_row(
