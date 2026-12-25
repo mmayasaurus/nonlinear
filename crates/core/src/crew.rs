@@ -1,6 +1,7 @@
 //! Crew, the keys they sign in with, and their sessions: one running agent
 //! program in one folder.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -16,6 +17,7 @@ use crate::clock::ago;
 use crate::error::about_path;
 use crate::issues::no_hidden_words;
 use crate::keys::{key_hash, new_key, same_hash};
+use crate::sizes::{LONG, NAME, PATH, SHORTER, TEAMS, at_most, at_most_if_any};
 use crate::store::SYSTEM;
 use crate::teams::team_id;
 use crate::{
@@ -118,12 +120,14 @@ impl Store {
         // Checked here because a repeated request never reaches the change.
         owner(ctx)?;
         let name = clean_name(&new.name)?;
+        fits(&new)?;
+        let teams = teams_once(&new.teams)?;
         let key = new_key(KEY_PREFIX)?;
         let hash = key_hash(&key);
         let mut added = false;
         let id = self.write(ctx, "add_crew", &new, |tx| {
             added = true;
-            insert_crew(tx, &name, &new, &hash)
+            insert_crew(tx, &name, &new, &teams, &hash)
         })?;
         if !added {
             self.replace_key(ctx, id, &hash)?;
@@ -556,7 +560,46 @@ fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<Stri
     }
 }
 
-fn insert_crew(tx: &Tx, name: &str, new: &NewCrew, hash: &[u8]) -> Result<i64, CoreError> {
+/// Refuses a crew member with a text that is too long.
+fn fits(new: &NewCrew) -> Result<(), CoreError> {
+    at_most(NAME, &new.family, "The name of a model family", SHORTER)?;
+    at_most_if_any(
+        NAME,
+        new.account_label.as_deref(),
+        "The name of an account",
+        SHORTER,
+    )?;
+    at_most_if_any(
+        PATH,
+        new.portrait.as_deref(),
+        "A portrait",
+        "Give the name of the picture, not the picture itself.",
+    )?;
+    at_most(LONG, &new.strengths, "A list of strengths", SHORTER)
+}
+
+/// The prefixes of teams as they were given, each once. Capitals make no
+/// difference, as when a team is looked up.
+fn teams_once(given: &[String]) -> Result<Vec<&str>, CoreError> {
+    let mut seen = HashSet::new();
+    let mut teams: Vec<&str> = given.iter().map(String::as_str).collect();
+    teams.retain(|team| seen.insert(team.to_ascii_lowercase()));
+    if teams.len() > TEAMS {
+        return Err(CoreError::Invalid(format!(
+            "A crew member can be limited to {TEAMS} teams at most. Name none at all, and it can \
+             work in every team."
+        )));
+    }
+    Ok(teams)
+}
+
+fn insert_crew(
+    tx: &Tx,
+    name: &str,
+    new: &NewCrew,
+    teams: &[&str],
+    hash: &[u8],
+) -> Result<i64, CoreError> {
     let name_key = free_name_key(tx.conn, name, None)?;
     tx.conn.execute(
         "INSERT INTO crew(name, name_key, family, portrait, strengths, account_label)
@@ -571,11 +614,10 @@ fn insert_crew(tx: &Tx, name: &str, new: &NewCrew, hash: &[u8]) -> Result<i64, C
         ],
     )?;
     let id = tx.conn.last_insert_rowid();
-    for prefix in &new.teams {
+    for prefix in teams {
         let team = team_id(tx.conn, prefix)?;
-        // The same team may be named twice.
         tx.conn.execute(
-            "INSERT OR IGNORE INTO crew_teams(crew_id, team_id) VALUES(?1, ?2)",
+            "INSERT INTO crew_teams(crew_id, team_id) VALUES(?1, ?2)",
             [id, team],
         )?;
     }
@@ -584,7 +626,7 @@ fn insert_crew(tx: &Tx, name: &str, new: &NewCrew, hash: &[u8]) -> Result<i64, C
         "crew.add",
         None,
         Value::Null,
-        json!({ "crew": id, "name": name, "family": new.family, "teams": new.teams }),
+        json!({ "crew": id, "name": name, "family": new.family, "teams": teams }),
     )?;
     Ok(id)
 }

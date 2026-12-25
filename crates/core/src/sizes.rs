@@ -17,8 +17,13 @@ pub(crate) const LABELS: usize = 50;
 pub(crate) const CHOICES: usize = 20;
 /// The questions that one notice is about.
 pub(crate) const NEWS: usize = 100;
+/// The teams that a crew member is limited to.
+pub(crate) const TEAMS: usize = 100;
+/// The other issues that a claim names.
+pub(crate) const OTHERS: usize = 100;
 
-/// How many characters the name of an area or a type can have, as other names.
+/// How many characters the name of an area, a type, a model family or an account
+/// can have, as other names.
 /// Also for what is only looked up, such as an ID: a refusal names it, and must
 /// not give back megabytes.
 pub(crate) const NAME: usize = 100;
@@ -27,9 +32,12 @@ pub(crate) const LABEL: usize = 200;
 /// For what is a line or so: a choice, a line of "done means", what a fact goes
 /// by, and a search.
 pub(crate) const LINE: usize = 1000;
-/// For a path. No program can open a longer one on a Mac.
+/// For a path, and for what can be as long as one: a branch and a portrait. No
+/// program can open a longer path on a Mac.
 pub(crate) const PATH: usize = 1024;
-/// For a question and what goes with it, an answer and a fact.
+/// For a question and what goes with it, an answer, a fact, a part of a handoff,
+/// a reason, a crew member's strengths, and what shows that a line is met. What a
+/// check found is as long: it goes on each line, or into a handoff.
 pub(crate) const LONG: usize = 100_000;
 /// For a description and a comment, which are kept as they are given, a log of
 /// 1 MB included.

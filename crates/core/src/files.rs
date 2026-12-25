@@ -46,9 +46,10 @@ impl Store {
         may_attach(ctx)?;
         // Before the change, which makes everyone else wait.
         let checked = self.checked(sha);
+        let named = file_name(name);
         self.write(ctx, "attach", &(issue, name, sha), |tx| {
             let issue = find_issue(tx.conn, issue)?;
-            let name = file_name(name)?;
+            let name = named?;
             let saved = saved(self.dir(), sha)?;
             // Versions are never edited, so a wrong size would stay for good.
             if !recorded(tx.conn, &saved)? && checked? != Some(saved.size) {

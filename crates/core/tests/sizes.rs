@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, CoreError, IssueView, ListFilter, NewAsk, NewIssue, Notice, NoticeAsk,
+    Actor, CoreError, Ctx, IssueView, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice,
+    NoticeAsk,
 };
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::Value;
@@ -39,6 +40,17 @@ fn new_ask(question: &str) -> NewAsk {
         pick: None,
         reason: None,
         meanwhile: None,
+    }
+}
+
+fn new_crew(name: &str) -> NewCrew {
+    NewCrew {
+        name: name.into(),
+        family: "one".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: Vec::new(),
     }
 }
 
@@ -216,6 +228,146 @@ fn a_text_on_an_issue_holds_this_much_and_no_more() {
     assert_eq!(view(&b, &id).comments[0].body, most);
 }
 
+/// The proof of one line is kept with the line, and what a check found goes on
+/// every line that has none yet, or into a handoff.
+#[test]
+fn a_proof_of_a_line_and_a_verdict_hold_this_much_and_no_more() {
+    let b = Bench::new();
+    let (most, over) = (long(100_000), long(100_001));
+    let limit = "100,000 characters";
+    let mut new = new_issue();
+    new.done_means = different(2);
+    let id = b.store.create_issue(&owner_ctx(), new, true).unwrap();
+    let prove = |text: &str| b.store.prove(&owner_ctx(), &id, Some(1), text, None);
+    refused(&b, limit, || prove(&over));
+    prove(&most).unwrap();
+    assert_eq!(view(&b, &id).done_means[0].proof.as_ref(), Some(&most));
+
+    let check = |pass: bool, text: &str| b.store.check(&owner_ctx(), &id, pass, text);
+    for pass in [false, true] {
+        b.store
+            .set_status(&owner_ctx(), &id, "needs_proof")
+            .unwrap();
+        refused(&b, limit, || check(pass, &over));
+        check(pass, &most).unwrap();
+    }
+    let issue = view(&b, &id);
+    assert_eq!(issue.handoffs[0].next, most);
+    assert_eq!(issue.done_means[1].proof.as_ref(), Some(&most));
+}
+
+#[test]
+fn a_handoff_holds_this_much_and_no_more() {
+    type Fill = fn(&mut NewHandoff, usize);
+    let limits: [(&str, usize, Fill); 4] = [
+        ("100,000 characters", 100_000, |new, n| new.tried = long(n)),
+        ("100,000 characters", 100_000, |new, n| new.works = long(n)),
+        ("100,000 characters", 100_000, |new, n| new.next = long(n)),
+        ("1,024 characters", 1024, |new, n| {
+            new.branch = Some(long(n));
+        }),
+    ];
+    let b = Bench::new();
+    let id = b.issue("one");
+    for (limit, most, fill) in limits {
+        let mut new = NewHandoff::default();
+        fill(&mut new, most + 1);
+        refused(&b, limit, || b.store.handoff(&owner_ctx(), &id, new));
+        let mut new = NewHandoff::default();
+        fill(&mut new, most);
+        b.store.handoff(&owner_ctx(), &id, new).unwrap();
+    }
+    assert_eq!(count(&b, "handoffs"), 4);
+}
+
+#[test]
+fn a_reason_holds_this_much_and_no_more() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let a = b.agent("agent-a", "one");
+    let (most, over) = (long(100_000), long(100_001));
+    let limit = "100,000 characters";
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    refused(&b, limit, || b.store.stuck(&a.ctx(), &id, Some(&over)));
+    b.store.stuck(&a.ctx(), &id, Some(&most)).unwrap();
+    refused(&b, limit, || b.store.unclaim(&a.ctx(), &id, Some(&over)));
+    b.store.unclaim(&a.ctx(), &id, Some(&most)).unwrap();
+    assert!(view(&b, &id).claim.is_none());
+}
+
+/// A team's prefix that is this team's alone.
+fn prefix(n: usize) -> String {
+    let letter = |n: usize| char::from(b'A' + u8::try_from(n % 26).unwrap());
+    format!("X{}{}", letter(n / 26), letter(n))
+}
+
+#[test]
+fn a_crew_member_holds_this_much_and_no_more() {
+    type Fill = fn(&mut NewCrew, usize);
+    let limits: [(&str, usize, Fill); 5] = [
+        ("100 characters", 100, |new, n| new.family = long(n)),
+        ("100 characters", 100, |new, n| {
+            new.account_label = Some(long(n));
+        }),
+        ("1,024 characters", 1024, |new, n| {
+            new.portrait = Some(long(n));
+        }),
+        ("100,000 characters", 100_000, |new, n| {
+            new.strengths = long(n);
+        }),
+        ("100 teams", 100, |new, n| {
+            // Each of them twice, which is no more.
+            new.teams = (0..n).map(prefix).collect();
+            let again = new.teams.iter().map(|team| team.to_lowercase());
+            new.teams.extend(again.collect::<Vec<_>>());
+        }),
+    ];
+    let b = Bench::new();
+    for n in 0..101 {
+        b.store.add_team(&owner_ctx(), &prefix(n), "Test").unwrap();
+    }
+    for (turn, (limit, most, fill)) in limits.into_iter().enumerate() {
+        let mut new = new_crew(&format!("agent-{turn}"));
+        fill(&mut new, most + 1);
+        refused(&b, limit, || b.store.add_crew(&owner_ctx(), new));
+        let mut new = new_crew(&format!("agent-{turn}"));
+        fill(&mut new, most);
+        b.store.add_crew(&owner_ctx(), new).unwrap();
+    }
+    assert_eq!(count(&b, "crew"), 5);
+    assert_eq!(count(&b, "crew_teams"), 100);
+    let noted: Vec<String> = b
+        .store
+        .read(|c| {
+            let sql = "SELECT after ->> 'teams' FROM events WHERE kind = 'crew.add'
+                       ORDER BY id DESC LIMIT 1";
+            let teams: String = c.query_row(sql, [], |r| r.get(0))?;
+            Ok(serde_json::from_str(&teams)?)
+        })
+        .unwrap();
+    assert_eq!(noted, Vec::from_iter((0..100).map(prefix)));
+}
+
+#[test]
+fn a_claim_names_this_many_others_and_no_more() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let a = b.agent("agent-a", "one");
+    let others = |many: usize| -> Vec<String> {
+        // Each written in three ways, which is no more.
+        (1..=many)
+            .flat_map(|n| [format!("TST-{n}"), format!(" tst-{n}"), format!("TST-0{n}")])
+            .collect()
+    };
+    let claim = |with: &[String]| b.store.claim(&a.ctx(), &id, false, with);
+    refused(&b, "100 other issues", || claim(&others(101)));
+    // What isn't an ID is ignored, but it doesn't make the list any shorter.
+    refused(&b, "100 other issues", || claim(&different(101)));
+    assert!(view(&b, &id).claim.is_none());
+    claim(&others(100)).unwrap();
+    assert!(view(&b, &id).claim.is_some());
+}
+
 /// Whatever comes of a request, the agent that made it is there.
 #[test]
 fn a_call_that_holds_too_much_is_still_a_sign_of_life() {
@@ -227,17 +379,34 @@ fn a_call_that_holds_too_much_is_still_a_sign_of_life() {
     new.labels = different(51);
     let mut ask = new_ask("Which?");
     ask.choices = different(21);
-    for turn in 0..4 {
+    let over = long(100_001);
+    let handoff = NewHandoff {
+        tried: over.clone(),
+        ..NewHandoff::default()
+    };
+    let (store, id, over) = (&b.store, id.as_str(), over.as_str());
+    type Call<'a> = &'a dyn Fn(&Ctx) -> Result<(), CoreError>;
+    let calls: [(&str, Call); 7] = [
+        ("50 labels", &|ctx| {
+            store.create_issue(ctx, new.clone(), true).map(drop)
+        }),
+        ("20 choices", &|ctx| store.ask(ctx, ask.clone()).map(drop)),
+        ("100 other", &|ctx| {
+            store.claim(ctx, id, false, &different(101)).map(drop)
+        }),
+        ("100,000", &|ctx| store.handoff(ctx, id, handoff.clone())),
+        ("100,000", &|ctx| store.stuck(ctx, id, Some(over))),
+        ("100,000", &|ctx| store.prove(ctx, id, Some(1), over, None)),
+        ("100,000", &|ctx| store.unclaim(ctx, id, Some(over))),
+    ];
+    // Any two of these in a row are longer than an agent may stay quiet.
+    for (limit, call) in calls {
         b.pass(20 * MINUTE);
-        if turn % 2 == 0 {
-            let refused = b.store.create_issue(&a.ctx(), new.clone(), true);
-            assert!(refused.unwrap_err().to_string().contains("50 labels"));
-        } else {
-            let refused = b.store.ask(&a.ctx(), ask.clone());
-            assert!(refused.unwrap_err().to_string().contains("20 choices"));
-        }
+        let refused = call(&a.ctx()).unwrap_err().to_string();
+        assert!(refused.contains(limit), "{refused}");
     }
-    assert!(view(&b, &id).claim.is_some());
+    b.pass(20 * MINUTE);
+    assert!(view(&b, id).claim.is_some());
     // Whoever may only look hears that first.
     let looker = nonlinear_core::Ctx {
         actor: Actor::ReadOnly,
@@ -246,6 +415,47 @@ fn a_call_that_holds_too_much_is_still_a_sign_of_life() {
     };
     let refused = b.store.create_issue(&looker, new, true).unwrap_err();
     assert!(matches!(refused, CoreError::Forbidden(_)), "{refused}");
+}
+
+/// Holds that a call does most of its work before its change begins, because
+/// everybody else waits for the change. `call` is given the number of the try: a
+/// busy disk can hold up any change for a moment, but one that does the work
+/// itself is too long each time.
+fn keeps_nobody_waiting(b: &Bench, mut call: impl FnMut(usize)) {
+    let mut tries = Vec::new();
+    for turn in 0..5 {
+        let (before, inside) = before_and_inside(b, || call(turn));
+        if inside < before {
+            return;
+        }
+        tries.push((before, inside));
+    }
+    panic!("before the change and inside: {tries:?}");
+}
+
+/// How long a call takes before its change begins, and from there to where the
+/// change is saved.
+fn before_and_inside(b: &Bench, call: impl FnOnce()) -> (Duration, Duration) {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&heard);
+    let write_down = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            let sql = statement.sql().into_owned();
+            list.lock().unwrap().push((sql, Instant::now()));
+        }
+    };
+    b.store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
+        .unwrap();
+    let since = Instant::now();
+    call();
+    let heard = heard.lock().unwrap();
+    let at = |words: &str| {
+        let found = heard.iter().find(|(sql, _)| sql == words);
+        found.unwrap_or_else(|| panic!("nothing says {words}")).1
+    };
+    let (begins, ends) = (at("BEGIN IMMEDIATE"), at("COMMIT"));
+    (begins - since, ends - begins)
 }
 
 /// The same few labels, files and lines again and again are left out before the
@@ -261,34 +471,58 @@ fn leaving_out_what_is_repeated_keeps_nobody_waiting() {
         new.touches.push(format!("a/{}b", "./".repeat(n % 97)));
         new.done_means.push(format!("{blanks}It works"));
     }
-    // When the change begins, and when it first asks about the issue. Nothing
-    // waits for the disk before or between, so a busy one makes no difference.
-    let heard = Arc::new(Mutex::new(Vec::new()));
-    let list = Arc::clone(&heard);
-    let write_down = move |event: TraceEvent<'_>| {
-        if let TraceEvent::Stmt(statement, _) = event {
-            let sql = statement.sql().into_owned();
-            list.lock().unwrap().push((sql, Instant::now()));
-        }
-    };
-    b.store
-        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
-        .unwrap();
-    let since = Instant::now();
-    b.store.create_issue(&owner_ctx(), new, true).unwrap();
-    let heard = heard.lock().unwrap();
-    let first = |words: &str| {
-        let found = heard.iter().find(|(sql, _)| sql.contains(words));
-        found.unwrap_or_else(|| panic!("nothing says {words}")).1
-    };
-    let (begins, asks) = (first("BEGIN IMMEDIATE"), first("FROM teams"));
-    let (before, inside) = (begins - since, asks - begins);
-    assert!(inside < before, "{inside:?} inside, {before:?} before");
+    keeps_nobody_waiting(&b, |_| {
+        let new = new.clone();
+        b.store.create_issue(&owner_ctx(), new, true).unwrap();
+    });
 
     let issue = view(&b, "TST-1");
     assert_eq!(issue.labels.len(), 2, "one with a space and one without");
     assert_eq!(issue.touches, ["a/b"]);
     assert_eq!(issue.done_means.len(), 1);
+}
+
+#[test]
+fn neither_do_the_same_teams_and_issues_again_and_again() {
+    let b = Bench::new();
+    b.issue("one");
+    let a = b.agent("agent-a", "one");
+    let again = |words: [&str; 3]| -> Vec<String> {
+        words
+            .into_iter()
+            .cycle()
+            .take(300_000)
+            .map(String::from)
+            .collect()
+    };
+    let teams = again(["TST", "tst", "Tst"]);
+    keeps_nobody_waiting(&b, |turn| {
+        let mut new = new_crew(&format!("agent-b{turn}"));
+        new.teams = teams.clone();
+        b.store.add_crew(&owner_ctx(), new).unwrap();
+    });
+
+    let with = again(["TST-1", "tst-1", "none"]);
+    keeps_nobody_waiting(&b, |_| {
+        b.store.claim(&a.ctx(), "TST-1", false, &with).unwrap();
+        b.store.unclaim(&a.ctx(), "TST-1", None).unwrap();
+    });
+}
+
+/// A file's name is limited too, and one that is too long is found out before the
+/// change.
+#[test]
+fn neither_does_a_long_name_for_a_file() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"a file"[..]).unwrap();
+    // Written with an accent of its own each time, which has to be put together.
+    let name = "e\u{301}".repeat(1_000_000);
+    keeps_nobody_waiting(&b, |_| {
+        let refused = b.store.attach(&owner_ctx(), &id, &name, &sha);
+        let e = refused.unwrap_err().to_string();
+        assert!(e.contains("255 bytes at most"), "{e}");
+    });
 }
 
 // ---- Questions ----

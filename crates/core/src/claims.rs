@@ -15,6 +15,7 @@ use crate::crew;
 use crate::issues::{Found, find_issue, issue_name, optional, shown_id};
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
+use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::teams::{finishes, move_to};
 use crate::views::{blockers, branch_name, handoffs};
 use crate::{Actor, ClaimReply, CoreError, Ctx, Limits, Ms, Sign, StandDownCode, Store, Tx};
@@ -132,7 +133,9 @@ impl Store {
             "Claims are how agents hold an issue while they work on it, so you don't need one. \
              Set the issue's status or its owners instead.",
         )?;
+        let others = others(with);
         self.write(ctx, "claim", &(id, anyway, with), |tx| {
+            let others = others?;
             let session = own_session(tx.conn, tx.ctx)?.ok_or_else(|| {
                 CoreError::Invalid(
                     "You can only claim an issue while you're on shift. \
@@ -191,7 +194,7 @@ impl Store {
             }
             let claim = start(tx, issue.id, session, waits_for_proof)?;
             // Before the reply, so that what is let go isn't named as overlapping.
-            let let_go = let_go_waiting(tx, crew, issue.id, with)?;
+            let let_go = let_go_waiting(tx, crew, issue.id, &others)?;
             reply(claim, waits_for_proof, false, let_go)
         })
     }
@@ -203,7 +206,9 @@ impl Store {
             "Only the agent that has an issue can let it go. \
              As the owner, you can end its claim or move it to someone else.",
         )?;
+        let fits = at_most_if_any(LONG, reason, "A reason", SHORTER);
         self.write(ctx, "unclaim", &(id, reason), |tx| {
+            fits?;
             let issue = find_issue(tx.conn, id)?;
             free_or_mine(tx, issue.id)?;
             let claim = holder(tx.conn, issue.id)?.ok_or_else(|| {
@@ -691,15 +696,30 @@ pub(crate) fn end_at_the_boundary(tx: &Tx, issue: i64, to: &str) -> Result<(), C
     Ok(())
 }
 
+/// The other issues of one command, each once, however it is written. What isn't
+/// an ID counts too, though nothing comes of it.
+fn others(with: &[String]) -> Result<HashSet<String>, CoreError> {
+    let names: HashSet<String> = with
+        .iter()
+        .map(|id| shown_id(id).unwrap_or_else(|| id.clone()))
+        .collect();
+    if names.len() > OTHERS {
+        return Err(CoreError::Invalid(format!(
+            "A claim can name {OTHERS} other issues at most. Claim fewer of them at a time."
+        )));
+    }
+    Ok(names)
+}
+
 /// Ends the claims a crew member has on issues where it waits for an answer,
-/// because it has taken `taken` instead, but none on those that `with` names.
+/// because it has taken `taken` instead, but none on those that `others` names.
 /// Gives back their IDs. For an agent's own new claim, not for one that the
 /// owner moves to it.
 pub(crate) fn let_go_waiting(
     tx: &Tx,
     crew: i64,
     taken: i64,
-    with: &[String],
+    others: &HashSet<String>,
 ) -> Result<Vec<String>, CoreError> {
     // Through the live sessions, so that no ended claim is read.
     let held = live_where(
@@ -708,15 +728,13 @@ pub(crate) fn let_go_waiting(
              (SELECT id FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL)",
         crew,
     )?;
-    // Read as IDs and never looked up, so that a long list costs nothing.
-    let with: HashSet<String> = with.iter().filter_map(|id| shown_id(id)).collect();
     let mut let_go = Vec::new();
     for claim in held {
         if claim.issue == taken || !waits(tx.conn, claim.issue, crew)? {
             continue;
         }
         let name = issue_name(tx.conn, claim.issue)?;
-        if with.contains(&name) {
+        if others.contains(&name) {
             continue;
         }
         end(tx, &claim, Ending::Waiting, None)?;

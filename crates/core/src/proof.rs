@@ -13,6 +13,7 @@ use crate::claims::{
     not_finished, status_kind, wrong_team,
 };
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
+use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
 use crate::teams::{finishes, hand_to_checkers, move_to};
 use crate::views::shown;
 use crate::{Actor, CoreError, Ctx, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx};
@@ -24,7 +25,9 @@ impl Store {
     /// Writes down what was tried, what works and what comes next. The claim
     /// stays as it is.
     pub fn handoff(&self, ctx: &Ctx, id: &str, h: NewHandoff) -> Result<(), CoreError> {
+        let fits = handoff_fits(&h);
         self.write(ctx, "handoff", &(id, &h), |tx| {
+            fits?;
             let issue = find_issue(tx.conn, id)?;
             not_finished(tx.conn, &issue)?;
             in_the_team(tx, &issue)?;
@@ -64,7 +67,13 @@ impl Store {
         text: &str,
         attachment: Option<ProofFile>,
     ) -> Result<(), CoreError> {
+        let fits = match line {
+            Some(_) => at_most(LONG, text, "The proof of one line", ATTACH),
+            // A comment has its own limit.
+            None => Ok(()),
+        };
         self.write(ctx, "prove", &(id, line, text, attachment), |tx| {
+            fits?;
             let issue = find_issue(tx.conn, id)?;
             not_finished(tx.conn, &issue)?;
             in_the_team(tx, &issue)?;
@@ -162,7 +171,9 @@ impl Store {
     /// The verdict of whoever checks an issue that waits for proof. The owner's
     /// needs no claim.
     pub fn check(&self, ctx: &Ctx, id: &str, pass: bool, text: &str) -> Result<Outcome, CoreError> {
+        let fits = at_most(LONG, text, "What a check found", ATTACH);
         self.write(ctx, "check", &(id, pass, text), |tx| {
+            fits?;
             let issue = find_issue(tx.conn, id)?;
             if status_kind(tx.conn, issue.id)? != NEEDS_PROOF {
                 return Err(CoreError::Invalid(format!(
@@ -220,7 +231,9 @@ impl Store {
     /// Marks an issue as stuck and says why, or with `None` takes the mark away.
     /// Its status and its claim stay.
     pub fn stuck(&self, ctx: &Ctx, id: &str, why: Option<&str>) -> Result<(), CoreError> {
+        let fits = at_most_if_any(LONG, why, "A reason", SHORTER);
         self.write(ctx, "stuck", &(id, why), |tx| {
+            fits?;
             let issue = open_to_act(tx, id)?;
             if why.is_some_and(|why| why.trim().is_empty()) {
                 return Err(CoreError::Invalid("Say why it is stuck.".into()));
@@ -675,6 +688,23 @@ fn send_back(tx: &Tx, issue: &Found, mine: Option<Held>, text: &str) -> Result<(
         after["proof_level"] = json!("agent");
     }
     tx.event("check.fail", Some(issue.id), before, after)
+}
+
+/// Refuses a handoff with a text that is too long.
+fn handoff_fits(h: &NewHandoff) -> Result<(), CoreError> {
+    for (text, what) in [
+        (&h.tried, "What was tried"),
+        (&h.works, "What works"),
+        (&h.next, "What comes next"),
+    ] {
+        at_most(LONG, text, what, ATTACH)?;
+    }
+    at_most_if_any(
+        PATH,
+        h.branch.as_deref(),
+        "The name of a branch",
+        "Give its name and nothing else.",
+    )
 }
 
 /// Saves a handoff that somebody wrote, and gives back its id.
