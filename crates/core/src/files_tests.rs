@@ -9,7 +9,7 @@ use std::path::Path;
 
 use tempfile::TempDir;
 
-use super::{opened_after_clearing, plain_size, save, write_failed};
+use super::{UntilTrouble, opened_after_clearing, plain_size, save, write_failed};
 use crate::CoreError;
 
 /// Endless, and counts what was taken from it.
@@ -43,6 +43,30 @@ fn a_file_over_the_limit_is_refused_and_leaves_nothing_behind() {
     let files = dir.path().join("files");
     assert_eq!(entries(&files.join("tmp")), 0);
     assert_eq!(entries(&files), 1, "only the folder for unfinished copies");
+}
+
+/// Interrupted, then gives a little, then fails.
+struct Breaks(u8);
+
+impl Read for Breaks {
+    fn read(&mut self, piece: &mut [u8]) -> io::Result<usize> {
+        self.0 += 1;
+        match self.0 {
+            1 => Err(ErrorKind::Interrupted.into()),
+            2 => {
+                piece[..3].copy_from_slice(b"abc");
+                Ok(3)
+            }
+            _ => Err(io::Error::other("the disk")),
+        }
+    }
+}
+
+#[test]
+fn reading_a_kept_file_ends_where_it_fails() {
+    let mut read = Vec::new();
+    UntilTrouble(Breaks(0)).read_to_end(&mut read).unwrap();
+    assert_eq!(read, b"abc");
 }
 
 #[test]

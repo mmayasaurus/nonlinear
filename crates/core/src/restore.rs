@@ -1,0 +1,221 @@
+//! Restoring a snapshot into a new folder. The snapshot is only read, and
+//! nothing that is there already is ever written over.
+
+use std::collections::BTreeSet;
+use std::fs::{self, DirBuilder};
+use std::os::unix::fs::DirBuilderExt;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::CoreError;
+use crate::backup_make::{Checked, DATABASE, StoredFile, copy_file, new_file, random_ending};
+use crate::backup_second::is_own;
+use crate::files::{cant_look, copy_kept, kept_at, look, write_failed};
+use crate::home::{is_inside, outside, real_data_folder, resolve};
+use crate::store::{newest_version, sync_folder};
+
+/// What restoring couldn't bring back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Restored {
+    /// The names of the attachments that have a file missing or damaged in the
+    /// backup, each of them once.
+    ///
+    /// All of them are here if the folder `files` beside the snapshots is a link
+    /// or can't be looked into. Whoever shows this should say so: then the files
+    /// may well be there.
+    pub missing: Vec<String>,
+}
+
+/// Makes a data folder out of a snapshot, given by its own folder or by the
+/// database in it. The new one may not exist yet, or has to be empty. Either all
+/// of it is made, or nothing.
+///
+/// Attachments that can't be brought back don't stop it: the issues matter more
+/// than one picture.
+pub fn restore_into(snapshot: &Path, new_home: &Path) -> Result<Restored, CoreError> {
+    restore(snapshot, new_home, &real_data_folder()?, &|_| ())
+}
+
+/// `copied` is given the folder that is being filled once the database is in it,
+/// before that copy is checked.
+fn restore(
+    snapshot: &Path,
+    new_home: &Path,
+    real: &Path,
+    copied: &dyn Fn(&Path),
+) -> Result<Restored, CoreError> {
+    let target = outside(new_home, real, "Choose a different folder.")?;
+    let mut snapshot = resolve(snapshot).map_err(|_| cant_look(snapshot))?;
+    if snapshot.ends_with(DATABASE) && snapshot.is_file() {
+        snapshot.pop();
+    }
+    let (Some(top), Some(above)) = (snapshot.parent(), target.parent()) else {
+        return Err(CoreError::Invalid(
+            "The whole disk can't be a backup or a place to restore one. Choose a folder on it."
+                .into(),
+        ));
+    };
+    let db = snapshot.join(DATABASE);
+    let copy = checked(&db, &snapshot)?;
+    can_take_it(&target, top)?;
+    let files = copy.files().map_err(|_| damaged(&snapshot))?;
+
+    // From here on something is made, all of it beside the target.
+    let failed = |error| write_failed(above, error);
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(above)
+        .map_err(failed)?;
+    // Without the target's name, which may be as long as a name can be.
+    let build = above.join(format!(".restoring-{}", random_ending()?));
+    DirBuilder::new()
+        .mode(0o700)
+        .create(&build)
+        .map_err(failed)?;
+    let fill = || {
+        let new = build.join(DATABASE);
+        new_file(&new).map_err(failed)?;
+        copy_file(&db, &new, above)?;
+        copied(&build);
+        if Checked::open(&new).is_none_or(|new| new.version != copy.version) {
+            return Err(CoreError::Internal(format!(
+                "The restored copy didn't pass its check, so nothing was restored. The backup \
+                 itself is fine. Check that the disk holding {} works, then try again.",
+                above.display()
+            )));
+        }
+        let missing = copy_files(&files, top, &build)?;
+        sync_folder(&build).map_err(failed)?;
+        // Takes the place of an empty folder, and fails if it isn't empty.
+        fs::rename(&build, &target).map_err(failed)?;
+        Ok(Restored { missing })
+    };
+    let restored = fill();
+    if restored.is_err() {
+        take_apart(&build, &files);
+    } else {
+        // All of it is there. Without this a power cut in the next moments could
+        // still undo the name, which is nothing to call a failure.
+        let _ = sync_folder(above);
+    }
+    restored
+}
+
+/// Refuses a place that has anything in it, one among the backups, and one that
+/// is Nonlinear's already.
+fn can_take_it(target: &Path, top: &Path) -> Result<(), CoreError> {
+    if is_inside(target, top) {
+        return Err(CoreError::Invalid(format!(
+            "{} is among the backups, and restoring there could spoil them. Choose a folder \
+             somewhere else.",
+            target.display()
+        )));
+    }
+    let has_data = |folder: &Path| fs::symlink_metadata(folder.join(DATABASE)).is_ok();
+    let taken = |folder: &&Path| is_own(folder) || (*folder != target && has_data(folder));
+    if let Some(folder) = target.ancestors().find(taken) {
+        return Err(CoreError::Invalid(format!(
+            "{} has Nonlinear's data or backups in it, and what is restored would get mixed up \
+             with them. Choose a folder somewhere else.",
+            folder.display()
+        )));
+    }
+    let Some(found) = look(target, target)? else {
+        return Ok(());
+    };
+    if !found.is_dir() {
+        return Err(CoreError::Invalid(format!(
+            "{} isn't a folder. Choose a new folder, or an empty one.",
+            target.display()
+        )));
+    }
+    let mut inside = fs::read_dir(target).map_err(|_| cant_look(target))?;
+    if inside.next().is_some() {
+        return Err(CoreError::Invalid(format!(
+            "The folder {} isn't empty, so nothing was restored. Choose a new folder, or an \
+             empty one. Files whose names start with a dot count too, though they aren't shown.",
+            target.display()
+        )));
+    }
+    Ok(())
+}
+
+/// The snapshot's database, if it can be restored.
+fn checked(db: &Path, snapshot: &Path) -> Result<Checked, CoreError> {
+    if !look(snapshot, db)?.is_some_and(|found| found.is_file()) {
+        return Err(CoreError::NotFound(format!(
+            "There's no backup in {}. Give the folder of one backup, whose name is the time it \
+             was made.",
+            snapshot.display()
+        )));
+    }
+    let copy = Checked::open(db).ok_or_else(|| damaged(snapshot))?;
+    if copy.version < 1 {
+        return Err(CoreError::Invalid(format!(
+            "The database in {} isn't one of Nonlinear's, so nothing was restored. Choose \
+             another backup.",
+            snapshot.display()
+        )));
+    }
+    if copy.version > newest_version() {
+        return Err(CoreError::Invalid(format!(
+            "The backup in {} was made by a newer version of Nonlinear. Update Nonlinear, then \
+             restore it.",
+            snapshot.display()
+        )));
+    }
+    Ok(copy)
+}
+
+fn damaged(snapshot: &Path) -> CoreError {
+    CoreError::Invalid(format!(
+        "The backup in {} is damaged or can't be read, so nothing was restored. Choose another \
+         backup.",
+        snapshot.display()
+    ))
+}
+
+/// Copies the attachments, and gives back the names of those that have a file
+/// missing or damaged in the backup.
+fn copy_files(files: &[StoredFile], top: &Path, build: &Path) -> Result<Vec<String>, CoreError> {
+    let mut whole = BTreeSet::new();
+    let mut last = None;
+    let mut missing = Vec::new();
+    for file in files {
+        if whole.contains(&file.sha) {
+            continue;
+        }
+        if copy_kept(top, build, &file.sha)? {
+            whole.insert(&file.sha);
+        } else if last != Some(file.attachment) {
+            // The versions of one attachment come one after another.
+            last = Some(file.attachment);
+            missing.push(file.name.clone());
+        }
+    }
+    Ok(missing)
+}
+
+/// Takes away what a restore that failed had made: only the files it may have
+/// put there, by name, and then only folders that are empty.
+fn take_apart(build: &Path, files: &[StoredFile]) {
+    // Nothing to do about a failure but to leave it.
+    let _ = fs::remove_file(build.join(DATABASE));
+    for file in files {
+        if let Some(path) = kept_at(build, &file.sha) {
+            let _ = fs::remove_file(&path);
+            if let Some(folder) = path.parent() {
+                let _ = fs::remove_dir(folder);
+            }
+        }
+    }
+    let _ = fs::remove_dir(build.join("files/tmp"));
+    let _ = fs::remove_dir(build.join("files"));
+    let _ = fs::remove_dir(build);
+}
+
+#[cfg(test)]
+#[path = "restore_tests.rs"]
+mod restore_tests;

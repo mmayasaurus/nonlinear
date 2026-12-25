@@ -45,6 +45,17 @@ pub(crate) const DISK_FULL: &str =
 /// Used where the folder isn't known. `name_folder` replaces it.
 const CANT_WRITE: &str = "Nonlinear can't write to its data folder, so nothing was saved.";
 
+const DAMAGED: &str = "The database file is damaged, so nothing was saved. Restore a backup.";
+
+/// The live database is no longer in order.
+pub(crate) fn damaged() -> CoreError {
+    CoreError::Internal(DAMAGED.into())
+}
+
+pub(crate) fn is_damaged(error: &CoreError) -> bool {
+    matches!(error, CoreError::Internal(message) if message == DAMAGED)
+}
+
 pub(crate) fn cant_write(dir: &Path) -> String {
     format!(
         "Nonlinear can't write to the folder {}, so nothing was saved. \
@@ -109,9 +120,7 @@ impl From<rusqlite::Error> for CoreError {
             Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => {
                 "The database is busy, so nothing was saved. Try again in a moment."
             }
-            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => {
-                "The database file is damaged, so nothing was saved. Restore a backup."
-            }
+            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => DAMAGED,
             Some(ErrorCode::ConstraintViolation) => {
                 "That change breaks one of the database's rules, so nothing was saved."
             }
