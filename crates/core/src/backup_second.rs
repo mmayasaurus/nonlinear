@@ -1,7 +1,6 @@
 //! The folder that every backup is copied to as well, meant to be off this Mac.
 
 use std::fs::{self, DirBuilder};
-use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
@@ -17,6 +16,8 @@ use crate::store::sync_folder;
 use crate::{Actor, CoreError, Ctx, Store};
 
 const SETTING: &str = "backup.second_folder";
+/// How the name of a folder for second copies starts.
+const OWN: &str = "nonlinear-backup-";
 
 /// What the setting holds. Both, because a restored copy has the setting too:
 /// it must not write into the original's folder, or clear old backups there.
@@ -143,18 +144,34 @@ fn setting(conn: &Connection) -> Result<Option<Chosen>, CoreError> {
 
 /// Makes a folder that nothing else uses in the chosen one.
 fn make_own(place: &Path) -> Result<PathBuf, CoreError> {
-    let own = place.join(format!("nonlinear-backup-{}", random_ending()?));
-    let failed = |_: io::Error| {
+    let own = place.join(format!("{OWN}{}", random_ending()?));
+    // Fails if there is one of that name, so an earlier one is never used again.
+    DirBuilder::new().mode(0o700).create(&own).map_err(|_| {
         CoreError::Invalid(format!(
             "Nonlinear can't make a folder in {}, so it wasn't chosen. Check that you're allowed \
              to change it and that its disk has free space, or choose another.",
             place.display()
         ))
-    };
-    // Fails if there is one of that name, so an earlier one is never used again.
-    DirBuilder::new().mode(0o700).create(&own).map_err(failed)?;
-    sync_folder(place).map_err(failed)?;
+    })?;
+    if sync_folder(place).is_err() {
+        // Each backup would fail there. This only takes one that is empty.
+        let _ = fs::remove_dir(&own);
+        return Err(CoreError::Invalid(format!(
+            "The disk with {} can't be used for backups, because it doesn't tell Nonlinear when \
+             something is safely on it. So it wasn't chosen. Choose a folder on another disk.",
+            place.display()
+        )));
+    }
     Ok(own)
+}
+
+/// Whether this is a folder for second copies, by its name.
+pub(crate) fn is_own(folder: &Path) -> bool {
+    folder.file_name().is_some_and(|name| {
+        // The usual Mac disk ignores capital letters.
+        let name = name.to_string_lossy().to_lowercase();
+        name.starts_with(OWN)
+    })
 }
 
 fn text(path: &Path) -> Result<String, CoreError> {

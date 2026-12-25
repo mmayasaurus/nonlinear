@@ -116,6 +116,6 @@ fn clearing_up_after_a_failure_reaches_nothing_but_what_was_made() {
     // What arrived in the folder that was being filled isn't taken either.
     let left = names(top);
     assert_eq!(left.len(), 2, "{left:?}");
-    assert!(left[0].starts_with("home.restoring-"), "{left:?}");
+    assert!(left[0].starts_with(".restoring-"), "{left:?}");
     assert_eq!(names(&top.join(&left[0])), ["arrived.txt"]);
 }

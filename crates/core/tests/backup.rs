@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -14,8 +15,8 @@ use std::time::Duration;
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, Home, Ms, NewIssue, SignOn, Snapshot, Store, no_longer_needed,
-    restore_into,
+    Actor, Clock, CoreError, Ctx, Home, Ms, NewAsk, NewIssue, SignOn, Snapshot, Store,
+    no_longer_needed, restore_into,
 };
 use proptest::prelude::*;
 use rusqlite::types::Value as Cell;
@@ -800,6 +801,28 @@ fn a_whole_copy_outlives_the_live_file() {
     b.store.back_up().unwrap();
     assert_eq!(kept_files(&backups(&b)), [(sha, b"right".to_vec())]);
     assert_eq!(open_notices(&b, NOT_COPIED), []);
+}
+
+/// What is in the trash can be brought back, so it is still the owner's.
+#[test]
+fn attachments_in_the_trash_are_in_a_backup() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "in the trash");
+    b.store
+        .write(&owner_ctx(), "trash", &(), |tx| {
+            tx.conn
+                .execute("UPDATE attachments SET trashed_at = 1", [])?;
+            tx.event("note", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    let made = b.store.back_up().unwrap();
+    let right = [(sha, b"in the trash".to_vec())];
+    assert_eq!(kept_files(&backups(&b)), right);
+    let place = TempDir::new().unwrap();
+    let home = place.path().join("restored");
+    assert_eq!(restore_into(&made.dir, &home).unwrap().missing, [""; 0]);
+    assert_eq!(kept_files(&home), right);
 }
 
 #[test]
@@ -1699,6 +1722,33 @@ fn old_ones_go_in_the_second_folder_by_its_own_count() {
     assert!(only_here.exists());
 }
 
+/// The second copy is of what was just checked, not of what changed since.
+#[test]
+fn a_second_copy_is_made_from_the_first() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store.back_up().unwrap();
+    // The live file goes bad, and the one among the backups is still right.
+    spoil(&stored(b.dir.path(), &sha));
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    let made = b
+        .store
+        .back_up_with(|copy| {
+            if copy.starts_with(fs::canonicalize(backups(&b)).unwrap()) {
+                b.issue("while the first copy was checked");
+            }
+        })
+        .unwrap();
+    assert_eq!(live(&b, "SELECT count(*) FROM issues"), 2);
+    let copy = own.join(START);
+    assert_eq!(count(&open_copy(&copy), "SELECT count(*) FROM issues"), 1);
+    assert_eq!(dump_file(&copy), dump_file(&made.dir));
+    assert_eq!(kept_files(&own), [(sha, b"right".to_vec())]);
+    assert_eq!(open_notices(&b, NOT_COPIED), []);
+}
+
 #[test]
 fn a_second_copy_that_takes_for_ever_stops_nothing_else() {
     let b = Bench::new();
@@ -2003,6 +2053,63 @@ fn a_second_folder_that_cant_serve_is_refused() {
         .unwrap();
 }
 
+/// Where the real data is depends on the owner's home folder, which can only be
+/// another one for a program of its own. So this runs itself again.
+#[test]
+fn the_real_data_folder_cant_be_the_second_one() {
+    const AGAIN: &str = "NONLINEAR_TEST_HOME";
+    if std::env::var_os(AGAIN).is_none() {
+        let home = TempDir::new().unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "the_real_data_folder_cant_be_the_second_one"])
+            .env(AGAIN, "yes")
+            .env("HOME", home.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let home = std::env::home_dir().unwrap();
+    assert!(home.starts_with(std::env::temp_dir()), "not a stand-in");
+    let real = home.join("Library/Application Support/Nonlinear");
+    fs::create_dir_all(real.join("inside")).unwrap();
+    symlink(&real, home.join("link")).unwrap();
+    let b = Bench::new();
+    for folder in [
+        real.clone(),
+        real.join("inside"),
+        home.join("link"),
+        home.join("library/application support/nonlinear"),
+    ] {
+        let set = b
+            .store
+            .set_second_backup_folder(&owner_ctx(), Some(&folder));
+        let message = invalid(set);
+        assert!(message.contains("real data folder"), "{message}");
+    }
+    assert_eq!(names(&real), ["inside"]);
+    assert_eq!(names(&real.join("inside")), [""; 0]);
+}
+
+#[test]
+fn a_disk_that_cant_say_what_is_saved_cant_serve() {
+    let b = Bench::new();
+    let chosen = TempDir::new().unwrap();
+    // Something can be made in it, but it can't be opened to wait for the disk.
+    set_mode(chosen.path(), 0o300);
+    let set = b
+        .store
+        .set_second_backup_folder(&owner_ctx(), Some(chosen.path()));
+    set_mode(chosen.path(), 0o700);
+    let message = invalid(set);
+    assert!(message.contains("can't be used for backups"), "{message}");
+    assert!(!message.contains("space"), "{message}");
+    assert!(!message.contains("allowed"), "{message}");
+    assert_eq!(names(chosen.path()), [""; 0], "nothing is left there");
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, NO_SECOND).len(), 1, "none was chosen");
+}
+
 #[test]
 fn every_choice_gets_a_folder_of_its_own() {
     let b = Bench::new();
@@ -2227,6 +2334,41 @@ fn trouble_with_a_folder_that_is_no_longer_chosen_is_over() {
     copy.back_up().unwrap();
     assert!(!told(UNREACHABLE));
     assert!(told(NO_SECOND));
+}
+
+/// An agent can begin a question with any words.
+#[test]
+fn only_notices_close_by_themselves() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let agent = b.agent("agent-a", "one");
+    let chosen = TempDir::new().unwrap();
+    second(&b, chosen.path());
+    let mut wanted = Vec::new();
+    for about in [FAILED, DAMAGED, UNREACHABLE, NO_SECOND, NOT_COPIED] {
+        let question = format!("{about} Shall I go on?");
+        let ask = NewAsk {
+            issue: id.clone(),
+            question: question.clone(),
+            choices: Vec::new(),
+            pick: None,
+            reason: None,
+            meanwhile: None,
+        };
+        b.store.ask(&agent.ctx(), ask).unwrap();
+        wanted.push(question);
+    }
+    b.store.back_up().unwrap();
+    let mut open: Vec<String> = b
+        .store
+        .open_asks()
+        .unwrap()
+        .into_iter()
+        .map(|ask| ask.question)
+        .collect();
+    open.sort();
+    wanted.sort();
+    assert_eq!(open, wanted);
 }
 
 #[test]
@@ -2615,6 +2757,84 @@ fn a_place_among_the_backups_is_refused() {
         assert!(message.contains("among the backups"), "{message}");
     }
     assert_eq!(all_of(&top), before);
+}
+
+#[test]
+fn a_place_that_is_nonlinears_already_is_refused() {
+    let b = Bench::new();
+    b.issue("one");
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    let made = b.store.back_up().unwrap();
+    let copy = own.join(made.dir.file_name().unwrap());
+    let empty = second(&b, chosen.path());
+    let place = TempDir::new().unwrap();
+    symlink(b.dir.path(), place.path().join("link")).unwrap();
+    let upper = empty.file_name().unwrap().to_str().unwrap().to_uppercase();
+    let places = [b.dir.path(), &own, &empty];
+    let before = places.map(all_of);
+    for home in [
+        // In a data folder, however deep.
+        b.dir.path().join("restored"),
+        b.dir.path().join("files/restored"),
+        b.dir.path().join("not/there/yet"),
+        place.path().join("link/restored"),
+        // In a second backup folder, or in place of one that is still empty.
+        own.join("restored"),
+        copy.join("restored"),
+        empty.join("restored"),
+        empty.clone(),
+        chosen.path().join(upper).join("restored"),
+    ] {
+        for from in [&made.dir, &copy] {
+            let message = invalid(restore_into(from, &home));
+            assert!(
+                message.contains("Choose a folder somewhere else"),
+                "{}: {message}",
+                home.display()
+            );
+        }
+    }
+    assert_eq!(places.map(all_of), before);
+    // Beside them is fine.
+    restore_into(&copy, &chosen.path().join("nonlinear-restored")).unwrap();
+}
+
+#[test]
+fn a_place_with_a_very_long_name_is_fine() {
+    let b = Bench::new();
+    b.issue("one");
+    let made = b.store.back_up().unwrap();
+    let place = TempDir::new().unwrap();
+    // The longest that the disk takes.
+    let home = place.path().join("x".repeat(255));
+    restore_into(&made.dir, &home).unwrap();
+    open(&home).view_issue("TST-1").unwrap();
+    assert_eq!(names(place.path()).len(), 1);
+}
+
+#[test]
+fn the_file_of_a_backup_stands_for_its_folder() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    attach(&b, &id, "a.txt", "a");
+    let made = b.store.back_up().unwrap();
+    let place = TempDir::new().unwrap();
+    let home = place.path().join("restored");
+    let restored = restore_into(&made.dir.join("nonlinear.db"), &home).unwrap();
+    assert_eq!(restored.missing, [""; 0]);
+    assert_eq!(dump_file(&home), dump_file(&made.dir));
+    assert_eq!(kept_files(&home), kept_files(&backups(&b)));
+    // Any other file is still nothing to restore from.
+    let other = place.path().join("other.db");
+    fs::copy(made.dir.join("nonlinear.db"), &other).unwrap();
+    let message = restore_into(&other, &place.path().join("again"))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        message.contains("backup") || message.contains("folder"),
+        "{message}"
+    );
 }
 
 #[test]

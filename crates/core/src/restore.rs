@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
 use crate::backup_make::{Checked, DATABASE, StoredFile, copy_file, new_file, random_ending};
+use crate::backup_second::is_own;
 use crate::files::{cant_look, copy_kept, kept_at, look, write_failed};
 use crate::home::{is_inside, outside, real_data_folder, resolve};
 use crate::store::{newest_version, sync_folder};
@@ -22,8 +23,9 @@ pub struct Restored {
     pub missing: Vec<String>,
 }
 
-/// Makes a data folder out of a snapshot, given by its own folder. The new one
-/// may not exist yet, or has to be empty. Either all of it is made, or nothing.
+/// Makes a data folder out of a snapshot, given by its own folder or by the
+/// database in it. The new one may not exist yet, or has to be empty. Either all
+/// of it is made, or nothing.
 ///
 /// Attachments that can't be brought back don't stop it: the issues matter more
 /// than one picture.
@@ -40,10 +42,11 @@ fn restore(
     copied: &dyn Fn(&Path),
 ) -> Result<Restored, CoreError> {
     let target = outside(new_home, real, "Choose a different folder.")?;
-    let snapshot = resolve(snapshot).map_err(|_| cant_look(snapshot))?;
-    let (Some(top), Some(above), Some(name)) =
-        (snapshot.parent(), target.parent(), target.file_name())
-    else {
+    let mut snapshot = resolve(snapshot).map_err(|_| cant_look(snapshot))?;
+    if snapshot.ends_with(DATABASE) && snapshot.is_file() {
+        snapshot.pop();
+    }
+    let (Some(top), Some(above)) = (snapshot.parent(), target.parent()) else {
         return Err(CoreError::Invalid(
             "The whole disk can't be a backup or a place to restore one. Choose a folder on it."
                 .into(),
@@ -61,11 +64,8 @@ fn restore(
         .mode(0o700)
         .create(above)
         .map_err(failed)?;
-    let build = above.join(format!(
-        "{}.restoring-{}",
-        name.to_string_lossy(),
-        random_ending()?
-    ));
+    // Without the target's name, which may be as long as a name can be.
+    let build = above.join(format!(".restoring-{}", random_ending()?));
     DirBuilder::new()
         .mode(0o700)
         .create(&build)
@@ -99,13 +99,23 @@ fn restore(
     restored
 }
 
-/// Refuses a place that has anything in it, and one among the backups.
+/// Refuses a place that has anything in it, one among the backups, and one that
+/// is Nonlinear's already.
 fn can_take_it(target: &Path, top: &Path) -> Result<(), CoreError> {
     if is_inside(target, top) {
         return Err(CoreError::Invalid(format!(
             "{} is among the backups, and restoring there could spoil them. Choose a folder \
              somewhere else.",
             target.display()
+        )));
+    }
+    let has_data = |folder: &Path| fs::symlink_metadata(folder.join(DATABASE)).is_ok();
+    let taken = |folder: &&Path| is_own(folder) || (*folder != target && has_data(folder));
+    if let Some(folder) = target.ancestors().find(taken) {
+        return Err(CoreError::Invalid(format!(
+            "{} has Nonlinear's data or backups in it, and what is restored would get mixed up \
+             with them. Choose a folder somewhere else.",
+            folder.display()
         )));
     }
     let Some(found) = look(target, target)? else {
