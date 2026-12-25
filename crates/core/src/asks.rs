@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::brain;
 use crate::issues::{Found, find_issue, issue_name, optional, quoted, touch};
 use crate::notices::open_again;
-use crate::sizes::{ATTACH, CHOICES, LINE, LONG, SHORTER, at_most, at_most_if_any};
+use crate::sizes::{ATTACH, CHOICES, LINE, LONG, NAME, SHORTER, at_most, at_most_if_any};
 use crate::store::SYSTEM;
 use crate::{Actor, AskView, CoreError, Ctx, Ms, NewAsk, Store, Tx};
 
@@ -527,6 +527,8 @@ fn no_question(number: impl std::fmt::Display) -> CoreError {
 /// can't land on another.
 fn meant(conn: &Connection, given: &str, crew: i64) -> Result<Question, CoreError> {
     let given = given.trim();
+    let instead = "Give a question's number or an issue's ID.";
+    at_most(NAME, given, "The number of a question", instead)?;
     if !given.is_empty() && given.bytes().all(|b| b.is_ascii_digit()) {
         return find(conn, given.parse().map_err(|_| no_question(given))?);
     }

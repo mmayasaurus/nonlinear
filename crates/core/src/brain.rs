@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::claims::{may_work_in, wrong_team_for_a_fact};
 use crate::issues::optional;
 use crate::search;
-use crate::sizes::{LINE, LONG, SHORTER, at_most, at_most_if_any};
+use crate::sizes::{LINE, LONG, NAME, SHORTER, at_most, at_most_if_any};
 use crate::{Actor, CoreError, Ctx, Store, Tx};
 
 const KINDS: [&str; 3] = ["learned", "decision", "rule"];
@@ -38,10 +38,11 @@ impl Store {
         project: Option<i64>,
     ) -> Result<i64, CoreError> {
         // Checked here because a repeated request never reaches the change.
+        let choose = format!("Choose one of: {}.", KINDS.join(", "));
+        at_most(NAME, kind, "A kind of fact", &choose)?;
         if !KINDS.contains(&kind) {
             return Err(CoreError::Invalid(format!(
-                "There is no kind of fact called \"{kind}\". Choose one of: {}.",
-                KINDS.join(", ")
+                "There is no kind of fact called \"{kind}\". {choose}"
             )));
         }
         if matches!(ctx.actor, Actor::Crew(_)) && kind != "learned" {

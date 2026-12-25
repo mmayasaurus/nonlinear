@@ -372,8 +372,8 @@ mod tests {
             |home| home.join("Library/Application Support/other/../Nonlinear"),
             |home| home.join("Library/Application Support/missing/../Nonlinear"),
             // Another home, with its accent written in two ways.
-            |home| home.join("../Andr\u{e9}/Library/Application Support/Nonlinear"),
-            |home| home.join("../Andre\u{301}/Library/Application Support/Nonlinear"),
+            |home| home.join("../caf\u{e9}/Library/Application Support/Nonlinear"),
+            |home| home.join("../cafe\u{301}/Library/Application Support/Nonlinear"),
             |home| {
                 let link = home.join("link");
                 symlink(home.join("Library/Application Support/Nonlinear"), &link).unwrap();

@@ -169,6 +169,7 @@ pub(crate) fn shown_id(id: &str) -> Option<String> {
 
 /// Looks an issue up by its ID, in any capitals. One in the trash isn't given.
 pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError> {
+    at_most(NAME, id, "An issue's ID", "An ID looks like ABC-12.")?;
     let (prefix, number) = halves(id).ok_or_else(|| {
         CoreError::Invalid(format!(
             "\"{id}\" isn't an issue ID. An ID is the team's letters, a dash and a number, \

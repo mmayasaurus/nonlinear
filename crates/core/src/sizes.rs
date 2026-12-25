@@ -19,6 +19,8 @@ pub(crate) const CHOICES: usize = 20;
 pub(crate) const NEWS: usize = 100;
 
 /// How many characters the name of an area or a type can have, as other names.
+/// Also for what is only looked up, such as an ID: a refusal names it, and must
+/// not give back megabytes.
 pub(crate) const NAME: usize = 100;
 /// The same for a label, written with its group.
 pub(crate) const LABEL: usize = 200;

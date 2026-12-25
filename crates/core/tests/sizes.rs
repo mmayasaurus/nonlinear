@@ -451,6 +451,44 @@ fn an_area_to_look_for_holds_as_much_as_one_can() {
     }
 }
 
+/// Whatever is too long to be one of these isn't given back in the refusal.
+#[test]
+fn a_name_that_is_looked_up_holds_this_much_and_no_more() {
+    let b = Bench::new();
+    b.issue("one");
+    let a = b.agent("agent-a", "one");
+    let team = |prefix: &str| {
+        let mut new = new_issue();
+        new.team = Some(prefix.into());
+        b.store.create_issue(&owner_ctx(), new, true).map(drop)
+    };
+    let id = |id: &str| b.store.view_issue(id).map(drop);
+    let kind = |kind: &str| {
+        let learned = b.store.learn(&owner_ctx(), kind, "a fact", None, None);
+        learned.map(drop)
+    };
+    let part = |part: &str| b.store.brief(&owner_ctx(), "TST-1", Some(part)).map(drop);
+    let question = |number: &str| {
+        let report = b.store.report_answer(&a.ctx(), number, Some("Yes"));
+        report.map(drop)
+    };
+    type Look<'a> = &'a dyn Fn(&str) -> Result<(), CoreError>;
+    let looks: [(&str, usize, &str, Look); 5] = [
+        ("7 characters", 7, "A", &team),
+        ("100 characters", 100, "x", &id),
+        ("100 characters", 100, "x", &kind),
+        ("100 characters", 100, "x", &part),
+        ("100 characters", 100, "7", &question),
+    ];
+    for (limit, most, letter, look) in looks {
+        refused(&b, limit, || look(&letter.repeat(most + 1)));
+        // As before, one that fits is named.
+        let fits = letter.repeat(most);
+        let e = look(&fits).unwrap_err().to_string();
+        assert!(e.contains(&fits) && !e.contains("at most"), "{e}");
+    }
+}
+
 #[test]
 fn the_path_of_a_folder_holds_this_much_and_no_more() {
     let b = Bench::new();

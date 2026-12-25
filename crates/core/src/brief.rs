@@ -6,6 +6,7 @@ use nonlinear_wire::hidden_in;
 use crate::brief_parts;
 use crate::claims::quiet_before;
 use crate::issues::{breaks_line, find_issue};
+use crate::sizes::{NAME, at_most_if_any};
 use crate::views::issue_view;
 use crate::{CoreError, Ctx, Store};
 
@@ -72,6 +73,12 @@ pub(crate) struct Part {
 impl Store {
     /// The brief of an issue, as Markdown. `part` gives that part alone, whole.
     pub fn brief(&self, ctx: &Ctx, id: &str, part: Option<&str>) -> Result<String, CoreError> {
+        at_most_if_any(
+            NAME,
+            part,
+            "The name of a part",
+            "Leave it out to get the whole brief.",
+        )?;
         self.read(|conn| {
             let issue = find_issue(conn, id)?;
             let quiet_before = quiet_before(conn, self.now(), self.limits())?;
