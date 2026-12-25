@@ -1,0 +1,821 @@
+//! What a call carries arrives, and what comes of it goes back. Every field of
+//! every call has a value here that shows. The calls are written out in full, so
+//! that a new field doesn't compile until somebody has given it one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::path::PathBuf;
+
+use axum::body::Body;
+use axum::http::Method;
+use common::{Agent, Server, request};
+use nonlinear_core::testing::owner_ctx;
+use nonlinear_wire::{
+    AskView, Attached, BackedUp, ClaimReply, CommentView, Hit, IssueView, ListFilter, Me, NewAsk,
+    NewCrew, NewHandoff, NewIssue, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, ProofFile,
+    Role, Saved, Sign,
+};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tempfile::TempDir;
+
+/// The test that sees what a call carries. A new call doesn't compile here until
+/// it has one.
+fn seen_by(op: &Op) -> fn() {
+    match op {
+        Op::Whoami | Op::SignOn { .. } | Op::SignOff | Op::Heard { .. } => who_and_where,
+        Op::Next { .. } => what_is_next,
+        Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
+        Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
+        Op::Create { .. } => a_new_issue,
+        Op::Claim { .. } | Op::Unclaim { .. } => taking_and_letting_go,
+        Op::Comment { .. } | Op::Handoff { .. } | Op::Stuck { .. } | Op::Resolve { .. } => {
+            what_is_said_on_an_issue
+        }
+        Op::Attach { .. } | Op::Prove { .. } => a_file_from_sending_it_to_showing_it,
+        Op::Done { .. } | Op::Check { .. } => the_end_of_the_work,
+        Op::Ask(_) | Op::AskList | Op::AskAnswered { .. } | Op::Told { .. } => {
+            a_question_and_its_answers
+        }
+        Op::Learn { .. } => what_is_learned,
+        Op::Owner(op) => match op {
+            OwnerOp::AddTeam { .. } | OwnerOp::AddCrew(_) | OwnerOp::RenameCrew { .. } => {
+                who_works_here
+            }
+            OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } => a_question_and_its_answers,
+            OwnerOp::EndClaim { .. } => taking_and_letting_go,
+            OwnerOp::MarkDone { .. } => the_end_of_the_work,
+            OwnerOp::SetSecondBackupFolder { .. } | OwnerOp::BackUpNow => where_backups_go,
+        },
+    }
+}
+
+const _: fn(&Op) -> fn() = seen_by;
+
+/// Sends a call that has to work, and reads its answer.
+async fn ask<T: DeserializeOwned>(s: &Server, who: &Agent, op: Op) -> T {
+    let ok = s.call(who, serde_json::to_value(&op).unwrap()).await.ok();
+    serde_json::from_value(ok).unwrap()
+}
+
+/// Sends one that has to be refused, and gives back why.
+async fn refused(s: &Server, who: &Agent, op: Op) -> String {
+    let answer = s.call(who, serde_json::to_value(&op).unwrap()).await;
+    assert!(answer.status >= 400, "{}", answer.body);
+    answer
+        .stand_down()
+        .map_or_else(|| answer.status.to_string(), str::to_owned)
+}
+
+async fn owner<T: DeserializeOwned>(s: &Server, op: OwnerOp) -> T {
+    ask(s, &s.owner(), Op::Owner(op)).await
+}
+
+async fn view(s: &Server, id: &str) -> IssueView {
+    ask(s, &s.owner(), Op::View { id: id.into() }).await
+}
+
+fn change(s: &Server, sql: &str) {
+    s.store
+        .write(&owner_ctx(), "change", &sql, |tx| {
+            tx.conn.execute_batch(sql)?;
+            tx.event("change", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+}
+
+/// Text from the newest row of the history of a kind.
+fn newest(s: &Server, kind: &str) -> String {
+    s.one(&format!(
+        "SELECT after FROM events WHERE kind = '{kind}' ORDER BY id DESC LIMIT 1"
+    ))
+}
+
+fn claim(id: &str) -> Op {
+    Op::Claim {
+        id: id.into(),
+        anyway: false,
+        with: Vec::new(),
+    }
+}
+
+fn sign_on() -> Op {
+    Op::SignOn {
+        hooked: false,
+        wrapped: false,
+        take_over: false,
+    }
+}
+
+fn plain(title: &str) -> NewIssue {
+    NewIssue {
+        team: None,
+        title: title.into(),
+        description: String::new(),
+        kind: None,
+        area: None,
+        priority: 0,
+        project: None,
+        parent: None,
+        labels: Vec::new(),
+        done_means: Vec::new(),
+        touches: Vec::new(),
+        outside: false,
+    }
+}
+
+async fn create(s: &Server, issue: NewIssue) -> String {
+    let anyway = true;
+    ask(s, &s.owner(), Op::Create { issue, anyway }).await
+}
+
+async fn add_team(s: &Server) -> i64 {
+    let team = OwnerOp::AddTeam {
+        prefix: "OTH".into(),
+        name: "The others".into(),
+    };
+    owner(s, team).await
+}
+
+fn titles(issues: &[IssueView]) -> Vec<&str> {
+    issues.iter().map(|issue| issue.title.as_str()).collect()
+}
+
+#[tokio::test]
+async fn who_and_where() {
+    let s = Server::new();
+    let mut a = s.agent("agent-a").await;
+    a.run = Some("run-1".into());
+    a.worktree = Some(s.folder("tree"));
+    for (hooked, wrapped) in [(true, false), (false, true)] {
+        let on = Op::SignOn {
+            hooked,
+            wrapped,
+            take_over: false,
+        };
+        let id: String = ask(&s, &a, on).await;
+        let me: Me = ask(&s, &a, Op::Whoami).await;
+        assert_eq!((me.role, me.crew), (Role::Crew, Some(1)));
+        assert_eq!(me.name.as_deref(), Some("agent-a"));
+        let shift = me.session.unwrap();
+        assert_eq!(shift.id, id);
+        assert_eq!(shift.program, "test");
+        assert_eq!(shift.folder, a.folder);
+        assert_eq!(shift.worktree, a.worktree);
+        assert_eq!(s.one::<bool>("SELECT hooked FROM sessions"), hooked);
+        assert_eq!(s.one::<bool>("SELECT wrapped FROM sessions"), wrapped);
+        let run: String = s.one("SELECT external_id FROM sessions");
+        assert_eq!(run, "run-1");
+    }
+
+    // Only a sign of progress moves the second of these.
+    let times = || {
+        (
+            s.one::<i64>("SELECT last_heard FROM sessions"),
+            s.one::<i64>("SELECT last_moved FROM sessions"),
+        )
+    };
+    for (sign, moves) in [
+        (Sign::Running, false),
+        (Sign::Hook, true),
+        (Sign::FileChange, true),
+        (Sign::Command, true),
+    ] {
+        let before = times();
+        s.clock.advance(1000);
+        let () = ask(&s, &a, Op::Heard { sign }).await;
+        let after = times();
+        assert!(after.0 > before.0, "{sign:?}");
+        assert_eq!(after.1 > before.1, moves, "{sign:?}");
+    }
+
+    let mut other = a.at(&s.folder("elsewhere"));
+    other.run = Some("run-2".into());
+    other.worktree = None;
+    assert_eq!(refused(&s, &other, sign_on()).await, "name_in_use");
+    let take = Op::SignOn {
+        hooked: false,
+        wrapped: false,
+        take_over: true,
+    };
+    let taken: String = ask(&s, &other, take).await;
+    let open: String = s.one("SELECT id FROM sessions WHERE ended_at IS NULL");
+    assert_eq!(open, taken);
+    let () = ask(&s, &other, Op::SignOff).await;
+    assert_eq!(s.sessions(), 0);
+    let me: Me = ask(&s, &s.owner(), Op::Whoami).await;
+    assert_eq!(me.role, Role::Owner);
+    let me: Me = ask(&s, &s.reader(), Op::Whoami).await;
+    assert_eq!(me.role, Role::ReadOnly);
+}
+
+#[tokio::test]
+async fn a_new_issue() {
+    let s = Server::new();
+    let other = add_team(&s).await;
+    change(
+        &s,
+        &format!("INSERT INTO projects(id, team_id, name) VALUES(7, {other}, 'p')"),
+    );
+    let mut parent = plain("The parent");
+    parent.team = Some("OTH".into());
+    let parent = create(&s, parent).await;
+    let whole = NewIssue {
+        team: Some("OTH".into()),
+        title: "The title".into(),
+        description: "The description".into(),
+        kind: Some("bug".into()),
+        area: Some("The area".into()),
+        priority: 2,
+        project: Some(7),
+        parent: Some(parent.clone()),
+        labels: vec!["One".into(), "Group › Two".into()],
+        done_means: vec!["First this".into(), "Then that".into()],
+        touches: vec!["src/a.rs".into()],
+        outside: false,
+    };
+    let id = create(&s, whole).await;
+    let issue = view(&s, &id).await;
+    assert_eq!(issue.id, id);
+    assert_eq!(issue.team, "OTH");
+    assert_eq!(issue.title, "The title");
+    assert_eq!(issue.description, "The description");
+    assert_eq!(issue.kind.as_deref(), Some("bug"));
+    assert_eq!(issue.area.as_deref(), Some("The area"));
+    assert_eq!(issue.priority, 2);
+    assert_eq!(issue.project, Some(7));
+    assert_eq!(issue.parent, Some(parent));
+    let mut labels = issue.labels;
+    labels.sort();
+    assert_eq!(labels, ["Group › Two", "One"]);
+    let lines: Vec<_> = issue.done_means.into_iter().map(|line| line.text).collect();
+    assert_eq!(lines, ["First this", "Then that"]);
+    assert_eq!(issue.touches, ["src/a.rs"]);
+    assert!(!issue.outside);
+    let mut outside = plain("From a stranger");
+    outside.team = Some("TST".into());
+    outside.outside = true;
+    let id = create(&s, outside).await;
+    assert!(view(&s, &id).await.outside);
+
+    // The same again is only made when somebody insists.
+    let a = s.agent("agent-a").await;
+    let again = |anyway| Op::Create {
+        issue: NewIssue {
+            team: Some("OTH".into()),
+            ..plain("The title")
+        },
+        anyway,
+    };
+    assert_eq!(refused(&s, &a, again(false)).await, "likely_duplicate");
+    let made: String = ask(&s, &a, again(true)).await;
+    assert_eq!(view(&s, &made).await.title, "The title");
+}
+
+#[tokio::test]
+async fn what_is_next() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let _: String = ask(&s, &a, sign_on()).await;
+    for (title, area, priority) in [
+        ("Later", "Here", 3),
+        ("Sooner", "Here", 1),
+        ("Soonest", "There", 1),
+    ] {
+        let issue = NewIssue {
+            area: Some(area.into()),
+            priority,
+            touches: vec!["src/a.rs".into()],
+            ..plain(title)
+        };
+        create(&s, issue).await;
+    }
+    let next = async |area: Option<&str>, limit| -> Vec<NextItem> {
+        let area = area.map(Into::into);
+        ask(&s, &a, Op::Next { area, limit }).await
+    };
+    let of = |items: Vec<NextItem>| -> Vec<String> {
+        items.into_iter().map(|item| item.issue.title).collect()
+    };
+    assert_eq!(of(next(None, 0).await), ["Sooner", "Soonest", "Later"]);
+    assert_eq!(of(next(None, 1).await), ["Sooner"]);
+    assert_eq!(of(next(Some("Here"), 0).await), ["Sooner", "Later"]);
+    let first = next(Some("There"), 0).await.remove(0);
+    assert_eq!(first.why, NextKind::Work);
+    assert!(first.overlaps.is_empty());
+    // What somebody else is working on in the same files is named with it.
+    let b = s.agent("agent-b").await;
+    let _: ClaimReply = ask(&s, &b, claim("TST-1")).await;
+    let first = next(Some("There"), 0).await.remove(0);
+    assert_eq!(first.overlaps[0].issue, "TST-1");
+    assert_eq!(first.overlaps[0].files, ["src/a.rs"]);
+}
+
+#[tokio::test]
+async fn what_is_looked_for() {
+    let s = Server::new();
+    add_team(&s).await;
+    for (team, area, title) in [
+        ("TST", "Here", "A lamp"),
+        ("TST", "There", "A table"),
+        ("OTH", "Elsewhere", "Another lamp"),
+    ] {
+        let issue = NewIssue {
+            team: Some(team.into()),
+            area: Some(area.into()),
+            ..plain(title)
+        };
+        create(&s, issue).await;
+    }
+    let a = s.agent("agent-a").await;
+    let _: ClaimReply = ask(&s, &a, claim("TST-2")).await;
+    let nothing = || ListFilter {
+        team: None,
+        area: None,
+        mine: false,
+        unclaimed: false,
+        limit: 0,
+    };
+    for (filter, mut expected) in [
+        (nothing(), vec!["A lamp", "A table", "Another lamp"]),
+        (
+            ListFilter {
+                team: Some("OTH".into()),
+                ..nothing()
+            },
+            vec!["Another lamp"],
+        ),
+        (
+            ListFilter {
+                area: Some("Here".into()),
+                ..nothing()
+            },
+            vec!["A lamp"],
+        ),
+        (
+            ListFilter {
+                mine: true,
+                ..nothing()
+            },
+            vec!["A table"],
+        ),
+        (
+            ListFilter {
+                unclaimed: true,
+                ..nothing()
+            },
+            vec!["A lamp", "Another lamp"],
+        ),
+    ] {
+        let found: Vec<IssueView> = ask(&s, &a, Op::List(filter)).await;
+        let mut found = titles(&found);
+        found.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(found, expected);
+    }
+    let one = ListFilter {
+        limit: 1,
+        ..nothing()
+    };
+    let found: Vec<IssueView> = ask(&s, &a, Op::List(one)).await;
+    assert_eq!(found.len(), 1);
+    let mine: Vec<IssueView> = ask(&s, &a, Op::Mine).await;
+    assert_eq!(titles(&mine), ["A table"]);
+
+    let areas = async |team: Option<&str>| -> Vec<(String, i64)> {
+        let team = team.map(Into::into);
+        ask(&s, &a, Op::Areas { team }).await
+    };
+    let all = [("Elsewhere", 1), ("Here", 1), ("There", 1)];
+    assert_eq!(areas(None).await, all.map(|(name, n)| (name.to_owned(), n)));
+    assert_eq!(areas(Some("OTH")).await, [("Elsewhere".to_owned(), 1)]);
+
+    let search = async |words: &str, limit| -> Vec<String> {
+        let words = words.into();
+        let hits: Vec<Hit> = ask(&s, &a, Op::Search { words, limit }).await;
+        hits.into_iter().map(|hit| hit.title).collect()
+    };
+    let mut lamps = search("lamp", 0).await;
+    lamps.sort();
+    assert_eq!(lamps, ["A lamp", "Another lamp"]);
+    assert_eq!(search("lamp", 1).await.len(), 1);
+    assert_eq!(search("table", 0).await, ["A table"]);
+}
+
+#[tokio::test]
+async fn what_is_read() {
+    let s = Server::new();
+    let issue = NewIssue {
+        description: "What it is about".into(),
+        done_means: vec!["It shines".into()],
+        ..plain("A lamp")
+    };
+    let id = create(&s, issue).await;
+    let other = create(&s, plain("A table")).await;
+    let a = s.agent("agent-a").await;
+    for (issue, body) in [(&id, "First"), (&id, "Second"), (&other, "Elsewhere")] {
+        let comment = Op::Comment {
+            id: issue.clone(),
+            body: body.into(),
+        };
+        let _: i64 = ask(&s, &a, comment).await;
+    }
+    let seen: IssueView = ask(&s, &a, Op::View { id: other }).await;
+    assert_eq!(seen.title, "A table");
+    let comments: Vec<CommentView> = ask(&s, &a, Op::Comments { id: id.clone() }).await;
+    let said: Vec<_> = comments.iter().map(|c| c.body.as_str()).collect();
+    assert_eq!(said, ["First", "Second"]);
+
+    let brief = async |part: Option<&str>| -> String {
+        let (id, part) = (id.clone(), part.map(Into::into));
+        ask(&s, &a, Op::Brief { id, part }).await
+    };
+    let whole = brief(None).await;
+    assert!(whole.contains("What it is about"), "{whole}");
+    assert!(whole.contains("It shines"), "{whole}");
+    let part = brief(Some("done-means")).await;
+    assert!(part.contains("It shines"), "{part}");
+    assert!(!part.contains("What it is about"), "{part}");
+}
+
+#[tokio::test]
+async fn taking_and_letting_go() {
+    let s = Server::new();
+    let [first, second, third] = ["One", "Two", "Three"].map(plain);
+    let first = create(&s, first).await;
+    let second = create(&s, second).await;
+    let third = create(&s, third).await;
+    change(
+        &s,
+        "INSERT INTO relations(from_id, to_id, kind) VALUES(1, 2, 'blocks')",
+    );
+    let a = s.agent("agent-a").await;
+    let _: String = ask(&s, &a, sign_on()).await;
+    let reply: ClaimReply = ask(&s, &a, claim(&first)).await;
+    assert!(!reply.already_yours);
+    let reply: ClaimReply = ask(&s, &a, claim(&first)).await;
+    assert!(reply.already_yours);
+    // The first one waits for an answer, and isn't let go with a word for it.
+    let question = NewAsk {
+        issue: first.clone(),
+        question: "Which one?".into(),
+        choices: Vec::new(),
+        pick: None,
+        reason: None,
+        meanwhile: None,
+    };
+    let _: i64 = ask(&s, &a, Op::Ask(question)).await;
+    let blocked = |anyway| Op::Claim {
+        id: second.clone(),
+        anyway,
+        with: vec![first.clone()],
+    };
+    assert_eq!(refused(&s, &a, blocked(false)).await, "blocked");
+    let reply: ClaimReply = ask(&s, &a, blocked(true)).await;
+    assert!(reply.let_go.is_empty());
+    let reply: ClaimReply = ask(&s, &a, claim(&third)).await;
+    assert_eq!(reply.let_go, std::slice::from_ref(&first));
+
+    let unclaim = Op::Unclaim {
+        id: second.clone(),
+        reason: Some("Too dark in there".into()),
+    };
+    let () = ask(&s, &a, unclaim).await;
+    assert!(view(&s, &second).await.claim.is_none());
+    let said = newest(&s, "claim.end");
+    assert!(said.contains("Too dark in there"), "{said}");
+
+    // The owner gives it to somebody else, and takes it back.
+    let b = s.agent("agent-b").await;
+    let _: String = ask(&s, &b, sign_on()).await;
+    for (move_to, expected) in [(Some(2), Some("agent-b")), (None, None)] {
+        let end = OwnerOp::EndClaim {
+            id: third.clone(),
+            move_to,
+        };
+        let () = owner(&s, end).await;
+        let has = view(&s, &third).await.claim.map(|claim| claim.crew);
+        assert_eq!(has.as_deref(), expected);
+    }
+}
+
+#[tokio::test]
+async fn what_is_said_on_an_issue() {
+    let s = Server::new();
+    let id = create(&s, plain("One")).await;
+    let a = s.agent("agent-a").await;
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    let comment = Op::Comment {
+        id: id.clone(),
+        body: "It is dark".into(),
+    };
+    let _: i64 = ask(&s, &a, comment).await;
+    let resolve = Op::Resolve {
+        id: id.clone(),
+        text: "A new bulb".into(),
+    };
+    let () = ask(&s, &a, resolve).await;
+    let handoff = Op::Handoff {
+        id: id.clone(),
+        handoff: NewHandoff {
+            tried: "The switch".into(),
+            works: "The socket".into(),
+            next: "The wire".into(),
+            branch: Some("lamp".into()),
+        },
+    };
+    let () = ask(&s, &a, handoff).await;
+    let stuck = |why: Option<&str>| Op::Stuck {
+        id: id.clone(),
+        why: why.map(Into::into),
+    };
+    let () = ask(&s, &a, stuck(Some("No ladder"))).await;
+    let issue = view(&s, &id).await;
+    assert_eq!(issue.stuck.as_deref(), Some("No ladder"));
+    let said: Vec<_> = issue
+        .comments
+        .iter()
+        .map(|c| (c.kind.as_str(), c.body.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [("comment", "It is dark"), ("resolution", "A new bulb")]
+    );
+    let left = &issue.handoffs[0];
+    assert_eq!(left.tried, "The switch");
+    assert_eq!(left.works, "The socket");
+    assert_eq!(left.next, "The wire");
+    assert_eq!(left.branch.as_deref(), Some("lamp"));
+    let () = ask(&s, &a, stuck(None)).await;
+    assert_eq!(view(&s, &id).await.stuck, None);
+}
+
+/// Sends a file and gives back what the server says about it.
+async fn send_file(s: &Server, who: &Agent, bytes: &'static str) -> Saved {
+    let put = request(Method::PUT, "/v1/blobs", Some(&who.key));
+    let sent = s.send(put.body(Body::from(bytes)).unwrap()).await;
+    serde_json::from_value(sent.ok()).unwrap()
+}
+
+#[tokio::test]
+async fn a_file_from_sending_it_to_showing_it() {
+    let s = Server::new();
+    let issue = NewIssue {
+        done_means: vec!["It shines".into(), "It dims".into()],
+        ..plain("A lamp")
+    };
+    let id = create(&s, issue).await;
+    let a = s.agent("agent-a").await;
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    for (version, bytes) in [(1, "a dark picture"), (2, "a bright picture")] {
+        let saved = send_file(&s, &a, bytes).await;
+        let sha: String = Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!((&saved.sha, saved.size), (&sha, bytes.len() as u64));
+        let attach = Op::Attach {
+            issue: id.clone(),
+            name: "lamp.png".into(),
+            sha: sha.clone(),
+        };
+        let attached: Attached = ask(&s, &a, attach).await;
+        assert_eq!((attached.id, attached.version), (1, version));
+        assert_eq!(attached.name, "lamp.png");
+        let file = view(&s, &id).await.attachments.remove(0);
+        assert_eq!((file.id, file.name.as_str()), (1, "lamp.png"));
+        let newest = file.versions.iter().find(|v| v.version == version).unwrap();
+        assert_eq!((&newest.sha, newest.size), (&sha, bytes.len() as u64));
+        let get = request(Method::GET, &format!("/v1/blobs/{sha}"), Some(&a.key));
+        let got = s.raw(get.body(Body::empty()).unwrap()).await;
+        let got = axum::body::to_bytes(got.into_body(), 1000).await.unwrap();
+        assert_eq!(got, bytes);
+    }
+
+    // On the second line, with the older version of the file.
+    let prove = Op::Prove {
+        id: id.clone(),
+        line: Some(2),
+        text: "It dims at night".into(),
+        attachment: Some(ProofFile {
+            id: 1,
+            version: Some(1),
+        }),
+    };
+    let () = ask(&s, &a, prove).await;
+    let prove = Op::Prove {
+        id: id.clone(),
+        line: None,
+        text: "And it is quiet".into(),
+        attachment: None,
+    };
+    let () = ask(&s, &a, prove).await;
+    let issue = view(&s, &id).await;
+    assert_eq!(issue.done_means[0].proof, None);
+    let proven = &issue.done_means[1];
+    assert_eq!(proven.proof.as_deref(), Some("It dims at night"));
+    let shown = proven.attachment.as_ref().unwrap();
+    assert_eq!((shown.id, shown.version, shown.newest), (1, 1, 2));
+    let last = issue.comments.last().unwrap();
+    assert_eq!(
+        (last.kind.as_str(), last.body.as_str()),
+        ("proof", "And it is quiet")
+    );
+}
+
+#[tokio::test]
+async fn the_end_of_the_work() {
+    let s = Server::new();
+    let id = create(&s, plain("One")).await;
+    let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let _: String = ask(&s, &b, sign_on()).await;
+    let done = |text: &str| Op::Done {
+        id: id.clone(),
+        text: text.into(),
+    };
+    let check = |pass, text: &str| Op::Check {
+        id: id.clone(),
+        pass,
+        text: text.into(),
+    };
+    for (says, pass, found) in [
+        ("It shines", false, "Only by day"),
+        ("It shines at night", true, "It does"),
+    ] {
+        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+        let outcome: Outcome = ask(&s, &a, done(says)).await;
+        let level = "agent".into();
+        assert_eq!(outcome, Outcome::NeedsProof { level });
+        let reply: ClaimReply = ask(&s, &b, claim(&id)).await;
+        assert_eq!(reply.kind, "check");
+        let outcome: Outcome = ask(&s, &b, check(pass, found)).await;
+        let expected = if pass {
+            Outcome::Done
+        } else {
+            Outcome::SentBack
+        };
+        assert_eq!(outcome, expected);
+        let issue = view(&s, &id).await;
+        assert_eq!(issue.status_kind == "done", pass);
+        let said: Vec<_> = issue.comments.iter().map(|c| c.body.as_str()).collect();
+        assert!(said.contains(&says), "{said:?}");
+        assert!(said.contains(&found), "{said:?}");
+    }
+
+    let id = create(&s, plain("Two")).await;
+    let mark = OwnerOp::MarkDone {
+        id: id.clone(),
+        text: "Seen it myself".into(),
+    };
+    let outcome: Outcome = owner(&s, mark).await;
+    assert_eq!(outcome, Outcome::Done);
+    let issue = view(&s, &id).await;
+    assert_eq!(issue.status_kind, "done");
+    assert_eq!(issue.comments[0].body, "Seen it myself");
+}
+
+#[tokio::test]
+async fn a_question_and_its_answers() {
+    let s = Server::new();
+    let id = create(&s, plain("One")).await;
+    let a = s.agent("agent-a").await;
+    let question = NewAsk {
+        issue: id.clone(),
+        question: "Which bulb?".into(),
+        choices: vec!["Warm".into(), "Cold".into()],
+        pick: Some("Warm".into()),
+        reason: Some("It is a bedroom".into()),
+        meanwhile: Some("The switch".into()),
+    };
+    let number: i64 = ask(&s, &a, Op::Ask(question)).await;
+    let open: Vec<AskView> = ask(&s, &a, Op::AskList).await;
+    let [asked] = open.as_slice() else {
+        panic!("{open:?}");
+    };
+    assert_eq!(asked.id, number);
+    assert_eq!(asked.issue.as_ref(), Some(&id));
+    assert_eq!(asked.crew.as_deref(), Some("agent-a"));
+    assert_eq!(asked.question, "Which bulb?");
+    assert_eq!(asked.choices, ["Warm", "Cold"]);
+    assert_eq!(asked.pick.as_deref(), Some("Warm"));
+    assert_eq!(asked.reason.as_deref(), Some("It is a bedroom"));
+    assert_eq!(asked.meanwhile.as_deref(), Some("The switch"));
+
+    // An answer from the chat, which the owner then rejects.
+    let passed_on = Op::AskAnswered {
+        issue: id.clone(),
+        answer: Some("Warm, she said".into()),
+    };
+    let answered: AskView = ask(&s, &a, passed_on).await;
+    assert_eq!(answered.answer.as_deref(), Some("Warm, she said"));
+    assert_eq!(answered.reported_by.as_deref(), Some("agent-a"));
+    let () = owner(&s, OwnerOp::RejectReport { ask: number }).await;
+    let asked = view(&s, &id).await.asks.remove(0);
+    assert_eq!(asked.answer, None);
+    assert!(asked.reopened_at.is_some());
+
+    let answer = OwnerOp::Answer {
+        ask: number,
+        answer: "Cold".into(),
+    };
+    let () = owner(&s, answer).await;
+    let asked = view(&s, &id).await.asks.remove(0);
+    assert_eq!(asked.answer.as_deref(), Some("Cold"));
+    let told = s.call(&a, json!("whoami")).await.body["notice"].clone();
+    let notice: Notice = serde_json::from_value(told).unwrap();
+    assert_eq!(notice.asks[0].ask, number);
+    // One about something else leaves it due.
+    let nothing = Notice {
+        line: String::new(),
+        asks: Vec::new(),
+    };
+    for (notice, still_due) in [(nothing, true), (notice, false)] {
+        let () = ask(&s, &a, Op::Told { notice }).await;
+        let due = s.call(&a, json!("whoami")).await.notice().is_some();
+        assert_eq!(due, still_due);
+    }
+}
+
+#[tokio::test]
+async fn what_is_learned() {
+    let s = Server::new();
+    change(
+        &s,
+        "INSERT INTO projects(id, team_id, name) VALUES(7, 1, 'p')",
+    );
+    let learn = |kind: &str| Op::Learn {
+        kind: kind.into(),
+        text: "Lamps get hot".into(),
+        source: Some("The manual".into()),
+        project: Some(7),
+    };
+    let number: i64 = ask(&s, &s.owner(), learn("rule")).await;
+    assert_eq!(s.one::<i64>("SELECT id FROM brain"), number);
+    assert_eq!(s.one::<String>("SELECT kind FROM brain"), "rule");
+    assert_eq!(s.one::<String>("SELECT text FROM brain"), "Lamps get hot");
+    assert_eq!(s.one::<String>("SELECT source FROM brain"), "The manual");
+    assert_eq!(s.one::<i64>("SELECT project_id FROM brain"), 7);
+    // Which kind it is matters: an agent may not make a rule.
+    let a = s.agent("agent-a").await;
+    assert_eq!(refused(&s, &a, learn("rule")).await, "403");
+}
+
+#[tokio::test]
+async fn who_works_here() {
+    let s = Server::new();
+    let team = add_team(&s).await;
+    let name: String = s.one(&format!("SELECT name FROM teams WHERE id = {team}"));
+    assert_eq!(name, "The others");
+    let new = NewCrew {
+        name: "agent-a".into(),
+        family: "one".into(),
+        portrait: Some("a cat".into()),
+        strengths: "Seeing in the dark".into(),
+        account_label: Some("first".into()),
+        teams: vec!["OTH".into()],
+    };
+    let number: i64 = owner(&s, OwnerOp::AddCrew(new)).await;
+    let text = |column| s.one::<String>(&format!("SELECT {column} FROM crew"));
+    assert_eq!(text("name"), "agent-a");
+    assert_eq!(text("family"), "one");
+    assert_eq!(text("portrait"), "a cat");
+    assert_eq!(text("strengths"), "Seeing in the dark");
+    assert_eq!(text("account_label"), "first");
+    let agent = |key: String| Agent { key, ..s.owner() };
+    let me: Me = ask(&s, &agent(s.key_of("agent-a")), Op::Whoami).await;
+    assert_eq!(me.family.as_deref(), Some("one"));
+    assert_eq!(me.teams, ["OTH"]);
+
+    s.agent("agent-b").await;
+    let rename = OwnerOp::RenameCrew {
+        id: number,
+        name: "agent-c".into(),
+    };
+    let () = owner(&s, rename).await;
+    let names: String = s.one("SELECT group_concat(name) FROM (SELECT name FROM crew ORDER BY id)");
+    assert_eq!(names, "agent-c,agent-b");
+}
+
+#[tokio::test]
+async fn where_backups_go() {
+    let s = Server::new();
+    // Apart from the data folder, as it has to be.
+    let apart = TempDir::new().unwrap();
+    let second = apart.path().canonicalize().unwrap();
+    let choose = |folder: Option<&PathBuf>| OwnerOp::SetSecondBackupFolder {
+        folder: folder.cloned(),
+    };
+    let copies = || std::fs::read_dir(&second).unwrap().count();
+    let () = owner(&s, choose(Some(&second))).await;
+    let made: BackedUp = owner(&s, OwnerOp::BackUpNow).await;
+    let BackedUp::Made(snapshot) = made else {
+        panic!("{made:?}");
+    };
+    assert_eq!(s.store.snapshots().unwrap(), [snapshot]);
+    assert!(copies() > 0);
+    let () = owner(&s, choose(None)).await;
+    let folder: String = s.one("SELECT value FROM settings WHERE key = 'backup.second_folder'");
+    assert_eq!(folder, "null");
+}
