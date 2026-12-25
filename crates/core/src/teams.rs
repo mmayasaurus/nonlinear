@@ -73,6 +73,48 @@ pub(crate) fn team_id(conn: &Connection, prefix: &str) -> Result<i64, CoreError>
     .ok_or_else(|| CoreError::NotFound(format!("There is no team with the prefix \"{prefix}\".")))
 }
 
+/// The one team that whoever asks can work in. With several nobody can tell
+/// which is meant, so this never guesses.
+pub(crate) fn only_team(tx: &Tx) -> Result<i64, CoreError> {
+    let crew = match tx.ctx.actor {
+        Actor::Crew(id) => Some(id),
+        _ => None,
+    };
+    let mut statement = tx.conn.prepare(
+        "SELECT id, prefix FROM teams
+         WHERE trashed_at IS NULL
+           AND (EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1 AND team_id = teams.id)
+                OR NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1))
+         ORDER BY prefix",
+    )?;
+    let teams: Vec<(i64, String)> = statement
+        .query_map([crew], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let why = match teams.as_slice() {
+        [(only, _)] => return Ok(*only),
+        [] => {
+            let any: bool = tx.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM teams WHERE trashed_at IS NULL)",
+                [],
+                |r| r.get(0),
+            )?;
+            if any {
+                "Every team you work in is in the trash. Name another one.".into()
+            } else {
+                "There is no team yet. The owner has to add one first.".into()
+            }
+        }
+        several => {
+            let prefixes: Vec<&str> = several.iter().map(|(_, prefix)| prefix.as_str()).collect();
+            format!(
+                "Say which team this is for, because there are several: {}.",
+                prefixes.join(", ")
+            )
+        }
+    };
+    Err(CoreError::Invalid(why))
+}
+
 /// The team's first status of a kind.
 fn first_status(conn: &Connection, team: i64, kind: &str) -> Result<Status, CoreError> {
     if !STATUSES.iter().any(|(_, known, _)| *known == kind) {

@@ -70,7 +70,7 @@ fn held(b: &Bench, id: &str) -> bool {
 }
 
 fn claim(b: &Bench, agent: &Agent, id: &str) -> Vec<String> {
-    b.store.claim(&agent.ctx(), id, false).unwrap().let_go
+    b.store.claim(&agent.ctx(), id, false, &[]).unwrap().let_go
 }
 
 fn as_actor(actor: Actor) -> Ctx {
@@ -227,6 +227,31 @@ fn claiming_something_else_lets_the_waiting_one_go() {
 }
 
 #[test]
+fn issues_claimed_together_keep_their_questions() {
+    let b = Bench::new();
+    let ids: Vec<String> = ["one", "two", "three"].map(|t| b.issue(t)).into();
+    let a = b.agent("agent-a", "one");
+    for id in &ids[..2] {
+        claim(&b, &a, id);
+    }
+    for id in &ids[..2] {
+        ask(&b, &a, id, "Which one?");
+    }
+
+    // The same command names all three, written in any way an ID can be.
+    let with = [" tst-1 ", "TST-002", "not an issue", "TST-99", ""].map(String::from);
+    let reply = b.store.claim(&a.ctx(), &ids[2], false, &with).unwrap();
+    assert_eq!(reply.let_go, [] as [&str; 0]);
+    assert!(ids.iter().all(|id| held(&b, id)));
+
+    // One that isn't named goes as before.
+    b.store.unclaim(&a.ctx(), &ids[2], None).unwrap();
+    let reply = b.store.claim(&a.ctx(), &ids[2], false, &with[1..]).unwrap();
+    assert_eq!(reply.let_go, ["TST-1"]);
+    assert!(!held(&b, "TST-1") && held(&b, "TST-2"));
+}
+
+#[test]
 fn claiming_something_else_without_a_question_keeps_both() {
     let (b, a, _) = two();
     b.issue("two");
@@ -269,8 +294,8 @@ fn waiting_on_one() -> (Bench, Agent) {
 #[test]
 fn a_refused_claim_lets_nothing_go() {
     let (b, a) = waiting_on_one();
-    assert!(b.store.claim(&a.ctx(), "TST-2", false).is_err());
-    assert!(b.store.claim(&a.ctx(), "TST-4", false).is_err());
+    assert!(b.store.claim(&a.ctx(), "TST-2", false, &[]).is_err());
+    assert!(b.store.claim(&a.ctx(), "TST-4", false, &[]).is_err());
     assert!(held(&b, "TST-1"));
 }
 

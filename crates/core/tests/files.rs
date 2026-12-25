@@ -61,7 +61,7 @@ fn file(id: i64, version: Option<u32>) -> Option<ProofFile> {
 
 fn with_lines(b: &Bench) -> String {
     let new = NewIssue {
-        team: "TST".into(),
+        team: Some("TST".into()),
         title: "With lines".into(),
         description: String::new(),
         kind: Some("feature".into()),
@@ -168,7 +168,7 @@ fn bench() -> (Bench, String) {
 
 fn outside_issue(b: &Bench) -> String {
     let new = NewIssue {
-        team: "TST".into(),
+        team: Some("TST".into()),
         title: "From a stranger".into(),
         description: String::new(),
         kind: Some("feature".into()),
@@ -895,10 +895,10 @@ fn any_agent_may_attach_without_a_claim_and_has_not_worked_on_it() {
     b.store
         .attach(&checker.ctx(), &id, "shot.png", &sha)
         .unwrap();
-    b.store.claim(&worker.ctx(), &id, false).unwrap();
+    b.store.claim(&worker.ctx(), &id, false, &[]).unwrap();
     b.store.done(&worker.ctx(), &id, "Built it.").unwrap();
     assert_eq!(
-        b.store.claim(&checker.ctx(), &id, false).unwrap().kind,
+        b.store.claim(&checker.ctx(), &id, false, &[]).unwrap().kind,
         "check"
     );
 }
@@ -1334,7 +1334,7 @@ fn a_name_on_an_outside_issue_is_marked_as_outside_text() {
     assert!(text.contains(&wanted), "{text}");
     // Also where the file proves a line.
     let worker = b.agent("agent-a", "family-x");
-    b.store.claim(&worker.ctx(), &id, false).unwrap();
+    b.store.claim(&worker.ctx(), &id, false, &[]).unwrap();
     b.store
         .prove(&worker.ctx(), &id, Some(1), "", file(number, Some(1)))
         .unwrap();
@@ -1457,7 +1457,7 @@ fn hidden_words_are_refused_in_names_and_titles() {
     let sha = save(&b, "abc");
     let title = |title: String| {
         let new = NewIssue {
-            team: "TST".into(),
+            team: Some("TST".into()),
             title,
             description: String::new(),
             kind: None,
@@ -1660,7 +1660,7 @@ fn words_spelled_in_selectors_and_joiners_are_refused() {
     let sha = save(&b, "abc");
     let title = |title: String| {
         let new = NewIssue {
-            team: "TST".into(),
+            team: Some("TST".into()),
             title,
             description: String::new(),
             kind: None,
@@ -1781,7 +1781,7 @@ fn a_joiner_before_a_letter_that_isnt_ascii_stays() {
     b.store.attach(&owner_ctx(), &id, &joined, &sha).unwrap();
     assert_eq!(names(&b, &id), std::slice::from_ref(&joined));
     let new = NewIssue {
-        team: "TST".into(),
+        team: Some("TST".into()),
         title: joined.clone(),
         description: joined.clone(),
         kind: None,

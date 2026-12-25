@@ -18,8 +18,9 @@ pub struct ListFilter {
 /// An issue to create.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewIssue {
-    /// The team's prefix.
-    pub team: String,
+    /// The team's prefix. Without one, the only team that whoever asks can work
+    /// in, and refused if there are several.
+    pub team: Option<String>,
     pub title: String,
     pub description: String,
     pub kind: Option<String>,

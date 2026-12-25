@@ -4,12 +4,14 @@
 //! A sign of life refreshes a session and its live claims together. Time the
 //! computer was asleep never counts against either.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension, ToSql, params};
 use serde_json::{Value, json};
 
 use crate::asks::waits;
 use crate::clock::ago;
-use crate::issues::{Found, find_issue, issue_name, optional};
+use crate::issues::{Found, find_issue, issue_name, optional, shown_id};
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
 use crate::teams::{finishes, move_to};
@@ -105,15 +107,23 @@ pub(crate) struct Held {
 
 impl Store {
     /// Takes an issue for the agent that asks. `anyway` takes one that is
-    /// blocked, and nothing else that would be refused.
-    pub fn claim(&self, ctx: &Ctx, id: &str, anyway: bool) -> Result<ClaimReply, CoreError> {
+    /// blocked, and nothing else that would be refused. `with` names the other
+    /// issues of the same command: none of them is let go because a question
+    /// waits there. What isn't an issue's ID is ignored in it.
+    pub fn claim(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        anyway: bool,
+        with: &[String],
+    ) -> Result<ClaimReply, CoreError> {
         // Checked here because a repeated request never reaches the change.
         let crew = crew_member(
             ctx,
             "Claims are how agents hold an issue while they work on it, so you don't need one. \
              Set the issue's status or its owners instead.",
         )?;
-        self.write(ctx, "claim", &(id, anyway), |tx| {
+        self.write(ctx, "claim", &(id, anyway, with), |tx| {
             let session = own_session(tx.conn, tx.ctx)?.ok_or_else(|| {
                 CoreError::Invalid(
                     "You can only claim an issue while you're on shift. \
@@ -172,7 +182,7 @@ impl Store {
             }
             let claim = start(tx, issue.id, session, waits_for_proof)?;
             // Before the reply, so that what is let go isn't named as overlapping.
-            let let_go = let_go_waiting(tx, crew, issue.id)?;
+            let let_go = let_go_waiting(tx, crew, issue.id, with)?;
             reply(claim, waits_for_proof, false, let_go)
         })
     }
@@ -676,9 +686,15 @@ pub(crate) fn end_at_the_boundary(tx: &Tx, issue: i64, to: &str) -> Result<(), C
 }
 
 /// Ends the claims a crew member has on issues where it waits for an answer,
-/// because it has taken `taken` instead. Gives back their IDs. For an agent's
-/// own new claim, not for one that the owner moves to it.
-pub(crate) fn let_go_waiting(tx: &Tx, crew: i64, taken: i64) -> Result<Vec<String>, CoreError> {
+/// because it has taken `taken` instead, but none on those that `with` names.
+/// Gives back their IDs. For an agent's own new claim, not for one that the
+/// owner moves to it.
+pub(crate) fn let_go_waiting(
+    tx: &Tx,
+    crew: i64,
+    taken: i64,
+    with: &[String],
+) -> Result<Vec<String>, CoreError> {
     // Through the live sessions, so that no ended claim is read.
     let held = live_where(
         tx.conn,
@@ -686,12 +702,19 @@ pub(crate) fn let_go_waiting(tx: &Tx, crew: i64, taken: i64) -> Result<Vec<Strin
              (SELECT id FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL)",
         crew,
     )?;
+    // Read as IDs and never looked up, so that a long list costs nothing.
+    let with: HashSet<String> = with.iter().filter_map(|id| shown_id(id)).collect();
     let mut let_go = Vec::new();
     for claim in held {
-        if claim.issue != taken && waits(tx.conn, claim.issue, crew)? {
-            let_go.push(issue_name(tx.conn, claim.issue)?);
-            end(tx, &claim, Ending::Waiting, None)?;
+        if claim.issue == taken || !waits(tx.conn, claim.issue, crew)? {
+            continue;
         }
+        let name = issue_name(tx.conn, claim.issue)?;
+        if with.contains(&name) {
+            continue;
+        }
+        end(tx, &claim, Ending::Waiting, None)?;
+        let_go.push(name);
     }
     Ok(let_go)
 }

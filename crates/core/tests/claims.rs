@@ -248,7 +248,7 @@ fn agent_with(b: &Bench, name: &str, teams: &[&str], hooked: bool, wrapped: bool
 /// An issue in a team, with the files it will touch.
 fn issue_touching(b: &Bench, team: &str, touches: &[&str]) -> String {
     let new = NewIssue {
-        team: team.into(),
+        team: Some(team.into()),
         title: "An issue".into(),
         description: String::new(),
         kind: Some("feature".into()),
@@ -282,13 +282,13 @@ fn two_agents() -> (Bench, String, Agent, Agent) {
 #[test]
 fn the_first_agent_gets_it_and_the_second_is_told_who() {
     let (b, id, a, z) = two_agents();
-    let reply = b.store.claim(&a.ctx(), &id, false).unwrap();
+    let reply = b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     assert!(!reply.already_yours);
     b.pass(12 * MINUTE);
     b.store.heard(&a.session, Sign::Hook).unwrap();
     b.pass(3 * MINUTE);
 
-    let (code, message, detail) = stood_down(b.store.claim(&z.ctx(), &id, false));
+    let (code, message, detail) = stood_down(b.store.claim(&z.ctx(), &id, false, &[]));
     assert_eq!(code, StandDownCode::Claimed);
     assert!(message.contains("agent-a"), "{message}");
     assert!(message.contains(&id), "{message}");
@@ -314,22 +314,22 @@ fn the_first_agent_gets_it_and_the_second_is_told_who() {
 #[test]
 fn claiming_moves_todo_to_progress_but_leaves_review_alone() {
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     assert_eq!(view(&b, &id).status_kind, "progress");
 
     let review = b.issue("Being reviewed");
     set_status(&b, &review, "review");
-    b.store.claim(&a.ctx(), &review, false).unwrap();
+    b.store.claim(&a.ctx(), &review, false, &[]).unwrap();
     assert_eq!(view(&b, &review).status_kind, "review");
 }
 
 #[test]
 fn claiming_twice_changes_nothing() {
     let (b, id, a, _) = two_agents();
-    let first = b.store.claim(&a.ctx(), &id, false).unwrap();
+    let first = b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let before = event_count(&b);
     b.pass(MINUTE);
-    let again = b.store.claim(&a.ctx(), &id, false).unwrap();
+    let again = b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     assert!(again.already_yours);
     assert_eq!(again.claim, first.claim);
     assert_eq!(claims(&b).len(), 1);
@@ -347,7 +347,7 @@ fn claiming_twice_changes_nothing() {
 #[test]
 fn two_connections_cannot_both_win() {
     let (b, id, a, z) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     // Even a program that skips every rule can't make a second live claim.
     let other = Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
     let second = other.execute(
@@ -368,7 +368,7 @@ fn two_connections_cannot_both_win() {
 #[test]
 fn thirty_quiet_minutes_ends_it() {
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.pass(QUIET - MINUTE);
     assert!(held(&b, &id));
     b.pass(2 * MINUTE);
@@ -386,7 +386,7 @@ fn thirty_quiet_minutes_ends_it() {
 fn an_issue_in_review_stays_in_review_and_needs_an_owner() {
     let (b, id, a, _) = two_agents();
     assert!(!view(&b, &id).needs_owner, "only an issue in review");
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     set_status(&b, &id, "review");
     assert!(held(&b, &id));
     assert!(!view(&b, &id).needs_owner);
@@ -400,7 +400,7 @@ fn an_issue_in_review_stays_in_review_and_needs_an_owner() {
 #[test]
 fn file_changes_keep_a_silent_worker_going() {
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     for _ in 0..9 {
         b.pass(5 * MINUTE);
         b.store.heard(&a.session, Sign::FileChange).unwrap();
@@ -413,7 +413,7 @@ fn an_agent_we_cannot_see_gets_two_hours() {
     let b = bench();
     let id = b.issue("An issue");
     let a = agent_with(&b, "agent-a", &[], false, false);
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.pass(2 * HOUR - MINUTE);
     assert!(held(&b, &id));
     b.pass(2 * MINUTE);
@@ -434,7 +434,7 @@ fn only_running(b: &Bench, a: &Agent, ms: i64) {
 #[test]
 fn running_but_quiet_is_shown_and_never_ended() {
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     only_running(&b, &a, 3 * HOUR);
     assert!(held(&b, &id));
     assert!(running_quiet(&b, &id));
@@ -443,10 +443,10 @@ fn running_but_quiet_is_shown_and_never_ended() {
 #[test]
 fn sleep_ends_nothing() {
     let (b, id, a, z) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.sleep(9 * HOUR);
     // The very first call after waking, before any tick.
-    assert!(b.store.claim(&z.ctx(), &id, false).is_err());
+    assert!(b.store.claim(&z.ctx(), &id, false, &[]).is_err());
     b.pass(29 * MINUTE);
     assert!(held(&b, &id));
 }
@@ -454,7 +454,7 @@ fn sleep_ends_nothing() {
 #[test]
 fn a_clock_set_backward_ends_nothing() {
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.sleep(-3 * HOUR);
     b.pass(29 * MINUTE);
     assert!(held(&b, &id));
@@ -466,9 +466,9 @@ fn a_clock_set_backward_ends_nothing() {
 #[test]
 fn a_returning_agent_is_refused() {
     let (b, id, a, z) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.pass(QUIET + MINUTE);
-    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
     let (code, message, _) = stood_down(b.store.unclaim(&a.ctx(), &id, None));
     assert_eq!(code, StandDownCode::Claimed);
     assert!(message.contains("agent-z"), "{message}");
@@ -486,7 +486,7 @@ fn a_blocked_issue_is_refused_unless_anyway() {
     }
     set_status(&b, &finished, "done");
 
-    let (code, message, detail) = stood_down(b.store.claim(&a.ctx(), &id, false));
+    let (code, message, detail) = stood_down(b.store.claim(&a.ctx(), &id, false, &[]));
     assert_eq!(code, StandDownCode::Blocked);
     assert!(message.contains(&first), "{message}");
     assert!(message.contains(&second), "{message}");
@@ -495,7 +495,7 @@ fn a_blocked_issue_is_refused_unless_anyway() {
     assert!(!held(&b, &id));
     assert_eq!(view(&b, &id).status_kind, "todo");
 
-    b.store.claim(&a.ctx(), &id, true).unwrap();
+    b.store.claim(&a.ctx(), &id, true, &[]).unwrap();
     assert!(held(&b, &id));
     let overrides = events(&b, "claim.override");
     assert_eq!(overrides.len(), 1);
@@ -503,7 +503,7 @@ fn a_blocked_issue_is_refused_unless_anyway() {
     assert_eq!(overrides[0].after["blocked_by"], json!([first, second]));
 
     // Nothing to override, so nothing said about it.
-    b.store.claim(&a.ctx(), &first, true).unwrap();
+    b.store.claim(&a.ctx(), &first, true, &[]).unwrap();
     assert_eq!(events(&b, "claim.override").len(), 1);
 }
 
@@ -513,9 +513,9 @@ fn overlapping_files_warn_but_allow() {
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
     let theirs = issue_touching(&b, "TST", &["src/a.rs", "README.md"]);
     let mine = issue_touching(&b, "TST", &["src/b.rs", "src/a.rs"]);
-    let reply = b.store.claim(&z.ctx(), &theirs, false).unwrap();
+    let reply = b.store.claim(&z.ctx(), &theirs, false, &[]).unwrap();
     assert_eq!(reply.overlaps, []);
-    let reply = b.store.claim(&a.ctx(), &mine, false).unwrap();
+    let reply = b.store.claim(&a.ctx(), &mine, false, &[]).unwrap();
     let expected = [Overlap {
         issue: theirs,
         files: vec!["src/a.rs".into()],
@@ -523,7 +523,7 @@ fn overlapping_files_warn_but_allow() {
     assert_eq!(reply.overlaps, expected);
     assert_eq!(holder(&b, &mine).as_deref(), Some("agent-a"));
     // Asking again says it again.
-    let again = b.store.claim(&a.ctx(), &mine, false).unwrap();
+    let again = b.store.claim(&a.ctx(), &mine, false, &[]).unwrap();
     assert_eq!(again.overlaps, expected);
 }
 
@@ -534,31 +534,31 @@ fn an_agent_outside_its_teams_is_refused() {
     let id = b.issue("An issue");
     let theirs = issue_touching(&b, "OTH", &[]);
     let a = agent_with(&b, "agent-a", &["OTH"], true, false);
-    let (code, message, detail) = stood_down(b.store.claim(&a.ctx(), &id, false));
+    let (code, message, detail) = stood_down(b.store.claim(&a.ctx(), &id, false, &[]));
     assert_eq!(code, StandDownCode::WrongTeam);
     assert!(message.contains("TST"), "{message}");
     assert_eq!(detail, json!({ "team": "TST" }));
     // Not even to override a block.
     assert_eq!(
-        stood_down(b.store.claim(&a.ctx(), &id, true)).0,
+        stood_down(b.store.claim(&a.ctx(), &id, true, &[])).0,
         StandDownCode::WrongTeam
     );
     assert!(!held(&b, &id));
-    b.store.claim(&a.ctx(), &theirs, false).unwrap();
+    b.store.claim(&a.ctx(), &theirs, false, &[]).unwrap();
 
     let both = agent_with(&b, "agent-b", &["OTH", "TST"], true, false);
-    b.store.claim(&both.ctx(), &id, false).unwrap();
+    b.store.claim(&both.ctx(), &id, false, &[]).unwrap();
 }
 
 #[test]
 fn the_owner_can_end_or_move_any_claim() {
     let (b, id, a, z) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.store.end_claim(&owner_ctx(), &id, None).unwrap();
     assert!(!held(&b, &id));
     assert_eq!(view(&b, &id).status_kind, "todo");
 
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let statuses = events(&b, "issue.status").len();
     b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
     assert_eq!(holder(&b, &id).as_deref(), Some("agent-z"));
@@ -582,9 +582,9 @@ fn signing_off_ends_claims_at_once() {
     let (b, id, a, z) = two_agents();
     let second = b.issue("Another");
     let theirs = b.issue("Someone else's");
-    b.store.claim(&a.ctx(), &id, false).unwrap();
-    b.store.claim(&a.ctx(), &second, false).unwrap();
-    b.store.claim(&z.ctx(), &theirs, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.claim(&a.ctx(), &second, false, &[]).unwrap();
+    b.store.claim(&z.ctx(), &theirs, false, &[]).unwrap();
     b.store.sign_off(&a.ctx()).unwrap();
     for ended in [&id, &second] {
         assert!(!held(&b, ended));
@@ -595,7 +595,7 @@ fn signing_off_ends_claims_at_once() {
         reasons(&b),
         [Some("signed off".into()), Some("signed off".into()), None]
     );
-    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
 }
 
 // ---- Time ----
@@ -614,7 +614,7 @@ fn a_claim_lasts_exactly_as_long_as_its_limit() {
         if watched {
             seed(&b, "UPDATE sessions SET watched = 1");
         }
-        b.store.claim(&a.ctx(), &id, false).unwrap();
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         b.pass(limit);
         assert!(held(&b, &id), "still within {limit}");
         b.pass(1);
@@ -638,8 +638,8 @@ fn the_limits_come_from_the_store() {
     let (seen, unseen) = (b.issue("seen"), b.issue("unseen"));
     let a = b.agent("agent-a", "one");
     let z = agent_with(&b, "agent-z", &[], false, false);
-    b.store.claim(&a.ctx(), &seen, false).unwrap();
-    b.store.claim(&z.ctx(), &unseen, false).unwrap();
+    b.store.claim(&a.ctx(), &seen, false, &[]).unwrap();
+    b.store.claim(&z.ctx(), &unseen, false, &[]).unwrap();
     b.pass(3 * MINUTE);
     assert!(held(&b, &seen));
     b.pass(MINUTE);
@@ -715,7 +715,7 @@ fn only_more_than_the_gap_counts_as_sleep() {
 #[test]
 fn a_small_correction_of_the_clock_changes_only_the_last_tick() {
     let (b, id, a, _) = two_agents();
-    let claim = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
+    let claim = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
     b.pass(20 * MINUTE);
     let before = (claim_times(&b, claim), session_times(&b, &a.session));
     for small in [-1, -GAP] {
@@ -733,7 +733,7 @@ fn a_small_correction_of_the_clock_changes_only_the_last_tick() {
 #[test]
 fn small_corrections_do_not_keep_a_dead_agents_claim() {
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     // A second back every minute, so the limit comes half a minute later.
     for _ in 0..32 {
         b.pass(MINUTE);
@@ -787,7 +787,7 @@ fn waking_never_shortens_a_limit() {
         let b = bench();
         let id = b.issue("An issue");
         let a = agent_with(&b, "agent-a", &[], false, false);
-        let claim = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
+        let claim = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
         let before = claim_times(&b, claim).2;
         assert_eq!(before, b.clock.now() + QUIET_UNSEEN);
         seed(&b, "UPDATE sessions SET watched = 1");
@@ -812,10 +812,10 @@ fn waking_gives_claims_and_sessions_a_whole_new_limit() {
         let (b, id, a, _) = two_agents();
         let unseen_issue = b.issue("Another");
         let unseen = agent_with(&b, "agent-b", &[], false, false);
-        let seen_claim = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
+        let seen_claim = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
         let unseen_claim = b
             .store
-            .claim(&unseen.ctx(), &unseen_issue, false)
+            .claim(&unseen.ctx(), &unseen_issue, false, &[])
             .unwrap()
             .claim;
         let heard = b.clock.now();
@@ -858,9 +858,9 @@ fn waking_gives_claims_and_sessions_a_whole_new_limit() {
 #[test]
 fn a_refusal_after_waking_says_when_the_agent_was_really_heard_from() {
     let (b, id, a, z) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.sleep(9 * HOUR);
-    let (_, message, _) = stood_down(b.store.claim(&z.ctx(), &id, false));
+    let (_, message, _) = stood_down(b.store.claim(&z.ctx(), &id, false, &[]));
     assert!(message.contains("last heard from 9 hours ago"), "{message}");
 }
 
@@ -868,10 +868,10 @@ fn a_refusal_after_waking_says_when_the_agent_was_really_heard_from() {
 fn a_time_from_before_the_clock_went_back_is_called_unknown() {
     let unknown = "at an unknown time (the clock was changed)";
     let (b, id, a, z) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.pass(29 * MINUTE);
     b.sleep(-3 * HOUR);
-    let (_, message, _) = stood_down(b.store.claim(&z.ctx(), &id, false));
+    let (_, message, _) = stood_down(b.store.claim(&z.ctx(), &id, false, &[]));
     assert!(
         message.contains(&format!("claimed {unknown} and last heard from {unknown}.")),
         "{message}"
@@ -886,7 +886,7 @@ fn a_time_from_before_the_clock_went_back_is_called_unknown() {
     );
 
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     b.sleep(-3 * HOUR);
     let (_, message, _) = stood_down(b.store.unclaim(&a.ctx(), &id, None));
@@ -899,7 +899,7 @@ fn a_time_from_before_the_clock_went_back_is_called_unknown() {
 #[test]
 fn an_ended_claim_gets_no_new_limit_from_waking() {
     let (b, id, a, _) = two_agents();
-    let claim = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
+    let claim = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
     b.store.sign_off(&a.ctx()).unwrap();
     let before = (claim_times(&b, claim), session_times(&b, &a.session));
     b.sleep(9 * HOUR);
@@ -918,7 +918,7 @@ fn the_housekeeping_stays_when_the_request_is_refused() {
         assert!(matches!(result, Err(CoreError::NotFound(_))));
     };
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
 
     b.sleep(9 * HOUR);
     refused(&b);
@@ -946,9 +946,9 @@ fn every_sign_keeps_the_claims_going_and_only_running_is_not_progress() {
         let (b, id, a, z) = two_agents();
         let second = b.issue("Another");
         let theirs = b.issue("Someone else's");
-        let first = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
-        let second = b.store.claim(&a.ctx(), &second, false).unwrap().claim;
-        let theirs = b.store.claim(&z.ctx(), &theirs, false).unwrap().claim;
+        let first = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
+        let second = b.store.claim(&a.ctx(), &second, false, &[]).unwrap().claim;
+        let theirs = b.store.claim(&z.ctx(), &theirs, false, &[]).unwrap().claim;
         let start = b.clock.now();
         b.pass(20 * MINUTE);
         let before = event_count(&b);
@@ -970,7 +970,7 @@ fn every_sign_keeps_the_claims_going_and_only_running_is_not_progress() {
 #[test]
 fn any_request_from_its_session_is_a_sign_of_life() {
     let (b, id, a, _) = two_agents();
-    let claim = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
+    let claim = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
     b.pass(20 * MINUTE);
     b.store.comment(&a.ctx(), &id, "still here").unwrap();
     let now = b.clock.now();
@@ -981,7 +981,7 @@ fn any_request_from_its_session_is_a_sign_of_life() {
 #[test]
 fn a_refused_request_is_still_a_sign_of_life() {
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.pass(20 * MINUTE);
     let refused = b.store.comment(&a.ctx(), "TST-99", "a comment");
     assert!(matches!(refused, Err(CoreError::NotFound(_))));
@@ -992,7 +992,7 @@ fn a_refused_request_is_still_a_sign_of_life() {
 #[test]
 fn a_request_that_is_not_from_its_own_session_is_no_sign() {
     let (b, id, a, z) = two_agents();
-    let claim = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
+    let claim = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
     let before = (claim_times(&b, claim), session_times(&b, &a.session));
     b.pass(MINUTE);
     let owner = Ctx {
@@ -1018,9 +1018,9 @@ fn a_request_that_is_not_from_its_own_session_is_no_sign() {
 fn a_repeated_request_gets_its_first_reply_and_is_no_sign() {
     let (b, id, a, _) = two_agents();
     let ctx = a.ctx();
-    let first = b.store.claim(&ctx, &id, false).unwrap();
+    let first = b.store.claim(&ctx, &id, false, &[]).unwrap();
     b.pass(20 * MINUTE);
-    let again = b.store.claim(&ctx, &id, false).unwrap();
+    let again = b.store.claim(&ctx, &id, false, &[]).unwrap();
     assert_eq!(again.claim, first.claim);
     assert!(!again.already_yours);
     b.pass(11 * MINUTE);
@@ -1031,7 +1031,7 @@ fn a_repeated_request_gets_its_first_reply_and_is_no_sign() {
 fn a_sign_after_the_limit_brings_nothing_back() {
     for sign in EVERY_SIGN {
         let (b, id, a, _) = two_agents();
-        b.store.claim(&a.ctx(), &id, false).unwrap();
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         b.pass(QUIET);
         // Past the limit, with no tick to notice it before the sign comes.
         b.sleep(1);
@@ -1041,7 +1041,7 @@ fn a_sign_after_the_limit_brings_nothing_back() {
         assert_eq!(reasons(&b), [Some("quiet".into())]);
         // The session goes on, and can claim again.
         assert_eq!(session_times(&b, &a.session).0, b.clock.now());
-        b.store.claim(&a.ctx(), &id, false).unwrap();
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         assert!(held(&b, &id));
     }
 }
@@ -1049,7 +1049,7 @@ fn a_sign_after_the_limit_brings_nothing_back() {
 #[test]
 fn a_sign_right_after_waking_finds_the_claim_alive() {
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.sleep(9 * HOUR);
     b.store.heard(&a.session, Sign::Hook).unwrap();
     assert!(held(&b, &id));
@@ -1059,7 +1059,7 @@ fn a_sign_right_after_waking_finds_the_claim_alive() {
 #[test]
 fn an_ended_session_is_never_brought_back() {
     let (b, id, a, _) = two_agents();
-    let claim = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
+    let claim = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
     b.store.sign_off(&a.ctx()).unwrap();
     let before = (claim_times(&b, claim), session_times(&b, &a.session));
     let rows = claims(&b);
@@ -1084,8 +1084,8 @@ fn an_ended_session_is_never_brought_back() {
 fn an_ended_claim_stays_as_it_was_while_its_session_goes_on() {
     let (b, id, a, _) = two_agents();
     let second = b.issue("Another");
-    let ended = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
-    let live = b.store.claim(&a.ctx(), &second, false).unwrap().claim;
+    let ended = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
+    let live = b.store.claim(&a.ctx(), &second, false, &[]).unwrap().claim;
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     let before = claim_times(&b, ended);
     b.pass(MINUTE);
@@ -1102,7 +1102,7 @@ fn an_ended_claim_stays_as_it_was_while_its_session_goes_on() {
 #[test]
 fn a_sign_from_an_unknown_session_is_not_found() {
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.sleep(MINUTE);
     let unknown = b.store.heard("nothing", Sign::Hook);
     assert!(matches!(unknown, Err(CoreError::NotFound(_))));
@@ -1113,7 +1113,7 @@ fn a_sign_from_an_unknown_session_is_not_found() {
 #[test]
 fn signing_on_again_in_the_same_place_keeps_the_claims() {
     let (b, id, a, _) = two_agents();
-    let claim = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
+    let claim = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
     b.pass(20 * MINUTE);
     // Now with nothing to see it by, so its limit is the long one.
     let again = SignOn {
@@ -1131,7 +1131,7 @@ fn signing_on_again_in_the_same_place_keeps_the_claims() {
 #[test]
 fn signing_on_somewhere_else_is_no_sign_for_the_old_session() {
     let (b, id, a, _) = two_agents();
-    let claim = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
+    let claim = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
     let before = (claim_times(&b, claim), session_times(&b, &a.session));
     b.pass(20 * MINUTE);
     // Even if the request says it comes from that session.
@@ -1148,7 +1148,7 @@ fn signing_on_somewhere_else_is_no_sign_for_the_old_session() {
 #[test]
 fn running_quiet_begins_just_past_the_long_limit() {
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     only_running(&b, &a, QUIET_UNSEEN);
     assert!(!running_quiet(&b, &id));
     b.pass(1);
@@ -1162,7 +1162,7 @@ fn running_quiet_begins_just_past_the_long_limit() {
 fn sleep_does_not_count_as_running_quiet() {
     for jump in [9 * HOUR, -9 * HOUR] {
         let (b, id, a, _) = two_agents();
-        b.store.claim(&a.ctx(), &id, false).unwrap();
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         only_running(&b, &a, HOUR);
         b.sleep(jump);
         // Looked at before anything has noticed, and after.
@@ -1184,7 +1184,7 @@ fn a_short_step_back_does_not_hide_that_it_is_quiet() {
     // A correction, and the shortest step that counts as more.
     for back in [-1, -GAP - 1] {
         let (b, id, a, _) = two_agents();
-        b.store.claim(&a.ctx(), &id, false).unwrap();
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         only_running(&b, &a, 3 * HOUR);
         b.sleep(back);
         b.store.tick().unwrap();
@@ -1201,10 +1201,10 @@ fn only_a_crew_member_on_shift_can_claim() {
         actor,
         ..owner_ctx()
     };
-    let owner = forbidden(b.store.claim(&owner_ctx(), &id, false));
+    let owner = forbidden(b.store.claim(&owner_ctx(), &id, false, &[]));
     assert!(owner.contains("status"), "{owner}");
-    forbidden(b.store.claim(&as_actor(Actor::System), &id, false));
-    forbidden(b.store.claim(&as_actor(Actor::ReadOnly), &id, false));
+    forbidden(b.store.claim(&as_actor(Actor::System), &id, false, &[]));
+    forbidden(b.store.claim(&as_actor(Actor::ReadOnly), &id, false, &[]));
 
     b.store.sign_off(&z.ctx()).unwrap();
     for ctx in [
@@ -1213,7 +1213,7 @@ fn only_a_crew_member_on_shift_can_claim() {
         crew_ctx(z.id, Some(&a.session)),
         z.ctx(),
     ] {
-        let message = invalid(b.store.claim(&ctx, &id, false));
+        let message = invalid(b.store.claim(&ctx, &id, false, &[]));
         assert!(message.contains("Sign on"), "{message}");
     }
     assert!(claims(&b).is_empty());
@@ -1229,13 +1229,13 @@ fn a_finished_issue_cannot_be_claimed() {
         ("duplicate", "TST-1 is already marked as a duplicate."),
     ] {
         set_status(&b, &id, kind);
-        assert_eq!(invalid(b.store.claim(&a.ctx(), &id, true)), says);
+        assert_eq!(invalid(b.store.claim(&a.ctx(), &id, true, &[])), says);
     }
     // One that only waits for proof can't be given to anyone to work on.
     set_status(&b, &id, "needs_proof");
     let message = invalid(b.store.end_claim(&owner_ctx(), &id, Some(a.id)));
     assert!(message.contains("proof"), "{message}");
-    let unknown = b.store.claim(&a.ctx(), "TST-99", false);
+    let unknown = b.store.claim(&a.ctx(), "TST-99", false, &[]);
     assert!(matches!(unknown, Err(CoreError::NotFound(_))));
     assert!(claims(&b).is_empty());
 }
@@ -1251,25 +1251,25 @@ fn the_reasons_to_refuse_come_in_order() {
     let a = b.agent("agent-a", "one");
     let z = b.agent("agent-z", "two");
     let outsider = agent_with(&b, "agent-b", &["OTH"], true, false);
-    b.store.claim(&a.ctx(), &id, true).unwrap();
+    b.store.claim(&a.ctx(), &id, true, &[]).unwrap();
     // Taken comes before blocked, and `anyway` doesn't get round it.
     for anyway in [false, true] {
-        let (code, ..) = stood_down(b.store.claim(&z.ctx(), &id, anyway));
+        let (code, ..) = stood_down(b.store.claim(&z.ctx(), &id, anyway, &[]));
         assert_eq!(code, StandDownCode::Claimed);
     }
     // Yours comes before blocked.
     assert!(
         b.store
-            .claim(&a.ctx(), &id, false)
+            .claim(&a.ctx(), &id, false, &[])
             .is_ok_and(|reply| reply.already_yours)
     );
     // The team comes before taken and before finished.
-    let wrong_team = || stood_down(b.store.claim(&outsider.ctx(), &id, false)).0;
+    let wrong_team = || stood_down(b.store.claim(&outsider.ctx(), &id, false, &[])).0;
     assert_eq!(wrong_team(), StandDownCode::WrongTeam);
     set_status(&b, &id, "done");
     assert_eq!(wrong_team(), StandDownCode::WrongTeam);
     // Finished comes before blocked.
-    assert!(invalid(b.store.claim(&z.ctx(), &id, false)).contains("already done"));
+    assert!(invalid(b.store.claim(&z.ctx(), &id, false, &[])).contains("already done"));
 }
 
 #[test]
@@ -1279,7 +1279,7 @@ fn triage_and_backlog_move_to_progress_too() {
     for kind in ["triage", "backlog"] {
         let id = b.issue(kind);
         set_status(&b, &id, kind);
-        b.store.claim(&a.ctx(), &id, false).unwrap();
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         assert_eq!(view(&b, &id).status_kind, "progress", "{kind}");
     }
 }
@@ -1291,7 +1291,7 @@ fn a_rule_moves_an_issue_even_to_a_hidden_status() {
         &b,
         "UPDATE statuses SET hidden = 1 WHERE kind IN ('todo', 'progress')",
     );
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     assert_eq!(view(&b, &id).status_kind, "progress");
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     assert_eq!(view(&b, &id).status_kind, "todo");
@@ -1307,7 +1307,7 @@ fn a_stuck_issue_can_be_claimed_and_stays_stuck() {
         &b,
         "UPDATE issues SET stuck_reason = 'waiting for a part', stuck_at = 1",
     );
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let v = view(&b, &id);
     assert!(v.claim.is_some());
     assert_eq!(v.stuck.as_deref(), Some("waiting for a part"));
@@ -1358,8 +1358,8 @@ fn assert_meet(mine: &str, theirs: &str, meet: Option<&str>) {
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
     let their_issue = issue_touching(&b, "TST", &[theirs]);
     let my_issue = issue_touching(&b, "TST", &[mine]);
-    b.store.claim(&z.ctx(), &their_issue, false).unwrap();
-    let reply = b.store.claim(&a.ctx(), &my_issue, false).unwrap();
+    b.store.claim(&z.ctx(), &their_issue, false, &[]).unwrap();
+    let reply = b.store.claim(&a.ctx(), &my_issue, false, &[]).unwrap();
     let files: Vec<&str> = reply
         .overlaps
         .iter()
@@ -1378,12 +1378,12 @@ fn only_live_claims_in_the_same_team_overlap() {
     let other_team = issue_touching(&b, "OTH", &["src"]);
     let their_own = issue_touching(&b, "TST", &["src/b.rs", "src/a.rs", "./src/a.rs"]);
     let mine = issue_touching(&b, "TST", &["src", "src/a.rs"]);
-    b.store.claim(&z.ctx(), &let_go, false).unwrap();
+    b.store.claim(&z.ctx(), &let_go, false, &[]).unwrap();
     b.store.unclaim(&z.ctx(), &let_go, None).unwrap();
-    b.store.claim(&z.ctx(), &other_team, false).unwrap();
+    b.store.claim(&z.ctx(), &other_team, false, &[]).unwrap();
     // One of the agent's own counts as well.
-    b.store.claim(&a.ctx(), &their_own, false).unwrap();
-    let reply = b.store.claim(&a.ctx(), &mine, false).unwrap();
+    b.store.claim(&a.ctx(), &their_own, false, &[]).unwrap();
+    let reply = b.store.claim(&a.ctx(), &mine, false, &[]).unwrap();
     assert_eq!(
         reply.overlaps,
         [Overlap {
@@ -1396,7 +1396,7 @@ fn only_live_claims_in_the_same_team_overlap() {
 #[test]
 fn the_latest_handoff_comes_with_the_claim() {
     let (b, id, a, z) = two_agents();
-    let first = b.store.claim(&a.ctx(), &id, false).unwrap();
+    let first = b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     assert_eq!(first.handoffs, []);
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     // Written later, on a clock that has gone back since.
@@ -1405,7 +1405,7 @@ fn the_latest_handoff_comes_with_the_claim() {
         "INSERT INTO handoffs(issue_id, tried, works, next, branch, at, author)
          VALUES(1, 'one way', 'half of it', 'the rest', 'a-branch', 5, 'owner')",
     );
-    let reply = b.store.claim(&z.ctx(), &id, false).unwrap();
+    let reply = b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
     let handoff = reply.handoffs[0].clone();
     assert_eq!(handoff.tried, "one way");
     assert_eq!(handoff.works, "half of it");
@@ -1432,7 +1432,7 @@ fn an_automatic_handoff_never_hides_what_an_agent_wrote() {
     };
     // What the next agent gets, and what everybody sees.
     let next_agent = |agent: &Agent| {
-        let reply = b.store.claim(&agent.ctx(), &id, false).unwrap();
+        let reply = b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
         assert_eq!(reply.handoffs, view(&b, &id).handoffs);
         reply
     };
@@ -1465,7 +1465,7 @@ fn an_automatic_handoff_never_hides_what_an_agent_wrote() {
     // Two agents in a row leave without writing any. The latest of those is
     // shown, and nothing else that says nothing.
     b.store.unclaim(&z.ctx(), &id, None).unwrap();
-    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
     b.store.sign_off(&z.ctx()).unwrap();
     let last = next_agent(&a);
     assert_eq!(
@@ -1529,7 +1529,7 @@ fn every_way_of_ending_says_why_and_leaves_a_handoff() {
     ];
     for (reason, status, way) in ways {
         let (b, id, a, z) = two_agents();
-        b.store.claim(&a.ctx(), &id, false).unwrap();
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         way(&b, &id, &a, &z);
 
         let mine: Vec<Row> = claims(&b)
@@ -1567,7 +1567,7 @@ fn every_way_of_ending_says_why_and_leaves_a_handoff() {
 #[test]
 fn a_claim_with_a_handoff_gets_no_automatic_one() {
     let (b, id, a, _) = two_agents();
-    let claim = b.store.claim(&a.ctx(), &id, false).unwrap().claim;
+    let claim = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
     seed(
         &b,
         &format!(
@@ -1579,7 +1579,7 @@ fn a_claim_with_a_handoff_gets_no_automatic_one() {
     assert_eq!(one::<i64>(&b, "SELECT count(*) FROM handoffs", []), 1);
     assert_eq!(view(&b, &id).handoffs[0].next, "the rest");
     // The next claim is another claim, and hasn't one yet.
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     assert_eq!(one::<i64>(&b, "SELECT count(*) FROM handoffs", []), 2);
     let v = view(&b, &id);
@@ -1591,7 +1591,7 @@ fn a_claim_with_a_handoff_gets_no_automatic_one() {
 fn finishing_an_issue_in_any_way_ends_its_claim() {
     for kind in ["done", "canceled", "duplicate"] {
         let (b, id, a, _) = two_agents();
-        b.store.claim(&a.ctx(), &id, false).unwrap();
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         set_status(&b, &id, kind);
         let v = view(&b, &id);
         assert_eq!(v.claim, None, "{kind}");
@@ -1600,7 +1600,7 @@ fn finishing_an_issue_in_any_way_ends_its_claim() {
         assert_eq!(reasons(&b), [Some("finished".into())]);
     }
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     for kind in ["backlog", "review"] {
         set_status(&b, &id, kind);
         assert!(held(&b, &id), "{kind} doesn't finish it");
@@ -1615,12 +1615,12 @@ fn letting_go_keeps_the_words_and_frees_the_issue() {
         (Some("   "), Value::Null),
         (None, Value::Null),
     ] {
-        b.store.claim(&a.ctx(), &id, false).unwrap();
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         b.store.unclaim(&a.ctx(), &id, given).unwrap();
         let ended = events(&b, "claim.end");
         assert_eq!(ended.last().unwrap().after["words"], kept);
     }
-    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
 }
 
 #[test]
@@ -1631,7 +1631,7 @@ fn only_the_holder_can_let_go() {
     let owner = forbidden(b.store.unclaim(&owner_ctx(), &id, None));
     assert!(owner.contains("owner"), "{owner}");
 
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let (code, message, _) = stood_down(b.store.unclaim(&z.ctx(), &id, None));
     assert_eq!(code, StandDownCode::Claimed);
     assert!(message.contains("agent-a"), "{message}");
@@ -1665,7 +1665,7 @@ fn an_agent_is_told_how_its_last_claim_ended() {
         let mine = rows.iter().rfind(|row| row.session != z.session);
         assert_eq!(detail["claim"], json!(mine.unwrap().id));
     };
-    let claim = |ctx: &Ctx| b.store.claim(ctx, &id, false).unwrap();
+    let claim = |ctx: &Ctx| b.store.claim(ctx, &id, false, &[]).unwrap();
 
     claim(&a.ctx());
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
@@ -1692,9 +1692,9 @@ fn an_agent_is_told_how_its_last_claim_ended() {
 #[test]
 fn an_old_session_cannot_act_on_a_newer_ones_claim() {
     let (b, id, a, _) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let newer = take_over(&b, &a, "elsewhere");
-    let claim = b.store.claim(&newer.ctx(), &id, false).unwrap().claim;
+    let claim = b.store.claim(&newer.ctx(), &id, false, &[]).unwrap().claim;
     for (ctx, says) in [
         (a.ctx(), "Another session of yours"),
         (crew_ctx(a.id, None), "didn't say which session"),
@@ -1704,7 +1704,7 @@ fn an_old_session_cannot_act_on_a_newer_ones_claim() {
         assert!(message.contains(says), "{message}");
         assert_eq!(detail["claim"], json!(claim));
     }
-    invalid(b.store.claim(&a.ctx(), &id, false));
+    invalid(b.store.claim(&a.ctx(), &id, false, &[]));
     assert!(held(&b, &id));
     b.store.unclaim(&newer.ctx(), &id, None).unwrap();
 }
@@ -1723,13 +1723,13 @@ fn two_runs_of_one_agent_in_one_folder_never_share_a_claim() {
     b.store.sign_off(&z.ctx()).unwrap();
     let from = |session: &str| crew_ctx(z.id, Some(session));
     let first = run("run-1", false).unwrap();
-    b.store.claim(&from(&first), &id, false).unwrap();
+    b.store.claim(&from(&first), &id, false, &[]).unwrap();
     assert_eq!(stood_down(run("run-2", false)).0, StandDownCode::NameInUse);
     assert!(held(&b, &id));
 
     let second = run("run-2", true).unwrap();
     assert_eq!(reasons(&b), [Some("taken over".into())]);
-    let reply = b.store.claim(&from(&second), &id, false).unwrap();
+    let reply = b.store.claim(&from(&second), &id, false, &[]).unwrap();
     assert!(!reply.already_yours);
     // The first run can't touch what the second has now.
     let (code, ..) = stood_down(b.store.unclaim(&from(&first), &id, None));
@@ -1767,7 +1767,7 @@ fn a_run_past_its_limit_leaves_no_claim_to_a_run_without_a_name() {
 #[test]
 fn only_the_owner_ends_or_moves_a_claim() {
     let (b, id, a, z) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let system = Ctx {
         actor: Actor::System,
         ..owner_ctx()
@@ -1790,7 +1790,7 @@ fn the_owner_is_told_when_there_is_nothing_to_end_or_nobody_to_move_it_to() {
     let end = |to: Option<i64>| b.store.end_claim(&owner_ctx(), &id, to);
 
     assert!(invalid(end(None)).contains(&id));
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.store.sign_off(&z.ctx()).unwrap();
     let before = event_count(&b);
     assert!(matches!(end(Some(999)), Err(CoreError::NotFound(_))));
@@ -1841,7 +1841,7 @@ fn the_owner_can_give_out_an_issue_nobody_has_even_a_blocked_one() {
     // It is the agent's own from then on.
     assert!(
         b.store
-            .claim(&a.ctx(), &id, false)
+            .claim(&a.ctx(), &id, false, &[])
             .is_ok_and(|reply| reply.already_yours)
     );
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
@@ -1850,7 +1850,7 @@ fn the_owner_can_give_out_an_issue_nobody_has_even_a_blocked_one() {
 #[test]
 fn a_claim_the_owner_moves_gets_a_whole_limit_and_the_true_last_heard() {
     let (b, id, a, z) = two_agents();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let heard = session_times(&b, &z.session);
     b.pass(29 * MINUTE);
     b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
@@ -1871,7 +1871,7 @@ fn a_claim_the_owner_moves_is_not_quiet_from_the_start() {
     let (b, id, a, z) = two_agents();
     only_running(&b, &z, 3 * HOUR);
     b.store.heard(&a.session, Sign::Command).unwrap();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
     assert!(!running_quiet(&b, &id));
     only_running(&b, &z, 2 * HOUR);
@@ -1909,7 +1909,7 @@ fn eight_agents_at_once_make_one_winner() {
             .map(|agent| {
                 scope.spawn(|| {
                     together.wait();
-                    b.store.claim(&agent.ctx(), &id, false)
+                    b.store.claim(&agent.ctx(), &id, false, &[])
                 })
             })
             .collect();
@@ -2061,7 +2061,9 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
         }
         match step {
             Step::Claim(agent, issue) => {
-                let result = b.store.claim(&agents[*agent].ctx(), &issues[*issue], false);
+                let result = b
+                    .store
+                    .claim(&agents[*agent].ctx(), &issues[*issue], false, &[]);
                 match kept[*issue] {
                     None => {
                         let reply = result.unwrap();

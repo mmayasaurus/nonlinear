@@ -10,7 +10,7 @@ use crate::claims;
 use crate::duplicates::refuse_copy;
 use crate::proof;
 use crate::search;
-use crate::teams::{move_to, not_hidden, starting_status, team_id};
+use crate::teams::{move_to, not_hidden, only_team, starting_status, team_id};
 use crate::{Actor, CoreError, Ctx, NewIssue, Store, Tx};
 
 const TITLE_LIMIT: usize = 500;
@@ -118,10 +118,10 @@ impl Store {
     }
 }
 
-/// Looks an issue up by its ID, in any capitals. One in the trash isn't given.
-pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError> {
-    let (prefix, number) = id
-        .trim()
+/// The two halves of an issue's ID: the team's prefix in capitals, and the
+/// number as it was written.
+fn halves(id: &str) -> Option<(String, &str)> {
+    id.trim()
         .rsplit_once('-')
         .filter(|(prefix, number)| {
             prefix.starts_with(|c: char| c.is_ascii_alphabetic())
@@ -129,13 +129,25 @@ pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError
                 && !number.is_empty()
                 && number.chars().all(|c| c.is_ascii_digit())
         })
-        .ok_or_else(|| {
-            CoreError::Invalid(format!(
-                "\"{id}\" isn't an issue ID. An ID is the team's letters, a dash and a number, \
-                 like ABC-12."
-            ))
-        })?;
-    let prefix = prefix.to_ascii_uppercase();
+        .map(|(prefix, number)| (prefix.to_ascii_uppercase(), number))
+}
+
+/// An ID as an issue would show it, however it was written. Nothing if it isn't
+/// one that an issue can have.
+pub(crate) fn shown_id(id: &str) -> Option<String> {
+    let (prefix, number) = halves(id)?;
+    let number: i64 = number.parse().ok()?;
+    Some(format!("{prefix}-{number}"))
+}
+
+/// Looks an issue up by its ID, in any capitals. One in the trash isn't given.
+pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError> {
+    let (prefix, number) = halves(id).ok_or_else(|| {
+        CoreError::Invalid(format!(
+            "\"{id}\" isn't an issue ID. An ID is the team's letters, a dash and a number, \
+             like ABC-12."
+        ))
+    })?;
     let unknown = |shown: &str| CoreError::NotFound(format!("There is no issue {prefix}-{shown}."));
     // A number too big to hold is one that no issue has.
     let number: i64 = number.parse().map_err(|_| unknown(number))?;
@@ -241,7 +253,10 @@ fn lines<'a>(given: &'a [String], empty: &str) -> Result<Vec<&'a str>, CoreError
 
 fn insert_issue(tx: &Tx, new: &NewIssue, anyway: bool) -> Result<String, CoreError> {
     let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
-    let team = team_id(tx.conn, &new.team)?;
+    let team = match &new.team {
+        Some(prefix) => team_id(tx.conn, prefix)?,
+        None => only_team(tx)?,
+    };
     let title = new.title.trim();
     // Nothing to read, whether or not there are characters in it.
     if name_key(title).is_empty() {

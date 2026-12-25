@@ -1587,7 +1587,7 @@ fn a_restored_copy_matches() {
     let agent = b.agent("agent-a", "one");
     let id = b.issue("With files");
     b.issue("A quiet one with \"quotes\" and ünïcode");
-    b.store.claim(&agent.ctx(), &id, false).unwrap();
+    b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
     b.store.comment(&agent.ctx(), &id, "A comment").unwrap();
     let shas = [
         attach(&b, &id, "a.txt", "first"),
@@ -1649,9 +1649,9 @@ fn an_agent_can_claim_an_issue_in_a_restored_copy() {
         take_over: true,
     };
     ctx.session = Some(store.sign_on(&ctx, on).unwrap());
-    store.claim(&ctx, &id, false).unwrap();
+    store.claim(&ctx, &id, false, &[]).unwrap();
     let new = NewIssue {
-        team: "TST".into(),
+        team: Some("TST".into()),
         title: "made in the copy".into(),
         description: String::new(),
         kind: None,

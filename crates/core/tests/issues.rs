@@ -15,7 +15,7 @@ use serde_json::json;
 
 fn new_issue(title: &str) -> NewIssue {
     NewIssue {
-        team: "TST".into(),
+        team: Some("TST".into()),
         title: title.into(),
         description: String::new(),
         kind: None,
@@ -109,7 +109,7 @@ fn labelled(b: &Bench, labels: &[&str]) -> IssueView {
 
 fn claim(b: &Bench, number: i64, agent: &Agent) {
     let id = format!("TST-{number}");
-    b.store.claim(&agent.ctx(), &id, false).unwrap();
+    b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn numbers_count_up_per_team() {
     assert_eq!(b.issue("one"), "TST-1");
     assert_eq!(b.issue("two"), "TST-2");
     let mut other = new_issue("three");
-    other.team = "oth".into();
+    other.team = Some("oth".into());
     assert_eq!(create(&b, other), "OTH-1");
 }
 
@@ -205,7 +205,7 @@ fn a_prefix_with_digits_works_in_ids() {
     let b = Bench::empty();
     b.store.add_team(&owner_ctx(), "A2", "Digits").unwrap();
     let mut new = new_issue("x");
-    new.team = "a2".into();
+    new.team = Some("a2".into());
     assert_eq!(create(&b, new), "A2-1");
     assert_eq!(view(&b, "a2-1").id, "A2-1");
 }
@@ -271,7 +271,7 @@ fn a_new_issue_starts_in_to_do_with_every_field() {
         "INSERT INTO projects(id, team_id, name) SELECT 7, id, 'p' FROM teams",
     );
     let new = NewIssue {
-        team: "tst".into(),
+        team: Some("tst".into()),
         title: "  A title\t ".into(),
         description: "  -x \"$(y)\"\n\n".into(),
         kind: Some("  BUG ".into()),
@@ -344,7 +344,7 @@ fn a_bad_new_issue_is_refused_and_uses_no_number() {
     new.parent = Some("TST-50".into());
     assert_eq!(not_found(refused(&b, new)), "There is no issue TST-50.");
     let mut new = new_issue("x");
-    new.team = "NOPE".into();
+    new.team = Some("NOPE".into());
     assert!(not_found(refused(&b, new)).contains("NOPE"));
     let mut new = new_issue("x");
     new.done_means = vec!["fine".into(), "  ".into()];
@@ -649,7 +649,7 @@ fn labels_are_found_without_regard_to_capitals() {
     // Another team's label of the same name is its own.
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let mut new = new_issue("x");
-    new.team = "OTH".into();
+    new.team = Some("OTH".into());
     new.labels = vec!["plain".into()];
     let other = create(&b, new);
     assert_eq!(view(&b, &other).labels, ["plain"]);
@@ -768,7 +768,7 @@ fn list_narrows_by_team_area_claim_owner_and_limit() {
     let with_area = |team: &str, area: Option<&str>| {
         b.clock.advance(10);
         let mut new = new_issue("x");
-        new.team = team.into();
+        new.team = Some(team.into());
         new.area = area.map(Into::into);
         create(&b, new)
     };
@@ -857,7 +857,7 @@ fn areas_count_open_issues_by_name() {
         ("OTH", Some("Sync")),
     ] {
         let mut new = new_issue("x");
-        new.team = team.into();
+        new.team = Some(team.into());
         new.area = area.map(Into::into);
         create(&b, new);
     }
@@ -977,7 +977,7 @@ fn looking_up_the_sleeps_reads_nothing_else_of_history() {
     let id = b.issue("An issue");
     // The sleeps are looked up once for each claim.
     let a = b.agent("agent-a", "family-x");
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let statements = listen_to_reading(&b);
     b.store.time_spent(&id).unwrap();
     let statements = std::mem::take(&mut *statements.lock().unwrap());
@@ -1025,7 +1025,7 @@ fn what_each_reply_looks_up_about_questions_uses_an_index() {
     let id = b.issue("An issue");
     b.issue("Another");
     let a = b.agent("agent-a", "one");
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let question = NewAsk {
         issue: id,
         question: "Which?".into(),
@@ -1038,7 +1038,7 @@ fn what_each_reply_looks_up_about_questions_uses_an_index() {
     b.store.answer(&owner_ctx(), ask, "Yes").unwrap();
     let written = listen(&b);
     let read = listen_to_reading(&b);
-    b.store.claim(&a.ctx(), "TST-2", false).unwrap();
+    b.store.claim(&a.ctx(), "TST-2", false, &[]).unwrap();
     let notice = b.store.notice_for(a.id).unwrap().unwrap();
     b.store.told(a.id, &notice).unwrap();
 
@@ -1120,7 +1120,7 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     // One that never works on the first issue, so it may check it.
     let c = b.agent("agent-c", "two");
     let statements = listen(&b);
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     // A question on what it has, so that its next claim lets that go.
     let question = NewAsk {
         issue: id.clone(),
@@ -1131,10 +1131,10 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
         meanwhile: None,
     };
     b.store.ask(&a.ctx(), question).unwrap();
-    let claimed = b.store.claim(&a.ctx(), &other, false).unwrap();
+    let claimed = b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
     assert_eq!(claimed.let_go, std::slice::from_ref(&id));
-    b.store.claim(&a.ctx(), &id, false).unwrap();
-    assert!(b.store.claim(&z.ctx(), &id, false).is_err());
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    assert!(b.store.claim(&z.ctx(), &id, false, &[]).is_err());
     b.store.heard(&a.session, Sign::Hook).unwrap();
     b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
     // Asleep, a clock set back, and then a claim that runs out.
@@ -1148,10 +1148,10 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
         let e = b.store.unclaim(&agent.ctx(), &id, None).unwrap_err();
         assert!(e.to_string().contains("Your claim on"), "{e}");
     }
-    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
     b.store.sign_off(&z.ctx()).unwrap();
     // Handing off, proof, done, both verdicts and the owner's hand.
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let notes = NewHandoff {
         next: "The rest.".into(),
         ..NewHandoff::default()
@@ -1160,13 +1160,13 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     b.store.stuck(&a.ctx(), &id, Some("Hm.")).unwrap();
     b.store.resolve(&a.ctx(), &id, "Found why.").unwrap();
     for pass in [false, true] {
-        b.store.claim(&a.ctx(), &id, false).unwrap();
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         b.store.done(&a.ctx(), &id, "Built it.").unwrap();
         b.store.prove(&a.ctx(), &id, None, "Seen.", None).unwrap();
-        b.store.claim(&c.ctx(), &id, false).unwrap();
+        b.store.claim(&c.ctx(), &id, false, &[]).unwrap();
         b.store.check(&c.ctx(), &id, pass, "Looked.").unwrap();
     }
-    b.store.claim(&a.ctx(), &other, false).unwrap();
+    b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
     b.store
         .set_status(&owner_ctx(), &other, "needs_proof")
         .unwrap();
@@ -1432,7 +1432,7 @@ fn an_agent_limited_to_one_team_can_still_write_in_another() {
         ..owner_ctx()
     };
     let mut new = new_issue("x");
-    new.team = "OTH".into();
+    new.team = Some("OTH".into());
     let id = b.store.create_issue(&ctx, new, false).unwrap();
     let ctx = Ctx {
         actor: Actor::Crew(agent),
@@ -1669,7 +1669,7 @@ fn an_outside_issue_cannot_make_a_label_or_an_area() {
     let b = Bench::new();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let mut theirs = new_issue("x");
-    theirs.team = "OTH".into();
+    theirs.team = Some("OTH".into());
     theirs.area = Some("Elsewhere".into());
     theirs.labels = vec!["Theirs".into()];
     create(&b, theirs);
@@ -1844,4 +1844,66 @@ fn a_team_name_is_checked_like_a_crew_name() {
     add("TSTB", "System").unwrap();
     add("TSTC", "می\u{200c}روم").unwrap();
     add("TSTD", &"é".repeat(100)).unwrap();
+}
+
+/// A new crew member that works in these teams, or in all of them if none.
+fn working_in(b: &Bench, teams: &[&str]) -> Ctx {
+    let new = NewCrew {
+        name: format!("agent {}", count(b, "crew")),
+        family: "a family".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: teams.iter().map(|team| (*team).into()).collect(),
+    };
+    let (id, _) = b.store.add_crew(&owner_ctx(), new).unwrap();
+    Ctx {
+        actor: Actor::Crew(id),
+        ..owner_ctx()
+    }
+}
+
+fn without_a_team(b: &Bench, ctx: &Ctx) -> Result<String, CoreError> {
+    let new = NewIssue {
+        team: None,
+        ..new_issue("No team named")
+    };
+    let ctx = Ctx {
+        request_id: None,
+        ..ctx.clone()
+    };
+    b.store.create_issue(&ctx, new, true)
+}
+
+#[test]
+fn an_issue_without_a_team_goes_to_the_only_one_there_is() {
+    let b = Bench::empty();
+    let anywhere = working_in(&b, &[]);
+    let none = invalid(without_a_team(&b, &anywhere).unwrap_err());
+    assert!(none.contains("no team yet"), "{none}");
+
+    b.store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    assert_eq!(without_a_team(&b, &owner_ctx()).unwrap(), "TST-1");
+    assert_eq!(without_a_team(&b, &anywhere).unwrap(), "TST-2");
+
+    // With more teams it is a guess, unless the agent works in only one.
+    for prefix in ["TSU", "TSV"] {
+        b.store.add_team(&owner_ctx(), prefix, "Another").unwrap();
+    }
+    let (in_one, in_two) = (working_in(&b, &["TSV"]), working_in(&b, &["TSV", "TSU"]));
+    assert_eq!(without_a_team(&b, &in_one).unwrap(), "TSV-1");
+    for (ctx, named) in [
+        (&owner_ctx(), "several: TST, TSU, TSV."),
+        (&anywhere, "several: TST, TSU, TSV."),
+        (&in_two, "several: TSU, TSV."),
+    ] {
+        let why = invalid(without_a_team(&b, ctx).unwrap_err());
+        assert!(why.contains(named), "{why}");
+    }
+
+    // A team in the trash is no choice.
+    seed(&b, "UPDATE teams SET trashed_at = 1 WHERE prefix = 'TSV'");
+    assert_eq!(without_a_team(&b, &in_two).unwrap(), "TSU-1");
+    let gone = invalid(without_a_team(&b, &in_one).unwrap_err());
+    assert!(gone.contains("in the trash"), "{gone}");
 }
