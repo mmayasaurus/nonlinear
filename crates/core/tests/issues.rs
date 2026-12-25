@@ -1539,6 +1539,22 @@ fn a_title_cannot_change_which_way_text_reads() {
 }
 
 #[test]
+fn a_title_cannot_hold_control_characters() {
+    let b = Bench::new();
+    for title in ["\u{1}", "a\u{1b}[31mb", "a\tb"] {
+        assert_eq!(
+            invalid(refused(&b, new_issue(title))),
+            "A title can't contain tabs or other hidden control characters.",
+            "{title:?}"
+        );
+    }
+    assert_eq!(count(&b, "issues"), 0);
+    let id = create(&b, new_issue("  a title  "));
+    assert_eq!(id, "TST-1");
+    assert_eq!(view(&b, &id).title, "a title");
+}
+
+#[test]
 fn a_team_name_is_checked_like_a_crew_name() {
     let b = Bench::empty();
     let add = |prefix: &str, name: &str| b.store.add_team(&owner_ctx(), prefix, name);

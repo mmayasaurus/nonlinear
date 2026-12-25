@@ -37,9 +37,9 @@ pub struct NewIssue {
     pub touches: Vec<String>,
     /// The text came from outside the owner and the crew. Labels and areas show
     /// up away from the issue, where nothing marks them, so such an issue can
-    /// only have labels its team already has, and an area that another of the
-    /// team's issues is in, one neither from outside nor in the trash. The area
-    /// is stored as the oldest such issue spells it.
+    /// only be created with labels its team already has, and with an area that
+    /// another of the team's issues is in, one neither from outside nor in the
+    /// trash. The area is stored as the oldest such issue spells it.
     pub outside: bool,
 }
 
@@ -247,6 +247,9 @@ fn insert_issue(tx: &Tx, new: &NewIssue) -> Result<String, CoreError> {
     }
     if title.chars().any(breaks_line) {
         return refuse("A title has to be a single line.");
+    }
+    if title.chars().any(char::is_control) {
+        return refuse("A title can't contain tabs or other hidden control characters.");
     }
     if title.chars().any(turns_text) {
         return refuse("A title can't contain hidden characters that change which way text reads.");
