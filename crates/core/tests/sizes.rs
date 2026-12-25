@@ -2,13 +2,14 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::PathBuf;
-use std::thread;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
     Actor, CoreError, IssueView, ListFilter, NewAsk, NewIssue, Notice, NoticeAsk,
 };
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::Value;
 
 const MINUTE: i64 = 60_000;
@@ -260,22 +261,30 @@ fn leaving_out_what_is_repeated_keeps_nobody_waiting() {
         new.touches.push(format!("a/{}b", "./".repeat(n % 97)));
         new.done_means.push(format!("{blanks}It works"));
     }
-    thread::scope(|threads| {
-        let creating = threads.spawn(|| {
-            let since = Instant::now();
-            b.store.create_issue(&owner_ctx(), new, true).unwrap();
-            since.elapsed()
-        });
-        let mut longest = Duration::ZERO;
-        while !creating.is_finished() {
-            let since = Instant::now();
-            b.store.tick().unwrap();
-            longest = longest.max(since.elapsed());
-            thread::sleep(Duration::from_millis(1));
+    // When the change begins, and when it first asks about the issue. Nothing
+    // waits for the disk before or between, so a busy one makes no difference.
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&heard);
+    let write_down = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            let sql = statement.sql().into_owned();
+            list.lock().unwrap().push((sql, Instant::now()));
         }
-        let took = creating.join().unwrap();
-        assert!(longest * 2 < took, "waited {longest:?} of {took:?}");
-    });
+    };
+    b.store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
+        .unwrap();
+    let since = Instant::now();
+    b.store.create_issue(&owner_ctx(), new, true).unwrap();
+    let heard = heard.lock().unwrap();
+    let first = |words: &str| {
+        let found = heard.iter().find(|(sql, _)| sql.contains(words));
+        found.unwrap_or_else(|| panic!("nothing says {words}")).1
+    };
+    let (begins, asks) = (first("BEGIN IMMEDIATE"), first("FROM teams"));
+    let (before, inside) = (begins - since, asks - begins);
+    assert!(inside < before, "{inside:?} inside, {before:?} before");
+
     let issue = view(&b, "TST-1");
     assert_eq!(issue.labels.len(), 2, "one with a space and one without");
     assert_eq!(issue.touches, ["a/b"]);
