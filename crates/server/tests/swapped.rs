@@ -198,7 +198,9 @@ fn what_was_saved_stays_when_the_log_is_taken_away_while_it_runs() {
         }
         let (code, said) = server.ends();
         assert_eq!(code, Some(i32::from(call)), "{said}");
-        assert!(!log.exists());
+        // A backup that opens the database just then can leave a new one there, but
+        // with nothing in it.
+        assert_eq!(fs::metadata(&log).map_or(0, |new| new.len()), 0);
         // Whoever only sees the log hears of it too, once.
         let saved = "everything is saved in nonlinear.db itself";
         assert_eq!(said.matches(saved).count(), 1, "{said}");
