@@ -322,12 +322,22 @@ fn a_body_may_come_in_pieces_or_ask_first() {
     assert_eq!(answer(stream).json()["ok"]["name"], "agent-a");
 
     // One that would be refused isn't told to send it all first.
-    let mut stream = s.connect();
-    let head = s.head("PUT /v1/blobs", "nobody", "Content-Length: 5000000\r\n");
-    write!(stream, "{head}Expect: 100-continue\r\n\r\n").unwrap();
-    let mut first = [0; 12];
-    stream.read_exact(&mut first).unwrap();
-    assert_eq!(&first, b"HTTP/1.1 401");
+    for (key, length, status) in [
+        ("nobody", 5_000_000, "401"),
+        (&s.reader, 5_000_000, "403"),
+        (&s.key, 600_000_000, "413"),
+    ] {
+        let mut stream = s.connect();
+        let head = s.head(
+            "PUT /v1/blobs",
+            key,
+            &format!("Content-Length: {length}\r\n"),
+        );
+        write!(stream, "{head}Expect: 100-continue\r\n\r\n").unwrap();
+        let mut first = [0; 12];
+        stream.read_exact(&mut first).unwrap();
+        assert_eq!(first, *format!("HTTP/1.1 {status}").as_bytes());
+    }
 }
 
 #[test]

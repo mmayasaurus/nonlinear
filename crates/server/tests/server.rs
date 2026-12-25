@@ -955,7 +955,7 @@ async fn at_the_start_everyone_gets_a_key_that_works() {
     keys.remove(&name_key("agent-b"));
     keys.insert(name_key("agent-c"), old.clone());
     fs::write(s.file("keys.json"), serde_json::to_vec(&keys).unwrap()).unwrap();
-    let s = s.again();
+    let mut s = s.again();
     for old in [&a.key, &gone, &c.key] {
         let old = Agent {
             key: old.clone(),
@@ -963,13 +963,24 @@ async fn at_the_start_everyone_gets_a_key_that_works() {
         };
         s.call(&old, json!("whoami")).await.refused(401);
     }
-    for name in ["agent-a", "agent-b", "agent-c"] {
-        let who = Agent {
-            key: s.key_of(name),
-            ..a.clone()
-        };
-        let me = s.call(&who, json!("whoami")).await.ok();
-        assert_eq!(me["name"], name);
+    for swapped in [false, true] {
+        if swapped {
+            // Two that work, each under the other's name.
+            let mut keys = s.keys();
+            let (one, two) = (s.key_of("agent-a"), s.key_of("agent-b"));
+            keys.insert(name_key("agent-a"), two);
+            keys.insert(name_key("agent-b"), one);
+            fs::write(s.file("keys.json"), serde_json::to_vec(&keys).unwrap()).unwrap();
+            s = s.again();
+        }
+        for name in ["agent-a", "agent-b", "agent-c"] {
+            let who = Agent {
+                key: s.key_of(name),
+                ..a.clone()
+            };
+            let me = s.call(&who, json!("whoami")).await.ok();
+            assert_eq!(me["name"], name);
+        }
     }
 
     // The next start changes nothing, and forgets who isn't in the crew.
