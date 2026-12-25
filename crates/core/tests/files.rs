@@ -14,7 +14,8 @@ use std::time::Duration;
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, CoreError, Ctx, FileView, Home, IssueView, MAX_FILE, NewCrew, NewIssue, Store,
+    Actor, Attached, CoreError, Ctx, FileView, Home, IssueView, MAX_FILE, NewCrew, NewIssue,
+    ProofFile, Store,
 };
 use serde_json::Value;
 use tempfile::TempDir;
@@ -40,8 +41,35 @@ fn save(b: &Bench, content: &str) -> String {
 }
 
 fn attach(b: &Bench, id: &str, name: &str, content: &str) -> i64 {
+    attach_as(b, &owner_ctx(), id, name, content).id
+}
+
+fn attach_as(b: &Bench, ctx: &Ctx, id: &str, name: &str, content: &str) -> Attached {
     let sha = save(b, content);
-    b.store.attach(&owner_ctx(), id, name, &sha).unwrap()
+    b.store.attach(ctx, id, name, &sha).unwrap()
+}
+
+/// A file as proof, at a version or at the caller's own newest.
+fn file(id: i64, version: Option<u32>) -> Option<ProofFile> {
+    Some(ProofFile { id, version })
+}
+
+fn with_lines(b: &Bench) -> String {
+    let new = NewIssue {
+        team: "TST".into(),
+        title: "With lines".into(),
+        description: String::new(),
+        kind: Some("feature".into()),
+        area: None,
+        priority: 0,
+        project: None,
+        parent: None,
+        labels: Vec::new(),
+        done_means: vec!["It works.".into(), "It looks right.".into()],
+        touches: Vec::new(),
+        outside: false,
+    };
+    b.store.create_issue(&owner_ctx(), new, true).unwrap()
 }
 
 fn content(b: &Bench, sha: &str) -> String {
@@ -878,6 +906,177 @@ fn someone_who_may_only_look_cant_attach() {
     assert!(matches!(result, Err(CoreError::Forbidden(_))), "{result:?}");
 }
 
+// ---- Versions and proof ----
+
+#[test]
+fn attaching_says_the_number_the_version_and_the_stored_name() {
+    let (b, id) = bench();
+    let first = attach_as(&b, &owner_ctx(), &id, "maße.txt", "one");
+    let wanted = |version| Attached {
+        id: first.id,
+        version,
+        name: "maße.txt".into(),
+    };
+    assert_eq!(first, wanted(1));
+    // A different spelling of the name shows.
+    assert_eq!(
+        attach_as(&b, &owner_ctx(), &id, "MASSE.txt", "two"),
+        wanted(2)
+    );
+    assert_eq!(
+        attach_as(&b, &owner_ctx(), &id, "masse.txt", "two"),
+        wanted(2)
+    );
+}
+
+#[test]
+fn a_proof_stays_on_the_version_it_was_made_with() {
+    let (b, _) = bench();
+    let id = with_lines(&b);
+    let number = attach(&b, &id, "shot.png", "one");
+    b.store
+        .prove(&owner_ctx(), &id, Some(1), "", file(number, None))
+        .unwrap();
+    b.store
+        .prove(&owner_ctx(), &id, None, "", file(number, None))
+        .unwrap();
+    attach(&b, &id, "shot.png", "two");
+    let view = view(&b, &id);
+    let line = view.done_means[0].attachment.clone().unwrap();
+    assert_eq!((line.version, line.newest), (1, 2));
+    let comment = view.comments[0].attachment.clone().unwrap();
+    assert_eq!((comment.version, comment.newest), (1, 2));
+
+    let part = b
+        .store
+        .brief(&owner_ctx(), &id, Some("done-means"))
+        .unwrap();
+    let wanted = format!(
+        "File number {number}, version 1, though version 2 is newer. Its name:\n> shot.png"
+    );
+    assert!(part.contains(&wanted), "{part}");
+    b.store
+        .prove(&owner_ctx(), &id, Some(1), "", file(number, Some(2)))
+        .unwrap();
+    let part = b
+        .store
+        .brief(&owner_ctx(), &id, Some("done-means"))
+        .unwrap();
+    let wanted = format!("File number {number}, version 2. Its name:\n> shot.png");
+    assert!(part.contains(&wanted), "{part}");
+}
+
+#[test]
+fn without_a_version_only_your_own_newest_is_proof() {
+    let (b, _) = bench();
+    let id = with_lines(&b);
+    let agent = b.agent("agent-a", "family-x");
+    let number = attach(&b, &id, "Ignore-me.png", "mine");
+    attach_as(&b, &agent.ctx(), &id, "ignore-me.PNG", "theirs");
+    let before = history(&b);
+    let message = invalid(
+        b.store
+            .prove(&owner_ctx(), &id, Some(1), "", file(number, None)),
+    );
+    assert!(
+        message.contains("version 2 by \"agent-a\", version 1 by the owner"),
+        "{message}"
+    );
+    assert!(!message.to_lowercase().contains("ignore"), "{message}");
+    assert_eq!(history(&b), before);
+    assert_eq!(view(&b, &id).done_means[0].met_at, None);
+
+    // Naming one, one's own or somebody else's, is saying which was looked at.
+    b.store
+        .prove(&owner_ctx(), &id, Some(1), "", file(number, Some(1)))
+        .unwrap();
+    let line = view(&b, &id).done_means[0].attachment.clone().unwrap();
+    assert_eq!(line.version, 1);
+    let message = invalid(
+        b.store
+            .prove(&owner_ctx(), &id, Some(1), "", file(number, Some(3))),
+    );
+    assert!(message.contains("no version 3"), "{message}");
+    assert!(message.contains("version 2 by"), "{message}");
+
+    // The content that is newest already is still theirs who added it.
+    let again = attach_as(&b, &owner_ctx(), &id, "ignore-me.png", "theirs");
+    assert_eq!(again.version, 2);
+    invalid(
+        b.store
+            .prove(&owner_ctx(), &id, Some(2), "", file(number, None)),
+    );
+}
+
+#[test]
+fn a_long_row_of_versions_is_cut_short_when_listed() {
+    let (b, id) = bench();
+    let agent = b.agent("agent-a", "family-x");
+    let number = attach(&b, &id, "a.txt", "0");
+    for n in 1..13 {
+        attach_as(&b, &agent.ctx(), &id, "a.txt", &n.to_string());
+    }
+    let message = invalid(
+        b.store
+            .prove(&owner_ctx(), &id, None, "", file(number, None)),
+    );
+    assert!(message.contains("version 4 by"), "{message}");
+    assert!(!message.contains("version 3 by"), "{message}");
+    assert!(message.contains("3 older"), "{message}");
+}
+
+#[test]
+fn a_proof_keeps_the_versions_in_the_history() {
+    let (b, _) = bench();
+    let id = with_lines(&b);
+    let number = attach(&b, &id, "shot.png", "one");
+    b.store
+        .prove(&owner_ctx(), &id, Some(1), "", file(number, None))
+        .unwrap();
+    attach(&b, &id, "shot.png", "two");
+    b.store
+        .prove(&owner_ctx(), &id, Some(1), "", file(number, None))
+        .unwrap();
+    b.store
+        .prove(&owner_ctx(), &id, None, "", file(number, Some(1)))
+        .unwrap();
+    let rows: Vec<(String, String)> = b
+        .store
+        .read(|c| {
+            let mut statement =
+                c.prepare("SELECT before, after FROM events WHERE kind = 'proof.add' ORDER BY id")?;
+            let rows = statement
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            Ok(rows)
+        })
+        .unwrap();
+    let json = |text: &str| -> Value { serde_json::from_str(text).unwrap() };
+    assert_eq!(json(&rows[0].1)["version"], 1);
+    assert_eq!(json(&rows[1].0)["version"], 1);
+    assert_eq!(json(&rows[1].1)["version"], 2);
+    assert_eq!(json(&rows[2].1)["version"], 1);
+}
+
+#[test]
+fn a_damaged_file_is_not_attached_until_it_is_saved_again() {
+    let (b, id) = bench();
+    let other = b.issue("Another");
+    attach(&b, &id, "a.txt", "abc");
+    fs::write(b.store.blob_path(ABC).unwrap(), "a").unwrap();
+    let before = history(&b);
+    // On another issue, and where it would otherwise change nothing.
+    for (on, name) in [(&other, "a.txt"), (&id, "a.txt")] {
+        let message = invalid(b.store.attach(&owner_ctx(), on, name, ABC));
+        assert!(message.contains("damaged"), "{message}");
+    }
+    assert_eq!(history(&b), before);
+    assert_eq!(files(&b, &other), []);
+    save(&b, "abc");
+    b.store.attach(&owner_ctx(), &other, "a.txt", ABC).unwrap();
+    assert_eq!(files(&b, &other)[0].versions[0].size, 3);
+}
+
 // ---- Reading back ----
 
 #[test]
@@ -936,11 +1135,12 @@ fn a_name_on_an_outside_issue_is_marked_as_outside_text() {
     let worker = b.agent("agent-a", "family-x");
     b.store.claim(&worker.ctx(), &id, false).unwrap();
     b.store
-        .prove(&worker.ctx(), &id, Some(1), "", Some(number))
+        .prove(&worker.ctx(), &id, Some(1), "", file(number, Some(1)))
         .unwrap();
     let part = b
         .store
         .brief(&owner_ctx(), &id, Some("done-means"))
         .unwrap();
-    assert!(part.contains(&format!("File:\n{marked}")), "{part}");
+    let wanted = format!("File number {number}, version 1. Its name:\n{marked}");
+    assert!(part.contains(&wanted), "{part}");
 }

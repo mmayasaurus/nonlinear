@@ -4,7 +4,7 @@
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, CoreError, Ctx, Handoff, IssueView, NewAsk, NewCrew, NewHandoff, NewIssue, Outcome,
-    QUIET, SignOn, StandDownCode,
+    ProofFile, QUIET, SignOn, StandDownCode,
 };
 use serde_json::Value;
 
@@ -120,6 +120,24 @@ fn notes(next: &str) -> NewHandoff {
         next: next.into(),
         branch: Some("a-branch".into()),
     }
+}
+
+/// A first version for each of these seeded attachments, added by an agent.
+fn seed_versions(b: &Bench, crew: i64, attachments: &[i64]) {
+    for id in attachments {
+        seed(
+            b,
+            &format!(
+                "INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
+                 VALUES({id}, 1, 'x', 1, 'crew:{crew}', 0)"
+            ),
+        );
+    }
+}
+
+/// The caller's own newest version of a file, as proof.
+fn file(id: i64) -> Option<ProofFile> {
+    Some(ProofFile { id, version: None })
 }
 
 // ---- The brief's fourteen ----
@@ -572,15 +590,16 @@ fn proof_with_a_file_shows_where_it_is_read() {
         "INSERT INTO attachments(id, issue_id, name, trashed_at)
          VALUES(1, 1, 'shot.png', NULL), (2, 2, 'other.png', NULL), (3, 1, 'old.png', 1)",
     );
+    seed_versions(&b, a.id, &[1, 2, 3]);
     for unusable in [2, 3, 4] {
         assert!(
             b.store
-                .prove(&a.ctx(), &id, None, "x", Some(unusable))
+                .prove(&a.ctx(), &id, None, "x", file(unusable))
                 .is_err(),
             "{unusable}"
         );
     }
-    b.store.prove(&a.ctx(), &id, None, "", Some(1)).unwrap();
+    b.store.prove(&a.ctx(), &id, None, "", file(1)).unwrap();
     let comment = view(&b, &id).comments.pop().unwrap();
     assert_eq!(
         (comment.kind.as_str(), comment.body.as_str()),
@@ -591,7 +610,7 @@ fn proof_with_a_file_shows_where_it_is_read() {
     let with_lines = issue_of(&b, "feature", &["first"]);
     seed(&b, "UPDATE attachments SET issue_id = 3 WHERE id = 1");
     b.store
-        .prove(&a.ctx(), &with_lines, Some(1), "", Some(1))
+        .prove(&a.ctx(), &with_lines, Some(1), "", file(1))
         .unwrap();
     assert!(view(&b, &with_lines).done_means[0].met_at.is_some());
     assert_eq!(count(&b, "done_means WHERE attachment_id = 1"), 1);
@@ -1151,10 +1170,11 @@ fn comments_with_no_words_take_no_place_in_a_handoff() {
         &b,
         "INSERT INTO attachments(id, issue_id, name) VALUES(1, 1, 'shot.png')",
     );
+    seed_versions(&b, a.id, &[1]);
     b.store.claim(&a.ctx(), &id, false).unwrap();
     b.store.comment(&a.ctx(), &id, "The real note.").unwrap();
     for _ in 0..5 {
-        b.store.prove(&a.ctx(), &id, None, "", Some(1)).unwrap();
+        b.store.prove(&a.ctx(), &id, None, "", file(1)).unwrap();
     }
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     assert_eq!(view(&b, &id).handoffs[0].tried, "The real note.");
@@ -1437,8 +1457,9 @@ fn a_proven_line_says_who_proved_it_and_shows_its_file() {
         &b,
         "INSERT INTO attachments(id, issue_id, name) VALUES(1, 2, 'shot.png')",
     );
+    seed_versions(&b, a.id, &[1]);
     b.store.claim(&a.ctx(), &id, false).unwrap();
-    b.store.prove(&a.ctx(), &id, Some(1), "", Some(1)).unwrap();
+    b.store.prove(&a.ctx(), &id, Some(1), "", file(1)).unwrap();
     let line = view(&b, &id).done_means[0].clone();
     assert_eq!(line.by.as_deref(), Some("agent-a"));
     assert_eq!(line.proof, None);

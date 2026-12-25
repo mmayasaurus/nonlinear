@@ -405,19 +405,22 @@ pub(crate) fn add_comment(
     issue: i64,
     kind: &str,
     body: &str,
-    attachment: Option<i64>,
+    // The attachment's number and the version of it.
+    file: Option<(i64, u32)>,
 ) -> Result<i64, CoreError> {
     // `outside`, which stays unset, is about who wrote this text, not what it is on.
     tx.conn.execute(
-        "INSERT INTO comments(issue_id, author, kind, body, at, attachment_id)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO comments(issue_id, author, kind, body, at, attachment_id,
+             attachment_version)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             issue,
             tx.ctx.actor.author()?,
             kind,
             body,
             tx.now,
-            attachment
+            file.map(|(id, _)| id),
+            file.map(|(_, version)| version)
         ],
     )?;
     let comment = tx.conn.last_insert_rowid();

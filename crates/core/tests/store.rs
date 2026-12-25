@@ -615,23 +615,44 @@ fn assert_against_the_rules(result: Result<(), CoreError>) {
 fn done_means_proof_must_be_a_real_attachment() {
     let b = Bench::empty();
     add_team_issues_and_crew(&b);
-    let line = |attachment: i64| {
+    let row = |attachment: &str, version: &str| {
         run(
             &b,
             &format!(
-                "INSERT INTO done_means(issue_id, position, text, attachment_id)
-                   VALUES(1, 0, 'it works', {attachment})"
+                "INSERT INTO done_means(issue_id, position, text, attachment_id,
+                       attachment_version)
+                   VALUES(1, 0, 'it works', {attachment}, {version})"
             ),
         )
     };
+    let comment = |attachment: &str, version: &str| {
+        run(
+            &b,
+            &format!(
+                "INSERT INTO comments(issue_id, author, kind, body, at, attachment_id,
+                       attachment_version)
+                   VALUES(1, 'owner', 'proof', '', 0, {attachment}, {version})"
+            ),
+        )
+    };
+    let line = |attachment: i64| row(&attachment.to_string(), "1");
     assert_against_the_rules(line(1));
     assert_eq!(count(&b, "done_means"), 0);
     run(
         &b,
-        "INSERT INTO attachments(id, issue_id, name) VALUES(1, 1, 'proof.png')",
+        "INSERT INTO attachments(id, issue_id, name) VALUES(1, 1, 'proof.png');
+         INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
+           VALUES(1, 1, 'x', 1, 'owner', 0)",
     )
     .unwrap();
+    // A version the file doesn't have, and a file without a version or the
+    // other way round.
+    for (attachment, version) in [("1", "2"), ("1", "NULL"), ("NULL", "1")] {
+        assert_against_the_rules(row(attachment, version));
+        assert_against_the_rules(comment(attachment, version));
+    }
     line(1).unwrap();
+    comment("1", "1").unwrap();
     assert_eq!(count(&b, "done_means"), 1);
 }
 

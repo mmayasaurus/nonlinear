@@ -228,7 +228,16 @@ impl About<'_> {
                     entry = format!("{entry}\n{}", field("Proof", proof, false));
                 }
                 if let Some(file) = &line.attachment {
-                    let name = field("File", &file.name, self.view.outside);
+                    let newer = if file.newest > file.version {
+                        format!(", though version {} is newer", file.newest)
+                    } else {
+                        String::new()
+                    };
+                    let label = format!(
+                        "File number {}, version {}{newer}. Its name",
+                        file.id, file.version
+                    );
+                    let name = field(&label, &file.name, self.view.outside);
                     entry = format!("{entry}\n{name}");
                 }
                 Entry::whole(entry)

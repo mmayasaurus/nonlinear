@@ -32,12 +32,12 @@ pub use clock::{Clock, GAP, Limits, Ms, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{NewCrew, SignOn};
 pub use error::{CoreError, StandDownCode};
 pub use events::{Actor, Ctx};
-pub use files::MAX_FILE;
+pub use files::{Attached, MAX_FILE};
 pub use home::Home;
 pub use issues::NewIssue;
 pub use next::{NextItem, NextKind};
 pub use notices::{Notice, NoticeAsk};
-pub use proof::{NewHandoff, Outcome};
+pub use proof::{NewHandoff, Outcome, ProofFile};
 pub use search::Hit;
 pub use store::{Store, Tx};
 pub use views::{

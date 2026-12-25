@@ -7,6 +7,7 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::Builder;
@@ -34,13 +35,20 @@ impl Store {
         save(self.dir(), from, MAX_FILE)
     }
 
-    /// Puts a saved file on an issue under a name, and gives back the
-    /// attachment's number. A name the issue already has gets a new version.
-    pub fn attach(&self, ctx: &Ctx, issue: &str, name: &str, sha: &str) -> Result<i64, CoreError> {
+    /// Puts a saved file on an issue under a name. A name the issue already
+    /// has gets a new version.
+    pub fn attach(
+        &self,
+        ctx: &Ctx,
+        issue: &str,
+        name: &str,
+        sha: &str,
+    ) -> Result<Attached, CoreError> {
         self.write(ctx, "attach", &(issue, name, sha), |tx| {
             let issue = find_issue(tx.conn, issue)?;
             let name = file_name(name)?;
             let saved = saved(self.dir(), sha)?;
+            as_recorded(tx, &saved)?;
             add_version(tx, issue.id, &name, &saved)
         })
     }
@@ -49,6 +57,17 @@ impl Store {
     pub fn blob_path(&self, sha: &str) -> Result<PathBuf, CoreError> {
         Ok(saved(self.dir(), sha)?.path)
     }
+}
+
+/// What attaching made of a file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attached {
+    /// The attachment's number.
+    pub id: i64,
+    /// The version that holds the content.
+    pub version: u32,
+    /// The name as it is stored, which is how it was first spelled.
+    pub name: String,
 }
 
 /// A file that is kept.
@@ -317,10 +336,33 @@ fn attachment_named(tx: &Tx, issue: i64, name: &str) -> Result<Option<(i64, Stri
     Ok(None)
 }
 
-/// Adds the file as the newest version under this name, and gives back the
-/// attachment's number. If the newest version holds this already, nothing
-/// changes.
-fn add_version(tx: &Tx, issue: i64, name: &str, saved: &Saved) -> Result<i64, CoreError> {
+/// Refuses a stored file whose size isn't the one that was written down for its
+/// hash. Versions are never edited, so a wrong size would stay.
+fn as_recorded(tx: &Tx, saved: &Saved) -> Result<(), CoreError> {
+    let damaged: bool = tx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1 AND size <> ?2)",
+        params![saved.sha, size_column(saved.size)],
+        |r| r.get(0),
+    )?;
+    if damaged {
+        return Err(CoreError::Invalid(
+            "The stored file with that hash is damaged: its size isn't the one that was \
+             recorded. Save the file again, then attach it."
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// A size as the database holds it.
+fn size_column(size: u64) -> i64 {
+    // No file is near too big for this.
+    i64::try_from(size).unwrap_or(i64::MAX)
+}
+
+/// Adds the file as the newest version under this name. If the newest version
+/// holds this already, nothing changes.
+fn add_version(tx: &Tx, issue: i64, name: &str, saved: &Saved) -> Result<Attached, CoreError> {
     let (id, name, version) = match attachment_named(tx, issue, name)? {
         Some((id, first)) => {
             let newest: Option<(u32, String)> = tx
@@ -332,8 +374,11 @@ fn add_version(tx: &Tx, issue: i64, name: &str, saved: &Saved) -> Result<i64, Co
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
-            if newest.as_ref().is_some_and(|(_, sha)| *sha == saved.sha) {
-                return Ok(id);
+            if let Some((version, sha)) = &newest
+                && *sha == saved.sha
+            {
+                let (version, name) = (*version, first);
+                return Ok(Attached { id, version, name });
             }
             (id, first, newest.map_or(1, |(version, _)| version + 1))
         }
@@ -345,8 +390,7 @@ fn add_version(tx: &Tx, issue: i64, name: &str, saved: &Saved) -> Result<i64, Co
             (tx.conn.last_insert_rowid(), name.to_owned(), 1)
         }
     };
-    // No file is near too big for this.
-    let size = i64::try_from(saved.size).unwrap_or(i64::MAX);
+    let size = size_column(saved.size);
     tx.conn.execute(
         "INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
          VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
@@ -359,7 +403,7 @@ fn add_version(tx: &Tx, issue: i64, name: &str, saved: &Saved) -> Result<i64, Co
         Value::Null,
         json!({ "attachment": id, "name": name, "version": version, "sha": saved.sha }),
     )?;
-    Ok(id)
+    Ok(Attached { id, version, name })
 }
 
 /// A size as a person says it, to one decimal at most.

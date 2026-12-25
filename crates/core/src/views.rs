@@ -155,6 +155,10 @@ pub struct CommentView {
 pub struct AttachmentView {
     pub id: i64,
     pub name: String,
+    /// The version that was meant.
+    pub version: u32,
+    /// The attachment's newest version by now.
+    pub newest: u32,
 }
 
 /// An attachment of an issue, with everything it has held.
@@ -592,7 +596,9 @@ fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError
 fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT done_means.text, done_means.met_at, done_means.proof, done_means.author,
-             attachments.id, attachments.name
+             attachments.id, attachments.name, done_means.attachment_version,
+             (SELECT max(version) FROM attachment_versions
+                 WHERE attachment_id = attachments.id)
          FROM done_means
          LEFT JOIN attachments
            ON attachments.id = done_means.attachment_id AND attachments.trashed_at IS NULL
@@ -616,13 +622,16 @@ fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError
     Ok(lines)
 }
 
-/// The file in the two columns from `at`, its id and name, if there is one.
+/// The file in the four columns from `at`, its id, name, the version meant and
+/// its newest, if there is one.
 fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
     row.get::<_, Option<i64>>(at)?
         .map(|id| {
             Ok(AttachmentView {
                 id,
                 name: row.get(at + 1)?,
+                version: row.get(at + 2)?,
+                newest: row.get(at + 3)?,
             })
         })
         .transpose()
@@ -631,7 +640,9 @@ fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
 fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT comments.author, comments.kind, comments.body, comments.outside, comments.at,
-             attachments.id, attachments.name
+             attachments.id, attachments.name, comments.attachment_version,
+             (SELECT max(version) FROM attachment_versions
+                 WHERE attachment_id = attachments.id)
          FROM comments
          LEFT JOIN attachments
            ON attachments.id = comments.attachment_id AND attachments.trashed_at IS NULL

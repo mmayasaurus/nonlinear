@@ -27,7 +27,10 @@ CREATE TABLE issues(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES 
   finished_at INTEGER, trashed_at INTEGER, UNIQUE(team_id, number)) STRICT;
 CREATE TABLE done_means(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, position INTEGER NOT NULL,
   text TEXT NOT NULL, met_at INTEGER, proof TEXT, attachment_id INTEGER REFERENCES attachments,
-  author TEXT) STRICT;                                        -- who proved it
+  attachment_version INTEGER,                                 -- the one that was looked at
+  author TEXT,                                                -- who proved it
+  CHECK((attachment_id IS NULL) = (attachment_version IS NULL)),
+  FOREIGN KEY(attachment_id, attachment_version) REFERENCES attachment_versions(attachment_id, version)) STRICT;
 -- An issue's children, looked up for every issue that is read.
 CREATE INDEX issues_by_parent ON issues(parent_id) WHERE parent_id IS NOT NULL;
 CREATE TABLE issue_owners(issue_id INTEGER NOT NULL REFERENCES issues, crew_id INTEGER REFERENCES crew,
@@ -58,7 +61,9 @@ CREATE INDEX claims_by_issue ON claims(issue_id);             -- how an agent's 
 CREATE TABLE comments(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'comment' CHECK(kind IN ('comment','resolution','proof')), body TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER,
-  attachment_id INTEGER REFERENCES attachments) STRICT;
+  attachment_id INTEGER REFERENCES attachments, attachment_version INTEGER,
+  CHECK((attachment_id IS NULL) = (attachment_version IS NULL)),
+  FOREIGN KEY(attachment_id, attachment_version) REFERENCES attachment_versions(attachment_id, version)) STRICT;
 -- What is looked up once for every issue in a list.
 CREATE INDEX comments_by_issue ON comments(issue_id);
 CREATE INDEX done_means_by_issue ON done_means(issue_id);
@@ -82,6 +87,7 @@ CREATE TABLE attachments(id INTEGER PRIMARY KEY, issue_id INTEGER REFERENCES iss
 CREATE TABLE attachment_versions(attachment_id INTEGER NOT NULL REFERENCES attachments, version INTEGER NOT NULL,
   sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(attachment_id, version)) STRICT;
 CREATE INDEX attachments_by_issue ON attachments(issue_id);   -- also looked up for every issue in a list
+CREATE INDEX versions_by_sha ON attachment_versions(sha);      -- every attach asks what size a hash has
 CREATE TABLE events(id INTEGER PRIMARY KEY CHECK(id > 0), at INTEGER NOT NULL, actor TEXT NOT NULL, session_id TEXT, request_id TEXT,
   kind TEXT NOT NULL, issue_id INTEGER, before TEXT NOT NULL, after TEXT NOT NULL) STRICT;
 CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
