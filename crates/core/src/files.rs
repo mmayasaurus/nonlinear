@@ -16,7 +16,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::crew::{is_hidden, name_key};
 use crate::error::disk_words;
 use crate::issues::{find_issue, one_line, touch};
-use crate::{CoreError, Ctx, Store, Tx};
+use crate::{Actor, CoreError, Ctx, Store, Tx};
 
 /// The largest file that can be kept.
 pub const MAX_FILE: u64 = 500 * 1024 * 1024;
@@ -30,8 +30,11 @@ const UNFINISHED: &str = "save-";
 
 impl Store {
     /// Keeps a copy of what `from` gives, and gives back its hash and size. The
-    /// database isn't held meanwhile, so a large file holds nobody up.
-    pub fn save_blob(&self, from: impl Read) -> Result<(String, u64), CoreError> {
+    /// database isn't held meanwhile, so a large file holds nobody up, and
+    /// nothing in it changes. Only those who may attach may save.
+    pub fn save_blob(&self, ctx: &Ctx, from: impl Read) -> Result<(String, u64), CoreError> {
+        // Here, before anything is written: there is no change to refuse it.
+        may_attach(ctx)?;
         save(self.dir(), from, MAX_FILE)
     }
 
@@ -44,6 +47,7 @@ impl Store {
         name: &str,
         sha: &str,
     ) -> Result<Attached, CoreError> {
+        may_attach(ctx)?;
         // Before the change, which makes everyone else wait.
         let checked = self.checked(sha);
         self.write(ctx, "attach", &(issue, name, sha), |tx| {
@@ -82,6 +86,18 @@ impl Store {
     pub fn blob_path(&self, sha: &str) -> Result<PathBuf, CoreError> {
         Ok(saved(self.dir(), sha)?.path)
     }
+}
+
+/// Refuses whoever may not put files in, whether by saving or attaching.
+fn may_attach(ctx: &Ctx) -> Result<(), CoreError> {
+    if ctx.actor == Actor::System {
+        return Err(CoreError::Forbidden(
+            "Only the owner or an agent can save or attach a file. Leave it for one of them."
+                .into(),
+        ));
+    }
+    // Refuses anyone who may only look.
+    ctx.actor.author().map(drop)
 }
 
 /// What attaching made of a file.

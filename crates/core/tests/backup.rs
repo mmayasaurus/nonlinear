@@ -170,7 +170,7 @@ fn live(b: &Bench, sql: &str) -> i64 {
 
 /// Saves a file and puts it on an issue. Gives back its hash.
 fn attach(b: &Bench, issue: &str, name: &str, content: &str) -> String {
-    let (sha, _) = b.store.save_blob(content.as_bytes()).unwrap();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), content.as_bytes()).unwrap();
     b.store.attach(&owner_ctx(), issue, name, &sha).unwrap();
     sha
 }
@@ -552,7 +552,7 @@ fn a_missing_or_damaged_attachment_is_named_and_the_snapshot_counts() {
     assert!(open[0].1.contains("1 file is"), "{}", open[0].1);
 
     // Saving it again mends it, and the notice closes itself.
-    b.store.save_blob(&b"right"[..]).unwrap();
+    b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
     b.store.back_up().unwrap();
     assert_eq!(open_notices(&b, NOT_COPIED), []);
     assert_eq!(answers(&b, NOT_COPIED).last().unwrap(), "This works again.");

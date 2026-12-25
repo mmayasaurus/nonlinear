@@ -6,9 +6,15 @@ use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{self, Component, Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::CoreError;
 use crate::error::disk_words;
+
+/// How long a held lock is waited for, and how often it is tried meanwhile.
+const LOCK_WAIT: Duration = Duration::from_secs(1);
+const LOCK_PAUSE: Duration = Duration::from_millis(20);
 
 /// The data folder, held by one program at a time.
 #[derive(Debug)]
@@ -47,7 +53,7 @@ impl Home {
             .create(true)
             .open(resolved.join("nonlinear.lock"))
             .map_err(failed)?;
-        match lock.try_lock() {
+        match lock_soon(&lock) {
             Ok(()) => Ok(Home {
                 dir: resolved,
                 _lock: lock,
@@ -85,6 +91,21 @@ pub(crate) fn outside(dir: &Path, real: &Path, instead: &str) -> Result<PathBuf,
         )));
     }
     Ok(resolved)
+}
+
+/// Takes the lock, trying again for a short while if it is held. A program that
+/// is being started holds a copy of every open file until it is under way, so a
+/// lock that was just let go can still look held.
+fn lock_soon(lock: &File) -> Result<(), TryLockError> {
+    let since = Instant::now();
+    loop {
+        match lock.try_lock() {
+            Err(TryLockError::WouldBlock) if since.elapsed() < LOCK_WAIT => {
+                thread::sleep(LOCK_PAUSE);
+            }
+            done => return done,
+        }
+    }
 }
 
 /// The path with every link followed and every ".." applied, whether or not it

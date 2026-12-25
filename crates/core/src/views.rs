@@ -563,10 +563,13 @@ fn links(conn: &Connection, issue: i64) -> Result<Vec<Link>, CoreError> {
 }
 
 fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError> {
+    // The authors' names come along, matched as `shown` does it, so that a
+    // long history isn't a query for each version.
     let mut statement = conn.prepare(
-        "SELECT a.id, a.name, v.version, v.sha, v.size, v.author, v.at
+        "SELECT a.id, a.name, v.version, v.sha, v.size, coalesce(c.name, v.author), v.at
          FROM attachments a
          JOIN attachment_versions v ON v.attachment_id = a.id
+         LEFT JOIN crew c ON substr(v.author, 1, 5) = 'crew:' AND c.id = substr(v.author, 6)
          WHERE a.issue_id = ?1 AND a.trashed_at IS NULL
          ORDER BY a.id, v.version DESC",
     )?;
@@ -578,7 +581,7 @@ fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError
             version: row.get(2)?,
             sha: row.get(3)?,
             size: row.get::<_, i64>(4)?.unsigned_abs(),
-            author: shown(conn, row.get(5)?)?,
+            author: row.get(5)?,
             at: row.get(6)?,
         };
         match files.last_mut().filter(|file| file.id == id) {

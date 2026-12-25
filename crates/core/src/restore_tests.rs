@@ -17,7 +17,7 @@ fn bench() -> (Bench, PathBuf) {
     let b = Bench::new();
     let id = b.issue("one");
     for content in ["first", "second"] {
-        let (sha, _) = b.store.save_blob(content.as_bytes()).unwrap();
+        let (sha, _) = b.store.save_blob(&owner_ctx(), content.as_bytes()).unwrap();
         b.store.attach(&owner_ctx(), &id, content, &sha).unwrap();
     }
     let made = b.store.back_up().unwrap().dir;
