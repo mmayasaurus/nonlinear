@@ -242,6 +242,23 @@ fn the_same_model_family_waits_if_another_is_on_shift() {
 }
 
 #[test]
+fn an_agent_that_only_said_something_does_not_make_others_wait() {
+    let (b, id, a, z) = two();
+    let same = b.agent("agent-c", "family-x");
+    let other = b.issue("Another");
+    work(&b, &id, &a);
+    // It never signed on. Its claim shows that it is there.
+    let z = b.unseen(&z);
+    b.store.claim(&z.ctx(), &other, false, &[]).unwrap();
+    own_work(b.store.claim(&same.ctx(), &id, false, &[]));
+    b.store.unclaim(&z.ctx(), &other, None).unwrap();
+    let z = b.unseen(&z);
+    b.store.comment(&z.ctx(), &other, "Only this.").unwrap();
+    let reply = b.store.claim(&same.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(reply.kind, "check");
+}
+
+#[test]
 fn the_same_family_may_check_if_nobody_else_is_there() {
     let b = Bench::new();
     let id = b.issue("An issue");

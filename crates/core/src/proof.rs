@@ -4,13 +4,13 @@
 use std::collections::BTreeMap;
 
 use nonlinear_wire::name_key;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::{Value, json};
 
 use crate::brief_parts::who;
 use crate::claims::{
-    self, Ending, Held, NEEDS_PROOF, awake_until, free_or_mine, holder, may_work_in, not_finished,
-    status_kind, wrong_team,
+    self, Ending, Held, NEEDS_PROOF, ON_SHIFT, awake_until, free_or_mine, holder, may_work_in,
+    not_finished, status_kind, wrong_team,
 };
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
 use crate::teams::{finishes, hand_to_checkers, move_to};
@@ -518,14 +518,16 @@ fn families_on_shift(
     issue: &Found,
     worked: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, String>, CoreError> {
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare(&format!(
         "SELECT crew.id, crew.family FROM crew
-         JOIN sessions ON sessions.crew_id = crew.id AND sessions.ended_at IS NULL
-         WHERE crew.trashed_at IS NULL AND sessions.expires_at >= ?1
-         ORDER BY crew.id",
-    )?;
+         JOIN sessions ON sessions.crew_id = crew.id
+         WHERE crew.trashed_at IS NULL AND {ON_SHIFT}
+         ORDER BY crew.id"
+    ))?;
     let on_shift: Vec<(i64, String)> = statement
-        .query_map([now], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map(named_params! { ":now": now }, |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?
         .collect::<Result<_, _>>()?;
     let mut families = BTreeMap::new();
     for (crew, family) in on_shift {

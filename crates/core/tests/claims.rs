@@ -1881,6 +1881,19 @@ fn a_claim_the_owner_moves_is_not_quiet_from_the_start() {
 }
 
 #[test]
+fn the_owner_gives_nothing_to_an_agent_that_only_said_something() {
+    let (b, id, a, _) = two_agents();
+    let other = b.issue("Another");
+    let a = b.unseen(&a);
+    let message = invalid(b.store.end_claim(&owner_ctx(), &id, Some(a.id)));
+    assert!(message.contains("on shift"), "{message}");
+    // With work of its own it is there.
+    b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
+    b.store.end_claim(&owner_ctx(), &id, Some(a.id)).unwrap();
+    assert_eq!(holder(&b, &id).as_deref(), Some("agent-a"));
+}
+
+#[test]
 fn an_agent_past_its_limit_is_not_on_shift_until_it_is_heard_from() {
     let (b, id, a, _) = two_agents();
     b.pass(QUIET);
