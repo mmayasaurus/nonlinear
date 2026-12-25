@@ -82,8 +82,13 @@ fn start(clock: Arc<dyn Clock>, change: impl FnOnce(&mut Settings)) -> Running {
             served
         })
     };
+    // `server.json` is there a moment earlier, while the start still needs its
+    // folder where it is.
+    until("it to listen", || {
+        let lines = lines.all();
+        lines.iter().any(|line| line.contains(" is listening on "))
+    });
     let place = store.dir().join("server.json");
-    until("server.json", || place.exists());
     let there: Value = serde_json::from_str(&fs::read_to_string(&place).unwrap()).unwrap();
     assert_eq!(there["pid"], std::process::id());
     let read = |name: &str| fs::read_to_string(store.dir().join(name)).unwrap();
