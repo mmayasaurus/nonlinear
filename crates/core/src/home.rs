@@ -26,9 +26,11 @@ const LOCK: &str = "nonlinear.lock";
 const REAL: [&str; 3] = ["Library", "Application Support", "Nonlinear"];
 /// The files that are opened by name in a data folder: the lock, the database and
 /// what SQLite may keep beside it.
-const OPENED: [&str; 5] = [LOCK, DATABASE, LOG, "nonlinear.db-shm", JOURNAL];
+const OPENED: [&str; 5] = [LOCK, DATABASE, LOG, INDEX, JOURNAL];
 /// Where SQLite keeps the newest changes until it puts them into the database.
 const LOG: &str = "nonlinear.db-wal";
+/// Where it keeps, for everybody who has the database open, what is where in the log.
+const INDEX: &str = "nonlinear.db-shm";
 /// Where it keeps what was in the database before a change, but only until the
 /// database has a log.
 const JOURNAL: &str = "nonlinear.db-journal";
@@ -108,6 +110,13 @@ impl Home {
     pub(crate) fn database(&self) -> Result<PathBuf, CoreError> {
         can_be_opened(&self.dir)?;
         Ok(self.dir.join(DATABASE))
+    }
+
+    /// Whether the log is gone, and only the log. What SQLite keeps about it is still
+    /// there, so another program may still go by it.
+    pub(crate) fn lost_its_log(&self) -> Result<bool, CoreError> {
+        let there = |name: &str| Ok::<_, CoreError>(size(&self.dir, name)?.is_some());
+        Ok(there(DATABASE)? && there(INDEX)? && !there(LOG)?)
     }
 
     /// Notes which files the database and its log are, for `moved`. For whoever
@@ -246,13 +255,8 @@ fn can_be_opened(dir: &Path) -> Result<(), CoreError> {
 /// before anything else, and has filled it before there is a log. In between it
 /// leaves an empty one with a journal, which holds nothing.
 fn database_isnt_gone(dir: &Path) -> Result<(), CoreError> {
-    let size = |name: &str| match fs::symlink_metadata(dir.join(name)) {
-        Ok(found) => Ok(Some(found.len())),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(CoreError::Invalid(disk_words(dir, &error))),
-    };
-    let holds = |name: &str| Ok::<_, CoreError>(size(name)?.is_some_and(|size| size > 0));
-    let database = size(DATABASE)?;
+    let holds = |name: &str| Ok::<_, CoreError>(size(dir, name)?.is_some_and(|size| size > 0));
+    let database = size(dir, DATABASE)?;
     let gone = match database {
         None => holds(LOG)? || holds(JOURNAL)?,
         Some(0) => holds(LOG)?,
@@ -273,6 +277,15 @@ fn database_isnt_gone(dir: &Path) -> Result<(), CoreError> {
         ),
         dir,
     )))
+}
+
+/// How big a file in a data folder is, or nothing if it isn't there.
+fn size(dir: &Path, name: &str) -> Result<Option<u64>, CoreError> {
+    match fs::symlink_metadata(dir.join(name)) {
+        Ok(found) => Ok(Some(found.len())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(CoreError::Invalid(disk_words(dir, &error))),
+    }
 }
 
 /// Refuses a data folder in which a file that will be opened is anything but an

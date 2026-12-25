@@ -412,11 +412,19 @@ fn a_first_start_that_was_cut_off_can_begin_again() {
     let journal = fs::read(halfway.path().join("new.db-journal")).unwrap();
     assert!(!journal.is_empty());
 
-    let only_the_lock = TempDir::new().unwrap();
-    fs::write(only_the_lock.path().join("nonlinear.lock"), "").unwrap();
+    let without_database = |name: &str, content: &[u8]| {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join(name), content).unwrap();
+        dir
+    };
     for (what, dir) in [
         ("only a folder", TempDir::new().unwrap()),
-        ("only the lock", only_the_lock),
+        ("only the lock", without_database("nonlinear.lock", b"")),
+        // SQLite keeps nothing in it that anybody would miss.
+        (
+            "only the index",
+            without_database("nonlinear.db-shm", &[0; 32768]),
+        ),
         ("an empty log", empty_with("nonlinear.db-wal", b"")),
         ("an empty journal", empty_with("nonlinear.db-journal", b"")),
         ("a journal", empty_with("nonlinear.db-journal", &journal)),

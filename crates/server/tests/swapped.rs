@@ -1,20 +1,25 @@
 //! The real program, when somebody changes the files of its database while it runs.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use nonlinear_core::testing::stands_alone;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
 
 const LONG: Duration = Duration::from_secs(60);
+const LOG: &str = "nonlinear.db-wal";
+/// What SQLite keeps beside the database for everybody who has it open.
+const INDEX: &str = "nonlinear.db-shm";
 /// What the server's log says if something else used the database at the end.
 const CLOSE_IT: &str = "If that was another program, close it before Nonlinear is started again";
 
@@ -28,7 +33,8 @@ struct Running {
 }
 
 impl Running {
-    fn start(top: &Path) -> Running {
+    /// Only just begun, so it may still be refused.
+    fn begin(top: &Path) -> Running {
         let mut child = Command::new(env!("CARGO_BIN_EXE_nonlinear-server"))
             .env_clear()
             .env("HOME", top)
@@ -37,11 +43,25 @@ impl Running {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let mut said = BufReader::new(child.stderr.take().unwrap());
+        Running {
+            said: BufReader::new(child.stderr.take().unwrap()),
+            child,
+            port: 0,
+            key: String::new(),
+        }
+    }
+
+    fn start(top: &Path) -> Running {
+        Running::begin(top).comes_up(top)
+    }
+
+    /// Waits until it takes calls.
+    fn comes_up(mut self, top: &Path) -> Running {
         let mut line = String::new();
         while !line.contains("is listening on 127.0.0.1:") {
             line.clear();
-            assert!(said.read_line(&mut line).unwrap() > 0, "it doesn't start");
+            let more = self.said.read_line(&mut line).unwrap() > 0;
+            assert!(more, "it doesn't start");
         }
         // The first backup reads the database too, and takes long on a busy disk. As
         // long as it does, not all of the log may get into the database.
@@ -50,14 +70,9 @@ impl Running {
             assert!(since.elapsed() < LONG, "it makes no backup");
             thread::sleep(Duration::from_millis(5));
         }
-        let port = line.trim().rsplit(':').next().unwrap().parse().unwrap();
-        let key = fs::read_to_string(top.join("data/owner.key")).unwrap();
-        Running {
-            child,
-            said,
-            port,
-            key,
-        }
+        self.port = line.trim().rsplit(':').next().unwrap().parse().unwrap();
+        self.key = fs::read_to_string(top.join("data/owner.key")).unwrap();
+        self
     }
 
     /// Waits until a first start has nothing more to save by itself. Its first backup
@@ -442,5 +457,126 @@ fn a_log_that_is_gone_and_couldnt_be_saved_has_to_be_put_back() {
     let server = Running::start(top);
     for prefix in ["TST", "ONE"] {
         assert_eq!(server.add_team(prefix).0, 400, "{prefix} is gone");
+    }
+}
+
+/// Copies a folder with another program. If this one opened the database as a file and
+/// closed it again, it would let go of the locks that its own connection has there.
+fn copy_folder(from: &Path, to: &Path) {
+    let mut copy = Command::new("/bin/cp");
+    assert!(copy.arg("-R").args([from, to]).status().unwrap().success());
+}
+
+/// Every file in a folder, however deep, and what is in it.
+fn content(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let place = TempDir::new().unwrap();
+    let copy = place.path().join("copy");
+    copy_folder(folder, &copy);
+    let (mut found, mut folders) = (BTreeMap::new(), vec![copy.clone()]);
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let name = path.strip_prefix(&copy).unwrap().to_owned();
+                found.insert(name, fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
+}
+
+/// A server that was stopped while this test's own connection was still at the
+/// database, and these files beside that were taken away.
+fn stopped_beside(top: &Path, reads: bool, taken_away: &[&str]) -> Connection {
+    let mut server = Running::start(top);
+    server.is_quiet();
+    assert_eq!(server.add_team("TST").0, 200);
+    let other = Connection::open(top.join("data/nonlinear.db")).unwrap();
+    if reads {
+        other.execute_batch("BEGIN").unwrap();
+    }
+    other
+        .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+        .unwrap();
+    for name in taken_away {
+        fs::rename(top.join("data").join(name), top.join(name)).unwrap();
+    }
+    server.ask_to_stop();
+    let (code, said) = server.ends();
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains("couldn't save"), "{said}");
+    for name in [LOG, INDEX] {
+        let there = top.join("data").join(name).exists();
+        assert_eq!(there, !taken_away.contains(&name), "{name}");
+    }
+    other
+}
+
+/// Whoever still has the database open goes by the old log, and so would the new
+/// server. All that it saved would be in a log without a beginning, which nobody can
+/// read.
+#[test]
+fn nothing_starts_on_a_database_without_its_log_that_somebody_else_has_open() {
+    for reads in [true, false] {
+        let top = TempDir::new().unwrap();
+        let top = fs::canonicalize(top.path()).unwrap();
+        let other = stopped_beside(&top, reads, &[LOG]);
+
+        let data = top.join("data");
+        // Clearing this away would be a change too.
+        fs::create_dir_all(data.join("files/tmp")).unwrap();
+        fs::write(data.join("files/tmp/save-one"), "half").unwrap();
+        let before = content(&data);
+        let (code, said) = Running::begin(&top).ends();
+        assert_eq!(code, Some(1), "{reads}: {said}");
+        assert!(said.contains("Another program still has the"), "{said}");
+        assert!(said.contains("Close that program, then start"), "{said}");
+        stands_alone(&said, data.to_str().unwrap());
+        // The next start has to see the same.
+        assert!(content(&data) == before, "{reads}: something was changed");
+
+        // One that goes in a moment is waited for.
+        let server = Running::begin(&top);
+        thread::sleep(Duration::from_millis(500));
+        drop(other);
+        let server = server.comes_up(&top);
+        assert_eq!(server.add_team("TST").0, 400, "{reads}");
+        assert_eq!(server.add_team("ONE").0, 200, "{reads}");
+        // A hard stop.
+        drop(server);
+        let server = Running::start(&top);
+        assert_eq!(server.add_team("ONE").0, 400, "{reads}: ONE is gone");
+    }
+}
+
+/// Another program alone does no harm, and neither does a log that is gone.
+#[test]
+fn a_start_beside_another_program_or_without_the_log_goes_on() {
+    let all: [(&[&str], bool); 3] = [
+        (&[LOG], true),
+        (&[], false),
+        // Nothing is left of the old log that anybody could go by.
+        (&[LOG, INDEX], false),
+    ];
+    for (taken_away, elsewhere) in all {
+        let top = TempDir::new().unwrap();
+        let top = top.path();
+        let _other = stopped_beside(top, true, taken_away);
+        // Nobody has the copy open.
+        let copied = TempDir::new().unwrap();
+        let on = if elsewhere { copied.path() } else { top };
+        if elsewhere {
+            copy_folder(&top.join("data"), &on.join("data"));
+        }
+        let server = Running::start(on);
+        assert_eq!(server.add_team("TST").0, 400, "{taken_away:?}");
+        assert_eq!(server.add_team("ONE").0, 200, "{taken_away:?}");
+        // A hard stop.
+        drop(server);
+        let server = Running::start(on);
+        let (status, answer) = server.add_team("ONE");
+        assert_eq!(status, 400, "{taken_away:?}: ONE is gone: {answer}");
     }
 }
