@@ -1397,6 +1397,30 @@ async fn first_calls_at_once_start_one_session() {
 // ---- What the calls carry ----
 
 #[tokio::test]
+async fn a_backup_can_be_asked_for_once_a_minute() {
+    let s = Server::new();
+    let (owner, now) = (s.owner(), json!({ "owner": "back_up_now" }));
+    // One from a clock that once ran ahead says nothing about now.
+    s.clock.advance(60_000 * MINUTE);
+    s.store.back_up().unwrap();
+    s.clock.advance(-60_000 * MINUTE);
+    let first = s.call(&owner, now.clone()).await.ok();
+    assert!(first["made"]["bytes"].is_u64(), "{first}");
+    let before = s.store.snapshots().unwrap();
+    for wait in [0, 30_000, 29_000] {
+        s.clock.advance(wait);
+        assert_eq!(
+            s.call(&owner, now.clone()).await.refused(400),
+            "A backup was made less than a minute ago. Wait a moment, then try again."
+        );
+    }
+    assert_eq!(s.store.snapshots().unwrap(), before);
+    s.clock.advance(1000);
+    let second = s.call(&owner, now).await.ok();
+    assert_ne!(second["made"]["dir"], first["made"]["dir"]);
+}
+
+#[tokio::test]
 async fn mine_is_whatever_team_it_is_in() {
     let s = Server::new();
     let team = json!({ "owner": { "add_team": { "prefix": "TSU", "name": "Another" } } });

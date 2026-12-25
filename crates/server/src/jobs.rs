@@ -17,7 +17,8 @@ use crate::log::Log;
 /// How long a call that asks for a backup waits for it.
 pub(crate) const WAIT_FOR_BACKUP: Duration = Duration::from_secs(25);
 
-const HOUR: Ms = 60 * 60_000;
+const MINUTE: Ms = 60_000;
+const HOUR: Ms = 60 * MINUTE;
 const LATE: Ms = 3 * HOUR;
 const DAY: Ms = 24 * HOUR;
 
@@ -86,16 +87,9 @@ impl Jobs {
     /// Starts a backup if one is due, and says so if there hasn't been one for
     /// too long, whatever holds it up.
     fn look_at_the_backups(&mut self, now: Ms) {
-        // One from a clock that once ran ahead says nothing about now. A list
-        // that can't be read is as good as none: the next backup finds out why.
-        let newest = self
-            .store
-            .snapshots()
-            .unwrap_or_default()
-            .iter()
-            .map(|snapshot| snapshot.at)
-            .filter(|at| *at <= now)
-            .max();
+        // A list that can't be read is as good as none: the next backup finds
+        // out why.
+        let newest = newest(&self.store.snapshots().unwrap_or_default(), now);
         // Time asleep doesn't count, and neither does a clock that was set.
         let passed = self.last_round.map_or(0, |last| now - last);
         if (0..=self.store.limits().gap).contains(&passed) {
@@ -139,6 +133,26 @@ impl Jobs {
 /// ahead comes from a clock that was set back.
 fn is_due(last: Option<Ms>, now: Ms, every: Ms) -> bool {
     last.is_none_or(|last| now < last || now - last >= every)
+}
+
+/// When the newest backup was made. One from a clock that once ran ahead says
+/// nothing about now.
+fn newest(snapshots: &[Snapshot], now: Ms) -> Option<Ms> {
+    let made = snapshots.iter().map(|snapshot| snapshot.at);
+    made.filter(|at| *at <= now).max()
+}
+
+/// Refuses to make another backup right after one. Each is a whole copy of the
+/// database that stays for two days, so a loop that asks would fill the disk.
+pub(crate) fn none_just_made(store: &Store) -> Result<(), CoreError> {
+    let snapshots = store.snapshots()?;
+    let now = store.now();
+    if newest(&snapshots, now).is_some_and(|at| now - at < MINUTE) {
+        return Err(CoreError::Invalid(
+            "A backup was made less than a minute ago. Wait a moment, then try again.".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Tells the owner about trouble, or that it is over. If that can't be saved

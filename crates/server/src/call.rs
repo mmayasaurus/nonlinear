@@ -334,6 +334,7 @@ impl Asked<'_> {
                 value(store.set_second_backup_folder(ctx, folder.as_deref()))
             }
             OwnerOp::BackUpNow => {
+                jobs::none_just_made(store)?;
                 let backup = jobs::back_up(store, &self.app.settings.log);
                 value(match backup.recv_timeout(jobs::WAIT_FOR_BACKUP) {
                     Ok(made) => made.map(BackedUp::Made),
