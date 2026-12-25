@@ -15,6 +15,8 @@ const LEAST_SHARED: usize = 400;
 /// What may be left out, in the order in which room is given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Share {
+    /// What an agent passed on as decided here. The owner hasn't confirmed it.
+    Reported,
     /// A paragraph of the project's working agreement. The first that doesn't
     /// fit ends it, so that it never has a gap.
     Agreement,
@@ -25,7 +27,8 @@ pub(crate) enum Share {
     Nearby,
 }
 
-const SHARES: [Share; 6] = [
+const SHARES: [Share; 7] = [
+    Share::Reported,
     Share::Agreement,
     Share::Handoff,
     Share::Decision,

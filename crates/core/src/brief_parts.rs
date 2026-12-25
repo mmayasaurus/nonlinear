@@ -10,7 +10,7 @@ use crate::brief_warnings::warnings;
 use crate::claims::NEEDS_PROOF;
 use crate::clock::ago;
 use crate::crew::name_key;
-use crate::issues::{Found, quoted_from};
+use crate::issues::{Found, OUTSIDE, quoted_from};
 use crate::overlaps::overlaps;
 use crate::views::shown;
 use crate::{Actor, CoreError, Ctx, IssueView, Ms, Overlap};
@@ -19,6 +19,8 @@ use crate::{Actor, CoreError, Ctx, IssueView, Ms, Overlap};
 const NEARBY: usize = 10;
 /// How many handoffs are never left out.
 const HANDOFFS_WHOLE: usize = 2;
+/// How many accounts of how it was resolved a checker reads.
+const RESOLUTIONS: i64 = 3;
 
 /// What the parts are made from.
 pub(crate) struct About<'a> {
@@ -131,6 +133,16 @@ impl About<'_> {
         let view = self.view;
         let outside = view.outside;
         let mut lines = vec![format!("ID: {}", view.id)];
+        // Without this, an agent's description reads like the owner's.
+        lines.push(format!(
+            "Filed by {}, {}.",
+            who(&view.created_by),
+            self.ago(view.created_at)
+        ));
+        if outside {
+            // The owner may have filed it, but didn't write it.
+            lines.push(OUTSIDE.into());
+        }
         lines.push(field("Title", &view.title, outside));
         lines.push(format!("Status: {}", view.status));
         if let Some(kind) = &view.kind {
@@ -220,14 +232,12 @@ impl About<'_> {
             .collect()
     }
 
-    /// The newest handoffs first. While the issue waits to be checked, what the
-    /// worker said when it was done comes before them.
+    /// The newest handoffs first. While the issue waits to be checked, the
+    /// newest accounts of how it was resolved come before them.
     fn handoffs(&self) -> Result<Vec<Entry>, CoreError> {
         let mut entries = Vec::new();
-        if self.view.status_kind == NEEDS_PROOF
-            && let Some(resolution) = self.resolution()?
-        {
-            entries.push(Entry::whole(resolution));
+        if self.view.status_kind == NEEDS_PROOF {
+            entries.extend(self.resolutions()?);
         }
         for (place, handoff) in self.view.handoffs.iter().enumerate() {
             let mut entry = format!("By {}, {}.", who(&handoff.by), self.ago(handoff.at));
@@ -256,24 +266,26 @@ impl About<'_> {
         Ok(entries)
     }
 
-    /// The newest account of how the issue was resolved.
-    fn resolution(&self) -> Result<Option<String>, CoreError> {
-        let found: Option<(String, String, bool, Ms)> = self
-            .conn
-            .query_row(
-                "SELECT author, body, outside, at FROM comments
-                 WHERE issue_id = ?1 AND kind = 'resolution' AND trashed_at IS NULL
-                 ORDER BY id DESC LIMIT 1",
-                [self.issue.id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .optional()?;
-        let Some((author, body, outside, at)) = found else {
-            return Ok(None);
-        };
-        let by = who(&shown(self.conn, author)?);
-        let label = format!("How it was resolved, by {by}, {}", self.ago(at));
-        Ok(Some(field(&label, &body, outside)))
+    /// The newest accounts of how the issue was resolved, the newest first.
+    /// More than one, so that a later note can't hide what was said at `done`.
+    fn resolutions(&self) -> Result<Vec<Entry>, CoreError> {
+        let mut statement = self.conn.prepare(
+            "SELECT author, body, outside, at FROM comments
+             WHERE issue_id = ?1 AND kind = 'resolution' AND trashed_at IS NULL
+             ORDER BY id DESC LIMIT ?2",
+        )?;
+        let found: Vec<(String, String, bool, Ms)> = statement
+            .query_map([self.issue.id, RESOLUTIONS], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        let mut entries = Vec::new();
+        for (author, body, outside, at) in found {
+            let by = who(&shown(self.conn, author)?);
+            let label = format!("How it was resolved, by {by}, {}", self.ago(at));
+            entries.push(Entry::whole(field(&label, &body, outside)));
+        }
+        Ok(entries)
     }
 
     fn related(&self) -> Vec<Entry> {

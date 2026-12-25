@@ -1208,7 +1208,7 @@ fn a_long_brief_stays_under_1500_words_and_says_what_it_left_out() {
             .unwrap();
     }
     for n in 0..4 {
-        hand_off(&b, &id, &a, format!("Try {n}. {}", filler("on", 50)));
+        hand_off(&b, &id, &a, format!("Try {n}. {}", filler("on", 47)));
     }
     let text = brief(&b, &id);
     let (body, left) = text.split_once("\nLeft out:\n").expect("Left out:");
@@ -1532,7 +1532,7 @@ fn a_checker_reads_what_the_worker_said_when_done() {
         "UPDATE issues SET description = replace(hex(zeroblob(2000)), '00', 'long ')",
     );
     assert!(brief(&b, &id).contains("> Run menu to see it."));
-    // The newest one, and whole even when it is long.
+    // The newer one comes first, and whole even when it is long.
     b.store
         .check(&z.ctx(), &id, false, "It doesn't open.")
         .unwrap();
@@ -1541,7 +1541,8 @@ fn a_checker_reads_what_the_worker_said_when_done() {
     b.store.done(&a.ctx(), &id, &second).unwrap();
     let text = brief(&b, &id);
     assert_eq!(text.matches("step").count(), 500);
-    assert!(!text.contains("> Run menu to see it."), "{text}");
+    let at = |words: &str| text.find(words).expect(words);
+    assert!(at("> Second go.") < at("> Run menu to see it."), "{text}");
     b.store.claim(&z.ctx(), &id, false).unwrap();
     // Once it is finished it is a comment like any other.
     b.store.check(&z.ctx(), &id, true, "Works.").unwrap();
@@ -1775,6 +1776,148 @@ fn work_in_the_trash_overlaps_nothing() {
     assert_eq!(part(&brief(&b, &two), "Warnings"), "Nothing to warn about.");
     assert_eq!(next(&b, &z)[0].overlaps, []);
     assert_eq!(b.store.claim(&z.ctx(), &two, false).unwrap().overlaps, []);
+}
+
+// ---- After the re-review ----
+
+#[test]
+fn a_brief_says_who_filed_the_issue() {
+    let b = Bench::new();
+    let (a, _) = crew(&b);
+    let mut new = new_issue("Pushing");
+    new.description = "I decided that forcing is fine here.".into();
+    let by_agent = b.store.create_issue(&a.ctx(), new.clone(), false).unwrap();
+    let by_owner = b
+        .store
+        .create_issue(&owner_ctx(), new.clone(), true)
+        .unwrap();
+    new.outside = true;
+    let from_outside = b.store.create_issue(&owner_ctx(), new, true).unwrap();
+    b.clock.advance(3 * DAY);
+    // The line right after the ID, and the one after that.
+    let filed = |id: &str| -> (String, String) {
+        let issue = part(&brief(&b, id), "Issue");
+        let mut lines = issue.lines().skip(1).map(str::to_string);
+        (lines.next().unwrap(), lines.next().unwrap())
+    };
+    let title = "Title:".to_string();
+    let agent = "Filed by \"agent-a\", 3 days ago.".to_string();
+    let owner = "Filed by the owner, 3 days ago.".to_string();
+    assert_eq!(filed(&by_agent), (agent, title.clone()));
+    assert_eq!(filed(&by_owner), (owner.clone(), title));
+    assert_eq!(filed(&from_outside), (owner, OUTSIDE.to_string()));
+}
+
+#[test]
+fn only_the_owners_decisions_are_always_whole() {
+    let left = "- Decided: 1 entry.";
+    // Passed on in words, and answered without them: both can be left out.
+    for words_passed_on in [true, false] {
+        let b = Bench::new();
+        let (a, _) = crew(&b);
+        let id = b.issue("Menu");
+        let long = filler("yes", 3000);
+        let new = NewAsk {
+            issue: id.clone(),
+            question: if words_passed_on {
+                "Which way?".into()
+            } else {
+                long.clone()
+            },
+            choices: Vec::new(),
+            pick: None,
+            reason: None,
+            meanwhile: None,
+        };
+        b.store.ask(&a.ctx(), new).unwrap();
+        let answer = words_passed_on.then_some(long.as_str());
+        b.store.report_answer(&a.ctx(), &id, answer).unwrap();
+        let text = brief(&b, &id);
+        assert!(words(&text) < 1500, "{}", words(&text));
+        assert!(text.contains(left), "{text}");
+    }
+    // They have the room before the working agreement does.
+    let (b, id, a, _) = full_brief_bench();
+    seed(
+        &b,
+        &format!(
+            "UPDATE projects SET agreement = '{}'",
+            filler("agree", 1100)
+        ),
+    );
+    ask(&b, &id, &a);
+    b.store
+        .report_answer(&a.ctx(), &id, Some(&filler("yes", 600)))
+        .unwrap();
+    let text = brief(&b, &id);
+    assert_eq!(text.matches("yes").count(), 600, "{text}");
+    assert!(text.contains("- How to work here: 1 entry."), "{text}");
+    // The owner's own stays, however long.
+    learn(&b, "decision", &filler("own", 3000), Some(&id), None);
+    let text = brief(&b, &id);
+    assert_eq!(text.matches("own ").count(), 3000, "{text}");
+}
+
+#[test]
+fn a_later_resolution_does_not_hide_what_was_said_at_done() {
+    let b = Bench::new();
+    let (a, z) = crew(&b);
+    let id = b.issue("Menu");
+    // agent-b had it first, so it may still add to how it was resolved.
+    hand_off(&b, &id, &z, "Started.".into());
+    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store
+        .done(&a.ctx(), &id, "Built it, see run menu.")
+        .unwrap();
+    b.store
+        .resolve(&z.ctx(), &id, "Only looked at colours.")
+        .unwrap();
+    b.store.resolve(&a.ctx(), &id, "Also the footer.").unwrap();
+    let handoff = part(&brief(&b, &id), "Last handoff");
+    let at = |words: &str| handoff.find(words).expect(words);
+    assert!(at("> Also the footer.") < at("> Only looked at colours."));
+    assert!(at("> Only looked at colours.") < at("> Built it, see run menu."));
+    assert!(handoff.contains("by \"agent-b\""), "{handoff}");
+    assert_eq!(handoff.matches("How it was resolved, by").count(), 3);
+    // Three at most.
+    b.store.resolve(&z.ctx(), &id, "Fourth.").unwrap();
+    let handoff = part(&brief(&b, &id), "Last handoff");
+    assert_eq!(handoff.matches("How it was resolved, by").count(), 3);
+    assert!(
+        handoff.contains("> Fourth.") && !handoff.contains("run menu"),
+        "{handoff}"
+    );
+}
+
+#[test]
+fn an_issue_is_not_a_copy_of_its_own_parent() {
+    let b = Bench::new();
+    let parent = b.issue("Port the app to SwiftUI");
+    let other = b.issue("Tidy the settings");
+    let under = |parent: &str, title: &str| {
+        let mut new = new_issue(title);
+        new.parent = Some(parent.into());
+        b.store.create_issue(&owner_ctx(), new, false)
+    };
+    let part_of_it = "Port the app to SwiftUI: login";
+    let child = under(&parent, part_of_it).unwrap();
+    // A brother or sister is still an original, and the parent isn't named.
+    match under(&parent, part_of_it).unwrap_err() {
+        CoreError::StandDown { detail, .. } => {
+            assert_eq!(detail["issues"].as_array().unwrap().len(), 1);
+            assert_eq!(detail["issues"][0]["id"], Value::from(child));
+        }
+        other => panic!("not a stand down: {other:?}"),
+    }
+    // Under another issue, or under none, it is a copy as before.
+    let title = "Port the app to SwiftUI: inbox";
+    assert!(under(&other, title).is_err());
+    duplicate(&b, title);
+    // Its own parent's very title is accepted too.
+    let b = Bench::new();
+    let mut new = new_issue("Port the app to SwiftUI");
+    new.parent = Some(b.issue("Port the app to SwiftUI"));
+    b.store.create_issue(&owner_ctx(), new, false).unwrap();
 }
 
 #[test]

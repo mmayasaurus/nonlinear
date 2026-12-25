@@ -56,9 +56,15 @@ fn paragraphs(text: &str) -> Vec<String> {
 /// with it.
 pub(crate) fn decided(about: &About) -> Result<Vec<Entry>, CoreError> {
     let mut entries = Vec::new();
-    // What was decided here is never left out.
+    // What the owner decided here is never left out. What an agent passed on
+    // may be, or it could make the brief any size.
     for fact in from_here(about)? {
-        entries.push(Entry::whole(entry(about, "decision", &fact)?));
+        let text = entry(about, "decision", &fact)?;
+        entries.push(if fact.author == "owner" {
+            Entry::whole(text)
+        } else {
+            Entry::shared(Share::Reported, text)
+        });
     }
     entries.extend(answered_without_words(about)?);
     let here = Some(about.view.id.as_str());
@@ -107,7 +113,8 @@ fn answered_without_words(about: &About) -> Result<Vec<Entry>, CoreError> {
              {}. The owner hasn't confirmed it. The question was",
             about.ago(at)
         );
-        entries.push(Entry::whole(field(&label, &question, false)));
+        let text = field(&label, &question, false);
+        entries.push(Entry::shared(Share::Reported, text));
     }
     Ok(entries)
 }
