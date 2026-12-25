@@ -1,11 +1,13 @@
 //! The store against a real database file.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::fs;
+use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
 use nonlinear_core::{
@@ -85,6 +87,39 @@ fn a_second_program_cannot_open_the_same_folder() {
     );
     drop(first);
     Home::open(dir.path()).unwrap();
+}
+
+/// A program that was just started can hold a copy of the lock for a moment
+/// after its store was closed, so a lock that is let go soon is waited for.
+#[test]
+fn a_folder_that_is_let_go_in_a_moment_is_opened() {
+    let dir = TempDir::new().unwrap();
+    drop(Home::open(dir.path()).unwrap());
+    let lock = File::open(dir.path().join("nonlinear.lock")).unwrap();
+    lock.try_lock().unwrap();
+    thread::scope(|threads| {
+        threads.spawn(|| {
+            thread::sleep(Duration::from_millis(200));
+            drop(lock);
+        });
+        Home::open(dir.path()).unwrap();
+    });
+}
+
+/// One that stays open is still refused, after a second of trying.
+#[test]
+fn a_folder_that_stays_open_is_waited_for_and_then_refused() {
+    let dir = TempDir::new().unwrap();
+    let _first = Home::open(dir.path()).unwrap();
+    let since = Instant::now();
+    let e = Home::open(dir.path()).unwrap_err();
+    let waited = since.elapsed();
+    assert!(
+        matches!(&e, CoreError::Invalid(m) if m.contains("already open")),
+        "{e}"
+    );
+    assert!(waited >= Duration::from_secs(1), "{waited:?}");
+    assert!(waited < Duration::from_secs(10), "{waited:?}");
 }
 
 #[test]
