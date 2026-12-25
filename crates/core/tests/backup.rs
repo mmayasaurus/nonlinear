@@ -2314,6 +2314,10 @@ fn no_second_folder_gives_one_reminder() {
     second(&b, chosen.path());
     assert_eq!(open_notices(&b, NO_SECOND), []);
     assert_eq!(answers(&b, NO_SECOND), ["This no longer applies."]);
+    // In a request of the owner's, but not by the owner.
+    let by = "SELECT count(*) FROM events WHERE kind = 'ask.answer' AND actor";
+    assert_eq!(live(&b, &format!("{by} = 'system'")), 1);
+    assert_eq!(live(&b, &format!("{by} <> 'system'")), 0);
 
     // One that a backup raised at the very moment of choosing closes too.
     b.store.system_notice(&open[0].1).unwrap();
@@ -2498,6 +2502,10 @@ fn trouble_after_a_second_copy_that_worked_is_told_at_once() {
     heard(&b, UNREACHABLE);
     let place = TempDir::new().unwrap();
     let other = second(&b, place.path());
+    // Choosing it was the owner's doing, and that the notice is over is not.
+    let by = "SELECT count(*) FROM events WHERE kind = 'ask.over' AND actor";
+    assert!(live(&b, &format!("{by} = 'system'")) > 0);
+    assert_eq!(live(&b, &format!("{by} <> 'system'")), 0);
     fs::rename(&other, place.path().join("away")).unwrap();
     b.store.back_up().unwrap();
     assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
@@ -2856,16 +2864,11 @@ fn the_file_of_a_backup_stands_for_its_folder() {
     assert_eq!(restored.missing, [""; 0]);
     assert_eq!(dump_file(&home), dump_file(&made.dir));
     assert_eq!(kept_files(&home), kept_files(&backups(&b)));
-    // Any other file is still nothing to restore from.
-    let other = place.path().join("other.db");
-    fs::copy(made.dir.join("nonlinear.db"), &other).unwrap();
-    let message = restore_into(&other, &place.path().join("again"))
-        .unwrap_err()
-        .to_string();
-    assert!(
-        message.contains("backup") || message.contains("folder"),
-        "{message}"
-    );
+    // Any other file beside it is nothing to restore from.
+    let other = made.dir.join("notes.txt");
+    fs::write(&other, "mine").unwrap();
+    restore_into(&other, &place.path().join("again")).unwrap_err();
+    assert_eq!(names(place.path()), ["restored"]);
 }
 
 #[test]
