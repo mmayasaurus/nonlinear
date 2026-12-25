@@ -88,15 +88,22 @@ const ALL: [Trouble; 5] = [
 fn trouble_is_told_once_and_closes_itself() {
     for trouble in ALL {
         let b = Bench::new();
-        // Nothing is written while all is well.
-        let events = count(&b, "SELECT count(*) FROM events");
+        // Nothing is written while all is well, and nothing more once it is told.
+        let written = || {
+            let rows = b.store.with_writer(|c| Ok(c.total_changes()));
+            rows.unwrap()
+        };
+        let before = written();
         b.store.tell_trouble(trouble, false).unwrap();
-        assert_eq!(count(&b, "SELECT count(*) FROM events"), events);
+        assert_eq!(written(), before, "{trouble:?}");
 
-        for _ in 0..3 {
-            b.store.tell_trouble(trouble, true).unwrap();
+        b.store.tell_trouble(trouble, true).unwrap();
+        let before = written();
+        for _ in 0..2 {
             b.clock.advance(MINUTE);
+            b.store.tell_trouble(trouble, true).unwrap();
         }
+        assert_eq!(written(), before, "{trouble:?}");
         let told = open(&b);
         assert_eq!(told.len(), 1, "{trouble:?}");
         assert_eq!((&told[0].issue, &told[0].crew), (&None, &None));

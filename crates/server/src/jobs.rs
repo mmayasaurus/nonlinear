@@ -1,6 +1,7 @@
 //! What the server does regularly, whoever asks for what: the housekeeping, the
-//! backups, saving keys that couldn't be saved, and clearing away old replies. Each job stands alone. One that fails
-//! or crashes is written down, told to the owner once, and tried again.
+//! backups, saving keys that couldn't be saved, and clearing away old replies.
+//! Each job stands alone. One that fails or crashes is written down, told to the
+//! owner once, and tried again.
 
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};

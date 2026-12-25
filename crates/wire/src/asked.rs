@@ -99,6 +99,7 @@ pub struct ProofFile {
 pub struct NewCrew {
     pub name: String,
     pub family: String,
+    /// The name of a picture, not the picture itself.
     pub portrait: Option<String>,
     #[serde(default)]
     pub strengths: String,

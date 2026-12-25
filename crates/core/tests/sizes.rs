@@ -386,7 +386,7 @@ fn a_call_that_holds_too_much_is_still_a_sign_of_life() {
     };
     let (store, id, over) = (&b.store, id.as_str(), over.as_str());
     type Call<'a> = &'a dyn Fn(&Ctx) -> Result<(), CoreError>;
-    let calls: [(&str, Call); 7] = [
+    let calls: [(&str, Call); 8] = [
         ("50 labels", &|ctx| {
             store.create_issue(ctx, new.clone(), true).map(drop)
         }),
@@ -397,6 +397,7 @@ fn a_call_that_holds_too_much_is_still_a_sign_of_life() {
         ("100,000", &|ctx| store.handoff(ctx, id, handoff.clone())),
         ("100,000", &|ctx| store.stuck(ctx, id, Some(over))),
         ("100,000", &|ctx| store.prove(ctx, id, Some(1), over, None)),
+        ("100,000", &|ctx| store.check(ctx, id, true, over).map(drop)),
         ("100,000", &|ctx| store.unclaim(ctx, id, Some(over))),
     ];
     // Any two of these in a row are longer than an agent may stay quiet.
@@ -417,15 +418,16 @@ fn a_call_that_holds_too_much_is_still_a_sign_of_life() {
     assert!(matches!(refused, CoreError::Forbidden(_)), "{refused}");
 }
 
-/// Holds that a call does most of its work before its change begins, because
-/// everybody else waits for the change. `call` is given the number of the try: a
-/// busy disk can hold up any change for a moment, but one that does the work
-/// itself is too long each time.
+/// Holds that a call does nearly all of its work before its change begins,
+/// because everybody else waits for the change. Here that is a hundred times as
+/// much or more. `call` is given the number of the try: a busy disk can hold up
+/// any change for a moment, but one that does the work itself is too long each
+/// time.
 fn keeps_nobody_waiting(b: &Bench, mut call: impl FnMut(usize)) {
     let mut tries = Vec::new();
     for turn in 0..5 {
         let (before, inside) = before_and_inside(b, || call(turn));
-        if inside < before {
+        if inside * 10 < before {
             return;
         }
         tries.push((before, inside));
