@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use crate::CoreError;
 use crate::error::disk_words;
 
+/// The file that carries the lock.
+const LOCK: &str = "nonlinear.lock";
 /// How long a held lock is waited for, and how often it is tried meanwhile.
 const LOCK_WAIT: Duration = Duration::from_secs(1);
 const LOCK_PAUSE: Duration = Duration::from_millis(20);
@@ -21,7 +23,7 @@ const LOCK_PAUSE: Duration = Duration::from_millis(20);
 pub struct Home {
     pub dir: PathBuf,
     /// Locked until this is dropped.
-    _lock: File,
+    lock: File,
 }
 
 impl Home {
@@ -51,18 +53,33 @@ impl Home {
         let lock = File::options()
             .append(true)
             .create(true)
-            .open(resolved.join("nonlinear.lock"))
+            .open(resolved.join(LOCK))
             .map_err(failed)?;
         match lock_soon(&lock) {
             Ok(()) => Ok(Home {
                 dir: resolved,
-                _lock: lock,
+                lock,
             }),
             Err(TryLockError::WouldBlock) => Err(CoreError::Invalid(format!(
                 "Nonlinear is already open on the folder {}. Close the other copy first.",
                 dir.display()
             ))),
             Err(TryLockError::Error(error)) => Err(failed(error)),
+        }
+    }
+}
+
+impl Home {
+    /// Whether the folder at its path is still the one that was opened. After it
+    /// was moved or replaced, the database that is open and the files beside it
+    /// would be in two places.
+    pub(crate) fn is_in_place(&self) -> bool {
+        let there = fs::symlink_metadata(self.dir.join(LOCK));
+        match (self.lock.metadata(), there) {
+            (Ok(mine), Ok(there)) => (mine.dev(), mine.ino()) == (there.dev(), there.ino()),
+            (_, Err(error)) => error.kind() != io::ErrorKind::NotFound,
+            // A disk that can't say is no sign that the folder was moved.
+            (Err(_), _) => true,
         }
     }
 }

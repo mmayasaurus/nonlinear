@@ -7,17 +7,17 @@ use rusqlite::params;
 use crate::asks::{add_notice, close_notice};
 use crate::{CoreError, Ms, Tx};
 
-const DAY: Ms = 24 * 60 * 60_000;
+pub(crate) const DAY: Ms = 24 * 60 * 60_000;
 
 /// One thing that can need telling. Nothing in the text may change from hour to
 /// hour, or each hour would bring a new one.
 pub(crate) struct About {
     /// The first sentence, which is what tells it from the others.
-    what: &'static str,
+    pub what: &'static str,
     /// What to do about it.
-    advice: &'static str,
+    pub advice: &'static str,
     /// How long it stays away after the owner has closed it.
-    quiet: Ms,
+    pub quiet: Ms,
 }
 
 pub(crate) const FAILED: About = About {

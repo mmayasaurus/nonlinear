@@ -293,3 +293,37 @@ pub struct Snapshot {
     /// backup folder share them.
     pub bytes: u64,
 }
+
+/// Who is asking, as the server knows them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Me {
+    pub role: Role,
+    /// A crew member's number, its name and its model family.
+    pub crew: Option<i64>,
+    pub name: Option<String>,
+    pub family: Option<String>,
+    /// The prefixes of the teams a crew member works in. None at all means every
+    /// team.
+    pub teams: Vec<String>,
+    /// The session that the request comes from.
+    pub session: Option<Shift>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Owner,
+    Crew,
+    /// May look, and change nothing.
+    ReadOnly,
+}
+
+/// A session: one run of an agent program in one place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shift {
+    pub id: String,
+    pub program: String,
+    pub folder: PathBuf,
+    pub worktree: Option<PathBuf>,
+    pub since: Ms,
+}

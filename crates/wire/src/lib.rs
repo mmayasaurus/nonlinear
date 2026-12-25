@@ -8,8 +8,8 @@ pub use asked::{ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, ProofFile, Si
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, name_key};
 pub use views::{
     AskView, Attached, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans, FileView,
-    Handoff, Hit, IssueView, Link, NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap,
-    Snapshot, VersionView,
+    Handoff, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap,
+    Role, Shift, Snapshot, VersionView,
 };
 
 /// UTC milliseconds.

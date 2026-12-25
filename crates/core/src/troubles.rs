@@ -1,0 +1,88 @@
+//! What the owner is told when one of the server's regular jobs gives trouble.
+//! As with a backup that fails: once while it lasts, not again for a day after
+//! the owner has closed it, and it closes itself when all is well again.
+
+use crate::backup_notices::{About, DAY, raise, works_again};
+use crate::store::SYSTEM;
+use crate::{CoreError, Store};
+
+/// Trouble with a regular job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trouble {
+    /// There has been no backup for three hours in which the Mac was awake.
+    LateBackup,
+    /// A backup stopped because of a mistake in Nonlinear. One that fails says
+    /// so itself.
+    Backup,
+    /// `tick`
+    Housekeeping,
+    /// `forget_old_replies`
+    OldReplies,
+}
+
+const LATE: About = About {
+    what: "There hasn't been a backup for 3 hours.",
+    advice: "A disk that doesn't answer can hold one up. Check the disk that the second backup \
+             folder is on, then stop Nonlinear and start it again. It makes a backup when it \
+             starts.",
+    quiet: DAY,
+};
+
+const BACKUP: About = About {
+    what: "The last backup stopped because of a mistake in Nonlinear.",
+    advice: "It is tried again every hour. Your earlier backups are still there.",
+    quiet: DAY,
+};
+
+const HOUSEKEEPING: About = About {
+    what: "Nonlinear can't do its regular housekeeping.",
+    advice: "Until it can, an issue stays with an agent that has stopped. Check that the disk has \
+             free space. It is tried again every 30 seconds.",
+    quiet: DAY,
+};
+
+const REPLIES: About = About {
+    what: "Nonlinear can't clear away the old copies of its replies.",
+    advice: "Nothing is lost, but its database grows. Check that the disk has free space. It is \
+             tried again every day.",
+    quiet: DAY,
+};
+
+impl Trouble {
+    fn about(self) -> &'static About {
+        match self {
+            Trouble::LateBackup => &LATE,
+            Trouble::Backup => &BACKUP,
+            Trouble::Housekeeping => &HOUSEKEEPING,
+            Trouble::OldReplies => &REPLIES,
+        }
+    }
+}
+
+impl Store {
+    /// Tells the owner about trouble that is there, or closes what was told about
+    /// it once it isn't. Most of the time there is nothing to change, and then
+    /// nothing is written.
+    pub fn tell_trouble(&self, trouble: Trouble, there: bool) -> Result<(), CoreError> {
+        let about = trouble.about();
+        let open: bool = self.read(|conn| {
+            Ok(conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM asks
+                     WHERE closed_at IS NULL AND issue_id IS NULL AND crew_id IS NULL
+                       AND question = ?1)",
+                [about.text()],
+                |r| r.get(0),
+            )?)
+        })?;
+        if open == there {
+            return Ok(());
+        }
+        self.write(&SYSTEM, "trouble", &(), |tx| {
+            if there {
+                raise(tx, about, &about.text())
+            } else {
+                works_again(tx, about)
+            }
+        })
+    }
+}

@@ -20,16 +20,19 @@ mod events;
 mod files;
 mod home;
 mod issues;
+mod keys;
 mod next;
 mod notices;
 mod overlaps;
 mod proof;
+mod replies;
 mod restore;
 mod search;
 mod store;
 mod teams;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod troubles;
 mod views;
 
 pub use backup_keep::no_longer_needed;
@@ -39,12 +42,15 @@ pub use error::{CoreError, StandDownCode};
 pub use events::{Actor, Ctx};
 pub use files::MAX_FILE;
 pub use home::Home;
+pub use keys::{key_hash, new_key, same_hash};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
 // read them without this library.
 pub use nonlinear_wire::{
     AskView, Attached, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans, FileView,
-    Handoff, Hit, IssueView, Link, ListFilter, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NextItem,
-    NextKind, Notice, NoticeAsk, Outcome, Overlap, ProofFile, Sign, Snapshot, VersionView,
+    Handoff, Hit, IssueView, Link, ListFilter, Me, Ms, NewAsk, NewCrew, NewHandoff, NewIssue,
+    NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap, ProofFile, Role, Shift, Sign,
+    Snapshot, VersionView,
 };
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};
+pub use troubles::Trouble;

@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, NewCrew, QUIET, QUIET_UNSEEN, Sign, SignOn, StandDownCode,
+    Actor, Clock, CoreError, Ctx, NewCrew, QUIET, QUIET_UNSEEN, Role, Sign, SignOn, StandDownCode,
 };
+use nonlinear_wire::name_key;
 use rusqlite::params;
 use rusqlite::types::ValueRef;
 use serde_json::{Value, json};
@@ -1492,5 +1493,75 @@ fn a_session_that_started_by_itself_ends_with_its_last_claim() {
             let ends = kinds(&b).iter().filter(|k| *k == "session.end").count();
             assert_eq!(ends, usize::from(!signed_on), "{way}");
         }
+    }
+}
+
+// ---- Keys for the server ----
+
+#[test]
+fn a_new_key_takes_the_place_of_the_old_one() {
+    let b = Bench::new();
+    let (id, old) = add(&b, "agent-a");
+    let (other, theirs) = add(&b, "agent-b");
+    let new = b.store.issue_key(id).unwrap();
+    assert_ne!(new, old);
+    assert_eq!(b.store.crew_for_key(&new).unwrap(), Some(id));
+    assert_eq!(b.store.crew_for_key(&old).unwrap(), None);
+    assert_eq!(b.store.crew_for_key(&theirs).unwrap(), Some(other));
+    // The history says that it happened, and never what the key is.
+    assert_eq!(kinds(&b).last().unwrap(), "crew.key");
+    for column in everything(&b) {
+        assert!(!contains(&column, new.as_bytes()));
+    }
+
+    trash(&b, id);
+    let gone = b.store.issue_key(id);
+    assert!(matches!(gone, Err(CoreError::NotFound(_))), "{gone:?}");
+    let nobody = b.store.issue_key(99);
+    assert!(matches!(nobody, Err(CoreError::NotFound(_))), "{nobody:?}");
+}
+
+#[test]
+fn the_names_keys_are_kept_under_are_those_of_the_crew_today() {
+    let b = Bench::new();
+    let (a, _) = add(&b, "Agent A");
+    let (gone, _) = add(&b, "agent-b");
+    let (c, _) = add(&b, "agent-c");
+    b.store.rename_crew(&owner_ctx(), c, "Zoë").unwrap();
+    trash(&b, gone);
+    let names = b.store.crew_keys_by_name().unwrap();
+    let expected = [(a, name_key("Agent A")), (c, name_key("Zoë"))];
+    assert_eq!(names, expected);
+}
+
+#[test]
+fn an_agent_can_see_who_it_is() {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "TSU", "Another").unwrap();
+    let new = NewCrew {
+        teams: vec!["TSU".into(), "TST".into()],
+        ..new_crew("agent-a")
+    };
+    let (id, _) = b.store.add_crew(&owner_ctx(), new).unwrap();
+    let me = b.store.whoami(&crew_ctx(id)).unwrap();
+    assert_eq!((me.role, me.crew), (Role::Crew, Some(id)));
+    assert_eq!(me.name.as_deref(), Some("agent-a"));
+    assert_eq!(me.teams, ["TST", "TSU"]);
+    assert_eq!(me.session, None);
+
+    let here = folder(&b, "here");
+    let session = sign_on(&b, id, on(&here)).unwrap();
+    let me = b.store.whoami(&ctx(Actor::Crew(id), Some(&session)));
+    let shift = me.unwrap().session.unwrap();
+    assert_eq!(shift.id, session);
+    assert_eq!(shift.program, "program");
+    assert_eq!(shift.folder, here.canonicalize().unwrap());
+
+    for (actor, role) in [
+        (Actor::Owner, Role::Owner),
+        (Actor::ReadOnly, Role::ReadOnly),
+    ] {
+        let me = b.store.whoami(&ctx(actor, None)).unwrap();
+        assert_eq!((me.role, me.crew, me.name), (role, None, None));
     }
 }

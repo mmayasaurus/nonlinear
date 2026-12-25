@@ -5,22 +5,21 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use nonlinear_wire::{as_seen, is_hidden, name_key};
-use rand::TryRng;
-use rand::rngs::SysRng;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::claims::{self, Ending, awake_until, refresh};
 use crate::clock::ago;
 use crate::issues::no_hidden_words;
+use crate::keys::{key_hash, new_key, same_hash};
+use crate::store::SYSTEM;
 use crate::teams::team_id;
-use crate::{Actor, CoreError, Ctx, Limits, Ms, NewCrew, Sign, StandDownCode, Store, Tx};
+use crate::{
+    Actor, CoreError, Ctx, Limits, Me, Ms, NewCrew, Role, Shift, Sign, StandDownCode, Store, Tx,
+};
 
 const KEY_PREFIX: &str = "nlc_";
 const NAME_LIMIT: usize = 100;
@@ -80,7 +79,8 @@ impl Store {
         // Checked here because a repeated request never reaches the change.
         owner(ctx)?;
         let name = clean_name(&new.name)?;
-        let (key, hash) = new_key()?;
+        let key = new_key(KEY_PREFIX)?;
+        let hash = key_hash(&key);
         let mut added = false;
         let id = self.write(ctx, "add_crew", &new, |tx| {
             added = true;
@@ -116,19 +116,101 @@ impl Store {
         })
     }
 
-    /// Whose key this is, if it still works.
+    /// Whose key this is, if it still works. Every key that does is looked at, so
+    /// the time this takes says nothing about any of them.
     pub fn crew_for_key(&self, key: &str) -> Result<Option<i64>, CoreError> {
-        let hash = hash_of(key);
+        let hash = key_hash(key);
         self.read(|conn| {
-            Ok(conn
+            let mut statement = conn.prepare(
+                "SELECT crew.id, crew_keys.hash FROM crew_keys
+                 JOIN crew ON crew.id = crew_keys.crew_id
+                 WHERE crew_keys.revoked_at IS NULL AND crew.trashed_at IS NULL",
+            )?;
+            let mut rows = statement.query([])?;
+            let mut whose = None;
+            while let Some(row) = rows.next()? {
+                if same_hash(&row.get::<_, Vec<u8>>(1)?, &hash) {
+                    whose = Some(row.get(0)?);
+                }
+            }
+            Ok(whose)
+        })
+    }
+
+    /// Gives a crew member a new key in place of the ones it had. This is for the
+    /// server, which keeps the file that agents read their keys from. The key is
+    /// shown this once.
+    pub fn issue_key(&self, id: i64) -> Result<String, CoreError> {
+        let key = new_key(KEY_PREFIX)?;
+        self.replace_key(&SYSTEM, id, &key_hash(&key))?;
+        Ok(key)
+    }
+
+    /// The crew that isn't in the trash: each one's id, and its name in the form
+    /// that names are compared in.
+    pub fn crew_keys_by_name(&self) -> Result<Vec<(i64, String)>, CoreError> {
+        self.read(|conn| {
+            let mut statement =
+                conn.prepare("SELECT id, name_key FROM crew WHERE trashed_at IS NULL ORDER BY id")?;
+            let names = statement
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            Ok(names)
+        })
+    }
+
+    /// Who is asking, as they are known here.
+    pub fn whoami(&self, ctx: &Ctx) -> Result<Me, CoreError> {
+        let nobody = |role| Me {
+            role,
+            crew: None,
+            name: None,
+            family: None,
+            teams: Vec::new(),
+            session: None,
+        };
+        let id = match ctx.actor {
+            Actor::Crew(id) => id,
+            Actor::Owner | Actor::System => return Ok(nobody(Role::Owner)),
+            Actor::ReadOnly => return Ok(nobody(Role::ReadOnly)),
+        };
+        self.read(|conn| {
+            let (name, family) =
+                conn.query_row("SELECT name, family FROM crew WHERE id = ?1", [id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?;
+            let mut statement = conn.prepare(
+                "SELECT teams.prefix FROM crew_teams JOIN teams ON teams.id = crew_teams.team_id
+                 WHERE crew_teams.crew_id = ?1 AND teams.trashed_at IS NULL
+                 ORDER BY teams.prefix",
+            )?;
+            let teams = statement
+                .query_map([id], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            let session = conn
                 .query_row(
-                    "SELECT crew.id FROM crew_keys JOIN crew ON crew.id = crew_keys.crew_id
-                     WHERE crew_keys.hash = ?1 AND crew_keys.revoked_at IS NULL
-                       AND crew.trashed_at IS NULL",
-                    [&hash[..]],
-                    |r| r.get(0),
+                    "SELECT id, program, folder, worktree, started_at FROM sessions
+                     WHERE id = ?1 AND crew_id = ?2 AND ended_at IS NULL",
+                    params![ctx.session, id],
+                    |r| {
+                        Ok(Shift {
+                            id: r.get(0)?,
+                            program: r.get(1)?,
+                            folder: r.get::<_, String>(2)?.into(),
+                            worktree: r.get::<_, Option<String>>(3)?.map(Into::into),
+                            since: r.get(4)?,
+                        })
+                    },
                 )
-                .optional()?)
+                .optional()?;
+            Ok(Me {
+                role: Role::Crew,
+                crew: Some(id),
+                name: Some(name),
+                family: Some(family),
+                teams,
+                session,
+            })
         })
     }
 
@@ -307,6 +389,14 @@ impl Store {
             ..ctx.clone()
         };
         self.write(&ctx, "replace_key", &id, |tx| {
+            let there: bool = tx.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM crew WHERE id = ?1 AND trashed_at IS NULL)",
+                [id],
+                |r| r.get(0),
+            )?;
+            if !there {
+                return Err(CoreError::NotFound("There's no such crew member.".into()));
+            }
             tx.conn.execute(
                 "UPDATE crew_keys SET revoked_at = ?1 WHERE crew_id = ?2 AND revoked_at IS NULL",
                 params![tx.now, id],
@@ -408,24 +498,6 @@ fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<Stri
         }
         _ => Ok(key),
     }
-}
-
-/// A new key and its hash, from the operating system's secure random numbers.
-fn new_key() -> Result<(String, Vec<u8>), CoreError> {
-    let mut random = [0u8; 32];
-    SysRng.try_fill_bytes(&mut random).map_err(|error| {
-        CoreError::Internal(format!(
-            "The computer couldn't make a secure key, so nothing was saved. Details: {error}"
-        ))
-    })?;
-    let key = format!("{KEY_PREFIX}{}", URL_SAFE_NO_PAD.encode(random));
-    let hash = hash_of(&key);
-    Ok((key, hash))
-}
-
-/// What is stored in place of a key.
-fn hash_of(key: &str) -> Vec<u8> {
-    Sha256::digest(key.as_bytes()).to_vec()
 }
 
 fn insert_crew(tx: &Tx, name: &str, new: &NewCrew, hash: &[u8]) -> Result<i64, CoreError> {

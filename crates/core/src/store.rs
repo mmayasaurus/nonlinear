@@ -119,8 +119,13 @@ impl Store {
     }
 
     /// The data folder.
-    pub(crate) fn dir(&self) -> &Path {
+    pub fn dir(&self) -> &Path {
         &self.home.dir
+    }
+
+    /// Whether the data folder is still where it was when it was opened.
+    pub fn is_in_place(&self) -> bool {
+        self.home.is_in_place()
     }
 
     pub fn limits(&self) -> Limits {
@@ -135,7 +140,8 @@ impl Store {
         Ok(conn)
     }
 
-    pub(crate) fn now(&self) -> Ms {
+    /// What the store's clock says.
+    pub fn now(&self) -> Ms {
         self.clock.now()
     }
 
