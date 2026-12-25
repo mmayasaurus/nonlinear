@@ -456,32 +456,55 @@ fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
     Ok(Label { group, name })
 }
 
-/// Whether a character changes which way the text around it reads.
-pub(crate) fn turns_text(c: char) -> bool {
-    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+/// Why a character can't be taken for what it looks like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hidden {
+    /// A control character, tabs and line breaks among them.
+    Control,
+    /// One that changes which way the text around it reads.
+    Turns,
+    /// An invisible tag character outside a flag. Tags mirror the letters,
+    /// digits and signs of plain English, so they can spell words that only a
+    /// program reads.
+    Tag,
 }
 
-/// Each character of a text, and whether it is an invisible tag character that
-/// is no part of a flag. Tags mirror the letters, digits and signs of plain
-/// English, so they can spell words that only a program reads.
-pub(crate) fn marked_tags(text: &str) -> Vec<(char, bool)> {
-    let is_tag = |c: char| matches!(c, '\u{e0000}'..='\u{e007f}');
-    let mut marked: Vec<(char, bool)> = text.chars().map(|c| (c, is_tag(c))).collect();
+/// The flags that are written with tags: England, Scotland and Wales.
+const TAGGED_FLAGS: [&str; 3] = ["gbeng", "gbsct", "gbwls"];
+
+/// Each character of a text, and why it is hidden if it is. The one place that
+/// decides this, both for what is refused and for what a brief shows as
+/// unreadable.
+pub(crate) fn hidden_in(text: &str) -> Vec<(char, Option<Hidden>)> {
+    let mut marked: Vec<(char, Option<Hidden>)> = text
+        .chars()
+        .map(|c| {
+            let why = match c {
+                '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => Some(Hidden::Turns),
+                '\u{e0000}'..='\u{e007f}' => Some(Hidden::Tag),
+                _ => c.is_control().then_some(Hidden::Control),
+            };
+            (c, why)
+        })
+        .collect();
     for start in 0..marked.len() {
         if marked[start].0 != '\u{1f3f4}' {
             continue;
         }
-        // A flag of a region, as Unicode's UTS #51 writes one: the black flag,
-        // the region's code in tags for digits and small letters, then the tag
-        // that ends it. A code has 3 to 6 of them, so no sentence fits.
-        let code = marked[start + 1..]
-            .iter()
-            .take_while(|(c, _)| matches!(c, '\u{e0030}'..='\u{e0039}' | '\u{e0061}'..='\u{e007a}'))
-            .count();
-        let end = start + 1 + code;
-        if (3..=6).contains(&code) && marked.get(end).is_some_and(|(c, _)| *c == '\u{e007f}') {
-            for (_, stray) in &mut marked[start + 1..=end] {
-                *stray = false;
+        // A flag is the black flag, its code in tags, and the tag that ends it.
+        // Any other code could be a word.
+        for code in TAGGED_FLAGS {
+            // Each letter's tag is 0xE0000 further on.
+            let spelled = code
+                .chars()
+                .filter_map(|c| char::from_u32(0xe0000 + u32::from(c)))
+                .chain(['\u{e007f}']);
+            let end = start + 1 + code.len() + 1;
+            let tags = marked.get(start + 1..end);
+            if tags.is_some_and(|tags| tags.iter().map(|(c, _)| *c).eq(spelled)) {
+                for (_, why) in &mut marked[start + 1..end] {
+                    *why = None;
+                }
             }
         }
     }
@@ -490,7 +513,10 @@ pub(crate) fn marked_tags(text: &str) -> Vec<(char, bool)> {
 
 /// Refuses hidden tag characters. `what` starts the sentence, such as "A title".
 pub(crate) fn no_hidden_words(text: &str, what: &'static str) -> Result<(), CoreError> {
-    if marked_tags(text).iter().any(|(_, stray)| *stray) {
+    if hidden_in(text)
+        .iter()
+        .any(|(_, why)| *why == Some(Hidden::Tag))
+    {
         return Err(CoreError::Invalid(format!(
             "{what} can't contain invisible tag characters, which can carry hidden words. \
              They belong only in a flag."
@@ -502,11 +528,13 @@ pub(crate) fn no_hidden_words(text: &str, what: &'static str) -> Result<(), Core
 /// Checks a single line of text that is shown to people and agents, such as a
 /// title. `what` starts each sentence.
 pub(crate) fn one_line(text: &str, what: &'static str) -> Result<(), CoreError> {
+    let hidden = hidden_in(text);
+    let has = |wanted| hidden.iter().any(|(_, why)| *why == Some(wanted));
     let why = if text.chars().any(breaks_line) {
         "has to be a single line"
-    } else if text.chars().any(char::is_control) {
+    } else if has(Hidden::Control) {
         "can't contain tabs or other hidden control characters"
-    } else if text.chars().any(turns_text) {
+    } else if has(Hidden::Turns) {
         "can't contain hidden characters that change which way text reads"
     } else {
         return no_hidden_words(text, what);

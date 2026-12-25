@@ -3,7 +3,7 @@
 
 use crate::brief_parts;
 use crate::claims::quiet_before;
-use crate::issues::{breaks_line, find_issue, marked_tags, turns_text};
+use crate::issues::{breaks_line, find_issue, hidden_in};
 use crate::views::issue_view;
 use crate::{CoreError, Ctx, Store};
 
@@ -95,14 +95,14 @@ impl Store {
 /// or that carries words nobody sees, shown as `�`. Line breaks, tabs and flags
 /// stay.
 fn shown_safely(text: &str) -> String {
-    marked_tags(text)
+    hidden_in(text)
         .into_iter()
-        .map(|(c, stray)| {
-            let hides = c.is_control() && c != '\t' && !breaks_line(c);
-            if stray || hides || turns_text(c) {
-                '\u{fffd}'
-            } else {
+        .map(|(c, why)| {
+            // Tabs and line breaks are control characters that a brief needs.
+            if why.is_none() || c == '\t' || breaks_line(c) {
                 c
+            } else {
+                '\u{fffd}'
             }
         })
         .collect()
