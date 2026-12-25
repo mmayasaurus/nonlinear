@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 
 use common::Lines;
 use nonlinear_core::testing::{TestClock, owner_ctx};
-use nonlinear_core::{Clock, CoreError, Home, Ms, NewCrew, Store};
+use nonlinear_core::{Clock, CoreError, Home, Ms, NewCrew, Spot, Store};
 use nonlinear_server::{Settings, listen, serve_until};
-use nonlinear_wire::{FolderId, Health, ServerFile};
+use nonlinear_wire::{FolderId, Health, Place, ServerFile};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -211,6 +211,14 @@ impl Running {
             }
         }
         (kept, unfinished)
+    }
+
+    /// From here on nothing waits until it is safely on the disk. That may be
+    /// busy, and is no part of what some tests are about.
+    fn without_the_disk(&self) {
+        self.store
+            .with_writer(|conn| Ok(conn.pragma_update(None, "synchronous", false)?))
+            .unwrap();
     }
 
     fn stop(&mut self) -> Result<(), CoreError> {
@@ -647,10 +655,7 @@ fn held(change: impl FnOnce(&mut Settings)) -> (Arc<Slow>, Running, TcpStream) {
         let cleared = "SELECT count(*) FROM events WHERE kind = 'requests.forget'";
         common::one::<i64>(&s.store, cleared) == 1
     });
-    // The disk is no part of what these tests are about, and may be busy.
-    s.store
-        .with_writer(|conn| Ok(conn.pragma_update(None, "synchronous", false)?))
-        .unwrap();
+    s.without_the_disk();
     // So from here on it is the call that looks at the clock, and nobody else.
     clock.hold.store(true, Ordering::SeqCst);
     let body = s.call_as_json(&json!({ "create": { "issue": { "title": "one" } } }));
@@ -734,6 +739,76 @@ fn an_agent_that_hangs_up_a_lot_holds_up_nobody_else() {
     let comments: i64 = common::one(&s.store, "SELECT count(*) FROM comments");
     assert_eq!(comments, 1500);
     s.stop().unwrap();
+}
+
+/// Whether the disk answers that every folder called `gone` is on.
+static ANSWERS: AtomicBool = AtomicBool::new(false);
+
+fn look_up_on_a_bad_disk(place: &Place) -> Result<Spot, CoreError> {
+    while place.folder.ends_with("gone") && !ANSWERS.load(Ordering::SeqCst) {
+        thread::sleep(Duration::from_millis(5));
+    }
+    Spot::look_up(place)
+}
+
+#[test]
+fn a_folder_that_does_not_answer_holds_up_only_whoever_is_in_it() {
+    let s = running(|settings| settings.look_up = look_up_on_a_bad_disk);
+    s.without_the_disk();
+    let create = json!({ "create": { "issue": { "title": "one" } } });
+    assert_eq!(s.call(&create).status, 200);
+    let place = json!({ "program": "test", "folder": s.dir.path().join("gone") });
+    let comment = json!({ "comment": { "id": "TST-1", "body": "Hello." } });
+    let from_there = || {
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": comment });
+        let mut stream = s.connect();
+        s.write_on(&mut stream, &s.key, &serde_json::to_vec(&call).unwrap());
+        stream
+    };
+    let since = Instant::now();
+    let mut waits = from_there();
+    let file = s.put(&format!(
+        "Content-Length: 0\r\nNonlinear-Place: {place}\r\n"
+    ));
+    // More of them than there are places for all calls.
+    for _ in 0..120 {
+        drop(from_there());
+    }
+    // The same agent goes on in another folder, and so does everybody else.
+    assert_eq!(s.call(&comment).status, 200);
+    let whoami = s.call_as_json(&json!("whoami"));
+    assert_eq!(s.ask_on(&mut s.connect(), &s.reader, &whoami), 200);
+    // None of them waited for the one that is still being looked up.
+    waits.set_nonblocking(true).unwrap();
+    let error = waits.read(&mut [0; 1]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WouldBlock);
+    waits.set_nonblocking(false).unwrap();
+
+    for stream in [waits, file] {
+        let refused = answer(stream);
+        let took = since.elapsed();
+        assert!(
+            took >= Duration::from_secs(4) && took < LONG / 2,
+            "{took:?}"
+        );
+        assert_eq!(refused.status, 400);
+        let why = refused.message();
+        assert!(why.contains("doesn't answer"), "{why}");
+        assert!(why.contains("nothing was done"), "{why}");
+    }
+    // That stays so when the disk is back.
+    until("their lines", || {
+        let lines = s.lines.all();
+        let of_them = lines
+            .iter()
+            .filter(|line| line.contains(" crew 1 comment 400 "));
+        of_them.count() == 121
+    });
+    ANSWERS.store(true, Ordering::SeqCst);
+    assert_eq!(answer(from_there()).status, 200);
+    let comments: i64 = common::one(&s.store, "SELECT count(*) FROM comments");
+    assert_eq!(comments, 2);
+    assert_eq!(s.kept(), (Vec::new(), 0));
 }
 
 #[test]

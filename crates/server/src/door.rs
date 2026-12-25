@@ -15,10 +15,10 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use futures_util::FutureExt;
 use http_body_util::{BodyExt, LengthLimitError, Limited};
-use nonlinear_core::{CoreError, Store, random_bytes, without_path};
+use nonlinear_core::{CoreError, Spot, Store, random_bytes, without_path};
 use nonlinear_wire::{
-    CHALLENGE_HEADER, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Notice, Reply, ServerFile,
-    hex,
+    CHALLENGE_HEADER, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Notice, Place, Reply,
+    ServerFile, hex,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -66,6 +66,8 @@ pub struct Settings {
     pub grace: Duration,
     /// How often there is a round of the regular jobs.
     pub every: Duration,
+    /// Looks up where a request comes from.
+    pub look_up: fn(&Place) -> Result<Spot, CoreError>,
 }
 
 impl Default for Settings {
@@ -79,6 +81,7 @@ impl Default for Settings {
             longest: Duration::from_secs(10 * 60),
             grace: Duration::from_secs(5),
             every: Duration::from_secs(30),
+            look_up: Spot::look_up,
         }
     }
 }

@@ -3,12 +3,14 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::http::StatusCode;
-use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Store};
+use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Spot, Store};
 use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, Sign, is_readable_line};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::auth::Caller;
@@ -23,6 +25,9 @@ pub(crate) const UNREADABLE: &str = "unreadable call";
 const LABEL_LIMIT: usize = 200;
 /// The same for its folder.
 const PATH_LIMIT: usize = 1024;
+
+/// How long a disk may take to say where a folder really is.
+const LOOK_UP: Duration = Duration::from_secs(5);
 
 /// What a call does, which decides who may make it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,10 +138,12 @@ pub(crate) async fn answer(
     caller: Caller,
     call: Arrived,
 ) -> Result<Value, Refusal> {
-    // Its turn comes first, from finding its session to the end, and its place
-    // among those that are worked on second. So whoever has a place waits for no
-    // turn, and the places can't fill up with calls that wait for a call without
-    // one. Nor can all the calls of one agent take more than one of them.
+    // Where it comes from is looked up while nobody waits for it.
+    let visitor = visitor(app, caller, &call.place).await;
+    // Then comes its turn, from finding its session to the end, and only then a
+    // place among those that are worked on. So whoever has a place waits for no
+    // turn, and the places can't fill up with calls that wait for one without a
+    // place. Nor can the changes of one agent take more than one of them.
     let turn = match caller {
         // Looking changes nothing, so it waits for nobody.
         Caller::Crew(crew) if call.needs != Needs::Looks => Some(app.turns.wait_for(crew).await),
@@ -145,7 +152,7 @@ pub(crate) async fn answer(
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
     blocking(move || {
-        let answer = work_on(&app, caller, call);
+        let answer = work_on(&app, caller, call, visitor);
         // Not before it is done, whether or not anybody still waits for it.
         drop((place, turn));
         answer
@@ -154,7 +161,12 @@ pub(crate) async fn answer(
 }
 
 /// Does what a call asks for, once it is its turn.
-fn work_on(app: &App, caller: Caller, call: Arrived) -> Result<Value, Refusal> {
+fn work_on(
+    app: &App,
+    caller: Caller,
+    call: Arrived,
+    visitor: Result<Option<Visitor>, Refusal>,
+) -> Result<Value, Refusal> {
     let Arrived { needs, op, .. } = call;
     let answer = || {
         // Again, because it may have waited.
@@ -163,21 +175,21 @@ fn work_on(app: &App, caller: Caller, call: Arrived) -> Result<Value, Refusal> {
             app,
             caller,
             place: &call.place,
+            visitor: None,
             ctx: Ctx {
                 actor: caller.actor(),
                 session: None,
                 request_id: Some(call.request_id),
             },
         };
-        let session = match &op {
-            // Signing on finds its session itself, and may take one over.
-            Ok(Op::SignOn { .. }) => Ok(None),
-            // That it is there is all that is asked for, so it is noted later.
-            Ok(Op::Heard { .. }) => match crew_at(caller, &call.place)? {
-                Some(crew) => app.store.session_for(crew, &call.place).map_err(Into::into),
-                None => Ok(None),
-            },
-            _ => visit(&app.store, caller, needs, &call.place),
+        let session = match visitor {
+            // Signing on again needs to know where it is, too.
+            Err(why) if matches!(op, Ok(Op::SignOn { .. })) => return Err(why),
+            Err(why) => Err(why),
+            Ok(visitor) => {
+                asked.visitor = visitor;
+                asked.find_session(&op, needs)
+            }
         };
         let mut repeated = false;
         asked.ctx.session = match session {
@@ -208,22 +220,41 @@ fn work_on(app: &App, caller: Caller, call: Arrived) -> Result<Value, Refusal> {
     })
 }
 
-/// Finds the session that an agent's request comes from, and notes that the
-/// agent is there. That is so whatever becomes of the request.
-pub(crate) fn visit(
-    store: &Store,
+/// An agent that asks for something, and where it is.
+pub(crate) struct Visitor {
+    crew: i64,
+    spot: Spot,
+}
+
+/// Finds out which agent a request comes from, if it is one's, and where that is.
+/// Its disk may never answer, and only this one request waits for that.
+pub(crate) async fn visitor(
+    app: &App,
     caller: Caller,
-    needs: Needs,
     place: &Place,
-) -> Result<Option<String>, Refusal> {
-    let Some(crew) = crew_at(caller, place)? else {
+) -> Result<Option<Visitor>, Refusal> {
+    readable(place)?;
+    let Caller::Crew(crew) = caller else {
         return Ok(None);
     };
-    let session = match store.session_for(crew, place) {
+    let (look_up, place) = (app.settings.look_up, place.clone());
+    match timeout(LOOK_UP, blocking(move || look_up(&place))).await {
+        Ok(spot) => Ok(Some(Visitor { crew, spot: spot?? })),
+        Err(_) => Err(Refusal::invalid(
+            "The folder that this comes from doesn't answer, so nothing was done. The disk it is \
+             on may be asleep, or gone. Try again in a moment, or work in another folder.",
+        )),
+    }
+}
+
+/// Finds the session that an agent's request comes from, and notes that the
+/// agent is there. That is so whatever becomes of the request.
+pub(crate) fn visit(store: &Store, needs: Needs, who: &Visitor) -> Result<Option<String>, Refusal> {
+    let session = match store.session_for(who.crew, &who.spot) {
         // Which run this is can't be noted, such as on a full disk. Looking goes
         // on. A change could be another run's, and waits until it can be.
         Err(CoreError::Internal(_)) if needs == Needs::Looks => {
-            return Ok(store.session_to_look(crew, place)?);
+            return Ok(store.session_to_look(who.crew, &who.spot)?);
         }
         session => session?,
     };
@@ -232,15 +263,6 @@ pub(crate) fn visit(
         let _ = store.heard(session, Sign::Command);
     }
     Ok(session)
-}
-
-/// The agent that asks, if it is one, once its place can be read.
-fn crew_at(caller: Caller, place: &Place) -> Result<Option<i64>, Refusal> {
-    readable(place)?;
-    Ok(match caller {
-        Caller::Crew(crew) => Some(crew),
-        Caller::Owner | Caller::ReadOnly => None,
-    })
 }
 
 /// Refuses a place with a name in it that says nothing, says too much or hides
@@ -272,23 +294,41 @@ struct Asked<'a> {
     app: &'a App,
     caller: Caller,
     place: &'a Place,
+    /// The agent, if one asks and it is known where it is.
+    visitor: Option<Visitor>,
     ctx: Ctx,
 }
 
 impl Asked<'_> {
+    /// The session that the call comes from, if there is one.
+    fn find_session(
+        &self,
+        op: &Result<Op, serde_json::Error>,
+        needs: Needs,
+    ) -> Result<Option<String>, Refusal> {
+        let store = &self.app.store;
+        match (op, &self.visitor) {
+            // Signing on finds its session itself, and may take one over.
+            (_, None) | (Ok(Op::SignOn { .. }), _) => Ok(None),
+            // That it is there is all that is asked for, so it is noted later.
+            (Ok(Op::Heard { .. }), Some(who)) => Ok(store.session_for(who.crew, &who.spot)?),
+            (_, Some(who)) => visit(store, needs, who),
+        }
+    }
+
     /// Starts a session for an agent that changes something and has none.
     fn come_on_shift(&mut self) -> Result<(), Refusal> {
-        let Caller::Crew(crew) = self.caller else {
+        let Some(who) = &self.visitor else {
             return Ok(());
         };
         let store = &self.app.store;
         // Looked up again: noting the sign of life may have ended the last claim
         // of a session that started by itself, and the session with it.
-        self.ctx.session = store.session_for(crew, self.place)?;
+        self.ctx.session = store.session_for(who.crew, &who.spot)?;
         // Repeating a request that was answered does nothing, so it needs none.
         if self.ctx.session.is_none() && !store.has_answered(&self.ctx)? {
             let on = self.signing_on(false, false, false);
-            self.ctx.session = Some(store.start_session(crew, on)?);
+            self.ctx.session = Some(store.start_session_at(who.crew, on, &who.spot)?);
         }
         Ok(())
     }
@@ -306,10 +346,12 @@ impl Asked<'_> {
     }
 
     fn sign_on(&self, on: SignOn) -> Result<String, Refusal> {
-        readable(self.place)?;
+        let Some(who) = &self.visitor else {
+            return Err(not_an_agent());
+        };
         let store = &self.app.store;
-        let session = store.sign_on(&self.ctx, on.clone())?;
-        let open = store.session_for(self.crew()?, self.place)?;
+        let session = store.sign_on_at(&self.ctx, &on, &who.spot)?;
+        let open = store.session_for(who.crew, &who.spot)?;
         if open.as_ref() == Some(&session) {
             return Ok(session);
         }
@@ -323,16 +365,14 @@ impl Asked<'_> {
             take_over: false,
             ..on
         };
-        Ok(store.sign_on(&ctx, again)?)
+        Ok(store.sign_on_at(&ctx, &again, &who.spot)?)
     }
 
     /// The number of the crew member that asks.
     fn crew(&self) -> Result<i64, Refusal> {
         match self.caller {
             Caller::Crew(id) => Ok(id),
-            Caller::Owner | Caller::ReadOnly => {
-                Err(Refusal::forbidden("Only an agent can do that, for itself."))
-            }
+            Caller::Owner | Caller::ReadOnly => Err(not_an_agent()),
         }
     }
 
@@ -433,6 +473,10 @@ impl Asked<'_> {
             }
         }
     }
+}
+
+fn not_an_agent() -> Refusal {
+    Refusal::forbidden("Only an agent can do that, for itself.")
 }
 
 fn value<T: Serialize>(result: Result<T, CoreError>) -> Result<Value, Refusal> {

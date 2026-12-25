@@ -7,10 +7,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
+use nonlinear_wire::Place;
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use crate::{Actor, Clock, Ctx, Home, Ms, NewCrew, NewIssue, SignOn, Store};
+use crate::{Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, NewIssue, SignOn, Spot, Store};
 
 /// A clock that moves only when told to.
 pub struct TestClock(AtomicI64);
@@ -138,6 +139,28 @@ impl Bench {
     pub fn sleep(&self, ms: Ms) {
         self.clock.advance(ms);
     }
+}
+
+/// The server looks a folder up on its own first, where nobody waits for it. In
+/// most tests the two are one step.
+impl Store {
+    pub fn sign_on(&self, ctx: &Ctx, on: SignOn) -> Result<String, CoreError> {
+        self.sign_on_at(ctx, &on, &spot(&on)?)
+    }
+
+    pub fn start_session(&self, crew: i64, on: SignOn) -> Result<String, CoreError> {
+        let spot = spot(&on)?;
+        self.start_session_at(crew, on, &spot)
+    }
+}
+
+fn spot(on: &SignOn) -> Result<Spot, CoreError> {
+    Spot::look_up(&Place {
+        program: on.program.clone(),
+        folder: on.folder.clone(),
+        worktree: on.worktree.clone(),
+        session: on.external_id.clone(),
+    })
 }
 
 impl Default for Bench {

@@ -22,7 +22,7 @@ use tokio::task;
 use tokio::time::timeout;
 
 use crate::auth::{Caller, only};
-use crate::call::{Needs, allowed, visit};
+use crate::call::{Needs, allowed, visit, visitor};
 use crate::door::{App, Good, blocking, length};
 use crate::refusal::Refusal;
 
@@ -223,7 +223,9 @@ async fn seen_at(
              or leave it out."
         )));
     };
-    let app = Arc::clone(app);
-    blocking(move || visit(&app.store, caller, needs, &place)).await??;
+    if let Some(who) = visitor(app, caller, &place).await? {
+        let app = Arc::clone(app);
+        blocking(move || visit(&app.store, needs, &who)).await??;
+    }
     Ok(())
 }
