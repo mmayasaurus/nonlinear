@@ -89,7 +89,7 @@ Linear's AI features use Linear's credits. Here they run on the owner's own plan
 | Code intelligence: questions about the code | 6a |
 | Automations and loops, scheduled or set off by an event, with trial runs | 9b |
 | Choosing the model for each job | 6b |
-| Usage explorer and spending limits | 5, as usage left on each plan |
+| Usage explorer and spending limits | 1b, as "Usage and stats": what is left on each plan, tokens by day, agent, model and issue |
 | Signals and Autopilot (announced, not released) | Watch, then decide |
 
 ## Code
@@ -117,7 +117,7 @@ Linear's AI features use Linear's credits. Here they run on the owner's own plan
 
 | Feature | Stage |
 |---|---|
-| Insights | 9b |
+| Insights | A first page in 1b ("Usage and stats"), the full set in 9b |
 | Dashboards | 9b |
 
 ## Teams, people and security

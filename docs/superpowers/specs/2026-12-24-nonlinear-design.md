@@ -65,11 +65,11 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 
 | Stage | What you get |
 |---|---|
-| 1. A board agents can trust | Issues, projects, board and list, safe claims, briefs, simple attachments, Waiting on you, an inbox with notices on your Mac, flags, your AI accounts, shared brain, all four themes in light and dark, backups, and a practice copy of your Linear data |
+| 1. A board agents can trust | Issues, projects, board and list, safe claims, briefs, simple attachments, Waiting on you, an inbox with notices on your Mac, flags, your AI accounts, usage and stats, shared brain, all four themes in light and dark, backups, and a practice copy of your Linear data |
 | 2. Your phone | The app on your home screen, answering from anywhere even while your Mac sleeps, notifications, and what happened while you were away at the top of the Inbox |
 | 3. GitHub in full | Checks, review comments and "ready to merge" on each card, proof before Done, worktree cleanup. **After this stage, an existing project can move over for real** |
 | 4. Make it yours | Appearance page: your own colors, a font for each part of the app, three icon sets. Calendar, table, timeline and dependency map. Saved views and your own fields. Quick-add from anywhere on your Mac |
-| 5. Rooms and crew | Group rooms, one-to-one messages, who is on shift, accounts and usage |
+| 5. Rooms and crew | Group rooms, one-to-one messages, who is on shift, resting and pausing |
 | 6. The orchestrator | First the chat window. Then goals: it writes a plan, you approve it, and it runs other agents |
 | 7. Files and docs | Open and edit files in the app, wiki pages for each project |
 | 8. The canvas | Sketching screens together with your agents: draw, talk, mark a spot and write what you think of it. Its first part needs only stage 1 and can come early |
@@ -152,7 +152,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | Mockups made in the app | Stage 8 |
 | A canvas to sketch on with agents, talking as you go and marking spots | Stage 8. The first part can follow right after stage 1; talking beside it needs stages 5 and 6 |
 | A coding environment of our own, next to the rooms | Stage 11, in four parts |
-| Signing in with your AI accounts instead of paid keys | Throughout. The page that shows them: stage 1. Usage left: stage 5 |
+| Signing in with your AI accounts instead of paid keys | Throughout. The page that shows them, and what is left on each plan: stage 1 |
 | Notices and flags in the app | Stage 1. On the phone: stage 2 |
 | Public GitHub repo, pull requests as we build, a license | Before stage 1 starts |
 | Looks like Linear, just better | Throughout |

@@ -49,7 +49,8 @@ The design left these open, or the owner asked for them after it was written. Th
 - **An inbox now, not in stage 2** *(asked for by the owner on 2026-12-25)*. "Waiting on you" is what needs an answer. "Inbox" is what happened, and what is new since the owner last looked stands at its top, under "While you were away". These two are the only places for news *(decided by the owner on 2026-12-26)*. Notices on the Mac and a number on the app's icon come with it. The phone's part stays in stage 2.
 - **Flags** *(asked for on 2026-12-25)*. Each card shows why it needs a look: stuck, waiting on you, needs your check, nobody has it, quiet, blocked, same files, overdue. The owner can also put a flag of their own on any issue.
 - **What an agent is working on, in one piece** *(asked for on 2026-12-26)*. A strip with the agent's issues and pull requests, live. In 1b it opens from the crew list, the sidebar and every portrait. Later every chat with an agent has it at its side, so it is built once, here. All agents work under the owner's GitHub account, so a pull request belongs to the agent that has, or last had, its issue, never to the name on GitHub.
-- **A page for the AI accounts** *(asked for on 2026-12-25)*. It shows which programs are on the Mac, whether each is signed in with a plan or runs on a paid key, and has a button that opens the program's own sign-in. Several accounts for one program are separate folders. Usage left comes in stage 5.
+- **A page for the AI accounts** *(asked for on 2026-12-25)*. It shows which programs are on the Mac, whether each is signed in with a plan or runs on a paid key, and has a button that opens the program's own sign-in. Several accounts for one program are separate folders.
+- **A page "Usage and stats"** *(asked for on 2026-12-26)*. What is left on each AI plan and when it is full again, how many tokens went where, and what got done in Nonlinear. The three programs answer the first question themselves, without a sign-in being read, so it comes now and not in stage 5.
 - **The app doesn't start itself again after a crash.** It starts at login, and by hand. So there is no loop of crashes, and agents are told plainly meanwhile. Whoever adds a restart later has to make it give up after three.
 - **If the usual port is taken,** the app takes a free one. `non` finds it through `server.json`. That is also why nothing is kept in the browser's own storage: it goes by the port.
 - **Text is written as Markdown** in a plain field with a preview. The full editor is stage 7.
@@ -96,12 +97,12 @@ docs/notes/window-trial.md, docs/notes/stage-1b-results.md
 3 rows and changes ┤                     │
 4 editing ─ 5 undo, trash ───────────────┤
 6 the window's door ┘                    ▼
-8 web foundations ──▶ 9  10  11  12  13  14  15  16  17  18 ──▶ 19 prove it ──▶ 20 first real use
+8 web foundations ──▶ 9  10  11  12  13  14  15  16  17  18  18b ──▶ 19 prove it ──▶ 20 first real use
 ```
 
 - At once from the start: 1, 2, 3. Then 4 and 6 beside each other, 5 after 4, and 7 and 8 after 2 and 6.
-- **Tasks 9 to 18 can be built by up to four builders at a time.** Each owns its own folder under `web/src/screens/`. Shared pieces (`parts/`, `keys.ts`, `store/`) belong to Task 8; whoever needs a new one adds it in a pull request of its own, first.
-- Only one open task at a time may change `0001_init.sql`. The order is 3, 4, 5, 12, 18. From Task 20 on the file is closed.
+- **Tasks 9 to 18b can be built by up to four builders at a time.** 18b comes after 16, whose accounts it asks. Each owns its own folder under `web/src/screens/`. Shared pieces (`parts/`, `keys.ts`, `store/`) belong to Task 8; whoever needs a new one adds it in a pull request of its own, first.
+- Only one open task at a time may change `0001_init.sql`. The order is 3, 4, 5, 12, 18, 18b. From Task 20 on the file is closed.
 
 ---
 
@@ -425,7 +426,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 "the key is in no address, no storage and no global after the start"
 ```
 
-- [ ] **Step 6: The shell:** sidebar, header and content as drawn, resizable; addresses for every screen, so that back, forward and a second window work; the sidebar shows only what exists, and has two places for news, "Waiting on you" and "Inbox"; the bar for test copies; toasts of our own, read out politely by VoiceOver, because React Aria's are marked unstable.
+- [ ] **Step 6: The shell:** sidebar, header and content as drawn, resizable; addresses for every screen, so that back, forward and a second window work; the sidebar shows only what exists, and has two places for news, "Waiting on you" and "Inbox"; at its bottom stand "Usage and stats", "Crew and accounts" and "Appearance"; the bar for test copies; toasts of our own, read out politely by VoiceOver, because React Aria's are marked unstable.
 - [ ] **Step 7: Markdown:** `react-markdown` with `remark-gfm`; no HTML; links go out through the server; pictures from elsewhere are links; an issue ID becomes a link with its title; text from outside has its mark.
 - [ ] **Step 8: Helpers for every screen's tests:** a real `nonlinear-server` with a test copy, filled by the core's bench; `asAgent("agent-a")`; a11y check (`@axe-core/playwright`, plus a snapshot of the accessibility tree); each screen at 1440 × 900 and 960 × 640, light and dark, and once with Lexend, checked for text that is cut off.
 - [ ] **Step 9: Commit** in the steps above. Last: `git commit -m "web: add the shell of the window"`
@@ -549,6 +550,24 @@ titles_from_github_are_outside_text()
 
 ---
 
+### Task 18b: Usage and stats
+
+*(Asked for by the owner on 2026-12-26: "stats both for the AI subscriptions usage and stuff, and also for work that happens in nonlinear".)*
+
+**Files:** Create: `crates/server/src/usage/{mod,limits,tokens}.rs`, `crates/core/src/stats.rs`, `web/src/screens/usage/`. Modify: `0001_init.sql`. Test: `crates/server/tests/usage.rs`, `crates/core/tests/stats.rs`, `web/tests/usage.spec.ts`
+
+**Interfaces — Produces:** tables `limit_readings(account, name, used, window_minutes, full_again, at)` and `token_days(run, day, model, input, output, cache_read, cache_write, PRIMARY KEY(run, day, model))`, both outside the history (`events`); `limits::ask(&Account) -> Result<Vec<Limit>, NoAnswer>` with `Limit { name, used: f64, window: Option<u32>, full_again: Option<Ms> }`; `runs_out(readings, now) -> Option<Ms>`, pure; `Store::work_stats(from: Ms, to: Ms, team: Option<&str>) -> Result<WorkStats, CoreError>`, where each number carries the issues behind it.
+
+**What was tried on 2026-12-26.** All three programs say by themselves how much is used, in about 2 seconds, without a model being asked: `claude -p "/usage" --output-format stream-json --verbose` (`num_turns` 0, no tokens; the text is made for people), `codex app-server` with `account/rateLimits/read` (`usedPercent`, `windowDurationMins`, `resetsAt`, `credits`), `agy usage --json` (`remaining_fraction`, `window`, `reset_time`). Another account of the same program: the same call with its `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. **Tokens** are counted from the programs' own session files on this Mac, the way [ccusage](https://github.com/ccusage/ccusage) does it (MIT, in Rust since 2026). Other tools (CodexBar, MIT) also read sign-ins and browser cookies to get more; we don't.
+
+- [ ] **Step 1: How to use ccusage.** Its crates aren't on crates.io. Try in this order, and write down why: its adapters for Claude and Codex as a git dependency on one fixed commit; its program beside ours, called with `--offline --json` (that also switches off its daily usage ping); only then a reader of our own. Whatever ships carries its licence. The build must not need the internet for prices.
+- [ ] **Step 2: Write the failing server tests,** with small stand-in programs and made-up session files: each answer as seen in the trial; a percentage above 100, a missing window, a limit that is new to us (shown with the name it came with); a text that has changed its form ("Claude answered in a way Nonlinear doesn't know yet", never a wrong number); not there, signed out, hanging (5 seconds); an answer that did use a model (`num_turns` above 0) stops the asking at once and says so; no e-mail address, name or account number is passed on, logged or kept; asking leaves no session behind; asked at most every 10 minutes for each account, and only while the page is open or an agent is on shift; only lines with numbers are read from session files, and no word of a conversation reaches the database, a log or an error; 2 GB of session files are counted without the window waiting, and the second time only what is new; counting tokens is off until the owner turns it on, and the page says what is read.
+- [ ] **Step 3: Write the failing core tests:** `runs_out` with a steady pace, a pause, a reset in between, and too few readings (then it says nothing); finished and new for each day, over midnight and the change to summer time; from claimed to done with several claims by several agents; how long something waited for the owner; checks that passed the first time or were sent back; an undone "done" doesn't count; what an issue took, by the sessions that held its claim, and by time where one session had several.
+- [ ] **Step 4: Write the failing browser tests:** what is left stands at the top; every bar has its number in words; "At this speed it runs out today around 3 PM" only when it does before the reset; an account that didn't answer says what to do; what it would have cost at the prices for paid keys is small and says that nothing was paid; each number of "Work" opens the issues behind it; agents stand in the crew's order, without a ranking; a table with the same numbers beside each chart; light and dark, 960 and 1440 wide.
+- [ ] **Step 5: Implement** as drawn. Stage 5 uses the same readings for "Resting" and "Pause new claims".
+
+---
+
 ### Task 19: Prove it
 
 The five "It works when" points from section 2.12, in the real app.
@@ -585,4 +604,4 @@ From here on there is work in the database that must not be lost.
 
 ## What this plan leaves for later
 
-The phone, a summary by project at the top of the Inbox, priority inbox and quiet hours (2). Checks, reviews and "ready to merge" (3). Own colors, a font for each part, more icon sets, other views (4). Usage left on each account, rooms, pausing (5). The full editor (7). Restarting by itself after a crash, and an app that opens on other people's Macs without a warning, which needs a paid Apple account and so another way.
+The phone, a summary by project at the top of the Inbox, priority inbox and quiet hours (2). Checks, reviews and "ready to merge" (3). Own colors, a font for each part, more icon sets, other views (4). Rooms, resting and pausing (5). The full editor (7). Restarting by itself after a crash, and an app that opens on other people's Macs without a warning, which needs a paid Apple account and so another way.
