@@ -21,7 +21,7 @@ const STATUSES: [(&str, &str, bool); 9] = [
     ("To do", "todo", false),
     ("In progress", "progress", false),
     ("In review", "review", false),
-    ("Merged, needs proof", "needs_proof", false),
+    ("Needs a check", "needs_check", false),
     ("Done", "done", false),
     ("Canceled", "canceled", false),
     ("Duplicate", "duplicate", false),
@@ -179,7 +179,7 @@ pub(crate) fn move_to(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> 
 /// Moves an issue on to wait to be checked. Whoever did it isn't stuck on it
 /// any more.
 pub(crate) fn hand_to_checkers(tx: &Tx, issue: i64) -> Result<(), CoreError> {
-    move_issue(tx, issue, claims::NEEDS_PROOF, true)
+    move_issue(tx, issue, claims::NEEDS_CHECK, true)
 }
 
 fn move_issue(tx: &Tx, issue: i64, kind: &str, unstick: bool) -> Result<(), CoreError> {

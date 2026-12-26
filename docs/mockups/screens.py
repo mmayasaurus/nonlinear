@@ -281,7 +281,7 @@ def PhoneIssues():
     body = phead("Issues", f'<button aria-label="New issue" style="{IB}">{p.ic("plus",22)}</button>') + f"""<div style="flex: 1; overflow: hidden">{g("In progress",5)}
 {r(14,"progress","Two agents can’t claim the same issue","Merino","NON-14, working 12 min")}{r(21,"stuck","Bring issues over from Linear","Weld","NON-21, failed 3 times","--stuck")}{r(34,"progress",ISS[34][2],"Niddy","NON-34, working 14 min")}
 {g("In review",3)}{r(12,"review",ISS[12][2],"Shetland","NON-12, ready to merge","--done")}{r(9,"review",ISS[9][2],"Romney","NON-9, 2 comments to answer","--prog")}
-{g("Merged, needs proof",2)}{r(6,"merged",ISS[6][2],"Merino","NON-6, show an undo","--merg")}</div>""" + tabs(p,"i")
+{g("Needs a check",2)}{r(6,"merged",ISS[6][2],"Merino","NON-6, show an undo","--merg")}</div>""" + tabs(p,"i")
     return wrap("Phone, issues", body, p, 390, 844, PH)
 def PhoneRoom():
     p = Page()

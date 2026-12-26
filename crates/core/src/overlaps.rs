@@ -10,14 +10,14 @@ use crate::{CoreError, Overlap};
 /// The other issues in the same team that someone works on now and that touch
 /// some of the same files. A check changes no files, so it doesn't count.
 pub(crate) fn overlaps(conn: &Connection, issue: &Found) -> Result<Vec<Overlap>, CoreError> {
-    let mine: String = conn.query_row(
-        "SELECT touches FROM issues WHERE id = ?1",
+    let (mine, outside): (String, bool) = conn.query_row(
+        "SELECT touches, outside FROM issues WHERE id = ?1",
         [issue.id],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     let mine = Touched::of(&serde_json::from_str::<Vec<String>>(&mine)?);
     let mut statement = conn.prepare(
-        "SELECT teams.prefix || '-' || issues.number, issues.touches
+        "SELECT teams.prefix || '-' || issues.number, issues.touches, issues.outside
          FROM claims
          JOIN issues ON issues.id = claims.issue_id
          JOIN teams ON teams.id = issues.team_id
@@ -25,17 +25,21 @@ pub(crate) fn overlaps(conn: &Connection, issue: &Found) -> Result<Vec<Overlap>,
            AND issues.team_id = ?1 AND issues.id <> ?2 AND issues.trashed_at IS NULL
          ORDER BY issues.number",
     )?;
-    let others: Vec<(String, String)> = statement
-        .query_map([issue.team, issue.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+    let others: Vec<(String, String, bool)> = statement
+        .query_map([issue.team, issue.id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
         .collect::<Result<_, _>>()?;
     let mut found = Vec::new();
-    for (other, theirs) in others {
+    for (other, theirs, theirs_is_outside) in others {
         let theirs = Touched::of(&serde_json::from_str::<Vec<String>>(&theirs)?);
         let files = mine.shared_with(&theirs);
         if !files.is_empty() {
             found.push(Overlap {
                 issue: other,
                 files,
+                // Either of the two may be where a path's text came from.
+                outside: outside || theirs_is_outside,
             });
         }
     }

@@ -2,8 +2,8 @@
 
 Nonlinear will be an issue tracker for AI agents.
 
-**It is early. There is nothing to use yet.** The repository holds the design,
-some screen mockups and an empty Rust workspace.
+**It is early.** There is a local server and a command called `non` that talks
+to it. There is no installer and no window yet.
 
 ## What it is meant to do
 
@@ -27,7 +27,8 @@ cargo build
 cargo test --workspace
 ```
 
-The programs this builds do nothing yet.
+This builds `nonlinear-server` and `non`. Both need `NONLINEAR_HOME`, the folder
+where the server keeps its data. `non --help` says how agents use it.
 
 ## License
 

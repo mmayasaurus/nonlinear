@@ -44,6 +44,9 @@ pub struct IssueView {
     pub touches: Vec<String>,
     /// The level that applies: `checks`, `agent` or `owner`.
     pub proof_level: String,
+    /// Nobody but the owner can accept the work, by that level or because the owner
+    /// does this team's checks.
+    pub owner_accepts: bool,
     pub outside: bool,
     pub comments: Vec<CommentView>,
     /// The one saved last, then up to four before it that say something, the
@@ -92,6 +95,8 @@ pub struct ClaimView {
 pub struct Overlap {
     pub issue: String,
     pub files: Vec<String>,
+    /// Somebody outside wrote one of the two issues, so the files may be their words.
+    pub outside: bool,
 }
 
 /// What the last one on an issue left for the next.
@@ -101,6 +106,8 @@ pub struct Handoff {
     pub works: String,
     pub next: String,
     pub branch: Option<String>,
+    /// Why the agent let go of the issue, if it said so when it did.
+    pub reason: Option<String>,
     pub automatic: bool,
     pub at: Ms,
     /// Who left it. An automatic one is the agent's whose claim ended.
@@ -226,7 +233,7 @@ pub struct NoticeAsk {
 pub struct ClaimReply {
     /// The claim's number.
     pub claim: i64,
-    /// `work`, or `check` for an issue that waits for proof.
+    /// `work`, or `check` for an issue that needs one.
     pub kind: String,
     /// It had the issue before it asked.
     pub already_yours: bool,
@@ -264,7 +271,7 @@ pub enum Outcome {
     /// It is finished.
     Done,
     /// It isn't yet. The level says who it waits for: `agent` or `owner`.
-    NeedsProof { level: String },
+    NeedsCheck { level: String },
     /// Its check failed, and it is back in To do.
     SentBack,
 }

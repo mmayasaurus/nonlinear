@@ -1,8 +1,58 @@
-//! The `non` command.
+//! The `non` command, which agents type to find, claim and finish issues. It asks
+//! the server for everything, and knows no rules of its own.
 
+mod args;
+mod client;
+mod commands;
+mod ending;
+mod identity;
+mod input;
+#[cfg(test)]
+mod mentions_tests;
+mod output;
+mod place;
+mod save;
+mod show;
+mod time;
+mod words;
+
+use std::cell::Cell;
+use std::env;
+use std::ffi::OsString;
+use std::panic::{self, AssertUnwindSafe};
 use std::process::ExitCode;
+use std::sync::{Mutex, PoisonError};
 
 /// Runs the program and returns its exit code.
 pub fn run() -> ExitCode {
-    ExitCode::SUCCESS
+    let given: Vec<OsString> = env::args_os().skip(1).collect();
+    ExitCode::from(run_with(&given, args::wants_json))
 }
+
+/// Everything there is to do, all of it where a crash is said in words.
+fn run_with(given: &[OsString], wants_json: impl FnOnce(&[OsString]) -> bool) -> u8 {
+    guarded(|json| {
+        json.set(wants_json(given));
+        commands::run(given, json.get())
+    })
+}
+
+/// Where the last crash was, in the source.
+static CRASHED_AT: Mutex<Option<String>> = Mutex::new(None);
+
+/// Runs `work`, and says a crash in words. By itself it would end with another exit
+/// code, and print what it was busy with. `work` notes whether JSON is asked for as
+/// soon as it knows.
+fn guarded(work: impl FnOnce(&Cell<bool>) -> u8) -> u8 {
+    let at = || CRASHED_AT.lock().unwrap_or_else(PoisonError::into_inner);
+    panic::set_hook(Box::new(move |crash| {
+        *at() = crash.location().map(ToString::to_string);
+    }));
+    let json = Cell::new(false);
+    let code = panic::catch_unwind(AssertUnwindSafe(|| work(&json)));
+    code.unwrap_or_else(|_| ending::crashed(json.get(), at().as_deref()))
+}
+
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod lib_tests;

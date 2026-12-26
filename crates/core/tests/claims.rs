@@ -10,7 +10,7 @@ use std::thread;
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, ClaimReply, Clock, CoreError, Ctx, GAP, Handoff, Home, IssueView, Limits, NewCrew,
-    NewIssue, Overlap, QUIET, QUIET_UNSEEN, Sign, SignOn, StandDownCode, Store,
+    NewHandoff, NewIssue, Overlap, QUIET, QUIET_UNSEEN, Sign, SignOn, StandDownCode, Store,
 };
 use proptest::prelude::*;
 use rusqlite::{Connection, params};
@@ -519,12 +519,37 @@ fn overlapping_files_warn_but_allow() {
     let expected = [Overlap {
         issue: theirs,
         files: vec!["src/a.rs".into()],
+        outside: false,
     }];
     assert_eq!(reply.overlaps, expected);
     assert_eq!(holder(&b, &mine).as_deref(), Some("agent-a"));
     // Asking again says it again.
     let again = b.store.claim(&a.ctx(), &mine, false, &[]).unwrap();
     assert_eq!(again.overlaps, expected);
+}
+
+#[test]
+fn an_overlap_says_if_somebody_outside_wrote_one_of_the_two() {
+    for (mine, theirs) in [(false, false), (true, false), (false, true), (true, true)] {
+        let b = bench();
+        let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
+        let touching = |outside: bool| {
+            let id = issue_touching(&b, "TST", &["src"]);
+            let number = id.rsplit_once('-').unwrap().1;
+            seed(
+                &b,
+                &format!("UPDATE issues SET outside = {outside} WHERE number = {number}"),
+            );
+            id
+        };
+        let (theirs_id, mine_id) = (touching(theirs), touching(mine));
+        b.store.claim(&z.ctx(), &theirs_id, false, &[]).unwrap();
+        let offered = b.store.next(&a.ctx(), None, 0).unwrap();
+        let claimed = b.store.claim(&a.ctx(), &mine_id, false, &[]).unwrap();
+        for overlaps in [&offered[0].overlaps, &claimed.overlaps] {
+            assert_eq!(overlaps[0].outside, mine || theirs, "{mine} {theirs}");
+        }
+    }
 }
 
 #[test]
@@ -1231,10 +1256,13 @@ fn a_finished_issue_cannot_be_claimed() {
         set_status(&b, &id, kind);
         assert_eq!(invalid(b.store.claim(&a.ctx(), &id, true, &[])), says);
     }
-    // One that only waits for proof can't be given to anyone to work on.
-    set_status(&b, &id, "needs_proof");
+    // One that only needs a check can't be given to anyone to work on.
+    set_status(&b, &id, "needs_check");
     let message = invalid(b.store.end_claim(&owner_ctx(), &id, Some(a.id)));
-    assert!(message.contains("proof"), "{message}");
+    assert_eq!(
+        message,
+        "The work on TST-1 is finished and only needs a check."
+    );
     let unknown = b.store.claim(&a.ctx(), "TST-99", false, &[]);
     assert!(matches!(unknown, Err(CoreError::NotFound(_))));
     assert!(claims(&b).is_empty());
@@ -1389,6 +1417,7 @@ fn only_live_claims_in_the_same_team_overlap() {
         [Overlap {
             issue: their_own,
             files: vec!["src/a.rs".into(), "src/b.rs".into()],
+            outside: false,
         }]
     );
 }
@@ -1472,6 +1501,80 @@ fn an_automatic_handoff_never_hides_what_an_agent_wrote() {
         said(&last.handoffs),
         [silent, note("the notes"), note("older notes")]
     );
+}
+
+#[test]
+fn the_reason_for_letting_go_reaches_whoever_takes_it_next() {
+    let (b, id, a, z) = two_agents();
+    let let_go = |agent: &Agent, reason: Option<&str>| {
+        b.store.unclaim(&agent.ctx(), &id, reason).unwrap();
+        view(&b, &id).handoffs
+    };
+    let claim = |agent: &Agent| b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
+    // Nothing else was said.
+    claim(&a);
+    let handoffs = let_go(&a, Some(" It needs two screens.\n"));
+    assert_eq!(handoffs.len(), 1);
+    assert_eq!(handoffs[0].reason.as_deref(), Some("It needs two screens."));
+    assert!(handoffs[0].automatic && handoffs[0].says_something());
+    assert_eq!(handoffs[0].tried, "");
+    assert_eq!(claim(&z).handoffs, handoffs);
+    // Together with what the agent said before. Without a reason there is none.
+    b.store.comment(&z.ctx(), &id, "One is enough.").unwrap();
+    let handoffs = let_go(&z, Some("No time."));
+    assert_eq!(handoffs[0].tried, "One is enough.");
+    assert_eq!(handoffs[0].reason.as_deref(), Some("No time."));
+    claim(&a);
+    assert_eq!(let_go(&a, Some("  "))[0].reason, None);
+
+    // An agent that wrote a handoff itself has the reason in that one, and what it
+    // wrote stays as it is.
+    let taken = claim(&a).claim;
+    for next in ["older", "the rest"] {
+        let new = NewHandoff {
+            next: next.into(),
+            ..NewHandoff::default()
+        };
+        b.store.handoff(&a.ctx(), &id, new).unwrap();
+    }
+    let handoffs = let_go(&a, Some("My shift ends."));
+    let of_it = "SELECT count(*) FROM handoffs WHERE claim_id = ?1";
+    assert_eq!(one::<i64>(&b, of_it, [taken]), 2);
+    let said: Vec<_> = handoffs[..2]
+        .iter()
+        .map(|one| (one.next.as_str(), one.reason.as_deref(), one.automatic))
+        .collect();
+    let expected = [
+        ("the rest", Some("My shift ends."), false),
+        ("older", None, false),
+    ];
+    assert_eq!(said, expected);
+}
+
+#[test]
+fn the_reason_for_letting_go_of_a_check_is_kept_too() {
+    let (b, id, a, z) = two_agents();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Built it.").unwrap();
+    let let_go = |reason: Option<&str>| {
+        assert_eq!(
+            b.store.claim(&z.ctx(), &id, false, &[]).unwrap().kind,
+            "check"
+        );
+        b.store.comment(&z.ctx(), &id, "I look at it.").unwrap();
+        b.store.unclaim(&z.ctx(), &id, reason).unwrap();
+        view(&b, &id).handoffs
+    };
+    // A check leaves the work as it was, so without a reason there is nothing to say.
+    assert_eq!(let_go(None), []);
+    let handoffs = let_go(Some("I have no iPad."));
+    assert_eq!(handoffs.len(), 1);
+    let handoff = &handoffs[0];
+    assert_eq!(handoff.reason.as_deref(), Some("I have no iPad."));
+    assert_eq!((handoff.tried.as_str(), &handoff.branch), ("", &None));
+    // It isn't work on the issue, so the same agent may still check it.
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Good.").unwrap();
 }
 
 // ---- Ending ----
@@ -1818,7 +1921,7 @@ fn the_owner_cannot_move_a_finished_issue() {
         ("done", "already done"),
         ("canceled", "already canceled"),
         ("duplicate", "duplicate"),
-        ("needs_proof", "proof"),
+        ("needs_check", "is finished and only needs a check"),
     ] {
         set_status(&b, &id, kind);
         let message = invalid(b.store.end_claim(&owner_ctx(), &id, Some(a.id)));

@@ -678,7 +678,7 @@ async fn the_end_of_the_work() {
         let _: ClaimReply = ask(&s, &a, claim(&id)).await;
         let outcome: Outcome = ask(&s, &a, done(says)).await;
         let level = "agent".into();
-        assert_eq!(outcome, Outcome::NeedsProof { level });
+        assert_eq!(outcome, Outcome::NeedsCheck { level });
         let reply: ClaimReply = ask(&s, &b, claim(&id)).await;
         assert_eq!(reply.kind, "check");
         let outcome: Outcome = ask(&s, &b, check(pass, found)).await;
