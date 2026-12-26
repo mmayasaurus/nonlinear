@@ -173,7 +173,15 @@ pub(crate) fn now(conn: &Connection, label: &Thing, field: Field) -> Result<Valu
         Field::Name => label.column(conn, "name"),
         Field::Color => label.column(conn, "color"),
         Field::Group => label.column(conn, "grp"),
-        Field::PickOne => Ok(json!(label.column(conn, "pick_one")? == json!(1))),
+        Field::PickOne => {
+            // What holds for it. A group of that name for every team decides too.
+            let group = label.column(conn, "grp")?;
+            let group = group.as_str().unwrap_or_default();
+            let known = Known::read(conn, label.team)?;
+            let decides = |one: &Label| one.team.is_none() || one.team == label.team;
+            let mut deciding = known.all.iter().filter(|one| decides(one));
+            Ok(json!(deciding.any(|one| one.pick_one && one.is_in(group))))
+        }
         _ => Err(nobody_knows(label, field)),
     }
 }

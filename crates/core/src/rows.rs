@@ -7,7 +7,7 @@
 //! ask those once for each row would be too slow. The test
 //! `a_row_says_the_same_as_the_whole_issue` holds the two together.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use nonlinear_wire::name_key;
 use rusqlite::types::FromSql;
@@ -429,6 +429,15 @@ fn labels(conn: &Connection) -> Result<Vec<LabelView>, CoreError> {
             })
         })?
         .collect::<Result<_, _>>()?;
+    // One for every team decides for the group of that name in each team, too.
+    let group = |label: &LabelView| label.group.as_deref().map(name_key);
+    let for_all = labels
+        .iter()
+        .filter(|label| label.team.is_none() && label.pick_one);
+    let one_at_most: HashSet<String> = for_all.filter_map(group).collect();
+    for label in &mut labels {
+        label.pick_one |= group(label).is_some_and(|group| one_at_most.contains(&group));
+    }
     labels.sort_by_cached_key(|one| {
         let group = one.group.as_deref().map(name_key);
         (one.team.clone(), group, name_key(&one.name), one.id)

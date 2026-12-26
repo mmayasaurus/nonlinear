@@ -69,7 +69,12 @@ impl Thing {
                 Thing::by_number(conn, Kind::Crew, *id, sql, named)
             }
             What::Fact(id) => {
-                let sql = "SELECT '', team_id, trashed_at IS NOT NULL FROM brain WHERE id = ?1";
+                // One in the trash with its project or its team stays as it is.
+                let sql = "SELECT '', brain.team_id, coalesce(brain.trashed_at,
+                               projects.trashed_at, teams.trashed_at) IS NOT NULL
+                           FROM brain LEFT JOIN projects ON projects.id = project_id
+                           LEFT JOIN teams ON teams.id = coalesce(brain.team_id, projects.team_id)
+                           WHERE brain.id = ?1";
                 let named = |_: &str| format!("fact number {id}");
                 Thing::by_number(conn, Kind::Fact, *id, sql, named)
             }

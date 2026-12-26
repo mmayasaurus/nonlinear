@@ -851,6 +851,13 @@ fn a_group_for_every_team_decides_for_the_groups_of_each() {
             &b,
             What::Label(label),
             Field::PickOne,
+    // Also if it was the team's own to allow any number: it shows what holds.
+    seed(
+        &b,
+        "seed",
+        "UPDATE labels SET pick_one = 0 WHERE name = 'Big'",
+    );
+    assert!(label_of(&b, "Big").pick_one);
             json!(true),
             json!(false),
         )
@@ -1056,6 +1063,31 @@ fn a_changed_fact_or_comment_is_found_by_its_new_words() {
     let theirs = [edit(
         What::Comment(theirs),
         Field::Body,
+    // And a fact with the team or the project that it is about.
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("A project"))
+        .unwrap();
+    let of_project = b
+        .store
+        .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
+        .unwrap();
+    let to = |from: &str, to: &str| {
+        let what = What::Fact(of_project);
+        change_it(&b, what, Field::Text, json!(from), json!(to))
+    };
+    to("Be kind.", "Be nice.").unwrap();
+    for table in ["projects", "teams"] {
+        let trash = |at: &str| {
+            let sql = format!("UPDATE {table} SET trashed_at = {at}");
+            seed(&b, "seed", &sql);
+        };
+        trash("1");
+        let gone = to("Be nice.", "Be kind.").unwrap_err().to_string();
+        assert_eq!(gone, format!("Fact number {of_project} is in the trash."));
+        trash("NULL");
+    }
+
         json!("I did it."),
         json!("I didn't."),
     )];
