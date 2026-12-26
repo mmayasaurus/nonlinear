@@ -1,0 +1,87 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, type Page } from '@playwright/test'
+import { themes } from '../src/theme/palettes.ts'
+
+/** One side of each theme. */
+export const palettes = themes.flatMap(({ id }) =>
+  (['light', 'dark'] as const).map((mode) => ({ theme: id, mode })),
+)
+
+/** Opens the gallery, and gives back everything that the page complains about. */
+export async function openGallery(page: Page, look: Record<string, string> = {}): Promise<string[]> {
+  const said: string[] = []
+  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  page.on('requestfailed', (request) => said.push(`failed: ${request.url()}`))
+  const query = new URLSearchParams({ mode: 'light', ...look })
+  await page.goto(
+    `http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`,
+  )
+  await expect(page.getByRole('heading', { name: 'Gallery' })).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  return said
+}
+
+/** Goes to a button and presses it, as somebody with a keyboard does. */
+export async function enter(page: Page, name: string) {
+  await page.getByRole('button', { name, exact: true }).focus()
+  await page.keyboard.press('Enter')
+}
+
+type Node = Awaited<ReturnType<AxeBuilder['analyze']>>['incomplete'][number]['nodes'][number]
+
+function isShort({ any }: Node): boolean {
+  return any.some(({ data }) => {
+    const { messageKey } = (data ?? {}) as { messageKey?: string }
+    return messageKey === 'shortTextContent' || messageKey === 'nonBmp'
+  })
+}
+
+/** Half out of sight, at the edge of something that scrolls. */
+function isCut(page: Page, { target }: Node): Promise<boolean> {
+  return page.locator(target.join(' ')).evaluate((one) => {
+    const { top, bottom } = one.getBoundingClientRect()
+    for (let box = one.parentElement; box; box = box.parentElement) {
+      if (box.scrollHeight <= box.clientHeight || getComputedStyle(box).overflowY !== 'auto') continue
+      const edge = box.getBoundingClientRect()
+      return top < edge.top || bottom > edge.bottom
+    }
+    return false
+  })
+}
+
+/** No barriers, and no words of which axe can't tell whether they can be read. */
+export async function expectNoBarriers(page: Page, inside?: string) {
+  // What fades in is hard to read for a moment.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((one) => one.effect?.getComputedTiming().endTime !== Infinity)
+        .map((one) => one.finished),
+    ),
+  )
+  // axe gives up on words that lie over several things of the page behind them, although
+  // what opens has a ground of its own. So the page behind goes away meanwhile.
+  const showPage = (shown: boolean) =>
+    page.locator('#root').evaluate((root, value) => {
+      root.style.visibility = value
+    }, shown ? '' : 'hidden')
+  const axe = new AxeBuilder({ page })
+  if (inside) {
+    axe.include(inside)
+    await showPage(false)
+  }
+  const { violations, incomplete } = await axe.analyze()
+  if (inside) await showPage(true)
+  const short = (found: typeof violations) =>
+    found.flatMap(({ id, nodes }) => nodes.map(({ html }) => `${id}: ${html.slice(0, 200)}`))
+  expect(short(violations)).toEqual([])
+  // Of a single letter, an arrow or a ⌘ axe can't tell whether it is text. The colors that
+  // those have are in themes.test.ts.
+  const unsure: string[] = []
+  for (const node of incomplete.find(({ id }) => id === 'color-contrast')?.nodes ?? []) {
+    if (!isShort(node) && !(await isCut(page, node))) unsure.push(node.html)
+  }
+  expect(unsure).toEqual([])
+}
