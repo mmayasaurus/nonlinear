@@ -17,7 +17,7 @@ use common::{
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow, NewCrew, NewHandoff, Part,
-    ProofFile, QUIET, Rows, Sign, SignOn, Spot, Store, Trouble,
+    ProofFile, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store, Trouble,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -796,12 +796,16 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         ],
     );
     // Its files are watched, and then no longer.
-    for watched in [slice::from_ref(&tree), &[]] {
-        says(
-            &|| b.store.note_watched(watched).unwrap(),
-            &[("system", "session.watch", "", "")],
-        );
-    }
+    let not = format!("agent-b in {}, not watched", tree.display());
+    let is = format!("agent-b in {}, watched", tree.display());
+    says(
+        &|| b.store.note_watched(slice::from_ref(&tree)).unwrap(),
+        &[("system", "session.watch", &not, &is)],
+    );
+    says(
+        &|| b.store.note_watched(&[]).unwrap(),
+        &[("system", "session.watch", &is, &not)],
+    );
     says(
         &|| b.store.unclaim(&ctx(1), below, None).unwrap(),
         &[
@@ -915,6 +919,36 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.handoff(&ctx(0), two, notes.clone()).unwrap(),
         &[("agent-a", "handoff.add", "", "Tried: This.\nNext: That.")],
     );
+    // What the hooks of its program say. It is asked for a handoff of what it has
+    // claimed since then, its conversation is cleared, and it ends.
+    let third = b.issue("The third");
+    b.store.claim(&ctx(0), &third, false, &[]).unwrap();
+    let hook = |report: Report| {
+        let spot = Spot::look_up(&Place {
+            session: Some("a third".into()),
+            ..place.clone()
+        });
+        let who = Ctx {
+            session: None,
+            ..ctx(0)
+        };
+        let said = b.store.report(&who, "test", &spot.unwrap(), report);
+        assert!(said.unwrap().known, "{report:?}");
+    };
+    says(
+        &|| hook(Report::Stopping),
+        &[("agent-a", "claim.ask_handoff", "", "agent-a")],
+    );
+    says(
+        &|| hook(Report::Cleared),
+        &[("agent-a", "session.clear", "", &here)],
+    );
+    says(
+        &|| hook(Report::Ended),
+        &[("agent-a", "session.run_end", &here, "")],
+    );
+    hook(Report::Started(Start::New));
+    b.store.unclaim(&ctx(0), &third, None).unwrap();
     says(
         &|| b.store.unclaim(&ctx(0), two, Some("Too big.")).unwrap(),
         &[
