@@ -40,7 +40,7 @@ pub use program::run;
 pub use watch::{Watches, Watching};
 
 use door::without_folder;
-use jobs::tell_what_was_found;
+use jobs::{save_a_sign_of_life, tell_what_was_found};
 use listen::{Few, Link, Patience};
 
 /// For the log, if the next start will take this run for one that was cut off.
@@ -94,6 +94,7 @@ pub async fn serve_until(
         let store = Arc::clone(&store);
         away(move || {
             let app = App::new(store, port, settings)?;
+            save_a_sign_of_life(&app);
             // Last, when whoever finds it can use it.
             keyring::say_where(&app.store, &app.here)?;
             // Nothing else can refuse the start any more.

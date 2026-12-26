@@ -12,14 +12,15 @@ use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use nonlinear_core::testing::{Bench, stands_alone};
-use nonlinear_core::{Found, Home, Kept, LastLog, Store, SystemClock, ToTell};
+use nonlinear_core::{Clock, Found, Home, Kept, LastLog, Ms, Store, SystemClock, ToTell};
+use nonlinear_server::{Log, Settings, listen, serve_until};
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
 use serde_json::json;
@@ -1112,6 +1113,81 @@ fn a_notice_that_cant_be_saved_stops_nothing() {
     assert!(!said.contains("telling"), "{said}");
 }
 
+/// Copies the data folder at each step of a server, as a hard stop would leave it there:
+/// whenever somebody looks at the clock, and before each line of its log.
+struct AtEachStep {
+    data: PathBuf,
+    to: TempDir,
+    copies: Mutex<usize>,
+}
+
+impl AtEachStep {
+    /// Enough for the start and a few rounds of the regular jobs.
+    const STEPS: usize = 15;
+
+    fn is_one(&self) {
+        let mut copies = self.copies.lock().unwrap();
+        if *copies < AtEachStep::STEPS {
+            copy_folder(&self.data, &self.to.path().join(copies.to_string()));
+            *copies += 1;
+        }
+    }
+}
+
+impl Clock for AtEachStep {
+    fn now(&self) -> Ms {
+        self.is_one();
+        SystemClock.now()
+    }
+}
+
+/// Nothing is lost then, and nobody touched anything. If the owner heard all the same that
+/// work may be missing, a real loss would no longer stand out.
+#[test]
+fn a_run_that_is_cut_off_before_it_did_anything_lacks_nothing() {
+    let place = Place::new();
+    let (server, _, _) = at_work(&place.top);
+    server.stops();
+    let step = Arc::new(AtEachStep {
+        data: place.data.clone(),
+        to: TempDir::new().unwrap(),
+        copies: Mutex::default(),
+    });
+    let home = Home::open(&place.data).unwrap();
+    let store = Arc::new(Store::open(home, step.clone()).unwrap());
+    let settings = Settings {
+        log: {
+            let step = step.clone();
+            Log::new(move |_| step.is_one())
+        },
+        every: Duration::from_millis(20),
+        ..Settings::default()
+    };
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let all_steps = async {
+        while *step.copies.lock().unwrap() < AtEachStep::STEPS {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let served = runtime.block_on(async {
+        let listener = listen(0).await?;
+        serve_until(store, listener, settings, all_steps).await
+    });
+    served.unwrap();
+
+    let mut said_that_it_runs = 0;
+    for n in 0..AtEachStep::STEPS {
+        let left = step.to.path().join(n.to_string());
+        let runs = left.join("server.json").exists();
+        said_that_it_runs += usize::from(runs);
+        let store = Store::open(Home::open(&left).unwrap(), Arc::new(SystemClock)).unwrap();
+        let found = store.found();
+        assert!(!found.is_missing_something(), "step {n}: {found:?}");
+        assert_eq!((found.cut_off, &found.to_tell), (runs, &vec![]), "step {n}");
+    }
+    assert!((1..AtEachStep::STEPS).contains(&said_that_it_runs));
+}
+
 /// The names of the files that a server has open in its data folder, each as often as it has
 /// it open.
 fn open_files(place: &Place, server: &Running) -> Vec<String> {
@@ -1194,7 +1270,7 @@ fn every_start_after_a_hard_stop_goes_on() {
     let mut found = BTreeMap::new();
     for round in 0..number("HARD_STOPS", 40) {
         let mut new = None;
-        let when = match round % 5 {
+        let when = match round % 6 {
             0 => {
                 let folder = new.insert(Place::new());
                 let server = Running::begin(&folder.top);
@@ -1245,6 +1321,19 @@ fn every_start_after_a_hard_stop_goes_on() {
                 });
                 "work"
             }
+            4 => {
+                // As soon as it says that it runs, with nothing in the log from before.
+                Running::start(&place.top).stops();
+                let address = place.data.join("server.json");
+                let server = Running::begin(&place.top);
+                let since = Instant::now();
+                while !address.exists() && since.elapsed() < running::LONG {
+                    thread::yield_now();
+                }
+                chance.sleeps_below(8);
+                server.stop_hard();
+                "a start after an orderly stop"
+            }
             _ => {
                 let server = Running::begin(&place.top).listens(&place.top).unwrap();
                 all.push(format!("round {round}"));
@@ -1266,7 +1355,9 @@ fn every_start_after_a_hard_stop_goes_on() {
         } else {
             assert_eq!(server.add_team("TST").0, 200, "{which}");
         }
-        assert!(!server.heard.contains(ENDS_TOO_EARLY), "{which}");
+        // Nobody took anything away, so nobody may be told that.
+        assert!(!server.heard.contains("may be missing"), "{which}");
+        assert_eq!(about_missing_work(&server), [] as [&str; 0], "{which}");
         let beside = fs::read_dir(on.data.join("before-start"));
         let mut beside = beside
             .into_iter()
@@ -1274,7 +1365,7 @@ fn every_start_after_a_hard_stop_goes_on() {
             .map(|one| one.unwrap().file_name());
         let hidden = beside.find(|name| name.to_str().unwrap().starts_with('.'));
         assert_eq!(hidden, None, "{which}");
-        let told = ["may be missing", "is in before-start/", "There is no copy"];
+        let told = ["is in before-start/", "There is no copy"];
         let told = told.iter().find(|words| server.heard.contains(**words));
         *found
             .entry((when, told.copied().unwrap_or("nothing")))

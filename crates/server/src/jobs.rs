@@ -189,6 +189,17 @@ fn tell(store: &Store, log: &Log, trouble: Trouble, there: bool) {
     telling(store, log, || store.tell_trouble(trouble, there));
 }
 
+/// Saves that Nonlinear is there, as each round does. To be called before `server.json` says
+/// so: a run that is cut off has something in the log of its database then, whenever that is.
+/// One that had saved nothing yet would leave an empty log, just like one whose log somebody
+/// took away, and the next start would say that work may be missing.
+///
+/// If it fails, the start goes on. The first round tries it again, and tells the owner.
+pub(crate) fn save_a_sign_of_life(app: &App) {
+    let (store, log) = (&app.store, &app.settings.log);
+    attempt(store, log, "saving a first sign of life", || store.tick());
+}
+
 /// Writes down what the start found before it opened the database, and tells the owner if
 /// the run before was cut off. Whatever goes wrong with that, the server goes on, and the
 /// regular jobs try again to tell the owner.
@@ -248,10 +259,16 @@ fn line_about(found: &Found) -> Option<String> {
 }
 
 fn telling(store: &Store, log: &Log, tell: impl FnOnce() -> Result<(), CoreError>) {
-    match catch_unwind(AssertUnwindSafe(tell)) {
+    attempt(store, log, "telling the owner", tell);
+}
+
+/// Does something that nothing else may depend on. If it fails or crashes, that is a line in
+/// the log.
+fn attempt(store: &Store, log: &Log, name: &str, work: impl FnOnce() -> Result<(), CoreError>) {
+    match catch_unwind(AssertUnwindSafe(work)) {
         Ok(Ok(())) => {}
-        Ok(Err(error)) => write_down(store, log, "telling the owner", &error),
-        Err(_) => log.line("telling the owner crashed"),
+        Ok(Err(error)) => write_down(store, log, name, &error),
+        Err(_) => log.line(format!("{name} crashed")),
     }
 }
 
