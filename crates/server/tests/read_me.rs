@@ -445,20 +445,23 @@ fn whoever_does_what_the_text_says_has_everything_back() {
 }
 
 /// Whoever moves the files of a database that is in use loses work. The app can be there without
-/// a window, and it can come back by itself with the Mac. That the menu really has these words
-/// is a rule of the app's own tests.
+/// a window, and beside a server that has the folder. It needs a while to end, and it can come
+/// back by itself with the Mac. That the menu really has these words is a rule of the app's own
+/// tests.
 #[test]
 fn the_text_says_how_to_stop_nonlinear_wherever_it_runs() {
     let in_this_order = [
         "1. Stop Nonlinear.",
+        "It can run in two ways, also in both at once, so look for both:",
         "As the app, maybe without a window.",
-        "Click its icon in the menu bar",
-        "choose \"Quit Nonlinear\"",
-        "Wait until the icon is gone.",
-        "look for Nonlinear in the Dock",
+        "Click its icon in the menu bar, which looks like an N, and choose \"Quit Nonlinear\".",
+        "If you can't see the icon, Control-click Nonlinear in the Dock, and choose \"Quit\".",
+        "If it asks first, choose \"Quit\".",
+        "Then wait until the icon is gone, and until a Control-click in the Dock no longer shows \"Quit\".",
+        "That can take half a minute.",
         "As nonlinear-server in a Terminal window. Press Control-C there, and wait until it has ended.",
         "If you find neither, restart the Mac.",
-        "If Nonlinear comes back by itself after that, quit it as above before you go on.",
+        "Look for both again a few minutes later: if Nonlinear has come back by itself, quit it as above before you go on.",
         "2. If you need a folder from here",
     ];
     let text = TEXT.split_whitespace().collect::<Vec<_>>().join(" ");

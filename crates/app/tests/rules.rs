@@ -476,8 +476,12 @@ fn the_text_about_the_copies_has_the_words_of_the_menu() {
     let quit = first(icon, ".quit_with_text(\"");
     let yes = first(&all["quit.rs"], "second: Some(\"");
     // Each in its own place: the word of one could be in the place of the other.
-    let words = format!("and choose \"{quit}\". If it asks first, choose \"{yes}\".");
-    assert!(text.contains(&words), "it doesn't say: {words}");
+    for words in [
+        format!("Click its icon in the menu bar, which looks like an N, and choose \"{quit}\"."),
+        format!("If it asks first, choose \"{yes}\"."),
+    ] {
+        assert!(text.contains(&words), "it doesn't say: {words}");
+    }
 }
 
 /// The driver takes orders from whoever started the app.
