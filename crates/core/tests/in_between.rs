@@ -4,13 +4,18 @@
 
 mod common;
 
+use std::slice;
+
 use common::bin::{attach, empty, put_back, these, trash};
 use common::edits::{
-    add, all_there_is, difference, invalid, new_project, nothing_changes, row, set,
+    add, agent_in, all_there_is, basics, change, column, difference, drag, invalid, new_project,
+    nothing_changes, row, set, status,
 };
 use common::{create, new_issue, newest_event};
-use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{Field, NewLabel, TrashId, TrashKind};
+use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::{
+    ChangedSince, CoreError, Edit, Field, HadIt, NewLabel, SignOn, TrashId, TrashKind, What,
+};
 use serde_json::{Value, json};
 
 /// One thing of each kind, all of them on or in each other as far as that goes.
@@ -50,6 +55,18 @@ fn one_of_each() -> (Bench, Vec<TrashId>) {
         (TrashKind::Crew, &crew),
     ]);
     (b, all)
+}
+
+fn sign_on(b: &Bench) -> SignOn {
+    SignOn {
+        program: "test".into(),
+        folder: b.dir.path().into(),
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    }
 }
 
 fn same(before: &Value, b: &Bench, what: &str) {
@@ -302,4 +319,252 @@ fn a_label_that_cant_be_put_on_because_it_is_in_the_trash_is_named() {
     assert_eq!(e.to_string(), words);
     let on = add(json!([bug]));
     assert_eq!(invalid(set(&b, &id, Field::Labels, json!(null), on)), words);
+}
+
+// ---- What somebody has begun since ----
+
+/// What is asked before something is taken back.
+fn asked(b: &Bench, event: i64) -> (Vec<ChangedSince>, String) {
+    match nothing_changes(b, &owner_ctx(), |ctx| b.store.undo(ctx, event, false)) {
+        error @ CoreError::ChangedSince(_) => {
+            let words = error.to_string();
+            let CoreError::ChangedSince(changed) = error else {
+                panic!("{words}")
+            };
+            (changed, words)
+        }
+        other => panic!("{other}"),
+    }
+}
+
+fn dragged(b: &Bench, id: &str, to: &str) -> i64 {
+    *drag(b, id, status(b, "TST", to), None)
+        .unwrap()
+        .last()
+        .unwrap()
+}
+
+/// Something that is taken back, and what an agent has begun by then: the event, the issue as
+/// it is called by then and once it is back, who has it, and whether that is a check.
+type Began = (i64, String, String, Agent, bool);
+
+/// The status of the issue is still the one that the owner gave it, so nothing else shows that
+/// somebody went on from there.
+#[test]
+fn a_claim_that_began_since_only_ends_once_the_owner_knows() {
+    let ways: [(&str, &dyn Fn(&Bench) -> Began); 5] = [
+        ("a drag", &|b| {
+            let (id, a) = (b.issue("One"), b.agent("agent-a", "one"));
+            let event = dragged(b, &id, "progress");
+            b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+            (event, id.clone(), id, a, false)
+        }),
+        ("one edit of two fields", &|b| {
+            let (id, a) = (b.issue("One"), b.agent("agent-a", "one"));
+            let (todo, progress) = (status(b, "TST", "todo"), status(b, "TST", "progress"));
+            let both = Edit {
+                what: What::Issue(id.clone()),
+                changes: vec![
+                    change(Field::Priority, json!(0), json!(2)),
+                    change(Field::Status, json!(todo), json!(progress)),
+                ],
+            };
+            let events = b.store.edit(&owner_ctx(), &[both]).unwrap();
+            b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+            (events[0], id.clone(), id, a, false)
+        }),
+        ("a drag to be checked", &|b| {
+            let (id, a) = (b.issue("One"), b.agent("agent-a", "one"));
+            let event = dragged(b, &id, "needs_check");
+            b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+            (event, id.clone(), id, a, true)
+        }),
+        ("a move to another team", &|b| {
+            b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+            let (id, a) = (b.issue("One"), agent_in(b, "agent-a", &["OTH"]));
+            dragged(b, &id, "progress");
+            let moved = b.store.move_to_team(&owner_ctx(), &[id.clone()], "OTH");
+            let (event, there) = (newest_event(b), moved.unwrap().remove(0).to);
+            b.store.claim(&a.ctx(), &there, false, &[]).unwrap();
+            (event, there, id, a, false)
+        }),
+        ("somebody who came back", &|b| {
+            let (id, mut a) = (b.issue("One"), b.agent("agent-a", "one"));
+            trash(b, TrashKind::Crew, a.id);
+            put_back(b, TrashKind::Crew, a.id);
+            let event = newest_event(b);
+            a.session = b.store.start_session(a.id, sign_on(b)).unwrap();
+            b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+            (event, id.clone(), id, a, false)
+        }),
+    ];
+    for (way, begin) in ways {
+        let b = Bench::quick();
+        let (event, now_called, then_called, a, checks) = begin(&b);
+        let started = b.store.now();
+        b.clock.advance(1000);
+        let (changed, words) = asked(&b, event);
+        let does = if checks { "checks" } else { "works on" };
+        let who = format!("agent-a {does} {now_called} by now, and that would end.");
+        let claim = ChangedSince {
+            what: now_called.clone(),
+            field: None,
+            called: "claim".into(),
+            now: Some(
+                if checks {
+                    "agent-a, to check it"
+                } else {
+                    "agent-a"
+                }
+                .into(),
+            ),
+            back: None,
+            by: Some("agent-a".into()),
+            at: Some(started),
+            also: Some(who.clone()),
+        };
+        assert_eq!(changed, slice::from_ref(&claim), "{way}");
+        assert_eq!(
+            words,
+            format!(
+                "The claim of {now_called} has changed since then, so nothing was saved. {who} \
+                 Look at what is there now, then decide."
+            ),
+            "{way}"
+        );
+        let has_it = |id: &str| b.store.view_issue(id).unwrap().claim;
+        assert_eq!(has_it(&now_called).unwrap().crew, "agent-a", "{way}");
+
+        let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+        assert!(has_it(&then_called).is_none(), "{way}");
+        assert_eq!(undone.over, [claim], "{way}");
+        let status = row(&b, &then_called).status;
+        let statuses = basics(&b).teams.into_iter().flat_map(|team| team.statuses);
+        let status = statuses
+            .into_iter()
+            .find(|one| one.id == status)
+            .unwrap()
+            .name;
+        let had = HadIt {
+            issue: then_called.clone(),
+            status: status.clone(),
+            crew: "agent-a".into(),
+        };
+        assert_eq!(undone.had, [had], "{way}");
+        let nobody = format!(
+            "{then_called} is back in {status}. Nobody is working on it now: agent-a had it \
+             before."
+        );
+        assert!(
+            undone.message.contains(&nobody),
+            "{way}: {}",
+            undone.message
+        );
+        assert!(
+            !undone.message.contains("claim"),
+            "{way}: {}",
+            undone.message
+        );
+        drop(a);
+    }
+}
+
+/// A finished issue isn't stuck, so that would go without a word.
+#[test]
+fn that_an_issue_is_stuck_since_only_ends_once_the_owner_knows() {
+    let b = Bench::quick();
+    let (id, a) = (b.issue("One"), b.agent("agent-a", "one"));
+    dragged(&b, &id, "done");
+    let event = dragged(&b, &id, "progress");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let why = "The key is missing.";
+    b.store.stuck(&a.ctx(), &id, Some(why)).unwrap();
+    let stuck = ChangedSince {
+        what: id.clone(),
+        field: Some(Field::NotStuck),
+        called: "reason why it is stuck".into(),
+        now: Some(why.into()),
+        back: None,
+        by: Some("agent-a".into()),
+        at: Some(b.store.now()),
+        also: Some("TST-1 is stuck by now, and wouldn't be any more.".into()),
+    };
+    let (changed, words) = asked(&b, event);
+    assert_eq!(changed.len(), 2);
+    assert_eq!((&changed[0], &*changed[1].called), (&stuck, "claim"));
+    assert_eq!(
+        words,
+        "2 things have changed since then, so nothing was saved. TST-1 is stuck by now, and \
+         wouldn't be any more. agent-a works on TST-1 by now, and that would end. Look at what \
+         is there now, then decide."
+    );
+    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    assert_eq!(
+        undone.message,
+        "TST-1 is back in Done. Nobody is working on it now: agent-a had it before. TST-1 was \
+         stuck since then, and isn't any more. It was: The key is missing."
+    );
+    // It is there again, and it was there before that, so taking it away once more asks
+    // nothing.
+    let undone = b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    assert_eq!(b.store.view_issue(&id).unwrap().stuck.as_deref(), Some(why));
+    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+}
+
+/// Where it goes on being stuck, there is nothing to ask. And whoever takes back that very
+/// mark means it.
+#[test]
+fn an_issue_that_stays_stuck_needs_no_question() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let event = dragged(&b, &id, "backlog");
+    b.store.stuck(&owner_ctx(), &id, Some("Hm.")).unwrap();
+    let mark = newest_event(&b);
+    let is_stuck = || b.store.view_issue(&id).unwrap().stuck.is_some();
+    b.store.undo(&owner_ctx(), event, false).unwrap();
+    assert!(is_stuck());
+    b.store.undo(&owner_ctx(), mark, false).unwrap();
+    assert!(!is_stuck());
+}
+
+/// An issue that went on to another status has another place too, and one question is enough.
+/// If only the place is another, it is said in words.
+#[test]
+fn a_place_in_a_column_is_only_spoken_of_when_that_is_all() {
+    let b = Bench::quick();
+    let [one, two, three] = ["One", "Two", "Three"].map(|title| b.issue(title));
+    let todo = status(&b, "TST", "todo");
+    // The newest is at the top.
+    assert_eq!(column(&b, todo), [&*three, &*two, &*one]);
+    let event = dragged(&b, &one, "progress");
+    dragged(&b, &one, "review");
+    let (changed, _) = asked(&b, event);
+    let fields: Vec<_> = changed.iter().map(|one| one.field).collect();
+    assert_eq!(fields, [Some(Field::Status)]);
+    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    assert_eq!(
+        undone.message,
+        "Took back the change to the status of TST-1. TST-1 had another status since then, and \
+         that was written over. It was: In review."
+    );
+
+    let event = *drag(&b, &one, todo, None).unwrap().last().unwrap();
+    drag(&b, &one, todo, Some(&three)).unwrap();
+    let (changed, _) = asked(&b, event);
+    let said = |one: &ChangedSince| (one.now.clone().unwrap(), one.back.clone().unwrap());
+    let all: Vec<_> = changed.iter().map(said).collect();
+    assert_eq!(all, [("below TST-3".into(), "below TST-2".into())]);
+    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    assert!(
+        undone.message.ends_with("It was: below TST-3."),
+        "{}",
+        undone.message
+    );
+    assert_eq!(column(&b, todo), [&*three, &*two, &*one]);
+    // Below one in the trash is below nothing that anybody sees.
+    let event = *drag(&b, &two, todo, None).unwrap().last().unwrap();
+    drag(&b, &two, todo, Some(&three)).unwrap();
+    trash(&b, TrashKind::Issue, &three);
+    let (changed, _) = asked(&b, event);
+    assert_eq!(changed[0].now.as_deref(), Some("at the top"));
 }

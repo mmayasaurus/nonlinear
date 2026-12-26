@@ -10,9 +10,10 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
 
 use rusqlite::Connection;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::access::may_change;
+use crate::board::place_in_words;
 use crate::edit_events::{can_be_taken_back, name_of};
 use crate::edit_forms::{Side, fits};
 use crate::edit_rules::{Kind, May, Rule, rule_for};
@@ -192,7 +193,12 @@ fn compare(
     if as_seen {
         return Ok(());
     }
-    changed(thing, field, now(tx.conn, thing, field)?, purpose)
+    let now = match (field, purpose) {
+        // Its number says nothing to a person, and what is around it can be another later.
+        (Field::Order, Purpose::TakeBack { .. }) => json!(place_in_words(tx.conn, thing.id)?),
+        _ => now(tx.conn, thing, field)?,
+    };
+    changed(thing, field, now, purpose)
 }
 
 /// Refuses it, or only notes it for whoever takes something back.

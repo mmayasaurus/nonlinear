@@ -445,7 +445,7 @@ fn undo_of_something_changed_since_shows_both_values() {
     assert_eq!(
         undone.message,
         "Took back the change to the priority of TST-1. TST-1 had another priority since then, \
-         and that was written over. It was: Medium"
+         and that was written over. It was: Medium."
     );
     // That is a change like any other.
     undo(&b, undone.events[0]).unwrap();
@@ -827,19 +827,26 @@ fn a_move_to_another_team_goes_back_with_all_that_it_left_there() {
     let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, moved, false));
     let asked: Vec<_> = since(Err(e))
         .into_iter()
-        .map(|one| (one.field.unwrap(), one.now, one.back, one.by.unwrap()))
+        .map(|one| (one.field, one.now, one.back, one.by.unwrap()))
         .collect();
     let text = |text: &str| Some(text.to_owned());
     assert_eq!(
         asked,
         [
             (
-                Field::Status,
+                Some(Field::Status),
                 text("In progress"),
                 text("To do"),
                 "agent-a".into()
             ),
-            (Field::Labels, text("Blue"), text("Red"), "owner".into()),
+            (
+                Some(Field::Labels),
+                text("Blue"),
+                text("Red"),
+                "owner".into()
+            ),
+            // The claim would end too.
+            (None, text("agent-a"), None, "agent-a".into()),
         ]
     );
     b.store.undo(&owner_ctx(), moved, true).unwrap();

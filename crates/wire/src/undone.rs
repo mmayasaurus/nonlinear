@@ -15,8 +15,8 @@ pub struct Undone {
     /// What had changed again since then. It was written over, because whoever asked said
     /// so.
     pub over: Vec<ChangedSince>,
-    /// Issues that somebody had until the change ended their claim. The issue is back, and
-    /// the claim isn't.
+    /// Issues that somebody had until the change ended their claim, or until taking it back
+    /// did. The issue is back, and the claim isn't.
     pub had: Vec<HadIt>,
     /// Issues that went back to another team, and what they are called now.
     pub moved: Vec<Moved>,
@@ -28,7 +28,7 @@ pub struct Undone {
 pub struct ChangedSince {
     /// An issue's ID, or what the thing is and its name.
     pub what: String,
-    /// `null` for the team of an issue.
+    /// `null` for the team of an issue, and for a claim that began since and would end.
     pub field: Option<Field>,
     /// What a sentence calls it, after "the".
     pub called: String,
@@ -40,7 +40,8 @@ pub struct ChangedSince {
     /// tell.
     pub by: Option<String>,
     pub at: Option<Ms>,
-    /// What else would go with it, as a whole sentence.
+    /// What else would go with it, as a whole sentence, such as who would lose the issue that
+    /// they work on.
     pub also: Option<String>,
 }
 

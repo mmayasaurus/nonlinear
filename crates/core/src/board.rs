@@ -112,6 +112,19 @@ pub(crate) fn above(conn: &Connection, issue: i64) -> Result<Option<i64>, CoreEr
     Ok(conn.query_row(sql, [issue], |r| r.get(0)).optional()?)
 }
 
+/// Where in its column an issue stands, for a sentence.
+pub(crate) fn place_in_words(conn: &Connection, issue: i64) -> Result<String, CoreError> {
+    let sql = "SELECT other.id FROM issues one JOIN issues other ON other.status_id = one.status_id
+               WHERE one.id = ?1 AND other.trashed_at IS NULL
+                 AND (other.board_order, other.id) < (one.board_order, one.id)
+               ORDER BY other.board_order DESC, other.id DESC LIMIT 1";
+    let above: Option<i64> = conn.query_row(sql, [issue], |r| r.get(0)).optional()?;
+    Ok(match above {
+        Some(above) => format!("below {}", issue_name(conn, above)?),
+        None => "at the top".into(),
+    })
+}
+
 /// Whether a column was numbered anew after one event and before another, or before now.
 /// Then the numbers from before and from after say nothing to each other.
 fn numbered_anew(

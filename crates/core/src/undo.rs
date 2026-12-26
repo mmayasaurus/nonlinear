@@ -10,6 +10,7 @@ use std::cell::RefCell;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 
+use crate::board::place_in_words;
 use crate::claims::holder;
 use crate::edit::{Purpose, Since, edit_in, now};
 use crate::edit_events::name_of;
@@ -23,6 +24,7 @@ use crate::relations::tie_again;
 use crate::store::{Call, newest_event};
 use crate::things::{Thing, begin};
 use crate::trash::turn_around;
+use crate::undo_ends::{Marks, claims_over, is_a_claim};
 use crate::undo_rules::{Way, events_of_step, verdict_on};
 use crate::views::shown;
 use crate::{
@@ -90,6 +92,8 @@ fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
     });
     let tx = &Tx { call, ..*tx };
     let at = newest_event(tx.conn)?;
+    let step: Vec<i64> = verdict.ways.iter().map(|(id, _)| *id).collect();
+    let marks = Marks::of(tx.conn, &step)?;
     let since = RefCell::default();
     let mut said = Told::default();
     for (id, way) in verdict.ways.iter().rev() {
@@ -123,6 +127,14 @@ fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
     let mut over = said.moving_over(tx.conn, at)?;
     for one in since.into_inner() {
         over.push(changed_since(tx.conn, one, at)?);
+    }
+    without_places(&mut over);
+    let called = |issue| said.called(tx.conn, issue);
+    let ended = claims_over(tx.conn, at, called)?;
+    over.extend(marks.gone(tx.conn, called)?);
+    for one in ended {
+        over.push(one.said);
+        said.ended.push((one.issue, one.crew));
     }
     if !over.is_empty() && !anyway {
         return Err(CoreError::ChangedSince(over));
@@ -215,7 +227,10 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
         field,
         now: was,
     } = since;
-    let back = now(conn, &thing, field)?;
+    let back = match field {
+        Field::Order => json!(place_in_words(conn, thing.id)?),
+        _ => now(conn, &thing, field)?,
+    };
     let (by, at) = who_changed(conn, [event, at], &thing, field)?;
     let words = |value| value_words(conn, field, value);
     Ok(ChangedSince {
@@ -228,6 +243,17 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
         also: losing_words(&was),
         what: thing.name,
     })
+}
+
+/// An issue that is in another column by now isn't where it was put either. That goes without
+/// saying.
+fn without_places(over: &mut Vec<ChangedSince>) {
+    let moved: Vec<String> = over
+        .iter()
+        .filter(|one| one.field == Some(Field::Status))
+        .map(|one| one.what.clone())
+        .collect();
+    over.retain(|one| one.field != Some(Field::Order) || !moved.contains(&one.what));
 }
 
 /// A value as an edit takes it, in words.
@@ -246,6 +272,7 @@ pub(crate) fn value_words(
             )?
         }
         Field::Labels => label_names(conn, value)?,
+        Field::Order => value.as_str().map(str::to_owned),
         // With how many would lose a label, it is an object.
         Field::Group | Field::PickOne if value.is_object() => {
             field_words(conn, field, &value[name_of(field)])?
@@ -331,6 +358,17 @@ impl Told {
         {
             self.ended.push((issue, crew));
         }
+    }
+
+    /// What an issue is called until this is saved. One that went back to another team has
+    /// another ID by now.
+    fn called(&self, conn: &Connection, issue: i64) -> Result<String, CoreError> {
+        let name = issue_name(conn, issue)?;
+        let mut moved = self.moved.iter().map(|moving| &moving.moved);
+        Ok(match moved.find(|moved| moved.to == name) {
+            Some(moved) => moved.from.clone(),
+            None => name,
+        })
     }
 
     /// What had changed on an issue in the team that it came back from.
@@ -426,14 +464,26 @@ impl Told {
                 "{issue} is back in {status}. Nobody is working on it now: {crew} had it before."
             ));
         }
-        for one in over {
-            let was = one.now.as_ref().map(|now| format!(" It was: {now}"));
-            said.push(format!(
-                "{} had another {} since then, and that was written over.{}",
-                begin(&one.what),
-                one.called,
-                was.unwrap_or_default()
-            ));
+        // Who had an issue is said already.
+        for one in over.iter().filter(|one| !is_a_claim(one)) {
+            let was = one.now.as_deref().map(|now| {
+                let end = if now.ends_with(['.', '!', '?', '…']) {
+                    ""
+                } else {
+                    "."
+                };
+                format!(" It was: {now}{end}")
+            });
+            let (what, was) = (begin(&one.what), was.unwrap_or_default());
+            said.push(match one.field {
+                Some(Field::NotStuck) if one.back.is_none() => {
+                    format!("{what} was stuck since then, and isn't any more.{was}")
+                }
+                _ => format!(
+                    "{what} had another {} since then, and that was written over.{was}",
+                    one.called
+                ),
+            });
         }
         Ok(said.join(" "))
     }

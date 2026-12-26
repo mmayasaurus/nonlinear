@@ -138,9 +138,10 @@ fn since_words(changed: &[ChangedSince]) -> String {
         [one] => format!("The {} of {} has", one.called, one.what),
         several => format!("{} things have", several.len()),
     };
-    format!(
-        "{what} changed since then, so nothing was saved. Look at what is there now, then decide."
-    )
+    let mut said = vec![format!("{what} changed since then, so nothing was saved.")];
+    said.extend(changed.iter().filter_map(|one| one.also.clone()));
+    said.push("Look at what is there now, then decide.".into());
+    said.join(" ")
 }
 
 /// Every message about a failed change has this in it.

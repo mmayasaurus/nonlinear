@@ -73,6 +73,7 @@ mod trash;
 mod trash_list;
 mod troubles;
 mod undo;
+mod undo_ends;
 mod undo_rules;
 mod views;
 
