@@ -43,7 +43,7 @@ impl News {
         (self.newest.swap(newest, Ordering::SeqCst) < newest).then_some(newest)
     }
 
-    /// Tells everybody, if there is something to tell. Not while anything is held.
+    /// Tells everybody, if there is something to tell. Only once the writer is free.
     pub(crate) fn tell(&self, newest: Option<i64>) {
         let Some(newest) = newest else {
             return;
@@ -65,7 +65,8 @@ impl Store {
     /// saved. Each `tell` that was given is called. Signs of life change nothing, and
     /// neither does what was refused.
     ///
-    /// Whoever made the change waits until `tell` returns, so it has to be quick. It
+    /// Whoever made the change waits until `tell` returns, so it has to be quick. They
+    /// may also hold a lock of their own until then, so it must not wait for any. It
     /// may read, and write too, which is told in turn. When several change something
     /// at once, the numbers can come in any order. If it needs the store, give it a
     /// `Weak` one: with an `Arc` the store would hold on to itself, and never close.

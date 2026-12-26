@@ -147,8 +147,9 @@ pub struct Changes {
     /// in the trash by now is named too.
     pub issues: Vec<String>,
     pub parts: Vec<Part>,
-    /// More changed than is worth naming, or nobody can tell what did. `issues` is
-    /// empty then, and everything has to be asked for anew.
+    /// More issues changed than are worth naming, or nobody can tell what did. `issues`
+    /// is empty then, and all rows have to be asked for anew. `parts` still says which
+    /// parts: all of them, if nobody can tell.
     pub too_many: bool,
 }
 

@@ -1,5 +1,11 @@
 //! Small rows for lists, and what the rows go by. A row says the same as
 //! `IssueView` does, only less of it.
+//!
+//! So five rules stand here a second time, for many issues at once: what blocks an
+//! issue, who has it, who owns it, whether a question about it is open, and which of
+//! its children are finished. For one issue they are in `views.rs` and `asks.rs`. To
+//! ask those once for each row would be too slow. The test
+//! `a_row_says_the_same_as_the_whole_issue` holds the two together.
 
 use std::collections::HashMap;
 

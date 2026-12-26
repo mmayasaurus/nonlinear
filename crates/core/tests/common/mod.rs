@@ -427,13 +427,14 @@ impl World {
 
 // ---- How SQLite runs what it is asked ----
 
-/// Writes down everything that `read` asks from now on, with its values.
+/// Writes down everything that `read` asks from now on. As it is asked, with a `?` for
+/// each value: with the values written in, SQLite can choose another way.
 pub fn listen_to_reading(b: &Bench) -> Arc<Mutex<Vec<String>>> {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let list = Arc::clone(&heard);
     let write_down = move |event: TraceEvent<'_>| {
         if let TraceEvent::Stmt(statement, _) = event {
-            list.lock().unwrap().extend(statement.expanded_sql());
+            list.lock().unwrap().push(statement.sql().into_owned());
         }
     };
     b.store
@@ -442,15 +443,17 @@ pub fn listen_to_reading(b: &Bench) -> Arc<Mutex<Vec<String>>> {
     heard
 }
 
-/// How SQLite says it will run a query, one for each step.
-pub fn plan(b: &Bench, sql: &str) -> Vec<String> {
+/// How SQLite says it will run a query, one for each step. `value` stands for each of
+/// its values, because SQLite may look at those too before it chooses.
+pub fn plan(b: &Bench, sql: &str, value: Option<i64>) -> Vec<String> {
     b.store
         .read(|c| {
             let mut statement = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
-            let steps = statement
-                .query_map([], |r| r.get(3))?
-                .collect::<Result<_, _>>()?;
-            Ok(steps)
+            for at in 1..=statement.parameter_count() {
+                statement.raw_bind_parameter(at, value)?;
+            }
+            let steps = statement.raw_query().mapped(|r| r.get(3));
+            Ok(steps.collect::<Result<_, _>>()?)
         })
         .unwrap()
 }

@@ -116,6 +116,8 @@ fn what_the_window_asks_reads_no_long_table_through() {
     let agents = b.fill(50);
     let heard = listen_to_reading(&b);
     rows(&b, CURRENT);
+    let of_one_team = Some("TST".into());
+    rows(&b, Rows::Current { team: of_one_team });
     rows(&b, these(&["TST-1", "TST-2"]));
     let finished = Rows::Finished {
         before: None,
@@ -136,8 +138,10 @@ fn what_the_window_asks_reads_no_long_table_through() {
 
     let heard = std::mem::take(&mut *heard.lock().unwrap());
     assert!(heard.len() > 30, "it was listened to");
+    let mut counted = false;
+    let with_values = |sql| [plan(&b, sql, None), plan(&b, sql, Some(1))].concat();
     for sql in &heard {
-        for step in plan(&b, sql) {
+        for step in with_values(sql) {
             let short = SHORT.iter().any(|short| step.starts_with(short));
             assert!(short || !step.starts_with("SCAN"), "{step}\n{sql}");
             // An index that is made for one look reads all of it too.
@@ -146,8 +150,13 @@ fn what_the_window_asks_reads_no_long_table_through() {
             let of_one = sql.contains("FROM events") && sql.contains("WHERE issue_id =");
             let by_issue = step.contains("events_by_issue (issue_id=? AND rowid<?)");
             assert!(!of_one || by_issue || !step.contains("events"), "{step}");
+            // An issue's comments are only counted, which takes none of their text.
+            let of_issue = step.contains("SEARCH comments") && step.contains("(issue_id=?");
+            assert!(!of_issue || step.contains("COVERING INDEX"), "{step}");
+            counted |= of_issue;
         }
     }
+    assert!(counted, "nobody counted the comments");
 }
 
 /// Or many issues would take many times as long, which a small test never shows.
