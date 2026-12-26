@@ -713,6 +713,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tower",
+ "unicode-normalization",
  "ureq",
  "uuid",
 ]

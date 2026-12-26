@@ -387,6 +387,22 @@ fn the_next_start_takes_away_what_a_hard_end_has_left() {
 }
 
 #[test]
+fn an_accent_that_the_disk_writes_in_two_parts_is_still_the_same_name() {
+    let mut s = open();
+    let copy = shown(&s, attached(&s, "B\u{fc}cher.txt", LETTERS));
+    assert!(copy.to_str().unwrap().ends_with("B\u{fc}cher.txt"));
+    // As the Mac's older disks give the name back.
+    let apart = copy.with_file_name("Bu\u{308}cher.txt");
+    fs::rename(&copy, &apart).unwrap();
+    let names = || fs::read_dir(copy.parent().unwrap()).unwrap();
+    let name = names().next().unwrap().unwrap().file_name();
+    assert_eq!(name, "Bu\u{308}cher.txt");
+    s.stop();
+    assert!(!copy.exists() && !apart.exists());
+    assert!(!s.lines.all().join("\n").contains("stays in the folder"));
+}
+
+#[test]
 fn a_huge_file_among_the_copies_holds_up_neither_the_start_nor_the_stop() {
     let mut s = open();
     // A film of the owner's beside a copy, which takes minutes to read. It is all empty, so

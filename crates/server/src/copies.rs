@@ -23,6 +23,7 @@ use axum::http::StatusCode;
 use nonlinear_core::{OF_THE_MAC, Store};
 use nonlinear_wire::hex;
 use sha2::{Digest, Sha256};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::downloaded::mark_as_downloaded;
 use crate::kinds::{START, opens_as};
@@ -303,8 +304,11 @@ fn marks(path: &Path) -> Option<Marks> {
     })
 }
 
-/// What a copy's folder is called. A second one of the same has a number behind that.
+/// What a copy's folder is called. A second one of the same has a number behind that. Some
+/// disks give a name back with its accents apart, so it is put into the form that the core
+/// keeps names in.
 fn folder_name(sha: &str, name: &str) -> String {
+    let name: String = name.nfc().collect();
     hex(&Sha256::digest(format!("{sha}/{name}"))[..16])
 }
 
