@@ -71,7 +71,7 @@ test('how often the script changes, and how many letters are costly', () => {
   expect(changesIn('ກก'.repeat(100))).toBe(1_195)
   expect(changesIn('\u{12000}\u{1e922}'.repeat(100))).toBe(1_195)
   // Scripts that stand close together in Unicode.
-  for (const two of ['काক'.slice(1), '\u0c15\u0c95', '\u0780\u07ca', '\u1720\u1740', '\u{10280}\u{102a0}']) {
+  for (const two of ['काক'.slice(1), '\u0c15\u0c95', '\u0780\u07ca', '\u1000\u10d0', '\u1720\u1740', '\u{10280}\u{102a0}']) {
     expect(changesIn(two.repeat(100)), two).toBe(1_195)
   }
   // And those that take up much room there.
