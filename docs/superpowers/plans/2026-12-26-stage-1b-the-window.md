@@ -56,7 +56,9 @@ The design left these open, or the owner asked for them after it was written. Th
 - **The app doesn't start itself again after a crash.** It starts at login, and by hand. So there is no loop of crashes, and agents are told plainly meanwhile. Whoever adds a restart later has to make it give up after three.
 - **If the usual port is taken,** the app takes a free one. `non` finds it through `server.json`. That is also why nothing is kept in the browser's own storage: it goes by the port.
 - **Text is written as Markdown** in a plain field with a preview. The full editor is stage 7.
-- **Issues can move to another team.** They get a new number there, and the old one keeps working everywhere.
+- **Issues can move to another team.** They get a new number there, and the old one keeps working everywhere. The new number is known only when it has happened, so the window says it afterwards. The project and the labels that the new team doesn't have stay behind, and the window names them before and after.
+- **Films and sound play inside the window,** up to 200 MB, because a film is how an agent shows that a screen works, and the owner asked to look at files inside the app. Nothing plays by itself. *(ruled on 2026-12-26)*
+- **While the server doesn't answer, everything can be read and nothing changed.** A strip on top says since when. What is being typed stays in the window and is saved as a draft as soon as the server is back.
 - **Only issues whose pull requests are open, or change after the repository was linked,** follow GitHub. Old merged ones move nothing.
 
 ## File Structure
@@ -235,8 +237,9 @@ impl Store {
     pub fn add_label_to_team(&self, ctx: &Ctx, new: NewLabel) -> Result<i64, CoreError>;
     pub fn unrelate(&self, ctx: &Ctx, from: &str, kind: &str, to: &str) -> Result<(), CoreError>;
     pub fn place(&self, ctx: &Ctx, id: &str, status: i64, after: Option<&str>) -> Result<Vec<i64>, CoreError>;  // a drag
-    pub fn move_to_team(&self, ctx: &Ctx, ids: &[String], team: &str) -> Result<Vec<(String, String)>, CoreError>;
+    pub fn move_to_team(&self, ctx: &Ctx, ids: &[String], team: &str) -> Result<Vec<Moved>, CoreError>;   // all or none
 }
+pub struct Moved { pub from: String, pub to: String, pub left_out: Vec<String> }   // the project and the labels that stayed behind, by name
 ```
 
 `edit` goes by one table that says for each `Field` who may change it. An agent may change `Title`, `Description`, `Area`, `Priority`, `Estimate`, `DueOn`, `Labels`, `Touches` and `Parent`, and relations, on an issue that it has claimed, or that it filed and nobody else has. Everything else is owner only. `OwnerOp` gets one variant for each call, with the same names, and `Op` gets `Edit`. If an agent rewrites the text of an outside issue, the mark "outside" stays.
@@ -256,6 +259,7 @@ a_renamed_status_changes_no_rule()                        // rules go by kind
 the_last_status_of_a_needed_kind_cant_be_hidden()         // todo, progress, needs_check, done
 a_group_that_becomes_pick_one_leaves_one_label_each()     // the newest stays; says how many issues that touches first
 an_issue_in_another_team_answers_to_both_ids()            // view, claim, `Fixes` in GitHub, search; the old number is never given again
+what_stays_behind_in_a_move_is_named()                    // its project, and each label that the new team doesn't have
 a_parent_cant_be_its_own_child()                          // chains of 3
 agents_change_only_what_they_may()                        // a table over all fields and kinds of issues: its own claim, filed by it, somebody else's, another team's, in the trash; the refusal says who can
 an_agents_new_text_on_an_outside_issue_stays_outside()
@@ -265,7 +269,7 @@ an_agents_new_text_on_an_outside_issue_stays_outside()
 - [ ] **Step 3: Implement.** `edit` compares every `from` inside the transaction, before it writes anything. For `Owners` and `Labels`, `from` and `to` are the differences, `{"add": [...], "remove": [...]}`, so two people don't undo each other. `find_issue` looks in `issue_aliases` when an ID isn't there.
 - [ ] **Step 4: Projects** get what Linear's have: a state (`planned`, `started`, `paused`, `completed`, `canceled`), a priority and labels (`project_labels`).
 - [ ] **Step 5: Finish four things that 1a left:** an answered or closed question without `answered_at` is skipped in `notice_for`; `brief` names labels; an attachment knows `outside`; `next` leaves out an issue whose only owner is the human owner.
-- [ ] **Step 6: Run the tests.** Expected: 15 passed, and those for Steps 4 and 5.
+- [ ] **Step 6: Run the tests.** Expected: 16 passed, and those for Steps 4 and 5.
 - [ ] **Step 7: Commit.** `git commit -m "core: change issues, projects, teams, labels and crew"`
 
 ---
@@ -382,7 +386,7 @@ a_copy_that_can_only_be_looked_at_changes_nothing()      // every changing Op an
 ```
 
 - [ ] **Step 2: Run them.** Expected: failures.
-- [ ] **Step 3: Implement.** The stream is `text/event-stream` from axum's `Sse` with `KeepAlive` every 15 seconds. The page reads it with `fetch`, because the browser's `EventSource` can't send the key. The policy: `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. The checksum is that of the one small `<style>` that React Aria adds; a browser test fails if a new version needs another. The policy goes with every file, because a worker follows the one of its own file. The web files are built in with `rust-embed` behind the feature `pages`; without it `GET /` says how to build them, so that Rust alone still builds and tests.
+- [ ] **Step 3: Implement.** The stream is `text/event-stream` from axum's `Sse` with `KeepAlive` every 15 seconds. The page reads it with `fetch`, because the browser's `EventSource` can't send the key. The policy: `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='; img-src 'self' blob: data:; media-src blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. `media-src blob:` is for films and sound, which are fetched with the key and played from memory (Task 14). The checksum is that of the one small `<style>` that React Aria adds; a browser test fails if a new version needs another. The policy goes with every file, because a worker follows the one of its own file. The web files are built in with `rust-embed` behind the feature `pages`; without it `GET /` says how to build them, so that Rust alone still builds and tests.
 - [ ] **Step 4: `Desk` for tests:** `StandIn`, which writes down what it was asked and gives prepared answers. `nonlinear-server --window-for-tests` prints an address with a key for a test copy, and refuses any other folder.
 - [ ] **Step 5: Run the tests.** Expected: 14 passed.
 - [ ] **Step 6: Commit.** `git commit -m "server: give the window a door of its own and live updates"`
@@ -444,7 +448,8 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 "both values are shown when the field has moved on"
 "after a break the window asks from the last number it saw"        // stream cut 20 times during 500 changes: same as a fresh load
 "after too many changes it loads everything anew"
-"a server that is gone shows a bar, keeps what is on the screen, and comes back by itself"
+"a server that is gone shows a bar with the time, keeps what is on the screen, changes nothing, and comes back by itself"
+"what was typed while the server was gone is saved as soon as it is back"
 "times such as '4 minutes ago' move on without a call"             // from the clock, never by adding up ticks: out of sight they come late
 "the key is in no address, no storage and no global after the start"
 ```
@@ -474,10 +479,10 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 "dragging an issue somebody has asks first"          // only where its claim would end, not to In review; the question hangs on the card and says who has it: "Move it, end the claim", "Leave it"
 "a card that an agent moves while you drag it doesn't jump out of your hand"
 "twenty issues change together, and one undo takes it back"
-"search inside the view narrows what is shown"
+"search inside the view narrows what is shown, and one press looks for the same word everywhere"
 ```
 
-- [ ] **Step 3: Implement** as drawn. Done is a narrow column that opens. Several at once: `X`, shift-click, or `⌘A`, with a bar for status, priority, label, project, owner, trash, which says who has one of them before anything changes. The `Display` menu has no switch for flags: they always show.
+- [ ] **Step 3: Implement** as drawn. Done is a narrow column that opens. Several at once: `X`, shift-click, or `⌘A`, with a bar for status, priority, label, project, owner, trash, which says who has one of them before anything changes. Moving them to another team is behind "…" in the bar, and moves all of them or none. The `Display` menu has no switch for flags: they always show.
 
 ### Task 10: The issue page
 
@@ -490,7 +495,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 **Files:** Create: `web/src/screens/{new,find,command}/`, `crates/core/src/drafts.rs`. Test: `web/tests/{new,find,command}.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** likely duplicates show while the title is typed, and one press opens them; a draft survives closing the window, the app and a crash, and there can be several; `⌘Enter` creates, with "Create another"; the last team and project are remembered; search finds by number, word, comment, fact and file name, with the place where it was found; `⌘K` offers everything that the current screen can do, "Show the history" and the trash among it, and finds issues; every shortcut in `keys.ts` works, none is used twice in the same area (a list, an issue, later the canvas and the editor), `?` shows them all, and none fires while someone types.
+- [ ] **Step 1: Write the failing tests:** likely duplicates show while the title is typed, and one press opens them; a draft survives closing the window, the app and a crash, there can be several, and the owner's text that wasn't taken because somebody else's was kept is among them; `⌘Enter` creates, with "Create another"; the last team and project are remembered; search finds by number, word, comment, fact and file name, with the place where it was found; `⌘K` offers everything that the current screen can do, "Show the history" and the trash among it, and finds issues; every shortcut in `keys.ts` works, none is used twice in the same area (a list, an issue, later the canvas and the editor), `?` shows them all, and none fires while someone types.
 - [ ] **Step 2: Implement.** Shortcuts are the ones that trackers share: `C` new, `/` search, `J` `K` and arrows, `Enter`, `Esc`, `X`, `S` status, `P` priority, `L` label, `A` who, `⌘Z` undo, `G` then a letter to go somewhere (`W` Waiting on you, `I` Inbox, `M` My issues, `A` All issues, `C` Crew and accounts; what comes after `G` is an area of its own). Drafts are in the database (`prefs`, key `draft.<uuid>`), so they are in the backups too.
 
 ### Task 12: Waiting on you, inbox, flags, and notices on the Mac
@@ -499,22 +504,22 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 **Interfaces — Produces:** table `inbox(id INTEGER PRIMARY KEY AUTOINCREMENT, at, kind, issue_id, ask_id, event_id, read_at, done_at)`; `Store::inbox(filter, before, limit)`, `mark_read(ids | all)`; `enum InboxKind { Asked, Reported, Stuck, NeedsYourCheck, NeedsSomebody, FromNonlinear, SentBack, Finished, PullMerged }`.
 
-- [ ] **Step 1: Write the failing core tests:** each kind is written in the same change as what it is about; the owner's own changes write none; a question that is answered marks its line done; five of the same kind about one issue within ten minutes are one line with a count; which kinds make a notice on the Mac is a preference, on for `Asked`, `Stuck`, `NeedsYourCheck`, `FromNonlinear`; an agent is told at its next command, once, when the owner commented on an issue that it has, and when somebody else ended a claim of its, with what to do now.
-- [ ] **Step 2: Write the failing browser tests:** answer by choice, by own words, and by keyboard alone; the agent's pick is marked; "That's not what I said" reopens a reported answer; a notice that closed itself doesn't look like an answer of the owner's; a notice of Nonlinear itself has its advice and no answer field; "Needs your check" shows the proof with Accept and Send back; what needs an answer or a check stands under "Waiting on you" only and never in the Inbox too, so nothing counts twice; the Inbox has "May need a look" before "Went well"; the numbers in the sidebar, on the icon and in the menu bar are the same; what came since the last visit stands at the top of the Inbox, under "While you were away", and moves down once the owner has seen it.
+- [ ] **Step 1: Write the failing core tests:** each kind is written in the same change as what it is about; the owner's own changes write none; a question that is answered marks its line done; five of the same kind about one issue within ten minutes are one line with a count; which kinds make a notice on the Mac is a preference, on for `Asked`, `Stuck`, `NeedsYourCheck`, `FromNonlinear`; an agent is told at its next command, once, when the owner commented on an issue that it has, when somebody else ended a claim of its, and when it was given an issue, with what to do now (for the last one: `non brief ID`).
+- [ ] **Step 2: Write the failing browser tests:** answer by choice, by own words, and by keyboard alone; the agent's pick is marked; "That's not what I said" reopens a reported answer; a notice that closed itself doesn't look like an answer of the owner's; a notice of Nonlinear itself has its advice and no answer field; "Needs your check" shows the proof with Accept and Send back, and Accept without words sends "Accepted.", while sending back needs words; an answer that an agent passed on stands in a group of its own under "Waiting on you" and isn't in the number, because it needs none; what needs an answer or a check stands under "Waiting on you" only and never in the Inbox too, so nothing counts twice; the Inbox has "May need a look" before "Went well"; the numbers in the sidebar, on the icon and in the menu bar are the same; what came since the last visit stands at the top of the Inbox, under "While you were away", and moves down once the owner has seen it.
 - [ ] **Step 3: Implement.** Tauri's plugin for notices puts a script into every page, can't tell whether the owner allowed notices, and uses an interface that Apple marks as outdated. The trial's app also has the Mac's own (`UNUserNotificationCenter`), about 70 lines. Which one is the owner's decision. A notice on the Mac has the kind and the issue's title. Several within 30 seconds are one. While the window is in front, a toast takes its place. The Mac's Focus decides about quiet hours.
 
 ### Task 13: Teams, projects, shared brain, My issues
 
-**Files:** Create: `web/src/screens/{team,project,brain,mine}/`. Test: `web/tests/{team,project,brain}.spec.ts`
+**Files:** Create: `web/src/screens/{team,project,brain,mine}/`. Modify: `crates/core/src/{brief,brain}.rs`, `0001_init.sql` (`brain` gets `last_used_by`). Test: `web/tests/{team,project,brain}.spec.ts`, `crates/core/tests/find.rs`
 
 - [ ] **Step 1: Write the failing tests:** a team is added with its prefix, and the switcher at the top left goes from one to the other; its statuses are renamed, added, hidden and put in order, and what can't be hidden says why; its labels and groups are made, colored, joined and trashed, with the number of issues that wear them; how much proof each type of work needs is chosen in plain words; a project is made, changed, given a state, a priority, labels, a color and somebody who leads it, with a name of its own there if the owner likes, each change saved at once, and trashed with a list of what goes along; its settings open from the menu at its name; "How to work here" is edited and in the next brief; decisions, rules and what agents learned, each with its source, who used it last, "checked", "check again by" and trash; a decision made from an answer links to its question; an issue in two agents' briefs shows both; My issues is what the owner owns, flagged or filed, and what of it got done in the last 2 weeks, and has its line in the sidebar under Inbox.
-- [ ] **Step 2: Implement** as drawn. Briefs set `last_used_at`. A project has the tabs Issues and Shared brain; the others come with their stage.
+- [ ] **Step 2: Implement** as drawn. A brief that holds a line of the shared brain sets `last_used_at` and `last_used_by` on it, both in one step. A project has the tabs Issues and Shared brain; the others come with their stage.
 
 ### Task 14: Files
 
 **Files:** Create: `web/src/screens/files/`. Test: `web/tests/files.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** drop, paste and choose, several at once, with progress and a way to stop; a file of 501 MB is refused before it is sent; a new version of the same name; pictures, PDF and text are shown, with every version; an SVG with a script and an HTML page are shown as text, and nothing in them runs; a text of 50 MB shows its first part and says so; "Save as…", "Open" (a copy) and "Show in Finder"; a file in the trash that proves something says so where it is the proof.
+- [ ] **Step 1: Write the failing tests:** drop, paste and choose, several at once, with progress and a way to stop; a file of 501 MB is refused before it is sent; a new version of the same name; pictures, PDF and text are shown, with every version; an SVG with a script and an HTML page are shown as text, and nothing in them runs; a text of 50 MB shows its first part and says so; "Save as…", "Open" (a copy) and "Show in Finder"; a file in the trash that proves something says so where it is the proof; a film and a sound play on their own page, in a check and in a comment, never by themselves, and their memory is given back when the page is left; one of more than 200 MB, or one that the web view can't play, says so and offers "Open it" if the server opens its kind (.mp4, .m4v and .mov among films), otherwise "Save as…" and "Show in Finder".
 - [ ] **Step 2: Implement.** Files are fetched with the key and shown from memory. PDF.js in its legacy build with its worker from our own address, and with its folders `wasm`, `cmaps` and `iccs`, without which some pictures, Japanese text and right colors are missing. Its folder `standard_fonts` comes without the four Liberation fonts: they are under the GPL, and on a Mac it takes the Mac's own fonts and never asked for them. A test looks into the built app for them.
 
 ### Task 15: History, undo and trash
