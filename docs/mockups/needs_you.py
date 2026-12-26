@@ -283,7 +283,7 @@ def Search(small=False):
 KEYLIST = [
  [("Anywhere", [("Do something, or find an issue", ["⌘", "K"]), ("New issue", ["C"]), ("Search everything", ["/"]), ("Undo the last change", ["⌘", "Z"]), ("Show this list", ["?"]), ("Close, or go back", ["Esc"])]),
   ("Go to: press G, then", [("Waiting on you", ["W"]), ("Inbox", ["I"]), ("My issues", ["M"]), ("All issues", ["A"]), ("Crew and accounts", ["C"])])],
- [("In a list and on the board", [("Up and down", ["↑", "↓", "K", "J"]), ("Open it", ["Enter"]), ("Select it", ["X"]), ("Select all", ["⌘", "A"]), ("Pick a card up, and put it down", ["Space"]), ("Move the card", ["←", "↑", "↓", "→"])]),
+ [("In a list and on the board", [("Up and down", ["↑", "↓", "K", "J"]), ("Open it", ["Enter"]), ("Select it", ["X"]), ("Select all", ["⌘", "A"]), ("Pick a card up, and put it down", ["Space"]), ("Move the card you picked up", ["←", "↑", "↓", "→"])]),
   ("On an issue, or on those you selected", [("Status", ["S"]), ("Priority", ["P"]), ("Label", ["L"]), ("Owner", ["A"]), ("Send, or create", ["⌘", "Enter"])])],
 ]
 def Shortcuts(small=False):

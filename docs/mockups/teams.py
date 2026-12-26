@@ -99,7 +99,7 @@ def GitHubMissing():
     return page("GitHub: its program is missing", p, notyet(p, "GitHub’s program is missing", "Nonlinear asks GitHub through GitHub’s own program, <strong>gh</strong>. It isn’t on this Mac yet. It is free.", f'<button style="{PRIM}">Open cli.github.com</button><button style="{SEC}">Look again</button>', "Install it from there, and then come back here.", True), True)
 
 # ------------------------------------------------ A project's settings
-COLORS = [("--prog", "Ochre"), ("--rev", "Sky"), ("--merg", "Plum"), ("--done", "Moss"), ("--stuck", "Rust"), ("--acc", "Indigo"), ("--mut", "Stone")]
+COLORS = [("--prog", "Ochre"), ("--rev", "Sky"), ("--merg", "Plum"), ("--done", "Moss"), ("--stuck", "Rust"), ("--mut", "Stone")]  # not the accent: it is another color in each theme
 def form(name, inner, small, hint="", first=False, top_=False):
     """One line of a form: what it is at the left, what it is set to at the right."""
     h = f'<p style="margin: 5px 0 0; font-size: 13px; line-height: 1.4; {MUT}">{hint}</p>' if hint else ""
