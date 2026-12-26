@@ -26,6 +26,30 @@ jobs:
       - run: scripts/check-names.sh
       - run: scripts/test-guards.sh
 
+  app:
+    # The Mac app as the owner gets it. Its windows aren't opened here: see AGENTS.md for that.
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
+      - run: rustup toolchain install
+      # The versions that the script asks for.
+      - run: cargo install tauri-cli@2.13.1 cargo-about@0.9.3 --locked
+      # Fails if anything inside has no text of its license.
+      - run: scripts/build-app.sh
+      - run: scripts/test-app-builds.sh
+      # What only a release build can do. HOME is a folder for tests in all of them.
+      - run: cargo test --package nonlinear-core --test home --release --features everyday --locked
+      - run: cargo test --package non --test everyday --release --features everyday --locked
+      - run: cargo clippy --package nonlinear-app --all-targets --release --features everyday --locked -- -D warnings
+      - run: cargo clippy --package nonlinear-app --all-targets --features trial,pages --locked -- -D warnings
+
   licenses:
     # The license action is a Docker action, so it needs Linux.
     runs-on: ubuntu-latest

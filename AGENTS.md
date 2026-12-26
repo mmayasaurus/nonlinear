@@ -77,6 +77,42 @@ window's key behind the `#`, and then one line of JSON for each thing that the M
 have been asked for. If you changed something about the page's files, also run
 `cargo test -p nonlinear-server --features pages --test pages`.
 
+## The Mac app
+
+`crates/app` is the program that the owner uses: the server and its window in one. Only
+the finished app opens the everyday data folder. Every other build asks for a folder for
+tests, and has its own identifier for each, so it runs beside the finished one:
+
+```sh
+(cd web && npm ci && npm run build)
+cargo build -p nonlinear-app --features pages
+HOME="$(mktemp -d)" NONLINEAR_HOME="$(mktemp -d)" NONLINEAR_PORT=0 target/debug/nonlinear-app
+```
+
+Keep `HOME` in that line. Without it the app keeps the places of its windows in the owner's
+Library.
+
+What a person does with the app is tried out from inside it. If you changed anything in
+`crates/app`, run this too, outside a command sandbox. It opens windows for about two
+minutes, and it touches nothing of the owner's:
+
+```sh
+cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
+```
+
+- `scripts/build-app.sh` builds the finished app and says where it is. Don't start that one:
+  it would open the owner's data. `--trial` gives it another identifier, but it still opens the
+  everyday folder of whoever `HOME` says. So start it only with `HOME` set to a folder for
+  tests.
+- Every window is made by `build` in `src/windows.rs`, and no page can call the app. It has no
+  Tauri commands and no permissions. A page asks the server, and the server asks the app
+  through `Desk`. `tests/rules.rs` checks that.
+- `unsafe` is only in `src/mac.rs`, and in `src/trial.rs`, which is in no finished app.
+- A new package needs the text of its license. `scripts/build-app.sh` stops if one is missing,
+  and says what to do. `crates/app/licenses` keeps the few that come without one.
+
+## The page
+
 Code in `web/src/` runs in the window, so it can't use anything of Node. If
 TypeScript says that it doesn't know `process` or `node:fs` there, find another
 way. Don't add Node's types to `web/tsconfig.page.json`.
