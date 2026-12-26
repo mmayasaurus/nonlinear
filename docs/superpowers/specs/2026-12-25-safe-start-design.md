@@ -39,7 +39,7 @@ If telling fails, because another program is in the middle of saving or the disk
 
 Both point to `before-start/READ ME.txt`. Neither names a copy by its number: after one more cut-off run the newest one is the wrong one, and what it gives back looks fine and lacks something.
 
-The server's log has a line with what was found and the name of the copy, also after an orderly stop. Then it is the only word about it: if somebody was reading while Nonlinear stopped, a log stays, and there is a copy of it like of any other, but no notice.
+The server's log has a line with what was found and the name of the copy, also after an orderly stop. Then it is the only word about it: if somebody was reading while Nonlinear stopped, or if it was cut off in the middle of stopping, a log stays, and there is a copy of it like of any other, but no notice.
 
 `before-start/` is no backup and isn't called one. A restore refuses a copy that has a log, because it would leave that out. It would take one of the database alone: that is sound, and the owner has been told what may be missing in it.
 
@@ -63,7 +63,7 @@ One place says it for people: `before-start/READ ME.txt`. It is written together
 
 - A database that already had a fault, even one that a usual start doesn't notice, is refused after a hard stop. Backups refuse it too, and tell the owner.
 - After a power cut the numbers in `nonlinear.db-shm` can be old. A start may be refused then that needn't be. The words name the way out. The same after a program that used SQLite's exclusive locking.
-- If both `nonlinear.db-wal` and `nonlinear.db-shm` were taken away, or somebody looked into the database after the log was, nothing says how much is missing, or whether anything is: another program that opened the database after a hard stop, and closed it, leaves the same. The notice says so too. The start goes on, keeps the database as it was, and the owner is told that the newest work may be missing.
+- If both `nonlinear.db-wal` and `nonlinear.db-shm` were taken away, or somebody looked into the database after the log was, nothing says how much is missing, or whether anything is: another program that opened the database after a hard stop, and closed it, leaves the same. The notice says so too. The start goes on, keeps the database as it was, and the owner is told that the newest work may be missing. Without `server.json`, as after an orderly stop that left a log or was itself cut off, not even that is noticed, and there is no copy.
 - An older log that is put back after an orderly stop is taken for one that belongs there. Newer work can be missing then, and only the server's log says that there was a log. The database as it was is in the copy.
 - If the right file was written over instead of moved, there is nothing to put together with the copy.
 - On a disk that can't clone files each copy takes as much room as the database.

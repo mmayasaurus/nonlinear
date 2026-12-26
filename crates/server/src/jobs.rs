@@ -200,7 +200,8 @@ fn line_about(found: &Found) -> Option<String> {
     let run = if found.cut_off {
         "Nonlinear was cut off the last time it ran"
     } else {
-        "Nonlinear wasn't cut off, but nonlinear.db-wal still had something in it"
+        // It can still have been: while it stopped, after `server.json` was taken away.
+        "Nothing says that Nonlinear was cut off, but nonlinear.db-wal still had something in it"
     };
     let database = match found.log {
         LastLog::None => return None,

@@ -496,7 +496,10 @@ fn a_log_that_ends_too_early_after_an_orderly_stop_is_a_line_in_the_log() {
     assert_eq!(server.said_on(&id), all[..all.len() - 1]);
     let heard = &server.heard;
     assert_eq!(heard.matches(ENDS_TOO_EARLY).count(), 1, "{heard}");
-    assert!(heard.contains("Nonlinear wasn't cut off"), "{heard}");
+    assert!(
+        heard.contains("Nothing says that Nonlinear was cut off"),
+        "{heard}"
+    );
     let cut_off = |ask: &String| ask.starts_with("Nonlinear was cut off");
     assert!(!server.asks().iter().any(cut_off));
 }
@@ -712,9 +715,9 @@ fn an_orderly_stop_is_never_told_as_a_cut_off_run() {
     let heard = &server.heard;
     assert!(!heard.contains(CUT_OFF), "{heard}");
     // That log can be swapped like any other, so there is a copy, and it can be found.
-    let words = "Nonlinear wasn't cut off, but nonlinear.db-wal still had something in it. The \
-                 database is in order. The database as it was before this start is in \
-                 before-start/1\n";
+    let words = "Nothing says that Nonlinear was cut off, but nonlinear.db-wal still had \
+                 something in it. The database is in order. The database as it was before this \
+                 start is in before-start/1\n";
     assert_eq!(heard.matches(words).count(), 1, "{heard}");
     let cut_off = |ask: &String| ask.starts_with("Nonlinear was cut off");
     assert!(!server.asks().iter().any(cut_off));
