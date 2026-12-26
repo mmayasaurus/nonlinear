@@ -1,0 +1,295 @@
+//! What only the Mac can do, such as showing a dialog. The app fills this in. The page
+//! never gets there by itself: it asks the server, which looks at what it asks for first.
+
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use axum::http::StatusCode;
+use nonlinear_wire::SignInTo;
+use serde::Serialize;
+use tokio::time::sleep;
+
+use crate::downloaded::mark_as_downloaded;
+use crate::refusal::Refusal;
+
+/// The Mac, as far as Nonlinear uses it.
+///
+/// Each of these is called from a thread of its own and may take as long as it needs, also
+/// for ever. An error is a sentence for the owner: what happened, and what to do next.
+/// Nothing in here may be given to a shell.
+pub trait Desk: Send + Sync {
+    /// Lets the owner choose a folder, under this one line. None if they didn't.
+    fn pick_folder(&self, why: &str) -> Option<PathBuf>;
+
+    /// Lets the owner choose where a copy of the file `from` goes, and puts it there. It
+    /// begins with this name. Gives back where it is, or None if they didn't save it.
+    ///
+    /// Only what is in the file may be copied, and none of its permissions. Somebody else
+    /// may have made it, so the copy has to be marked with `mark_as_downloaded`. If that
+    /// fails, the copy has to go again, and it wasn't saved.
+    fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String>;
+
+    /// Opens an address in the owner's browser. It begins with `http://` or `https://`.
+    fn open_link(&self, url: &str) -> Result<(), String>;
+
+    /// Opens a file in the program that the Mac chooses. It is a copy that can't be
+    /// changed, and surely a picture, a PDF, plain text, a sound or a video. It is marked as
+    /// downloaded already.
+    fn open_file(&self, path: &Path) -> Result<(), String>;
+
+    /// Shows a file in the Finder, and doesn't open it. It is a copy, and it can be of any
+    /// kind. It is marked as downloaded already, so the Mac asks before it runs something.
+    fn show_in_finder(&self, path: &Path) -> Result<(), String>;
+
+    /// Shows a notice of the Mac's.
+    fn tell(&self, notice: &MacNotice) -> Result<(), String>;
+
+    /// Puts the number of things that wait for the owner on the app's icon. 0 is none.
+    fn badge(&self, waiting: u32);
+
+    /// Opens another window of our own page. `address` begins with one `/`, and belongs
+    /// right behind `http://127.0.0.1:<port>`.
+    fn new_window(&self, address: &str) -> Result<(), String>;
+
+    /// Opens Terminal with one of the fixed commands that sign in. An account is only a
+    /// number that Nonlinear knows. No word of a call ever gets here.
+    fn sign_in(&self, to: SignInTo) -> Result<(), String>;
+
+    /// Sets whether the app starts when the owner logs in, or only looks. Gives back how it
+    /// is now.
+    fn at_login(&self, on: Option<bool>) -> Result<bool, String>;
+
+    /// Ends the app.
+    fn quit(&self);
+}
+
+/// A notice as the Mac shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MacNotice {
+    pub title: String,
+    pub text: String,
+    /// The address in our own page that a click on it leads to.
+    pub address: Option<String>,
+}
+
+/// How long whoever only looks waits for the ones before.
+const A_WHILE: Duration = Duration::from_secs(3);
+/// How often they look whether it is their turn.
+const AGAIN: Duration = Duration::from_millis(10);
+
+/// What the Mac is busy with. While it waits for the owner with one thing, a second one of
+/// that kind doesn't wait behind it: nobody would see why nothing happens.
+#[derive(Clone, Default)]
+pub(crate) struct Busy(Arc<Mutex<BTreeSet<&'static str>>>);
+
+/// The Mac is busy with one thing of this kind for as long as this is there.
+pub(crate) struct AtIt {
+    busy: Busy,
+    kind: &'static str,
+}
+
+impl Busy {
+    /// Begins one thing of a kind, unless the last one isn't over.
+    pub(crate) fn with(&self, kind: &'static str) -> Result<AtIt, Refusal> {
+        self.begin(kind).ok_or_else(|| {
+            busy("The Mac is still busy with the last one of these. Try again in a moment.")
+        })
+    }
+
+    /// The same for a kind that shows a dialog, which the owner may have lost sight of.
+    pub(crate) fn with_dialog(&self, kind: &'static str) -> Result<AtIt, Refusal> {
+        self.begin(kind).ok_or_else(|| {
+            busy(
+                "The Mac is still busy with the last one of these. If it waits for you, there is \
+                 a dialog of Nonlinear's somewhere on the screen. Finish that first, then try \
+                 again.",
+            )
+        })
+    }
+
+    /// The same for a kind that only looks. It waits until the ones before are over, but not
+    /// for long: a Mac that hangs would have more and more of them wait.
+    pub(crate) async fn soon_with(&self, kind: &'static str) -> Result<AtIt, Refusal> {
+        let since = Instant::now();
+        loop {
+            match self.with(kind) {
+                Err(_) if since.elapsed() < A_WHILE => sleep(AGAIN).await,
+                begun => return begun,
+            }
+        }
+    }
+
+    fn begin(&self, kind: &'static str) -> Option<AtIt> {
+        self.all().insert(kind).then(|| AtIt {
+            busy: self.clone(),
+            kind,
+        })
+    }
+
+    fn all(&self) -> MutexGuard<'_, BTreeSet<&'static str>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn busy(why: &str) -> Refusal {
+    Refusal::new(StatusCode::TOO_MANY_REQUESTS, why)
+}
+
+impl Drop for AtIt {
+    fn drop(&mut self) {
+        self.busy.all().remove(self.kind);
+    }
+}
+
+// ---- For tests ----
+
+/// Stands in for the Mac in tests. It does nothing but write down what it was asked, and
+/// gives the answers that were prepared.
+#[derive(Default)]
+pub struct StandIn {
+    asked: Mutex<Vec<AskedOfMac>>,
+    answers: Mutex<Answers>,
+    hear: Option<Box<Hear>>,
+}
+
+type Hear = dyn Fn(&AskedOfMac) + Send + Sync;
+
+/// What the stand-in answers.
+#[derive(Debug, Clone, Default)]
+pub struct Answers {
+    /// The folder that is chosen, and in which copies are saved. None is a dialog that was
+    /// closed again.
+    pub folder: Option<PathBuf>,
+    /// Whether the app starts when the owner logs in.
+    pub at_login: bool,
+    /// What went wrong, for everything that can go wrong.
+    pub fails: Option<String>,
+}
+
+/// What the stand-in was asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AskedOfMac {
+    PickFolder { why: String },
+    SaveAs { name: String, from: PathBuf },
+    OpenLink { url: String },
+    OpenFile { path: PathBuf },
+    ShowInFinder { path: PathBuf },
+    Tell(MacNotice),
+    Badge { waiting: u32 },
+    NewWindow { address: String },
+    SignIn { to: SignInTo },
+    AtLogin { on: Option<bool> },
+    Quit,
+}
+
+impl StandIn {
+    /// One that also hands on each thing as soon as it is asked.
+    pub fn heard_by(hear: impl Fn(&AskedOfMac) + Send + Sync + 'static) -> StandIn {
+        StandIn {
+            hear: Some(Box::new(hear)),
+            ..StandIn::default()
+        }
+    }
+
+    pub fn prepare(&self, answers: Answers) {
+        *self.answers.lock().unwrap_or_else(PoisonError::into_inner) = answers;
+    }
+
+    /// Everything that it was asked until now, in that order.
+    pub fn asked(&self) -> Vec<AskedOfMac> {
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.clone()
+    }
+
+    fn note(&self, asked: AskedOfMac) -> Answers {
+        if let Some(hear) = &self.hear {
+            hear(&asked);
+        }
+        let mut all = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        all.push(asked);
+        drop(all);
+        let answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        answers.clone()
+    }
+
+    fn done(&self, asked: AskedOfMac) -> Result<(), String> {
+        self.note(asked).fails.map_or(Ok(()), Err)
+    }
+}
+
+impl Desk for StandIn {
+    fn pick_folder(&self, why: &str) -> Option<PathBuf> {
+        self.note(AskedOfMac::PickFolder { why: why.into() }).folder
+    }
+
+    fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String> {
+        let answers = self.note(AskedOfMac::SaveAs {
+            name: name.into(),
+            from: from.into(),
+        });
+        if let Some(why) = answers.fails {
+            return Err(why);
+        }
+        let Some(folder) = answers.folder else {
+            return Ok(None);
+        };
+        let to = folder.join(name);
+        let copied = File::create(&to).and_then(|mut copy| {
+            io::copy(&mut File::open(from)?, &mut copy)?;
+            mark_as_downloaded(&copy)
+        });
+        copied.map_err(|error| format!("The copy couldn't be saved. Details: {error}"))?;
+        Ok(Some(to))
+    }
+
+    fn open_link(&self, url: &str) -> Result<(), String> {
+        self.done(AskedOfMac::OpenLink { url: url.into() })
+    }
+
+    fn open_file(&self, path: &Path) -> Result<(), String> {
+        self.done(AskedOfMac::OpenFile { path: path.into() })
+    }
+
+    fn show_in_finder(&self, path: &Path) -> Result<(), String> {
+        self.done(AskedOfMac::ShowInFinder { path: path.into() })
+    }
+
+    fn tell(&self, notice: &MacNotice) -> Result<(), String> {
+        self.done(AskedOfMac::Tell(notice.clone()))
+    }
+
+    fn badge(&self, waiting: u32) {
+        self.note(AskedOfMac::Badge { waiting });
+    }
+
+    fn new_window(&self, address: &str) -> Result<(), String> {
+        let address = address.into();
+        self.done(AskedOfMac::NewWindow { address })
+    }
+
+    fn sign_in(&self, to: SignInTo) -> Result<(), String> {
+        self.done(AskedOfMac::SignIn { to })
+    }
+
+    fn at_login(&self, on: Option<bool>) -> Result<bool, String> {
+        let answers = self.note(AskedOfMac::AtLogin { on });
+        if let Some(why) = answers.fails {
+            return Err(why);
+        }
+        let Some(on) = on else {
+            return Ok(answers.at_login);
+        };
+        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        answers.at_login = on;
+        Ok(on)
+    }
+
+    fn quit(&self) {
+        self.note(AskedOfMac::Quit);
+    }
+}

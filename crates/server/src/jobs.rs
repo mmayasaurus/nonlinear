@@ -10,9 +10,10 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_core::{CoreError, Ms, Snapshot, Store, Trouble};
+use nonlinear_core::{CoreError, Ms, Part, Snapshot, Store, Trouble};
 
 use crate::door::{App, without_folder};
+use crate::live::Live;
 use crate::log::Log;
 
 /// How long a call that asks for a backup waits for it.
@@ -61,6 +62,10 @@ impl Jobs {
     pub fn round(&mut self) -> Folder {
         if !self.app.store.is_in_place() {
             return Folder::Moved;
+        }
+        // A backup that is looked into stays as it was.
+        if self.app.is_only_looked_at() {
+            return Folder::InPlace;
         }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
             app.store.tick()
@@ -118,7 +123,7 @@ impl Jobs {
 
         if is_due(self.newest, now, HOUR) && is_due(self.last_backup, now, HOUR) {
             self.last_backup = Some(now);
-            self.backup = Some(back_up(store, log));
+            self.backup = Some(back_up(store, log, &self.app.live));
         }
     }
 
@@ -195,11 +200,16 @@ fn write_down(store: &Store, log: &Log, name: &str, error: &dyn fmt::Display) {
 
 /// Makes a backup in a thread of its own. Nothing has to wait for it: a second
 /// disk that never answers can keep it there for good. What comes of it can be
-/// had from what this gives back.
-pub(crate) fn back_up(store: &Arc<Store>, log: &Log) -> Receiver<Result<Snapshot, CoreError>> {
+/// had from what this gives back. The window hears that it is over, however it went.
+pub(crate) fn back_up(
+    store: &Arc<Store>,
+    log: &Log,
+    live: &Arc<Live>,
+) -> Receiver<Result<Snapshot, CoreError>> {
     let (done, made) = mpsc::channel();
     let work = {
         let (store, log, done) = (Arc::clone(store), log.clone(), done.clone());
+        let live = Arc::clone(live);
         move || {
             let made = catch_unwind(AssertUnwindSafe(|| store.back_up()));
             let crashed = made.is_err();
@@ -219,6 +229,7 @@ pub(crate) fn back_up(store: &Arc<Store>, log: &Log) -> Receiver<Result<Snapshot
             if crashed || made.is_ok() {
                 tell(&store, &log, Trouble::Backup, crashed);
             }
+            live.name(Part::Backups);
             // Often nobody waits for it.
             let _ = done.send(made);
         }
@@ -226,6 +237,7 @@ pub(crate) fn back_up(store: &Arc<Store>, log: &Log) -> Receiver<Result<Snapshot
     if let Err(error) = thread::Builder::new().name("backup".into()).spawn(work) {
         write_down(store, log, "backup", &error);
         tell(store, log, Trouble::Backup, true);
+        live.name(Part::Backups);
         let _ = done.send(Err(CoreError::Internal(
             "The computer couldn't start a backup. Try again in a moment.".into(),
         )));

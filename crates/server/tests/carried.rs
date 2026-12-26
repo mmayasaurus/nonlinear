@@ -5,16 +5,20 @@
 
 mod common;
 
+use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::Method;
 use common::{Agent, Server, request};
 use nonlinear_core::testing::owner_ctx;
+use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
-    AskView, Attached, AttachedFile, BackedUp, ClaimReply, CommentView, Hit, IssueView, ListFilter,
-    Me, NewAsk, NewCrew, NewHandoff, NewIssue, NextItem, NextKind, Notice, Op, Outcome, OwnerOp,
-    ProofFile, Role, Saved, Sign,
+    AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, Changes, ClaimReply, CommentView,
+    CopyKind, HistoryLine, Hit, IssueView, ListFilter, Me, NewAsk, NewCrew, NewHandoff, NewIssue,
+    NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProofFile, Role, Rows, RowsPage, Saved,
+    Sign, SignInTo, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -50,6 +54,21 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::EndClaim { .. } => taking_and_letting_go,
             OwnerOp::MarkDone { .. } => the_end_of_the_work,
             OwnerOp::SetSecondBackupFolder { .. } | OwnerOp::BackUpNow => where_backups_go,
+        },
+        Op::Window(op) => match op {
+            WindowOp::Rows(_)
+            | WindowOp::Basics
+            | WindowOp::History { .. }
+            | WindowOp::ChangesSince { .. }
+            | WindowOp::SetPref { .. } => what_the_window_shows,
+            WindowOp::PickFolder { .. }
+            | WindowOp::SaveAs { .. }
+            | WindowOp::OpenLink { .. }
+            | WindowOp::OpenFile { .. }
+            | WindowOp::ShowInFinder { .. }
+            | WindowOp::NewWindow { .. }
+            | WindowOp::SignIn { .. }
+            | WindowOp::AtLogin { .. } => what_the_window_asks_of_the_mac,
         },
     }
 }
@@ -849,4 +868,172 @@ async fn where_backups_go() {
     let () = owner(&s, choose(None)).await;
     let folder: String = s.one("SELECT value FROM settings WHERE key = 'backup.second_folder'");
     assert_eq!(folder, "null");
+}
+
+/// A server with a window, whoever sits at it, and the Mac that it asks.
+fn with_a_window() -> (Server, Agent, Arc<StandIn>) {
+    let desk = Arc::new(StandIn::default());
+    let of = CopyKind::Practice { since: 1234 };
+    let window = Window::new(desk.clone(), of).unwrap();
+    let key = window.key.clone();
+    let s = Server::with(|settings| settings.window = Some(window));
+    let window = Agent {
+        key,
+        folder: "/".into(),
+        worktree: None,
+        run: None,
+    };
+    (s, window, desk)
+}
+
+#[tokio::test]
+async fn what_the_window_shows() {
+    let (s, window, _) = with_a_window();
+    let team = OwnerOp::AddTeam {
+        prefix: "OTH".into(),
+        name: "The others".into(),
+    };
+    let _: i64 = ask(&s, &window, Op::Owner(team)).await;
+    let mut ids = Vec::new();
+    for (title, team) in [("one", "TST"), ("two", "TST"), ("three", "OTH")] {
+        let issue = NewIssue {
+            team: Some(team.into()),
+            ..plain(title)
+        };
+        let anyway = true;
+        let id: String = ask(&s, &window, Op::Create { issue, anyway }).await;
+        ids.push(id);
+    }
+    let rows = async |which: Rows| {
+        let page: RowsPage = ask(&s, &window, Op::Window(WindowOp::Rows(which))).await;
+        let ids: Vec<String> = page.rows.into_iter().map(|row| row.id).collect();
+        (ids, page.gone)
+    };
+    let team = |team: Option<&str>| Rows::Current {
+        team: team.map(str::to_owned),
+    };
+    assert_eq!(rows(team(None)).await.0.len(), 3);
+    assert_eq!(rows(team(Some("OTH"))).await.0, [ids[2].clone()]);
+    let these = Rows::These(vec![ids[1].clone(), "TST-99".into()]);
+    let expected = (vec![ids[1].clone()], vec!["TST-99".to_owned()]);
+    assert_eq!(rows(these).await, expected);
+    for id in &ids[..2] {
+        s.clock.advance(1000);
+        s.store.set_status(&owner_ctx(), id, "canceled").unwrap();
+    }
+    let finished = |before, limit| Rows::Finished { before, limit };
+    let now = s.store.now();
+    assert_eq!(rows(finished(None, 1)).await.0, [ids[1].clone()]);
+    assert_eq!(rows(finished(Some(now), 5)).await.0, [ids[0].clone()]);
+
+    let basics: Basics = ask(&s, &window, Op::Window(WindowOp::Basics)).await;
+    assert_eq!(basics.copy, CopyKind::Practice { since: 1234 });
+    assert_eq!(basics.teams.len(), 2);
+
+    let history = async |issue: Option<&str>, before, limit| -> Vec<HistoryLine> {
+        let issue = issue.map(str::to_owned);
+        let history = WindowOp::History {
+            issue,
+            before,
+            limit,
+        };
+        ask(&s, &window, Op::Window(history)).await
+    };
+    let all = history(None, None, 100).await;
+    assert_eq!(all[0].event, basics.at);
+    assert_eq!(history(None, None, 2).await, all[..2]);
+    assert_eq!(history(None, Some(all[1].event), 1).await, all[2..3]);
+    let of_one = history(Some(&ids[2]), None, 100).await;
+    assert!(
+        of_one
+            .iter()
+            .all(|line| line.issue.as_ref() == Some(&ids[2]))
+    );
+
+    let set = WindowOp::SetPref {
+        key: "a key".into(),
+        value: json!({ "a": [1, null, "b"] }),
+    };
+    let _: Value = ask(&s, &window, Op::Window(set)).await;
+    let after: Basics = ask(&s, &window, Op::Window(WindowOp::Basics)).await;
+    assert_eq!(after.prefs["a key"], json!({ "a": [1, null, "b"] }));
+    let since = WindowOp::ChangesSince { at: basics.at };
+    let changes: Changes = ask(&s, &window, Op::Window(since)).await;
+    assert_eq!((changes.at, changes.parts), (after.at, vec![Part::Prefs]));
+    assert_eq!(changes.issues, [""; 0]);
+}
+
+#[tokio::test]
+async fn what_the_window_asks_of_the_mac() {
+    let (s, window, desk) = with_a_window();
+    let folder = s.folder("chosen");
+    desk.prepare(Answers {
+        folder: Some(folder.clone()),
+        at_login: true,
+        fails: None,
+    });
+    let id: String = ask(
+        &s,
+        &window,
+        Op::Create {
+            issue: plain("one"),
+            anyway: true,
+        },
+    )
+    .await;
+    for words in ["the first", "the second"] {
+        let (sha, _) = s.store.save_blob(&owner_ctx(), words.as_bytes()).unwrap();
+        s.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    }
+    let asks = async |op: WindowOp| {
+        let answer: Value = ask(&s, &window, Op::Window(op)).await;
+        (answer, desk.asked().pop().unwrap())
+    };
+
+    let why = "Where to?".to_owned();
+    let (answer, asked) = asks(WindowOp::PickFolder { why: why.clone() }).await;
+    assert_eq!(answer, json!(folder));
+    assert_eq!(asked, AskedOfMac::PickFolder { why });
+
+    // Which version it is shows in what is in the copy.
+    for (version, words) in [(None, "the second"), (Some(1), "the first")] {
+        let (answer, asked) = asks(WindowOp::SaveAs { id: 1, version }).await;
+        assert_eq!(answer, json!(folder.join("a.txt")));
+        assert!(matches!(asked, AskedOfMac::SaveAs { name, .. } if name == "a.txt"));
+        assert_eq!(fs::read_to_string(folder.join("a.txt")).unwrap(), words);
+        let (answer, asked) = asks(WindowOp::OpenFile { id: 1, version }).await;
+        let AskedOfMac::OpenFile { path } = asked else {
+            panic!("{asked:?}");
+        };
+        assert_eq!(answer, Value::Null);
+        assert_eq!(fs::read_to_string(path).unwrap(), words);
+        let (answer, asked) = asks(WindowOp::ShowInFinder { id: 1, version }).await;
+        let AskedOfMac::ShowInFinder { path } = asked else {
+            panic!("{asked:?}");
+        };
+        assert_eq!(answer, Value::Null);
+        assert_eq!(fs::read_to_string(path).unwrap(), words);
+    }
+
+    let url = "https://example.com/a?b#c".to_owned();
+    let (answer, asked) = asks(WindowOp::OpenLink { url: url.clone() }).await;
+    assert_eq!((answer, asked), (Value::Null, AskedOfMac::OpenLink { url }));
+    let address = "/issues/TST-1?a=b#c".to_owned();
+    let op = WindowOp::NewWindow {
+        address: address.clone(),
+    };
+    let expected = AskedOfMac::NewWindow { address };
+    assert_eq!(asks(op).await, (Value::Null, expected));
+    let codex = SignInTo::Ai {
+        program: AiProgram::Codex,
+        account: Some(5),
+    };
+    for to in [codex, SignInTo::GitHub] {
+        let expected = AskedOfMac::SignIn { to };
+        assert_eq!(asks(WindowOp::SignIn { to }).await, (Value::Null, expected));
+    }
+    for (on, now) in [(None, true), (Some(false), false), (None, false)] {
+        let expected = (json!(now), AskedOfMac::AtLogin { on });
+        assert_eq!(asks(WindowOp::AtLogin { on }).await, expected);
+    }
 }

@@ -44,7 +44,7 @@ pub mod testing;
 mod troubles;
 mod views;
 
-pub use backup_keep::no_longer_needed;
+pub use backup_keep::{OF_THE_MAC, no_longer_needed};
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};
 pub use error::{CoreError, StandDownCode, given_back, without_path};

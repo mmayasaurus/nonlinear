@@ -370,7 +370,8 @@ fn whoever_may_only_look_saves_nothing() {
     write!(stream, "{head}\r\nhello").unwrap();
     let refused = answer(stream);
     assert_eq!(refused.status, 403);
-    assert!(refused.message().contains("can only look"));
+    // By the door, before the core hears of it. That would refuse it too, in other words.
+    assert!(refused.message().starts_with("This key can only look"));
     assert_eq!(s.kept(), (Vec::new(), 0));
 }
 
@@ -698,12 +699,14 @@ fn a_flood_of_silent_connections_makes_no_agent_wait() {
         });
         flooded.saturating_sub(calm)
     };
-    // A busy disk makes the two differ by chance, but not five times in a row.
+    // If none of them made way, a call would wait until one has been silent for a minute.
+    // Usually it costs a tenth of a second. A Mac that is busy with much else can make that
+    // a few, but not five times in a row.
     let mut all = Vec::new();
     let little = (0..5).any(|_| {
         let cost = costs();
         all.push(cost);
-        cost < Duration::from_millis(200)
+        cost < Duration::from_secs(5)
     });
     over.store(true, Ordering::SeqCst);
     assert!(little, "{all:?}");

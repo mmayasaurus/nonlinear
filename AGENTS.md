@@ -69,6 +69,14 @@ for three minutes and then fails.
 For the types alone use `npm run types`. `npx tsc` looks at nothing here, and
 says nothing about that.
 
+The server hands out the page from `web/dist` only if it was built with it:
+`npm run build` in `web/` first, then `cargo build -p nonlinear-server --features pages`.
+Without that feature the page's address says so. To see the page in a browser, start
+`nonlinear-server --window-for-tests` on a test copy. It prints an address with the
+window's key behind the `#`, and then one line of JSON for each thing that the Mac would
+have been asked for. If you changed something about the page's files, also run
+`cargo test -p nonlinear-server --features pages --test pages`.
+
 Code in `web/src/` runs in the window, so it can't use anything of Node. If
 TypeScript says that it doesn't know `process` or `node:fs` there, find another
 way. Don't add Node's types to `web/tsconfig.page.json`.

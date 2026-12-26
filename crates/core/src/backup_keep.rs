@@ -32,7 +32,7 @@ const UNFINISHED: [&str; 4] = [
 
 /// What the Mac itself puts in a folder: how it is shown, and what some disks
 /// can't keep in the file it belongs to. None of it is anyone's work.
-const OF_THE_MAC: [&str; 3] = [".DS_Store", "._nonlinear.db", "._.DS_Store"];
+pub const OF_THE_MAC: [&str; 3] = [".DS_Store", "._nonlinear.db", "._.DS_Store"];
 
 const HOUR: Ms = 60 * 60_000;
 const DAY: Ms = 24 * HOUR;

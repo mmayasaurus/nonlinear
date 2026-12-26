@@ -1,5 +1,5 @@
-//! The one way in. Every request goes through `door`: where it was sent, whose
-//! key it brought, what it asks for, what is written down about it.
+//! The one way in. Every request goes through `door`: where it was sent, which page
+//! it comes from, whose key it brought, what it asks for, what is written down about it.
 
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
@@ -17,8 +17,8 @@ use futures_util::FutureExt;
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use nonlinear_core::{CoreError, Spot, Store, random_bytes, without_path};
 use nonlinear_wire::{
-    CHALLENGE_HEADER, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Notice, Place, Reply,
-    ServerFile, hex,
+    CHALLENGE_HEADER, CopyKind, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Notice, Place,
+    Reply, ServerFile, hex,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -26,15 +26,19 @@ use tokio::sync::{Notify, RwLock, Semaphore};
 use tokio::task;
 use tokio::time::timeout;
 
-use crate::auth::{self, Caller};
-use crate::call::Arrived;
+use crate::auth::{self, Address, Caller, No, Source, judge};
+use crate::call::{Arrived, allowed, can_change};
+use crate::copies::{Copies, When};
+use crate::desk::Busy;
 use crate::keyring::KeyRing;
 use crate::listen::Link;
+use crate::live::Live;
 use crate::log::Log;
 use crate::refusal::Refusal;
 use crate::turns::Turns;
 use crate::watch::Watching;
-use crate::{blobs, call};
+use crate::window::Window;
+use crate::{blobs, call, live, pages};
 
 /// How many files may be on their way in at once. Each one keeps a thread busy,
 /// and calls need threads too.
@@ -43,9 +47,6 @@ const FILES_AT_ONCE: usize = 16;
 /// How many calls are worked on at once. A connection that ends makes room for
 /// the next one, but what it asked for is still done.
 const CALLS_AT_ONCE: usize = 100;
-
-/// What the log calls a health check.
-const HEALTH: &str = "health";
 
 /// What can differ from one server to another. The usual values are what the
 /// program uses. Tests need others.
@@ -67,10 +68,15 @@ pub struct Settings {
     pub grace: Duration,
     /// How often there is a round of the regular jobs.
     pub every: Duration,
+    /// How often a page that follows the changes gets a sign that all is well, while
+    /// nothing changes.
+    pub beat: Duration,
     /// Looks up where a request comes from.
     pub look_up: fn(&Place) -> Result<Spot, CoreError>,
     /// How the files are watched where agents work.
     pub watching: Watching,
+    /// Nonlinear's own window. Without one there is no page, and no key for it.
+    pub window: Option<Window>,
 }
 
 impl Default for Settings {
@@ -84,8 +90,10 @@ impl Default for Settings {
             longest: Duration::from_secs(10 * 60),
             grace: Duration::from_secs(5),
             every: Duration::from_secs(30),
+            beat: Duration::from_secs(15),
             look_up: Spot::look_up,
             watching: Watching::default(),
+            window: None,
         }
     }
 }
@@ -108,6 +116,12 @@ pub struct App {
     pub(crate) news: Arc<Notify>,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
+    /// Says to every page what changed.
+    pub(crate) live: Arc<Live>,
+    /// What the Mac is busy with.
+    pub(crate) busy: Busy,
+    /// Copies of attachments, for other programs.
+    pub(crate) copies: Copies,
 }
 
 /// What the line in the log says about a request.
@@ -136,8 +150,11 @@ impl App {
             folder,
             secret: hex(&random_bytes()?),
         };
+        let keys = KeyRing::open(&store, &settings.log, settings.window.as_ref())?;
+        let live = Arc::new(Live::new()?);
+        live.hear(&store);
         Ok(App {
-            keys: KeyRing::open(&store, &settings.log)?,
+            keys,
             store,
             settings,
             files: Semaphore::new(FILES_AT_ONCE),
@@ -147,6 +164,9 @@ impl App {
             moved: Arc::default(),
             news: Arc::default(),
             here,
+            live,
+            busy: Busy::default(),
+            copies: Copies::default(),
         })
     }
 
@@ -167,7 +187,78 @@ impl App {
         Err(Refusal::moved(moved))
     }
 
-    /// Looks up who sent a request, and gives it to whatever it asks for.
+    /// Whether this is a backup that was opened to look into. Nothing in it changes, not
+    /// even by itself.
+    pub(crate) fn is_only_looked_at(&self) -> bool {
+        let window = self.settings.window.as_ref();
+        window.is_some_and(|window| matches!(window.copy, CopyKind::Backup { .. }))
+    }
+
+    /// Takes away the copies of attachments that nobody has touched, and writes down how
+    /// many things stay. In a folder that isn't the one that was opened, it touches nothing.
+    pub(crate) fn clear_copies(&self, when: When) {
+        if !self.store.is_in_place() {
+            return;
+        }
+        let left = self.copies.clear(&self.store, when);
+        let things = match left.things {
+            1 => "1 thing stays".to_owned(),
+            some => format!("{some} things stay"),
+        };
+        let log = &self.settings.log;
+        match when {
+            // The stop goes on with it.
+            When::Start if !left.all_seen => {}
+            When::Stop { .. } if !left.all_seen => log.line(
+                "there was no time to look at everything in the folder \"copies\". The next start \
+                 goes on with it",
+            ),
+            _ if left.things == 0 => {}
+            _ => log.line(format!(
+                "{things} in the folder \"copies\", because Nonlinear only takes away what is \
+                 still as it put it there"
+            )),
+        }
+    }
+
+    /// Whose key a request brought.
+    async fn whose(self: &Arc<Self>, headers: &HeaderMap, from: Source) -> Result<Caller, Refusal> {
+        let key = auth::key(headers)?.to_owned();
+        let app = Arc::clone(self);
+        let whose = move || {
+            app.in_place()?;
+            app.keys.whose(&app.store, &key).map_err(Refusal::from)
+        };
+        blocking(whose)
+            .await??
+            .ok_or_else(|| auth::unknown_key(from))
+    }
+
+    /// In words, why somebody can't have what they asked for.
+    fn why_not(&self, no: No, address: Address) -> Refusal {
+        match no {
+            No::WebPage if self.settings.window.is_some() => Refusal::forbidden(format!(
+                "Nonlinear doesn't answer web pages other than its own, which is at \
+                 http://127.0.0.1:{}. Programs use the command instead.",
+                self.here.port
+            )),
+            No::WebPage => {
+                Refusal::forbidden("Nonlinear doesn't answer web pages. Use the command instead.")
+            }
+            No::Key => auth::unknown_key(Source::Program),
+            No::OnlyTheWindow => call::only_the_window(),
+            No::Nothing if address == Address::NoPage => pages::nothing_there(),
+            No::Nothing => Refusal::new(
+                StatusCode::NOT_FOUND,
+                "Nonlinear has nothing at that address. The server may be older than the command \
+                 that asked. Stop the server, and start `nonlinear-server` again from the same \
+                 version.",
+            ),
+        }
+    }
+
+    /// Finds out who sent a request and from where, and gives it to whatever it asks for,
+    /// if they may have that.
     async fn answer(
         self: &Arc<Self>,
         request: &Parts,
@@ -175,46 +266,63 @@ impl App {
         link: Option<&Link>,
         seen: &mut Seen,
     ) -> Result<Good, Refusal> {
+        let headers = &request.headers;
         auth::at_the_right_door(request, self.here.port)?;
-        let path = request.uri.path();
-        if path == "/v1/health" {
-            only_by(request, &Method::GET)?;
-            let health = self.health(&request.headers)?;
-            return Ok(Good::Whole(json(StatusCode::OK, &health)));
-        }
-        let key = auth::key(&request.headers)?.to_owned();
-        let app = Arc::clone(self);
-        let whose = move || {
-            app.in_place()?;
-            app.keys.whose(&app.store, &key).map_err(Refusal::from)
+        let address = Address::of(request.uri.path(), self.settings.window.is_some());
+        let from = auth::from(headers, self.here.port);
+        // Another page is nobody, whatever it brings along.
+        let who = if address.needs_a_key() && matches!(from, Source::Program | Source::OurPage) {
+            self.whose(headers, from).await.map(Some)
+        } else {
+            Ok(None)
         };
-        let caller = blocking(whose).await??.ok_or_else(auth::unknown_key)?;
-        seen.caller = Some(caller);
-        if let Some(link) = link {
+        let known = who.as_ref().ok().copied().flatten();
+        // Also if it is refused, so that the log says whose it was.
+        seen.caller = known;
+        if let (Some(link), Some(caller)) = (link, known) {
             link.has_good_key();
+            if caller == Caller::Window {
+                link.is_a_window();
+            }
         }
+        judge(address, from, known).map_err(|no| match (no, who) {
+            (No::Key, Err(why)) => why,
+            (no, _) => self.why_not(no, address),
+        })?;
+        if let Some(needs) = address.needs() {
+            can_change(self, needs)?;
+            let who = known.ok_or_else(|| self.why_not(No::Key, address))?;
+            allowed(who, needs)?;
+        }
+        only_by(request, &address.method())?;
 
-        if path == "/v1/call" {
-            only_by(request, &Method::POST)?;
-            let bytes = self.whole_call(&request.headers, body).await?;
-            let call = blocking(move || Arrived::read(&bytes)).await?;
-            // Before anything can go wrong with it.
-            seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
-            return call::answer(self, caller, call?).await.map(Good::Answer);
+        match (address, known) {
+            (Address::Health, _) => {
+                let health = self.health(headers)?;
+                Ok(Good::Whole(json(StatusCode::OK, &health)))
+            }
+            (Address::Page, _) => Ok(Good::Whole(pages::page())),
+            (Address::Asset(name), _) => pages::asset(name).map(Good::Whole),
+            (Address::Call, Some(caller)) => {
+                let bytes = self.whole_call(headers, body).await?;
+                let call = blocking(move || Arrived::read(&bytes)).await?;
+                // Before anything can go wrong with it.
+                seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
+                let answer = call::answer(self, caller, call?, link).await;
+                answer.map(Good::Answer)
+            }
+            (Address::SaveFile, Some(caller)) => blobs::save(self, caller, headers, body).await,
+            (Address::FetchFile(sha), Some(caller)) => {
+                blobs::fetch(self, caller, headers, sha).await
+            }
+            (Address::Changes, Some(_)) => {
+                live::follow(self, request.uri.query(), link).map(Good::Whole)
+            }
+            // `judge` has refused all of these.
+            (Address::NoCall | Address::NoPage, _) | (_, None) => {
+                Err(self.why_not(No::Nothing, address))
+            }
         }
-        if path == "/v1/blobs" {
-            only_by(request, &Method::PUT)?;
-            return blobs::save(self, caller, &request.headers, body).await;
-        }
-        if let Some(sha) = path.strip_prefix("/v1/blobs/") {
-            only_by(request, &Method::GET)?;
-            return blobs::fetch(self, caller, &request.headers, sha).await;
-        }
-        Err(Refusal::new(
-            StatusCode::NOT_FOUND,
-            "Nonlinear has nothing at that address. The server may be older than the command that \
-             asked. Stop the server, and start `nonlinear-server` again from the same version.",
-        ))
     }
 
     /// What this server says about itself. Whoever brings a challenge learns
@@ -294,7 +402,7 @@ async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
     });
     let response = match work.await {
         Ok(response) => response,
-        Err(_) => refused(Refusal::crashed(), None),
+        Err(_) => refused(Refusal::crashed(), None, None),
     };
     // It is being answered until the last piece of a file is on its way.
     response.map(|body| {
@@ -312,18 +420,19 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
     let (request, mut body) = request.into_parts();
     let mut seen = Seen {
         caller: None,
-        name: address(request.uri.path()),
+        name: Address::of(request.uri.path(), app.settings.window.is_some()).name(),
     };
     let answer = AssertUnwindSafe(app.answer(&request, &mut body, link, &mut seen))
         .catch_unwind()
         .await
         .unwrap_or_else(|_| Err(Refusal::crashed()));
+    let life = matches!(seen.caller, Some(Caller::Window)).then(|| app.live.life.clone());
     let mut trouble = String::new();
     let response = match answer {
         Ok(Good::Whole(response)) => response,
         Ok(Good::Answer(ok)) => {
             let notice = app.notice(seen.caller).await;
-            json(StatusCode::OK, &Reply { ok, notice })
+            json(StatusCode::OK, &Reply { ok, notice, life })
         }
         Err(refusal) => {
             if refusal.status == StatusCode::INTERNAL_SERVER_ERROR {
@@ -331,11 +440,11 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
             }
             read_the_rest(&request.headers, body);
             let notice = app.notice(seen.caller).await;
-            refused(refusal, notice)
+            refused(refusal, notice, life)
         }
     };
     // Programs ask that before each call, and an answer says nothing new.
-    if seen.name == HEALTH && response.status() == StatusCode::OK {
+    if seen.name == Address::Health.name() && response.status() == StatusCode::OK {
         return response;
     }
     let caller = seen.caller.map_or("nobody".into(), |who| who.to_string());
@@ -346,17 +455,6 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
         started.elapsed().as_millis(),
     ));
     response
-}
-
-/// What the log calls an address, until it is known what the call is.
-fn address(path: &str) -> &'static str {
-    match path {
-        "/v1/health" => HEALTH,
-        "/v1/call" => "call",
-        "/v1/blobs" => "save file",
-        _ if path.starts_with("/v1/blobs/") => "fetch file",
-        _ => "unknown address",
-    }
 }
 
 /// Goes on taking what a refused sender is still sending, for a moment and into
@@ -375,7 +473,7 @@ fn read_the_rest(headers: &HeaderMap, mut body: Body) {
     });
 }
 
-fn refused(refusal: Refusal, notice: Option<Notice>) -> Response {
+fn refused(refusal: Refusal, notice: Option<Notice>, life: Option<String>) -> Response {
     let mut response = json(
         refusal.status,
         &ErrorBody {
@@ -383,6 +481,7 @@ fn refused(refusal: Refusal, notice: Option<Notice>) -> Response {
             message: refusal.message,
             detail: refusal.detail,
             notice,
+            life,
         },
     );
     if refusal.status == StatusCode::UNAUTHORIZED {

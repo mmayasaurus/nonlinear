@@ -12,12 +12,14 @@ use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use axum::http::Method;
+use common::window_ops::window_ops;
 use common::{Agent, Answer, PORT, Server, request};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
-use nonlinear_server::{Jobs, listen};
+use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
-    ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, Op, OwnerOp, Sign, name_key,
+    AiProgram, CopyKind, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, Op, OwnerOp,
+    Sign, SignInTo, WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -439,7 +441,7 @@ fn agent_place(op: &Op) -> usize {
         Op::Unclaim { .. } => 26,
         Op::SignOff => 27,
         Op::File { .. } => 28,
-        Op::Owner(_) => usize::MAX,
+        Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
 
@@ -2405,5 +2407,244 @@ async fn a_data_folder_with_a_line_break_in_its_name_stays_out_of_the_log() {
         let said = format!("unable to open database file: {}", file.display());
         let said = without_path(&said, s.store.dir(), "(here)");
         assert_eq!(said, "unable to open database file: (here)/nonlinear.db");
+    }
+}
+
+// ---- With a window ----
+
+/// A server with a window that isn't on a network, and the window's key.
+fn with_a_window(copy: CopyKind) -> (Server, Agent, Arc<StandIn>) {
+    let desk = Arc::new(StandIn::default());
+    let window = Window::new(desk.clone(), copy).unwrap();
+    let key = window.key.clone();
+    let s = Server::with(|settings| settings.window = Some(window));
+    let window = Agent {
+        key,
+        folder: "/".into(),
+        worktree: None,
+        run: None,
+    };
+    (s, window, desk)
+}
+
+#[tokio::test]
+async fn the_window_key_opens_everything_the_owner_may_do() {
+    // Each of the two on a server of its own, where the same things happen in the same
+    // order.
+    let (one, window, _) = with_a_window(CopyKind::Test);
+    let (two, ..) = with_a_window(CopyKind::Test);
+    let owner = two.owner();
+    for s in [&one, &two] {
+        with_a_file(s).await;
+        s.agent("agent-a").await;
+    }
+    let ops = agent_ops().into_iter().map(|(op, _)| op);
+    for op in ops.chain(owner_ops().into_iter().map(Op::Owner)) {
+        let op = serde_json::to_value(op).unwrap();
+        let (mine, theirs) = (
+            one.call(&window, op.clone()).await,
+            two.call(&owner, op.clone()).await,
+        );
+        assert_eq!(mine.status, theirs.status, "{op}: {}", mine.body);
+        assert_eq!(mine.body["message"], theirs.body["message"], "{op}");
+    }
+    // It is the owner in the history too, and nobody else.
+    let who = "SELECT group_concat(DISTINCT actor) FROM events WHERE actor <> 'system'";
+    assert_eq!(one.one::<String>(who), two.one::<String>(who));
+    // And what is the window's own.
+    for op in window_ops("word") {
+        let op = json!({ "window": op });
+        let answer = one.call(&window, op.clone()).await;
+        assert_eq!(answer.status, 200, "{op}: {}", answer.body);
+        two.call(&owner, op).await.refused(403);
+    }
+}
+
+#[tokio::test]
+async fn no_call_can_put_words_into_a_terminal() {
+    let (s, window, desk) = with_a_window(CopyKind::Test);
+    with_a_file(&s).await;
+    s.agent("agent-a").await;
+    // Every text of every call is a word that would do something in a shell.
+    let ops = agent_ops().into_iter().map(|(op, _)| op);
+    let ops = ops
+        .chain(owner_ops().into_iter().map(Op::Owner))
+        .chain(window_ops("word").into_iter().map(Op::Window));
+    for op in ops {
+        let mut op = serde_json::to_value(op).unwrap();
+        // As it is, and with its words made up.
+        s.call(&window, op.clone()).await;
+        fill_in(&mut op, "$(id)");
+        s.call(&window, op).await;
+    }
+    let to_terminal: Vec<AskedOfMac> = desk
+        .asked()
+        .into_iter()
+        .filter(|asked| matches!(asked, AskedOfMac::SignIn { .. }))
+        .collect();
+    let ai = SignInTo::Ai {
+        program: AiProgram::Claude,
+        account: Some(1),
+    };
+    let sign_in = |to| [AskedOfMac::SignIn { to }, AskedOfMac::SignIn { to }];
+    // Each twice, because there is no word in it to fill in.
+    let expected = [sign_in(ai), sign_in(SignInTo::GitHub)].concat();
+    assert_eq!(to_terminal, expected);
+    // What gets anywhere else is a folder's title, an address or a file of our own.
+    for asked in desk.asked() {
+        let said = format!("{asked:?}");
+        let word = said.contains("$(id)");
+        assert!(
+            !word || matches!(asked, AskedOfMac::PickFolder { .. }),
+            "{said}"
+        );
+    }
+}
+
+/// Puts a word into every text of a call, but not where only a few words can stand.
+fn fill_in(value: &mut Value, word: &str) {
+    match value {
+        Value::String(text) if !["claude", "github"].contains(&text.as_str()) => {
+            *text = word.into()
+        }
+        Value::Array(all) => all.iter_mut().for_each(|one| fill_in(one, word)),
+        Value::Object(all) => all.values_mut().for_each(|one| fill_in(one, word)),
+        _ => {}
+    }
+}
+
+/// Everything that is in the database, one line for each row.
+fn all_rows(s: &Server) -> Vec<String> {
+    let tables = "SELECT group_concat(name) FROM sqlite_schema WHERE type = 'table'";
+    let tables: String = s.one(tables);
+    let mut all = Vec::new();
+    for table in tables.split(',').filter(|name| !name.contains("search")) {
+        let rows = s.store.read(|conn| {
+            let mut rows = conn.prepare(&format!("SELECT * FROM {table}"))?;
+            let count = rows.column_count();
+            let mut rows = rows.query([])?;
+            let mut said = Vec::new();
+            while let Some(row) = rows.next()? {
+                let row: Vec<String> = (0..count)
+                    .map(|at| format!("{:?}", row.get_ref(at)))
+                    .collect();
+                said.push(format!("{table}: {}", row.join(" ")));
+            }
+            Ok(said)
+        });
+        all.extend(rows.unwrap());
+    }
+    all
+}
+
+#[tokio::test]
+async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
+    // An ordinary server leaves a folder with work in it, and an agent in the middle of it.
+    let s = Server::new();
+    with_a_file(&s).await;
+    let a = s.agent("agent-a").await;
+    s.call(&a, json!({ "claim": { "id": "TST-1" } })).await.ok();
+    s.agent("agent-b").await;
+    // One of the two has lost its key, as in a restored backup.
+    let mut keys = s.keys();
+    keys.remove("AGENT-B").unwrap();
+    fs::write(s.file("keys.json"), serde_json::to_vec(&keys).unwrap()).unwrap();
+    // Already the start may change nothing, so this is from before.
+    let before = all_rows(&s);
+    assert!(before.len() > 20);
+    let Server {
+        router,
+        app,
+        store,
+        clock,
+        dir,
+        ..
+    } = s;
+    drop((router, app, store));
+    // Now is later, so whatever says when an agent was heard would show.
+    clock.advance(3 * MINUTE);
+
+    let desk = Arc::new(StandIn::default());
+    let window = Window::new(desk.clone(), CopyKind::Backup { of: 1 }).unwrap();
+    let key = window.key.clone();
+    let s = Server::on(dir, clock.clone(), clock, |settings| {
+        settings.window = Some(window);
+    });
+    let window = Agent { key, ..a.clone() };
+
+    let only = "This is a backup that was opened to look into";
+    let mut refused = 0;
+    // The key that may only look is from before, and opens nothing here.
+    s.call(&s.reader(), json!("whoami")).await.refused(401);
+    for who in [&window, &a] {
+        let ops = agent_ops();
+        for (op, looks) in ops {
+            let named = format!("{op:?}");
+            let answer = s.call(who, serde_json::to_value(op).unwrap()).await;
+            if looks {
+                assert_ne!(answer.status, 403, "{named}");
+            } else {
+                assert!(answer.refused(403).starts_with(only), "{named}");
+                refused += 1;
+            }
+        }
+        for op in owner_ops() {
+            let op = serde_json::to_value(Op::Owner(op)).unwrap();
+            let why = s.call(who, op.clone()).await.refused(403);
+            assert!(why.starts_with(only), "{op}: {why}");
+            refused += 1;
+        }
+        let file = request(Method::PUT, "/v1/blobs", Some(&who.key));
+        let file = s.send(file.body(Body::from("new")).unwrap()).await;
+        assert!(file.refused(403).starts_with(only));
+    }
+    assert!(refused > 50);
+    for op in window_ops("word") {
+        let changes = matches!(
+            op,
+            WindowOp::SetPref { .. } | WindowOp::SignIn { .. } | WindowOp::AtLogin { on: Some(_) }
+        );
+        let answer = s.call(&window, json!({ "window": op })).await;
+        if changes {
+            assert!(answer.refused(403).starts_with(only), "{op:?}");
+        } else {
+            assert_eq!(answer.status, 200, "{op:?}: {}", answer.body);
+        }
+    }
+    // Neither does it change by itself, however long it is open.
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    for _ in 0..3 {
+        s.clock.advance(24 * 60 * MINUTE);
+        jobs.round();
+    }
+    assert!(jobs.last_backup().is_none());
+    assert_eq!(all_rows(&s), before);
+    assert!(!desk.asked().is_empty());
+}
+
+#[tokio::test]
+async fn without_a_window_there_is_no_page_and_nothing_to_follow() {
+    let s = Server::new();
+    let (reader, owner) = (s.reader(), s.owner());
+    for path in [
+        "/",
+        "/issues/TST-1",
+        "/assets/index.js",
+        "/v1/changes?at=0",
+        "/a.b",
+    ] {
+        let asked = request(Method::GET, path, None);
+        s.send(asked.body(Body::empty()).unwrap())
+            .await
+            .refused(401);
+        for who in [&reader, &owner] {
+            let asked = request(Method::GET, path, Some(&who.key));
+            s.send(asked.body(Body::empty()).unwrap())
+                .await
+                .refused(404);
+        }
+    }
+    for op in window_ops("word") {
+        s.call(&owner, json!({ "window": op })).await.refused(403);
     }
 }

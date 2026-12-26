@@ -75,9 +75,10 @@ jobs:
           node-version-file: web/.node-version
           package-manager-cache: false
       - run: rustup toolchain install
-      # The server doesn't hand out the page yet. Until it does, the tests take the built
-      # page from Vite, and this only shows that the server builds from the lock file.
-      - run: cargo build --package nonlinear-server --locked
       - run: npm ci
+      # The server with the built page inside. The browser's tests still take the page from
+      # Vite, so this is what sees to it that the server hands out the same one.
+      - run: npm run build
+      - run: cargo test --package nonlinear-server --features pages --locked --test pages
       - run: npx playwright install webkit
       - run: npm run e2e

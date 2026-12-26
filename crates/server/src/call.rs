@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Spot, Store};
-use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, Sign, is_readable_line};
+use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, Sign, WindowOp, is_readable_line};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::time::timeout;
@@ -15,8 +15,9 @@ use uuid::Uuid;
 
 use crate::auth::Caller;
 use crate::door::{App, blocking};
-use crate::jobs;
+use crate::listen::Link;
 use crate::refusal::Refusal;
+use crate::{jobs, window};
 
 /// What the log calls a call that can't be read.
 pub(crate) const UNREADABLE: &str = "unreadable call";
@@ -40,12 +41,25 @@ pub(crate) enum Needs {
     Shift,
     /// It is the owner's.
     Owner,
+    /// It is the window's, and changes nothing of Nonlinear's.
+    Shows,
+    /// It is the window's, and changes something.
+    Sets,
+}
+
+impl Needs {
+    pub(crate) fn changes_something(self) -> bool {
+        match self {
+            Needs::Looks | Needs::Shows => false,
+            Needs::Works | Needs::Shift | Needs::Owner | Needs::Sets => true,
+        }
+    }
 }
 
 /// The name of each call and what it does. There is no "everything else": a new
 /// one doesn't compile until somebody has decided this for it.
 fn rule(op: &Op) -> (&'static str, Needs) {
-    use Needs::{Looks, Owner, Shift, Works};
+    use Needs::{Looks, Owner, Sets, Shift, Shows, Works};
     match op {
         Op::Whoami => ("whoami", Looks),
         Op::Next { .. } => ("next", Looks),
@@ -85,13 +99,29 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::MarkDone { .. }) => ("mark done", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
+        Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
+        Op::Window(WindowOp::Basics) => ("basics", Shows),
+        Op::Window(WindowOp::History { .. }) => ("history", Shows),
+        Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
+        Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
+        Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
+        Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
+        Op::Window(WindowOp::OpenLink { .. }) => ("open link", Shows),
+        Op::Window(WindowOp::OpenFile { .. }) => ("open file", Shows),
+        Op::Window(WindowOp::ShowInFinder { .. }) => ("show in finder", Shows),
+        Op::Window(WindowOp::NewWindow { .. }) => ("new window", Shows),
+        // What belongs to the everyday app isn't changed from a backup that is looked into.
+        Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
+        Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
+        Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
     }
 }
 
 /// Refuses whoever may not do this. The core refuses them too.
 pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
     match (caller, needs) {
-        (Caller::Owner, Needs::Looks | Needs::Works | Needs::Shift | Needs::Owner)
+        (Caller::Window, _)
+        | (Caller::Owner, Needs::Looks | Needs::Works | Needs::Shift | Needs::Owner)
         | (Caller::Crew(_), Needs::Looks | Needs::Works | Needs::Shift)
         | (Caller::ReadOnly, Needs::Looks) => Ok(()),
         (Caller::Crew(_), Needs::Owner) => Err(Refusal::forbidden(
@@ -101,7 +131,25 @@ pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
             "This key can only look, not change anything. To change something, use the key of \
                  a crew member.",
         )),
+        (Caller::Owner | Caller::Crew(_) | Caller::ReadOnly, Needs::Shows | Needs::Sets) => {
+            Err(only_the_window())
+        }
     }
+}
+
+pub(crate) fn only_the_window() -> Refusal {
+    Refusal::forbidden("Only Nonlinear's own window can do that. If you need it, ask the owner.")
+}
+
+/// Refuses every change to a backup that was opened to look into, whoever asks.
+pub(crate) fn can_change(app: &App, needs: Needs) -> Result<(), Refusal> {
+    if app.is_only_looked_at() && needs.changes_something() {
+        return Err(Refusal::forbidden(
+            "This is a backup that was opened to look into, so nothing in it can be changed. Make \
+             the change in the Nonlinear that is used every day.",
+        ));
+    }
+    Ok(())
 }
 
 /// A call as it arrived.
@@ -137,7 +185,28 @@ pub(crate) async fn answer(
     app: &Arc<App>,
     caller: Caller,
     call: Arrived,
+    link: Option<&Link>,
 ) -> Result<Value, Refusal> {
+    can_change(app, call.needs)?;
+    let call = match (caller, &app.settings.window, call) {
+        (
+            Caller::Window,
+            Some(window),
+            Arrived {
+                op: Ok(Op::Window(op)),
+                request_id,
+                ..
+            },
+        ) => {
+            let ctx = Ctx {
+                actor: caller.actor(),
+                session: None,
+                request_id: Some(request_id),
+            };
+            return window::answer(app, window, op, ctx, link).await;
+        }
+        (_, _, call) => call,
+    };
     // Where it comes from is looked up while nobody waits for it.
     let visitor = visitor(app, caller, &call.place).await;
     // Then comes its turn, from finding its session to the end, and only then a
@@ -147,7 +216,7 @@ pub(crate) async fn answer(
     let turn = match caller {
         // Looking changes nothing, so it waits for nobody.
         Caller::Crew(crew) if call.needs != Needs::Looks => Some(app.turns.wait_for(crew).await),
-        Caller::Crew(_) | Caller::Owner | Caller::ReadOnly => None,
+        Caller::Crew(_) | Caller::Window | Caller::Owner | Caller::ReadOnly => None,
     };
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
@@ -237,6 +306,10 @@ pub(crate) async fn visitor(
     let Caller::Crew(crew) = caller else {
         return Ok(None);
     };
+    // Nobody works in a backup, and a sign of life would change it.
+    if app.is_only_looked_at() {
+        return Ok(None);
+    }
     let (look_up, place) = (app.settings.look_up, place.clone());
     match timeout(LOOK_UP, blocking(move || look_up(&place))).await {
         Ok(spot) => Ok(Some(Visitor { crew, spot: spot?? })),
@@ -372,7 +445,7 @@ impl Asked<'_> {
     fn crew(&self) -> Result<i64, Refusal> {
         match self.caller {
             Caller::Crew(id) => Ok(id),
-            Caller::Owner | Caller::ReadOnly => Err(not_an_agent()),
+            Caller::Window | Caller::Owner | Caller::ReadOnly => Err(not_an_agent()),
         }
     }
 
@@ -446,6 +519,8 @@ impl Asked<'_> {
             }
             Op::Told { notice } => value(store.told(self.crew()?, &notice)),
             Op::Owner(op) => self.carry_out_for_owner(op),
+            // Whatever the window itself asks for never comes this far.
+            Op::Window(_) => Err(only_the_window()),
         }
     }
 
@@ -465,7 +540,7 @@ impl Asked<'_> {
             }
             OwnerOp::BackUpNow => {
                 jobs::none_just_made(store)?;
-                let backup = jobs::back_up(store, &self.app.settings.log);
+                let backup = jobs::back_up(store, &self.app.settings.log, &self.app.live);
                 value(match backup.recv_timeout(jobs::WAIT_FOR_BACKUP) {
                     Ok(made) => made.map(BackedUp::Made),
                     Err(_) => Ok(BackedUp::StillRunning),

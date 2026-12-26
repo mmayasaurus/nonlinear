@@ -1,27 +1,34 @@
 //! The local server that `non` and other clients talk to. It listens on this Mac
-//! only, wants a key with everything, and leaves every rule to the core.
+//! only, wants a key with everything about anybody, and leaves every rule to the core.
 
 mod auth;
 mod blobs;
 mod call;
+mod copies;
+mod desk;
 mod door;
+mod downloaded;
 mod git;
 mod jobs;
 mod keyring;
+mod kinds;
 mod listen;
+mod live;
 mod log;
 mod owner;
+mod pages;
 mod program;
 mod refusal;
 mod turns;
 mod watch;
+mod window;
 mod work;
 
 use std::fs;
 use std::future::{Future, IntoFuture};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nonlinear_core::{CoreError, Moved, Store};
 use nonlinear_wire::ServerFile;
@@ -31,18 +38,25 @@ use tokio::sync::oneshot;
 use tokio::task;
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
+pub use desk::{Answers, AskedOfMac, Desk, MacNotice, StandIn};
 pub use door::{App, Settings};
+pub use downloaded::mark_as_downloaded;
 pub use jobs::{Folder, Jobs};
 pub use listen::listen;
 pub use log::{Log, quiet_crashes};
 pub use program::run;
 pub use watch::{Watches, Watching};
+pub use window::Window;
 
+use copies::When;
 use door::without_folder;
 use listen::{Few, Link, Patience};
 
 /// How long is waited at the end until everything is in the database itself.
 const FOLDING: Duration = Duration::from_secs(10);
+/// How long it may take at the end to look at the copies of attachments. The next start goes
+/// on with those.
+const CLEARING: Duration = Duration::from_secs(2);
 /// For the log, if only the database's own log was gone.
 const SAVED: &str = "nonlinear.db-wal was moved or replaced, and everything is saved in \
                      nonlinear.db itself now. Don't put the old one back";
@@ -104,6 +118,7 @@ pub async fn serve_until(
 
     let (finish, finishing) = oneshot::channel::<()>();
     let (at_work, not_there) = (Arc::clone(&app.at_work), Arc::clone(&app.moved));
+    let live = Arc::clone(&app.live);
     let app = Arc::new(app);
     let router = Arc::clone(&app).router();
     let serving = axum::serve(
@@ -115,8 +130,13 @@ pub async fn serve_until(
         let _ = finishing.await;
     });
     let mut serving = task::spawn(serving.into_future());
+    // After a hard end there can be copies from before. Large ones take a while to look at.
+    let clearing = {
+        let app = Arc::clone(&app);
+        task::spawn_blocking(move || app.clear_copies(When::Start))
+    };
     let watching = task::spawn(watch_files(Arc::clone(&app), every));
-    let mut working = task::spawn(work(app, every));
+    let mut working = task::spawn(work(Arc::clone(&app), every));
 
     let ended = tokio::select! {
         () = stop => Ended::Asked,
@@ -128,6 +148,9 @@ pub async fn serve_until(
         )),
     };
     log.line("stopping");
+    // The streams never end by themselves, and neither does a dialog that is still open.
+    live.end();
+    app.copies.give_way();
     working.abort();
     watching.abort();
     // First, so that nobody new is sent here. Not even for this is a disk waited
@@ -149,6 +172,15 @@ pub async fn serve_until(
     if timeout(grace, finished).await.is_err() {
         log.line("stopped without waiting any longer for what was still running");
     }
+    // It gives way at once, unless the disk doesn't answer.
+    let _ = timeout(CLEARING, clearing).await;
+    let until = Instant::now() + CLEARING;
+    let clearing = away(move || {
+        app.clear_copies(When::Stop { until });
+        Ok(())
+    });
+    // As above, for a disk that doesn't answer.
+    let _ = timeout(2 * CLEARING, clearing).await;
     // Last, when nothing more is saved. If the log of the database was taken away,
     // everything in it would be lost otherwise. If it wasn't, the next start goes
     // on with it, so nothing is lost by giving up.
@@ -238,7 +270,7 @@ async fn watch_files(app: Arc<App>, every: Duration) {
 }
 
 /// Ends when somebody asks the program to stop.
-fn asked_to_stop() -> Result<impl Future<Output = ()>, CoreError> {
+pub(crate) fn asked_to_stop() -> Result<impl Future<Output = ()>, CoreError> {
     let mut ctrl_c = signal(SignalKind::interrupt()).map_err(internal)?;
     let mut terminate = signal(SignalKind::terminate()).map_err(internal)?;
     Ok(async move {
