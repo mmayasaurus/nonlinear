@@ -48,7 +48,7 @@ pub(crate) enum Needs {
 }
 
 impl Needs {
-    fn changes_something(self) -> bool {
+    pub(crate) fn changes_something(self) -> bool {
         match self {
             Needs::Looks | Needs::Shows => false,
             Needs::Works | Needs::Shift | Needs::Owner | Needs::Sets => true,

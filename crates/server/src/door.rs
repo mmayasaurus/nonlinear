@@ -27,7 +27,7 @@ use tokio::task;
 use tokio::time::timeout;
 
 use crate::auth::{self, Address, Caller, No, Source, judge};
-use crate::call::Arrived;
+use crate::call::{Arrived, allowed, can_change};
 use crate::copies::Copies;
 use crate::desk::Busy;
 use crate::keyring::KeyRing;
@@ -275,6 +275,11 @@ impl App {
             (No::Key, Err(why)) => why,
             (no, _) => self.why_not(no, address),
         })?;
+        if let Some(needs) = address.needs() {
+            can_change(self, needs)?;
+            let who = known.ok_or_else(|| self.why_not(No::Key, address))?;
+            allowed(who, needs)?;
+        }
         only_by(request, &address.method())?;
 
         match (address, known) {

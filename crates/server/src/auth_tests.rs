@@ -1,6 +1,9 @@
 //! The table of who may have what, looked at as a whole.
 
+use axum::http::Method;
+
 use super::{Address, Caller, No, Source, judge};
+use crate::call::{Needs, allowed};
 
 const ADDRESSES: [Address; 9] = [
     Address::Health,
@@ -68,6 +71,35 @@ fn what_holds_for_every_address() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn every_address_that_saves_something_says_so() {
+    let says = ADDRESSES.map(Address::needs);
+    let expected = [
+        None,
+        None,
+        Some(Needs::Works),
+        Some(Needs::Looks),
+        Some(Needs::Shows),
+        None,
+        None,
+        None,
+        None,
+    ];
+    assert_eq!(says, expected);
+    for (address, needs) in ADDRESSES.into_iter().zip(says) {
+        let what = format!("{address:?}");
+        // A call says it itself. All else that is sent, and not only asked for, is saved.
+        let saves = address.method() != Method::GET && address != Address::Call;
+        let changes = needs.is_some_and(Needs::changes_something);
+        assert_eq!(saves, changes, "{what}");
+        // What needs nothing said about it needs no key, or there is nothing there.
+        let nothing = matches!(address, Address::Call | Address::NoCall);
+        assert_eq!(address.needs_a_key(), needs.is_some() || nothing, "{what}");
+        // The key that may only look saves nothing.
+        assert!(!saves || needs.is_some_and(|needs| allowed(Caller::ReadOnly, needs).is_err()));
     }
 }
 

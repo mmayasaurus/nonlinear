@@ -8,6 +8,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, Method, StatusCode};
 use nonlinear_core::Actor;
 
+use crate::call::Needs;
 use crate::pages;
 use crate::refusal::Refusal;
 
@@ -119,6 +120,20 @@ impl<'a> Address<'a> {
         }
     }
 
+    /// What it does, which decides who may have it and whether a backup that is looked into
+    /// has it. `None` is for those where nobody's rights matter, and for a call, which says
+    /// it itself. An address that saves something never gives `None`.
+    pub(crate) fn needs(self) -> Option<Needs> {
+        match self {
+            Address::SaveFile => Some(Needs::Works),
+            Address::FetchFile(_) => Some(Needs::Looks),
+            Address::Changes => Some(Needs::Shows),
+            Address::Call => None,
+            Address::Health | Address::Page | Address::Asset(_) => None,
+            Address::NoCall | Address::NoPage => None,
+        }
+    }
+
     /// Whether it matters whose key came along.
     pub(crate) fn needs_a_key(self) -> bool {
         match self {
@@ -161,7 +176,8 @@ pub(crate) enum No {
 /// Whether somebody may have what is at an address. Every request comes through here, and
 /// what isn't allowed by name is refused: also a new address, until somebody has put it in.
 ///
-/// It says nothing about what a call may do. That is `call::allowed`.
+/// It says nothing about what they may do there. That is `Address::needs`, and for a call
+/// what the call itself needs.
 pub(crate) fn judge(address: Address, from: Source, who: Option<Caller>) -> Result<(), No> {
     use Address::{Asset, Call, Changes, FetchFile, Health, NoCall, NoPage, Page, SaveFile};
     use Source::{Elsewhere, OurPage, Program, Typed};
