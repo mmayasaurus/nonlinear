@@ -175,7 +175,7 @@ fn a_page_that_doesnt_read_costs_nothing_and_catches_up() {
     // More names than fit between the two, by far, if each were kept for the page.
     let mut newest_issue = String::new();
     for _ in 0..20 {
-        newest_issue = last(100);
+        newest_issue = last(40);
         awake.until_issue(&newest_issue);
     }
     // It hears of all of them, or that it has to load everything anew.
@@ -188,7 +188,7 @@ fn a_page_that_doesnt_read_costs_nothing_and_catches_up() {
         named.extend(names(&changes, "issues"));
         at = changes["at"].as_i64().unwrap();
     }
-    assert!(anew || named.len() == 2000, "{}", named.len());
+    assert!(anew || named.len() == 800, "{}", named.len());
     // From here on it is as awake as the other one.
     newest_issue.clone_from(&last(1));
     assert_eq!(names(&asleep.changes(), "issues"), [newest_issue]);

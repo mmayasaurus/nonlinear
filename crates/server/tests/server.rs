@@ -2561,6 +2561,8 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         ..
     } = s;
     drop((router, app, store));
+    // Now is later, so whatever says when an agent was heard would show.
+    clock.advance(3 * MINUTE);
 
     let desk = Arc::new(StandIn::default());
     let window = Window::new(desk.clone(), CopyKind::Backup { of: 1 }).unwrap();

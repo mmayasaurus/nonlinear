@@ -96,6 +96,7 @@ fn a_window_gives_up_only_the_connections_that_it_does_not_use() {
         }
         let _answering = answering.then(|| link.answering());
         let what = (moved, answering, window);
+        assert_eq!(link.facts().can_go(), goes, "{what:?}");
         // Never before those that nobody knows.
         assert!(!link.makes_way(), "{what:?}");
         assert_eq!(link.is_spare(), goes, "{what:?}");
