@@ -8,6 +8,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use crate::asks::of_issue;
+use crate::claims::NEEDS_CHECK;
 use crate::claims::quiet_before;
 use crate::issues::{area_key, find_issue, proof_level};
 use crate::proof::HAD_THE_WORK;
@@ -116,11 +117,11 @@ pub(crate) fn issue_view(
     issue: i64,
     quiet_before: Ms,
 ) -> Result<IssueView, CoreError> {
-    let (mut view, touches, created_by) = conn.query_row(
+    let (mut view, touches, created_by, agents_check) = conn.query_row(
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
-             i.updated_at, i.finished_at, i.stuck_by
+             i.updated_at, i.finished_at, i.stuck_by, t.agents_check
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -161,6 +162,7 @@ pub(crate) fn issue_view(
                 attachments: Vec::new(),
                 touches: Vec::new(),
                 proof_level: String::new(),
+                owner_accepts: false,
                 comments: Vec::new(),
                 handoffs: Vec::new(),
                 asks: Vec::new(),
@@ -169,13 +171,18 @@ pub(crate) fn issue_view(
                 links: Vec::new(),
                 created_by: String::new(),
             };
-            Ok((view, r.get::<_, String>(15)?, r.get::<_, String>(17)?))
+            let (touches, created_by): (String, String) = (r.get(15)?, r.get(17)?);
+            Ok((view, touches, created_by, r.get::<_, bool>(22)?))
         },
     )?;
     view.touches = serde_json::from_str(&touches)?;
     view.created_by = shown(conn, created_by)?;
     view.stuck_by = view.stuck_by.take().map(|by| shown(conn, by)).transpose()?;
     view.proof_level = proof_level(conn, issue)?;
+    // Where the owner does the team's checks, work that checks alone can pass is only
+    // the owner's once it waits for someone to look.
+    view.owner_accepts = view.proof_level == "owner"
+        || (!agents_check && (view.proof_level != "checks" || view.status_kind == NEEDS_CHECK));
     view.branch_name = branch_name(&view.id, &view.title);
     view.labels = labels(conn, issue)?;
     view.claim = live_claim(conn, issue, quiet_before)?;
@@ -244,7 +251,8 @@ pub(crate) fn handoffs(conn: &Connection, issue: i64) -> Result<Vec<Handoff>, Co
     // By the order they were saved in, whatever the clock said.
     let mut statement = conn.prepare(
         "SELECT handoffs.tried, handoffs.works, handoffs.next, handoffs.branch,
-             handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard, handoffs.id
+             handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard, handoffs.id,
+             handoffs.reason
          FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
          WHERE handoffs.issue_id = ?1
          ORDER BY handoffs.id DESC",
@@ -254,17 +262,7 @@ pub(crate) fn handoffs(conn: &Connection, issue: i64) -> Result<Vec<Handoff>, Co
     let mut found: Vec<(i64, Handoff)> = Vec::new();
     for row in statement.query_map([issue], handoff_row)? {
         let (id, handoff) = row?;
-        // An automatic one's branch is only the default name.
-        let branch = handoff.branch.as_deref().filter(|_| !handoff.automatic);
-        let says = [
-            &handoff.tried,
-            &handoff.works,
-            &handoff.next,
-            branch.unwrap_or_default(),
-        ]
-        .iter()
-        .any(|text| !text.trim().is_empty());
-        if found.is_empty() || says {
+        if found.is_empty() || handoff.says_something() {
             found.push((id, handoff));
         }
         if found.len() == HANDOFFS_SHOWN {
@@ -278,7 +276,7 @@ pub(crate) fn handoffs(conn: &Connection, issue: i64) -> Result<Vec<Handoff>, Co
                 &format!(
                     "SELECT handoffs.tried, handoffs.works, handoffs.next, handoffs.branch,
                          handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard,
-                         handoffs.id
+                         handoffs.id, handoffs.reason
                      FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
                      JOIN crew ON handoffs.author = 'crew:' || crew.id
                      WHERE handoffs.issue_id = ?1 AND NOT handoffs.automatic
@@ -313,6 +311,7 @@ fn handoff_row(r: &Row) -> rusqlite::Result<(i64, Handoff)> {
         at: r.get(5)?,
         by: r.get(6)?,
         last_heard: r.get(7)?,
+        reason: r.get(9)?,
     };
     Ok((r.get(8)?, handoff))
 }

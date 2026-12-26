@@ -271,7 +271,7 @@ fn a_proof_of_a_line_and_a_verdict_hold_this_much_and_no_more() {
     let check = |pass: bool, text: &str| b.store.check(&owner_ctx(), &id, pass, text);
     for pass in [false, true] {
         b.store
-            .set_status(&owner_ctx(), &id, "needs_proof")
+            .set_status(&owner_ctx(), &id, "needs_check")
             .unwrap();
         refused(&b, limit, || check(pass, &over));
         check(pass, &most).unwrap();

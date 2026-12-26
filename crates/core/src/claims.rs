@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 
+pub(crate) use nonlinear_wire::NEEDS_CHECK;
 use rusqlite::{Connection, OptionalExtension, ToSql, named_params, params};
 use serde_json::{Value, json};
 
@@ -31,9 +32,6 @@ pub(crate) const ON_SHIFT: &str = "sessions.ended_at IS NULL AND sessions.expire
      AND (NOT sessions.by_itself OR EXISTS(
          SELECT 1 FROM claims
          WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL))";
-
-/// The kind of status in which finished work waits to be checked.
-pub(crate) const NEEDS_PROOF: &str = "needs_proof";
 
 /// How many of its comments an automatic handoff quotes, and how much of each.
 const TRIED_COMMENTS: usize = 5;
@@ -62,7 +60,7 @@ pub(crate) enum Ending {
     Waiting,
     /// The check gave its verdict: it failed.
     Checked,
-    /// The owner moved the issue into or out of waiting for proof. Kept as the
+    /// The owner moved the issue into or out of needing a check. Kept as the
     /// owner's, and ending it leaves the status the owner chose.
     Overruled,
 }
@@ -147,9 +145,9 @@ impl Store {
             if !may_work_in(tx.conn, crew, issue.team)? {
                 return Err(wrong_team(tx.conn, &issue, "claim")?);
             }
-            // An issue that waits for proof is claimed to be checked.
-            let waits_for_proof = status_kind(tx.conn, issue.id)? == NEEDS_PROOF;
-            if !waits_for_proof {
+            // An issue that needs a check is claimed for that.
+            let needs_check = status_kind(tx.conn, issue.id)? == NEEDS_CHECK;
+            if !needs_check {
                 can_be_worked_on(tx.conn, &issue)?;
             }
             let reply = |claim, check: bool, already_yours, let_go| {
@@ -175,7 +173,7 @@ impl Store {
                 };
             }
             // Being blocked doesn't keep work from being checked.
-            let blocked_by = if waits_for_proof {
+            let blocked_by = if needs_check {
                 may_take_check(tx.conn, tx.now, crew, &issue)?;
                 Vec::new()
             } else {
@@ -192,14 +190,15 @@ impl Store {
                     json!({ "blocked_by": blocked_by }),
                 )?;
             }
-            let claim = start(tx, issue.id, session, waits_for_proof)?;
+            let claim = start(tx, issue.id, session, needs_check)?;
             // Before the reply, so that what is let go isn't named as overlapping.
             let let_go = let_go_waiting(tx, crew, issue.id, &others)?;
-            reply(claim, waits_for_proof, false, let_go)
+            reply(claim, needs_check, false, let_go)
         })
     }
 
-    /// Lets go of an issue the agent has now. `reason` is kept in the history.
+    /// Lets go of an issue the agent has now. `reason` is kept in the history, and
+    /// in a handoff for whoever takes the issue next.
     pub fn unclaim(&self, ctx: &Ctx, id: &str, reason: Option<&str>) -> Result<(), CoreError> {
         crew_member(
             ctx,
@@ -524,7 +523,7 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         return Ok(());
     };
     let status = status_kind(tx.conn, issue)?;
-    // `done` ends a claim as finished, though the issue may only wait for proof,
+    // `done` ends a claim as finished, though the issue may only need a check,
     // or be open again after a check that failed.
     let happened = match reason.as_deref() {
         Some("finished") if !finishes(&status) => "you said it was done, or it was finished",
@@ -536,8 +535,8 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         ago(tx.now - at, tx.limits.gap),
     );
     // By what the issue is now, whatever ended the claim.
-    if status == NEEDS_PROOF {
-        message.push_str(" It waits for proof that it works.");
+    if status == NEEDS_CHECK {
+        message.push_str(" It needs a check.");
         if checking {
             message.push_str(" To go on checking it, claim it again first.");
         }
@@ -600,9 +599,9 @@ pub(crate) fn end(
          WHERE id = ?3",
         params![tx.now, ending.reason(), claim.id],
     )?;
-    // A check leaves the work as it was, so it has nothing to hand on.
-    if !claim.check && ending != Ending::Finished {
-        hand_on(tx, claim)?;
+    // A check leaves the work as it was, so it has nothing to hand on but words.
+    if ending != Ending::Finished && (!claim.check || words.is_some()) {
+        hand_on(tx, claim, words)?;
     }
     tx.event(
         "claim.end",
@@ -621,17 +620,47 @@ pub(crate) fn end(
     crew::end_with_last_claim(tx, &claim.session)
 }
 
-/// Writes the automatic handoff for a claim that has none: what the agent said
-/// last, and the branch.
-fn hand_on(tx: &Tx, claim: &Held) -> Result<(), CoreError> {
-    let written: bool = tx.conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM handoffs WHERE issue_id = ?1 AND claim_id = ?2)",
+/// Writes the automatic handoff for a claim that has none: why the agent let go,
+/// what it said last, and the branch. If the agent wrote one, only the reason is
+/// added to the latest.
+fn hand_on(tx: &Tx, claim: &Held, reason: Option<&str>) -> Result<(), CoreError> {
+    let written: Option<i64> = tx.conn.query_row(
+        "SELECT max(id) FROM handoffs WHERE issue_id = ?1 AND claim_id = ?2",
         [claim.issue, claim.id],
         |r| r.get(0),
     )?;
-    if written {
+    if let Some(written) = written {
+        if reason.is_some() {
+            tx.conn.execute(
+                "UPDATE handoffs SET reason = ?1 WHERE id = ?2",
+                params![reason, written],
+            )?;
+        }
         return Ok(());
     }
+    let (tried, branch) = if claim.check {
+        (String::new(), None)
+    } else {
+        (said_last(tx, claim)?, Some(default_branch(tx, claim)?))
+    };
+    tx.conn.execute(
+        "INSERT INTO handoffs(issue_id, claim_id, reason, tried, branch, automatic, at, author)
+         VALUES(?1, ?2, ?3, ?4, ?5, 1, ?6, ?7)",
+        params![
+            claim.issue,
+            claim.id,
+            reason,
+            tried,
+            branch,
+            tx.now,
+            Actor::Crew(claim.crew).author()?
+        ],
+    )?;
+    Ok(())
+}
+
+/// The last things that an agent said on its claim, the newest at the end.
+fn said_last(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
     let author = Actor::Crew(claim.crew).author()?;
     // By the order they were saved in: the clock can go backward.
     let mut statement = tx.conn.prepare(
@@ -654,25 +683,17 @@ fn hand_on(tx: &Tx, claim: &Held) -> Result<(), CoreError> {
         }
     }
     said.reverse();
+    Ok(said.join("\n"))
+}
+
+/// The name that a branch for the issue could have.
+fn default_branch(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
     let title: String = tx.conn.query_row(
         "SELECT title FROM issues WHERE id = ?1",
         [claim.issue],
         |r| r.get(0),
     )?;
-    let branch = branch_name(&issue_name(tx.conn, claim.issue)?, &title);
-    tx.conn.execute(
-        "INSERT INTO handoffs(issue_id, claim_id, tried, branch, automatic, at, author)
-         VALUES(?1, ?2, ?3, ?4, 1, ?5, ?6)",
-        params![
-            claim.issue,
-            claim.id,
-            said.join("\n"),
-            branch,
-            tx.now,
-            author
-        ],
-    )?;
-    Ok(())
+    Ok(branch_name(&issue_name(tx.conn, claim.issue)?, &title))
 }
 
 /// A comment as an automatic handoff quotes it.
@@ -683,12 +704,12 @@ fn cut(body: String) -> String {
     }
 }
 
-/// Ends the claim on an issue that the owner is moving into or out of waiting
-/// for proof, so that a claim's kind always fits the status.
+/// Ends the claim on an issue that the owner is moving into or out of needing
+/// a check, so that a claim's kind always fits the status.
 pub(crate) fn end_at_the_boundary(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreError> {
     let from = status_kind(tx.conn, issue)?;
     if from != to
-        && (from == NEEDS_PROOF || to == NEEDS_PROOF)
+        && (from == NEEDS_CHECK || to == NEEDS_CHECK)
         && let Some(claim) = holder(tx.conn, issue)?
     {
         end(tx, &claim, Ending::Overruled, None)?;
@@ -831,12 +852,12 @@ pub(crate) fn not_finished(conn: &Connection, issue: &Found) -> Result<(), CoreE
     Err(CoreError::Invalid(format!("{} {why}.", issue.name)))
 }
 
-/// Refuses an issue that is finished, or that only needs proof.
+/// Refuses an issue that is finished, or that only needs a check.
 fn can_be_worked_on(conn: &Connection, issue: &Found) -> Result<(), CoreError> {
     not_finished(conn, issue)?;
-    if status_kind(conn, issue.id)? == NEEDS_PROOF {
+    if status_kind(conn, issue.id)? == NEEDS_CHECK {
         return Err(CoreError::Invalid(format!(
-            "{} is merged and only waits for proof that it works.",
+            "The work on {} is finished and only needs a check.",
             issue.name
         )));
     }

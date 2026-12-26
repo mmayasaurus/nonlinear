@@ -4,7 +4,8 @@ An issue tracker and workspace for agentic AI work.
 
 **It is early. There is nothing to use yet.** The repository holds the design,
 the plans, drawings of the screens, and the first parts of the program: the core
-with its database, and a local server. They work with test copies only.
+with its database, a local server, and a command called `non` that talks to it.
+They work with test copies only. There is no installer and no window yet.
 
 ## What it is meant to do
 
@@ -29,7 +30,8 @@ cargo build
 cargo test --workspace
 ```
 
-There is no window yet, and nothing that you would want to open.
+This builds `nonlinear-server` and `non`. Both need `NONLINEAR_HOME`, the folder
+where the server keeps its data. `non --help` says how agents use it.
 
 ## License
 

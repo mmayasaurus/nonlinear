@@ -143,7 +143,7 @@ fn a_new_team_has_the_nine_statuses_with_triage_hidden() {
         ("To do", "todo"),
         ("In progress", "progress"),
         ("In review", "review"),
-        ("Merged, needs proof", "needs_proof"),
+        ("Needs a check", "needs_check"),
         ("Done", "done"),
         ("Canceled", "canceled"),
         ("Duplicate", "duplicate"),
@@ -524,7 +524,7 @@ fn set_status_is_refused_when_it_should_be() {
         "todo",
         "progress",
         "review",
-        "needs_proof",
+        "needs_check",
         "done",
     ] {
         assert!(message.contains(kind), "{message}");
@@ -1272,7 +1272,7 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     }
     b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
     b.store
-        .set_status(&owner_ctx(), &other, "needs_proof")
+        .set_status(&owner_ctx(), &other, "needs_check")
         .unwrap();
 
     let statements = std::mem::take(&mut *statements.lock().unwrap());

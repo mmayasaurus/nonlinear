@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::brief_parts::who;
 use crate::claims::{
-    self, Ending, Held, NEEDS_PROOF, ON_SHIFT, awake_until, free_or_mine, holder, may_work_in,
+    self, Ending, Held, NEEDS_CHECK, ON_SHIFT, awake_until, free_or_mine, holder, may_work_in,
     not_finished, status_kind, wrong_team,
 };
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
@@ -111,7 +111,7 @@ impl Store {
     }
 
     /// An agent says that its work is done, or the owner that an issue is. An
-    /// agent's work that needs proof then waits for somebody else to check it.
+    /// agent's work that needs a check then waits until somebody else has done it.
     pub fn done(&self, ctx: &Ctx, id: &str, text: &str) -> Result<Outcome, CoreError> {
         self.write(ctx, "done", &(id, text), |tx| {
             let issue = find_issue(tx.conn, id)?;
@@ -133,7 +133,7 @@ impl Store {
             }
             in_the_team(tx, &issue)?;
             not_checking(tx, &issue)?;
-            if status_kind(tx.conn, issue.id)? == NEEDS_PROOF {
+            if status_kind(tx.conn, issue.id)? == NEEDS_CHECK {
                 return Err(already_waits(tx, &issue)?);
             }
             free_or_mine(tx, issue.id)?;
@@ -162,22 +162,22 @@ impl Store {
             let owners = only_the_owner_checks(tx, &issue, &level)?;
             // Work that checks alone would have passed still needs a look.
             let level = if owners { "owner" } else { "agent" };
-            Ok(Outcome::NeedsProof {
+            Ok(Outcome::NeedsCheck {
                 level: level.into(),
             })
         })
     }
 
-    /// The verdict of whoever checks an issue that waits for proof. The owner's
+    /// The verdict of whoever checks an issue. The owner's
     /// needs no claim.
     pub fn check(&self, ctx: &Ctx, id: &str, pass: bool, text: &str) -> Result<Outcome, CoreError> {
         let fits = at_most(LONG, text, "What a check found", ATTACH);
         self.write(ctx, "check", &(id, pass, text), |tx| {
             fits?;
             let issue = find_issue(tx.conn, id)?;
-            if status_kind(tx.conn, issue.id)? != NEEDS_PROOF {
+            if status_kind(tx.conn, issue.id)? != NEEDS_CHECK {
                 return Err(CoreError::Invalid(format!(
-                    "{} isn't waiting for proof, so there's nothing to check.",
+                    "{} isn't waiting for a check.",
                     issue.name
                 )));
             }
@@ -311,13 +311,13 @@ fn open_to_act(tx: &Tx, id: &str) -> Result<Found, CoreError> {
     Ok(issue)
 }
 
-/// Whether the issue waits for proof and whoever asks worked on it. Its claim
+/// Whether the issue needs a check and whoever asks worked on it. Its claim
 /// ended when it said so, and it may still speak for its work.
 fn waits_on_own_work(tx: &Tx, issue: i64) -> Result<bool, CoreError> {
     let Actor::Crew(crew) = tx.ctx.actor else {
         return Ok(false);
     };
-    Ok(status_kind(tx.conn, issue)? == NEEDS_PROOF && worked_on(tx.conn, issue, crew)?)
+    Ok(status_kind(tx.conn, issue)? == NEEDS_CHECK && worked_on(tx.conn, issue, crew)?)
 }
 
 /// Refuses while somebody else is checking the issue, so that a checker never
@@ -353,7 +353,7 @@ fn may_leave_a_note(tx: &Tx, issue: &Found, instead: &str) -> Result<(), CoreErr
     let Actor::Crew(crew) = tx.ctx.actor else {
         return Ok(());
     };
-    if status_kind(tx.conn, issue.id)? == NEEDS_PROOF
+    if status_kind(tx.conn, issue.id)? == NEEDS_CHECK
         && !holder(tx.conn, issue.id)?.is_some_and(|claim| claim.check && claim.crew == crew)
     {
         return Err(CoreError::Invalid(format!(
@@ -364,11 +364,11 @@ fn may_leave_a_note(tx: &Tx, issue: &Found, instead: &str) -> Result<(), CoreErr
     Ok(())
 }
 
-/// Moving an issue by hand from waiting for proof back to open work says no to
+/// Moving an issue by hand from needing a check back to open work says no to
 /// it as a failed check does.
 pub(crate) fn moved_by_hand(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreError> {
-    if status_kind(tx.conn, issue)? == NEEDS_PROOF
-        && to != NEEDS_PROOF
+    if status_kind(tx.conn, issue)? == NEEDS_CHECK
+        && to != NEEDS_CHECK
         && !finishes(to)
         && ask_for_a_checker(tx, issue)?
     {
@@ -553,7 +553,7 @@ fn families_on_shift(
     Ok(families)
 }
 
-pub(crate) fn agents_check(conn: &Connection, team: i64) -> Result<bool, CoreError> {
+fn agents_check(conn: &Connection, team: i64) -> Result<bool, CoreError> {
     Ok(conn.query_row(
         "SELECT agents_check FROM teams WHERE id = ?1",
         [team],

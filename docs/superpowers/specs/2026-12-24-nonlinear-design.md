@@ -294,7 +294,7 @@ One SQLite database plus a folder of attachments named by their contents, in `~/
 | `pull_requests` | Repository, number, branch, state, checks, open review threads, linked issues |
 | `events`, `requests`, `devices`, `settings` | Log, repeated-request answers, paired phones, preferences |
 
-**Statuses.** The defaults are Triage (off by default), Backlog, To do, In progress, In review, Merged-needs-proof, Done, Canceled, Duplicate. A team can rename them, and add or hide them. Each belongs to a fixed kind, and the rules use the kind, never the name. **Stuck** is a flag on top of a status, with its own mark and its own board column.
+**Statuses.** The defaults are Triage (off by default), Backlog, To do, In progress, In review, Needs a check, Done, Canceled, Duplicate. A team can rename them, and add or hide them. Each belongs to a fixed kind, and the rules use the kind, never the name. **Stuck** is a flag on top of a status, with its own mark and its own board column.
 
 ## 2.6 Claims
 
@@ -352,7 +352,7 @@ Each issue has a "Done means" list. Each team sets how much proof each type of i
 
 **Who does the checking.** A check is claimed like any other work, with the same rules, so two agents never check the same thing. `non next` offers waiting checks before new work, to agents who are allowed to do them, because finishing beats starting. Nonlinear never starts an agent just to check something, so this uses no usage the owner didn't set in motion. A team can turn this off. *(My call.)*
 
-An agent can attach proof to its own work, but can't accept it. Work that merges without enough proof waits in "Merged, needs proof". The owner can always mark something Done.
+An agent can attach proof to its own work, but can't accept it. Work that is finished and that somebody still has to check, merged or not, waits in "Needs a check". The owner can always mark something Done.
 
 Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check results.
 
@@ -379,7 +379,7 @@ Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check r
 | `learn "fact" --source …` | Adds to the shared brain |
 
 - **Exit codes:** 0 worked, 1 error, 2 stand down. `--json` gives every answer in a form programs can read.
-- **`done`** follows 2.7. If proof is still needed, the issue moves to "Merged, needs proof", and the output says so. It exits 0, because the agent did its part.
+- **`done`** follows 2.7. If somebody still has to check the work, the issue moves to "Needs a check", and the output says so. It exits 0, because the agent did its part.
 - **Every reply** ends with one line if something is waiting for that agent, such as an answered question. This works for every model, with or without hooks.
 - **If Nonlinear can't be reached**, `non` retries for 5 seconds and then exits 1 with: "Nonlinear isn't running. Carry on with your work and try again later."
 
@@ -443,7 +443,7 @@ Board, list, issue page, create and edit, projects, labels, relations, sub-issue
 
 **Undo** adds a new change that reverses the old one. If that field has changed since, the app shows both values and asks.
 
-**Basic GitHub link.** Every minute, for linked repositories, check pull requests through `gh`, GitHub's own command-line program. Match by an issue ID in the branch name or title, or `Fixes ABC-12` in the description. Opened and ready means In review. Merged means Done or Merged-needs-proof, by the rules in 2.7. Closed without merging means back to In progress if claimed, otherwise To do. If an issue has several pull requests that fix it, all must merge.
+**Basic GitHub link.** Every minute, for linked repositories, check pull requests through `gh`, GitHub's own command-line program. Match by an issue ID in the branch name or title, or `Fixes ABC-12` in the description. Opened and ready means In review. Merged means Done or Needs a check, by the rules in 2.7. Closed without merging means back to In progress if claimed, otherwise To do. If an issue has several pull requests that fix it, all must merge.
 
 **It works when:**
 

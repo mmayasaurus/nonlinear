@@ -2,13 +2,13 @@
 //! line, so that none of it can pass for a heading or for something Nonlinear
 //! says.
 
-use nonlinear_wire::name_key;
+use nonlinear_wire::{BRANCH_NAME, FILES, LET_GO, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::brief::{Entry, Part, Share};
 use crate::brief_facts;
 use crate::brief_warnings::warnings;
-use crate::claims::NEEDS_PROOF;
+use crate::claims::NEEDS_CHECK;
 use crate::clock::ago;
 use crate::files::plain_size;
 use crate::issues::{Found, OUTSIDE, quoted_from};
@@ -66,12 +66,7 @@ pub(crate) fn parts(
             "",
             vec![Entry::whole(about.issue_itself()?)],
         ),
-        part(
-            "done-means",
-            "Done means",
-            "No \"done means\" lines are written.",
-            about.done_means(),
-        ),
+        part("done-means", "Done means", "", about.done_means()),
         part(
             "how",
             "How to work here",
@@ -105,7 +100,8 @@ pub(crate) fn parts(
         part(
             "nearby",
             "Nearby",
-            "No other agent is working nearby.",
+            "No other agent is working nearby: nobody else in this team has claimed work with \
+             the same files, in the same area or in the same project.",
             about.nearby(&overlaps)?,
         ),
         part(
@@ -177,9 +173,9 @@ impl About<'_> {
             lines.push(field("Owners", &view.owners.join("\n"), false));
         }
         // The branch is named after the title.
-        lines.push(field("Branch", &view.branch_name, outside));
+        lines.push(field(BRANCH_NAME, &view.branch_name, outside));
         if !view.touches.is_empty() {
-            lines.push(field("Touched files", &view.touches.join("\n"), outside));
+            lines.push(field(FILES, &view.touches.join("\n"), outside));
         }
         if let Some(why) = &view.stuck {
             let by = view.stuck_by.as_deref().unwrap_or("someone");
@@ -270,8 +266,13 @@ impl About<'_> {
             .optional()?)
     }
 
+    /// Who has to check the work, if it isn't finished, then the lines.
     fn done_means(&self) -> Vec<Entry> {
-        (1..)
+        let none = "No \"done means\" lines are written.";
+        let none = self.view.done_means.is_empty().then_some(none);
+        let first: Vec<&str> = none.into_iter().chain(self.view.who_checks()).collect();
+        let first = (!first.is_empty()).then(|| first.join(" "));
+        let lines = (1..)
             .zip(&self.view.done_means)
             .map(|(number, line): (usize, _)| {
                 let met = match (line.met_at, &line.by) {
@@ -298,25 +299,28 @@ impl About<'_> {
                     let name = field(&label, &file.name, self.view.outside);
                     entry = format!("{entry}\n{name}");
                 }
-                Entry::whole(entry)
-            })
-            .collect()
+                entry
+            });
+        first.into_iter().chain(lines).map(Entry::whole).collect()
     }
 
     /// The newest handoffs first. While the issue waits to be checked, the
     /// newest accounts of how it was resolved come before them.
     fn handoffs(&self) -> Result<Vec<Entry>, CoreError> {
         let mut entries = Vec::new();
-        if self.view.status_kind == NEEDS_PROOF {
+        if self.view.status_kind == NEEDS_CHECK {
             entries.extend(self.resolutions()?);
         }
-        for (place, handoff) in self.view.handoffs.iter().enumerate() {
+        let said = self.view.handoffs.iter().filter(|one| one.says_something());
+        for (place, handoff) in said.enumerate() {
             let mut entry = format!("By {}, {}.", who(&handoff.by), self.ago(handoff.at));
             if handoff.automatic {
                 entry.push_str(" Nonlinear wrote this when the claim ended.");
             }
+            let branch = handoff.branch_is();
             let said = [
-                ("Branch", handoff.branch.as_deref().unwrap_or_default()),
+                (LET_GO, handoff.reason.as_deref().unwrap_or_default()),
+                (branch, handoff.branch.as_deref().unwrap_or_default()),
                 ("Tried", &handoff.tried),
                 ("Works", &handoff.works),
                 ("Next", &handoff.next),
@@ -324,7 +328,7 @@ impl About<'_> {
             for (label, text) in said {
                 if !text.trim().is_empty() {
                     // An automatic branch is named after the title.
-                    let outside = label == "Branch" && self.view.outside;
+                    let outside = label == branch && self.view.outside;
                     entry = format!("{entry}\n{}", field(label, text, outside));
                 }
             }
@@ -374,7 +378,7 @@ impl About<'_> {
                     _ => "Related to",
                 };
                 let entry = format!(
-                    "- {tie} {}, which is {}:\n{}",
+                    "- {tie} {}, whose status is {}:\n{}",
                     link.issue,
                     link.status,
                     quoted_from(&link.title, link.outside)
@@ -427,9 +431,7 @@ impl About<'_> {
                 quoted_from(&row.get::<_, String>(1)?, outside),
             );
             if let Some(overlap) = files {
-                // Either of the two may be where a path's text came from.
-                let outside = outside || self.view.outside;
-                let files = field("Same files", &overlap.files.join("\n"), outside);
+                let files = field("Same files", &overlap.files.join("\n"), overlap.outside);
                 entry = format!("{entry}\n{files}");
             }
             near.push((rank, entry));
