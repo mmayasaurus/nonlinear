@@ -812,6 +812,30 @@ fn a_group_allows_what_it_did_after_a_label_was_in_the_trash() {
     b.store.undo(&owner_ctx(), several[0], false).unwrap();
 }
 
+/// An agent that is limited to two teams still is when one of them is in the trash, and when
+/// it is there again.
+#[test]
+fn a_team_that_went_into_the_trash_since_is_no_change_of_an_agent() {
+    let b = two_teams();
+    let a = agent_in(&b, "agent-a", &[]);
+    let limit = |from: Value, to: Value| {
+        change_it(&b, What::Crew(a.id), Field::Teams, from, to).unwrap()[0]
+    };
+    let undo = |event: i64| b.store.undo(&owner_ctx(), event, false).unwrap();
+    let before = all_there_is(&b);
+    let both = limit(json!([]), json!(["OTH", "TST"]));
+    trash(&b, TrashKind::Team, "OTH");
+    let undone = undo(both);
+    assert_eq!(undone.over, []);
+    // While it is away the agent gets both again, and one of them doesn't show.
+    undo(undone.events[0]);
+    put_back(&b, TrashKind::Team, "OTH");
+    let teams = || basics(&b).crew[0].teams.clone();
+    assert_eq!(teams(), ["OTH", "TST"]);
+    let undone = undo(both);
+    same(&before, &b, &undone.message);
+}
+
 /// A label that comes back takes over what its group allows by now. Once that is taken back,
 /// it has again in the trash what it had there, and so it does whatever it would have done.
 #[test]

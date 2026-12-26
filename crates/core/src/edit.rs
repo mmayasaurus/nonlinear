@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::access::may_change;
 use crate::board::place_in_words;
+use crate::crew_settings::has_the_same_teams;
 use crate::edit_events::name_of;
 use crate::edit_forms::{Side, fits};
 use crate::edit_rules::{Kind, May, Rule, rule_for};
@@ -187,8 +188,14 @@ fn compare(
         }
         _ => {
             let now = now(tx.conn, thing, field)?;
+            let as_it_left_it = match (field, purpose) {
+                (Field::Teams, Purpose::TakeBack { event, .. }) => {
+                    has_the_same_teams(tx.conn, thing, change, event)?
+                }
+                _ => means(tx, field, &now, &change.from)?,
+            };
             // Or somebody else did the same already.
-            means(tx, field, &now, &change.from)? || means(tx, field, &now, &change.to)?
+            as_it_left_it || means(tx, field, &now, &change.to)?
         }
     };
     if as_seen {

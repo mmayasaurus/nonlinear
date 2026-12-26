@@ -1,6 +1,6 @@
 //! What the owner sets for a crew member.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -157,11 +157,34 @@ fn set_teams(
     said.save(tx, rule.event)
 }
 
+/// Whether it is limited to the same teams as after this event. One that went into the trash
+/// since then doesn't show, and nobody has changed anything about the crew member.
+pub(crate) fn has_the_same_teams(
+    conn: &Connection,
+    crew: &Thing,
+    change: &Change,
+    event: i64,
+) -> Result<bool, CoreError> {
+    let mut then = texts(&change.from).unwrap_or_default();
+    then.extend(in_the_trash(conn, event, "after")?.unwrap_or_default());
+    let mut now = teams(conn, crew.id, false)?;
+    now.extend(teams(conn, crew.id, true)?);
+    Ok(BTreeSet::from_iter(then) == BTreeSet::from_iter(now))
+}
+
 /// Which teams it was limited to that were in the trash when an event changed that.
 /// Nothing if there were none.
 fn were_in_the_trash(conn: &Connection, event: i64) -> Result<Option<Vec<String>>, CoreError> {
-    let sql = "SELECT before -> ?2 FROM events WHERE id = ?1";
-    let teams: Option<String> = conn.query_row(sql, params![event, IN_THE_TRASH], |r| r.get(0))?;
+    in_the_trash(conn, event, "before")
+}
+
+fn in_the_trash(
+    conn: &Connection,
+    event: i64,
+    side: &str,
+) -> Result<Option<Vec<String>>, CoreError> {
+    let sql = format!("SELECT {side} -> ?2 FROM events WHERE id = ?1");
+    let teams: Option<String> = conn.query_row(&sql, params![event, IN_THE_TRASH], |r| r.get(0))?;
     Ok(teams
         .map(|teams| serde_json::from_str(&teams))
         .transpose()?)
