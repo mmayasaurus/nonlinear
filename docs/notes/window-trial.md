@@ -14,7 +14,7 @@ Nobody sat at the Mac. So clicks and keys were caused **from inside the app**: t
 4. **No frame ever shows a file that has a script.** A frame can be locked in well, but WebRTC still gets out. Files with scripts are shown as text, as planned.
 5. **PDF.js it is.** The Mac's own PDF view can't show a file that was fetched with a key.
 6. **React Aria's list stays.** It is fast enough with 5,000 rows, by mouse and by keyboard.
-7. **Two licences need a word from the owner:** one crate inside the app is MPL-2.0, and PDF.js brings four fonts under the GPL. The fonts can be left out.
+7. **Two licences to know about:** one crate inside the app is MPL-2.0. Tauri itself needs it; it goes along unchanged and is named. PDF.js brings four fonts under the GPL. They are left out.
 
 ## The start script and the key
 
