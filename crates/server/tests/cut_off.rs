@@ -17,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, stands_alone};
-use nonlinear_core::{Found, Home, LastLog, Store, SystemClock};
+use nonlinear_core::{Found, Home, Kept, LastLog, Store, SystemClock, ToTell};
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
 use serde_json::json;
@@ -142,6 +142,8 @@ const CUT_OFF: &str = "Nonlinear was cut off the last time it ran";
 /// The same about a log with less in it than SQLite's index says.
 const ENDS_TOO_EARLY: &str = "The end of nonlinear.db-wal was missing or couldn't be read, so the \
                               newest work may be missing";
+/// Where a start writes down what the owner has to be told, until that has worked.
+const TO_TELL: &str = "before-start/to-tell.json";
 /// How the owner's notice about missing work begins.
 const MAY_BE_MISSING: &str = "Nonlinear was cut off, and the newest work may be missing.";
 
@@ -222,7 +224,12 @@ fn without_the_index_too_it_goes_on_and_says_so() {
             cut_off: true,
             log: LastLog::Gone,
             copy: Some(Ok("before-start/1".into())),
-            no_text: None,
+            to_tell: Some(ToTell {
+                log: LastLog::Gone,
+                copy: Kept::As(1),
+                times: 1,
+            }),
+            ..Found::default()
         };
         assert_eq!(place.found(), expected, "{looked_into}");
 
@@ -484,6 +491,136 @@ fn a_log_that_ends_too_early_is_told() {
     }
 }
 
+/// The notices about missing work that the owner has now.
+fn about_missing_work(server: &Running) -> Vec<String> {
+    let mut asks = server.asks();
+    asks.retain(|ask| ask.starts_with(MAY_BE_MISSING));
+    asks
+}
+
+/// SQLite begins its index anew as soon as somebody looks, and with that nothing says any
+/// more that something was missing. A start that is refused after that says nothing of it.
+#[test]
+fn a_start_that_is_refused_forgets_nothing_that_has_to_be_told() {
+    for (gone, words) in [
+        (false, "the end of its log nonlinear.db-wal was missing"),
+        (true, "its log nonlinear.db-wal was gone or empty"),
+    ] {
+        let place = Place::new();
+        let (server, id, all) = at_work(&place.top);
+        drop(server);
+        let log = place.takes_away(LOG);
+        if gone {
+            place.takes_away(INDEX);
+        } else {
+            let half = fs::read(&log).unwrap();
+            let half = &half[..32 + (half.len() - 32) / 4120 / 2 * 4120];
+            fs::write(place.data.join(LOG), half).unwrap();
+        }
+        let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = taken.local_addr().unwrap().port();
+        for _ in 0..3 {
+            let (code, said) = Running::begin_on(&place.top, port).ends();
+            assert_eq!(code, Some(1), "{said}");
+            assert!(said.contains("is already in use"), "{said}");
+            let note = fs::read_to_string(place.data.join(TO_TELL)).unwrap();
+            assert!(!note.contains(place.top.to_str().unwrap()), "{note}");
+        }
+
+        let server = Running::start(&place.top);
+        let left = server.said_on(&id).len();
+        assert!(left < all.len(), "{left} of {}", all.len());
+        let asks = about_missing_work(&server);
+        assert_eq!(asks.len(), 1, "{gone}: {asks:?}");
+        assert!(asks[0].contains(words), "{asks:?}");
+        // However often it was tried, it was once.
+        assert!(!asks[0].contains("time since you last"), "{asks:?}");
+        assert!(asks[0].contains("how to put it together"), "{asks:?}");
+        let heard = &server.heard;
+        assert!(heard.contains("the newest work may be missing"), "{heard}");
+        assert!(!place.data.join(TO_TELL).exists());
+
+        // Told once is enough.
+        server.stops();
+        let server = Running::start(&place.top);
+        assert_eq!(about_missing_work(&server), asks);
+        assert!(!server.heard.contains("may be missing"), "{}", server.heard);
+        drop(server);
+        assert_eq!(place.copies().len(), 1);
+        let database = place.data.join("before-start/1").join(DATABASE);
+        assert!(place.gives_back(&database, &log, &id, &all), "{gone}");
+    }
+}
+
+/// Then the next start doesn't know of it any more if this one is refused, so it says so.
+/// What this one found is told all the same.
+#[test]
+fn what_cant_be_written_down_is_told_all_the_same() {
+    let place = Place::new();
+    let (server, _, _) = at_work(&place.top);
+    drop(server);
+    place.takes_away(LOG);
+    place.takes_away(INDEX);
+    no_files_beside_the_copies(&place);
+
+    let server = Running::start(&place.top);
+    let heard = &server.heard;
+    let failed = "writing down what has to be told failed: Permission denied";
+    assert_eq!(heard.matches(failed).count(), 1, "{heard}");
+    assert!(!heard.contains(place.top.to_str().unwrap()), "{heard}");
+    assert_eq!(about_missing_work(&server).len(), 1);
+}
+
+/// Being told twice is better than not at all.
+#[test]
+fn what_stays_written_down_is_told_once_more() {
+    let place = Place::new();
+    let (server, _, _) = at_work(&place.top);
+    drop(server);
+    place.takes_away(LOG);
+    place.takes_away(INDEX);
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let refused = Running::begin_on(&place.top, taken.local_addr().unwrap().port());
+    assert_eq!(refused.ends().0, Some(1));
+    let note = place.data.join(TO_TELL);
+    flag("uchg", &note);
+    let server = Running::start(&place.top);
+    let first = about_missing_work(&server);
+    let failed = "forgetting what the owner has been told failed: Operation not permitted";
+    let heard = &server.heard;
+    assert_eq!(first.len(), 1, "{heard}");
+    assert_eq!(heard.matches(failed).count(), 1, "{heard}");
+    server.stops();
+    flag("nouchg", &note);
+
+    let server = Running::start(&place.top);
+    let heard = &server.heard;
+    let words = "An earlier start found that the newest work may be missing";
+    assert_eq!(heard.matches(words).count(), 1, "{heard}");
+    let again = about_missing_work(&server);
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_ne!(again, first);
+    assert!(!note.exists());
+    server.stops();
+    let server = Running::start(&place.top);
+    assert_eq!(about_missing_work(&server), again);
+}
+
+/// Sets a flag of a file, or takes it away.
+fn flag(flag: &str, file: &Path) {
+    let mut change = Command::new("/usr/bin/chflags");
+    assert!(change.arg(flag).arg(file).status().unwrap().success());
+}
+
+/// Folders can be made beside the copies then, but no files.
+fn no_files_beside_the_copies(place: &Place) {
+    let copies = place.data.join("before-start");
+    fs::create_dir(&copies).unwrap();
+    let mut chmod = Command::new("/bin/chmod");
+    let changed = chmod.args(["+a", "everyone deny add_file"]).arg(&copies);
+    assert!(changed.status().unwrap().success());
+}
+
 /// Then nothing was cut off, so it is only for whoever looks for it.
 #[test]
 fn a_log_that_ends_too_early_after_an_orderly_stop_is_a_line_in_the_log() {
@@ -515,7 +652,7 @@ fn a_start_after_a_hard_stop_keeps_both_files() {
         cut_off: true,
         log: LastLog::Whole,
         copy: Some(Ok("before-start/1".into())),
-        no_text: None,
+        ..Found::default()
     };
     assert_eq!(place.found(), expected);
     let first = both(&place.data);
@@ -781,10 +918,6 @@ const TOO_SLOW: &str = "What went wrong: The disk took too long.";
 /// that work may be missing. Whoever reads that finds here why.
 #[test]
 fn an_address_that_stays_after_a_stop_is_a_line_in_the_log() {
-    let flag = |flag: &str, file: &Path| {
-        let mut change = Command::new("/usr/bin/chflags");
-        assert!(change.arg(flag).arg(file).status().unwrap().success());
-    };
     for (can_be_read, why) in [
         (true, "Operation not permitted"),
         (false, "It can't be read."),
@@ -891,12 +1024,7 @@ fn a_text_that_cant_be_written_is_a_line_in_the_log() {
     let place = Place::new();
     let (server, _, _) = at_work(&place.top);
     drop(server);
-    let copies = place.data.join("before-start");
-    fs::create_dir(&copies).unwrap();
-    // Folders can be made in there, but no files.
-    let mut chmod = Command::new("/bin/chmod");
-    let changed = chmod.args(["+a", "everyone deny add_file"]).arg(&copies);
-    assert!(changed.status().unwrap().success());
+    no_files_beside_the_copies(&place);
 
     let server = Running::start(&place.top);
     let heard = &server.heard;

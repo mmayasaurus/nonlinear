@@ -59,7 +59,7 @@ pub struct Store {
     pub(crate) found: Found,
     /// The owner has been told of that.
     pub(crate) told: AtomicBool,
-    home: Home,
+    pub(crate) home: Home,
     clock: Arc<dyn Clock>,
     limits: Limits,
 }

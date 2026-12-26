@@ -7,11 +7,15 @@
 //! place of the first, but never the other way round: that there is a copy now says nothing
 //! about what was gone before. Otherwise each stays until the owner closes it.
 
+use std::io;
 use std::sync::atomic::Ordering;
+
+use serde::{Deserialize, Serialize};
 
 use crate::asks::add_notice;
 use crate::backup_notices::{About, over, raise, told_anew, told_otherwise};
 use crate::store::SYSTEM;
+use crate::to_tell::{Kept, ToTell, forget};
 use crate::{CoreError, Store};
 
 /// What a start found in the data folder before it opened the database.
@@ -26,16 +30,33 @@ pub struct Found {
     pub copy: Option<Result<String, String>>,
     /// Why the text beside the copies isn't there, if it should be. Also for a log.
     pub no_text: Option<String>,
+    /// That the newest work may be missing, if the owner has to be told: this start found it,
+    /// or an earlier one that couldn't tell it any more.
+    pub to_tell: Option<ToTell>,
+    /// Why that couldn't be written down, for a log. The next start doesn't know of it then,
+    /// if this one is refused.
+    pub not_noted: Option<String>,
+}
+
+impl Found {
+    /// Whether this start itself found that the newest work may be missing.
+    pub fn is_missing_something(&self) -> bool {
+        matches!(self.log, LastLog::NotWhole | LastLog::Gone)
+    }
 }
 
 /// What there was of the log of the run before.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LastLog {
     /// None, and nothing that says that there should be one.
     #[default]
     None,
     /// It had something in it, and nothing says that there should be more.
     Whole,
+    /// It had something in it, but SQLite couldn't say how much of it can be read, because
+    /// another program was just using it.
+    NotCounted,
     /// SQLite's index counts more than can be read from it, so the newest work may be
     /// missing. A log of which only a part is left ends too early, and so does an older one.
     /// Behind an entry that is damaged SQLite reads nothing either.
@@ -65,52 +86,67 @@ const NEXT_TIME: &str = "So that a copy works the next time, check that the disk
 
 /// Which of the two the owner is told, if any.
 fn notice(found: &Found) -> Option<&'static About> {
-    match found.log {
-        _ if !found.cut_off => None,
-        LastLog::None => None,
-        LastLog::Whole => Some(&LAST_TIME),
-        LastLog::NotWhole | LastLog::Gone => Some(&MAY_BE_MISSING),
+    if found.to_tell.is_some() {
+        Some(&MAY_BE_MISSING)
+    } else if found.cut_off && found.log != LastLog::None {
+        Some(&LAST_TIME)
+    } else {
+        None
     }
 }
 
-/// What it says. That work may be missing may have been told before and still be open:
-/// `times` says how often it was with this one.
+/// That Nonlinear was cut off the last time it ran.
+fn last_time(found: &Found) -> String {
+    let About { what, advice, .. } = LAST_TIME;
+    if matches!(found.copy, Some(Ok(_))) {
+        format!(
+            "{what} The database is in order. {advice} If somebody did, the folder before-start \
+             in there has the database as it was before each start like this one, and READ ME.txt \
+             in it says how to use that."
+        )
+    } else {
+        format!(
+            "{what} The database is in order, but it couldn't be copied before it was used \
+             again. {advice} {NEXT_TIME} What is in it already is from earlier starts."
+        )
+    }
+}
+
+/// That the newest work may be missing. `times` is how often it was since the owner closed
+/// such a notice, with this one.
 ///
 /// Neither names a copy. The right one is from the first start after a file was swapped, and
 /// nobody here knows which that is: after one more cut-off run, the newest is another one.
 /// The text beside the copies says how to find it, and how to use it.
-fn words(about: &About, found: &Found, times: u32) -> String {
-    let copied = matches!(found.copy, Some(Ok(_)));
-    let log = match found.log {
+fn may_be_missing(told: &ToTell, times: u32) -> String {
+    let About { what, advice, .. } = MAY_BE_MISSING;
+    let again = again(times);
+    let log = match told.log {
         LastLog::NotWhole => "the end of its log nonlinear.db-wal was missing or couldn't be read",
         // The last program that closes the database puts all of the log into it.
-        _ => {
+        LastLog::Gone => {
             "its log nonlinear.db-wal was gone or empty. This is also said if another program has \
              opened the database since Nonlinear was cut off"
         }
+        _ => "something was wrong with its log nonlinear.db-wal",
     };
-    let About { what, advice, .. } = about;
-    let again = again(times);
-    match (found.log, copied) {
-        (LastLog::Whole, true) => format!(
-            "{what} The database is in order. {advice} If somebody did, the folder before-start \
-             in there has the database as it was before each start like this one, and READ ME.txt \
-             in it says how to use that."
+    let before = format!(
+        "{what}{again} When it was started again, {log}. The database is in order. {advice} If \
+         the right file turns up, don't put it back"
+    );
+    match told.copy {
+        Kept::As(_) => format!(
+            "{before}: the database has changed since. READ ME.txt in the folder before-start in \
+             Nonlinear's data folder says how to put it together with the database as it was \
+             before that start."
         ),
-        (LastLog::Whole, false) => format!(
-            "{what} The database is in order, but it couldn't be copied before it was used \
-             again. {advice} {NEXT_TIME} What is in it already is from earlier starts."
+        Kept::No => format!(
+            "{before}, but keep it: the database has changed since, and it couldn't be copied \
+             before that start. {NEXT_TIME}"
         ),
-        (_, true) => format!(
-            "{what}{again} When it was started again, {log}. The database is in order. {advice} If the \
-             right file turns up, don't put it back: the database has changed since. READ ME.txt \
-             in the folder before-start in Nonlinear's data folder says how to put it together \
-             with the database as it was before that start."
-        ),
-        (_, false) => format!(
-            "{what}{again} When it was started again, {log}. The database is in order. {advice} If the \
-             right file turns up, don't put it back, but keep it: the database has changed \
-             since, and it couldn't be copied before that start. {NEXT_TIME}"
+        Kept::Unknown => format!(
+            "{before}, but keep it: the database has changed since. If there is a copy from \
+             before that start, it is in the folder before-start in Nonlinear's data folder."
         ),
     }
 }
@@ -167,17 +203,27 @@ impl Store {
         };
         self.write(&SYSTEM, "cut_off", &(), |tx| {
             over(tx, about)?;
-            if about.what == LAST_TIME.what {
-                return raise(tx, about, &words(about, &self.found, 1));
-            }
+            let Some(missing) = &self.found.to_tell else {
+                return raise(tx, about, &last_time(&self.found));
+            };
             // That was about a run before the last one.
             told_otherwise(tx, &LAST_TIME)?;
             let before = told_anew(tx, about)?;
-            let times = before.iter().map(|text| times_in(text)).sum::<u32>();
-            add_notice(tx, &words(about, &self.found, times.saturating_add(1)))
+            let before = before.iter().map(|text| times_in(text));
+            let times = before.fold(missing.times, u32::saturating_add);
+            add_notice(tx, &may_be_missing(missing, times))
         })?;
         self.told.store(true, Ordering::SeqCst);
         Ok(())
+    }
+
+    /// Once the owner has been told that work may be missing, nothing needs to remember it
+    /// any more. If this fails, the next start tells it again.
+    pub fn forget_what_was_told(&self) -> io::Result<()> {
+        if self.found.to_tell.is_none() || !self.told.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        forget(&self.home)
     }
 }
 

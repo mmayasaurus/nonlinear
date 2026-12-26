@@ -17,6 +17,7 @@ use crate::error::{about_path, damaged, damaged_before_start, disk_words, is_dam
 use crate::files::make_folder;
 use crate::home::{INDEX, JOURNAL, LOG, SERVER};
 use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
+use crate::to_tell::{Kept, ToTell, left_to_tell, note, together};
 use crate::{CoreError, Found, Home, LastLog};
 
 /// How long the beginning of SQLite's index is, and where in it the two numbers are
@@ -29,7 +30,7 @@ const IN_DATABASE: usize = 96;
 /// Where the copies are in the data folder, each in a folder of its own that is named by
 /// its number. They aren't backups. A restore refuses one that has a log, because it would
 /// leave out what is in there.
-const COPIES: &str = "before-start";
+pub(crate) const COPIES: &str = "before-start";
 /// The text beside the copies, which says for people how to use them, and its name. It names
 /// steps and files, so whoever changes what a copy has or what a start does changes it too. A
 /// test follows it.
@@ -41,15 +42,20 @@ const UNFINISHED: &str = "partial";
 const STAY: usize = 20;
 /// How much of a file is read at once.
 const PIECE: usize = 64 * 1024;
+/// How the name of a file beside the copies starts until it is whole.
+const BEGUN: &str = ".begun-";
 
 /// Where another program can come in between.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
+    InOrder,
     LookedThrough,
     LogCopied,
 }
 
-/// Looks at what the run before this one left, before the store has anything open.
+/// Looks at what the run before this one left, before the store has anything open. If the
+/// newest work may be missing, that is written down first of all, because nothing says so
+/// any more after the look.
 /// Refuses the start if going on could lose some of the newest work, or if the database is
 /// damaged, and leaves every file as it was then. If it goes on with a log that has
 /// something in it, there is a copy of both files first, because the start uses the log up.
@@ -72,35 +78,62 @@ pub(crate) fn look(home: &Home, newest: usize) -> Result<Found, CoreError> {
 fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<Found, CoreError> {
     let database = home.database()?;
     let left = Left::by_the_last_run(home)?;
+    let earlier = left_to_tell(home);
+    let nothing = Found {
+        to_tell: earlier,
+        ..Found::default()
+    };
     if !left.has_a_database {
-        return Ok(Found::default());
+        return Ok(nothing);
     }
     let log = if left.log.is_some_and(|size| size > 0) {
         let conn = beside_others(&database)?;
         look_through(&conn, home, newest)?;
+        at(Step::InOrder);
         // Never a reason to refuse the start: after a power cut the index can be wrong.
         let counted = left.counted.map_or(0, |counted| counted.in_log);
-        if i64::from(counted) > entries_in_the_log(&conn)? {
-            LastLog::NotWhole
-        } else {
-            LastLog::Whole
+        match entries_in_the_log(&conn)? {
+            ..0 => LastLog::NotCounted,
+            read if read < i64::from(counted) => LastLog::NotWhole,
+            _ => LastLog::Whole,
         }
     } else if lacks_its_log(home, &database, &left, newest)? {
         LastLog::Gone
     } else {
-        return Ok(Found::default());
+        return Ok(nothing);
     };
     // No connection is open any more, because closing a file drops all the locks that a
     // program has on it (sqlite.org: howtocorrupt.html, 2.2).
     at(Step::LookedThrough);
-    // Without one, the start goes on all the same, and without the text too.
-    let copy = keep(home, at).map_err(|why| why.to_string());
+    let missing = matches!(log, LastLog::NotWhole | LastLog::Gone) && left.was_cut_off;
+    let missing = missing.then_some(log);
+    let mut noted = Ok(());
+    // One that is there already is enough until there is a copy.
+    let written = earlier.or_else(|| {
+        let now = ToTell::just_found(missing?);
+        noted = note(home, &now);
+        Some(now)
+    });
+    // Without a copy, the start goes on all the same, and without the text too.
+    let copy = keep(home, at);
+    let kept = copy.as_ref().map_or(Kept::No, |number| Kept::As(*number));
+    let to_tell = together(earlier, missing, kept);
+    if let Some(what) = to_tell
+        && to_tell != written
+    {
+        noted = note(home, &what);
+    }
     let text = copy.as_ref().map_or(Ok(()), |_| explain(home));
     Ok(Found {
         cut_off: left.was_cut_off,
         log,
-        copy: Some(copy),
+        copy: Some(match copy {
+            Ok(number) => Ok(format!("{COPIES}/{number}")),
+            Err(why) => Err(why.to_string()),
+        }),
         no_text: text.err().map(|why| why.to_string()),
+        to_tell,
+        not_noted: noted.err().map(|why| why.to_string()),
     })
 }
 
@@ -163,10 +196,10 @@ fn open(database: &Path) -> rusqlite::Result<Connection> {
 }
 
 /// Keeps a copy of the database as it is now, and of the log if that has something in it.
-/// Gives back its name in the data folder, or why there can't be one, for a log.
+/// Gives back its number, or why there can't be one, for a log.
 ///
 /// Only for while this program has no connection to the database.
-fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<String, Box<dyn Error>> {
+fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     // Again, because it refuses links, and none of them is followed here either.
     home.database()?;
     let copies = home.dir.join(COPIES);
@@ -180,7 +213,7 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<String, Box<dyn Error>> {
         let copy = copies.join(newest.to_string());
         if same_in(&home.dir, &copy, LOG) && same_in(&home.dir, &copy, DATABASE) {
             sync_folder(&copies)?;
-            return Ok(format!("{COPIES}/{newest}"));
+            return Ok(*newest);
         }
     }
 
@@ -209,7 +242,7 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<String, Box<dyn Error>> {
         // Nothing to do about a failure but to leave it.
         let _ = take_away_partial(&copies.join(old.to_string()));
     }
-    Ok(format!("{COPIES}/{number}"))
+    Ok(number)
 }
 
 /// Puts the text beside the copies, unless there is anything with that name: somebody may
@@ -221,15 +254,19 @@ fn explain(home: &Home) -> io::Result<()> {
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         there => return there.map(|_| ()),
     }
-    // For the owner alone, and in its place only once it is whole.
+    put_beside_the_copies(&copies, TEXT_NAME, TEXT.as_bytes())
+}
+
+/// Writes a file for the owner alone. It has its name only once it is whole.
+pub(crate) fn put_beside_the_copies(copies: &Path, name: &str, what: &[u8]) -> io::Result<()> {
     let mut file = tempfile::Builder::new()
-        .prefix(".read-me-")
+        .prefix(BEGUN)
         .permissions(Permissions::from_mode(0o600))
-        .tempfile_in(&copies)?;
-    file.write_all(TEXT.as_bytes())?;
+        .tempfile_in(copies)?;
+    file.write_all(what)?;
     file.as_file().sync_all()?;
-    file.persist(&text)?;
-    sync_folder(&copies)
+    file.persist(copies.join(name))?;
+    sync_folder(copies)
 }
 
 /// Copies the log first. If another program closes the database in between, and with that
@@ -367,9 +404,11 @@ pub(crate) fn goes_by_its_own_log(conn: &Connection, home: &Home) -> Result<(), 
     Ok(())
 }
 
-/// How many entries SQLite finds in the log, up to the last one that it can read. Below
-/// zero as long as the database has no log. This only asks, and changes nothing
-/// (sqlite.org: pragma.html, wal_checkpoint).
+/// How many entries SQLite finds in the log, up to the last one that it can read. This only
+/// asks, and changes nothing (sqlite.org: pragma.html, wal_checkpoint).
+///
+/// Below zero as long as the database has no log, and if SQLite can't say: another program
+/// is just writing the index, or was stopped while it did.
 fn entries_in_the_log(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("PRAGMA wal_checkpoint(NOOP)", [], |row| row.get(1))
 }

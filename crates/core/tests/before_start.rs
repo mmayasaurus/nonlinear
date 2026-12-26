@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use nonlinear_core::testing::{Bench, owner_ctx, stands_alone};
 use nonlinear_core::{
-    AskView, CoreError, Found, Home, LastLog, Store, SystemClock, Tx, restore_into,
+    AskView, CoreError, Found, Home, Kept, LastLog, Store, SystemClock, ToTell, Tx, restore_into,
 };
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
@@ -20,6 +20,8 @@ use tempfile::TempDir;
 const DATABASE: &str = "nonlinear.db";
 const LOG: &str = "nonlinear.db-wal";
 const JOURNAL: &str = "nonlinear.db-journal";
+/// Where a start writes down what the owner has to be told, until that has worked.
+const TO_TELL: &str = "before-start/to-tell.json";
 
 fn open(dir: &Path) -> Result<Store, CoreError> {
     Store::open(Home::open(dir)?, Arc::new(SystemClock))
@@ -153,7 +155,7 @@ fn kept(number: u64) -> Found {
         cut_off: true,
         log: LastLog::Whole,
         copy: Some(Ok(format!("before-start/{number}"))),
-        no_text: None,
+        ..Found::default()
     }
 }
 
@@ -399,6 +401,11 @@ fn the_same_files_are_copied_only_once() {
         let store = open(&folder).unwrap();
         let expected = Found {
             log: LastLog::Gone,
+            to_tell: Some(ToTell {
+                log: LastLog::Gone,
+                copy: Kept::As(4),
+                times: 1,
+            }),
             ..kept(4)
         };
         assert_eq!(*store.found(), expected, "{emptied}");
@@ -533,6 +540,8 @@ fn told(folder: &Path) -> (Store, Vec<AskView>) {
     let store = open(folder).unwrap();
     store.start_worked().unwrap();
     store.tell_cut_off().unwrap();
+    store.forget_what_was_told().unwrap();
+    assert!(!folder.join(TO_TELL).exists());
     let told = store.open_asks().unwrap();
     (store, told)
 }
@@ -767,6 +776,158 @@ fn work_that_may_be_missing_is_told_each_time() {
     assert_eq!(asks.len(), 1, "{asks:?}");
     assert!(asks[0].question.starts_with(MAY_BE_MISSING), "{asks:?}");
     assert!(!asks[0].question.contains(SINCE), "{asks:?}");
+}
+
+/// Once a start has looked, or saved something, nothing in the folder shows any more that
+/// something was missing. So it is written down before that.
+#[test]
+fn what_a_start_couldnt_tell_is_told_by_the_next_one() {
+    type Then = fn(&Path, Store);
+    let ways: [(&str, bool, Then); 4] = [
+        ("it was refused", true, |_, store| drop(store)),
+        ("it was cut off", true, |_, store| {
+            store.start_worked().unwrap();
+            store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+            // Without what a hard stop doesn't do.
+            store
+                .with_writer(|conn| {
+                    let stays = DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
+                    Ok(conn.set_db_config(stays, true)?)
+                })
+                .unwrap();
+        }),
+        ("it stopped in order", false, |folder, store| {
+            store.start_worked().unwrap();
+            store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+            drop(store);
+            fs::remove_file(folder.join("server.json")).unwrap();
+        }),
+        ("the database is gone", false, |folder, store| {
+            drop(store);
+            for name in [DATABASE, LOG] {
+                fs::remove_file(folder.join(name)).unwrap();
+            }
+        }),
+    ];
+    for (what, is_cut_off, then) in ways {
+        for ends_too_early in [true, false] {
+            let what = format!("{what}, ends too early: {ends_too_early}");
+            let (_dir, folder) = cut_off();
+            let first = open(&folder).unwrap();
+            let (_dir, folder) = stopped_hard(&folder);
+            drop(first);
+            fs::remove_dir_all(folder.join("before-start")).unwrap();
+            if ends_too_early {
+                let log = fs::read(folder.join(LOG)).unwrap();
+                fs::write(folder.join(LOG), &log[..log.len() - 1]).unwrap();
+            } else {
+                without_its_log(&folder);
+            }
+            for number in 1..=20 {
+                made_by_hand(&folder.join("before-start").join(number.to_string()));
+            }
+            let store = open(&folder).unwrap();
+            let log = if ends_too_early {
+                LastLog::NotWhole
+            } else {
+                LastLog::Gone
+            };
+            let expected = ToTell {
+                log,
+                copy: Kept::As(21),
+                times: 1,
+            };
+            assert_eq!(store.found().to_tell, Some(expected), "{what}");
+            then(&folder, store);
+            assert!(folder.join(TO_TELL).exists(), "{what}");
+            assert!(!folder.join("before-start/1").exists(), "{what}");
+
+            let (store, asks) = told(&folder);
+            assert_eq!(store.found().cut_off, is_cut_off, "{what}");
+            assert_eq!(store.found().to_tell, Some(expected), "{what}");
+            assert_eq!(asks.len(), 1, "{what}: {asks:?}");
+            let said = &asks[0].question;
+            assert!(said.starts_with(MAY_BE_MISSING), "{what}: {said}");
+            assert_eq!(
+                said.contains("the end of its log"),
+                ends_too_early,
+                "{what}"
+            );
+            assert!(said.contains("how to put it together"), "{what}: {said}");
+            assert!(!said.contains(SINCE), "{what}: {said}");
+        }
+    }
+}
+
+/// Neither of them was told, so the notice is about both.
+#[test]
+fn two_losses_that_werent_told_are_two() {
+    let (_dir, folder) = cut_off();
+    without_its_log(&folder);
+    let store = open(&folder).unwrap();
+    store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+    store.fold_in_the_log().unwrap();
+    store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+    let (_dir, folder) = stopped_hard(&folder);
+    without_its_log(&folder);
+    let (store, asks) = told(&folder);
+    assert!(asks[0].question.contains("the second time"), "{asks:?}");
+
+    // One more, on top of the notice that is open.
+    store.fold_in_the_log().unwrap();
+    let (_dir, _, _store, asks) = told_again(&folder, without_its_log);
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert!(asks[0].question.contains("the third time"), "{asks:?}");
+}
+
+/// It still says that there is something to tell.
+#[test]
+fn what_was_written_down_and_cant_be_read_is_told_too() {
+    for (what, mode) in [
+        ("", 0o600),
+        ("{}", 0o600),
+        ("what is this?", 0o600),
+        ("{}", 0o000),
+    ] {
+        let (_dir, folder) = cut_off();
+        fs::create_dir(folder.join("before-start")).unwrap();
+        fs::write(folder.join(TO_TELL), what).unwrap();
+        fs::set_permissions(folder.join(TO_TELL), Permissions::from_mode(mode)).unwrap();
+        fs::remove_file(folder.join("server.json")).unwrap();
+        let (_store, asks) = told(&folder);
+        assert_eq!(asks.len(), 1, "{what}: {asks:?}");
+        let said = &asks[0].question;
+        assert!(said.starts_with(MAY_BE_MISSING), "{what}: {said}");
+        assert!(said.contains("something was wrong with its log"), "{said}");
+    }
+}
+
+/// Anything else with that name is somebody's own, and says nothing.
+#[test]
+fn only_a_file_says_what_has_to_be_told() {
+    let (dir, folder) = cut_off();
+    let mine = dir.path().join("mine");
+    fs::write(&mine, "{}").unwrap();
+    fs::create_dir(folder.join("before-start")).unwrap();
+    symlink(&mine, folder.join(TO_TELL)).unwrap();
+    assert_eq!(open(&folder).unwrap().found().to_tell, None);
+    fs::rename(folder.join(TO_TELL), dir.path().join("link")).unwrap();
+    fs::create_dir(folder.join(TO_TELL)).unwrap();
+    assert_eq!(open(&folder).unwrap().found().to_tell, None);
+
+    // Nor is it looked for behind a link.
+    let elsewhere = dir.path().join("elsewhere");
+    fs::rename(folder.join("before-start"), dir.path().join("own")).unwrap();
+    fs::create_dir(&elsewhere).unwrap();
+    fs::write(elsewhere.join("to-tell.json"), "{}").unwrap();
+    symlink(&elsewhere, folder.join("before-start")).unwrap();
+    without_its_log(&folder);
+    let store = open(&folder).unwrap();
+    assert!(store.found().not_noted.is_some(), "{:?}", store.found());
+    store.tell_cut_off().unwrap();
+    store.forget_what_was_told().unwrap();
+    assert_eq!(names(&elsewhere), ["to-tell.json"]);
+    assert_eq!(fs::read_to_string(&mine).unwrap(), "{}");
 }
 
 /// What a notice says about how often it was.

@@ -72,6 +72,7 @@ impl Jobs {
         // Another program can have been in the middle of saving when it was tried at the
         // start. What went wrong then is in the log already.
         let _ = catch_unwind(AssertUnwindSafe(|| self.app.store.tell_cut_off()));
+        let _ = self.app.store.forget_what_was_told();
         let now = match catch_unwind(AssertUnwindSafe(|| self.app.store.now())) {
             Ok(now) => now,
             Err(_) => return Folder::InPlace,
@@ -188,10 +189,22 @@ pub(crate) fn tell_what_was_found(store: &Store, log: &Log) {
     if let Some(why) = &found.no_text {
         write_down(store, log, "writing the text beside the copies", why);
     }
+    if let Some(why) = &found.not_noted {
+        write_down(store, log, "writing down what has to be told", why);
+    }
     if let Some(line) = line_about(found) {
         log.line(line);
     }
+    if found.to_tell.is_some() && !found.is_missing_something() {
+        log.line(
+            "An earlier start found that the newest work may be missing, and couldn't tell the \
+             owner",
+        );
+    }
     telling(store, log, || store.tell_cut_off());
+    if let Err(why) = store.forget_what_was_told() {
+        write_down(store, log, "forgetting what the owner has been told", &why);
+    }
 }
 
 /// Also if nothing was cut off: a log that is there can be swapped, and whoever finds that
@@ -206,6 +219,10 @@ fn line_about(found: &Found) -> Option<String> {
     let database = match found.log {
         LastLog::None => return None,
         LastLog::Whole => "The database is in order",
+        LastLog::NotCounted => {
+            "The database is in order, but another program was just using it, so nothing can say \
+             whether the end of nonlinear.db-wal was missing"
+        }
         LastLog::NotWhole => {
             "The end of nonlinear.db-wal was missing or couldn't be read, so the newest work may \
              be missing"

@@ -146,6 +146,39 @@ fn another_program_that_closes_in_between_loses_nothing() {
     }
 }
 
+/// Another program writes the head of the index twice, one after the other. If the two
+/// aren't the same, SQLite makes it anew from the log, but only if nobody is just saving.
+/// Otherwise it can't say how much is in there, and that is no sign that something is
+/// missing.
+#[test]
+fn an_index_that_somebody_is_just_writing_says_nothing() {
+    let (dir, home) = cut_off();
+    let other = Connection::open(dir.path().join(DATABASE)).unwrap();
+    other
+        .execute_batch("BEGIN IMMEDIATE; INSERT INTO settings(key, value) VALUES('one', 'more')")
+        .unwrap();
+    let found = look_and(&home, 1, &|step| {
+        if step == Step::InOrder {
+            // By another program, for the same reason as above.
+            let index = format!("of={}", dir.path().join(INDEX).display());
+            let mut write = Command::new("/bin/dd");
+            write.args([
+                "if=/dev/zero",
+                &index,
+                "bs=1",
+                "seek=16",
+                "count=4",
+                "conv=notrunc",
+            ]);
+            assert!(write.output().unwrap().status.success());
+        }
+    });
+    let found = found.unwrap();
+    assert_eq!(found.log, LastLog::NotCounted);
+    assert_eq!((found.cut_off, found.to_tell), (true, None));
+    assert_eq!(found.copy, Some(Ok("before-start/1".into())));
+}
+
 /// As on a full disk.
 #[test]
 fn a_copy_that_fails_halfway_leaves_nothing() {

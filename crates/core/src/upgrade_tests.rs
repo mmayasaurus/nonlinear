@@ -11,7 +11,7 @@ use rusqlite_migration::M;
 use tempfile::TempDir;
 
 use super::{MIGRATIONS, Store};
-use crate::{Home, Limits, SystemClock};
+use crate::{Home, LastLog, Limits, SystemClock};
 
 fn open(dir: &TempDir, steps: &[M]) -> Store {
     let home = Home::open(dir.path()).unwrap();
@@ -155,6 +155,22 @@ fn a_start_that_is_refused_folds_nothing_in() {
         assert!(now.starts_with(&log), "{what}");
         assert_eq!(now.len() > log.len(), upgraded, "{what}");
     }
+}
+
+/// An upgrade is saved in a new log. If the start is refused after it, the next one finds
+/// that log and takes everything for whole.
+#[test]
+fn a_refusal_after_an_upgrade_forgets_nothing_that_has_to_be_told() {
+    let (dir, _, _) = cut_off();
+    fs::remove_file(dir.path().join("nonlinear.db-wal")).unwrap();
+    fs::write(dir.path().join("server.json"), "{}").unwrap();
+    let steps = two_steps();
+    let found = open(&dir, &steps).found().clone();
+    assert_eq!(found.log, LastLog::Gone);
+    let store = open(&dir, &steps);
+    assert_eq!(store.found().log, LastLog::Whole);
+    assert_eq!(store.found().to_tell, found.to_tell);
+    assert!(found.to_tell.is_some());
 }
 
 /// Somebody still has the old database open, and SQLite would share with it what it knows

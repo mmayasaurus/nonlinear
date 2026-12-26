@@ -39,6 +39,7 @@ mod store;
 mod teams;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod to_tell;
 mod troubles;
 mod views;
 
@@ -61,4 +62,5 @@ pub use nonlinear_wire::{
 };
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};
+pub use to_tell::{Kept, ToTell};
 pub use troubles::Trouble;
