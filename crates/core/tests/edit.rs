@@ -9,13 +9,14 @@ use std::thread;
 
 use common::edits::{
     Event, add, agent_in, all_there_is, change, change_it, changed, column, difference, drag, edit,
-    events_after, id_of, invalid, kinds, left, nothing_changes, remove, row, set, status,
-    take_back,
+    events_after, every_field_of_an_issue, id_of, invalid, kinds, left, nothing_changes, remove,
+    row, set, status, take_back,
 };
-use common::{create, led_by, new_issue, newest_event, row_id, seed};
+use common::{create, new_issue, newest_event, row_id, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, CoreError, Ctx, Edit, Field, Flag, IssueView, NewHandoff, Outcome, StandDownCode, What,
+    Actor, CoreError, Ctx, Edit, Field, Flag, IssueView, NewHandoff, NewLabel, Outcome,
+    StandDownCode, What,
 };
 use serde_json::{Value, json};
 
@@ -25,56 +26,6 @@ fn view(b: &Bench, id: &str) -> IssueView {
 
 fn claim(b: &Bench, agent: &Agent, id: &str) -> Result<(), CoreError> {
     b.store.claim(&agent.ctx(), id, false, &[]).map(drop)
-}
-
-/// A bench with an issue that has one of everything, another one, a project, a label
-/// and an agent, and for each field of an issue a change that can be made to it.
-fn one_of_each() -> (Bench, Agent, Vec<(Field, Value, Value)>) {
-    let b = Bench::quick();
-    let a = b.agent("agent-a", "one");
-    led_by(&b, a.id);
-    let mut new = new_issue("An issue");
-    new.kind = Some("bug".into());
-    new.done_means = vec!["It works.".into(), "It is fast.".into()];
-    let id = create(&b, new);
-    b.issue("Another issue");
-    b.store.add_label(&owner_ctx(), "TST-2", "Red").unwrap();
-    b.store.stuck(&owner_ctx(), &id, Some("No idea.")).unwrap();
-    let line = |at: usize| view(&b, &id).done_means[at].id;
-    let (first, second) = (line(0), line(1));
-    let lines = json!([
-        { "id": first, "text": "It works." }, { "id": second, "text": "It is fast." }
-    ]);
-    let other_lines = json!([{ "id": second, "text": "It is quick." }, { "text": "It is new." }]);
-    let cases = vec![
-        (Field::Title, json!("An issue"), json!("Another title")),
-        (Field::Description, json!(""), json!("Some words.")),
-        (Field::Type, json!("bug"), json!("docs")),
-        (Field::Area, json!(null), json!("An area")),
-        (
-            Field::Status,
-            json!(status(&b, "TST", "todo")),
-            json!(status(&b, "TST", "review")),
-        ),
-        (Field::Priority, json!(0), json!(2)),
-        (Field::Estimate, json!(null), json!(2.5)),
-        (Field::DueOn, json!(null), json!("2026-12-31")),
-        (Field::Project, json!(null), json!(1)),
-        (Field::Parent, json!(null), json!("TST-2")),
-        (Field::ProofLevel, json!(null), json!("owner")),
-        (Field::Touches, json!([]), json!(["src/a.rs", "docs"])),
-        (
-            Field::Owners,
-            remove(json!(["owner", "agent-a"])),
-            add(json!(["owner", "agent-a"])),
-        ),
-        (Field::Labels, remove(json!([1])), add(json!([1]))),
-        (Field::DoneMeans, lines, other_lines),
-        (Field::Order, json!(row(&b, &id).order), json!(17.25)),
-        (Field::Flagged, json!(false), json!(true)),
-        (Field::NotStuck, json!("No idea."), json!(null)),
-    ];
-    (b, a, cases)
 }
 
 // ---- What it finds and what it does ----
@@ -174,7 +125,7 @@ fn several_issues_change_together_or_not_at_all() {
 /// Each change is one event. What it says is enough to go back, and back again.
 #[test]
 fn each_field_has_one_event_with_both_values() {
-    let (b, _, cases) = one_of_each();
+    let (b, _, cases) = every_field_of_an_issue();
     let issue = row_id(&b, "TST-1");
     let mut kinds_seen = Vec::new();
     for (field, from, to) in cases {
@@ -229,7 +180,7 @@ fn each_field_has_one_event_with_both_values() {
 
 #[test]
 fn all_fields_of_an_issue_change_in_one_step_and_go_back_in_one() {
-    let (b, _, cases) = one_of_each();
+    let (b, _, cases) = every_field_of_an_issue();
     let before = all_there_is(&b);
     let changes = cases.into_iter().map(|(f, from, to)| change(f, from, to));
     let all = Edit {
@@ -256,7 +207,7 @@ fn all_fields_of_an_issue_change_in_one_step_and_go_back_in_one() {
 /// Nobody writes something that no reader of it expects.
 #[test]
 fn a_value_of_the_wrong_form_is_refused_by_name() {
-    let (b, _, cases) = one_of_each();
+    let (b, _, cases) = every_field_of_an_issue();
     let odd = [
         json!(null),
         json!(true),
@@ -327,7 +278,7 @@ fn a_value_of_the_wrong_form_is_refused_by_name() {
 
 #[test]
 fn a_field_that_a_thing_does_not_have_is_refused_by_name() {
-    let (b, a, cases) = one_of_each();
+    let (b, a, cases) = every_field_of_an_issue();
     let of_issues: Vec<Field> = cases.iter().map(|case| case.0).collect();
     for field in Field::ALL.iter().filter(|field| !of_issues.contains(field)) {
         for ctx in [owner_ctx(), a.ctx()] {
@@ -1247,7 +1198,7 @@ const FOR_AGENTS: [Field; 9] = [
 
 #[test]
 fn agents_change_only_what_they_may() {
-    let (b, a, cases) = one_of_each();
+    let (b, a, cases) = every_field_of_an_issue();
     let z = b.agent("agent-b", "two");
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let away = agent_in(&b, "agent-c", &["OTH"]);
@@ -1660,6 +1611,66 @@ fn a_flag_of_the_owners_own_and_no_longer_stuck() {
     });
     take_back(&b, &events).unwrap();
     assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+}
+
+/// `updated_at` is what a list is sorted by, so it follows whatever is another than before.
+#[test]
+fn another_parent_and_a_lost_label_are_changes_of_the_issue() {
+    let b = Bench::quick();
+    let (id, other) = (b.issue("An issue"), b.issue("Another"));
+    let updated = || row(&b, &id).updated_at;
+    let start = updated();
+    b.clock.advance(60_000);
+    set(&b, &id, Field::Parent, json!(null), json!(other)).unwrap();
+    assert_eq!(updated(), start + 60_000);
+
+    let label = |name: &str| {
+        let new = NewLabel {
+            team: Some("TST".into()),
+            group: Some("Size".into()),
+            name: name.into(),
+            color: None,
+        };
+        b.store.add_label_to_team(&owner_ctx(), new).unwrap()
+    };
+    let (big, small) = (label("Big"), label("Small"));
+    let pick_one = |from, to| change_it(&b, What::Label(big), Field::PickOne, from, to).unwrap();
+    pick_one(json!(true), json!(false));
+    for worn in [big, small] {
+        set(&b, &id, Field::Labels, json!(null), add(json!([worn]))).unwrap();
+    }
+    b.clock.advance(60_000);
+    pick_one(
+        json!({ "pick_one": false, "issues": 1, "projects": 0 }),
+        json!(true),
+    );
+    assert_eq!(updated(), start + 120_000);
+}
+
+/// A card that comes back from the trash stands where it stood, so its place isn't given
+/// to another one meanwhile.
+#[test]
+fn a_card_in_the_trash_keeps_its_place() {
+    let b = Bench::quick();
+    let ids: Vec<String> = (0..4).map(|n| b.issue(&format!("Issue {n}"))).collect();
+    let [last, gone, above, first] = &ids[..] else {
+        panic!()
+    };
+    let todo = status(&b, "TST", "todo");
+    let trash = |at: &str| {
+        let sql = format!(
+            "UPDATE issues SET trashed_at = {at} WHERE id = {}",
+            row_id(&b, gone)
+        );
+        seed(&b, "seed", &sql);
+    };
+    trash("1");
+    drag(&b, last, todo, Some(above)).unwrap();
+    trash("NULL");
+    assert_eq!(
+        column(&b, todo),
+        [first, above, last, gone].map(String::as_str)
+    );
 }
 
 /// Everything there is has a limit, and so has an edit.

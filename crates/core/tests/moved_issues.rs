@@ -5,8 +5,8 @@
 mod common;
 
 use common::edits::{
-    agent_in, all_there_is, basics, change_it, events_after, id_of, invalid, left, new_project,
-    nothing_changes, row, set, status,
+    agent_in, all_there_is, basics, change_it, edit, events_after, id_of, invalid, left,
+    new_project, nothing_changes, row, set, status,
 };
 use common::{create, new_issue, newest_event, question, row_id, seed};
 use nonlinear_core::testing::{Bench, owner_ctx};
@@ -405,6 +405,63 @@ fn a_handoff_names_the_branch_of_the_id_and_title_from_when_it_began() {
 }
 
 /// A claim that names its other issues by old IDs lets go of none of them.
+/// Whoever saw an issue under its old ID saw that issue.
+#[test]
+fn an_edit_goes_by_the_issue_and_not_by_its_id() {
+    let b = two_teams();
+    let (parent, id) = (b.issue("Parent"), b.issue("Child"));
+    set(&b, &id, Field::Parent, json!(null), json!(parent)).unwrap();
+    let new = moved(&b, &parent, "OTH");
+    let title = |id: &str| {
+        let what = What::Issue(id.into());
+        edit(what, Field::Title, json!("Parent"), json!("Two"))
+    };
+    // Named by both of its IDs it is named twice.
+    let twice = b.store.edit(&owner_ctx(), &[title(&parent), title(&new)]);
+    assert_eq!(
+        invalid(twice),
+        "The title of OTH-1 is named twice. Say once what it should be."
+    );
+    set(&b, &id, Field::Parent, json!(parent), json!(null)).unwrap();
+    assert_eq!(row(&b, &id).parent, None);
+}
+
+/// A window takes off what it is told of and then asks for it. So once is enough, also
+/// for one that went away and is back.
+#[test]
+fn an_issue_that_is_back_is_told_once() {
+    let b = two_teams();
+    let id = b.issue("There and back");
+    let at = newest_event(&b);
+    let away = moved(&b, &id, "OTH");
+    assert_eq!(moved(&b, &away, "TST"), id);
+    let mut told = b.store.changes_since(at).unwrap().issues;
+    told.sort();
+    assert_eq!(told, [away, id]);
+}
+
+/// A check can't go on either where its agent doesn't work.
+#[test]
+fn a_check_ends_when_the_issue_goes_where_its_agent_doesnt_work() {
+    let b = two_teams();
+    let (a, z) = (b.agent("agent-a", "one"), agent_in(&b, "agent-b", &["TST"]));
+    let id = b.issue("An issue");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Did it.").unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(view(&b, &id).claim.unwrap().crew, "agent-b");
+    let new = moved(&b, &id, "OTH");
+    let there = view(&b, &new);
+    assert_eq!(
+        (there.claim, there.status_kind.as_str()),
+        (None, "needs_check")
+    );
+    assert_eq!(
+        there.handoffs[0].reason.as_deref(),
+        Some("The owner moved it to the team OTH, where it is OTH-1 now.")
+    );
+}
+
 #[test]
 fn an_old_id_beside_a_claim_counts() {
     let b = two_teams();

@@ -81,6 +81,9 @@ fn a_project_is_made_and_changed() {
     b.store.edit(&owner_ctx(), &[both]).unwrap();
     let who = |b: &Bench| (project(b, id).orchestrator, project(b, id).shown_name);
     assert_eq!(who(&b), (Some("agent-a".into()), Some("The boss".into())));
+    // It is held to what every other name is.
+    let unreadable = to(Field::ShownName, json!("The boss"), json!("a\nb"));
+    assert!(invalid(unreadable).starts_with("A name "));
     // Somebody else isn't called by that name.
     let (_, events) = left(&b, || {
         to(Field::Orchestrator, json!("agent-a"), json!("agent-b")).unwrap()
@@ -126,6 +129,14 @@ fn a_project_is_made_and_changed() {
     assert_eq!(
         refused.to_string(),
         format!("There is no project {id} in the team of OTH-1.")
+    );
+    // Nor into one in the trash.
+    let ours = b.issue("Ours");
+    seed(&b, "seed", "UPDATE projects SET trashed_at = 1");
+    let refused = set(&b, &ours, Field::Project, json!(null), json!(id)).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        format!("There is no project {id} in the team of TST-1.")
     );
 }
 

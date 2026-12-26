@@ -8,7 +8,7 @@ use nonlinear_core::{
 };
 use serde_json::{Value, json};
 
-use super::newest_event;
+use super::{create, led_by, new_issue, newest_event};
 
 pub fn change(field: Field, from: Value, to: Value) -> Change {
     Change { field, from, to }
@@ -253,6 +253,56 @@ pub fn id_of(b: &Bench, issue: i64) -> String {
     let sql = "SELECT prefix || '-' || number FROM issues
                JOIN teams ON teams.id = team_id WHERE issues.id = ?1";
     text(b, sql, issue)
+}
+
+/// A bench with an issue that has one of everything, another one, a project, a label
+/// and an agent, and for each field of an issue a change that can be made to it.
+pub fn every_field_of_an_issue() -> (Bench, Agent, Vec<(Field, Value, Value)>) {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    led_by(&b, a.id);
+    let mut new = new_issue("An issue");
+    new.kind = Some("bug".into());
+    new.done_means = vec!["It works.".into(), "It is fast.".into()];
+    let id = create(&b, new);
+    b.issue("Another issue");
+    b.store.add_label(&owner_ctx(), "TST-2", "Red").unwrap();
+    b.store.stuck(&owner_ctx(), &id, Some("No idea.")).unwrap();
+    let line = |at: usize| b.store.view_issue(&id).unwrap().done_means[at].id;
+    let (first, second) = (line(0), line(1));
+    let lines = json!([
+        { "id": first, "text": "It works." }, { "id": second, "text": "It is fast." }
+    ]);
+    let other_lines = json!([{ "id": second, "text": "It is quick." }, { "text": "It is new." }]);
+    let cases = vec![
+        (Field::Title, json!("An issue"), json!("Another title")),
+        (Field::Description, json!(""), json!("Some words.")),
+        (Field::Type, json!("bug"), json!("docs")),
+        (Field::Area, json!(null), json!("An area")),
+        (
+            Field::Status,
+            json!(status(&b, "TST", "todo")),
+            json!(status(&b, "TST", "review")),
+        ),
+        (Field::Priority, json!(0), json!(2)),
+        (Field::Estimate, json!(null), json!(2.5)),
+        (Field::DueOn, json!(null), json!("2026-12-31")),
+        (Field::Project, json!(null), json!(1)),
+        (Field::Parent, json!(null), json!("TST-2")),
+        (Field::ProofLevel, json!(null), json!("owner")),
+        (Field::Touches, json!([]), json!(["src/a.rs", "docs"])),
+        (
+            Field::Owners,
+            remove(json!(["owner", "agent-a"])),
+            add(json!(["owner", "agent-a"])),
+        ),
+        (Field::Labels, remove(json!([1])), add(json!([1]))),
+        (Field::DoneMeans, lines, other_lines),
+        (Field::Order, json!(row(&b, &id).order), json!(17.25)),
+        (Field::Flagged, json!(false), json!(true)),
+        (Field::NotStuck, json!("No idea."), json!(null)),
+    ];
+    (b, a, cases)
 }
 
 /// Everything about everything, as it is stored, without the history and what only says

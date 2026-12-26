@@ -5,8 +5,9 @@
 mod common;
 
 use common::edits::{
-    Event, add, all_there_is, basics, change, change_it, changed, difference, edit, invalid, kinds,
-    left, new_project, nothing_changes, remove, row, set, status, take_back,
+    Event, add, all_there_is, basics, change, change_it, changed, difference, edit,
+    every_field_of_an_issue, invalid, kinds, left, new_project, nothing_changes, remove, row, set,
+    status, take_back,
 };
 use common::{create, new_issue, newest_event, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -252,28 +253,8 @@ fn no_field_is_forgotten() {
     let (b, _, cases) = one_of_each();
     let mut known: Vec<(String, Field)> =
         cases.iter().map(|case| (kind(&case.0), case.1)).collect();
-    // `edit.rs` has a table of these.
-    let of_issues = [
-        Field::Title,
-        Field::Description,
-        Field::Type,
-        Field::Area,
-        Field::Status,
-        Field::Priority,
-        Field::Estimate,
-        Field::DueOn,
-        Field::Project,
-        Field::Parent,
-        Field::ProofLevel,
-        Field::Touches,
-        Field::Owners,
-        Field::Labels,
-        Field::DoneMeans,
-        Field::Order,
-        Field::Flagged,
-        Field::NotStuck,
-    ];
-    known.extend(of_issues.map(|field| ("issue".into(), field)));
+    let (_, _, of_issues) = every_field_of_an_issue();
+    known.extend(of_issues.iter().map(|case| ("issue".into(), case.0)));
     let mut things: Vec<What> = vec![What::Issue("TST-1".into())];
     for (what, ..) in cases {
         if !things.iter().any(|thing| kind(thing) == kind(&what)) {
@@ -1056,6 +1037,19 @@ fn a_changed_fact_or_comment_is_found_by_its_new_words() {
         "\"agent-z\" isn't in the crew any more. Choose somebody else."
     );
     seed(&b, "seed", "UPDATE crew SET trashed_at = NULL");
+
+    // A comment goes to the trash with its issue.
+    let trash = |at: &str| {
+        let sql = format!("UPDATE issues SET trashed_at = {at}");
+        seed(&b, "seed", &sql);
+    };
+    trash("1");
+    let gone = body("Seals swim.", "Seals sleep.").unwrap_err();
+    assert_eq!(
+        gone.to_string(),
+        format!("Comment number {comment} is in the trash.")
+    );
+    trash("NULL");
 
     // Nobody's words stand under somebody else's name.
     let theirs = b.store.comment(&a.ctx(), &id, "I did it.").unwrap();
