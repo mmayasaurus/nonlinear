@@ -175,6 +175,9 @@ fn what_could_carry_something_out_is_off() {
 ]""#;
     assert!(sources()["mac.rs"].contains(list));
     assert_eq!(with("controller.addContentRuleList(&list)")["mac.rs"], 1);
+    // Each window gets it when it is made, and once more when the list comes later than that.
+    assert_eq!(with("        give_the_list(&controller);")["mac.rs"], 2);
+    assert_eq!(with("mac::add_the_list(&window)")["app.rs"], 1);
     assert_eq!(with("in switch_off(&preferences)")["mac.rs"], 1);
     assert_eq!(with("_setEnabled: false")["mac.rs"], 1);
     // The entrance that wry puts into every page, and windows that a page opens without a click.
@@ -459,6 +462,14 @@ fn nothing_ends_the_app_without_asking() {
     let calls = with(".terminate(");
     let names: Vec<&str> = calls.keys().map(String::as_str).collect();
     assert_eq!(names, ["mac.rs"]);
+}
+
+/// Whoever only let go of the store could leave a file behind that makes the next start say that
+/// work is missing.
+#[test]
+fn the_store_is_closed_in_the_way_of_the_server() {
+    let closes = "close_last(mine, |store| nonlinear_server::close(store, &at_the_end));";
+    assert_eq!(with(closes), BTreeMap::from([("running.rs".to_owned(), 1)]));
 }
 
 /// The text beside the copies of the database says how to quit the app before its files are moved.
