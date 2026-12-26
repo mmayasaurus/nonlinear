@@ -9,6 +9,7 @@ import { useLinks, webAddress } from './link.tsx'
 import { breakLongWords, changesIn, Words } from './long-words.tsx'
 import { left, SHARE, spend, waitForTurn } from './share.ts'
 import { TickBox } from './tick.tsx'
+import { showAll } from './whole-text.ts'
 import './markdown.css'
 
 interface MarkdownProps {
@@ -338,13 +339,22 @@ const InLink = createContext(false)
 
 /** A link says where it leads, whatever its words say. It has no `href`, so nothing can
     make the window itself go there. */
-function OutLink({ to, children, words }: { to: string; children: ReactNode; words: string }) {
+function OutLink({ to, title = '', children, words }: { to: string; title?: string; children: ReactNode; words: string }) {
   const links = useLinks()
   const url = webAddress(to)
-  if (use(InLink)) return children
+  const isInside = use(InLink)
+  // Elsewhere it shows when the link is pointed at. Agents read it, so here it stands behind.
+  const named = title !== '' && title !== words && (
+    <span className="markdown-host">
+      {' '}
+      “<Words>{title}</Words>”
+    </span>
+  )
+  if (isInside) return <>{children}{named}</>
   if (!url || !links) {
     // The words may only make sense with the address: `[the plan](docs/plan.md)`.
-    return words === to || to === '' ? children : <>{children} <span className="markdown-host">({shortAddress(to)})</span></>
+    const address = words !== to && to !== '' && <> <span className="markdown-host">({shortAddress(to)})</span></>
+    return <>{children}{address}{named}</>
   }
   const hint = leadsTo(words, url)
   return (
@@ -356,6 +366,7 @@ function OutLink({ to, children, words }: { to: string; children: ReactNode; wor
     >
       <InLink value>{children}</InLink>
       {hint && <span className="markdown-host"> ({hint})</span>}
+      {named}
     </Link>
   )
 }
@@ -542,19 +553,20 @@ const components: Components = {
   h4: title('h6', 3),
   h5: title('h6', 3),
   h6: title('h6', 3),
-  a: ({ node, href = '', children }) =>
-    // What leads to a footnote stays plain: an address of the page itself is a screen.
-    href.startsWith('#') ? (
-      children
-    ) : (
-      <OutLink to={href} words={wordsOf(node)}>
+  a: ({ node, href = '', title, children }) => {
+    // What leads to a footnote and back stays plain: an address of the page itself is a screen.
+    const { properties = {} } = node ?? {}
+    if ('dataFootnoteRef' in properties || 'dataFootnoteBackref' in properties) return children
+    return (
+      <OutLink to={href} title={title} words={wordsOf(node)}>
         {children}
       </OutLink>
-    ),
-  img: ({ src, alt = '' }) => {
+    )
+  },
+  img: ({ src, alt = '', title }) => {
     const words = alt === '' ? 'Picture' : `Picture: ${alt}`
     return (
-      <OutLink to={typeof src === 'string' ? src : ''} words={words}>
+      <OutLink to={typeof src === 'string' ? src : ''} title={title} words={words}>
         <span className="markdown-picture">
           <Icon name="proof" size={15} />
           <Words>{words}</Words>
@@ -595,7 +607,7 @@ const components: Components = {
 
 const optionsFor = (watch: Watch): Options => ({
   // `readInTime` after `remarkGfm`: what comes later is asked first.
-  remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, stopIfItGrows, findIssues],
+  remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, stopIfItGrows, findIssues],
   rehypePlugins: [[stopIfTooDeep, watch], breakLongWords],
   // `a` and `img` look at each address themselves. Nothing else that is allowed has one.
   urlTransform: (address) => address,
