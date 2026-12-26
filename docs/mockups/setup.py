@@ -37,12 +37,13 @@ def StartBackup(small=False):
     arrow = f'<span style="display: flex; {MUT}">{p.ic("chevron", 16)}</span>'
     inside = f'<div style="display: flex; flex-direction: column; gap: 9px">{choice(p, m("cloud"), "iCloud Drive", "Copied to the internet by itself", True)}{choice(p, m("folder"), "Another folder", "Best on another disk. You choose it.", right=arrow)}</div><p style="margin: 12px 0 0; font-size: 13px; line-height: 1.5; {MUT}">Nonlinear makes a folder of its own there and touches nothing else. The copies aren’t locked: whoever can open that folder can read them.</p>'
     return start(2, "A second backup folder", "Nonlinear makes a backup on this Mac every hour. With a second folder somewhere else, your work is safe even if this Mac is lost.", (p, inside), "Use iCloud Drive", small)
-def StartAgent():
+def StartAgent(offer=None):
+    """`offer`: what stands under the questions."""
     p = Page()
     faces = "".join(f'<button aria-label="{n}" aria-pressed="{"true" if n == "Merino" else "false"}" style="padding: 3px; border: 2px solid {"var(--acc)" if n == "Merino" else "transparent"}; border-radius: 16px; background: none; display: flex">{p.av(n, 44)}</button>' for n in ["Merino", "Shetland", "Romney", "Jacob", "Madder", "Weld", "Niddy", "Bobbin"])
     runs = f'<div style="width: 300px"><label for="ai" style="display: block; margin-bottom: 6px; font-weight: 600">Which AI is it?</label><button id="ai" style="display: flex; align-items: center; justify-content: space-between; width: 100%; box-sizing: border-box; height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px">Claude{DOWN(p, 15)}</button><p style="margin: 6px 0 0; font-size: 13px; {MUT}">Found on this Mac, signed in with a plan.</p></div>'
     inside = f'<div style="display: flex; flex-direction: column; gap: 18px"><div><span style="display: block; margin-bottom: 6px; font-weight: 600">Pick a face</span><div style="display: flex; gap: 6px; margin-left: -5px">{faces}</div></div>{box("agent", "And a name", "Merino", wide="300px", typing=True)}{runs}</div>'
-    return start(3, "Your first agent", "An agent is an AI that works for you, such as Claude or Codex. Give it a name, and you always see who did what.", (p, inside), "Add Merino")
+    return start(3, "Your first agent", "An agent is an AI that works for you, such as Claude or Codex. Give it a name, and you always see who did what.", (p, inside + (offer(p) if offer else "")), "Add Merino")
 
 # ------------------------------------------------ The team switcher
 TEAMS = [("NON", "Nonlinear", 17, 4), ("WEB", "Website", 9, 1), ("REC", "Recipe book", 23, 0)]

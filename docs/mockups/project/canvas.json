@@ -1956,6 +1956,204 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "NoAnswer.dc.html": {
+   "x": 0,
+   "y": 47480,
+   "w": 1440,
+   "h": 900,
+   "title": "Nonlinear doesn\u2019t answer for a moment",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ViewSearch.dc.html": {
+   "x": 1520,
+   "y": 47480,
+   "w": 1440,
+   "h": 900,
+   "title": "Searching inside a view",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Drafts.dc.html": {
+   "x": 3040,
+   "y": 47480,
+   "w": 1440,
+   "h": 900,
+   "title": "Drafts, opened from New issue",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "NoAnswerDark.dc.html": {
+   "x": 4560,
+   "y": 47480,
+   "w": 1440,
+   "h": 900,
+   "title": "Nonlinear doesn\u2019t answer, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "ViewSearchSmall.dc.html": {
+   "x": 6080,
+   "y": 47480,
+   "w": 960,
+   "h": 640,
+   "title": "Searching inside a view, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ProjectNew.dc.html": {
+   "x": 0,
+   "y": 48610,
+   "w": 1440,
+   "h": 900,
+   "title": "Making a project",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TeamNew.dc.html": {
+   "x": 1520,
+   "y": 48610,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding a team",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ProjectHeld.dc.html": {
+   "x": 3040,
+   "y": 48610,
+   "w": 1440,
+   "h": 900,
+   "title": "A project that somebody works in can\u2019t go to the trash",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BrainPage.dc.html": {
+   "x": 0,
+   "y": 49740,
+   "w": 1440,
+   "h": 900,
+   "title": "The shared brain",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BrainMenu.dc.html": {
+   "x": 1520,
+   "y": 49740,
+   "w": 1440,
+   "h": 900,
+   "title": "The menu of a decision",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BrainPageDark.dc.html": {
+   "x": 3040,
+   "y": 49740,
+   "w": 1440,
+   "h": 900,
+   "title": "The shared brain, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "BrainPageSmall.dc.html": {
+   "x": 4560,
+   "y": 49740,
+   "w": 960,
+   "h": 640,
+   "title": "The shared brain, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MoveTeam.dc.html": {
+   "x": 0,
+   "y": 50870,
+   "w": 1440,
+   "h": 900,
+   "title": "Moving an issue to another team",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MoveTeamDone.dc.html": {
+   "x": 1520,
+   "y": 50870,
+   "w": 1440,
+   "h": 900,
+   "title": "It was moved, and what stayed behind",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SeveralMore.dc.html": {
+   "x": 3040,
+   "y": 50870,
+   "w": 960,
+   "h": 640,
+   "title": "Moving several, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StartNon.dc.html": {
+   "x": 0,
+   "y": 52000,
+   "w": 1440,
+   "h": 900,
+   "title": "First start, 4, with the link for the command",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CrewPaid.dc.html": {
+   "x": 1520,
+   "y": 52000,
+   "w": 1440,
+   "h": 900,
+   "title": "Agents on a paid key, in the crew list",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BackupsSame.dc.html": {
+   "x": 3040,
+   "y": 52000,
+   "w": 1440,
+   "h": 900,
+   "title": "Backups: the same disk, and something left over",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageOdd.dc.html": {
+   "x": 0,
+   "y": 53130,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: an answer that nobody knows yet",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageTable.dc.html": {
+   "x": 1520,
+   "y": 53130,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: the numbers as a table",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -2155,7 +2353,27 @@
   "FilesSending.dc.html",
   "FileTrashed.dc.html",
   "FilesSendingDark.dc.html",
-  "FilesSendingSmall.dc.html"
+  "FilesSendingSmall.dc.html",
+  "NoAnswer.dc.html",
+  "ViewSearch.dc.html",
+  "Drafts.dc.html",
+  "NoAnswerDark.dc.html",
+  "ViewSearchSmall.dc.html",
+  "ProjectNew.dc.html",
+  "TeamNew.dc.html",
+  "ProjectHeld.dc.html",
+  "BrainPage.dc.html",
+  "BrainMenu.dc.html",
+  "BrainPageDark.dc.html",
+  "BrainPageSmall.dc.html",
+  "MoveTeam.dc.html",
+  "MoveTeamDone.dc.html",
+  "SeveralMore.dc.html",
+  "StartNon.dc.html",
+  "CrewPaid.dc.html",
+  "BackupsSame.dc.html",
+  "UsageOdd.dc.html",
+  "UsageTable.dc.html"
  ],
  "notes": {},
  "designSystems": []

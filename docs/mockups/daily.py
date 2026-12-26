@@ -49,8 +49,10 @@ def strip(p, st, n):
     """A column folded to its name. A press opens it."""
     return f"""<section aria-label="{STAT[st][0]}, {n} issues" style="flex: 0 0 44px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; border-radius: 9px; background: var(--well); --ko: var(--well)">{p.st(st)}<h2 style="margin: 0; writing-mode: vertical-rl; font-size: 14px; font-weight: 600">{STAT[st][0]} <span style="color: var(--mut); font-weight: 400">{n}</span></h2></section>"""
 
-def boardbody(p, small=False, opened=False):
+def boardbody(p, small=False, opened=False, skip=()):
+    """`skip`: issues that aren't there any more."""
     def c(st, ns):
+        ns = [n for n in ns if n not in skip]
         h = col(p, st, len(ns), [fcard(p, x, small, opened and x == 21) for x in ns])
         return h if opened else h.replace("min-width: 0;", "min-width: 0; overflow: hidden;", 1)  # each column scrolls by itself
     cols = [c("todo", [17, 23, 19, 36, 35] if small else [17, 23, 19, 35, 36]), c("progress", [21, 15, 34, 14] if small else [14, 15, 34, 21]), c("review", [9, 12, 28])]
