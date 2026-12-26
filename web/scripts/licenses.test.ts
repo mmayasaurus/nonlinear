@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -8,16 +9,19 @@ let folder = ''
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'licenses-'))
   rules({ ships: ['MIT', 'Zlib'], tools: [] })
-  bundled([])
+  parts(['src/main.tsx'])
 })
 afterEach(() => {
   rmSync(folder, { recursive: true })
 })
 
 function put(name: string, content: unknown) {
+  write(name, JSON.stringify(content))
+}
+function write(name: string, content: string) {
   const file = join(folder, name)
   mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, JSON.stringify(content))
+  writeFileSync(file, content)
 }
 function rules(content: object) {
   put('licenses.json', content)
@@ -28,8 +32,8 @@ function lock(packages: Record<string, object>) {
 function installed(path: string, manifest: object) {
   put(join(path, 'package.json'), manifest)
 }
-function bundled(packages: object[]) {
-  put('dist/.vite/licenses.json', packages)
+function parts(files: string[]) {
+  put('dist/.vite/parts.json', files)
 }
 
 test('a license on the list may ship', () => {
@@ -152,21 +156,157 @@ test('a tool that ends up in the page has to move', () => {
   lock({
     'node_modules/one': { version: '1.0.0', license: 'MIT', dev: true },
     'node_modules/two': { version: '1.0.0', license: 'MIT' },
+    'node_modules/two/node_modules/@scope/one': { version: '3.0.0', license: 'MIT', dev: true },
   })
-  bundled([
-    { name: 'one', version: '1.0.0' },
-    { name: 'two', version: '1.0.0' },
+  parts([
+    'src/main.tsx',
+    'node_modules/one/a.js',
+    'node_modules/one/b.js',
+    'node_modules/two/a.js',
+    'node_modules/two/node_modules/@scope/one/a.js',
   ])
   expect(check(folder)).toEqual([
     'one@1.0.0 is part of the page, but package.json doesn\'t have it under "dependencies". ' +
       'Move it there.',
+    '@scope/one@3.0.0 is part of the page, but package.json doesn\'t have it under ' +
+      '"dependencies". Move it there.',
   ])
 })
 
-test('without a built page it says what to do', () => {
+test('what the lock file doesn\'t know, or lies elsewhere, may not be in the page', () => {
   lock({ 'node_modules/one': { version: '1.0.0', license: 'MIT' } })
-  rmSync(join(folder, 'dist'), { recursive: true })
+  parts(['node_modules/two/a.woff2', '../../node_modules/one/a.js'])
   expect(check(folder)).toEqual([
-    'The page isn\'t built yet. Run `npm run build`, then try again.',
+    '../../node_modules/one/a.js is part of the page, but lies outside this folder. ' +
+      'If it belongs to a package, add that with `npm install`. If it is ours, move it here.',
+    'node_modules/two is part of the page, but package-lock.json doesn\'t know it. ' +
+      'Add it with `npm install`, or take it out of the page.',
   ])
+})
+
+test('our style sheets may not bring in one of a package', () => {
+  lock({ 'node_modules/one': { version: '1.0.0', license: 'MIT' } })
+  const refused = (sheet: string, name: string) =>
+    `${sheet} brings in ${name}, and this check can't see what comes in that way. ` +
+    `Take it out there, and write \`import '${name}'\` in a TypeScript file.`
+  parts(['index.html', 'src/a.css', 'src/b.module.css', 'node_modules/one/a.css'])
+  write('index.html', '<style>@import "one/page.css";</style><script>import x from "one"</script>')
+  write('src/a.css', '/* @import "one/no.css" */ @import "./c.css"; @import url( one/a.css ) print;')
+  write('src/c.css', '@import"../node_modules/one/c.css"; @import "/src/d"; @import "a.css";')
+  write('src/d.css', 'a { color: rgb(from red r g b) } b { src: url("one/a.woff2") }')
+  write('src/b.module.css', '.a { composes: x y from "one/b.css"; composes: z from "./d.css" }')
+  write('node_modules/one/a.css', '@import "one/fine.css";')
+  write('node_modules/one/c.css', '')
+  expect(check(folder)).toEqual([
+    refused('index.html', 'one/page.css'),
+    refused('src/a.css', 'one/a.css'),
+    refused('src/b.module.css', 'one/b.css'),
+    refused('src/c.css', '../node_modules/one/c.css'),
+  ])
+})
+
+test('a file that can\'t be used is named, with what to do', () => {
+  const good = { 'node_modules/one': { version: '1.0.0', license: 'MIT' } }
+  const files: [string, string[], string][] = [
+    ['licenses.json', ['', '{}', '{"ships":["MIT"],"tools":[{"names":"one"}]}'], 'git diff'],
+    ['package-lock.json', ['', '[]', '{"packages":[]}', '{"packages":{"a":null}}'], 'git diff'],
+    ['dist/.vite/parts.json', ['', '{}', '[]', '[1]'], 'npm run build'],
+    ['node_modules/one/package.json', ['', '[]'], 'npm ci'],
+  ]
+  for (const [name, bad, next] of files) {
+    for (const content of bad) {
+      lock(good)
+      rules({ ships: ['MIT'], tools: [] })
+      parts(['src/main.tsx'])
+      installed('node_modules/one', {})
+      expect(check(folder)).toEqual([])
+      write(name, content)
+      const found = check(folder)
+      expect(found, `${name}: ${content}`).toHaveLength(1)
+      expect(found[0]).toContain(`${name} is missing, or not what it should be.`)
+      expect(found[0]).toContain(next)
+    }
+  }
+  rmSync(join(folder, 'dist'), { recursive: true })
+  installed('node_modules/one', {})
+  expect(check(folder)[0]).toContain('npm run build')
+})
+
+test('a package for another kind of computer can\'t be asked, and npm ci won\'t help', () => {
+  rules({ ships: ['MIT'], tools: [tool] })
+  lock({ 'node_modules/one': { version: '1.0.0', dev: true, cpu: ['x64'], os: ['win32'] } })
+  expect(check(folder)).toEqual([
+    'one@1.0.0 doesn\'t say what its license is, and it is for another kind of computer. ' +
+      'Look the license up on npmjs.com, and ask the owner.',
+  ])
+})
+
+/** A page that takes something from a package in every way that needs no `import`. */
+function page(imported: string) {
+  const some = { version: '1.0.0', license: 'MIT', dev: true }
+  for (const name of ['kept', 'worker', 'inner', 'script', 'font', 'small', 'late', 'style']) {
+    installed(`node_modules/${name}`, { name, version: '1.0.0', license: 'MIT' })
+    write(`node_modules/${name}/index.js`, `export const name = '${name}'`)
+    write(`node_modules/${name}/style.css`, `body { --${name}: 1 }`)
+    write(`node_modules/${name}/small.woff2`, name)
+    write(`node_modules/${name}/large.woff2`, name.repeat(2000))
+  }
+  write('index.html', '<!doctype html><script type="module" src="/src/main.ts"></script>')
+  write(
+    'src/main.ts',
+    `import { name } from 'kept'
+     import './own.css'
+     new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+     document.title = name + new URL('../node_modules/script/index.js', import.meta.url).href
+     void import('late/style.css')`,
+  )
+  write(
+    'src/worker.ts',
+    `import { name } from 'worker'
+     new Worker(new URL('./inner.ts', import.meta.url), { type: 'module' })
+     postMessage(name)`,
+  )
+  write('src/inner.ts', 'import { name } from \'inner\'; postMessage(name)')
+  write(
+    'src/own.css',
+    `${imported}
+     @font-face { font-family: a; src: url('font/large.woff2') }
+     @font-face { font-family: b; src: url('small/small.woff2') }`,
+  )
+  return some
+}
+function build() {
+  const web = join(import.meta.dirname, '..')
+  const vite = join(web, 'node_modules/vite/bin/vite.js')
+  execFileSync(process.execPath, [vite, 'build', folder, '--config', join(web, 'vite.config.ts')], {
+    env: { ...process.env, NODE_ENV: 'production' },
+    stdio: 'pipe',
+  })
+}
+
+test('a real build: tools are found in workers, styles, fonts and files', { timeout: 60_000 }, () => {
+  const some = page('@import \'style/style.css\';')
+  const tools = ['inner', 'late', 'script', 'small', 'style', 'worker']
+  lock({
+    'node_modules/kept': { ...some, dev: false },
+    ...Object.fromEntries(tools.map((name) => [`node_modules/${name}`, some])),
+  })
+  build()
+  expect(check(folder).map((problem) => problem.replace(/, (but|and) .*/, ''))).toEqual([
+    'src/own.css brings in style/style.css',
+    'node_modules/font is part of the page',
+    'inner@1.0.0 is part of the page',
+    'late@1.0.0 is part of the page',
+    'script@1.0.0 is part of the page',
+    'small@1.0.0 is part of the page',
+    'worker@1.0.0 is part of the page',
+  ])
+})
+
+test('a real build: what is under "dependencies" is fine by every way', { timeout: 60_000 }, () => {
+  const some = page('')
+  const names = ['kept', 'worker', 'inner', 'script', 'font', 'small', 'late']
+  lock(Object.fromEntries(names.map((name) => [`node_modules/${name}`, { ...some, dev: false }])))
+  build()
+  expect(check(folder)).toEqual([])
 })
