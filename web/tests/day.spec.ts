@@ -834,6 +834,31 @@ for (const [what, open_, press, then] of [
   })
 }
 
+test('a press without a pointer, as VoiceOver makes it, is never the second one of a mouse', async ({ page }) => {
+  await openGallery(page)
+  await open(page, 'From, to')
+  await day(page, 'Wednesday, December 30, 2026').click()
+  await expect(to(page)).toBeFocused()
+  await page.getByRole('menuitemradio', { name: 'In 3 months' }).evaluate((one: HTMLElement) => {
+    one.click()
+  })
+  await expect(picked(page, '2026-12-30 to 2027-03-26')).toBeFocused()
+})
+
+test('the keys go on after a press that was let go outside of the window', async ({ page }) => {
+  await openGallery(page)
+  await open(page, 'From, to')
+  await page.keyboard.type('jan 5')
+  await to(page).hover()
+  await page.mouse.down()
+  await expect(from(page)).toHaveValue('January 5')
+  await page.mouse.move(5, 5)
+  await page.mouse.up()
+  await page.keyboard.type('jan 20')
+  await keys(page, 'Enter')
+  await expect(picked(page, '2027-01-05 to 2027-01-20')).toBeFocused()
+})
+
 test('after a press somebody can go on at once with the keys, and soon with the next press', async ({ page }) => {
   await openGallery(page)
   await open(page, 'From, to')

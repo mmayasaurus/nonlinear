@@ -297,7 +297,7 @@ const TWICE = 400
 /** Something else lies under the pointer after a press, and the second one of a double press
     isn't meant for that. The keys go on at once. */
 function usePress() {
-  /** When the last press began, if no key came after it. */
+  /** When the press began that is on now. */
   const began = useRef<number>(null)
   const rests = useRef(0)
   const isSecond = () => began.current !== null && began.current < rests.current
@@ -305,6 +305,14 @@ function usePress() {
     watched: {
       onPointerDownCapture: () => {
         began.current = performance.now()
+      },
+      onPointerUpCapture: () => {
+        // What it takes, it takes right after this. VoiceOver presses without a pointer, and
+        // that is never the second press of a mouse.
+        const press = began.current
+        setTimeout(() => {
+          if (began.current === press) began.current = null
+        })
       },
       onMouseDownCapture: (event: MouseEvent) => {
         // Nor does it take the keys away from where they are now.
