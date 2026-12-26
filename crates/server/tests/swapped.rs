@@ -4,14 +4,14 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::testing::stands_alone;
-use rusqlite::Connection;
+use nonlinear_core::testing::{Bench, stands_alone};
+use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -35,11 +35,15 @@ struct Running {
 impl Running {
     /// Only just begun, so it may still be refused.
     fn begin(top: &Path) -> Running {
+        Running::begin_on(top, 0)
+    }
+
+    fn begin_on(top: &Path, port: u16) -> Running {
         let mut child = Command::new(env!("CARGO_BIN_EXE_nonlinear-server"))
             .env_clear()
             .env("HOME", top)
             .env("NONLINEAR_HOME", top.join("data"))
-            .env("NONLINEAR_PORT", "0")
+            .env("NONLINEAR_PORT", port.to_string())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
@@ -87,10 +91,40 @@ impl Running {
 
     /// Adds a team as the owner, and gives back the status and the answer.
     fn add_team(&self, prefix: &str) -> (u16, Value) {
+        self.ask(json!({ "owner": { "add_team": { "prefix": prefix, "name": prefix } } }))
+    }
+
+    /// Adds a team with one issue, and gives back its ID.
+    fn add_issue(&self) -> String {
+        assert_eq!(self.add_team("TST").0, 200);
+        let (status, made) = self.ask(json!({ "create": { "issue": { "title": "one" } } }));
+        assert_eq!(status, 200, "{made}");
+        made["ok"].as_str().unwrap().into()
+    }
+
+    /// Says something on an issue that is as long as this.
+    fn say(&self, id: &str, what: &str, length: usize) {
+        let body = format!("{what} {}", "x".repeat(length));
+        let (status, answer) = self.ask(json!({ "comment": { "id": id, "body": body } }));
+        assert_eq!(status, 200, "{answer}");
+    }
+
+    /// What was said on an issue.
+    fn said_on(&self, id: &str) -> Vec<String> {
+        let (status, answer) = self.ask(json!({ "comments": { "id": id } }));
+        assert_eq!(status, 200, "{answer}");
+        let comments = answer["ok"].as_array().unwrap().iter();
+        comments
+            .map(|one| in_short(one["body"].as_str().unwrap()))
+            .collect()
+    }
+
+    /// Asks for something as the owner, and gives back the status and the answer.
+    fn ask(&self, op: Value) -> (u16, Value) {
         let body = json!({
             "request_id": Uuid::new_v4(),
             "place": { "program": "test", "folder": "/" },
-            "op": { "owner": { "add_team": { "prefix": prefix, "name": prefix } } },
+            "op": op,
         })
         .to_string();
         let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
@@ -132,6 +166,11 @@ impl Running {
         self.said.read_to_string(&mut said).unwrap();
         (code, said)
     }
+}
+
+/// A comment without what only makes it long.
+fn in_short(body: &str) -> String {
+    body.trim_end_matches('x').trim_end().into()
 }
 
 fn has_a_backup(backups: &Path) -> bool {
@@ -579,5 +618,177 @@ fn a_start_beside_another_program_or_without_the_log_goes_on() {
         let server = Running::start(on);
         let (status, answer) = server.add_team("ONE");
         assert_eq!(status, 400, "{taken_away:?}: ONE is gone: {answer}");
+    }
+}
+
+/// The database of a folder with many agents, all of it in the one file. What is newest
+/// in another folder's log lands in the middle of them.
+fn with_many_agents(to: &Path) {
+    let Bench { store, dir, .. } = Bench::new();
+    drop(store);
+    let database = dir.path().join("nonlinear.db");
+    let conn = Connection::open(&database).unwrap();
+    conn.execute_batch(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 800)
+         INSERT INTO crew(name, name_key, family, strengths)
+         SELECT 'agent-' || i, 'AGENT-' || i, 'one', printf('%.*c', 3000, 'x') FROM n",
+    )
+    .unwrap();
+    drop(conn);
+    assert!(!database.with_file_name(LOG).exists());
+    fs::copy(&database, to).unwrap();
+}
+
+/// As when somebody puts another folder's database beside the log. The store opens it,
+/// and only then something is wrong. If the log went into it, the newest work would be
+/// gone even once the right database is back.
+#[test]
+fn a_start_that_is_refused_once_the_database_is_open_folds_nothing_in() {
+    let place = TempDir::new().unwrap();
+    let other = place.path().join("other.db");
+    with_many_agents(&other);
+    for (newer, port_taken) in [(1, false), (30, false), (150, false), (30, true)] {
+        let which = format!("{newer} newer comments, port taken: {port_taken}");
+        let top = TempDir::new().unwrap();
+        let top = top.path();
+        let data = top.join("data");
+        let (db, log, key) = (
+            data.join("nonlinear.db"),
+            data.join(LOG),
+            data.join("owner.key"),
+        );
+        let mut server = Running::start(top);
+        server.is_quiet();
+        let id = server.add_issue();
+        server.say(&id, "early", 5000);
+        server.ask_to_stop();
+        assert_eq!(server.ends().0, Some(0), "{which}");
+
+        let server = Running::start(top);
+        let mut all = vec!["early".to_string()];
+        for n in 0..newer {
+            all.push(format!("newer {n}"));
+            server.say(&id, &all[n + 1], 5000);
+        }
+        // A hard stop.
+        drop(server);
+        let aside = top.join("aside");
+        fs::rename(&db, &aside).unwrap();
+        fs::copy(&other, &db).unwrap();
+        // It makes this again, but only once it has opened the database.
+        fs::rename(&key, top.join("key")).unwrap();
+        let before = (fs::read(&db).unwrap(), fs::read(&log).unwrap());
+
+        let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let refused = Running::begin_on(top, if port_taken { port } else { 0 });
+        let (code, said) = refused.ends();
+        assert_eq!(code, Some(1), "{which}: {said}");
+        let why = if port_taken {
+            "is already in use"
+        } else {
+            "The database file is damaged"
+        };
+        assert!(said.contains(why), "{which}: {said}");
+        assert_eq!(key.exists(), !port_taken, "{which}: it was refused earlier");
+        assert!(fs::read(&db).unwrap() == before.0, "{which}: the database");
+        assert!(fs::read(&log).unwrap() == before.1, "{which}: the log");
+
+        fs::rename(&aside, &db).unwrap();
+        let server = Running::start(top);
+        assert_eq!(server.said_on(&id), all, "{which}");
+    }
+}
+
+/// Making a key is a save, and after a save SQLite puts a long log into the database by
+/// itself. Not before the whole start has worked.
+#[test]
+fn keys_that_are_made_before_a_start_is_refused_stay_in_the_log() {
+    let top = TempDir::new().unwrap();
+    let top = top.path();
+    let data = top.join("data");
+    let (db, log) = (data.join("nonlinear.db"), data.join(LOG));
+    let (keys, place) = (data.join("keys.json"), data.join("server.json"));
+    let mut server = Running::start(top);
+    server.is_quiet();
+    let id = server.add_issue();
+    let agent = json!({ "name": "agent-a", "family": "one" });
+    let (status, added) = server.ask(json!({ "owner": { "add_crew": agent } }));
+    assert_eq!(status, 200, "{added}");
+    // As long as somebody reads what is there now, nothing newer goes into the database.
+    // This one couldn't put it there when it closes, either.
+    let mut other = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let reading = other.transaction().unwrap();
+    reading
+        .query_row("SELECT count(*) FROM comments", [], |_| Ok(()))
+        .unwrap();
+    let all: Vec<_> = (0..50).map(|n| format!("newer {n}")).collect();
+    for one in &all {
+        server.say(&id, one, 100_000);
+    }
+    // A hard stop.
+    drop(server);
+    drop(reading);
+    drop(other);
+    fs::rename(&keys, top.join("keys")).unwrap();
+    fs::rename(&place, top.join("place")).unwrap();
+    // Saying where it is comes last, and no file can take the place of a folder.
+    fs::create_dir(&place).unwrap();
+    let before = (fs::read(&db).unwrap(), fs::read(&log).unwrap());
+    // SQLite does it from 1,000 pages on. Each has 24 bytes before it.
+    assert!(before.1.len() > 1000 * (4096 + 24), "{}", before.1.len());
+
+    let (code, said) = Running::begin(top).ends();
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("can't save the file server.json"), "{said}");
+    assert!(keys.exists(), "it was refused earlier");
+    assert!(fs::read(&db).unwrap() == before.0, "the database");
+    let now = fs::read(&log).unwrap();
+    assert!(now.len() > before.1.len(), "no key was saved");
+    assert!(now.starts_with(&before.1), "the log");
+
+    fs::rename(&place, top.join("folder")).unwrap();
+    let server = Running::start(top);
+    assert_eq!(server.said_on(&id), all);
+}
+
+/// Or the log would grow for as long as it runs, and the newest work would never be in
+/// the database itself.
+#[test]
+fn a_server_that_runs_folds_its_log_in_by_itself_and_when_it_stops() {
+    let top = TempDir::new().unwrap();
+    let top = top.path();
+    let data = top.join("data");
+    let alone = || {
+        let place = TempDir::new().unwrap();
+        let copy = place.path().join("nonlinear.db");
+        fs::copy(data.join("nonlinear.db"), &copy).unwrap();
+        let conn = Connection::open(&copy).unwrap();
+        let mut asked = conn
+            .prepare("SELECT body FROM comments ORDER BY id")
+            .unwrap();
+        let found = asked.query_map([], |row| row.get::<_, String>(0)).unwrap();
+        found
+            .map(|body| in_short(&body.unwrap()))
+            .collect::<Vec<_>>()
+    };
+    let mut server = Running::start(top);
+    server.is_quiet();
+    let id = server.add_issue();
+    let all: Vec<_> = (0..50).map(|n| format!("newer {n}")).collect();
+    server.say(&id, &all[0], 100_000);
+    assert!(alone().is_empty());
+    for one in &all[1..] {
+        server.say(&id, one, 100_000);
+    }
+    let there = alone();
+    assert!(!there.is_empty() && all.starts_with(&there), "{there:?}");
+
+    server.ask_to_stop();
+    let (code, said) = server.ends();
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(alone(), all);
+    for name in [LOG, INDEX] {
+        assert!(!data.join(name).exists(), "{name}");
     }
 }

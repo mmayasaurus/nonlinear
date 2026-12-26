@@ -65,9 +65,9 @@ fn jobs(store: &Arc<Store>, lines: &Lines) -> Jobs {
         log: lines.log(),
         ..Settings::default()
     };
-    Jobs::new(Arc::new(
-        App::new(Arc::clone(store), PORT, settings).unwrap(),
-    ))
+    let app = App::new(Arc::clone(store), PORT, settings).unwrap();
+    store.start_worked().unwrap();
+    Jobs::new(Arc::new(app))
 }
 
 impl Bench {

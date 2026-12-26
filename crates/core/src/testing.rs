@@ -63,6 +63,7 @@ impl Bench {
         let clock = Arc::new(TestClock::new());
         let home = Home::open(dir.path()).expect("the folder opens");
         let store = Store::open(home, clock.clone()).expect("the store opens");
+        store.start_worked().expect("the start works");
         Bench { store, clock, dir }
     }
 

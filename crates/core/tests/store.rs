@@ -217,6 +217,7 @@ fn used_folder(prefix: &str) -> (TempDir, PathBuf) {
     let dir = TempDir::new().unwrap();
     let folder = fs::canonicalize(dir.path()).unwrap().join("data");
     let store = open(&folder).unwrap();
+    store.start_worked().unwrap();
     store.add_team(&owner_ctx(), prefix, "Test").unwrap();
     drop(store);
     (dir, folder)
@@ -391,6 +392,43 @@ fn a_refused_start_keeps_the_log_for_the_database_it_belongs_to() {
         let comments = store.view_issue(&id).unwrap().comments;
         assert_eq!(comments.len(), 3 + newer);
     }
+}
+
+/// What refuses a start can come up long after the database is open. Whoever opened it
+/// and forgets to say that the start worked loses nothing: all of it is in the log.
+#[test]
+fn nothing_goes_into_the_database_by_itself_before_the_start_has_worked() {
+    let dir = TempDir::new().unwrap();
+    let db = dir.path().join("nonlinear.db");
+    let log = dir.path().join("nonlinear.db-wal");
+    let size = |file: &Path| fs::metadata(file).unwrap().len();
+    drop(open(dir.path()).unwrap());
+    let before = fs::read(&db).unwrap();
+
+    let store = open(dir.path()).unwrap();
+    // More than the log usually holds before SQLite puts it into the database.
+    for _ in 0..5 {
+        let big = store.write(&owner_ctx(), "note", &(), add_big_note);
+        big.unwrap();
+    }
+    assert_eq!(size(&db), before.len() as u64, "after a save");
+    drop(store);
+    assert!(fs::read(&db).unwrap() == before, "when it closed");
+    assert!(size(&log) > 5_000_000);
+
+    // Then the first save does it, and what is newer goes there at the end.
+    let store = open(dir.path()).unwrap();
+    store.start_worked().unwrap();
+    store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+    assert!(size(&db) > 5_000_000);
+    store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+    drop(store);
+    assert!(!log.exists());
+    let conn = Connection::open(&db).unwrap();
+    let notes: i64 = conn
+        .query_row("SELECT count(*) FROM brain", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(notes, 7);
 }
 
 /// What is there when a first start is cut off, tried before each of the changes
@@ -600,6 +638,12 @@ fn the_database_is_opened_safely() {
     assert_eq!(pragma("fullfsync"), "Integer(1)");
     assert_eq!(pragma("foreign_keys"), "Integer(1)");
     assert_eq!(pragma("busy_timeout"), "Integer(5000)");
+    // As every connection has it.
+    let usual: i64 = Connection::open_in_memory()
+        .unwrap()
+        .query_row("PRAGMA wal_autocheckpoint", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(pragma("wal_autocheckpoint"), format!("Integer({usual})"));
 }
 
 #[test]

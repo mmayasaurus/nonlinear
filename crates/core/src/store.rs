@@ -25,6 +25,10 @@ const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 /// How many can look at the same time.
 const LOOKS: usize = 4;
 
+/// How many pages the log holds when SQLite puts it into the database by itself after a
+/// save. This is SQLite's usual number (sqlite.org: c3ref/wal_autocheckpoint.html).
+const LONG_LOG: i64 = 1000;
+
 /// The upgrades, in order. The database's version is how many it has had.
 const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
 
@@ -79,6 +83,7 @@ impl<'a> Tx<'a> {
 }
 
 impl Store {
+    /// Whoever opens it calls `start_worked` once everything else has worked too.
     pub fn open(home: Home, clock: Arc<dyn Clock>) -> Result<Store, CoreError> {
         Store::open_with_limits(home, clock, Limits::default())
     }
@@ -110,8 +115,6 @@ impl Store {
         let (writer, readers, key_reader) =
             files::opened_after_clearing(&home.dir, open).map_err(|e| name_folder(e, &home.dir))?;
         home.database_is_open()?;
-        // Only now, when nothing can be refused any more. See `open_database`.
-        writer.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
         Ok(Store {
             readers,
             key_reader: Mutex::new(key_reader),
@@ -122,6 +125,18 @@ impl Store {
             clock,
             limits,
         })
+    }
+
+    /// For whoever opened the store, once the whole start has worked and nothing can
+    /// refuse it any more. SQLite puts what is in the log into the database by itself
+    /// from then on: after a save, if the log is long, and when the store is closed.
+    ///
+    /// Not before, because what refuses the start may be that this isn't the database
+    /// that the log belongs to. If nobody ever calls this, everything stays in the log,
+    /// and the next start goes on with it.
+    pub fn start_worked(&self) -> Result<(), CoreError> {
+        fold_in_by_itself(&lock(&self.writer), true)
+            .map_err(|e| name_folder(e.into(), &self.home.dir))
     }
 
     /// The data folder.
@@ -493,17 +508,18 @@ fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
     })
 }
 
-/// The connection that writes. Closing it leaves the log as it is, until whoever
-/// opens the store switches that off, once everything has worked.
+/// The connection that writes. Neither a save nor closing it puts anything from the log
+/// into the database, until `Store::start_worked` allows it.
 ///
-/// Otherwise closing would fold a leftover log into the database and take it away.
-/// If the start is refused, that may be a newer version's database, or not even the
-/// one that the log belongs to, and then the newest work would be gone for good.
+/// Otherwise either of them could fold a leftover log into the database, and closing
+/// takes it away then. If the start is refused, that may be a newer version's database,
+/// or not even the one that the log belongs to, and then the newest work would be gone
+/// for good.
 fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
     nobody_goes_by_a_lost_log(home)?;
     let mut conn = Connection::open(home.database()?)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
-    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    fold_in_by_itself(&conn, false)?;
 
     // Look before writing anything: a newer database is left exactly as it is.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -539,6 +555,15 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     // on it is there, and `Home` can note which file it is.
     conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
     Ok(conn)
+}
+
+/// Says whether SQLite may put what is in the log into the database without being asked.
+fn fold_in_by_itself(conn: &Connection, may: bool) -> rusqlite::Result<()> {
+    let from = if may { LONG_LOG } else { 0 };
+    conn.pragma_update(None, "wal_autocheckpoint", from)?;
+    // Closing comes second, so that it still leaves the log alone if the first fails.
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, !may)?;
+    Ok(())
 }
 
 /// Refuses a database whose log is gone while another program still has it open.

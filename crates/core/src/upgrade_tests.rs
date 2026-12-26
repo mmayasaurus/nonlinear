@@ -93,9 +93,13 @@ fn cut_off() -> (TempDir, Vec<u8>, Vec<u8>) {
 #[test]
 fn a_start_that_is_refused_folds_nothing_in() {
     const SECOND: &str = "CREATE TABLE extra(x TEXT) STRICT";
+    // SQLite puts a log of 1,000 pages into the database by itself after a save.
+    const LONG: &str = "CREATE TABLE extra(x TEXT) STRICT;
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200)
+        INSERT INTO extra SELECT printf('%.*c', 3000, 'x') FROM n;";
     type Step = fn(PathBuf, PathBuf) -> M<'static>;
     // Whether the upgrade itself worked. That is in the log too then, after the rest.
-    let ways: [(&str, bool, Step); 4] = [
+    let ways: [(&str, bool, Step); 5] = [
         ("the copy before an upgrade", false, |folder, _| {
             fs::create_dir(folder.join("before-upgrade.partial")).unwrap();
             M::up(SECOND)
@@ -107,6 +111,16 @@ fn a_start_that_is_refused_folds_nothing_in() {
                 Ok(())
             })
         }),
+        (
+            "the readers, after a long upgrade",
+            true,
+            |folder, aside| {
+                M::up_with_hook(LONG, move |_: &_| {
+                    fs::hard_link(folder.join("nonlinear.db"), &aside).unwrap();
+                    Ok(())
+                })
+            },
+        ),
         ("which files they are", true, |folder, aside| {
             M::up_with_hook(SECOND, move |_: &_| {
                 fs::rename(folder.join("nonlinear.db-wal"), &aside).unwrap();

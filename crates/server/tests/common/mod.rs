@@ -145,6 +145,7 @@ impl Server {
         };
         change(&mut settings);
         let app = Arc::new(App::new(Arc::clone(&store), PORT, settings).unwrap());
+        store.start_worked().unwrap();
         Server {
             router: Arc::clone(&app).router(),
             app,

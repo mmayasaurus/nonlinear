@@ -86,6 +86,8 @@ pub async fn serve_until(
             let app = App::new(store, port, settings)?;
             // Last, when whoever finds it can use it.
             keyring::say_where(&app.store, &app.here)?;
+            // Nothing else can refuse the start any more.
+            app.store.start_worked()?;
             Ok(app)
         })
         .await?
