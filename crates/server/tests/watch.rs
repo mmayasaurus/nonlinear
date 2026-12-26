@@ -115,6 +115,14 @@ impl Place {
         tree
     }
 
+    /// Puts a file into a worktree in one step. The system may tell of a save in two
+    /// parts, and the second one could be a sign of its own.
+    fn puts(&self, file: &Path) {
+        let new = self.top.join("new");
+        fs::write(&new, "").unwrap();
+        fs::rename(new, file).unwrap();
+    }
+
     /// The names that git was asked about, in all questions together.
     fn asked(&self) -> Vec<String> {
         let mut names = Vec::new();
@@ -434,12 +442,12 @@ fn there_is_one_sign_at_most_in_a_while() {
     let tree = place.worktree("one");
     let a = s.at_work("agent-a", &tree);
     s.watches(&[&a]);
-    fs::write(tree.join("src/main.rs"), "two").unwrap();
+    place.puts(&tree.join("src/first.rs"));
     s.hears(&a);
     let first = s.heard(&a);
     s.has_seen_all(&place, &tree);
     s.passes(MINUTE);
-    fs::write(tree.join("src/other.rs"), "three").unwrap();
+    place.puts(&tree.join("src/other.rs"));
     until("git to be asked again", || {
         place.asked().iter().any(|name| name == "./src/other.rs")
     });
@@ -635,10 +643,10 @@ fn a_rule_that_goes_while_a_sign_waits_is_noticed_too() {
     s.has_seen_all(&place, &tree);
     assert_eq!(s.heard(&a), before);
     // The first sign goes at once, and the second one waits.
-    fs::write(tree.join("src/first.rs"), "").unwrap();
+    place.puts(&tree.join("src/first.rs"));
     s.hears(&a);
     s.passes(MINUTE);
-    fs::write(tree.join("src/second.rs"), "").unwrap();
+    place.puts(&tree.join("src/second.rs"));
     until("git to be asked about the second one", || {
         place.asked().iter().any(|name| name == "./src/second.rs")
     });
