@@ -940,6 +940,9 @@ impl Ready {
         let (mut results, mut notice) = (Vec::new(), None);
         let (mut stand_down, mut failures) = (false, false);
         let mut taken: Vec<&str> = Vec::new();
+        // The one that it went out for, if nobody can tell what came of it.
+        let mut unsure = None;
+        let mut untried: Vec<&str> = Vec::new();
         let mut left = ids.iter();
         for id in left.by_ref() {
             let command = command(id);
@@ -950,6 +953,11 @@ impl Ready {
             };
             let reply = self.client.call(&self.place, op, WAIT);
             let gone = !matches!(reply, Ok(_) | Err(ClientError::Refused(_)));
+            if matches!(reply, Err(ClientError::NotRunning)) {
+                untried.push(id);
+            } else if gone {
+                unsure = Some(id.as_str());
+            }
             match reply {
                 Ok(reply) => {
                     let text = match shaped(&reply.ok) {
@@ -979,20 +987,14 @@ impl Ready {
                 break;
             }
         }
-        let untried: Vec<&str> = left.map(String::as_str).collect();
-        if !untried.is_empty() {
+        for id in left {
             let why = Failed::new("This one wasn't tried, because Nonlinear went away before.");
-            for id in &untried {
-                results.push(json!({ "id": id, "error": why.json() }));
-            }
-            if !ending.json {
-                let taken = match taken.as_slice() {
-                    [] => "You got none of them.".into(),
-                    taken => format!("You got {}.", taken.join(", ")),
-                };
-                let text = format!("{taken} These weren't tried: {}.", untried.join(", "));
-                ending.print(To::Errors, What::Text(&text));
-            }
+            results.push(json!({ "id": id, "error": why.json() }));
+            untried.push(id);
+        }
+        if !ending.json && (unsure.is_some() || !untried.is_empty()) {
+            let text = summed_up(&taken, unsure, &untried);
+            ending.print(To::Errors, What::Text(&text));
         }
         if ending.json {
             let document = json!({ "ok": results, "notice": notice });
@@ -1119,6 +1121,24 @@ fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
         ));
     }
     lines.join("\n")
+}
+
+/// What became of several claims, if it wasn't an answer that ended them.
+fn summed_up(taken: &[&str], unsure: Option<&str>, untried: &[&str]) -> String {
+    let mut said = Vec::new();
+    match (taken, unsure) {
+        // Only if that is known.
+        ([], None) => said.push("You got none of them.".into()),
+        ([], Some(_)) => {}
+        (taken, _) => said.push(format!("You got {}.", taken.join(", "))),
+    }
+    if let Some(id) = unsure {
+        said.push(format!("It isn't known whether you got {id}."));
+    }
+    if !untried.is_empty() {
+        said.push(format!("These weren't tried: {}.", untried.join(", ")));
+    }
+    said.join(" ")
 }
 
 fn finished(id: &str, outcome: &Outcome) -> String {

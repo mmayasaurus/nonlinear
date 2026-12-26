@@ -282,7 +282,8 @@ fn a_server_that_goes_away_between_claims_leaves_nothing_unsaid() {
     assert_eq!(lines.next(), Some(NOT_RUNNING.trim_end()));
     let unsure = lines.next().unwrap();
     assert!(unsure.ends_with(": non view TST-2"), "{text:?}");
-    let rest = "You got TST-1. These weren't tried: TST-3, TST-4.";
+    let rest = "You got TST-1. It isn't known whether you got TST-2. These weren't tried: TST-3, \
+                TST-4.";
     assert_eq!(lines.next(), Some(rest));
 
     let json = &said[1].1;
@@ -299,6 +300,49 @@ fn a_server_that_goes_away_between_claims_leaves_nothing_unsaid() {
         let message = results[number]["error"]["message"].as_str().unwrap();
         assert!(message.contains(words), "{value}");
     }
+}
+
+#[test]
+fn a_claim_that_may_have_worked_is_never_called_none() {
+    // The first answer is lost, once with the server and once without it, and once
+    // that of the last one.
+    let start = |goes: bool, answers: usize, ids: &[&str]| {
+        let dir = data_folder();
+        let home = dir.path().join("data");
+        let (file, mut calls) = (home.join(SERVER_FILE), 0);
+        let _fake = Fake::on(&home, move |_| {
+            calls += 1;
+            if calls <= answers {
+                let no = json!({ "stand_down": "claimed", "message": "No.", "detail": null,
+                                 "notice": null });
+                return Answer::Json(409, no);
+            }
+            if goes {
+                let _ = fs::remove_file(&file);
+            }
+            Answer::HangUp
+        });
+        let command = typed(&dir, &[&["claim"], ids].concat());
+        std::thread::spawn(move || {
+            let said = run(command, None);
+            drop(dir);
+            said
+        })
+    };
+    let said = [
+        start(true, 0, &["TST-1", "TST-2"]),
+        start(false, 0, &["TST-1", "TST-2"]),
+        start(true, 1, &["TST-1", "TST-2"]),
+    ];
+    let said = said.map(|said| said.join().unwrap());
+    let first = "It isn't known whether you got TST-1. These weren't tried: TST-2.";
+    for said in &said[..2] {
+        assert_eq!(said.err.lines().last(), Some(first), "{said:?}");
+        assert_eq!((said.code, said.out.as_str()), (Some(1), ""));
+    }
+    let last = "It isn't known whether you got TST-2.";
+    assert_eq!(said[2].err.lines().last(), Some(last), "{:?}", said[2]);
+    assert_eq!(said[2].code, Some(2));
 }
 
 #[test]
