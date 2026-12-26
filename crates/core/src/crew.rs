@@ -66,6 +66,9 @@ pub(crate) struct Session {
     /// Its run is over, and nobody works in it now. It only keeps its claims for the
     /// next run here.
     pub run_ended_at: Option<Ms>,
+    /// The run that was at work in it until the start of another one took its place, by
+    /// the name that its own hooks give.
+    pub run_before: Option<String>,
     /// A companion of `non run` says that it runs, and will say when all of it is over.
     pub wrapped: bool,
     last_heard: Ms,
@@ -110,6 +113,12 @@ impl Spot {
     /// The worktree if there is one, otherwise the folder.
     pub(crate) fn path(&self) -> &Path {
         Path::new(self.worktree.as_ref().unwrap_or(&self.folder))
+    }
+
+    /// The name that the program's hooks give as its own: in a run that `non run` named
+    /// the program's, otherwise the run's.
+    pub(crate) fn own_run(&self) -> Option<&str> {
+        self.program_run.as_deref().or(self.run.as_deref())
     }
 }
 
@@ -161,6 +170,11 @@ impl Session {
     /// hooks say so.
     pub(crate) fn program(&self) -> Option<&str> {
         self.program_heard.and(self.program_run.as_deref())
+    }
+
+    /// The name that the hooks of whoever is at work in it give as their own.
+    pub(crate) fn own_run(&self) -> Option<&str> {
+        self.program().or(self.external_id.as_deref())
     }
 
     /// Whether that program may have crashed: nothing was heard from it itself for so
@@ -787,7 +801,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
         "SELECT id, folder, worktree, external_id, last_heard, expires_at, by_itself,
              program_run, cleared_at, run_ended_at, program_heard, wrapped, watched, {},
              cleared_in, EXISTS(SELECT 1 FROM claims
-                 WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL)
+                 WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL), run_before
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
         claims::SEEN
     ))?;
@@ -810,6 +824,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
                 seen: r.get(13)?,
                 cleared_in: r.get(14)?,
                 has_claim: r.get(15)?,
+                run_before: r.get(16)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -921,7 +936,7 @@ fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<
 /// longer ends by itself.
 /// Within one run, its hooks and `non run` each say only what they know of
 /// themselves, and an agent that signs on by hand says neither. So what is known
-/// stays. The next run says it anew.
+/// stays. The next run says it anew, and with it nobody waits for the place any more.
 pub(crate) fn resume(
     tx: &Tx,
     session: &Session,
@@ -941,7 +956,7 @@ pub(crate) fn resume(
              hooked = ?3 OR (?8 AND hooked), wrapped = ?4 OR (?8 AND wrapped),
              folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL, cleared_in = NULL,
              run_ended_at = NULL, program_run = iif(?8, program_run, NULL),
-             program_heard = iif(?8, program_heard, NULL)
+             program_heard = iif(?8, program_heard, NULL), run_before = iif(?8, run_before, NULL)
          WHERE id = ?7",
         params![
             on.program,
@@ -973,7 +988,7 @@ pub(crate) fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<
     }
     tx.conn.execute(
         "UPDATE sessions SET external_id = coalesce(external_id, ?1), run_ended_at = NULL,
-             program_run = NULL, program_heard = NULL
+             program_run = NULL, program_heard = NULL, run_before = NULL
          WHERE id = ?2",
         params![run, session.id],
     )?;

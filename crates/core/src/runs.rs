@@ -4,7 +4,9 @@
 //! Here a run is only ever found by its exact name. Several programs can be at work
 //! in one folder, some of them started by others, and none of them may keep another
 //! one's claims going, take them on or end them by mistake. Only a start can begin a
-//! session, or go on with one that has no name.
+//! session. One that has no name is gone on with by a start, or by a later hook if a
+//! command that named no run began it. A program whose commands always name their run
+//! does neither where somebody else is at work.
 
 use nonlinear_wire::{HeldIssue, Report, Reported, Start};
 use rusqlite::{Connection, params};
@@ -74,38 +76,42 @@ impl Store {
             let same_run = sessions
                 .iter()
                 .find(|s| s.external_id.is_some() && s.external_id == at.run);
+            // The one that was at work has most likely crashed, and was started again. Only
+            // somebody who has just been started can be that: a helper that goes on may be
+            // what the other one is waiting for. Nobody but the program itself says that it
+            // is there. Files that change don't show it: by now that is most likely the
+            // work of the one that was started again.
+            let crashed = |session: &Session| {
+                start == Start::New && session.program_is_silent(tx.now, tx.limits)
+            };
+            // The session to go on with, and whether that takes the place of the run in it.
             let goes_on = match same_run {
-                Some(session) if !session.is_around(at) => Some(session),
-                Some(session) if cleared && session.was_cleared(tx.now) => Some(session),
-                // The one that was at work has most likely crashed, and was started again.
-                // Only somebody who has just been started can be that: a helper that goes on
-                // may be what the other one is waiting for.
-                Some(session)
-                    if start == Start::New && session.program_is_silent(tx.now, tx.limits) =>
-                {
-                    Some(session)
-                }
+                Some(session) if !session.is_around(at) => Some((session, false)),
+                Some(session) if cleared && session.was_cleared(tx.now) => Some((session, false)),
+                Some(session) if crashed(session) => Some((session, true)),
                 // A program that was started inside the one that is at work.
                 Some(_) => return Ok(None),
-                None => sessions.iter().find(|session| {
+                None => sessions.iter().find_map(|session| {
                     // One that `non run` named keeps that name when it is cleared.
                     let cleared = cleared
                         && at.program_run.is_none()
                         && session.program_run.is_none()
                         && session.was_cleared_for(at, tx.now);
-                    // As above, where nobody but the program itself says that it is there.
-                    // Files that change don't show it: by now that is most likely the work
-                    // of the one that was started again.
-                    let crashed = start == Start::New
-                        && !session.wrapped
-                        && session.program_is_silent(tx.now, tx.limits)
-                        && session.is_at(at);
-                    cleared || crashed
+                    let crashed = crashed(session) && !session.wrapped && session.is_at(at);
+                    (cleared || crashed).then_some((session, crashed))
                 }),
             };
             let session = match goes_on {
-                Some(session) => {
+                Some((session, takes_its_place)) => {
                     resume(tx, session, &on, at, true)?;
+                    // It may not have crashed, and only have been in one long command that
+                    // started this one. Then it gets the place back when this one has ended.
+                    if takes_its_place {
+                        tx.conn.execute(
+                            "UPDATE sessions SET run_before = ?1 WHERE id = ?2",
+                            params![session.own_run(), session.id],
+                        )?;
+                    }
                     session.id.clone()
                 }
                 None => come_on_shift(tx, crew, &on, at, false)?,
@@ -221,8 +227,7 @@ impl Store {
                     params![tx.now, session.id],
                 )?;
             }
-            let run = at.program_run.as_ref().or(at.run.as_ref());
-            let before = json!({ "session": session.id, "run": run });
+            let before = json!({ "session": session.id, "run": at.own_run() });
             tx.event("session.run_end", None, before, Value::Null)?;
             if only_the_program {
                 return Ok(());
@@ -278,8 +283,9 @@ enum Shows {
     Program,
     /// That the program goes on, although what `non run` started has ended.
     GoesOn,
-    /// That it is at work in a place that nobody has: whoever had it last has ended, or
-    /// only a command came from there, and it named no run.
+    /// That it is at work in a place that nobody has. It had the place until another run
+    /// took it, and that one has ended. Or only a command came from there, and it named no
+    /// run.
     TakesOn,
 }
 
@@ -309,25 +315,33 @@ fn at_work(
         goes_on.then_some(Shows::GoesOn)
     };
     // An agent can lose its place to a program that it started, while it was in one long
-    // command. When that has ended, this is how the agent gets it back. If the agent has
-    // ended and what it started goes on, that one is at work now.
+    // command. When that has ended, this is how the agent gets it back, and nobody else
+    // does. A helper that goes on after its agent has ended, or a second window, was never
+    // at work on what that one left.
+    let gets_back = |session: &Session| {
+        let had_it = session.run_before.is_some() && session.run_before.as_deref() == at.own_run();
+        let free = session.run_ended_at.is_some() && session.program().is_none();
+        (had_it && free).then_some(Shows::TakesOn)
+    };
+    // A command that named no run began it, or went on with it. That may have been this
+    // program's agent, unless its commands always name their run. In one that `non run`
+    // started, commands have a name.
     let takes_on = |session: &Session| {
-        let free = match session.run_ended_at {
-            Some(ended) => now - ended > UNDER_WAY,
-            // A command that named no run began it, or went on with it. That may have been
-            // this program's agent, unless its commands always name their run. In one that
-            // `non run` started, commands have a name.
-            None => session.by_itself && at.program_run.is_none() && session.may_be_run(at, now),
-        };
-        let nobodys = session.external_id.is_none() && session.program().is_none();
-        (free && nobodys && session.is_at(at)).then_some(Shows::TakesOn)
+        let nobodys = session.external_id.is_none()
+            && session.program().is_none()
+            && session.run_ended_at.is_none();
+        let may_be_its = session.by_itself && at.program_run.is_none();
+        let takes = nobodys && may_be_its && session.is_at(at) && session.may_be_run(at, now);
+        takes.then_some(Shows::TakesOn)
     };
     let sessions = live_sessions(conn, crew)?;
     let find = |shows: &dyn Fn(&Session) -> Option<Shows>| {
         let mut all = sessions.iter();
         all.find_map(|session| shows(session).map(|shows| (session.clone(), shows)))
     };
-    Ok(find(&shows).or_else(|| find(&takes_on)))
+    Ok(find(&shows)
+        .or_else(|| find(&gets_back))
+        .or_else(|| find(&takes_on)))
 }
 
 /// Notes a sign of life of the program that is at work, and what it shows.

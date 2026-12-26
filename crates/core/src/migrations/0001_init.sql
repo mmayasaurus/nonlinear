@@ -58,7 +58,7 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
   watched INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL, last_moved INTEGER NOT NULL,
   expires_at INTEGER NOT NULL, ended_at INTEGER,
   by_itself INTEGER NOT NULL DEFAULT 0, program_run TEXT, program_heard INTEGER, cleared_at INTEGER, cleared_in TEXT,
-  run_ended_at INTEGER) STRICT;
+  run_ended_at INTEGER, run_before TEXT) STRICT;
 -- by_itself: nobody signed on, so it ends with its last claim.
 -- program_run: in a wrapper, whose name for the run is external_id, the program's own.
 -- program_heard: when a hook of that program last said something, or of the one whose run this is. Empty once it has
@@ -66,6 +66,8 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
 -- cleared_at: its conversation was cleared then, and goes on under another name.
 -- cleared_in: the worktree or folder that this was said from. The agent may have gone there since the session began.
 -- run_ended_at: nobody works in it since then. It is open for its claims, until the next run.
+-- run_before: the run that was at work here until the start of another one took its place, by the name that its own
+-- hooks give. It gets the place back once that one has ended.
 CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,

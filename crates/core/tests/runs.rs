@@ -568,10 +568,13 @@ fn an_agent_gets_its_place_back_once_a_helper_has_ended() {
             b.pass(MINUTE);
             assert!(!program.known(Report::Working), "{case}");
             assert!(helper.known(Report::Ended), "{case}");
-            // What was under way at that moment says nothing about who goes on.
-            b.clock.advance(1500);
-            assert!(!program.known(Report::Working), "{case}");
-            b.clock.advance(4000);
+            // The place is for the one that had it. Somebody else who happens to be there,
+            // such as a second window, gets nothing by going on.
+            b.clock.advance(6000);
+            let window = helper.named("window");
+            for report in [Report::Working, Report::Stopping] {
+                assert_eq!(window.says(report).unwrap(), Reported::default(), "{case}");
+            }
             if command_first {
                 assert_eq!(commands.session().unwrap().as_ref(), Some(&session));
             }
@@ -735,23 +738,64 @@ fn claude_code_goes_on_with_a_session_without_a_name_that_holds_nothing() {
     assert_eq!(holder(&b, &id), Some(session));
 }
 
-/// If the agent has ended, the helper that is still there is the one at work.
+/// The agent has ended and left an issue for its next run. A helper that it started and
+/// that goes on, or a second window of the same program, was never at work on that. So
+/// it takes nothing by going on, and what nobody works on ends by itself.
 #[test]
-fn a_helper_that_goes_on_has_what_its_agent_left() {
-    let b = Bench::quick();
+fn whoever_goes_on_beside_a_run_that_has_ended_gets_nothing_of_it() {
+    for (how, asked_for_a_handoff) in [
+        (How::Named, false),
+        (How::Named, true),
+        (How::Nameless, false),
+        (How::InTheBackground, false),
+    ] {
+        let case = format!("{how:?}, asked for a handoff: {asked_for_a_handoff}");
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let (program, _, second, session) = at_work(&b, how, &id);
+        // It was refused when it started, and is used for something else.
+        assert!(!second.says(START).is_ok_and(|said| said.known), "{case}");
+        assert!(!second.known(Report::Working), "{case}");
+        if asked_for_a_handoff {
+            assert_eq!(ids(&program.says(Report::Stopping).unwrap()), [id.as_str()]);
+        }
+        b.pass(MINUTE);
+        assert!(program.known(Report::Ended), "{case}");
+        let ended = b.store.now();
+        // Two days of its own work.
+        for step in 0..(48 * 6) {
+            b.pass(10 * MINUTE);
+            for report in [Report::Working, Report::Stopping] {
+                let said = second.says(report).unwrap();
+                assert_eq!(said, Reported::default(), "{case}, {report:?}");
+            }
+            let still = b.store.now() <= ended + QUIET;
+            assert_eq!(holder(&b, &id).is_some(), still, "{case}, step {step}");
+        }
+        assert!(!live(&b, &session), "{case}");
+    }
+}
+
+/// A window that is closed and opened again a few seconds later goes on with what it had,
+/// whatever a second window did meanwhile.
+#[test]
+fn a_run_that_comes_back_goes_on_although_a_second_window_is_open() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let first = Run::plain(&b, crew, &here, "window-1").of_claude();
+    let second = first.named("window-2");
     let id = b.issue("One");
-    let (program, _, helper, session) = at_work(&b, How::Named, &id);
-    refusal(helper.says(START));
-    assert!(!helper.known(Report::Working));
-    assert!(program.known(Report::Ended));
-    b.pass(MINUTE);
-    // Only in the same place. Elsewhere it is somebody else's business.
-    let mut elsewhere = helper.clone();
-    elsewhere.folder = folder(&b, "elsewhere");
-    assert!(!elsewhere.known(Report::Working));
-    assert!(helper.known(Report::Working));
-    assert_eq!(helper.session().unwrap().as_ref(), Some(&session));
-    assert_eq!(holder(&b, &id), Some(session));
+    assert!(first.known(START));
+    first.claims(&id);
+    let session = holder(&b, &id);
+    refusal(second.says(START));
+    assert!(first.known(Report::Ended));
+    b.clock.advance(7000);
+    assert!(!second.known(Report::Working));
+    assert_eq!(ids(&first.says(START).unwrap()), [id.as_str()]);
+    assert_eq!(first.session().unwrap(), session);
+    assert!(first.known(Report::Working));
+    refusal(second.session());
 }
 
 /// An agent that is heard right before it starts something never loses its place to it,
