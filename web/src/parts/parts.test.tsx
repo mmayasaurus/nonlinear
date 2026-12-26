@@ -6,6 +6,7 @@ import { Button } from './button.tsx'
 import { Dialog } from './dialog.tsx'
 import { Field } from './field.tsx'
 import { MenuSection } from './menu.tsx'
+import { Picker } from './picker.tsx'
 import { Ask, Popup } from './popup.tsx'
 
 const compared = vi.hoisted(() => vi.fn())
@@ -71,6 +72,8 @@ export function Wrong() {
       <Button href="/issue/TST-14" onPress={nothing}>
         Open it
       </Button>
+      {/* @ts-expect-error What the server has to find belongs into a `Menu`. */}
+      <Picker label="Issue" none="None" choices={[]} value={null} onChange={nothing} onSearch={nothing} />
       {/* @ts-expect-error One of them, so it isn't a list. */}
       <MenuSection label="Status" value="todo" onChange={(value: string[]) => value}>
         Lines

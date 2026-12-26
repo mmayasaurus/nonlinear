@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, type ReactElement, type ReactNode } from 'react'
+import { useRef, type ReactElement, type ReactNode } from 'react'
 import { Button } from 'react-aria-components/Button'
 import { Header } from 'react-aria-components/Header'
 import {
@@ -32,7 +32,10 @@ export interface PickerChoice<K extends string | number> {
   isDisabled?: boolean
 }
 
-interface Common<K extends string | number> extends CanBeOff, Searching {
+/** Its choices are all here already, so it finds them by itself. What the server has to find,
+    such as an issue, belongs into a `Menu` with `onSearch`. */
+interface Common<K extends string | number>
+  extends CanBeOff, Omit<Searching, 'onSearch' | 'filter'> {
   /** What is chosen here. */
   label: string
   /** The label stands above. Otherwise only VoiceOver says it. */
@@ -82,10 +85,6 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
     isOpen: isOff && isOpen ? false : isOpen,
     onOpenChange,
   })
-  const opened = useEffectEvent(() => props.onSearch?.(''))
-  useEffect(() => {
-    if (open.isOpen) opened()
-  }, [open.isOpen])
   const ids: readonly K[] = props.several ? props.value : props.value === null ? [] : [props.value]
   const [first] = choices.filter(({ id }) => ids.includes(id))
   // In the trash, of another team, or not loaded yet. Nobody here took it off.
@@ -168,8 +167,6 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           <Searched
             search={props.search}
             searchNote={props.searchNote}
-            onSearch={props.onSearch}
-            filter={props.filter}
             foot={props.foot}
           >
             {list}
