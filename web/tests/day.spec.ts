@@ -716,6 +716,8 @@ for (const [which, typed, taken] of [
   ['To', 'in 3 d', '2026-12-01 to 2026-12-29'],
   ['To', 'in 3 mo', '2026-12-01 to 2027-03-26'],
   ['From', 'IN A WEEK ', '2027-01-02 to 2027-01-08'],
+  // And this one is the whole name.
+  ['From', 'NO start yet ', 'Until 2027-01-08'],
 ] as const) {
   test(`“${typed}” in “${which}” and then the other field: ${taken ?? 'nothing is taken'}`, async ({ page }) => {
     await openGallery(page)
