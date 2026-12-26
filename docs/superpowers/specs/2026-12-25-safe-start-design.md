@@ -51,17 +51,18 @@ The server's log has a line with what was found and the name of the copy, also a
 
 One place says it for people: `before-start/READ ME.txt`. It is written together with a copy, only if nothing with that name is there, because somebody may have written into it, and nothing ever takes it away. A file that gets that name while it is being written stays as well. What a hard stop left half written there is cleared before the next copy. If it can't be written, that is a line in the server's log. A test does what it says, word for word.
 
-**Which copy:** the first one that was created after the file was swapped, moved away or put back, from the start that came after that. In every later one, what was done since is mixed in. The date on which its folder was created says when that was. If Nonlinear had already run again before that, there was no log at that start, and no copy helps. If nobody knows when the file was swapped, whatever is older than the last change of the right file is left out, and the others are tried from the lowest number up. Each wrong one shows by what was done last: it is missing.
+**Which copy:** the first one that was created after the file was swapped, moved away or put back, from the start that came after that. In every later one, what was done since is mixed in. The date on which its folder was created says when that was. If files were swapped more than once, it counts from the last time that everything was there. If Nonlinear had already run again before that date, there was no log at that start, and no copy helps. If nobody knows when the file was swapped, whatever is older than the last change of the right file is left out, and the others are tried from the lowest number up. If all have nearly the same date, the data folder was copied, and none is left out. Each wrong one shows by what was done last or in the days before: some of it is missing. (A database that is too old for the right log still has what was done last.)
 
 | What was wrong | What gives everything back |
 |---|---|
+| both files were swapped or moved out, as when somebody puts a backup in by hand | both right files. No copy is needed |
 | an older database stood beside the log | the database that was taken away, with the log from the copy |
 | an older database was put there after an orderly stop | the database that was taken away, alone. There is no copy from that start, because there was no log |
 | an old log stood beside the database, or only a part of the right one | the database from the copy, with the right log |
 | an old log was put there after an orderly stop | the database from the copy, alone |
 | the log was gone, and has turned up | the database from the copy, with that log |
 
-**How it gets back into use:** Nonlinear is stopped. `nonlinear.db`, `nonlinear.db-wal` and `nonlinear.db-shm` are moved out of the data folder and kept, because only they have what was done since. Copies of the right two are put there, and Nonlinear is started. Attached files and keys stay where they are. An agent's key stays the same, unless the database that was there meanwhile didn't know that agent. Then it gets a new one, which is in `keys.json`.
+**How it gets back into use:** Nonlinear is stopped. `nonlinear.db`, `nonlinear.db-wal` and `nonlinear.db-shm` are moved out of the data folder and kept, because only they have what was done since. Copies of the right two are put there, and Nonlinear is started. Attached files and keys stay where they are. An agent's key stays the same, unless the database that was there meanwhile didn't know that agent. Then it gets a new one, which is in `keys.json`. If `server.json` is still there from the last cut-off run and no log belongs there, Nonlinear says after that that the newest work may be missing, although it is there.
 
 ## Known limits
 
@@ -70,7 +71,7 @@ One place says it for people: `before-start/READ ME.txt`. It is written together
 - If both `nonlinear.db-wal` and `nonlinear.db-shm` were taken away, or somebody looked into the database after the log was, nothing says how much is missing, or whether anything is: another program that opened the database after a hard stop, and closed it, leaves the same. The notice says so too. The start goes on, keeps the database as it was, and the owner is told that the newest work may be missing. Without `server.json`, as after an orderly stop that left a log or was itself cut off, not even that is noticed, and there is no copy.
 - An older log that is put back after an orderly stop is taken for one that belongs there. Newer work can be missing then, and only the server's log says that there was a log. The database as it was is in the copy.
 - A hard stop during the look itself, before anything is written down, still makes the next start forget that the end of the log was missing. The look takes as long as SQLite needs to read the whole database.
-- If the right file was written over instead of moved, there is nothing to put together with the copy.
+- If the right file was written over instead of moved, there is nothing to put together with the copy. Only a backup helps then.
 - On a disk that can't clone files each copy takes as much room as the database.
 - A person's own folder in `before-start/` counts as a copy if it has a plain number for a name and nothing in it but files that are called like SQLite's. It can be taken away then.
 - If a key file is missing, a start makes new keys, and with that it changes the log. If it is refused after that, the next try keeps another copy.
