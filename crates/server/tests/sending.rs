@@ -19,6 +19,7 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, CoreError, Home, Ms, NewCrew, Spot, Store};
 use nonlinear_server::{Settings, listen, serve_until};
 use nonlinear_wire::{FolderId, Health, Place, ServerFile};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -761,6 +762,50 @@ fn a_call_goes_on_and_gets_its_line_when_nobody_waits_for_it() {
     let lines = s.lines.all();
     let of_it = lines.iter().filter(|line| line.contains(" crew 1 create "));
     assert_eq!(of_it.count(), 1, "{lines:?}");
+}
+
+/// Whatever is still at work goes on saving until it is told no. All that it was told
+/// yes for is in the database itself then, and doesn't need the log.
+#[test]
+fn every_yes_is_in_the_database_itself_once_it_has_stopped() {
+    for turn in 0..8 {
+        let mut s = running(|_| ());
+        s.without_the_disk();
+        let create = json!({ "create": { "issue": { "title": "one" } } });
+        assert_eq!(s.call(&create).status, 200);
+        let over = Arc::new(AtomicBool::new(false));
+        let at_work: Vec<_> = (0..4)
+            .map(|_| {
+                let (store, over) = (Arc::clone(&s.store), Arc::clone(&over));
+                thread::spawn(move || {
+                    let mut yes = 0;
+                    while !over.load(Ordering::SeqCst) {
+                        match store.comment(&owner_ctx(), "TST-1", "Hello.") {
+                            Ok(_) => yes += 1,
+                            Err(CoreError::Stopping) => break,
+                            Err(error) => panic!("{error}"),
+                        }
+                    }
+                    yes
+                })
+            })
+            .collect();
+        let count = "SELECT count(*) FROM comments";
+        until("a few of them", || common::one::<i64>(&s.store, count) > 20);
+        s.stop().unwrap();
+        let log = fs::metadata(s.store.dir().join("nonlinear.db-wal")).unwrap();
+        over.store(true, Ordering::SeqCst);
+        let yes: i64 = at_work.into_iter().map(|one| one.join().unwrap()).sum();
+        assert_eq!(log.len(), 0, "{turn}: something was saved after that");
+        let place = TempDir::new().unwrap();
+        let alone = place.path().join("nonlinear.db");
+        fs::copy(s.store.dir().join("nonlinear.db"), &alone).unwrap();
+        let there: i64 = Connection::open(&alone)
+            .unwrap()
+            .query_row(count, [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(there, yes, "{turn}");
+    }
 }
 
 #[test]

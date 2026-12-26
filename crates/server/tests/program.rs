@@ -11,6 +11,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use jiff::Timestamp;
 use nonlinear_wire::{FolderId, ServerFile};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
@@ -278,12 +279,29 @@ fn a_log_that_nobody_reads_holds_up_nothing() {
     unread.read_to_end(&mut log).unwrap();
     let log = text(&log);
     assert!(log.len() > 10_000, "{}", log.len());
-    assert!(
-        log.lines()
-            .skip(1)
-            .take(100)
-            .all(|l| l.contains(" nobody fetch file 401 "))
+    let said = log.lines().map(|line| {
+        let (time, said) = line.split_once(' ').expect(line);
+        assert!(time.parse::<Timestamp>().is_ok(), "{line}");
+        said
+    });
+    // None is left out as long as there is room, and there is for far more than these.
+    let left_out = "lines left out here, because nobody took them in time: ";
+    let said = said.take_while(|said| !said.starts_with(left_out));
+    let (calls, others): (Vec<_>, Vec<_>) = said.partition(|said| {
+        let took = said.strip_prefix("nobody fetch file 401 ");
+        let took = took.and_then(|took| took.strip_suffix(" ms"));
+        took.is_some_and(|took| took.parse::<u32>().is_ok())
+    });
+    assert!(calls.len() >= 100, "{} calls", calls.len());
+    // The first backup is made meanwhile. On a slow computer it may be done before the
+    // first call, on a fast one after hundreds of them.
+    let starts = format!(
+        "Nonlinear {} is listening on 127.0.0.1:{port}",
+        env!("CARGO_PKG_VERSION")
     );
+    for other in others {
+        assert!([&*starts, "backup made"].contains(&other), "{other}");
+    }
 }
 
 #[test]

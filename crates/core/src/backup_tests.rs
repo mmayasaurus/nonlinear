@@ -79,6 +79,40 @@ fn told(b: &Bench) -> Vec<String> {
     open.into_iter().map(|ask| ask.question).collect()
 }
 
+/// It has its name then, and all that was saved until then is in it. Clearing old ones
+/// waits for the next backup, because nothing more is done in a folder like that.
+#[test]
+fn a_backup_with_its_name_counts_even_if_the_log_goes_then() {
+    let b = Bench::new();
+    let top = b.store.backups();
+    // Of two in one hour that long ago, the older one isn't kept.
+    let [old, _] = ["2001-01-01T00-00-00Z", "2001-01-01T00-30-00Z"].map(|name| {
+        fs::create_dir_all(top.join(name)).unwrap();
+        fs::write(top.join(name).join(DATABASE), "").unwrap();
+        top.join(name)
+    });
+    let aside = TempDir::new().unwrap();
+    let (now, new) = (b.store.now(), top.join("2023-11-14T22-13-20Z"));
+    let gone = |name: &str| {
+        fs::rename(b.dir.path().join(name), aside.path().join("aside")).unwrap();
+        let said = b.store.clear_own(now, &new).map_err(|e| e.to_string());
+        fs::rename(aside.path().join("aside"), b.dir.path().join(name)).unwrap();
+        assert!(old.exists(), "{name}: nothing may be cleared then");
+        said
+    };
+    assert_eq!(gone("nonlinear.db-wal"), Ok(()));
+    for name in ["nonlinear.db", "nonlinear.lock"] {
+        let said = gone(name).unwrap_err();
+        assert!(
+            said.contains("so this backup doesn't count"),
+            "{name}: {said}"
+        );
+        assert!(said.contains("Put back what was there"), "{name}: {said}");
+    }
+    b.store.clear_own(now, &new).unwrap();
+    assert!(!old.exists(), "with everything in its place it goes");
+}
+
 #[test]
 fn a_second_copy_keeps_its_place_until_it_is_told_of() {
     let b = Bench::new();

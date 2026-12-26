@@ -26,8 +26,8 @@ pub struct Running {
     pub said: BufReader<std::process::ChildStderr>,
     /// What it said until it took calls.
     pub heard: String,
-    port: u16,
-    key: String,
+    pub port: u16,
+    pub key: String,
 }
 
 impl Running {

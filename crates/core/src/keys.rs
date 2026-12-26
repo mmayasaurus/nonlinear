@@ -32,8 +32,12 @@ pub fn key_hash(key: &str) -> Vec<u8> {
     Sha256::digest(key.as_bytes()).to_vec()
 }
 
-/// Whether two hashes are the same. It looks at all of both, so the time it takes
-/// says nothing about where they differ.
+/// Whether two hashes are the same. It looks at all of both, as far as the compiler lets
+/// it: `black_box` guarantees nothing for security, as its own documentation says.
+///
+/// That is enough, because these are hashes. Whoever learned one from the time this takes,
+/// even all of it, still wouldn't have the key: nobody finds the 32 random bytes behind a
+/// SHA-256 hash.
 pub fn same_hash(one: &[u8], other: &[u8]) -> bool {
     let differ = one
         .iter()

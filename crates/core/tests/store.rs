@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, GAP, Home, Limits, QUIET, QUIET_UNSEEN, StandDownCode, Store,
-    SystemClock, Tx,
+    Actor, Clock, CoreError, Ctx, GAP, Home, Limits, NewCrew, QUIET, QUIET_UNSEEN, Sign,
+    StandDownCode, Store, SystemClock, Trouble, Tx,
 };
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
@@ -427,6 +427,128 @@ fn nothing_goes_into_the_database_by_itself_before_the_start_has_worked() {
         .query_row("SELECT count(*) FROM brain", [], |r| r.get(0))
         .unwrap();
     assert_eq!(notes, 7);
+}
+
+/// For the last step of a server. What is saved after that could be lost, so nobody may
+/// hear a yes any more, whatever it is about.
+#[test]
+fn nothing_is_saved_any_more_once_that_is_said() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let agent = b.agent("agent-a", "one");
+    let asked = owner_ctx();
+    b.store.comment(&asked, &id, "before").unwrap();
+    let seen = || {
+        let writes = b.store.with_writer(|c| Ok(c.total_changes())).unwrap();
+        let log = fs::read(b.dir.path().join("nonlinear.db-wal")).unwrap();
+        (writes, log)
+    };
+    b.store.stop_saving();
+    let before = seen();
+
+    let crew = |name: &str| NewCrew {
+        name: name.into(),
+        family: "one".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: Vec::new(),
+    };
+    type Save<'a> = Box<dyn Fn() -> Result<(), CoreError> + 'a>;
+    let store = &b.store;
+    let kinds: [(&str, Save); 9] = [
+        (
+            "a change",
+            Box::new(|| store.comment(&owner_ctx(), &id, "after").map(drop)),
+        ),
+        (
+            // Its first answer was a yes, but nobody can say so any more.
+            "a change that was made before",
+            Box::new(|| store.comment(&asked, &id, "before").map(drop)),
+        ),
+        ("the housekeeping", Box::new(|| store.tick())),
+        (
+            "a sign of life",
+            Box::new(|| store.heard(&agent.session, Sign::Command).map(drop)),
+        ),
+        ("signing off", Box::new(|| store.sign_off(&agent.ctx()))),
+        (
+            "a notice for the owner",
+            Box::new(|| store.tell_trouble(Trouble::Housekeeping, true)),
+        ),
+        (
+            "clearing old replies",
+            Box::new(|| store.forget_old_replies()),
+        ),
+        (
+            "a new agent",
+            Box::new(|| store.add_crew(&owner_ctx(), crew("agent-b")).map(drop)),
+        ),
+        (
+            "new keys",
+            Box::new(|| store.issue_keys(&[agent.id]).map(drop)),
+        ),
+    ];
+    for (what, save) in kinds {
+        let refused = save().expect_err(what);
+        assert!(matches!(refused, CoreError::Stopping), "{what}: {refused}");
+        let said = refused.to_string();
+        assert!(said.contains("is stopping"), "{what}: {said}");
+        assert!(said.contains("nothing was saved"), "{what}: {said}");
+    }
+    // A backup is a file of its own. It counts, and only says nothing in here.
+    let made = b.store.back_up().unwrap();
+    assert!(made.dir.exists());
+    assert!(seen() == before, "something was saved");
+
+    // Looking goes on.
+    let comments = b.store.view_issue(&id).unwrap().comments;
+    assert_eq!(comments.len(), 1);
+    assert_eq!(b.store.crew_for_key(&agent.key).unwrap(), Some(agent.id));
+}
+
+/// It has begun, so whoever asked for it may still hear a yes. One that only waits for
+/// its turn hasn't.
+#[test]
+fn a_save_that_is_under_way_gets_through_before_the_last_step() {
+    let b = Bench::new();
+    let store = &b.store;
+    thread::scope(|s| {
+        // In here, so that nobody waits for ever if something is wrong.
+        let (tell, begun) = mpsc::channel();
+        let (go_on, goes_on) = mpsc::channel::<()>();
+        let (said, is_said) = mpsc::channel();
+        let under_way = s.spawn(move || {
+            store.write(&owner_ctx(), "note", &(), |tx| {
+                tell.send(()).unwrap();
+                goes_on.recv().unwrap();
+                note(tx, "under way")
+            })
+        });
+        begun.recv().unwrap();
+        s.spawn(move || {
+            store.stop_saving();
+            said.send(()).unwrap();
+        });
+        let soon = Duration::from_millis(200);
+        assert!(is_said.recv_timeout(soon).is_err(), "it didn't wait");
+        let waits = s.spawn(|| store.write(&owner_ctx(), "note", &(), add_note));
+        thread::sleep(soon);
+        go_on.send(()).unwrap();
+        under_way.join().unwrap().unwrap();
+        is_said.recv().unwrap();
+        let refused = waits.join().unwrap();
+        assert!(matches!(refused, Err(CoreError::Stopping)), "{refused:?}");
+    });
+    b.store.fold_in_the_log().unwrap();
+    let place = TempDir::new().unwrap();
+    let copy = place.path().join("nonlinear.db");
+    fs::copy(b.dir.path().join("nonlinear.db"), &copy).unwrap();
+    let there: String = Connection::open(&copy)
+        .unwrap()
+        .query_row("SELECT group_concat(text) FROM brain", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(there, "under way");
 }
 
 /// What is there when a first start is cut off, tried before each of the changes

@@ -126,6 +126,8 @@ impl Jobs {
         let (store, log) = (&self.app.store, &self.app.settings.log);
         let failed = match catch_unwind(AssertUnwindSafe(|| work(&self.app))) {
             Ok(Ok(())) => false,
+            // It has begun just before the end. The next start does it.
+            Ok(Err(CoreError::Stopping)) => return,
             Ok(Err(error)) => {
                 write_down(store, log, name, &error);
                 true

@@ -612,6 +612,30 @@ fn a_backup_doesnt_count_when_the_log_is_taken_away_meanwhile() {
     assert_eq!(folders(&backups(&b)), Vec::<String>::new());
 }
 
+/// The first copy has its name by then. The second one isn't made any more, and that is
+/// no fault of its disk.
+#[test]
+fn a_backup_counts_when_the_log_is_taken_away_at_the_second_copy() {
+    let b = quick();
+    b.issue("one");
+    let chosen = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+    let aside = TempDir::new().unwrap();
+    let log = b.dir.path().join("nonlinear.db-wal");
+    let taken = RefCell::new(false);
+    let made = b.store.back_up_with(|copy| {
+        if copy.starts_with(&own) {
+            fs::rename(&log, aside.path().join("log")).unwrap();
+            taken.replace(true);
+        }
+    });
+    assert!(taken.take(), "it was never taken away");
+    let made = made.unwrap();
+    assert_eq!(b.store.snapshots().unwrap(), [made]);
+    assert_eq!(folders(&own), Vec::<String>::new());
+    assert_eq!(b.store.open_asks().unwrap().len(), 0);
+}
+
 #[test]
 fn a_damaged_copy_does_not_count() {
     type Spoil = fn(&Path);
