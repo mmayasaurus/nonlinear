@@ -13,7 +13,7 @@
     "types": "node node_modules/@typescript/native/bin/tsc -p tsconfig.page.json && node node_modules/@typescript/native/bin/tsc -p tsconfig.tools.json",
     "test": "vitest run",
     "build": "vite build",
-    "licenses": "vite build && node scripts/licenses.ts",
+    "licenses": "vite build && node scripts/check-licenses.ts",
     "e2e": "vite build && playwright test"
   },
   "dependencies": {

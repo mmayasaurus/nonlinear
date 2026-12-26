@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -10,6 +10,7 @@ beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'licenses-'))
   rules({ ships: ['MIT', 'Zlib'], tools: [] })
   parts(['src/main.tsx'])
+  write('src/main.tsx', '')
 })
 afterEach(() => {
   rmSync(folder, { recursive: true })
@@ -194,15 +195,85 @@ test('our style sheets may not bring in one of a package', () => {
   write('src/a.css', '/* @import "one/no.css" */ @import "./c.css"; @import url( one/a.css ) print;')
   write('src/c.css', '@import"../node_modules/one/c.css"; @import "/src/d"; @import "a.css";')
   write('src/d.css', 'a { color: rgb(from red r g b) } b { src: url("one/a.woff2") }')
-  write('src/b.module.css', '.a { composes: x y from "one/b.css"; composes: z from "./d.css" }')
+  write(
+    'src/b.module.css',
+    `:import("one/e.css") { x: y } :import(one/f.css) { x: y } :import('./d.css') { x: y }
+     .a { composes: x y from "one/b.css"; composes: z from "./d.css" }`,
+  )
   write('node_modules/one/a.css', '@import "one/fine.css";')
   write('node_modules/one/c.css', '')
   expect(check(folder)).toEqual([
     refused('index.html', 'one/page.css'),
     refused('src/a.css', 'one/a.css'),
     refused('src/b.module.css', 'one/b.css'),
+    refused('src/b.module.css', 'one/e.css'),
+    refused('src/b.module.css', 'one/f.css'),
     refused('src/c.css', '../node_modules/one/c.css'),
   ])
+})
+
+test('a style sheet that brings in a folder is told so', () => {
+  lock({})
+  parts(['src/a.css'])
+  write('src/a.css', '@import "one";')
+  write('src/one/b.css', '')
+  expect(check(folder)).toEqual([
+    'src/a.css brings in one, and that is a folder here. Name the style sheet in it. ' +
+      'If you mean a package, write `import \'one\'` in a TypeScript file.',
+  ])
+})
+
+test('a file of a package may not be put into ours with ?inline', () => {
+  lock({ 'node_modules/one': { version: '1.0.0', license: 'MIT' } })
+  const refused = (part: string, name: string) =>
+    `${part} takes in ${name}, and this check can't see what comes in that way. ` +
+    'Take away the "inline", and it can.'
+  parts(['index.html', 'src/a.css', 'src/b.tsx', 'src/c.mjs', 'src/our.svg', 'src/d.ts'])
+  write('index.html', '<link rel="icon" href="/node_modules/one/a.svg?inline">')
+  write(
+    'src/a.css',
+    `a { src: url(one/a.woff2?inline), url( "one/b.woff2?x&inline#c" ), url('our.svg?inline') }
+     b { background: image-set("one/c.png?inline" 1x) } /* url(one/no.png?inline) */`,
+  )
+  write('src/our.svg', '')
+  write(
+    'src/b.tsx',
+    `new URL('../node_modules/one/a.js?inline', import.meta.url)
+     new  URL( /* here */ \`one/b.js?inline\`, import.meta.url)
+     new URL('./our.svg?inline', import.meta.url)
+     new URL('one/seen.js', import.meta.url)`,
+  )
+  write('src/c.mjs', 'const all = "src/*.ts"; new URL("one/c.js?inline", import.meta.url) /* */')
+  write('src/d.ts', 'import seen from "one/a.css?inline"')
+  expect(check(folder)).toEqual([
+    refused('index.html', '/node_modules/one/a.svg?inline'),
+    refused('src/a.css', 'one/a.woff2?inline'),
+    refused('src/a.css', 'one/b.woff2?x&inline'),
+    refused('src/a.css', 'one/c.png?inline'),
+    refused('src/b.tsx', '../node_modules/one/a.js?inline'),
+    refused('src/b.tsx', 'one/b.js?inline'),
+    refused('src/c.mjs', 'one/c.js?inline'),
+  ])
+})
+
+test('`npm run licenses` prints what is wrong, and fails', () => {
+  const web = join(import.meta.dirname, '..')
+  const { scripts } = JSON.parse(readFileSync(join(web, 'package.json'), 'utf8')) as {
+    scripts: Record<string, string>
+  }
+  // What it starts after the build, with this folder in place of our own.
+  const command = scripts['licenses']?.split(' && ').at(-1) ?? ''
+  const run = () => spawnSync(`${command} '${folder}'`, { cwd: web, shell: true, encoding: 'utf8' })
+
+  lock({ 'node_modules/one': { version: '1.0.0', license: 'GPL-3.0-only' } })
+  const bad = run()
+  expect(bad.stderr).toContain('one@1.0.0 ships inside the app')
+  expect(bad.status).toBe(1)
+
+  lock({ 'node_modules/one': { version: '1.0.0', license: 'MIT' } })
+  const good = run()
+  expect(good.stderr).not.toContain('one@1.0.0')
+  expect(good.status).toBe(0)
 })
 
 test('a file that can\'t be used is named, with what to do', () => {
@@ -227,8 +298,12 @@ test('a file that can\'t be used is named, with what to do', () => {
       expect(found[0]).toContain(next)
     }
   }
-  rmSync(join(folder, 'dist'), { recursive: true })
   installed('node_modules/one', {})
+  parts(['src/main.tsx', 'src/gone.tsx'])
+  expect(check(folder)).toEqual([
+    'src/gone.tsx is missing, or not what it should be. Run `npm run build` again.',
+  ])
+  rmSync(join(folder, 'dist'), { recursive: true })
   expect(check(folder)[0]).toContain('npm run build')
 })
 
@@ -242,7 +317,7 @@ test('a package for another kind of computer can\'t be asked, and npm ci won\'t 
 })
 
 /** A page that takes something from a package in every way that needs no `import`. */
-function page(imported: string) {
+function page(imported: string, code = '') {
   const some = { version: '1.0.0', license: 'MIT', dev: true }
   for (const name of ['kept', 'worker', 'inner', 'script', 'font', 'small', 'late', 'style']) {
     installed(`node_modules/${name}`, { name, version: '1.0.0', license: 'MIT' })
@@ -258,7 +333,8 @@ function page(imported: string) {
      import './own.css'
      new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
      document.title = name + new URL('../node_modules/script/index.js', import.meta.url).href
-     void import('late/style.css')`,
+     void import('late/style.css')
+     ${code}`,
   )
   write(
     'src/worker.ts',
@@ -285,7 +361,11 @@ function build() {
 }
 
 test('a real build: tools are found in workers, styles, fonts and files', { timeout: 60_000 }, () => {
-  const some = page('@import \'style/style.css\';')
+  const some = page(
+    '@import \'style/style.css\'; @font-face { font-family: c; src: url(\'style/a.svg?inline\') }',
+    'document.body.append(new URL(\'style/index.js?inline\', import.meta.url).href)',
+  )
+  write('node_modules/style/a.svg', '<svg/>')
   const tools = ['inner', 'late', 'script', 'small', 'style', 'worker']
   lock({
     'node_modules/kept': { ...some, dev: false },
@@ -293,7 +373,9 @@ test('a real build: tools are found in workers, styles, fonts and files', { time
   })
   build()
   expect(check(folder).map((problem) => problem.replace(/, (but|and) .*/, ''))).toEqual([
+    'src/main.ts takes in style/index.js?inline',
     'src/own.css brings in style/style.css',
+    'src/own.css takes in style/a.svg?inline',
     'node_modules/font is part of the page',
     'inner@1.0.0 is part of the page',
     'late@1.0.0 is part of the page',

@@ -2,11 +2,11 @@
 // What ships inside the app has to be on the list. What only helps to build or to
 // test has to be on it too, or be named there with its license and the reason, and
 // may not be in the page. vite.config.ts writes down what the page is made of.
-// Two things it can't see: a file that `url()` or `new URL()` takes with `?inline`,
-// and one that was copied here by hand.
-// Run `npm ci` and `npm run build` first. Exit codes: 0 all is well, 1 it isn't.
-import { existsSync, readFileSync } from 'node:fs'
-import { dirname, join, relative } from 'node:path'
+// It can't see a file that was copied here by hand, or a style sheet that a package
+// brings in from another one.
+// check-licenses.ts starts it. Run `npm ci` and `npm run build` first.
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import satisfies from 'spdx-satisfies'
 
 interface Rules {
@@ -138,34 +138,70 @@ function inPage(packages: Lock['packages'], parts: string[]): string[] {
   return problems
 }
 
+// Another style sheet: `@import`, `:import()`, `composes: ... from` and `@value ... from`.
+const SHEET =
+  /(?:@import\s*(?:url\(\s*)?|:import\(\s*)["']?([^"')\s;]+)|(?:composes\s*:|@value\s)[^;{}]*\sfrom\s*["']([^"']+)/g
+// A file put in as text: any name with `?inline` in a style sheet, `new URL()` in code.
+// Code that imports one is fine, because then the build knows of it.
+const INLINE_IN_STYLES = /([^"'()\s,]+[?&]inline)\b/g
+const INLINE_IN_CODE = /new\s+URL\s*\([^"'`]*["'`]([^"'`]+[?&]inline)\b/g
+
 /**
- * The style sheets of packages that our own ones bring in. Vite puts them into ours
- * without a word about where they came from.
+ * What our own files take from a package in a way that Vite puts into ours without a
+ * word about where it came from.
  */
 function broughtIn(folder: string, parts: string[]): string[] {
   const problems: string[] = []
-  const isOurs = (file: string) => !file.startsWith('../') && !file.includes('node_modules/')
-  const sheets = parts.filter((part) => isOurs(part) && /(css|\.html)$/.test(part))
-  for (const sheet of sheets) {
-    const text = readFileSync(join(folder, sheet), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-    const all = text.matchAll(
-      /@import\s*(?:url\(\s*)?["']?([^"')\s;]+)|(?:composes\s*:|@value\s)[^;{}]*\sfrom\s*["']([^"']+)/g,
-    )
-    for (const [, imported, taken] of all) {
+  const ours = parts.filter(isOurs)
+  for (const part of ours) {
+    const isStyle = /(css|\.html)$/.test(part)
+    if (!isStyle && !/\.[cm]?[jt]sx?$/.test(part)) continue
+    const all = textOf(folder, part)
+    if (all === undefined) throw unusable(part, 'Run `npm run build` again.')
+    const text = isStyle ? all.replace(/\/\*[\s\S]*?\*\//g, '') : all
+
+    for (const [, imported, taken] of isStyle ? text.matchAll(SHEET) : []) {
       const name = imported ?? taken ?? ''
-      const file = name.startsWith('/') ? name.slice(1) : join(dirname(sheet), name)
-      const own = [file, `${file}.css`]
-        .map((one) => relative(folder, join(folder, one)))
-        .find((one) => isOurs(one) && existsSync(join(folder, one)))
-      if (own === undefined) {
+      const own = ourFile(folder, part, name)
+      if (own !== undefined) {
+        if (!ours.includes(own)) ours.push(own) // the loop comes to it later
+      } else if (isOurs(placeOf(part, name)) && existsSync(join(folder, placeOf(part, name)))) {
         problems.push(
-          `${sheet} brings in ${name}, and this check can't see what comes in that way. ` +
+          `${part} brings in ${name}, and that is a folder here. Name the style sheet in it. ` +
+            `If you mean a package, write \`import '${name}'\` in a TypeScript file.`,
+        )
+      } else {
+        problems.push(
+          `${part} brings in ${name}, and this check can't see what comes in that way. ` +
             `Take it out there, and write \`import '${name}'\` in a TypeScript file.`,
         )
-      } else if (!sheets.includes(own)) sheets.push(own) // the loop comes to it later
+      }
+    }
+    for (const [, name = ''] of text.matchAll(isStyle ? INLINE_IN_STYLES : INLINE_IN_CODE)) {
+      if (ourFile(folder, part, name) !== undefined) continue
+      problems.push(
+        `${part} takes in ${name}, and this check can't see what comes in that way. ` +
+          'Take away the "inline", and it can.',
+      )
     }
   }
   return problems.sort()
+}
+
+function isOurs(file: string): boolean {
+  return !file.startsWith('../') && !file.includes('node_modules/')
+}
+/** Where a name leads that stands in one of our files, seen from the top folder. */
+function placeOf(part: string, name: string): string {
+  const path = name.replace(/[?#].*$/, '')
+  return path.startsWith('/') ? join('.', path) : join(dirname(part), path)
+}
+/** The file of ours that a name stands for, if it is one. */
+function ourFile(folder: string, part: string, name: string): string | undefined {
+  const place = placeOf(part, name)
+  return [place, `${place}.css`].find(
+    (one) => isOurs(one) && statSync(join(folder, one), { throwIfNoEntry: false })?.isFile(),
+  )
 }
 
 function nameOf(path: string, entry: Entry): string {
@@ -203,12 +239,22 @@ function read<T>(
 ): T {
   let content: unknown
   try {
-    content = JSON.parse(readFileSync(join(folder, name), 'utf8'))
+    content = JSON.parse(textOf(folder, name) ?? '')
   } catch {
     content = undefined
   }
   if (isRight(content)) return content
-  throw new Unusable(`${name} is missing, or not what it should be. ${next}`)
+  throw unusable(name, next)
+}
+function textOf(folder: string, name: string): string | undefined {
+  try {
+    return readFileSync(join(folder, name), 'utf8')
+  } catch {
+    return undefined
+  }
+}
+function unusable(name: string, next: string): Unusable {
+  return new Unusable(`${name} is missing, or not what it should be. ${next}`)
 }
 
 function isObject(content: unknown): content is Record<string, unknown> {
@@ -241,10 +287,4 @@ function isLock(content: unknown): content is Lock {
 /** A page is always made of something. An empty list means that nothing was looked at. */
 function isParts(content: unknown): content is string[] {
   return isTexts(content) && content.length > 0
-}
-
-if (import.meta.main) {
-  const problems = check(join(import.meta.dirname, '..'))
-  for (const problem of problems) console.error(problem)
-  if (problems.length > 0) process.exitCode = 1
 }

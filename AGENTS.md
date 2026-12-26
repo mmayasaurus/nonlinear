@@ -66,6 +66,9 @@ Run that again after Playwright gets a new version. WebKit can't start inside a
 command sandbox on a Mac, so run `npm run e2e` outside it. Inside, it says nothing
 for three minutes and then fails.
 
+For the types alone use `npm run types`. `npx tsc` looks at nothing here, and
+says nothing about that.
+
 Code in `web/src/` runs in the window, so it can't use anything of Node. If
 TypeScript says that it doesn't know `process` or `node:fs` there, find another
 way. Don't add Node's types to `web/tsconfig.page.json`.
@@ -78,10 +81,11 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
   `devDependencies`. `web/licenses.json` lists the licenses that may ship, and
   names each tool that has another one. Don't add a license that may ship. Ask
   the owner.
-- Our own style sheets don't bring in one of a package with `@import`, because
-  the check can't see what comes in that way. Import it in a TypeScript file. The
-  check also can't see a file that `url()` or `new URL()` takes with `?inline`, or
-  one that was copied into `web/` by hand. Look at the license of those yourself.
+- Our own style sheets don't bring in one of a package with `@import`. Import it
+  in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
+  `?inline`. `licenses` refuses both, because it can't see what comes in that way.
+- `licenses` can't see a file that was copied into `web/` by hand. Look at the
+  license of such a file yourself.
 - There are two TypeScripts. `@typescript/native` is version 7 and checks the
   types. `typescript` is version 6, because `typescript-eslint` can't work with 7
   yet. Take version 6 out when it can.
