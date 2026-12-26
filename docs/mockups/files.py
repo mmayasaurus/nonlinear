@@ -2,6 +2,7 @@
 Nothing in a file ever runs here. Films and sound play on the page, with the controls that the web view brings.
 "Open" is there only for what the Mac surely just shows: pictures, PDF, plain text, sound, video."""
 from kit import *
+from board import file_link, issue_link
 from daily import dark, page, seg
 from issue import add, controls, head, issue14, scene
 from screens import H2, MUT, fchip
@@ -14,15 +15,15 @@ def filepage(p, name, view, versions, small, opens=True, proves="", proved=1, ab
     way = "" if small else f'<a href="FlagsBoard.dc.html" style="{MUT}">Claims and status</a>{step}'
     acts = small_button("Save as…") + (small_button("Open") if opens else "") + small_button("Show in Finder")
     more = f'<button aria-label="More" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none">{p.ic("more")}</button>'
-    top_ = f'<header style="flex: none; display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 10px 0 18px; border-bottom: 1px solid var(--line)">{way}<a href="{"IssueStuck" if n == 21 else "IssuePage"}.dc.html" style="{MUT}">NON-{n}</a>{step}<h1 style="margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap">{name}</h1><span style="flex: 1"></span><span style="display: flex; gap: 6px">{acts}</span>{more}</header>'
+    top_ = f'<header style="flex: none; display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 10px 0 18px; border-bottom: 1px solid var(--line)">{way}<a {issue_link(n)} style="{MUT}">NON-{n}</a>{step}<h1 style="margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap">{name}</h1><span style="flex: 1"></span><span style="display: flex; gap: 6px">{acts}</span>{more}</header>'
     bar = f'<div style="flex: none; display: flex; align-items: center; gap: 12px; min-height: 42px; box-sizing: border-box; padding: 5px 14px 5px 18px; border-bottom: 1px solid var(--line); font-size: 13px; {MUT}"><span style="flex: 1">{about}</span>{tools}</div>'
     said = f'<p role="status" style="flex: none; margin: 0; display: flex; align-items: center; gap: 9px; padding: 9px 18px; border-bottom: 1px solid var(--line); background: var(--soft); --ko: var(--soft); line-height: 1.4">{note}</p>' if note else ""
     def ver(i, who, when):
         n = len(versions) - i
         on = i == now
-        return f'<li><a href="FileText.dc.html" {"aria-current=\"true\"" if on else ""} style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; line-height: 1.35; {"background: var(--sel); --ko: var(--sel)" if on else ""}">{p.av(who, 26)}<span style="min-width: 0"><span style="font-weight: 600">Version {n}</span><br><span style="font-size: 13px; {MUT}">{when}</span></span></a></li>'
+        return f'<li><a {file_link(name)} {"aria-current=\"true\"" if on else ""} style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; line-height: 1.35; {"background: var(--sel); --ko: var(--sel)" if on else ""}">{p.av(who, 26)}<span style="min-width: 0"><span style="font-weight: 600">Version {n}</span><br><span style="font-size: 13px; {MUT}">{when}</span></span></a></li>'
     vs = f'<section>{H2("Versions" if len(versions) > 1 else "Version", "padding: 0 10px")}<ul style="list-style: none; margin: 6px 0 4px; padding: 0">{"".join(ver(i, *v) for i, v in enumerate(versions))}</ul><div style="padding-left: 2px">{add(p, "Add a new version")}</div></section>'
-    why = f'<section style="padding: 0 10px"><h2 style="margin: 0 0 6px; font-size: 13px; font-weight: 500; {MUT}">Version {proved} is the proof for</h2><a href="IssuePage.dc.html" style="display: flex; gap: 9px; line-height: 1.4">{p.st("done", 18)}<span style="font-weight: 600">{proves}</span></a></section>' if proves else ""
+    why = f'<section style="padding: 0 10px"><h2 style="margin: 0 0 6px; font-size: 13px; font-weight: 500; {MUT}">Version {proved} is the proof for</h2><a {issue_link(n)} style="display: flex; gap: 9px; line-height: 1.4">{p.st("done", 18)}<span style="font-weight: 600">{proves}</span></a></section>' if proves else ""
     side = f'<aside aria-label="About this file" style="--ko: var(--panel); flex: 0 0 {212 if small else 280}px; box-sizing: border-box; padding: {"16px 6px" if small else "20px 10px"}; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px">{vs}{why}<p style="margin: auto 10px 0; font-size: 13px; line-height: 1.45; {MUT}">{"Open and Show in Finder give" if opens else "Show in Finder gives"} you a copy. To keep what you change in it, add it as a new version.</p></aside>'
     return sidebar(p, "board", small) + main(top_ + f'<div style="flex: 1; min-height: 0; display: flex"><div style="flex: 1; min-width: 0; display: flex; flex-direction: column">{said}{bar}<div style="flex: 1; min-height: 0; overflow: hidden; background: var(--well); --ko: var(--well)">{view}</div></div>{side}</div>')
 
@@ -121,7 +122,7 @@ def sending(p, small):
     ic = lambda k: p.ic(k, 22, "color: var(--acc)")
     rows = [row(ic("table"), "claims-at-once.csv", "Attached, 38 KB", p.st("done", 20)), row(ic("film"), "two-agents.mov", "31 of 120 MB", stop("two-agents.mov"), how(26)), row(ic("proof"), "who-has-it.png", "Comes next, as version 3", stop("who-has-it.png")),
             row(p.st("stuck", 22), "whole-afternoon.mov", "620 MB is too big, so it wasn’t sent. A file can have 500 MB at most. Attach only the part that matters.", f'<button aria-label="Take this line away" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close", 15)}</button>', c="--ink")]
-    return f'<section>{head("Files", "1 of 3 attached", add(p, "Stop all of them", "close"))}<ul style="list-style: none; margin: 3px 0 10px; padding: 0">{"".join(rows)}</ul><div style="display: flex; flex-wrap: wrap; gap: 9px">{fchip(p, "table", "claim-test.csv", "Version 2, Merino, 9 min ago", "FileText.dc.html")}{fchip(p, "film", "app-closes-mid-claim.mov", "Merino, 6 min ago", "FileFilm.dc.html")}</div></section>'
+    return f'<section>{head("Files", "1 of 3 attached", add(p, "Stop all of them", "close"))}<ul style="list-style: none; margin: 3px 0 10px; padding: 0">{"".join(rows)}</ul><div style="display: flex; flex-wrap: wrap; gap: 9px">{fchip(p, "table", "claim-test.csv", "Version 2, Merino, 9 min ago")}{fchip(p, "film", "app-closes-mid-claim.mov", "Merino, 6 min ago")}</div></section>'
 def FilesSending(small=False):
     p = Page()
     return page("Files on their way", p, issue14(p, small, has_files=sending(p, small), start=2), small)
@@ -130,7 +131,7 @@ def FileTrashed():
     p = Page()
     back = f'<button style="{SEC}; align-self: center; height: 28px; padding: 0 10px; font-size: 13px">{p.ic("undo", 14)}Put it back</button>'
     line = f'<li style="display: flex; gap: 11px; padding: 7px 0 8px; border-top: 1px solid var(--line); line-height: 1.4"><span style="display: flex; padding-top: 1px">{p.st("done", 20)}</span><span style="flex: 1; min-width: 0"><span style="font-weight: 600">A claim is saved even if the app closes mid-way</span><br><span style="display: flex; align-items: center; gap: 6px; font-size: 13px; {MUT}">Shown by Merino, 6 min ago, with <span style="display: inline-flex; align-items: center; gap: 5px; color: var(--prog); font-weight: 600">{p.ic("trash", 15)}a file that is in the trash</span></span></span>{back}</li>'
-    some = f'<section>{head("Files", "", add(p, "Attach", "clip"))}<div style="margin-top: 5px; display: flex; flex-wrap: wrap; gap: 9px">{fchip(p, "table", "claim-test.csv", "Version 2, Merino, 9 min ago", "FileText.dc.html")}{fchip(p, "proof", "who-has-it.png", "Version 2, You, 1 hr ago", "FilePicture.dc.html")}</div></section>'
+    some = f'<section>{head("Files", "", add(p, "Attach", "clip"))}<div style="margin-top: 5px; display: flex; flex-wrap: wrap; gap: 9px">{fchip(p, "table", "claim-test.csv", "Version 2, Merino, 9 min ago")}{fchip(p, "proof", "who-has-it.png", "Version 2, You, 1 hr ago")}</div></section>'
     return page("A proof that is in the trash", p, issue14(p, line=line, has_files=some))
 
 # name: (title on the canvas, how it is drawn, small)

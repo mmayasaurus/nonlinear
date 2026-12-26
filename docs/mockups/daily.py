@@ -1,7 +1,7 @@
 """Group A of stage 1b, every day: flags, New issue, the filter and display menus,
 several issues at once, the command menu, and the question about both values."""
 from kit import *
-from board import ISS, at, card, chip, col, who
+from board import ISS, card, chip, col, issue_link, who
 from screens import MUT, W, issue_inner, theme as in_theme
 
 SW, SH = 960, 640  # the smallest window
@@ -81,7 +81,7 @@ def irow(p, n, st, when="Today", small=False, ticked=None, proj=""):
     who_ = f'<span style="display: flex; justify-content: flex-end; width: 20px">{face}</span>' if small else f'<span style="display: flex; align-items: center; gap: 7px; width: 98px; font-size: 13px">{face}{has}</span><span style="width: 62px; text-align: right; font-size: 13px; {MUT}">{when}</span>'
     if proj and not small: who_ = f'<span style="display: inline-flex; align-items: center; gap: 6px; width: 142px; font-size: 13px; {MUT}">{wave(dict(PROJ)[proj],15)}{proj}</span>' + who_
     ground = "; background: var(--soft); --ko: var(--soft); box-shadow: inset 3px 0 0 var(--acc)" if ticked else ""
-    return f"""<a href="{at(n)}" style="display: flex; align-items: center; gap: 12px; min-height: 40px; box-sizing: border-box; padding: 4px 18px; border-bottom: 1px solid var(--line){ground}">
+    return f"""<a {issue_link(n)} style="display: flex; align-items: center; gap: 12px; min-height: 40px; box-sizing: border-box; padding: 4px 18px; border-bottom: 1px solid var(--line){ground}">
 {"" if ticked is None else tick(p, ticked)}{p.pri(pr)}<span style="width: 58px; font-size: 13px; {MUT}">NON-{n}</span>{p.st(st)}<span style="flex: 1 1 200px; min-width: 0; font-weight: 500">{title}</span><span style="display: flex; align-items: center; gap: 14px">{marks}</span>{who_}</a>"""
 def igroup(p, st, n, rows):
     return f'<section><h2 style="--ko: var(--well); margin: 0; display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 18px; background: var(--well); font-size: 14px; font-weight: 600">{p.st(st)}{STAT[st][0]}<span style="font-weight: 400; {MUT}">{n}</span></h2>{"".join(rows)}</section>'
@@ -115,9 +115,9 @@ def newdialog(p, small, again, gone=False):
     icon = lambda ic, l: f'<button aria-label="{l}" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic(ic,16)}</button>'
     kept = f'<span role="status" style="display: flex; align-items: center; gap: 6px">{p.ic("away", 15)}Kept only in this window until Nonlinear answers</span>' if gone else "Draft saved"
     top_ = f'''<div style="display: flex; align-items: center; padding: 12px 12px 0 {x}px"><h2 style="margin: 0; font-size: 14px; font-weight: 500; {MUT}">New issue in</h2><button style="display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-left: 1px; padding: 0 5px; border: 0; border-radius: 7px; background: none; font-weight: 600">Nonlinear<span style="display: flex; transform: rotate(90deg); {MUT}">{p.ic("chevron",13)}</span></button><span style="margin-left: auto; padding-right: 4px; font-size: 13px; {MUT}">{"" if again else kept}</span>{icon("close","Close, and keep the draft")}</div>'''
-    filed = f'''<p role="status" style="margin: 10px {x}px 0; display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-radius: 9px; background: var(--well); --ko: var(--well)">{p.st("done")}<span style="flex: 1"><strong>NON-37 is filed,</strong> and nobody has it yet.</span><a href="IssuePage.dc.html" style="font-weight: 600; color: var(--acc)">Open it</a></p>'''
+    filed = f'''<p role="status" style="margin: 10px {x}px 0; display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-radius: 9px; background: var(--well); --ko: var(--well)">{p.st("done")}<span style="flex: 1"><strong>NON-37 is filed,</strong> and nobody has it yet.</span><button style="padding: 0; border: 0; background: none; font-weight: 600; color: var(--acc)">Open it</button></p>'''
     same = f'''<div role="status" style="margin: 0 {x}px 13px; padding: 10px 13px 11px; border-radius: 9px; background: var(--soft); --ko: var(--soft)"><p style="margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 600">{p.ic("same",18,"color: var(--acc)")}This looks like it is filed already</p>
-<a href="IssuePage.dc.html" style="--ko: var(--card); margin: 8px 0; display: flex; align-items: center; gap: 10px; min-height: 38px; box-sizing: border-box; padding: 5px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--card)">{p.st("review")}<span style="font-size: 13px; {MUT}">NON-12</span><span style="flex: 1; min-width: 0; font-weight: 600">{ISS[12][2]}</span><span style="display: flex; align-items: center; gap: 7px; padding-right: 8px; font-size: 13px; {MUT}">{p.av("Shetland",20)}Shetland has it</span><span style="font-weight: 600; color: var(--acc)">Open it</span></a>
+<a {issue_link(12)} style="--ko: var(--card); margin: 8px 0; display: flex; align-items: center; gap: 10px; min-height: 38px; box-sizing: border-box; padding: 5px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--card)">{p.st("review")}<span style="font-size: 13px; {MUT}">NON-12</span><span style="flex: 1; min-width: 0; font-weight: 600">{ISS[12][2]}</span><span style="display: flex; align-items: center; gap: 7px; padding-right: 8px; font-size: 13px; {MUT}">{p.av("Shetland",20)}Shetland has it</span><span style="font-weight: 600; color: var(--acc)">Open it</span></a>
 <p style="margin: 0; font-size: 13px; {MUT}">If yours is different work, just carry on.</p></div>'''
     title = f'<span style="color: var(--mut)">{CARET}<span style="margin-left: 2px">What needs doing?</span></span>' if again else f"Drag a card between columns with the keyboard{CARET}"
     text = f'<span style="{MUT}">Say more, if it helps</span>' if again else "Dragging needs a mouse. Let me pick a card up with the space bar and move it with the arrow keys."

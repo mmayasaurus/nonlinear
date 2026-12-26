@@ -1,7 +1,7 @@
 """Group E of stage 1b: the page of an issue. It takes the place of the older drawing `Issue`:
 the same calm page, with what stage 1b has on it and nothing of what comes later."""
 from kit import *
-from board import ISS
+from board import ISS, file_link, issue_link
 from daily import CARET, dark, page, plain
 from needs_you import HIDDEN, NOW, OTHER, pull
 from screens import H2, MUT, fchip
@@ -28,11 +28,11 @@ def isrow(p, n, lead="", who="", more=""):
     st, t = (ISS[n][0], ISS[n][2]) if n in ISS else (PART[n], OTHER[n])
     tie = f'<span style="flex: none; width: 92px; font-size: 13px; {MUT}">{lead}</span>' if lead else ""
     side = "; position: relative" if more else ""
-    return f'<li style="border-top: 1px solid var(--line){side}"><a href="IssuePage.dc.html" style="display: flex; align-items: center; gap: 10px; min-height: 36px">{tie}{p.st(st)}<span style="flex: none; width: 50px; font-size: 13px; {MUT}">NON-{n}</span><span style="flex: 1; min-width: 0; font-weight: 500">{t}</span>{p.av(who, 20) if who else ""}</a>{more}</li>'
+    return f'<li style="border-top: 1px solid var(--line){side}"><a {issue_link(n)} style="display: flex; align-items: center; gap: 10px; min-height: 36px">{tie}{p.st(st)}<span style="flex: none; width: 50px; font-size: 13px; {MUT}">NON-{n}</span><span style="flex: 1; min-width: 0; font-weight: 500">{t}</span>{p.av(who, 20) if who else ""}</a>{more}</li>'
 def ul(rows, more=""): return f'<ul style="list-style: none; margin: 3px 0 0; padding: 0{more}">{"".join(rows)}</ul>'
 def meansline(p, done, t, note, over=""):
     return f'<li style="position: relative; display: flex; gap: 11px; padding: 7px 0 8px; border-top: 1px solid var(--line); line-height: 1.4"><span style="display: flex; padding-top: 1px">{p.st("done" if done else "todo", 20)}</span><span style="flex: 1; min-width: 0"><span style="font-weight: 600">{t}</span><br><span style="font-size: 13px; {MUT}">{note}</span></span>{over}</li>'
-FILE = lambda t, at="FilePicture": f'<a href="{at}.dc.html" style="text-decoration: underline">{t}</a>'
+FILE = lambda name: f'<a {file_link(name)} style="text-decoration: underline">{name}</a>'
 
 # ------------------------------------------------ Films and sound: they play where they stand
 SIGN = {"play": '<path d="M8 5.200v13.600L19 12z" fill="currentColor"></path>', "pause": '<path d="M8.500 5.500v13M15.500 5.500v13" stroke="currentColor" stroke-width="3.200" stroke-linecap="round"></path>',
@@ -52,11 +52,11 @@ def scene(busy=False):
     text = bar(196, 128, 372) + bar(196, 148, 340) + bar(196, 168, 214)
     note = f'<g><rect x="196" y="208" width="404" height="76" rx="12" fill="var(--well)"></rect><g transform="translate(212 224) scale(1.38)"><rect width="32" height="32" rx="9.600" fill="{AV["Merino"][1]}"></rect>{AV["Merino"][2]}</g><text x="270" y="243" font-size="18" font-weight="700">Merino is claiming it</text><text x="270" y="265" font-size="15" style="fill: var(--mut)">One moment</text></g>' if busy else bar(196, 220, 356) + bar(196, 240, 388) + bar(196, 260, 176)
     return f'<svg width="100%" height="100%" viewBox="0 0 640 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="display: block"><rect width="640" height="400" fill="var(--sel)"></rect><rect x="16" y="16" width="608" height="368" rx="12" fill="var(--card)"></rect><path d="M156 16v368" stroke="var(--line)" stroke-width="1.500"></path><circle cx="38" cy="38" r="5.500" fill="var(--line)"></circle><circle cx="56" cy="38" r="5.500" fill="var(--line)"></circle><circle cx="74" cy="38" r="5.500" fill="var(--line)"></circle>{left}<g font-family="inherit" fill="currentColor"><text x="196" y="62" font-size="15" style="fill: var(--mut)">NON-14</text><text x="196" y="96" font-size="21" font-weight="700">{ISS[14][2]}</text>{note}</g>{text}{bar(196, 318, 300)}{bar(196, 338, 232)}</svg>'
-def still(p, name, long, picture, high, wide="100%", at="FileFilm"):
+def still(p, name, long, picture, high, wide="100%"):
     """A film among other things: its first picture, a button to play it right there, its name."""
     go = f'<button aria-label="Play {name}, {long}" style="position: absolute; inset: 0; display: grid; place-items: center; padding: 0; border: 0; background: none"><span style="width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: var(--card)">{sign("play", 25)}</span></button>'
     time = f'<span aria-hidden="true" style="position: absolute; right: 8px; bottom: 8px; padding: 0 7px; border-radius: 5px; background: var(--card); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums">{long}</span>'
-    return f'<div style="width: {wide}; box-sizing: border-box; min-width: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); --ko: var(--card)"><div style="position: relative; height: {high}px; overflow: hidden; background: var(--well)">{picture}{go}{time}</div><a href="{at}.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.4; font-weight: 600">{p.ic("film", 18, "color: var(--acc)")}{name}</a></div>'
+    return f'<div style="width: {wide}; box-sizing: border-box; min-width: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); --ko: var(--card)"><div style="position: relative; height: {high}px; overflow: hidden; background: var(--well)">{picture}{go}{time}</div><a {file_link(name)} style="display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.4; font-weight: 600">{p.ic("film", 18, "color: var(--acc)")}{name}</a></div>'
 
 # ------------------------------------------------ What happened, the newest at the end
 def small_(p, who, t, when, lead=""):
@@ -112,12 +112,12 @@ def top_(p, small, n, flags="", text=TEXT, field=False, part=True):
     body = f'<p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55">{text}</p>'
     if field:
         body = f'<div style="max-width: 720px; margin: -2px -15px 0; border: 1px solid var(--acc); border-radius: 9px; background: var(--card); --ko: var(--card)"><div role="textbox" aria-label="Description" style="padding: 10px 14px 12px; font-size: 15px; line-height: 1.55">{text}</div><div style="display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 14px; border-top: 1px solid var(--line); font-size: 13px"><span style="flex: 1; {MUT}">It is saved when you leave this field.</span>{plain(p, "clip", "Attach")}{plain(p, "text", "Preview")}</div></div>'
-    of = f'<a href="IssuePage.dc.html" style="display: flex; align-items: center; gap: 7px; font-size: 13px; {MUT}">Part of {p.st("progress", 15)}<span style="text-decoration: underline">NON-2, {OTHER[2]}</span></a>' if part else ""
+    of = f'<a style="display: flex; align-items: center; gap: 7px; font-size: 13px; {MUT}">Part of {p.st("progress", 15)}<span style="text-decoration: underline">NON-2, {OTHER[2]}</span></a>' if part else ""
     return f'<section style="flex: none; display: flex; flex-direction: column; gap: 8px">{of}<h1 style="margin: 0; font-size: {size}px; line-height: 1.2; font-weight: 700; text-wrap: balance">{ISS[n][2]}</h1>{flags}{body}</section>'
 def means(p, small, line="", over=""):
     """`line`: what stands in place of the second line. `over`: what opens at the third one."""
-    rows = [meansline(p, True, "The second agent is refused, with the owner’s name", f'Shown by Merino, 9 min ago, with {FILE("claim-test.csv", "FileText")}'),
-            line or meansline(p, True, "A claim is saved even if the app closes mid-way", f'Shown by Merino, 6 min ago, with {FILE("app-closes-mid-claim.mov", "FileFilm")}'),
+    rows = [meansline(p, True, "The second agent is refused, with the owner’s name", f'Shown by Merino, 9 min ago, with {FILE("claim-test.csv")}'),
+            line or meansline(p, True, "A claim is saved even if the app closes mid-way", f'Shown by Merino, 6 min ago, with {FILE("app-closes-mid-claim.mov")}'),
             meansline(p, False, "200 claims at once give exactly one owner each", "Not shown yet", over)]
     return f'<section>{head("Done means", "2 of 3 shown to work" if small else "2 of 3 shown to work. Then another agent checks it.", add(p, "Add a line"))}{ul(rows)}</section>'
 def subs(p): return f'<section>{head("Sub-issues", "1 of 2 done", add(p, "Add a sub-issue"))}{ul([isrow(p, 5, who="Merino"), isrow(p, 7)])}</section>'
@@ -126,7 +126,7 @@ def ties(p, over="", more=""):
     another = f'<span style="position: relative">{add(p, "Add another")}{over}</span>' if over else add(p, "Add another")
     return f'<section>{head("Other issues", "", another)}{ul([isrow(p, 35, "Blocks"), isrow(p, 30, "Has to do with", more=more)])}</section>'
 def files(p):
-    f = lambda ic, name, note: fchip(p, ic, name, note, {"table": "FileText", "film": "FileFilm"}.get(ic, "FilePicture") + ".dc.html")
+    f = lambda ic, name, note: fchip(p, ic, name, note)
     return f'<section>{head("Files", "", add(p, "Attach", "clip"))}<div style="margin-top: 5px; display: flex; flex-wrap: wrap; gap: 9px">{f("table", "claim-test.csv", "Version 2, Merino, 9 min ago")}{f("film", "app-closes-mid-claim.mov", "Merino, 6 min ago")}{f("proof", "who-has-it.png", "Version 2, You, 1 hr ago")}</div></section>'
 def merino(p, small, end="", give=""):
     face = p.av("Merino", 38 if small else 44)

@@ -1,7 +1,7 @@
 """Group E of stage 1b: Waiting on you. It takes the place of the older drawing `Waiting`: the same page,
 with everything that can wait there: a question, a check, an answer that an agent passed on, a notice of Nonlinear itself."""
 from kit import *
-from board import ISS
+from board import ISS, file_link, issue_link, link
 from daily import CARET, dark, page
 from issue import FILE, meansline, still, ul
 from needs_you import HIDDEN, field
@@ -11,10 +11,10 @@ from screens import H2, MUT, top
 def ours(size):
     """Nonlinear itself, where an agent would have its portrait."""
     return f'<span role="img" aria-label="Nonlinear" style="flex: none; width: {size}px; height: {size}px; display: grid; place-items: center; box-sizing: border-box; border: 1px solid var(--line); border-radius: {round(size * .3)}px; background: var(--card)">{MARK.replace("width=" + chr(34) + "24" + chr(34) + " height=" + chr(34) + "24" + chr(34), f"width={chr(34)}{round(size * .7)}{chr(34)} height={chr(34)}{round(size * .7)}{chr(34)}")}</span>'
-def one(face, who, when, t, on=False, more="", over=False):
-    """One thing that waits. `over`: it doesn't any more."""
+def one(face, who, when, t, on=False, more="", over=False, to=""):
+    """One thing that waits. `over`: it doesn't any more. `to`: its address, if it is drawn."""
     look = "background: var(--sel); --ko: var(--sel)" if on else ""
-    return f'<a href="WaitingAsk.dc.html" {"aria-current=\"true\"" if on else ""} style="display: flex; gap: 11px; padding: 9px 12px 10px; border-radius: 9px; {look}"><span style="display: flex; align-self: flex-start{"; opacity: .6" if over else ""}">{face}</span><span style="flex: 1; min-width: 0"><span style="display: flex; justify-content: space-between; gap: 10px; font-size: 13px; {MUT}"><span>{who}</span><span style="white-space: nowrap">{when}</span></span><span style="display: block; margin-top: 1px; line-height: 1.35; {"font-weight: 600" if not over else MUT}">{t}</span>{more}</span></a>'
+    return f'<a {to} {"aria-current=\"true\"" if on else ""} style="display: flex; gap: 11px; padding: 9px 12px 10px; border-radius: 9px; {look}"><span style="display: flex; align-self: flex-start{"; opacity: .6" if over else ""}">{face}</span><span style="flex: 1; min-width: 0"><span style="display: flex; justify-content: space-between; gap: 10px; font-size: 13px; {MUT}"><span>{who}</span><span style="white-space: nowrap">{when}</span></span><span style="display: block; margin-top: 1px; line-height: 1.35; {"font-weight: 600" if not over else MUT}">{t}</span>{more}</span></a>'
 def part(t, rows, count=True):
     n = f' <span style="font-weight: 400">{len(rows)}</span>' if count else ""
     return f'<section><h2 style="margin: 0; padding: 0 12px 3px; font-size: 13px; font-weight: 500; {MUT}">{t}{n}</h2>{"".join(rows)}</section>'
@@ -23,19 +23,19 @@ def waits(p, on, small=False, trouble=False):
     av = lambda n: p.av(n, 32)
     said = lambda t: f'<span style="display: block; margin-top: 2px; font-size: 13px; {MUT}">{t}</span>'
     out = []
-    if trouble: out.append(part("From Nonlinear", [one(ours(32), "Nonlinear", "4 min", "The second backup folder can’t be reached", on == "notice")]))
-    out.append(part("To answer", [one(av("Jacob"), "Jacob, NON-15", "8 min", "Should answered questions stay in the inbox for a day?", on == "ask"), one(av("Weld"), "Weld, NON-21", "25 min", "The import failed three times. Keep trying, or hand it over?"),
+    if trouble: out.append(part("From Nonlinear", [one(ours(32), "Nonlinear", "4 min", "The second backup folder can’t be reached", on == "notice", to=link("WaitingNotice"))]))
+    out.append(part("To answer", [one(av("Jacob"), "Jacob, NON-15", "8 min", "Should answered questions stay in the inbox for a day?", on == "ask", to=link("WaitingAsk")), one(av("Weld"), "Weld, NON-21", "25 min", "The import failed three times. Keep trying, or hand it over?", to=issue_link(21)),
                                   one(av("Romney"), "Romney, NON-9", "1 hr", "Which pencil line do you like: thin or medium?")]))
-    out.append(part("To check", [one(av("Merino"), "Merino, NON-6", "Yesterday", ISS[6][2], on == "check")]))
-    out.append(part("Passed on for you", [one(av("Merino"), "Merino, NON-6", "20 min", "OK to remove 3 finished worktrees?", on == "said", said("“Yes, remove them.”"))], False))
+    out.append(part("To check", [one(av("Merino"), "Merino, NON-6", "Yesterday", ISS[6][2], on == "check", to=link("WaitingCheck"))]))
+    out.append(part("Passed on for you", [one(av("Merino"), "Merino, NON-6", "20 min", "OK to remove 3 finished worktrees?", on == "said", said("“Yes, remove them.”"), to=link("WaitingSaid"))], False))
     if not small: out.append(part("Over", [one(ours(32), "Nonlinear", "1:12 PM", "The last backup didn’t work", more=said("It works again."), over=True), one(av("Niddy"), "Niddy, NON-34", "11:05 AM", "May two labels of Linear become one of ours?", more=said("You: “Yes, if the name is the same.”"), over=True)], False))
     return f'<section aria-label="What waits for you" style="flex: 0 0 {300 if small else 390}px; box-sizing: border-box; padding: {12 if small else 14}px 10px 0; border-right: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; gap: {10 if small else 14}px">{"".join(out)}</section>'
 
 # ------------------------------------------------ What is open at the right
-def opened(p, small, face, who, link, title_, inner, foot=""):
+def opened(p, small, face, who, about, title_, inner, foot=""):
     """Who it comes from, about which issue, what it is, and at the bottom what you can do."""
     pad = 26 if small else 44
-    at = f'<a href="{"IssueCheck" if "NON-6" in link else "IssuePage"}.dc.html" style="{MUT}; text-decoration: underline">{link}</a>' if link else ""
+    at = f'<a {issue_link(int(re.search("NON-([0-9]+)", about)[1]))} style="{MUT}; text-decoration: underline">{about}</a>' if about else ""
     head = f'<div style="display: flex; align-items: center; gap: 14px">{face}<div style="min-width: 0; line-height: 1.4"><div style="font-size: 15px; font-weight: 700">{who}</div>{at}</div></div>'
     h2 = f'<h2 style="margin: 0; max-width: 26em; font-size: {20 if small else 25}px; line-height: 1.22; font-weight: 700; text-wrap: balance">{title_}</h2>'
     bar = f'<div style="flex: none; box-sizing: border-box; padding: {"12px 26px 14px" if small else "15px 44px 20px"}; border-top: 1px solid var(--line)"><div style="max-width: 660px">{foot}</div></div>' if foot else ""
@@ -43,7 +43,8 @@ def opened(p, small, face, who, link, title_, inner, foot=""):
 def body_(t): return f'<p style="margin: 0; max-width: 62ch; font-size: 15px; line-height: 1.55">{t}</p>'
 def note(t): return f'<p style="margin: 0; max-width: 72ch; font-size: 13px; line-height: 1.5; {MUT}">{t}</p>'
 def frame(p, on, right, small=False, trouble=False):
-    n, since = (5, "the oldest since yesterday") if trouble else (4, "the oldest since yesterday")
+    n = 5 if trouble else 4
+    since = "the oldest since yesterday"
     side = sidebar(p, "waiting", small)
     if trouble: side = side.replace('text-align: center">4</span>', 'text-align: center">5</span>', 1)
     return side + main(top("Waiting on you", f"{n} things, {since}") + f'<div style="flex: 1; min-height: 0; display: flex">{waits(p, on, small, trouble)}{right}</div>')
@@ -67,7 +68,7 @@ def shot(p, name, film=False, high=150):
     card_ = lambda c: f'<span style="display: flex; flex-direction: column; gap: 5px; padding: 7px; border-radius: 4px; background: var(--card)">{bar("82%", "--mut")}{bar("55%")}{bar("24%", c)}</span>'
     cols = "".join(f'<span style="flex: 1; display: flex; flex-direction: column; gap: 5px; padding: 5px; border-radius: 5px; background: var(--sel)">{"".join(card_(c) for c in cs)}</span>' for cs in (["--prog", "--rev"], ["--rev"], ["--done", "--prog"]))
     if film: return f'<div style="flex: 1; min-width: 0">{still(p, name, "0:21", f"<div aria-hidden=\"true\" style=\"display: flex; gap: 6px; height: 100%; box-sizing: border-box; padding: 13px 14px 0\">{cols}</div>", high)}</div>'
-    return f'<a href="FilePicture.dc.html" style="flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); --ko: var(--card)"><span style="position: relative; display: flex; gap: 6px; height: {high}px; box-sizing: border-box; padding: 13px 14px 0; background: var(--well)">{cols}</span><span style="display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--line); font-weight: 600">{p.ic("proof", 18, "color: var(--acc)")}{name}</span></a>'
+    return f'<a {file_link(name)} style="flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); --ko: var(--card)"><span style="position: relative; display: flex; gap: 6px; height: {high}px; box-sizing: border-box; padding: 13px 14px 0; background: var(--well)">{cols}</span><span style="display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--line); font-weight: 600">{p.ic("proof", 18, "color: var(--acc)")}{name}</span></a>'
 def verdict(p, small, back=False):
     """What you can say about it. `back`: it goes back, and you say what is missing."""
     if back:
@@ -77,7 +78,7 @@ def verdict(p, small, back=False):
     return f'<div style="display: flex; align-items: center; gap: 8px">{box}<button style="{SEC}; height: 36px">{p.ic("undo", 16)}Send back…</button><button style="{PRIM}; height: 36px">{p.ic("check", 16)}Accept</button></div>'
 def lines6(p):
     """What NON-6 has to do, each with its proof."""
-    return [meansline(p, True, "Every change in the history has an Undo", f'Shown by Merino, yesterday, with {FILE("undo-on-the-board.mov", "FileFilm")}'), meansline(p, True, "An undo can be undone", "Shown by Merino, yesterday: “40 changes, each one back and forth.”"),
+    return [meansline(p, True, "Every change in the history has an Undo", f'Shown by Merino, yesterday, with {FILE("undo-on-the-board.mov")}'), meansline(p, True, "An undo can be undone", "Shown by Merino, yesterday: “40 changes, each one back and forth.”"),
              meansline(p, True, "If it has changed since, both values are shown", f'Shown by Merino, yesterday, with {FILE("both-values.png")}')]
 SAID6 = "“Every change in the history has an Undo now. Claims and answers don’t, because an agent went on from there.”"
 def only(p): return f'<p style="margin: 0; display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--merg); font-weight: 600">{p.ic("seal", 17)}Only you can accept it: it has the label “I want to see it”</p>'

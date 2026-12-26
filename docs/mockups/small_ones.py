@@ -3,15 +3,15 @@ Nonlinear doesn't answer, searching inside a view, drafts, making a project or a
 the shared brain, moving an issue to another team, the link for the command `non`, a paid key in the crew list,
 backups on the same disk, and two states of Usage and stats."""
 from kit import *
-from accounts import LINK, MONO, because, crewpage, footer, line as place, says, title
-from board import ISS
-from daily import CARET, DOWN, GREY, PICKED, answer, boardbody, boardmain, dark, irow, igroup, listbody, newdialog, page, pick, plain, severalbar
+from accounts import LINK, MONO, because, footer, line as place, says, title
+from board import ISS, issue_link
+from daily import CARET, DOWN, GREY, PICKED, boardbody, boardmain, dark, listbody, newdialog, page, severalbar
 from issue import issue14
 from needs_you import crewlist
 from rest import bar, column, prefhead, ONBAR
-from screens import H2, MUT, W, top
-from setup import STEPS, TEAMS, box, start, teammenu
-from teams import COLORS, choose, options, projectpage, form, write
+from screens import H2, MUT, top
+from setup import TEAMS, box
+from teams import COLORS, choose, options
 import setup, usage
 
 # ------------------------------------------------ Nonlinear doesn't answer
@@ -99,7 +99,7 @@ def ProjectHeld():
     """It can't go to the trash while somebody works in it."""
     p = Page()
     who = [("Merino", 14), ("Jacob", 15), ("Weld", 21), ("Niddy", 34), ("Shetland", 12), ("Madder", 28), ("Bobbin", 3)]
-    rows = "".join(f'<li style="display: flex; align-items: center; gap: 10px; min-height: 36px{"; border-top: 1px solid var(--line)" if i else ""}">{p.av(a, 24)}<span style="flex: none; width: 74px; font-weight: 600">{a}</span><a href="IssuePage.dc.html" style="flex: 1; min-width: 0"><span style="font-size: 13px; {MUT}">NON-{n}</span> {ISS[n][2]}</a></li>' for i, (a, n) in enumerate(who))
+    rows = "".join(f'<li style="display: flex; align-items: center; gap: 10px; min-height: 36px{"; border-top: 1px solid var(--line)" if i else ""}">{p.av(a, 24)}<span style="flex: none; width: 74px; font-weight: 600">{a}</span><a {issue_link(n)} style="flex: 1; min-width: 0"><span style="font-size: 13px; {MUT}">NON-{n}</span> {ISS[n][2]}</a></li>' for i, (a, n) in enumerate(who))
     d = dialog("Claims and status can’t go to the trash now", 560, title("Claims and status can’t go to the trash now", "Seven agents are working in it. Wait until they are done, or end their claims first.") + f'<div style="padding: 14px 20px 18px"><ul style="list-style: none; margin: 0; padding: 0 13px; border: 1px solid var(--line); border-radius: 9px">{rows}</ul></div>' + footer("Nothing was changed.", "", f'<button style="{PRIM}">All right</button>'))
     return page("A project that somebody works in", p, boardmain(p) + veil(d, 170))
 
@@ -146,7 +146,7 @@ def MoveTeam():
 def MoveTeamDone():
     """Afterwards: the new number, and what stayed behind."""
     p = Page()
-    toast = f'<div role="status" style="position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 11px; padding: 9px 9px 9px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); box-shadow: 0 12px 34px rgba(10, 14, 20, .22); line-height: 1.4; white-space: nowrap">{p.st("done", 20)}<span><strong>NON-23 is WEB-31 now, in Website.</strong><br><span style="font-size: 13px; {MUT}">Its label “Screens” and its project stayed behind.</span></span><a href="IssuePage.dc.html" style="{SEC}; box-sizing: border-box; height: 30px; margin-left: 10px; padding: 0 11px">Open it</a></div>'
+    toast = f'<div role="status" style="position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 11px; padding: 9px 9px 9px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); box-shadow: 0 12px 34px rgba(10, 14, 20, .22); line-height: 1.4; white-space: nowrap">{p.st("done", 20)}<span><strong>NON-23 is WEB-31 now, in Website.</strong><br><span style="font-size: 13px; {MUT}">Its label “Screens” and its project stayed behind.</span></span><button style="{SEC}; height: 30px; margin-left: 10px; padding: 0 11px">Open it</button></div>'
     b = boardbody(p, skip=(23,))
     return page("An issue that was moved to another team", p, sidebar(p, "board") + main(projhead(p, "issues") + viewbar(p, "board") + f'<div style="flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column">{b}{toast}</div>'))
 def SeveralMore():

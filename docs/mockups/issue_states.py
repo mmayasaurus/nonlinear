@@ -2,10 +2,10 @@
 and one that waits for your check. And two small things on every page: ticking a line of "Done means", tying it to another issue."""
 from kit import *
 from board import ISS
-from daily import CARET, GREY, dark, page, plain
+from daily import CARET, dark, page, plain
 from issue import act, activity, add, crumb, day_, has, head, isrow, issue14, meansline, outside, prop, said, small_, top_, ul, value, well, whole
 from needs_you import field, pull
-from screens import H2, MUT, fchip
+from screens import MUT, fchip
 from teams import dot
 from waiting import SAID6, body_, choice, lines6, note, only, shot, verdict
 
@@ -35,7 +35,7 @@ def IssueStuck(small=False):
     text = "Fetch every issue from Linear and file it here, with its comments, labels and people. Nothing in Linear is changed."
     h1 = f'<h1 style="margin: 0; font-size: {22 if small else 26}px; line-height: 1.2; font-weight: 700; text-wrap: balance">{ISS[21][2]}</h1>'
     means = [meansline(p, False, t, "Not shown yet") for t in ("Every issue in Linear is here, with its comments", "Running it twice adds nothing twice", "What couldn’t come over is listed")]
-    files = f'<div style="margin-top: 5px; display: flex; flex-wrap: wrap; gap: 9px">{fchip(p, "file", "import-log.txt", "Weld, 4 min ago", "FileLong.dc.html")}{fchip(p, "film", "stops-after-page-1.mov", "Weld, 30 min ago", "FilmOdd.dc.html")}</div>'
+    files = f'<div style="margin-top: 5px; display: flex; flex-wrap: wrap; gap: 9px">{fchip(p, "file", "import-log.txt", "Weld, 4 min ago")}{fchip(p, "film", "stops-after-page-1.mov", "Weld, 30 min ago")}</div>'
     open_ = well('<p style="margin: 0"><strong>The import failed three times. Keep trying, or hand it over?</strong></p><p style="margin: 5px 0 0; color: var(--ask); font-weight: 600">Not answered yet</p>')
     happened = [day_("Yesterday"), small_(p, "Fred", "You filed it, and put your flag on it", "3:05 PM"), day_("Today"), small_(p, "Weld", "Weld claimed it", "1:47 PM"), said(p, "Weld", "Weld", "2:17 PM", "It fetched 25 issues and stopped. The film shows it."), small_(p, "Weld", "Weld said that it is stuck", "2:22 PM"), said(p, "Weld", "Weld asked you", "2:22 PM", open_)]
     left = [h1, asking(p, small), why(p), body_(text), f'<section>{head("Done means", "0 of 3 shown to work", add(p, "Add a line"))}{ul(means)}</section>',
