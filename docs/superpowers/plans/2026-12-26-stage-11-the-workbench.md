@@ -282,12 +282,12 @@ pub struct Joined { pub text: String, pub theirs: Vec<(u32, u32)>, pub by: Optio
 pub struct Place { pub was: String, pub yours: String, pub theirs: String, pub line: u32 }
 ```
 
-**The save.** (1) Read the file. If it isn't `from`, join `from`, `to` and what is there with `similar::TextMerge`; if two overlap, answer `Both`. (2) Write the text into a new file beside it, with the same rights. (3) Swap the two (`renameat_with`, `EXCHANGE`), so both always exist. (4) Read what came out. If it isn't what step 1 read, somebody wrote in between: join again from there, at most 5 times, else `Both`, with their text put back. (5) Keep both texts as versions. Two seconds later look at the extra file once more, because a program may still have had it open; then take it away.
+**The save.** (1) Read the file. If it isn't `from`, join `from`, `to` and what is there with `similar::TextMerge`; if two overlap, answer `Both`. (2) Write the text into a new file with the same rights, in a folder of ours in the worktree's own git folder (`git rev-parse --git-path nonlinear`), so that no `git add` of an agent ever takes it along. If that is on another disk: beside the file. (3) Swap the two (`renameat_with`, `EXCHANGE`), so both always exist. (4) Read what came out. If it isn't what step 1 read, somebody wrote in between: join again from there, at most 5 times, else `Both`, with their text put back. (5) Keep both texts as versions. **The old file stays for as long as a program has it open,** because what that program still writes goes there and nowhere else. `lsof`, which comes with the Mac, says who has it open; it is asked at each look and at each start. While somebody has, new text in it is joined in like any other change by an agent. Once nobody has, we open it ourselves, take its name away, and read it one last time through our own handle; if something came in at that moment, it is kept as a version and the owner is told.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 two_writers_lose_no_line()                       // the owner and a program, 1,000 rounds on one file, other lines each: every line is there
-same_lines_write_nothing_and_show_both()   a_program_that_kept_the_file_open_loses_nothing()
+same_lines_write_nothing_and_show_both()   a_program_that_kept_the_file_open_loses_nothing()   // it writes after 1 second, after 10, after a restart of Nonlinear, and in the very moment when the old file is let go
 a_write_in_the_same_instant_is_found()           // a stand-in that writes between steps 1 and 3, and between 3 and 4
 cut_off_at_any_step_leaves_one_whole_file()      // 200 hard stops; what is left over is found and named at the next start
 only_the_change_changes()                        // Windows line ends, no last line end, a byte-order mark, rights, extra attributes: all else byte for byte

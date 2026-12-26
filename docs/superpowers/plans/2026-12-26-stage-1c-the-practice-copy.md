@@ -174,10 +174,11 @@ CREATE TABLE links(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NU
 **Interfaces — Produces:**
 
 ```rust
-pub struct Choices { pub me: Option<String>, pub crew: BTreeMap<String, String>, pub started: BTreeMap<String, StatusKind>,
+pub struct Choices { pub me: Option<PersonId>, pub crew: BTreeMap<PersonId, String>, pub started: BTreeMap<String, StatusKind>,
                      pub type_group: Option<String>, pub area_group: Option<String> }
-pub fn suggest(raw: &dyn RawRead) -> Choices;                                  // what the window shows first; `crew` goes by name,
-                                                                              // because numbers differ between two databases
+pub fn suggest(raw: &dyn RawRead) -> Choices;                                  // what the window shows first
+// PersonId: Linear's own number for a person, so two with one name can be two crew members. The window shows name and e-mail beside it.
+// The value is the crew member's name: it is there once (1a), and our numbers differ between two databases.
 pub fn translate(raw: &dyn RawRead, choices: &Choices, into: &Store, tell: &dyn Fn(Progress)) -> Result<Translated, Error>;
 pub struct Translated { pub made: BTreeMap<Kind, u32>, pub kept_only: BTreeMap<Kind, u32>, pub odd: Vec<Odd> }  // Odd: what, where, why
 ```
@@ -203,7 +204,7 @@ a_child_before_its_parent_and_a_circle_of_parents()  // the first works, the sec
 a_relation_to_an_issue_of_another_team_is_a_link()   // with its ID and title, and in `odd`
 a_mention_is_the_name_and_an_issue_link_is_ours()    // also a link to an issue that wasn't copied
 a_picture_in_a_text_is_shown_and_one_that_is_gone_says_so()
-two_people_with_one_name_stay_two()
+two_people_with_one_name_stay_two()                  // each given to another crew member, and each one's issues and comments with them
 a_field_that_linear_added_since_is_in_odd()          // unknown keys are named once for each kind
 no_text_is_changed_but_links_and_mentions()          // proptest: everything else is there letter for letter
 ```
