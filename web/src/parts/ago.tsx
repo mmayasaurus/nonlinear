@@ -49,13 +49,22 @@ function count(
   return [`${String(much)} ${unit}`, much]
 }
 
+const inUtc = (how: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { ...how, timeZone: 'UTC' })
 const dates = {
-  time: new Intl.DateTimeFormat('en-US', { timeStyle: 'short' }),
-  weekday: new Intl.DateTimeFormat('en-US', { weekday: 'long' }),
-  briefWeekday: new Intl.DateTimeFormat('en-US', { weekday: 'short' }),
-  day: new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric' }),
-  dayAndYear: new Intl.DateTimeFormat('en-US', { dateStyle: 'long' }),
-  full: new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeStyle: 'short' }),
+  time: inUtc({ timeStyle: 'short' }),
+  weekday: inUtc({ weekday: 'long' }),
+  briefWeekday: inUtc({ weekday: 'short' }),
+  day: inUtc({ month: 'long', day: 'numeric' }),
+  dayAndYear: inUtc({ dateStyle: 'long' }),
+  full: inUtc({ dateStyle: 'long', timeStyle: 'short' }),
+}
+
+/** What the calendar and the clock on the wall say at a time, as if that were UTC. When the
+    Mac goes to another time zone, `Date` goes along. What `Intl` made before doesn't: it
+    would name the wrong day until the page is loaded again. So ours only ever sees this. */
+function here(at: number): number {
+  const wall = new Date(at)
+  return Date.UTC(wall.getFullYear(), wall.getMonth(), wall.getDate(), wall.getHours(), wall.getMinutes())
 }
 
 /** How a time is said:
@@ -68,18 +77,30 @@ const dates = {
     - `date`: "Wednesday, December 23"
     - `brief`: "Wed, December 23"
     - `plain`: "December 23", even if that is today */
-export type Form = 'near' | 'day' | 'on' | 'time' | 'at' | 'line' | 'date' | 'brief' | 'plain'
+export type Form = 'near' | 'time' | 'at' | 'line' | DayForm
+/** Those that need no time. */
+export type DayForm = 'day' | 'on' | 'date' | 'brief' | 'plain'
 
 /** When something was, or will be, as one says it. */
 export function when(at: number, now: number, form: Form): string {
-  const then = new Date(at)
-  const today = new Date(now)
-  const days = daysBetween(then, today)
+  return say(here(at), here(now), form)
+}
+
+/** A day without a time, such as `due_on`, as one says it on another day. Both are like
+    "2026-12-31". Nothing if one of them isn't a day. */
+export function dayInWords(on: string, today: string, form: DayForm): string {
+  const [then, now] = [noonOf(on), noonOf(today)]
+  return then === undefined || now === undefined ? '' : say(then, now, form)
+}
+
+/** Both are what the calendar says, as if it were UTC. */
+function say(then: number, now: number, form: Form): string {
+  const days = daysBetween(then, now)
   const time = dates.time.format(then)
   if (form === 'time' || (form === 'near' && days === 0)) return time
 
   // In December everybody knows which January is meant.
-  const isFar = then.getFullYear() !== today.getFullYear() && Math.abs(days) > 183
+  const isFar = new Date(then).getUTCFullYear() !== new Date(now).getUTCFullYear() && Math.abs(days) > 183
   const date = (isFar ? dates.dayAndYear : dates.day).format(then)
   if (form === 'plain') return date
   if (form === 'date') return `${dates.weekday.format(then)}, ${date}`
@@ -95,24 +116,29 @@ export function when(at: number, now: number, form: Form): string {
   return form === 'at' ? `${inside} at ${time}` : inside
 }
 
-/** Whole days by the calendar. One of them may have 23 or 25 hours. */
-function daysBetween(one: Date, other: Date): number {
-  const noon = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12)
-  return Math.round((noon(other) - noon(one)) / (24 * 60 * MINUTE))
+/** Whole days by the calendar. */
+function daysBetween(then: number, now: number): number {
+  const day = (at: number) => Math.floor(at / (24 * 60 * MINUTE))
+  return day(now) - day(then)
 }
 
-/** The middle of a day without a time, such as `due_on`: "2026-12-31". Nothing if it isn't
-    a day. */
-export function noonOf(on: string): number | undefined {
-  const [, year = 0, month = 0, day = 0] = (/^(\d{4})-(\d\d)-(\d\d)$/.exec(on) ?? []).map(Number)
-  const noon = new Date(year, month - 1, day, 12)
-  return year > 0 && noon.getMonth() === month - 1 && noon.getDate() === day ? noon.getTime() : undefined
+/** The middle of a day without a time, as if it were UTC. Nothing if it isn't a day. */
+function noonOf(on: string): number | undefined {
+  if (!/^\d{4}-\d\d-\d\d$/.test(on) || on.startsWith('0000')) return undefined
+  const noon = Date.parse(`${on}T12:00Z`)
+  // Some take February 30 for March 2.
+  return !Number.isNaN(noon) && new Date(noon).toISOString().startsWith(on) ? noon : undefined
+}
+
+/** Whether it is a day as the core keeps it: "2026-12-31". */
+export function isDay(on: string): boolean {
+  return noonOf(on) !== undefined
 }
 
 /** How many days ago something was due. 0 if it isn't over, and also on the day itself. */
 export function daysOver(on: string, now: number): number {
   const noon = noonOf(on)
-  return noon === undefined ? 0 : Math.max(0, daysBetween(new Date(noon), new Date(now)))
+  return noon === undefined ? 0 : Math.max(0, daysBetween(noon, here(now)))
 }
 
 interface TimeProps {
@@ -121,9 +147,8 @@ interface TimeProps {
 }
 
 function Time({ at, words }: TimeProps & { words: string }) {
-  const then = new Date(at)
   return (
-    <time dateTime={then.toISOString()} title={dates.full.format(then)}>
+    <time dateTime={new Date(at).toISOString()} title={dates.full.format(here(at))}>
       {words}
     </time>
   )
@@ -146,9 +171,9 @@ export function When({ at, form = 'near' }: TimeProps & { form?: Form }) {
 }
 
 /** A day without a time: "Tomorrow", "December 28". Nothing if it isn't a day. */
-export function Day({ on, form = 'day' }: { on: string; form?: 'day' | 'on' | 'date' | 'brief' | 'plain' }) {
+export function Day({ on, form = 'day' }: { on: string; form?: DayForm }) {
   const noon = noonOf(on)
-  const words = useClock((now) => (noon === undefined ? '' : when(noon, now, form)))
+  const words = useClock((now) => (noon === undefined ? '' : say(noon, here(now), form)))
   return noon === undefined ? null : <time dateTime={on}>{words}</time>
 }
 

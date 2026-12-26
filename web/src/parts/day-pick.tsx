@@ -4,7 +4,7 @@ import { useLocale } from 'react-aria-components/I18nProvider'
 import { Menu, MenuItem } from 'react-aria-components/Menu'
 import { Input, Label, TextField } from 'react-aria-components/TextField'
 import { Icon } from '../icons/icon.tsx'
-import { noonOf, useClock, when, type Form } from './ago.tsx'
+import { dayInWords, isDay, useClock } from './ago.tsx'
 import { away, dayAt, daysTo, endOfMonth, friday, lastShown, later, orderIn } from './days.ts'
 import { Keys } from './keys.tsx'
 import { Month } from './month.tsx'
@@ -407,7 +407,7 @@ function Choices({ lines, value, today, onPick }: ChoicesProps) {
             <>
               <span className="day-check">{isSelected && <Icon name="check" size={16} />}</span>
               <span className="pop-words">{name}</span>
-              {day !== null && <span className="day-brief">{inWords(day, today, 'brief')}</span>}
+              {day !== null && <span className="day-brief">{dayInWords(day, today, 'brief')}</span>}
             </>
           )}
         </MenuItem>
@@ -449,7 +449,7 @@ function useToday(given: string | undefined): string {
 
 /** Nothing else than a day gets in. */
 function known(day: string | null): string | null {
-  return day !== null && noonOf(day) !== undefined ? day : null
+  return day !== null && isDay(day) ? day : null
 }
 
 const latest = (day: string, other: string | null | undefined) => (other && other > day ? other : day)
@@ -457,14 +457,10 @@ const earliest = (day: string, other: string) => (other < day ? other : day)
 
 /** "Thursday, December 31, in 5 days" */
 function alone(day: string, today: string): string {
-  return `${inWords(day, today, 'date')}, ${away(day, today)}`
+  return `${dayInWords(day, today, 'date')}, ${away(day, today)}`
 }
 
 /** "December 31", or nothing. */
 function plainly(day: string | null, today: string): string {
-  return day === null ? '' : inWords(day, today, 'plain')
-}
-
-function inWords(day: string, today: string, form: Form): string {
-  return when(noonOf(day) ?? NaN, noonOf(today) ?? NaN, form)
+  return day === null ? '' : dayInWords(day, today, 'plain')
 }
