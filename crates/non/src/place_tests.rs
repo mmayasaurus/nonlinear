@@ -1,0 +1,146 @@
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, Permissions};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use tempfile::TempDir;
+
+use super::{PATIENCE, place_in, worktree};
+
+const GIT: &str = "git";
+
+fn nothing(_: &str) -> Option<OsString> {
+    None
+}
+
+/// A git repository with a folder in it, by their real paths.
+fn repository() -> (TempDir, PathBuf, PathBuf) {
+    let dir = TempDir::new().unwrap();
+    let top = dir.path().canonicalize().unwrap().join("a repository");
+    let inside = top.join("inside");
+    fs::create_dir_all(&inside).unwrap();
+    let mut git = Command::new(GIT);
+    git.args(["init", "--quiet"]).current_dir(&top);
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+        git.env_remove(name);
+    }
+    assert!(git.status().unwrap().success());
+    (dir, top, inside)
+}
+
+/// A program in git's place.
+fn instead_of_git(dir: &Path, script: &str) -> PathBuf {
+    let path = dir.join("instead");
+    fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
+    path
+}
+
+#[test]
+fn the_folder_is_the_real_one() {
+    let (dir, top, inside) = repository();
+    let link = dir.path().join("link");
+    symlink(&inside, &link).unwrap();
+    let place = place_in(&link, nothing).unwrap();
+    assert_eq!(place.folder, inside);
+    assert_eq!(place.worktree, Some(top));
+    assert_eq!((place.program.as_str(), place.session), ("non", None));
+}
+
+#[test]
+fn the_program_says_what_it_is_and_which_run() {
+    let dir = TempDir::new().unwrap();
+    let set = |name: &str| match name {
+        "NONLINEAR_PROGRAM" => Some("a program".into()),
+        "NONLINEAR_SESSION" => Some("run-1".into()),
+        _ => None,
+    };
+    let place = place_in(dir.path(), set).unwrap();
+    assert_eq!(place.program, "a program");
+    assert_eq!(place.session.as_deref(), Some("run-1"));
+    let place = place_in(dir.path(), |_| Some("".into())).unwrap();
+    assert_eq!((place.program.as_str(), place.session), ("non", None));
+    let odd = |_: &str| Some(OsStr::from_bytes(b"\xff").to_owned());
+    let why = place_in(dir.path(), odd).unwrap_err();
+    assert!(why.contains("NONLINEAR_PROGRAM"), "{why}");
+}
+
+#[test]
+fn a_folder_that_is_gone_is_said_in_words() {
+    let dir = TempDir::new().unwrap();
+    let why = place_in(&dir.path().join("gone"), nothing).unwrap_err();
+    assert!(why.contains("folder"), "{why}");
+}
+
+#[test]
+fn without_a_repository_or_without_git_there_is_no_worktree() {
+    let dir = TempDir::new().unwrap();
+    let no_git = dir.path().join("no git");
+    assert_eq!(worktree(OsStr::new(GIT), dir.path(), PATIENCE), None);
+    let (_dir, top, _) = repository();
+    assert_eq!(worktree(no_git.as_os_str(), &top, PATIENCE), None);
+    // It says something and fails.
+    let failing = instead_of_git(dir.path(), "echo /somewhere; exit 1");
+    assert_eq!(worktree(failing.as_os_str(), &top, PATIENCE), None);
+}
+
+#[test]
+fn what_git_was_told_about_another_repository_doesnt_count() {
+    let dir = TempDir::new().unwrap();
+    // Says which of the three it got to see.
+    let telling = instead_of_git(
+        dir.path(),
+        r#"printf '/%s%s%s\n' "$GIT_DIR" "$GIT_WORK_TREE" "$GIT_INDEX_FILE""#,
+    );
+    let me = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "place::place_tests::says_what_git_sees",
+            "--nocapture",
+        ])
+        .env("TEST_GIT", &telling)
+        .env("GIT_DIR", "one")
+        .env("GIT_WORK_TREE", "two")
+        .env("GIT_INDEX_FILE", "three")
+        .output()
+        .unwrap();
+    let said = String::from_utf8(me.stdout).unwrap();
+    assert!(said.contains("seen: Some(\"/\")"), "{said}");
+}
+
+/// Only does something for the test above, which starts it with an environment of
+/// its own.
+#[test]
+fn says_what_git_sees() {
+    if let Some(git) = std::env::var_os("TEST_GIT") {
+        println!("seen: {:?}", worktree(&git, Path::new("/"), PATIENCE));
+    }
+}
+
+#[test]
+fn nobody_waits_long_for_git() {
+    let dir = TempDir::new().unwrap();
+    let short = Duration::from_millis(200);
+    for script in [
+        "exec sleep 3",
+        "echo /x; exec 1>&-; exec sleep 3",
+        "sleep 3 & wait",
+    ] {
+        let slow = instead_of_git(dir.path(), script);
+        let since = Instant::now();
+        assert_eq!(worktree(slow.as_os_str(), dir.path(), short), None);
+        assert!(since.elapsed() < Duration::from_secs(2), "{script}");
+    }
+    assert_eq!(PATIENCE, Duration::from_secs(2));
+}
+
+#[test]
+fn a_line_break_in_the_name_of_a_folder_stays() {
+    let dir = TempDir::new().unwrap();
+    let odd = instead_of_git(dir.path(), r"printf '/one\ntwo\n\n'");
+    let found = worktree(odd.as_os_str(), dir.path(), PATIENCE);
+    assert_eq!(found, Some("/one\ntwo\n".into()));
+}
