@@ -14,7 +14,7 @@ The approved look, and the scripts that draw it.
 - `issue.py`: the page of an issue: reading it, changing it where it stands, its menu, who has it, an issue that nobody has
 - `waiting.py`: Waiting on you: a question, a check, an answer that was passed on, a notice of Nonlinear itself
 - `files.py`: the files of an issue: a picture, a PDF, text, a film, sound, what is only shown as text or not at all, adding several, a proof that is in the trash
-- `small_ones.py`: Nonlinear doesn't answer, searching inside a view, drafts, making a project or a team, the shared brain, moving an issue to another team, the link for `non`, a paid key in the crew list, two backups on the same disk, two states of Usage and stats
+- `small_ones.py`: Nonlinear doesn't answer, searching inside a view, drafts, the menu of All issues, making a project or a team, the shared brain, moving an issue to another team, the link for `non`, a paid key in the crew list, two backups on the same disk, two states of Usage and stats
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
 - `python3 build.py` redraws `project/` and says whether every color can be read. The new screens are on the canvas page "New in 1b", one row for each, with dark and the smallest window (960 by 640) at the right. `node static.mjs` then writes plain pages to `static/` that open in any browser
@@ -97,7 +97,8 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | A film, playing on the page (the web view brings the controls); one that is too big for that; small: one that can't be played here, and sound | `FileFilm`, `FileFilmDark`, `FilmBig`, `FilmOdd`, `FileSound` |
 | Dropping several; on their way, one too big; a proof that is in the trash | `FilesDrop`, `FilesSending`, `FileTrashed`, `FilesSendingDark`, `FilesSendingSmall` |
 | **The small ones** | |
-| Nonlinear doesn't answer for a moment; searching inside a view; drafts, opened from New issue | `NoAnswer`, `ViewSearch`, `Drafts`, `NoAnswerDark`, `ViewSearchSmall` |
+| Nonlinear doesn't answer for a moment: the board, an issue where what changes something is grey, and a new issue that can be begun | `NoAnswer`, `NoAnswerIssue`, `NoAnswerNew`, `NoAnswerDark` |
+| Searching inside a view; drafts, opened from New issue; the menu of All issues, with the ways to the history and the trash | `ViewSearch`, `Drafts`, `AllMenu`, `ViewSearchSmall` |
 | Making a project; adding a team; a project that can't go to the trash, because somebody works in it | `ProjectNew`, `TeamNew`, `ProjectHeld` |
 | The shared brain; the menu of a decision | `BrainPage`, `BrainMenu`, `BrainPageDark`, `BrainPageSmall` |
 | Moving an issue to another team, and what is said afterwards; small: moving several | `MoveTeam`, `MoveTeamDone`, `SeveralMore` |

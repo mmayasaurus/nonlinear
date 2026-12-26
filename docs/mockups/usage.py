@@ -167,7 +167,7 @@ def people(p): return table([("By agent", "auto", 0), ("Finished", "68px", 1), (
 def places(p): return table([("By project", "auto", 0), ("Open", "68px", 1), ("Finished", "68px", 1), ("Overdue", "78px", 1), ("At work", "68px", 1)], [(f'<span style="display: flex; align-items: center; gap: 9px; font-weight: 600">{wave(c, 18)}{n}</span>', w[0], w[1], f'<strong style="color: var(--prog)">{w[2]}</strong>' if w[2] else 0, f"{w[3]} hr") for (n, c), w in zip(PROJ, WHERE)], 31)
 def UsageWork(small=False):
     p = Page()
-    top_ = now(p, "waiting", "--ask", "<strong>4 things wait for you,</strong> the oldest for 2 hours. Weld is stuck on NON-21.", f'<a href="WaitingAsk.dc.html" style="{SEC}">Answer them</a>')
+    top_ = now(p, "waiting", "--ask", "<strong>4 things wait for you,</strong> the oldest since yesterday. Weld is stuck on NON-21.", f'<a href="WaitingAsk.dc.html" style="{SEC}">Answer them</a>')
     time = head("The last 30 days", "The pile got smaller: 3 fewer issues are open", span(p))
     foot = f'<p style="margin: 0; font-size: 13px; {MUT}">Press any number to see the issues behind it.</p>'
     left = f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: {18 if small else 26}px">{pile(p, 88 if small else 160)}{facts(p, small)}</div>'

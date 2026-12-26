@@ -81,12 +81,12 @@ STRIP = 320  # it has to do its work this narrow, because later it stands beside
 # An issue: number, for how long or what became of it, lines of "Done means" met, its pull request.
 # A pull request: number, state, then what is to be said about it as (icon, words, color).
 WORK = {
- "Merino": dict(state=("Working,", "heard from 20 sec ago"), asks=1,
+ "Merino": dict(state=("Working,", "heard from 20 sec ago"), asks=0,
    has=[(14, "for 12 min", (2, 3), (33, "Draft", [("check", "5 of 6 checks passed, 1 is running", "--mut"), ("comment", "1 comment to answer", "--prog")]))],
    owns=[(35, "", None, None)],
    lately=[(29, "done at 1:52 PM", None, (26, "Merged", [])), (6, "finished yesterday", None, (27, "Merged", []))]),
  "Weld": dict(state=("Stuck,", "heard from 2 min ago"), asks=1, tone="--stuck",
-   has=[(21, "for 25 min", (0, 3), None)], owns=[], lately=[(8, "finished yesterday", None, (25, "Merged", []))]),
+   has=[(21, "for 1 hr", (0, 3), None)], owns=[], lately=[(8, "finished yesterday", None, (25, "Merged", []))]),
  "Madder": dict(state=("Working,", "heard from 1 min ago"), asks=0,
    has=[(28, "for 6 min", (1, 2), (32, "Open", [("close", "1 of 6 checks failed", "--stuck"), ("comment", "2 comments to answer", "--prog")]))],
    checks=[(20, "for 18 min, made by Merino", None, None)], owns=[],

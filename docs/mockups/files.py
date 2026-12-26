@@ -8,13 +8,13 @@ from screens import H2, MUT, fchip
 
 MONO = "font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 13px"
 def small_button(t, ic="", p=None): return f'<button style="{SEC}; height: 30px; padding: 0 10px">{p.ic(ic, 15) if ic else ""}{t}</button>'
-def filepage(p, name, view, versions, small, opens=True, proves="", proved=1, about="", tools="", note="", now=0):
+def filepage(p, name, view, versions, small, opens=True, proves="", proved=1, about="", tools="", note="", now=0, n=14):
     """`versions`: (who, when and how big), the newest first. `now`: which of them is looked at. `opens`: the Mac may open a copy."""
     step = f'<span style="{MUT}; display: flex">{p.ic("chevron", 14)}</span>'
     way = "" if small else f'<a href="FlagsBoard.dc.html" style="{MUT}">Claims and status</a>{step}'
     acts = small_button("Save as…") + (small_button("Open") if opens else "") + small_button("Show in Finder")
     more = f'<button aria-label="More" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none">{p.ic("more")}</button>'
-    top_ = f'<header style="flex: none; display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 10px 0 18px; border-bottom: 1px solid var(--line)">{way}<a href="IssuePage.dc.html" style="{MUT}">NON-14</a>{step}<h1 style="margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap">{name}</h1><span style="flex: 1"></span><span style="display: flex; gap: 6px">{acts}</span>{more}</header>'
+    top_ = f'<header style="flex: none; display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 10px 0 18px; border-bottom: 1px solid var(--line)">{way}<a href="IssuePage.dc.html" style="{MUT}">NON-{n}</a>{step}<h1 style="margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap">{name}</h1><span style="flex: 1"></span><span style="display: flex; gap: 6px">{acts}</span>{more}</header>'
     bar = f'<div style="flex: none; display: flex; align-items: center; gap: 12px; min-height: 42px; box-sizing: border-box; padding: 5px 14px 5px 18px; border-bottom: 1px solid var(--line); font-size: 13px; {MUT}"><span style="flex: 1">{about}</span>{tools}</div>'
     said = f'<p role="status" style="flex: none; margin: 0; display: flex; align-items: center; gap: 9px; padding: 9px 18px; border-bottom: 1px solid var(--line); background: var(--soft); --ko: var(--soft); line-height: 1.4">{note}</p>' if note else ""
     def ver(i, who, when):
@@ -83,7 +83,7 @@ def FileLong():
     p = Page()
     rows = [f"2:{41 + i // 9:02d}:{(i * 7) % 60:02d} PM  page 1, row {i * 25 + 1:>4}  ok" for i in range(26)]
     note = f'{p.ic("text", 17, "color: var(--acc)")}<span><strong>This is only the first part.</strong> The whole file has 50 MB. To read all of it, open it or save it.</span>'
-    return page("A very long text, smallest window", p, filepage(p, "import-log.txt", code(rows), [("Weld", "Weld, 4 min ago")], True, about="50 MB", note=note), True)
+    return page("A very long text, smallest window", p, filepage(p, "import-log.txt", code(rows), [("Weld", "Weld, 4 min ago")], True, about="50 MB", note=note, n=21), True)
 def FileFilm():
     """It plays on the page. The picture is a moment out of it."""
     p = Page()
@@ -98,8 +98,8 @@ def FilmElsewhere(big=False):
     p = Page()
     t, d = ("This film is too big to play here", "It has 340 MB, and here a film can have 200 MB at most. The Mac’s own player can show it.") if big else ("This film can’t be played here", "It is made in a way that this window doesn’t know. The Mac’s own player may show it.")
     view = f'<div style="display: flex; justify-content: center; padding-top: {150 if big else 90}px"><div style="width: {420 if big else 370}px"><span style="display: flex; margin: 0 0 12px -3px">{p.ic("film", 34, "color: var(--acc)")}</span><h2 style="margin: 0; font-size: 22px; line-height: 1.25; font-weight: 700">{t}</h2><p style="margin: 8px 0 20px; font-size: 15px; line-height: 1.55">{d}</p><button style="{PRIM}">Open it</button></div></div>'
-    name, who, size = ("whole-morning.mov", "Shetland", "340 MB") if big else ("night-shift.mov", "Weld", "46 MB")
-    return page(t, p, filepage(p, name, view, [(who, f"{who}, 1 hr ago" + (f", {size}" if big else ""))], not big, about=size), not big)
+    name, who, size = ("whole-morning.mov", "Shetland", "340 MB") if big else ("stops-after-page-1.mov", "Weld", "46 MB")
+    return page(t, p, filepage(p, name, view, [(who, f"{who}, 1 hr ago, {size}" if big else f"{who}, 30 min ago")], not big, about=size, n=14 if big else 21), not big)
 def FileOther():
     """An archive."""
     p = Page()

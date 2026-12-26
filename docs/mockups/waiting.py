@@ -49,12 +49,13 @@ def frame(p, on, right, small=False, trouble=False):
     return side + main(top("Waiting on you", f"{n} things, {since}") + f'<div style="flex: 1; min-height: 0; display: flex">{waits(p, on, small, trouble)}{right}</div>')
 
 # ------------------------------------------------ A question
+def choice(t, d, best=""):
+    """One way to answer. `best`: whose pick it is."""
+    tag = f'<span style="font-size: 13px; font-weight: 600; color: var(--acc)">{best}’s pick</span>' if best else ""
+    return f'<button style="display: flex; flex-direction: column; gap: 3px; padding: 14px 16px; text-align: left; border: 1px solid var({"--acc" if best else "--line"}); border-radius: 9px; background: var({"--soft" if best else "--card"})"><span style="display: flex; justify-content: space-between; gap: 12px"><span style="font-size: 15px; font-weight: 700">{t}</span>{tag}</span><span style="{"color: var(--ink)" if best else MUT}">{d}</span></button>'
 def WaitingAsk():
     p = Page()
-    def opt(t, d, best=False):
-        tag = '<span style="font-size: 13px; font-weight: 600; color: var(--acc)">Jacob’s pick</span>' if best else ""
-        return f'<button style="display: flex; flex-direction: column; gap: 3px; padding: 14px 16px; text-align: left; border: 1px solid var({"--acc" if best else "--line"}); border-radius: 9px; background: var({"--soft" if best else "--card"})"><span style="display: flex; justify-content: space-between; gap: 12px"><span style="font-size: 15px; font-weight: 700">{t}</span>{tag}</span><span style="{"color: var(--ink)" if best else MUT}">{d}</span></button>'
-    ways = f'<div style="flex: none; max-width: 640px; display: flex; flex-direction: column; gap: 9px">{opt("Keep them for a day", "Greyed out at the bottom, then gone.", True)}{opt("Remove them right away", "You can still find them on their issue.")}{field(p, "own", "Or say it your way", "send", "Answer")}</div>'
+    ways = f'<div style="flex: none; max-width: 640px; display: flex; flex-direction: column; gap: 9px">{choice("Keep them for a day", "Greyed out at the bottom, then gone.", "Jacob")}{choice("Remove them right away", "You can still find them on their issue.")}{field(p, "own", "Or say it your way", "send", "Answer")}</div>'
     right = opened(p, False, p.av("Jacob", 52), "Jacob is asking", "NON-15, Waiting on you inbox", "Should answered questions stay in the inbox for a day?",
         [body_("“Keeping them makes it easy to change your mind. Removing them right away keeps the list short. I’d keep them, greyed out at the bottom, so they never get in your way.”"), ways, note("Jacob hears it at its next step. Your answer is also kept with the decisions of this project, where every agent can find it.<br>What happens meanwhile: “I go on with the order of the list.”")])
     return page("Waiting on you: a question", p, frame(p, "ask", right))
@@ -74,13 +75,16 @@ def verdict(p, small, back=False):
         return f'{text}<div style="margin-top: 11px; display: flex; align-items: center; gap: 8px"><p style="flex: 1; margin: 0; font-size: 13px; line-height: 1.45; {MUT}">It goes back to To do with these words, for whoever takes it next.</p><button style="{SEC}">Cancel</button><button style="{PRIM}">Send it back</button></div>'
     box = f'<label for="saw" {HIDDEN}>What you saw</label><input id="saw" placeholder="{"What you saw" if small else "Say what you saw, if you like"}" style="flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card)">'
     return f'<div style="display: flex; align-items: center; gap: 8px">{box}<button style="{SEC}; height: 36px">{p.ic("undo", 16)}Send back…</button><button style="{PRIM}; height: 36px">{p.ic("check", 16)}Accept</button></div>'
+def lines6(p):
+    """What NON-6 has to do, each with its proof."""
+    return [meansline(p, True, "Every change in the history has an Undo", f'Shown by Merino, yesterday, with {FILE("undo-on-the-board.mov", "FileFilm")}'), meansline(p, True, "An undo can be undone", "Shown by Merino, yesterday: “40 changes, each one back and forth.”"),
+             meansline(p, True, "If it has changed since, both values are shown", f'Shown by Merino, yesterday, with {FILE("both-values.png")}')]
+SAID6 = "“Every change in the history has an Undo now. Claims and answers don’t, because an agent went on from there.”"
+def only(p): return f'<p style="margin: 0; display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--merg); font-weight: 600">{p.ic("seal", 17)}Only you can accept it: it has the label “I want to see it”</p>'
 def WaitingCheck(small=False, back=False):
     p = Page()
-    lines = [meansline(p, True, "Every change in the history has an Undo", f'Shown by Merino, yesterday, with {FILE("undo-on-the-board.mov", "FileFilm")}'), meansline(p, True, "An undo can be undone", "Shown by Merino, yesterday: “40 changes, each one back and forth.”"),
-             meansline(p, True, "If it has changed since, both values are shown", f'Shown by Merino, yesterday, with {FILE("both-values.png")}')]
-    why = f'<p style="margin: 0; display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--merg); font-weight: 600">{p.ic("seal", 17)}Only you can accept it: it has the label “I want to see it”</p>'
-    said = body_("“Every change in the history has an Undo now. Claims and answers don’t, because an agent went on from there.”")
-    proof = f'<section style="flex: none; max-width: 660px">{H2("Done means")}{ul(lines)}</section>'
+    why, said = only(p), body_(SAID6)
+    proof = f'<section style="flex: none; max-width: 660px">{H2("Done means")}{ul(lines6(p))}</section>'
     pics = f'<div style="flex: none; max-width: 660px; display: flex; gap: 12px">{shot(p, "undo-on-the-board.mov", True, 96 if small else 150)}{shot(p, "both-values.png", False, 96 if small else 150)}</div>'
     right = opened(p, small, p.av("Merino", 44 if small else 52), "Merino finished this", "NON-6, with pull request 27, which is merged" if not small else "NON-6, with pull request 27", ISS[6][2], [f'{why}{said}', proof, pics], verdict(p, small, back))
     return page("Waiting on you: a check", p, frame(p, "check", right, small), small)

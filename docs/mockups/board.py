@@ -28,6 +28,10 @@ ISS = {
  3: ("merged", "urgent", "Copy the database off the Mac every night"),
 }
 
+def at(n):
+    """The drawing that shows this issue. Most have none of their own, so they lead to NON-14."""
+    return {17: "IssueFree"}.get(n, "IssuePage") + ".dc.html"
+
 def chip(p, ic, text, color="--mut", weight=500):
     return f'<span style="display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: {weight}; color: var({color})">{p.ic(ic,15)}{text}</span>'
 
@@ -38,7 +42,7 @@ def card(p, n, rows, hot=False):
     st, pr, title = ISS[n]
     body = "".join(rows)
     ring = "border: 1px solid var(--acc)" if hot else "border: 1px solid var(--line)"
-    return f"""<a href="IssuePage.dc.html" style="--ko: var(--card); display: flex; flex-direction: column; gap: 9px; padding: 11px 12px 12px; {ring}; border-radius: 8px; background: var(--card)">
+    return f"""<a href="{at(n)}" style="--ko: var(--card); display: flex; flex-direction: column; gap: 9px; padding: 11px 12px 12px; {ring}; border-radius: 8px; background: var(--card)">
 <span style="display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--mut)">NON-{n}{p.pri(pr)}</span>
 <span style="font-size: 15px; font-weight: 600; line-height: 1.3; text-wrap: pretty">{title}</span>{body}</a>"""
 

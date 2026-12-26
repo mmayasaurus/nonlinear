@@ -5,10 +5,11 @@ backups on the same disk, and two states of Usage and stats."""
 from kit import *
 from accounts import LINK, MONO, because, crewpage, footer, line as place, says, title
 from board import ISS
-from daily import CARET, DOWN, PICKED, answer, boardbody, boardmain, dark, irow, igroup, listbody, newdialog, page, pick, plain, severalbar
+from daily import CARET, DOWN, GREY, PICKED, answer, boardbody, boardmain, dark, irow, igroup, listbody, newdialog, page, pick, plain, severalbar
+from issue import issue14
 from needs_you import crewlist
 from rest import bar, column, prefhead, ONBAR
-from screens import H2, MUT, W
+from screens import H2, MUT, W, top
 from setup import STEPS, TEAMS, box, start, teammenu
 from teams import COLORS, choose, options, projectpage, form, write
 import setup, usage
@@ -17,9 +18,25 @@ import setup, usage
 def NoAnswer():
     """Everything that was on the screen stays there."""
     p = Page()
-    b = bar(p, "--prog", "away", "Nonlinear doesn’t answer", "You see everything as it was at 2:44 PM, but nothing can be changed. It tries again by itself.", f'<button style="{ONBAR}">Try now</button>')
-    body = f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">{b}<div style="flex: 1; min-height: 0; display: flex; overflow: hidden">{boardmain(p)}</div></div>'
-    return page("Nonlinear doesn’t answer for a moment", p, body)
+    return page("Nonlinear doesn’t answer for a moment", p, under(p, boardmain(p)))
+
+def grey(html, *which):
+    """What would change something can't be pressed. What it says can still be read."""
+    def one(m): return f"<button {GREY}{m[1]}\">{m[2]}</button>" if re.sub("<[^>]+>", "", m[2]).strip() in which else m[0]
+    return re.sub(r'<button\s+(?:aria-expanded="true" )?style="([^"]*)">((?:(?!</?button).)*)</button>', one, html, flags=re.S)
+def gonebar(p): return bar(p, "--prog", "away", "Nonlinear doesn’t answer", "You see everything as it was at 2:44 PM, but nothing can be changed. It tries again by itself.", f'<button style="{ONBAR}">Try now</button>')
+def under(p, inner): return f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">{gonebar(p)}<div style="flex: 1; min-height: 0; display: flex; overflow: hidden">{inner}</div></div>'
+def NoAnswerIssue():
+    """What changes something is grey. Pointed at, it says why."""
+    p = Page()
+    tip = '<span role="tooltip" style="position: absolute; z-index: 2; left: 0; top: 37px; padding: 5px 10px 6px; border-radius: 7px; background: var(--ink); color: var(--card); font-size: 13px; line-height: 1.35; white-space: nowrap">Not while Nonlinear doesn’t answer</span>'
+    html = grey(issue14(p, ending=tip), "Add a line", "Add a sub-issue", "Add another", "Attach", "End claim", "Give it to…", "Send")
+    assert html.count(GREY) == 8, f"{html.count(GREY)} buttons are grey, and 8 should be. Look at issue14 in issue.py."
+    return page("One issue, while Nonlinear doesn’t answer", p, under(p, html))
+def NoAnswerNew():
+    """A new issue can still be begun."""
+    p = Page()
+    return page("New issue, while Nonlinear doesn’t answer", p, under(p, boardmain(p)) + newdialog(p, False, False, gone=True))
 
 # ------------------------------------------------ Searching inside a view
 def finding(p, bar_, typed):
@@ -34,6 +51,14 @@ def ViewSearch(small=False):
     found = hit(listbody(p, small, only=(21, 34)))
     note = f'<p role="status" style="margin: 0; padding: 0 18px 10px; font-size: 13px; {MUT}">2 of 14 issues have “linear” in them. <a href="Search.dc.html" style="{LINK}">Search everything</a></p>'
     return page("Searching inside a view", p, sidebar(p, "board", small) + main(projhead(p, "issues", small) + finding(p, viewbar(p, "list"), "linear") + note + found), small)
+
+# ------------------------------------------------ All issues, with its menu
+def AllMenu():
+    """The way to the trash and to the history of everything."""
+    p = Page()
+    menu = f'<span role="menu" aria-label="All issues" style="{POP}; display: block; position: absolute; z-index: 2; right: 0; top: 38px; width: 190px">{menuline(p.ic("away", 17), "History")}{menuline(p.ic("trash", 17), "Trash", on=True)}</span>'
+    more = f'<span style="position: relative"><button aria-label="More" aria-expanded="true" style="width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 7px; background: var(--sel); --ko: var(--sel)">{p.ic("more")}</button>{menu}</span>'
+    return page("All issues, with its menu", p, sidebar(p, "list") + main(top("All issues", "", f'<button style="{PRIM}">{p.ic("plus", 16)}New issue</button>{more}') + viewbar(p, "list") + listbody(p)))
 
 # ------------------------------------------------ Drafts
 def Drafts():
@@ -189,7 +214,8 @@ def UsageTable():
 
 # name: (title on the canvas, how it is drawn, small)
 E = [
- [("NoAnswer", "Nonlinear doesn’t answer for a moment", NoAnswer, False), ("ViewSearch", "Searching inside a view", ViewSearch, False), ("Drafts", "Drafts, opened from New issue", Drafts, False), ("NoAnswerDark", "Nonlinear doesn’t answer, dark", dark("NoAnswer", "Nonlinear doesn’t answer, dark"), False), ("ViewSearchSmall", "Searching inside a view, smallest window", lambda: ViewSearch(True), True)],
+ [("NoAnswer", "Nonlinear doesn’t answer for a moment", NoAnswer, False), ("NoAnswerIssue", "Nonlinear doesn’t answer: what changes something is grey", NoAnswerIssue, False), ("NoAnswerNew", "Nonlinear doesn’t answer: a new issue can be begun", NoAnswerNew, False), ("NoAnswerDark", "Nonlinear doesn’t answer, dark", dark("NoAnswer", "Nonlinear doesn’t answer, dark"), False)],
+ [("ViewSearch", "Searching inside a view", ViewSearch, False), ("Drafts", "Drafts, opened from New issue", Drafts, False), ("AllMenu", "All issues, with its menu", AllMenu, False), ("ViewSearchSmall", "Searching inside a view, smallest window", lambda: ViewSearch(True), True)],
  [("ProjectNew", "Making a project", ProjectNew, False), ("TeamNew", "Adding a team", TeamNew, False), ("ProjectHeld", "A project that somebody works in can’t go to the trash", ProjectHeld, False)],
  [("BrainPage", "The shared brain", BrainPage, False), ("BrainMenu", "The menu of a decision", lambda: BrainPage(opened=True), False), ("BrainPageDark", "The shared brain, dark", dark("BrainPage", "The shared brain, dark"), False), ("BrainPageSmall", "The shared brain, smallest window", lambda: BrainPage(True), True)],
  [("MoveTeam", "Moving an issue to another team", MoveTeam, False), ("MoveTeamDone", "It was moved, and what stayed behind", MoveTeamDone, False), ("SeveralMore", "Moving several, smallest window", SeveralMore, True)],

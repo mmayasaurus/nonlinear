@@ -1967,22 +1967,22 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "ViewSearch.dc.html": {
+  "NoAnswerIssue.dc.html": {
    "x": 1520,
    "y": 47480,
    "w": 1440,
    "h": 900,
-   "title": "Searching inside a view",
+   "title": "Nonlinear doesn\u2019t answer: what changes something is grey",
    "page": "new",
    "expand": "fill",
    "is_interactive": true
   },
-  "Drafts.dc.html": {
+  "NoAnswerNew.dc.html": {
    "x": 3040,
    "y": 47480,
    "w": 1440,
    "h": 900,
-   "title": "Drafts, opened from New issue",
+   "title": "Nonlinear doesn\u2019t answer: a new issue can be begun",
    "page": "new",
    "expand": "fill",
    "is_interactive": true
@@ -1996,9 +1996,39 @@
    "page": "new",
    "expand": "fill"
   },
+  "ViewSearch.dc.html": {
+   "x": 0,
+   "y": 48610,
+   "w": 1440,
+   "h": 900,
+   "title": "Searching inside a view",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Drafts.dc.html": {
+   "x": 1520,
+   "y": 48610,
+   "w": 1440,
+   "h": 900,
+   "title": "Drafts, opened from New issue",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AllMenu.dc.html": {
+   "x": 3040,
+   "y": 48610,
+   "w": 1440,
+   "h": 900,
+   "title": "All issues, with its menu",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "ViewSearchSmall.dc.html": {
-   "x": 6080,
-   "y": 47480,
+   "x": 4560,
+   "y": 48610,
    "w": 960,
    "h": 640,
    "title": "Searching inside a view, smallest window",
@@ -2008,7 +2038,7 @@
   },
   "ProjectNew.dc.html": {
    "x": 0,
-   "y": 48610,
+   "y": 49740,
    "w": 1440,
    "h": 900,
    "title": "Making a project",
@@ -2018,7 +2048,7 @@
   },
   "TeamNew.dc.html": {
    "x": 1520,
-   "y": 48610,
+   "y": 49740,
    "w": 1440,
    "h": 900,
    "title": "Adding a team",
@@ -2028,7 +2058,7 @@
   },
   "ProjectHeld.dc.html": {
    "x": 3040,
-   "y": 48610,
+   "y": 49740,
    "w": 1440,
    "h": 900,
    "title": "A project that somebody works in can\u2019t go to the trash",
@@ -2038,7 +2068,7 @@
   },
   "BrainPage.dc.html": {
    "x": 0,
-   "y": 49740,
+   "y": 50870,
    "w": 1440,
    "h": 900,
    "title": "The shared brain",
@@ -2048,7 +2078,7 @@
   },
   "BrainMenu.dc.html": {
    "x": 1520,
-   "y": 49740,
+   "y": 50870,
    "w": 1440,
    "h": 900,
    "title": "The menu of a decision",
@@ -2058,7 +2088,7 @@
   },
   "BrainPageDark.dc.html": {
    "x": 3040,
-   "y": 49740,
+   "y": 50870,
    "w": 1440,
    "h": 900,
    "title": "The shared brain, dark",
@@ -2067,7 +2097,7 @@
   },
   "BrainPageSmall.dc.html": {
    "x": 4560,
-   "y": 49740,
+   "y": 50870,
    "w": 960,
    "h": 640,
    "title": "The shared brain, smallest window",
@@ -2077,7 +2107,7 @@
   },
   "MoveTeam.dc.html": {
    "x": 0,
-   "y": 50870,
+   "y": 52000,
    "w": 1440,
    "h": 900,
    "title": "Moving an issue to another team",
@@ -2087,7 +2117,7 @@
   },
   "MoveTeamDone.dc.html": {
    "x": 1520,
-   "y": 50870,
+   "y": 52000,
    "w": 1440,
    "h": 900,
    "title": "It was moved, and what stayed behind",
@@ -2097,7 +2127,7 @@
   },
   "SeveralMore.dc.html": {
    "x": 3040,
-   "y": 50870,
+   "y": 52000,
    "w": 960,
    "h": 640,
    "title": "Moving several, smallest window",
@@ -2107,7 +2137,7 @@
   },
   "StartNon.dc.html": {
    "x": 0,
-   "y": 52000,
+   "y": 53130,
    "w": 1440,
    "h": 900,
    "title": "First start, 4, with the link for the command",
@@ -2117,7 +2147,7 @@
   },
   "CrewPaid.dc.html": {
    "x": 1520,
-   "y": 52000,
+   "y": 53130,
    "w": 1440,
    "h": 900,
    "title": "Agents on a paid key, in the crew list",
@@ -2127,7 +2157,7 @@
   },
   "BackupsSame.dc.html": {
    "x": 3040,
-   "y": 52000,
+   "y": 53130,
    "w": 1440,
    "h": 900,
    "title": "Backups: the same disk, and something left over",
@@ -2137,7 +2167,7 @@
   },
   "UsageOdd.dc.html": {
    "x": 0,
-   "y": 53130,
+   "y": 54260,
    "w": 1440,
    "h": 900,
    "title": "Usage and stats: an answer that nobody knows yet",
@@ -2147,7 +2177,7 @@
   },
   "UsageTable.dc.html": {
    "x": 1520,
-   "y": 53130,
+   "y": 54260,
    "w": 1440,
    "h": 900,
    "title": "Usage and stats: the numbers as a table",
@@ -2355,9 +2385,12 @@
   "FilesSendingDark.dc.html",
   "FilesSendingSmall.dc.html",
   "NoAnswer.dc.html",
+  "NoAnswerIssue.dc.html",
+  "NoAnswerNew.dc.html",
+  "NoAnswerDark.dc.html",
   "ViewSearch.dc.html",
   "Drafts.dc.html",
-  "NoAnswerDark.dc.html",
+  "AllMenu.dc.html",
   "ViewSearchSmall.dc.html",
   "ProjectNew.dc.html",
   "TeamNew.dc.html",

@@ -1,7 +1,7 @@
 """Group A of stage 1b, every day: flags, New issue, the filter and display menus,
 several issues at once, the command menu, and the question about both values."""
 from kit import *
-from board import ISS, card, chip, col, who
+from board import ISS, at, card, chip, col, who
 from screens import MUT, W, issue_inner, theme as in_theme
 
 SW, SH = 960, 640  # the smallest window
@@ -13,7 +13,7 @@ SAYS = {
  28: [("same", "Same files as NON-34")],
  34: [("quiet", "Quiet for 2 hr"), ("same", "Same files as NON-28")],
  9: [("waiting", "Waiting on you"), ("nobody", "Needs somebody")],
- 6: [("waiting", "Waiting on you"), ("check", "Needs your check")],
+ 6: [("check", "Needs your check")],
  17: [("yours", "Flagged by you")],
  23: [("overdue", "Overdue by 2 days")],
  19: [("blocked", "Blocked by NON-21")],
@@ -21,7 +21,7 @@ SAYS = {
  36: [("blocked", "Blocked by NON-35")],
 }
 # Who has what, and for how long. "working" only where no flag says otherwise.
-HAS = {14: ("Merino", "working,", "12 min"), 15: ("Jacob", "has it,", "8 min"), 21: ("Weld", "has it,", "25 min"), 28: ("Madder", "working,", "6 min"), 34: ("Niddy", "has it,", "3 hr"), 12: ("Shetland", "working,", "40 min"), 3: ("Bobbin", "", "checking it")}
+HAS = {14: ("Merino", "working,", "12 min"), 15: ("Jacob", "has it,", "8 min"), 21: ("Weld", "has it,", "1 hr"), 28: ("Madder", "working,", "6 min"), 34: ("Niddy", "has it,", "3 hr"), 12: ("Shetland", "working,", "40 min"), 3: ("Bobbin", "", "checking it")}
 
 # ------------------------------------------------ Flags
 def why21(p):
@@ -81,7 +81,7 @@ def irow(p, n, st, when="Today", small=False, ticked=None, proj=""):
     who_ = f'<span style="display: flex; justify-content: flex-end; width: 20px">{face}</span>' if small else f'<span style="display: flex; align-items: center; gap: 7px; width: 98px; font-size: 13px">{face}{has}</span><span style="width: 62px; text-align: right; font-size: 13px; {MUT}">{when}</span>'
     if proj and not small: who_ = f'<span style="display: inline-flex; align-items: center; gap: 6px; width: 142px; font-size: 13px; {MUT}">{wave(dict(PROJ)[proj],15)}{proj}</span>' + who_
     ground = "; background: var(--soft); --ko: var(--soft); box-shadow: inset 3px 0 0 var(--acc)" if ticked else ""
-    return f"""<a href="IssuePage.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 40px; box-sizing: border-box; padding: 4px 18px; border-bottom: 1px solid var(--line){ground}">
+    return f"""<a href="{at(n)}" style="display: flex; align-items: center; gap: 12px; min-height: 40px; box-sizing: border-box; padding: 4px 18px; border-bottom: 1px solid var(--line){ground}">
 {"" if ticked is None else tick(p, ticked)}{p.pri(pr)}<span style="width: 58px; font-size: 13px; {MUT}">NON-{n}</span>{p.st(st)}<span style="flex: 1 1 200px; min-width: 0; font-weight: 500">{title}</span><span style="display: flex; align-items: center; gap: 14px">{marks}</span>{who_}</a>"""
 def igroup(p, st, n, rows):
     return f'<section><h2 style="--ko: var(--well); margin: 0; display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 18px; background: var(--well); font-size: 14px; font-weight: 600">{p.st(st)}{STAT[st][0]}<span style="font-weight: 400; {MUT}">{n}</span></h2>{"".join(rows)}</section>'
@@ -108,11 +108,13 @@ def switch(on, t):
     knob = "margin-left: 13px; background: var(--onacc)" if on else "margin-left: 2px; background: var(--mut)"
     return f'<button role="switch" aria-checked="{"true" if on else "false"}" style="display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px; border: 0; background: none; font-weight: 500; white-space: nowrap"><span style="box-sizing: border-box; width: 30px; height: 18px; border: 1.5px solid; border-radius: 9px; display: flex; align-items: center; {look}"><span style="width: 11px; height: 11px; border-radius: 6px; {knob}"></span></span>{t}</button>'
 
-def newdialog(p, small, again):
-    """`again`: the one before was filed, and "Create another" is on."""
+GREY = 'aria-disabled="true" style="opacity: .42; '
+def newdialog(p, small, again, gone=False):
+    """`again`: the one before was filed, and "Create another" is on. `gone`: Nonlinear doesn't answer."""
     x = 20
     icon = lambda ic, l: f'<button aria-label="{l}" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic(ic,16)}</button>'
-    top_ = f'''<div style="display: flex; align-items: center; padding: 12px 12px 0 {x}px"><h2 style="margin: 0; font-size: 14px; font-weight: 500; {MUT}">New issue in</h2><button style="display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-left: 1px; padding: 0 5px; border: 0; border-radius: 7px; background: none; font-weight: 600">Nonlinear<span style="display: flex; transform: rotate(90deg); {MUT}">{p.ic("chevron",13)}</span></button><span style="margin-left: auto; padding-right: 4px; font-size: 13px; {MUT}">{"" if again else "Draft saved"}</span>{icon("close","Close, and keep the draft")}</div>'''
+    kept = f'<span role="status" style="display: flex; align-items: center; gap: 6px">{p.ic("away", 15)}Kept only in this window until Nonlinear answers</span>' if gone else "Draft saved"
+    top_ = f'''<div style="display: flex; align-items: center; padding: 12px 12px 0 {x}px"><h2 style="margin: 0; font-size: 14px; font-weight: 500; {MUT}">New issue in</h2><button style="display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-left: 1px; padding: 0 5px; border: 0; border-radius: 7px; background: none; font-weight: 600">Nonlinear<span style="display: flex; transform: rotate(90deg); {MUT}">{p.ic("chevron",13)}</span></button><span style="margin-left: auto; padding-right: 4px; font-size: 13px; {MUT}">{"" if again else kept}</span>{icon("close","Close, and keep the draft")}</div>'''
     filed = f'''<p role="status" style="margin: 10px {x}px 0; display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-radius: 9px; background: var(--well); --ko: var(--well)">{p.st("done")}<span style="flex: 1"><strong>NON-37 is filed,</strong> and nobody has it yet.</span><a href="IssuePage.dc.html" style="font-weight: 600; color: var(--acc)">Open it</a></p>'''
     same = f'''<div role="status" style="margin: 0 {x}px 13px; padding: 10px 13px 11px; border-radius: 9px; background: var(--soft); --ko: var(--soft)"><p style="margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 600">{p.ic("same",18,"color: var(--acc)")}This looks like it is filed already</p>
 <a href="IssuePage.dc.html" style="--ko: var(--card); margin: 8px 0; display: flex; align-items: center; gap: 10px; min-height: 38px; box-sizing: border-box; padding: 5px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--card)">{p.st("review")}<span style="font-size: 13px; {MUT}">NON-12</span><span style="flex: 1; min-width: 0; font-weight: 600">{ISS[12][2]}</span><span style="display: flex; align-items: center; gap: 7px; padding-right: 8px; font-size: 13px; {MUT}">{p.av("Shetland",20)}Shetland has it</span><span style="font-weight: 600; color: var(--acc)">Open it</span></a>
@@ -125,7 +127,8 @@ def newdialog(p, small, again):
     m = lambda ic: p.ic(ic, 15)
     props = f'''<div style="display: flex; flex-wrap: wrap; gap: 7px; padding: 15px {x}px 16px">{pick(wave(PROJ[0][1],15),"Claims and status")}{pick(p.st("todo",15),"To do")}{pick(p.pri("medium",14),"Medium")}{pick(m("tag"),"Label",False)}{pick(m("person"),"Owner",False)}{pick(m("calendar"),"Due",False)}{pick(m("more"),"More",False)}</div>'''
     foot = f'''<div style="display: flex; align-items: center; gap: 4px; padding: 11px {x - 6}px 11px {x - 9}px; border-top: 1px solid var(--line)">{plain(p,"clip","Attach")}{plain(p,"text","Preview")}<span style="margin-left: auto; padding-right: 8px">{switch(again,"Create another")}</span><button style="{PRIM}">Create issue<span style="padding-left: 3px; font-size: 13px; font-weight: 500">⌘ Enter</span></button></div>'''
-    body = f'''<div style="padding: 9px {x}px {5 if again else 11}px; font-size: 21px; line-height: 1.25; font-weight: 700">{title}</div>{"" if again else same}<div style="padding: 0 {x}px {30 if again else 18}px; font-size: 15px; line-height: 1.5">{text}</div>'''
+    if gone: foot = foot.replace(f'<button style="{PRIM}', f"<button {GREY}{PRIM}").replace('<button style="', f"<button {GREY}", 1)
+    body = f'''<div style="padding: 9px {x}px {5 if again else 11}px; font-size: 21px; line-height: 1.25; font-weight: 700">{title}</div>{"" if again or gone else same}<div style="padding: 0 {x}px {30 if again else 18}px; font-size: 15px; line-height: 1.5">{text}</div>'''
     return veil(dialog("New issue", 720, top_ + (filed if again else "") + body + done + props + foot), 34 if small else 116)
 
 def NewIssue(small=False, again=False):
@@ -216,7 +219,7 @@ def command(p, small, find=False):
           line(p.st("progress",17), "Change the status", "S", True), line(p.pri("high",16), "Change the priority", "P"), line(m("tag"), "Add a label", "L"), line(m("person"), "Change the owner", "A"),
           line(p.av("Merino",18), "End Merino’s claim"), line(m("flag"), "Put your flag on it"), line(m("away"), "Show the history"), line(m("docs"), "Copy as Markdown"), line(m("trash"), "Put it in the trash")])
         groups += group("Anywhere", [line(m("write"), "New issue", "C"), line(m("search"), "Search everything", "/"), line(m("undo"), "Undo the last change", "⌘Z")])
-        if not small: groups += group("Go to", [line(m("waiting"), "Waiting on you", "GW"), line(m("inbox"), "Inbox", "GI"), line(m("person"), "My issues", "GM")])
+        if not small: groups += group("Go to", [line(m("waiting"), "Waiting on you", "GW"), line(m("inbox"), "Inbox", "GI"), line(m("person"), "My issues", "GM"), line(m("trash"), "Trash")])
     bar = f'<span aria-hidden="true" style="position: absolute; top: 6px; right: 3px; width: 5px; height: {"72%" if small else "88%"}; border-radius: 3px; background: var(--line)"></span>' if not find else ""
     foot = lambda k, t: f'<span style="display: inline-flex; align-items: center; gap: 7px">{kbd(*k)}{t}</span>'
     return veil(dialog("Command menu", 620, f'''<div style="display: flex; align-items: center; gap: 11px; height: 54px; padding: 0 14px 0 17px; border-bottom: 1px solid var(--line); font-size: 17px">{p.ic("search",19,"color: var(--mut)")}{what}{kbd("Esc")}</div>

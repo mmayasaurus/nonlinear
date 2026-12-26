@@ -102,7 +102,7 @@ def BoardEmpty(small=False):
     cols += strip(p, "merged", 0) if small else c("merged", say("It is finished, and somebody has to look at it."))
     cols += strip(p, "done", 0)
     pad = 10 if small else 18
-    head = top("All issues", "", f'<button style="{SEC}">{p.ic("plus", 16)}New issue</button>')
+    head = top("All issues", "", f'<button style="{SEC}">{p.ic("plus", 16)}New issue</button><button aria-label="More" style="width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none">{p.ic("more")}</button>')
     return page("An empty board", p, sidebar(p, "list", small, bare=True) + main(head + viewbar(p, "board") + f'<div style="flex: 1; min-height: 0; display: flex; align-items: stretch; gap: {6 if small else 10}px; padding: 0 {pad}px {pad}px">{cols}</div>'), small)
 def InboxEmpty():
     p = Page()
