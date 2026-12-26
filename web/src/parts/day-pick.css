@@ -1,0 +1,108 @@
+@layer parts {
+  .day-pick {
+    padding: 6px;
+    font-family: var(--font-side);
+  }
+
+  .day-line {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 35px;
+    margin-bottom: 5px;
+    padding: 0 9px;
+    border-bottom: 1px solid var(--line);
+
+    > .mark {
+      flex: none;
+      color: var(--mut);
+    }
+    input {
+      flex: 1;
+      width: 100%;
+      min-width: 0;
+      height: 100%;
+      outline: none;
+    }
+  }
+
+  /* Side by side, and below both what can be picked for the one that is being chosen. */
+  .day-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px 8px;
+    padding-top: 2px;
+  }
+  .day-below {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .day-field {
+    grid-row: 1;
+    min-width: 0;
+    padding-left: 4px;
+
+    &:last-of-type {
+      padding: 0 4px 0 0;
+    }
+    label {
+      display: block;
+      margin-bottom: 3px;
+      padding-left: 2px;
+      color: var(--mut);
+      font-size: 13px;
+    }
+    input {
+      width: 100%;
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      outline: none;
+    }
+    &[data-on] input {
+      border-color: var(--acc);
+    }
+  }
+
+  .day-choices {
+    outline: none;
+  }
+  .day-choice {
+    min-height: 30px;
+    white-space: nowrap;
+  }
+  .day-check {
+    flex: none;
+    display: flex;
+    width: 16px;
+    color: var(--acc);
+  }
+  .day-brief {
+    flex: none;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .day-odd {
+    padding: 5px 9px 7px;
+    line-height: 1.45;
+
+    > span {
+      display: block;
+      color: var(--mut);
+    }
+  }
+
+  .day-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 29px;
+    margin: 6px 3px 0;
+    padding: 6px 6px 1px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+  }
+}

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { I18nProvider } from 'react-aria-components/I18nProvider'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { fonts } from '../theme/fonts.ts'
@@ -6,6 +7,7 @@ import { usualLook, useLook, type Look } from '../theme/look.ts'
 import { themes } from '../theme/palettes.ts'
 import { Board } from './board.tsx'
 import { Buttons } from './buttons.tsx'
+import { Days } from './days.tsx'
 import { Finding } from './finding.tsx'
 import { Forms } from './forms.tsx'
 import { Marks } from './marks.tsx'
@@ -19,6 +21,9 @@ const known = { title: 'Two agents can’t claim the same issue', href: '#TST-14
 const say = (address: string) => {
   toast({ text: `This would open ${address}`, icon: 'link' })
 }
+
+/** What the app has to say about the Mac's region: `gallery.html?region=en-AT`. */
+const region = new URLSearchParams(window.location.search).get('region')
 
 /** `gallery.html?theme=indigo&mode=dark&font=lexend` */
 function asked(): Look {
@@ -51,7 +56,7 @@ export function Gallery() {
       </select>
     </label>
   )
-  return (
+  const page = (
     <LinksProvider openLink={say} issue={(id) => (id === 'TST-14' ? known : undefined)}>
     <main className="gallery" tabIndex={-1}>
       <header className="gallery-top">
@@ -65,6 +70,7 @@ export function Gallery() {
       <Forms />
       <Menus />
       <Finding />
+      <Days />
       <Board />
       <Off />
       <Words />
@@ -73,4 +79,5 @@ export function Gallery() {
     <Toasts />
     </LinksProvider>
   )
+  return region === null ? page : <I18nProvider locale={region}>{page}</I18nProvider>
 }

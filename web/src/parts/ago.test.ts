@@ -85,6 +85,15 @@ test('a day begins at midnight, and not 24 hours ago', () => {
   expect(when(local(2026, 11, 19, 23, 59), today, 'near')).toBe('December 19')
 })
 
+test('a day as it stands between others, whichever day it is now', () => {
+  const today = local(2026, 11, 26, 14, 22)
+  expect(when(local(2026, 11, 26, 9, 0), today, 'plain')).toBe('December 26')
+  expect(when(local(2026, 11, 27, 9, 0), today, 'brief')).toBe('Sun, December 27')
+  expect(when(local(2027, 0, 9, 9, 0), today, 'brief')).toBe('Sat, January 9')
+  expect(when(local(2028, 0, 9, 9, 0), today, 'plain')).toBe('January 9, 2028')
+  expect(when(local(2028, 0, 9, 9, 0), today, 'brief')).toBe('Sun, January 9, 2028')
+})
+
 test('a day without a time, such as when something is due', () => {
   const today = local(2026, 11, 26, 23, 59)
   const said = (on: string) => when(noonOf(on) ?? NaN, today, 'day')

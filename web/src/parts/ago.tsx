@@ -52,6 +52,7 @@ function count(
 const dates = {
   time: new Intl.DateTimeFormat('en-US', { timeStyle: 'short' }),
   weekday: new Intl.DateTimeFormat('en-US', { weekday: 'long' }),
+  briefWeekday: new Intl.DateTimeFormat('en-US', { weekday: 'short' }),
   day: new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric' }),
   dayAndYear: new Intl.DateTimeFormat('en-US', { dateStyle: 'long' }),
   full: new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeStyle: 'short' }),
@@ -64,8 +65,10 @@ const dates = {
     - `time`: "2:22 PM", whichever day it was
     - `at`: inside a sentence: "today at 2:22 PM", "Tuesday at 7:00 PM"
     - `line`: at the start of a line: "Today, 2:22 PM"
-    - `date`: "Wednesday, December 23" */
-export type Form = 'near' | 'day' | 'on' | 'time' | 'at' | 'line' | 'date'
+    - `date`: "Wednesday, December 23"
+    - `brief`: "Wed, December 23"
+    - `plain`: "December 23", even if that is today */
+export type Form = 'near' | 'day' | 'on' | 'time' | 'at' | 'line' | 'date' | 'brief' | 'plain'
 
 /** When something was, or will be, as one says it. */
 export function when(at: number, now: number, form: Form): string {
@@ -78,7 +81,9 @@ export function when(at: number, now: number, form: Form): string {
   // In December everybody knows which January is meant.
   const isFar = then.getFullYear() !== today.getFullYear() && Math.abs(days) > 183
   const date = (isFar ? dates.dayAndYear : dates.day).format(then)
+  if (form === 'plain') return date
   if (form === 'date') return `${dates.weekday.format(then)}, ${date}`
+  if (form === 'brief') return `${dates.briefWeekday.format(then)}, ${date}`
 
   const near = ({ 0: 'Today', 1: 'Yesterday', '-1': 'Tomorrow' } as Record<number, string>)[days]
   // Alone, the weekday is that of the last week. With a time it can also be the next one.
@@ -141,7 +146,7 @@ export function When({ at, form = 'near' }: TimeProps & { form?: Form }) {
 }
 
 /** A day without a time: "Tomorrow", "December 28". Nothing if it isn't a day. */
-export function Day({ on, form = 'day' }: { on: string; form?: 'day' | 'on' | 'date' }) {
+export function Day({ on, form = 'day' }: { on: string; form?: 'day' | 'on' | 'date' | 'brief' | 'plain' }) {
   const noon = noonOf(on)
   const words = useClock((now) => (noon === undefined ? '' : when(noon, now, form)))
   return noon === undefined ? null : <time dateTime={on}>{words}</time>

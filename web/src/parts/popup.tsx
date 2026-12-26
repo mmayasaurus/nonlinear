@@ -6,17 +6,12 @@ import { focusAfter, isOff, useHanging, type ReturnTo } from './hanging.ts'
 import './pop.css'
 import './popup.css'
 
-type PopupProps = {
-  /** What it is about. VoiceOver says it. */
-  label: string
-  /** What is in it. As a function it is given what closes it. */
-  children: ReactNode | ((close: () => void) => ReactNode)
+/** What a small window hangs on, and what happens when it opens and closes. */
+export type Hung = {
   onOpenChange?: (isOpen: boolean) => void
   /** Where the focus goes if what had it before is gone. Without it: the page itself. */
   returnTo?: ReturnTo | undefined
   side?: PopoverProps['placement']
-  /** In pixels. */
-  width?: number
 } & (
   | {
       /** What opens it: a `Button` or an `IconButton`. */
@@ -29,6 +24,15 @@ type PopupProps = {
       isOpen: boolean
     }
 )
+
+type PopupProps = Hung & {
+  /** What it is about. VoiceOver says it. */
+  label: string
+  /** What is in it. As a function it is given what closes it. */
+  children: ReactNode | ((close: () => void) => ReactNode)
+  /** In pixels. */
+  width?: number
+}
 
 /** A small window that hangs on what it belongs to: more than a menu, less than a
     `Dialog`. Esc and a press beside it close it. */
