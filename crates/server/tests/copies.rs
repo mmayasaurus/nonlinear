@@ -393,6 +393,27 @@ fn the_next_start_takes_away_what_a_hard_end_has_left() {
     assert!(!unfinished.exists());
 }
 
+/// It can lie there after a hard end, and somebody can ask for the same file before the start
+/// is tidied up.
+#[test]
+fn half_a_copy_that_is_still_there_holds_up_nobody_who_asks_for_the_file() {
+    let s = open();
+    let id = attached(&s, "a.txt", LETTERS);
+    let copy = opened(&s, id);
+    let folder = copy.parent().unwrap();
+    let hash = folder.file_name().unwrap().to_str().unwrap();
+    let unfinished = folder.with_file_name(format!(".unfinished-{hash}"));
+    fs::rename(folder, s.dir.path().join("aside")).unwrap();
+    fs::create_dir(&unfinished).unwrap();
+    for name in ["a.txt", "half.txt"] {
+        fs::write(unfinished.join(name), "Some pla").unwrap();
+    }
+    assert_eq!(opened(&s, id), copy);
+    let copies = s.store.dir().join("copies");
+    assert_eq!(files_in(&copies), [(copy, LETTERS.to_vec())]);
+    assert!(!unfinished.exists());
+}
+
 #[test]
 fn an_accent_that_the_disk_writes_in_two_parts_is_still_the_same_name() {
     let mut s = open();
