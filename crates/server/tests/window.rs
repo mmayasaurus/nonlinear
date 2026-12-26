@@ -5,8 +5,9 @@ mod common;
 
 use std::fs::{self, Permissions};
 use std::io::{BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -173,6 +174,9 @@ fn a_backup_that_is_looked_into_gets_no_keys() {
     let before = [
         ("read.key", reader.as_str()),
         ("keys.json", "not even JSON"),
+        // What a server that was stopped hard has left. Anywhere else the next start takes it
+        // away.
+        (".keys.json-aB3dE6", "half of the ke"),
     ];
     for (file, words) in before {
         fs::write(home.join(file), words).unwrap();
@@ -909,6 +913,46 @@ fn the_owner_chooses_folders_and_where_copies_go() {
         assert_eq!(Some(s.asks(&op).refused(502)), fails, "{op}");
     }
     assert!(!s.lines.all().join("\n").contains("secret name"));
+}
+
+/// It writes into a folder that somebody named, also when a page is tried in a browser.
+#[test]
+fn the_stand_in_writes_over_nothing_and_leaves_nothing_half_done() {
+    let dir = TempDir::new().unwrap();
+    let (folder, from) = (dir.path().join("chosen"), dir.path().join("from"));
+    fs::create_dir_all(folder.join("folder")).unwrap();
+    fs::write(&from, SCRIPT).unwrap();
+    fs::write(folder.join("there.txt"), "the owner's own words").unwrap();
+    let elsewhere = dir.path().join("elsewhere");
+    symlink(&elsewhere, folder.join("link.txt")).unwrap();
+    let desk = StandIn::default();
+    desk.prepare(Answers {
+        folder: Some(folder.clone()),
+        ..Answers::default()
+    });
+    for name in ["there.txt", "folder", "link.txt"] {
+        let why = desk.save_as(name, &from).unwrap_err();
+        assert!(why.contains("There is already something"), "{name}: {why}");
+        assert!(why.contains(name), "{why}");
+    }
+    let there = fs::read_to_string(folder.join("there.txt")).unwrap();
+    assert_eq!(there, "the owner's own words");
+    assert!(!elsewhere.exists());
+
+    // Copying fails, and then marking.
+    let new = folder.join("new.txt");
+    desk.save_as("new.txt", &dir.path().join("gone"))
+        .unwrap_err();
+    assert!(!new.exists());
+    let rule = "everyone deny writeextattr,file_inherit";
+    let ruled = Command::new("/bin/chmod")
+        .args(["+a", rule])
+        .arg(&folder)
+        .status();
+    assert!(ruled.unwrap().success());
+    let why = desk.save_as("new.txt", &from).unwrap_err();
+    assert!(why.contains("couldn't be saved"), "{why}");
+    assert!(!new.exists());
 }
 
 /// Waits in every dialog, and in whatever else it is told to, until the test lets it go on.

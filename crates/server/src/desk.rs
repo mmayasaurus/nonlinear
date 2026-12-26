@@ -2,8 +2,8 @@
 //! never gets there by itself: it asks the server, which looks at what it asks for first.
 
 use std::collections::BTreeSet;
-use std::fs::File;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -239,11 +239,22 @@ impl Desk for StandIn {
             return Ok(None);
         };
         let to = folder.join(name);
-        let copied = File::create(&to).and_then(|mut copy| {
-            io::copy(&mut File::open(from)?, &mut copy)?;
-            mark_as_downloaded(&copy)
-        });
-        copied.map_err(|error| format!("The copy couldn't be saved. Details: {error}"))?;
+        let failed = |error: io::Error| format!("The copy couldn't be saved. Details: {error}");
+        // Nobody was asked whether something else may be written over.
+        let mut copy = File::create_new(&to).map_err(|error| match error.kind() {
+            ErrorKind::AlreadyExists => format!(
+                "There is already something called \"{name}\" in that folder, so the copy wasn't \
+                 saved. Choose another folder, or give that one another name."
+            ),
+            _ => failed(error),
+        })?;
+        let copied = File::open(from)
+            .and_then(|mut from| io::copy(&mut from, &mut copy))
+            .and_then(|_| mark_as_downloaded(&copy));
+        copied.map_err(|error| {
+            let _ = fs::remove_file(&to);
+            failed(error)
+        })?;
         Ok(Some(to))
     }
 

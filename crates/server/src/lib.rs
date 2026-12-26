@@ -131,6 +131,8 @@ pub async fn serve_until(
     });
     let mut serving = task::spawn(serving.into_future());
     // After a hard end there can be copies from before. Large ones take a while to look at.
+    // Also where a backup is looked into: that is a copy of it in a folder of its own, never
+    // the backup itself.
     let clearing = {
         let app = Arc::clone(&app);
         task::spawn_blocking(move || app.clear_copies(When::Start))
