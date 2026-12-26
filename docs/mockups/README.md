@@ -12,6 +12,7 @@ The approved look, and the scripts that draw it.
 - `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
 - `rest.py`: preferences, backups, looking inside one, the bars of the copies, empty screens, Nonlinear stopped, the menu in the Mac's menu bar
 - `issue.py`: the page of an issue: reading it, changing it where it stands, its menu, who has it, an issue that nobody has
+- `issue_states.py`: the page of an issue that is stuck, and of one that needs your check; ticking a line of "Done means"; tying an issue to another one
 - `waiting.py`: Waiting on you: a question, a check, an answer that was passed on, a notice of Nonlinear itself
 - `files.py`: the files of an issue: a picture, a PDF, text, a film, sound, what is only shown as text or not at all, adding several, a proof that is in the trash
 - `small_ones.py`: Nonlinear doesn't answer, searching inside a view, drafts, the menu of All issues, making a project or a team, the shared brain, moving an issue to another team, the link for `non`, a paid key in the crew list, two backups on the same disk, two states of Usage and stats
@@ -88,6 +89,8 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | The page of an issue, from the top and scrolled down to what happened | `IssuePage`, `IssuePageDown`, `IssuePageDark`, `IssuePageSmall`, `IssuePageSmallDown` |
 | Changing it where it stands: its text, a line of "Done means", its labels; its menu | `IssueWrite`, `IssueLine`, `IssuePick`, `IssueMenu` |
 | Nobody has it; giving it to somebody; small: ending a claim | `IssueFree`, `IssueGive`, `IssueFreeDark`, `IssueEnd` |
+| Stuck, with an open question that is answered right there; one that needs your check, with Accept and Send back | `IssueStuck`, `IssueCheck`, `IssueStuckDark`, `IssueCheckDark`, `IssueStuckSmall`, `IssueCheckSmall` |
+| Ticking a line of "Done means" yourself; tying it to another issue, first how, then which one; small: taking a tie away | `IssueTick`, `IssueTie`, `IssueTieFind`, `IssueUntie` |
 | **Waiting on you** | |
 | A question; a check with its proof; sending it back | `WaitingAsk`, `WaitingCheck`, `WaitingBack`, `WaitingCheckDark`, `WaitingCheckSmall` |
 | An answer that an agent passed on; a notice of Nonlinear itself | `WaitingSaid`, `WaitingNotice`, `WaitingNoticeDark`, `WaitingSaidSmall`, `WaitingNoticeSmall` |

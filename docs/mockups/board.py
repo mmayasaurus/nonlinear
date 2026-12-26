@@ -30,7 +30,7 @@ ISS = {
 
 def at(n):
     """The drawing that shows this issue. Most have none of their own, so they lead to NON-14."""
-    return {17: "IssueFree"}.get(n, "IssuePage") + ".dc.html"
+    return {21: "IssueStuck", 6: "IssueCheck", 17: "IssueFree"}.get(n, "IssuePage") + ".dc.html"
 
 def chip(p, ic, text, color="--mut", weight=500):
     return f'<span style="display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: {weight}; color: var({color})">{p.ic(ic,15)}{text}</span>'

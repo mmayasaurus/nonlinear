@@ -35,7 +35,7 @@ def waits(p, on, small=False, trouble=False):
 def opened(p, small, face, who, link, title_, inner, foot=""):
     """Who it comes from, about which issue, what it is, and at the bottom what you can do."""
     pad = 26 if small else 44
-    at = f'<a href="IssuePage.dc.html" style="{MUT}; text-decoration: underline">{link}</a>' if link else ""
+    at = f'<a href="{"IssueCheck" if "NON-6" in link else "IssuePage"}.dc.html" style="{MUT}; text-decoration: underline">{link}</a>' if link else ""
     head = f'<div style="display: flex; align-items: center; gap: 14px">{face}<div style="min-width: 0; line-height: 1.4"><div style="font-size: 15px; font-weight: 700">{who}</div>{at}</div></div>'
     h2 = f'<h2 style="margin: 0; max-width: 26em; font-size: {20 if small else 25}px; line-height: 1.22; font-weight: 700; text-wrap: balance">{title_}</h2>'
     bar = f'<div style="flex: none; box-sizing: border-box; padding: {"12px 26px 14px" if small else "15px 44px 20px"}; border-top: 1px solid var(--line)"><div style="max-width: 660px">{foot}</div></div>' if foot else ""
