@@ -52,7 +52,7 @@ for group in NEW:
     for r in group:
         x = 0
         for n, t, _, small in r:
-            w, h = (960, 640) if small else (W, H)
+            w, h = small if isinstance(small, tuple) else (960, 640) if small else (W, H)
             put(n, t, x, y, w, h, page="new", inter=not n.endswith("Dark"))
             x += w + G
         y += H + R

@@ -43,7 +43,7 @@ def ChatSearch():
     rows = [row("wool", f"Ten names for a dark {hit('green')} yarn, please. Nothing with “forest”.", "Now", True, "Open"),
             row("letter", f"…and thank you for the {hit('green')} scarf. I wear it every day, even", "Yesterday", state="Open"),
             row("charts", f"A {hit('green')} that nobody takes for the red one has to be darker, not only", "12 December"),
-            row("merino", f"All 212 tests are {hit('green')} again. The one that failed was waiting for", "3 December")]
+            row("merino", f"All 212 tests are {hit('green')} again. The one that failed was waiting for", "3 December", state="Open")]
     foot = f'<div style="display: flex; align-items: center; gap: 9px; padding: 11px 18px; border-top: 1px solid var(--line); {SMALL}; {MUT}"><span style="flex: 1">4 chats. 1 more is in the <a href="Trash.dc.html" style="font-weight: 600; color: var(--acc)">trash</a>.</span>{kbd("⏎")}<span>opens it</span>{kbd("⇧", "⏎")}<span>as a tab</span></div>'
     return page("Finding a chat", p, sidebar(p, "chats", chats=1) + main(tabs(p, ("merino", "second", "wool"), "merino") + panes(merino(p), second(p), wool(p))) + veil(dialog("All chats", 700, find + f'<ul role="listbox" id="found" aria-label="Chats with “green”" style="{UL}; padding: 8px 8px 10px">{"".join(rows)}</ul>' + foot), 96))
 
@@ -94,5 +94,5 @@ def ChatWindow():
     return wrap("A chat in a window of its own", f'<main style="flex: 1; min-width: 0; display: flex">{body[:a]}{back}{body[e:]}</main>', p, 620, 640, "box-sizing: border-box; height: 100vh; overflow: hidden; display: flex")
 
 F = [
- [("ChatTroubles", "Chats that stopped, and why", ChatTroubles, False), ("ChatTroublesDark", "Chats that stopped, dark", dark("ChatTroubles", "Chats that stopped, dark"), False), ("ChatSearch", "Finding a chat", ChatSearch, False), ("ChatFiles", "Files that go along, and one that can’t", ChatFiles, False), ("ChatModelAdd", "Adding a model of this Mac", ChatModelAdd, False), ("ChatNoSplash", "Nothing there to run a model", ChatNoSplash, False), ("ChatWindow", "A chat in a window of its own", ChatWindow, False)],
+ [("ChatTroubles", "Chats that stopped, and why", ChatTroubles, False), ("ChatTroublesDark", "Chats that stopped, dark", dark("ChatTroubles", "Chats that stopped, dark"), False), ("ChatSearch", "Finding a chat", ChatSearch, False), ("ChatFiles", "Files that go along, and one that can’t", ChatFiles, False), ("ChatModelAdd", "Adding a model of this Mac", ChatModelAdd, False), ("ChatNoSplash", "Nothing there to run a model", ChatNoSplash, False), ("ChatWindow", "A chat in a window of its own", ChatWindow, (620, 640))],
 ]

@@ -2640,8 +2640,8 @@
   "ChatWindow.dc.html": {
    "x": 9120,
    "y": 62400,
-   "w": 1440,
-   "h": 900,
+   "w": 620,
+   "h": 640,
    "title": "A chat in a window of its own",
    "page": "new",
    "expand": "fill",
