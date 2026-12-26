@@ -605,9 +605,10 @@ pub(crate) fn turn_around(tx: &Tx, event: &Event, back: bool) -> Result<String, 
     }
     let one = one.outside(tx.conn)?;
     nobody_works_there(tx.conn, std::slice::from_ref(&one))?;
-    put_in(tx, &one, Some(event))?;
-    Ok(match is_crew {
-        true => format!("{name} is retired again."),
+    let said = match is_crew {
+        true => retired::is_retired_again(tx.conn, &name, one.id)?,
         false => format!("{name} is in the trash again."),
-    })
+    };
+    put_in(tx, &one, Some(event))?;
+    Ok(said)
 }

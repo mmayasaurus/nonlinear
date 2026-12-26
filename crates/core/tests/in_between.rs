@@ -759,6 +759,54 @@ fn nobody_who_is_retired_gets_an_open_issue_back() {
     assert_eq!(row(&b, &id).owners, ["agent-a"]);
 }
 
+/// The return is taken back, and somebody gave them something to do in between.
+#[test]
+fn whoever_is_retired_again_owns_nothing_open_and_it_is_said_what_goes() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let ids = ["One", "Two", "Three", "Four"].map(|title| b.issue(title));
+    let gets = |id: &str| {
+        set(&b, id, Field::Owners, json!(null), add(json!(["agent-a"]))).unwrap();
+    };
+    let retired_again = || {
+        trash(&b, TrashKind::Crew, a.id);
+        put_back(&b, TrashKind::Crew, a.id);
+        newest_event(&b)
+    };
+    let back = retired_again();
+    let undone = b.store.undo(&owner_ctx(), back, false).unwrap();
+    assert_eq!(undone.message, "\"agent-a\" is retired again.");
+    put_back(&b, TrashKind::Crew, a.id);
+
+    let back = retired_again();
+    gets(&ids[0]);
+    let undone = b.store.undo(&owner_ctx(), back, false).unwrap();
+    assert_eq!(
+        undone.message,
+        format!(
+            "\"agent-a\" is retired again. It doesn't own {} any more.",
+            ids[0]
+        )
+    );
+    assert_eq!(row(&b, &ids[0]).owners, [""; 0]);
+    put_back(&b, TrashKind::Crew, a.id);
+
+    // One that is finished stays, and nobody sees one in the trash.
+    let back = retired_again();
+    ids.iter().for_each(|id| gets(id));
+    dragged(&b, &ids[2], "done");
+    trash(&b, TrashKind::Issue, &ids[3]);
+    let undone = b.store.undo(&owner_ctx(), back, false).unwrap();
+    assert_eq!(
+        undone.message,
+        format!(
+            "\"agent-a\" is retired again. It doesn't own these any more: {}, {}.",
+            ids[0], ids[1]
+        )
+    );
+    assert_eq!(row(&b, &ids[2]).owners, ["agent-a"]);
+}
+
 // ---- What is said of what is in the trash ----
 
 #[test]

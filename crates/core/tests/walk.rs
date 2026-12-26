@@ -528,12 +528,19 @@ fn goes_back(walk: &Walk, event: i64) -> Result<Vec<i64>, String> {
     Ok(undone.events)
 }
 
+/// A label that was made on the way stays. It can have the name by now that another one had
+/// before, and then that one can't have it again.
+fn another_has_its_name(why: &str) -> bool {
+    let is_there = why.starts_with("The label \"") && why.ends_with("\" is there already.");
+    is_there || why.starts_with("There is another label \"")
+}
+
 // ---- With something else in between ----
 
 /// What a call that was taken back left otherwise than it should have. `was` is from before
 /// it, `mine` from after it, `theirs` from after what others did then, and `now` from the end.
-/// `asked` is what the owner was asked about.
-fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String> {
+/// `asked` is what the owner was asked about, and `said` what the answer says.
+fn lost(all: [&Values; 4], asked: &[ChangedSince], said: &str, retired: bool) -> Vec<String> {
     let lies_in_the_trash = |table: &str, id: &str| {
         let of = [table, id, "trashed_at"].map(Into::into);
         all[2].get(&of) == Some(&json!(true))
@@ -555,10 +562,12 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
             [_, _, "board_order"] | ["search", ..] => true,
             // What somebody had who was retired doesn't come back.
             ["issues" | "issue_owners", ..] if retired => true,
-            // And whoever is retired has nothing that is opened again.
+            // And whoever is retired has nothing that is opened again. Whoever is retired again
+            // by this has nothing open, and it says so.
             ["issue_owners", ..] => {
                 let row: Value = serde_json::from_str(&key[1]).unwrap();
-                lies_in_the_trash("crew", &row["crew_id"].to_string())
+                let goes = said.contains("is retired again. It doesn't own ");
+                goes || lies_in_the_trash("crew", &row["crew_id"].to_string())
             }
             // The owner saw all of the list, or that things would lose a label.
             ["issue_labels" | "project_labels", ..] => {
@@ -654,9 +663,7 @@ proptest! {
         for (which, event, there, _) in done.iter().rev() {
             let events = match goes_back(&walk, *event) {
                 Ok(events) => events,
-                // A label that was made on the way stays. It can have the name by now that
-                // another one had before, and then that one can't have it again.
-                Err(why) if why.ends_with("\" is there already.") => return Ok(()),
+                Err(why) if another_has_its_name(&why) => return Ok(()),
                 Err(why) => panic!("{why}"),
             };
             prop_assert_eq!(another(there, &values(b), retired), [""; 0], "after {}", event);
@@ -666,9 +673,7 @@ proptest! {
         for ((which, .., after), event) in done.iter().zip(undone.iter().rev()) {
             let events = match goes_back(&walk, *event) {
                 Ok(events) => events,
-                // A label that was made on the way stays. It can have the name by now that
-                // another one had before, and then that one can't have it again.
-                Err(why) if why.ends_with("\" is there already.") => return Ok(()),
+                Err(why) if another_has_its_name(&why) => return Ok(()),
                 Err(why) => panic!("{why}"),
             };
             prop_assert_eq!(another(after, &values(b), retired), [""; 0], "after {}", event);
@@ -735,7 +740,8 @@ proptest! {
                 Err(other) => panic!("{other:?}"),
             };
             let now = values(b);
-            let lost = lost([&was, &mine, &theirs, &now], &asked, retires(&lines));
+            let all = [&was, &mine, &theirs, &now];
+            let lost = lost(all, &asked, &undone.message, retires(&lines));
             prop_assert_eq!(&lost, &[""; 0], "{:?} {:?}", lines, undone);
             the_trash_hides_what_is_in_it(&walk, &shown(b));
             // And there again.

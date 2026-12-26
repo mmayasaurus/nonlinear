@@ -1,13 +1,13 @@
 //! Retiring somebody and bringing them back. Nothing of what they did changes: their name
 //! stays on all of it.
 
-use rusqlite::params;
+use rusqlite::{Connection, params};
 use serde_json::json;
 
 use crate::claims::holding;
 use crate::crew::end_all;
 use crate::edit_events::Said;
-use crate::issues::touch;
+use crate::issues::{issue_name, touch};
 use crate::teams::open_condition;
 use crate::{CoreError, Field, TrashKind, Tx};
 
@@ -59,17 +59,39 @@ pub(crate) fn owned_by_somebody_here(tx: &Tx, issue: i64) -> Result<(), CoreErro
 /// Whoever does something next has to be somebody who is there. A finished issue still says
 /// whose it was.
 fn owns_no_open_issue(tx: &Tx, crew: i64) -> Result<(), CoreError> {
-    let mut statement = tx.conn.prepare(&format!(
-        "SELECT issue_id FROM issue_owners JOIN issues ON issues.id = issue_id
-         JOIN statuses ON statuses.id = status_id WHERE crew_id = ?1 AND {} ORDER BY issue_id",
-        open_condition("kind")
-    ))?;
-    let issues = statement
-        .query_map([crew], |r| r.get(0))?
-        .collect::<Result<Vec<i64>, _>>()?;
-    issues
+    open_ones_of(tx.conn, crew, "1")?
         .into_iter()
         .try_for_each(|issue| own_no_more(tx, issue, &[crew]))
+}
+
+fn open_ones_of(conn: &Connection, crew: i64, which: &str) -> Result<Vec<i64>, CoreError> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT issue_id FROM issue_owners JOIN issues ON issues.id = issue_id
+         JOIN statuses ON statuses.id = status_id
+         WHERE crew_id = ?1 AND {} AND {which} ORDER BY issue_id",
+        open_condition("kind")
+    ))?;
+    let issues = statement.query_map([crew], |r| r.get(0))?;
+    Ok(issues.collect::<Result<_, _>>()?)
+}
+
+/// Says that somebody is retired again, and what they own no more by that. Nobody was asked
+/// about it. To be called before.
+pub(crate) fn is_retired_again(
+    conn: &Connection,
+    name: &str,
+    crew: i64,
+) -> Result<String, CoreError> {
+    let issues = open_ones_of(conn, crew, "issues.trashed_at IS NULL")?
+        .into_iter()
+        .map(|issue| issue_name(conn, issue))
+        .collect::<Result<Vec<_>, _>>()?;
+    let no_more = match issues.as_slice() {
+        [] => String::new(),
+        [one] => format!(" It doesn't own {one} any more."),
+        all => format!(" It doesn't own these any more: {}.", all.join(", ")),
+    };
+    Ok(format!("{name} is retired again.{no_more}"))
 }
 
 fn own_no_more(tx: &Tx, issue: i64, crew: &[i64]) -> Result<(), CoreError> {
