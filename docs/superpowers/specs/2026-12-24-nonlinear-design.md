@@ -294,7 +294,7 @@ One SQLite database plus a folder of attachments named by their contents, in `~/
 | `pull_requests` | Repository, number, branch, state, checks, open review threads, linked issues |
 | `events`, `requests`, `devices`, `settings` | Log, repeated-request answers, paired phones, preferences |
 
-**Statuses.** The defaults are Triage (off by default), Backlog, To do, In progress, In review, Needs a check, Done, Canceled, Duplicate. A team can rename them, and add or hide them. Each belongs to a fixed kind, and the rules use the kind, never the name. **Stuck** is a flag on top of a status, with its own mark and its own board column.
+**Statuses.** The defaults are Triage (off by default), Backlog, To do, In progress, In review, Needs a check, Done, Canceled, Duplicate. A team can rename them, and add or hide them. Each belongs to a fixed kind, and the rules use the kind, never the name. **Stuck** is a flag on top of a status, with its own mark: on the board a stuck issue stays in its column with a red edge, in a list the stuck ones come first (the owner chose this from the drawing on 2026-12-26).
 
 ## 2.6 Claims
 

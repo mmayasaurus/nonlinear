@@ -299,6 +299,8 @@ undo_of_a_change_to_50_issues_is_one_undo()
 a_trashed_issue_is_nowhere_but_in_the_trash()        // rows, search, next, brief, overlaps, children, blockers
 trashing_an_issue_somebody_has_is_refused_until_the_claim_ends()   // names who has it
 a_retired_crew_member_signs_nobody_on()              // its key stops working at once; its name stays in the history
+retiring_somebody_with_work_ends_its_claims()        // as if it had let go: a handoff, the issue back in To do, and it owns nothing any more; bringing it back gives none of that back
+a_project_takes_what_is_in_it_along()                // its issues, their files, its decisions and facts, in one change, and all of it comes back together; refused while somebody works on one of them, with the name
 putting_back_restores_every_link()
 only_what_was_listed_is_emptied()                    // something trashed since the list was shown stays
 an_emptied_text_is_nowhere_in_the_folder()           // a marker word: not in the database file, its log, search, saved replies, events or files/
@@ -311,7 +313,7 @@ numbers_are_never_used_again()                       // the newest comment, issu
 
 - [ ] **Step 2: Run them.** Expected: they don't compile.
 - [ ] **Step 3: Implement.** The trigger on `events` allows an update only if every column but `before` and `after` stays the same and both become exactly `{"removed":true}`. **First,** before a single row is touched, switch on overwriting of old text: for ordinary tables on the connection that writes (SQLite's page on PRAGMA statements: it has to be on before the change), and for the search table by its own setting (its page "FTS5", 6.13). Then emptying blanks the rows in one change and takes the files away (a list of them is kept in `settings` until that is done). Last, the log is folded into the database with the kind of checkpoint that leaves the log empty, because the old text is in there too. An emptying that is finished at the next start begins with the same two settings. Files that were sent but never attached go too, once they are a day old. Which files are in use is answered by one function, `files_in_use`, and the backups ask the same one, because later stages keep files in more places (pictures of a canvas, fonts). The marker word is looked for in the raw bytes of every file in the folder.
-- [ ] **Step 4: Run the tests.** Expected: 7 and 9 passed.
+- [ ] **Step 4: Run the tests.** Expected: all passed.
 - [ ] **Step 5: Commit.** `git commit -m "core: add undo, the trash and a way to empty it"`
 
 ---
@@ -484,7 +486,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 **Files:** Create: `web/src/screens/{team,project,brain,mine}/`. Test: `web/tests/{team,project,brain}.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** a team is added with its prefix, and the switcher at the top left goes from one to the other; its statuses are renamed, added, hidden and put in order, and what can't be hidden says why; its labels and groups are made, colored, joined and trashed, with the number of issues that wear them; how much proof each type of work needs is chosen in plain words; a project is made, changed, given a state, a priority, labels, a color and an orchestrator with a name of its own, and trashed with a list of what is in it; "How to work here" is edited and in the next brief; decisions, rules and what agents learned, each with its source, who used it last, "checked", "check again by" and trash; a decision made from an answer links to its question; an issue in two agents' briefs shows both; My issues is what the owner owns, flagged or filed, and what of it got done in the last 2 weeks, and has its line in the sidebar under Inbox.
+- [ ] **Step 1: Write the failing tests:** a team is added with its prefix, and the switcher at the top left goes from one to the other; its statuses are renamed, added, hidden and put in order, and what can't be hidden says why; its labels and groups are made, colored, joined and trashed, with the number of issues that wear them; how much proof each type of work needs is chosen in plain words; a project is made, changed, given a state, a priority, labels, a color and somebody who leads it, with a name of its own there if the owner likes, each change saved at once, and trashed with a list of what goes along; its settings open from the menu at its name; "How to work here" is edited and in the next brief; decisions, rules and what agents learned, each with its source, who used it last, "checked", "check again by" and trash; a decision made from an answer links to its question; an issue in two agents' briefs shows both; My issues is what the owner owns, flagged or filed, and what of it got done in the last 2 weeks, and has its line in the sidebar under Inbox.
 - [ ] **Step 2: Implement** as drawn. Briefs set `last_used_at`. A project has the tabs Issues and Shared brain; the others come with their stage.
 
 ### Task 14: Files
