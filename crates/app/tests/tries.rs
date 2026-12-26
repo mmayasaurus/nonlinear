@@ -694,25 +694,36 @@ fn a_page_cant_send_anything_out_in_a_name() {
 /// switches, so it is what stays if a later macOS doesn't know them any more.
 #[test]
 fn the_list_alone_keeps_a_page_from_connecting_ahead() {
+    // The last two only begin like ours. What stands before the `@` is a name and a password.
+    const AHEAD: [&str; 3] = [
+        "https://word.localhost:",
+        "http://127.0.0.1:1@word.localhost:",
+        "http://127.0.0.1:abc@word.localhost:",
+    ];
     let mac = Mac::new();
     for walls in ["none", "list"] {
         let mut command = mac.command();
         command.env("NONLINEAR_TRIAL_WALLS", walls);
         let app = App::start(command);
         let page = app.page();
-        let elsewhere = Elsewhere::new();
-        app.js(
-            &page,
-            &format!(
-                "const l = document.createElement('link'); l.rel = 'preconnect'; \
-                 l.href = 'https://word.localhost:{}'; document.head.append(l)",
-                elsewhere.port
-            ),
-        );
+        let all = AHEAD.map(|address| (address, Elsewhere::new()));
+        for (address, elsewhere) in &all {
+            app.js(
+                &page,
+                &format!(
+                    "document.head.append(Object.assign(document.createElement('link'), \
+                     {{ rel: 'preconnect', href: '{address}{}/' }})); 1",
+                    elsewhere.port
+                ),
+            );
+        }
         if walls == "none" {
-            // So this is a way out, and the name gets there.
+            // So each of these is a way out. With `https` the name gets there too.
+            for (address, elsewhere) in &all {
+                until(address, || (!elsewhere.heard().is_empty()).then_some(()));
+            }
             until("the name", || {
-                let heard = elsewhere.heard();
+                let heard = all[0].1.heard();
                 heard
                     .iter()
                     .any(|one| one.contains("word.localhost"))
@@ -721,7 +732,9 @@ fn the_list_alone_keeps_a_page_from_connecting_ahead() {
             continue;
         }
         thread::sleep(Duration::from_secs(5));
-        assert_eq!(elsewhere.heard(), [""; 0], "{}", app.log());
+        for (address, elsewhere) in &all {
+            assert_eq!(elsewhere.heard(), [""; 0], "{address}: {}", app.log());
+        }
     }
 }
 

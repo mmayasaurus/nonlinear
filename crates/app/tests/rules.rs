@@ -171,7 +171,7 @@ fn what_could_carry_something_out_is_off() {
     assert!(sources()["mac.rs"].contains(list));
     let list = r#"const LIST: &str = r#"[
   { "trigger": { "url-filter": "^https?://" }, "action": { "type": "block" } },
-  { "trigger": { "url-filter": "^http://127\\.0\\.0\\.1:" }, "action": { "type": "ignore-previous-rules" } }
+  { "trigger": { "url-filter": "^http://127\\.0\\.0\\.1:[0-9]+/" }, "action": { "type": "ignore-previous-rules" } }
 ]""#;
     assert!(sources()["mac.rs"].contains(list));
     assert_eq!(with("controller.addContentRuleList(&list)")["mac.rs"], 1);

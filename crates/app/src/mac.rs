@@ -32,11 +32,15 @@ use crate::quit::{Answer, Question};
 /// `https` it is never the server. WebKit asks this list before it looks up a name or connects
 /// ahead of time, which it does without asking the page's policy or us.
 ///
+/// It compares the whole text of an address. So ours goes up to the slash behind the port: in
+/// `http://127.0.0.1:1@example.org/` everything before the `@` is a name and a password, and the
+/// computer is another one.
+///
 /// It doesn't hold everything: a link that a script clicks still connects ahead. That is what the
 /// switches below are for.
 const LIST: &str = r#"[
   { "trigger": { "url-filter": "^https?://" }, "action": { "type": "block" } },
-  { "trigger": { "url-filter": "^http://127\\.0\\.0\\.1:" }, "action": { "type": "ignore-previous-rules" } }
+  { "trigger": { "url-filter": "^http://127\\.0\\.0\\.1:[0-9]+/" }, "action": { "type": "ignore-previous-rules" } }
 ]"#;
 
 thread_local! {
