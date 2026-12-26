@@ -11,15 +11,11 @@
     padding: 0 24px;
     background: var(--veil);
 
-    &[data-entering],
-    &[data-exiting] {
-      opacity: 0;
-    }
+    /* It goes at once. While it faded away, it would swallow the next key. */
+    transition: opacity 120ms;
+
     &[data-entering] {
-      transition: opacity 120ms;
-    }
-    &[data-exiting] {
-      transition: opacity 90ms;
+      opacity: 0;
     }
   }
 

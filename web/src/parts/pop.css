@@ -15,15 +15,11 @@
     --ko: var(--card);
     outline: none;
 
-    &[data-entering],
-    &[data-exiting] {
-      opacity: 0;
-    }
+    /* It goes at once. While it faded away, it would swallow the next key. */
+    transition: opacity 90ms;
+
     &[data-entering] {
-      transition: opacity 90ms;
-    }
-    &[data-exiting] {
-      transition: opacity 70ms;
+      opacity: 0;
     }
   }
 

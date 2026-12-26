@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode, RefObject } from 'react'
 import { Dialog, DialogTrigger, Heading } from 'react-aria-components/Dialog'
 import { Popover, type PopoverProps } from 'react-aria-components/Popover'
+import { Text } from 'react-aria-components/Text'
 import './pop.css'
 import './popup.css'
 
@@ -18,7 +19,6 @@ interface PopupProps {
   side?: PopoverProps['placement']
   /** In pixels. */
   width?: number
-  role?: 'dialog' | 'alertdialog'
 }
 
 /** A small window that hangs on what it belongs to: more than a menu, less than a
@@ -32,11 +32,10 @@ export function Popup({
   onOpenChange,
   side = 'bottom end',
   width = 312,
-  role = 'dialog',
 }: PopupProps) {
   const open = { isOpen, onOpenChange }
   const inside = (
-    <Dialog className="popup" role={role} aria-label={label}>
+    <Dialog className="popup" aria-label={label}>
       {({ close }) => (typeof children === 'function' ? children(close) : children)}
     </Dialog>
   )
@@ -92,7 +91,6 @@ export function Ask({
   return (
     <Popup
       {...where}
-      role="alertdialog"
       label={title}
       side={side}
       width={width}
@@ -108,7 +106,11 @@ export function Ask({
             {note && <span className="ask-note">{note}</span>}
           </Heading>
         </div>
-        {children && <div className="ask-text">{children}</div>}
+        {children && (
+          <Text slot="description" elementType="div" className="ask-text">
+            {children}
+          </Text>
+        )}
         <div className="ask-answers">{answers}</div>
       </div>
     </Popup>

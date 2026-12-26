@@ -8,7 +8,7 @@ import {
   ListBoxSection,
 } from 'react-aria-components/ListBox'
 import { Popover } from 'react-aria-components/Popover'
-import { FieldError, Label, Select, Text } from 'react-aria-components/Select'
+import { FieldError, Label, Select, SelectValue, Text } from 'react-aria-components/Select'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
@@ -71,6 +71,8 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   const ids: readonly K[] = props.several ? props.value : props.value === null ? [] : [props.value]
   const [first, ...others] = choices.filter(({ id }) => ids.includes(id))
 
+  const words = first?.name ?? none
+
   const pick = (keys: readonly unknown[]) => {
     const now = choices.map(({ id }) => id).filter((id) => keys.includes(id))
     if (props.several) props.onChange(now)
@@ -113,10 +115,10 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
       {showLabel && <Label className="field-label">{label}</Label>}
       <Button className="picker-button" data-none={first ? undefined : true}>
         <Lead icon={first?.icon ?? icon} size={15} />
-        <span className="picker-words">
-          {first?.name ?? none}
-          {others.length > 0 && ` and ${String(others.length)} more`}
-        </span>
+        {/* What VoiceOver reads out as the value. Our own words, not those of the lines. */}
+        <SelectValue className="picker-words">
+          {() => (others.length > 0 ? `${words} and ${String(others.length)} more` : words)}
+        </SelectValue>
         {(props.caret ?? look === 'field') && (
           <span className="picker-caret">
             <Icon name="chevron" size={look === 'field' ? 15 : 13} />
