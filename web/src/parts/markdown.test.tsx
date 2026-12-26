@@ -24,14 +24,14 @@ test('what people write every day looks like it', () => {
     '# Plan\n\nSome **bold**, *slanted* and `code`.\n\n- one\n- two\n\n1. first\n\n> said\n\n```\nlet a = 1\n```\n\n~~gone~~\n\n| a | b |\n|---|--:|\n| 1 | 2 |',
   )
   for (const piece of [
-    '<strong>bold</strong>', '<em>slanted</em>', '<code>code</code>', '<li>one</li>', '<ol>',
-    '<blockquote>', '<pre><code>let a = 1\n</code></pre>', '<del>gone</del>', '<td>1</td>',
-    '<td style="text-align:right">2</td>',
+    '<strong>bold</strong>', '<em>slanted</em>', '<code>code</code>', '<li dir="auto">one</li>', '<ol>',
+    '<blockquote>', '<pre><code>let a = 1\n</code></pre>', '<del>gone</del>', '<td dir="auto">1</td>',
+    '<td style="text-align:right" dir="auto">2</td>',
   ]) {
     expect(html).toContain(piece)
   }
   // The titles stand below those of the screen.
-  expect(html).toContain('<h3 class="markdown-title markdown-title-1">Plan</h3>')
+  expect(html).toContain('<h3 class="markdown-title markdown-title-1" dir="auto">Plan</h3>')
   expect(html).not.toMatch(/<h[12]/)
 })
 
@@ -137,6 +137,16 @@ test('a picture from elsewhere is a link, and is never loaded', () => {
   expect(html.match(/role="link"/g)).toHaveLength(2)
 })
 
+test('a picture inside a link is a part of that link, and not another one', () => {
+  const html = drawn('[![A board](https://example.com/a.png)](https://example.org/page)')
+  expect(html.match(/role="link"/g)).toHaveLength(1)
+  expect(words(html)).toBe('Picture: A board (example.org)')
+  // If the outer one leads nowhere, the picture still does.
+  const alone = drawn('[![A board](https://example.com/a.png)](docs/plan.md)')
+  expect(alone.match(/role="link"/g)).toHaveLength(1)
+  expect(words(alone)).toContain('Picture: A board (example.com)')
+})
+
 test('an issue\'s ID is a link with its title', () => {
   const html = drawn('Waits for TST-14, see (TST-14).')
   expect(words(html)).toBe(
@@ -165,6 +175,15 @@ test('characters that turn the writing around are left out', () => {
   expect(words(drawn('\u202E'.repeat(60_000) + 'x'))).toBe('x')
   // Arabic and Hebrew need none of them.
   expect(drawn('שלום')).toContain('<p dir="auto">שלום</p>')
+})
+
+test('each piece of a text runs the way of its own letters', () => {
+  const html = drawn('# שלום\n\n- שלום\n- [ ] שלום\n\n1. one\n\n| שלום | b |\n|---|---|\n| 1 | שלום |\n\n> שלום')
+  for (const piece of ['<h3 ', '<li ', '<th ', '<td ', '<p ']) {
+    const all = html.split(piece).slice(1)
+    expect(all.length, piece).toBeGreaterThan(0)
+    for (const one of all) expect(one.slice(0, one.indexOf('>')), piece).toContain('dir="auto"')
+  }
 })
 
 test('text from outside says so, in the words that agents read', () => {
@@ -216,6 +235,45 @@ test('a text that is too much is shown as it was written, and soon', () => {
   }
   expect(words(drawn(million))).toContain('Show the other 980,000 characters')
   expect(words(drawn(million)).length).toBeLessThan(20_100)
+})
+
+test('code keeps its format, whatever signs are in it', () => {
+  const log = Array.from({ length: 300 }, (_, i) => `test the_same_names_as_in_our_own_tests_${String(i)} ... ok`).join('\n')
+  const page = '<div class="a"><b>x</b></div>\n'.repeat(100)
+  for (const code of [log, page, '- - '.repeat(50), '> '.repeat(200)]) {
+    for (const fence of ['```', '~~~', '````']) {
+      const html = drawn(`Before *this*\n\n${fence}txt\n${code}\n${fence}\n\n**after**`)
+      expect(html, code.slice(0, 30)).not.toContain('markdown-written')
+      expect(html, code.slice(0, 30)).toContain('<strong>after</strong>')
+    }
+    // One that is never closed goes on to the end.
+    expect(drawn(`\`\`\`\n${code}`)).toContain('<pre><code>')
+  }
+})
+
+test('what only looks like code is counted like anything else', () => {
+  // Each of these ends, or never begins, although a line looks like it. What follows would
+  // hold the page up for long.
+  const hostile = '*a**a'.repeat(9_000)
+  for (const [name, text] of Object.entries({
+    'the list around it ends': `- a\n  \`\`\`\n${hostile}\n  \`\`\``,
+    'the quote around it ends': `> \`\`\`\n${hostile}\n> \`\`\``,
+    'it begins inside of HTML': `<div>\n\`\`\`\n\n${hostile}\n\`\`\``,
+    'it begins in a comment': `<!--\n\`\`\`\n-->\n${hostile}\n\`\`\``,
+    'a script ends in it': `<script>\n\`\`\`\n</script>\n${hostile}\n\`\`\``,
+    'a backtick stands behind it': `\`\`\`a\`b\n${hostile}\n\`\`\``,
+    'it stands too far in': `    \`\`\`\n${hostile}\n    \`\`\``,
+    'one before it is a little indented': ` ~~~\n\`\`\`\n ~~~\n${hostile}\n\`\`\``,
+    'only two backticks': `\`\`\n${hostile}\n\`\``,
+    'the other sign closes nothing': `~~~\n\`\`\`\n~~~\n${hostile}\n\`\`\``,
+    'a longer one closes it too': `\`\`\`\na\n\`\`\`\`\n${hostile}`,
+    'one that is indented closes it': `\`\`\`\na\n   \`\`\`  \n${hostile}`,
+    'another kind of line break': `\`\`\`\ra\r\`\`\`\r${hostile}`,
+  })) {
+    const began = performance.now()
+    expect(drawn(text), name).toContain('markdown-written')
+    expect(performance.now() - began, name).toBeLessThan(1_000)
+  }
 })
 
 test('a list that people really write is never too much', () => {

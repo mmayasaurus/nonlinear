@@ -1,5 +1,5 @@
 import { findAndReplace } from 'mdast-util-find-and-replace'
-import { useMemo, useState, type ReactNode } from 'react'
+import { createContext, use, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
 import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -55,11 +55,38 @@ const signs = /[*_~`[\]()<>|&!\\]/g
 const pairs = /[*_~]/g
 const MOST_PAIRS = 2_000
 
-function isTooMuch(text: string): boolean {
-  if (text.length > LONGEST) return true
+function isTooMuch(all: string): boolean {
+  if (all.length > LONGEST) return true
+  const text = outsideOfCode(all)
   if (nested.test(text) || nestedQuotes.test(text)) return true
   if (count(text, pairs) > MOST_PAIRS) return true
   return text.length > SHORT && count(text, signs) > text.length * 0.3
+}
+
+/** The text without the code in it, where signs are only signs. It leaves out nothing of
+    which it isn't sure: only what begins at the very start of a line, where no list and no
+    quote around it can end it early. And nothing after a line of HTML, or after code that
+    is indented, because there it can't tell where those end. What it left out by mistake
+    could hold the page up. */
+export function outsideOfCode(text: string): string {
+  const outside: string[] = []
+  let fence: string | undefined
+  let isSure = true
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    if (fence !== undefined) {
+      const [, closes = ''] = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line) ?? []
+      if (closes.startsWith(fence)) fence = undefined
+      continue
+    }
+    const opens = /^(?:(`{3,})[^`]*|(~{3,}).*)$/.exec(line)
+    if (opens && isSure) {
+      fence = opens[1] ?? opens[2]
+      continue
+    }
+    if (/^ {0,3}<|^ {1,3}(?:```|~~~)/.test(line)) isSure = false
+    outside.push(line)
+  }
+  return outside.join('\n')
 }
 
 function count(text: string, what: RegExp): number {
@@ -128,11 +155,15 @@ function shortAddress(address: string): string {
   return address.length > LONGEST_ADDRESS ? `${address.slice(0, LONGEST_ADDRESS)}…` : address
 }
 
+/** Whether this stands in a link already. */
+const InLink = createContext(false)
+
 /** A link says where it leads, whatever its words say. It has no `href`, so nothing can
     make the window itself go there. */
 function OutLink({ to, children, words }: { to: string; children: ReactNode; words: string }) {
   const around = useLinks()
   const url = webAddress(to)
+  if (use(InLink)) return children
   if (!url || !around) {
     // The words may only make sense with the address: `[the plan](docs/plan.md)`.
     return words === to || to === '' ? children : <>{children} <span className="markdown-host">({shortAddress(to)})</span></>
@@ -144,7 +175,7 @@ function OutLink({ to, children, words }: { to: string; children: ReactNode; wor
         around.openLink(url.href)
       }}
     >
-      {children}
+      <InLink value>{children}</InLink>
       {!isRead(words, url) && <span className="markdown-host"> ({shortHost(url)})</span>}
     </Link>
   )
@@ -240,7 +271,11 @@ function stopIfTooDeep() {
 const title = (level: 'h3' | 'h4' | 'h5' | 'h6', size: number) =>
   function Title({ children }: { children?: ReactNode }) {
     const Tag = level
-    return <Tag className={`markdown-title markdown-title-${String(size)}`}>{children}</Tag>
+    return (
+      <Tag className={`markdown-title markdown-title-${String(size)}`} dir="auto">
+        {children}
+      </Tag>
+    )
   }
 
 const components: Components = {
@@ -278,7 +313,21 @@ const components: Components = {
       <span className="unseen">{checked ? 'Done: ' : 'Not done: '}</span>
     </>
   ),
-  li: ({ className, children }) => <li className={className}>{children}</li>,
+  li: ({ className, children }) => (
+    <li className={className} dir="auto">
+      {children}
+    </li>
+  ),
+  th: ({ style, children }) => (
+    <th style={style} dir="auto">
+      {children}
+    </th>
+  ),
+  td: ({ style, children }) => (
+    <td style={style} dir="auto">
+      {children}
+    </td>
+  ),
   p: ({ children }) => <p dir="auto">{children}</p>,
   table: ({ children }) => (
     <div className="markdown-table" role="group" aria-label="Table" tabIndex={0}>
