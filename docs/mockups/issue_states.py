@@ -14,7 +14,7 @@ def issuepage(p, small, n, left, right, foot=""):
 def facts(p, small, *rows):
     """What it is set to: a name and its value, one below the other."""
     project = ("Project", "Claims and status" if small else wave("--prog", 17) + "Claims and status")
-    lines = "".join(prop(k, v if v.startswith("<span") and k == "Time spent" else value(v, empty=v in ("None", "Nobody", "No day")), "", 72 if small else 84) for k, v in (project if r == "project" else r for r in rows))
+    lines = "".join(prop(k, v if v.startswith("<span") and k == "Time spent" else value(v, empty=v in ("None", "Nobody", "No date")), "", 72 if small else 84) for k, v in (project if r == "project" else r for r in rows))
     return f'<dl style="margin: 0; display: flex; flex-direction: column; {"font-size: 13px" if small else ""}">{lines}</dl>'
 spent = lambda t: ("Time spent", f'<span style="font-weight: 500">{t}</span>')
 
@@ -57,7 +57,7 @@ def IssueCheck(small=False):
     happened = [day_("Yesterday"), small_(p, "Merino", "Merino claimed it", "1:20 PM"), small_(p, "Merino", "Merino finished it, and it needs your check", "4:25 PM"), small_(p, "", f'<span style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px">Pull request 27 was merged{outside(p)}</span>', "4:32 PM", pr), day_("Today"), said(p, "Merino", "Merino passed on an answer of yours", "2:27 PM", asked)]
     left = [top_(p, small, 6, only(p), text, part=False), done, f'<section>{head("Done means", "3 of 3 shown to work", add(p, "Add a line"))}{ul(lines6(p))}</section>', f'<section style="flex: none">{head("Files", "", add(p, "Attach", "clip"))}{files}</section>', activity(p, happened)]
     card = has(p, small, p.av("Merino", 38 if small else 44), "Merino did this", "It waits for you<br>since yesterday", "Nobody has it now. If you send it back, it goes to To do with your words, for whoever takes it next.")
-    right = [card, facts(p, small, ("Status", p.st("merged") + "Needs a check"), ("Priority", p.pri("high") + "High"), ("Owner", p.av("Merino", 20) + "Merino"), ("Labels", dot("--ask") + "I want to see it"), ("Due", "No day"), ("Type", "Feature"), ("Area", "History"), "project", ("Checked by", "You"), ("It changes", "undo.rs, history.rs"), spent("3 hr 5 min")), f'<section>{pull(p, 27, "Merged", [])}</section>']
+    right = [card, facts(p, small, ("Status", p.st("merged") + "Needs a check"), ("Priority", p.pri("high") + "High"), ("Owner", p.av("Merino", 20) + "Merino"), ("Labels", dot("--ask") + "I want to see it"), ("Due", "No date"), ("Type", "Feature"), ("Area", "History"), "project", ("Checked by", "You"), ("It changes", "undo.rs, history.rs"), spent("3 hr 5 min")), f'<section>{pull(p, 27, "Merged", [])}</section>']
     return page("One issue that needs your check", p, issuepage(p, small, 6, left, right, verdict(p, small)), small)
 
 # ------------------------------------------------ Ticking a line, tying it to another issue

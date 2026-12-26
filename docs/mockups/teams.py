@@ -106,13 +106,17 @@ def form(name, inner, small, hint="", first=False, top_=False):
     return f'<div style="display: flex; align-items: {"flex-start" if hint or top_ else "center"}; gap: 20px; padding: {9 if small else 13}px 0{"" if first else "; border-top: 1px solid var(--line)"}"><span style="flex: none; width: 150px; {"padding-top: 6px; " if hint or top_ else ""}font-weight: 600">{name}</span><div style="flex: 1; min-width: 0">{inner}{h}</div></div>'
 def write(value, wide="100%", gone=False):
     return f'<span style="box-sizing: border-box; display: block; width: {wide}; max-width: 100%; padding: 6px 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); line-height: 20px{"; " + MUT if gone else ""}">{value}</span>'
-def projectpage(p, small=False):
+def projectpage(p, small=False, over="", end=""):
+    """`over`: what is open at the end of "From, to". `end`: the day it ends, once there is one."""
+    def until():
+        button = pick(p.ic("calendar", 15), end or "No end yet", bool(end))
+        return button if not over else f'<span style="position: relative">{button.replace("<button ", "<button aria-expanded=" + chr(34) + "true" + chr(34) + " ", 1).replace("background: none", "background: var(--sel); --ko: var(--sel)", 1)}{over}</span>'
     ways = "".join(f'<button aria-label="{name}" title="{name}" aria-pressed="{"true" if c == "--merg" else "false"}" style="width: 34px; height: 34px; display: grid; place-items: center; border: 2px solid {"var(--acc)" if c == "--merg" else "transparent"}; border-radius: 9px; background: none">{wave(c, 22)}</button>' for c, name in COLORS)
     lead = f'<button style="display: inline-flex; align-items: center; gap: 9px; height: 34px; padding: 0 11px 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); font-weight: 600">{p.av("Romney", 22)}Romney{DOWN(p, 14)}</button>'
     lines = [form("Name", write("Look and feel", "300px"), small, first=True), form("What it is for", write("Nonlinear is pleasant to look at all day, in light and in dark."), small),
              form("Mark", f'<div style="display: flex; align-items: center; gap: 3px; margin-left: -6px">{ways}<span style="padding-left: 8px; {MUT}">Plum</span></div>', small), form("State", seg(p, "Started", "Planned", "Started", "Paused", "Completed", "Canceled"), small),
              form("Priority, labels", f'<div style="display: flex; gap: 7px">{pick(p.pri("medium", 14), "Medium")}{pick(dot("--merg"), "Screens")}{pick(p.ic("plus", 14), "Label", False)}</div>', small),
-             form("From, to", f'<div style="display: flex; align-items: center; gap: 7px">{pick(p.ic("calendar", 15), "December 1")}{pick(p.ic("calendar", 15), "No end yet", False)}</div>', small),
+             form("From, to", f'<div style="display: flex; align-items: center; gap: 7px">{pick(p.ic("calendar", 15), "December 1")}{until()}</div>', small),
              form("Who leads it", f'<div style="display: flex; align-items: center; gap: 10px"><span style="flex: none">{lead}</span><span style="{MUT}; white-space: nowrap">called here</span>{write("Romney", "190px", True)}</div>', small, "It can have a name that is used only in this project. If this is empty, it keeps its own."),
              form("Trash", f'<button style="{SEC}">{p.ic("trash", 16)}Put this project in the trash…</button>', small)]
     head = pagehead("Settings of Look and feel", "", [], f'<span role="status" style="display: flex; align-items: center; gap: 7px; font-size: 13px; {MUT}">{p.ic("check", 15)}Everything is saved</span>')
