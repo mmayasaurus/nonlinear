@@ -73,3 +73,19 @@ doesn't start inside a command sandbox on a Mac.
 - There are two TypeScripts. `@typescript/native` is version 7 and checks the
   types. `typescript` is version 6, because `typescript-eslint` can't work with 7
   yet. Take version 6 out when it can.
+
+## The look of the window
+
+- The parts that every screen is made of are in `web/src/parts/`, the icons, marks
+  and portraits in `web/src/icons/`. Look there before you make one. `npm run
+  gallery` shows them all, in every theme and font.
+- Name a color or a font by its job: `var(--mut)`, `var(--font-head)`. The colors are
+  in `web/src/theme/themes.css`, the fonts in `web/src/theme/fonts.css`. `check`
+  refuses any other way.
+- For something to press or to write in, take one of the parts. WebKit's Tab key
+  passes by a plain `<button>` and `<a>`. `check` refuses those too.
+- Put a new part into the gallery, `web/src/gallery/`. The tests in
+  `web/tests/look.spec.ts` go over all that is there: contrast in every theme, the
+  Tab key, and the size of what can be pressed.
+- A font file stays as its maker released it. `web/fonts/README.md` says where each
+  one is from.
