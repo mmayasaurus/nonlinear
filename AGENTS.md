@@ -13,7 +13,18 @@ Read these before you change anything. The project owner is "the owner".
   with exactly this message:
   `Nonlinear isn't running. Carry on with your work and try again later.`
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
-  owner empties the trash (that arrives in stage 1b).
+  owner empties the trash (that arrives in stage 1b). The program takes away
+  only copies that it made itself: old backups, and those in `before-start/`
+  beyond the newest 20.
+- **Never refuse a folder that nobody changed,** whatever moment the last run
+  was stopped at. `crates/core/src/before_start.rs` decides that.
+- **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
+  says what to do by hand after a file of the database was swapped. Whoever
+  changes what a start does or keeps, or how Nonlinear is stopped, changes it
+  too, and `crates/server/tests/read_me.rs`, which does what it says. Nobody can
+  restore a backup but by hand yet, so no message says to. Once the app can,
+  change `go_on_from` and `DAMAGED` in `error.rs`, `damaged` in
+  `backup_notices.rs`, and the text.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Two exceptions, because they would bury the real history:
@@ -50,6 +61,13 @@ scripts/check-private.sh
 `check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
 
+After a change to how a start or a stop works, also stop the real program hard
+many times, at other moments than usual:
+
+```sh
+HARD_STOPS=500 CHANCE=2 cargo test -p nonlinear-server --test cut_off every_start
+```
+
 If you changed something under `web/`, also run these there. `npm ci` comes first.
 `web/.node-version` says which Node.
 
@@ -68,6 +86,14 @@ for three minutes and then fails.
 
 For the types alone use `npm run types`. `npx tsc` looks at nothing here, and
 says nothing about that.
+
+The server hands out the page from `web/dist` only if it was built with it:
+`npm run build` in `web/` first, then `cargo build -p nonlinear-server --features pages`.
+Without that feature the page's address says so. To see the page in a browser, start
+`nonlinear-server --window-for-tests` on a test copy. It prints an address with the
+window's key behind the `#`, and then one line of JSON for each thing that the Mac would
+have been asked for. If you changed something about the page's files, also run
+`cargo test -p nonlinear-server --features pages --test pages`.
 
 Code in `web/src/` runs in the window, so it can't use anything of Node. If
 TypeScript says that it doesn't know `process` or `node:fs` there, find another

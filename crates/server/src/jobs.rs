@@ -1,18 +1,21 @@
 //! What the server does regularly, whoever asks for what: the housekeeping, the
-//! backups, saving keys that couldn't be saved, and clearing away old replies.
+//! backups, saving keys that couldn't be saved, telling the owner what couldn't be
+//! told at the start, and clearing away old replies.
 //! Each job stands alone. One that fails or crashes is written down, told to the
 //! owner once, and tried again.
 
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_core::{CoreError, Ms, Snapshot, Store, Trouble};
+use nonlinear_core::{CoreError, Found, LastLog, Ms, Part, Snapshot, Store, Trouble};
 
 use crate::door::{App, without_folder};
+use crate::live::Live;
 use crate::log::Log;
 
 /// How long a call that asks for a backup waits for it.
@@ -62,12 +65,22 @@ impl Jobs {
         if !self.app.store.is_in_place() {
             return Folder::Moved;
         }
+        // A backup that is looked into stays as it was.
+        if self.app.is_only_looked_at() {
+            return Folder::InPlace;
+        }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
             app.store.tick()
         });
         self.job("saving the agents' keys", Trouble::AgentKeys, |app| {
             app.keys.save_what_is_owed(&app.store)
         });
+        // Another program can have been in the middle of saving when it was tried at the
+        // start. What went wrong then is in the log already.
+        attempt(&self.app, "telling the owner", false, |store| {
+            store.tell_cut_off()
+        });
+        forget_what_was_told(&self.app);
         let now = match catch_unwind(AssertUnwindSafe(|| self.app.store.now())) {
             Ok(now) => now,
             Err(_) => return Folder::InPlace,
@@ -118,7 +131,7 @@ impl Jobs {
 
         if is_due(self.newest, now, HOUR) && is_due(self.last_backup, now, HOUR) {
             self.last_backup = Some(now);
-            self.backup = Some(back_up(store, log));
+            self.backup = Some(back_up(store, log, &self.app.live));
         }
     }
 
@@ -181,11 +194,132 @@ pub(crate) fn none_just_made(store: &Store) -> Result<(), CoreError> {
 /// Tells the owner about trouble, or that it is over. If that can't be saved
 /// either, the log has it.
 fn tell(store: &Store, log: &Log, trouble: Trouble, there: bool) {
-    match catch_unwind(AssertUnwindSafe(|| store.tell_trouble(trouble, there))) {
+    telling(store, log, || store.tell_trouble(trouble, there));
+}
+
+/// Saves that Nonlinear is there, as each round does. To be called before `server.json` says
+/// so: a run that is cut off has something in the log of its database then, whenever that is.
+/// One that had saved nothing yet would leave an empty log, just like one whose log somebody
+/// took away, and the next start would say that work may be missing.
+///
+/// If it fails, the start goes on. The first round tries it again, and tells the owner.
+pub(crate) fn save_a_sign_of_life(app: &App) {
+    // A backup that is looked into stays as it was.
+    if app.is_only_looked_at() {
+        return;
+    }
+    // Then only the log, which is gone or empty, says that something is missing. It has to say
+    // so until the owner has been told, and telling is a sign of life too.
+    if app.store.found().not_noted.is_some() {
+        return;
+    }
+    attempt(app, "saving a first sign of life", true, |store| {
+        store.tick()
+    });
+}
+
+/// Writes down what the start found before it opened the database, and tells the owner if
+/// the run before was cut off. Whatever goes wrong with that, the server goes on, and the
+/// regular jobs try again to tell the owner.
+pub(crate) fn tell_what_was_found(app: &App) {
+    // Whatever a backup that is looked into has to tell is about the folder it is from, and
+    // nobody could close a notice in here.
+    if app.is_only_looked_at() {
+        return;
+    }
+    let (store, log) = (&app.store, &app.settings.log);
+    let found = store.found();
+    if let Some(Err(why)) = &found.copy {
+        write_down(store, log, "copying the database before this start", why);
+    }
+    if let Some(why) = &found.no_text {
+        write_down(store, log, "writing the text beside the copies", why);
+    }
+    if let Some(why) = &found.not_noted {
+        write_down(store, log, "writing down what has to be told", why);
+    }
+    if let Some(line) = line_about(found) {
+        log.line(line);
+    }
+    if !found.to_tell.is_empty() && !found.is_missing_something() {
+        log.line(
+            "An earlier start found that the newest work may be missing. The owner is told, if \
+             that hasn't worked yet",
+        );
+    }
+    attempt(app, "telling the owner", true, |store| store.tell_cut_off());
+    forget_what_was_told(app);
+}
+
+/// Takes away the note about what the owner has been told, or tries to. Each round tries it
+/// again. Only the first failure is a line in the log, whether that is at the start or in a
+/// round: at the start there is nothing to forget yet if the owner couldn't be told.
+fn forget_what_was_told(app: &App) {
+    forget_with(app, |store| store.forget_what_was_told());
+}
+
+fn forget_with(app: &App, forget: impl FnOnce(&Store) -> Result<(), CoreError>) {
+    let say_so = !app.couldnt_forget.load(Ordering::SeqCst);
+    let name = "forgetting what the owner has been told";
+    if !attempt(app, name, say_so, forget) {
+        app.couldnt_forget.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Also if nothing was cut off: a log that is there can be swapped, and whoever finds that
+/// out later looks for the copy.
+fn line_about(found: &Found) -> Option<String> {
+    let run = if found.cut_off {
+        "Nonlinear was cut off the last time it ran"
+    } else {
+        // It can still have been: while it stopped, after `server.json` was taken away.
+        "Nothing says that Nonlinear was cut off, but nonlinear.db-wal still had something in it"
+    };
+    let database = match found.log {
+        LastLog::None => return None,
+        LastLog::Whole => "The database is in order",
+        LastLog::NotCounted => {
+            "The database is in order, but another program was just using it, so nothing can say \
+             whether the end of nonlinear.db-wal was missing"
+        }
+        LastLog::NotWhole => {
+            "The end of nonlinear.db-wal was missing or couldn't be read, so the newest work may \
+             be missing"
+        }
+        LastLog::Gone => "nonlinear.db-wal was gone or empty, so the newest work may be missing",
+    };
+    let copy = match &found.copy {
+        Some(Ok(copy)) => format!("The database as it was before this start is in {copy}"),
+        _ => "There is no copy of the database as it was before this start".into(),
+    };
+    Some(format!("{run}. {database}. {copy}"))
+}
+
+fn telling(store: &Store, log: &Log, tell: impl FnOnce() -> Result<(), CoreError>) {
+    match catch_unwind(AssertUnwindSafe(tell)) {
         Ok(Ok(())) => {}
         Ok(Err(error)) => write_down(store, log, "telling the owner", &error),
         Err(_) => log.line("telling the owner crashed"),
     }
+}
+
+/// Does something that neither a start nor a round may depend on, whatever becomes of it, and
+/// gives back whether it worked. If not, that is a line in the log, if `say_so`.
+fn attempt(
+    app: &App,
+    name: &str,
+    say_so: bool,
+    work: impl FnOnce(&Store) -> Result<(), CoreError>,
+) -> bool {
+    let (store, log) = (&app.store, &app.settings.log);
+    let done = catch_unwind(AssertUnwindSafe(|| work(store)));
+    match &done {
+        Ok(Ok(())) => return true,
+        _ if !say_so => {}
+        Ok(Err(error)) => write_down(store, log, name, error),
+        Err(_) => log.line(format!("{name} crashed")),
+    }
+    false
 }
 
 fn write_down(store: &Store, log: &Log, name: &str, error: &dyn fmt::Display) {
@@ -195,11 +329,16 @@ fn write_down(store: &Store, log: &Log, name: &str, error: &dyn fmt::Display) {
 
 /// Makes a backup in a thread of its own. Nothing has to wait for it: a second
 /// disk that never answers can keep it there for good. What comes of it can be
-/// had from what this gives back.
-pub(crate) fn back_up(store: &Arc<Store>, log: &Log) -> Receiver<Result<Snapshot, CoreError>> {
+/// had from what this gives back. The window hears that it is over, however it went.
+pub(crate) fn back_up(
+    store: &Arc<Store>,
+    log: &Log,
+    live: &Arc<Live>,
+) -> Receiver<Result<Snapshot, CoreError>> {
     let (done, made) = mpsc::channel();
     let work = {
         let (store, log, done) = (Arc::clone(store), log.clone(), done.clone());
+        let live = Arc::clone(live);
         move || {
             let made = catch_unwind(AssertUnwindSafe(|| store.back_up()));
             let crashed = made.is_err();
@@ -219,6 +358,7 @@ pub(crate) fn back_up(store: &Arc<Store>, log: &Log) -> Receiver<Result<Snapshot
             if crashed || made.is_ok() {
                 tell(&store, &log, Trouble::Backup, crashed);
             }
+            live.name(Part::Backups);
             // Often nobody waits for it.
             let _ = done.send(made);
         }
@@ -226,9 +366,14 @@ pub(crate) fn back_up(store: &Arc<Store>, log: &Log) -> Receiver<Result<Snapshot
     if let Err(error) = thread::Builder::new().name("backup".into()).spawn(work) {
         write_down(store, log, "backup", &error);
         tell(store, log, Trouble::Backup, true);
+        live.name(Part::Backups);
         let _ = done.send(Err(CoreError::Internal(
             "The computer couldn't start a backup. Try again in a moment.".into(),
         )));
     }
     made
 }
+
+#[cfg(test)]
+#[path = "jobs_tests.rs"]
+mod jobs_tests;

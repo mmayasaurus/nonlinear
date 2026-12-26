@@ -1,27 +1,35 @@
 //! The local server that `non` and other clients talk to. It listens on this Mac
-//! only, wants a key with everything, and leaves every rule to the core.
+//! only, wants a key with everything about anybody, and leaves every rule to the core.
 
 mod auth;
 mod blobs;
 mod call;
+mod copies;
+mod desk;
 mod door;
+mod downloaded;
 mod git;
 mod jobs;
 mod keyring;
+mod kinds;
 mod listen;
+mod live;
 mod log;
 mod owner;
+mod pages;
 mod program;
 mod refusal;
 mod turns;
 mod watch;
+mod window;
 mod work;
 
 use std::fs;
 use std::future::{Future, IntoFuture};
+use std::io;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nonlinear_core::{CoreError, Moved, Store};
 use nonlinear_wire::ServerFile;
@@ -31,18 +39,30 @@ use tokio::sync::oneshot;
 use tokio::task;
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
+pub use desk::{Answers, AskedOfMac, Desk, MacNotice, StandIn};
 pub use door::{App, Settings};
+pub use downloaded::mark_as_downloaded;
 pub use jobs::{Folder, Jobs};
 pub use listen::listen;
 pub use log::{Log, quiet_crashes};
 pub use program::run;
 pub use watch::{Watches, Watching};
+pub use window::Window;
 
+use copies::When;
 use door::without_folder;
+use jobs::{save_a_sign_of_life, tell_what_was_found};
 use listen::{Few, Link, Patience};
+
+/// For the log, if the next start will take this run for one that was cut off.
+const STAYS: &str = "server.json couldn't be taken away. If it stays, the next start will say \
+                     that Nonlinear was cut off";
 
 /// How long is waited at the end until everything is in the database itself.
 const FOLDING: Duration = Duration::from_secs(10);
+/// How long it may take at the end to look at the copies of attachments. The next start goes
+/// on with those.
+const CLEARING: Duration = Duration::from_secs(2);
 /// For the log, if only the database's own log was gone.
 const SAVED: &str = "nonlinear.db-wal was moved or replaced, and everything is saved in \
                      nonlinear.db itself now. Don't put the old one back";
@@ -88,10 +108,12 @@ pub async fn serve_until(
         let store = Arc::clone(&store);
         away(move || {
             let app = App::new(store, port, settings)?;
+            save_a_sign_of_life(&app);
             // Last, when whoever finds it can use it.
             keyring::say_where(&app.store, &app.here)?;
             // Nothing else can refuse the start any more.
             app.store.start_worked()?;
+            tell_what_was_found(&app);
             Ok(app)
         })
         .await?
@@ -104,6 +126,7 @@ pub async fn serve_until(
 
     let (finish, finishing) = oneshot::channel::<()>();
     let (at_work, not_there) = (Arc::clone(&app.at_work), Arc::clone(&app.moved));
+    let live = Arc::clone(&app.live);
     let app = Arc::new(app);
     let router = Arc::clone(&app).router();
     let serving = axum::serve(
@@ -115,8 +138,15 @@ pub async fn serve_until(
         let _ = finishing.await;
     });
     let mut serving = task::spawn(serving.into_future());
+    // After a hard end there can be copies from before. Large ones take a while to look at.
+    // Also where a backup is looked into: that is a copy of it in a folder of its own, never
+    // the backup itself.
+    let clearing = {
+        let app = Arc::clone(&app);
+        task::spawn_blocking(move || app.clear_copies(When::Start))
+    };
     let watching = task::spawn(watch_files(Arc::clone(&app), every));
-    let mut working = task::spawn(work(app, every));
+    let mut working = task::spawn(work(Arc::clone(&app), every));
 
     let ended = tokio::select! {
         () = stop => Ended::Asked,
@@ -128,16 +158,20 @@ pub async fn serve_until(
         )),
     };
     log.line("stopping");
+    // The streams never end by themselves, and neither does a dialog that is still open.
+    live.end();
+    app.copies.give_way();
     working.abort();
     watching.abort();
     // First, so that nobody new is sent here. Not even for this is a disk waited
     // for that doesn't answer.
     let tidied = Arc::clone(&store);
-    let tidying = away(move || {
-        gone(tidied.dir(), &here);
-        Ok(())
-    });
-    let _ = timeout(Duration::from_secs(1), tidying).await;
+    let tidying = away(move || gone(tidied.dir(), &here));
+    let tidied = timeout(Duration::from_secs(1), tidying).await;
+    if let Err(error) = tidied.unwrap_or_else(|_| Err(too_long())) {
+        let why = without_folder(&store, &error.to_string());
+        log.line(format!("{STAYS}. What went wrong: {why}"));
+    }
     let _ = finish.send(());
     let finished = async {
         if !serving.is_finished() {
@@ -149,6 +183,15 @@ pub async fn serve_until(
     if timeout(grace, finished).await.is_err() {
         log.line("stopped without waiting any longer for what was still running");
     }
+    // It gives way at once, unless the disk doesn't answer.
+    let _ = timeout(CLEARING, clearing).await;
+    let until = Instant::now() + CLEARING;
+    let clearing = away(move || {
+        app.clear_copies(When::Stop { until });
+        Ok(())
+    });
+    // As above, for a disk that doesn't answer.
+    let _ = timeout(2 * CLEARING, clearing).await;
     // Last, when nothing more is saved. If the log of the database was taken away,
     // everything in it would be lost otherwise. If it wasn't, the next start goes
     // on with it, so nothing is lost by giving up.
@@ -163,10 +206,7 @@ pub async fn serve_until(
     let (done, gone) = match timeout(FOLDING, folding).await {
         Ok(Ok((done, gone))) => (done, gone),
         Ok(Err(error)) => (Err(error), None),
-        Err(_) => (
-            Err(CoreError::Internal("The disk took too long.".into())),
-            None,
-        ),
+        Err(_) => (Err(too_long()), None),
     };
     match done {
         Err(error) => {
@@ -238,7 +278,7 @@ async fn watch_files(app: Arc<App>, every: Duration) {
 }
 
 /// Ends when somebody asks the program to stop.
-fn asked_to_stop() -> Result<impl Future<Output = ()>, CoreError> {
+pub(crate) fn asked_to_stop() -> Result<impl Future<Output = ()>, CoreError> {
     let mut ctrl_c = signal(SignalKind::interrupt()).map_err(internal)?;
     let mut terminate = signal(SignalKind::terminate()).map_err(internal)?;
     Ok(async move {
@@ -251,11 +291,27 @@ fn asked_to_stop() -> Result<impl Future<Output = ()>, CoreError> {
 
 /// Takes `server.json` away, if it is still about this server. In a folder that
 /// was put in the place of this one it is about another.
-fn gone(dir: &Path, here: &ServerFile) {
-    if keyring::where_it_is(dir).as_ref() == Some(here) {
-        // One that stays names a process that isn't there, which programs notice.
-        let _ = fs::remove_file(dir.join(keyring::SERVER));
+///
+/// If it stays, it names a process that isn't there, and programs notice that. But the
+/// next start takes a run that has left one for a run that was cut off.
+fn gone(dir: &Path, here: &ServerFile) -> Result<(), CoreError> {
+    let file = dir.join(keyring::SERVER);
+    let done = match keyring::where_it_is(dir) {
+        Some(found) if found == *here => fs::remove_file(file),
+        Some(_) => Ok(()),
+        // It isn't there, or nobody can say whose it is.
+        None => fs::symlink_metadata(file).and_then(|_| Err(io::Error::other("It can't be read."))),
+    };
+    match done {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            Err(CoreError::Internal(error.to_string()))
+        }
+        _ => Ok(()),
     }
+}
+
+fn too_long() -> CoreError {
+    CoreError::Internal("The disk took too long.".into())
 }
 
 fn moved(moved: Moved) -> CoreError {

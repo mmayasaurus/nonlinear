@@ -172,6 +172,7 @@ fn watch_that(ends: Result<(), Why>) -> (Watch, mpsc::Sender<()>) {
         ended: None,
         said: None,
         passed_on: None,
+        is_new: false,
     };
     (watch, go_on)
 }
@@ -503,6 +504,30 @@ fn a_sign_from_just_before_the_watch_ended_still_counts() {
     fs::rename(b.tree.with_file_name("aside"), &b.tree).unwrap();
     b.rounds_until("the watch to begin", |b| b.is_watched());
     b.works();
+}
+
+/// The database still says what the server before had noted. Whatever the agent saved until
+/// the new watch began was seen by nobody, however quickly that one is there.
+#[test]
+fn what_was_saved_before_a_watch_began_gets_the_longer_limit() {
+    let mut b = Bench::new(QUIET, |_| ());
+    b.works();
+    assert_eq!(b.limit(), QUIET);
+    // Another server on the same data folder, which finds the watch in order at once.
+    b.watches = Watches::new(Arc::clone(&b.watches.app));
+    b.watches.keep(vec![b.tree.clone()]).unwrap();
+    let since = Instant::now();
+    while b.shared().state().in_order.is_none() {
+        assert!(since.elapsed() < LONG, "waited too long for the watch");
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(b.watches.round());
+    assert_eq!(b.limit(), QUIET_UNSEEN);
+    // From then on it counts, and the shorter one goes with the next sign.
+    b.rounds_until("the watch to count", |b| b.is_watched());
+    assert_eq!(b.limit(), QUIET_UNSEEN);
+    b.works();
+    assert_eq!(b.limit(), QUIET);
 }
 
 /// Nobody knows what it was, so the agent may be busy unseen.

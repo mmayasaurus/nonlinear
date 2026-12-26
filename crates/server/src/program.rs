@@ -3,6 +3,7 @@
 
 use std::env;
 use std::ffi::OsString;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::str::FromStr;
@@ -10,15 +11,23 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::{CoreError, Home, Limits, Ms, Store, SystemClock};
+use nonlinear_wire::CopyKind;
 use tokio::runtime::Runtime;
 
+use crate::desk::{Answers, StandIn};
 use crate::log::{Log, quiet_crashes};
-use crate::{owner, serve};
+use crate::{Settings, Window, asked_to_stop, listen, owner, serve, serve_until};
 
 const PORT: u16 = 47321;
 
 const USAGE: &str = "Run `nonlinear-server` alone to start it, or \
-                     `nonlinear-server owner '<a call as JSON>'` to ask for something as the owner.";
+                     `nonlinear-server owner '<a call as JSON>'` to ask for something as the owner. \
+                     `nonlinear-server --window-for-tests` starts it with its page, for tests in a \
+                     browser.";
+
+/// Starts the server with a window that a browser shows. There is no app then, so a
+/// stand-in answers for the Mac.
+const FOR_TESTS: &str = "--window-for-tests";
 
 /// How long the log is waited for at the end.
 const MOMENT: Duration = Duration::from_secs(1);
@@ -39,7 +48,8 @@ pub fn run() -> ExitCode {
     quiet_crashes(finish.0.clone());
     let given: Vec<OsString> = env::args_os().skip(1).collect();
     let done = match given.as_slice() {
-        [] => start(),
+        [] => start(false),
+        [word] if word == FOR_TESTS => start(true),
         [word, call] if word == "owner" => home()
             .and_then(|home| Home::place(&home))
             .and_then(|home| owner::ask(&home, call)),
@@ -55,7 +65,7 @@ pub fn run() -> ExitCode {
     }
 }
 
-fn start() -> Result<(), CoreError> {
+fn start(for_tests: bool) -> Result<(), CoreError> {
     let home = home()?;
     let port = match setting("NONLINEAR_PORT")? {
         None => PORT,
@@ -86,11 +96,59 @@ fn start() -> Result<(), CoreError> {
             "The computer couldn't start Nonlinear. Try again. Details: {error}"
         ))
     })?;
-    let served = runtime.block_on(serve(Arc::new(store), port));
+    let store = Arc::new(store);
+    let served = if for_tests {
+        runtime.block_on(serve_a_browser(store, port))
+    } else {
+        runtime.block_on(serve(store, port))
+    };
     // Without waiting for a backup that a disk holds up. What isn't saved by
     // now is as if it had never been asked for.
     runtime.shutdown_background();
     served
+}
+
+/// `serve`, with a window for a browser. The first line that it prints is the page's
+/// address, with the window's key behind the `#`. That is the only place where the key ever
+/// leaves this program, and a browser sends nothing that stands there. After that comes one
+/// line of JSON for each thing that the Mac would have been asked for.
+///
+/// The data folder can't be the real one: `Home::open` has refused that.
+async fn serve_a_browser(store: Arc<Store>, port: u16) -> Result<(), CoreError> {
+    let folder = env::var_os("NONLINEAR_PICKS").filter(|folder| !folder.is_empty());
+    let desk = StandIn::heard_by(|asked| {
+        if let Ok(asked) = serde_json::to_string(asked) {
+            // If nobody reads it, nobody misses it.
+            let _ = say(&asked);
+        }
+    });
+    desk.prepare(Answers {
+        folder: folder.map(PathBuf::from),
+        ..Answers::default()
+    });
+    let window = Window::new(Arc::new(desk), CopyKind::Test)?;
+    let stop = asked_to_stop()?;
+    let listener = listen(port).await?;
+    let failed = |error: io::Error| {
+        CoreError::Internal(format!(
+            "The address of the page couldn't be printed, so Nonlinear didn't start. Details: \
+             {error}"
+        ))
+    };
+    let port = listener.local_addr().map_err(failed)?.port();
+    say(&format!("http://127.0.0.1:{port}/#key={}", window.key)).map_err(failed)?;
+    let settings = Settings {
+        window: Some(window),
+        ..Settings::default()
+    };
+    serve_until(store, listener, settings, stop).await
+}
+
+/// Prints one line at once.
+fn say(line: &str) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    writeln!(out, "{line}")?;
+    out.flush()
 }
 
 /// The data folder. There is no usual one yet: that is the app's.

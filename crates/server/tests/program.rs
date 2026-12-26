@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -600,4 +601,246 @@ fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
     let _server = original.start();
     let added = original.owner(&add("CPY"));
     assert_eq!(text(&added.stdout), "{\"ok\":2,\"notice\":null}\n");
+}
+
+// ---- With a page for a browser ----
+
+/// Starts it with its page, and gives back the lines that it prints. Its log goes into a
+/// file, so that not one line of it is missed.
+fn with_a_page(place: &Place, picks: &Path) -> (Running, Receiver<String>) {
+    let (line, lines) = mpsc::channel();
+    let log = fs::File::create(place.user.path().join("log")).unwrap();
+    let mut command = place.command();
+    command.arg("--window-for-tests");
+    command
+        .env("NONLINEAR_PORT", "0")
+        .env("NONLINEAR_PICKS", picks);
+    let mut running = Running {
+        child: command.stdout(Stdio::piped()).stderr(log).spawn().unwrap(),
+        lines: mpsc::channel().1,
+    };
+    let stdout = BufReader::new(running.child.stdout.take().unwrap());
+    thread::spawn(move || {
+        for one in stdout.lines().map_while(Result::ok) {
+            if line.send(one).is_err() {
+                break;
+            }
+        }
+    });
+    (running, lines)
+}
+
+/// The page of a running program, and what it may do with its key.
+struct Page {
+    here: String,
+    key: String,
+    agent: ureq::Agent,
+}
+
+impl Page {
+    fn at(printed: &Receiver<String>) -> Page {
+        let address = printed.recv_timeout(LONG).unwrap();
+        let (here, key) = address.split_once("#key=").unwrap();
+        assert_eq!(key.len(), 47, "{address}");
+        Page {
+            here: here.into(),
+            key: key.into(),
+            agent: ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .build()
+                .into(),
+        }
+    }
+
+    fn ask(&self, key: &str, op: &Value) -> (u16, Value) {
+        let call = json!({
+            "request_id": uuid::Uuid::new_v4(),
+            "place": { "program": "window", "folder": "/" },
+            "op": op,
+        });
+        let mut answer = self
+            .agent
+            .post(format!("{}v1/call", self.here))
+            .header("Authorization", format!("Bearer {key}"))
+            .header("Origin", self.here.trim_end_matches('/'))
+            .send(call.to_string())
+            .unwrap();
+        let text = answer.body_mut().read_to_string().unwrap();
+        let said = serde_json::from_str(&text).unwrap();
+        (answer.status().as_u16(), said)
+    }
+
+    /// What a call that worked gives back.
+    fn does(&self, op: &Value) -> Value {
+        let (status, said) = self.ask(&self.key, op);
+        assert_eq!(status, 200, "{said}");
+        said["ok"].clone()
+    }
+
+    /// Puts a file on an issue and gives back its number.
+    fn attach(&self, issue: &str, name: &str, bytes: &[u8]) -> i64 {
+        let mut sent = self
+            .agent
+            .put(format!("{}v1/blobs", self.here))
+            .header("Authorization", format!("Bearer {}", self.key))
+            .send(bytes)
+            .unwrap();
+        let said: Value = serde_json::from_str(&sent.body_mut().read_to_string().unwrap()).unwrap();
+        let file = json!({ "issue": issue, "name": name, "sha": said["ok"]["sha"] });
+        self.does(&json!({ "attach": file }))["id"]
+            .as_i64()
+            .unwrap()
+    }
+}
+
+#[test]
+fn a_page_for_tests_has_its_key_where_no_server_sees_it() {
+    let place = Place::new();
+    let picks = place.user.path().join("picks");
+    fs::create_dir(&picks).unwrap();
+    let (mut server, printed) = with_a_page(&place, &picks);
+    let page = Page::at(&printed);
+    // The address is good as soon as it is printed: whoever comes too early waits.
+    let status = page.agent.get(&page.here).call().unwrap().status();
+    assert_eq!(status, if cfg!(feature = "pages") { 200 } else { 503 });
+    let there = ServerFile::read(&place.data).unwrap();
+    assert_eq!(page.here, format!("http://127.0.0.1:{}/", there.port));
+    // The page shows by this that it isn't the one of every day.
+    assert_eq!(page.does(&json!({ "window": "basics" }))["copy"], "test");
+    let pick = json!({ "window": { "pick_folder": { "why": "Where to?" } } });
+    assert_eq!(page.does(&pick), json!(picks));
+    let asked: Value = serde_json::from_str(&printed.recv_timeout(LONG).unwrap()).unwrap();
+    assert_eq!(asked, json!({ "pick_folder": { "why": "Where to?" } }));
+    assert_eq!(page.ask("nlw_wrong", &pick).0, 401);
+
+    server.signal("-TERM");
+    assert_eq!(server.ends_with(), Some(0));
+    // Nowhere else is any of the key.
+    let start = &page.key[..12];
+    assert_eq!(printed.iter().count(), 0);
+    let log = fs::read_to_string(place.user.path().join("log")).unwrap();
+    assert!(log.contains(" is listening on "), "{log}");
+    assert!(log.contains("window pick folder 200"), "{log}");
+    assert!(!log.contains(start), "{log}");
+    for file in fs::read_dir(&place.data).unwrap() {
+        let path = file.unwrap().path();
+        let bytes = fs::read(&path).unwrap_or_default();
+        let found = bytes
+            .windows(start.len())
+            .any(|there| there == start.as_bytes());
+        assert!(!found, "{}", path.display());
+    }
+    // The next one has another key.
+    let (_server, printed) = with_a_page(&place, &picks);
+    assert!(!printed.recv_timeout(LONG).unwrap().contains(start));
+}
+
+#[test]
+fn a_hard_end_loses_nothing_that_the_owner_did_with_a_copy() {
+    let place = Place::new();
+    let (mut server, printed) = with_a_page(&place, place.user.path());
+    let page = Page::at(&printed);
+    page.does(&json!({ "owner": { "add_team": { "prefix": "TST", "name": "Test" } } }));
+    let new = json!({
+        "team": null, "title": "one", "description": "", "kind": null, "area": null,
+        "priority": 0, "project": null, "parent": null, "labels": [], "done_means": [],
+        "touches": [], "outside": false,
+    });
+    let issue = page.does(&json!({ "create": { "issue": new, "anyway": true } }));
+    let issue = issue.as_str().unwrap();
+    let shown = |name: &str, bytes: &[u8]| {
+        let id = page.attach(issue, name, bytes);
+        page.does(&json!({ "window": { "show_in_finder": { "id": id } } }));
+        let asked: Value = serde_json::from_str(&printed.recv_timeout(LONG).unwrap()).unwrap();
+        PathBuf::from(asked["show_in_finder"]["path"].as_str().unwrap())
+    };
+    let untouched = shown("diary.txt", b"Words of an agent.\n");
+    // A real archive, unpacked where it is shown.
+    let made = place.user.path().join("made");
+    fs::create_dir_all(made.join("project")).unwrap();
+    fs::write(made.join("project/chapter.txt"), "A first draft.\n").unwrap();
+    let ditto = |args: [&std::ffi::OsStr; 5]| {
+        let done = Command::new("/usr/bin/ditto").args(args).status();
+        assert!(done.unwrap().success());
+    };
+    let packed = made.join("project.zip");
+    ditto([
+        "-c".as_ref(),
+        "-k".as_ref(),
+        "--keepParent".as_ref(),
+        made.join("project").as_ref(),
+        packed.as_ref(),
+    ]);
+    let archive = shown("project.zip", &fs::read(&packed).unwrap());
+    let folder = archive.parent().unwrap();
+    ditto([
+        "-x".as_ref(),
+        "-k".as_ref(),
+        "--rsrc".as_ref(),
+        archive.as_ref(),
+        folder.as_ref(),
+    ]);
+    let chapter = folder.join("project/chapter.txt");
+    fs::write(&chapter, "What the owner wrote all afternoon.\n").unwrap();
+    // And one that is written into.
+    let changed = shown("plan.txt", b"The plan of an agent.\n");
+    fs::set_permissions(&changed, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(&changed, "The plan of the owner.\n").unwrap();
+
+    server.child.kill().unwrap();
+    server.child.wait().unwrap();
+    assert!(untouched.exists() && archive.exists());
+
+    let work_is_there = || {
+        let words = fs::read_to_string(&chapter).unwrap();
+        assert_eq!(words, "What the owner wrote all afternoon.\n");
+        let words = fs::read_to_string(&changed).unwrap();
+        assert_eq!(words, "The plan of the owner.\n");
+        assert!(!untouched.exists() && !archive.exists());
+    };
+    for _ in 0..2 {
+        let (mut server, printed) = with_a_page(&place, place.user.path());
+        Page::at(&printed).does(&json!({ "window": "basics" }));
+        let log = || fs::read_to_string(place.user.path().join("log")).unwrap();
+        let said = "2 things stay in the folder \"copies\"";
+        let since = Instant::now();
+        while !log().contains(said) {
+            assert!(since.elapsed() < LONG, "{}", log());
+            thread::sleep(Duration::from_millis(5));
+        }
+        work_is_there();
+        server.signal("-TERM");
+        assert_eq!(server.ends_with(), Some(0));
+        work_is_there();
+        let log = log();
+        assert_eq!(log.matches(said).count(), 2, "{log}");
+        assert!(
+            !log.contains("chapter") && !log.contains("plan.txt"),
+            "{log}"
+        );
+    }
+}
+
+#[test]
+fn a_page_for_tests_needs_a_test_copy() {
+    let user = TempDir::new().unwrap();
+    let real = user.path().join("Library/Application Support/Nonlinear");
+    for (home, words) in [
+        (None, "NONLINEAR_HOME isn't set"),
+        (Some(&real), "is the real data folder"),
+    ] {
+        let mut command = program(user.path());
+        command.arg("--window-for-tests");
+        if let Some(home) = home {
+            command.env("NONLINEAR_HOME", home);
+        }
+        // It prints nothing, and no address above all.
+        refuses(&mut command, words);
+    }
+    assert_eq!(fs::read_dir(user.path()).unwrap().count(), 0);
+    let place = Place::new();
+    refuses(
+        place.command().args(["--window-for-tests", "more"]),
+        "Run `nonlinear-server`",
+    );
 }
