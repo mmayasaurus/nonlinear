@@ -1240,39 +1240,35 @@ fn a_second_loss_is_written_down_although_the_first_still_is() {
     assert!(said.contains(&words), "{words} {said}");
 }
 
-/// The newest copy is from before the run that was cut off, with its log, and that can be
-/// newer than any backup. Whoever does what the refusal says goes on from there.
+/// The newest copy can be newer than any backup. But a refusal never points to what isn't
+/// there. What it says is followed in the server's tests, word for word.
 #[test]
-fn a_damaged_database_can_be_followed_by_the_newest_copy() {
+fn a_refusal_names_the_newest_copy_if_there_is_one() {
     let (_dir, folder) = cut_off();
     let store = open(&folder).unwrap();
     store.start_worked().unwrap();
-    let words = "take both files from the newest folder in before-start instead of a backup";
-    // Without a copy it says nothing of that.
-    let (_dir, damaged) = stopped_hard(&folder);
-    fs::rename(damaged.join("before-start"), damaged.join("aside")).unwrap();
-    fs::write(damaged.join(DATABASE), "?".repeat(9000)).unwrap();
-    let why = why_not(&damaged).to_string();
-    assert!(!why.contains("before-start"), "{why}");
-
-    fs::rename(damaged.join("aside"), damaged.join("before-start")).unwrap();
-    let why = why_not(&damaged).to_string();
-    assert!(why.contains("Restore a backup"), "{why}");
-    assert!(why.contains(words), "{why}");
-    assert!(why.contains(READ_ME), "{why}");
-    stands_alone(&why, damaged.to_str().unwrap());
-    without_its_log(&damaged);
-    for name in [DATABASE, LOG] {
-        fs::copy(
-            damaged.join("before-start/1").join(name),
-            damaged.join(name),
-        )
-        .unwrap();
+    for is_gone in [false, true] {
+        for has_a_copy in [false, true] {
+            let what = format!("gone: {is_gone}, copy: {has_a_copy}");
+            let (_dir, folder) = stopped_hard(&folder);
+            if is_gone {
+                fs::rename(folder.join(DATABASE), folder.join("aside")).unwrap();
+            } else {
+                fs::write(folder.join(DATABASE), "?".repeat(9000)).unwrap();
+            }
+            if !has_a_copy {
+                fs::rename(folder.join("before-start"), folder.join("copies")).unwrap();
+            }
+            let why = why_not(&folder).to_string();
+            stands_alone(&why, folder.to_str().unwrap());
+            for words in ["before-start", READ_ME, "take what was created last"] {
+                assert_eq!(why.contains(words), has_a_copy, "{what}, {words}: {why}");
+            }
+            assert_eq!(why.contains("take the newest backup"), !has_a_copy, "{why}");
+            // Nobody can do that yet.
+            assert!(!why.to_lowercase().contains("restore"), "{what}: {why}");
+        }
     }
-    let store = open(&damaged).unwrap();
-    let count = "SELECT count(*) FROM teams";
-    let teams = store.read(|conn| Ok(conn.query_row(count, [], |row| row.get::<_, i64>(0))?));
-    assert_eq!(teams.unwrap(), 2);
 }
 
 /// Neither of them was told, so the notice is about both.

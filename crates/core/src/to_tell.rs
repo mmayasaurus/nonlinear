@@ -104,7 +104,7 @@ pub(crate) fn note(home: &Home, what: &[ToTell]) -> Result<(), Box<dyn Error>> {
 
 /// Where it is, if there is anything to tell.
 pub(crate) fn written_down(home: &Home) -> Option<PathBuf> {
-    beside_the_copies(home, NAME)
+    beside_the_copies(&home.dir, NAME)
 }
 
 /// Takes it away once the owner has been told.

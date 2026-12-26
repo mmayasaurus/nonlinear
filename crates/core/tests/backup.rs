@@ -760,11 +760,12 @@ fn a_live_database_that_lost_rows_is_not_backed_up() {
         let (here, there) = (folders(&top), folders(&own));
         b.clock.advance(3 * DAY);
         let error = b.store.back_up().unwrap_err().to_string();
-        // By hand, restoring means copying files over the ones that are there.
+        // By hand, going back means copying a file to where the ones are that are there.
         for part in [
             "database file is damaged",
-            "Restore a backup into another folder",
-            "leave the files in Nonlinear's data folder as they are until then",
+            "Stop work now",
+            "stop Nonlinear, move every file whose name begins with nonlinear.db out of its data \
+             folder, keep them",
         ] {
             assert!(error.contains(part), "{table}: {error}");
         }
@@ -850,10 +851,10 @@ fn a_damaged_database_is_told_as_that() {
     b.store.back_up().unwrap_err();
     let next = open_notices(&b, DAMAGED);
     assert_eq!(next.len(), 1, "{next:?}");
-    assert!(next[0].1.contains("new folder"), "{}", next[0].1);
+    let go_back = "take the newest backup in the folder";
+    assert!(next[0].1.contains(go_back), "{}", next[0].1);
     let leave = "leave Nonlinear's data folder as it is";
     assert!(first[0].1.contains(leave), "{}", first[0].1);
-    assert!(next[0].1.contains(leave), "{}", next[0].1);
     assert!(next[0].1.contains(STILL_THERE), "{}", next[0].1);
 }
 

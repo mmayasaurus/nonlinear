@@ -72,7 +72,7 @@ pub(crate) fn look(home: &Home, newest: usize, now: Ms) -> Result<Found, CoreErr
     look_and(home, newest, now, &|_| ()).map_err(|error| {
         // SQLite can say so at any step, not only once it has looked through everything.
         if is_damaged(&error) {
-            damaged_before_start(&home.dir, is_explained(home))
+            damaged_before_start(&home.dir)
         } else {
             error
         }
@@ -287,18 +287,18 @@ fn explain(home: &Home, at: &dyn Fn(Step)) -> io::Result<()> {
     sync_folder(&copies)
 }
 
-/// Whether the text is there, so that a notice can point to it.
-pub(crate) fn is_explained(home: &Home) -> bool {
-    beside_the_copies(home, TEXT_NAME).is_some()
+/// Whether the text is there in a data folder, so that a notice or a refusal can point to it.
+pub(crate) fn is_explained(dir: &Path) -> bool {
+    beside_the_copies(dir, TEXT_NAME).is_some()
 }
 
-/// Where a file beside the copies is, if it is there. No link is followed, and anything else
+/// Where a file beside the copies in a data folder is, if it is there. No link is followed, and anything else
 /// with its name isn't from here.
-pub(crate) fn beside_the_copies(home: &Home, name: &str) -> Option<PathBuf> {
+pub(crate) fn beside_the_copies(dir: &Path, name: &str) -> Option<PathBuf> {
     let is = |path: &Path, kind: fn(&Metadata) -> bool| {
         fs::symlink_metadata(path).is_ok_and(|found| kind(&found))
     };
-    let copies = home.dir.join(COPIES);
+    let copies = dir.join(COPIES);
     let file = copies.join(name);
     (is(&copies, Metadata::is_dir) && is(&file, Metadata::is_file)).then_some(file)
 }

@@ -275,7 +275,7 @@ impl Store {
         if found.to_tell.is_empty() && !found.says_so_of_the_last_run() {
             return Ok(());
         }
-        let explained = is_explained(&self.home);
+        let explained = is_explained(&self.home.dir);
         self.write(&SYSTEM, "cut_off", &(), |tx| {
             // What was told stays written down until its notice is in the database itself.
             // The time tells which that is.

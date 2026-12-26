@@ -21,7 +21,10 @@ Read these before you change anything. The project owner is "the owner".
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
-  too, and `crates/server/tests/read_me.rs`, which does what it says.
+  too, and `crates/server/tests/read_me.rs`, which does what it says. Nobody can
+  restore a backup but by hand yet, so no message says to. Once the app can,
+  change `go_on_from` and `DAMAGED` in `error.rs`, `damaged` in
+  `backup_notices.rs`, and the text.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Two exceptions, because they would bury the real history:

@@ -6,6 +6,7 @@
 use rusqlite::params;
 
 use crate::asks::{add_notice, close_notice, notice_over};
+use crate::error::go_on_from;
 use crate::{CoreError, Ms, Tx};
 
 pub(crate) const DAY: Ms = 24 * 60 * 60_000;
@@ -87,18 +88,33 @@ impl About {
     }
 }
 
-/// The text of `DAMAGED`.
-pub(crate) fn damaged(earlier: bool) -> String {
-    let then = if earlier {
-        format!(
-            "Then restore the newest backup into a new folder, and go on there. Until then, leave \
-             Nonlinear's data folder as it is. {STILL_THERE}"
-        )
-    } else {
-        "There is no backup on this Mac to go back to, so leave Nonlinear's data folder as it is. \
-         If you ever chose a second backup folder, look there: a backup from it can be restored \
-         into a new folder."
-            .into()
+/// The text of `DAMAGED`. `earlier` says whether there is a backup on this Mac, and `copies`
+/// whether there are any from before a start.
+pub(crate) fn damaged(earlier: bool, copies: bool) -> String {
+    let then = match (earlier, copies) {
+        (true, true) => format!(
+            "Then stop Nonlinear, and in its data folder {} {STILL_THERE}",
+            go_on_from(copies)
+        ),
+        (true, false) => {
+            format!(
+                "Then stop Nonlinear, and {} {STILL_THERE}",
+                go_on_from(copies)
+            )
+        }
+        (false, true) => "There is no backup on this Mac to go back to. But the newest folder in \
+             before-start in Nonlinear's data folder has the database as it was before a start. \
+             WHAT TO DO in READ ME.txt there says how to go on from it, or from a backup in a \
+             second backup folder, if you ever chose one."
+            .into(),
+        (false, false) => {
+            "There is no backup on this Mac to go back to, so leave Nonlinear's data folder as it \
+             is. If you ever chose a second backup folder, look there. If it has a backup, stop \
+             Nonlinear, move every file whose name begins with nonlinear.db out of its data \
+             folder, keep them, and put a copy of nonlinear.db from the newest backup in their \
+             place."
+                .into()
+        }
     };
     format!("{} {then}", DAMAGED.text())
 }
@@ -221,3 +237,7 @@ fn heard(tx: &Tx, text: &str, quiet: Option<Ms>) -> Result<bool, CoreError> {
         |r| r.get(0),
     )?)
 }
+
+#[cfg(test)]
+#[path = "backup_notices_tests.rs"]
+mod backup_notices_tests;

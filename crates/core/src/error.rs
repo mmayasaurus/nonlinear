@@ -6,6 +6,7 @@ use std::path::Path;
 use rusqlite::ErrorCode;
 use serde_json::Value;
 
+use crate::before_start::is_explained;
 use crate::issues::quoted;
 
 /// Why an agent has to stand down.
@@ -65,11 +66,12 @@ pub(crate) const DISK_FULL: &str =
 /// Used where the folder isn't known. `name_folder` replaces it.
 const CANT_WRITE: &str = "Nonlinear can't write to its data folder, so nothing was saved.";
 
-/// By hand, restoring means copying a backup. Over the files that are there, that
-/// could cost the newest work, which may be in the log beside the database.
-const DAMAGED: &str = "The database file is damaged, so nothing was saved. Restore a backup into \
-                       another folder, and leave the files in Nonlinear's data folder as they are \
-                       until then.";
+/// Agents read this too, so it says who goes back to a backup.
+const DAMAGED: &str = "The database file is damaged, so nothing was saved. Stop work now, so that \
+                       nothing more is lost. The owner can go on from the newest backup: stop \
+                       Nonlinear, move every file whose name begins with nonlinear.db out of its \
+                       data folder, keep them, and put a copy of nonlinear.db from that backup in \
+                       their place.";
 
 /// The live database is no longer in order.
 pub(crate) fn damaged() -> CoreError {
@@ -82,19 +84,35 @@ pub(crate) fn is_damaged(error: &CoreError) -> bool {
 
 /// The same before a start, when nothing of it has been opened for saving. Then somebody
 /// may have swapped the database or its log, and putting that right gives everything
-/// back. Otherwise the newest copy from before a start may be newer than any backup. `copies`
-/// says whether there are any, with the text that says how to use them.
-pub(crate) fn damaged_before_start(dir: &Path, copies: bool) -> CoreError {
-    let swapped = "If somebody moved or replaced nonlinear.db or nonlinear.db-wal in the folder \
-                   below, put back what was there instead, then start Nonlinear again. Neither \
-                   of them was changed.";
-    let otherwise = if copies {
-        " If nobody did, take both files from the newest folder in before-start instead of a \
-         backup, if that is newer. WHAT TO DO in READ ME.txt there says how."
+/// back. So that comes first.
+pub(crate) fn damaged_before_start(dir: &Path) -> CoreError {
+    let then = go_on_from(is_explained(dir));
+    CoreError::Invalid(about_path(
+        &format!(
+            "The database file is damaged, so Nonlinear doesn't start. Neither nonlinear.db nor \
+             nonlinear.db-wal was changed. If somebody moved or replaced one of them in the folder \
+             below, put back what was there, then start Nonlinear again. If nobody did, or if it \
+             is gone for good, {then}"
+        ),
+        dir,
+    ))
+}
+
+/// What people can do today if they can't have the database back. Nothing restores a backup
+/// for them yet, so it is by hand. The files that are there are only moved: the newest work
+/// may be in the log beside the database.
+///
+/// `copies` says whether there are any from before a start, with the text that says how to
+/// use them. The newest can be newer than any backup.
+pub(crate) fn go_on_from(copies: bool) -> &'static str {
+    if copies {
+        "take what was created last: what is in the newest folder in before-start, or nonlinear.db \
+         from the newest backup in backups. WHAT TO DO in before-start/READ ME.txt says how."
     } else {
-        ""
-    };
-    CoreError::Invalid(about_path(&format!("{DAMAGED} {swapped}{otherwise}"), dir))
+        "take the newest backup in the folder \"backups\" in Nonlinear's data folder: move every \
+         file whose name begins with nonlinear.db out of there, keep them, and put a copy of \
+         nonlinear.db from that backup in their place."
+    }
 }
 
 /// How many characters a refusal gives back of what a call sent, where no lower

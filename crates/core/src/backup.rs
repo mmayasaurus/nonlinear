@@ -18,6 +18,7 @@ use crate::backup_notices::{
     told_otherwise, works_again,
 };
 use crate::backup_second::{Choice, is_there, kept_choice};
+use crate::before_start::is_explained;
 use crate::error::{about_path, damaged, is_damaged};
 use crate::files::{copy_kept, make_folder};
 use crate::store::{SYSTEM, copy_database};
@@ -331,8 +332,9 @@ impl Store {
     fn tell_failed(&self, database_damaged: bool) -> Result<(), CoreError> {
         // Before the change, because it looks at the disk.
         let earlier = self.has_a_backup();
+        let copies = is_explained(&self.home.dir);
         let (about, other, text) = if database_damaged {
-            (&DAMAGED, &FAILED, notices::damaged(earlier))
+            (&DAMAGED, &FAILED, notices::damaged(earlier, copies))
         } else {
             (&FAILED, &DAMAGED, FAILED.with_earlier(earlier))
         };
