@@ -7,6 +7,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -53,7 +54,39 @@ fn agent<'a>(team: &'a Team, name: &str) -> Agent<'a> {
 
 /// The command for `non run -- /bin/sh -c SCRIPT`.
 fn script(agent: &Agent, options: &[&str], script: &str) -> Command {
-    agent.command(&[&["run"], options, &["--", "/bin/sh", "-c", script]].concat())
+    let words = [&["run"], options, &["--", "/bin/sh", "-c", script]].concat();
+    on_its_own(&agent.command(&words))
+}
+
+/// How long something may run that a test has started. If the test is stopped hard,
+/// nobody else ends it.
+const LONGEST: u32 = 600;
+
+/// The same command as if somebody had typed it, whatever these tests were started with.
+/// A shell that has no terminal lets what it starts behind an `&` ignore Ctrl-C, and that
+/// is handed down to everything. It stays one process, which ends after a while.
+fn on_its_own(real: &Command) -> Command {
+    let start = "alarm shift; $SIG{$_} = 'DEFAULT' for qw(ALRM HUP INT QUIT TERM); \
+                 exec { $ARGV[0] } @ARGV or die $!";
+    let mut command = Command::new("/usr/bin/perl");
+    command.args(["-e", start, &LONGEST.to_string()]);
+    command.arg(real.get_program()).args(real.get_args());
+    like(&mut command, real);
+    command
+}
+
+/// Gives a command the folder and the variables of another one, and what `non` has in
+/// every test: nothing to read, and somebody who reads what it says.
+fn like(command: &mut Command, real: &Command) {
+    command.env_clear();
+    command.stdin(Stdio::null());
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    for (name, value) in real.get_envs() {
+        if let Some(value) = value {
+            command.env(name, value);
+        }
+    }
+    command.current_dir(real.get_current_dir().unwrap());
 }
 
 fn says(agent: &Agent, options: &[&str], text: &str) -> Said {
@@ -132,6 +165,31 @@ fn the_exit_code_is_the_programs_own() {
             (None, Some(signal as i32))
         );
     }
+    all_over(&a);
+}
+
+/// What a program does at Ctrl-C is up to it and to whoever started all of this. A shell
+/// lets what it starts behind an `&` go on, and with `non run` in between it does too.
+#[test]
+fn a_signal_that_was_to_be_ignored_still_is() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let text = "for name in INT QUIT HUP; do kill -$name $$; done; echo still here";
+    let real = a.command(&["run", "--", "/bin/sh", "-c", text]);
+    let said = run(in_a_shell("trap '' INT QUIT HUP", &real), None);
+    let whole = Said {
+        code: Some(0),
+        out: "still here\n".into(),
+        err: String::new(),
+    };
+    assert_eq!(said, whole);
+    all_over(&a);
+    // And it is, whatever these tests were started with.
+    let said = run(
+        in_a_shell("trap '' INT QUIT HUP", &script(&a, &[], text)),
+        None,
+    );
+    assert_eq!((said.code, said.out.as_str()), (None, ""));
     all_over(&a);
 }
 
@@ -542,20 +600,11 @@ fn a_run_that_is_only_just_over_is_waited_for() {
 /// The same command in a shell that does something first.
 fn in_a_shell(before: &str, real: &Command) -> Command {
     let mut shell = Command::new("/bin/sh");
-    shell.env_clear();
-    for (name, value) in real.get_envs() {
-        if let Some(value) = value {
-            shell.env(name, value);
-        }
-    }
+    like(&mut shell, real);
     shell
         .args(["-c", &format!(r#"{before}; exec "$0" "$@""#)])
         .arg(real.get_program())
-        .args(real.get_args())
-        .current_dir(real.get_current_dir().unwrap())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .args(real.get_args());
     shell
 }
 
@@ -584,17 +633,18 @@ fn a_companion_holds_on_to_nothing_that_was_open() {
 }
 
 /// Starts the companion of a process by hand, so that it says something more often.
-fn follows(mut command: Command, pid: u32, follow: &Value) -> Child {
-    let mut child = command
+fn follows(mut command: Command, pid: u32, follow: &Value) -> Running {
+    let child = command
         .args(["_follow", &pid.to_string()])
         .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
+        .spawn();
+    let mut child = Running(child.unwrap());
+    let mut stdin = child.0.stdin.take().unwrap();
     stdin.write_all(follow.to_string().as_bytes()).unwrap();
     drop(stdin);
     let mut ready = [0; 6];
     child
+        .0
         .stdout
         .as_mut()
         .unwrap()
@@ -628,7 +678,7 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
     let follow = json!({
         "name": "agent-a", "place": place, "signed_on": false, "every": 20,
     });
-    let mut companion = Running(follows(command, program.0.id(), &follow));
+    let mut companion = follows(command, program.0.id(), &follow);
     // It has no terminal, and so can't keep one open or be asked about there.
     let its = Pid::from_raw(companion.0.id().try_into().unwrap());
     assert_eq!(getsid(Some(its)).unwrap(), its);
@@ -753,26 +803,50 @@ fn there_are_terminals() -> bool {
     !refused
 }
 
-/// Runs a command in a terminal of its own. What is typed goes in as it is.
-fn in_a_terminal(agent: &Agent, text: &str) -> (Child, std::process::ChildStdin) {
+/// Runs a command in a terminal of its own. What is typed goes in as it is. If the test
+/// ends, the terminal is closed, and that ends what runs in it.
+fn in_a_terminal(agent: &Agent, text: &str) -> (Running, std::process::ChildStdin) {
     let real = script(agent, &[], text);
     let mut terminal = Command::new("/usr/bin/script");
+    like(&mut terminal, &real);
     terminal.args(["-q", "/dev/null"]).arg(real.get_program());
-    terminal.args(real.get_args()).env_clear();
-    for (name, value) in real.get_envs() {
-        if let Some(value) = value {
-            terminal.env(name, value);
-        }
-    }
-    let mut child = terminal
-        .current_dir(&agent.folder)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let keys = child.stdin.take().unwrap();
+    let child = terminal.args(real.get_args()).stdin(Stdio::piped()).spawn();
+    let mut child = Running(child.unwrap());
+    let keys = child.0.stdin.take().unwrap();
     (child, keys)
+}
+
+fn is_gone(pid: i32) -> bool {
+    kill(Pid::from_raw(pid), None).is_err()
+}
+
+/// Whatever a test starts goes with it, also if the test fails.
+#[test]
+fn a_test_that_fails_leaves_nothing_running() {
+    if !there_are_terminals() {
+        return;
+    }
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let ready = a.folder.join("ready");
+    let text = format!(
+        "echo $$ > '{}'; while true; do sleep 0.02; done",
+        ready.display()
+    );
+    let failed = catch_unwind(AssertUnwindSafe(|| {
+        let _running = in_a_terminal(&a, &text);
+        written(&ready);
+        panic!("This one is meant to fail.");
+    }));
+    assert!(failed.is_err());
+    let pid = written(&ready).trim().parse().unwrap();
+    until("it is gone", || is_gone(pid));
+    all_over(&a);
+    // If it is stopped hard, what it has started ends by itself.
+    let said = says(&a, &[], "exec perl -e 'print alarm 0'");
+    let left: u32 = said.out.parse().unwrap();
+    assert!((1..=LONGEST).contains(&left), "{said:?}");
+    all_over(&a);
 }
 
 #[test]
@@ -814,7 +888,7 @@ fn a_program_has_the_terminal_to_itself() {
     let so_far = "terminal\nword open sesame\nkey q\nINT\n";
     until("Ctrl-C", || fs::read_to_string(&log).unwrap() == so_far);
     fs::write(a.folder.join("log.stop"), "").unwrap();
-    let status = child.wait().unwrap();
+    let status = child.0.wait().unwrap();
     assert_eq!(fs::read_to_string(&log).unwrap(), format!("{so_far}end\n"));
     assert_eq!(status.code(), Some(5));
     all_over(&a);
@@ -830,10 +904,10 @@ fn a_terminal_that_is_closed_takes_the_program_with_it() {
     let ready = a.folder.join("ready");
     let text = format!("echo $$ > '{}'; exec sleep 600", ready.display());
     let (mut child, _keys) = in_a_terminal(&a, &text);
-    let pid: i32 = written(&ready).trim().parse().unwrap();
-    child.kill().unwrap();
-    child.wait().unwrap();
-    until("it is gone", || kill(Pid::from_raw(pid), None).is_err());
+    let pid = written(&ready).trim().parse().unwrap();
+    child.0.kill().unwrap();
+    child.0.wait().unwrap();
+    until("it is gone", || is_gone(pid));
     // Its companion wasn't in front of the terminal, and could still say so.
     all_over(&a);
 }
