@@ -7,8 +7,11 @@ use serde_json::Value;
 use crate::error::given_back;
 use crate::issues::find_issue;
 use crate::sizes::at_once;
-use crate::views::shown;
+use crate::views::{Text, shown};
 use crate::{CoreError, HistoryLine, Store};
+
+/// What can be read, and whether somebody outside wrote any of it.
+type Said = (Option<String>, bool);
 
 /// Stands for a file that is in the trash.
 const TRASHED_FILE: &str = "a file that is in the trash";
@@ -54,15 +57,14 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         // One that can't be read must not keep the others from being shown.
         let side = |stored: String| serde_json::from_str(&stored).unwrap_or(Value::Null);
         let (before, after) = (side(row.get(4)?), side(row.get(5)?));
-        let on_outside_issue: bool = row.get(6)?;
-        let (before, _) = words(conn, &what, &before)?;
-        let (after, comment_is_outside) = words(conn, &what, &after)?;
+        let issue_is_outside: bool = row.get(6)?;
+        let (before, was_outside) = words(conn, &what, &before, issue_is_outside)?;
+        let (after, is_outside) = words(conn, &what, &after, issue_is_outside)?;
         lines.push(HistoryLine {
             event: row.get(0)?,
             at: row.get(1)?,
             by: shown(conn, row.get(2)?)?,
-            // Its title is the only text of the issue itself that is in here.
-            outside: comment_is_outside || (on_outside_issue && what == "issue.create"),
+            outside: was_outside || is_outside,
             what,
             before: before.map(|text| given_back(&text)),
             after: after.map(|text| given_back(&text)),
@@ -73,15 +75,25 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
     Ok(lines)
 }
 
-/// What one side of an event of a kind says, if a person can read anything in it,
-/// and whether somebody outside wrote that in a comment.
-fn words(conn: &Connection, kind: &str, side: &Value) -> Result<(Option<String>, bool), CoreError> {
+/// What one side of an event of a kind says, if a person can read anything in it.
+fn words(
+    conn: &Connection,
+    kind: &str,
+    side: &Value,
+    issue_is_outside: bool,
+) -> Result<Said, CoreError> {
     let text = |key: &str| side[key].as_str().map(str::to_owned);
     let number = |key: &str| side[key].as_i64();
     let crew = || number("crew").map(|id| name_of(conn, id)).transpose();
+    // What stands on the issue, and is from outside if that is.
+    let its = |said: Option<String>, text: Text| {
+        let outside = said.is_some() && text.is_outside(issue_is_outside);
+        Ok((said, outside))
+    };
     let ours = match kind {
-        "attachment.add" | "crew.add" | "crew.rename" | "status.rename" => text("name"),
-        "issue.create" => text("title"),
+        "issue.create" => return its(text("title"), Text::Own),
+        "attachment.add" => return its(text("name"), Text::FileName),
+        "crew.add" | "crew.rename" | "status.rename" => text("name"),
         "issue.status" => text("status").map(|status| match text("stuck") {
             Some(why) => format!("{status}, stuck: {why}"),
             None => status,
@@ -108,15 +120,16 @@ fn words(conn: &Connection, kind: &str, side: &Value) -> Result<(Option<String>,
             let by: Vec<&str> = by.iter().filter_map(Value::as_str).collect();
             (!by.is_empty()).then(|| by.join(", "))
         }),
-        "comment.add" | "check.fail" | "check.pass" => return comment(conn, number("comment")),
-        "proof.add" => match number("line") {
-            Some(line) => proof_of_line(conn, line, side)?,
-            None => return comment(conn, number("comment")),
-        },
-        "handoff.add" => number("handoff")
-            .map(|id| handoff(conn, id))
-            .transpose()?
-            .flatten(),
+        "comment.add" | "check.fail" | "check.pass" => {
+            return comment(conn, number("comment"), issue_is_outside);
+        }
+        "proof.add" => {
+            return match number("line") {
+                Some(line) => proof_of_line(conn, line, side, issue_is_outside),
+                None => comment(conn, number("comment"), issue_is_outside),
+            };
+        }
+        "handoff.add" => return handoff(conn, number("handoff"), issue_is_outside),
         "ask.new" => text("question"),
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "ask.told" | "crew.key" => crew()?,
@@ -195,9 +208,9 @@ fn ending(reason: &str, said: Option<String>) -> String {
     }
 }
 
-/// What a comment says, and whether somebody outside wrote it. Nothing while it is in
-/// the trash. One that only came with a file has the file's name.
-fn comment(conn: &Connection, id: Option<i64>) -> Result<(Option<String>, bool), CoreError> {
+/// What a comment says. Nothing while it is in the trash. One that only came with a
+/// file has the file's name.
+fn comment(conn: &Connection, id: Option<i64>, issue_is_outside: bool) -> Result<Said, CoreError> {
     let found = conn
         .query_row(
             "SELECT body, attachment_id, outside FROM comments WHERE id = ?1 AND trashed_at IS NULL",
@@ -208,35 +221,47 @@ fn comment(conn: &Connection, id: Option<i64>) -> Result<(Option<String>, bool),
     let Some((body, file, outside)) = found else {
         return Ok((None, false));
     };
-    Ok((with_file(conn, Some(body), file)?, outside))
+    let (said, name_is_outside) = with_file(conn, Some(body), file, issue_is_outside)?;
+    Ok((said, outside || name_is_outside))
 }
 
 /// The proof of a line, if the line is met with it.
-fn proof_of_line(conn: &Connection, line: i64, side: &Value) -> Result<Option<String>, CoreError> {
+fn proof_of_line(
+    conn: &Connection,
+    line: i64,
+    side: &Value,
+    issue_is_outside: bool,
+) -> Result<Said, CoreError> {
     let words = side["proof"].as_str().map(str::to_owned);
-    let proof = with_file(conn, words, side["attachment"].as_i64())?;
-    Ok(proof.map(|proof| format!("Line {line}: {proof}")))
+    let file = side["attachment"].as_i64();
+    let (proof, outside) = with_file(conn, words, file, issue_is_outside)?;
+    Ok((proof.map(|proof| format!("Line {line}: {proof}")), outside))
 }
 
-/// Words, and the name of the file that came with them.
+/// Words, and the name of the file that came with them. Only the name is looked at for
+/// whether it is from outside.
 fn with_file(
     conn: &Connection,
     words: Option<String>,
     file: Option<i64>,
-) -> Result<Option<String>, CoreError> {
+    issue_is_outside: bool,
+) -> Result<Said, CoreError> {
     let words = words.filter(|words| !words.trim().is_empty());
     let Some(file) = file else {
-        return Ok(words);
+        return Ok((words, false));
     };
     let named = "SELECT name FROM attachments WHERE id = ?1 AND trashed_at IS NULL";
-    let name = one(conn, named, file)?.unwrap_or_else(|| TRASHED_FILE.into());
-    Ok(Some(match words {
+    let name = one(conn, named, file)?;
+    let outside = name.is_some() && Text::FileName.is_outside(issue_is_outside);
+    let name = name.unwrap_or_else(|| TRASHED_FILE.into());
+    let said = match words {
         Some(words) => format!("{words} ({name})"),
         None => name,
-    }))
+    };
+    Ok((Some(said), outside))
 }
 
-fn handoff(conn: &Connection, id: i64) -> Result<Option<String>, CoreError> {
+fn handoff(conn: &Connection, id: Option<i64>, issue_is_outside: bool) -> Result<Said, CoreError> {
     let parts: Option<[String; 4]> = conn
         .query_row(
             "SELECT tried, works, next, coalesce(branch, '') FROM handoffs WHERE id = ?1",
@@ -244,13 +269,19 @@ fn handoff(conn: &Connection, id: i64) -> Result<Option<String>, CoreError> {
             |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?]),
         )
         .optional()?;
-    let Some(parts) = parts else {
-        return Ok(None);
-    };
-    let named = ["Tried", "Works", "Next", "Branch"].into_iter().zip(parts);
-    let said: Vec<String> = named
-        .filter(|(_, part)| !part.trim().is_empty())
-        .map(|(name, part)| format!("{name}: {part}"))
-        .collect();
-    Ok((!said.is_empty()).then(|| said.join("\n")))
+    let named = [
+        ("Tried", Text::Note),
+        ("Works", Text::Note),
+        ("Next", Text::Note),
+        ("Branch", Text::Branch),
+    ];
+    let mut said = Vec::new();
+    let mut outside = false;
+    for ((name, text), part) in named.into_iter().zip(parts.into_iter().flatten()) {
+        if !part.trim().is_empty() {
+            outside |= text.is_outside(issue_is_outside);
+            said.push(format!("{name}: {part}"));
+        }
+    }
+    Ok(((!said.is_empty()).then(|| said.join("\n")), outside))
 }

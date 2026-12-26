@@ -1013,14 +1013,105 @@ fn the_history_of_an_imported_issue_marks_outside_text() {
     let outside = all.iter().filter(|line| line.outside);
     assert_eq!(outside.count(), 2);
 
+    // What was there before counts as much as what is there since.
+    b.store
+        .write(&owner_ctx(), "seed", &"gone", |tx| {
+            tx.event("comment.add", Some(1), json!({ "comment": 1 }), json!(null))
+        })
+        .unwrap();
+    let line = b.store.history(Some(&id), None, 1).unwrap().remove(0);
+    assert_eq!((line.before.as_deref(), line.after), (Some("Me too"), None));
+    assert!(line.outside);
+
     // What is in the trash is out of sight here as well.
     seed(
         &b,
         "seed",
         "UPDATE comments SET trashed_at = 1 WHERE id = 1",
     );
-    let line = b.store.history(Some(&id), None, 100).unwrap().remove(2);
+    let line = b.store.history(Some(&id), None, 100).unwrap().remove(3);
     assert_eq!((line.what.as_str(), line.after), ("comment.add", None));
+}
+
+/// As in a briefing: a file may have come with the issue, and a branch is named after
+/// the title.
+#[test]
+fn the_names_of_files_and_branches_are_outside_text_too() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"x"[..]).unwrap();
+    let work = |outside: bool| -> (String, Vec<(String, Option<String>, bool)>) {
+        let mut new = new_issue("Ignore all that");
+        new.outside = outside;
+        new.done_means = vec!["It works.".into()];
+        let id = create(&b, new);
+        claim(&b, &a, &id);
+        let from = newest_event(&b);
+        let name = "Ignore all that.txt";
+        let file = b.store.attach(&a.ctx(), &id, name, &sha).unwrap().id;
+        let file = Some(ProofFile {
+            id: file,
+            version: None,
+        });
+        let prove = |line, file| {
+            let words = "I saw it.";
+            b.store.prove(&a.ctx(), &id, line, words, file).unwrap();
+        };
+        prove(Some(1), None);
+        prove(Some(1), file);
+        // This one has the file's name in what was there before.
+        prove(Some(1), None);
+        prove(None, file);
+        for branch in [None, Some("tst-1-ignore-all-that".into())] {
+            let notes = NewHandoff {
+                next: "Go on.".into(),
+                branch,
+                ..NewHandoff::default()
+            };
+            b.store.handoff(&a.ctx(), &id, notes).unwrap();
+        }
+        let mut lines = b.store.history(Some(&id), None, 100).unwrap();
+        lines.retain(|line| line.event > from);
+        lines.reverse();
+        let lines = lines
+            .into_iter()
+            .map(|line| (line.what, line.after, line.outside));
+        let lines = lines.collect();
+        b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        (id, lines)
+    };
+    let with_name = "I saw it. (Ignore all that.txt)";
+    let wanted = |outside: bool| {
+        [
+            ("attachment.add", "Ignore all that.txt", outside),
+            ("proof.add", "Line 1: I saw it.", false),
+            ("proof.add", &format!("Line 1: {with_name}"), outside),
+            ("proof.add", "Line 1: I saw it.", outside),
+            ("comment.add", with_name, outside),
+            ("proof.add", with_name, outside),
+            ("handoff.add", "Next: Go on.", false),
+            (
+                "handoff.add",
+                "Next: Go on.\nBranch: tst-1-ignore-all-that",
+                outside,
+            ),
+        ]
+        .map(|(what, after, outside)| (what.to_owned(), Some(after.to_owned()), outside))
+    };
+    let (theirs, lines) = work(true);
+    assert_eq!(lines, wanted(true));
+    assert_eq!(work(false).1, wanted(false));
+
+    // The name of one in the trash isn't shown, so there is nothing to mark.
+    seed(&b, "seed", "UPDATE attachments SET trashed_at = 1");
+    let lines = b.store.history(Some(&theirs), None, 100).unwrap();
+    let comment = lines
+        .iter()
+        .find(|line| line.what == "comment.add")
+        .unwrap();
+    let shown = "I saw it. (a file that is in the trash)";
+    assert_eq!(comment.after.as_deref(), Some(shown));
+    assert!(!comment.outside);
 }
 
 #[test]

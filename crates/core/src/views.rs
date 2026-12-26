@@ -325,6 +325,31 @@ fn handoff_row(r: &Row) -> rusqlite::Result<(i64, Handoff)> {
     Ok((r.get(8)?, handoff))
 }
 
+/// A text that stands on an issue, by where it comes from. Not a comment: each of those
+/// says for itself whether somebody outside wrote it.
+#[derive(Clone, Copy)]
+pub(crate) enum Text {
+    /// What the issue itself says, from its title to its lines.
+    Own,
+    /// The name of a file. It may have come with the issue, and nobody noted that.
+    FileName,
+    /// The name of a branch, which is made from the title.
+    Branch,
+    /// What was written about the work on the issue.
+    Note,
+}
+
+impl Text {
+    /// Whether it counts as written by somebody outside, on an issue that was or
+    /// wasn't. Whoever shows any of these goes by this.
+    pub(crate) fn is_outside(self, issue_is_outside: bool) -> bool {
+        match self {
+            Text::Own | Text::FileName | Text::Branch => issue_is_outside,
+            Text::Note => false,
+        }
+    }
+}
+
 /// The owner first, then crew by name.
 fn owners(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
     let mut statement = conn.prepare(
