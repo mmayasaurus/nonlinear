@@ -5,7 +5,7 @@ import { Menu, MenuItem } from 'react-aria-components/Menu'
 import { Input, Label, TextField } from 'react-aria-components/TextField'
 import { Icon } from '../icons/icon.tsx'
 import { noonOf, useClock, when, type Form } from './ago.tsx'
-import { away, dayAt, daysTo, endOfMonth, friday, isDayFirst, lastShown, later } from './days.ts'
+import { away, dayAt, daysTo, endOfMonth, friday, lastShown, later, orderIn } from './days.ts'
 import { Keys } from './keys.tsx'
 import { Month } from './month.tsx'
 import { Popup, type Hung } from './popup.tsx'
@@ -55,7 +55,7 @@ interface OneDayProps {
 
 function OneDay({ label, value, today: given, onPick }: OneDayProps) {
   const today = useToday(given)
-  const isTheDayFirst = isDayFirst(useLocale().locale)
+  const order = orderIn(useLocale().locale)
   const month = useRef<HTMLDivElement>(null)
   const typing = useTyping(
     [
@@ -65,7 +65,7 @@ function OneDay({ label, value, today: given, onPick }: OneDayProps) {
       { name: 'In a week', day: later(today, { weeks: 1 }) },
       { name: 'No date', day: null },
     ],
-    (text) => typedDay(text, { today, isDayFirst: isTheDayFirst }),
+    (text) => typedDay(text, { today, order }),
   )
   const [at, turn] = useTurned(typing.said, typing.day ?? value ?? today)
   return (
@@ -132,7 +132,8 @@ function TwoDays({ label, from, to, today: given, onChange, onEnd }: TwoDaysProp
 
   // A beginning may well lie behind us, and an end comes after its beginning.
   const since = end === 'from' ? later(today, { months: -6 }) : latest(today, from)
-  const read = (text: string) => typedDay(text, { today, isDayFirst: isDayFirst(region), since })
+  const order = orderIn(region)
+  const read = (text: string) => typedDay(text, { today, order, since })
   const isLate = ({ day }: Choice) => day === null || least === undefined || day >= least
   const typing = useTyping((end === 'from' ? starts(today) : ends(today)).filter(isLate), (text) => {
     const day = read(text)

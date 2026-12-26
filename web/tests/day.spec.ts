@@ -284,14 +284,18 @@ for (const zone of ['Pacific/Kiritimati', 'Pacific/Pago_Pago', 'America/Sao_Paul
   })
 }
 
-for (const [locale, region, first, read] of [
+for (const [locale, region, first, read, dotted] of [
   ['en-US', undefined, 'Su', 'March 4'],
   ['en-GB', undefined, 'Mo', 'April 3'],
   // The words stay English, and the year stays 2026, whatever language the Mac has.
   ['de-DE', undefined, 'Mo', 'April 3'],
   ['th-TH', undefined, 'Su', 'April 3'],
   // The app says which region it is.
-  ['en-US', 'en-AT', 'Mo', 'April 3'],
+  ['en-US', 'en-AT', 'Mo', 'April 3', 'December 24'],
+  // The system has no English for these two, and would take the American order.
+  ['en-US', 'en-TR', 'Mo', 'April 3'],
+  ['en-US', 'en-VN', 'Mo', 'April 3'],
+  ['en-US', 'en-PR', 'Su', 'March 4'],
 ] as const) {
   test.describe(`${locale}, ${region ?? 'and no more is known'}`, () => {
     test.use({ locale })
@@ -303,6 +307,9 @@ for (const [locale, region, first, read] of [
       await expect(page.locator('.month-days td').first()).toHaveText(first === 'Su' ? '29' : '30')
       await page.keyboard.type('3/4')
       await expect(foot(page)).toContainText(`, ${read}, in`)
+      if (dotted === undefined) return
+      await line(page).fill('24.12.')
+      await expect(foot(page)).toContainText(`, ${dotted}, in`)
     })
   })
 }

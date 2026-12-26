@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest'
-import { away, dayAt, daysTo, endOfMonth, friday, inFull, isDayFirst, lastShown, later, weekBegins } from './days.ts'
+import { away, dayAt, daysTo, endOfMonth, friday, inFull, lastShown, later, orderIn, weekBegins } from './days.ts'
 
 const own = process.env['TZ']
 afterEach(() => {
@@ -59,20 +59,38 @@ test('a day in full, for VoiceOver', () => {
 })
 
 test('what the region says about weeks and about days in numbers', () => {
-  for (const [region, begins, first] of [
-    ['en-US', 'sun', false],
-    ['en-AT', 'mon', true],
-    ['de-AT', 'mon', true],
-    ['en-GB', 'mon', true],
-    ['en-EG', 'sat', undefined],
-    ['en-CA', 'sun', false],
-    ['ja-JP', 'sun', false],
+  const [month, day, dots] = [
+    { isDayFirst: false, hasDots: false }, { isDayFirst: true, hasDots: false }, { isDayFirst: true, hasDots: true },
+  ]
+  for (const [region, begins, order] of [
+    ['en-US', 'sun', month],
+    ['en-AT', 'mon', dots],
+    ['de-AT', 'mon', dots],
+    ['en-GB', 'mon', day],
+    ['en-CA', 'sun', month],
+    ['ja-JP', 'sun', month],
+    // There is no English for these, and without one it is American.
+    ['en-EG', 'sat', day],
+    ['en-TR', 'mon', undefined],
+    ['en-VN', 'mon', day],
+    ['en-PE', 'sun', day],
+    ['en-MA', 'sun', day],
+    // It really is so there.
+    ['en-PR', 'sun', month],
+    ['en-PA', 'sun', month],
+    ['en-PH', 'sun', month],
+    // With dots, but the month first.
+    ['en-KR', 'sun', month],
     // Somebody set it apart from the region.
-    ['en-US-u-fw-mon', 'mon', false],
+    ['en-US-u-fw-mon', 'mon', month],
+    // No region at all.
+    ['en', 'sun', month],
   ] as const) {
     expect(weekBegins(region), region).toBe(begins)
-    if (first !== undefined) expect(isDayFirst(region), region).toBe(first)
+    if (order) expect(orderIn(region), region).toEqual(order)
   }
+  // Only the dots differ from one system to the next.
+  expect(orderIn('en-TR').isDayFirst).toBe(true)
 })
 
 test('the last day of the six weeks that a month is shown with', () => {

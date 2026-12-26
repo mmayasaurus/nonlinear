@@ -59,10 +59,27 @@ export function weekBegins(region: string): (typeof weekdays)[number] {
   return weekdays[(7 - getDayOfWeek(aSunday, region)) % 7] ?? 'sun'
 }
 
-/** Whether "3/4" is April 3 in a region. In "en-US" it is March 4. */
-export function isDayFirst(region: string): boolean {
-  const parts = new Intl.DateTimeFormat(region, { day: 'numeric', month: 'numeric' }).formatToParts()
-  return parts.find(({ type }) => type === 'day' || type === 'month')?.type === 'day'
+/** How days in numbers are written in a region. */
+export interface Order {
+  /** "3/4" is April 3, and not March 4. */
+  isDayFirst: boolean
+  /** "3.4." is a day too, also without its year. */
+  hasDots: boolean
+}
+
+/** The system has an English for some regions only. For all others, such as Egypt or Vietnam,
+    it says what is usual in America. So the region's own language is asked too. */
+export function orderIn(locale: string): Order {
+  const { region } = new Intl.Locale(locale)
+  // Without its script: with it, Puerto Rico and Panama would have the day first.
+  const own = region === undefined ? locale : `${new Intl.Locale(`und-${region}`).maximize().language}-${region}`
+  const written = [locale, own].map((one) =>
+    new Intl.DateTimeFormat(one, { day: 'numeric', month: 'numeric' }).formatToParts(),
+  )
+  const isDayFirst = written.some(
+    (parts) => parts.find(({ type }) => type === 'day' || type === 'month')?.type === 'day',
+  )
+  return { isDayFirst, hasDots: isDayFirst && written.flat().some(({ value }) => value.includes('.')) }
 }
 
 /** The last day of the six weeks that the month of a day is shown with. */

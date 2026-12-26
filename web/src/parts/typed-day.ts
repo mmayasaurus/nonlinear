@@ -1,76 +1,152 @@
 import { CalendarDate, parseDate } from '@internationalized/date'
-import { Chrono, configuration } from 'chrono-node/en'
-import { noonOf } from './ago.tsx'
+import { wordAs } from './day-words.ts'
+import { endOfMonth, friday, later, type Order } from './days.ts'
 
-const english = new Chrono(configuration.createCasualConfiguration())
-/** Only for days in numbers. Of "Dec 25" it makes December 2025. */
-const dayFirst = new Chrono(configuration.createCasualConfiguration(true))
+const WEEKDAY = '(?:(?:sun|mon|tues|wednes|thurs|fri|satur)day|(?:sun|mon|tue|wed|thu|thurs?|fri|sat)\\.?)'
+const MONTH =
+  '(?:january|february|march|april|may|june|july|august|september|october|november|december|(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\.?)'
+const COUNT = '(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)'
+const DAY = '(\\d{1,2})(?:st|nd|rd|th)?'
+const YEAR = '(\\d{4})'
+
+const all = (kind: string) => new RegExp(`^${kind}$`)
+
+/** Every kind of text that is understood. Anything else is refused, however much it looks like
+    a day: something that counts from another day than today, "last" and "past", a time, a
+    sign of plus or minus, months together with days. Whoever adds a kind adds it to
+    typed-day.chance.test.ts too. */
+const kinds = {
+  /** "Tomorrow" */
+  named: all('(today|tomorrow|tmr|yesterday)'),
+  /** "Friday", "next Friday" */
+  weekday: all(`(?:(this|next) )?(${WEEKDAY})`),
+  /** "In 2 weeks", "2w", "a month ago" */
+  length: all(
+    `(in )?(?:(\\d{1,4}) ?(d|w|mo|days?|weeks?|months?)|(\\d{1,3}) ?(y|years?)|(${COUNT}) ((?:day|week|month|year)s?))( from now| ago)?`,
+  ),
+  /** "Next week" */
+  nextLength: all('next (week|month|year)'),
+  /** "Jan 3", "Sunday, 3rd of January 2027" */
+  withMonth: all(`(?:(${WEEKDAY}),? )?(?:(${MONTH}) ?${DAY}|${DAY} ?(?:of )?(${MONTH}))(?:,? ${YEAR})?`),
+  /** "3/4", "3.4.2027" */
+  inNumbers: all(`(?:(${WEEKDAY}),? )?(\\d{1,2})([/.-])(\\d{1,2})(?:\\3(\\d{4}|\\d\\d))?(\\.?)`),
+  /** "2027-01-03" */
+  yearFirst: all(`${YEAR}([/.-])(\\d{1,2})\\2(\\d{1,2})`),
+  /** "End of the month", "end of February 2028" */
+  endOf: all(`end of (?:(?:the |this )?(week|month|year)|next (month|year)|(${MONTH})(?: ${YEAR})?)`),
+}
 
 interface Around {
   /** "2026-12-26" */
   today: string
-  /** "3/4" is April 3, as in most regions, and not March 4. */
-  isDayFirst?: boolean
+  /** How days in numbers are written here. By itself as in America. */
+  order?: Order
   /** A day without its year is the first one from here on. */
   since?: string
 }
 
 /** The day that somebody means by "Friday", "Jan 3" or "in 2 weeks", as "2027-01-03". Nothing
-    if a part of the text isn't understood, or if it says more or less than one day. */
-export function typedDay(text: string, { today, isDayFirst = false, since = today }: Around): string | undefined {
-  const said = text.trim()
-  const now = parseDate(today)
-  const read = (from: CalendarDate) => {
-    const reader = isDayFirst && /\d\s*[/.-]\s*\d/.test(said) ? dayFirst : english
-    // It looks ahead even for "last Friday".
-    const forwardDate = !/^(last|past)\b/i.test(said)
-    return reader.parse(said, new Date(noonOf(from.toString()) ?? NaN), { forwardDate })
-  }
-
-  const [found] = read(now)
-  if (!found || found.end || found.text.length !== said.length) return undefined
-  const { start } = found
-  // Noon is what it was asked at. Any other hour is one that somebody said.
-  if (start.isCertain('hour') || start.get('hour') !== 12) return undefined
-
-  if (start.isCertain('day') || start.isCertain('weekday')) {
-    const isWithoutYear = start.isCertain('day') && !start.isCertain('year')
-    const day = dayOf(start)
-    const meant = day && isWithoutYear ? nextOf(day, parseDate(since)) : day
-    if (!meant) return undefined
+    if it isn't one of the kinds above, or if there is no such day. */
+export function typedDay(
+  text: string,
+  { today, order = { isDayFirst: false, hasDots: false }, since = today }: Around,
+): string | undefined {
+  const said = text.trim().toLowerCase().replace(/\s+/g, ' ')
+  const thisYear = Number(today.slice(0, 4))
+  const dated = (weekday: string | undefined, year: string | undefined, month: number, day: number) => {
+    const meant =
+      year === undefined
+        ? firstSince(since, (year) => dayIn(year, month, day))
+        : dayIn(Number(year.padStart(4, '20')), month, day)
     // "Monday, January 3", but that is a Sunday.
-    if (start.isCertain('weekday') && start.isCertain('day') && start.get('weekday') !== weekdayOf(meant)) {
-      return undefined
-    }
-    return meant.toString()
+    const isOther = weekday !== undefined && meant !== undefined && weekdayOf(meant) !== wordAs('weekday', weekday)
+    return isOther ? undefined : meant
   }
 
-  // "In 3 months", but not "March" or "March 2027", which aren't days. One month after
-  // January 31 is the last day of February, so it counts the months from the first of one.
-  if (!found.tags().has('result/relativeDate')) return undefined
-  const month = read(now.set({ day: 1 }))[0]
-  const day = month && dayOf(month.start)
-  return day?.set({ day: now.day }).toString()
-}
+  const named = kinds.named.exec(said)
+  if (named) return later(today, { days: { yesterday: -1, today: 0 }[named[0]] ?? 1 })
 
-type Read = ReturnType<Chrono['parse']>[number]['start']
+  const weekday = kinds.weekday.exec(said)
+  if (weekday) {
+    const [, which, name = ''] = weekday
+    const ahead = (wordAs('weekday', name) - weekdayOf(today) + 7) % 7
+    if (which !== 'next') return later(today, { days: ahead })
+    // In the week that comes after this one. Here a week begins on Monday.
+    const place = (day: number) => (day + 6) % 7
+    return later(today, { days: place(wordAs('weekday', name)) - place(weekdayOf(today)) + 7 })
+  }
 
-function dayOf(read: Read): CalendarDate | undefined {
-  const [year, month, day] = [read.get('year'), read.get('month'), read.get('day')]
-  if (!year || !month || !day || year > 9999) return undefined
-  return new CalendarDate(year, month, day)
-}
+  const length = kinds.length.exec(said)
+  if (length) {
+    const [, ahead, digits, unit, years, , word, wordUnit, way] = length
+    if (ahead && way) return undefined
+    const much = word === undefined ? Number(digits ?? years) : wordAs('count', word)
+    return inLengths(today, way === ' ago' ? -much : much, unit ?? wordUnit ?? 'year')
+  }
 
-/** The same day of the same month, in the first year in which it isn't before `since`. */
-function nextOf({ month, day }: CalendarDate, since: CalendarDate): CalendarDate | undefined {
-  // From one February 29 to the next it can be eight years.
-  for (let year = since.year; year <= since.year + 8; year++) {
-    const found = new CalendarDate(year, month, day)
-    if (found.day === day && found.compare(since) >= 0) return found
+  const nextLength = kinds.nextLength.exec(said)
+  if (nextLength) return inLengths(today, 1, nextLength[1] ?? '')
+
+  const withMonth = kinds.withMonth.exec(said)
+  if (withMonth) {
+    const [, on, before = '', after, day, month = before, year] = withMonth
+    return dated(on, year, wordAs('month', month), Number(day ?? after))
+  }
+
+  const inNumbers = kinds.inNumbers.exec(said)
+  if (inNumbers) {
+    const [, on, one, sign, other, year, dot] = inNumbers
+    // "3-4" and "3.4" can be anything. But where days are written with dots, "3.4." is one.
+    if (sign === '-' && year?.length !== 4) return undefined
+    if (sign === '.' && year === undefined && !order.hasDots) return undefined
+    if (dot && (sign !== '.' || year !== undefined)) return undefined
+    const [month, day] = order.isDayFirst ? [other, one] : [one, other]
+    return dated(on, year, Number(month), Number(day))
+  }
+
+  const yearFirst = kinds.yearFirst.exec(said)
+  if (yearFirst) return dayIn(Number(yearFirst[1]), Number(yearFirst[3]), Number(yearFirst[4]))
+
+  const endOf = kinds.endOf.exec(said)
+  if (endOf) {
+    const [, of, ofNext, month, year] = endOf
+    // The same day as the quick choice.
+    if (of === 'week') return friday(today)
+    if (of === 'month') return endOfMonth(today)
+    if (ofNext === 'month') return endOfMonth(later(today, { months: 1 }))
+    if (month === undefined) return dayIn(ofNext ? thisYear + 1 : thisYear, 12, 31)
+    const last = (year: number) => {
+      const first = dayIn(year, wordAs('month', month), 1)
+      return first && endOfMonth(first)
+    }
+    return year === undefined ? firstSince(since, last) : last(Number(year))
   }
   return undefined
 }
 
-function weekdayOf(day: CalendarDate): number {
-  return day.toDate('UTC').getUTCDay()
+/** `unit` is "week", "weeks" or "w". A month after January 31 is the last day of February. */
+function inLengths(today: string, much: number, unit: string): string {
+  const units = { d: 'days', w: 'weeks', m: 'months', y: 'years' } as const
+  return later(today, { [units[unit.charAt(0) as keyof typeof units]]: much })
+}
+
+function dayIn(year: number, month: number, day: number): string | undefined {
+  if (!year || !month || !day || year > 9999) return undefined
+  const found = new CalendarDate(year, month, day)
+  return found.month === month && found.day === day ? found.toString() : undefined
+}
+
+/** The first of these days, one in each year, that isn't before `since`. */
+function firstSince(since: string, inYear: (year: number) => string | undefined): string | undefined {
+  const first = Number(since.slice(0, 4))
+  // From one February 29 to the next it can be eight years.
+  for (let year = first; year <= first + 8; year++) {
+    const day = inYear(year)
+    if (day !== undefined && day >= since) return day
+  }
+  return undefined
+}
+
+function weekdayOf(day: string): number {
+  return parseDate(day).toDate('UTC').getUTCDay()
 }
