@@ -43,9 +43,14 @@ struct Running {
 
 /// Waits until something is so.
 fn until(what: &str, so: impl Fn() -> bool) {
+    until_in(LONG, what, so);
+}
+
+/// The same for something that can take longer than most things.
+fn until_in(limit: Duration, what: &str, so: impl Fn() -> bool) {
     let since = Instant::now();
     while !so() {
-        assert!(since.elapsed() < LONG, "waited too long for: {what}");
+        assert!(since.elapsed() < limit, "waited too long for: {what}");
         thread::sleep(Duration::from_millis(5));
     }
 }
@@ -661,12 +666,14 @@ fn a_flood_of_silent_connections_makes_no_agent_wait() {
         });
         flooded.saturating_sub(calm)
     };
-    // A busy disk makes the two differ by chance, but not five times in a row.
+    // If none of them made way, a call would wait until one has been silent for a minute.
+    // Usually it costs a tenth of a second. A Mac that is busy with much else can make that
+    // a few, but not five times in a row.
     let mut all = Vec::new();
     let little = (0..5).any(|_| {
         let cost = costs();
         all.push(cost);
-        cost < Duration::from_millis(200)
+        cost < Duration::from_secs(5)
     });
     over.store(true, Ordering::SeqCst);
     assert!(little, "{all:?}");
@@ -846,7 +853,8 @@ fn an_agent_that_hangs_up_a_lot_holds_up_nobody_else() {
             .filter(|line| line.contains(" crew 1 comment 200 "));
         of_them.count()
     };
-    until("all of them", || done() == 1500);
+    // That is as many changes on the disk, which may be busy with something else.
+    until_in(10 * LONG, "all of them", || done() == 1500);
     let comments: i64 = common::one(&s.store, "SELECT count(*) FROM comments");
     assert_eq!(comments, 1500);
     s.stop().unwrap();

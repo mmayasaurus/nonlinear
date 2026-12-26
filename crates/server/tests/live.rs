@@ -287,15 +287,18 @@ fn a_finished_backup_is_told_without_an_event() {
 
 #[test]
 fn a_quiet_stream_stays_open_and_gives_a_sign() {
-    // Longer than any other request may take, and than a connection may be silent.
-    let brief = Duration::from_millis(100);
-    let s = Open::with(|settings| {
-        (settings.longest, settings.silence) = (brief, 3 * brief);
-        settings.beat = brief;
+    // Made before, because a new folder is asked about, and here no request may take long.
+    let dir = open().leave();
+    let brief = Duration::from_secs(1);
+    let s = Open::on(dir, CopyKind::Test, |settings| {
+        (settings.longest, settings.silence) = (brief, brief);
+        settings.beat = brief / 10;
     });
     let mut following = s.follow(newest(&s.store));
     following.changes();
-    thread::sleep(8 * brief);
+    // Longer than any other request may take, and than a connection may be silent.
+    thread::sleep(3 * brief);
+    // Not by a request: that could take too long on a busy Mac.
     let id = s.issue("one");
     assert_eq!(names(&following.changes(), "issues"), [id]);
     assert!(following.beats >= 3, "{}", following.beats);
