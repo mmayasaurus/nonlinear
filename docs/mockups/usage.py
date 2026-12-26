@@ -89,33 +89,35 @@ def plans(p, small, trouble=False):
 # agent, model, read, written, read again, sessions
 K, M = 1000, 1_000_000
 AGENTS = [("Distaff", "Opus", 2900*K, 520*K, 38*M, 22), ("Merino", "Opus", 3600*K, 760*K, 52*M, 31), ("Shetland", "Sonnet", 2300*K, 430*K, 30*M, 24), ("Jacob", "Opus", 1500*K, 330*K, 19*M, 15), ("Weld", "GPT", 1700*K, 340*K, 21*M, 18),
-          ("Madder", "GPT", 1400*K, 280*K, 17*M, 21), ("Niddy", "Gemini Pro", 1600*K, 230*K, 18*M, 9), ("Bobbin", "GLM", 800*K, 190*K, 12*M, 26), ("Romney", "Sonnet", 400*K, 120*K, 5*M, 7)]
+          ("Madder", "GPT", 1400*K, 280*K, 17*M, 21), ("Romney", "Sonnet", 400*K, 120*K, 5*M, 7)]
+UNCOUNTED = ["Niddy", "Bobbin"]  # only the session files of Claude and Codex are read
 TOKENS = sum(a[2] + a[3] for a in AGENTS)
 SESSIONS = sum(a[5] for a in AGENTS)
 # issue, who had it, tokens, sessions
-ISSUES = [(14, "Merino", 2100*K, 6), (32, "Shetland", 1500*K, 9), (21, "Weld", 1400*K, 7), (34, "Niddy", 1300*K, 4), (6, "Merino", 1200*K, 5), (28, "Madder", 800*K, 4), (12, "Shetland", 700*K, 3)]
-REST = [("44 other issues", 8100*K, 104), ("Not on an issue", 2300*K, 31)]
-assert sum(i[2] for i in ISSUES) + sum(r[1] for r in REST) == TOKENS == 19_400_000 and sum(i[3] for i in ISSUES) + sum(r[2] for r in REST) == SESSIONS
+ISSUES = [(14, "Merino", 2100*K, 6), (32, "Shetland", 1500*K, 9), (21, "Weld", 1400*K, 7), (6, "Merino", 1200*K, 5), (15, "Jacob", 900*K, 4), (28, "Madder", 800*K, 4), (12, "Shetland", 700*K, 3)]
+REST = [("37 other issues", 6000*K, 72), ("Not on an issue", 1980*K, 28)]
+assert sum(i[2] for i in ISSUES) + sum(r[1] for r in REST) == TOKENS == 16_580_000, f"By issue and by agent have to come to the same tokens, and to the 16.6 million in the sentence at the top of Tokens. By agent it is {TOKENS:,}. Look at AGENTS, ISSUES and REST."
+assert sum(i[3] for i in ISSUES) + sum(r[2] for r in REST) == SESSIONS, f"By issue and by agent have to come to the same sessions. By agent it is {SESSIONS}. Look at AGENTS, ISSUES and REST."
 def table(heads, rows, high=28):
-    """`heads`: (name, width, is it a number)."""
+    """`heads`: (name, width, is it a number). The last cell of a row that is too short goes on to the end."""
     pad = lambda i: "0 0 0 10px" if i else "0"
     th = "".join(f'<th scope="col" style="width: {w}; padding: {pad(i)}; height: 24px; border-bottom: 1px solid var(--line); text-align: {"right" if num else "left"}; font-size: 13px; font-weight: 500; white-space: nowrap; {MUT}">{t}</th>' for i, (t, w, num) in enumerate(heads))
-    td = lambda i, x: f'<{"th scope=\"row\"" if i == 0 else "td"} style="padding: {pad(i)}; height: {high}px; text-align: {"right" if heads[i][2] else "left"}; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis{"; font-variant-numeric: tabular-nums" if heads[i][2] else ""}">{x}</{"th" if i == 0 else "td"}>'
-    return f'<table style="width: 100%; border-collapse: collapse; table-layout: fixed"><thead><tr>{th}</tr></thead><tbody>{"".join("<tr>" + "".join(td(i, x) for i, x in enumerate(r)) + "</tr>" for r in rows)}</tbody></table>'
+    td = lambda i, x, wide=1: f'<{"th scope=\"row\"" if i == 0 else "td"}{f" colspan=\"{wide}\"" if wide > 1 else ""} style="padding: {pad(i)}; height: {high}px; text-align: {"right" if heads[i][2] else "left"}; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis{"; font-variant-numeric: tabular-nums" if heads[i][2] else ""}">{x}</{"th" if i == 0 else "td"}>'
+    return f'<table style="width: 100%; border-collapse: collapse; table-layout: fixed"><thead><tr>{th}</tr></thead><tbody>{"".join("<tr>" + "".join(td(i, x, len(heads) - i if i == len(r) - 1 else 1) for i, x in enumerate(r)) + "</tr>" for r in rows)}</tbody></table>'
 def person(p, n): return f'<span style="display: flex; align-items: center; gap: 9px; font-weight: 600">{p.av(n, 20)}{n}</span>'
 def byagent(p):
-    return table([("Agent", "auto", 0), ("Model", "88px", 0), ("Read", "62px", 1), ("Written", "68px", 1), ("Read again", "88px", 1), ("Sessions", "72px", 1)], [(person(p, n), m, big(r), big(w), big(c), s) for n, m, r, w, c, s in AGENTS])
+    return table([("Agent", "auto", 0), ("Model", "88px", 0), ("Read", "62px", 1), ("Written", "68px", 1), ("Read again", "88px", 1), ("Sessions", "72px", 1)], [(person(p, n), m, big(r), big(w), big(c), s) for n, m, r, w, c, s in AGENTS] + [(person(p, n), f'<span style="{MUT}">Not counted</span>') for n in UNCOUNTED], 26)
 def byissue(p):
     most = max(i[2] for i in ISSUES)
     def much(v, c=BAR): return f'<span style="display: flex; align-items: center; gap: 9px"><span style="flex: 1; height: 8px"><span style="display: block; width: {v / most * 100 if c else 0:.1f}%; height: 100%; border-radius: 0 4px 4px 0; background: {c}"></span></span><span style="width: 38px; text-align: right">{big(v)}</span></span>'
     name = lambda n: f'<a href="Issue.dc.html" style="display: flex; align-items: center; gap: 8px">{p.st(ISS[n][0], 16)}<span style="{MUT}; font-size: 13px">NON-{n}</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600">{ISS[n][2]}</span></a>'
     rows = [(name(n), f'<span style="display: flex">{p.av(w, 20)}</span>', much(v), s) for n, w, v, s in ISSUES] + [(f'<span style="{MUT}">{t}</span>', "", much(v, ""), s) for t, v, s in REST]
-    return table([("Issue", "auto", 0), ("Who", "42px", 0), ("Read and written", "120px", 0), ("Sessions", "62px", 1)], rows)
+    return table([("Issue", "auto", 0), ("Who", "42px", 0), ("Read and written", "120px", 0), ("Sessions", "62px", 1)], rows, 26)
 def spent(p, small, by="By agent", tip=None, trouble=False):
-    chart, tab = tokens(p, 150 if small else 206, tip), byissue(p) if by == "By issue" else byagent(p)
-    both = f'<div style="display: flex; {"flex-direction: column; gap: 20px" if small else "gap: 36px"}; margin-top: 10px"><div style="flex: {"none" if small else "1 1 0"}; min-width: 0">{chart}</div><div style="flex: {"none" if small else "0 0 590px"}; min-width: 0"><div style="display: flex; justify-content: flex-end; margin-bottom: 6px">{seg(p, by, "By agent", "By program", "By model", "By issue")}</div>{tab}</div></div>'
-    foot = f'<p style="margin: 10px 0 0; font-size: 13px; line-height: 1.45; {MUT}">Read again is text kept from a moment before. The days leave it out. At the prices for paid keys this would have been $212. {"Only Codex is paid for that way now. The rest is in your plans." if trouble else "You didn’t pay that: it is in your plans."}</p>'
-    return f'<section aria-label="Tokens">{head("Tokens", "" if small else "Pieces of words that your agents read and wrote: 19.4 million in 30 days", span(p))}{both}{foot}</section>'
+    chart, tab = tokens(p, 124 if small else 206, tip), byissue(p) if by == "By issue" else byagent(p)
+    both = f'<div style="display: flex; {"flex-direction: column; gap: 9px" if small else "gap: 36px"}; margin-top: 10px"><div style="flex: {"none" if small else "1 1 0"}; min-width: 0">{chart}</div><div style="flex: {"none" if small else "0 0 590px"}; min-width: 0"><div style="display: flex; justify-content: flex-end; margin-bottom: 6px">{seg(p, by, "By agent", "By program", "By model", "By issue")}</div>{tab}<p style="margin: 4px 0 0; font-size: 13px; line-height: 18px; {MUT}">Not counted: only the files of Claude and Codex are read. Niddy’s plan is shown above.</p></div></div>'
+    foot = f'<p style="margin: 8px 0 0; font-size: 13px; line-height: 1.45; {MUT}">Read again is text kept from a moment before. The days leave it out. At the prices for paid keys this would have been $198. {"Only Codex is paid for that way now. The rest is in your plans." if trouble else "You didn’t pay that: it is in your plans."}</p>'
+    return f'<section aria-label="Tokens">{head("Tokens", "" if small else "Pieces of words that your agents on Claude and Codex read and wrote: 16.6 million in 30 days", span(p))}{both}{foot}</section>'
 def screen(p, tab, body, small, title):
     return page(title, p, sidebar(p, "usage", small) + main(usagehead(tab) + f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: {"14px 24px 0" if small else "16px 24px 0"}; display: flex; flex-direction: column; gap: {18 if small else 22}px">{body}</div>'), small)
 def Usage(small=False, trouble=False, by="By agent", tip=None, down=False):
@@ -136,9 +138,10 @@ DID = {"Distaff": (3, 4, 0, 26), "Merino": (8, 3, 1, 48), "Shetland": (6, 2, 1, 
 # project: open, finished, overdue, hours
 WHERE = [(14, 8, 2, 96), (1, 11, 0, 52), (1, 13, 0, 58), (1, 9, 0, 34)]
 DONE, CAME = sum(FINISHED), sum(NEW)
-assert DONE == sum(d[0] for d in DID.values()) == sum(w[1] for w in WHERE) == 41, DONE
-assert CAME == 38, CAME
-assert sum(d[3] for d in DID.values()) == sum(w[3] for w in WHERE) and sum(w[0] for w in WHERE) == 17
+assert DONE == sum(d[0] for d in DID.values()) == sum(w[1] for w in WHERE) == 41, f"Finished has to be 41 by day, by agent and by project. By day it is {DONE}. Look at FINISHED, DID and WHERE."
+assert CAME == 38, f"New has to be 38, or the sentence that 3 fewer are open isn’t true. It is {CAME}. Look at NEW."
+assert sum(d[3] for d in DID.values()) == sum(w[3] for w in WHERE), "By agent and by project have to come to the same hours. Look at DID and WHERE."
+assert sum(w[0] for w in WHERE) == 17, "The projects have to come to the 17 open issues of the team menu. Look at WHERE."
 def pile(p, h):
     """Finished grows up, new grows down, so nobody has to tell colors apart."""
     most = 6.7

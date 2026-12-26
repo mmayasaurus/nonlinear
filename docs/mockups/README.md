@@ -20,7 +20,7 @@ These are pictures with working buttons, not app code. Take the colors, icons an
 
 ## Read them with the plan
 
-Names, counts, times and sums are samples, and they don't always agree from one drawing to the next. What a number counts and when a flag shows is in [the plan of stage 1b](../superpowers/plans/2026-12-26-stage-1b-the-window.md). The exact lines of a hook are those that `non hooks show` prints.
+Names, counts, times and sums are samples, and they don't always agree from one drawing to the next. What a number counts and when a flag shows is in [the plan of stage 1b](../superpowers/plans/2026-12-26-stage-1b-the-window.md). The exact lines of a hook are those that `non hooks show` prints. Tokens are counted from the session files of Claude and Codex only; for any other program the page says "Not counted", and shows how full its plan is if the program tells.
 
 **In the drawings, but not in stage 1b:** Calendar and Table; Docs and Rooms; the pages Plan, Docs and Room of a project; what a card, a pull request or the strip says about checks and review comments on GitHub; "Second opinion", "Pause" and "Start with a brief"; `ChatWork`. The sidebar and the tabs show only what exists.
 

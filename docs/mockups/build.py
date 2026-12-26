@@ -13,7 +13,7 @@ todo.update({name: draw for group in NEW for r in group for name, _, draw, _ in 
 for name, spec in todo.items():
     if isinstance(spec, tuple): html = getattr(importlib.import_module(spec[0]), spec[1])()
     else: html = spec()
-    open(os.path.join(OUT, name + ".dc.html"), "w").write(html)
+    with open(os.path.join(OUT, name + ".dc.html"), "w", encoding="utf-8") as file: file.write(html)
     print(f"{name:14s} {len(html)//1024} KB")
 
 W, H, G, R = 1440, 900, 80, 230
@@ -51,5 +51,5 @@ idx = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-12-24T20:00:31Z"},
   "title": "Nonlinear mockups", "launch": {"view": "canvas", "page": "screens"},
   "pages": [{"id": "screens", "name": "Mac screens"}, {"id": "phone", "name": "Phone"}, {"id": "looks", "name": "Themes and icons"}, {"id": "new", "name": "New in 1b"}],
   "boards": B, "order": list(B), "notes": {}, "designSystems": []}
-json.dump(idx, open(os.path.join(OUT, "canvas.json"), "w"), indent=1)
+with open(os.path.join(OUT, "canvas.json"), "w", encoding="utf-8") as file: json.dump(idx, file, indent=1)
 print("artboards:", len(B))
