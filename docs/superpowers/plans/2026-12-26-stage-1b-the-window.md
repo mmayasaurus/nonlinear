@@ -46,7 +46,7 @@ The design left these open, or the owner asked for them after it was written. Th
 - **The window filters and sorts by itself.** It holds a small row for every open issue and every one finished in the last 14 days. Older ones come on demand.
 - **Every edit says what it expects to find.** `from` and `to` for each field. If `from` isn't there any more, nothing is changed and both values come back. Undo is the same thing backward.
 - **Emptying the trash really removes the words,** out of the history too. The history keeps who did what and when, with the text blanked. Backups made earlier still hold it, and the window says until when.
-- **An inbox now, not in stage 2** *(asked for by the owner on 2026-12-25)*. "Waiting on you" is what needs an answer. "Inbox" is what happened. Notices on the Mac and a number on the app's icon come with it. The phone's part stays in stage 2.
+- **An inbox now, not in stage 2** *(asked for by the owner on 2026-12-25)*. "Waiting on you" is what needs an answer. "Inbox" is what happened, and what is new since the owner last looked stands at its top, under "While you were away". These two are the only places for news *(decided by the owner on 2026-12-26)*. Notices on the Mac and a number on the app's icon come with it. The phone's part stays in stage 2.
 - **Flags** *(asked for on 2026-12-25)*. Each card shows why it needs a look: stuck, waiting on you, needs your check, nobody has it, quiet, blocked, same files, overdue. The owner can also put a flag of their own on any issue.
 - **What an agent is working on, in one piece** *(asked for on 2026-12-26)*. A strip with the agent's issues and pull requests, live. In 1b it opens from the crew list, the sidebar and every portrait. Later every chat with an agent has it at its side, so it is built once, here. All agents work under the owner's GitHub account, so a pull request belongs to the agent that has, or last had, its issue, never to the name on GitHub.
 - **A page for the AI accounts** *(asked for on 2026-12-25)*. It shows which programs are on the Mac, whether each is signed in with a plan or runs on a paid key, and has a button that opens the program's own sign-in. Several accounts for one program are separate folders. Usage left comes in stage 5.
@@ -425,7 +425,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 "the key is in no address, no storage and no global after the start"
 ```
 
-- [ ] **Step 6: The shell:** sidebar, header and content as drawn, resizable; addresses for every screen, so that back, forward and a second window work; the sidebar shows only what exists; the bar for test copies; toasts of our own, read out politely by VoiceOver, because React Aria's are marked unstable.
+- [ ] **Step 6: The shell:** sidebar, header and content as drawn, resizable; addresses for every screen, so that back, forward and a second window work; the sidebar shows only what exists, and has two places for news, "Waiting on you" and "Inbox"; the bar for test copies; toasts of our own, read out politely by VoiceOver, because React Aria's are marked unstable.
 - [ ] **Step 7: Markdown:** `react-markdown` with `remark-gfm`; no HTML; links go out through the server; pictures from elsewhere are links; an issue ID becomes a link with its title; text from outside has its mark.
 - [ ] **Step 8: Helpers for every screen's tests:** a real `nonlinear-server` with a test copy, filled by the core's bench; `asAgent("agent-a")`; a11y check (`@axe-core/playwright`, plus a snapshot of the accessibility tree); each screen at 1440 × 900 and 960 × 640, light and dark, and once with Lexend, checked for text that is cut off.
 - [ ] **Step 9: Commit** in the steps above. Last: `git commit -m "web: add the shell of the window"`
@@ -440,7 +440,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 **Interfaces — Produces:** `arrange(rows, view: View, today): Group[]`, a pure function (`today` is given to it, or "overdue" would make it look at the clock); `View = { filter: Filter, groupBy, sortBy, show: string[], finished: "none" | "2 weeks" | "all", layout: "list" | "board" }`, kept as the preference `view.<place>` and in the address.
 
-- [ ] **Step 1: Write the failing tests for `arrange`:** every filter by itself and two together (status, who has it, owner, priority, label, project, area, type, due, flag, "is not", "has none"); grouping by status, who has it, project, priority, label group, area, parent; sorting by hand, priority, updated, created, due, title; Stuck as a group of its own at the top and a column of its own; the same rows always give the same order.
+- [ ] **Step 1: Write the failing tests for `arrange`:** every filter by itself and two together (status, who has it, owner, priority, label, project, area, type, due, flag, "is not", "has none"); grouping by status, who has it, project, priority, label group, area, parent; sorting by hand, priority, updated, created, due, title; Stuck as a group of its own at the top of a list, while on a board a stuck issue stays in its column with a red edge; the same rows always give the same order.
 - [ ] **Step 2: Write the failing browser tests:**
 
 ```ts
@@ -476,7 +476,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 **Interfaces — Produces:** table `inbox(id INTEGER PRIMARY KEY AUTOINCREMENT, at, kind, issue_id, ask_id, event_id, read_at, done_at)`; `Store::inbox(filter, before, limit)`, `mark_read(ids | all)`; `enum InboxKind { Asked, Reported, Stuck, NeedsYourCheck, NobodyHasIt, FromNonlinear, SentBack, Finished, PullMerged }`.
 
 - [ ] **Step 1: Write the failing core tests:** each kind is written in the same change as what it is about; the owner's own changes write none; a question that is answered marks its line done; five of the same kind about one issue within ten minutes are one line with a count; which kinds make a notice on the Mac is a preference, on for `Asked`, `Stuck`, `NeedsYourCheck`, `FromNonlinear`.
-- [ ] **Step 2: Write the failing browser tests:** answer by choice, by own words, and by keyboard alone; the agent's pick is marked; "That's not what I said" reopens a reported answer; a notice that closed itself doesn't look like an answer of the owner's; a notice of Nonlinear itself has its advice and no answer field; "Needs your check" shows the proof with Accept and Send back; the numbers in the sidebar, on the icon and in the menu bar are the same.
+- [ ] **Step 2: Write the failing browser tests:** answer by choice, by own words, and by keyboard alone; the agent's pick is marked; "That's not what I said" reopens a reported answer; a notice that closed itself doesn't look like an answer of the owner's; a notice of Nonlinear itself has its advice and no answer field; "Needs your check" shows the proof with Accept and Send back; the numbers in the sidebar, on the icon and in the menu bar are the same; what came since the last visit stands at the top of the Inbox, under "While you were away", and moves down once the owner has seen it.
 - [ ] **Step 3: Implement.** A notice on the Mac has the kind and the issue's title. Several within 30 seconds are one. While the window is in front, a toast takes its place. The Mac's Focus decides about quiet hours.
 
 ### Task 13: Teams, projects, shared brain, My issues
@@ -585,4 +585,4 @@ From here on there is work in the database that must not be lost.
 
 ## What this plan leaves for later
 
-The phone, "While you were away", priority inbox and quiet hours (2). Checks, reviews and "ready to merge" (3). Own colors, a font for each part, more icon sets, other views (4). Usage left on each account, rooms, pausing (5). The full editor (7). Restarting by itself after a crash, and an app that opens on other people's Macs without a warning, which needs a paid Apple account and so another way.
+The phone, a summary by project at the top of the Inbox, priority inbox and quiet hours (2). Checks, reviews and "ready to merge" (3). Own colors, a font for each part, more icon sets, other views (4). Usage left on each account, rooms, pausing (5). The full editor (7). Restarting by itself after a crash, and an app that opens on other people's Macs without a warning, which needs a paid Apple account and so another way.

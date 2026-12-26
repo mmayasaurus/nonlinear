@@ -14,6 +14,7 @@ Two sessions, with `--input-format stream-json`, so that several messages could 
 | After `/compact` | **Seen:** the same id. `SessionStart` comes again with `source: "compact"` |
 | After `/clear` | **Seen:** a new id. First `SessionEnd` with `reason: "clear"` for the old one, 0.2 seconds later `SessionStart` with `source: "clear"` for the new one |
 | Stopped hard (`kill -9`) in the middle of a command | **Seen:** no `SessionEnd`. `--resume` goes on with the same id and `source: "resume"` |
+| A copy of a session, `--resume ID --fork-session`, while the first one is still open | **Seen:** the copy gets a new id, `SessionStart` with `source: "fork"` and a `transcript_path`, and events of its own. The first one goes on under its old id |
 | Ended normally | **Seen:** `SessionEnd` with `reason: "other"` |
 | Does the hook's text reach the agent | **Seen:** yes, from `SessionStart`, `PostToolUse` and `Stop`, each as `hookSpecificOutput.additionalContext` |
 | What the text at `Stop` does | **Seen:** the agent goes on for one more turn, and the next `Stop` has `stop_hook_active: true` |
@@ -21,7 +22,7 @@ Two sessions, with `--input-format stream-json`, so that several messages could 
 | Does the folder have to be trusted first | **Read:** not under `-p`. In a normal session yes, once |
 | Time the hook adds | **Seen:** about 31 ms for a small Python script, measured by itself |
 
-**Not known yet:** the same in the Claude desktop app.
+**Not known yet:** the same in the Claude desktop app, and what a session says that is branched with `/branch` or moved to the background.
 
 ## Codex: the command (0.172.0) and the app (0.180.0-alpha, inside ChatGPT.app)
 
@@ -49,5 +50,5 @@ One session in the app, in a trusted worktree with approved hooks.
 2. A crash leaves the old id standing. The same id coming back is the same run. Another one in that folder is a new run, and is told what the last one left.
 3. For Codex, the hooks belong in the owner's own file, `hooks.json` in `CODEX_HOME`, not in a project: one approval, and worktrees don't matter. If there are several such folders, each needs its own.
 4. A Codex hook that isn't approved says nothing at all. So Nonlinear has to look by itself whether hooks arrive, and say "Codex hasn't approved the hooks yet. Open Settings > Hooks."
-5. The short session that the Codex app made by itself must not count as another agent, or end the real one's work. It was a start with `source: "fork"` and without a `transcript_path`. Not every fork is like that: Claude's documentation uses the same word for a branched conversation, `--fork-session`, and a conversation that was moved to the background, and those are real work. They haven't been tried.
+5. The short session that the Codex app made by itself must not count as another agent, or end the real one's work. It was a start with `source: "fork"` and without a `transcript_path`. Not every fork is like that: a copy made with Claude's `--fork-session` is real work beside the first session, so it counts as a run of its own and never takes over what the first one holds. Claude's documentation uses the same word for a branched conversation and one that was moved to the background; those haven't been tried.
 6. Nothing may wait for a `SessionEnd`. After a crash none comes, and in Codex none was seen. The time since the last sign decides.
