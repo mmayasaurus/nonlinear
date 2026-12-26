@@ -9,7 +9,7 @@ use crate::edit_rules::field_of;
 use crate::error::given_back;
 use crate::history_fields::{comment_is_outside, field_words};
 use crate::issues::{OUTSIDE, find_issue};
-use crate::labels::in_group;
+use crate::label_names::in_group;
 use crate::sizes::at_once;
 use crate::views::{Text, file_is_outside, shown};
 use crate::{CoreError, Field, HistoryLine, Store};

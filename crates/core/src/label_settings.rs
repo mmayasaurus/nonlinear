@@ -15,7 +15,8 @@ use crate::edit_events::Said;
 use crate::edit_forms::{GroupSeen, object};
 use crate::edit_rules::Rule;
 use crate::issues::touch;
-use crate::labels::{On, clean_label, in_group, note_swap, own_look, take_off};
+use crate::label_names::{OWNER_CHECKS, clean_label, in_group, own_look};
+use crate::labels::{On, note_swap, take_off};
 use crate::projects::clean_color;
 use crate::teams::team_id;
 use crate::things::Thing;
@@ -346,7 +347,7 @@ fn keeps_its_name(
     Err(CoreError::Invalid(format!(
         "The label \"{}\" means that you check the work in person, so it keeps its name, and no \
          other label gets it.",
-        crate::labels::OWNER_CHECKS
+        OWNER_CHECKS
     )))
 }
 

@@ -33,6 +33,7 @@ mod history_fields;
 mod home;
 mod issues;
 mod keys;
+mod label_names;
 mod label_settings;
 mod labels;
 mod lines;
