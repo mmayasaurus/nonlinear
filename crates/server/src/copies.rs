@@ -7,10 +7,11 @@
 //!
 //! The owner finds them in the Finder, and may unpack one, write into it or put something
 //! beside it. That is their work. So nothing in there is ever taken away but a copy that is
-//! still exactly as it was made, and a folder with nothing in it.
+//! still exactly as it was made, and a folder with nothing in it but what the Mac itself
+//! puts in folders.
 
 use std::collections::BTreeMap;
-use std::fs::{self, DirBuilder, File, Permissions};
+use std::fs::{self, DirBuilder, DirEntry, File, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use axum::http::StatusCode;
-use nonlinear_core::Store;
+use nonlinear_core::{OF_THE_MAC, Store};
 use nonlinear_wire::hex;
 use sha2::{Digest, Sha256};
 
@@ -103,6 +104,9 @@ impl Copies {
         let mut known = self.known();
         let mut stay = 0;
         for entry in fs::read_dir(&top).into_iter().flatten().flatten() {
+            if is_of_the_mac(&entry) {
+                continue;
+            }
             let (folder, name) = (entry.path(), entry.file_name());
             let name = name.to_string_lossy();
             let in_time = until.is_none_or(|until| Instant::now() < until);
@@ -113,12 +117,11 @@ impl Copies {
                         let _ = fs::remove_file(copy);
                     }
                 }
-                // Only an empty one goes.
-                let _ = fs::remove_dir(&folder);
+                take_away_if_empty(&folder);
             }
             stay += usize::from(!is_free(&folder).unwrap_or(false));
         }
-        let _ = fs::remove_dir(&top);
+        take_away_if_empty(&top);
         stay
     }
 
@@ -242,6 +245,31 @@ fn hash_of(path: &Path) -> io::Result<String> {
             some => hash.update(&piece[..some]),
         }
     }
+}
+
+/// Takes away a folder that holds nothing, or only what the Mac itself put there. If there is
+/// anything else in it, all of it stays.
+fn take_away_if_empty(folder: &Path) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    let mut of_the_mac = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(entry) if is_of_the_mac(&entry) => of_the_mac.push(entry.path()),
+            _ => return,
+        }
+    }
+    for file in of_the_mac {
+        let _ = fs::remove_file(file);
+    }
+    // Fails if something has come meanwhile.
+    let _ = fs::remove_dir(folder);
+}
+
+fn is_of_the_mac(entry: &DirEntry) -> bool {
+    let is_file = entry.file_type().is_ok_and(|kind| kind.is_file());
+    is_file && OF_THE_MAC.iter().any(|name| entry.file_name() == *name)
 }
 
 /// Whether this is a folder itself, and not a link to one.

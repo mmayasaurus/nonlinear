@@ -262,6 +262,53 @@ fn only_a_copy_that_nobody_touched_goes_when_the_server_does() {
 }
 
 #[test]
+fn what_the_finder_leaves_goes_with_a_copy_and_stays_with_work() {
+    const VIEW: &str = ".DS_Store";
+    let mut s = open();
+    let copies = s.store.dir().join("copies");
+    let untouched = shown(&s, attached(&s, "a.zip", ARCHIVE));
+    fs::write(untouched.with_file_name(VIEW), "how it is shown").unwrap();
+    fs::write(copies.join(VIEW), "how it is shown").unwrap();
+    s.stop();
+    // With nothing else in it, the folder of all copies goes too.
+    assert!(!copies.exists());
+    assert!(
+        !s.lines
+            .all()
+            .join("\n")
+            .contains("in the folder \"copies\"")
+    );
+
+    let mut s = Open::on(s.leave(), CopyKind::Test, |_| ());
+    let untouched = shown(&s, attached(&s, "b.zip", b"PK\x03\x04 another one"));
+    let unpacked = shown(&s, attached(&s, "project.zip", ARCHIVE));
+    let chapter = unpacked.with_file_name("chapter.txt");
+    fs::write(&chapter, LETTERS).unwrap();
+    // Only the name is the same.
+    let named = shown(&s, attached(&s, "c.zip", b"PK\x03\x04 a third one"));
+    let named = named.with_file_name(VIEW);
+    fs::create_dir(&named).unwrap();
+    let views = [
+        untouched.with_file_name(VIEW),
+        chapter.with_file_name(VIEW),
+        copies.join(VIEW),
+    ];
+    for view in &views {
+        fs::write(view, "how it is shown").unwrap();
+    }
+    s.stop();
+    assert!(!untouched.parent().unwrap().exists());
+    assert!(chapter.exists() && named.is_dir());
+    assert_eq!(views.map(|view| view.exists()), [false, true, true]);
+    // What the Mac itself has put there isn't counted.
+    let log = s.lines.all().join("\n");
+    assert!(
+        log.contains("2 things stay in the folder \"copies\""),
+        "{log}"
+    );
+}
+
+#[test]
 fn the_next_start_takes_away_what_a_hard_end_has_left() {
     let mut s = open();
     let work = Work::on(&s);
