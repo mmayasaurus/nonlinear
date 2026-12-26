@@ -195,6 +195,7 @@ impl Running {
                 user: Some(place.top.join("home")),
                 look: Duration::from_millis(50),
                 between: Duration::ZERO,
+                ..Watching::default()
             },
             ..Settings::default()
         };
@@ -296,6 +297,16 @@ impl Running {
     fn hears(&self, agent: &Agent) {
         let now = self.clock.clock.now();
         until("a sign of life", || self.heard(agent) == now);
+    }
+
+    /// Saves one file again and again, and nothing else, until that is a sign of life.
+    fn hears_of_nothing_but(&self, file: &Path, agent: &Agent) {
+        self.passes(MINUTE);
+        let (now, since) = (self.clock.clock.now(), Instant::now());
+        until("a sign from this file alone", || {
+            fs::write(file, format!("{:?}", since.elapsed())).unwrap();
+            self.heard(agent) == now
+        });
     }
 
     /// Waits until several rounds have come and gone. Whatever a watch has found by
@@ -584,6 +595,61 @@ fn only_real_work_counts() {
     s.stop();
 }
 
+/// Nothing counts in a folder that is a repository of its own. Once it isn't one any
+/// more, the agent may work in there and nowhere else.
+#[test]
+fn a_clone_that_becomes_part_of_the_worktree_counts() {
+    let place = Place::new();
+    let s = Running::start(&place, &Arc::default(), |watching| {
+        watching.remembered = Duration::from_secs(2);
+    });
+    let tree = place.worktree("one");
+    let a = s.at_work("agent-a", &tree);
+    s.watches(&[&a]);
+    let clone = tree.join("clone");
+    fs::create_dir(&clone).unwrap();
+    git(&clone, &["init", "-q"]);
+    let before = s.heard(&a);
+    fs::write(clone.join("x.rs"), "one").unwrap();
+    s.has_seen_all(&place, &tree);
+    assert_eq!(s.heard(&a), before);
+    fs::rename(clone.join(".git"), place.top.join("aside")).unwrap();
+    s.hears_of_nothing_but(&clone.join("x.rs"), &a);
+    s.stop();
+}
+
+/// While a sign of life waits to be passed on, nobody takes in what else changes.
+#[test]
+fn a_rule_that_goes_while_a_sign_waits_is_noticed_too() {
+    let place = Place::new();
+    let s = Running::start(&place, &Arc::default(), |watching| {
+        watching.between = Duration::from_secs(4);
+        watching.remembered = Duration::from_secs(6);
+    });
+    let tree = place.worktree("one");
+    let a = s.at_work("agent-a", &tree);
+    s.watches(&[&a]);
+    let before = s.heard(&a);
+    fs::create_dir(tree.join("target")).unwrap();
+    fs::write(tree.join("target/x.rs"), "one").unwrap();
+    s.has_seen_all(&place, &tree);
+    assert_eq!(s.heard(&a), before);
+    // The first sign goes at once, and the second one waits.
+    fs::write(tree.join("src/first.rs"), "").unwrap();
+    s.hears(&a);
+    s.passes(MINUTE);
+    fs::write(tree.join("src/second.rs"), "").unwrap();
+    until("git to be asked about the second one", || {
+        place.asked().iter().any(|name| name == "./src/second.rs")
+    });
+    // It has answered by then.
+    s.rounds();
+    fs::write(tree.join(".gitignore"), "*.log\n").unwrap();
+    s.hears(&a);
+    s.hears_of_nothing_but(&tree.join("target/x.rs"), &a);
+    s.stop();
+}
+
 /// Every sign of life is saved. If that counted as one, it would never end.
 #[test]
 fn what_nonlinear_writes_itself_is_no_sign_of_life() {
@@ -657,13 +723,7 @@ fn a_deleted_worktree_is_handled() {
     // Right behind the other one, so that the place is hardly ever empty.
     fs::rename(&tree, &moved).unwrap();
     fs::rename(&new, &tree).unwrap();
-    s.passes(MINUTE);
-    let since = Instant::now();
-    until("a sign from the new one", || {
-        let new = format!("{:?}", since.elapsed());
-        fs::write(tree.join("target/main.rs"), new).unwrap();
-        s.heard(&a) == s.clock.clock.now()
-    });
+    s.hears_of_nothing_but(&tree.join("target/main.rs"), &a);
 
     // Gone for good.
     fs::remove_dir_all(&tree).unwrap();

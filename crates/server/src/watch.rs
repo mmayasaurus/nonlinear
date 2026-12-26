@@ -34,9 +34,6 @@ const GATHERING: Duration = Duration::from_millis(200);
 /// folder and in all. One that counts is enough.
 const IN_ONE_FOLDER: usize = 100;
 const IN_ALL: usize = 5000;
-/// How long it is remembered that git ignores a folder. Not everything that changes
-/// the answer can be seen from here.
-const REMEMBERED: Duration = Duration::from_secs(10 * 60);
 
 /// How many files must stay free for connections, the database and everything else.
 const SPARE: u64 = 160;
@@ -62,6 +59,9 @@ pub struct Watching {
     /// How much time is between two signs of life from one worktree at least. Ten times
     /// as long passes until one that couldn't be watched is tried again.
     pub between: Duration,
+    /// How long it is remembered that nothing counts in a folder. Not everything that
+    /// changes that can be seen from here.
+    pub remembered: Duration,
 }
 
 impl Default for Watching {
@@ -72,6 +72,7 @@ impl Default for Watching {
             user: std::env::home_dir(),
             look: Duration::from_secs(5),
             between: Duration::from_secs(30),
+            remembered: Duration::from_secs(10 * 60),
         }
     }
 }
@@ -497,16 +498,18 @@ fn follow(root: &Path, how: &Watching, shared: &Arc<Shared>, news: &Notify) -> R
     news.notify_one();
 
     let mut not_before = Instant::now();
-    let mut forget = Instant::now() + REMEMBERED;
+    let mut forget = Instant::now() + how.remembered;
     while let Some(files) = shared.wait(how, not_before) {
         // Not every drive that goes away says so.
         place.is_still_there()?;
+        // Also when no file has come in: what changes in such a folder isn't even kept, and
+        // an agent may work in there alone.
+        let rules = files.iter().any(|file| file.ends_with(".gitignore"));
+        if rules || Instant::now() >= forget {
+            shared.state().apart.clear();
+            forget = Instant::now() + how.remembered;
+        }
         if !files.is_empty() {
-            let rules = files.iter().any(|file| file.ends_with(".gitignore"));
-            if rules || Instant::now() >= forget {
-                shared.state().apart.clear();
-                forget = Instant::now() + REMEMBERED;
-            }
             let found = judge(root, &git, files).map_err(|_| Why::Git)?;
             let mut state = shared.state();
             state.apart.extend(found.apart);
