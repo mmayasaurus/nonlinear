@@ -30,6 +30,12 @@ pub fn set(
     change_it(b, What::Issue(id.into()), field, from, to)
 }
 
+/// Drags a card, as somebody does who sees where it is.
+pub fn drag(b: &Bench, id: &str, to: i64, after: Option<&str>) -> Result<Vec<i64>, CoreError> {
+    let from = row(b, id).status;
+    b.store.place(&owner_ctx(), id, from, to, after)
+}
+
 /// One change to anything, by the owner.
 pub fn change_it(
     b: &Bench,

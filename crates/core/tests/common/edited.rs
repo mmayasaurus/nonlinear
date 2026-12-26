@@ -8,7 +8,7 @@ use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{Actor, Ctx, Field, NewLabel, What};
 use serde_json::{Value, json};
 
-use super::edits::{add, change_it, new_project, set, status};
+use super::edits::{add, change_it, drag, new_project, set, status};
 use super::{create, new_issue, question, row_id, seed};
 
 /// Who did it, which kind of event it is, and what can be read of it before and after.
@@ -225,7 +225,7 @@ pub fn issues_are_edited(b: &Bench, [one, other]: [&Ctx; 2], says: Says) {
     );
     seed(b, "seed", &tight);
     let between = new("Between the two", None, "a");
-    let place = || b.store.place(&owner_ctx(), &between, todo, Some(&above));
+    let place = || drag(b, &between, todo, Some(&above));
     says(
         &|| drop(place().unwrap()),
         &[

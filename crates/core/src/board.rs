@@ -14,12 +14,14 @@ use crate::{Actor, CoreError, Ctx, Field, Store, Tx};
 
 impl Store {
     /// Puts an issue into the column of a status, right below the issue `after`, or at
-    /// the top. This is what dragging a card does. Gives back what `edit` does. Owner
-    /// only.
+    /// the top. This is what dragging a card does. `from` is the status in which the asker
+    /// saw it: if somebody has moved it on since then, nothing happens. Gives back what
+    /// `edit` does. Owner only.
     pub fn place(
         &self,
         ctx: &Ctx,
         id: &str,
+        from: i64,
         status: i64,
         after: Option<&str>,
     ) -> Result<Vec<i64>, CoreError> {
@@ -29,10 +31,18 @@ impl Store {
                 "Only the owner puts issues in order. Set the priority, or leave a comment.".into(),
             ));
         }
-        self.write(ctx, "place", &(id, status, after), |tx| {
+        self.write(ctx, "place", &(id, from, status, after), |tx| {
             let since = newest_event(tx.conn)?;
             let issue = find_issue(tx.conn, id)?;
             let now = status_of(tx.conn, issue.id)?;
+            let moved = |id: &str, now: i64| CoreError::Changed {
+                what: id.to_owned(),
+                field: Field::Status,
+                now: json!(now),
+            };
+            if now != from {
+                return Err(moved(&issue.name, now));
+            }
             let to = status_to_choose(tx.conn, &issue, status)?;
             let after = after.map(|id| find_issue(tx.conn, id)).transpose()?;
             if let Some(after) = &after {
@@ -45,11 +55,7 @@ impl Store {
                 let there = status_of(tx.conn, after.id)?;
                 // Somebody moved it while the card was on its way.
                 if there != to.id {
-                    return Err(CoreError::Changed {
-                        what: after.name.clone(),
-                        field: Field::Status,
-                        now: json!(there),
-                    });
+                    return Err(moved(&after.name, there));
                 }
             }
             let below = after.map(|after| after.id);

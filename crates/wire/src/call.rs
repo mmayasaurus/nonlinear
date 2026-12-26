@@ -237,9 +237,12 @@ pub enum OwnerOp {
     /// Answers the label's number.
     AddLabelToTeam(NewLabel),
     /// Puts an issue into the column of a status, right below the issue `after`, or at
-    /// the top if that is `null`. Answers what `Op::Edit` does.
+    /// the top if that is `null`. `from` is the status in which the window showed it. In
+    /// another one it stays where it is, and the refusal says where. Answers what
+    /// `Op::Edit` does.
     Place {
         id: String,
+        from: i64,
         status: i64,
         #[serde(deserialize_with = "Option::deserialize")]
         after: Option<String>,

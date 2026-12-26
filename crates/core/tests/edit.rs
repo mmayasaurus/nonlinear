@@ -8,8 +8,9 @@ use std::sync::Arc;
 use std::thread;
 
 use common::edits::{
-    Event, add, agent_in, all_there_is, change, change_it, changed, difference, edit, events_after,
-    id_of, invalid, kinds, left, nothing_changes, remove, row, set, status, take_back,
+    Event, add, agent_in, all_there_is, change, change_it, changed, difference, drag, edit,
+    events_after, id_of, invalid, kinds, left, nothing_changes, remove, row, set, status,
+    take_back,
 };
 use common::{create, led_by, new_issue, newest_event, row_id, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -862,7 +863,7 @@ fn moving_to_a_finished_status_ends_the_claim_with_a_handoff() {
                     let from = status(&b, "TST", "progress");
                     set(&b, &id, Field::Status, json!(from), json!(to)).map(drop)
                 }
-                "place" => b.store.place(&owner_ctx(), &id, to, None).map(drop),
+                "place" => drag(&b, &id, to, None).map(drop),
                 _ => b.store.set_status(&owner_ctx(), &id, kind),
             });
             assert_eq!(
@@ -905,9 +906,7 @@ fn moving_to_a_finished_status_ends_the_claim_with_a_handoff() {
         ..NewHandoff::default()
     };
     b.store.handoff(&a.ctx(), &id, notes).unwrap();
-    b.store
-        .place(&owner_ctx(), &id, status(&b, "TST", "backlog"), None)
-        .unwrap();
+    drag(&b, &id, status(&b, "TST", "backlog"), None).unwrap();
     let handoffs = view(&b, &id).handoffs;
     assert_eq!(handoffs.len(), 1);
     assert_eq!(handoffs[0].next, "The rest.");
@@ -936,7 +935,7 @@ fn dragging_to_done_is_mark_done() {
             assert_eq!(done, Outcome::Done);
         },
         |b, done| {
-            b.store.place(&owner_ctx(), "TST-1", done, None).unwrap();
+            drag(&b, "TST-1", done, None).unwrap();
         },
         |b, done| {
             let from = json!(status(b, "TST", "progress"));
@@ -981,9 +980,7 @@ fn a_card_goes_where_it_is_put() {
         b.issue(&format!("Issue {n}"));
     }
     let (todo, review) = (status(&b, "TST", "todo"), status(&b, "TST", "review"));
-    let place = |id: &str, to: i64, after: Option<&str>| {
-        left(&b, || b.store.place(&owner_ctx(), id, to, after))
-    };
+    let place = |id: &str, to: i64, after: Option<&str>| left(&b, || drag(&b, id, to, after));
     assert_eq!(column(&b, todo), ["TST-4", "TST-3", "TST-2", "TST-1"]);
     let (done, events) = place("TST-4", todo, Some("TST-2"));
     assert_eq!(column(&b, todo), ["TST-3", "TST-2", "TST-4", "TST-1"]);
@@ -1014,7 +1011,7 @@ fn a_card_goes_where_it_is_put() {
 
     // Somebody took the card away that it should stand below.
     let error = nothing_changes(&b, &owner_ctx(), |ctx| {
-        b.store.place(ctx, "TST-3", todo, Some("TST-2"))
+        b.store.place(ctx, "TST-3", todo, todo, Some("TST-2"))
     });
     assert_eq!(
         changed::<()>(Err(error)),
@@ -1037,8 +1034,38 @@ fn a_card_goes_where_it_is_put() {
         "The status \"Triage\" is hidden, so an issue can't be moved to it."
     );
     let a = b.agent("agent-a", "one");
-    let refused = b.store.place(&a.ctx(), "TST-3", todo, None).unwrap_err();
+    let refused = b.store.place(&a.ctx(), "TST-3", todo, todo, None);
+    let refused = refused.unwrap_err();
     assert!(matches!(refused, CoreError::Forbidden(_)), "{refused:?}");
+}
+
+/// The board shows a card where it was a moment ago. What an agent just handed in must not
+/// leave the queue for checks because somebody tidies up.
+#[test]
+fn a_card_that_moved_on_stays_where_it_is() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("An issue");
+    let by_kind = |kind| status(&b, "TST", kind);
+    let [todo, progress, check, backlog] =
+        ["todo", "progress", "needs_check", "backlog"].map(by_kind);
+    claim(&b, &a, &id);
+    b.store.done(&a.ctx(), &id, "Did it.").unwrap();
+    let late = |from: i64, to: i64| {
+        let error = nothing_changes(&b, &owner_ctx(), |ctx| {
+            b.store.place(ctx, &id, from, to, None)
+        });
+        changed::<()>(Err(error))
+    };
+    let there = (id.clone(), Field::Status, json!(check));
+    assert_eq!(late(progress, todo), there);
+    // Also if it is there by now: whoever moved it said where in the column it stands.
+    assert_eq!(late(progress, check), there);
+
+    // Two windows, and both show it in the same column.
+    let place = |from, to| b.store.place(&owner_ctx(), &id, from, to, None);
+    place(check, todo).unwrap();
+    assert_eq!(changed(place(check, backlog)).2, json!(todo));
 }
 
 #[test]
@@ -1055,7 +1082,7 @@ fn an_order_has_room_for_10_000_drags_in_one_place() {
         let last = wanted.pop().unwrap();
         let done = b
             .store
-            .place(&owner_ctx(), &last, todo, Some(&first))
+            .place(&owner_ctx(), &last, todo, todo, Some(&first))
             .unwrap();
         assert_eq!(done.len(), 1, "only the drag itself can be taken back");
         wanted.insert(1, last);

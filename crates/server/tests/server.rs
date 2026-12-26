@@ -211,6 +211,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         }),
         OwnerOp::Place {
             id: id(),
+            from: 2,
             status: 2,
             after: None,
         },

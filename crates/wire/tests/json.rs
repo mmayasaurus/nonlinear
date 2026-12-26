@@ -33,7 +33,7 @@ fn a_call_reads_as_it_is_written() {
             { "what": { "project": 4 }, "changes": [] },
         ] }),
         json!({ "relate": { "from": "TST-1", "kind": "blocks", "to": "TST-2" } }),
-        json!({ "owner": { "place": { "id": "TST-1", "status": 3, "after": null } } }),
+        json!({ "owner": { "place": { "id": "TST-1", "from": 2, "status": 3, "after": null } } }),
         json!({ "owner": { "move_to_team": { "ids": ["TST-1"], "team": "OTH" } } }),
     ] {
         let read: Call = from_value(call(op.clone())).unwrap();
@@ -154,7 +154,7 @@ fn what_would_undo_something_is_never_only_left_out() {
             "move_to",
         ),
         (
-            json!({ "owner": { "place": { "id": "TST-1", "status": 3 } } }),
+            json!({ "owner": { "place": { "id": "TST-1", "from": 2, "status": 3 } } }),
             "after",
         ),
     ] {

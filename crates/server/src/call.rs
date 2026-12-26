@@ -470,9 +470,12 @@ impl Asked<'_> {
                 value(store.add_status(ctx, &team, &name, &kind))
             }
             OwnerOp::AddLabelToTeam(new) => value(store.add_label_to_team(ctx, new)),
-            OwnerOp::Place { id, status, after } => {
-                value(store.place(ctx, &id, status, after.as_deref()))
-            }
+            OwnerOp::Place {
+                id,
+                from,
+                status,
+                after,
+            } => value(store.place(ctx, &id, from, status, after.as_deref())),
             OwnerOp::MoveToTeam { ids, team } => value(store.move_to_team(ctx, &ids, &team)),
             OwnerOp::AddCrew(new) => value(keys.add_crew(store, ctx, new)),
             OwnerOp::RenameCrew { id, name } => value(keys.rename_crew(store, ctx, id, &name)),

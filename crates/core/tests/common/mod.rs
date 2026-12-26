@@ -443,7 +443,10 @@ impl World {
             Step::Place(at, status, after) => {
                 let after = after.map(|at| self.issue(at));
                 let status = i64::try_from(*status).unwrap() + 1;
-                let _ = store.place(&owner, &self.issue(*at), status, after.as_deref());
+                let id = self.issue(*at);
+                if store.view_issue(&id).is_ok() {
+                    let _ = edits::drag(&self.b, &id, status, after.as_deref());
+                }
             }
             Step::Unrelate(from, to) => {
                 let _ = store.unrelate(&owner, &self.issue(*from), "blocks", &self.issue(*to));

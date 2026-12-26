@@ -5,7 +5,7 @@
 mod common;
 
 use common::edits::{
-    Event, add, all_there_is, change, change_it, difference, edit, events_after, kinds, left,
+    Event, add, all_there_is, change, change_it, difference, drag, edit, events_after, kinds, left,
     remove, set, status, take_back,
 };
 use common::{EDITS, LABELS, Step, World, an_edit, create, new_issue, newest_event, step};
@@ -45,14 +45,14 @@ fn a_card_that_went_to_needs_a_check_by_mistake_keeps_its_level() {
     assert_eq!(b.store.view_issue(&id).unwrap().proof_level, "checks");
     let to = status(&b, "TST", "needs_check");
     there_and_back(&b, || {
-        b.store.place(&owner_ctx(), &id, to, None).unwrap();
+        drag(&b, &id, to, None).unwrap();
     });
 
     // By hand it does mean that. Both of its events go back then.
-    b.store.place(&owner_ctx(), &id, to, None).unwrap();
+    drag(&b, &id, to, None).unwrap();
     let todo = status(&b, "TST", "todo");
     let events = there_and_back(&b, || {
-        b.store.place(&owner_ctx(), &id, todo, None).unwrap();
+        drag(&b, &id, todo, None).unwrap();
     });
     assert_eq!(kinds(&events), ["issue.proof_level", "issue.status"]);
 }

@@ -923,6 +923,7 @@ async fn a_card_that_is_dragged() {
     assert_eq!(column(), "Two,One");
     let place = |after: Option<&String>| OwnerOp::Place {
         id: two.clone(),
+        from: 3,
         status: 3,
         after: after.cloned(),
     };
