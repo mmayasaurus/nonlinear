@@ -370,6 +370,16 @@ fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+/// How many files in /tmp belong to the app with this name. The plugin writes it in its own way.
+fn left_in_tmp(identifier: &str) -> usize {
+    let plain = |name: &str| name.replace(['_', '-'], ".");
+    let names = fs::read_dir("/tmp").unwrap().map_while(Result::ok);
+    let names = names.map(|entry| plain(&entry.file_name().to_string_lossy()));
+    names
+        .filter(|name| name.starts_with(&plain(identifier)))
+        .count()
+}
+
 /// Another server on this Mac, which writes down what it hears.
 struct Elsewhere {
     port: u16,
@@ -967,15 +977,21 @@ fn quitting_asks_first_while_agents_work() {
 #[test]
 fn quitting_while_it_starts_asks_as_well() {
     let mac = Mac::new();
-    // Whoever holds the folder keeps it from starting for a second.
+    // Whoever holds the folder keeps it from starting for a second, and then it looks for the
+    // folder on a slow disk.
     let held = Home::open(&mac.data()).unwrap();
     let mut app = mac.start();
+    app.send(json!({ "do": "slow_disk", "ms": 60_000 }));
+    let name = app.does("identifier").as_str().unwrap().to_owned();
+    assert!(left_in_tmp(&name) > 0);
     app.tell(&json!({ "do": "quit" }));
     let alert = app.alert();
     assert!(alert["texts"].to_string().contains("can’t tell"), "{alert}");
-    drop(held);
     app.press("Quit");
     app.ended();
+    drop(held);
+    // It was still its turn.
+    assert_eq!(left_in_tmp(&name), 0);
 }
 
 #[test]
@@ -1097,19 +1113,10 @@ fn starts_at_the_same_moment_give_one_app() {
         assert_eq!(all[left].windows().as_object().unwrap().len(), 1);
         // The last one takes away what all of them had in /tmp.
         let name = all[left].does("identifier").as_str().unwrap().to_owned();
-        let left_in_tmp = || {
-            let names = fs::read_dir("/tmp").unwrap().map_while(Result::ok);
-            let names = names.map(|entry| entry.file_name().to_string_lossy().replace('_', "."));
-            let ours = name.replace(['_', '-'], ".");
-            names
-                .map(|name| name.replace('-', "."))
-                .filter(|name| name.starts_with(&ours))
-                .count()
-        };
-        assert!(left_in_tmp() > 0);
+        assert!(left_in_tmp(&name) > 0);
         assert!(all[left].shut_down());
         all[left].ended();
-        assert_eq!(left_in_tmp(), 0);
+        assert_eq!(left_in_tmp(&name), 0);
     }
 }
 

@@ -66,6 +66,8 @@ pub struct Nonlinear {
     given: Result<Given, CoreError>,
     outside: Arc<dyn Outside>,
     log: Log,
+    /// Until a second start finds this one.
+    turn: Mutex<Option<Turn>>,
     life: Mutex<Life>,
     /// What the last server worked with. Something in it may still wait for the disk after the
     /// server has ended, and the folder is held as long as that.
@@ -96,7 +98,7 @@ pub fn run() -> ExitCode {
         Err(_) => format!("{app}.test"),
     };
     context.config_mut().identifier = identifier.clone();
-    let turn = Mutex::new(Turn::wait(&identifier));
+    let turn = Turn::wait(&identifier);
     let at_login = env::args_os().any(|word| word == AT_LOGIN);
 
     let setup_log = log.clone();
@@ -134,13 +136,12 @@ pub fn run() -> ExitCode {
         })
         .setup(move |app| {
             let app = app.handle();
-            let turn = turn.lock().unwrap_or_else(PoisonError::into_inner).take();
             #[cfg(not(feature = "trial"))]
             let outside = Arc::new(TheMac { app: app.clone() });
             #[cfg(feature = "trial")]
             let outside = Arc::new(crate::trial::Told::default());
-            let me = Nonlinear::set_up(app, given, Arc::clone(&outside) as _, setup_log)?;
-            me.start(turn, !at_login);
+            let me = Nonlinear::set_up(app, given, Arc::clone(&outside) as _, setup_log, turn)?;
+            me.start(!at_login);
             #[cfg(feature = "trial")]
             crate::trial::listen(
                 app,
@@ -177,12 +178,14 @@ impl Nonlinear {
         given: Result<Given, CoreError>,
         outside: Arc<dyn Outside>,
         log: Log,
+        turn: Option<Turn>,
     ) -> tauri::Result<Arc<Nonlinear>> {
         let me = Arc::new(Nonlinear {
             app: app.clone(),
             given,
             outside,
             log,
+            turn: Mutex::new(turn),
             life: Mutex::new(Life::new()),
             store: Mutex::default(),
             has_had_data: AtomicBool::new(false),
@@ -216,7 +219,7 @@ impl Nonlinear {
 
     /// Starts the server, if it doesn't run. The first window follows when it answers. It is made
     /// in any case. If it isn't `in_sight`, it is as after a click on the red button.
-    fn start(self: &Arc<Self>, turn: Option<Turn>, in_sight: bool) {
+    fn start(self: &Arc<Self>, in_sight: bool) {
         let Some(number) = self.life().start(in_sight) else {
             return;
         };
@@ -232,12 +235,17 @@ impl Nonlinear {
             // A folder without any data is always shown: if there was some before, the owner has
             // to see that it is gone.
             me.show_at("/", in_sight || is_new);
-            // From here on a second start finds this one.
-            drop(turn);
+            me.end_the_turn();
             if is_new {
                 me.offer_the_link(false);
             }
         });
+    }
+
+    /// From here on a second start finds this one, or that there is none.
+    fn end_the_turn(&self) {
+        let mut turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(turn.take());
     }
 
     fn begin(self: &Arc<Self>, number: u64) -> Result<Begun, Problem> {
@@ -292,6 +300,7 @@ impl Nonlinear {
         // It can take some seconds. Whoever opens Nonlinear meanwhile isn't sent to this one any
         // more, which shows nothing.
         tauri_plugin_single_instance::destroy(&self.app);
+        self.end_the_turn();
         Turn::tidy(&self.app.config().identifier);
         let now = std::mem::replace(&mut self.life().now, Now::NotYet);
         if let Now::Running(running) = now
@@ -566,7 +575,7 @@ impl Nonlinear {
     /// A button on the page about a problem.
     fn pressed(self: &Arc<Self>, way: WayOut) {
         match way {
-            WayOut::TryAgain => self.start(None, true),
+            WayOut::TryAgain => self.start(true),
             WayOut::Quit => mac::quit(),
             WayOut::ShowFolder => {
                 let me = Arc::clone(self);
