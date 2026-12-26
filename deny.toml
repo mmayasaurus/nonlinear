@@ -18,3 +18,9 @@ allow = [
     "Unicode-3.0",
     "MPL-2.0",
 ]
+
+# What the Mac app brings along, and no more than that.
+exceptions = [
+    # Only a build for Linux uses it, to find out which computer it builds for.
+    { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
+]
