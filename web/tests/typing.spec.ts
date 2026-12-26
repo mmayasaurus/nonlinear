@@ -86,6 +86,41 @@ test('after an answer of one\'s own that takes the card away, the next key is fo
   }
 })
 
+test('a letter is no answer, also if its card goes while the key is still being handled', async ({ page }) => {
+  await start(page)
+  // The owner of the first card, in a list to search in. It belongs to the card and goes with it.
+  await card(page, 'TST-1').focus()
+  await keys(page, 'Tab', 'Tab', 'Tab', 'Enter')
+  await soon(page)
+  await expect(page.getByRole('searchbox', { name: 'Find somebody' })).toBeFocused()
+  await tell(page, 'gallery-first-goes-with-the-next-key')
+  await keys(page, 'a')
+  await until(page, card(page, 'TST-2'))
+  await expect(card(page, 'TST-1')).toHaveCount(0)
+  await expect(pop(page)).toHaveCount(0)
+  for (const key of ['s', 'q', 'Enter']) {
+    await keys(page, key)
+    await page.clock.runFor(300)
+    await expect(pop(page), key).toHaveCount(0)
+    await expect(page.getByRole('dialog'), key).toHaveCount(0)
+  }
+})
+
+test('a press of a moment ago is no answer to what closes now', async ({ page }) => {
+  await start(page)
+  await card(page, 'TST-1').focus()
+  await keys(page, 'f')
+  await soon(page)
+  // Somebody presses into the line to search with, and is about to write.
+  await page.getByRole('searchbox', { name: 'Find a label' }).click()
+  await tell(page, 'gallery-first-goes')
+  await until(page, card(page, 'TST-2'))
+  await expect(pop(page)).toHaveCount(0)
+  await keys(page, 's')
+  await page.clock.runFor(300)
+  await expect(pop(page)).toHaveCount(0)
+})
+
 test('Tab and Esc work all the time', async ({ page }) => {
   await start(page)
   await card(page, 'TST-1').focus()

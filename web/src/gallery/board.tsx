@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Portrait } from '../icons/portraits.tsx'
 import { Button } from '../parts/button.tsx'
 import { Dialog } from '../parts/dialog.tsx'
@@ -40,6 +41,16 @@ export function Board() {
       },
       'gallery-first-goes': () => {
         setCards((now) => now.slice(1))
+      },
+      // What an agent did can have waited for its turn, and get it right behind a key: here it
+      // comes while that key is still being handled.
+      'gallery-first-goes-with-the-next-key': () => {
+        const goes = () => {
+          flushSync(() => {
+            setCards((now) => now.slice(1))
+          })
+        }
+        window.addEventListener('keydown', goes, { once: true })
       },
       'gallery-all-back': () => {
         setCards(all)

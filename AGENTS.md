@@ -181,10 +181,10 @@ When you build a screen:
   with.
 - **While somebody types,** a menu or a small window can close by itself. After that all
   keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
-  word would change the next card. They don't rest if a press inside of it took its card
-  away in the same moment: that was an answer, and no word. A screen that closes something
-  of its own while somebody may be typing calls `restKeys` from
-  `web/src/parts/hanging.ts` first.
+  word would change the next card. They don't rest if an answer inside of it took its card
+  away in the same moment: a press with the pointer, or Enter or Space on a button. A
+  letter is never an answer. A screen that closes something of its own while somebody may
+  be typing calls `restKeys` from `web/src/parts/hanging.ts` first.
 - **A row that goes to another group** keeps the focus only if it stays the same element.
   So make one flat list, with the ID of the issue as the `key` and the titles of the
   groups as lines in it. In the columns of a board it can't stay. There the screen has to
@@ -196,7 +196,9 @@ When you build a screen:
   changes with the time. No timer of your own, and no `Date.now()` while drawing.
 - **Links:** `TextLink`, or a `Button` with an `href`. An address on the internet
   opens outside of the window, through `LinksProvider`. Without that one around it, a
-  link in a text is only words. Never set `location`.
+  link in a text is only words. Never set `location`. Its `issue` is asked for the IDs in
+  a text each time that the text is drawn: let it look up what the window has already,
+  and never ask the server. It may be a new function each time.
 - **Texts that somebody wrote:** only through `Markdown`, with `outside` if nobody of
   the crew wrote it. It is made for texts that stay as they are. All texts on the page
   share half a second in three, so one that grows ten times a second takes that from the
