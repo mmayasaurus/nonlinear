@@ -70,12 +70,13 @@ describe.each(palettes)('$name', ({ set }) => {
     expect(tooFaint(pairs, 3)).toEqual([])
   })
 
-  test('bars in charts can be seen: 3 to 1', () => {
+  test('bars in charts, and grips, can be seen: 3 to 1', () => {
     const track = (mark: Color) => mixed(set[mark], set.panel, 0.18)
     expect(
       tooFaint(
         [
           ['a gray bar', mixed(set.mut, set.panel, 0.7), 'the page', set.panel],
+          ['a grip', mixed(set.mut, set.card, 0.7), 'a card', set.card],
           ['a blue bar', set.rev, 'its track', track('rev')],
           ['a red bar', set.stuck, 'its track', track('stuck')],
         ],

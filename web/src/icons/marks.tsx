@@ -327,6 +327,19 @@ export function LabelDot({ color }: PickedProps) {
   )
 }
 
+const dots = [3, 8, 13].flatMap((y) => [2, 8].map((x) => [x, y] as const))
+
+/** Where a line of a list is held to move it. What it stands in says so in words. */
+export function Grip() {
+  return (
+    <svg className="mark grip" width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">
+      {dots.map(([x, y]) => (
+        <circle key={`${String(x)} ${String(y)}`} cx={x} cy={y} r="1.3" />
+      ))}
+    </svg>
+  )
+}
+
 /** Nonlinear's own mark. */
 export function Logo({ size = 24 }: { size?: number }) {
   return (

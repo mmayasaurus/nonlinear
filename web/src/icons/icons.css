@@ -9,6 +9,18 @@
     user-select: none;
   }
 
+  .portrait-ours {
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--line);
+    background: var(--card);
+  }
+
+  .grip {
+    color: var(--mut);
+    opacity: 0.7;
+  }
+
   .label-dot {
     flex: none;
     width: 11px;

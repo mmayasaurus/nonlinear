@@ -3,6 +3,7 @@ import { icons, type IconName } from '../icons/icons.ts'
 import {
   Flag,
   flagKinds,
+  Grip,
   LabelDot,
   Logo,
   colorName,
@@ -15,7 +16,7 @@ import {
   statusKinds,
   statusName,
 } from '../icons/marks.tsx'
-import { faceName, faceNames, Portrait } from '../icons/portraits.tsx'
+import { faceName, faceNames, OurPortrait, Portrait } from '../icons/portraits.tsx'
 import { Part, Row } from './part.tsx'
 
 const grounds = ['side', 'panel', 'card', 'well', 'sel', 'soft'] as const
@@ -82,6 +83,9 @@ export function Marks() {
           ))}
           <Logo />
         </Row>
+        <Row name="To hold">
+          <Grip />
+        </Row>
       </Part>
       <Part name="Portraits">
         <div className="gallery-row">
@@ -98,6 +102,10 @@ export function Marks() {
           ))}
           <Portrait name="Owner" owner size={32} />
           <Portrait name="agent-b" size={32} />
+        </Row>
+        <Row name="Nonlinear itself">
+          <OurPortrait size={32} />
+          <OurPortrait size={52} />
         </Row>
       </Part>
     </>

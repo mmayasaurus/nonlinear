@@ -1,5 +1,5 @@
 import type { Color } from '../theme/palettes.ts'
-import { heavy, icons, type IconName } from './icons.ts'
+import { filled, heavy, icons, type IconName } from './icons.ts'
 import './icons.css'
 
 interface IconProps {
@@ -19,8 +19,8 @@ export function Icon({ name, size = 18, color, label }: IconProps) {
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
+      fill={filled.has(name) ? 'currentColor' : 'none'}
+      stroke={filled.has(name) ? 'none' : 'currentColor'}
       strokeWidth={heavy.has(name) ? 2.6 : 1.7}
       strokeLinecap="round"
       strokeLinejoin="round"

@@ -19,7 +19,7 @@ import {
   statusKinds,
   statusName,
 } from './marks.tsx'
-import { faceNames, Portrait } from './portraits.tsx'
+import { faceNames, OurPortrait, Portrait } from './portraits.tsx'
 
 const drawn = (element: ReactElement) => renderToStaticMarkup(element)
 
@@ -110,6 +110,20 @@ test('every icon is one line of drawing', () => {
   for (const name of Object.keys(icons) as IconName[]) {
     expect(drawn(<Icon name={name} />), name).toMatch(/<path d="M[-\d. a-zA-Z]+"><\/path><\/svg>$/)
   }
+})
+
+test('an icon is lines, and only the sign to play is filled', () => {
+  const filled = (Object.keys(icons) as IconName[]).filter((name) =>
+    drawn(<Icon name={name} />).includes('fill="currentColor" stroke="none"'),
+  )
+  expect(filled).toEqual(['play'])
+})
+
+test('Nonlinear itself has its mark where an agent has its portrait', () => {
+  expect(drawn(<OurPortrait size={52} />)).toMatch(/^<span class="portrait portrait-ours" [^>]*role="img" aria-label="Nonlinear"/)
+  const silent = drawn(<OurPortrait size={32} silent />)
+  expect(silent).toMatch(/^<span [^>]*width:32px;height:32px;border-radius:10px[^>]*aria-hidden="true"/)
+  expect(silent).toContain('width="22"')
 })
 
 test('a portrait shows a face, and says whose it is', () => {

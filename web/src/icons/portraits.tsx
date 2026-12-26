@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { said } from './icon.tsx'
+import { Logo } from './marks.tsx'
 import './icons.css'
 
 // Faces for the crew, taken over from the drawings (docs/mockups/kit.py), on a square of
@@ -319,5 +320,19 @@ export function Portrait({ name, face, owner = false, size = 22, silent = false 
         </text>
       )}
     </svg>
+  )
+}
+
+/** Nonlinear itself, where an agent would have its portrait: a notice about a backup, for
+    example. */
+export function OurPortrait({ size = 22, silent = false }: { size?: number; silent?: boolean }) {
+  return (
+    <span
+      className="portrait portrait-ours"
+      style={{ width: size, height: size, borderRadius: Math.round(size * 0.3) }}
+      {...said(silent ? undefined : 'Nonlinear')}
+    >
+      <Logo size={Math.round(size * 0.7)} />
+    </span>
   )
 }
