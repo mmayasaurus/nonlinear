@@ -13,7 +13,7 @@ const kinds: Record<string, readonly string[]> = {
   chinese: range(0x4e00, 300), kana: range(0x3041, 80), korean: range(0xac00, 300), emoji: Array.from('👩👍🎉🐑🚀❤✈☎'), skin: range(0x1f3fb, 5),
   flags: range(0x1f1e6, 26), 'joins emoji': ['\u200d'], 'joins nothing': ['\u200c', '\u2060'], 'no width': ['\u200b', '\ufeff'],
   'picks a form': ['\ufe0f', '\ufe0e', '\ufe00', '\u{e0100}'], tags: range(0xe0061, 26), accents: range(0x300, 60), keycap: ['\u20e3'],
-  marks: ['\u200f', '\u200e', '\u061c'], 'soft hyphen': ['\u00ad'], 'stays together': ['\u00a0', '\u202f'], mathematical: Array.from('𝐚𝐛𝕔𝖉𝒆'),
+  marks: ['\u200f', '\u200e', '\u061c'], 'soft hyphen': ['\u00ad'], 'stays together': ['\u00a0'], 'the same, narrow': ['\u202f'], mathematical: Array.from('𝐚𝐛𝕔𝖉𝒆'),
   'of nobody': range(0xe000, 60), 'not yet known': ['\u0378', '\u{1fffe}'], cuneiform: range(0x12000, 60), adlam: range(0x1e922, 30),
   lao: Array.from('ກຂຄງຈຊຍດຕຖທນບປ'), spaces: [' ', '\t', '\u2003', '\u3000'], lines: ['\n'], hyphens: Array.from('-‐–—'), dots: Array.from('.,:;!?\'"'),
   'line separators': ['\u2028', '\u2029'],

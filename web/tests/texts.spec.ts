@@ -152,7 +152,7 @@ test('twenty texts together take no longer than one', async ({ page }) => {
     ['latin and accents', 12, 49_000, '', ''],
     ['tibetan', 12, 49_000, '[a](https://a.com/ "', '")'],
     ['tibetan', 12, 49_000, '![', '](https://a.com/)'],
-    ['skin and stays together', 60, 49_000, '', ''],
+    ['flags and stays together', 60, 49_000, '', ''],
     ['arabic and thai', 12, 4_900, '', ''],
     ['arabic and thai', 12, 1_600, '', ''],
   ] as const) {
