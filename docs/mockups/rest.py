@@ -1,9 +1,12 @@
-"""Group D of stage 1b: preferences, backups, looking inside one, and the bars of the copies."""
+"""Group D of stage 1b: preferences, backups, looking inside one, the bars of the copies, empty screens,
+Nonlinear stopped, and the menu in the Mac's menu bar."""
 from kit import *
-from accounts import MONO, QUIET, because, footer, line, says, title
-from daily import DOWN, boardbody, dark, page, seg, switch
+from accounts import LINK, MONO, QUIET, because, footer, line, says, title
+from board import col
+from daily import CARET, DOWN, boardbody, dark, page, seg, strip, switch
 from more import half
-from screens import H2, MUT
+from needs_you import desktop
+from screens import H2, MUT, top
 from teams import form, row, write
 
 def prefhead(tab, right=""):
@@ -76,7 +79,7 @@ def LookInside(small=False):
 def GoBack():
     p = Page()
     li = lambda ic, t: f'<li style="display: flex; gap: 11px; padding: 6px 0; line-height: 1.45"><span style="display: flex; padding-top: 2px">{p.ic(ic, 18, "color: var(--mut)")}</span><span>{t}</span></li>'
-    d = dialog("Go back to today, 1:10 PM?", 520, title("Go back to today, 1:10 PM?") + f'<ul style="list-style: none; margin: 0; padding: 10px 20px 14px">{li("undo", "<strong>What happened since then isn’t in it:</strong> 2 new issues, 9 comments and 31 other changes.")}{li("check", "<strong>You can come back.</strong> Nonlinear first makes a backup of how it is now.")}{li("folder", "The folder with everything as it is now is kept too, as “Nonlinear before December 26”.")}{li("crew", "6 agents are working now. Best tell them to stop first.")}</ul>' + footer("Nonlinear then starts again.", "Cancel", f'<button style="{PRIM}">Go back to 1:10 PM</button>'))
+    d = dialog("Go back to today, 1:10 PM?", 520, title("Go back to today, 1:10 PM?") + f'<ul style="list-style: none; margin: 0; padding: 10px 20px 14px">{li("undo", "<strong>What happened since then isn’t in it:</strong> 2 new issues, 9 comments and 31 other changes.")}{li("check", "<strong>You can come back.</strong> Nonlinear first makes a backup of how it is now.")}{li("folder", "The folder with everything as it is now is kept too, as “Nonlinear before December 26”.")}{li("crew", "<strong>6 agents are working now.</strong> Their claims end, and Nonlinear tells them why.")}</ul>' + footer("Nonlinear then starts again.", "Cancel", f'<button style="{PRIM}">Go back to 1:10 PM</button>'))
     return page("Going back to a backup", p, under(p, lookbar(p), still=True) + veil(d, 190))
 def BarTest():
     p = Page()
@@ -85,10 +88,72 @@ def BarPractice():
     p = Page()
     return page("The bar of the practice copy", p, under(p, bar(p, "--rev", "cloud", "Practice copy of Linear, from today, 9:30 AM", "Try anything you like. Linear and your real board never notice, and agents can only look.", f'<button style="{ONBAR}">Close</button>')))
 
+# ------------------------------------------------ Empty screens
+def nothing(p, ic, head, text, go, small, after=""):
+    """One quiet message in the middle of an empty screen."""
+    return f'<div style="flex: 1; display: flex; justify-content: center; padding: {"84px 40px 0" if small else "150px 40px 0"}"><div style="width: 460px; max-width: 100%"><span style="display: flex; margin: 0 0 12px -3px">{ic}</span><h2 style="margin: 0; font-size: 22px; line-height: 1.25; font-weight: 700">{head}</h2><p style="margin: 8px 0 20px; font-size: 15px; line-height: 1.55; text-wrap: pretty">{text}</p><div style="display: flex; align-items: center; gap: 8px">{go}</div>{after}</div></div>'
+def BoardEmpty(small=False):
+    """Each column says what will stand in it."""
+    p = Page()
+    first = f'<div style="padding: 14px 14px 15px; border: 1px dashed var(--mut); border-radius: 8px"><h3 style="margin: 0; font-size: 15px; font-weight: 700">Nothing here yet</h3><p style="margin: 4px 0 13px; line-height: 1.45; text-wrap: pretty">Write down one thing that needs doing. You or an agent can pick it up.</p><span style="display: flex; align-items: center; gap: 10px"><button style="{PRIM}">New issue</button><span style="display: flex; align-items: center; gap: 6px; font-size: 13px; {MUT}">or {kbd("C")}</span></span></div>'
+    say = lambda t: f'<p style="margin: 0; padding: 4px 6px; line-height: 1.45; {MUT}">{t}</p>'
+    c = lambda st, inner: col(p, st, 0, [inner])
+    cols = c("todo", first) + c("progress", say("Somebody has claimed it, so nobody else does the same work.")) + c("review", say("Its pull request is open."))
+    cols += strip(p, "merged", 0) if small else c("merged", say("It is finished, and somebody has to look at it."))
+    cols += strip(p, "done", 0)
+    pad = 10 if small else 18
+    head = top("All issues", "", f'<button style="{SEC}">{p.ic("plus", 16)}New issue</button>')
+    return page("An empty board", p, sidebar(p, "list", small, bare=True) + main(head + viewbar(p, "board") + f'<div style="flex: 1; min-height: 0; display: flex; align-items: stretch; gap: {6 if small else 10}px; padding: 0 {pad}px {pad}px">{cols}</div>'), small)
+def InboxEmpty():
+    p = Page()
+    go = f'<a href="Waiting.dc.html" style="{SEC}">Go to Waiting on you</a>'
+    return page("An empty Inbox", p, sidebar(p, "inbox", bare=True) + main(top("Inbox", "What happened. Nothing here waits for an answer.") + nothing(p, p.ic("inbox", 34, "color: var(--acc)"), "Nothing has happened yet", "When an agent finishes something, gets stuck or hands it back, you read it here. What needs an answer from you stands under Waiting on you.", go, False)))
+def WaitingEmpty():
+    p = Page()
+    return page("Nothing waits for you", p, sidebar(p, "waiting", bare=True) + main(top("Waiting on you") + nothing(p, p.ic("check", 34, "color: var(--done)"), "Nothing waits for you", "When an agent has a question, or something needs your check, it stands here, and your Mac tells you.", f'<a href="Main.dc.html" style="{SEC}">Go to the board</a>', False)))
+def SearchEmpty(small=False):
+    p = Page()
+    bar_ = f'<header style="flex: none; display: flex; align-items: center; gap: 12px; height: 56px; box-sizing: border-box; padding: 0 14px 0 18px; border-bottom: 1px solid var(--line); font-size: 17px">{p.ic("search", 19, "color: var(--mut)")}<h1 style="margin: 0; flex: 1; font-size: 17px; font-weight: 500">markr{CARET}</h1>{kbd("Esc")}</header>'
+    go = f'<button style="{SEC}">{p.ic("write", 16)}New issue called “markr”</button>'
+    return page("Search finds nothing", p, sidebar(p, "search", small) + main(bar_ + nothing(p, p.ic("search", 34, "color: var(--acc)"), "Nothing found for “markr”", "Check how it is spelled, or try one word less. Search looks in issues, comments, the names of files and the shared brain. It doesn’t look inside files or in the trash.", go, small)), small)
+
+# ------------------------------------------------ Nonlinear stopped
+def alone(p, head, text, steps, go, foot, small):
+    """The window when nothing else can be shown."""
+    n = lambda i, t: f'<li style="display: flex; gap: 11px"><span style="flex: none; width: 22px; height: 22px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 11px; font-size: 13px; line-height: 20px; font-weight: 600; text-align: center">{i}</span><span style="line-height: 22px">{t}</span></li>'
+    todo = f'<ol style="list-style: none; margin: 20px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 15px">{"".join(n(i + 1, t) for i, t in enumerate(steps))}</ol>' if steps else ""
+    return main(f'<div style="flex: 1; display: flex; justify-content: center; padding: {"64px 40px 0" if small else "150px 40px 0"}"><div style="width: 520px; max-width: 100%"><span style="display: flex; margin: 0 0 16px -4px">{MARK.replace(chr(34) + "24" + chr(34), chr(34) + "40" + chr(34))}</span><h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 700">{head}</h1><p style="margin: 10px 0 0; font-size: 16px; line-height: 1.55; text-wrap: pretty">{text}</p>{todo}<div style="margin-top: 24px; display: flex; align-items: center; gap: 8px">{go}</div><p style="margin: 26px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.5; {MUT}">{foot}</p></div></div>').replace("margin: 8px 8px 8px 0", "margin: 8px").replace("flex: 999 1 560px", "flex: 1")
+def Stopped():
+    p = Page()
+    return page("Nonlinear stopped", p, alone(p, "Nonlinear has stopped", "It can’t reach its folder any more. The folder is on the disk “Work”, and that disk isn’t there. Everything up to 2:44 PM is saved on it.",
+        ["Connect the disk “Work”.", "Press Try again."], f'<button style="{PRIM}">Try again</button><button style="{SEC}">Quit</button>', f'Your agents can carry on with their work. They just can’t tell Nonlinear about it until it runs again.<br>Is the disk broken? <button style="{LINK}">Go back to a backup…</button>', False))
+def StoppedMissing():
+    p = Page()
+    return page("Nonlinear can’t start: the database is missing", p, alone(p, "Your issues aren’t where they were", "Nonlinear’s folder has 214 files and 55 backups, but the database with your issues is missing. Nonlinear has changed nothing.", [],
+        f'<button style="{PRIM}">Look inside the newest backup</button><button style="{SEC}">Choose another folder…</button>', f'The newest backup is from today at 2:10 PM. If you moved the database yourself, put it back and <button style="{LINK}">try again</button>.', True), True)
+
+# ------------------------------------------------ The menu in the Mac's menu bar
+def MenuBar():
+    p = Page()
+    item = lambda t, right="", on=False, off=False: f'<span role="menuitem" style="display: flex; align-items: center; justify-content: space-between; height: 24px; padding: 0 10px; border-radius: 5px; {"background: var(--acc); color: var(--onacc)" if on else MUT if off else ""}">{t}<span style="{"" if on else MUT}">{right}</span></span>'
+    rule = '<span style="display: block; margin: 5px 10px; border-top: 1px solid var(--line)"></span>'
+    menu = f'<span role="menu" aria-label="Nonlinear" style="position: absolute; z-index: 3; top: 29px; right: 0; width: 230px; box-sizing: border-box; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); box-shadow: 0 10px 30px rgba(10, 14, 20, .24); font-weight: 400">{item("6 agents are working", off=True)}{rule}{item("Waiting on you", "4", on=True)}{item("New issue")}{item("Open Nonlinear")}{rule}{item("Quit Nonlinear", "⌘Q")}</span>'
+    menubar, app, dock, _ = desktop(p, menu)
+    return wrap("The menu in the menu bar", app + dock + menubar, p, 960, 640, WINDOW + "; background: var(--sel)")
+def Quit():
+    p = Page()
+    menubar, app, dock, face = desktop(p)
+    ask = f'<div role="alertdialog" aria-label="Quit Nonlinear?" style="position: absolute; left: 50%; top: 170px; transform: translateX(-50%); width: 400px; box-sizing: border-box; padding: 22px 22px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); --ko: var(--card); box-shadow: 0 24px 64px rgba(10, 14, 20, .32); display: flex; gap: 16px">{face(48)}<div style="flex: 1"><h2 style="margin: 0; font-size: 17px; font-weight: 700">Quit Nonlinear?</h2><p style="margin: 6px 0 17px; line-height: 1.5">6 agents are working. They can go on, but Nonlinear can’t answer them until you open it again.</p><div style="display: flex; justify-content: flex-end; gap: 8px"><button style="{SEC}">Quit</button><button style="{PRIM}">Keep it open</button></div></div></div>'
+    return wrap("Quit Nonlinear?", app + dock + menubar + ask, p, 960, 640, WINDOW + "; background: var(--sel)")
+
 # name: (title on the canvas, how it is drawn, small)
 D = [
  [("Preferences", "Preferences", Preferences, False), ("PreferencesLook", "Preferences: how it looks", PreferencesLook, False), ("PreferencesLookDark", "Preferences: how it looks, dark", dark("PreferencesLook", "Preferences: how it looks, dark"), False), ("PreferencesSmall", "Preferences, smallest window", lambda: Preferences(True), True)],
  [("Backups", "Backups", Backups, False), ("BackupsTrouble", "Backups: the last one didn’t work", lambda: Backups(trouble=True), False), ("LookInside", "Looking inside a backup", LookInside, False), ("GoBack", "Going back to a backup", GoBack, False), ("LookInsideDark", "Looking inside a backup, dark", dark("LookInside", "Looking inside a backup, dark"), False),
   ("BackupsSmall", "Backups, smallest window", lambda: Backups(True), True), ("LookInsideSmall", "Looking inside a backup, smallest window", lambda: LookInside(True), True)],
  [("BarTest", "The bar of a test copy", BarTest, False), ("BarPractice", "The bar of the practice copy", BarPractice, False)],
+ [("BoardEmpty", "An empty board, on the first day", BoardEmpty, False), ("InboxEmpty", "An empty Inbox", InboxEmpty, False), ("WaitingEmpty", "Nothing waits for you", WaitingEmpty, False), ("SearchEmpty", "Search finds nothing", SearchEmpty, False), ("BoardEmptyDark", "An empty board, dark", dark("BoardEmpty", "An empty board, dark"), False),
+  ("BoardEmptySmall", "An empty board, smallest window", lambda: BoardEmpty(True), True), ("SearchEmptySmall", "Search finds nothing, smallest window", lambda: SearchEmpty(True), True)],
+ [("Stopped", "Nonlinear stopped, and what to do", Stopped, False), ("StoppedDark", "Nonlinear stopped, dark", dark("Stopped", "Nonlinear stopped, dark"), False), ("StoppedMissing", "Nonlinear can’t start: its database is missing, smallest window", StoppedMissing, True)],
+ [("MenuBar", "The menu in the Mac’s menu bar", MenuBar, True), ("Quit", "Quitting while agents work", Quit, True)],
 ]

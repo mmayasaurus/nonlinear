@@ -953,8 +953,18 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "AgentAddDark.dc.html": {
+  "AgentAddPaid.dc.html": {
    "x": 3040,
+   "y": 21930,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding an agent on an account with a paid key",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentAddDark.dc.html": {
+   "x": 4560,
    "y": 21930,
    "w": 1440,
    "h": 900,
@@ -963,21 +973,11 @@
    "expand": "fill"
   },
   "AgentAddSmall.dc.html": {
-   "x": 4560,
+   "x": 6080,
    "y": 21930,
    "w": 960,
    "h": 640,
    "title": "Adding an agent, smallest window: the name is taken",
-   "page": "new",
-   "expand": "fill",
-   "is_interactive": true
-  },
-  "AgentAddPaid.dc.html": {
-   "x": 5600,
-   "y": 21930,
-   "w": 1440,
-   "h": 900,
-   "title": "Adding an agent on an account with a paid key",
    "page": "new",
    "expand": "fill",
    "is_interactive": true
@@ -1425,6 +1425,124 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "BoardEmpty.dc.html": {
+   "x": 0,
+   "y": 33690,
+   "w": 1440,
+   "h": 900,
+   "title": "An empty board, on the first day",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "InboxEmpty.dc.html": {
+   "x": 1520,
+   "y": 33690,
+   "w": 1440,
+   "h": 900,
+   "title": "An empty Inbox",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WaitingEmpty.dc.html": {
+   "x": 3040,
+   "y": 33690,
+   "w": 1440,
+   "h": 900,
+   "title": "Nothing waits for you",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SearchEmpty.dc.html": {
+   "x": 4560,
+   "y": 33690,
+   "w": 1440,
+   "h": 900,
+   "title": "Search finds nothing",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BoardEmptyDark.dc.html": {
+   "x": 6080,
+   "y": 33690,
+   "w": 1440,
+   "h": 900,
+   "title": "An empty board, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "BoardEmptySmall.dc.html": {
+   "x": 7600,
+   "y": 33690,
+   "w": 960,
+   "h": 640,
+   "title": "An empty board, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "SearchEmptySmall.dc.html": {
+   "x": 8640,
+   "y": 33690,
+   "w": 960,
+   "h": 640,
+   "title": "Search finds nothing, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Stopped.dc.html": {
+   "x": 0,
+   "y": 34820,
+   "w": 1440,
+   "h": 900,
+   "title": "Nonlinear stopped, and what to do",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StoppedDark.dc.html": {
+   "x": 1520,
+   "y": 34820,
+   "w": 1440,
+   "h": 900,
+   "title": "Nonlinear stopped, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "StoppedMissing.dc.html": {
+   "x": 3040,
+   "y": 34820,
+   "w": 960,
+   "h": 640,
+   "title": "Nonlinear can\u2019t start: its database is missing, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MenuBar.dc.html": {
+   "x": 0,
+   "y": 35950,
+   "w": 960,
+   "h": 640,
+   "title": "The menu in the Mac\u2019s menu bar",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Quit.dc.html": {
+   "x": 1040,
+   "y": 35950,
+   "w": 960,
+   "h": 640,
+   "title": "Quitting while agents work",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -1523,9 +1641,9 @@
   "HooksAddSmall.dc.html",
   "AgentAdd.dc.html",
   "AgentSignOn.dc.html",
+  "AgentAddPaid.dc.html",
   "AgentAddDark.dc.html",
   "AgentAddSmall.dc.html",
-  "AgentAddPaid.dc.html",
   "AgentMenu.dc.html",
   "AgentRetire.dc.html",
   "AgentRetired.dc.html",
@@ -1570,7 +1688,19 @@
   "BackupsSmall.dc.html",
   "LookInsideSmall.dc.html",
   "BarTest.dc.html",
-  "BarPractice.dc.html"
+  "BarPractice.dc.html",
+  "BoardEmpty.dc.html",
+  "InboxEmpty.dc.html",
+  "WaitingEmpty.dc.html",
+  "SearchEmpty.dc.html",
+  "BoardEmptyDark.dc.html",
+  "BoardEmptySmall.dc.html",
+  "SearchEmptySmall.dc.html",
+  "Stopped.dc.html",
+  "StoppedDark.dc.html",
+  "StoppedMissing.dc.html",
+  "MenuBar.dc.html",
+  "Quit.dc.html"
  ],
  "notes": {},
  "designSystems": []

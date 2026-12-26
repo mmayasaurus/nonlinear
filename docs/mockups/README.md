@@ -10,9 +10,53 @@ The approved look, and the scripts that draw it.
 - `accounts.py`: AI accounts, hooks, adding an agent, retiring one
 - `teams.py`: a team's settings, a project's settings, linking GitHub
 - `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
-- `rest.py`: preferences, backups, looking inside one, the bars of the copies
+- `rest.py`: preferences, backups, looking inside one, the bars of the copies, empty screens, Nonlinear stopped, the menu in the Mac's menu bar
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
 - `python3 build.py` redraws `project/` and says whether every color can be read. The new screens are on the canvas page "New in 1b", one row for each, with dark and the smallest window (960 by 640) at the right. `node static.mjs` then writes plain pages to `static/` that open in any browser
 
 These are pictures with working buttons, not app code. Take the colors, icons and spacing from here. Don't build the app on top of them.
+
+## What is drawn for stage 1b
+
+On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen in Fleece dark, `…Small` the smallest window.
+
+| What | Drawings |
+|---|---|
+| **Every day** | |
+| Flags on the board and in a list | `FlagsBoard`, `FlagsList`, `FlagsBoardDark`, `FlagsBoardSmall`, `FlagsListSmall` |
+| New issue, and again after "Create another" | `NewIssue`, `NewIssueNext`, `NewIssueDark`, `NewIssueSmall` |
+| The filter menu | `Filter`, `FilterDark`, `FilterSmall` |
+| The display menu | `Display`, `DisplaySmall` |
+| Several issues at once; small: the question before the trash | `Several`, `SeveralDark`, `SeveralSmall` |
+| `⌘K`, empty and with something typed | `Command`, `CommandFind`, `CommandDark`, `CommandSmall` |
+| Two people changed the same thing: a long text, a short value | `Both`, `BothShort`, `BothDark`, `BothSmall` |
+| **What needs you** | |
+| Inbox, and a notice on the Mac | `Inbox`, `InboxDark`, `InboxSmall`, `Notice` |
+| My issues | `MyIssues`, `MyIssuesSmall` |
+| The strip with an agent's work: on the crew page, on the board, four agents, beside a chat (later) | `CrewWork`, `BoardWork`, `WorkStates`, `ChatWork`, `CrewWorkDark`, `CrewWorkSmall` |
+| The history of an issue, with Undo; when it has changed since; after an Undo | `History`, `HistoryChanged`, `HistorySmall` |
+| The trash, and emptying it | `Trash`, `TrashEmpty`, `TrashEmptyDark`, `TrashEmptySmall` |
+| Moving a card that an agent has | `Held`, `HeldSmall` |
+| Search | `Search`, `SearchSmall` |
+| The list of shortcuts | `Shortcuts`, `ShortcutsSmall` |
+| **Setting up** | |
+| The first start, four steps | `StartYou`, `StartTeam`, `StartBackup`, `StartAgent`, `StartBackupDark`, `StartBackupSmall` |
+| The team switcher | `TeamSwitch`, `TeamSwitchSmall` |
+| AI accounts; while signing in; adding one | `Accounts`, `AccountsAsking`, `AccountAdd`, `AccountsDark`, `AccountsSmall` |
+| Hooks, and adding them | `Hooks`, `HooksAdd`, `HooksSmall`, `HooksAddSmall` |
+| Adding an agent; how it signs on; its account has a paid key; small: the name is taken | `AgentAdd`, `AgentSignOn`, `AgentAddPaid`, `AgentAddDark`, `AgentAddSmall` |
+| Retiring an agent, and bringing it back | `AgentMenu`, `AgentRetire`, `AgentRetired`, `AgentRetireSmall` |
+| A team's settings: name, statuses, labels, how much proof | `TeamGeneral`, `TeamStatuses`, `StatusAdd`, `TeamLabels`, `LabelJoin`, `TeamProof`, `TeamLabelsDark`, `TeamStatusesSmall`, `TeamProofSmall` |
+| A project's menu, its settings, and the trash question | `ProjectMenu`, `ProjectSettings`, `ProjectTrash`, `ProjectSettingsDark`, `ProjectSettingsSmall` |
+| GitHub: linked, choosing, not signed in, its program missing | `TeamGitHub`, `GitHubAdd`, `GitHubSignIn`, `GitHubMissing` |
+| **Usage and stats** | |
+| AI plans; tokens by issue; an account that didn't answer; nothing counted yet; small and scrolled down | `Usage`, `UsageIssues`, `UsageTrouble`, `UsageEmpty`, `UsageDark`, `UsageSmall`, `UsageSmallDown` |
+| Work | `UsageWork`, `UsageWorkDark`, `UsageWorkSmall` |
+| **The rest** | |
+| Preferences | `Preferences`, `PreferencesLook`, `PreferencesLookDark`, `PreferencesSmall` |
+| Backups; the last one failed; looking inside one; going back | `Backups`, `BackupsTrouble`, `LookInside`, `GoBack`, `LookInsideDark`, `BackupsSmall`, `LookInsideSmall` |
+| The bars of a test copy and of the practice copy | `BarTest`, `BarPractice` |
+| Empty: the board, Inbox, Waiting on you, search | `BoardEmpty`, `InboxEmpty`, `WaitingEmpty`, `SearchEmpty`, `BoardEmptyDark`, `BoardEmptySmall`, `SearchEmptySmall` |
+| Nonlinear stopped, or can't start | `Stopped`, `StoppedDark`, `StoppedMissing` |
+| The menu in the Mac's menu bar, and quitting while agents work | `MenuBar`, `Quit` |
