@@ -40,7 +40,7 @@ function lengths(much: number, unit: string, short: string): string[] {
   }
   if (n === 2 && unit !== 'year') some.push(`a couple of ${unit}s`)
   if (much < 0) return some.map((one) => `${one} ago`)
-  return some.flatMap((one) => [one, `in ${one}`, `${one} from now`]).concat(n === 0 ? some.map((one) => `${one} ago`) : [])
+  return some.flatMap((one) => [one, `in ${one}`, `${one} from now`, `${one} from today`]).concat(n === 0 ? some.map((one) => `${one} ago`) : [])
 }
 
 type Order = 'month first' | 'day first' | 'day first, with dots'
@@ -205,7 +205,7 @@ test('whatever is taken is one of these ways, however the words are mixed', { ti
   const words = [
     'today', 'tomorrow', 'friday', 'fri', 'mon', 'sun.', 'next', 'this', 'last', 'past', 'in', 'a', 'an', 'the', 'two', 'half',
     '1', '2', '3', '12', '28', '30', '31', '2027', '2028', '27', '+', '-', '+3', '-1', '/', '.', ',', 'day', 'days', 'week', 'w', 'weeks',
-    'month', 'months', 'mo', 'year', 'd', 'ago', 'from now', 'after', 'before', 'and', 'of', 'end', 'end of', 'start of', 'jan',
+    'month', 'months', 'mo', 'year', 'd', 'ago', 'from now', 'from today', 'after', 'before', 'and', 'of', 'end', 'end of', 'start of', 'jan',
     'february', 'may', 'dec', '3rd', '3/4', '3.4', '12/31', '2027-01-31', '5pm', 'noon', 'morning', 'at', 'to', 'quarter', 'weekend',
     'on', 'first', 'first of', 'couple of', 'a couple of', 'tmrw', 'day after', 'second',
   ]

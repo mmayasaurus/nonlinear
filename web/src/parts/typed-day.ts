@@ -27,7 +27,7 @@ const kinds = {
   weekday: all(`(?:(on|this|next) )?(${WEEKDAY})`),
   /** "In 2 weeks", "2w", "a month ago", "a couple of days" */
   length: all(
-    `(in )?(?:(0|[1-9]\\d{0,3}) ?(d|w|mo|days?|weeks?|months?)|(0|[1-9]\\d{0,2}) ?(y|years?)|(an|${COUNTS.join('|')}|a couple of(?= (?:day|week|month)s)) ((?:day|week|month|year)s?))( from now| ago)?`,
+    `(in )?(?:(0|[1-9]\\d{0,3}) ?(d|w|mo|days?|weeks?|months?)|(0|[1-9]\\d{0,2}) ?(y|years?)|(an|${COUNTS.join('|')}|a couple of(?= (?:day|week|month)s)) ((?:day|week|month|year)s?))( from now| from today| ago)?`,
   ),
   /** "Next week" */
   nextLength: all('next (week|month|year)'),

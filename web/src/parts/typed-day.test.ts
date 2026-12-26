@@ -42,6 +42,7 @@ const understood: Record<string, string> = {
   '2 months ago': '2026-10-26',
   'in 1 year': '2027-12-26',
   'a week from now': '2027-01-02',
+  '2 weeks from today': '2027-01-09',
   'a couple of weeks': '2027-01-09',
   'in a couple of days': '2026-12-28',
   'a couple of months': '2027-02-26',
@@ -103,7 +104,7 @@ test.each([
   // Of these there is only one form each, or they have no one day.
   'first', 'first january', 'january second', 'second of january', 'the first of january', 'couple of weeks', 'a couple weeks',
   'a couple of years', 'a couple of week', 'a few days', 'weekend', 'about 2 weeks', 'on', 'on 3/4', 'on next friday',
-  'on tomorrow', 'on 2027-01-03', 'day before yesterday', 'day after', 'day after friday', '2 days after tomorrow', 'days after tomorrow', 'day before tomorrow',
+  'on tomorrow', 'on 2027-01-03', 'day before yesterday', 'day after', 'day after friday', '2 days after tomorrow', 'a week from tomorrow', 'in 2 weeks from today', 'days after tomorrow', 'day before tomorrow',
   // Digits are never turned around until they fit.
   '2027-13-03', '27-01-03', 'jan 3 12', '24/12', '24/12/2027', '24.12.2027', '3-4', '3/4-27',
   // A month, a year or a length alone isn't a day.
@@ -167,6 +168,7 @@ test('a day without its year is the first one from a given day on', () => {
   // A project may have begun already.
   expect(typedDay('dec 1', { today, since: '2026-07-01' })).toBe('2026-12-01')
   expect(typedDay('Tuesday, December 1', { today, since: '2026-07-01' })).toBe('2026-12-01')
+  expect(typedDay('end of february', { today, since: '2027-03-01' })).toBe('2028-02-29')
   // Whoever says the year means it.
   expect(typedDay('feb 1 2027', { today, since: '2027-03-01' })).toBe('2027-02-01')
   expect(typedDay('2 weeks', { today, since: '2027-03-01' })).toBe('2027-01-09')
