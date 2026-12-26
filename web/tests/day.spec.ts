@@ -773,6 +773,8 @@ for (const [what, open_, press, then] of [
   ['a choice', 'From, to', (page: Page) => choices(page).first(), 'From 2026-12-26'],
   ['no beginning', '2026-12-01 to 2027-01-08', (page: Page) => choices(page).last(), 'Until 2027-01-08'],
   ['a day', 'From, to', (page: Page) => day(page, 'Wednesday, December 30, 2026'), 'From 2026-12-30'],
+  // The button stays as wide as it is, so the second press is on the same day.
+  ['a day, with an end', '2026-12-01 to 2027-01-08', (page: Page) => day(page, 'Monday, December 14, 2026'), '2026-12-14 to 2027-01-08'],
   ['a day of the next month', 'From, to', (page: Page) => day(page, 'Tuesday, January 5, 2027'), 'From 2027-01-05'],
 ] as const) {
   test(`a double press takes a beginning, and no end that nobody chose: ${what}`, async ({ page }) => {
