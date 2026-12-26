@@ -8,7 +8,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::env;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -60,6 +59,7 @@ fn the_ordinary_way_never_opens_the_everyday_folder() {
 
 #[cfg(all(feature = "everyday", not(debug_assertions)))]
 mod everyday {
+    use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;

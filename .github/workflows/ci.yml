@@ -47,6 +47,7 @@ jobs:
       # What only a release build can do. HOME is a folder for tests in all of them.
       - run: cargo test --package nonlinear-core --test home --release --features everyday --locked
       - run: cargo test --package non --test everyday --release --features everyday --locked
+      - run: cargo clippy --package nonlinear-core --package non --all-targets --release --features nonlinear-core/everyday,non/everyday --locked -- -D warnings
       - run: cargo clippy --package nonlinear-app --all-targets --release --features everyday --locked -- -D warnings
       - run: cargo clippy --package nonlinear-app --all-targets --features trial,pages --locked -- -D warnings
 
