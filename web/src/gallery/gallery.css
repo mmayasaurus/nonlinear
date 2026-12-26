@@ -74,6 +74,13 @@
     }
   }
 
+  .gallery-id {
+    display: inline-block;
+    width: 60px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
   .gallery-ground {
     display: flex;
     align-items: center;

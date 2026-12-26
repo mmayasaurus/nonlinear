@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { ago, lasting, when } from './ago.tsx'
+import { ago, agoShort, daysOver, lasting, noonOf, when, type Form } from './ago.tsx'
 import { clockNow, onClock } from './clock.ts'
 
 const MINUTE = 60_000
@@ -27,19 +27,77 @@ test('how long it has been so, short', () => {
   ])
 })
 
-test('which day it was, by the calendar and not by 24 hours', () => {
-  // In the time of this computer, whichever that is.
-  const today = new Date(2026, 11, 26, 0, 30).getTime()
-  const at = (...when: [number, number, number, number, number]) => new Date(...when).getTime()
-  expect(when(at(2026, 11, 26, 0, 5), today, 'time')).toMatch(/^12:05\sAM$/)
-  expect(when(at(2026, 11, 26, 0, 5), today, 'day')).toBe('Today')
-  expect(when(at(2026, 11, 25, 23, 55), today, 'time')).toBe('Yesterday')
-  expect(when(at(2026, 11, 24, 23, 55), today, 'time')).toBe('Thursday')
-  expect(when(at(2026, 11, 20, 0, 1), today, 'time')).toBe('Sunday')
-  expect(when(at(2026, 11, 19, 23, 59), today, 'time')).toBe('December 19')
-  expect(when(at(2025, 11, 19, 12, 0), today, 'time')).toBe('December 19, 2025')
-  expect(when(at(2026, 11, 27, 12, 0), today, 'day')).toBe('Tomorrow')
-  expect(when(at(2026, 11, 28, 12, 0), today, 'day')).toBe('December 28')
+test('how long ago, short', () => {
+  const at = (minutes: number) => agoShort(now - minutes * MINUTE, now)
+  expect([0, 1, 9, 60, 200, 2880].map(at)).toEqual([
+    'under 1 min ago', '1 min ago', '9 min ago', '1 hr ago', '3 hr ago', '2 days ago',
+  ])
+  // Never "unknown ago".
+  expect(agoShort(now + 3 * MINUTE, now)).toBe('at an unknown time')
+})
+
+/** In the time of this computer, whichever that is. */
+const local = (...when: [number, number, number, number, number]) => new Date(...when).getTime()
+
+test('a time in every form that the drawings have, back and ahead', () => {
+  // A Saturday, 2:44 PM.
+  const today = local(2026, 11, 26, 14, 44)
+  const forms: Form[] = ['near', 'day', 'on', 'time', 'at', 'line', 'date']
+  const said = (...then: [number, number, number, number, number]) =>
+    // Between the time and AM or PM there is a narrow space.
+    forms.map((form) => when(local(...then), today, form).replace(/\s/g, ' '))
+  expect(said(2026, 11, 26, 14, 10)).toEqual([
+    '2:10 PM', 'Today', 'today', '2:10 PM', 'today at 2:10 PM', 'Today, 2:10 PM', 'Saturday, December 26',
+  ])
+  expect(said(2026, 11, 26, 16, 10)).toEqual([
+    '4:10 PM', 'Today', 'today', '4:10 PM', 'today at 4:10 PM', 'Today, 4:10 PM', 'Saturday, December 26',
+  ])
+  expect(said(2026, 11, 25, 16, 10)).toEqual([
+    'Yesterday', 'Yesterday', 'yesterday', '4:10 PM', 'yesterday at 4:10 PM', 'Yesterday, 4:10 PM', 'Friday, December 25',
+  ])
+  expect(said(2026, 11, 27, 9, 0)).toEqual([
+    'Tomorrow', 'Tomorrow', 'tomorrow', '9:00 AM', 'tomorrow at 9:00 AM', 'Tomorrow, 9:00 AM', 'Sunday, December 27',
+  ])
+  expect(said(2026, 11, 21, 9, 0)).toEqual([
+    'Monday', 'Monday', 'Monday', '9:00 AM', 'Monday at 9:00 AM', 'Monday, 9:00 AM', 'Monday, December 21',
+  ])
+  // Ahead, a weekday only stands beside a time. Alone it could be the last one.
+  expect(said(2026, 11, 29, 19, 0)).toEqual([
+    'December 29', 'December 29', 'December 29', '7:00 PM', 'Tuesday at 7:00 PM', 'Tuesday, 7:00 PM', 'Tuesday, December 29',
+  ])
+  expect(said(2026, 11, 14, 9, 0)).toEqual([
+    'December 14', 'December 14', 'December 14', '9:00 AM', 'December 14 at 9:00 AM', 'December 14, 9:00 AM', 'Monday, December 14',
+  ])
+  // In December everybody knows which January is meant.
+  expect(when(local(2027, 0, 3, 9, 0), today, 'at')).toMatch(/^January 3 at 9:00\sAM$/)
+  expect(when(local(2027, 7, 3, 9, 0), today, 'day')).toBe('August 3, 2027')
+  expect(when(local(2025, 11, 19, 9, 0), today, 'day')).toBe('December 19, 2025')
+  expect(when(local(2025, 11, 19, 9, 0), today, 'date')).toBe('Friday, December 19, 2025')
+  expect(when(local(2026, 0, 5, 9, 0), today, 'day')).toBe('January 5')
+})
+
+test('a day begins at midnight, and not 24 hours ago', () => {
+  const today = local(2026, 11, 26, 0, 30)
+  expect(when(local(2026, 11, 26, 0, 5), today, 'near')).toMatch(/^12:05\sAM$/)
+  expect(when(local(2026, 11, 25, 23, 55), today, 'near')).toBe('Yesterday')
+  expect(when(local(2026, 11, 24, 23, 55), today, 'near')).toBe('Thursday')
+  expect(when(local(2026, 11, 20, 0, 1), today, 'near')).toBe('Sunday')
+  expect(when(local(2026, 11, 19, 23, 59), today, 'near')).toBe('December 19')
+})
+
+test('a day without a time, such as when something is due', () => {
+  const today = local(2026, 11, 26, 23, 59)
+  const said = (on: string) => when(noonOf(on) ?? NaN, today, 'day')
+  expect(['2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28', '2027-01-15'].map(said)).toEqual([
+    'Yesterday', 'Today', 'Tomorrow', 'December 28', 'January 15',
+  ])
+  const over = (on: string) => daysOver(on, today)
+  expect(['2026-12-28', '2026-12-26', '2026-12-25', '2026-12-24', '2025-12-26'].map(over)).toEqual([0, 0, 1, 2, 365])
+  // What isn't a day is none, and never "Overdue by NaN days".
+  for (const no of ['', '2026-13-01', '2026-02-30', 'soon', '2026-12-26T10:00:00Z']) {
+    expect(noonOf(no), no).toBeUndefined()
+    expect(over(no), no).toBe(0)
+  }
 })
 
 test('a day of 23 or 25 hours is one day', () => {

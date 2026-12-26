@@ -1,21 +1,4 @@
 @layer parts {
-  .link {
-    border-radius: 3px;
-    color: var(--acc);
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 3px;
-    cursor: pointer;
-
-    &[data-hovered] {
-      text-decoration-thickness: 2px;
-    }
-    &[data-focus-visible] {
-      outline: 2px solid var(--acc);
-      outline-offset: 2px;
-    }
-  }
-
   .markdown {
     display: flow-root;
     min-width: 0;

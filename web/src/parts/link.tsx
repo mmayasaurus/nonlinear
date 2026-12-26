@@ -1,0 +1,84 @@
+import { createContext, use, useMemo, type ReactNode } from 'react'
+import { Link } from 'react-aria-components/Link'
+import './link.css'
+
+/** What everything that leads somewhere needs from the window around it. */
+export interface LinksAround {
+  /** Opens a page of the internet, outside of the window. It is only ever given `http:`
+      and `https:`. */
+  openLink: (address: string) => void
+  /** What the window knows about an issue. Nothing if there is no such issue. */
+  issue: (id: string) => { title: string; href: string } | undefined
+}
+
+const Around = createContext<LinksAround | undefined>(undefined)
+
+/** Once around the whole window. React Aria's `RouterProvider` belongs there too, so that
+    the pages of the window itself open without loading it anew. */
+export function LinksProvider({ children, openLink, issue }: LinksAround & { children: ReactNode }) {
+  return <Around value={useMemo(() => ({ openLink, issue }), [openLink, issue])}>{children}</Around>
+}
+
+export function useLinks(): LinksAround | undefined {
+  return use(Around)
+}
+
+/** No host has more than 253 letters, and working one out that has takes long. */
+const tooLongHost = /^\s*https?:[/\\]*[^/\\?#]{300}/i
+
+/** An address on the internet, in the form in which it is really used, or nothing. */
+export function webAddress(address: string): URL | undefined {
+  if (tooLongHost.test(address) || !URL.canParse(address)) return undefined
+  const url = new URL(address)
+  return url.protocol === 'https:' || url.protocol === 'http:' ? url : undefined
+}
+
+/** A page of the window itself: `/issue/TST-14`. Not `//example.com`, which is another one. */
+const ownPage = /^(?:#|\/(?![/\\]))/
+
+export interface Leading {
+  /** A page of the window, such as `/issue/TST-14`, or an address on the internet. That one
+      opens outside: nothing can make the window itself go there. */
+  href: string
+}
+
+/** Whatever leads somewhere. If it can't lead there, only its words are left. */
+export function Leads({ href, className, children }: Leading & { className: string; children: ReactNode }) {
+  const around = useLinks()
+  if (ownPage.test(href)) {
+    return (
+      <Link className={className} href={href}>
+        {children}
+      </Link>
+    )
+  }
+  const outside = webAddress(href)
+  if (!outside || !around) return <span>{children}</span>
+  return (
+    <Link
+      className={className}
+      onPress={() => {
+        around.openLink(outside.href)
+      }}
+    >
+      {children}
+    </Link>
+  )
+}
+
+interface TextLinkProps extends Leading {
+  children: ReactNode
+  /** `underlined`, in the color of the text around it: an issue, a file. `words`, in the
+      accent color: a way on, such as "Look at AI accounts". */
+  look?: 'underlined' | 'words'
+}
+
+/** A link in a text, or on its own. Our own words, so it doesn't say where it leads. For a
+    text that somebody wrote there is `Markdown`. */
+export function TextLink({ href, children, look = 'underlined' }: TextLinkProps) {
+  return (
+    <Leads href={href} className={look === 'words' ? 'link link-words' : 'link'}>
+      {children}
+    </Leads>
+  )
+}

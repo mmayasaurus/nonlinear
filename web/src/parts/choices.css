@@ -1,8 +1,118 @@
 @layer parts {
-  .choices {
+  .choices,
+  .choices-cards > .choices-all {
     display: flex;
     flex-direction: column;
     gap: 9px;
+  }
+  .choices-lines,
+  .swatches {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .choices-lines > .choices-all {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    overflow: hidden;
+  }
+
+  .choice-line {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 36px;
+    padding: 4px 13px;
+
+    .choice-field + .choice-field > & {
+      border-top: 1px solid var(--line);
+    }
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-selected] {
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+    &[data-disabled] {
+      color: var(--mut);
+    }
+    /* Inside, because the box around them cuts off what stands out. */
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -3px;
+      border-radius: 8px;
+    }
+  }
+
+  .choice-ring {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid var(--mut);
+    border-radius: 8px;
+
+    [data-selected] > & {
+      border: 5px solid var(--acc);
+    }
+    [data-disabled] > & {
+      border-style: dashed;
+    }
+  }
+
+  .choice-line-name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+  }
+
+  .choice-line-note {
+    color: var(--mut);
+    font-size: 13px;
+    text-align: right;
+  }
+
+  .swatches-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px;
+    /* The rings stand out to the left, so that what is in them stands in line. */
+    margin-left: -6px;
+  }
+
+  .swatch {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 4px;
+    border: 2px solid transparent;
+    border-radius: 9px;
+
+    &:has(.portrait) {
+      padding: 3px;
+      border-radius: 16px;
+    }
+    &[data-hovered] {
+      border-color: var(--line);
+    }
+    &[data-selected] {
+      border-color: var(--acc);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 1px;
+    }
+  }
+
+  .swatches-name {
+    padding-left: 8px;
+    color: var(--mut);
   }
 
   .choices-label {

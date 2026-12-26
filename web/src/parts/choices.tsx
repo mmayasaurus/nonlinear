@@ -23,6 +23,9 @@ interface ChoicesProps<K extends string> extends CanBeOff {
   choices: readonly CardChoice<K>[]
   value: K | null
   onChange: (value: K) => void
+  /** `cards` for big answers with a sentence about each. `lines` for more of them, in one
+      box, with a word at the right. */
+  look?: 'cards' | 'lines'
 }
 
 /** A few answers with a word about each, one below the other. One of them is chosen, and
@@ -33,14 +36,16 @@ export function Choices<K extends string>({
   choices,
   value,
   onChange,
+  look = 'cards',
   off,
 }: ChoicesProps<K>) {
   const { whileOff, describedBy, why } = useOff(off)
+  const isLines = look === 'lines'
   return (
     <RadioGroup
       {...whileOff}
       isReadOnly={off !== undefined}
-      className="choices"
+      className={`choices choices-${look}`}
       aria-label={hideLabel ? label : undefined}
       value={value}
       onChange={(now) => {
@@ -49,33 +54,96 @@ export function Choices<K extends string>({
       }}
     >
       {!hideLabel && <Label className="choices-label">{label}</Label>}
-      {choices.map(({ id, name, note, icon, isDisabled }) => (
-        <RadioField
-          key={id}
-          value={id}
-          isDisabled={isDisabled}
-          aria-describedby={describedBy}
-          className="choice-field"
-        >
-          <RadioButton className="choice">
-            {({ isSelected }) => (
-              <>
-                {icon && (
-                  <span className="choice-icon">
-                    <Lead icon={icon} size={24} />
-                  </span>
-                )}
-                <Words name={name} note={note} />
-                {isSelected && (
-                  <span className="choice-chosen">
-                    <Icon name="check" />
-                  </span>
-                )}
-              </>
-            )}
-          </RadioButton>
-        </RadioField>
-      ))}
+      <div className="choices-all">
+        {choices.map(({ id, name, note, icon, isDisabled }) => (
+          <RadioField
+            key={id}
+            value={id}
+            isDisabled={isDisabled}
+            aria-describedby={describedBy}
+            className="choice-field"
+          >
+            <RadioButton className={isLines ? 'choice-line' : 'choice'}>
+              {({ isSelected }) =>
+                isLines ? (
+                  <>
+                    <span className="choice-ring" />
+                    <Lead icon={icon} size={18} />
+                    <span className="choice-line-name">{name}</span>
+                    {note && <span className="choice-line-note">{note}</span>}
+                  </>
+                ) : (
+                  <>
+                    {icon && (
+                      <span className="choice-icon">
+                        <Lead icon={icon} size={24} />
+                      </span>
+                    )}
+                    <Words name={name} note={note} />
+                    {isSelected && (
+                      <span className="choice-chosen">
+                        <Icon name="check" />
+                      </span>
+                    )}
+                  </>
+                )
+              }
+            </RadioButton>
+          </RadioField>
+        ))}
+      </div>
+      {why}
+    </RadioGroup>
+  )
+}
+
+interface SwatchesProps<K extends string> extends CanBeOff {
+  /** What is picked here, such as "Mark" or "Face". */
+  label: string
+  /** It stands beside or above already. */
+  hideLabel?: boolean
+  /** What each one looks like, without words: a `ProjectMark` or `LabelDot` of 22 pixels, a
+      `Portrait` of 44. `name` is for whoever can't see it. */
+  choices: readonly { id: K; name: string; show: ReactElement }[]
+  value: K | null
+  onChange: (value: K) => void
+  /** Says the name of the one that is chosen, behind the row. */
+  showName?: boolean
+}
+
+/** A row of colors, marks or faces. One of them is picked. */
+export function Swatches<K extends string>({
+  label,
+  hideLabel = false,
+  choices,
+  value,
+  onChange,
+  showName = false,
+  off,
+}: SwatchesProps<K>) {
+  const { whileOff, describedBy, why } = useOff(off)
+  return (
+    <RadioGroup
+      {...whileOff}
+      isReadOnly={off !== undefined}
+      className="swatches"
+      orientation="horizontal"
+      aria-label={hideLabel ? label : undefined}
+      value={value}
+      onChange={(now) => {
+        const choice = choices.find(({ id }) => id === now)
+        if (choice) onChange(choice.id)
+      }}
+    >
+      {!hideLabel && <Label className="choices-label">{label}</Label>}
+      <div className="swatches-row">
+        {choices.map(({ id, name, show }) => (
+          <RadioField key={id} value={id} aria-label={name} aria-describedby={describedBy} className="swatch-field">
+            <RadioButton className="swatch">{show}</RadioButton>
+          </RadioField>
+        ))}
+        {showName && <span className="swatches-name">{choices.find(({ id }) => id === value)?.name}</span>}
+      </div>
       {why}
     </RadioGroup>
   )

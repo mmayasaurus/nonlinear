@@ -1,4 +1,11 @@
-import { useRef, type ReactElement, type ReactNode, type RefObject } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { Autocomplete, useFilter } from 'react-aria-components/Autocomplete'
 import { Button } from 'react-aria-components/Button'
 import { Header } from 'react-aria-components/Header'
@@ -18,6 +25,7 @@ import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
 import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
+import { useLinks, webAddress } from './link.tsx'
 import type { CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
 import './pop.css'
@@ -29,13 +37,28 @@ interface Place {
   width?: number
 }
 
-interface ListProps {
+/** For a list that can be searched. */
+export interface Searching {
+  /** Puts a line to search with at the top, with these words in it. */
+  search?: string | undefined
+  /** At the right of that line: "Number or words", or `Keys`. */
+  searchNote?: ReactNode
+  /** What is typed there, each time it changes, and '' each time the list opens. */
+  onSearch?: ((typed: string) => void) | undefined
+  /** `false`: every line is shown, whatever is typed. For lines that `onSearch` brings,
+      from the server for example. Mark in them what was `Found`. */
+  filter?: boolean | undefined
+  /** What it says when there is no line, such as "Searching…". */
+  nothing?: ReactNode
+  /** Below the lines, smaller. Tab leads to a link in it. */
+  foot?: ReactNode
+}
+
+interface ListProps extends Searching {
   /** What the menu is about, for VoiceOver. */
   label: string
   /** The menu's lines: `MenuItem`, `MenuSection`, `MenuRule` and `SubMenu`. */
   children: ReactNode
-  /** Puts a line to search with at the top, with these words in it. */
-  search?: string | undefined
   /** What stands above the lines, such as a `Segments`. Shift and Tab lead there. */
   head?: ReactNode
 }
@@ -74,7 +97,6 @@ export function Menu({
     isOpen,
     onOpenChange,
   })
-  const { label, children, search, head } = of
   return (
     <MenuTrigger {...open}>
       {'button' in of ? (
@@ -84,7 +106,7 @@ export function Menu({
         </>
       ) : (
         // React Aria's trigger needs a button. This one is never shown, and nothing finds it.
-        <Button aria-label={label} style={{ display: 'none' }} />
+        <Button aria-label={of.label} style={{ display: 'none' }} />
       )}
       <Popover
         className="pop"
@@ -94,43 +116,77 @@ export function Menu({
         restoreFocus={focusAfter(returnTo)}
         {...(anchor && { triggerRef: anchor })}
       >
-        <List label={label} head={head} search={search} startsAtFirst={anchor !== undefined}>
-          {children}
-        </List>
+        <List {...of} startsAtFirst={anchor !== undefined} />
       </Popover>
     </MenuTrigger>
   )
 }
 
-function List({ label, children, search, head, startsAtFirst = false }: ListProps & { startsAtFirst?: boolean }) {
-  const { contains } = useFilter({ sensitivity: 'base' })
-  const lines = (
-    <Lines
-      aria-label={label}
-      className="pop-lines"
-      renderEmptyState={() => <p className="pop-nothing">Nothing has this name.</p>}
-      {...(startsAtFirst && !search && { autoFocus: 'first' as const })}
-    >
-      {children}
-    </Lines>
-  )
+/** The lines of a menu by themselves, without a window of their own: for the command menu,
+    in a `Dialog` with a `label`. `onClose` comes after something was chosen. */
+export function MenuLines({ onClose, ...list }: ListProps & { onClose: () => void }) {
+  return <List {...list} onClose={onClose} />
+}
+
+interface LinesProps extends ListProps {
+  startsAtFirst?: boolean
+  onClose?: () => void
+}
+
+function List({ label, children, head, startsAtFirst = false, onClose, ...searching }: LinesProps) {
+  const opened = useEffectEvent(() => searching.onSearch?.(''))
+  useEffect(() => {
+    opened()
+  }, [])
   return (
     <>
       {head && <div className="pop-head">{head}</div>}
-      {search ? (
-        <Autocomplete filter={contains}>
-          <SearchLine words={search} />
-          {lines}
-        </Autocomplete>
-      ) : (
-        lines
-      )}
+      <Searched {...searching}>
+        <Lines
+          aria-label={label}
+          className="pop-lines"
+          renderEmptyState={() => <Nothing>{searching.nothing}</Nothing>}
+          {...(startsAtFirst && !searching.search && { autoFocus: 'first' as const })}
+          {...(onClose && { onClose })}
+        >
+          {children}
+        </Lines>
+      </Searched>
     </>
   )
 }
 
+/** A list with what stands above and below it: the line to search with, and the foot. */
+export function Searched({
+  search,
+  searchNote,
+  onSearch,
+  filter = true,
+  foot,
+  children,
+}: Searching & { children: ReactNode }) {
+  const { contains } = useFilter({ sensitivity: 'base' })
+  return (
+    <>
+      {search ? (
+        <Autocomplete {...(filter && { filter: contains })} {...(onSearch && { onInputChange: onSearch })}>
+          <SearchLine words={search} note={searchNote} />
+          {children}
+        </Autocomplete>
+      ) : (
+        children
+      )}
+      {foot && <div className="pop-foot">{foot}</div>}
+    </>
+  )
+}
+
+export function Nothing({ children }: { children: ReactNode }) {
+  return <p className="pop-nothing">{children ?? 'Nothing has this name.'}</p>
+}
+
 /** The line to search with, at the top of a menu or a picker. */
-export function SearchLine({ words }: { words: string }) {
+function SearchLine({ words, note }: { words: string; note: ReactNode }) {
   return (
     <SearchField className="pop-search" aria-label={words} autoFocus>
       <Icon name="search" size={16} />
@@ -142,6 +198,7 @@ export function SearchLine({ words }: { words: string }) {
           if (event.key === 'Backspace') event.stopPropagation()
         }}
       />
+      {note}
     </SearchField>
   )
 }
@@ -160,11 +217,24 @@ interface MenuItemProps
 
 /** One line of a menu. In a section where several can be chosen it has a box to tick. The
     keys pass by one that is off, so the reason is always there to read. */
-export function MenuItem({ children, text, icon, note, right, off, ...rest }: MenuItemProps) {
+export function MenuItem({ children, text, icon, note, right, off, href, onAction, ...rest }: MenuItemProps) {
+  const around = useLinks()
+  // A page of the internet opens outside. Nothing can make the window itself go there.
+  const outside = href === undefined ? undefined : webAddress(href)
   const below = off ?? note
   const said = text ?? (typeof children === 'string' ? children : undefined)
   return (
-    <Line {...rest} {...(off !== undefined && { isDisabled: true })} className="pop-line" textValue={said}>
+    <Line
+      {...rest}
+      {...(href !== undefined && !outside && { href })}
+      {...(off !== undefined && { isDisabled: true })}
+      className="pop-line"
+      textValue={said}
+      onAction={() => {
+        onAction?.()
+        if (outside) around?.openLink(outside.href)
+      }}
+    >
       {({ selectionMode, isSelected, hasSubmenu }) => (
         <>
           {selectionMode === 'multiple' && <TickBox on={isSelected} />}

@@ -64,7 +64,10 @@ test('the pointer shows why, and takes it away again', async ({ page }) => {
   }
   // The words themselves can be pointed at, so they stay long enough to be read.
   await all(page)['a button']?.hover()
-  await tip(page).hover()
+  await expect(tip(page)).toBeVisible()
+  const { x = 0, y = 0, height = 0 } = (await tip(page).boundingBox()) ?? {}
+  // Slowly, as a hand does it: there is a gap on the way.
+  await page.mouse.move(x + 20, y + height / 2, { steps: 25 })
   await expect(tip(page)).toBeVisible()
 })
 
@@ -143,6 +146,11 @@ test('words that have to be read stay in ink, and a button fades', async ({ page
     if (/button|icon|opens|answer/.test(what)) expect(await faded(one), what).toBeCloseTo(0.42)
     else expect(await faded(one), what).toBe(1)
   }
+  // Paler, but the same look: not the gray of one that only waits for a field.
+  const ground = (one: Locator) => one.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(await ground(part(page).getByRole('button', { name: 'Create issue' }))).toBe(
+    await ground(page.getByRole('region', { name: 'Buttons' }).getByRole('button', { name: 'Create issue' }).first()),
+  )
   await expect(part(page).locator('.picker-words').first()).toHaveCSS('color', await part(page).evaluate((one) => getComputedStyle(one).color))
   // Without a reason it is only a button that waits for a field, and looks as before.
   const waits = page.getByRole('button', { name: 'Can’t now' }).first()

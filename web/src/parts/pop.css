@@ -121,8 +121,10 @@
     padding: 2px 9px 0;
     border-bottom: 1px solid var(--line);
     color: var(--mut);
+    font-size: 13px;
 
     input {
+      font-size: 14px;
       flex: 1;
       width: 100%;
       min-width: 0;
@@ -134,6 +136,15 @@
         display: none;
       }
     }
+  }
+
+  .pop-foot {
+    flex: none;
+    margin: 0 9px;
+    padding: 8px 6px 9px;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 13px;
   }
 
   .pop-nothing {

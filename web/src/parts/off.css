@@ -10,7 +10,9 @@
   .field[data-off] .mark,
   .field[data-off] ::placeholder,
   .choices[data-off] .choice-icon,
-  .choices[data-off] .choice-chosen {
+  .choices[data-off] .choice-chosen,
+  .choices[data-off] .choice-ring,
+  .swatches[data-off] .swatch {
     opacity: 0.42;
   }
 

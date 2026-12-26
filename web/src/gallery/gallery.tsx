@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { Toasts } from '../parts/toast.tsx'
+import { LinksProvider } from '../parts/link.tsx'
+import { toast, Toasts } from '../parts/toast.tsx'
 import { fonts } from '../theme/fonts.ts'
 import { usualLook, useLook, type Look } from '../theme/look.ts'
 import { themes } from '../theme/palettes.ts'
 import { Board } from './board.tsx'
 import { Buttons } from './buttons.tsx'
+import { Finding } from './finding.tsx'
 import { Forms } from './forms.tsx'
 import { Marks } from './marks.tsx'
 import { Menus } from './menus.tsx'
@@ -12,6 +14,11 @@ import { Off } from './off.tsx'
 import { Texts } from './texts.tsx'
 import { Words } from './words.tsx'
 import './gallery.css'
+
+const known = { title: 'Two agents can’t claim the same issue', href: '#TST-14' }
+const say = (address: string) => {
+  toast({ text: `This would open ${address}`, icon: 'link' })
+}
 
 /** `gallery.html?theme=indigo&mode=dark&font=lexend` */
 function asked(): Look {
@@ -45,7 +52,7 @@ export function Gallery() {
     </label>
   )
   return (
-    <>
+    <LinksProvider openLink={say} issue={(id) => (id === 'TST-14' ? known : undefined)}>
     <main className="gallery" tabIndex={-1}>
       <header className="gallery-top">
         <h1>Gallery</h1>
@@ -57,12 +64,13 @@ export function Gallery() {
       <Buttons />
       <Forms />
       <Menus />
+      <Finding />
       <Board />
       <Off />
       <Words />
       <Texts />
     </main>
     <Toasts />
-    </>
+    </LinksProvider>
   )
 }

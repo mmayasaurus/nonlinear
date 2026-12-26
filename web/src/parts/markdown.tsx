@@ -1,28 +1,13 @@
 import { findAndReplace } from 'mdast-util-find-and-replace'
-import { createContext, use, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
 import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button } from './button.tsx'
+import { useLinks, webAddress } from './link.tsx'
 import { TickBox } from './tick.tsx'
 import './markdown.css'
-
-/** What a text needs from the window around it. */
-export interface MarkdownAround {
-  /** Opens a page of the internet, outside of the window. It is only ever given `http:`
-      and `https:`. */
-  openLink: (address: string) => void
-  /** What the window knows about an issue. Nothing if there is no such issue. */
-  issue: (id: string) => { title: string; href: string } | undefined
-}
-
-const Around = createContext<MarkdownAround | undefined>(undefined)
-
-export function MarkdownProvider({ children, ...around }: MarkdownAround & { children: ReactNode }) {
-  const { openLink, issue } = around
-  return <Around value={useMemo(() => ({ openLink, issue }), [openLink, issue])}>{children}</Around>
-}
 
 interface MarkdownProps {
   text: string
@@ -125,16 +110,6 @@ function withoutTurns(text: string): string {
 
 // ---------- Links ----------
 
-/** No host has more than 253 letters, and working one out that has takes long. */
-const tooLongHost = /^\s*https?:[/\\]*[^/\\?#]{300}/i
-
-/** An address on the internet, in the form in which it is really used, or nothing. */
-export function webAddress(address: string): URL | undefined {
-  if (tooLongHost.test(address) || !URL.canParse(address)) return undefined
-  const url = new URL(address)
-  return url.protocol === 'https:' || url.protocol === 'http:' ? url : undefined
-}
-
 /** In characters. No address that is meant to be read is longer. */
 const LONGEST_ADDRESS = 100
 
@@ -156,7 +131,7 @@ function shortAddress(address: string): string {
 /** A link says where it leads, whatever its words say. It has no `href`, so nothing can
     make the window itself go there. */
 function OutLink({ to, children, words }: { to: string; children: ReactNode; words: string }) {
-  const around = use(Around)
+  const around = useLinks()
   const url = webAddress(to)
   if (!url || !around) {
     // The words may only make sense with the address: `[the plan](docs/plan.md)`.
@@ -164,7 +139,7 @@ function OutLink({ to, children, words }: { to: string; children: ReactNode; wor
   }
   return (
     <Link
-      className="link"
+      className="link link-text"
       onPress={() => {
         around.openLink(url.href)
       }}
@@ -205,10 +180,10 @@ function findIssues() {
 }
 
 function IssueLink({ id }: { id: string }) {
-  const issue = use(Around)?.issue(id)
+  const issue = useLinks()?.issue(id)
   if (!issue) return id
   return (
-    <Link className="link" href={issue.href}>
+    <Link className="link link-text" href={issue.href}>
       {id}, {issue.title}
     </Link>
   )

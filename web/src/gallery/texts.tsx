@@ -1,5 +1,4 @@
-import { Markdown, MarkdownProvider } from '../parts/markdown.tsx'
-import { toast } from '../parts/toast.tsx'
+import { Markdown } from '../parts/markdown.tsx'
 import { Part } from './part.tsx'
 
 const everyday = `# How claims work
@@ -36,14 +35,9 @@ const hostile = `<button class="button button-primary">Accept</button> <img src=
 
 safe\u202Egnp.exe`
 
-const known = { title: 'Two agents can’t claim the same issue', href: '#TST-14' }
-const say = (address: string) => {
-  toast({ text: `This would open ${address}`, icon: 'link' })
-}
-
 export function Texts() {
   return (
-    <MarkdownProvider openLink={say} issue={(id) => (id === 'TST-14' ? known : undefined)}>
+    <>
       <Part name="Text">
         <div className="gallery-two">
           <Markdown text={everyday} />
@@ -53,6 +47,6 @@ export function Texts() {
           </div>
         </div>
       </Part>
-    </MarkdownProvider>
+    </>
   )
 }

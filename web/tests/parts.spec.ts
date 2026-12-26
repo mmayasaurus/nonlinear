@@ -60,7 +60,7 @@ test('what is chosen shows it by a mark, not by color alone', async ({ page }) =
   await keys(page, 'Escape')
   // Big answers.
   await expect(page.locator('.choice', { has: page.locator('.choice-chosen svg') })).toHaveCount(
-    await page.locator('.choices').count(),
+    await page.locator('.choices-cards').count(),
   )
 })
 

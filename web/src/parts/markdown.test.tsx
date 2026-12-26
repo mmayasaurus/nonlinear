@@ -2,15 +2,16 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
-import { Markdown, MarkdownProvider, OUTSIDE, webAddress } from './markdown.tsx'
+import { LinksProvider, webAddress } from './link.tsx'
+import { Markdown, OUTSIDE } from './markdown.tsx'
 
 const known = new Map([['TST-14', { title: 'Two agents can’t claim one issue', href: '/issue/TST-14' }]])
 
 function drawn(text: string, outside = false) {
   return renderToStaticMarkup(
-    <MarkdownProvider openLink={() => undefined} issue={(id) => known.get(id)}>
+    <LinksProvider openLink={() => undefined} issue={(id) => known.get(id)}>
       <Markdown text={text} outside={outside} />
-    </MarkdownProvider>,
+    </LinksProvider>,
   )
 }
 /** Only the words, as they are read. */
@@ -124,7 +125,7 @@ test('an address that is very long is cut, and the end of a host stays', () => {
 test('a link can\'t look like anything but a link', () => {
   const html = drawn('[Accept](https://example.com "button-primary"){.button} **[Accept](https://example.com)**')
   expect(html).not.toMatch(/class="[^"]*button/)
-  expect(html.match(/class="link"/g)).toHaveLength(2)
+  expect(html.match(/class="link link-text"/g)).toHaveLength(2)
 })
 
 test('a picture from elsewhere is a link, and is never loaded', () => {

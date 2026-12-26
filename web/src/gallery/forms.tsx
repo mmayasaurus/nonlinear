@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Portrait } from '../icons/portraits.tsx'
-import { PriorityMark } from '../icons/marks.tsx'
+import { colorName, LabelDot, pickedColors, PriorityMark, ProjectMark, StatusMark, type PickedColor } from '../icons/marks.tsx'
+import { faceName, faceNames, Portrait, type FaceName } from '../icons/portraits.tsx'
 import { Button } from '../parts/button.tsx'
-import { Answer, Choices } from '../parts/choices.tsx'
+import { Answer, Choices, Swatches } from '../parts/choices.tsx'
 import { Field } from '../parts/field.tsx'
 import { Segments } from '../parts/segments.tsx'
 import { Switch, Tick } from '../parts/tick.tsx'
@@ -10,6 +10,9 @@ import { Part, Row } from './part.tsx'
 
 export function Forms() {
   const [view, setView] = useState<'board' | 'list'>('board')
+  const [kind, setKind] = useState<string | null>('review')
+  const [color, setColor] = useState<PickedColor | null>('check')
+  const [face, setFace] = useState<FaceName | null>('sheep-white')
   const [checks, setChecks] = useState('crew')
   const [place, setPlace] = useState<'cloud' | 'folder' | 'none' | null>('cloud')
   return (
@@ -85,6 +88,55 @@ export function Forms() {
           />
         </Row>
       </Part>
+      <Part name="One of many">
+        <div className="gallery-two">
+          <Choices
+            label="It works like"
+            look="lines"
+            value={kind}
+            onChange={setKind}
+            choices={[
+              { id: 'todo', name: 'To do', note: 'Ready for somebody to claim', icon: <StatusMark kind="todo" silent /> },
+              { id: 'review', name: 'In review', note: 'Its pull request is open', icon: <StatusMark kind="review" silent /> },
+              { id: 'canceled', name: 'Canceled', note: 'It won’t be done', icon: <StatusMark kind="canceled" silent /> },
+              { id: 'gone', name: 'Duplicate', note: 'Not here', isDisabled: true, icon: <StatusMark kind="duplicate" silent /> },
+            ]}
+          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <Swatches
+              label="Mark"
+              showName
+              value={color}
+              onChange={setColor}
+              choices={pickedColors.map((id) => ({ id, name: colorName(id), show: <ProjectMark color={id} size={22} /> }))}
+            />
+            <Swatches
+              label="Color of the label"
+              value={color}
+              onChange={setColor}
+              choices={pickedColors.map((id) => ({ id, name: colorName(id), show: <LabelDot color={id} /> }))}
+            />
+            <Swatches
+              label="Face"
+              value={face}
+              onChange={setFace}
+              choices={faceNames.slice(0, 6).map((id) => ({
+                id,
+                name: faceName(id),
+                show: <Portrait name="agent-a" face={id} size={44} silent />,
+              }))}
+            />
+            <Swatches
+              label="Mark, while it is off"
+              value={color}
+              onChange={setColor}
+              off="Not while Nonlinear doesn’t answer"
+              choices={pickedColors.map((id) => ({ id, name: colorName(id), show: <ProjectMark color={id} size={22} /> }))}
+            />
+          </div>
+        </div>
+      </Part>
+
       <Part name="Answers">
         <div className="gallery-two">
           <Choices

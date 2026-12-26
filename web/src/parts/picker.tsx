@@ -1,5 +1,4 @@
-import { useRef, type ReactElement, type ReactNode } from 'react'
-import { Autocomplete, useFilter } from 'react-aria-components/Autocomplete'
+import { useEffect, useEffectEvent, useRef, type ReactElement, type ReactNode } from 'react'
 import { Button } from 'react-aria-components/Button'
 import { Header } from 'react-aria-components/Header'
 import {
@@ -13,7 +12,7 @@ import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
 import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
-import { Chosen, SearchLine } from './menu.tsx'
+import { Chosen, Nothing, Searched, type Searching } from './menu.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
 import './pop.css'
@@ -33,7 +32,7 @@ export interface PickerChoice<K extends string | number> {
   isDisabled?: boolean
 }
 
-interface Common<K extends string | number> extends CanBeOff {
+interface Common<K extends string | number> extends CanBeOff, Searching {
   /** What is chosen here. */
   label: string
   /** The label stands above. Otherwise only VoiceOver says it. */
@@ -43,8 +42,6 @@ interface Common<K extends string | number> extends CanBeOff {
   none: string
   /** An icon while nothing is chosen. */
   icon?: IconName | ReactElement
-  /** Puts a line to search with at the top, with these words in it. */
-  search?: string
   /** `pill` in a row of others, `field` in a form, `plain` beside a name, with no edge. */
   look?: 'pill' | 'field' | 'plain'
   /** Shows that something opens. A `field` always does. */
@@ -71,7 +68,7 @@ type PickerProps<K extends string | number> = Common<K> &
 
 /** A value that is picked from a list. Something that isn't in the list can't be typed. */
 export function Picker<K extends string | number>(props: PickerProps<K>) {
-  const { label, showLabel = false, choices, none, icon, search, look = 'pill' } = props
+  const { label, showLabel = false, choices, none, icon, look = 'pill' } = props
   const { hint, error, isDisabled, isOpen, onOpenChange, returnTo, width = 230 } = props
   const button = useRef<HTMLButtonElement>(null)
   const isOff = props.off !== undefined
@@ -81,7 +78,10 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
     isOpen: isOff && isOpen ? false : isOpen,
     onOpenChange,
   })
-  const { contains } = useFilter({ sensitivity: 'base' })
+  const opened = useEffectEvent(() => props.onSearch?.(''))
+  useEffect(() => {
+    if (open.isOpen) opened()
+  }, [open.isOpen])
   const ids: readonly K[] = props.several ? props.value : props.value === null ? [] : [props.value]
   const [first] = choices.filter(({ id }) => ids.includes(id))
   // In the trash, of another team, or not loaded yet. Nobody here took it off.
@@ -102,7 +102,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   const list = (
     <ListBox
       className="pop-lines"
-      renderEmptyState={() => <p className="pop-nothing">Nothing has this name.</p>}
+      renderEmptyState={() => <Nothing>{props.nothing}</Nothing>}
     >
       {groups(choices).map(({ title, members }) => {
         const lines = members.map((choice) => (
@@ -161,14 +161,15 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           restoreFocus={focusAfter(returnTo)}
           style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)' } : { width }}
         >
-          {search ? (
-            <Autocomplete filter={contains}>
-              <SearchLine words={search} />
-              {list}
-            </Autocomplete>
-          ) : (
-            list
-          )}
+          <Searched
+            search={props.search}
+            searchNote={props.searchNote}
+            onSearch={props.onSearch}
+            filter={props.filter}
+            foot={props.foot}
+          >
+            {list}
+          </Searched>
         </Popover>
       </Select>
       {/* Not in it: React Aria draws what is in it twice, once to collect the lines. */}

@@ -4,13 +4,14 @@ import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { StatusMark } from '../icons/marks.tsx'
+import { Leads, type Leading } from './link.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
 import './button.css'
 
 type MayBeOffProps = PressedProps & CanBeOff & { ref?: Ref<HTMLButtonElement> }
 type Base = Omit<MayBeOffProps, 'className' | 'style' | 'children' | 'aria-label'>
 
-interface ButtonProps extends Base {
+interface ButtonLook {
   children: ReactNode
   /** `primary`: the one thing to do here, once on a screen. `danger`: what can't be taken
       back. `quiet`: no edge, in muted words. `text`: only words, in the accent color. */
@@ -22,6 +23,7 @@ interface ButtonProps extends Base {
   /** The keys that do the same, such as `⌘ Enter`. */
   keys?: string
 }
+type ButtonProps = ButtonLook & ((Base & { href?: undefined }) | Leading)
 
 /** A button that may be off. React Aria's `isPending` does what that needs: it keeps the
     focus and the pointer, and nothing that is pressed gets through, not even to a menu that
@@ -41,7 +43,8 @@ export function MayBeOff({ off, ...rest }: MayBeOffProps) {
 }
 
 /** A button. `isPending` while it works: it keeps the focus and can't be pressed again.
-    `isDisabled` while it waits for something here, such as a field that is still empty. */
+    `isDisabled` while it waits for something here, such as a field that is still empty.
+    With an `href` it leads somewhere instead, and is a link. */
 export function Button({
   children,
   look = 'secondary',
@@ -50,15 +53,29 @@ export function Button({
   keys,
   ...rest
 }: ButtonProps) {
-  return (
-    <MayBeOff {...rest} className={`button button-${look} button-${size}`}>
-      {rest.isPending && rest.off === undefined ? <Working /> : <Lead icon={icon} />}
+  const className = `button button-${look} button-${size}`
+  const words = (
+    <>
       {children}
       {keys && (
         <span className="button-keys" aria-hidden="true">
           {keys}
         </span>
       )}
+    </>
+  )
+  if (rest.href !== undefined) {
+    return (
+      <Leads href={rest.href} className={className}>
+        <Lead icon={icon} />
+        {words}
+      </Leads>
+    )
+  }
+  return (
+    <MayBeOff {...rest} className={className}>
+      {rest.isPending && rest.off === undefined ? <Working /> : <Lead icon={icon} />}
+      {words}
     </MayBeOff>
   )
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { PriorityMark } from '../icons/marks.tsx'
+import { Flag, PriorityMark } from '../icons/marks.tsx'
 import { Portrait } from '../icons/portraits.tsx'
-import { Ago, When } from '../parts/ago.tsx'
+import { Ago, Day, Lasting, Overdue, When } from '../parts/ago.tsx'
 import { BothValues } from '../parts/both-values.tsx'
 import { Button } from '../parts/button.tsx'
 import { Dialog } from '../parts/dialog.tsx'
@@ -12,6 +12,7 @@ import { toast } from '../parts/toast.tsx'
 import { Part, Row } from './part.tsx'
 
 const started = Date.now()
+const dayOf = (at: number) => new Date(at).toLocaleDateString('sv')
 const minutes = [0, 1, 12, 59, 60, 200, 1440, 4000, 60_000]
 
 const same =
@@ -56,10 +57,30 @@ export function Words() {
             <Ago key={ago} at={started - ago * 60_000} short />
           ))}
         </Row>
+        <Row name="Lasting">
+          {minutes.map((ago) => (
+            <Lasting key={ago} since={started - ago * 60_000} />
+          ))}
+        </Row>
         <Row name="When">
           {minutes.map((ago) => (
             <When key={ago} at={started - ago * 60_000} />
           ))}
+        </Row>
+        <Row name="When, its forms">
+          {(['day', 'on', 'time', 'at', 'line', 'date'] as const).map((form) => (
+            <When key={form} at={started} form={form} />
+          ))}
+          <span>
+            Full again <When at={started + 4000 * 60_000} form="at" />
+          </span>
+        </Row>
+        <Row name="Days">
+          <Day on={dayOf(started)} />
+          <Day on={dayOf(started + 3 * 1440 * 60_000)} />
+          <Flag kind="overdue">
+            <Overdue on={dayOf(started - 2 * 1440 * 60_000)} />
+          </Flag>
         </Row>
         <Row name="Keys">
           <Keys press={['⌘', 'K']} />
