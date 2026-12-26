@@ -1633,6 +1633,7 @@ fn ending_in_the_middle_of_the_start_leaves_a_closed_database() {
 }
 
 /// It has to get up before it can stop, and both can take a while. If the app didn't wait, the
+/// log would stay beside the database, and `server.json` too if it was just written. Then the
 /// next start would tell the owner that Nonlinear was cut off.
 #[test]
 fn quitting_waits_for_a_start_as_long_as_for_a_server_that_runs() {
