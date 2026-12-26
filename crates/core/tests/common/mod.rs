@@ -3,6 +3,7 @@
 //! what the store asks.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+pub mod bin;
 pub mod edited;
 pub mod edits;
 pub mod kinds;

@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::backup_files::without_name;
-use crate::claims::quote_of;
+use crate::claims::without_quotes;
 use crate::edit_events::Said;
 use crate::files::{files_in_use, kept_at, kept_files, write_failed};
 use crate::sizes::changed_at_once;
@@ -435,7 +435,8 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Issue,
-        "UPDATE handoffs SET tried = '', works = '', next = '', branch = NULL, reason = NULL
+        "UPDATE handoffs SET tried = '', quotes = '[]', works = '', next = '', branch = NULL,
+             reason = NULL
          WHERE issue_id IN (SELECT value FROM json_each(:these))",
     ),
     (
@@ -514,73 +515,39 @@ const BLANK: &[(TrashKind, &str)] = &[
 
 // ---- Where its words are besides its own row ----
 
-/// A handoff that Nonlinear wrote by itself quotes what the agent said last, and one of a
-/// check that failed says the same as the comment does. These copies go with the comment.
+/// What Nonlinear copied out of comments goes with them. No words are compared to find it,
+/// because somebody may have written the same by hand: an automatic handoff has a note of
+/// whom it quotes, and the event of a check that failed names the handoff with the same words.
 fn copies_of_comments(tx: &Tx, going: &Going) -> Result<(), CoreError> {
-    for comment in going.of(TrashKind::Comment) {
-        // Also what it said before somebody changed it.
-        let mut statement = tx.conn.prepare(
-            "SELECT issue_id, body FROM comments WHERE id = ?1
-             UNION
-             SELECT events.issue_id, value FROM comments
-             JOIN events ON events.issue_id = comments.issue_id AND events.kind = 'comment.body'
-                 AND after ->> 'comment' = comments.id
-             JOIN json_each(json_array(before ->> '$.fields.body', after ->> '$.fields.body'))
-             WHERE comments.id = ?1 AND value IS NOT NULL",
-        )?;
-        let said = statement
-            .query_map([comment], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<Vec<(i64, String)>, _>>()?;
-        let Some((issue, _)) = said.first().cloned() else {
-            continue;
-        };
-        let mut statement = tx.conn.prepare(
-            "SELECT id, tried, works, next, coalesce(reason, '') FROM handoffs WHERE issue_id = ?1",
-        )?;
-        let handoffs = statement
-            .query_map([issue], |r| {
-                Ok((r.get(0)?, [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]))
-            })?
-            .collect::<Result<Vec<(i64, [String; 4])>, _>>()?;
-        for (id, parts) in handoffs {
-            let left = parts.each_ref().map(|part| {
-                said.iter()
-                    .filter(|(_, body)| !body.trim().is_empty())
-                    .fold(part.clone(), |left, (_, body)| without(&left, body))
-            });
-            if left != parts {
-                let [tried, works, next, reason] = left;
-                tx.conn.execute(
-                    "UPDATE handoffs SET tried = ?1, works = ?2, next = ?3,
-                         reason = iif(reason IS NULL OR ?4 = '', NULL, ?4) WHERE id = ?5",
-                    params![tried, works, next, reason, id],
-                )?;
-            }
+    let gone: BTreeSet<i64> = going.of(TrashKind::Comment).collect();
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let list = going.list(TrashKind::Comment);
+    let mut statement = tx.conn.prepare(
+        "SELECT id, tried, quotes FROM handoffs WHERE automatic AND issue_id IN
+             (SELECT issue_id FROM comments WHERE id IN (SELECT value FROM json_each(?1)))",
+    )?;
+    let handoffs = statement
+        .query_map([&list], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<Vec<(i64, String, String)>, _>>()?;
+    for (id, tried, quotes) in handoffs {
+        if let Some((tried, quotes)) = without_quotes(&tried, &quotes, &gone)? {
+            tx.conn.execute(
+                "UPDATE handoffs SET tried = ?1, quotes = ?2 WHERE id = ?3",
+                params![tried, quotes, id],
+            )?;
         }
     }
+    tx.conn.execute(
+        "UPDATE handoffs SET next = '' WHERE id IN
+             (SELECT after ->> 'handoff' FROM events
+              WHERE kind = 'check.fail' AND after ->> 'comment' IN (SELECT value FROM json_each(?1))
+                AND issue_id IN (SELECT issue_id FROM comments
+                    WHERE id IN (SELECT value FROM json_each(?1))))",
+        [&list],
+    )?;
     Ok(())
-}
-
-/// A text without the lines that say what a comment says, whole or as a handoff quotes it.
-fn without(text: &str, comment: &str) -> String {
-    let mut left = text.to_owned();
-    for said in [comment.to_owned(), quote_of(comment.to_owned())] {
-        let mut from = 0;
-        while let Some(at) = left[from..].find(&said).map(|at| from + at) {
-            let end = at + said.len();
-            let begins = at == 0 || left[..at].ends_with('\n');
-            let ends = end == left.len() || left[end..].starts_with('\n');
-            if begins && ends {
-                // With one of the two line breaks around it.
-                let end = (end + 1).min(left.len());
-                left.replace_range(at..end, "");
-                from = at;
-            } else {
-                from = at + left[at..].chars().next().map_or(1, char::len_utf8);
-            }
-        }
-    }
-    left.trim_end_matches('\n').to_owned()
 }
 
 /// A notice about backups can name files, also one that is over.

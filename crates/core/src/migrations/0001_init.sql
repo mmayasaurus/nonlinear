@@ -96,6 +96,9 @@ CREATE TABLE handoffs(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT
   tried TEXT NOT NULL DEFAULT '', works TEXT NOT NULL DEFAULT '', next TEXT NOT NULL DEFAULT '', branch TEXT,
   reason TEXT,                                                -- why the agent let go, if it said so
   automatic INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
+  -- The comments that an automatic one quotes in "tried", one below the other: the number of each, and how many bytes
+  -- its quote has there. So whoever removes a comment for good knows which words are its.
+  quotes TEXT NOT NULL DEFAULT '[]',
   author TEXT NOT NULL) STRICT;                               -- written as a comment's author is
 CREATE INDEX handoffs_by_issue ON handoffs(issue_id);         -- also looked up for every issue in a list
 CREATE TABLE asks(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, crew_id INTEGER REFERENCES crew,

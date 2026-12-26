@@ -14,6 +14,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use common::bin::{
+    attach, copy_folder, empty, held, issue, not_found, open, put_back, reads_on, these, titles,
+    trash, trashed,
+};
 use common::edits::{
     agent_in, all_there_is, basics, change_it, difference, invalid, new_project, nothing_changes,
     row, set, status,
@@ -29,64 +33,6 @@ use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-
-fn issue(id: &str) -> What {
-    What::Issue(id.into())
-}
-
-fn trash(b: &Bench, kind: TrashKind, id: impl ToString) {
-    b.store.trash(&owner_ctx(), kind, &id.to_string()).unwrap();
-}
-
-fn put_back(b: &Bench, kind: TrashKind, id: impl ToString) {
-    b.store
-        .put_back(&owner_ctx(), kind, &id.to_string())
-        .unwrap();
-}
-
-fn these(all: &[(TrashKind, &dyn ToString)]) -> Vec<TrashId> {
-    all.iter()
-        .map(|(kind, id)| TrashId {
-            kind: *kind,
-            id: id.to_string(),
-        })
-        .collect()
-}
-
-fn empty(b: &Bench, all: &[(TrashKind, &dyn ToString)]) {
-    let emptied = b.store.empty_trash(&owner_ctx(), &these(all)).unwrap();
-    assert_eq!(emptied.removed as usize, all.len());
-    assert!(emptied.finished, "traces are left");
-}
-
-fn trashed(b: &Bench) -> Vec<TrashItem> {
-    b.store.trashed().unwrap().items
-}
-
-/// What each thing in the trash is called there, in its order.
-fn titles(b: &Bench) -> Vec<String> {
-    trashed(b).into_iter().map(|item| item.title).collect()
-}
-
-fn not_found<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
-    match result {
-        Err(CoreError::NotFound(message)) => message,
-        other => panic!("found: {other:?}"),
-    }
-}
-
-/// Who has something, and the words of the refusal.
-fn held<T: std::fmt::Debug>(result: Result<T, CoreError>) -> (String, Vec<HeldIssue>) {
-    match result {
-        Err(CoreError::Held { message, held }) => (message, held),
-        other => panic!("nobody has it: {other:?}"),
-    }
-}
-
-fn attach(b: &Bench, ctx: &Ctx, id: &str, name: &str, content: &[u8]) -> i64 {
-    let (sha, _) = b.store.save_blob(ctx, content).unwrap();
-    b.store.attach(ctx, id, name, &sha).unwrap().id
-}
 
 // ---- In and out ----
 
@@ -1413,12 +1359,6 @@ fn an_emptied_text_is_nowhere_in_the_folder() {
         .unwrap();
 }
 
-fn open(dir: &Path) -> Store {
-    let store = Store::open(Home::open(dir).unwrap(), Arc::new(TestClock::new())).unwrap();
-    store.start_worked().unwrap();
-    store
-}
-
 /// Whoever adds a column with a text in it has to say here what becomes of it, and
 /// `emptying.rs` has to do it.
 #[test]
@@ -1457,7 +1397,8 @@ fn every_column_with_a_text_is_thought_of() {
         ("comments", "author kind"),
         ("attachment_versions", "author"),
         ("done_means", "author"),
-        ("handoffs", "author"),
+        // And the numbers of the comments that it quotes.
+        ("handoffs", "author quotes"),
         // The IDs that an issue had: they still mean it.
         ("issue_aliases", "old"),
         ("issues", "created_by proof_level"),
@@ -1885,18 +1826,6 @@ fn a_request_whose_answer_was_removed_is_not_done_again() {
     assert_eq!(newest_event(&b), at);
 }
 
-/// Reads the database as another program does, and goes on reading until it is dropped. So
-/// nothing that was there leaves the files meanwhile.
-fn reads_on(b: &Bench) -> Connection {
-    let reader = Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
-    reader.execute_batch("BEGIN").unwrap();
-    let count = |r: &rusqlite::Row| r.get::<_, i64>(0);
-    reader
-        .query_row("SELECT count(*) FROM issues", [], count)
-        .unwrap();
-    reader
-}
-
 /// Whoever finishes the first one must not take the note of the second one for its own: the
 /// words of that one are still in the files.
 #[test]
@@ -2163,19 +2092,6 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
     println!("in {whole:?}: nothing, half and all: {counts:?}");
     // Or this says nothing about what it is for.
     assert!(counts[0] > 0 && counts[1] > STOPS / 20, "{counts:?}");
-}
-
-fn copy_folder(from: &Path, to: &Path) {
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let to = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            fs::create_dir(&to).unwrap();
-            copy_folder(&entry.path(), &to);
-        } else {
-            fs::copy(entry.path(), to).unwrap();
-        }
-    }
 }
 
 /// A status by its kind, for the drawings' words about where something goes back to.

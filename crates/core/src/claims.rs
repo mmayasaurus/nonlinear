@@ -4,7 +4,7 @@
 //! A sign of life refreshes a session and its live claims together. Time the
 //! computer was asleep never counts against either.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 pub(crate) use nonlinear_wire::NEEDS_CHECK;
@@ -884,19 +884,22 @@ fn hand_on(tx: &Tx, claim: &Held, reason: Option<&str>) -> Result<(), CoreError>
         }
         return Ok(());
     }
-    let (tried, branch) = if claim.check {
-        (String::new(), None)
+    let (said, branch) = if claim.check {
+        (Vec::new(), None)
     } else {
         (said_last(tx, claim)?, Some(default_branch(tx, claim)?))
     };
+    let (tried, quotes) = quoting(&said);
     tx.conn.execute(
-        "INSERT INTO handoffs(issue_id, claim_id, reason, tried, branch, automatic, at, author)
-         VALUES(?1, ?2, ?3, ?4, ?5, 1, ?6, ?7)",
+        "INSERT INTO handoffs(issue_id, claim_id, reason, tried, quotes, branch, automatic, at,
+             author)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8)",
         params![
             claim.issue,
             claim.id,
             reason,
             tried,
+            quotes,
             branch,
             tx.now,
             Actor::Crew(claim.crew).author()?
@@ -905,31 +908,63 @@ fn hand_on(tx: &Tx, claim: &Held, reason: Option<&str>) -> Result<(), CoreError>
     Ok(())
 }
 
-/// The last things that an agent said on its claim, the newest at the end.
-fn said_last(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
+/// The last things that an agent said on its claim, each with the number of its comment, the
+/// newest at the end.
+fn said_last(tx: &Tx, claim: &Held) -> Result<Vec<(i64, String)>, CoreError> {
     let author = Actor::Crew(claim.crew).author()?;
     // By the order they were saved in: the clock can go backward.
     let mut statement = tx.conn.prepare(
-        "SELECT body FROM comments
+        "SELECT id, body FROM comments
          WHERE issue_id = ?1 AND author = ?2 AND trashed_at IS NULL
            AND id > (SELECT after_comment FROM claims WHERE claims.id = ?3)
          ORDER BY id DESC",
     )?;
     let mut said = Vec::new();
-    for body in statement.query_map(params![claim.issue, author, claim.id], |r| {
-        r.get::<_, String>(0)
+    for one in statement.query_map(params![claim.issue, author, claim.id], |r| {
+        Ok((r.get(0)?, r.get::<_, String>(1)?))
     })? {
-        let body = body?;
+        let (id, body) = one?;
         // Proof that is only a file has no words to quote.
         if !body.trim().is_empty() {
-            said.push(quote_of(body));
+            said.push((id, quote_of(body)));
         }
         if said.len() == TRIED_COMMENTS {
             break;
         }
     }
     said.reverse();
-    Ok(said.join("\n"))
+    Ok(said)
+}
+
+/// The quotes one below the other, and the note beside them that says whose they are.
+fn quoting(said: &[(i64, String)]) -> (String, String) {
+    let tried: Vec<&str> = said.iter().map(|(_, quote)| quote.as_str()).collect();
+    let whose: Vec<_> = said.iter().map(|(id, quote)| (id, quote.len())).collect();
+    (tried.join("\n"), json!(whose).to_string())
+}
+
+/// What an automatic handoff says without the quotes of these comments, and the note for
+/// that. Nothing if it has none of them.
+pub(crate) fn without_quotes(
+    tried: &str,
+    whose: &str,
+    gone: &BTreeSet<i64>,
+) -> Result<Option<(String, String)>, CoreError> {
+    let whose: Vec<(i64, usize)> = serde_json::from_str(whose)?;
+    if !whose.iter().any(|(id, _)| gone.contains(id)) {
+        return Ok(None);
+    }
+    let mut stay = Vec::new();
+    let mut at = 0;
+    for (id, length) in whose {
+        let quote = tried.get(at..at + length).unwrap_or_default();
+        // After the line break behind it.
+        at += length + 1;
+        if !gone.contains(&id) {
+            stay.push((id, quote.to_owned()));
+        }
+    }
+    Ok(Some(quoting(&stay)))
 }
 
 /// The name that a branch for the issue could have. It goes by the ID and the title from
@@ -956,7 +991,7 @@ fn default_branch(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
 }
 
 /// A comment as an automatic handoff quotes it.
-pub(crate) fn quote_of(body: String) -> String {
+fn quote_of(body: String) -> String {
     match body.char_indices().nth(TRIED_LENGTH) {
         Some((end, _)) => format!("{}…", &body[..end]),
         None => body,

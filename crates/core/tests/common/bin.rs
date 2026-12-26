@@ -1,0 +1,99 @@
+//! Putting things into the trash and removing them for good.
+#![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
+
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+
+use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
+use nonlinear_core::{CoreError, Ctx, HeldIssue, Home, Store, TrashId, TrashItem, TrashKind, What};
+use rusqlite::Connection;
+
+pub fn issue(id: &str) -> What {
+    What::Issue(id.into())
+}
+
+pub fn trash(b: &Bench, kind: TrashKind, id: impl ToString) {
+    b.store.trash(&owner_ctx(), kind, &id.to_string()).unwrap();
+}
+
+pub fn put_back(b: &Bench, kind: TrashKind, id: impl ToString) {
+    b.store
+        .put_back(&owner_ctx(), kind, &id.to_string())
+        .unwrap();
+}
+
+pub fn these(all: &[(TrashKind, &dyn ToString)]) -> Vec<TrashId> {
+    all.iter()
+        .map(|(kind, id)| TrashId {
+            kind: *kind,
+            id: id.to_string(),
+        })
+        .collect()
+}
+
+pub fn empty(b: &Bench, all: &[(TrashKind, &dyn ToString)]) {
+    let emptied = b.store.empty_trash(&owner_ctx(), &these(all)).unwrap();
+    assert_eq!(emptied.removed as usize, all.len());
+    assert!(emptied.finished, "traces are left");
+}
+
+pub fn trashed(b: &Bench) -> Vec<TrashItem> {
+    b.store.trashed().unwrap().items
+}
+
+/// What each thing in the trash is called there, in its order.
+pub fn titles(b: &Bench) -> Vec<String> {
+    trashed(b).into_iter().map(|item| item.title).collect()
+}
+
+pub fn not_found<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
+    match result {
+        Err(CoreError::NotFound(message)) => message,
+        other => panic!("found: {other:?}"),
+    }
+}
+
+/// Who has something, and the words of the refusal.
+pub fn held<T: std::fmt::Debug>(result: Result<T, CoreError>) -> (String, Vec<HeldIssue>) {
+    match result {
+        Err(CoreError::Held { message, held }) => (message, held),
+        other => panic!("nobody has it: {other:?}"),
+    }
+}
+
+pub fn attach(b: &Bench, ctx: &Ctx, id: &str, name: &str, content: &[u8]) -> i64 {
+    let (sha, _) = b.store.save_blob(ctx, content).unwrap();
+    b.store.attach(ctx, id, name, &sha).unwrap().id
+}
+
+/// Reads the database as another program does, and goes on reading until it is dropped. So
+/// nothing that was there leaves the files meanwhile.
+pub fn reads_on(b: &Bench) -> Connection {
+    let reader = Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let count = |r: &rusqlite::Row| r.get::<_, i64>(0);
+    reader
+        .query_row("SELECT count(*) FROM issues", [], count)
+        .unwrap();
+    reader
+}
+
+pub fn open(dir: &Path) -> Store {
+    let store = Store::open(Home::open(dir).unwrap(), Arc::new(TestClock::new())).unwrap();
+    store.start_worked().unwrap();
+    store
+}
+
+pub fn copy_folder(from: &Path, to: &Path) {
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            fs::create_dir(&to).unwrap();
+            copy_folder(&entry.path(), &to);
+        } else {
+            fs::copy(entry.path(), to).unwrap();
+        }
+    }
+}
