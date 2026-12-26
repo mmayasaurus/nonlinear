@@ -17,7 +17,7 @@ use super::{
     Counted, Left, Step, TRIES, beside_others, counted, is_newer, look_and, what_there_is_of_it,
 };
 use crate::home::{INDEX, LOG};
-use crate::made_here::{is_only_ours, note_what_it_holds};
+use crate::made_here::{MADE_HERE, is_only_ours, note_what_it_holds};
 use crate::testing::{Bench, TestClock, owner_ctx};
 use crate::to_tell::note;
 use crate::{Home, Kept, LastLog, Store, ToTell};
@@ -342,6 +342,60 @@ fn a_hard_stop_while_an_old_copy_goes_leaves_no_half_of_it() {
     look_and(&home, 1, 0, &|_| ()).unwrap();
     assert!((4..=23).all(whole), "{:?}", left());
     assert_eq!(left().len(), 20 + 1, "and the text: {:?}", left());
+}
+
+/// Somebody has locked a file in it, as the Finder can. Which one decides how far taking it away
+/// gets, and nobody may find what is left of it under its number.
+#[test]
+fn a_copy_that_only_goes_in_part_keeps_no_number() {
+    let (dir, home) = cut_off();
+    let copies = dir.path().join("before-start");
+    for number in 1..=22 {
+        let copy = copies.join(number.to_string());
+        fs::create_dir_all(&copy).unwrap();
+        for name in [LOG, DATABASE] {
+            fs::write(copy.join(name), "from an earlier start").unwrap();
+        }
+        note_what_it_holds(&copy, number, &[LOG, DATABASE]).unwrap();
+    }
+    let flags = |all: &[&str], of: &Path| {
+        let mut change = Command::new("/usr/bin/chflags");
+        assert!(change.args(all).arg(of).status().unwrap().success());
+    };
+    // The first is what goes first, so there is nothing missing yet.
+    for (number, locked) in [("1", DATABASE), ("2", LOG), ("3", MADE_HERE)] {
+        flags(&["uchg"], &copies.join(number).join(locked));
+    }
+    let numbers = || {
+        let found = fs::read_dir(&copies).unwrap();
+        let names = found.map(|one| one.unwrap().file_name().into_string().unwrap());
+        let (mut numbers, mut without) = (Vec::new(), 0);
+        for name in names.filter(|name| name != "READ ME.txt") {
+            match name.parse::<u64>() {
+                Ok(number) => numbers.push(number),
+                Err(_) => without += 1,
+            }
+        }
+        numbers.sort_unstable();
+        for number in &numbers {
+            let copy = copies.join(number.to_string());
+            assert!(is_only_ours(&copy, *number), "{number}");
+        }
+        (numbers, without)
+    };
+    look_and(&home, 1, 0, &|_| ()).unwrap();
+    let left = numbers();
+    flags(&["-R", "nouchg"], &copies);
+    let stay = [1].into_iter().chain(4..=23).collect();
+    assert_eq!(left, (stay, 2));
+
+    // The next start that makes one clears what was left.
+    let conn = beside_others(&home.database().unwrap()).unwrap();
+    let new = "INSERT INTO settings(key, value) VALUES('one', '')";
+    conn.execute(new, []).unwrap();
+    drop(conn);
+    look_and(&home, 1, 0, &|_| ()).unwrap();
+    assert_eq!(numbers(), ((5..=24).collect(), 0));
 }
 
 /// Files can't be given every time that they could have.

@@ -289,8 +289,9 @@ fn take_away_old(copies: &Path, number: u64, at: &dyn Fn(Step)) -> io::Result<()
     rename_in(copies, &old, &going)?;
     at(Step::OldOneHasNoNumber);
     let gone = take_away_copy(&going);
-    if gone.is_err() {
-        // As when somebody has locked it. The database goes first, so it is still whole.
+    // As when somebody has locked a file in it. The number is only for a whole copy. What is
+    // left of any other stays without one, and every start that makes a copy tries to clear it.
+    if gone.is_err() && is_only_ours(&going, number) {
         rename_in(copies, &going, &old)?;
     }
     gone
