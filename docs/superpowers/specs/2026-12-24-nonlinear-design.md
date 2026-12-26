@@ -105,6 +105,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 2. **Notices and flags inside the app.** The inbox moves from stage 2 to stage 1. Every card shows why it needs a look, and you can put your own flag on any issue.
 3. **A canvas to sketch on with your agents,** with feedback by talking and by marking spots. That is stage 8, made bigger, and it can come early.
 4. **A coding environment, built completely into Nonlinear** *(2026-12-26)*. Not Paseo and not VS Code in a tab: our own, next to the rooms. It uses free building blocks for single pieces, such as the text field of the editor, as the window does too. That is stage 11.
+5. **Every chat with an agent shows what that agent is working on** *(2026-12-26)*: its issues and its pull requests, live, so that you can follow along.
 
 **My calls, worth a glance:**
 
@@ -476,7 +477,7 @@ Board, list, issue page, create and edit, projects, labels, relations, sub-issue
 
 **4. Make it yours.** The Appearance page as drawn, including the readability check and "Fix it for me". Added font files are stored with the app's data and served to the phone, and they never enter the repository. Calendar, table, timeline, dependency map, saved views, own fields. From the add-ons: a menu bar list of what's waiting, and a shortcut that adds an issue from anywhere on the Mac.
 
-**5. Rooms and crew.** A room for everyone, one per project, one per issue when needed, and one-to-one messages. An @mention is delivered at that agent's next action, through hooks or the last line of a `non` reply. Everything else waits until the agent looks, which keeps usage low. Agents post when they need help, can answer a question, or have news that affects others. Messages between agents are information, not orders. Messages can become issues, decisions or facts. Crew page: who is on shift, on which account, how much usage is left. "Pause new claims" and undo for everything one agent did since a chosen time.
+**5. Rooms and crew.** *Wherever the owner talks with one agent (one-to-one here, the chat in 6a, beside the canvas, in the workbench), the same strip shows what that agent has: the issues it has claimed or owns, each with its status and flags, and their pull requests with checks and open comments. It is live, and a press opens the issue or the pull request. (Asked for on 2026-12-26.) It is made in stage 1 for the crew page.* A room for everyone, one per project, one per issue when needed, and one-to-one messages. An @mention is delivered at that agent's next action, through hooks or the last line of a `non` reply. Everything else waits until the agent looks, which keeps usage low. Agents post when they need help, can answer a question, or have news that affects others. Messages between agents are information, not orders. Messages can become issues, decisions or facts. Crew page: who is on shift, on which account, how much usage is left. "Pause new claims" and undo for everything one agent did since a chosen time.
 
 **6. The orchestrator.** Every project can have one. The owner picks its name, portrait and model. It runs through the agent runner, so it needs no other app open.
 
