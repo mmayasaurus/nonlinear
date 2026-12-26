@@ -918,8 +918,8 @@ fn a_folder_that_goes_away_stops_it_and_says_so() {
 
 // ---- What the page asks of the Mac ----
 
-#[test]
-fn a_file_is_opened_and_shown_as_the_server_gives_it_and_a_saved_copy_is_marked() {
+/// A copy for tests with one file in it, and how a call names that file.
+fn with_a_file() -> (Mac, Value) {
     let mac = Mac::new();
     let mut number = 0;
     mac.fill(|bench| {
@@ -929,17 +929,43 @@ fn a_file_is_opened_and_shown_as_the_server_gives_it_and_a_saved_copy_is_marked(
         let file = bench.store.attach(&owner_ctx(), &issue, "notes.txt", &sha);
         number = file.unwrap().id;
     });
+    (mac, json!({ "id": number, "version": null }))
+}
+
+/// The server marks its copies, and the app only hands them on. So this goes through both.
+#[test]
+#[ignore = "the server of this branch doesn't mark its copies yet. Take this line away when it does"]
+fn a_file_is_marked_by_the_time_it_is_opened_or_shown() {
+    let (mac, file) = with_a_file();
     let app = mac.start();
     let page = app.page();
-    let file = json!({ "id": number, "version": null });
+    for what in ["open_file", "show_in_finder"] {
+        let done = app.call(&page, &json!({ "window": { what: file } }));
+        assert_eq!(done["status"], 200, "{done}");
+        let asked = app.asked(what);
+        assert_eq!(asked["marked"], true, "{asked}");
+    }
+}
+
+#[test]
+fn a_file_is_opened_and_shown_as_the_server_gives_it_and_a_saved_copy_is_marked() {
+    let (mac, file) = with_a_file();
+    let app = mac.start();
+    let page = app.page();
     let opened = app.call(&page, &json!({ "window": { "open_file": file } }));
     assert_eq!(opened["status"], 200, "{opened}");
     let asked = app.asked("open_file");
-    assert!(asked.as_str().unwrap().ends_with("notes.txt"), "{asked}");
+    assert!(
+        asked["path"].as_str().unwrap().ends_with("notes.txt"),
+        "{asked}"
+    );
     let shown = app.call(&page, &json!({ "window": { "show_in_finder": file } }));
     assert_eq!(shown["status"], 200, "{shown}");
     let asked = app.asked("show_in_finder");
-    assert!(asked.as_str().unwrap().ends_with("notes.txt"), "{asked}");
+    assert!(
+        asked["path"].as_str().unwrap().ends_with("notes.txt"),
+        "{asked}"
+    );
     let to = mac.dir.path().join("saved.txt");
     app.send(json!({ "answers": { "choose_place": to } }));
     let saved = app.call(&page, &json!({ "window": { "save_as": file } }));

@@ -30,7 +30,7 @@ fn mark(path: &Path) -> io::Result<()> {
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "trial"))]
 pub fn is_marked(path: &Path) -> io::Result<bool> {
     use rustix::{fs::lgetxattr, io::Errno};
     match lgetxattr(path, NOTE, &mut [0; 1024]) {

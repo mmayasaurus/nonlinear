@@ -59,6 +59,8 @@ cargo build --release --locked --target "$target" --package non --features every
 cp "$out/$target/release/non" "crates/app/binaries/non-$target"
 
 echo "The licenses"
+# All packages, also those for other computers: cargo-about looks at the whole list first.
+cargo fetch --locked
 : >"$lists/ships.txt"
 for part in app non; do
   # `--offline`: every text comes from the packages, and nobody is asked about them.

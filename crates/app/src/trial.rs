@@ -76,6 +76,13 @@ impl Told {
         let answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
         answers[&name].clone()
     }
+
+    /// Also says whether the Mac would ask before it runs something of that file.
+    fn file(&self, what: &str, path: &Path) -> Result<(), String> {
+        let marked = crate::downloaded::is_marked(path).map_err(|error| error.to_string())?;
+        self.answer(json!({ what: { "path": path, "marked": marked } }));
+        Ok(())
+    }
 }
 
 impl Outside for Told {
@@ -84,12 +91,10 @@ impl Outside for Told {
         Ok(())
     }
     fn open_file(&self, path: &Path) -> Result<(), String> {
-        self.answer(json!({ "open_file": path }));
-        Ok(())
+        self.file("open_file", path)
     }
     fn show_in_finder(&self, path: &Path) -> Result<(), String> {
-        self.answer(json!({ "show_in_finder": path }));
-        Ok(())
+        self.file("show_in_finder", path)
     }
     fn run_in_terminal(&self, program: &Path) -> Result<(), String> {
         self.answer(json!({ "run_in_terminal": program }));
