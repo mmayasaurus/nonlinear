@@ -135,19 +135,39 @@ When you build a screen:
 
 - **Off:** what would change something while the server is away gets
   `off="Not while Nonlinear doesn’t answer"`. It can still be reached, says why, and
-  does nothing. `isDisabled` is only for a button that waits for a field here.
-- **On a card:** a menu, a question or a small window that a key opens takes `anchor`
-  and `isOpen`. Agents go on working meanwhile. If the card goes, `onClose` or
-  `onOpenChange` tells you, and `returnTo` says who has the focus then. Without it
-  that is the page: its `<main>` needs `tabIndex={-1}`. A question names its issue.
-- **A key that opens something:** call `preventDefault`, or its letter is written into
-  the line to search with.
+  does nothing. If it is open, it closes. In a menu without a button, on a card, each
+  line needs `off` of its own. `isDisabled` is only for a button that waits for a field
+  here. If it turns itself off, as "Send" does when the field is empty again, it loses
+  the focus: give that to the field.
+- **On a card or a row:** a menu, a question or a small window that a key opens takes
+  `anchor` and `isOpen`. For a status or an owner that is a `Menu` with a
+  `MenuSection`, because a `Picker` always shows its button. Agents go on working
+  meanwhile. If the card goes, `onClose` or `onOpenChange` tells you, and `returnTo`
+  says who has the focus then. Without it that is the page: its `<main>` needs
+  `tabIndex={-1}`. A question names its issue. Its `onClose` says that it is closed, not
+  that nobody answered.
+- **The keys of a card or a row:** what is typed in something that hangs on it comes to
+  its `onKeyDown` as well. So that begins with
+  `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
+  something calls `preventDefault`, or its letter is written into the line to search
+  with.
+- **A row that goes to another group** keeps the focus only if it stays the same element.
+  So make one flat list, with the ID of the issue as the `key` and the titles of the
+  groups as lines in it. In the columns of a board it can't stay. There the screen has to
+  remember which issue has the focus and give it back, and `returnTo` finds the issue by
+  its ID. A menu that is open on it closes.
+- **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
+  `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that
   changes with the time. No timer of your own, and no `Date.now()` while drawing.
 - **Links:** `TextLink`, or a `Button` with an `href`. An address on the internet
-  opens outside of the window, through `LinksProvider`. Never set `location`.
+  opens outside of the window, through `LinksProvider`. Without that one around it, a
+  link in a text is only words. Never set `location`.
 - **Texts that somebody wrote:** only through `Markdown`, with `outside` if nobody of
   the crew wrote it.
-- **Marks beside words** get `silent`, or VoiceOver says it twice.
+- **Marks beside words** get `silent`, or VoiceOver says it twice. The part `Flag` is in
+  `web/src/icons/marks.tsx`. `web/src/wire/Flag.ts` is only its type.
+- **Styles of a screen** go into `@layer screens`. What has a ground of its own sets
+  `--ko` to the same color, or the signs in the marks on it are wrong.
 - A field with several lines grows with its text from Safari 26.2 on. In an older web
   view it scrolls. Both have to look right.

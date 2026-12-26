@@ -138,6 +138,8 @@ export function Board() {
         isOpen={open?.what === 'ask'}
         onClose={() => {
           close()
+          // Only so that the tests see when this comes. A screen says nothing here: it is
+          // closed, and that is all.
           say('Nothing changed')
         }}
         returnTo={first}

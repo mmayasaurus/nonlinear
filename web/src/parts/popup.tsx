@@ -96,8 +96,9 @@ interface AskProps {
   /** What it is about, on the screen. */
   anchor: RefObject<Element | null>
   isOpen: boolean
-  /** It was closed without an answer: by Esc, by a press beside it, or because what it
-      hangs on went away. If an answer itself takes that away, this may still come after it. */
+  /** It is closed: by Esc, by a press beside it, or because what it hangs on went away.
+      That doesn't mean that nobody answered. If an answer takes away what the question hangs
+      on, this comes right after it. */
   onClose: () => void
   /** Where the focus goes then, if what had it before is gone. Without it: the page itself. */
   returnTo?: ReturnTo
