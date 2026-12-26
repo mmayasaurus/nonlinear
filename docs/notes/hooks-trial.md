@@ -29,7 +29,7 @@ One session in the app, in a trusted worktree with approved hooks.
 
 | Question | Answer |
 |---|---|
-| Which events arrive | **Seen:** `SessionStart`, `PostToolUse` and `Stop`. For the session itself no `SessionEnd` came, though its chat was closed |
+| Which events arrive | **Seen:** `SessionStart`, `PostToolUse` and `Stop`. No `SessionEnd` for this session in the six minutes after its last answer; whether its chat was closed by then isn't known |
 | Is `cwd` the right worktree | **Seen:** yes, in all 7 events, and the hook also runs there |
 | Is there a `session_id` | **Seen:** in every event. The hook's own variables don't have it. The agent's commands have a variable `CODEX_SESSION_ID`, and in `codex exec` also `CODEX_THREAD_ID`; their values weren't compared |
 | Does the hook's text reach the agent | **Seen:** yes. From `SessionStart` and `PostToolUse` as `additionalContext`, from `Stop` as `decision: "block"` with a `reason` |
@@ -49,5 +49,5 @@ One session in the app, in a trusted worktree with approved hooks.
 2. A crash leaves the old id standing. The same id coming back is the same run. Another one in that folder is a new run, and is told what the last one left.
 3. For Codex, the hooks belong in the owner's own file, `hooks.json` in `CODEX_HOME`, not in a project: one approval, and worktrees don't matter. If there are several such folders, each needs its own.
 4. A Codex hook that isn't approved says nothing at all. So Nonlinear has to look by itself whether hooks arrive, and say "Codex hasn't approved the hooks yet. Open Settings > Hooks."
-5. A start with `source: "fork"` is not another agent and not the owner's doing. It signs nobody on, keeps no claim alive and ends nothing.
-6. Codex doesn't always say that a session has ended. So the end is never waited for; the time since the last sign decides, as it does after a crash.
+5. The short session that the Codex app made by itself must not count as another agent, or end the real one's work. It was a start with `source: "fork"` and without a `transcript_path`. Not every fork is like that: Claude's documentation uses the same word for a branched conversation, `--fork-session`, and a conversation that was moved to the background, and those are real work. They haven't been tried.
+6. Nothing may wait for a `SessionEnd`. After a crash none comes, and in Codex none was seen. The time since the last sign decides.

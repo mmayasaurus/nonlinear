@@ -81,7 +81,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 
 1. **Your orchestrator's chat lives in Nonlinear, not in the Claude app.** The same goes for the helpers it starts. Sessions you open in the Claude app can still claim issues and use everything here, but Nonlinear can't open one there for you.
 2. **Nonlinear can wake only the agents it started.** A session you opened in the Claude app gets its messages the next time it does something. If it has finished and gone quiet, it waits for you.
-3. **A usage reset for Claude is pressed in the Claude app,** on the web or on the phone. Nonlinear can tell you that one would help. For Codex, OpenAI's own page describes a way for other programs to use one, so there Nonlinear can offer the button, with a question each time (stage 11c).
+3. **A usage reset for Claude is pressed in the Claude app,** on the web or on the phone. Nonlinear can tell you that one would help. Codex has a way for other programs to use one (seen in the interface description that Codex 0.172.0 prints of itself, not tried), so there Nonlinear can offer the button, with a question each time (stage 11c).
 4. **Agents that run in the cloud can't join until stage 10.** A project that uses them should stay on Linear until then, or stop using cloud agents for that project.
 5. **While your Mac sleeps, nothing gets worked on.** Your phone shows the last update, with the time, and holds your answers until the Mac wakes.
 6. **Agents on your Mac could cheat if they tried.** They all run as you, so one could read another's key. The keys stop mix-ups. They don't stop a hostile program.
@@ -393,7 +393,7 @@ Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check r
 - Three levels: **owner** (window, paired phone), **crew**, **read only**. Accepting proof at owner level, emptying the trash, changing settings, adding crew and pairing devices are owner only. No `non` command offers them.
 - **Answers told to an agent in chat.** The owner often answers in the Claude app, so an agent may pass that answer on. It is stored as "Reported by" that agent, never as the owner's own answer. The owner sees it in Waiting on you with a "That's not what I said" button that reopens the question. A reported answer can never accept proof, delete anything or change permissions. *(My call.)*
 - Who sent something is recorded by the server from the key. A message can't claim to be from the owner.
-- Attachments are never run. HTML and SVG open as text or in a sealed frame with no access to the app.
+- Attachments are never run. HTML and SVG open as text or in a sealed frame with no access to the app. Two later stages make an exception, each with its own trial, its own attack and a separate yes from the owner: "Try it" runs a screen from the canvas in a window without any key (stage 8), and the workbench runs the project itself (stage 11b).
 - Logs never contain keys or message bodies.
 
 ## 2.10 Backups

@@ -5,7 +5,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | Plan | State on 2026-12-26 |
 |---|---|
 | [1a, the core and `non`](2026-12-24-stage-1a-core-and-non.md) | Tasks 1 to 12 merged, 13 in its last checks |
-| [A safe start](2026-12-25-safe-start.md), added on 2026-12-25 | being built |
+| A safe start, added on 2026-12-25 (its plan comes with its pull request) | being built |
 | [1b, the window](2026-12-26-stage-1b-the-window.md) | planned |
 | [1c, the practice copy](2026-12-26-stage-1c-the-practice-copy.md) | planned |
 | [2, the phone](2026-12-26-stage-2-the-phone.md) | design and plan; goes live only after a security review and a separate yes |

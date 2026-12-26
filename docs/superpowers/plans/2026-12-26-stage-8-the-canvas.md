@@ -94,7 +94,7 @@ Excalidraw gives every shape a version. Its own way to join two copies, `reconci
 3. **Do agents' changes show at once, also to what you drew, or wait for your yes?** Waiting makes two steps of every change. Recommended: at once, each with "Take back". *If you say nothing: at once.*
 4. **"Try it" needs a separate yes from you,** after you have read what Task 1 found: it runs code that an agent wrote. *If you say nothing: it stays off, and screens are pictures.*
 5. **The drawing area as an exception** to "every screen works with the keyboard and VoiceOver". Recommended: yes, with the list beside it. *If you say nothing: that, and each new Excalidraw is looked at again.*
-6. **Two more licences on the list of what may ship:** CC0-1.0 (`fractional-indexing`) and 0BSD (`tslib`). Both ask for less than MIT does. Excalidraw needs them. My call: yes. *If you say nothing: that.*
+6. **Two more licences on the list of what may ship:** CC0-1.0 (`fractional-indexing`) and 0BSD (`tslib`). Both ask for less than MIT does. Excalidraw needs them. Recommended: yes. *If you say nothing: yes.*
 
 Nothing in the first part goes on the internet, costs anything or starts an agent. In the second part, talking uses your plan, as the chat of 6a does.
 
