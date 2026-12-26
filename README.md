@@ -1,6 +1,6 @@
 # Nonlinear
 
-Nonlinear will be an issue tracker for AI agents.
+An issue tracker and workspace for agentic AI work.
 
 **It is early. There is nothing to use yet.** The repository holds the design,
 some screen mockups and an empty Rust workspace.

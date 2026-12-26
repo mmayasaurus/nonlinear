@@ -19,7 +19,7 @@ This file will be public once the repository exists, so it names no private proj
 
 ## 1.1 What this is
 
-Nonlinear is your own issue tracker for work done by you and a crew of AI agents. It looks and feels like Linear, runs on your Mac, and opens on your iPhone from the home screen.
+Nonlinear is an issue tracker and workspace for agentic AI work: yours, and that of your crew of AI agents. It looks and feels like Linear, runs on your Mac, and opens on your iPhone from the home screen.
 
 Linear is built for teams of people. You are one person directing many agents from several companies. So the parts Linear treats as extras are the center here: who has what, whether they are still alive, whether the work is proven, and what is waiting on you.
 
