@@ -549,7 +549,7 @@ fn an_agent_gets_its_place_back_once_a_helper_has_ended() {
     for how in [How::Named, How::Nameless, How::InTheBackground] {
         for command_first in [false, true] {
             let case = format!("{how:?}, a command first: {command_first}");
-            let b = Bench::new();
+            let b = Bench::quick();
             let id = b.issue("One");
             let (program, commands, helper, session) = at_work(&b, how, &id);
             files_change(&b, &session, 30);
@@ -604,6 +604,22 @@ fn hooks_count_for_a_session_that_a_command_without_a_name_began() {
         wrapped: false,
         take_over: false,
     };
+    // One that a command of another run began is that run's.
+    let another = run.named("run-0");
+    let of_another = SignOn {
+        external_id: another.name.clone(),
+        ..on.clone()
+    };
+    let other = agent(&b, "agent-b");
+    let another = Run {
+        crew: other,
+        ..another
+    };
+    let spot = another.spot();
+    b.store.start_session_at(other, of_another, &spot).unwrap();
+    another.claims(&b.issue("Another"));
+    assert!(!another.named("run-1").known(Report::Working));
+
     let session = b.store.start_session_at(crew, on, &nameless.spot());
     let session = session.unwrap();
     let id = b.issue("One");
@@ -621,7 +637,7 @@ fn hooks_count_for_a_session_that_a_command_without_a_name_began() {
 /// If the agent has ended, the helper that is still there is the one at work.
 #[test]
 fn a_helper_that_goes_on_has_what_its_agent_left() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("One");
     let (program, _, helper, session) = at_work(&b, How::Named, &id);
     refusal(helper.says(START));
@@ -642,7 +658,7 @@ fn a_helper_that_goes_on_has_what_its_agent_left() {
 #[test]
 fn a_word_before_a_helper_starts_keeps_the_place() {
     for how in [How::Named, How::Nameless, How::InTheBackground] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let id = b.issue("One");
         let (program, commands, helper, session) = at_work(&b, how, &id);
         files_change(&b, &session, 60);
