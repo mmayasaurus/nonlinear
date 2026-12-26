@@ -6,10 +6,12 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
 use nonlinear_wire::SignInTo;
 use serde::Serialize;
+use tokio::time::sleep;
 
 use crate::downloaded::mark_as_downloaded;
 use crate::refusal::Refusal;
@@ -74,6 +76,11 @@ pub struct MacNotice {
     pub address: Option<String>,
 }
 
+/// How long whoever only looks waits for the ones before.
+const A_WHILE: Duration = Duration::from_secs(3);
+/// How often they look whether it is their turn.
+const AGAIN: Duration = Duration::from_millis(10);
+
 /// What the Mac is busy with. While it waits for the owner with one thing, a second one of
 /// that kind doesn't wait behind it: nobody would see why nothing happens.
 #[derive(Clone, Default)]
@@ -86,16 +93,38 @@ pub(crate) struct AtIt {
 }
 
 impl Busy {
+    /// Begins one thing of a kind, unless the last one isn't over.
     pub(crate) fn with(&self, kind: &'static str) -> Result<AtIt, Refusal> {
-        if !self.all().insert(kind) {
-            return Err(Refusal::new(
-                StatusCode::TOO_MANY_REQUESTS,
+        self.begin(kind).ok_or_else(|| {
+            busy("The Mac is still busy with the last one of these. Try again in a moment.")
+        })
+    }
+
+    /// The same for a kind that shows a dialog, which the owner may have lost sight of.
+    pub(crate) fn with_dialog(&self, kind: &'static str) -> Result<AtIt, Refusal> {
+        self.begin(kind).ok_or_else(|| {
+            busy(
                 "The Mac is still busy with the last one of these. If it waits for you, there is \
                  a dialog of Nonlinear's somewhere on the screen. Finish that first, then try \
                  again.",
-            ));
+            )
+        })
+    }
+
+    /// The same for a kind that only looks. It waits until the ones before are over, but not
+    /// for long: a Mac that hangs would have more and more of them wait.
+    pub(crate) async fn soon_with(&self, kind: &'static str) -> Result<AtIt, Refusal> {
+        let since = Instant::now();
+        loop {
+            match self.with(kind) {
+                Err(_) if since.elapsed() < A_WHILE => sleep(AGAIN).await,
+                begun => return begun,
+            }
         }
-        Ok(AtIt {
+    }
+
+    fn begin(&self, kind: &'static str) -> Option<AtIt> {
+        self.all().insert(kind).then(|| AtIt {
             busy: self.clone(),
             kind,
         })
@@ -104,6 +133,10 @@ impl Busy {
     fn all(&self) -> MutexGuard<'_, BTreeSet<&'static str>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+fn busy(why: &str) -> Refusal {
+    Refusal::new(StatusCode::TOO_MANY_REQUESTS, why)
 }
 
 impl Drop for AtIt {

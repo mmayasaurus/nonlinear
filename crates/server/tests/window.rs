@@ -7,6 +7,7 @@ use std::fs::{self, Permissions};
 use std::io::{BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -355,6 +356,16 @@ fn a_page_from_another_address_is_refused() {
         ("Sec-Fetch-Site", "same-origin"),
         ("Sec-Fetch-Site", "same-origin"),
     ]);
+    // Another page may have a browser fetch an address before anybody goes there. Chromium
+    // says then that no page wanted it, but also who did, or that nobody has gone there yet.
+    for more in [
+        ("Referer", "https://example.com/"),
+        ("Referer", ""),
+        ("Sec-Purpose", "prefetch"),
+        ("Sec-Purpose", "prefetch;prerender"),
+    ] {
+        ways.push(vec![("Sec-Fetch-Site", "none"), more]);
+    }
     for line in ADDRESSES {
         for way in &ways {
             // The key makes no difference, and neither does the lack of one.
@@ -588,20 +599,21 @@ fn a_link_that_isnt_http_is_not_opened() {
         "https://example.com/<b>",
         "https://example.com/?a=\"b\"",
         "https://example.com/?a=<b>",
-        "https://example.com/?a=`b`",
-        "https://example.com/?a=\\b",
         "https://example.com\\@example.org",
+        "https://example.com\\?a",
+        "https://example.com`?a",
         "https://example.com@example.org/",
         "https://me:secret@example.org/",
         "https://ex\u{e4}mple.com",
         "https://example.com/\u{202e}gpj",
         "httpsx://example.com",
         "view-source:https://example.com",
-        &long,
     ] {
         let why = s.asks(&link(url)).refused(400);
         assert!(why.contains("http:// or https://"), "{url}: {why}");
     }
+    let why = s.asks(&link(&long)).refused(400);
+    assert!(why.contains("too long") && why.contains("2048"), "{why}");
     assert_eq!(s.desk.asked(), []);
 
     for url in [
@@ -614,6 +626,23 @@ fn a_link_that_isnt_http_is_not_opened() {
     ] {
         assert_eq!(s.asks(&link(url)).ok(), Value::Null, "{url}");
         let url = url.to_owned();
+        assert_eq!(s.desk.asked().last(), Some(&AskedOfMac::OpenLink { url }));
+    }
+    // Two signs stay as they are in what a browser gives behind the first "?" or "#". They
+    // are written there in the way that everybody reads the same.
+    for (url, opened) in [
+        (
+            r"https://example.com/?q=\d+`x`",
+            "https://example.com/?q=%5Cd+%60x%60",
+        ),
+        (
+            r"https://example.com/a?b#c\d",
+            "https://example.com/a?b#c%5Cd",
+        ),
+        (r"https://example.com#\", "https://example.com#%5C"),
+    ] {
+        s.asks(&link(url)).ok();
+        let url = opened.to_owned();
         assert_eq!(s.desk.asked().last(), Some(&AskedOfMac::OpenLink { url }));
     }
 }
@@ -929,9 +958,10 @@ fn dialogs(s: &Open) -> usize {
 
 #[test]
 fn a_dialog_that_waits_for_the_owner_holds_up_nobody_else() {
-    let brief = Duration::from_millis(200);
-    // Longer than any other request may take, too.
-    let (s, go_on) = waiting(TempDir::new().unwrap(), |settings| {
+    let brief = Duration::from_secs(1);
+    // Longer than any other request may take, too. The folder was made before, because a new
+    // one is asked about.
+    let (s, go_on) = waiting(open().leave(), |settings| {
         (settings.longest, settings.silence) = (brief, brief);
     });
     let mut first = pick(&s);
@@ -963,6 +993,131 @@ fn a_dialog_that_waits_for_the_owner_holds_up_nobody_else() {
     go_on.send(()).unwrap();
     drop(go_on);
     until_it_answers("room for the third", || got(&mut pick(&s)).0.status == 200);
+}
+
+/// A Mac that is busy with each thing for as long as the test wants.
+#[derive(Default)]
+struct Held {
+    hold: AtomicBool,
+    /// How many things it is busy with, and how many those were at most.
+    now: Mutex<(usize, usize)>,
+}
+
+impl Held {
+    fn take(&self) {
+        let count = |by: isize| {
+            let mut now = self.now.lock().unwrap();
+            now.0 = now.0.checked_add_signed(by).unwrap();
+            now.1 = now.1.max(now.0);
+        };
+        count(1);
+        while self.hold.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        count(-1);
+    }
+
+    fn is_busy(&self) -> bool {
+        self.now.lock().unwrap().0 > 0
+    }
+}
+
+impl Desk for Held {
+    fn pick_folder(&self, _: &str) -> Option<PathBuf> {
+        self.take();
+        None
+    }
+    fn save_as(&self, _: &str, _: &Path) -> Result<Option<PathBuf>, String> {
+        self.take();
+        Ok(None)
+    }
+    fn open_link(&self, _: &str) -> Result<(), String> {
+        self.take();
+        Ok(())
+    }
+    fn open_file(&self, _: &Path) -> Result<(), String> {
+        self.take();
+        Ok(())
+    }
+    fn show_in_finder(&self, _: &Path) -> Result<(), String> {
+        self.take();
+        Ok(())
+    }
+    fn tell(&self, _: &MacNotice) -> Result<(), String> {
+        Ok(())
+    }
+    fn badge(&self, _: u32) {}
+    fn new_window(&self, _: &str) -> Result<(), String> {
+        self.take();
+        Ok(())
+    }
+    fn sign_in(&self, _: SignInTo) -> Result<(), String> {
+        self.take();
+        Ok(())
+    }
+    fn at_login(&self, _: Option<bool>) -> Result<bool, String> {
+        self.take();
+        Ok(false)
+    }
+    fn quit(&self) {}
+}
+
+#[test]
+fn only_what_shows_a_dialog_speaks_of_one() {
+    let desk = Arc::new(Held::default());
+    let stand_in = Arc::new(StandIn::default());
+    let dir = TempDir::new().unwrap();
+    let s = Open::at(dir, "data", CopyKind::Test, stand_in, desk.clone(), |_| ());
+    let hold = |on| desk.hold.store(on, Ordering::SeqCst);
+    let id = s.attach(&s.issue("one"), "photo.png", PICTURE);
+    for (op, dialog) in [
+        (json!({ "pick_folder": { "why": "Where to?" } }), true),
+        (on_file("save_as", id), true),
+        (link("https://example.com"), false),
+        (on_file("open_file", id), false),
+        (on_file("show_in_finder", id), false),
+        (json!({ "new_window": { "address": "/" } }), false),
+        (json!({ "sign_in": { "to": "github" } }), false),
+        (json!({ "at_login": { "on": true } }), false),
+    ] {
+        hold(true);
+        thread::scope(|scope| {
+            let first = scope.spawn(|| s.asks(&op));
+            until("the Mac to be busy", || desk.is_busy());
+            let why = s.asks(&op).refused(429);
+            assert!(why.contains("still busy"), "{op}: {why}");
+            assert_eq!(why.contains("dialog"), dialog, "{op}: {why}");
+            hold(false);
+            first.join().unwrap().ok();
+        });
+    }
+
+    // Whoever only looks waits for a moment, because several windows may do that at once. The
+    // Mac is still asked by one after the other.
+    let look = json!({ "at_login": {} });
+    hold(true);
+    desk.now.lock().unwrap().1 = 0;
+    thread::scope(|scope| {
+        let all = [(); 6].map(|()| scope.spawn(|| s.asks(&look)));
+        until("the Mac to be busy", || desk.is_busy());
+        thread::sleep(Duration::from_millis(100));
+        hold(false);
+        for one in all {
+            assert_eq!(one.join().unwrap().ok(), json!(false));
+        }
+    });
+    assert_eq!(desk.now.lock().unwrap().1, 1);
+
+    // Not for ever, or a Mac that hangs would have more and more of them wait.
+    hold(true);
+    thread::scope(|scope| {
+        let first = scope.spawn(|| s.asks(&look));
+        until("the Mac to be busy", || desk.is_busy());
+        let why = s.asks(&look).refused(429);
+        assert!(!why.contains("dialog"), "{why}");
+        hold(false);
+        first.join().unwrap().ok();
+    });
 }
 
 #[test]

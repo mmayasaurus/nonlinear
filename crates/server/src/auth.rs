@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use axum::http::header::{AUTHORIZATION, HOST, ORIGIN};
+use axum::http::header::{AUTHORIZATION, HOST, ORIGIN, REFERER};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, Method, StatusCode};
 use nonlinear_core::Actor;
@@ -250,9 +250,12 @@ pub(crate) fn from(headers: &HeaderMap, port: u16) -> Source {
     if !ours || only(headers, HOST) != Some(here.as_str()) {
         return Source::Elsewhere;
     }
+    // Chromium says "none" also when another page has it fetch an address before anybody goes
+    // there. Then it says which page that was, or that nobody has gone there yet.
+    let early = headers.contains_key(REFERER) || headers.contains_key("sec-purpose");
     match (origin, site) {
         (_, Some(Some("same-origin"))) | (Some(_), None) => Source::OurPage,
-        (None, Some(Some("none"))) => Source::Typed,
+        (None, Some(Some("none"))) if !early => Source::Typed,
         _ => Source::Elsewhere,
     }
 }
