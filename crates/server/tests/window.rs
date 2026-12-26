@@ -4,7 +4,7 @@
 mod common;
 
 use std::fs::{self, Permissions};
-use std::io::{BufReader, Read, Write};
+use std::io::{BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -12,11 +12,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use common::open::{Open, files_in, got, holds, names, open, until};
+use common::open::{Line, Open, files_in, got, holds, names, open, until, until_it_answers};
 use common::window_ops::{window_ops, window_place};
-use nonlinear_core::restore_into;
+use nonlinear_core::{Home, Store, SystemClock, restore_into};
 
-use nonlinear_server::{Answers, AskedOfMac, Desk, MacNotice, Settings, StandIn, Window};
+use nonlinear_server::{Answers, App, AskedOfMac, Desk, MacNotice, Settings, StandIn, Window};
 use nonlinear_wire::{AiProgram, CopyKind, SignInTo};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -95,14 +95,32 @@ fn each_window_that_is_made_has_a_key_of_its_own() {
 
 #[test]
 fn a_key_that_nonlinear_did_not_make_starts_nothing() {
-    for key in ["", "nlw_", "nlw_short", &format!("nlo_{}", "a".repeat(43))] {
+    let long = "a".repeat(43);
+    let odd = format!("nlw_{}\n", "a".repeat(42));
+    for (key, starts) in [
+        ("", false),
+        ("nlw_", false),
+        ("nlw_short", false),
+        (&format!("nlo_{long}"), false),
+        (&format!("nlw_{long}a"), false),
+        (&odd, false),
+        (&format!("nlw_{long}"), true),
+    ] {
         let dir = TempDir::new().unwrap();
-        let s = std::panic::catch_unwind(|| {
-            Open::on(dir, CopyKind::Test, |settings| {
-                settings.window.as_mut().unwrap().key = key.into();
-            })
-        });
-        assert!(s.is_err(), "{key}");
+        let home = Home::open(dir.path()).unwrap();
+        let store = Store::open(home, Arc::new(SystemClock)).unwrap();
+        let mut window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+        window.key = key.into();
+        let settings = Settings {
+            window: Some(window),
+            ..Settings::default()
+        };
+        let app = App::new(Arc::new(store), 1, settings);
+        assert_eq!(app.is_ok(), starts, "{key:?}");
+        if let Err(why) = app {
+            let why = why.to_string();
+            assert!(why.contains("isn't one that Nonlinear has made"), "{why}");
+        }
     }
 }
 
@@ -234,7 +252,13 @@ fn askers(s: &Open) -> [Option<String>; 5] {
 
 /// The status of a request that is as good as it can be: a call is one that anybody with a
 /// key may make.
-fn asked(s: &Open, line: &str, key: Option<&str>, more: &[(&str, &str)]) -> (u16, String) {
+fn asked(
+    on: &mut Line,
+    s: &Open,
+    line: &str,
+    key: Option<&str>,
+    more: &[(&str, &str)],
+) -> (u16, String) {
     let key = key.map(|key| format!("Bearer {key}"));
     let mut headers = more.to_vec();
     if let Some(key) = &key {
@@ -245,16 +269,7 @@ fn asked(s: &Open, line: &str, key: Option<&str>, more: &[(&str, &str)]) -> (u16
         "PUT /v1/blobs" => b"some text".to_vec(),
         _ => Vec::new(),
     };
-    if line == "GET /v1/changes?at=0" {
-        // It never ends if it begins, so only its first lines count.
-        let mut stream = s.connect();
-        stream.write_all(s.head(line, &headers).as_bytes()).unwrap();
-        let mut first = [0; 12];
-        stream.read_exact(&mut first).unwrap();
-        let status = str::from_utf8(&first[9..]).unwrap().parse().unwrap();
-        return (status, String::new());
-    }
-    let got = s.send(line, &headers, &body);
+    let got = on.send(line, &headers, &body);
     // Nothing that would let a browser show another page any of it.
     assert!(!got.headers.keys().any(|name| name.contains("allow")));
     (got.status, String::from_utf8_lossy(&got.body).into())
@@ -263,6 +278,7 @@ fn asked(s: &Open, line: &str, key: Option<&str>, more: &[(&str, &str)]) -> (u16
 #[test]
 fn every_asker_at_every_address_gets_what_the_table_says() {
     let s = open();
+    let on = &mut Line::to(&s);
     for address in ADDRESSES {
         let lines = MAY.iter().filter(|(line, _, _)| *line == address);
         assert_eq!(lines.count(), 3, "{address}");
@@ -284,7 +300,7 @@ fn every_asker_at_every_address_gets_what_the_table_says() {
                     ("GET /" | "GET /issues/TST-1", 200) => PAGE,
                     (_, expected) => expected,
                 };
-                let (status, said) = asked(&s, line, who.as_deref(), way);
+                let (status, said) = asked(on, &s, line, who.as_deref(), way);
                 assert_eq!(status, expected, "{line} {way:?} {who:?}: {said}");
             }
         }
@@ -294,6 +310,7 @@ fn every_asker_at_every_address_gets_what_the_table_says() {
 #[test]
 fn a_page_from_another_address_is_refused() {
     let s = open();
+    let on = &mut Line::to(&s);
     let (here, port) = (s.here(), s.port);
     let other = format!("http://127.0.0.1:{}", port ^ 1);
     let by_name = format!("http://localhost:{port}");
@@ -342,10 +359,9 @@ fn a_page_from_another_address_is_refused() {
         for way in &ways {
             // The key makes no difference, and neither does the lack of one.
             for who in askers(&s) {
-                let (status, said) = asked(&s, line, who.as_deref(), way);
+                let (status, said) = asked(on, &s, line, who.as_deref(), way);
                 assert_eq!(status, 403, "{line} {way:?} {who:?}: {said}");
-                let words = line == "GET /v1/changes?at=0" || said.contains(OTHER_PAGE);
-                assert!(words, "{line} {way:?}: {said}");
+                assert!(said.contains(OTHER_PAGE), "{line} {way:?}: {said}");
             }
         }
     }
@@ -354,6 +370,7 @@ fn a_page_from_another_address_is_refused() {
 #[test]
 fn a_borrowed_name_is_refused_everywhere() {
     let s = open();
+    let on = &mut Line::to(&s);
     let port = s.port;
     let hosts = [
         "example.com".to_owned(),
@@ -381,7 +398,7 @@ fn a_borrowed_name_is_refused_everywhere() {
                 ];
                 for more in from {
                     let way = [&[("Host", host.as_str())], more].concat();
-                    let (status, said) = asked(&s, line, who.as_deref(), &way);
+                    let (status, said) = asked(on, &s, line, who.as_deref(), &way);
                     assert_eq!(status, 403, "{line} {way:?}: {said}");
                 }
             }
@@ -389,13 +406,16 @@ fn a_borrowed_name_is_refused_everywhere() {
         // Two names are none.
         let ours = format!("127.0.0.1:{port}");
         let two = [("Host", ours.as_str()), ("Host", "example.com")];
-        assert_eq!(asked(&s, line, Some(&s.key), &two).0, 403, "{line}");
+        assert_eq!(asked(on, &s, line, Some(&s.key), &two).0, 403, "{line}");
     }
     // This Mac has a second name that programs may use. To a browser that is another
     // address than the page's.
     let second = format!("localhost:{port}");
     let program = [("Host", second.as_str())];
-    assert_eq!(asked(&s, "POST /v1/call", Some(&s.key), &program).0, 200);
+    assert_eq!(
+        asked(on, &s, "POST /v1/call", Some(&s.key), &program).0,
+        200
+    );
     for from in [
         ("Sec-Fetch-Site", "same-origin"),
         ("Sec-Fetch-Site", "none"),
@@ -404,7 +424,7 @@ fn a_borrowed_name_is_refused_everywhere() {
     ] {
         for line in ["GET /", "POST /v1/call"] {
             let way = [("Host", second.as_str()), from];
-            let (status, said) = asked(&s, line, Some(&s.key), &way);
+            let (status, said) = asked(on, &s, line, Some(&s.key), &way);
             assert_eq!(status, 403, "{line} {way:?}");
             assert!(said.contains(&here), "{said}");
         }
@@ -1020,7 +1040,7 @@ fn a_dialog_that_waits_for_the_owner_holds_up_nobody_else() {
     got(&mut pick(&s)).0.refused(429);
     go_on.send(()).unwrap();
     drop(go_on);
-    until("room for the third", || got(&mut pick(&s)).0.status == 200);
+    until_it_answers("room for the third", || got(&mut pick(&s)).0.status == 200);
 }
 
 #[test]

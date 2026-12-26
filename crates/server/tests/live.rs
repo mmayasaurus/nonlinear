@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::open::{Following, LONG, Open, got, issue, names, open, until};
+use common::open::{Following, LONG, Open, got, issue, names, open, until, until_it_answers};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{Home, Store, SystemClock};
 use nonlinear_wire::CopyKind;
@@ -220,7 +220,7 @@ fn a_page_that_never_reads_is_let_go() {
     let others: Vec<_> = (0..39).map(|_| s.follow(0)).collect();
     // As long as something still fits between the two, its place is taken.
     assert_eq!(s.try_to_follow(0).head.status, 503);
-    until("its place", || {
+    until_it_answers("its place", || {
         say();
         s.try_to_follow(0).head.status == 200
     });
@@ -244,10 +244,10 @@ fn there_is_room_for_forty_pages_and_the_next_one_hears_why() {
     s.call(&s.crew_key(), &json!("whoami")).ok();
     // A page that closes gives its place to the next one, without anything happening.
     drop(pages.pop());
-    until("a place", || s.try_to_follow(0).head.status == 200);
+    until_it_answers("a place", || s.try_to_follow(0).head.status == 200);
     // However often one comes and goes.
     for _ in 0..100 {
-        until("a place", || s.try_to_follow(0).head.status == 200);
+        until_it_answers("a place", || s.try_to_follow(0).head.status == 200);
     }
     for page in &mut pages {
         page.changes();
@@ -421,7 +421,7 @@ fn a_page_that_closes_in_the_middle_leaves_nothing_behind() {
         }
     }
     // All forty places are there again.
-    until("the places", || {
+    until_it_answers("the places", || {
         let pages: Vec<_> = (0..40).map(|_| s.try_to_follow(0)).collect();
         pages.iter().all(|page| page.head.status == 200)
     });

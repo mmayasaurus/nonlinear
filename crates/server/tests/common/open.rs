@@ -27,10 +27,20 @@ pub const LONG: Duration = Duration::from_secs(60);
 
 /// Waits until something is so.
 pub fn until(what: &str, so: impl Fn() -> bool) {
+    until_every(Duration::from_millis(5), what, so);
+}
+
+/// The same for something that takes new connections to find out. Each one keeps a port of
+/// this Mac for half a minute after it has ended, and there are only 16,000 for everybody.
+pub fn until_it_answers(what: &str, so: impl Fn() -> bool) {
+    until_every(Duration::from_millis(100), what, so);
+}
+
+fn until_every(pause: Duration, what: &str, so: impl Fn() -> bool) {
     let since = Instant::now();
     while !so() {
         assert!(since.elapsed() < LONG, "waited too long for: {what}");
-        thread::sleep(Duration::from_millis(5));
+        thread::sleep(pause);
     }
 }
 
@@ -167,7 +177,7 @@ impl Open {
         // On a new folder it makes a backup at once, and that is news. A test that waits for
         // news of its own begins after that.
         if is_new && !matches!(copy, CopyKind::Backup { .. }) {
-            until("the first backup", || {
+            until_it_answers("the first backup", || {
                 let since = json!({ "changes_since": { "at": 0 } });
                 names(&s.asks(&since).ok(), "parts").contains(&"backups".to_owned())
             });
@@ -383,6 +393,43 @@ pub fn crew(name: &str) -> NewCrew {
         strengths: String::new(),
         account_label: None,
         teams: Vec::new(),
+    }
+}
+
+/// One connection for many requests, one after the other.
+pub struct Line<'a> {
+    s: &'a Open,
+    on: Option<BufReader<TcpStream>>,
+}
+
+impl Line<'_> {
+    pub fn to(s: &Open) -> Line<'_> {
+        Line { s, on: None }
+    }
+
+    /// Sends a request and gives back what came. Of a stream that begins, only its first
+    /// lines.
+    pub fn send(&mut self, line: &str, headers: &[(&str, &str)], body: &[u8]) -> Got {
+        let length = body.len().to_string();
+        let more = [("Content-Length", length.as_str())];
+        let head = self.s.head(line, &[headers, &more].concat());
+        let request = [head.as_bytes(), body].concat();
+        // The server may have ended the connection after the last one.
+        for _ in 0..2 {
+            let s = self.s;
+            let on = self.on.get_or_insert_with(|| BufReader::new(s.connect()));
+            let sent = on.get_mut().write_all(&request).is_ok();
+            if sent && on.fill_buf().is_ok_and(|came| !came.is_empty()) {
+                let (head, streams) = got_head(on);
+                if streams {
+                    self.on = None;
+                    return head;
+                }
+                return with_body(head, on);
+            }
+            self.on = None;
+        }
+        panic!("no answer to {line} {headers:?}");
     }
 }
 

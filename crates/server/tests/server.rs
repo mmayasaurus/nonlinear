@@ -2513,6 +2513,30 @@ fn fill_in(value: &mut Value, word: &str) {
     }
 }
 
+/// Everything that is in the database, one line for each row.
+fn all_rows(s: &Server) -> Vec<String> {
+    let tables = "SELECT group_concat(name) FROM sqlite_schema WHERE type = 'table'";
+    let tables: String = s.one(tables);
+    let mut all = Vec::new();
+    for table in tables.split(',').filter(|name| !name.contains("search")) {
+        let rows = s.store.read(|conn| {
+            let mut rows = conn.prepare(&format!("SELECT * FROM {table}"))?;
+            let count = rows.column_count();
+            let mut rows = rows.query([])?;
+            let mut said = Vec::new();
+            while let Some(row) = rows.next()? {
+                let row: Vec<String> = (0..count)
+                    .map(|at| format!("{:?}", row.get_ref(at)))
+                    .collect();
+                said.push(format!("{table}: {}", row.join(" ")));
+            }
+            Ok(said)
+        });
+        all.extend(rows.unwrap());
+    }
+    all
+}
+
 #[tokio::test]
 async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
     // An ordinary server leaves a folder with work in it, and an agent in the middle of it.
@@ -2525,6 +2549,9 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
     let mut keys = s.keys();
     keys.remove("AGENT-B").unwrap();
     fs::write(s.file("keys.json"), serde_json::to_vec(&keys).unwrap()).unwrap();
+    // Already the start may change nothing, so this is from before.
+    let before = all_rows(&s);
+    assert!(before.len() > 20);
     let Server {
         router,
         app,
@@ -2542,31 +2569,6 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         settings.window = Some(window);
     });
     let window = Agent { key, ..a.clone() };
-    let all = |s: &Server| {
-        // Everything that is in the database, one line for each row.
-        let tables = "SELECT group_concat(name) FROM sqlite_schema WHERE type = 'table'";
-        let tables: String = s.one(tables);
-        let mut all = Vec::new();
-        for table in tables.split(',').filter(|name| !name.contains("search")) {
-            let rows = s.store.read(|conn| {
-                let mut rows = conn.prepare(&format!("SELECT * FROM {table}"))?;
-                let count = rows.column_count();
-                let mut rows = rows.query([])?;
-                let mut said = Vec::new();
-                while let Some(row) = rows.next()? {
-                    let row: Vec<String> = (0..count)
-                        .map(|at| format!("{:?}", row.get_ref(at)))
-                        .collect();
-                    said.push(format!("{table}: {}", row.join(" ")));
-                }
-                Ok(said)
-            });
-            all.extend(rows.unwrap());
-        }
-        all
-    };
-    let before = all(&s);
-    assert!(before.len() > 20);
 
     let only = "This is a backup that was opened to look into";
     let mut refused = 0;
@@ -2612,7 +2614,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         jobs.round();
     }
     assert!(jobs.last_backup().is_none());
-    assert_eq!(all(&s), before);
+    assert_eq!(all_rows(&s), before);
     assert!(!desk.asked().is_empty());
 }
 
