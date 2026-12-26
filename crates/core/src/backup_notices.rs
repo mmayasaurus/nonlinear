@@ -93,10 +93,14 @@ impl About {
 pub(crate) fn damaged(earlier: bool, copies: bool) -> String {
     let then = match (earlier, copies) {
         (true, _) => {
-            let place = if copies { "in its data folder " } else { "" };
+            let place = if copies {
+                "in Nonlinear's data folder, "
+            } else {
+                ""
+            };
             format!(
-                "If somebody replaced nonlinear.db and you still have the right one, take that, \
-                 alone. Then stop Nonlinear, and {place}{} {STILL_THERE}",
+                "Then stop Nonlinear. If somebody replaced nonlinear.db and you still have the \
+                 right one, put that in its place, alone. Otherwise, {place}{} {STILL_THERE}",
                 go_on_from(copies)
             )
         }

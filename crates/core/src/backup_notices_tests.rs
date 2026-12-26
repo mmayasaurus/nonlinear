@@ -13,9 +13,21 @@ fn a_damaged_database_is_told_with_what_people_can_do() {
         assert_eq!(said.contains("READ ME.txt"), copies, "{what}");
         assert_eq!(said.contains("before-start"), copies, "{what}");
         assert_eq!(said.contains("whose name begins with"), !copies, "{what}");
-        let first = "If somebody replaced nonlinear.db and you still have the right one, take \
-                     that, alone. Then stop Nonlinear, and";
-        assert_eq!(said.contains(first), earlier, "{what}");
+        // Stopping comes first for everybody, and then nobody does both of the rest.
+        let first = "Stop work now, so that nothing more is lost. Then stop Nonlinear. If somebody \
+                     replaced nonlinear.db and you still have the right one, put that in its \
+                     place, alone. Otherwise, ";
+        let otherwise = if copies {
+            "in Nonlinear's data folder, take what was created last"
+        } else {
+            "go back to the newest backup in the folder \"backups\" in Nonlinear's data folder: "
+        };
+        let then = said.split_once(first).map(|(_, then)| then);
+        assert_eq!(then.is_some(), earlier, "{what}");
+        assert!(
+            then.is_none_or(|then| then.starts_with(otherwise)),
+            "{what}"
+        );
         let has_one = said.contains("Your earlier backups are still there.");
         assert_eq!(has_one, earlier, "{what}");
         assert_eq!(said.contains("second backup folder"), !earlier, "{what}");
