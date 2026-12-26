@@ -62,20 +62,28 @@ export async function expectNoBarriers(page: Page, inside?: string) {
     ),
   )
   // axe gives up on words that lie over several things of the page behind them, although
-  // what opens has a ground of its own. So the page behind goes away meanwhile.
-  const showPage = (shown: boolean) =>
-    page.locator('#root').evaluate((root, value) => {
-      root.style.visibility = value
-    }, shown ? '' : 'hidden')
+  // what opens has a ground of its own. So the page behind goes away meanwhile, but not
+  // what is looked at: toasts are a part of the page.
+  const showOnly = (what: string | undefined) =>
+    page.evaluate((selector) => {
+      const root = document.getElementById('root')
+      if (root) root.style.visibility = selector ? 'hidden' : ''
+      for (const one of document.querySelectorAll<HTMLElement>(selector ?? '[data-looked-at]')) {
+        one.style.visibility = selector ? 'visible' : ''
+        one.toggleAttribute('data-looked-at', selector !== undefined)
+      }
+    }, what)
   const axe = new AxeBuilder({ page })
   if (inside) {
     axe.include(inside)
-    await showPage(false)
+    await showOnly(inside)
   }
-  const { violations, incomplete } = await axe.analyze()
-  if (inside) await showPage(true)
+  const { violations, incomplete, passes } = await axe.analyze()
+  if (inside) await showOnly(undefined)
   const short = (found: typeof violations) =>
     found.flatMap(({ id, nodes }) => nodes.map(({ html }) => `${id}: ${html.slice(0, 200)}`))
+  // It did find words to look at.
+  expect(passes.map(({ id }) => id)).toContain('color-contrast')
   expect(short(violations)).toEqual([])
   // Of a single letter, an arrow or a ⌘ axe can't tell whether it is text. The colors that
   // those have are in themes.test.ts.
