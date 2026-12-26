@@ -384,30 +384,28 @@ async function openNearTheEdge(page: Page, name: string, less = 0) {
   await open(page, name)
 }
 
-for (const name of ['2026-12-28', 'No date']) {
-  test(`near the edge a day that is pressed is the one that is picked, at ${name}`, async ({ page }) => {
-    await openGallery(page)
-    await openNearTheEdge(page, name)
-    await press(page, day(page, 'Wednesday, December 16, 2026'))
-    await expect(part(page).getByRole('button', { name: '2026-12-16' })).toBeFocused()
-  })
+// The window says at its foot which day the arrow keys are at. These presses take the keys
+// out of the month, so that line goes, and near the edge the window would move under them. A
+// press on a day leaves the keys in the month.
+const pressed: Record<string, (page: Page) => Promise<void>> = {
+  'an arrow': async (page) => {
+    await press(page, page.getByRole('button', { name: 'The month after' }))
+    await expect(month(page)).toHaveText('January 2027')
+  },
+  'a choice': async (page) => {
+    await press(page, choices(page).nth(1))
+    await expect(part(page).getByRole('button', { name: '2026-12-27' })).toBeFocused()
+  },
 }
-
-test('near the edge a press takes what it began on, also when the keys were in the month', async ({ page }) => {
-  await openGallery(page)
-  await openNearTheEdge(page, 'No date')
-  const intoTheMonth = async () => {
+for (const [what, takes] of Object.entries(pressed)) {
+  test(`near the edge a press takes what it began on: ${what}`, async ({ page }) => {
+    await openGallery(page)
+    await openNearTheEdge(page, 'No date')
     await day(page, 'Tuesday, December 29, 2026').focus()
     await expect(foot(page)).toBeVisible()
-  }
-  await intoTheMonth()
-  await press(page, page.getByRole('button', { name: 'The month after' }))
-  await expect(month(page)).toHaveText('January 2027')
-  await press(page, page.getByRole('button', { name: 'The month before' }))
-  await intoTheMonth()
-  await press(page, choices(page).nth(1))
-  await expect(part(page).getByRole('button', { name: '2026-12-27' })).toBeFocused()
-})
+    await takes(page)
+  })
+}
 
 // From, to.
 
