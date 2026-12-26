@@ -52,11 +52,13 @@ The server's log has a line with what was found and the name of the copy, also a
 
 One place says it for people: `before-start/READ ME.txt`. It is written together with a copy, only if nothing with that name is there, because somebody may have written into it, and nothing ever takes it away. A file that gets that name while it is being written stays as well. What a hard stop left half written there is cleared before the next copy. If it can't be written, that is a line in the server's log. A test does what it says, word for word.
 
-**Which copy:** the first one that was created after the file was swapped, moved away or put back, from the start that came after that. In every later one, what was done since is mixed in. The date on which its folder was created says when that was. If files were swapped more than once, it counts from the last time that everything was there. If Nonlinear had already run again before that date, there was no log at that start, and no copy helps. If nobody knows when the file was swapped, whatever is older than the last change of the right file is left out, and the others are tried from the lowest number up. If all have nearly the same date, the data folder was copied, and none is left out. Each wrong one shows by what was done last or in the days before: some of it is missing. (A database that is too old for the right log still has what was done last.)
+**Which copy:** the first one that was created after the file was swapped, moved away or put back, from the start that came after that. In every later one, what was done since is mixed in. The date on which its folder was created says when that was. If files were swapped more than once, it counts from when the file that has turned up was taken away. If Nonlinear had already run again before that date, there was no log at that start, and no copy helps.
+
+If nobody knows when the file was swapped, whatever is older than the last change of the right file is left out, and the others are tried. With the right `nonlinear.db`, first alone, and then from the lowest number up. With the right `nonlinear.db-wal`, from the highest number down: a database that is too old for that log often looks fine, because what was done last is in the log, and what is missing is from days ago. One that is too new mostly doesn't start. So people get to the right one before any that is too old, even if the dates are lost. A wrong one that they do get to shows: Nonlinear doesn't start, or what was done last is missing.
 
 | What was wrong | What gives everything back |
 |---|---|
-| both files were swapped or moved out, as when somebody puts a backup in by hand | both right files. No copy is needed |
+| both files were swapped or moved out at the same moment, as when somebody puts a backup in by hand | both right files. No copy is needed. The text says this before all the rest, and with "from the same moment": two right files from different days don't fit each other |
 | an older database stood beside the log | the database that was taken away, with the log from the copy |
 | an older database was put there after an orderly stop | the database that was taken away, alone. There is no copy from that start, because there was no log |
 | an old log stood beside the database, or only a part of the right one | the database from the copy, with the right log |
@@ -74,11 +76,11 @@ One place says it for people: `before-start/READ ME.txt`. It is written together
 - How often it was can be wrong by one. Too high if the owner had closed the older notice, and that was only in the log that got lost. Too low if no run could tell either of two losses, and there is no copy from one of them, or the start that found the second one was stopped hard while it made its copy. There is a notice in each of these cases.
 - A hard stop in the moment between opening the database and writing that down still makes the next start forget that the end of the log was missing. So does a start that is refused because the database is so damaged that SQLite can't even read which tables there are: then it can't count either.
 - If the end of the log was missing, the start was refused for another reason, and both right files are put back after that, the owner is told that the newest work may be missing although it is there.
-- If the right file was written over instead of moved, there is nothing to put together with the copy. Only a backup helps then.
+- If the right file was written over instead of moved, what was only in there is gone. For `nonlinear.db` a backup helps. For `nonlinear.db-wal` it is the database from the copy, alone: that has everything from before the last orderly stop, and a backup can be older.
 - On a disk that can't clone files each copy takes as much room as the database.
 - A person's own folder in `before-start/` counts as a copy if it has a plain number for a name and nothing in it but files that are called like SQLite's. It can be taken away then.
 - If a key file is missing, a start makes new keys, and with that it changes the log. If it is refused after that, the next try keeps another copy.
-- The dates say when a copy was made only as long as nobody has copied the whole data folder.
+- Some ways of copying the whole data folder, such as `cp -R`, give all copies a new date. Then nobody can go by the dates any more, only by trying.
 - After 20 more cut-off runs a copy is gone. Whatever starts the server again by itself after a crash has to give up after a few tries.
 
 ## Approaches

@@ -20,6 +20,12 @@ use running::{DATABASE, INDEX, LOG, Place, Running, copy_folder};
 
 const TEXT: &str = include_str!("../../core/src/before_start_read_me.txt");
 
+/// What a test follows has to be in the text, wherever its lines end.
+fn says(words: &str) {
+    let text = TEXT.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(text.contains(words), "it no longer says: {words}");
+}
+
 /// What went wrong with the files of a database.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum What {
@@ -47,6 +53,8 @@ enum From {
     Right,
     /// The folder in `before-start` with this number.
     Folder(u32),
+    /// The newest one in `backups` from before the file was swapped.
+    Backup,
 }
 
 /// A data folder in which that happened. Nonlinear was started since then, people worked,
@@ -244,6 +252,17 @@ impl Swapped {
         (created <= runs).then_some(number)
     }
 
+    /// By when it was created, because the time in its name is UTC.
+    fn newest_backup(&self) -> PathBuf {
+        let backups = fs::read_dir(self.place.data.join("backups")).unwrap();
+        let backups = backups.map(|entry| {
+            let entry = entry.unwrap();
+            (entry.metadata().unwrap().created().unwrap(), entry.path())
+        });
+        let before = backups.filter(|(created, _)| *created < self.first[0]);
+        before.max().unwrap().1
+    }
+
     /// "WHAT TO DO", step by step. Gives back whether Nonlinear starts then.
     fn does_as_told(&mut self, database: From, log: Option<From>) -> bool {
         let (top, data) = (&self.place.top, &self.place.data);
@@ -268,6 +287,7 @@ impl Swapped {
             let from = match from {
                 Some(From::Right) => self.right[name].clone(),
                 Some(From::Folder(number)) => copies.join(number.to_string()).join(name),
+                Some(From::Backup) => self.newest_backup().join(name),
                 None => continue,
             };
             if from.exists() {
@@ -286,10 +306,51 @@ impl Swapped {
         let now = rows(&self.place.data);
         self.before.difference(&now).cloned().collect()
     }
+
+    /// Tries these folders in the order that the text says, until nothing seems to be missing.
+    /// By then nothing may be. Gives back which one that was, or none if
+    /// `nonlinear.db` was right alone.
+    fn goes_by_trying(&mut self, mut folders: Vec<u32>) -> Option<u32> {
+        says(
+            "If that file is nonlinear.db, try it alone first, and then with each folder that is left, \
+             from the lowest number up. If it is nonlinear.db-wal, try from the highest number down.",
+        );
+        says("if something is missing that was there before. Look for what was done last.");
+        let is_the_log = self.right.contains_key(LOG);
+        folders.sort_unstable();
+        let to_try: Vec<_> = if is_the_log {
+            folders.into_iter().rev().map(Some).collect()
+        } else {
+            let folders = folders.into_iter().map(Some);
+            [None].into_iter().chain(folders).collect()
+        };
+        for number in to_try {
+            let folder = number.map(From::Folder);
+            let starts = match folder {
+                Some(folder) if is_the_log => self.does_as_told(folder, Some(From::Right)),
+                _ => self.does_as_told(From::Right, folder),
+            };
+            if !starts {
+                continue;
+            }
+            let missing = self.missing();
+            if missing.iter().any(|row| row.contains(LAST)) {
+                continue;
+            }
+            assert_eq!(missing, [] as [&str; 0], "{number:?}: nobody would notice");
+            let since = rows(&self.moved[0]);
+            assert!(since.iter().any(|row| row.contains(SINCE)));
+            return number;
+        }
+        panic!("the right one wasn't among them");
+    }
 }
 
 #[test]
 fn whoever_does_what_the_text_says_has_everything_back() {
+    says("If you still have both right files from the same moment, you don't need any of the");
+    says("Copy those two at step 4.");
+    says("But if Nonlinear had already run between the swap and the date of the folder: the");
     let all = [
         What::BothMovedOut,
         What::BothSwapped,
@@ -307,6 +368,7 @@ fn whoever_does_what_the_text_says_has_everything_back() {
         assert_eq!(folder.is_none(), what == What::DatabaseInOrder, "{what:?}");
         let folder = folder.map(From::Folder);
         let (database, log) = match what {
+            // What stands before all the rest.
             What::BothMovedOut | What::BothSwapped => (From::Right, Some(From::Right)),
             // Alone if Nonlinear had already run in between.
             What::Database | What::DatabaseInOrder => (From::Right, folder),
@@ -345,7 +407,8 @@ fn whoever_does_what_the_text_says_has_everything_back() {
 /// It was put right once, with the text. The folder from back then is still there, and it is
 /// the first one that was ever created after a swap.
 #[test]
-fn whoever_counts_from_the_last_time_has_everything_back_after_a_second_one() {
+fn a_second_time_counts_from_when_that_file_was_taken_away() {
+    says("count from when the file that you have was taken away");
     let mut swapped = Swapped::new(What::Database, 1);
     let first = swapped.first_folder().unwrap();
     let old = swapped.place.top.join("old").join(DATABASE);
@@ -379,6 +442,46 @@ fn whoever_counts_from_the_last_time_has_everything_back_after_a_second_one() {
     assert!(!wrong || !swapped.missing().is_empty());
     assert!(swapped.does_as_told(From::Right, Some(From::Folder(second))));
     assert_eq!(swapped.missing(), [] as [&str; 0]);
+}
+
+/// The log got lost twice, and nobody put anything right in between. The one that has turned up
+/// is the second one.
+#[test]
+fn a_log_that_was_lost_after_another_one_needs_its_own_folder() {
+    let mut swapped = Swapped::new(What::LogGone, 0);
+    let first = swapped.first_folder().unwrap();
+    let server = swapped.server.take().unwrap();
+    server.say("TST-21", "weeks later", 10);
+    server.say("TST-21", LAST, 10);
+    drop(server);
+    swapped.before = rows(&swapped.place.data);
+    let right = swapped.place.takes_away(LOG);
+    swapped.place.takes_away(INDEX);
+    swapped.right = BTreeMap::from([(LOG, right)]);
+    assert!(swapped.goes_on(&["TST-4", "TST-12"]));
+
+    let second = swapped.first_folder().unwrap();
+    assert!(second > first, "{second}, {first}");
+    let wrong = swapped.does_as_told(From::Folder(first), Some(From::Right));
+    assert!(!wrong || !swapped.missing().is_empty());
+    assert!(swapped.does_as_told(From::Folder(second), Some(From::Right)));
+    assert_eq!(swapped.missing(), [] as [&str; 0]);
+}
+
+/// Nothing has what was only in that log. But the database from the folder has everything from
+/// before the last orderly stop, and a backup can be older.
+#[test]
+fn if_the_log_was_written_over_the_folder_has_more_than_a_backup() {
+    says("Take nonlinear.db from the newest backup that was created before that, alone.");
+    says("If it was nonlinear.db-wal that was written over, first try nonlinear.db from the right");
+    let mut swapped = Swapped::new(What::Log, 1);
+    let folder = swapped.first_folder().unwrap();
+    assert!(swapped.does_as_told(From::Folder(folder), None));
+    let missing = swapped.missing();
+    assert!(!missing.is_empty());
+    assert!(!missing.iter().any(|row| row.contains("AGENT-B")));
+    assert!(swapped.does_as_told(From::Backup, None));
+    assert!(swapped.missing().len() > missing.len());
 }
 
 /// The row about `nonlinear.db` says to take the log from the folder. If Nonlinear stopped
@@ -433,56 +536,51 @@ fn the_right_folder_is_there_even_if_the_database_didnt_change() {
     assert_eq!(swapped.missing(), [] as [&str; 0]);
 }
 
-/// Then they leave out what is older than the right file, unless the dates say nothing, and
-/// try the others in turn. Each one that is wrong shows by what was done last, or in the
-/// days before: a database that is too old for the right log looks whole at its end.
+/// Then they leave out what is older than the right file, and try the others in turn. Each one
+/// that is wrong shows: Nonlinear doesn't start, or what was done last is missing.
 #[test]
 fn whoever_doesnt_know_when_it_was_finds_the_right_one_too() {
-    for (what, has_dates, tries) in [
-        (What::Database, true, 4),
-        (What::DatabaseInOrder, true, 1),
-        (What::Log, true, 1),
-        (What::LogGone, true, 1),
-        (What::Database, false, 5),
-        (What::Log, false, 2),
-        (What::LogGone, false, 2),
+    says("Leave out the folders that were created before the right file was last changed.");
+    for what in [
+        What::Database,
+        What::DatabaseInOrder,
+        What::Log,
+        What::LogGone,
     ] {
         let mut swapped = Swapped::new(what, 2);
         let right = fs::metadata(swapped.right.values().next().unwrap()).unwrap();
         let changed = right.modified().unwrap();
         let mut left = swapped.folders();
-        left.retain(|_, created| *created >= changed || !has_dates);
-        let left = left.into_keys().map(From::Folder);
-        let to_try: Vec<_> = if matches!(what, What::Log | What::LogGone) {
-            left.map(|folder| (folder, Some(From::Right))).collect()
-        } else {
-            let folders = left.map(|folder| (From::Right, Some(folder)));
-            [(From::Right, None)].into_iter().chain(folders).collect()
-        };
-        let mut tried = 0;
-        for (database, log) in to_try {
-            tried += 1;
-            if !swapped.does_as_told(database, log) {
-                continue;
+        left.retain(|_, created| *created >= changed);
+        swapped.goes_by_trying(left.into_keys().collect());
+    }
+}
+
+/// With the right log a folder that is too old can look whole: what was done last is in the
+/// log, and what is missing is from days ago. One that is too new mostly doesn't start, or it
+/// lacks nothing. So whoever begins with the newest one never gets to one that is too old,
+/// even if the dates are lost.
+#[test]
+fn with_the_right_log_nobody_gets_to_a_folder_that_is_too_old() {
+    for what in [What::Log, What::LogGone] {
+        // How full the pages are decides whether the one that is too old starts.
+        let looks_whole = (10..40).any(|earlier| {
+            let Some(mut swapped) = Swapped::with(what, 0, earlier) else {
+                return false;
+            };
+            let right = swapped.first_folder().unwrap();
+            let folders: Vec<_> = swapped.folders().into_keys().collect();
+            assert_eq!(folders, [right - 1, right, right + 1], "{what:?}");
+            let stops_at = swapped.goes_by_trying(folders).unwrap();
+            assert!(stops_at >= right, "{what:?}: {stops_at}");
+
+            if !swapped.does_as_told(From::Folder(right - 1), Some(From::Right)) {
+                return false;
             }
             let missing = swapped.missing();
-            if missing.is_empty() {
-                break;
-            }
-            let shows = |row: &String| [LAST, "AGENT-B"].iter().any(|one| row.contains(one));
-            let noticed = missing.iter().any(shows);
-            assert!(
-                noticed,
-                "{what:?}, {tried}: nobody would notice {missing:?}"
-            );
-        }
-        assert_eq!(tried, tries, "{what:?}, {has_dates}");
-        let now = rows(&swapped.place.data);
-        assert!(swapped.before.is_subset(&now), "{what:?}");
-        assert!(
-            rows(&swapped.moved[0])
-                .iter()
-                .any(|row| row.contains(SINCE))
-        );
+            assert!(!missing.is_empty(), "{what:?}");
+            !missing.iter().any(|row| row.contains(LAST))
+        });
+        assert!(looks_whole, "{what:?}: the order would make no difference");
     }
 }

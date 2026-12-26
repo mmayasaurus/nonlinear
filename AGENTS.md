@@ -20,8 +20,8 @@ Read these before you change anything. The project owner is "the owner".
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
   says what to do by hand after a file of the database was swapped. Whoever
-  changes what a start does or keeps changes it too, and
-  `crates/server/tests/read_me.rs`, which does what it says.
+  changes what a start does or keeps, or how Nonlinear is stopped, changes it
+  too, and `crates/server/tests/read_me.rs`, which does what it says.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Two exceptions, because they would bury the real history:
