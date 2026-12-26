@@ -1,0 +1,159 @@
+//! Asks git which files it ignores. A worktree is an agent's, and so is what is set up
+//! in it. So nothing that git would start by itself is started, and nobody waits
+//! longer than a while.
+
+use std::collections::{BTreeSet, HashSet};
+use std::env;
+use std::ffi::{OsStr, OsString};
+use std::io::{Read, Write};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+/// What git says when none of the files it was asked about is ignored.
+const NONE: i32 = 1;
+
+pub(crate) struct Git<'a> {
+    pub program: &'a Path,
+    /// How long one answer may take.
+    pub patience: Duration,
+    pub worktree: &'a Path,
+}
+
+/// Why there is no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoAnswer {
+    /// Git can't be started, or takes too long.
+    Silent,
+    /// It gave up on the question.
+    Refused,
+}
+
+/// What git ignores, of what it was asked about.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Ignored {
+    pub files: HashSet<PathBuf>,
+    pub folders: Vec<PathBuf>,
+}
+
+impl Git<'_> {
+    /// Whether git answers at all for this worktree.
+    pub(crate) fn answers(&self) -> bool {
+        self.ask(b"./a\0".to_vec()).is_ok()
+    }
+
+    /// Which of these files and folders git ignores. All are named from the top of the
+    /// worktree. A file that is ignored by a rule, but that git keeps all the same,
+    /// isn't.
+    pub(crate) fn ignored(
+        &self,
+        files: &[PathBuf],
+        folders: &BTreeSet<PathBuf>,
+    ) -> Result<Ignored, NoAnswer> {
+        let mut question = Vec::new();
+        let mut add = |path: &Path, end: &[u8]| {
+            // With this in front, no name passes for one of git's own signs.
+            question.extend_from_slice(b"./");
+            question.extend_from_slice(path.as_os_str().as_bytes());
+            question.extend_from_slice(end);
+        };
+        for file in files {
+            add(file, b"\0");
+        }
+        for folder in folders {
+            // A rule can be for folders only, and this one may be gone by now.
+            add(folder, b"/\0");
+        }
+        let mut ignored = Ignored::default();
+        for name in self.ask(question)?.split(|byte| *byte == 0) {
+            let name = name.strip_prefix(b"./").unwrap_or(name);
+            match name.strip_suffix(b"/") {
+                Some(folder) => ignored.folders.push(OsStr::from_bytes(folder).into()),
+                None if name.is_empty() => {}
+                None => {
+                    let file = OsString::from_vec(name.to_vec());
+                    ignored.files.insert(file.into());
+                }
+            }
+        }
+        Ok(ignored)
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(self.program);
+        // They could lead git to another repository, or have it write somewhere.
+        for (name, _) in env::vars_os() {
+            if name.as_bytes().starts_with(b"GIT_") {
+                command.env_remove(name);
+            }
+        }
+        command
+            .arg("-C")
+            .arg(self.worktree)
+            // A repository can name a program here that git runs whenever it looks for
+            // changes. Empty means none in every version of git.
+            .args(["-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null"])
+            .args(["check-ignore", "-z", "--stdin"])
+            // Nor does it fetch anything, or keep the agent's own git waiting.
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            // What it says there has paths in it.
+            .stderr(Stdio::null());
+        // If this one is broken, git would go by the repository around it.
+        if let Some(above) = self.worktree.parent() {
+            command.env("GIT_CEILING_DIRECTORIES", above);
+        }
+        command
+    }
+
+    /// Gives git a list of names, each with a zero behind it, and gives back those that
+    /// it ignores.
+    fn ask(&self, question: Vec<u8>) -> Result<Vec<u8>, NoAnswer> {
+        let silent = |_| NoAnswer::Silent;
+        let mut git = Running(self.command().spawn().map_err(silent)?);
+        let (Some(mut to), Some(mut from)) = (git.0.stdin.take(), git.0.stdout.take()) else {
+            return Err(NoAnswer::Silent);
+        };
+        // In threads of their own: git may answer before it has read everything, or
+        // never. When it ends, so do they.
+        let named = || thread::Builder::new().name("git".into());
+        let give = move || drop(to.write_all(&question));
+        named().spawn(give).map_err(silent)?;
+        let (said, answer) = mpsc::channel();
+        let take = move || {
+            let mut all = Vec::new();
+            let _ = said.send(from.read_to_end(&mut all).map(|_| all));
+        };
+        named().spawn(take).map_err(silent)?;
+        let Ok(Ok(answer)) = answer.recv_timeout(self.patience) else {
+            return Err(NoAnswer::Silent);
+        };
+        let ended = git.0.wait().map_err(silent)?;
+        if ended.success() || ended.code() == Some(NONE) {
+            Ok(answer)
+        } else {
+            Err(NoAnswer::Refused)
+        }
+    }
+}
+
+/// Git at work. It never outlives whoever asked it.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // If it has ended already, neither does anything.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(test)]
+#[path = "git_tests.rs"]
+mod git_tests;

@@ -1,0 +1,210 @@
+//! Git as it really answers, and programs in its place that don't.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::fs::{self, Permissions};
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::time::Instant;
+
+use tempfile::TempDir;
+
+use super::*;
+
+const LONG: Duration = Duration::from_secs(60);
+
+struct Bench {
+    dir: TempDir,
+}
+
+/// The files and the folders that git ignores.
+type Said = (Vec<String>, Vec<String>);
+
+impl Bench {
+    /// A worktree with nothing in it but rules.
+    fn new() -> Bench {
+        Bench::in_folder(TempDir::new().unwrap())
+    }
+
+    fn in_folder(dir: TempDir) -> Bench {
+        let bench = Bench { dir };
+        fs::create_dir(bench.tree()).unwrap();
+        fs::write(bench.tree().join(".gitignore"), "/out/\n*.log\n").unwrap();
+        bench.git(&["init", "-q"]);
+        bench
+    }
+
+    fn tree(&self) -> PathBuf {
+        self.dir.path().join("tree")
+    }
+
+    fn git(&self, args: &[&str]) {
+        let mut command = Command::new("git");
+        command.arg("-C").arg(self.tree()).args(args);
+        command.env("GIT_CONFIG_GLOBAL", "/dev/null");
+        command.env("GIT_CONFIG_SYSTEM", "/dev/null");
+        let done = command.output().unwrap();
+        assert!(done.status.success(), "{done:?}");
+    }
+
+    fn script(&self, name: &str, lines: &str) -> PathBuf {
+        let path = self.dir.path().join(name);
+        fs::write(&path, format!("#!/bin/sh\n{lines}\n")).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn ask(
+        &self,
+        program: &Path,
+        patience: Duration,
+        files: &[&str],
+        folders: &[&str],
+    ) -> Result<Said, NoAnswer> {
+        let tree = self.tree();
+        let git = Git {
+            program,
+            patience,
+            worktree: &tree,
+        };
+        let files: Vec<PathBuf> = files.iter().map(Into::into).collect();
+        let folders = folders.iter().map(Into::into).collect();
+        let ignored = git.ignored(&files, &folders)?;
+        let text = |path: PathBuf| path.to_str().unwrap().to_owned();
+        let mut files: Vec<String> = ignored.files.into_iter().map(text).collect();
+        files.sort_unstable();
+        let folders = ignored.folders.into_iter().map(text).collect();
+        Ok((files, folders))
+    }
+
+    fn asks(&self, files: &[&str], folders: &[&str]) -> Said {
+        self.ask(Path::new("git"), LONG, files, folders).unwrap()
+    }
+}
+
+fn said(files: &[&str], folders: &[&str]) -> Said {
+    let own = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    (own(files), own(folders))
+}
+
+#[test]
+fn git_says_what_it_ignores_whatever_it_is_called() {
+    let b = Bench::new();
+    let mut odd = [
+        "*.log",
+        "-x.log",
+        ":!x.log",
+        ":(top)x.log",
+        "a\nb.log",
+        "é 😀.log",
+        "\"q\".log",
+    ];
+    odd.sort_unstable();
+    assert_eq!(b.asks(&odd, &[]), said(&odd, &[]));
+    let plain = [":!x", "-x", ":(top)x", "out", "log", "a\nb"];
+    assert_eq!(b.asks(&plain, &[]), said(&[], &[]));
+    // Folders that aren't there any more, with rules that are for folders only.
+    assert_eq!(
+        b.asks(&["out/deep/x", "src/x"], &["out", "out/deep", "src"]),
+        said(&["out/deep/x"], &["out", "out/deep"])
+    );
+    // A folder with something in it that git keeps all the same can't be left out.
+    fs::create_dir_all(b.tree().join("out/deep")).unwrap();
+    fs::write(b.tree().join("out/deep/kept"), "").unwrap();
+    b.git(&["add", "-f", "out/deep/kept"]);
+    assert_eq!(
+        b.asks(
+            &["out/deep/kept", "out/deep/x"],
+            &["out", "out/deep", "out/other"]
+        ),
+        said(&["out/deep/x"], &["out/other"])
+    );
+}
+
+/// More than fits between two programs at once, in both directions.
+#[test]
+fn a_long_question_gets_a_whole_answer() {
+    let b = Bench::new();
+    let names: Vec<String> = (0..20_000)
+        .map(|number| format!("a/folder/number-{number}.log"))
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    assert_eq!(b.asks(&names, &[]).0.len(), names.len());
+}
+
+#[test]
+fn a_question_that_git_refuses_is_told_from_a_git_that_is_silent() {
+    let b = Bench::new();
+    let git = Path::new("git");
+    // Behind a link, or outside. One of them spoils the answer for all.
+    symlink("/tmp", b.tree().join("link")).unwrap();
+    for odd in ["link/x", "../x"] {
+        let asked = b.ask(git, LONG, &["x.log", odd], &[]);
+        assert_eq!(asked, Err(NoAnswer::Refused));
+    }
+    let missing = b.dir.path().join("missing");
+    let asked = b.ask(&missing, LONG, &["x"], &[]);
+    assert_eq!(asked, Err(NoAnswer::Silent));
+    // One that reads nothing, one that says nothing, and one that never ends.
+    let short = Duration::from_millis(300);
+    for (name, lines) in [
+        ("silent", "exec sleep 1000"),
+        ("reads", "cat > /dev/null; exec sleep 1000"),
+        ("talks", "while :; do echo x; done"),
+    ] {
+        let program = b.script(name, lines);
+        let names = vec!["a/long/name"; 20_000];
+        let since = Instant::now();
+        let asked = b.ask(&program, short, &names, &[]);
+        assert_eq!(asked, Err(NoAnswer::Silent), "{name}");
+        assert!(since.elapsed() < LONG, "{name}");
+    }
+}
+
+/// With what git has for this worktree broken, the one around it would answer.
+#[test]
+fn only_the_worktrees_own_repository_answers() {
+    let outer = Bench::new();
+    let inner = Bench {
+        dir: TempDir::new_in(outer.tree()).unwrap(),
+    };
+    fs::create_dir_all(inner.tree().join(".git")).unwrap();
+    let asked = inner.ask(Path::new("git"), LONG, &["x.log"], &[]);
+    assert_eq!(asked, Err(NoAnswer::Refused));
+}
+
+#[test]
+fn git_starts_nothing_that_the_repository_names() {
+    let b = Bench::new();
+    let ran = b.dir.path().join("ran");
+    let monitor = b.script("monitor", &format!("echo ran > '{}'", ran.display()));
+    b.git(&["add", "."]);
+    b.git(&["config", "core.fsmonitor", monitor.to_str().unwrap()]);
+    b.asks(&["x.log"], &["out"]);
+    assert!(!ran.exists());
+    // Asked in the usual way, it does.
+    let mut plain = Command::new("git");
+    plain.arg("-C").arg(b.tree()).args(["check-ignore", "x"]);
+    plain.output().unwrap();
+    assert!(ran.exists());
+}
+
+/// Whatever it is started with, it goes by nothing else.
+#[test]
+fn git_gets_none_of_its_settings_from_whoever_started_the_server() {
+    let git = Git {
+        program: Path::new("git"),
+        patience: LONG,
+        worktree: Path::new("/a/tree"),
+    };
+    let command = git.command();
+    let set = command.get_envs().filter(|(_, value)| value.is_some());
+    let names: Vec<&str> = set.map(|(name, _)| name.to_str().unwrap()).collect();
+    let expected = [
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_NO_LAZY_FETCH",
+        "GIT_OPTIONAL_LOCKS",
+        "GIT_TERMINAL_PROMPT",
+    ];
+    assert_eq!(names, expected);
+    // A program in the worktree could pass for git if it were started from there.
+    assert_eq!(command.get_current_dir(), None);
+}
