@@ -44,6 +44,8 @@ pub struct IssueView {
     pub touches: Vec<String>,
     /// The level that applies: `checks`, `agent` or `owner`.
     pub proof_level: String,
+    /// The level that was chosen for this issue. None if its team's rules decide.
+    pub own_proof_level: Option<String>,
     /// Nobody but the owner can accept the work, by that level or because the owner
     /// does this team's checks.
     pub owner_accepts: bool,
@@ -106,7 +108,8 @@ pub struct Handoff {
     pub works: String,
     pub next: String,
     pub branch: Option<String>,
-    /// Why the agent let go of the issue, if it said so when it did.
+    /// Why the agent let go of the issue, if it said so when it did, or who moved it away
+    /// from the agent and where to.
     pub reason: Option<String>,
     pub automatic: bool,
     pub at: Ms,
@@ -119,6 +122,9 @@ pub struct Handoff {
 /// One line of what "done" means for an issue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DoneMeans {
+    /// Its number, which it keeps when it is moved or gets other words. A proof names a
+    /// line by its place instead, counted from 1.
+    pub id: i64,
     pub text: String,
     pub met_at: Option<Ms>,
     pub proof: Option<String>,
@@ -130,6 +136,7 @@ pub struct DoneMeans {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommentView {
+    pub id: i64,
     pub author: String,
     pub kind: String,
     pub body: String,

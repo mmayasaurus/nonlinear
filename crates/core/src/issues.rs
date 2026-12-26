@@ -1,6 +1,6 @@
-//! Issues, their comments and relations. Their labels are in `labels.rs`.
+//! Issues and their comments. Their labels are in `labels.rs`, and how they are tied to
+//! each other is in `relations.rs`.
 
-use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 
 use nonlinear_wire::{Hidden, hidden_in, name_key};
@@ -8,19 +8,17 @@ pub(crate) use nonlinear_wire::{OUTSIDE, breaks_line, quoted, quoted_from};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::claims;
+use crate::access::may_change;
+use crate::board::{by_hand, top_of};
 use crate::duplicates::refuse_copy;
-use crate::labels::{Label, Labels, parse_label, parse_labels, worn};
+use crate::labels::{Label, Labels, On, parse_label, parse_labels, worn};
 use crate::overlaps::plain;
-use crate::proof;
 use crate::search;
 use crate::sizes::{ATTACH, DONE_MEANS, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any};
-use crate::teams::{move_to, not_hidden, only_team, starting_status, team_id};
+use crate::teams::{Way, first_status, only_team, shows, starting_status, team_id};
 use crate::{Actor, CoreError, Ctx, NewIssue, Store, Tx};
 
 const TITLE_LIMIT: usize = 500;
-
-const RELATIONS: [&str; 3] = ["blocks", "related", "duplicate"];
 
 /// An issue that was looked up by its ID.
 pub(crate) struct Found {
@@ -59,24 +57,19 @@ impl Store {
         })
     }
 
-    /// Puts a label on an issue, making the label if its team has none like it.
+    /// Puts a label on an issue, making the label if its team has none like it. An agent
+    /// may on an issue that it may change.
     pub fn add_label(&self, ctx: &Ctx, id: &str, label: &str) -> Result<(), CoreError> {
         self.write(ctx, "add_label", &(id, label), |tx| {
             let issue = find_issue(tx.conn, id)?;
+            may_change(tx, &issue)?;
             let label = parse_label(label)?;
             let mut labels = Labels::of_team(tx.conn, issue.team)?;
-            labels.worn = worn(tx.conn, issue.id)?;
-            if labels.put(tx, &issue, &label)? {
+            labels.worn = worn(tx.conn, On::Issue(issue.id))?;
+            if labels.put(tx, &issue, label)? {
                 touch(tx, issue.id)?;
             }
             Ok(())
-        })
-    }
-
-    /// Records that `from` blocks, is related to, or is a duplicate of `to`.
-    pub fn relate(&self, ctx: &Ctx, from: &str, kind: &str, to: &str) -> Result<(), CoreError> {
-        self.write(ctx, "relate", &(from, kind, to), |tx| {
-            insert_relation(tx, from, kind, to)
         })
     }
 
@@ -90,11 +83,9 @@ impl Store {
         }
         self.write(ctx, "set_status", &(id, kind), |tx| {
             let issue = find_issue(tx.conn, id)?;
-            not_hidden(tx.conn, issue.team, kind)?;
-            // Before the move, so that ending the claim can't move it again.
-            claims::end_at_the_boundary(tx, issue.id, kind)?;
-            proof::moved_by_hand(tx, issue.id, kind)?;
-            move_to(tx, issue.id, kind)
+            let to = first_status(tx.conn, issue.team, kind)?;
+            shows(&to)?;
+            by_hand(tx, issue.id, &to, Way::default())
         })
     }
 }
@@ -153,6 +144,16 @@ pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError
         team,
         name,
     })
+}
+
+/// Whether two IDs mean the same issue.
+pub(crate) fn same_issue(conn: &Connection, one: &str, other: &str) -> Result<bool, CoreError> {
+    let number = |id: &str| match find_issue(conn, id) {
+        Ok(found) => Ok(Some(found.id)),
+        Err(CoreError::NotFound(_) | CoreError::Invalid(_)) => Ok(None),
+        Err(error) => Err(error),
+    };
+    Ok(one == other || number(one)?.is_some_and(|one| number(other).ok() == Some(Some(one))))
 }
 
 /// An issue's ID as it is shown, such as `ABC-12`.
@@ -214,35 +215,65 @@ struct Given<'a> {
 
 impl Given<'_> {
     fn read(new: &NewIssue) -> Result<Given<'_>, CoreError> {
-        let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
-        let title = new.title.trim();
-        at_most(
-            TITLE_LIMIT,
-            title,
-            "A title",
-            "Put the rest in the description.",
-        )?;
-        // Nothing to read, whether or not there are characters in it.
-        if name_key(title).is_empty() {
-            return refuse("A title can't be empty.");
-        }
-        one_line(title, "A title")?;
-        at_most(WHOLE, &new.description, "A description", ATTACH)?;
-        if new.priority > 4 {
-            return refuse("A priority is 0 to 4: 1 is urgent, 4 is low and 0 is none.");
-        }
-        at_most_if_any(NAME, new.kind.as_deref(), "A type", SHORTER)?;
-        // An area that shows as nothing is no area.
-        let area = area_key(new.area.as_deref())?.and(optional(new.area.as_deref()));
+        let title = clean_title(&new.title)?;
+        fits_description(&new.description)?;
+        fits_priority(new.priority)?;
         Ok(Given {
             title,
-            kind: optional(new.kind.as_deref()).map(str::to_lowercase),
-            area: area.map(str::to_owned),
+            kind: clean_type(new.kind.as_deref())?,
+            area: clean_area(new.area.as_deref())?.map(str::to_owned),
             labels: parse_labels(&new.labels)?,
             done_means: DONE_MEANS.read(&new.done_means, |line| line)?,
-            touches: TOUCHES.read(&new.touches, |path| plain(Path::new(path)))?,
+            touches: clean_touches(&new.touches)?,
         })
     }
+}
+
+/// A title as it is stored.
+pub(crate) fn clean_title(title: &str) -> Result<&str, CoreError> {
+    let title = title.trim();
+    at_most(
+        TITLE_LIMIT,
+        title,
+        "A title",
+        "Put the rest in the description.",
+    )?;
+    // Nothing to read, whether or not there are characters in it.
+    if name_key(title).is_empty() {
+        return Err(CoreError::Invalid("A title can't be empty.".into()));
+    }
+    one_line(title, "A title")?;
+    Ok(title)
+}
+
+/// A description is kept as it is given.
+pub(crate) fn fits_description(description: &str) -> Result<(), CoreError> {
+    at_most(WHOLE, description, "A description", ATTACH)
+}
+
+pub(crate) fn fits_priority(priority: u8) -> Result<(), CoreError> {
+    if priority <= 4 {
+        return Ok(());
+    }
+    Err(CoreError::Invalid(
+        "A priority is 0 to 4: 1 is urgent, 4 is low and 0 is none.".into(),
+    ))
+}
+
+/// An issue's type as it is stored.
+pub(crate) fn clean_type(kind: Option<&str>) -> Result<Option<String>, CoreError> {
+    at_most_if_any(NAME, kind, "A type", SHORTER)?;
+    Ok(optional(kind).map(str::to_lowercase))
+}
+
+/// An area as it is stored. One that shows as nothing is no area.
+pub(crate) fn clean_area(area: Option<&str>) -> Result<Option<&str>, CoreError> {
+    Ok(area_key(area)?.and(optional(area)))
+}
+
+/// The files that an issue changes, as they are stored.
+pub(crate) fn clean_touches(paths: &[String]) -> Result<Vec<&str>, CoreError> {
+    TOUCHES.read(paths, |path| plain(Path::new(path)))
 }
 
 /// An area in the form names are compared in, or none if it shows as nothing.
@@ -320,13 +351,12 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<S
         [team],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    // A new one goes to the top of its column.
+    let status = starting_status(tx.conn, team)?;
     tx.conn.execute(
         "INSERT INTO issues(team_id, number, title, description, type, area, status_id, priority,
              project_id, parent_id, touches, outside, created_by, created_at, updated_at,
              board_order)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14,
-             (SELECT coalesce(min(board_order) - 1, 0) FROM issues WHERE status_id = ?7))",
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15)",
         params![
             team,
             number,
@@ -334,14 +364,15 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<S
             new.description,
             kind,
             area,
-            starting_status(tx.conn, team)?,
+            status,
             new.priority,
             new.project,
             parent.map(|parent| parent.id),
             serde_json::to_string(&touches)?,
             new.outside,
             tx.ctx.actor.author()?,
-            tx.now
+            tx.now,
+            top_of(tx.conn, status)?
         ],
     )?;
     let issue = Found {
@@ -349,9 +380,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<S
         team,
         name: format!("{prefix}-{number}"),
     };
-    let body = [&[new.description.as_str()][..], &done_means[..]]
-        .concat()
-        .join("\n");
+    let body = search::issue_body(&new.description, &done_means);
     search::add_row(tx.conn, "issue", issue.id, title, &body)?;
     for (position, line) in (0_i64..).zip(done_means) {
         tx.conn.execute(
@@ -365,7 +394,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<S
         Value::Null,
         json!({ "issue": issue.name, "title": title }),
     )?;
-    for label in &labels {
+    for label in labels {
         team_labels.put(tx, &issue, label)?;
     }
     Ok(issue.name)
@@ -465,84 +494,6 @@ fn inside_spelling(conn: &Connection, team: i64, area: &str) -> Result<Option<St
         let used = used?;
         if name_key(&used) == wanted {
             return Ok(Some(used));
-        }
-    }
-    Ok(None)
-}
-
-fn insert_relation(tx: &Tx, from: &str, kind: &str, to: &str) -> Result<(), CoreError> {
-    if !RELATIONS.contains(&kind) {
-        return Err(CoreError::Invalid(format!(
-            "There is no relation called \"{kind}\". Choose one of: {}.",
-            RELATIONS.join(", ")
-        )));
-    }
-    let from = find_issue(tx.conn, from)?;
-    let to = find_issue(tx.conn, to)?;
-    if from.id == to.id {
-        return Err(CoreError::Invalid(format!(
-            "{} can't be related to itself.",
-            from.name
-        )));
-    }
-    let recorded: bool = tx.conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM relations WHERE kind = ?3
-             AND ((from_id = ?1 AND to_id = ?2)
-                  OR (?3 = 'related' AND from_id = ?2 AND to_id = ?1)))",
-        params![from.id, to.id, kind],
-        |r| r.get(0),
-    )?;
-    if recorded {
-        return Ok(());
-    }
-    if kind == "blocks"
-        && let Some(chain) = blocking_chain(tx.conn, to.id, from.id)?
-    {
-        let mut message = format!("That would make a circle: {} blocks {}", from.name, to.name);
-        // The chain starts at `to`, which the message has named already.
-        for id in &chain[1..] {
-            message.push_str(", which blocks ");
-            message.push_str(&issue_name(tx.conn, *id)?);
-        }
-        message.push('.');
-        return Err(CoreError::Invalid(message));
-    }
-    tx.conn.execute(
-        "INSERT INTO relations(from_id, to_id, kind) VALUES(?1, ?2, ?3)",
-        params![from.id, to.id, kind],
-    )?;
-    let after = json!({ "from": from.name, "kind": kind, "to": to.name });
-    for issue in [from.id, to.id] {
-        touch(tx, issue)?;
-        tx.event("issue.relate", Some(issue), Value::Null, after.clone())?;
-    }
-    Ok(())
-}
-
-/// The shortest way from `start` to `end` along "blocks", both included, if
-/// there is one. Finished and trashed issues count: either can come back.
-fn blocking_chain(conn: &Connection, start: i64, end: i64) -> Result<Option<Vec<i64>>, CoreError> {
-    let mut statement =
-        conn.prepare("SELECT to_id FROM relations WHERE from_id = ?1 AND kind = 'blocks'")?;
-    let mut came_from = HashMap::from([(start, None::<i64>)]);
-    let mut waiting = VecDeque::from([start]);
-    while let Some(issue) = waiting.pop_front() {
-        if issue == end {
-            let mut chain = vec![end];
-            let mut at = end;
-            while let Some(Some(before)) = came_from.get(&at) {
-                at = *before;
-                chain.push(at);
-            }
-            chain.reverse();
-            return Ok(Some(chain));
-        }
-        for next in statement.query_map([issue], |r| r.get::<_, i64>(0))? {
-            let next = next?;
-            came_from.entry(next).or_insert_with(|| {
-                waiting.push_back(next);
-                Some(issue)
-            });
         }
     }
     Ok(None)

@@ -34,7 +34,7 @@ CREATE TABLE issues(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NU
   finished_at INTEGER, trashed_at INTEGER, UNIQUE(team_id, number)) STRICT;
 CREATE TABLE issue_aliases(old TEXT PRIMARY KEY,              -- an ID that an issue had in another team, such as ABC-12
   issue_id INTEGER NOT NULL REFERENCES issues) STRICT;
-CREATE TABLE done_means(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, position INTEGER NOT NULL,
+CREATE TABLE done_means(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, position INTEGER NOT NULL,
   text TEXT NOT NULL, met_at INTEGER, proof TEXT, attachment_id INTEGER REFERENCES attachments,
   attachment_version INTEGER,                                 -- the one that was looked at
   author TEXT,                                                -- who proved it
@@ -49,8 +49,9 @@ CREATE TABLE issue_owners(issue_id INTEGER NOT NULL REFERENCES issues, crew_id I
 CREATE UNIQUE INDEX one_owner_row ON issue_owners(issue_id) WHERE crew_id IS NULL;  -- UNIQUE lets NULLs repeat
 CREATE TABLE labels(id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams, grp TEXT, pick_one INTEGER NOT NULL DEFAULT 0,
   name TEXT NOT NULL, color TEXT, trashed_at INTEGER) STRICT;
-CREATE TABLE issue_labels(issue_id INTEGER NOT NULL REFERENCES issues, label_id INTEGER NOT NULL REFERENCES labels,
-  PRIMARY KEY(issue_id, label_id)) STRICT;
+CREATE TABLE issue_labels(id INTEGER PRIMARY KEY,              -- the order they were put on in
+  issue_id INTEGER NOT NULL REFERENCES issues, label_id INTEGER NOT NULL REFERENCES labels,
+  UNIQUE(issue_id, label_id)) STRICT;
 CREATE TABLE relations(from_id INTEGER NOT NULL REFERENCES issues, to_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('blocks','related','duplicate')), PRIMARY KEY(from_id, to_id, kind)) STRICT;
 CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES crew, program TEXT NOT NULL,

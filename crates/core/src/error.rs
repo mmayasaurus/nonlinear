@@ -6,6 +6,7 @@ use std::path::Path;
 use rusqlite::ErrorCode;
 use serde_json::Value;
 
+use crate::Field;
 use crate::issues::quoted;
 
 /// Why an agent has to stand down.
@@ -49,11 +50,56 @@ pub enum CoreError {
     Invalid(String),
     #[error("{0}")]
     Forbidden(String),
+    /// Somebody changed it since the asker looked, so nothing was saved.
+    #[error("{}", changed_words(what, *field, now))]
+    Changed {
+        /// An issue's ID, or what the thing is and its name.
+        what: String,
+        field: Field,
+        /// What is there now, written as an edit takes it.
+        now: Value,
+    },
     #[error("{0}")]
     Internal(String),
     /// The server is at its last step. See `Store::stop_saving`.
     #[error("Nonlinear is stopping, so nothing was saved. Try again once it runs again.")]
     Stopping,
+}
+
+fn changed_words(what: &str, field: Field, now: &Value) -> String {
+    // A change to a group of labels that would take some of them off. Somebody has to
+    // know how many before they say yes.
+    let losing = |of: &str| now[of].as_u64().unwrap_or(0);
+    let several = |count: u64, one: &str| match count {
+        1 => format!("1 {one}"),
+        _ => format!("{count} {one}s"),
+    };
+    let (issues, projects) = (losing("issues"), losing("projects"));
+    if issues + projects > 0 {
+        let count = match (issues, projects) {
+            (issues, 0) => several(issues, "issue"),
+            (0, projects) => several(projects, "project"),
+            _ => format!(
+                "{} and {}",
+                several(issues, "issue"),
+                several(projects, "project")
+            ),
+        };
+        let have = if issues + projects == 1 {
+            "has"
+        } else {
+            "have"
+        };
+        return format!(
+            "{count} {have} several labels of that group, and would keep only the one that was \
+             put on last. So nothing was saved yet. Say that you know it, then try again."
+        );
+    }
+    format!(
+        "The {} of {what} was changed by somebody else meanwhile, so nothing was saved. Look at \
+         what is there now, then decide.",
+        field.called()
+    )
 }
 
 /// Every message about a failed change has this in it.

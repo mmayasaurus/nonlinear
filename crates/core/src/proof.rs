@@ -7,16 +7,21 @@ use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::{Value, json};
 
+use crate::board::by_hand;
 use crate::brief_parts::who;
 use crate::claims::{
     self, Ending, Held, NEEDS_CHECK, ON_SHIFT, awake_until, free_or_mine, holder, may_work_in,
     not_finished, status_kind, wrong_team,
 };
+use crate::edit_events::Said;
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
 use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
-use crate::teams::{finishes, hand_to_checkers, move_to};
+use crate::stuck::{Stuck, set_stuck};
+use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
 use crate::views::shown;
-use crate::{Actor, CoreError, Ctx, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx};
+use crate::{
+    Actor, CoreError, Ctx, Field, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
+};
 
 /// How many versions a refusal lists.
 const VERSIONS_LISTED: usize = 10;
@@ -128,7 +133,8 @@ impl Store {
                 if says {
                     add_comment(tx, issue.id, "resolution", text, None)?;
                 }
-                move_to(tx, issue.id, "done")?;
+                let done = first_status(tx.conn, issue.team, "done")?;
+                by_hand(tx, issue.id, &done, Way::default())?;
                 return Ok(Outcome::Done);
             }
             in_the_team(tx, &issue)?;
@@ -238,27 +244,14 @@ impl Store {
             if why.is_some_and(|why| why.trim().is_empty()) {
                 return Err(CoreError::Invalid("Say why it is stuck.".into()));
             }
-            let before: Option<String> = tx.conn.query_row(
-                "SELECT stuck_reason FROM issues WHERE id = ?1",
-                [issue.id],
-                |r| r.get(0),
-            )?;
-            if before.as_deref() == why {
-                return Ok(());
-            }
-            tx.conn.execute(
-                "UPDATE issues SET stuck_reason = ?1, stuck_at = iif(?1 IS NULL, NULL, ?2),
-                     stuck_by = iif(?1 IS NULL, NULL, ?3)
-                 WHERE id = ?4",
-                params![why, tx.now, tx.ctx.actor.author()?, issue.id],
-            )?;
-            touch(tx, issue.id)?;
-            tx.event(
-                "issue.stuck",
-                Some(issue.id),
-                json!({ "reason": before }),
-                json!({ "reason": why }),
-            )
+            let stuck = why.map(|why| {
+                Ok::<_, CoreError>(Stuck {
+                    reason: why.into(),
+                    at: tx.now,
+                    by: tx.ctx.actor.author()?,
+                })
+            });
+            set_stuck(tx, issue.id, stuck.transpose()?)
         })
     }
 
@@ -370,30 +363,31 @@ pub(crate) fn moved_by_hand(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreErr
     if status_kind(tx.conn, issue)? == NEEDS_CHECK
         && to != NEEDS_CHECK
         && !finishes(to)
-        && ask_for_a_checker(tx, issue)?
+        && let Some(own) = ask_for_a_checker(tx, issue)?
     {
-        tx.event(
-            "issue.proof_level",
-            Some(issue),
-            json!({ "proof_level": "checks" }),
-            json!({ "proof_level": "agent" }),
-        )?;
+        Said::of_issue(issue)
+            .note("proof_level", json!("checks"), json!("agent"))
+            .field(Field::ProofLevel, json!(own), json!("agent"))
+            .save(tx, "issue.proof_level")?;
         touch(tx, issue)?;
     }
     Ok(())
 }
 
-/// Somebody looked at the work and said no, so checks alone won't pass it
-/// again. Says whether that changed its level.
-fn ask_for_a_checker(tx: &Tx, issue: i64) -> Result<bool, CoreError> {
+/// Somebody looked at the work and said no, so checks alone won't pass it again. If that
+/// changed its level, gives back the one it had of its own, which is none if it only
+/// followed the rules.
+fn ask_for_a_checker(tx: &Tx, issue: i64) -> Result<Option<Option<String>>, CoreError> {
     if proof_level(tx.conn, issue)? != "checks" {
-        return Ok(false);
+        return Ok(None);
     }
+    let sql = "SELECT proof_level FROM issues WHERE id = ?1";
+    let own = tx.conn.query_row(sql, [issue], |r| r.get(0))?;
     tx.conn.execute(
         "UPDATE issues SET proof_level = 'agent' WHERE id = ?1",
         [issue],
     )?;
-    Ok(true)
+    Ok(Some(own))
 }
 
 /// Refuses an agent that may not work in the issue's team, unless it has the
@@ -683,7 +677,7 @@ fn send_back(tx: &Tx, issue: &Found, mine: Option<Held>, text: &str) -> Result<(
     let handoff = add_handoff(tx, issue.id, mine.map(|claim| claim.id), &verdict)?;
     let mut before = json!({});
     let mut after = json!({ "comment": comment, "handoff": handoff });
-    if ask_for_a_checker(tx, issue.id)? {
+    if ask_for_a_checker(tx, issue.id)?.is_some() {
         before["proof_level"] = json!("checks");
         after["proof_level"] = json!("agent");
     }

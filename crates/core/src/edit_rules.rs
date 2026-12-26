@@ -1,0 +1,202 @@
+//! Which fields each thing has, what the history calls a change to one, and who may make
+//! it. All of it stands in one table.
+
+use crate::{Field, What};
+
+/// The kinds of things that can be edited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Kind {
+    Issue,
+    Project,
+    Team,
+    Status,
+    Label,
+    Crew,
+    Fact,
+    Comment,
+}
+
+impl Kind {
+    pub(crate) fn of(what: &What) -> Kind {
+        match what {
+            What::Issue(_) => Kind::Issue,
+            What::Project(_) => Kind::Project,
+            What::Team(_) => Kind::Team,
+            What::Status(_) => Kind::Status,
+            What::Label(_) => Kind::Label,
+            What::Crew(_) => Kind::Crew,
+            What::Fact(_) => Kind::Fact,
+            What::Comment(_) => Kind::Comment,
+        }
+    }
+
+    /// As a sentence begins.
+    pub(crate) fn called(self) -> &'static str {
+        match self {
+            Kind::Issue => "An issue",
+            Kind::Project => "A project",
+            Kind::Team => "A team",
+            Kind::Status => "A status",
+            Kind::Label => "A label",
+            Kind::Crew => "A crew member",
+            Kind::Fact => "A fact",
+            Kind::Comment => "A comment",
+        }
+    }
+}
+
+/// Who may change a field.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum May {
+    /// The owner, and an agent on an issue that it has, or that it filed and nobody
+    /// else has.
+    Agents,
+    /// Only the owner. An agent is told this: who can, and what it can do instead.
+    Owner(&'static str),
+}
+
+pub(crate) struct Rule {
+    kind: Kind,
+    field: Field,
+    /// The kind of event that a change to it is.
+    pub event: &'static str,
+    pub may: May,
+}
+
+const fn rule(kind: Kind, field: Field, event: &'static str, may: May) -> Rule {
+    Rule {
+        kind,
+        field,
+        event,
+        may,
+    }
+}
+
+const PROJECTS: May =
+    May::Owner("Only the owner changes a project. Leave a comment on an issue if it should.");
+const TEAMS: May = May::Owner(
+    "Only the owner changes a team and its statuses and labels. Leave a comment on an issue if \
+     something should change.",
+);
+const CREW: May =
+    May::Owner("Only the owner changes the crew. Leave a comment on an issue if somebody should.");
+const FACTS: May = May::Owner(
+    "Only the owner changes what is in the shared brain. If something in it is wrong, add what \
+     you learned.",
+);
+const COMMENTS: May =
+    May::Owner("Only the owner changes a comment. To put something right, add another one.");
+
+const RULES: &[Rule] = &[
+    // ---- Issues ----
+    rule(Kind::Issue, Field::Title, "issue.title", May::Agents),
+    rule(
+        Kind::Issue,
+        Field::Description,
+        "issue.description",
+        May::Agents,
+    ),
+    rule(
+        Kind::Issue,
+        Field::Type,
+        "issue.type",
+        May::Owner(
+            "Only the owner changes the type of an issue, because it decides how much proof is \
+             needed. Leave a comment if it should be another.",
+        ),
+    ),
+    rule(Kind::Issue, Field::Area, "issue.area", May::Agents),
+    rule(
+        Kind::Issue,
+        Field::Status,
+        "issue.status",
+        May::Owner(
+            "Only the owner sets a status by hand. It changes by itself when you claim an issue, \
+             let it go, say that it is done or check it.",
+        ),
+    ),
+    rule(Kind::Issue, Field::Priority, "issue.priority", May::Agents),
+    rule(Kind::Issue, Field::Estimate, "issue.estimate", May::Agents),
+    rule(Kind::Issue, Field::DueOn, "issue.due_on", May::Agents),
+    rule(
+        Kind::Issue,
+        Field::Project,
+        "issue.project",
+        May::Owner(
+            "Only the owner puts an issue into another project. Leave a comment if it belongs \
+             there.",
+        ),
+    ),
+    rule(Kind::Issue, Field::Parent, "issue.parent", May::Agents),
+    rule(
+        Kind::Issue,
+        Field::ProofLevel,
+        "issue.proof_level",
+        May::Owner(
+            "Only the owner changes how much proof is needed. Leave a comment if it should be \
+             another level.",
+        ),
+    ),
+    rule(Kind::Issue, Field::Touches, "issue.touches", May::Agents),
+    rule(
+        Kind::Issue,
+        Field::Owners,
+        "issue.owners",
+        May::Owner(
+            "Only the owner decides who owns an issue. Leave a comment if it should be somebody \
+             else.",
+        ),
+    ),
+    rule(Kind::Issue, Field::Labels, "issue.label", May::Agents),
+    rule(
+        Kind::Issue,
+        Field::DoneMeans,
+        "issue.done_means",
+        May::Owner(
+            "Only the owner changes what counts as done. Leave a comment if a line should change.",
+        ),
+    ),
+    rule(
+        Kind::Issue,
+        Field::Order,
+        "issue.order",
+        May::Owner(
+            "Only the owner puts issues in order. Set the priority instead, or leave a comment.",
+        ),
+    ),
+    rule(
+        Kind::Issue,
+        Field::Flagged,
+        "issue.flag",
+        May::Owner(
+            "Only the owner puts a flag on an issue. To point something out, leave a comment or \
+             ask a question.",
+        ),
+    ),
+    rule(
+        Kind::Issue,
+        Field::NotStuck,
+        "issue.stuck",
+        May::Owner(
+            "Only the owner does this with an edit. To say that an issue you have isn't stuck any \
+             more, use stuck.",
+        ),
+    ),
+];
+
+/// The rule for a field of a kind of thing. Nothing if it has no such field.
+pub(crate) fn rule_for(kind: Kind, field: Field) -> Option<&'static Rule> {
+    RULES
+        .iter()
+        .find(|rule| rule.kind == kind && rule.field == field)
+}
+
+/// The field that an event of this kind is about. Nothing if it isn't about one, or if
+/// it has words of its own.
+pub(crate) fn field_of(event: &str) -> Option<Field> {
+    if ["issue.status", "issue.proof_level"].contains(&event) {
+        return None;
+    }
+    let rule = RULES.iter().find(|rule| rule.event == event)?;
+    Some(rule.field)
+}

@@ -4,11 +4,14 @@
 use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::Value;
 
+use crate::edit_events::name_of as name_of_field;
+use crate::edit_rules::field_of;
 use crate::error::given_back;
+use crate::history_fields::{comment_is_outside, field_words};
 use crate::issues::find_issue;
 use crate::sizes::at_once;
 use crate::views::{Text, shown};
-use crate::{CoreError, HistoryLine, Store};
+use crate::{CoreError, Field, HistoryLine, Store};
 
 /// What can be read, and whether somebody outside wrote any of it.
 type Said = (Option<String>, bool);
@@ -93,18 +96,30 @@ fn words(
         let outside = said.is_some() && text.is_outside(issue_is_outside);
         Ok((said, outside))
     };
+    if let Some(field) = field_of(kind) {
+        let said = field_words(conn, field, &side["fields"][name_of_field(field)])?;
+        return match kind {
+            "comment.body" => {
+                let outside = said.is_some() && comment_is_outside(conn, number("comment"))?;
+                Ok((said, outside))
+            }
+            // Nobody else but the issue's own author says these.
+            "issue.title" | "issue.description" | "issue.type" | "issue.area" | "issue.touches"
+            | "issue.done_means" => its(said, Text::Own),
+            _ => Ok((said, false)),
+        };
+    }
     let ours = match kind {
         "issue.create" => return its(text("title"), Text::Own),
         "attachment.add" => return its(text("name"), Text::FileName),
         "crew.add" | "crew.rename" | "status.rename" => text("name"),
-        "issue.status" => text("status").map(|status| match text("stuck") {
+        "issue.status" => text("status").map(|status| match stuck(side) {
             Some(why) => format!("{status}, stuck: {why}"),
             None => status,
         }),
-        "issue.stuck" => text("reason"),
+        // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
-        "issue.relate" => relation(side),
-        "issue.label" => labels(conn, side)?,
+        "issue.relate" | "issue.unrelate" => relation(side),
         "label.create" => text("name").map(|name| in_group(text("group"), name)),
         "team.add" => text("name").zip(text("prefix")).map(|(name, prefix)| {
             // Both, because either is what somebody may know it by.
@@ -152,12 +167,17 @@ fn words(
 }
 
 /// One text by the number of its row. Nothing if that is gone.
-fn one(conn: &Connection, sql: &str, id: i64) -> Result<Option<String>, CoreError> {
+pub(crate) fn one(conn: &Connection, sql: &str, id: i64) -> Result<Option<String>, CoreError> {
     Ok(conn.query_row(sql, [id], |r| r.get(0)).optional()?)
 }
 
 fn name_of(conn: &Connection, crew: i64) -> Result<String, CoreError> {
     shown(conn, format!("crew:{crew}"))
+}
+
+/// Why an issue was stuck until it was given another status.
+fn stuck(side: &Value) -> Option<&str> {
+    side["fields"][name_of_field(Field::NotStuck)]["reason"].as_str()
 }
 
 fn relation(side: &Value) -> Option<String> {
@@ -172,10 +192,10 @@ fn relation(side: &Value) -> Option<String> {
 }
 
 /// Labels by their names of today, also those in the trash.
-fn labels(conn: &Connection, side: &Value) -> Result<Option<String>, CoreError> {
+pub(crate) fn label_names(conn: &Connection, labels: &Value) -> Result<Option<String>, CoreError> {
     let mut statement = conn.prepare("SELECT grp, name FROM labels WHERE id = ?1")?;
     let mut names = Vec::new();
-    for id in side["labels"].as_array().into_iter().flatten() {
+    for id in labels.as_array().into_iter().flatten() {
         let label = statement
             .query_row([id.as_i64()], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;

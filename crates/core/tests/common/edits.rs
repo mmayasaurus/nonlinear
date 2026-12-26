@@ -1,0 +1,228 @@
+//! Saying what to edit, and what an edit left in the history.
+#![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
+
+use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::{Change, CopyKind, CoreError, Ctx, Edit, Field, IssueRow, Rows, What};
+use serde_json::{Value, json};
+
+use super::newest_event;
+
+pub fn change(field: Field, from: Value, to: Value) -> Change {
+    Change { field, from, to }
+}
+
+pub fn edit(what: What, field: Field, from: Value, to: Value) -> Edit {
+    let changes = vec![change(field, from, to)];
+    Edit { what, changes }
+}
+
+/// One change to an issue, by the owner.
+pub fn set(
+    b: &Bench,
+    id: &str,
+    field: Field,
+    from: Value,
+    to: Value,
+) -> Result<Vec<i64>, CoreError> {
+    change_it(b, What::Issue(id.into()), field, from, to)
+}
+
+/// One change to anything, by the owner.
+pub fn change_it(
+    b: &Bench,
+    what: What,
+    field: Field,
+    from: Value,
+    to: Value,
+) -> Result<Vec<i64>, CoreError> {
+    b.store.edit(&owner_ctx(), &[edit(what, field, from, to)])
+}
+
+pub fn add(items: Value) -> Value {
+    json!({ "add": items, "remove": [] })
+}
+
+pub fn remove(items: Value) -> Value {
+    json!({ "add": [], "remove": items })
+}
+
+pub fn row(b: &Bench, id: &str) -> IssueRow {
+    let page = b.store.rows(Rows::These(vec![id.into()])).unwrap();
+    assert_eq!(page.rows.len(), 1, "{id}");
+    page.rows[0].clone()
+}
+
+/// The number of a team's first status of a kind.
+pub fn status(b: &Bench, team: &str, kind: &str) -> i64 {
+    let basics = b.store.basics(CopyKind::Test).unwrap();
+    let team = basics.teams.into_iter().find(|t| t.prefix == team).unwrap();
+    let of_kind = |status: &&nonlinear_core::StatusView| status.kind == kind && !status.hidden;
+    team.statuses.iter().find(of_kind).unwrap().id
+}
+
+/// An event as it is stored.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Event {
+    pub id: i64,
+    pub actor: String,
+    pub kind: String,
+    pub issue: Option<i64>,
+    pub before: Value,
+    pub after: Value,
+}
+
+/// The events after this one, oldest first.
+pub fn events_after(b: &Bench, at: i64) -> Vec<Event> {
+    b.store
+        .read(|c| {
+            let mut statement = c.prepare(
+                "SELECT id, actor, kind, issue_id, before, after FROM events
+                 WHERE id > ?1 ORDER BY id",
+            )?;
+            let read = |text: String| serde_json::from_str(&text).unwrap();
+            let events = statement
+                .query_map([at], |r| {
+                    Ok(Event {
+                        id: r.get(0)?,
+                        actor: r.get(1)?,
+                        kind: r.get(2)?,
+                        issue: r.get(3)?,
+                        before: read(r.get(4)?),
+                        after: read(r.get(5)?),
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            Ok(events)
+        })
+        .unwrap()
+}
+
+/// What a change leaves in the history.
+pub fn left<T>(b: &Bench, change: impl FnOnce() -> T) -> (T, Vec<Event>) {
+    let at = newest_event(b);
+    let done = change();
+    (done, events_after(b, at))
+}
+
+/// Only what kind each is.
+pub fn kinds(events: &[Event]) -> Vec<&str> {
+    events.iter().map(|event| event.kind.as_str()).collect()
+}
+
+/// The edit that takes these events back, made only from what they say, as undoing
+/// does it: the last one first.
+pub fn way_back(b: &Bench, events: &[Event]) -> Vec<Edit> {
+    let back = events.iter().rev().filter_map(|event| {
+        let fields = event.after["fields"].as_object()?;
+        let number = |name: &str| event.after[name].as_i64();
+        let what = None
+            .or(number("project").map(What::Project))
+            .or(number("status").map(What::Status))
+            .or(number("label").map(What::Label))
+            .or(number("crew").map(What::Crew))
+            .or(number("brain").map(What::Fact))
+            .or(number("comment").map(What::Comment))
+            .or(number("team").map(|id| What::Team(prefix_of(b, id))))
+            .unwrap_or_else(|| What::Issue(id_of(b, event.issue.unwrap())));
+        let changes = fields.iter().map(|(name, now)| Change {
+            field: serde_json::from_value(json!(name)).unwrap(),
+            from: now.clone(),
+            to: event.before["fields"][name].clone(),
+        });
+        let changes = changes.collect();
+        Some(Edit { what, changes })
+    });
+    back.collect()
+}
+
+fn text(b: &Bench, sql: &str, id: i64) -> String {
+    b.store
+        .read(|c| Ok(c.query_row(sql, [id], |r| r.get(0))?))
+        .unwrap()
+}
+
+fn prefix_of(b: &Bench, team: i64) -> String {
+    text(b, "SELECT prefix FROM teams WHERE id = ?1", team)
+}
+
+pub fn id_of(b: &Bench, issue: i64) -> String {
+    let sql = "SELECT prefix || '-' || number FROM issues
+               JOIN teams ON teams.id = team_id WHERE issues.id = ?1";
+    text(b, sql, issue)
+}
+
+/// Everything about everything, as it is stored, without the history and what only says
+/// when something changed.
+pub fn all_there_is(b: &Bench) -> Value {
+    let table = |name: &str, columns: &str, order: &str| -> Value {
+        let sql = format!(
+            "SELECT json_group_array(json(line)) FROM
+                 (SELECT json_object({columns}) AS line FROM {name} ORDER BY {order})"
+        );
+        let found: String = b
+            .store
+            .read(|c| Ok(c.query_row(&sql, [], |r| r.get(0))?))
+            .unwrap();
+        serde_json::from_str(&found).unwrap()
+    };
+    let columns = |table: &str, without: &[&str]| -> String {
+        b.store
+            .read(|c| {
+                let mut statement = c.prepare("SELECT name FROM pragma_table_info(?1)")?;
+                let names = statement
+                    .query_map([table], |r| r.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                let names = names
+                    .iter()
+                    .filter(|name| !without.contains(&name.as_str()));
+                let pairs: Vec<String> = names.map(|n| format!("'{n}', \"{n}\"")).collect();
+                Ok(pairs.join(", "))
+            })
+            .unwrap()
+    };
+    let mut all = json!({});
+    for (name, without, order) in [
+        ("teams", &[][..], "id"),
+        ("statuses", &[], "id"),
+        ("crew", &[], "id"),
+        ("crew_teams", &[], "crew_id, team_id"),
+        ("projects", &[], "id"),
+        ("project_roles", &[], "project_id"),
+        ("issues", &["updated_at"], "id"),
+        ("done_means", &[], "issue_id, position"),
+        ("issue_owners", &[], "issue_id, crew_id"),
+        ("issue_labels", &["id"], "issue_id, label_id"),
+        ("labels", &[], "id"),
+        ("relations", &[], "from_id, to_id, kind"),
+        ("comments", &[], "id"),
+        ("brain", &[], "id"),
+        ("search", &[], "rowid"),
+    ] {
+        all[name] = table(name, &columns(name, without), order);
+    }
+    all
+}
+
+/// What differs between two of those, for a message somebody can read.
+pub fn difference(before: &Value, after: &Value) -> Vec<String> {
+    let mut found = Vec::new();
+    for (name, rows) in before.as_object().unwrap() {
+        if rows != &after[name] {
+            found.push(format!("{name}:\n  {rows}\n  {}", after[name]));
+        }
+    }
+    found
+}
+
+/// Holds that something was refused and that nothing at all is another than before.
+pub fn nothing_changes<T: std::fmt::Debug>(
+    b: &Bench,
+    ctx: &Ctx,
+    try_it: impl FnOnce(&Ctx) -> Result<T, CoreError>,
+) -> CoreError {
+    let (before, at) = (all_there_is(b), newest_event(b));
+    let error = try_it(ctx).unwrap_err();
+    assert_eq!(difference(&before, &all_there_is(b)), [""; 0]);
+    assert_eq!(newest_event(b), at);
+    error
+}

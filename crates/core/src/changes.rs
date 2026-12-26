@@ -4,7 +4,7 @@
 //! for its row. So one that missed something never drifts. It asks again from the
 //! last event it saw.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -82,16 +82,25 @@ impl Store {
 
 // ---- What changed ----
 
-/// The rows that an event changes besides that of its own issue.
+/// The rows that an event changes besides that of its own issue. Each goes by a number
+/// that the event has: that of its issue, if nothing else is said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Others {
     None,
     /// The parent's, which counts what is below it, and those of the issues that
     /// this one blocks.
     Tied,
+    /// The parent that it had and the one that it has, by their own numbers.
+    Parents,
     /// Those that somebody works on and that touch the same files.
     SameFiles,
-    /// Those with a crew member's name in them.
+    /// All that somebody works on: nobody can tell any more which of them it touched the
+    /// files of.
+    AtWork,
+    /// Those with the name of a crew member in them, by the crew member's number.
     Named,
+    /// Those in the column of a status, by the status's number.
+    Column,
 }
 
 /// What an event of this kind changes for whoever shows it. Its own issue, if it has
@@ -99,10 +108,16 @@ enum Others {
 fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
         "attachment.add" | "check.fail" | "check.pass" | "claim.override" | "comment.add"
-        | "handoff.add" | "issue.label" | "issue.proof_level" | "issue.relate" | "issue.stuck"
-        | "proof.add" => (&[], Others::None),
+        | "comment.body" | "handoff.add" | "issue.area" | "issue.description"
+        | "issue.done_means" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.label"
+        | "issue.order" | "issue.owners" | "issue.priority" | "issue.project"
+        | "issue.proof_level" | "issue.relate" | "issue.stuck" | "issue.title" | "issue.type"
+        | "issue.unrelate" | "proof.add" => (&[], Others::None),
         "issue.create" | "issue.status" => (&[], Others::Tied),
+        "issue.parent" => (&[], Others::Parents),
         "claim.end" | "claim.start" => (&[], Others::SameFiles),
+        "issue.touches" => (&[], Others::AtWork),
+        "board.renumber" => (&[], Others::Column),
         "team.add" | "status.rename" => (&[Part::Teams], Others::None),
         "label.create" => (&[Part::Labels], Others::None),
         "crew.add" | "crew.key" | "session.continue" | "session.end" | "session.lapse"
@@ -123,6 +138,18 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         _ => return None,
     })
 }
+
+/// Each kind of event since one, with its issue and the numbers that `Others` go by.
+const SINCE: &str = "
+    SELECT DISTINCT kind, issue_id,
+        CASE kind
+            WHEN 'crew.rename' THEN after ->> 'crew'
+            WHEN 'board.renumber' THEN after ->> 'status'
+            WHEN 'issue.parent' THEN after ->> 'parent'
+            ELSE issue_id
+        END,
+        iif(kind = 'issue.parent', before ->> 'parent', NULL)
+    FROM events WHERE id > ?1";
 
 impl Store {
     /// Which issues and which other parts changed after this event. It names whatever
@@ -146,31 +173,25 @@ impl Store {
             }
             let mut parts = BTreeSet::new();
             let mut issues = BTreeSet::new();
-            let (mut tied, mut same_files, mut named) = (Vec::new(), Vec::new(), Vec::new());
-            let mut statement = conn.prepare(
-                "SELECT DISTINCT kind, issue_id, iif(kind = 'crew.rename', after ->> 'crew', NULL)
-                 FROM events WHERE id > ?1",
-            )?;
+            let mut others: BTreeMap<Others, Vec<i64>> = BTreeMap::new();
+            let mut statement = conn.prepare(SINCE)?;
             let mut rows = statement.query([at])?;
             while let Some(row) = rows.next()? {
                 let (kind, issue): (String, Option<i64>) = (row.get(0)?, row.get(1)?);
-                let Some((changed, others)) = changed_by(&kind) else {
+                let Some((changed, which)) = changed_by(&kind) else {
                     return Ok(everything);
                 };
                 parts.extend(changed);
                 issues.extend(issue);
-                match others {
-                    Others::None => {}
-                    Others::Tied => tied.extend(issue),
-                    Others::SameFiles => same_files.extend(issue),
-                    Others::Named => named.extend(row.get::<_, Option<i64>>(2)?),
-                }
+                let by = others.entry(which).or_default();
+                by.extend(row.get::<_, Option<i64>>(2)?);
+                by.extend(row.get::<_, Option<i64>>(3)?);
             }
             // Before anything more is looked up for them.
             if issues.len() <= NAMED {
-                issues.extend(tied_to(conn, &tied)?);
-                issues.extend(with_the_same_files(conn, &same_files)?);
-                issues.extend(with_their_name(conn, &named)?);
+                for (which, by) in others {
+                    issues.extend(which.go_by(conn, by)?);
+                }
             }
             let too_many = issues.len() > NAMED;
             if too_many {
@@ -186,34 +207,45 @@ impl Store {
     }
 }
 
-/// The parents of these issues, and those that they block.
-fn tied_to(conn: &Connection, issues: &[i64]) -> Result<Vec<i64>, CoreError> {
-    numbers(
-        conn,
-        "SELECT issues.parent_id FROM json_each(?1) these
-         CROSS JOIN issues ON issues.id = these.value WHERE issues.parent_id IS NOT NULL
-         UNION
-         SELECT relations.to_id FROM json_each(?1) these
-         CROSS JOIN relations ON relations.from_id = these.value AND relations.kind = 'blocks'",
-        issues,
-    )
-}
-
-/// The issues that these crew members have now, or own.
-fn with_their_name(conn: &Connection, crew: &[i64]) -> Result<Vec<i64>, CoreError> {
-    if crew.is_empty() {
-        return Ok(Vec::new());
+impl Others {
+    /// The issues that go by these numbers.
+    fn go_by(self, conn: &Connection, by: Vec<i64>) -> Result<Vec<i64>, CoreError> {
+        let sql = match self {
+            Others::None => return Ok(Vec::new()),
+            Others::Parents => return Ok(by),
+            Others::SameFiles => return with_the_same_files(conn, &by),
+            Others::Tied => {
+                "SELECT issues.parent_id FROM json_each(?1) these
+                 CROSS JOIN issues ON issues.id = these.value WHERE issues.parent_id IS NOT NULL
+                 UNION
+                 SELECT relations.to_id FROM json_each(?1) these
+                 CROSS JOIN relations
+                     ON relations.from_id = these.value AND relations.kind = 'blocks'"
+            }
+            // A claim that hasn't ended belongs to a session that hasn't either.
+            Others::Named => {
+                "SELECT claims.issue_id FROM json_each(?1) these
+                 CROSS JOIN sessions
+                     ON sessions.crew_id = these.value AND sessions.ended_at IS NULL
+                 CROSS JOIN claims ON claims.session_id = sessions.id AND claims.ended_at IS NULL
+                 UNION
+                 SELECT issue_id FROM issue_owners
+                 WHERE crew_id IN (SELECT value FROM json_each(?1))"
+            }
+            Others::AtWork => {
+                "SELECT issue_id FROM claims
+                 WHERE ended_at IS NULL AND kind = 'work' AND json_array_length(?1) > 0"
+            }
+            Others::Column => {
+                "SELECT issues.id FROM json_each(?1) these
+                 CROSS JOIN issues ON issues.status_id = these.value"
+            }
+        };
+        if by.is_empty() {
+            return Ok(Vec::new());
+        }
+        numbers(conn, sql, &by)
     }
-    // A claim that hasn't ended belongs to a session that hasn't either.
-    numbers(
-        conn,
-        "SELECT claims.issue_id FROM json_each(?1) these
-         CROSS JOIN sessions ON sessions.crew_id = these.value AND sessions.ended_at IS NULL
-         CROSS JOIN claims ON claims.session_id = sessions.id AND claims.ended_at IS NULL
-         UNION
-         SELECT issue_id FROM issue_owners WHERE crew_id IN (SELECT value FROM json_each(?1))",
-        crew,
-    )
 }
 
 /// The numbers that a query gives for a list of numbers.

@@ -1,12 +1,16 @@
 //! Teams and their statuses.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::{Value, json};
 
+use crate::board::top_of;
 use crate::claims::{self, Ending};
 use crate::crew::readable_name;
+use crate::edit_events::Said;
+use crate::issues::Found;
 use crate::sizes::at_most;
-use crate::{Actor, CoreError, Ctx, Store, Tx};
+use crate::stuck::stuck_now;
+use crate::{Actor, CoreError, Ctx, Field, Ms, Store, Tx};
 
 const PREFIX_LIMIT: usize = 7;
 
@@ -42,10 +46,22 @@ pub(crate) fn open_condition(kind_column: &str) -> String {
 }
 
 /// A status an issue can be moved to.
-struct Status {
-    id: i64,
-    name: String,
+pub(crate) struct Status {
+    pub id: i64,
+    pub name: String,
+    pub kind: String,
     hidden: bool,
+}
+
+/// How an issue is moved to a status, apart from where.
+#[derive(Default)]
+pub(crate) struct Way {
+    /// Whoever moves it isn't stuck on it any more. One that is finished never is.
+    pub unstick: bool,
+    /// Its place in the column. Without one it goes to the top.
+    pub order: Option<f64>,
+    /// When it was finished, if that was earlier than now.
+    pub finished_at: Option<Ms>,
 }
 
 impl Store {
@@ -122,33 +138,86 @@ pub(crate) fn only_team(tx: &Tx) -> Result<i64, CoreError> {
     Err(CoreError::Invalid(why))
 }
 
-/// The team's first status of a kind.
-fn first_status(conn: &Connection, team: i64, kind: &str) -> Result<Status, CoreError> {
-    if !STATUSES.iter().any(|(_, known, _)| *known == kind) {
-        let choices: Vec<&str> = STATUSES
-            .iter()
-            .filter(|(_, _, hidden)| !hidden)
-            .map(|(_, known, _)| *known)
-            .collect();
-        return Err(CoreError::Invalid(format!(
-            "There is no kind of status called \"{kind}\". Choose one of: {}.",
-            choices.join(", ")
-        )));
-    }
-    conn.query_row(
-        "SELECT id, name, hidden FROM statuses WHERE team_id = ?1 AND kind = ?2
-         ORDER BY position, id LIMIT 1",
+/// The kinds that a status can have, as a refusal lists them.
+fn kinds() -> String {
+    let choices: Vec<&str> = STATUSES
+        .iter()
+        .filter(|(_, _, hidden)| !hidden)
+        .map(|(_, known, _)| *known)
+        .collect();
+    choices.join(", ")
+}
+
+/// The team's first status of a kind. One that is hidden only counts if there is no
+/// other.
+pub(crate) fn first_status(conn: &Connection, team: i64, kind: &str) -> Result<Status, CoreError> {
+    known_kind(kind)?;
+    status_where(
+        conn,
+        "team_id = ?1 AND kind = ?2 ORDER BY hidden, position, id LIMIT 1",
         params![team, kind],
-        |r| {
-            Ok(Status {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                hidden: r.get(2)?,
-            })
-        },
-    )
-    .optional()?
+    )?
     .ok_or_else(|| CoreError::Invalid(format!("This team has no status of the kind \"{kind}\".")))
+}
+
+pub(crate) fn known_kind(kind: &str) -> Result<(), CoreError> {
+    if STATUSES.iter().any(|(_, known, _)| *known == kind) {
+        return Ok(());
+    }
+    Err(CoreError::Invalid(format!(
+        "There is no kind of status called \"{kind}\". Choose one of: {}.",
+        kinds()
+    )))
+}
+
+fn status_where(
+    conn: &Connection,
+    condition: &'static str,
+    values: impl Params,
+) -> Result<Option<Status>, CoreError> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT id, name, kind, hidden FROM statuses WHERE {condition}"),
+            values,
+            |r| {
+                Ok(Status {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    kind: r.get(2)?,
+                    hidden: r.get(3)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// The status with this number, if somebody can choose it for an issue: it is one of
+/// its team's, and it shows. One that the issue is in already is fine too.
+pub(crate) fn status_to_choose(
+    conn: &Connection,
+    issue: &Found,
+    status: i64,
+) -> Result<Status, CoreError> {
+    let found = status_where(
+        conn,
+        "id = ?1 AND team_id = ?2",
+        params![status, issue.team],
+    )?;
+    let status = found.ok_or_else(|| {
+        CoreError::NotFound(format!(
+            "The team of {} has no status number {status}.",
+            issue.name
+        ))
+    })?;
+    let there: bool = conn.query_row(
+        "SELECT status_id = ?1 FROM issues WHERE id = ?2",
+        params![status.id, issue.id],
+        |r| r.get(0),
+    )?;
+    if !there {
+        shows(&status)?;
+    }
+    Ok(status)
 }
 
 /// The id of the status a new issue starts in.
@@ -156,10 +225,9 @@ pub(crate) fn starting_status(conn: &Connection, team: i64) -> Result<i64, CoreE
     Ok(first_status(conn, team, "todo")?.id)
 }
 
-/// Refuses a kind whose status the team has hidden, because nobody can choose
-/// that one. A rule that moves an issue doesn't ask this.
-pub(crate) fn not_hidden(conn: &Connection, team: i64, kind: &str) -> Result<(), CoreError> {
-    let status = first_status(conn, team, kind)?;
+/// Refuses a status that the team has hidden, because nobody can choose that one. A rule
+/// that moves an issue doesn't ask this.
+pub(crate) fn shows(status: &Status) -> Result<(), CoreError> {
     if status.hidden {
         return Err(CoreError::Invalid(format!(
             "The status \"{}\" is hidden, so an issue can't be moved to it.",
@@ -172,54 +240,92 @@ pub(crate) fn not_hidden(conn: &Connection, team: i64, kind: &str) -> Result<(),
 /// Moves an issue to its team's first status of a kind, and ends its claim if
 /// that finishes it. An issue that is there already is left alone.
 pub(crate) fn move_to(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> {
-    // A finished issue isn't stuck.
-    move_issue(tx, issue, kind, finishes(kind))
+    move_issue(tx, issue, kind, Way::default())
 }
 
 /// Moves an issue on to wait to be checked. Whoever did it isn't stuck on it
 /// any more.
 pub(crate) fn hand_to_checkers(tx: &Tx, issue: i64) -> Result<(), CoreError> {
-    move_issue(tx, issue, claims::NEEDS_CHECK, true)
+    let way = Way {
+        unstick: true,
+        ..Way::default()
+    };
+    move_issue(tx, issue, claims::NEEDS_CHECK, way)
 }
 
-fn move_issue(tx: &Tx, issue: i64, kind: &str, unstick: bool) -> Result<(), CoreError> {
-    let (team, from, from_name, from_kind, stuck): (i64, i64, String, String, Option<String>) =
-        tx.conn.query_row(
-            "SELECT issues.team_id, statuses.id, statuses.name, statuses.kind, issues.stuck_reason
-             FROM issues JOIN statuses ON statuses.id = issues.status_id
-             WHERE issues.id = ?1",
-            [issue],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-        )?;
-    let to = first_status(tx.conn, team, kind)?;
+fn move_issue(tx: &Tx, issue: i64, kind: &str, way: Way) -> Result<(), CoreError> {
+    let team: i64 =
+        tx.conn
+            .query_row("SELECT team_id FROM issues WHERE id = ?1", [issue], |r| {
+                r.get(0)
+            })?;
+    put_in(tx, issue, &first_status(tx.conn, team, kind)?, way)
+}
+
+/// Gives an issue a status, and ends its claim if that finishes it. Nothing else does,
+/// apart from moving it to another team. One that has this status already is left alone.
+pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), CoreError> {
+    let (from, from_name, from_kind, from_order, was_finished): (
+        i64,
+        String,
+        String,
+        f64,
+        Option<Ms>,
+    ) = tx.conn.query_row(
+        "SELECT statuses.id, statuses.name, statuses.kind, issues.board_order,
+             issues.finished_at
+         FROM issues JOIN statuses ON statuses.id = issues.status_id
+         WHERE issues.id = ?1",
+        [issue],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+    )?;
     if to.id == from {
         return Ok(());
     }
-    let finished = finishes(kind).then_some(tx.now);
+    let finished = finishes(&to.kind).then(|| way.finished_at.unwrap_or(tx.now));
+    let order = match way.order {
+        Some(order) => order,
+        None => top_of(tx.conn, to.id)?,
+    };
+    // A finished issue isn't stuck.
+    let unstick = way.unstick || finished.is_some();
+    let stuck = stuck_now(tx.conn, issue)?.filter(|_| unstick);
     tx.conn.execute(
-        "UPDATE issues SET status_id = ?1, finished_at = ?2, updated_at = ?3,
+        "UPDATE issues SET status_id = ?1, board_order = ?6, finished_at = ?2, updated_at = ?3,
              stuck_reason = iif(?5, NULL, stuck_reason),
              stuck_at = iif(?5, NULL, stuck_at),
              stuck_by = iif(?5, NULL, stuck_by)
          WHERE id = ?4",
-        params![to.id, finished, tx.now, issue, unstick],
+        params![to.id, finished, tx.now, issue, unstick, order],
     )?;
-    let mut before = json!({ "status": from_name, "kind": from_kind });
-    if let Some(stuck) = stuck.filter(|_| unstick) {
-        before["stuck"] = json!(stuck);
+    let mut said = Said::of_issue(issue)
+        .note("status", json!(from_name), json!(to.name))
+        .note("kind", json!(from_kind), json!(to.kind))
+        .field(
+            Field::Status,
+            status_value(from, was_finished),
+            status_value(to.id, finished),
+        )
+        .field(Field::Order, json!(from_order), json!(order));
+    if let Some(stuck) = stuck {
+        said = said.field(Field::NotStuck, json!(stuck), Value::Null);
     }
-    tx.event(
-        "issue.status",
-        Some(issue),
-        before,
-        json!({ "status": to.name, "kind": kind }),
-    )?;
+    said.save(tx, "issue.status")?;
     if finished.is_some()
         && let Some(claim) = claims::holder(tx.conn, issue)?
     {
         claims::end(tx, &claim, Ending::Finished, None)?;
     }
     Ok(())
+}
+
+/// A status as an edit takes it: its number, and for one that finishes an issue also
+/// when that was.
+pub(crate) fn status_value(status: i64, finished_at: Option<Ms>) -> Value {
+    match finished_at {
+        None => json!(status),
+        Some(at) => json!({ "status": status, "finished_at": at }),
+    }
 }
 
 fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {

@@ -167,10 +167,7 @@ pub(crate) fn add(tx: &Tx, issue: Option<i64>, entry: &Entry) -> Result<i64, Cor
         ],
     )?;
     let id = tx.conn.last_insert_rowid();
-    let body = match entry.source {
-        Some(source) => format!("{}\n{source}", entry.text),
-        None => entry.text.to_owned(),
-    };
+    let body = search::fact_body(entry.text, entry.source);
     search::add_row(tx.conn, entry.kind, id, "", &body)?;
     tx.event(
         "brain.add",

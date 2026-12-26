@@ -1,0 +1,205 @@
+//! How the value of each field is written in an edit. Looked at before anything else, so
+//! that a slip is told as what it is, and never as if somebody had changed something.
+
+use std::collections::BTreeMap;
+
+use jiff::civil::Date;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::lines::Line;
+use crate::stuck::Stuck;
+use crate::{CoreError, Field, Ms};
+
+/// How much proof something can need.
+pub(crate) const LEVELS: [&str; 3] = ["checks", "agent", "owner"];
+/// How far along a project can be.
+pub(crate) const STATES: [&str; 5] = ["planned", "started", "paused", "completed", "canceled"];
+
+/// Which of the two values of a change it is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Side {
+    From,
+    To,
+}
+
+/// What is put on something and what is taken off.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Diff {
+    #[serde(default)]
+    pub add: Vec<Value>,
+    #[serde(default)]
+    pub remove: Vec<Value>,
+}
+
+/// A status, and for one that finishes an issue also when that was.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StatusThen {
+    pub status: i64,
+    pub finished_at: Option<Ms>,
+}
+
+/// What was seen of a group of labels, and how many things would lose a label of it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupSeen {
+    #[serde(default)]
+    pick_one: Option<bool>,
+    #[serde(default)]
+    group: Option<String>,
+    issues: u64,
+    projects: u64,
+}
+
+/// Reads an object as one of these. A list is never read as one.
+pub(crate) fn object<T: DeserializeOwned>(value: &Value) -> Option<T> {
+    let object = value.is_object().then(|| value.clone())?;
+    serde_json::from_value(object).ok()
+}
+
+/// A status in either form.
+pub(crate) fn status(value: &Value) -> Option<StatusThen> {
+    match number(value) {
+        Some(status) => Some(StatusThen {
+            status,
+            finished_at: None,
+        }),
+        None => object(value),
+    }
+}
+
+/// The number of something in the database. They begin at 1.
+fn number(value: &Value) -> Option<i64> {
+    value.as_i64().filter(|number| *number > 0)
+}
+
+/// The lines of "done means".
+pub(crate) fn lines(value: &Value) -> Option<Vec<Line>> {
+    value.as_array()?.iter().map(object).collect()
+}
+
+/// A list of texts.
+pub(crate) fn texts(value: &Value) -> Option<Vec<String>> {
+    let each = value.as_array()?.iter();
+    each.map(|text| text.as_str().map(str::to_owned)).collect()
+}
+
+/// A day, written in the one way that sorts and compares as it should.
+fn is_day(value: &Value) -> bool {
+    value.as_str().is_some_and(|text| {
+        text.parse::<Date>()
+            .is_ok_and(|date| date.to_string() == text)
+    })
+}
+
+fn one_of(value: &Value, choices: &[&str]) -> bool {
+    value.as_str().is_some_and(|text| choices.contains(&text))
+}
+
+/// Refuses a value that isn't written as its field is, and says how that would be.
+pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreError> {
+    let none = value.is_null();
+    let name = |value: &Value| value.is_string() || number(value).is_some();
+    let is_from = side == Side::From;
+    let (fits, wanted) = match field {
+        Field::Title
+        | Field::Description
+        | Field::Name
+        | Field::Goal
+        | Field::Agreement
+        | Field::Family
+        | Field::Strengths
+        | Field::Text
+        | Field::Body => (value.is_string(), "a text"),
+        Field::Type
+        | Field::Area
+        | Field::Color
+        | Field::Health
+        | Field::ShownName
+        | Field::Portrait
+        | Field::Account => (none || value.is_string(), "a text, or null for none"),
+        Field::Status => (status(value).is_some(), "the number of a status"),
+        Field::Priority => (
+            value.as_u64().is_some_and(|priority| priority <= 4),
+            "a number from 0 to 4: 1 is urgent, 4 is low and 0 is none",
+        ),
+        Field::Estimate => (
+            none || value.as_f64().is_some_and(|estimate| estimate >= 0.0),
+            "a number from 0 up, or null for none",
+        ),
+        Field::DueOn | Field::StartsOn | Field::CheckAgainOn => (
+            none || is_day(value),
+            "a day such as 2026-12-31, or null for none",
+        ),
+        Field::Project => (
+            none || number(value).is_some(),
+            "the number of a project, or null for none",
+        ),
+        Field::Parent => (none || value.is_string(), "an issue's ID, or null for none"),
+        Field::ProofLevel => (
+            none || one_of(value, &LEVELS),
+            "checks, agent or owner, or null to go by the team's rules",
+        ),
+        Field::Touches | Field::Repos | Field::Teams => (texts(value).is_some(), "a list of texts"),
+        Field::Owners => (
+            is_from && none
+                || object::<Diff>(value)
+                    .is_some_and(|diff| diff.add.iter().chain(&diff.remove).all(name)),
+            "written as {\"add\": [...], \"remove\": [...]}, with names",
+        ),
+        Field::Labels => (
+            is_from && none
+                || object::<Diff>(value)
+                    .is_some_and(|diff| diff.add.iter().chain(&diff.remove).all(name)),
+            "written as {\"add\": [...], \"remove\": [...]}, with the labels' numbers",
+        ),
+        Field::DoneMeans => (
+            lines(value).is_some(),
+            "a list, and each line in it written as {\"id\": 1, \"text\": \"...\"}",
+        ),
+        Field::Order => (value.is_number(), "a number"),
+        Field::Position => (value.is_u64(), "a number from 0 up"),
+        Field::Flagged | Field::AgentsCheck | Field::Hidden => {
+            (value.is_boolean(), "true or false")
+        }
+        Field::NotStuck => (
+            none || value.is_string() || object::<Stuck>(value).is_some(),
+            "why it is stuck, or null if it isn't",
+        ),
+        Field::Lead | Field::Orchestrator | Field::CheckedBy => {
+            (none || name(value), "somebody's name, or null for nobody")
+        }
+        Field::State => (
+            one_of(value, &STATES),
+            "planned, started, paused, completed or canceled",
+        ),
+        Field::ProofRules => (
+            object::<BTreeMap<String, String>>(value)
+                .is_some_and(|rules| rules.values().all(|l| LEVELS.contains(&l.as_str()))),
+            "a level for each type: checks, agent or owner",
+        ),
+        Field::Group => (
+            none || value.is_string()
+                || is_from
+                    && object::<GroupSeen>(value).is_some_and(|seen| seen.pick_one.is_none()),
+            "a group's name, or null for none",
+        ),
+        Field::PickOne => (
+            value.is_boolean()
+                || is_from
+                    && object::<GroupSeen>(value)
+                        .is_some_and(|seen| seen.pick_one.is_some() && seen.group.is_none()),
+            "true or false",
+        ),
+    };
+    if fits {
+        return Ok(());
+    }
+    Err(CoreError::Invalid(format!(
+        "The {} has to be {wanted}.",
+        field.called()
+    )))
+}

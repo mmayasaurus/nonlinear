@@ -121,7 +121,7 @@ pub(crate) fn issue_view(
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
-             i.updated_at, i.finished_at, i.stuck_by, t.agents_check
+             i.updated_at, i.finished_at, i.stuck_by, t.agents_check, i.proof_level
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -162,6 +162,7 @@ pub(crate) fn issue_view(
                 attachments: Vec::new(),
                 touches: Vec::new(),
                 proof_level: String::new(),
+                own_proof_level: r.get(23)?,
                 owner_accepts: false,
                 comments: Vec::new(),
                 handoffs: Vec::new(),
@@ -465,7 +466,8 @@ fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError
         "SELECT done_means.text, done_means.met_at, done_means.proof, done_means.author,
              attachments.id, attachments.name, done_means.attachment_version,
              (SELECT max(version) FROM attachment_versions
-                 WHERE attachment_id = attachments.id)
+                 WHERE attachment_id = attachments.id),
+             done_means.id
          FROM done_means
          LEFT JOIN attachments
            ON attachments.id = done_means.attachment_id AND attachments.trashed_at IS NULL
@@ -475,6 +477,7 @@ fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError
     let mut lines: Vec<DoneMeans> = statement
         .query_map([issue], |r| {
             Ok(DoneMeans {
+                id: r.get(8)?,
                 text: r.get(0)?,
                 met_at: r.get(1)?,
                 proof: r.get(2)?,
@@ -509,7 +512,8 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
         "SELECT comments.author, comments.kind, comments.body, comments.outside, comments.at,
              attachments.id, attachments.name, comments.attachment_version,
              (SELECT max(version) FROM attachment_versions
-                 WHERE attachment_id = attachments.id)
+                 WHERE attachment_id = attachments.id),
+             comments.id
          FROM comments
          LEFT JOIN attachments
            ON attachments.id = comments.attachment_id AND attachments.trashed_at IS NULL
@@ -519,6 +523,7 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
     let mut comments: Vec<CommentView> = statement
         .query_map([issue], |r| {
             Ok(CommentView {
+                id: r.get(9)?,
                 author: r.get(0)?,
                 kind: r.get(1)?,
                 body: r.get(2)?,

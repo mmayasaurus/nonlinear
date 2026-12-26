@@ -17,7 +17,7 @@ use crate::issues::{Found, find_issue, issue_name, optional, shown_id};
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
 use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
-use crate::teams::{finishes, move_to};
+use crate::teams::{Status, finishes, move_to};
 use crate::views::{blockers, branch_name, handoffs};
 use crate::{Actor, ClaimReply, CoreError, Ctx, Limits, Ms, Sign, StandDownCode, Store, Tx};
 
@@ -63,6 +63,8 @@ pub(crate) enum Ending {
     /// The owner moved the issue into or out of needing a check. Kept as the
     /// owner's, and ending it leaves the status the owner chose.
     Overruled,
+    /// Somebody moved the issue to where nobody works on it.
+    NewStatus,
 }
 
 impl Ending {
@@ -79,6 +81,7 @@ impl Ending {
             Ending::Finished => "finished",
             Ending::Waiting => "waiting",
             Ending::Checked => "checked",
+            Ending::NewStatus => "new status",
         }
     }
 }
@@ -95,6 +98,7 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("finished") => "the issue was finished",
         Some("waiting") => "you claimed something else while it waited for an answer",
         Some("checked") => "the check got its verdict",
+        Some("new status") => "the issue was given another status",
         _ => "it was ended",
     }
 }
@@ -586,12 +590,24 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
     Ok(claim)
 }
 
-/// Ends a claim. Nothing else does. `words` are the agent's own, if it gave any.
+/// Ends a claim. `words` are the agent's own, if it gave any.
 pub(crate) fn end(
     tx: &Tx,
     claim: &Held,
     ending: Ending,
     words: Option<&str>,
+) -> Result<(), CoreError> {
+    end_with(tx, claim, ending, words, None)
+}
+
+/// Ends a claim. Nothing else does. `note` is what Nonlinear says about it in the
+/// handoff, which there always is then.
+fn end_with(
+    tx: &Tx,
+    claim: &Held,
+    ending: Ending,
+    words: Option<&str>,
+    note: Option<&str>,
 ) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE claims SET ended_at = ?1, end_reason = ?2,
@@ -600,8 +616,9 @@ pub(crate) fn end(
         params![tx.now, ending.reason(), claim.id],
     )?;
     // A check leaves the work as it was, so it has nothing to hand on but words.
-    if ending != Ending::Finished && (!claim.check || words.is_some()) {
-        hand_on(tx, claim, words)?;
+    let hands_on = ending != Ending::Finished && (!claim.check || words.is_some());
+    if note.is_some() || hands_on {
+        hand_on(tx, claim, words.or(note))?;
     }
     tx.event(
         "claim.end",
@@ -609,12 +626,13 @@ pub(crate) fn end(
         json!({ "claim": claim.id, "crew": claim.crew, "session": claim.session }),
         json!({ "reason": ending.reason(), "words": words }),
     )?;
-    // One that is moved goes straight to whoever has it next, and the owner's
-    // own choice of status stands.
-    if !claim.check
-        && !matches!(ending, Ending::Moved | Ending::Overruled)
-        && status_kind(tx.conn, claim.issue)? == "progress"
-    {
+    // One that is moved goes straight to whoever has it next. A status that somebody
+    // chose stands, and one that is finished doesn't come back.
+    let stays = matches!(
+        ending,
+        Ending::Moved | Ending::Overruled | Ending::NewStatus | Ending::Finished
+    );
+    if !claim.check && !stays && status_kind(tx.conn, claim.issue)? == "progress" {
         move_to(tx, claim.issue, "todo")?;
     }
     crew::end_with_last_claim(tx, &claim.session)
@@ -704,17 +722,31 @@ fn cut(body: String) -> String {
     }
 }
 
-/// Ends the claim on an issue that the owner is moving into or out of needing
-/// a check, so that a claim's kind always fits the status.
-pub(crate) fn end_at_the_boundary(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreError> {
+/// Ends the claim on an issue that somebody is about to move by hand, with a handoff
+/// that says who did and where to. Not if it is still being worked on there: moving an
+/// issue from In progress to In review takes it from nobody. A claim's kind always fits
+/// the status, so one also ends if the issue comes to need a check, or needs none any
+/// more.
+pub(crate) fn end_by_a_move(tx: &Tx, issue: i64, to: &Status) -> Result<(), CoreError> {
+    let Some(claim) = holder(tx.conn, issue)? else {
+        return Ok(());
+    };
     let from = status_kind(tx.conn, issue)?;
-    if from != to
-        && (from == NEEDS_CHECK || to == NEEDS_CHECK)
-        && let Some(claim) = holder(tx.conn, issue)?
-    {
-        end(tx, &claim, Ending::Overruled, None)?;
-    }
-    Ok(())
+    let ending = if from != to.kind && (from == NEEDS_CHECK || to.kind == NEEDS_CHECK) {
+        Ending::Overruled
+    } else if finishes(&to.kind) {
+        Ending::Finished
+    } else if matches!(to.kind.as_str(), "triage" | "backlog" | "todo") {
+        Ending::NewStatus
+    } else {
+        return Ok(());
+    };
+    let who = match tx.ctx.actor {
+        Actor::Owner => "The owner",
+        _ => "Nonlinear",
+    };
+    let note = format!("{who} moved it to \"{}\".", to.name);
+    end_with(tx, &claim, ending, None, Some(&note))
 }
 
 /// The other issues of one command, each once, however it is written. What isn't
