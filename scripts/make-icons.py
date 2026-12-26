@@ -10,18 +10,24 @@ What it writes, all in crates/app/icons:
                                          drawings of their own
     menu-bar.svg                         the sign in the menu bar, in one color
     icon.icns                            every size that the Mac asks for
+    Assets.car                           the same ten pictures, as Xcode packs them
     icon.png                             the icon at 512
     menu-bar.png                         the sign as the menu bar takes it
 
+Why both of the last two: macOS 26 takes the sizes 16 and 32 from an .icns only inside a gray
+tile, and so a good deal smaller. From an asset catalog it takes them as they are.
+
 It needs tauri-cli, which draws the pictures (see build-app.sh for the version), and Apple's
-iconutil, which puts them into one file. Inside a command sandbox iconutil says only that it
-failed, so run this outside of one.
+iconutil and actool. The second one comes with Xcode. Inside a command sandbox iconutil says only
+that it failed, so run this outside of one. Assets.car has the time in it, so it is another file
+each time.
 
 The shape is 824 wide on a canvas of 1024. A Mac before macOS 26 shows the picture as it is, so
 the margin has to be in it, and Apple's own icons have that one. At 16 the drawing uses a
 smaller one, because it would lose too much there.
 """
 
+import json
 import re
 import subprocess
 import sys
@@ -80,6 +86,37 @@ def draw(svg, sizes, to):
     return {size: to / f"{size}x{size}.png" for size in sizes}
 
 
+def catalog(iconset, folder):
+    """Packs the pictures as an asset catalog, as Xcode does it."""
+    source = folder / "Assets.xcassets"
+    images = source / "AppIcon.appiconset"
+    images.mkdir(parents=True)
+    info = {"author": "xcode", "version": 1}
+    all_ = []
+    for size, scale in ICONSET:
+        name = named(size, scale)
+        (images / name).write_bytes((iconset / name).read_bytes())
+        all_.append({"idiom": "mac", "size": f"{size}x{size}", "scale": f"{scale}x", "filename": name})
+    (source / "Contents.json").write_text(json.dumps({"info": info}))
+    (images / "Contents.json").write_text(json.dumps({"images": all_, "info": info}))
+    made = folder / "made"
+    made.mkdir()
+    least = json.loads((TOP / "crates/app/tauri.conf.json").read_text())
+    least = least["bundle"]["macOS"]["minimumSystemVersion"]
+    subprocess.run(
+        ["actool", source, "--compile", made, "--app-icon", "AppIcon", "--platform", "macosx"]
+        + ["--target-device", "mac", "--minimum-deployment-target", least]
+        + ["--output-partial-info-plist", folder / "part.plist", "--errors", "--warnings"]
+        + ["--output-format", "human-readable-text"],
+        check=True,
+    )
+    return made / "Assets.car"
+
+
+def named(size, scale):
+    return f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
+
+
 def main():
     drawings = Path(sys.argv[1]) if len(sys.argv) > 1 else TOP / "docs/mockups"
     if not (drawings / "icon.py").is_file():
@@ -113,9 +150,9 @@ def main():
         iconset = folder / "icon.iconset"
         iconset.mkdir()
         for size, scale in ICONSET:
-            name = f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
-            (iconset / name).write_bytes(drawn[size * scale].read_bytes())
+            (iconset / named(size, scale)).write_bytes(drawn[size * scale].read_bytes())
         subprocess.run(["iconutil", "--convert", "icns", "--output", ICONS / "icon.icns", iconset], check=True)
+        (ICONS / "Assets.car").write_bytes(catalog(iconset, folder).read_bytes())
         (ICONS / "icon.png").write_bytes(drawn[512].read_bytes())
         bar = draw(ICONS / "menu-bar.svg", [2 * BAR], folder / "bar")
         (ICONS / "menu-bar.png").write_bytes(bar[2 * BAR].read_bytes())

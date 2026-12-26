@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use serde_json::{Value, json};
 
@@ -178,6 +179,34 @@ fn the_icon_has_every_size_that_the_mac_asks_for() {
     ] {
         assert!(found.contains(size), "{size}: {found:?}");
     }
+}
+
+/// From macOS 26 on, the Mac puts the two smallest pictures of an `.icns` into a gray tile, and
+/// makes them smaller for it. It doesn't do that with those of an asset catalog.
+#[test]
+fn the_icon_is_there_as_an_asset_catalog_too() {
+    let icons = &config("tauri.conf.json")["bundle"]["icon"];
+    assert!(
+        icons
+            .as_array()
+            .unwrap()
+            .contains(&json!("icons/Assets.car"))
+    );
+    let output = Command::new("/usr/bin/assetutil")
+        .arg("--info")
+        .arg(here().join("icons/Assets.car"))
+        .output()
+        .unwrap();
+    let all: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let pictures = all.iter().filter(|one| one["AssetType"] == "Icon Image");
+    let found: BTreeSet<_> = pictures
+        .map(|one| (one["PixelWidth"].as_u64(), one["Scale"].as_u64()))
+        .collect();
+    let sizes = [16, 32, 128, 256, 512];
+    let all = sizes
+        .iter()
+        .flat_map(|size| [(Some(*size), Some(1)), (Some(2 * size), Some(2))]);
+    assert_eq!(found, all.collect());
 }
 
 /// What is added while the app is packed changes nothing about what it may do.
