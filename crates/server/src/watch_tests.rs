@@ -232,6 +232,21 @@ fn why_a_watch_ended_is_said_once_and_decides_when_it_is_tried_again() {
     }
 }
 
+/// As it is when macOS gives no thread for it.
+#[test]
+fn a_watch_that_could_not_even_begin_says_so_once() {
+    let how = quick();
+    let mut watch = Watch {
+        thread: None,
+        ended: Some((Instant::now(), Why::System)),
+        ..watch_that(Ok(())).0
+    };
+    assert_eq!(watch.has_ended(), Some(Why::System));
+    assert_eq!(watch.has_ended(), None);
+    assert_eq!(watch.is_silent(&how), None);
+    assert!(!watch.runs(&how) && !watch.can_begin_again(&how));
+}
+
 #[test]
 fn a_folder_is_only_watched_if_all_of_it_can_be_seen() {
     let dir = TempDir::new().unwrap();

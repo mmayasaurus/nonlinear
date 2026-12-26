@@ -158,7 +158,8 @@ impl Git<'_> {
     }
 }
 
-/// Git at work. It never outlives whoever asked it.
+/// Git at work, for as long as somebody waits for it. Only when the whole server ends
+/// meanwhile, nobody ends it. Then it comes to the end of its question, and to its own.
 struct Running(Child);
 
 impl Drop for Running {

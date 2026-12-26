@@ -797,20 +797,21 @@ fn a_worktree_that_is_gone_keeps_nobody_busy() {
 fn a_session_that_ends_is_no_longer_watched_and_a_later_claim_is() {
     let place = Place::new();
     let s = Running::new(&place);
-    let tree = place.worktree("one");
-    let a = s.agent("agent-a", &tree);
+    let (tree, other) = (place.worktree("one"), place.worktree("two"));
+    let (a, z) = (s.agent("agent-a", &tree), s.at_work("agent-b", &other));
     s.rounds();
     assert!(!s.is_watched(&a), "it has claimed nothing");
     let id = s.claims(&a);
-    s.watches(&[&a]);
+    s.watches(&[&a, &z]);
+    s.has_seen_all(&place, &tree);
     s.store.unclaim(&a.ctx(), &id, None).unwrap();
     until("the watch to end", || !s.is_watched(&a));
     let before = s.heard(&a);
     s.passes(MINUTE);
     fs::write(tree.join("src/unseen.rs"), "").unwrap();
-    s.rounds();
+    // Nobody looks there any more, and the system does say what changes elsewhere.
+    s.has_seen_all(&place, &other);
     assert_eq!(s.heard(&a), before);
-    // Nobody looks there any more.
     let asked = place.asked();
     assert!(!asked.iter().any(|name| name.contains("unseen")));
     s.claims(&a);
@@ -1340,4 +1341,8 @@ fn too_many_worktrees_leave_room_for_everything_else() {
     assert_eq!(many.len(), 100);
     assert_eq!(place.log("failed"), [] as [String; 0]);
     assert_eq!(place.log("no room").len(), 1);
+    // How many are left out can change after that, so it isn't said.
+    let said = place.log("no room").remove(0);
+    let all = "worktrees of agents. This Mac lets Nonlinear have 256 files open";
+    assert!(said.ends_with(all), "{said}");
 }

@@ -121,8 +121,8 @@ impl fmt::Display for Why {
 pub struct Watches {
     app: Arc<App>,
     all: BTreeMap<PathBuf, Watch>,
-    /// How many there was no room for in the last round, and whether that was said.
-    left_out: (usize, bool),
+    /// If there wasn't room for all in the last round, whether that was said.
+    left_out: Option<bool>,
 }
 
 impl Watches {
@@ -130,7 +130,7 @@ impl Watches {
         Watches {
             app,
             all: BTreeMap::new(),
-            left_out: (0, false),
+            left_out: None,
         }
     }
 
@@ -187,18 +187,18 @@ impl Watches {
             }
             None => false,
         });
-        self.left_out = match (all - kept.len(), self.left_out) {
-            (0, _) => (0, false),
+        self.left_out = match self.left_out {
+            _ if kept.len() == all => None,
             // The system itself raises the limit when the first watch begins. So it is
             // said only if it stays so.
-            (count, (1.., false)) => {
+            Some(false) => {
                 log.line(format!(
-                    "no room to watch all the worktrees of agents. Left out: {count}. This Mac \
-                     lets Nonlinear have {limit} files open"
+                    "no room to watch all the worktrees of agents. This Mac lets Nonlinear have \
+                     {limit} files open"
                 ));
-                (count, true)
+                Some(true)
             }
-            (count, (_, said)) => (count, said),
+            before => Some(before.is_some()),
         };
 
         self.all.retain(|worktree, watch| {
@@ -291,14 +291,17 @@ impl Watch {
 
     /// Says why it has ended, unless that is known already or it was told to.
     fn has_ended(&mut self) -> Option<Why> {
-        let thread = self.thread.take_if(|thread| thread.is_finished())?;
-        let why = match thread.join() {
-            // It was told to stop, and may be wanted again by now.
-            Ok(Ok(())) => return None,
-            Ok(Err(why)) => why,
-            Err(_) => Why::Crash,
-        };
-        self.ended = Some((Instant::now(), why));
+        if let Some(thread) = self.thread.take_if(|thread| thread.is_finished()) {
+            let why = match thread.join() {
+                // It was told to stop, and may be wanted again by now.
+                Ok(Ok(())) => return None,
+                Ok(Err(why)) => why,
+                Err(_) => Why::Crash,
+            };
+            self.ended = Some((Instant::now(), why));
+        }
+        // Or it had no thread from the start.
+        let (_, why) = self.ended?;
         let new = self.said.replace(why) != Some(why);
         new.then_some(why)
     }
