@@ -11,7 +11,9 @@ use common::edits::{
 };
 use common::{create, new_issue, newest_event, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{Actor, CoreError, Ctx, Edit, Field, LabelView, NewLabel, StatusView, What};
+use nonlinear_core::{
+    Actor, Change, CoreError, Ctx, Edit, Field, LabelView, NewLabel, StatusView, What,
+};
 use serde_json::{Value, json};
 
 fn statuses(b: &Bench) -> Vec<StatusView> {
@@ -802,6 +804,93 @@ fn a_label_that_comes_into_a_pick_one_group_is_like_any_other_there() {
     );
 }
 
+/// How many labels of a group something can have is settled in each team. So a label for
+/// every team takes one away where a team allows one at most, and nowhere else. Unless it
+/// comes with the word that one is allowed at most: that holds in each team, and it is also
+/// about what doesn't have the label itself.
+#[test]
+fn a_label_for_every_team_comes_into_a_group_as_each_team_has_it() {
+    for (says_one, losing) in [(false, 1), (true, 3)] {
+        let b = Bench::quick();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        let new = |team, group, name| {
+            let label = new_label(team, group, name);
+            b.store.add_label_to_team(&owner_ctx(), label).unwrap()
+        };
+        let ours = new(Some("TST"), Some("Size"), "Ours");
+        let theirs = new(Some("OTH"), Some("Size"), "Theirs");
+        let more = new(Some("OTH"), Some("Size"), "More");
+        let any = [edit(
+            What::Label(theirs),
+            Field::PickOne,
+            json!(true),
+            json!(false),
+        )];
+        b.store.edit(&owner_ctx(), &any).unwrap();
+        let all = new(None, None, "For all");
+        // An issue and a project with these labels, put on in this order.
+        let put = |team: &str, labels: [i64; 2]| {
+            let mut one = new_issue("An issue");
+            one.team = Some(team.into());
+            let issue = create(&b, one);
+            let mut one = new_project(&issue);
+            one.team = team.into();
+            let project = b.store.add_project(&owner_ctx(), one).unwrap();
+            for what in [What::Issue(issue.clone()), What::Project(project)] {
+                for label in labels {
+                    let label = add(json!([label]));
+                    change_it(&b, what.clone(), Field::Labels, json!(null), label).unwrap();
+                }
+            }
+            (issue, project)
+        };
+        let things = [
+            put("TST", [ours, all]),
+            put("OTH", [theirs, all]),
+            put("OTH", [theirs, more]),
+        ];
+
+        let into = |from: Value| {
+            let mut into = edit(What::Label(all), Field::Group, from, json!("Size"));
+            if says_one {
+                let one = change(Field::PickOne, json!(false), json!(true));
+                into.changes.push(one);
+            }
+            [into]
+        };
+        let refused = nothing_changes(&b, &owner_ctx(), |ctx| {
+            b.store.edit(ctx, &into(json!(null)))
+        });
+        let now = changed::<()>(Err(refused)).2;
+        assert_eq!(
+            now,
+            json!({ "group": null, "issues": losing, "projects": losing })
+        );
+        let before = all_there_is(&b);
+        let (_, events) = left(&b, || b.store.edit(&owner_ctx(), &into(now)).unwrap());
+        let has = things.map(|(issue, project)| {
+            let labels = row(&b, &issue).labels;
+            assert_eq!(common::edits::project(&b, project).labels, labels);
+            labels
+        });
+        // In the order of their numbers.
+        let expected = match says_one {
+            false => [vec![all], vec![theirs, all], vec![theirs, more]],
+            true => [vec![all], vec![all], vec![more]],
+        };
+        assert_eq!(has, expected);
+        assert_eq!(label_of(&b, "For all").pick_one, says_one);
+
+        let after = all_there_is(&b);
+        let ((), undone) = left(&b, || take_back(&b, &events).unwrap());
+        assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+        let ((), redone) = left(&b, || take_back(&b, &undone).unwrap());
+        assert_eq!(difference(&after, &all_there_is(&b)), [""; 0]);
+        take_back(&b, &redone).unwrap();
+        assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+    }
+}
+
 /// One rule goes by the name of a label. It has to stay the one that it means.
 #[test]
 fn the_label_for_the_owners_own_look_keeps_its_name() {
@@ -899,6 +988,86 @@ fn a_group_for_every_team_decides_for_the_groups_of_each() {
     }
 }
 
+/// Two teams can each have a group of the same name. What one of them set for it, and how
+/// it is written there, is nothing to the other.
+#[test]
+fn a_group_that_begins_in_a_team_takes_nothing_from_another_team() {
+    let ways: [fn(&Bench, Option<bool>) -> i64; 2] = [
+        |b, _| {
+            let new = new_label(Some("TST"), Some("kind"), "Bug");
+            b.store.add_label_to_team(&owner_ctx(), new).unwrap()
+        },
+        |b, begins| {
+            let new = new_label(Some("TST"), None, "Bug");
+            let id = b.store.add_label_to_team(&owner_ctx(), new).unwrap();
+            let mut edit = edit(What::Label(id), Field::Group, json!(null), json!("kind"));
+            edit.changes.extend(begins.map(|begins| Change {
+                field: Field::PickOne,
+                from: json!(false),
+                to: json!(begins),
+            }));
+            let ask = || b.store.edit(&owner_ctx(), std::slice::from_ref(&edit));
+            ask().unwrap();
+            assert_eq!(ask().unwrap(), [0; 0], "it is as asked");
+            id
+        },
+    ];
+    for (theirs, way, begins) in [
+        (false, ways[0], None),
+        (true, ways[0], None),
+        (false, ways[1], None),
+        (true, ways[1], None),
+        (false, ways[1], Some(true)),
+        (true, ways[1], Some(false)),
+    ] {
+        let b = Bench::quick();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        let new = new_label(Some("OTH"), Some("Kind"), "Theirs");
+        let other = b.store.add_label_to_team(&owner_ctx(), new).unwrap();
+        if !theirs {
+            let what = What::Label(other);
+            change_it(&b, what, Field::PickOne, json!(true), json!(false)).unwrap();
+        }
+        way(&b, begins);
+        let is = |name: &str| {
+            let label = label_of(&b, name);
+            (label.group.unwrap(), label.pick_one)
+        };
+        let own = begins.unwrap_or(true);
+        assert_eq!(is("Bug"), ("kind".into(), own), "{theirs} {begins:?}");
+        // The next one goes by its own team.
+        let new = new_label(Some("TST"), Some("KIND"), "Chore");
+        b.store.add_label_to_team(&owner_ctx(), new).unwrap();
+        assert_eq!(is("Chore"), ("kind".into(), own));
+        assert_eq!(is("Theirs"), ("Kind".into(), theirs));
+    }
+}
+
+/// Who only writes a group with other capitals says nothing about how many it allows. It
+/// is still the same group, also if this is the only label in it.
+#[test]
+fn a_group_in_other_capitals_allows_as_many_as_before() {
+    for (team, any) in [(Some("TST"), true), (None, true), (Some("TST"), false)] {
+        let b = Bench::quick();
+        let new = new_label(team, Some("size"), "Big");
+        let big = b.store.add_label_to_team(&owner_ctx(), new).unwrap();
+        let set = |field, from, to| change_it(&b, What::Label(big), field, from, to).unwrap();
+        if any {
+            set(Field::PickOne, json!(true), json!(false));
+        }
+        let before = all_there_is(&b);
+        let (_, events) = left(&b, || set(Field::Group, json!("size"), json!("Size")));
+        let label = label_of(&b, "Big");
+        assert_eq!(
+            (label.group.as_deref(), label.pick_one),
+            (Some("Size"), !any),
+            "{team:?}"
+        );
+        take_back(&b, &events).unwrap();
+        assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+    }
+}
+
 // ---- Crew ----
 
 #[test]
@@ -975,6 +1144,61 @@ fn an_agent_for_every_team_isnt_held_by_one_in_the_trash() {
     assert_eq!(events[0].before["in_the_trash"], json!(["BIN"]));
     assert_eq!(basics(&b).crew[0].teams, [""; 0]);
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+}
+
+/// If all of an agent's teams are in the trash, no list shows one, and yet it can work
+/// nowhere. So "every team" is something to do then too, and it goes back like anything
+/// else.
+#[test]
+fn every_team_can_be_chosen_when_the_only_one_is_in_the_trash() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("An issue");
+    for prefix in ["OTH", "BIN"] {
+        b.store.add_team(&owner_ctx(), prefix, "Other").unwrap();
+    }
+    let to = |from: Value, to: Value| change_it(&b, What::Crew(a.id), Field::Teams, from, to);
+    let trash = |prefix: &str| {
+        let sql = format!("UPDATE teams SET trashed_at = 1 WHERE prefix = '{prefix}'");
+        seed(&b, "seed", &sql);
+    };
+    let there_and_back = |change: &dyn Fn()| {
+        let before = all_there_is(&b);
+        let ((), events) = left(&b, change);
+        let after = all_there_is(&b);
+        assert_ne!(difference(&before, &after), [""; 0]);
+        let ((), undone) = left(&b, || take_back(&b, &events).unwrap());
+        assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+        let ((), redone) = left(&b, || take_back(&b, &undone).unwrap());
+        assert_eq!(difference(&after, &all_there_is(&b)), [""; 0]);
+        take_back(&b, &redone).unwrap();
+        assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+        events
+    };
+    to(json!([]), json!(["OTH", "BIN"])).unwrap();
+    trash("BIN");
+    // Beside one that shows.
+    let events = there_and_back(&|| {
+        to(json!(["OTH"]), json!([])).unwrap();
+    });
+    assert_eq!(events[0].before["in_the_trash"], json!(["BIN"]));
+    // With another one it stays limited to the one that nobody sees, also on the way back.
+    there_and_back(&|| {
+        to(json!(["OTH"]), json!(["TST"])).unwrap();
+    });
+    // And if none shows.
+    trash("OTH");
+    assert!(b.store.claim(&a.ctx(), &id, false, &[]).is_err());
+    let events = there_and_back(&|| {
+        to(json!([]), json!([])).unwrap();
+    });
+    assert_eq!(kinds(&events), ["crew.teams"]);
+    assert_eq!(events[0].before["in_the_trash"], json!(["BIN", "OTH"]));
+
+    to(json!([]), json!([])).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    // Now there is nothing left to do.
+    assert_eq!(to(json!([]), json!([])).unwrap(), [0; 0]);
 }
 
 // ---- Facts and comments ----

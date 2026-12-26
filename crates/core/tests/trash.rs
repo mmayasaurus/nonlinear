@@ -2053,7 +2053,12 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
                         count.fetch_add(1, Ordering::SeqCst);
                         assert_eq!(store.search(WORD, 5).unwrap(), []);
                         assert!(store.finish_emptying().unwrap(), "round {round}");
-                        assert_eq!(traces(copy.path()), [], "round {round}");
+                        // Before it opened anything, this start kept a copy of what the
+                        // one that was cut off had left. That one stays as it is.
+                        let kept = copy.path().join("before-start");
+                        let mut left = traces(copy.path());
+                        left.retain(|(path, _)| !path.starts_with(&kept));
+                        assert_eq!(left, [], "round {round}");
                     } else {
                         nothing.fetch_add(1, Ordering::SeqCst);
                         assert_eq!(trash.items, there, "round {round}");

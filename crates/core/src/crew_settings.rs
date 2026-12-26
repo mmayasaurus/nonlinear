@@ -15,7 +15,7 @@ use crate::teams::team_id;
 use crate::things::Thing;
 use crate::{Change, CoreError, Field, Tx};
 
-/// Beside the teams of a crew member, those in the trash.
+/// Beside an agent's teams in the history: those of them that were in the trash then.
 pub(crate) const IN_THE_TRASH: &str = "in_the_trash";
 
 /// What is there, written as an edit takes it.
@@ -125,10 +125,8 @@ fn set_teams(
         let id = team_id(tx.conn, prefix)?;
         wanted.insert(team_prefix(tx.conn, id)?, id);
     }
-    let (shown, unseen) = (
-        teams(tx.conn, crew.id, false)?,
-        teams(tx.conn, crew.id, true)?,
-    );
+    let shown = teams(tx.conn, crew.id, false)?;
+    let unseen = teams(tx.conn, crew.id, true)?;
     let stay = match purpose {
         Purpose::TakeBack { event, .. } => were_in_the_trash(tx.conn, event)?,
         Purpose::Change => None,

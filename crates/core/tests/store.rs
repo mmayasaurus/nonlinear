@@ -12,13 +12,14 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, GAP, Home, Limits, NewCrew, QUIET, QUIET_UNSEEN, Sign,
-    StandDownCode, Store, SystemClock, Trouble, Tx, restore_into,
+    Actor, Change, Clock, CoreError, Ctx, Edit, Field, GAP, Home, Limits, NewCrew, QUIET,
+    QUIET_UNSEEN, Sign, StandDownCode, Store, SystemClock, Trouble, Tx, What, restore_into,
 };
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use uuid::Uuid;
 
 fn note(tx: &Tx, text: &str) -> Result<i64, CoreError> {
     tx.conn.execute(
@@ -333,7 +334,8 @@ fn a_log_whose_database_is_gone_is_never_cleared_away() {
         let e = open_error(&folder);
         stands_alone(&e, folder.to_str().unwrap());
         assert!(e.contains("Put nonlinear.db back"), "{what}, {name}: {e}");
-        assert!(e.contains("restore a backup into another folder"), "{e}");
+        let otherwise = "If it is gone for good, there is nothing to go back to";
+        assert!(e.contains(otherwise), "{what}, {name}: {e}");
         assert!(e.contains("Stop Nonlinear first"), "{e}");
         assert_eq!(
             (inside(&folder), content(&folder)),
@@ -352,14 +354,10 @@ fn a_log_whose_database_is_gone_is_never_cleared_away() {
 /// As when somebody restores a backup by hand, and the log of the database that was
 /// there is still beside it. SQLite takes the two for one. The start is refused, and
 /// nothing that came of it may stay, or the newest work is gone even once the right
-/// database is back.
-///
-/// With other sizes SQLite may not notice, and then the wrong database opens. That is
-/// a known limit, and not what this is about. Which sizes those are depends on how many
-/// pages an empty database has: with more tables, the smallest one here may have to grow.
+/// database is back. Nothing else in the folder is touched either.
 #[test]
 fn a_refused_start_keeps_the_log_for_the_database_it_belongs_to() {
-    for newer in [3, 5, 30, 150] {
+    for newer in [1, 5, 30, 150] {
         let b = Bench::new();
         let id = b.issue("one");
         let say = |text: &str| b.store.comment(&owner_ctx(), &id, text).unwrap();
@@ -373,7 +371,7 @@ fn a_refused_start_keeps_the_log_for_the_database_it_belongs_to() {
         }
         let dir = TempDir::new().unwrap();
         let folder = fs::canonicalize(dir.path()).unwrap().join("data");
-        // With an unfinished copy, opening is tried a second time.
+        // A start that goes on clears this away.
         let unfinished = folder.join("files/tmp/save-one");
         fs::create_dir_all(unfinished.parent().unwrap()).unwrap();
         fs::write(&unfinished, "half").unwrap();
@@ -384,15 +382,83 @@ fn a_refused_start_keeps_the_log_for_the_database_it_belongs_to() {
 
         let e = open_error(&folder);
         assert!(e.contains("database file is damaged"), "{newer}: {e}");
-        assert!(!unfinished.exists(), "{newer}: it was tried only once");
+        assert!(unfinished.exists(), "{newer}: something was cleared away");
         assert!(fs::read(&db).unwrap() == before.0, "{newer}: the database");
         assert!(fs::read(&log).unwrap() == before.1, "{newer}: the log");
 
         fs::copy(b.dir.path().join("nonlinear.db"), &db).unwrap();
         let store = open(&folder).unwrap();
+        assert!(!unfinished.exists());
         let comments = store.view_issue(&id).unwrap().comments;
         assert_eq!(comments.len(), 3 + newer);
     }
+}
+
+/// An edit that was made before somebody swapped the database is there again once the right
+/// one is back, with what searches go by. And it is made once, even if it is asked for again.
+#[test]
+fn an_edit_outlives_a_refused_start_and_is_made_once() {
+    let b = Bench::new();
+    let (id, other) = (b.issue("Before"), b.issue("Another"));
+    b.store.comment(&owner_ctx(), &id, "A comment").unwrap();
+    let backup = b.store.back_up().unwrap();
+    let from_to = |what: What, field, from: Value, to: Value| Edit {
+        what,
+        changes: vec![Change { field, from, to }],
+    };
+    let issue = || What::Issue(id.clone());
+    let edits = [
+        from_to(issue(), Field::Title, json!("Before"), json!("After")),
+        from_to(issue(), Field::Description, json!(""), json!("In detail")),
+        from_to(
+            What::Comment(1),
+            Field::Body,
+            json!("A comment"),
+            json!("Better"),
+        ),
+        from_to(
+            issue(),
+            Field::Labels,
+            json!(null),
+            json!({ "add": ["Red"], "remove": [] }),
+        ),
+        from_to(What::Issue(other), Field::Parent, json!(null), json!(id)),
+    ];
+    let ctx = Ctx {
+        request_id: Some(Uuid::new_v4()),
+        ..owner_ctx()
+    };
+    let events = b.store.edit(&ctx, &edits).unwrap();
+    assert_eq!(events.len(), 5);
+
+    let dir = TempDir::new().unwrap();
+    let folder = fs::canonicalize(dir.path()).unwrap().join("data");
+    fs::create_dir(&folder).unwrap();
+    let copy = |from: PathBuf| {
+        let name = from.file_name().unwrap().to_owned();
+        fs::copy(&from, folder.join(name)).unwrap();
+    };
+    copy(b.dir.path().join("nonlinear.db-wal"));
+    copy(backup.dir.join("nonlinear.db"));
+    let refused = open_error(&folder);
+    assert!(refused.contains("Nonlinear doesn't start"), "{refused}");
+    copy(b.dir.path().join("nonlinear.db"));
+
+    let store = open(&folder).unwrap();
+    let there = store.view_issue(&id).unwrap();
+    assert_eq!((&*there.title, &*there.description), ("After", "In detail"));
+    assert_eq!(
+        (&*there.comments[0].body, &there.labels[..]),
+        ("Better", &["Red".into()][..])
+    );
+    for (words, hits) in [("After", 1), ("Better", 1), ("Before", 0)] {
+        assert_eq!(store.search(words, 10).unwrap().len(), hits, "{words}");
+    }
+    // Whoever got no answer asks again.
+    let newest = || store.changes_since(0).unwrap().at;
+    let before = newest();
+    assert_eq!(store.edit(&ctx, &edits).unwrap(), events);
+    assert_eq!(newest(), before);
 }
 
 /// What refuses a start can come up long after the database is open. Whoever opened it
@@ -760,6 +826,8 @@ fn the_database_is_opened_safely() {
     assert_eq!(pragma("synchronous"), "Integer(2)");
     assert_eq!(pragma("fullfsync"), "Integer(1)");
     assert_eq!(pragma("foreign_keys"), "Integer(1)");
+    // In memory (sqlite.org: pragma.html, temp_store).
+    assert_eq!(pragma("temp_store"), "Integer(2)");
     assert_eq!(pragma("busy_timeout"), "Integer(5000)");
     // As every connection has it.
     let usual: i64 = Connection::open_in_memory()
@@ -767,6 +835,52 @@ fn the_database_is_opened_safely() {
         .query_row("PRAGMA wal_autocheckpoint", [], |r| r.get(0))
         .unwrap();
     assert_eq!(pragma("wal_autocheckpoint"), format!("Integer({usual})"));
+}
+
+/// Everybody waits for a change, so none may wait for a file that SQLite makes on the
+/// side. Where it would make one can only be said from outside, so this runs itself again.
+/// On Linux nothing would show, because SQLite makes files there that never have a name.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_big_change_makes_no_temporary_file() {
+    const AGAIN: &str = "NONLINEAR_TEST_TEMPORARY";
+    let Some(folder) = std::env::var_os(AGAIN) else {
+        let folder = TempDir::new().unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "a_big_change_makes_no_temporary_file"])
+            .env(AGAIN, folder.path())
+            .env("SQLITE_TMPDIR", folder.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    };
+    let b = Bench::new();
+    let add = |tx: &Tx| (0..200).try_for_each(|_| note(tx, &"x".repeat(3000)).map(drop));
+    b.store.write(&owner_ctx(), "note", &(), add).unwrap();
+    // SQLite takes the name of such a file away at once. But the folder has a new time then.
+    let long_ago = std::time::SystemTime::UNIX_EPOCH;
+    let makes_a_file = || {
+        let folder = File::open(&folder).unwrap();
+        folder.set_modified(long_ago).unwrap();
+        // Each note is on a page of its own, and all of them are kept as they were until
+        // the change is saved. That is 800 KB, and a file would be made at 64.
+        let change = |tx: &Tx| {
+            let changed = tx.conn.execute("UPDATE brain SET at = at + 1", [])?;
+            add_note(tx)?;
+            Ok(changed)
+        };
+        let changed = b.store.write(&owner_ctx(), "change", &(), change).unwrap();
+        assert!(changed >= 200);
+        folder.metadata().unwrap().modified().unwrap() != long_ago
+    };
+    assert!(!makes_a_file(), "everybody waited for a temporary file");
+
+    // This would see one.
+    b.store
+        .with_writer(|c| Ok(c.pragma_update(None, "temp_store", "FILE")?))
+        .unwrap();
+    assert!(makes_a_file(), "this test sees nothing");
 }
 
 #[test]

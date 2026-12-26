@@ -12,7 +12,7 @@ use crate::claims::holding;
 use crate::edit_events::Said;
 use crate::issues::{known_issue, touch};
 use crate::label_names::in_group;
-use crate::label_settings::{comes_back, one_of_each_group};
+use crate::label_settings::{comes_back, one_of_each_group, others_allow};
 use crate::labels::On;
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
@@ -402,7 +402,12 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
         TrashKind::Label => "label.trash",
         _ => "team.trash",
     };
-    one.said().save(tx, kind)
+    let mut said = one.said();
+    if one.kind == TrashKind::Label {
+        let others = json!(others_allow(tx.conn, one.id)?);
+        said = said.note("others", others.clone(), others);
+    }
+    said.save(tx, kind)
 }
 
 /// The issues of a project that aren't in the trash, or those that went there with it.

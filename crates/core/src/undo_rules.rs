@@ -148,6 +148,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("backup.failed", Err(OWN)),
     ("backup.made", Err(OWN)),
     ("backup.told", Err(OWN)),
+    ("cut_off", Err(OWN)),
     ("finish_emptying", Err(OWN)),
     ("forget_old_replies", Err(OWN)),
     ("note_watched", Err(OWN)),

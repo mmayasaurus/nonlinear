@@ -112,10 +112,17 @@ pub(crate) fn above(conn: &Connection, issue: i64) -> Result<Option<i64>, CoreEr
     Ok(conn.query_row(sql, [issue], |r| r.get(0)).optional()?)
 }
 
-fn numbered_anew_since(conn: &Connection, status: i64, event: i64) -> Result<bool, CoreError> {
+/// Whether a column was numbered anew after one event and before another, or before now.
+/// Then the numbers from before and from after say nothing to each other.
+fn numbered_anew(
+    conn: &Connection,
+    status: i64,
+    after: i64,
+    before: Option<i64>,
+) -> Result<bool, CoreError> {
     let sql = "SELECT EXISTS(SELECT 1 FROM events WHERE kind = 'board.renumber' AND id > ?1
-                   AND after ->> 'status' = ?2)";
-    Ok(conn.query_row(sql, [event, status], |r| r.get(0))?)
+                   AND (?2 IS NULL OR id < ?2) AND after ->> 'status' = ?3)";
+    Ok(conn.query_row(sql, params![after, before, status], |r| r.get(0))?)
 }
 
 /// Whether an issue still stands where an event put it. `order` is the number that it got
@@ -139,18 +146,22 @@ pub(crate) fn stands_there(
     if column != Some(status) {
         return Ok(false);
     }
-    if !numbered_anew_since(conn, status, event)? {
+    if !numbered_anew(conn, status, event, None)? {
         return Ok(now == order);
     }
-    // Nobody put it anywhere else since then, or it was brought back here. A move to
-    // another team has its place beside the fields.
-    let last: f64 = conn.query_row(
-        "SELECT coalesce(after -> 'fields' ->> 'order', after ->> 'order') AS place FROM events
-         WHERE issue_id = ?1 AND place IS NOT NULL ORDER BY id DESC LIMIT 1",
+    // What gave it its place: this event, or one that came later. A move to another team
+    // has the number beside the fields.
+    let (last, place): (i64, f64) = conn.query_row(
+        "SELECT id, coalesce(after -> 'fields' ->> 'order', after ->> 'order') AS place
+         FROM events WHERE issue_id = ?1 AND place IS NOT NULL ORDER BY id DESC LIMIT 1",
         [issue],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    Ok(last == order || above(conn, issue)? == below)
+    if !numbered_anew(conn, status, event, Some(last))? {
+        // Nobody put it anywhere else, or it was brought back here.
+        return Ok(place == order);
+    }
+    Ok(above(conn, issue)? == below)
 }
 
 /// The place that an issue goes back to if this event is taken back: the number that it had
@@ -163,7 +174,7 @@ pub(crate) fn place_before(
     status: i64,
     order: f64,
 ) -> Result<f64, CoreError> {
-    if !numbered_anew_since(tx.conn, status, event)? {
+    if !numbered_anew(tx.conn, status, event, None)? {
         return Ok(order);
     }
     let sql = "SELECT before ->> 'above' FROM events WHERE id = ?1";

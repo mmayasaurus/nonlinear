@@ -16,6 +16,7 @@ use crate::access::may_change;
 use crate::edit_events::{can_be_taken_back, name_of};
 use crate::edit_forms::{Side, fits};
 use crate::edit_rules::{Kind, May, Rule, rule_for};
+use crate::label_settings::Comes;
 use crate::people::person_or_nobody;
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
@@ -66,7 +67,8 @@ impl Store {
     /// it works on, or that it filed. `access.rs` says when.
     pub fn edit(&self, ctx: &Ctx, edits: &[Edit]) -> Result<Vec<i64>, CoreError> {
         self.write(ctx, "edit", &edits, |tx| {
-            changed_at_once(edits.iter().map(|edit| edit.changes.len()).sum())?;
+            // What one is about is looked up even if it changes nothing.
+            changed_at_once(edits.iter().map(|edit| edit.changes.len().max(1)).sum())?;
             let since = newest_event(tx.conn)?;
             edit_in(tx, edits, Purpose::Change)?;
             can_be_taken_back(tx.conn, since)
@@ -84,7 +86,7 @@ pub(crate) fn edit_in(tx: &Tx, edits: &[Edit], purpose: Purpose) -> Result<(), C
     for one in &planned {
         for (_, change) in &one.changes {
             if !goes_by_others(one.thing.kind, change.field) {
-                compare(tx, &one.thing, change, None, purpose)?;
+                compare(tx, &one.thing, change, Comes::With(None), purpose)?;
             }
         }
     }
@@ -165,13 +167,12 @@ fn goes_by_others(kind: Kind, field: Field) -> bool {
     }
 }
 
-/// Refuses a change that expects to find something else than what is there. `begins` is
-/// what the same edit says about a label's group.
+/// Refuses a change that expects to find something else than what is there.
 fn compare(
     tx: &Tx,
     thing: &Thing,
     change: &Change,
-    begins: Option<bool>,
+    comes: Comes,
     purpose: Purpose,
 ) -> Result<(), CoreError> {
     let field = change.field;
@@ -179,7 +180,7 @@ fn compare(
         (Kind::Issue, _) => edit_issue::as_seen(tx, thing, change, purpose)?,
         (Kind::Project, Field::Labels) => projects::labels(tx.conn, thing)?.as_seen(change)?,
         (Kind::Label, Field::Group | Field::PickOne) => {
-            let now = label_settings::not_as_seen(tx, thing, change, begins)?;
+            let now = label_settings::not_as_seen(tx, thing, change, comes)?;
             return now.map_or(Ok(()), |now| changed(thing, field, now, purpose));
         }
         _ => {
@@ -265,10 +266,22 @@ fn make(tx: &Tx, planned: &Planned, purpose: Purpose) -> Result<(), CoreError> {
         )?),
         None => None,
     };
-    let pick_one = also(Field::PickOne).and_then(Value::as_bool);
+    let back = match purpose {
+        Purpose::TakeBack { event, .. } if thing.kind == Kind::Label => {
+            also(Field::Group).map(|_| Comes::back(tx.conn, event))
+        }
+        _ => None,
+    };
+    let comes = back.transpose()?;
+    let with = Comes::With(also(Field::PickOne).and_then(Value::as_bool));
     for (rule, change) in changes {
+        // What the group allows came back with the label, as far as this event changed it.
+        if comes.is_some() && change.field == Field::PickOne {
+            continue;
+        }
+        let comes = comes.unwrap_or(with);
         if goes_by_others(thing.kind, change.field) {
-            compare(tx, thing, change, pick_one, purpose)?;
+            compare(tx, thing, change, comes, purpose)?;
         }
         let set = match thing.kind {
             Kind::Issue => {
@@ -279,7 +292,7 @@ fn make(tx: &Tx, planned: &Planned, purpose: Purpose) -> Result<(), CoreError> {
             Kind::Team => team_settings::set_team,
             Kind::Status => team_settings::set_status,
             Kind::Label => {
-                label_settings::set(tx, thing, rule, change, pick_one)?;
+                label_settings::set(tx, thing, rule, change, comes)?;
                 continue;
             }
             Kind::Crew => {
