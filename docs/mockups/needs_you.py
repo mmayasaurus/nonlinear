@@ -10,26 +10,28 @@ def field(p, name, hint, ic, press):
     return f'<div style="display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)"><label for="{name}" {HIDDEN}>{hint}</label><input id="{name}" placeholder="{hint}" style="flex: 1; min-width: 0; height: 34px; border: 0; background: none"><button style="{SEC}">{p.ic(ic,16)}{press}</button></div>'
 
 # ------------------------------------------------ Inbox
-# mark, who, what happened, issue, when. First what may need a look, then the newest.
-AWAY = [("stuck", "Weld", "Weld is stuck", 21, "2:22 PM"), ("nobody", "", "Nobody has it any more", 9, "1:05 PM"), ("back", "Madder", "Madder sent it back", 23, "1:40 PM"),
-        ("pr", "Romney", "Pull request 29 is merged", 3, "2:31 PM"), ("done", "Shetland", "Shetland finished it", 32, "1:20 PM"), ("done", "Niddy", "Niddy finished it", 30, "12:38 PM")]
-BEFORE = [("pr", "Merino", "Pull request 27 is merged", 6, "Yesterday"), ("done", "Bobbin", "Bobbin finished it", 28 - 20, "Yesterday")]
-OLD = {8: "Show when an agent was last heard from"}
+# mark, what happened, issue, when. The newest first in each part.
+LOOK = [("stuck", "Weld is stuck", 21, "2:22 PM"), ("back", "Madder sent it back", 23, "1:40 PM"), ("nobody", "Nobody has it any more", 9, "1:05 PM")]
+WELL = [("pr", "Pull request 29 is merged", 3, "2:31 PM"), ("pr", "Pull request 30 is merged", 31, "2:05 PM"), ("done", "Merino finished it", 29, "1:52 PM"), ("done", "Bobbin finished it", 27, "1:31 PM"), ("done", "Shetland finished it", 32, "1:20 PM"),
+        ("pr", "Pull request 28 is merged", 25, "12:57 PM"), ("done", "Niddy finished it", 30, "12:38 PM"), ("done", "Madder checked it, and it is done", 24, "12:10 PM"), ("done", "Romney finished it", 22, "11:48 AM")]
+BEFORE = [("pr", "Pull request 27 is merged", 6, "Yesterday")]
+OTHER = {22: "Draw a mark for each priority", 24: "Keep a draft when the window closes", 25: "Show a picture that is attached", 27: "Sort the list by due date", 29: "End a claim with a handoff", 31: "Say what a good handoff needs"}
 def newsmark(p, kind, size=17):
     if kind == "done": return p.st("done", size)
     if kind == "back": return p.ic("undo", size, "color: var(--prog)")
     if kind == "pr": return p.ic("pr", size, "color: var(--rev)")
     return flagmark(p, kind, size)
-def news(p, kind, who, what, n, when, new=True, on=False):
-    title = OLD.get(n) or ISS[n][2]
-    dot = '<span role="img" aria-label="New" style="width: 8px; height: 8px; border-radius: 4px; background: var(--acc)"></span>' if new else ""
-    return f"""<a href="Inbox.dc.html" {'aria-current="true"' if on else ""} style="display: flex; gap: 11px; padding: 9px 12px; border-radius: 9px; {"background: var(--sel); --ko: var(--sel)" if on else ""}"><span style="display: flex; padding-top: 1px">{newsmark(p, kind)}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="display: flex; justify-content: space-between; gap: 10px"><span style="font-weight: {600 if new else 500}">{what}</span><span style="flex: none; font-size: 13px; {MUT}">{when}</span></span><span style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; {MUT}"><span>NON-{n}, {title}</span>{dot}</span></span></a>"""
+def news(p, kind, what, n, when, new=True, on=False):
+    title = OTHER.get(n) or ISS[n][2]
+    dot = '<span role="img" aria-label="New" style="flex: none; width: 8px; height: 8px; border-radius: 4px; background: var(--acc)"></span>' if new else ""
+    return f"""<a href="Inbox.dc.html" {'aria-current="true"' if on else ""} style="display: flex; gap: 11px; padding: 6px 12px; border-radius: 9px; {"background: var(--sel); --ko: var(--sel)" if on else ""}"><span style="display: flex; padding-top: 1px">{newsmark(p, kind)}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="display: flex; justify-content: space-between; gap: 10px"><span style="font-weight: {600 if new else 500}">{what}</span><span style="flex: none; font-size: 13px; {MUT}">{when}</span></span><span style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; {MUT}"><span>NON-{n}, {title}</span>{dot}</span></span></a>"""
 
 def Inbox(small=False):
     p = Page()
-    head = lambda t, sub_: f'<div style="padding: 0 12px 5px"><h2 style="margin: 0; font-size: 15px; font-weight: 700">{t}</h2>{f"<p style=\"margin: 1px 0 0; font-size: 13px; {MUT}\">{sub_}</p>" if sub_ else ""}</div>'
+    head = lambda t, when: f'<h2 style="margin: 0; padding: 0 12px 2px; display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; font-weight: 700">{t}<span style="font-size: 13px; font-weight: 400; {MUT}">{when}</span></h2>'
+    part = lambda t, rows: f'<h3 style="margin: 0; padding: 8px 12px 3px; font-size: 13px; font-weight: 500; {MUT}">{t} <span style="font-weight: 400">{len(rows)}</span></h3>' + "".join(news(p, *a, on=a[2] == 21) for a in rows)
     left = f"""<section aria-label="What happened" style="flex: 0 0 {312 if small else 404}px; box-sizing: border-box; padding: 14px 10px 0; border-right: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; gap: 15px">
-<div>{head("While you were away", "Since 11:20 AM: 2 finished, 1 is stuck")}{"".join(news(p, *a, on=a[3] == 21) for a in AWAY)}</div>
+<div>{head("While you were away", "Since 11:20 AM")}{part("May need a look", LOOK)}{part("Went well", WELL)}</div>
 <div>{head("Before that", "")}{"".join(news(p, *a, new=False) for a in BEFORE)}</div></section>"""
     pad = "24px 26px" if small else "34px 44px"
     right = f"""<article style="flex: 1; min-width: 0; box-sizing: border-box; padding: {pad}; display: flex; flex-direction: column; gap: 20px">
@@ -38,7 +40,7 @@ def Inbox(small=False):
 <div style="display: flex; flex-wrap: wrap; gap: 8px 18px">{flag(p, "overdue", "Overdue by 2 days")}{flag(p, "yours")}</div>
 <div style="max-width: 640px">{field(p, "help", "Write to Weld", "send", "Send")}<p style="margin: 8px 0 0; font-size: 13px; {MUT}">Weld reads it at its next step. It is kept on the issue as a comment.</p></div>
 <div style="display: flex; flex-wrap: wrap; gap: 8px"><button style="{SEC}">{p.ic("mine",16)}Open NON-21</button><button style="{SEC}">{p.ic("crew",16)}Give it to somebody else</button></div></article>"""
-    bar = top("Inbox", "" if small else "What happened. Nothing here waits for an answer.", f'<button style="{SEC}">{p.ic("check",16)}Mark all as read</button>')
+    bar = top("Inbox", "What happened. Nothing here waits for an answer.", f'<button style="{SEC}">{p.ic("check",16)}Mark all as read</button>')
     return page("Inbox", p, sidebar(p, "inbox", small) + main(bar + f'<div style="flex: 1; min-height: 0; display: flex">{left}{right}</div>'), small)
 
 # ------------------------------------------------ A notice on the Mac
@@ -57,7 +59,7 @@ def Notice():
 
 # ------------------------------------------------ My issues
 MINE = [("person", "You own", [(18, "Phone app"), (26, "Look and feel")]), ("flag", "Flagged by you", [(21, "Claims and status"), (17, "Claims and status")]),
-        ("write", "Filed by you", [(37, "Claims and status"), (23, "GitHub"), (12, "Claims and status"), (9, "Look and feel")]), ("done", "Filed by you, and done in the last 2 weeks", [(30, "Claims and status"), (32, "Claims and status")])]
+        ("write", "Filed by you", [(37, "Claims and status"), (23, "GitHub"), (12, "Claims and status"), (9, "Look and feel")]), ("done", "Done in the last 2 weeks", [(30, "Claims and status"), (32, "Claims and status")])]
 def MyIssues(small=False):
     p = Page()
     out = []
@@ -66,7 +68,7 @@ def MyIssues(small=False):
         out.append(f'<section><h2 style="--ko: var(--well); margin: 0; display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 18px; background: var(--well); font-size: 14px; font-weight: 600">{lead}{name}<span style="font-weight: 400; {MUT}">{len(rows)}</span></h2>{"".join(irow(p, n, ISS[n][0], "Yesterday" if n in (9, 26) else "Today", small, proj=pr) for n, pr in rows)}</section>')
     new = f'<button style="{PRIM}">{p.ic("plus",16)}New issue</button>'
     body = f'<div style="flex: 1; min-height: 0; overflow: hidden">{"".join(out)}</div>'
-    return page("My issues", p, sidebar(p, "my", small) + main(top("My issues", "Each one stands here once", new) + viewbar(p, "list") + body), small)
+    return page("My issues", p, sidebar(p, "my", small) + main(top("My issues", "What you own, flagged or filed", new) + viewbar(p, "list") + body), small)
 
 # name: (title on the canvas, how it is drawn, small)
 B = [
