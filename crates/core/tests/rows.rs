@@ -15,7 +15,7 @@ use common::{
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Basics, CopyKind, CoreError, Ctx, Flag, Home, IssueRow, IssueView, NewCrew,
-    QUIET_UNSEEN, Rows, RowsPage, Sign, Store,
+    QUIET_UNSEEN, Rows, RowsPage, Sign, Store, TrashKind,
 };
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -158,6 +158,31 @@ fn what_the_window_asks_reads_no_long_table_through() {
         }
     }
     assert!(counted, "nobody counted the comments");
+}
+
+/// Nor does whoever opens the trash, though it is looked for in everything.
+#[test]
+fn the_trash_is_found_without_reading_everything() {
+    let b = Bench::quick();
+    b.fill(50);
+    let id = b.issue("To the trash");
+    b.store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+    let heard = listen_to_reading(&b);
+    assert_eq!(b.store.trashed().unwrap().items.len(), 1);
+    let heard = std::mem::take(&mut *heard.lock().unwrap());
+    let long = ["FROM issues it", "FROM comments it", "FROM attachments it"];
+    let looks = |table: &&str| heard.iter().any(|sql| sql.contains(table));
+    assert!(long.iter().all(looks));
+    for sql in &heard {
+        for step in plan(&b, sql, None) {
+            let is_long = long.iter().any(|table| sql.contains(table)) || sql.contains("events");
+            let by_index = step.contains(" USING ");
+            assert!(
+                !is_long || by_index || !step.starts_with("SCAN"),
+                "{step}\n{sql}"
+            );
+        }
+    }
 }
 
 /// Or many issues would take many times as long, which a small test never shows.

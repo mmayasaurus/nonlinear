@@ -141,6 +141,9 @@ CREATE INDEX taken_back ON events(undoes) WHERE undoes IS NOT NULL;  -- whether 
 CREATE INDEX clock_gaps ON events(kind) WHERE kind = 'clock.gap';  -- what time spent leaves out
 CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'comment.trash', 'issue.trash',
   'label.trash', 'project.trash', 'team.trash');              -- who put each thing in the trash
+CREATE INDEX trashed_issues ON issues(trashed_at) WHERE trashed_at IS NOT NULL;            -- these three: what is in it,
+CREATE INDEX trashed_comments ON comments(trashed_at) WHERE trashed_at IS NOT NULL;        -- without reading every text
+CREATE INDEX trashed_attachments ON attachments(trashed_at) WHERE trashed_at IS NOT NULL;
 CREATE INDEX issues_by_project ON issues(project_id) WHERE project_id IS NOT NULL;  -- what goes into the trash with one
 CREATE INDEX renumberings ON events(kind) WHERE kind = 'board.renumber';  -- from when on a place in the history is only a number
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, actor TEXT NOT NULL, input_hash BLOB NOT NULL,
