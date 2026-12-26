@@ -1,55 +1,77 @@
-import type { ReactElement, ReactNode, RefObject } from 'react'
+import { useRef, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Dialog, DialogTrigger, Heading } from 'react-aria-components/Dialog'
 import { Popover, type PopoverProps } from 'react-aria-components/Popover'
 import { Text } from 'react-aria-components/Text'
+import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
 import './pop.css'
 import './popup.css'
 
-interface PopupProps {
+type PopupProps = {
   /** What it is about. VoiceOver says it. */
   label: string
   /** What is in it. As a function it is given what closes it. */
   children: ReactNode | ((close: () => void) => ReactNode)
-  /** What opens it: a `Button` or an `IconButton`. */
-  button?: ReactElement
-  /** What it hangs on, if no button opens it. Then `isOpen` says whether it is open. */
-  anchor?: RefObject<Element | null>
-  isOpen?: boolean
   onOpenChange?: (isOpen: boolean) => void
+  /** Where the focus goes if what had it before is gone. Without it: the page itself. */
+  returnTo?: ReturnTo | undefined
   side?: PopoverProps['placement']
   /** In pixels. */
   width?: number
-}
+} & (
+  | {
+      /** What opens it: a `Button` or an `IconButton`. */
+      button: ReactElement
+      isOpen?: boolean
+    }
+  | {
+      /** What it hangs on, if no button opens it. */
+      anchor: RefObject<Element | null>
+      isOpen: boolean
+    }
+)
 
 /** A small window that hangs on what it belongs to: more than a menu, less than a
     `Dialog`. Esc and a press beside it close it. */
 export function Popup({
   label,
   children,
-  button,
-  anchor,
   isOpen,
   onOpenChange,
+  returnTo,
   side = 'bottom end',
   width = 312,
+  ...of
 }: PopupProps) {
-  const open = { isOpen, onOpenChange }
+  const beforeButton = useRef<HTMLSpanElement>(null)
+  const anchor = 'anchor' in of ? of.anchor : undefined
+  const open = useHanging({
+    on: () => (anchor ? anchor.current : beforeButton.current?.nextElementSibling),
+    isOpen,
+    onOpenChange,
+  })
   const inside = (
     <Dialog className="popup" aria-label={label}>
       {({ close }) => (typeof children === 'function' ? children(close) : children)}
     </Dialog>
   )
-  const place = { className: 'pop', placement: side, offset: 6, style: { width } } as const
-  if (!button) {
+  const place = {
+    className: 'pop',
+    placement: side,
+    offset: 6,
+    style: { width },
+    restoreFocus: focusAfter(returnTo),
+  } as const
+  if (!('button' in of)) {
     return (
-      <Popover {...place} {...open} triggerRef={anchor}>
+      <Popover {...place} {...open} triggerRef={of.anchor}>
         {inside}
       </Popover>
     )
   }
   return (
     <DialogTrigger {...open}>
-      {button}
+      <span ref={beforeButton} hidden />
+      {of.button}
       <Popover {...place}>{inside}</Popover>
     </DialogTrigger>
   )
@@ -58,7 +80,11 @@ export function Popup({
 interface AskProps {
   /** The question in a few words, such as "Put 3 issues in the trash?". */
   title: string
-  /** Smaller, below the title. */
+  /** The issue that it is about, or whatever else: `TST-14, Say who has it`. It stands below
+      the title. Lists move while somebody reads, so the place alone doesn't tell. `null`
+      only if the title names it. */
+  about: string | null
+  /** Smaller, below that. */
   note?: ReactNode
   /** Beside the title: a `Portrait`, usually. */
   lead?: ReactNode
@@ -69,8 +95,11 @@ interface AskProps {
   /** What it is about, on the screen. */
   anchor: RefObject<Element | null>
   isOpen: boolean
-  /** It was closed without an answer, by Esc or a press beside it. */
+  /** It was closed without an answer: by Esc, by a press beside it, or because what it
+      hangs on went away. */
   onClose: () => void
+  /** Where the focus goes then, if what had it before is gone. Without it: the page itself. */
+  returnTo?: ReturnTo
   side?: PopoverProps['placement']
   width?: number
 }
@@ -79,6 +108,7 @@ interface AskProps {
     so Enter alone picks none. */
 export function Ask({
   title,
+  about,
   note,
   lead,
   children,
@@ -91,7 +121,7 @@ export function Ask({
   return (
     <Popup
       {...where}
-      label={title}
+      label={about ? `${title}, ${about}` : title}
       side={side}
       width={width}
       onOpenChange={(isOpen) => {
@@ -103,6 +133,7 @@ export function Ask({
           {lead}
           <Heading className="ask-title" level={3}>
             {title}
+            {about && <span className="ask-about">{about}</span>}
             {note && <span className="ask-note">{note}</span>}
           </Heading>
         </div>

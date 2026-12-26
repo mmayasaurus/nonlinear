@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react'
+import { useRef, type ReactElement, type ReactNode } from 'react'
 import { Autocomplete, useFilter } from 'react-aria-components/Autocomplete'
 import { Button } from 'react-aria-components/Button'
 import { Header } from 'react-aria-components/Header'
@@ -12,6 +12,7 @@ import { FieldError, Label, Select, SelectValue, Text } from 'react-aria-compone
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
+import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
 import { Chosen, SearchLine } from './menu.tsx'
 import { TickBox } from './tick.tsx'
 import './pop.css'
@@ -53,29 +54,41 @@ interface Common<K extends string | number> {
   /** So that a key can open it too. */
   isOpen?: boolean
   onOpenChange?: (isOpen: boolean) => void
+  /** Where the focus goes if what had it before is gone. Without it: the page itself. */
+  returnTo?: ReturnTo | undefined
   /** What opens, in pixels. A `field`'s is as wide as the field. */
   width?: number
 }
 
 type PickerProps<K extends string | number> = Common<K> &
   (
+    /** It never gives back `null`. For "Nobody" put a choice with an `id` of its own first. */
     | { several?: false; value: K | null; onChange: (value: K) => void }
+    /** What is in the value but not among the choices stays in it, and is counted. */
     | { several: true; value: readonly K[]; onChange: (value: K[]) => void }
   )
 
 /** A value that is picked from a list. Something that isn't in the list can't be typed. */
 export function Picker<K extends string | number>(props: PickerProps<K>) {
   const { label, showLabel = false, choices, none, icon, search, look = 'pill' } = props
-  const { hint, error, isDisabled, isOpen, onOpenChange, width = 230 } = props
+  const { hint, error, isDisabled, isOpen, onOpenChange, returnTo, width = 230 } = props
+  const button = useRef<HTMLButtonElement>(null)
+  const open = useHanging({ on: () => button.current, isOpen, onOpenChange })
   const { contains } = useFilter({ sensitivity: 'base' })
   const ids: readonly K[] = props.several ? props.value : props.value === null ? [] : [props.value]
-  const [first, ...others] = choices.filter(({ id }) => ids.includes(id))
+  const [first] = choices.filter(({ id }) => ids.includes(id))
+  // In the trash, of another team, or not loaded yet. Nobody here took it off.
+  const unlisted = ids.filter((it) => !choices.some(({ id }) => id === it))
 
-  const words = first?.name ?? none
+  const words = () => {
+    if (first) return ids.length > 1 ? `${first.name} and ${String(ids.length - 1)} more` : first.name
+    if (ids.length === 0) return none
+    return props.several ? `${String(ids.length)} not in the list` : 'Not in the list'
+  }
 
   const pick = (keys: readonly unknown[]) => {
     const now = choices.map(({ id }) => id).filter((id) => keys.includes(id))
-    if (props.several) props.onChange(now)
+    if (props.several) props.onChange([...unlisted, ...now])
     else if (now[0] !== undefined) props.onChange(now[0])
   }
   const list = (
@@ -103,8 +116,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
       aria-label={showLabel ? undefined : label}
       isDisabled={isDisabled}
       isInvalid={Boolean(error)}
-      isOpen={isOpen}
-      onOpenChange={onOpenChange}
+      {...open}
       allowsEmptyCollection
       selectionMode={props.several ? 'multiple' : 'single'}
       value={props.several ? ids : (ids[0] ?? null)}
@@ -113,11 +125,11 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
       }}
     >
       {showLabel && <Label className="field-label">{label}</Label>}
-      <Button className="picker-button" data-none={first ? undefined : true}>
+      <Button ref={button} className="picker-button" data-none={ids.length > 0 ? undefined : true}>
         <Lead icon={first?.icon ?? icon} size={15} />
         {/* What VoiceOver reads out as the value. Our own words, not those of the lines. */}
         <SelectValue className="picker-words">
-          {() => (others.length > 0 ? `${words} and ${String(others.length)} more` : words)}
+          {words}
         </SelectValue>
         {(props.caret ?? look === 'field') && (
           <span className="picker-caret">
@@ -135,6 +147,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
         className="pop"
         placement="bottom start"
         offset={6}
+        restoreFocus={focusAfter(returnTo)}
         style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)' } : { width }}
       >
         {search ? (

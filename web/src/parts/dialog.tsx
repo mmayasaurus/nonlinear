@@ -3,6 +3,7 @@ import { Dialog as Box, Heading } from 'react-aria-components/Dialog'
 import { Modal, ModalOverlay } from 'react-aria-components/Modal'
 import { Text } from 'react-aria-components/Text'
 import { IconButton } from './button.tsx'
+import { focusAfter, type ReturnTo } from './hanging.ts'
 import { Scroller } from './scroller.tsx'
 import './dialog.css'
 
@@ -11,6 +12,8 @@ type DialogProps = {
   isOpen: boolean
   /** By Esc, a press beside it, or the button at the top right. */
   onClose: () => void
+  /** Where the focus goes if what had it before is gone. Without it: the page itself. */
+  returnTo?: ReturnTo
   /** In pixels. In a small window it is as wide as there is room. */
   width?: number
   /** The buttons at the bottom right, the main one last. */
@@ -44,6 +47,7 @@ export function Dialog({
   children,
   isOpen,
   onClose,
+  returnTo,
   width = 560,
   title,
   sub,
@@ -62,6 +66,7 @@ export function Dialog({
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
+      restoreFocus={focusAfter(returnTo)}
     >
       <Modal className="dialog-frame" style={{ width }}>
         <Box

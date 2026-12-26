@@ -23,11 +23,14 @@
     text-wrap: pretty;
   }
 
+  .ask-about,
   .ask-note {
     display: block;
-    color: var(--mut);
     font-size: 13px;
     font-weight: 400;
+  }
+  .ask-note {
+    color: var(--mut);
   }
 
   .ask-text {

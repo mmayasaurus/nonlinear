@@ -3,6 +3,7 @@ import { Toasts } from '../parts/toast.tsx'
 import { fonts } from '../theme/fonts.ts'
 import { usualLook, useLook, type Look } from '../theme/look.ts'
 import { themes } from '../theme/palettes.ts'
+import { Board } from './board.tsx'
 import { Buttons } from './buttons.tsx'
 import { Forms } from './forms.tsx'
 import { Marks } from './marks.tsx'
@@ -44,7 +45,7 @@ export function Gallery() {
   )
   return (
     <>
-    <main className="gallery">
+    <main className="gallery" tabIndex={-1}>
       <header className="gallery-top">
         <h1>Gallery</h1>
         {choose('theme', themes)}
@@ -55,6 +56,7 @@ export function Gallery() {
       <Buttons />
       <Forms />
       <Menus />
+      <Board />
       <Words />
       <Texts />
     </main>

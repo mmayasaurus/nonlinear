@@ -134,7 +134,7 @@ test('what can be pressed is at least 24 by 24 pixels', async ({ page }) => {
       // Links within a line of text may be as low as the line.
       if (one.closest('.markdown p, .markdown li')) continue
       const target = one.closest('label') ?? one
-      if (target.closest('[aria-hidden=true], [hidden]')) continue
+      if (target.closest('[aria-hidden=true], [hidden]') || !target.checkVisibility()) continue
       target.scrollIntoView({ block: 'center' })
       const { x, y, width, height } = target.getBoundingClientRect()
       seen++

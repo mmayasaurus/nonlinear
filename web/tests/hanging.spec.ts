@@ -1,0 +1,179 @@
+import { expect, test, type Page } from '@playwright/test'
+import { openGallery } from './gallery.ts'
+
+// What hangs on a card: menus, pickers, questions and small windows. While they are open,
+// agents go on working, so the card can move or go away.
+
+const card = (page: Page, id: string) => page.getByRole('group', { name: id, exact: true })
+const keys = async (page: Page, ...pressed: string[]) => {
+  for (const key of pressed) await page.keyboard.press(key)
+}
+/** Something happens to the cards that nobody at this window did. */
+const happens = (page: Page, what: 'first-last' | 'first-goes' | 'all-back') =>
+  page.evaluate((event) => window.dispatchEvent(new Event(event)), `gallery-${what}`)
+const status = (page: Page) => page.getByRole('status')
+
+test('a key opens a menu on a card, and the keys work from the first moment', async ({ page }) => {
+  await openGallery(page)
+  await card(page, 'TST-2').focus()
+  await keys(page, 's')
+  const menu = page.getByRole('menu', { name: 'TST-2' })
+  await expect(menu.getByRole('menuitemradio', { name: 'To do' })).toBeFocused()
+  await keys(page, 'ArrowDown', 'ArrowDown')
+  await expect(menu.getByRole('menuitem', { name: 'Flag it' })).toBeFocused()
+  await keys(page, 'Enter')
+  await expect(status(page)).toHaveText('Flagged TST-2')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(card(page, 'TST-2')).toBeFocused()
+
+  // A choice closes it too, and so does Esc.
+  await keys(page, 's', 'ArrowDown', 'Enter')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await keys(page, 's')
+  await expect(menu.getByRole('menuitemradio', { name: 'Done' })).toBeChecked()
+  await keys(page, 'Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(card(page, 'TST-2')).toBeFocused()
+
+  // By the pointer as well.
+  await keys(page, 's')
+  await menu.getByRole('menuitem', { name: 'Flag it' }).click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+})
+
+test('a choice in a menu beside it closes both', async ({ page }) => {
+  await openGallery(page)
+  await card(page, 'TST-1').focus()
+  await keys(page, 's', 'End')
+  await expect(page.getByRole('menuitem', { name: 'Give it to' })).toBeFocused()
+  await keys(page, 'ArrowRight')
+  await expect(page.getByRole('menuitem', { name: 'agent-b' })).toBeFocused()
+  await keys(page, 'Enter')
+  await expect(status(page)).toHaveText('agent-b has TST-1')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(card(page, 'TST-1')).toBeFocused()
+})
+
+test('a menu on a card with a line to search with', async ({ page }) => {
+  await openGallery(page)
+  await card(page, 'TST-1').focus()
+  await keys(page, 'f')
+  await expect(page.getByRole('searchbox', { name: 'Find a label' })).toBeFocused()
+  await page.keyboard.type('scr')
+  await expect(page.getByRole('menuitem')).toHaveText(['Screens'])
+  await keys(page, 'Enter')
+  await expect(status(page)).toHaveText('Screens is on it')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(card(page, 'TST-1')).toBeFocused()
+})
+
+test('what hangs on a card goes along when the card moves', async ({ page }) => {
+  // With room below, so that nothing has to open upwards.
+  await page.setViewportSize({ width: 1280, height: 1400 })
+  await openGallery(page)
+  await page.getByRole('region', { name: 'On a card' }).evaluate((part) => {
+    part.scrollIntoView({ block: 'start' })
+  })
+  const open = {
+    'a menu': 's',
+    'a question beside the cards': 'a',
+    'a question in its card': 'q',
+    'a popup': ['Tab', 'Enter'],
+    'a picker': ['Tab', 'Tab', 'Enter'],
+  }
+  for (const [what, pressed] of Object.entries(open)) {
+    await card(page, 'TST-1').focus()
+    await keys(page, ...[pressed].flat())
+    const pop = page.locator('.pop')
+    await expect(pop, what).toBeVisible()
+    // Where it is, seen from its card.
+    const distance = async () => {
+      const [one, other] = [await pop.boundingBox(), await card(page, 'TST-1').boundingBox()]
+      return (one?.y ?? NaN) - (other?.y ?? NaN)
+    }
+    const before = { at: (await card(page, 'TST-1').boundingBox())?.y ?? NaN, distance: await distance() }
+    await happens(page, 'first-last')
+    await expect(card(page, 'TST-1')).toHaveJSProperty('nextElementSibling', null)
+    expect((await card(page, 'TST-1').boundingBox())?.y, what).toBeGreaterThan(before.at + 50)
+    await expect.poll(distance, what).toBeCloseTo(before.distance, 0)
+    await keys(page, 'Escape')
+    await expect(pop, what).toHaveCount(0)
+    await expect(page.locator(':focus'), what).not.toHaveCount(0)
+    await happens(page, 'all-back')
+  }
+})
+
+test('if its card goes, a question closes, the next card has the focus, and it doesn\'t come back', async ({ page }) => {
+  await openGallery(page)
+  for (const [key, title] of [['q', 'agent-a has this'], ['a', 'Put it in the trash?']] as const) {
+    await card(page, 'TST-1').focus()
+    await keys(page, key)
+    await expect(page.getByRole('dialog', { name: title })).toBeFocused()
+    await happens(page, 'first-goes')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(card(page, 'TST-2')).toBeFocused()
+    // The screen was told that nobody answered.
+    await expect(status(page)).toContainText(key === 'q' ? 'Left as it was' : 'Nothing changed')
+    await happens(page, 'all-back')
+    await expect(card(page, 'TST-1')).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(card(page, 'TST-2')).toBeFocused()
+  }
+  // A menu, a popup and a picker go the same way.
+  for (const pressed of [['s'], ['Tab', 'Enter'], ['Tab', 'Tab', 'Enter']]) {
+    await card(page, 'TST-1').focus()
+    await keys(page, ...pressed)
+    await expect(page.locator('.pop')).toBeVisible()
+    await happens(page, 'first-goes')
+    await expect(page.locator('.pop')).toHaveCount(0)
+    await expect(card(page, 'TST-2')).toBeFocused()
+    await happens(page, 'all-back')
+  }
+})
+
+test('a dialog stays when its card goes, and gives the focus to the next one', async ({ page }) => {
+  await openGallery(page)
+  await card(page, 'TST-1').focus()
+  await keys(page, 'd')
+  const dialog = page.getByRole('dialog', { name: 'More about TST-1' })
+  await expect(dialog).toBeVisible()
+  await happens(page, 'first-goes')
+  await expect(page.locator('.gallery-card')).toHaveCount(2)
+  await expect(dialog).toBeVisible()
+  await keys(page, 'Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(card(page, 'TST-2')).toBeFocused()
+})
+
+test('without another card the page itself has the focus', async ({ page }) => {
+  await openGallery(page)
+  await card(page, 'TST-3').focus()
+  await keys(page, 'q')
+  await expect(page.getByRole('dialog')).toBeFocused()
+  for (let i = 0; i < 3; i++) await happens(page, 'first-goes')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('main')).toBeFocused()
+})
+
+test('an answer is one answer: nobody is told that there was none', async ({ page }) => {
+  await openGallery(page)
+  await card(page, 'TST-1').focus()
+  // The card stays.
+  await keys(page, 'q', 'Tab', 'Enter')
+  await expect(status(page)).toHaveText('Moved')
+  await expect(card(page, 'TST-1')).toBeFocused()
+  // The answer takes the card away, in the same moment.
+  await keys(page, 'a', 'Tab', 'Enter')
+  await expect(card(page, 'TST-1')).toHaveCount(0)
+  await expect(card(page, 'TST-2')).toBeFocused()
+  await expect(status(page)).toHaveText('Moved')
+})
+
+test('a question says which issue it is about', async ({ page }) => {
+  await openGallery(page)
+  await card(page, 'TST-2').focus()
+  await keys(page, 'q')
+  const ask = page.getByRole('dialog', { name: 'agent-a has this, TST-2, Show a refused claim in the history' })
+  await expect(ask).toBeVisible()
+  await expect(ask.getByText('TST-2, Show a refused claim in the history')).toBeVisible()
+})

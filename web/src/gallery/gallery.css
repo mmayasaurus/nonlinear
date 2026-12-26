@@ -55,6 +55,25 @@
     gap: 28px;
   }
 
+  .gallery-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    width: 340px;
+  }
+
+  .gallery-card {
+    padding: 11px 13px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    --ko: var(--card);
+
+    strong {
+      display: block;
+    }
+  }
+
   .gallery-ground {
     display: flex;
     align-items: center;

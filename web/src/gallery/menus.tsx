@@ -46,13 +46,15 @@ const crew: PickerChoice<string>[] = [
 ]
 
 export function Menus() {
-  const [flags, setFlags] = useState(new Set(['stuck', 'waiting_on_you']))
+  const [flags, setFlags] = useState(['stuck', 'waiting_on_you'])
   const [isNot, setIsNot] = useState('is')
   const [group, setGroup] = useState('status')
   const [status, setStatus] = useState<string | null>('progress')
   const [level, setLevel] = useState<number | null>(3)
   const [label, setLabel] = useState<number[]>([])
   const [owner, setOwner] = useState<string | null>(null)
+  const [unknown, setUnknown] = useState([99])
+  const [left, setLeft] = useState<string | null>('gone')
   const [asking, setAsking] = useState(false)
   const card = useRef<HTMLDivElement>(null)
 
@@ -96,12 +98,8 @@ export function Menus() {
           >
             <MenuSection
               label="Group by"
-              selectionMode="single"
-              selectedKeys={[group]}
-              disallowEmptySelection
-              onSelectionChange={(keys) => {
-                if (keys !== 'all') setGroup(String([...keys][0]))
-              }}
+              value={group}
+              onChange={setGroup}
             >
               <MenuItem id="status">Status</MenuItem>
               <MenuItem id="who">Who has it</MenuItem>
@@ -143,11 +141,9 @@ export function Menus() {
             >
               <MenuSection
                 label="Flags"
-                selectionMode="multiple"
-                selectedKeys={flags}
-                onSelectionChange={(keys) => {
-                  setFlags(new Set(keys === 'all' ? flagKinds : [...keys].map(String)))
-                }}
+                several
+                value={flags}
+                onChange={setFlags}
               >
                 {flagKinds.map((kind, i) => (
                   <MenuItem
@@ -191,6 +187,17 @@ export function Menus() {
           />
           <Picker label="Owner" none="Owner" icon="person" choices={crew} value={owner} onChange={setOwner} />
           <Picker label="Due" none="Due" icon="calendar" choices={crew} value={null} onChange={setOwner} isDisabled />
+        </Row>
+        <Row name="Not in the list">
+          <Picker
+            label="One in the trash"
+            none="Label"
+            several
+            choices={labels}
+            value={unknown}
+            onChange={setUnknown}
+          />
+          <Picker label="Owner who has left" none="Owner" choices={crew} value={left} onChange={setLeft} />
         </Row>
         <Row name="With a caret">
           <Picker label="Sort by" none="Status" caret choices={statuses} value={status} onChange={setStatus} />
@@ -252,6 +259,7 @@ export function Menus() {
               setAsking(false)
             }}
             title="agent-a has this"
+            about="TST-14, Two agents can’t claim the same issue"
             note="For 12 min, last heard from less than a minute ago"
             lead={<Portrait name="agent-a" face="sheep-white" size={34} silent />}
             answers={

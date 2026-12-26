@@ -1,5 +1,6 @@
-import type { ReactElement, ReactNode, RefObject } from 'react'
+import { useRef, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Autocomplete, useFilter } from 'react-aria-components/Autocomplete'
+import { Button } from 'react-aria-components/Button'
 import { Header } from 'react-aria-components/Header'
 import {
   Menu as Lines,
@@ -16,6 +17,7 @@ import { Separator } from 'react-aria-components/Separator'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
+import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
 import { TickBox } from './tick.tsx'
 import './pop.css'
 
@@ -39,56 +41,74 @@ interface ListProps {
 
 type MenuProps = ListProps &
   Place & {
-    isOpen?: boolean
     onOpenChange?: (isOpen: boolean) => void
+    /** Where the focus goes if what had it before is gone. Without it: the page itself. */
+    returnTo?: ReturnTo
   } & (
     | {
         /** What opens it: a `Button` or an `IconButton`. */
         button: ReactElement
+        isOpen?: boolean
       }
     | {
-        /** What it hangs on, if no button opens it: a card and a key, for example. Then
-            `isOpen` says whether it is open. */
+        /** What it hangs on, if no button opens it: a card and a key, for example. */
         anchor: RefObject<Element | null>
+        isOpen: boolean
       }
   )
 
 /** A menu: things to do, or things to choose with `selectionMode` on a `MenuSection`. */
-export function Menu({ label, children, search, head, side, width = 220, isOpen, onOpenChange, ...of }: MenuProps) {
-  const open = { isOpen, onOpenChange }
-  const inside = (
-    <List label={label} head={head} search={search}>
-      {children}
-    </List>
-  )
-  const place = {
-    className: 'pop',
-    placement: side ?? 'bottom end',
-    offset: 6,
-    style: { width },
-  } as const
-  if ('anchor' in of) {
-    return (
-      <Popover {...place} {...open} triggerRef={of.anchor} aria-label={label}>
-        {inside}
-      </Popover>
-    )
-  }
+export function Menu({
+  side = 'bottom end',
+  width = 220,
+  isOpen,
+  onOpenChange,
+  returnTo,
+  ...of
+}: MenuProps) {
+  const beforeButton = useRef<HTMLSpanElement>(null)
+  const anchor = 'anchor' in of ? of.anchor : undefined
+  const open = useHanging({
+    on: () => (anchor ? anchor.current : beforeButton.current?.nextElementSibling),
+    isOpen,
+    onOpenChange,
+  })
+  const { label, children, search, head } = of
   return (
     <MenuTrigger {...open}>
-      {of.button}
-      <Popover {...place}>{inside}</Popover>
+      {'button' in of ? (
+        <>
+          <span ref={beforeButton} hidden />
+          {of.button}
+        </>
+      ) : (
+        // React Aria's trigger needs a button. This one is never shown, and nothing finds it.
+        <Button aria-label={label} style={{ display: 'none' }} />
+      )}
+      <Popover
+        className="pop"
+        placement={side}
+        offset={6}
+        style={{ width }}
+        restoreFocus={focusAfter(returnTo)}
+        {...(anchor && { triggerRef: anchor })}
+      >
+        <List label={label} head={head} search={search} startsAtFirst={anchor !== undefined}>
+          {children}
+        </List>
+      </Popover>
     </MenuTrigger>
   )
 }
 
-function List({ label, children, search, head }: ListProps) {
+function List({ label, children, search, head, startsAtFirst = false }: ListProps & { startsAtFirst?: boolean }) {
   const { contains } = useFilter({ sensitivity: 'base' })
   const lines = (
     <Lines
       aria-label={label}
       className="pop-lines"
       renderEmptyState={() => <p className="pop-nothing">Nothing has this name.</p>}
+      {...(startsAtFirst && !search && { autoFocus: 'first' as const })}
     >
       {children}
     </Lines>
@@ -171,17 +191,59 @@ export function Chosen() {
   )
 }
 
-interface MenuSectionProps extends Omit<SectionProps<object>, 'className' | 'style' | 'children' | 'aria-label'> {
+interface SectionBase {
   children: ReactNode
   title?: string
   /** For VoiceOver, if it has no title. */
   label?: string
 }
 
-/** Lines that belong together. With `selectionMode` they are there to choose from. */
-export function MenuSection({ children, title, label, ...rest }: MenuSectionProps) {
+interface OneOf<K> extends SectionBase {
+  several?: false
+  /** The `id` of the line that is chosen. One always is, once there is one. */
+  value: K | null
+  onChange: (value: K) => void
+}
+
+interface SomeOf<K> extends SectionBase {
+  several: true
+  /** The `id`s of the lines that are chosen. One that has no line here stays in it. */
+  value: readonly K[]
+  onChange: (value: K[]) => void
+}
+
+type Id = string | number
+
+/** Lines that belong together. With `value` and `onChange` they are there to choose from. */
+export function MenuSection<K extends Id>(props: SomeOf<K>): ReactElement
+// Both in one, and TypeScript can't tell what K is.
+// eslint-disable-next-line @typescript-eslint/unified-signatures
+export function MenuSection<K extends Id>(props: OneOf<K>): ReactElement
+export function MenuSection(props: SectionBase): ReactElement
+export function MenuSection({
+  children,
+  title,
+  label,
+  ...chosen
+}: SomeOf<Id> | OneOf<Id> | (SectionBase & { value?: undefined })) {
+  let chooses: Partial<SectionProps<object>> = {}
+  if (chosen.value !== undefined) {
+    const { value } = chosen
+    const ids = value === null ? [] : [value].flat()
+    chooses = {
+      selectionMode: chosen.several ? 'multiple' : 'single',
+      disallowEmptySelection: !chosen.several,
+      selectedKeys: ids,
+      onSelectionChange: (keys) => {
+        // React Aria says "all" where everything can be chosen with one key. Not in a section.
+        const now = keys === 'all' ? ids : [...keys]
+        if (chosen.several) chosen.onChange(now)
+        else if (now[0] !== undefined) chosen.onChange(now[0])
+      },
+    }
+  }
   return (
-    <Section {...rest} aria-label={title ? undefined : label}>
+    <Section {...chooses} aria-label={title ? undefined : label}>
       {title && <Header className="pop-title">{title}</Header>}
       {children}
     </Section>

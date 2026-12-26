@@ -93,6 +93,12 @@
     outline-offset: 2px;
   }
 
+  /* It has the focus only if what had it before is gone. A ring around the whole page would
+     say nothing. */
+  main:focus-visible {
+    outline: none;
+  }
+
   /* For VoiceOver only. */
   .unseen {
     position: absolute;

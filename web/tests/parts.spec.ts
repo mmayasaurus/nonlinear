@@ -98,6 +98,25 @@ test('a picker: one of a list, and several', async ({ page }) => {
   await expect(part.getByRole('button', { name: 'Nobody yet Which one leads it?' })).toBeVisible()
 })
 
+test('a picker keeps what isn\'t in its list, and counts it', async ({ page }) => {
+  await openGallery(page)
+  const labels = page.getByRole('button', { name: 'One in the trash' })
+  await expect(labels).toHaveText('1 not in the list')
+  await labels.focus()
+  await keys(page, 'Enter')
+  await page.getByRole('option', { name: 'Database' }).click()
+  await page.getByRole('option', { name: 'Small' }).click()
+  await keys(page, 'Escape')
+  await expect(labels).toHaveText('Database and 2 more')
+  await labels.click()
+  await page.getByRole('option', { name: 'Database' }).click()
+  await page.getByRole('option', { name: 'Small' }).click()
+  await keys(page, 'Escape')
+  await expect(labels).toHaveText('1 not in the list')
+  // Somebody who isn't there any more isn't nobody.
+  await expect(page.getByRole('button', { name: 'Owner who has left' })).toHaveText('Not in the list')
+})
+
 test('a question hangs on what it is about, and Enter alone picks no answer', async ({ page }) => {
   await openGallery(page)
   await enter(page, 'Move the card')
