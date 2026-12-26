@@ -30,6 +30,68 @@ test('a menu: arrows, a menu beside it, Esc, and back to its button', async ({ p
   await expect(more).toBeFocused()
 })
 
+test('what is chosen shows it by a mark, not by color alone', async ({ page }) => {
+  await openGallery(page)
+  const pop = page.locator('.pop').last()
+  const marked = pop.locator('.pop-line', { has: page.locator('.tick-box[data-on] svg') })
+  // Several, in a menu.
+  await enter(page, 'Filter')
+  await keys(page, 'ArrowRight')
+  await expect(pop.locator('.tick-box')).toHaveCount(9)
+  await expect(marked).toHaveText([/^Stuck/, /^Waiting on you/])
+  await keys(page, 'Escape')
+  await expect(page.getByRole('searchbox', { name: 'Filter by' })).toBeFocused()
+  await keys(page, 'Escape')
+  // One, in a menu.
+  await enter(page, 'One of them')
+  await expect(pop.locator('.pop-line', { has: page.locator('.pop-chosen svg') })).toHaveText(['Status'])
+  await expect(pop.locator('.tick-box')).toHaveCount(0)
+  await keys(page, 'Escape')
+  // One, in a picker.
+  const part = page.getByRole('region', { name: 'Pickers' })
+  await part.getByRole('button', { name: 'In progress Status' }).first().click()
+  await expect(pop.locator('.pop-line', { has: page.locator('.pop-chosen svg') })).toHaveText(['In progress'])
+  await keys(page, 'Escape')
+  // Several, in a picker.
+  await part.getByRole('button', { name: 'Label Labels' }).click()
+  await expect(pop.locator('.tick-box')).toHaveCount(5)
+  await pop.getByRole('option', { name: 'Small' }).click()
+  await expect(marked).toHaveText([/^Small/])
+  await keys(page, 'Escape')
+  // Big answers.
+  await expect(page.locator('.choice', { has: page.locator('.choice-chosen svg') })).toHaveCount(
+    await page.locator('.choices').count(),
+  )
+})
+
+test('the buttons that close, and the third way, do what they say', async ({ page }) => {
+  await openGallery(page)
+  await enter(page, 'A dialog')
+  const dialog = page.getByRole('dialog', { name: 'Shortcuts' })
+  await dialog.getByRole('button', { name: 'Close' }).focus()
+  await keys(page, 'Enter')
+  await expect(dialog).toHaveCount(0)
+  await expect(button(page, 'A dialog')).toBeFocused()
+
+  await enter(page, 'Both values, long')
+  await button(page, 'Put both in, and I’ll tidy it up').focus()
+  await keys(page, 'Enter')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveText('Both are in')
+})
+
+test('a button that can\'t be pressed yet looks like it', async ({ page }) => {
+  await openGallery(page)
+  const look = (name: string) =>
+    page.getByRole('button', { name }).first().evaluate((one) => {
+      const { color, backgroundColor } = getComputedStyle(one)
+      return { color, backgroundColor }
+    })
+  const [waits, primary] = [await look('Can’t now'), await look('Create issue')]
+  expect(waits.color).not.toBe(primary.color)
+  expect(waits.backgroundColor).not.toBe(primary.backgroundColor)
+})
+
 test('a menu with a line to search with, and one beside it with several to tick', async ({ page }) => {
   await openGallery(page)
   await enter(page, 'Filter')
@@ -280,6 +342,18 @@ test.describe('with a clock of our own', () => {
     expect(said).toEqual([])
   })
 
+  test('times are right again as soon as the page is seen again', async ({ page }) => {
+    await openGallery(page)
+    const ago = page.locator('time').first()
+    await expect(ago).toHaveText('less than a minute ago')
+    // The Mac slept for three hours, and so did every timer of the page.
+    await page.clock.pauseAt(new Date('2026-12-26T12:01:00'))
+    await page.clock.setSystemTime(new Date('2026-12-26T15:00:30'))
+    await expect(ago).not.toHaveText('3 hours ago')
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(ago).toHaveText('3 hours ago')
+  })
+
   test('a toast goes by itself, but not while somebody is at it', async ({ page }) => {
     await openGallery(page)
     const toasts = page.getByRole('status')
@@ -325,6 +399,72 @@ test.describe('with a clock of our own', () => {
     ])
   })
 
+  test('a toast has a quiet second line, and one about something refused is red', async ({ page }) => {
+    await openGallery(page)
+    const color = (name: string) => page.evaluate((one) => {
+      const probe = document.createElement('i')
+      probe.style.color = `var(--${one})`
+      document.body.append(probe)
+      const found = getComputedStyle(probe).color
+      probe.remove()
+      return found
+    }, name)
+    await enter(page, 'With a second line')
+    await expect(page.locator('.toast-text')).toHaveText('TST-23 is WEB-31 now, in Website.')
+    await expect(page.locator('.toast-text')).toHaveCSS('font-weight', '700')
+    await expect(page.locator('.toast-note')).toHaveText('Its label “Screens” and its project stayed behind.')
+    await expect(page.locator('.toast-note')).toHaveCSS('color', await color('mut'))
+    await page.clock.runFor(13_000)
+    await enter(page, 'Something was refused')
+    const toasts = page.getByRole('status')
+    await expect(toasts).toHaveText('TST-14 didn’t move.agent-a has this. Only it can hand it over.')
+    await expect(page.locator('.toast-text')).toHaveCSS('color', await color('stuck'))
+    // By more than color, and long enough to be read.
+    await expect(page.locator('.toast .mark')).toHaveCSS('color', await color('stuck'))
+    await page.clock.runFor(11_000)
+    await expect(toasts).not.toHaveText('')
+    await page.clock.runFor(2_000)
+    await expect(toasts).toHaveText('')
+  })
+
+  test('three toasts stay at most, and the others wait for their turn', async ({ page }) => {
+    await openGallery(page)
+    await enter(page, 'Seven that stay')
+    const shown = page.locator('.toast-words')
+    const rest = page.getByRole('region', { name: 'Messages' }).getByText(/^and \d+ more$/)
+    await expect(shown).toHaveText(['TST-1 couldn’t be saved.', 'TST-2 couldn’t be saved.', 'TST-3 couldn’t be saved.'])
+    await expect(rest).toHaveText('and 4 more')
+    for (const one of await page.locator('.toast').all()) await expect(one).toBeInViewport({ ratio: 1 })
+    // What passes by still has its place beside them.
+    await enter(page, 'Something happened')
+    await expect(shown).toHaveCount(4)
+    const close = page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: 'Close' })
+    await close.first().click()
+    await expect(rest).toHaveText('and 3 more')
+    await expect(shown.nth(2)).toHaveText('TST-4 couldn’t be saved.')
+    for (let i = 0; i < 6; i++) await close.first().click()
+    await expect(rest).toHaveCount(0)
+    await expect(close).toHaveCount(0)
+  })
+
+  test('a toast that somebody is at is never pushed out', async ({ page }) => {
+    await openGallery(page)
+    const more = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-toasts')))
+    await enter(page, 'With something to press')
+    await button(page, 'Undo that').focus()
+    await more()
+    await more()
+    await expect(button(page, 'Undo that')).toBeFocused()
+    await expect(page.locator('.toast')).toHaveCount(3)
+    await keys(page, 'Enter')
+    await expect(button(page, 'With something to press')).toBeFocused()
+    // The pointer holds one as well.
+    await page.locator('.toast').first().hover()
+    const held = await page.locator('.toast-words').first().textContent()
+    await more()
+    await expect(page.locator('.toast-words').first()).toHaveText(held ?? '?')
+  })
+
   test('a toast is read out and can be used while a dialog is open', async ({ page }) => {
     await openGallery(page)
     await enter(page, 'With something to press')
@@ -336,6 +476,27 @@ test.describe('with a clock of our own', () => {
     await expect(page.getByRole('status')).toHaveText('It is back.')
     await expect(page.getByRole('dialog', { name: 'Add an account' })).toBeVisible()
   })
+})
+
+test('if what had the focus is gone, a toast gives it to the page', async ({ page }) => {
+  await openGallery(page)
+  await page.getByRole('group', { name: 'TST-3', exact: true }).focus()
+  await keys(page, 's', 'End', 'ArrowUp', 'Enter')
+  await expect(page.getByRole('status')).toHaveText('Flagged TST-3')
+  await page.locator('.toast').evaluate((one) => {
+    one.tabIndex = -1
+    one.focus()
+  })
+  for (let i = 0; i < 3; i++) await page.evaluate(() => window.dispatchEvent(new Event('gallery-first-goes')))
+  await keys(page, 'Escape')
+  await expect(page.getByRole('status')).toHaveText('')
+  await expect(page.getByRole('main')).toBeFocused()
+})
+
+test('a toast is read out without being asked for', async ({ page }) => {
+  await openGallery(page)
+  await expect(page.getByRole('status')).toHaveAttribute('aria-live', 'polite')
+  await expect(page.getByRole('status')).toHaveAttribute('aria-atomic', 'false')
 })
 
 test('a link in a text never takes the window anywhere', async ({ page, context }) => {

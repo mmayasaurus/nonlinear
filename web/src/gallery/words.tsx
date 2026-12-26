@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PriorityMark } from '../icons/marks.tsx'
 import { Portrait } from '../icons/portraits.tsx'
 import { Ago, When } from '../parts/ago.tsx'
@@ -24,6 +24,16 @@ export function Words() {
   const close = () => {
     setOpen(null)
   }
+  // Agents go on while somebody is at a toast.
+  useEffect(() => {
+    const more = () => {
+      for (const n of [1, 2, 3]) toast({ text: `Another thing happened, ${String(n)}` })
+    }
+    window.addEventListener('gallery-toasts', more)
+    return () => {
+      window.removeEventListener('gallery-toasts', more)
+    }
+  }, [])
   const opens = (what: Open, name: string) => (
     <Button
       onPress={() => {
@@ -132,7 +142,10 @@ export function Words() {
               onPress: close,
             },
           ]}
-          onBoth={close}
+          onBoth={() => {
+            close()
+            toast({ text: 'Both are in' })
+          }}
         />
         <BothValues
           title="agent-a changed the priority just before you"
@@ -185,6 +198,31 @@ export function Words() {
             }}
           >
             One that stays
+          </Button>
+          <Button
+            onPress={() => {
+              toast({
+                text: 'TST-23 is WEB-31 now, in Website.',
+                note: 'Its label “Screens” and its project stayed behind.',
+                action: { name: 'Open it', onPress: () => toast({ text: 'It would open' }) },
+              })
+            }}
+          >
+            With a second line
+          </Button>
+          <Button
+            onPress={() => {
+              toast({ text: 'TST-14 didn’t move.', note: 'agent-a has this. Only it can hand it over.', wrong: true })
+            }}
+          >
+            Something was refused
+          </Button>
+          <Button
+            onPress={() => {
+              for (let i = 1; i <= 7; i++) toast({ text: `TST-${String(i)} couldn’t be saved.`, wrong: true, stays: true })
+            }}
+          >
+            Seven that stay
           </Button>
         </Row>
       </Part>

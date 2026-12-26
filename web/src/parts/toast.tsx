@@ -1,25 +1,32 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactElement } from 'react'
 import type { IconName } from '../icons/icons.ts'
 import { StatusMark } from '../icons/marks.tsx'
 import { Button, IconButton, Lead } from './button.tsx'
+import { focusAfter } from './hanging.ts'
 import './toast.css'
 
 export interface ToastWords {
   /** What happened, in one sentence. */
   text: string
-  /** Before the words. Without one it is the mark of something done. */
+  /** A second, quiet line: what else is so now, or why something was refused. */
+  note?: string
+  /** It didn't work. Then it is red. */
+  wrong?: boolean
+  /** Before the words. Without one it is the mark of something done, or of something wrong. */
   icon?: IconName | ReactElement
   /** One thing that can still be done about it, such as "Undo that". */
   action?: { name: string; icon?: IconName; onPress: () => void }
   /** It stays until somebody closes it: something went wrong, and has to be read. */
   stays?: boolean
 }
-type Shown = ToastWords & { id: number }
+/** `isHeld`: somebody is at it, with the pointer or the keyboard. */
+type Shown = ToastWords & { id: number; isHeld: boolean }
 
-/** How long one stays, in milliseconds. With something to press there is more time. */
+/** How long one stays, in milliseconds. With more to read, or something to press, there is
+    more time. */
 const SHORT = 6_000
 const LONG = 12_000
-/** More than this would cover the page. The oldest goes first, but none that `stays`. */
+/** More than this would cover the page. */
 const MOST = 3
 
 let shown: readonly Shown[] = []
@@ -31,12 +38,22 @@ function set(next: readonly Shown[]) {
   for (const tell of listeners) tell()
 }
 
+/** Those that stay, the first three of them. The others wait until one is closed. */
+function staying(all: readonly Shown[]) {
+  const stays = all.filter((one) => one.stays)
+  return { now: stays.slice(0, MOST), waiting: Math.max(0, stays.length - MOST) }
+}
+
 /** Says something at the bottom of the window, from anywhere. Gives back what takes it
     away again. */
 export function toast(words: ToastWords): () => void {
   const id = ++last
-  const goes = shown.length >= MOST ? shown.find(({ stays }) => !stays) : undefined
-  set([...shown.filter((one) => one !== goes), { ...words, id }])
+  const passing = shown.filter(({ stays }) => !stays)
+  // There is always room for one that passes by, or nobody would see that something worked.
+  const room = Math.max(1, MOST - staying(shown).now.length)
+  // The oldest goes, but none that somebody is at.
+  const goes = words.stays || passing.length < room ? undefined : passing.find(({ isHeld }) => !isHeld)
+  set([...shown.filter((one) => one !== goes), { ...words, id, isHeld: false }])
   return () => {
     close(id)
   }
@@ -44,6 +61,12 @@ export function toast(words: ToastWords): () => void {
 
 function close(id: number) {
   if (shown.some((one) => one.id === id)) set(shown.filter((one) => one.id !== id))
+}
+
+function hold(id: number, isHeld: boolean) {
+  if (shown.some((one) => one.id === id && one.isHeld !== isHeld)) {
+    set(shown.map((one) => (one.id === id ? { ...one, isHeld } : one)))
+  }
 }
 
 function onChange(tell: () => void) {
@@ -56,7 +79,8 @@ function onChange(tell: () => void) {
 /** Where toasts show. Once in the window, and always there: VoiceOver only reads out what
     is put into a place that it knows already. */
 export function Toasts() {
-  const now = useSyncExternalStore(onChange, () => shown, () => shown)
+  const all = useSyncExternalStore(onChange, () => shown, () => shown)
+  const { now, waiting } = staying(all)
   return (
     <section
       className="toasts"
@@ -66,29 +90,38 @@ export function Toasts() {
       data-react-aria-top-layer
     >
       <div role="status" aria-live="polite" aria-relevant="additions" aria-atomic="false">
-        {now.map((one) => (
-          <Toast key={one.id} {...one} />
-        ))}
+        {all
+          .filter((one) => !one.stays || now.includes(one))
+          .map((one) => (
+            <Toast key={one.id} {...one} />
+          ))}
       </div>
+      {waiting > 0 && <p className="toasts-more">and {waiting} more</p>}
     </section>
   )
 }
 
-function Toast({ id, text, icon, action, stays = false }: Shown) {
-  const [held, setHeld] = useState(false)
+function Toast({ id, isHeld, text, note, wrong = false, icon, action, stays = false }: Shown) {
   const box = useRef<HTMLDivElement>(null)
   /** What had the focus before something in here got it. */
   const before = useRef<HTMLElement>(null)
   useEffect(() => {
     // The time starts anew when nobody holds it any more.
-    if (stays || held) return
-    const timer = setTimeout(close, action ? LONG : SHORT, id)
+    if (stays || isHeld) return
+    const timer = setTimeout(close, action || note || wrong ? LONG : SHORT, id)
     return () => {
       clearTimeout(timer)
     }
-  }, [id, stays, held, action])
+  }, [id, stays, isHeld, action, note, wrong])
+  // However it goes: if it has the focus, that goes back to where it was.
+  const giveBack = () => {
+    if (!box.current?.contains(document.activeElement)) return
+    const { current } = before
+    focusAfter(undefined)({ defaultTarget: current?.isConnected ? current : null })?.focus()
+  }
+  useLayoutEffect(() => giveBack, [])
   const leave = () => {
-    if (box.current?.contains(document.activeElement)) before.current?.focus()
+    giveBack()
     close(id)
   }
   return (
@@ -97,17 +130,17 @@ function Toast({ id, text, icon, action, stays = false }: Shown) {
       className="toast"
       // Somebody reads it, or is about to press.
       onPointerEnter={() => {
-        setHeld(true)
+        hold(id, true)
       }}
       onPointerLeave={() => {
-        setHeld(box.current?.contains(document.activeElement) ?? false)
+        hold(id, box.current?.contains(document.activeElement) ?? false)
       }}
       onFocus={({ relatedTarget: from }) => {
         if (from instanceof HTMLElement && !box.current?.contains(from)) before.current = from
-        setHeld(true)
+        hold(id, true)
       }}
       onBlur={() => {
-        setHeld(false)
+        hold(id, box.current?.matches(':hover') ?? false)
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return
@@ -115,8 +148,11 @@ function Toast({ id, text, icon, action, stays = false }: Shown) {
         leave()
       }}
     >
-      <Lead icon={icon ?? <StatusMark kind="done" silent />} size={18} />
-      <span className="toast-words">{text}</span>
+      <Lead icon={icon ?? <StatusMark kind={wrong ? 'stuck' : 'done'} silent />} size={18} />
+      <span className="toast-words" data-wrong={wrong || undefined}>
+        <span className={note ? 'toast-text toast-first' : 'toast-text'}>{text}</span>
+        {note && <span className="toast-note">{note}</span>}
+      </span>
       {action && (
         <Button
           size="small"

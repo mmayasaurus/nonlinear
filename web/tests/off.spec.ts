@@ -70,21 +70,28 @@ test('the pointer shows why, and takes it away again', async ({ page }) => {
 
 test('nothing that is off does anything', async ({ page }) => {
   await openGallery(page)
+  /** All that a press could change. */
+  const state = () =>
+    part(page).evaluate((box) => ({
+      open: document.querySelectorAll('.pop').length,
+      said: document.querySelector('[role=status]')?.textContent,
+      picked: [...box.querySelectorAll('.picker-words')].map((one) => one.textContent),
+      ticked: [...box.querySelectorAll('input')].map((one) => (one.type === 'text' ? one.value : one.checked)),
+      chosen: [...box.querySelectorAll('.segment')].map((one) => one.getAttribute('aria-checked')),
+    }))
+  const before = await state()
+  expect(before).toMatchObject({ open: 0, said: '', picked: ['High', 'High'], chosen: ['true', 'false'] })
+  expect(before.ticked).toHaveLength(6)
   for (const [what, one] of Object.entries(all(page))) {
-    const isWord = what.includes('field')
-    if (!isWord) await one.click({ force: true })
+    await one.click({ force: true })
+    expect(await state(), `${what}, a press`).toEqual(before)
     await one.focus()
-    await keys(page, 'Enter', 'Space', 'ArrowDown', 'ArrowRight', 'ArrowLeft', 'ArrowUp', 'u')
-    await expect(page.locator('.pop'), what).toHaveCount(0)
-    await expect(page.getByRole('status'), what).toHaveText('')
+    // After each key, because the next one may undo it.
+    for (const key of ['Enter', 'Space', 'ArrowDown', 'Enter', 'ArrowRight', 'Space', 'ArrowUp', 'ArrowLeft', 'u']) {
+      await keys(page, key)
+      expect(await state(), `${what}, ${key}`).toEqual(before)
+    }
   }
-  const { 'a picker': picker, 'a tick': tick, 'a switch': onOff, 'segments': segment, 'a field': field, 'choices': choice } = all(page)
-  await expect(picker ?? page.locator('none')).toHaveText('High')
-  await expect(tick ?? page.locator('none')).toBeChecked()
-  await expect(onOff ?? page.locator('none')).toBeChecked()
-  await expect(segment ?? page.locator('none')).toBeChecked()
-  await expect(choice ?? page.locator('none')).toBeChecked()
-  await expect(field ?? page.locator('none')).toHaveValue('Two agents can’t claim the same issue')
 })
 
 test('it keeps the focus while it is off, and works again afterwards', async ({ page }) => {
