@@ -1,0 +1,279 @@
+//! What the window holds: a small row for each issue, what the rows go by, what
+//! changed since it last looked, and the history.
+//!
+//! Each answer says at which event it is, in `at`. Whoever asks from there on
+//! with `changes_since` misses nothing.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{ClaimView, Ms};
+
+/// As much of an issue as a list or a card shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssueRow {
+    /// Such as `ABC-12`.
+    pub id: String,
+    /// The team's prefix.
+    pub team: String,
+    pub title: String,
+    /// The number of a `StatusView` of its team.
+    pub status: i64,
+    pub status_kind: String,
+    /// 1 is urgent, then 2, 3 and 4. 0 is none.
+    pub priority: u8,
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub area: Option<String>,
+    /// The number of a `ProjectView`.
+    pub project: Option<i64>,
+    /// The parent issue's ID.
+    pub parent: Option<String>,
+    /// The numbers of its `LabelView`s, the lowest first.
+    pub labels: Vec<i64>,
+    /// The owner first, then crew by name.
+    pub owners: Vec<String>,
+    pub claim: Option<ClaimView>,
+    /// Why it needs a look, in the order of `Flag`.
+    pub flags: Vec<Flag>,
+    /// How many lines of "done means" are met, and how many there are.
+    pub done_means: (u32, u32),
+    /// How many issues below it are finished, and how many there are.
+    pub children: (u32, u32),
+    /// How many attachments it has.
+    pub files: u32,
+    pub comments: u32,
+    /// Such as `2026-12-31`. Whoever shows the row says whether that is over:
+    /// it changes at midnight, when nothing else does.
+    pub due_on: Option<String>,
+    /// Its place in the column of its status, the lowest at the top.
+    pub order: f64,
+    /// Somebody outside wrote it.
+    pub outside: bool,
+    pub created_at: Ms,
+    pub updated_at: Ms,
+    pub finished_at: Option<Ms>,
+}
+
+/// Why an issue needs a look. One that is finished has none.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Flag {
+    /// Somebody said why it is stuck.
+    Stuck,
+    /// A question on it is open.
+    WaitingOnYou,
+    /// Its work is finished, only the owner can accept it, and nobody checks it.
+    NeedsYourCheck,
+    /// It is in review and nobody has it.
+    NeedsOwner,
+    /// Its agent's program may be running, but nothing has moved for a long time.
+    /// Like the time in `ClaimView::last_heard`, this changes without an event.
+    RunningQuiet,
+    /// These open issues have to be finished first.
+    Blocked { by: Vec<String> },
+    /// Somebody works on it, and on these too, and they touch the same files.
+    SameFiles { with: Vec<String> },
+    /// The owner put a flag on it.
+    Flagged,
+}
+
+/// Which rows to give.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Rows {
+    /// Every open issue, and those that were finished in the last 14 days, of the
+    /// team with this prefix or of all teams.
+    Current { team: Option<String> },
+    /// The issues with these IDs, 1,000 at most.
+    These(Vec<String>),
+    /// The last ones that were finished before this time, or before now, 1,000 at
+    /// most. To go on from there, give the earliest `finished_at` among them. Those
+    /// that were finished in one moment always come together, so there may be a few
+    /// more than `limit`.
+    Finished { before: Option<Ms>, limit: u32 },
+}
+
+/// Rows, by team and then by number.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RowsPage {
+    pub rows: Vec<IssueRow>,
+    /// Which of `Rows::These` have no row, as they were asked for: those in the
+    /// trash and those that never were.
+    pub gone: Vec<String>,
+    /// The last event that is in here.
+    pub at: i64,
+}
+
+/// Something that isn't an issue and changes as a whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part {
+    /// With their statuses.
+    Teams,
+    Projects,
+    Labels,
+    /// Also who starts and ends a session.
+    Crew,
+    Brain,
+    Asks,
+    Inbox,
+    Backups,
+    Prefs,
+}
+
+impl Part {
+    pub const ALL: [Part; 9] = [
+        Part::Teams,
+        Part::Projects,
+        Part::Labels,
+        Part::Crew,
+        Part::Brain,
+        Part::Asks,
+        Part::Inbox,
+        Part::Backups,
+        Part::Prefs,
+    ];
+}
+
+/// What changed since an event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Changes {
+    /// The last event that is in here.
+    pub at: i64,
+    /// The IDs of the issues whose rows may be others now, each once. One that is
+    /// in the trash by now is named too.
+    pub issues: Vec<String>,
+    pub parts: Vec<Part>,
+    /// More issues changed than are worth naming, or nobody can tell what did. `issues`
+    /// is empty then, and all rows have to be asked for anew. `parts` still says which
+    /// parts: all of them, if nobody can tell.
+    pub too_many: bool,
+}
+
+/// What the rows go by, and what the owner chose. The trash is left out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Basics {
+    /// By prefix.
+    pub teams: Vec<TeamView>,
+    pub projects: Vec<ProjectView>,
+    pub labels: Vec<LabelView>,
+    /// By name.
+    pub crew: Vec<CrewView>,
+    pub prefs: BTreeMap<String, Value>,
+    pub copy: CopyKind,
+    /// The last event that is in here.
+    pub at: i64,
+}
+
+/// What kind of copy of Nonlinear's data this is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopyKind {
+    /// The real one.
+    Everyday,
+    Test,
+    /// A backup from this time, opened to look into.
+    Backup {
+        of: Ms,
+    },
+    /// One to try things out in, made at this time.
+    Practice {
+        since: Ms,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamView {
+    pub id: i64,
+    pub prefix: String,
+    pub name: String,
+    /// In the order that the team has them.
+    pub statuses: Vec<StatusView>,
+    /// How much proof each type of issue needs: `checks`, `agent` or `owner`. `*`
+    /// is every other type.
+    pub proof_rules: BTreeMap<String, String>,
+    /// Agents check each other's work. If not, the owner does all of it.
+    pub agents_check: bool,
+    /// The repositories that are linked to it.
+    pub repos: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusView {
+    pub id: i64,
+    pub name: String,
+    /// What the rules go by.
+    pub kind: String,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectView {
+    pub id: i64,
+    /// The prefix of its team.
+    pub team: String,
+    pub name: String,
+    pub goal: String,
+    pub color: Option<String>,
+    /// The name of the crew member who leads it.
+    pub lead: Option<String>,
+    pub starts_on: Option<String>,
+    pub due_on: Option<String>,
+    pub health: Option<String>,
+    /// How to work here.
+    pub agreement: String,
+    /// The name of the crew member who gives out its work.
+    pub orchestrator: Option<String>,
+    /// What that crew member is called in this project only.
+    pub shown_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LabelView {
+    pub id: i64,
+    /// The prefix of its team. None is for every team.
+    pub team: Option<String>,
+    pub group: Option<String>,
+    /// An issue can have one label of the group only.
+    pub pick_one: bool,
+    pub name: String,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrewView {
+    pub id: i64,
+    pub name: String,
+    pub family: String,
+    pub portrait: Option<String>,
+    pub strengths: String,
+    pub account: Option<String>,
+    /// The prefixes of the teams it works in. None at all means every team.
+    pub teams: Vec<String>,
+}
+
+/// One event, as a person reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryLine {
+    /// The event's number.
+    pub event: i64,
+    pub at: Ms,
+    /// `owner`, `system` or a crew member's name of today.
+    pub by: String,
+    /// The ID that its issue has today, also if that is in the trash. None if it is
+    /// about no issue.
+    pub issue: Option<String>,
+    /// The kind of event, such as `issue.status`.
+    pub what: String,
+    /// What was there, if there was something that can be read. A long text only
+    /// begins here.
+    pub before: Option<String>,
+    /// What is there since.
+    pub after: Option<String>,
+    pub can_undo: bool,
+    /// Some of what is in `before` or `after` may be from somebody outside.
+    pub outside: bool,
+}
