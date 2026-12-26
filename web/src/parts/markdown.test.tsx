@@ -287,6 +287,7 @@ test('a text for which the parser takes long is given up in time', () => {
     'addresses that are none': '_www.aaaaaaaaaaaaaaaaaaaa'.repeat(1_900),
     'the same after digits': `[${'1http'.repeat(9_900)}`,
     'comments that never end': '#//<!--a'.repeat(6_000),
+    'code that is only numbers': '1. 1. `'.repeat(7_100),
   })) {
     const began = performance.now()
     drawn(text)
@@ -297,7 +298,7 @@ test('a text for which the parser takes long is given up in time', () => {
   vi.spyOn(performance, 'now').mockImplementation(() => (now += 100))
   for (const text of [
     'one two three four five six seven', '[ [ [ [ [ [ [', '] ] ] ] ] ] ]', '_ _ _ _ _ _ _x', 'x * * * * * * *', '~ ~ ~ ~ ~ ~ ~',
-    '1a1a1a1a1a1a1a',
+    '1a1a1a1a1a1a1a', '1 2 3 4 5 6 7', '1 ` 2 `` 3 ``` 4 ```` 5 `````', '!` !`` !``` !```` !````` !`````` !```````',
   ]) {
     expect(drawn(text), text).toContain('markdown-written')
   }

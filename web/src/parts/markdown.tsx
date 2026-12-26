@@ -290,11 +290,16 @@ const MOST_CELLS = 5_000
 /** Letters of all addresses together. One that is written once can be used in every word. */
 const MOST_IN_ADDRESSES = 200_000
 
+/** A character by its number, as the parser has it. `null` is the end. */
+type Code = number | null
+interface Reading {
+  /** What it has found so far. The last one is what stands before. */
+  events: [string, { type: string }, unknown][]
+}
+
 /** Changes how a text is read, so that it can't take long. HTML is shown as it was written
     anyway, so nobody has to look for its end: from each `<!--` that would be the whole rest
-    of the text. And at each word and most signs somebody looks at the clock. Not at a
-    backtick: then the parser would try there too whether code begins, although it is in
-    the middle of several. */
+    of the text. And at each word and most signs somebody looks at the clock. */
 function readInTime(this: { data: () => object }) {
   const end = performance.now() + LONGEST_WAIT
   const watch = {
@@ -303,19 +308,33 @@ function readInTime(this: { data: () => object }) {
       return next
     },
   }
-  const atWord = { ...watch, previous: (before: number | null) => before === null || !isLetter(before) }
-  const text: Record<number, object> = {}
+  const after = (no: RegExp) => ({ ...watch, previous: (before: Code) => !no.test(sign(before)) })
+  // An address can begin right after a number: `1http://`.
+  const [letter, digit] = [after(/[a-z]/i), after(/[a-z0-9]/i)]
+  const atCode = {
+    ...watch,
+    // Letter by letter the parser's own rule for code. If the watch began anywhere else, the
+    // parser would try there too, although it is in the middle of several backticks.
+    previous(this: Reading, before: Code) {
+      return before !== BACKTICK || this.events.at(-1)?.[1].type === 'characterEscape'
+    },
+  }
+  const text: Record<number, object> = { [BACKTICK]: atCode }
   for (let code = 0; code < 128; code++) {
-    if (isLetter(code)) text[code] = atWord
-    else if ('[]*_~'.includes(String.fromCharCode(code))) text[code] = watch
+    if (/[a-z]/i.test(sign(code))) text[code] = letter
+    if (/[0-9]/.test(sign(code))) text[code] = digit
+    if (/[[\]*_~]/.test(sign(code))) text[code] = watch
   }
   const data: { micromarkExtensions?: object[] } = this.data()
   data.micromarkExtensions ??= []
   data.micromarkExtensions.push({ disable: { null: ['htmlFlow', 'htmlText'] }, text })
 }
 
-function isLetter(code: number): boolean {
-  return /^[a-z]$/i.test(String.fromCharCode(code))
+const BACKTICK = '`'.charCodeAt(0)
+
+/** Nothing for the start and the end, and for a line break, which has a number below 0. */
+function sign(code: Code): string {
+  return code !== null && code >= 0 ? String.fromCharCode(code) : ''
 }
 
 /** Stops a text that would become much more than it is, before it does. */
