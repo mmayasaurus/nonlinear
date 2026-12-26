@@ -15,12 +15,16 @@ const understood: Record<string, string> = {
   'today': '2026-12-26',
   'Tomorrow': '2026-12-27',
   'tmr': '2026-12-27',
+  'tmrw': '2026-12-27',
+  'day after tomorrow': '2026-12-28',
+  'the day after tomorrow': '2026-12-28',
   'yesterday': '2026-12-25',
   'sat': '2026-12-26',
   'sun': '2026-12-27',
   'tues': '2026-12-29',
   'Mon.': '2026-12-28',
   'this friday': '2027-01-01',
+  'on friday': '2027-01-01',
   'next friday': '2027-01-01',
   // In the week after this one, and weeks begin on Monday here.
   'next sunday': '2027-01-03',
@@ -38,6 +42,9 @@ const understood: Record<string, string> = {
   '2 months ago': '2026-10-26',
   'in 1 year': '2027-12-26',
   'a week from now': '2027-01-02',
+  'a couple of weeks': '2027-01-09',
+  'in a couple of days': '2026-12-28',
+  'a couple of months': '2027-02-26',
   // The end of something.
   'end of the week': '2027-01-01',
   'end of week': '2027-01-01',
@@ -55,6 +62,11 @@ const understood: Record<string, string> = {
   'jan 3 2029': '2029-01-03',
   'Jan 3, 2029': '2029-01-03',
   'jan 3,2029': '2029-01-03',
+  'on jan 3': '2027-01-03',
+  'on Sunday, January 3': '2027-01-03',
+  'january first': '2027-01-01',
+  'first of january': '2027-01-01',
+  'Jan first, 2029': '2029-01-01',
   'december 26': '2026-12-26',
   'dec 25': '2027-12-25',
   // The next one that there is.
@@ -88,6 +100,10 @@ test.each([
   'last friday', 'past monday', 'friday last week', 'monday past', 'last week', 'last month', 'friday next week',
   '1 month 1 day', '1 month and 1 week', '1 year 2 months', 'end of next week', 'half a year', '1.5 weeks', '2 mon',
   '08 weeks', '3of jan',
+  // Of these there is only one form each, or they have no one day.
+  'first', 'first january', 'january second', 'second of january', 'the first of january', 'couple of weeks', 'a couple weeks',
+  'a couple of years', 'a couple of week', 'a few days', 'weekend', 'about 2 weeks', 'on', 'on 3/4', 'on next friday',
+  'on tomorrow', 'on 2027-01-03', 'day before yesterday', 'day after', 'day after friday', '2 days after tomorrow',
   // Digits are never turned around until they fit.
   '2027-13-03', '27-01-03', 'jan 3 12', '24/12', '24/12/2027', '24.12.2027', '3-4', '3/4-27',
   // A month, a year or a length alone isn't a day.

@@ -38,6 +38,7 @@ function lengths(much: number, unit: string, short: string): string[] {
   for (const word of [small[n] ?? '', ...(n === 1 ? ['a', 'an'] : [])]) {
     if (word) some.push(`${word} ${unit}`, `${word} ${unit}s`)
   }
+  if (n === 2 && unit !== 'year') some.push(`a couple of ${unit}s`)
   if (much < 0) return some.map((one) => `${one} ago`)
   return some.flatMap((one) => [one, `in ${one}`, `${one} from now`]).concat(n === 0 ? some.map((one) => `${one} ago`) : [])
 }
@@ -49,16 +50,16 @@ const orders = {
   'day first, with dots': { isDayFirst: true, hasDots: true },
 }
 
-/** By kind. */
-function waysToSay(day: string, today: string, order: Order): string[][] {
+/** By kind. Some have thousands, so each kind is only made when it is asked for. */
+function waysToSay(day: string, today: string, order: Order): (() => string[])[] {
   const [year, month, on] = parts(day)
   const [thisYear, thisMonth] = parts(today)
   const far = (utc(day) - utc(today)) / DAY
   const names = weekdays[new Date(utc(day)).getUTCDay()] ?? []
 
-  const named = { '0': ['today'], '1': ['tomorrow', 'tmr'], '-1': ['yesterday'] }[String(far)] ?? []
+  const named = { '0': ['today'], '1': ['tomorrow', 'tmr', 'tmrw'], '2': ['day after tomorrow', 'the day after tomorrow'], '-1': ['yesterday'] }[String(far)] ?? []
   const byWeekday: string[] = []
-  if (far >= 0 && far < 7) byWeekday.push(...names, ...names.map((name) => `this ${name}`))
+  if (far >= 0 && far < 7) byWeekday.push(...names, ...names.flatMap((name) => [`this ${name}`, `on ${name}`]))
   // January 5, 1970 was a Monday.
   const week = (one: string) => Math.floor((utc(one) / DAY - 4) / 7)
   if (week(day) - week(today) === 1) byWeekday.push(...names.map((name) => `next ${name}`))
@@ -84,28 +85,37 @@ function waysToSay(day: string, today: string, order: Order): string[][] {
   const two = (much: number) => String(much).padStart(2, '0')
   const needsNoYear = isFirst((other) => (lastOf(other, month).slice(8) < two(on) ? '' : `${String(other)}-${day.slice(5)}`))
   // Whoever writes "3th" means the third.
-  const dated: string[] = []
-  for (const name of months[month - 1] ?? []) {
-    for (const number of new Set([String(on), two(on), ...['st', 'nd', 'rd', 'th'].map((th) => `${String(on)}${th}`)])) {
-      for (const one of [`${name} ${number}`, `${name}${number}`, `${number} ${name}`, `${number}${name}`, `${number} of ${name}`]) {
-        if (needsNoYear) dated.push(one)
-        dated.push(`${one} ${String(year)}`, `${one}, ${String(year)}`, `${one},${String(year)}`)
+  const dated = () => {
+    const all: string[] = []
+    for (const name of months[month - 1] ?? []) {
+      const ones = on === 1 ? [`${name} first`, `first of ${name}`] : []
+      for (const number of new Set([String(on), two(on), ...['st', 'nd', 'rd', 'th'].map((th) => `${String(on)}${th}`)])) {
+        ones.push(`${name} ${number}`, `${name}${number}`, `${number} ${name}`, `${number}${name}`, `${number} of ${name}`)
+      }
+      for (const one of ones) {
+        if (needsNoYear) all.push(one)
+        all.push(`${one} ${String(year)}`, `${one}, ${String(year)}`, `${one},${String(year)}`)
       }
     }
+    return all
   }
-  const inNumbers: string[] = []
-  const yearFirst: string[] = []
-  const isDayFirst = order !== 'month first'
-  for (const [m, d] of [[String(month), String(on)], [two(month), two(on)], [String(month), two(on)], [two(month), String(on)]]) {
-    for (const sign of ['/', '.', '-']) {
-      const one = isDayFirst ? `${d ?? ''}${sign}${m ?? ''}` : `${m ?? ''}${sign}${d ?? ''}`
-      if (needsNoYear && sign === '/') inNumbers.push(one)
-      if (needsNoYear && sign === '.' && order === 'day first, with dots') inNumbers.push(one, `${one}.`)
-      inNumbers.push(`${one}${sign}${String(year)}`)
-      if (sign !== '-' && year >= 2000 && year < 2100) inNumbers.push(`${one}${sign}${String(year).slice(2)}`)
-      yearFirst.push(`${String(year)}${sign}${m ?? ''}${sign}${d ?? ''}`)
+  const written = [[String(month), String(on)], [two(month), two(on)], [String(month), two(on)], [two(month), String(on)]] as const
+  const inNumbers = () => {
+    const all: string[] = []
+    const isDayFirst = order !== 'month first'
+    for (const [m, d] of written) {
+      for (const sign of ['/', '.', '-']) {
+        const one = isDayFirst ? `${d}${sign}${m}` : `${m}${sign}${d}`
+        if (needsNoYear && sign === '/') all.push(one)
+        if (needsNoYear && sign === '.' && order === 'day first, with dots') all.push(one, `${one}.`)
+        all.push(`${one}${sign}${String(year)}`)
+        if (sign !== '-' && year >= 2000 && year < 2100) all.push(`${one}${sign}${String(year).slice(2)}`)
+      }
     }
+    return all
   }
+  const yearFirst = () =>
+    written.flatMap(([m, d]) => ['/', '.', '-'].map((sign) => `${String(year)}${sign}${m}${sign}${d}`))
   const withWeekday = (some: string[]) => names.flatMap((name) => some.flatMap((one) => [`${name} ${one}`, `${name}, ${one}`, `${name},${one}`]))
   const ends: string[] = []
 
@@ -123,8 +133,10 @@ function waysToSay(day: string, today: string, order: Order): string[][] {
     if (month === 12 && year === thisYear + 1) ends.push('end of next year')
   }
   return [
-    named, byWeekday, inDays, inMore, next, dated, withWeekday(dated), inNumbers, withWeekday(inNumbers), yearFirst, ends,
-  ].filter((kind) => kind.length > 0)
+    () => named, () => byWeekday, () => inDays, () => inMore, () => next, () => ends, yearFirst,
+    dated, () => withWeekday(dated()), inNumbers, () => withWeekday(inNumbers()),
+    () => [...dated(), ...withWeekday(dated())].map((one) => `on ${one}`),
+  ]
 }
 
 /** Always the same numbers, so that the test finds today what it found yesterday. */
@@ -152,7 +164,7 @@ const someOrder = (any: (below: number) => number): Order =>
 /** Days soon, days within two years, the same day some months on, and the ends of months. */
 function someDay(any: (below: number) => number, today: string): string {
   const [year, month] = parts(today)
-  switch (any(5)) {
+  switch (any(6)) {
     case 0:
       return iso(utc(today) + (any(11) - 2) * DAY)
     case 1:
@@ -161,13 +173,16 @@ function someDay(any: (below: number) => number, today: string): string {
       return monthsLater(today, any(30) - 4)
     case 3:
       return lastOf(year, month + any(14))
+    case 4:
+      return `${lastOf(year, month + any(14)).slice(0, 8)}01`
     default:
       return lastOf(year + any(3), 12)
   }
 }
 /** One of the ways. Each kind comes as often as the others, however many there are of it. */
-function oneWay(any: (below: number) => number, ways: string[][]): string {
-  const kind = ways[any(ways.length)] ?? []
+function oneWay(any: (below: number) => number, ways: (() => string[])[]): string {
+  let kind: string[] = []
+  while (kind.length === 0) kind = ways[any(ways.length)]?.() ?? []
   return kind[any(kind.length)] ?? ''
 }
 
@@ -192,6 +207,7 @@ test('whatever is taken is one of these ways, however the words are mixed', { ti
     '1', '2', '3', '12', '28', '30', '31', '2027', '2028', '27', '+', '-', '+3', '-1', '/', '.', ',', 'day', 'days', 'week', 'w', 'weeks',
     'month', 'months', 'mo', 'year', 'd', 'ago', 'from now', 'after', 'before', 'and', 'of', 'end', 'end of', 'start of', 'jan',
     'february', 'may', 'dec', '3rd', '3/4', '3.4', '12/31', '2027-01-31', '5pm', 'noon', 'morning', 'at', 'to', 'quarter', 'weekend',
+    'on', 'first', 'first of', 'couple of', 'a couple of', 'tmrw', 'day after', 'second',
   ]
   const word = () => words[any(words.length)] ?? ''
   let taken = 0
@@ -210,7 +226,8 @@ test('whatever is taken is one of these ways, however the words are mixed', { ti
     const day = typedDay(text, { today, order: orders[order] })
     if (day === undefined) continue
     taken++
-    expect(waysToSay(day, today, order).flat(), `“${text}” on ${today}, ${order}: ${day}`).toContain(text)
+    const isOne = waysToSay(day, today, order).some((kind) => kind().includes(text))
+    expect(isOne, `“${text}” on ${today}, ${order}: ${day}`).toBe(true)
   }
   // It isn't quiet because nothing gets through.
   expect(taken).toBeGreaterThan(5_000)
