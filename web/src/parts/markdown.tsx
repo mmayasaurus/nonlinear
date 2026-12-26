@@ -368,6 +368,28 @@ function shortAddress(address: string): string {
   return address.length > LONGEST_ADDRESS ? `${address.slice(0, LONGEST_ADDRESS)}…` : address
 }
 
+/** Only the letters and digits of some words. */
+const lettersOf = (words: string) => words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+
+/** Whether an address is the place in the same text that these words name. A title becomes the
+    name of its place, so "Getting started" stands at `#getting-started`. A table of contents
+    that says each of them twice is hard to read. */
+function isPlaceOf(words: string, to: string): boolean {
+  if (!to.startsWith('#')) return false
+  const letters = lettersOf(words)
+  return letters !== '' && letters === lettersOf(withLetters(to))
+}
+
+/** In an address a letter can be written with its numbers: `d%C3%A9finition`. */
+function withLetters(address: string): string {
+  try {
+    return decodeURIComponent(address)
+  } catch {
+    // It only looks like that, as `%zz` does.
+    return address
+  }
+}
+
 /** Whether this stands in a link already. */
 const InLink = createContext(false)
 
@@ -387,7 +409,8 @@ function OutLink({ to, title = '', children, words }: { to: string; title?: stri
   if (isInside) return <>{children}{named}</>
   if (!url || !links) {
     // The words may only make sense with the address: `[the plan](docs/plan.md)`.
-    const address = words !== to && to !== '' && <> <span className="markdown-host">({shortAddress(to)})</span></>
+    const says = words === to || to === '' || isPlaceOf(words, to)
+    const address = !says && <> <span className="markdown-host">({shortAddress(to)})</span></>
     return <>{children}{address}{named}</>
   }
   const hint = leadsTo(words, url)

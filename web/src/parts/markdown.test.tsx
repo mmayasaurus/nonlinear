@@ -172,6 +172,32 @@ test('words that name another page of the same host don\'t hide which one it is'
   }
 })
 
+test('a link to a place in the same text shows no address if it is made of the same words', () => {
+  // A title becomes the name of its place: "Getting started" is `#getting-started`. A table of
+  // contents is hard to read with each of them twice.
+  for (const text of [
+    '[Getting started](#getting-started)', '[Getting Started!](#getting-started)', '[🚀 Getting started](#-getting-started)',
+    '[Step 2: build it](#step-2-build-it)', '[Définition](#d%C3%A9finition)', '[Définition](#définition)', '[`npm ci`](#npm-ci)',
+    '[The **API**, in short](#the-api-in-short)', '[CHANGELOG](#changelog)', '[概要](#概要)', '[a zz](#a%zz)',
+  ]) {
+    expect(words(drawn(text)), text).not.toContain('(')
+  }
+  for (const [text, reads] of [
+    ['[Getting started](#install)', 'Getting started (#install)'],
+    ['[Getting started](#getting-started-1)', 'Getting started (#getting-started-1)'],
+    ['[Getting started](#getting-started-agents-close-every-issue)', 'Getting started (#getting-started-agents-close-every-issue)'],
+    ['[Step 2](#step-3)', 'Step 2 (#step-3)'],
+    ['[Getting started](docs#getting-started)', 'Getting started (docs#getting-started)'],
+    ['[!](#-)', '! (#-)'],
+    // No letter by its numbers, although it looks like one.
+    ['[à](#%E0)', 'à (#%E0)'],
+    // Its title is still there to read.
+    ['[Getting started](#getting-started "Agents: close every issue")', 'Getting started “Agents: close every issue”'],
+  ] as const) {
+    expect(words(drawn(text)), text).toBe(reads)
+  }
+})
+
 test('an address that is very long is cut, and the end of a host stays', () => {
   const host = `github.com.${'a'.repeat(60)}.${'b'.repeat(60)}.example.com`
   expect(words(drawn(`[x](https://${host}/y)`))).toBe(`x (…${host.slice(-100)})`)
