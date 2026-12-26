@@ -62,12 +62,19 @@ fn the_settings_run_the_hook_at_each_moment_that_matters() {
                 "SessionEnd",
                 "SessionStart",
                 "Stop",
+                "UserPromptSubmit",
             ][..],
         ),
         (
             // It doesn't know the second, and runs the first either way.
             Program::Codex,
-            &["PostToolUse", "SessionEnd", "SessionStart", "Stop"],
+            &[
+                "PostToolUse",
+                "SessionEnd",
+                "SessionStart",
+                "Stop",
+                "UserPromptSubmit",
+            ],
         ),
     ] {
         let shown = program.shown(NON, |_| false);

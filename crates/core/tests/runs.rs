@@ -467,6 +467,33 @@ fn a_program_that_crashed_in_a_wrapper_makes_way_for_the_next_one() {
 }
 
 #[test]
+fn a_program_that_lost_its_place_to_a_helper_can_take_it_back() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let (wrapper, lost) = wrapped(&b, crew, &here);
+    let id = b.issue("One");
+    let program = wrapper.program("run-1");
+    assert!(program.known(START));
+    program.claims(&id);
+    // It says nothing for so long that what it starts then passes for the next one. And
+    // that one is stopped before it can say that it has ended.
+    runs_for(&wrapper, 30);
+    assert!(wrapper.program("run-2").known(START));
+    runs_for(&wrapper, 240);
+    assert!(!program.known(Report::Working));
+    let (_, detail) = refusal(program.session());
+    assert_eq!(detail["started_this"], true);
+    let session = program.signs_on(false, true).unwrap();
+    assert!(!live(&b, &lost));
+    assert_eq!(holder(&b, &id), None);
+    // From then on it is the one inside again, for its commands and its hooks.
+    program.claims(&id);
+    assert!(program.known(Report::Working));
+    assert_eq!(holder(&b, &id), Some(session));
+    assert!(!wrapper.program("run-3").known(START));
+}
+
+#[test]
 fn a_program_that_was_heard_from_keeps_its_place_in_a_wrapper() {
     for asleep in [false, true] {
         let b = Bench::new();

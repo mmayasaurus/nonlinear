@@ -10,6 +10,7 @@ use nonlinear_wire::is_readable_line;
 use serde_json::{Value, json};
 
 use crate::hook;
+use crate::words::for_a_shell;
 
 /// An agent program that runs hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -74,6 +75,9 @@ impl Program {
         };
         let mut hooks = json!({
             "SessionStart": run(5),
+            // Before the first tool: that one can start another program, which would pass
+            // for the next agent here if nothing had been heard from this one for long.
+            "UserPromptSubmit": run(5),
             "PostToolUse": run(5),
             "Stop": run(5),
             "SessionEnd": run(3),
@@ -147,11 +151,6 @@ fn this_non() -> String {
     let path = path.and_then(|path| path.into_os_string().into_string().ok());
     path.filter(|path| is_readable_line(path))
         .unwrap_or_else(|| "non".into())
-}
-
-/// A word that a shell takes as it is.
-fn for_a_shell(word: &str) -> String {
-    format!("'{}'", word.replace('\'', r"'\''"))
 }
 
 #[cfg(test)]

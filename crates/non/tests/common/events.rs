@@ -68,6 +68,11 @@ impl Session<'_> {
         self.event(folder, "SessionStart", more)
     }
 
+    /// Somebody has typed something.
+    pub fn is_told(self, folder: &Path) -> Value {
+        self.event(folder, "UserPromptSubmit", json!({ "prompt": "Go on" }))
+    }
+
     pub fn used_a_tool(self, folder: &Path) -> Value {
         let more = json!({
             "tool_name": "Bash",

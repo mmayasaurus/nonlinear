@@ -285,8 +285,9 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
         // take over from anybody.
         ("name_in_use", _) if failed.detail["started_this"] == true => {
             "If you are this agent, started again after a crash, or if only your own \
-             conversation was cleared, you can end that run from here, which lets go of every \
-             issue it has claimed: non sign-on --take-over"
+             conversation was cleared, or if a program that you started has your place and is \
+             gone, you can end that run from here, which lets go of every issue it has claimed: \
+             non sign-on --take-over"
                 .into()
         }
         ("name_in_use", _) if failed.detail["same_place"] == true => {

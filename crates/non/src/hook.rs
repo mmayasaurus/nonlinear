@@ -143,8 +143,9 @@ impl Event {
             }
             "Stop" => said(Report::Stopping, true),
             "PostToolUse" | "PostToolUseFailure" => said(Report::Working, true),
-            // Somebody has put it in for something else. It shows that it runs, and
-            // what such a hook could answer isn't known.
+            // Somebody has typed something, or has put it in for something else. It shows
+            // that it runs, and nothing is answered: for the first, that would go in with
+            // what was typed.
             _ => said(Report::Working, false),
         }
     }

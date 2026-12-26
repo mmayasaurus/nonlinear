@@ -715,8 +715,12 @@ fn inside_a_wrapper_only_its_own_program_counts() {
         let said = types(inner, words);
         assert_eq!((said.code, said.out.as_str()), (Some(2), ""), "{words:?}");
         assert!(said.err.contains("started inside that run"), "{said:?}");
-        let case = "If you are this agent, started again after a crash, ";
-        assert!(said.err.contains(case), "{said:?}");
+        for case in [
+            "If you are this agent, started again after a crash, ",
+            "or if a program that you started has your place and is gone, ",
+        ] {
+            assert!(said.err.contains(case), "{said:?}");
+        }
         let last = "every issue it has claimed: non sign-on --take-over\n";
         assert!(said.err.ends_with(last), "{said:?}");
     }
@@ -795,6 +799,28 @@ fn a_program_that_another_one_starts_can_be_an_agent_of_its_own() {
         // Each program has another form for this.
         let said = hook(&hooks, own, &own.stops(&a.folder, false)).unwrap();
         assert!(said.to_string().contains("non handoff TST-1"), "{said}");
+    }
+}
+
+/// The first thing an agent does with it can be to start another program, and until
+/// then nothing would have been heard from it.
+#[test]
+fn a_prompt_is_a_sign_of_life_and_gets_no_answer() {
+    for session in [claude("run-1"), codex("run-1")] {
+        let team = Team::new();
+        let a = agent(&team, "agent-a").with("NONLINEAR_SESSION", "wrapper-1");
+        starts(&a, session);
+        let id = team.issue("One");
+        a.with(CLAUDE, "run-1").does(&["claim", &id]);
+        let ask = a.with(CLAUDE, "run-1").ok(&["ask", &id, "Which?"]);
+        team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+        let before: i64 = about(&a, "program_heard");
+        // Whatever is printed there goes to the agent as if it had been typed too.
+        assert_eq!(hook(&a, session, &session.is_told(&a.folder)), None);
+        assert!(about::<i64>(&a, "program_heard") > before);
+        // So what there is to say comes with the next tool.
+        let said = context(uses_a_tool(&a, session));
+        assert_eq!(said, "Answered: TST-1. Run `non view TST-1`.");
     }
 }
 
