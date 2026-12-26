@@ -1031,6 +1031,70 @@ fn an_agent_whose_commands_name_no_run_has_more_time_in_another_worktree() {
     s.stop();
 }
 
+/// Its shell stays in the worktree that it claimed in, and it works in another one. What
+/// it changes there shows nothing of it, so its commands have to be enough, also while
+/// the files where it claimed are watched.
+#[test]
+fn an_agent_that_types_in_one_worktree_and_works_in_another_keeps_its_issue() {
+    let place = Place::new();
+    let s = Running::new(&place);
+    let (one, two) = (place.worktree("one"), place.worktree("two"));
+    let a = s.agent("agent-a", &one);
+    let id = s.claims(&a);
+    let key = s.store.issue_keys(&[a.crew]).unwrap();
+    let key = &key[0].1;
+    let from = json!({ "program": "test", "folder": one, "worktree": one });
+    s.watches(&[&a]);
+    for turn in 0..6 {
+        call(s.port, key, &from, &json!("whoami"));
+        fs::write(two.join("src/main.rs"), format!("{turn}")).unwrap();
+        for _ in 0..20 {
+            s.passes(2 * MINUTE);
+            s.store.tick().unwrap();
+        }
+        let held = s.store.view_issue(&id).unwrap().claim.is_some();
+        assert!(held, "after {} minutes", (turn + 1) * 40);
+    }
+    assert!(s.is_watched(&a));
+    s.stop();
+}
+
+/// An agent whose commands name its run looks something up in another agent's worktree.
+/// That one is in a long command, and all that shows it are the files that it saves.
+#[test]
+fn a_look_from_another_agents_worktree_takes_nothing_from_it() {
+    let place = Place::new();
+    let s = Running::new(&place);
+    let (one, two) = (place.worktree("one"), place.worktree("two"));
+    let a = s.agent("agent-a", &one);
+    let key = s.store.issue_keys(&[a.crew]).unwrap();
+    let key = &key[0].1;
+    let looks = |tree: &Path| {
+        let run = "run-1";
+        let from = json!({ "program": "test", "folder": tree, "worktree": tree, "session": run });
+        call(s.port, key, &from, &json!("whoami"));
+    };
+    looks(&one);
+    let z = s.agent("agent-b", &two);
+    let theirs = s.claims(&z);
+    s.watches(&[&z]);
+    looks(&two);
+    assert_eq!(s.of(&format!("worktree = '{}'", one.display()), &a), 1);
+    for turn in 0..10 {
+        fs::write(two.join("src/main.rs"), format!("{turn}")).unwrap();
+        s.hears(&z);
+        s.has_seen_all(&place, &two);
+        for _ in 0..13 {
+            s.passes(2 * MINUTE);
+            s.store.tick().unwrap();
+        }
+    }
+    let held = s.store.view_issue(&theirs).unwrap().claim.is_some();
+    assert!(held, "over four hours of work");
+    assert!(s.is_watched(&z));
+    s.stop();
+}
+
 /// Without git nobody can tell what counts, so nobody may think that all is seen.
 #[test]
 fn without_an_answer_from_git_nothing_counts_as_watched() {
