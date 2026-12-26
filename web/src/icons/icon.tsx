@@ -9,7 +9,7 @@ interface IconProps {
   /** Without one it has the color of the text around it. */
   color?: Color | undefined
   /** What it means, if no words beside it say so. Without one VoiceOver passes it by. */
-  label?: string
+  label?: string | undefined
 }
 
 export function Icon({ name, size = 18, color, label }: IconProps) {

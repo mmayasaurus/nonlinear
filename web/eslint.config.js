@@ -7,7 +7,7 @@ import { colors } from './src/theme/palettes.ts'
 // Colors and fonts are named by their job, see src/theme/. stylelint sees to that in style
 // sheets, and this in what a component says itself.
 const isColor = String.raw`/#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/i`
-const byJob = String.raw`/^(var\(--|color-mix\(|(none|inherit|transparent|currentColor|${colors.join('|')})$)/`
+const byJob = String.raw`/^(var\(--|color-mix\(|(none|inherit|transparent|currentColor|${colors.join('|')})$|.*var\(--)/`
 const styled =
   '/^(color|background|backgroundColor|border|borderColor|boxShadow|fill|font|fontFamily|outline|outlineColor|stroke|textDecorationColor)$/'
 const message = 'Name a color or a font by its job, such as var(--ink). See src/theme/.'
@@ -17,6 +17,13 @@ const noColorOrFont = [
   { selector: `Property[key.name=${styled}] > Literal:not([value=${byJob}])`, message },
   { selector: `JSXAttribute[name.name=/^(fill|stroke)$/] > Literal:not([value=${byJob}])`, message },
 ]
+
+// WebKit's Tab passes by plain links and buttons, unless a setting of the Mac says
+// otherwise. Those of React Aria are always reached.
+const plain = {
+  selector: 'JSXOpeningElement[name.name=/^(a|button|input|textarea|select)$/]',
+  message: 'Use a part from src/parts/, or one of React Aria. Tab passes by a plain one.',
+}
 
 export default defineConfig(
   globalIgnores(['dist/', 'test-results/', 'playwright-report/']),
@@ -34,7 +41,11 @@ export default defineConfig(
     // The page itself: no printing left behind, and React's own rules.
     files: ['src/**'],
     extends: [reactHooks.configs.flat.recommended],
-    rules: { 'no-console': 'error', 'no-restricted-syntax': ['error', ...noColorOrFont] },
+    rules: { 'no-console': 'error', 'no-restricted-syntax': ['error', ...noColorOrFont, plain] },
+  },
+  {
+    files: ['src/gallery/**'],
+    rules: { 'no-restricted-syntax': ['error', ...noColorOrFont] },
   },
   {
     // Where the names get their colors and fonts. And a portrait is a picture, with colors

@@ -1,0 +1,157 @@
+@layer parts {
+  .button,
+  .icon-button {
+    flex: none;
+    cursor: default;
+    font-family: var(--font-button);
+
+    &[data-hovered] {
+      filter: brightness(0.97);
+    }
+    &[data-pressed] {
+      filter: brightness(0.92);
+    }
+  }
+
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    font-weight: 600;
+    white-space: nowrap;
+
+    &[data-disabled],
+    &[data-pending] {
+      border-color: transparent;
+      background: var(--sel);
+      color: var(--mut);
+      --ko: var(--sel);
+      filter: none;
+    }
+  }
+
+  .button-small {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .button-snug {
+    height: 30px;
+  }
+  .button-large {
+    height: 38px;
+    padding: 0 18px;
+    font-size: 15px;
+  }
+
+  .button-primary {
+    background: var(--acc);
+    color: var(--onacc);
+    --ko: var(--acc);
+  }
+  .button-danger {
+    background: var(--stuck);
+    color: var(--panel);
+    --ko: var(--stuck);
+  }
+  .button-secondary {
+    border-color: var(--line);
+    background: var(--card);
+    --ko: var(--card);
+  }
+  .button-quiet {
+    gap: 6px;
+    padding: 0 9px;
+    color: var(--mut);
+    font-weight: 500;
+  }
+  .button-text {
+    height: auto;
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    color: var(--acc);
+    font-size: 13px;
+
+    &[data-hovered] {
+      filter: none;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    &[data-disabled],
+    &[data-pending] {
+      background: none;
+      --ko: inherit;
+    }
+  }
+
+  .button-quiet,
+  .icon-button:not(.icon-button-framed) {
+    &[data-hovered] {
+      background: var(--sel);
+      --ko: var(--sel);
+      filter: none;
+    }
+    &[data-pressed] {
+      background: var(--sel);
+      filter: brightness(0.94);
+    }
+  }
+
+  /* What it opens is open. */
+  .button-secondary,
+  .button-quiet,
+  .icon-button {
+    &[aria-expanded='true'] {
+      border-color: transparent;
+      background: var(--sel);
+      color: var(--ink);
+      --ko: var(--sel);
+      filter: none;
+    }
+  }
+  .button-quiet[aria-expanded='true'] {
+    font-weight: 600;
+  }
+
+  .button-keys {
+    padding-left: 3px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .icon-button {
+    display: grid;
+    place-items: center;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: var(--mut);
+
+    &[data-disabled] {
+      opacity: 0.45;
+    }
+  }
+  .icon-button-framed {
+    border-color: var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    --ko: var(--panel);
+  }
+
+  .working {
+    display: flex;
+    animation: working 1.6s linear infinite;
+  }
+}
+
+@keyframes working {
+  to {
+    rotate: 1turn;
+  }
+}

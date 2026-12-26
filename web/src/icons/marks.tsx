@@ -131,7 +131,7 @@ export function StatusMark({ kind, name, size = 18, silent = false }: StatusMark
   const look: StatusLook = statuses[kind]
   const label = silent ? undefined : (name ?? look.name)
   if (look.icon) {
-    return <Icon name={look.icon} size={size} color={look.color} {...(label && { label })} />
+    return <Icon name={look.icon} size={size} color={look.color} label={label} />
   }
   return (
     <Mark size={size} color={look.color} label={label}>
@@ -228,7 +228,7 @@ interface FlagMarkProps extends MarkProps {
 export function FlagMark({ kind, size = 15, silent = false }: FlagMarkProps) {
   const { name, color, icon }: FlagLook = flags[kind]
   if (!icon) return <StatusMark kind="stuck" size={size} silent={silent} />
-  return <Icon name={icon} size={size} color={color} {...(!silent && { label: name })} />
+  return <Icon name={icon} size={size} color={color} label={silent ? undefined : name} />
 }
 
 interface FlagProps {

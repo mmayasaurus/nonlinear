@@ -64,6 +64,7 @@
     color: inherit;
     font: inherit;
     letter-spacing: inherit;
+    caret-color: var(--acc);
   }
 
   ::placeholder {
@@ -77,11 +78,18 @@
   samp {
     font-family: var(--font-code);
     font-size: 13px;
+    /* Two signs never become another one: `--` is not a dash. */
+    font-variant-ligatures: none;
   }
 
   strong,
   b {
     font-weight: 700;
+  }
+
+  /* React Aria's own rule, see index.html. */
+  [data-react-aria-pressable] {
+    touch-action: pan-x pan-y pinch-zoom;
   }
 
   /* Where the keyboard is. In every theme, on every ground. */
