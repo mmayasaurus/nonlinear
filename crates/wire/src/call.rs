@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::{ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, ProofFile, Sign, Snapshot};
+use crate::{
+    ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, ProofFile, Report, Sign, Snapshot,
+};
 
 /// The largest call, in bytes.
 pub const MAX_CALL: usize = 5 * 1024 * 1024;
@@ -46,9 +48,15 @@ pub struct Place {
     /// The top of the git worktree that the folder is in, if it is in one.
     #[serde(default)]
     pub worktree: Option<PathBuf>,
-    /// The agent program's own name for this run, if it has one.
+    /// The name of this run, if it has one: the one that `non run` gave it, or else
+    /// the agent program's own.
     #[serde(default)]
     pub session: Option<String>,
+    /// In a run that `non run` named, the agent program's own name for it. A program
+    /// that was started inside another one has the same `session`, and only this
+    /// tells the two apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program_run: Option<String>,
 }
 
 /// What is asked for. The fields are those of the `Store` method of the same
@@ -189,6 +197,9 @@ pub enum Op {
     Heard {
         sign: Sign,
     },
+    /// What a hook or `non run` says about the run in the call's place. Answers
+    /// `Reported`. It counts as a sign of life for that very run, and for no other.
+    Run(Report),
     /// The agent has got to see this notice.
     Told {
         notice: Notice,

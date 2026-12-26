@@ -17,7 +17,7 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
 use nonlinear_server::{Jobs, listen};
 use nonlinear_wire::{
-    ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, Op, OwnerOp, Sign, name_key,
+    ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, Op, OwnerOp, Report, Sign, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -403,6 +403,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
+        (Op::Run(Report::Working), false),
     ]
 }
 
@@ -439,6 +440,7 @@ fn agent_place(op: &Op) -> usize {
         Op::Unclaim { .. } => 26,
         Op::SignOff => 27,
         Op::File { .. } => 28,
+        Op::Run(_) => 29,
         Op::Owner(_) => usize::MAX,
     }
 }
@@ -511,6 +513,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             Op::SignOn { .. }
             | Op::SignOff
             | Op::Heard { .. }
+            | Op::Run(_)
             | Op::Told { .. }
             | Op::Claim { .. }
             | Op::Unclaim { .. }
@@ -1375,6 +1378,7 @@ async fn a_place_has_to_be_readable() {
     for (field, limit) in [
         ("program", 200),
         ("session", 200),
+        ("program_run", 200),
         ("folder", 1024),
         ("worktree", 1024),
     ] {
@@ -1554,6 +1558,54 @@ async fn another_run_never_counts_as_the_first() {
     s.call(&second, take).await.ok();
     let answer = s.call(&first, json!("whoami")).await;
     assert_eq!(answer.stand_down(), Some("name_in_use"));
+}
+
+/// The place is the same, and so is the name that `non run` gave the run. Only the
+/// program's own name tells one that was started inside from the one around it.
+#[tokio::test]
+async fn what_is_said_about_a_run_is_for_that_run_alone() {
+    let (s, a) = answered().await;
+    let around = a.run("wrapper-1");
+    s.call(&a, json!("sign_off")).await.ok();
+    let on = json!({ "sign_on": { "wrapped": true } });
+    let session = s.call(&around, on).await.ok();
+    let says = async |program: &str, op: Value| {
+        let mut place = around.place();
+        place["program_run"] = json!(program);
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+        s.post(&a.key, serde_json::to_vec(&call).unwrap()).await
+    };
+    let start = || json!({ "run": { "started": { "cleared": false } } });
+    let started = says("run-1", start()).await;
+    assert_eq!(started.body["ok"], json!({ "known": true, "issues": [] }));
+    s.clock.advance(MINUTE);
+    let heard = "SELECT last_heard FROM sessions WHERE ended_at IS NULL";
+    let before: Ms = s.one(heard);
+    for op in [
+        start(),
+        json!({ "run": "working" }),
+        json!({ "run": "ended" }),
+    ] {
+        let answer = says("run-2", op).await;
+        // The notice that comes with it is for the other one.
+        assert_ne!(answer.body["notice"], Value::Null);
+        assert_eq!(answer.body["ok"], json!({ "known": false, "issues": [] }));
+    }
+    for op in [
+        json!("whoami"),
+        json!("sign_off"),
+        json!({ "heard": { "sign": "hook" } }),
+    ] {
+        let answer = says("run-2", op).await;
+        assert_eq!(answer.stand_down(), Some("name_in_use"));
+    }
+    assert_eq!(s.one::<Ms>(heard), before);
+    assert_eq!(
+        says("run-1", json!("whoami")).await.ok()["session"]["id"],
+        session
+    );
+    says("run-1", json!({ "run": "working" })).await.ok();
+    assert_eq!(s.one::<Ms>(heard), before + MINUTE);
 }
 
 #[tokio::test]

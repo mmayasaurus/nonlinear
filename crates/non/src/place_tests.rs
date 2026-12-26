@@ -78,9 +78,37 @@ fn the_program_says_what_it_is_and_which_run() {
     assert_eq!(place.session.as_deref(), Some("run-1"));
     let place = place_in(dir.path(), |_| Some("".into())).unwrap();
     assert_eq!((place.program.as_str(), place.session), ("non", None));
-    let odd = |_: &str| Some(OsStr::from_bytes(b"\xff").to_owned());
-    let why = place_in(dir.path(), odd).unwrap_err();
-    assert!(why.contains("NONLINEAR_PROGRAM"), "{why}");
+    for name in [
+        "NONLINEAR_PROGRAM",
+        "NONLINEAR_SESSION",
+        "CLAUDE_CODE_SESSION_ID",
+    ] {
+        let odd = |asked: &str| (asked == name).then(|| OsStr::from_bytes(b"\xff").to_owned());
+        let why = place_in(dir.path(), odd).unwrap_err();
+        assert!(why.contains(name), "{why}");
+    }
+}
+
+#[test]
+fn the_programs_own_name_for_the_run_goes_along() {
+    let dir = TempDir::new().unwrap();
+    let said = |set: &[(&str, &str)]| {
+        let find = |name: &str| set.iter().find(|(there, _)| *there == name);
+        let place = place_in(dir.path(), |name| find(name).map(|(_, value)| value.into())).unwrap();
+        (place.program, place.session, place.program_run)
+    };
+    let some = |name: &str| Some(name.to_owned());
+    let own = ("CLAUDE_CODE_SESSION_ID", "run-1");
+    let named = ("NONLINEAR_SESSION", "wrapper-1");
+    let program = ("NONLINEAR_PROGRAM", "a program");
+    assert_eq!(said(&[own]), ("claude".into(), some("run-1"), None));
+    let both = ("a program".into(), some("wrapper-1"), some("run-1"));
+    assert_eq!(said(&[own, named, program]), both);
+    let only = ("a program".into(), some("wrapper-1"), None);
+    assert_eq!(said(&[named, program]), only);
+    // Whether this one is the same as in the hooks isn't known.
+    let codex = ("CODEX_SESSION_ID", "run-1");
+    assert_eq!(said(&[codex]), ("non".into(), None, None));
 }
 
 #[test]

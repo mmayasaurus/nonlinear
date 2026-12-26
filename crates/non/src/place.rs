@@ -8,10 +8,30 @@ use std::path::Path;
 
 use nonlinear_wire::Place;
 
+/// The name that `non run` gave the run, and what it calls the program.
+pub(crate) const RUN: &str = "NONLINEAR_SESSION";
+pub(crate) const PROGRAM: &str = "NONLINEAR_PROGRAM";
+
+/// Claude Code's own name for the run, in the environment of every command that its
+/// agent runs. It is the one that its hooks give too, and changes with it. Codex has
+/// such a variable as well. Whether it is the same as in the hooks isn't known, and
+/// if it weren't, an agent would be refused as another run. So it isn't used.
+pub(crate) const CLAUDE_RUN: &str = "CLAUDE_CODE_SESSION_ID";
+
 /// This folder, and what the environment says about the program.
 pub(crate) fn here() -> Result<Place, String> {
     let folder = env::current_dir().map_err(|_| gone())?;
     place_in(&folder, |name| env::var_os(name))
+}
+
+/// The same as a hook of an agent's program says it: which folder, which program, and
+/// the program's own name for the run.
+pub(crate) fn of_a_hook(folder: &Path, program: &str, own: &str) -> Result<Place, String> {
+    place_in(folder, |name| match name {
+        PROGRAM => Some(program.into()),
+        CLAUDE_RUN => Some(own.into()),
+        name => env::var_os(name),
+    })
 }
 
 fn gone() -> String {
@@ -32,8 +52,15 @@ fn place_in(folder: &Path, variable: impl Fn(&str) -> Option<OsString>) -> Resul
         }),
         _ => Ok(None),
     };
-    let program = said("NONLINEAR_PROGRAM")?.unwrap_or_else(|| "non".into());
-    let session = said("NONLINEAR_SESSION")?;
+    let (named, own) = (said(RUN)?, said(CLAUDE_RUN)?);
+    let unnamed = if own.is_some() { "claude" } else { "non" };
+    let program = said(PROGRAM)?.unwrap_or_else(|| unnamed.into());
+    // Inside a run that has a name already, the program's own tells it from one that
+    // was started in it.
+    let (session, program_run) = match named {
+        Some(named) => (Some(named), own),
+        None => (own, None),
+    };
     let folder = folder.canonicalize().map_err(|_| gone())?;
     if folder.to_str().is_none() {
         return Err(
@@ -47,6 +74,7 @@ fn place_in(folder: &Path, variable: impl Fn(&str) -> Option<OsString>) -> Resul
         worktree: worktree(&folder).map(Path::to_owned),
         folder,
         session,
+        program_run,
     })
 }
 

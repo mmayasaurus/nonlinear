@@ -30,6 +30,7 @@ fn place() -> Place {
         folder: "/work/é".into(),
         worktree: None,
         session: None,
+        program_run: None,
     }
 }
 

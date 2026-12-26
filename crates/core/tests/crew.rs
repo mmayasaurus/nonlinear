@@ -78,6 +78,7 @@ fn at(folder: &Path, run: Option<&str>) -> Place {
         folder: folder.into(),
         worktree: None,
         session: run.map(Into::into),
+        program_run: None,
     }
 }
 
@@ -571,7 +572,10 @@ fn a_second_run_in_the_same_place_is_refused() {
     let heard = Clock::now(&*b.clock) - MINUTE;
     assert_eq!(
         detail,
-        json!({ "folder": place, "worktree": null, "last_heard": heard })
+        json!({
+            "folder": place, "worktree": null, "last_heard": heard,
+            "same_place": true, "started_this": false,
+        })
     );
     let kept: i64 = one(&b, "SELECT last_heard FROM sessions", []);
     assert_eq!(kept, heard);

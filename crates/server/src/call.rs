@@ -61,6 +61,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::SignOn { .. } => ("sign on", Shift),
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
+        Op::Run(_) => ("run", Shift),
         Op::Told { .. } => ("told", Shift),
         Op::Claim { .. } => ("claim", Works),
         Op::Unclaim { .. } => ("unclaim", Works),
@@ -273,6 +274,7 @@ fn readable(place: &Place) -> Result<(), Refusal> {
     for (field, limit, text) in [
         ("program", LABEL_LIMIT, Some(place.program.clone())),
         ("session", LABEL_LIMIT, place.session.clone()),
+        ("program_run", LABEL_LIMIT, place.program_run.clone()),
         ("folder", PATH_LIMIT, Some(path(&place.folder))),
         ("worktree", PATH_LIMIT, place.worktree.as_deref().map(path)),
     ] {
@@ -308,8 +310,10 @@ impl Asked<'_> {
     ) -> Result<Option<String>, Refusal> {
         let store = &self.app.store;
         match (op, &self.visitor) {
-            // Signing on finds its session itself, and may take one over.
-            (_, None) | (Ok(Op::SignOn { .. }), _) => Ok(None),
+            // Signing on finds its session itself, and may take one over. What is
+            // said about a run may be about none that is known, and then it is no
+            // sign of life for the one that is here.
+            (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_)), _) => Ok(None),
             // That it is there is all that is asked for, so it is noted later.
             (Ok(Op::Heard { .. }), Some(who)) => Ok(store.session_for(who.crew, &who.spot)?),
             (_, Some(who)) => visit(store, needs, who),
@@ -443,6 +447,12 @@ impl Asked<'_> {
                 Err(Refusal::invalid(
                     "There's no session here to keep going. Sign on first.",
                 ))
+            }
+            Op::Run(report) => {
+                let Some(who) = &self.visitor else {
+                    return Err(not_an_agent());
+                };
+                value(store.report(ctx, &self.place.program, &who.spot, report))
             }
             Op::Told { notice } => value(store.told(self.crew()?, &notice)),
             Op::Owner(op) => self.carry_out_for_owner(op),

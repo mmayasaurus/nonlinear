@@ -41,13 +41,23 @@ pub struct SignOn {
     pub take_over: bool,
 }
 
+/// How long after its conversation was cleared a run may come back under another
+/// name. The program says both within a second. Longer than that, somebody else's
+/// cleared conversation could pass for it.
+const CLEARED: Ms = 2 * 60_000;
+
 /// A session that hasn't ended.
 #[derive(Clone)]
-struct Session {
-    id: String,
+pub(crate) struct Session {
+    pub id: String,
     folder: String,
     worktree: Option<String>,
-    external_id: Option<String>,
+    /// The run's name: what `non run` called it, or else the agent program's own.
+    pub external_id: Option<String>,
+    /// If `non run` named it, the program's own name for it. Only a hook of the
+    /// program says that, when it starts.
+    pub program_run: Option<String>,
+    cleared_at: Option<Ms>,
     last_heard: Ms,
     expires_at: Ms,
     /// Nobody signed on to it.
@@ -57,9 +67,11 @@ struct Session {
 /// Where a request comes from, as real paths, and which run it says it is.
 #[derive(Debug, Clone)]
 pub struct Spot {
-    folder: String,
-    worktree: Option<String>,
-    run: Option<String>,
+    pub(crate) folder: String,
+    pub(crate) worktree: Option<String>,
+    pub(crate) run: Option<String>,
+    /// The program's own name for a run that `non run` named.
+    pub(crate) program_run: Option<String>,
 }
 
 impl Spot {
@@ -71,6 +83,7 @@ impl Spot {
             folder: real_path(&from.folder)?,
             worktree: from.worktree.as_deref().map(real_path).transpose()?,
             run: from.session.clone(),
+            program_run: from.program_run.clone(),
         })
     }
 
@@ -85,7 +98,7 @@ impl Session {
     /// both sides, this folder or one inside it. Inside only for the same run,
     /// or if neither has a name: a helper that doesn't say which run it is could
     /// be anywhere below, and would let go of what this one holds.
-    fn is_at(&self, spot: &Spot) -> bool {
+    pub(crate) fn is_at(&self, spot: &Spot) -> bool {
         let there = spot.path();
         match &self.worktree {
             Some(mine) => Path::new(mine) == there,
@@ -100,15 +113,28 @@ impl Session {
         now > self.expires_at
     }
 
-    /// Whether this can be the run of the agent program that is signing on.
-    /// Two names that differ show that it isn't. Past its limit, a run with a
-    /// name has most likely ended, so one that gives no name is another run.
-    fn may_be_run(&self, external_id: Option<&str>, now: Ms) -> bool {
-        match (self.external_id.as_deref(), external_id) {
-            (Some(mine), Some(theirs)) => mine == theirs,
+    /// Whether this can be the run of the agent program that asks. Two names that
+    /// differ show that it isn't. Past its limit, a run with a name has most
+    /// likely ended, so one that gives no name is another run.
+    fn may_be_run(&self, spot: &Spot, now: Ms) -> bool {
+        match (&self.external_id, &spot.run) {
+            (Some(mine), Some(theirs)) => mine == theirs && !self.is_around(spot),
             (Some(_), None) => !self.past_limit(now),
             (None, _) => true,
         }
+    }
+
+    /// Whether who asks is a program that was started inside the one that this
+    /// session belongs to. It was handed down the name of the run, and only its own
+    /// name tells it apart.
+    pub(crate) fn is_around(&self, spot: &Spot) -> bool {
+        self.external_id == spot.run
+            && matches!((&self.program_run, &spot.program_run), (Some(a), Some(b)) if a != b)
+    }
+
+    /// Whether its conversation was cleared just now, and nobody went on with it yet.
+    pub(crate) fn was_cleared(&self, now: Ms) -> bool {
+        self.cleared_at.is_some_and(|at| now - at <= CLEARED)
     }
 
     /// Whether this one keeps the same agent from working anywhere else. One
@@ -302,8 +328,6 @@ impl Store {
         by_itself: bool,
     ) -> Result<String, CoreError> {
         let crew = crew_member(ctx)?;
-        let (folder, worktree) = (&at.folder, at.worktree.as_deref());
-        let run = at.run.as_deref();
         // From no session, or signing on here would be a sign of life for one
         // that is somewhere else.
         let ctx = Ctx {
@@ -311,39 +335,7 @@ impl Store {
             ..ctx.clone()
         };
         self.write(&ctx, "sign_on", on, |tx| {
-            let name: String = tx
-                .conn
-                .query_row(
-                    "SELECT name FROM crew WHERE id = ?1 AND trashed_at IS NULL",
-                    [crew],
-                    |r| r.get(0),
-                )
-                .optional()?
-                .ok_or_else(|| {
-                    CoreError::Forbidden("This crew member can't sign on any more.".into())
-                })?;
-            let sessions = live_sessions(tx.conn, crew)?;
-            if let Some(session) = belongs_to(&sessions, at).filter(|s| s.may_be_run(run, tx.now)) {
-                if by_itself {
-                    take_run(tx, session, run)?;
-                } else {
-                    // Coming back from a folder inside makes its place no
-                    // smaller, or the agent would be elsewhere once it goes up.
-                    let inside =
-                        session.is_at(at) && session.worktree.is_none() && worktree.is_none();
-                    let folder = if inside { &session.folder } else { folder };
-                    resume(tx, &session.id, on, folder, worktree)?;
-                }
-                return Ok(session.id.clone());
-            }
-            for session in in_the_way(tx, &sessions)? {
-                if !on.take_over {
-                    let same_place = session.is_at(at);
-                    return Err(name_in_use(tx.now, tx.limits, &name, session, same_place));
-                }
-                end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
-            }
-            start(tx, crew, on, folder, worktree, by_itself)
+            come_on_shift(tx, crew, on, at, by_itself)
         })
     }
 
@@ -373,11 +365,11 @@ impl Store {
             let Some(session) = belongs_to(&sessions, from) else {
                 return Ok(None);
             };
-            if !session.may_be_run(run, tx.now) {
+            if !session.may_be_run(from, tx.now) {
                 if !session.keeps_others_out(tx.conn)? {
                     return Ok(None);
                 }
-                return another_run(tx.conn, crew, tx.now, tx.limits, session);
+                return another_run(tx.conn, crew, tx.now, tx.limits, session, from);
             }
             take_run(tx, session, run)?;
             Ok(Some(session.id.clone()))
@@ -402,13 +394,13 @@ impl Store {
             };
             // Time the computer slept doesn't count, as when signing on.
             let now = awake_until(conn, self.now(), limits)?;
-            if session.may_be_run(spot.run.as_deref(), now) {
+            if session.may_be_run(spot, now) {
                 return Ok(Some(session.clone()));
             }
             if session.past_limit(now) || !session.keeps_others_out(conn)? {
                 return Ok(None);
             }
-            another_run(conn, crew, now, limits, session)
+            another_run(conn, crew, now, limits, session, spot)
         })
     }
 
@@ -500,7 +492,7 @@ fn owner(ctx: &Ctx) -> Result<(), CoreError> {
 }
 
 /// Which crew member is asking.
-fn crew_member(ctx: &Ctx) -> Result<i64, CoreError> {
+pub(crate) fn crew_member(ctx: &Ctx) -> Result<i64, CoreError> {
     match ctx.actor {
         Actor::Crew(id) => Ok(id),
         _ => Err(CoreError::Forbidden(
@@ -716,9 +708,10 @@ pub(crate) fn not_text(path: &Path) -> CoreError {
     ))
 }
 
-fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError> {
+pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT id, folder, worktree, external_id, last_heard, expires_at, by_itself
+        "SELECT id, folder, worktree, external_id, last_heard, expires_at, by_itself,
+             program_run, cleared_at
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
     )?;
     let sessions = statement
@@ -731,6 +724,8 @@ fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError
                 last_heard: r.get(4)?,
                 expires_at: r.get(5)?,
                 by_itself: r.get(6)?,
+                program_run: r.get(7)?,
+                cleared_at: r.get(8)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -762,14 +757,49 @@ fn belongs_to<'a>(sessions: &'a [Session], spot: &Spot) -> Option<&'a Session> {
     sessions.iter().find(same_run).or_else(here)
 }
 
-fn start(
+/// Goes on with the session that is here, or starts one if nothing is in the way.
+pub(crate) fn come_on_shift(
     tx: &Tx,
     crew: i64,
     on: &SignOn,
-    folder: &str,
-    worktree: Option<&str>,
+    at: &Spot,
     by_itself: bool,
 ) -> Result<String, CoreError> {
+    let name: String = tx
+        .conn
+        .query_row(
+            "SELECT name FROM crew WHERE id = ?1 AND trashed_at IS NULL",
+            [crew],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::Forbidden("This crew member can't sign on any more.".into()))?;
+    let sessions = live_sessions(tx.conn, crew)?;
+    // Whoever takes over without a name can't be the run that has one. It would go
+    // on in that one's place, and that one would share its claims.
+    let takes_from =
+        |session: &Session| on.take_over && at.run.is_none() && session.external_id.is_some();
+    let goes_on = |session: &&Session| session.may_be_run(at, tx.now) && !takes_from(session);
+    if let Some(session) = belongs_to(&sessions, at).filter(goes_on) {
+        if by_itself {
+            take_run(tx, session, at.run.as_deref())?;
+        } else {
+            let same_run = session.external_id.is_some();
+            resume(tx, session, on, at, same_run)?;
+        }
+        return Ok(session.id.clone());
+    }
+    for session in in_the_way(tx, &sessions)? {
+        if !on.take_over {
+            return Err(name_in_use(tx.now, tx.limits, &name, session, at));
+        }
+        end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
+    }
+    start(tx, crew, on, at, by_itself)
+}
+
+fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<String, CoreError> {
+    let (folder, worktree) = (&at.folder, &at.worktree);
     let id = Uuid::new_v4().to_string();
     tx.conn.execute(
         "INSERT INTO sessions(id, crew_id, program, folder, worktree, external_id, hooked,
@@ -805,16 +835,27 @@ fn start(
 /// The run's name stays known if it isn't given this time, or another run
 /// couldn't be told from it. Whoever signs on also signs off, so the session no
 /// longer ends by itself.
-fn resume(
+/// Within one run, its hooks and `non run` each say only what they know of
+/// themselves, and an agent that signs on by hand says neither. So what is known
+/// stays. The next run says it anew.
+pub(crate) fn resume(
     tx: &Tx,
-    id: &str,
+    session: &Session,
     on: &SignOn,
-    folder: &str,
-    worktree: Option<&str>,
+    at: &Spot,
+    same_run: bool,
 ) -> Result<(), CoreError> {
+    let (id, worktree) = (&session.id, &at.worktree);
+    // Coming back from a folder inside makes its place no smaller, or the agent
+    // would be elsewhere once it goes up.
+    let inside = session.is_at(at) && session.worktree.is_none() && worktree.is_none();
+    let folder = if inside { &session.folder } else { &at.folder };
+    let by_hand = !on.hooked && !on.wrapped;
     tx.conn.execute(
-        "UPDATE sessions SET program = ?1, external_id = coalesce(?2, external_id),
-             hooked = ?3, wrapped = ?4, folder = ?5, worktree = ?6, by_itself = 0
+        "UPDATE sessions SET program = iif(?8 AND ?9, program, ?1),
+             external_id = coalesce(?2, external_id),
+             hooked = ?3 OR (?8 AND hooked), wrapped = ?4 OR (?8 AND wrapped),
+             folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL
          WHERE id = ?7",
         params![
             on.program,
@@ -823,7 +864,9 @@ fn resume(
             on.wrapped,
             folder,
             worktree,
-            id
+            id,
+            same_run,
+            by_hand
         ],
     )?;
     refresh(tx, id, Sign::Command)?;
@@ -887,14 +930,10 @@ fn another_run<T>(
     now: Ms,
     limits: Limits,
     session: &Session,
+    spot: &Spot,
 ) -> Result<T, CoreError> {
-    Err(name_in_use(
-        now,
-        limits,
-        &name_of(conn, crew)?,
-        session,
-        true,
-    ))
+    let name = name_of(conn, crew)?;
+    Err(name_in_use(now, limits, &name, session, spot))
 }
 
 /// Refuses to sign off from where the crew member has no session, while it has
@@ -909,6 +948,7 @@ fn still_on_shift<T>(tx: &Tx, crew: i64, session: &Session) -> Result<T, CoreErr
              was signed off. Sign off there. If that can't be done any more, run `non sign-on \
              --take-over` here first, and then sign off."
         ),
+        Whose::Elsewhere,
     ))
 }
 
@@ -917,37 +957,52 @@ fn name_of(conn: &Connection, crew: i64) -> Result<String, CoreError> {
     Ok(name)
 }
 
-/// `same_place` says that it is another run where this one is.
-fn name_in_use(
-    now: Ms,
-    limits: Limits,
-    name: &str,
-    session: &Session,
-    same_place: bool,
-) -> CoreError {
+/// Where another run is, seen from the one that asks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    Elsewhere,
+    /// In this same place.
+    Here,
+    /// Around this one: it was started by it.
+    Around,
+}
+
+fn name_in_use(now: Ms, limits: Limits, name: &str, session: &Session, spot: &Spot) -> CoreError {
     let ago = ago(now - session.last_heard, limits.gap);
-    let (at, instead) = if same_place {
-        (
-            "in this same place, the folder below, in another run",
-            "Sign that session off first.",
-        )
+    let minutes = (session.expires_at - now).max(1).saturating_add(59_999) / 60_000;
+    let s = if minutes == 1 { "" } else { "s" };
+    let frees_itself =
+        format!("If nothing more is heard from it, it makes way by itself in {minutes} minute{s}.");
+    let whose = if session.is_around(spot) {
+        Whose::Around
+    } else if session.is_at(spot) {
+        Whose::Here
     } else {
-        (
-            "in the folder below",
-            "Carry on there, or sign that session off.",
-        )
+        Whose::Elsewhere
     };
-    in_use(
-        session,
-        &format!(
-            "\"{name}\" is already working {at}, last heard from {ago}. {instead} If it has \
-             stopped for good, sign on here again and take over. Or sign on under another name."
+    let message = match whose {
+        Whose::Elsewhere => format!(
+            "\"{name}\" is already working in the folder below, last heard from {ago}. Carry on \
+             there, or sign that session off. {frees_itself} If it has stopped for good, sign on \
+             here again and take over. Or sign on under another name."
         ),
-    )
+        Whose::Here => format!(
+            "\"{name}\" is already working in this same place, the folder below, in another run, \
+             last heard from {ago}. Sign that session off first. {frees_itself} If it has stopped \
+             for good, sign on here again and take over. Or sign on under another name."
+        ),
+        Whose::Around => format!(
+            "\"{name}\" is at work in the folder below, last heard from {ago}, and this program \
+             was started inside that run. So the issues are for the other one. Do what you were \
+             asked to do, and tell whoever started you what came of it. A program that is to \
+             claim issues needs a name of its own: non run --agent NAME -- COMMAND"
+        ),
+    };
+    in_use(session, &message, whose)
 }
 
 /// A refusal because of a session, which is where the path below `message` says.
-fn in_use(session: &Session, message: &str) -> CoreError {
+fn in_use(session: &Session, message: &str, whose: Whose) -> CoreError {
     let place = session.worktree.as_deref().unwrap_or(&session.folder);
     CoreError::StandDown {
         code: StandDownCode::NameInUse,
@@ -956,6 +1011,9 @@ fn in_use(session: &Session, message: &str) -> CoreError {
             "folder": session.folder,
             "worktree": session.worktree,
             "last_heard": session.last_heard,
+            // For the words about what to type: which of these it is.
+            "same_place": whose != Whose::Elsewhere,
+            "started_this": whose == Whose::Around,
         }),
     }
 }

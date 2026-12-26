@@ -274,7 +274,7 @@ One SQLite database plus a folder of attachments named by their contents, in `~/
 | `crew`, `crew_keys`, `sessions` | Name, portrait, model family, strengths, account label, teams it may work in; hashed keys; who is running where. Fresh installs have none |
 | `project_roles` | Which crew member is the orchestrator for a project, and any name used only there |
 | `labels`, `label_groups`, `relations` | Groups can be "pick one". Relations: blocks, related, duplicate |
-| `comments`, `handoffs` | Handoffs have four parts: tried, works, next, branch |
+| `comments`, `handoffs` | Handoffs have five parts: tried, works, next, branch, and why it was let go |
 | `asks` | Question, choices, the agent's pick and reason, what it is doing meanwhile, answer |
 | `brain` | Kind (decision, learned, rule), text, source, author, checked by, check again by |
 | `attachments`, `blobs` | Versions of a file share one attachment |

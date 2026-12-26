@@ -1,0 +1,677 @@
+//! What the hooks of a program and `non run` say about a run, and which session
+//! that is about.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::{
+    Actor, CoreError, Ctx, Ms, NewCrew, NewHandoff, QUIET, QUIET_UNSEEN, Report, Reported, Sign,
+    SignOn, Spot, StandDownCode,
+};
+use nonlinear_wire::Place;
+use serde_json::Value;
+use uuid::Uuid;
+
+const MINUTE: Ms = 60_000;
+const START: Report = Report::Started { cleared: false };
+const CLEAR_START: Report = Report::Started { cleared: true };
+
+/// A run of an agent program: who it is, where, and what it is called.
+#[derive(Clone)]
+struct Run<'a> {
+    b: &'a Bench,
+    crew: i64,
+    folder: PathBuf,
+    name: Option<String>,
+    program_run: Option<String>,
+}
+
+fn agent(b: &Bench, name: &str) -> i64 {
+    let new = NewCrew {
+        name: name.into(),
+        family: "a family".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: Vec::new(),
+    };
+    b.store.add_crew(&owner_ctx(), new).unwrap().0
+}
+
+fn folder(b: &Bench, name: &str) -> PathBuf {
+    let path = b.dir.path().join(name);
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+
+impl<'a> Run<'a> {
+    /// A program that was started as it is.
+    fn plain(b: &'a Bench, crew: i64, folder: &Path, name: &str) -> Run<'a> {
+        Run {
+            b,
+            crew,
+            folder: folder.into(),
+            name: Some(name.into()),
+            program_run: None,
+        }
+    }
+
+    /// The same program after its conversation got another name.
+    fn named(&self, name: &str) -> Run<'a> {
+        let mut run = self.clone();
+        match &mut run.program_run {
+            Some(program_run) => *program_run = name.into(),
+            None => run.name = Some(name.into()),
+        }
+        run
+    }
+
+    /// A program in this run, which `non run` started.
+    fn program(&self, name: &str) -> Run<'a> {
+        Run {
+            program_run: Some(name.into()),
+            ..self.clone()
+        }
+    }
+
+    fn spot(&self) -> Spot {
+        Spot::look_up(&Place {
+            program: "program".into(),
+            folder: self.folder.clone(),
+            worktree: None,
+            session: self.name.clone(),
+            program_run: self.program_run.clone(),
+        })
+        .unwrap()
+    }
+
+    fn says(&self, report: Report) -> Result<Reported, CoreError> {
+        self.b
+            .store
+            .report(&self.ctx(None), "program", &self.spot(), report)
+    }
+
+    fn known(&self, report: Report) -> bool {
+        self.says(report).unwrap().known
+    }
+
+    fn ctx(&self, session: Option<String>) -> Ctx {
+        Ctx {
+            actor: Actor::Crew(self.crew),
+            session,
+            request_id: Some(Uuid::new_v4()),
+        }
+    }
+
+    /// What `non run` does before it starts the program.
+    fn wraps(&self) -> Result<String, CoreError> {
+        self.signs_on(true, false)
+    }
+
+    fn signs_on(&self, wrapped: bool, take_over: bool) -> Result<String, CoreError> {
+        let on = SignOn {
+            program: "wrapped".into(),
+            folder: self.folder.clone(),
+            worktree: None,
+            external_id: self.name.clone(),
+            hooked: false,
+            wrapped,
+            take_over,
+        };
+        self.b.store.sign_on_at(&self.ctx(None), &on, &self.spot())
+    }
+
+    /// The session that a command of this run's agent goes to.
+    fn session(&self) -> Result<Option<String>, CoreError> {
+        self.b.store.session_for(self.crew, &self.spot())
+    }
+
+    /// Claims an issue as this run's agent.
+    fn claims(&self, id: &str) {
+        let ctx = self.ctx(self.session().unwrap());
+        self.b.store.claim(&ctx, id, false, &[]).unwrap();
+    }
+}
+
+fn row<T: rusqlite::types::FromSql>(b: &Bench, column: &str, session: &str) -> T {
+    let sql = format!("SELECT {column} FROM sessions WHERE id = ?1");
+    b.store
+        .read(|c| Ok(c.query_row(&sql, [session], |r| r.get(0))?))
+        .unwrap()
+}
+
+fn live(b: &Bench, session: &str) -> bool {
+    row(b, "ended_at IS NULL", session)
+}
+
+fn count(b: &Bench, sql: &str) -> i64 {
+    b.store
+        .read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?))
+        .unwrap()
+}
+
+/// Which session has the issue now.
+fn holder(b: &Bench, id: &str) -> Option<String> {
+    let number: i64 = id.trim_start_matches("TST-").parse().unwrap();
+    b.store
+        .read(|c| {
+            let mut statement = c.prepare(
+                "SELECT session_id FROM claims JOIN issues ON issues.id = claims.issue_id
+                 WHERE issues.number = ?1 AND claims.ended_at IS NULL",
+            )?;
+            let mut rows = statement.query([number])?;
+            Ok(rows.next()?.map(|r| r.get(0)).transpose()?)
+        })
+        .unwrap()
+}
+
+fn refusal<T: std::fmt::Debug>(result: Result<T, CoreError>) -> (String, Value) {
+    match result {
+        Err(CoreError::StandDown {
+            code: StandDownCode::NameInUse,
+            message,
+            detail,
+        }) => (message, detail),
+        other => panic!("expected that the name is in use, not {other:?}"),
+    }
+}
+
+fn ids(reported: &Reported) -> Vec<&str> {
+    reported
+        .issues
+        .iter()
+        .map(|issue| issue.id.as_str())
+        .collect()
+}
+
+/// What `non run` started here, and its session.
+fn wrapped<'a>(b: &'a Bench, crew: i64, folder: &Path) -> (Run<'a>, String) {
+    let wrapper = Run::plain(b, crew, folder, "wrapper-1");
+    let session = wrapper.wraps().unwrap();
+    (wrapper, session)
+}
+
+#[test]
+fn a_start_signs_on_and_says_what_the_agent_has() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    let id = b.issue("One");
+    let first = run.says(START).unwrap();
+    assert!(first.known && first.issues.is_empty());
+    let session = run.session().unwrap().unwrap();
+    assert!(row::<bool>(
+        &b,
+        "hooked AND NOT wrapped AND NOT by_itself",
+        &session
+    ));
+    assert_eq!(row::<String>(&b, "external_id", &session), "run-1");
+    run.claims(&id);
+    // Compacted, resumed or back after a crash: the same name is the same run.
+    b.pass(QUIET - MINUTE);
+    let again = run.says(START).unwrap();
+    assert_eq!(ids(&again), [id.as_str()]);
+    assert_eq!(again.issues[0].title, "One");
+    assert!(!again.issues[0].outside && !again.issues[0].check);
+    assert_eq!(holder(&b, &id), Some(session));
+    assert_eq!(count(&b, "SELECT count(*) FROM sessions"), 1);
+}
+
+#[test]
+fn what_a_run_says_keeps_its_own_claims_going_and_no_others() {
+    let b = Bench::new();
+    let here = folder(&b, "here");
+    let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
+    let (run, second) = (
+        Run::plain(&b, a, &here, "run-1"),
+        Run::plain(&b, other, &here, "run-2"),
+    );
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    assert!(run.known(START) && second.known(START));
+    run.claims(&one);
+    second.claims(&two);
+    for _ in 0..5 {
+        b.pass(20 * MINUTE);
+        assert!(run.known(Report::Working));
+    }
+    assert!(holder(&b, &one).is_some());
+    assert_eq!(holder(&b, &two), None);
+    // What only shows that it runs is no progress.
+    let session = run.session().unwrap().unwrap();
+    let moved: Ms = row(&b, "last_moved", &session);
+    b.pass(MINUTE);
+    assert!(run.known(Report::Running));
+    assert_eq!(row::<Ms>(&b, "last_moved", &session), moved);
+    assert_eq!(row::<Ms>(&b, "last_heard", &session), moved + MINUTE);
+}
+
+#[test]
+fn a_run_that_never_started_is_nobody() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let ghost = Run::plain(&b, crew, &here, "ghost");
+    let reports = [
+        Report::Working,
+        Report::Stopping,
+        Report::Cleared,
+        Report::Running,
+        Report::Ended,
+    ];
+    // Nobody is there, or an agent that signed on by hand and has no name, or
+    // another run. None of them is taken for the one that nobody knows.
+    let by_hand = Run {
+        name: None,
+        ..ghost.clone()
+    };
+    for step in 0..3 {
+        let before = match step {
+            0 => None,
+            1 => Some(by_hand.signs_on(false, false).unwrap()),
+            _ => {
+                assert!(ghost.named("run-1").known(START));
+                by_hand.session().unwrap()
+            }
+        };
+        let state = |b: &Bench| {
+            b.store
+                .read(|c| {
+                    let sql = "SELECT json_group_array(json_array(id, external_id, last_heard,
+                                   ended_at, cleared_at)) FROM sessions";
+                    Ok(c.query_row(sql, [], |r| r.get::<_, String>(0))?)
+                })
+                .unwrap()
+        };
+        b.pass(MINUTE);
+        let was = state(&b);
+        for report in reports {
+            assert_eq!(
+                ghost.says(report).unwrap(),
+                Reported::default(),
+                "{report:?}"
+            );
+        }
+        assert_eq!(state(&b), was);
+        assert_eq!(by_hand.session().unwrap(), before);
+    }
+}
+
+#[test]
+fn a_program_in_a_wrapper_is_the_wrappers_run() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let (wrapper, session) = wrapped(&b, crew, &here);
+    let program = wrapper.program("run-1");
+    let id = b.issue("One");
+    program.claims(&id);
+    let started = program.says(START).unwrap();
+    assert_eq!(ids(&started), [id.as_str()]);
+    assert_eq!(count(&b, "SELECT count(*) FROM sessions"), 1);
+    // Both kinds of signs are known to come, and each stays known.
+    assert!(row::<bool>(&b, "hooked AND wrapped", &session));
+    assert_eq!(row::<String>(&b, "external_id", &session), "wrapper-1");
+    assert_eq!(row::<String>(&b, "program_run", &session), "run-1");
+    // Also when the agent signs on by hand, as the help says to.
+    program.signs_on(false, false).unwrap();
+    assert!(row::<bool>(&b, "hooked AND wrapped", &session));
+    assert_eq!(row::<String>(&b, "program", &session), "program");
+    for report in [Report::Working, Report::Stopping, START] {
+        assert!(program.known(report), "{report:?}");
+    }
+    assert!(wrapper.known(Report::Running));
+    assert_eq!(program.session().unwrap(), Some(session));
+}
+
+#[test]
+fn a_program_started_inside_a_wrapped_one_does_nothing() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let (wrapper, session) = wrapped(&b, crew, &here);
+    let (program, inner) = (wrapper.program("run-1"), wrapper.program("run-2"));
+    let id = b.issue("One");
+    assert!(program.known(START));
+    program.claims(&id);
+    b.pass(MINUTE);
+    let heard: Ms = row(&b, "last_heard", &session);
+    for report in [
+        START,
+        CLEAR_START,
+        Report::Working,
+        Report::Stopping,
+        Report::Cleared,
+        Report::Ended,
+    ] {
+        assert_eq!(
+            inner.says(report).unwrap(),
+            Reported::default(),
+            "{report:?}"
+        );
+    }
+    // Nor can its agent act as the other one.
+    let (message, detail) = refusal(inner.session());
+    assert!(message.contains("was started inside that run"), "{message}");
+    assert!(
+        message.contains("non run --agent NAME -- COMMAND"),
+        "{message}"
+    );
+    assert_eq!(detail["started_this"], true);
+    refusal(inner.signs_on(false, false));
+    assert_eq!(row::<Ms>(&b, "last_heard", &session), heard);
+    assert_eq!(row::<String>(&b, "program_run", &session), "run-1");
+    assert_eq!(holder(&b, &id).as_ref(), Some(&session));
+    // The one it was started by goes on.
+    assert!(program.known(Report::Working));
+    assert_eq!(program.session().unwrap().as_ref(), Some(&session));
+    // An agent whose clearing went by unnoticed looks the same, and has a way out.
+    let taken = inner.signs_on(false, true).unwrap();
+    assert_ne!(taken, session);
+    assert_eq!(inner.session().unwrap(), Some(taken));
+}
+
+#[test]
+fn programs_one_after_the_other_in_one_wrapper_all_count() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let (wrapper, session) = wrapped(&b, crew, &here);
+    let id = b.issue("One");
+    for name in ["run-1", "run-2", "run-3"] {
+        let program = wrapper.program(name);
+        assert!(program.known(START), "{name}");
+        if name == "run-1" {
+            program.claims(&id);
+        }
+        assert!(program.known(Report::Working), "{name}");
+        assert!(program.known(Report::Ended), "{name}");
+        // The wrapper still runs, and says so. Its hooks are gone.
+        assert!(row::<bool>(
+            &b,
+            "wrapped AND NOT hooked AND NOT by_itself",
+            &session
+        ));
+        assert!(wrapper.known(Report::Running));
+        assert_eq!(holder(&b, &id).as_ref(), Some(&session));
+    }
+}
+
+#[test]
+fn a_start_signs_on_for_a_wrapper_that_couldnt() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    // The server was closed when it wanted to.
+    let wrapper = Run::plain(&b, crew, &here, "wrapper-1");
+    let program = wrapper.program("run-1");
+    assert!(!wrapper.known(Report::Running));
+    assert!(program.known(START));
+    let session = program.session().unwrap().unwrap();
+    assert!(row::<bool>(&b, "hooked AND wrapped", &session));
+    assert!(wrapper.known(Report::Running));
+    assert_eq!(wrapper.wraps().unwrap(), session);
+    assert_eq!(row::<String>(&b, "program_run", &session), "run-1");
+}
+
+#[test]
+fn clearing_keeps_the_session_and_its_claims() {
+    for in_a_wrapper in [false, true] {
+        let b = Bench::new();
+        let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+        let run = if in_a_wrapper {
+            wrapped(&b, crew, &here).0.program("run-1")
+        } else {
+            Run::plain(&b, crew, &here, "run-1")
+        };
+        let id = b.issue("One");
+        assert!(run.known(START));
+        run.claims(&id);
+        let session = holder(&b, &id);
+        assert!(run.known(Report::Cleared));
+        let next = run.named("run-2");
+        // Another run isn't let in meanwhile.
+        if !in_a_wrapper {
+            refusal(next.says(START));
+        }
+        b.clock.advance(200);
+        let started = next.says(CLEAR_START).unwrap();
+        assert_eq!(ids(&started), [id.as_str()]);
+        assert_eq!(holder(&b, &id), session);
+        assert_eq!(next.session().unwrap(), session);
+        assert!(next.known(Report::Working));
+        // The old name is nobody's now, and the mark is used up.
+        assert!(!run.known(Report::Working));
+        let third = run.named("run-3").says(CLEAR_START);
+        if in_a_wrapper {
+            assert_eq!(third.unwrap(), Reported::default());
+        } else {
+            refusal(third);
+        }
+    }
+}
+
+#[test]
+fn a_clear_that_nobody_announced_is_a_plain_start() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    // Nobody is there: it signs on like any other.
+    assert!(run.known(CLEAR_START));
+    refusal(run.named("run-2").says(CLEAR_START));
+    // The mark is for this place only, and not for long.
+    assert!(run.known(Report::Cleared));
+    let elsewhere = Run {
+        folder: folder(&b, "there"),
+        ..run.named("run-2")
+    };
+    refusal(elsewhere.says(CLEAR_START));
+    b.pass(2 * MINUTE + 1);
+    refusal(run.named("run-2").says(CLEAR_START));
+    // The run that was cleared comes back under its own name.
+    assert!(run.known(START));
+    assert!(run.known(Report::Cleared));
+    assert!(run.named("run-3").known(CLEAR_START));
+}
+
+#[test]
+fn a_run_that_ends_leaves_its_claims_to_the_next_one_here() {
+    for in_a_wrapper in [false, true] {
+        let b = Bench::new();
+        let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+        let first = Run::plain(&b, crew, &here, "run-1");
+        if in_a_wrapper {
+            first.wraps().unwrap();
+        }
+        assert!(first.known(if in_a_wrapper { Report::Running } else { START }));
+        let id = b.issue("One");
+        first.claims(&id);
+        let session = holder(&b, &id).unwrap();
+        b.pass(10 * MINUTE);
+        assert!(first.known(Report::Ended));
+        assert!(!first.known(Report::Ended));
+        // Its claim lasts as long as it would have without another word.
+        b.pass(QUIET - MINUTE);
+        assert_eq!(holder(&b, &id).as_ref(), Some(&session));
+        let next = Run::plain(&b, crew, &here, "run-2");
+        assert_eq!(ids(&next.says(START).unwrap()), [id.as_str()]);
+        assert_eq!(holder(&b, &id).as_ref(), Some(&session));
+        // From here on it is this one's, and no longer ends with its last claim.
+        assert!(row::<bool>(
+            &b,
+            "hooked AND NOT wrapped AND NOT by_itself",
+            &session
+        ));
+        assert!(next.known(Report::Ended));
+        b.pass(QUIET + MINUTE);
+        assert_eq!(holder(&b, &id), None);
+        assert!(!live(&b, &session));
+    }
+}
+
+#[test]
+fn an_end_without_claims_leaves_nobody_on_shift() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    assert!(run.known(START));
+    let session = run.session().unwrap().unwrap();
+    assert!(run.known(Report::Ended));
+    assert!(!live(&b, &session));
+    // So it can start anywhere else at once.
+    assert!(Run::plain(&b, crew, &folder(&b, "there"), "run-2").known(START));
+}
+
+#[test]
+fn what_was_known_of_an_ended_run_isnt_held_against_the_next_one() {
+    // That one had hooks. The next one has none, so nobody hears from it while it is
+    // busy, and it gets the longer limit.
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    let id = b.issue("One");
+    assert!(run.known(START));
+    run.claims(&id);
+    assert!(run.known(Report::Ended));
+    let next = run.named("run-2");
+    let session = next.session().unwrap().unwrap();
+    b.store.heard(&session, Sign::Command).unwrap();
+    b.pass(QUIET_UNSEEN - MINUTE);
+    assert_eq!(holder(&b, &id), Some(session));
+}
+
+#[test]
+fn switching_to_another_conversation_keeps_the_claims() {
+    for in_a_wrapper in [false, true] {
+        let b = Bench::new();
+        let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+        let run = if in_a_wrapper {
+            wrapped(&b, crew, &here).0.program("run-1")
+        } else {
+            Run::plain(&b, crew, &here, "run-1")
+        };
+        let id = b.issue("One");
+        assert!(run.known(START));
+        run.claims(&id);
+        let session = holder(&b, &id);
+        assert!(run.known(Report::Ended));
+        let other = run.named("run-0");
+        assert_eq!(ids(&other.says(START).unwrap()), [id.as_str()]);
+        assert_eq!(other.session().unwrap(), session);
+        assert_eq!(holder(&b, &id), session);
+    }
+}
+
+#[test]
+fn after_a_crash_another_run_is_told_what_stands_there() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let (run, next) = (
+        Run::plain(&b, crew, &here, "run-1"),
+        Run::plain(&b, crew, &here, "run-2"),
+    );
+    let id = b.issue("One");
+    assert!(run.known(START));
+    run.claims(&id);
+    b.pass(4 * MINUTE + 1);
+    let (message, detail) = refusal(next.says(START));
+    for part in [
+        "in this same place",
+        "last heard from 4 minutes ago",
+        "it makes way by itself in 26 minutes.",
+        "take over",
+    ] {
+        assert!(message.contains(part), "{part}: {message}");
+    }
+    assert_eq!(detail["same_place"], true);
+    assert_eq!(detail["started_this"], false);
+    // That was no sign of life for the one that crashed.
+    b.pass(26 * MINUTE);
+    assert_eq!(holder(&b, &id), None);
+    assert!(next.says(START).unwrap().issues.is_empty());
+    assert!(!run.known(Report::Working));
+    refusal(run.says(START));
+}
+
+#[test]
+fn two_programs_in_one_folder_never_share() {
+    let b = Bench::new();
+    let here = folder(&b, "here");
+    let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
+    let first = Run::plain(&b, a, &here, "run-1");
+    let id = b.issue("One");
+    assert!(first.known(START));
+    first.claims(&id);
+    // One name: the second is refused, also a copy of the first conversation, and
+    // nothing it says changes that.
+    let second = first.named("run-2");
+    refusal(second.says(START));
+    refusal(second.session());
+    assert_eq!(second.says(Report::Ended).unwrap(), Reported::default());
+    // Two names: each has its own.
+    let third = Run::plain(&b, other, &here, "run-3");
+    assert!(third.says(START).unwrap().issues.is_empty());
+    assert!(third.known(Report::Ended));
+    assert_eq!(holder(&b, &id), first.session().unwrap());
+}
+
+#[test]
+fn taking_over_without_a_name_ends_a_named_run_in_the_same_place() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    let id = b.issue("One");
+    assert!(run.known(START));
+    run.claims(&id);
+    let old = holder(&b, &id).unwrap();
+    // The run itself has nobody to take over from.
+    assert_eq!(run.signs_on(false, true).unwrap(), old);
+    let by_hand = Run {
+        name: None,
+        ..run.clone()
+    };
+    // Without taking over it goes on, as before.
+    assert_eq!(by_hand.signs_on(false, false).unwrap(), old);
+    let new = by_hand.signs_on(false, true).unwrap();
+    assert_ne!(new, old);
+    assert!(!live(&b, &old));
+    assert_eq!(holder(&b, &id), None);
+    // It has no name yet, so the next run that says one takes it.
+    assert!(run.named("run-2").known(START));
+    assert_eq!(run.named("run-2").session().unwrap(), Some(new));
+}
+
+#[test]
+fn a_handoff_is_asked_for_once_per_claim() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    assert!(run.known(START));
+    assert_eq!(ids(&run.says(Report::Stopping).unwrap()), [""; 0]);
+    let (one, two, three) = (b.issue("One"), b.issue("Two"), b.issue("Three"));
+    run.claims(&one);
+    run.claims(&two);
+    let asked = run.says(Report::Stopping).unwrap();
+    assert_eq!(ids(&asked), [one.as_str(), two.as_str()]);
+    assert!(asked.known);
+    let again = run.says(Report::Stopping).unwrap();
+    assert!(again.known && again.issues.is_empty());
+    // A new claim is asked about anew, but not if the agent wrote one by itself.
+    let ctx = || run.ctx(run.session().unwrap());
+    b.store.unclaim(&ctx(), &one, None).unwrap();
+    run.claims(&one);
+    run.claims(&three);
+    let handoff = NewHandoff {
+        next: "Go on".into(),
+        ..NewHandoff::default()
+    };
+    b.store.handoff(&ctx(), &three, handoff).unwrap();
+    assert_eq!(ids(&run.says(Report::Stopping).unwrap()), [one.as_str()]);
+    let events = "SELECT count(*) FROM events WHERE kind = 'claim.ask_handoff'";
+    assert_eq!(count(&b, events), 3);
+}
+
+#[test]
+fn only_an_agent_reports() {
+    let b = Bench::new();
+    let here = folder(&b, "here");
+    let run = Run::plain(&b, 1, &here, "run-1");
+    let said = b.store.report(&owner_ctx(), "program", &run.spot(), START);
+    assert!(matches!(said, Err(CoreError::Forbidden(_))), "{said:?}");
+}

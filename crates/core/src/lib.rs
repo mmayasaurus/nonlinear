@@ -30,6 +30,7 @@ mod overlaps;
 mod proof;
 mod replies;
 mod restore;
+mod runs;
 mod search;
 mod sizes;
 mod snippets;
@@ -52,9 +53,9 @@ pub use keys::{key_hash, new_key, random_bytes, same_hash};
 pub use moved::Moved;
 pub use nonlinear_wire::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
-    FileView, Handoff, Hit, IssueView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk, NewCrew,
-    NewHandoff, NewIssue, NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap, ProofFile, Role,
-    Shift, Sign, Snapshot, VersionView,
+    FileView, Handoff, HeldIssue, Hit, IssueView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk,
+    NewCrew, NewHandoff, NewIssue, NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap,
+    ProofFile, Report, Reported, Role, Shift, Sign, Snapshot, VersionView,
 };
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};
