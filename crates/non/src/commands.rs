@@ -7,7 +7,7 @@ use std::path::Path;
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, ClaimReply, CommentView, Hit, IssueView, ListFilter, Me,
     NewAsk, NewHandoff, NewIssue, NextItem, Notice, Op, Outcome, Place, ProofFile, Reply, Role,
-    Saved, quoted,
+    Saved, quoted, quoted_from,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -1105,7 +1105,7 @@ fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
         lines.push(format!(
             "Take care: {} is being worked on at the moment, and it changes the same files:\n{}",
             overlap.issue,
-            quoted("", &overlap.files.join("\n"))
+            quoted_from(&overlap.files.join("\n"), overlap.outside)
         ));
     }
     if let Some(handoff) = reply.handoffs.first() {

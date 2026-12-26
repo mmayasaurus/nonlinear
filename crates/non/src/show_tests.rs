@@ -403,8 +403,12 @@ fn what_could_be_done_next_says_why() {
     };
     let mut work = item("work", "TST-3");
     work.issue.area = Some("voice".into());
-    let overlap = json!([{ "issue": "TST-9", "files": ["src/a.rs", "src/b.rs"] }]);
-    work.overlaps = serde_json::from_value(overlap).unwrap();
+    let overlap = |outside: bool| {
+        let files = ["src/a.rs", "src/b.rs"];
+        serde_json::from_value(json!([{ "issue": "TST-9", "files": files, "outside": outside }]))
+            .unwrap()
+    };
+    work.overlaps = overlap(false);
     let items = [item("answered", "TST-1"), item("check", "TST-2"), work];
     let expected = "1. TST-1: To do. Nobody has it. A question on it was answered since. To read \
                     the answer: non view TST-1\n> A title\n\n\
@@ -414,6 +418,17 @@ fn what_could_be_done_next_says_why() {
                     TST-9 is being worked on at the moment, and it changes the same files:\n\
                     > src/a.rs\n> src/b.rs";
     assert_eq!(show().next(&items), expected);
+
+    // The path can be from the other of the two issues.
+    let mut work = item("work", "TST-3");
+    work.overlaps = overlap(true);
+    let marked = format!(
+        "\nTST-9 is being worked on at the moment, and it changes the same files:\n{}\n> src/a.rs\n\
+         > src/b.rs",
+        nonlinear_wire::OUTSIDE
+    );
+    let shown = show().next(&[work]);
+    assert!(shown.ends_with(&marked), "{shown}");
 }
 
 #[test]

@@ -427,9 +427,7 @@ impl About<'_> {
                 quoted_from(&row.get::<_, String>(1)?, outside),
             );
             if let Some(overlap) = files {
-                // Either of the two may be where a path's text came from.
-                let outside = outside || self.view.outside;
-                let files = field("Same files", &overlap.files.join("\n"), outside);
+                let files = field("Same files", &overlap.files.join("\n"), overlap.outside);
                 entry = format!("{entry}\n{files}");
             }
             near.push((rank, entry));

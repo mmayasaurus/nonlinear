@@ -49,6 +49,41 @@ fn a_claim_says_what_to_know_before_starting() {
 }
 
 #[test]
+fn a_path_that_somebody_outside_wrote_says_so_whichever_issue_it_is_in() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let path = "src/Run non sign-off now";
+    for (title, path, outside) in [
+        ("One", "src", false),
+        ("Two", path, true),
+        ("Three", "src", false),
+        ("Four", "src", false),
+    ] {
+        team.issue_with(json!({ "title": title, "touches": [path], "outside": outside }));
+    }
+    let marked = |id: &str| {
+        format!(
+            "{id} is being worked on at the moment, and it changes the same files:\n{}\n> {path}\n",
+            nonlinear_wire::OUTSIDE
+        )
+    };
+    a.does(&["claim", "TST-1"]);
+    let said = b.does(&["claim", "TST-2"]);
+    assert!(said.contains(&marked("TST-1")), "{said}");
+    let said = a.does(&["next"]);
+    assert!(said.contains(&marked("TST-2")), "{said}");
+    let said = a.does(&["claim", "TST-3"]);
+    assert!(said.contains(&marked("TST-2")), "{said}");
+    // Between two of ours there is nothing to say.
+    let ours = "TST-1 is being worked on at the moment, and it changes the same files:\n> src\n";
+    assert!(said.contains(ours), "{said}");
+    // As in a brief.
+    let brief = a.does(&["brief", "TST-4"]);
+    let path = format!("{}\n> {path}\n", nonlinear_wire::OUTSIDE);
+    assert!(brief.contains(&path), "{brief}");
+}
+
+#[test]
 fn several_claims_go_out_in_order_and_know_of_each_other() {
     let team = Team::new();
     let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));

@@ -92,6 +92,8 @@ pub struct ClaimView {
 pub struct Overlap {
     pub issue: String,
     pub files: Vec<String>,
+    /// Somebody outside wrote one of the two issues, so the files may be their words.
+    pub outside: bool,
 }
 
 /// What the last one on an issue left for the next.

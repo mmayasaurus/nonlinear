@@ -519,12 +519,37 @@ fn overlapping_files_warn_but_allow() {
     let expected = [Overlap {
         issue: theirs,
         files: vec!["src/a.rs".into()],
+        outside: false,
     }];
     assert_eq!(reply.overlaps, expected);
     assert_eq!(holder(&b, &mine).as_deref(), Some("agent-a"));
     // Asking again says it again.
     let again = b.store.claim(&a.ctx(), &mine, false, &[]).unwrap();
     assert_eq!(again.overlaps, expected);
+}
+
+#[test]
+fn an_overlap_says_if_somebody_outside_wrote_one_of_the_two() {
+    for (mine, theirs) in [(false, false), (true, false), (false, true), (true, true)] {
+        let b = bench();
+        let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
+        let touching = |outside: bool| {
+            let id = issue_touching(&b, "TST", &["src"]);
+            let number = id.rsplit_once('-').unwrap().1;
+            seed(
+                &b,
+                &format!("UPDATE issues SET outside = {outside} WHERE number = {number}"),
+            );
+            id
+        };
+        let (theirs_id, mine_id) = (touching(theirs), touching(mine));
+        b.store.claim(&z.ctx(), &theirs_id, false, &[]).unwrap();
+        let offered = b.store.next(&a.ctx(), None, 0).unwrap();
+        let claimed = b.store.claim(&a.ctx(), &mine_id, false, &[]).unwrap();
+        for overlaps in [&offered[0].overlaps, &claimed.overlaps] {
+            assert_eq!(overlaps[0].outside, mine || theirs, "{mine} {theirs}");
+        }
+    }
 }
 
 #[test]
@@ -1389,6 +1414,7 @@ fn only_live_claims_in_the_same_team_overlap() {
         [Overlap {
             issue: their_own,
             files: vec!["src/a.rs".into(), "src/b.rs".into()],
+            outside: false,
         }]
     );
 }

@@ -123,8 +123,7 @@ impl Show {
                     "{} is being worked on at the moment, and it changes the same files",
                     overlap.issue
                 );
-                // Either of the two may be where a path comes from.
-                lines.push(field(&label, &overlap.files.join("\n"), issue.outside));
+                lines.push(field(&label, &overlap.files.join("\n"), overlap.outside));
             }
             lines.join("\n")
         };
