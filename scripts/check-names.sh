@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fails if a sample name from the mockups appears as a whole word under crates/,
-# in a file or in the name of a file or folder.
+# Fails if a sample name from the mockups appears as a whole word under crates/ or
+# web/, in a file or in the name of a file or folder.
 # The names are the AV keys in docs/mockups/kit.py, without the theme names.
 # Exit codes: 0 no hits, 1 hits, 2 the check could not run.
 set -euo pipefail
@@ -30,10 +30,23 @@ if [ -z "$themes" ] || [ -z "$names" ]; then
   exit 2
 fi
 
-if [ ! -d crates ]; then
-  echo "Could not search crates/." >&2
-  exit 2
-fi
+for folder in crates web; do
+  if [ ! -d "$folder" ]; then
+    echo "Could not search $folder/." >&2
+    exit 2
+  fi
+done
+
+# Everything of ours. Under web/ that leaves out the packages and what the tools make,
+# as .gitignore does.
+places=(crates)
+shopt -s dotglob nullglob
+for place in web/*; do
+  case "$place" in
+    web/node_modules | web/dist | web/test-results | web/playwright-report) ;;
+    *) places+=("$place") ;;
+  esac
+done
 
 # A name counts in any capitals. A word ends at anything that is not a letter or
 # digit, so "_" ends one too.
@@ -44,18 +57,18 @@ pattern="(^|[^[:alnum:]])($alternatives)([^[:alnum:]]|\$)"
 # grep exits 0 for a match, 1 for none, and higher when it fails.
 could_not_search=0
 in_files=0
-grep -rniE "$pattern" crates || in_files=$?
+grep -rniE "$pattern" "${places[@]}" || in_files=$?
 [ "$in_files" -le 1 ] || could_not_search=1
-paths="$(find crates)" || could_not_search=1
+paths="$(find "${places[@]}")" || could_not_search=1
 in_paths=0
 printf '%s\n' "$paths" | grep -iE "$pattern" || in_paths=$?
 [ "$in_paths" -le 1 ] || could_not_search=1
 
 if [ "$could_not_search" -eq 1 ]; then
-  echo "Could not search crates/." >&2
+  echo "Could not search crates/ and web/." >&2
   exit 2
 fi
 if [ "$in_files" -eq 0 ] || [ "$in_paths" -eq 0 ]; then
-  echo "A sample name appears under crates/." >&2
+  echo "A sample name appears under crates/ or web/." >&2
   exit 1
 fi

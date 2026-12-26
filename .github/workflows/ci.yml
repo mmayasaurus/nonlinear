@@ -11,6 +11,7 @@ permissions:
 jobs:
   checks:
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -18,8 +19,8 @@ jobs:
       # Installs the version and components named in rust-toolchain.toml.
       - run: rustup toolchain install
       - run: cargo fmt --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
       # check-private.sh does not run here: its word list stays off GitHub.
       # .githooks/pre-push runs it before a push, where that hook is turned on.
       - run: scripts/check-names.sh
@@ -28,6 +29,7 @@ jobs:
   licenses:
     # The license action is a Docker action, so it needs Linux.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,3 +37,47 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check licenses
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
+      # Exactly what the lock file says. web/.npmrc keeps packages from running programs.
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npm run licenses
+
+  e2e:
+    # The window is a WebKit view on a Mac, so its tests run in WebKit on a Mac.
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
+      - run: rustup toolchain install
+      # The server doesn't hand out the page yet. Until it does, the tests take the built
+      # page from Vite, and this only shows that the server builds from the lock file.
+      - run: cargo build --package nonlinear-server --locked
+      - run: npm ci
+      - run: npx playwright install webkit
+      - run: npm run e2e
