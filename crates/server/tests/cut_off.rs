@@ -7,6 +7,7 @@ mod running;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, Permissions};
+use std::io::{self, ErrorKind};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -90,13 +91,19 @@ impl Place {
         words.unwrap()
     }
 
-    /// The copies there are: the number of each, and both files in it.
+    /// The copies there are: the number of each, and both files in it. The log is empty if
+    /// it is one of the database alone.
     fn copies(&self) -> BTreeMap<u32, [Vec<u8>; 2]> {
         let found = fs::read_dir(self.data.join("before-start"));
         let copies = found.into_iter().flatten().map(|entry| {
             let copy = entry.unwrap();
             let number = copy.file_name().to_str().unwrap().parse().unwrap();
-            (number, both(&copy.path()))
+            let read = |name: &str| fs::read(copy.path().join(name));
+            let log = match read(LOG) {
+                Err(error) if error.kind() == ErrorKind::NotFound => vec![],
+                log => log.unwrap(),
+            };
+            (number, [read(DATABASE).unwrap(), log])
         });
         copies.collect()
     }
@@ -129,7 +136,7 @@ impl Place {
 /// The names of all that is in a folder.
 fn names(folder: &Path) -> Vec<String> {
     let found = fs::read_dir(folder).unwrap();
-    let name = |entry: std::io::Result<fs::DirEntry>| entry.unwrap().file_name();
+    let name = |entry: io::Result<fs::DirEntry>| entry.unwrap().file_name();
     let mut names: Vec<_> = found.map(|one| name(one).into_string().unwrap()).collect();
     names.sort();
     names
@@ -268,12 +275,11 @@ fn a_log_that_turns_up_later_gives_everything_back_with_the_copy() {
     }
     server.stops();
 
-    let copies = place.data.join("before-start");
-    assert_eq!(names(&copies), ["1"]);
+    assert!(place.copies() == BTreeMap::from([(1, [before, vec![]])]));
     // An empty log beside it would only be in the way.
-    assert_eq!(names(&copies.join("1")), [DATABASE]);
-    let copy = copies.join("1").join(DATABASE);
-    assert!(fs::read(&copy).unwrap() == before);
+    let copy = place.data.join("before-start/1");
+    assert_eq!(names(&copy), [DATABASE]);
+    let copy = copy.join(DATABASE);
     assert!(place.gives_back(&copy, &log, &id, &all));
 
     // Not with the one that people went on with.
