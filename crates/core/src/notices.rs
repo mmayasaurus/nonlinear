@@ -100,7 +100,8 @@ fn untold(conn: &Connection, crew: i64, about: &NoticeAsk) -> Result<Option<i64>
 
 /// What a crew member hasn't heard, oldest question first. Never more than can be
 /// marked at once: the rest comes with the next notice. Nothing is said about an
-/// issue while it is in the trash.
+/// issue while it is in the trash, nor about a question that has no time of when it
+/// changed: a notice is marked by that.
 fn news(conn: &Connection, crew: i64) -> Result<Vec<News>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT a.id, iif(a.closed_at IS NULL, a.reopened_at, a.answered_at),
@@ -109,7 +110,7 @@ fn news(conn: &Connection, crew: i64) -> Result<Vec<News>, CoreError> {
          JOIN issues i ON i.id = a.issue_id
          JOIN teams t ON t.id = i.team_id
          WHERE a.crew_id = ?1 AND a.told_at IS NULL
-           AND (a.closed_at IS NOT NULL OR a.reopened_at IS NOT NULL)
+           AND iif(a.closed_at IS NULL, a.reopened_at, a.answered_at) IS NOT NULL
            AND i.trashed_at IS NULL AND t.trashed_at IS NULL
          ORDER BY a.id",
     )?;
