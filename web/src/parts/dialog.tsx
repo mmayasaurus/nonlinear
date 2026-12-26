@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 import { Dialog as Box, Heading } from 'react-aria-components/Dialog'
 import { Modal, ModalOverlay } from 'react-aria-components/Modal'
+import { Text } from 'react-aria-components/Text'
 import { IconButton } from './button.tsx'
+import { Scroller } from './scroller.tsx'
 import './dialog.css'
 
 type DialogProps = {
@@ -30,7 +32,7 @@ type DialogProps = {
       label?: undefined
     }
   | {
-      /** For VoiceOver, if what is inside has a head of its own. */
+      /** For VoiceOver, if what is inside has a head of its own, and scrolls by itself. */
       label: string
       title?: undefined
       sub?: undefined
@@ -72,7 +74,11 @@ export function Dialog({
               <Heading slot="title" className="dialog-title">
                 {title}
               </Heading>
-              {sub && <div className="dialog-sub">{sub}</div>}
+              {sub && (
+                <Text slot="description" elementType="div" className="dialog-sub">
+                  {sub}
+                </Text>
+              )}
             </header>
           )}
           {close && (
@@ -80,7 +86,13 @@ export function Dialog({
               <IconButton icon="close" label={close} onPress={onClose} />
             </div>
           )}
-          <div className={title ? 'dialog-body' : 'dialog-bare'}>{children}</div>
+          {title ? (
+            <Scroller label={title} className="dialog-body">
+              {children}
+            </Scroller>
+          ) : (
+            <div className="dialog-bare">{children}</div>
+          )}
           {actions && (
             <footer className="dialog-foot">
               <div className="dialog-note">{note}</div>
