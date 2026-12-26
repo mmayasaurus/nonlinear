@@ -16,9 +16,9 @@ for (const { theme, mode } of palettes) {
     expect(said).toEqual([])
   })
 
-  test(`${theme}, ${mode}: what opens can be read`, async ({ page }) => {
+  test(`${theme}, ${mode}: menus, pickers and questions can be read`, async ({ page }) => {
+    test.slow() // axe looks several times, and on a busy computer that takes long
     const said = await openGallery(page, { theme, mode })
-    const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
 
     await enter(page, 'Filter')
     await expect(page.getByRole('searchbox', { name: 'Filter by' })).toHaveAttribute('aria-activedescendant')
@@ -34,9 +34,15 @@ for (const { theme, mode } of palettes) {
     await expectNoBarriers(page, '.pop')
     await page.keyboard.press('Escape')
 
-    await press('Move the card')
+    await page.getByRole('button', { name: 'Move the card' }).click()
     await expectNoBarriers(page, '.pop')
-    await page.keyboard.press('Escape')
+    expect(said).toEqual([])
+  })
+
+  test(`${theme}, ${mode}: dialogs and toasts can be read`, async ({ page }) => {
+    test.slow()
+    const said = await openGallery(page, { theme, mode })
+    const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
 
     for (const name of ['With buttons', 'With a long text', 'Both values, long', 'Both values, short']) {
       await press(name)
