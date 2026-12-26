@@ -702,8 +702,11 @@ fn a_handoff_is_asked_for_once_per_claim() {
 #[test]
 fn only_an_agent_reports() {
     let b = Bench::new();
-    let here = folder(&b, "here");
-    let run = Run::plain(&b, 1, &here, "run-1");
-    let said = b.store.report(&owner_ctx(), "program", &run.spot(), START);
-    assert!(matches!(said, Err(CoreError::Forbidden(_))), "{said:?}");
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    for report in [START, Report::Working, Report::Stopping, Report::Ended] {
+        let said = b.store.report(&owner_ctx(), "program", &run.spot(), report);
+        assert!(matches!(said, Err(CoreError::Forbidden(_))), "{said:?}");
+    }
+    assert_eq!(count(&b, "SELECT count(*) FROM sessions"), 0);
 }

@@ -116,7 +116,7 @@ fn codex_says_where_to_approve_it() {
     for part in [
         "\"Review hooks\"",
         "Settings > Hooks",
-        "/hooks",
+        "in the command with /hooks",
         "says nothing about it",
         "Do it for each",
         "not into a project",

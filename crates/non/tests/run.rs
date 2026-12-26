@@ -13,7 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::events::claude;
-use common::fake::{Answer, Fake};
+use common::fake::{Answer, Fake, Seen};
 use common::{Agent, Said, Team, non, run};
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::Pid;
@@ -227,8 +227,7 @@ fn what_the_program_claims_stays_for_the_next_run() {
     assert!(said.out.contains("You're on shift since"), "{said:?}");
     all_over(&a);
     assert_ne!(who_has(&a, &id), Value::Null);
-    // It isn't refused, and goes on with the same claim. This also holds for one that
-    // starts in the very moment in which the last one ends.
+    // It isn't refused, and goes on with the same claim, however soon it starts.
     let comments = team.real(&format!("'{non}' comment {id} Hello"));
     for _ in 0..5 {
         let said = says(&a, &[], &comments);
@@ -447,6 +446,31 @@ fn a_server_that_is_closed_keeps_nobody_from_working() {
     drop(dir);
 }
 
+#[test]
+fn a_run_that_is_only_just_over_is_waited_for() {
+    let (dir, mut command) = stand_in();
+    let signs_on = |seen: &Seen| seen.json()["op"].get("sign_on").is_some();
+    let mut times = 0;
+    let fake = Fake::on(&dir.path().join("home"), move |seen| {
+        times += i32::from(signs_on(seen));
+        if !signs_on(seen) || times > 2 {
+            return Answer::ok(json!("session-1"));
+        }
+        // The companion of the last one hasn't said yet that it is over.
+        let detail = json!({ "same_place": true, "started_this": false });
+        let no = json!({ "stand_down": "name_in_use", "message": "In use.", "detail": detail,
+                         "notice": null });
+        Answer::Json(409, no)
+    });
+    command
+        .env("NON_TEST_LONGEST", "60")
+        .args(["run", "--", "/bin/sh", "-c", "exit 6"]);
+    let said = run(command, None);
+    assert_eq!((said.code, said.err.as_str()), (Some(6), ""), "{said:?}");
+    let asked = fake.asked();
+    assert_eq!(asked.iter().filter(|seen| signs_on(seen)).count(), 3);
+}
+
 /// Starts the companion of a process by hand, so that it says something more often.
 fn follows(mut command: Command, pid: u32, follow: &Value) -> Child {
     let mut child = command
@@ -538,7 +562,9 @@ fn without_its_companion_the_program_runs_and_nobody_is_told_that_it_does() {
 fn a_program_that_waits_for_all_its_children_comes_to_an_end() {
     let team = Team::new();
     let a = agent(&team, "agent-a");
-    let waits = "my $kid = fork; exit 3 if !$kid; 1 while wait != -1; print qq(all gone\\n);";
+    // If it waited for ever, it would be ended after a minute.
+    let waits = "alarm 60; my $kid = fork; exit 3 if !$kid; 1 while wait != -1; \
+                 print qq(all gone\\n);";
     let said = a.non(&["run", "--", "/usr/bin/perl", "-e", waits]);
     let whole = Said {
         code: Some(0),
@@ -553,11 +579,16 @@ fn a_program_that_waits_for_all_its_children_comes_to_an_end() {
 fn standard_input_is_empty_unless_it_is_asked_for() {
     let team = Team::new();
     let a = agent(&team, "agent-a");
-    // One that stays open would keep some programs waiting for ever.
-    let mut child = script(&a, &[], "cat; echo done")
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
+    // One that stays open would keep some programs waiting for ever. This one is ended
+    // after a minute then.
+    let mut child = script(
+        &a,
+        &[],
+        "exec perl -e 'alarm 60; print <STDIN>, qq(done\\n)'",
+    )
+    .stdin(Stdio::piped())
+    .spawn()
+    .unwrap();
     let open = child.stdin.take();
     let mut out = String::new();
     child
