@@ -16,8 +16,10 @@ Read these before you change anything. The project owner is "the owner".
   owner empties the trash (that arrives in stage 1b).
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. One exception: "last heard from" times are not events,
-  because they would bury the real history.
+  an `events` row. Two exceptions, because they would bury the real history:
+  "last heard from" times, and readings of usage (how much of an AI plan is
+  used, and tokens by day). They are saved in such a transaction too. Nobody
+  decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data

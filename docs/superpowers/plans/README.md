@@ -24,7 +24,7 @@ now        1a: 13 ▸ 14 ▸ 15 ▸ 16          safe start
            1b: drawings (1) · tools and trial (2) · small rows (3)      ← these three don't wait for 1a's end
 then       1b: 4 ▸ 5   ·   6   ·   7   ·   8
            ─────────────── the foundations are there ───────────────
-lane A     1b screens, up to four at a time: 9 to 18
+lane A     1b screens, up to four at a time: 9 to 18b
 lane B     1c, after 1b's 3, 4, 14 and 17
 lane C     the canvas, first part, after 1b's 3 to 6, 8, 14 and 18 (its tables come after 1b's)
            ─── 1b's 19 and 20: proven, and in real use ───

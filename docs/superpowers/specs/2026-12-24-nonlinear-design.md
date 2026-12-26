@@ -65,11 +65,11 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 
 | Stage | What you get |
 |---|---|
-| 1. A board agents can trust | Issues, projects, board and list, safe claims, briefs, simple attachments, Waiting on you, an inbox with notices on your Mac, flags, your AI accounts, shared brain, all four themes in light and dark, backups, and a practice copy of your Linear data |
+| 1. A board agents can trust | Issues, projects, board and list, safe claims, briefs, simple attachments, Waiting on you, an inbox with notices on your Mac, flags, your AI accounts, usage and stats, shared brain, all four themes in light and dark, backups, and a practice copy of your Linear data |
 | 2. Your phone | The app on your home screen, answering from anywhere even while your Mac sleeps, notifications, and what happened while you were away at the top of the Inbox |
 | 3. GitHub in full | Checks, review comments and "ready to merge" on each card, proof before Done, worktree cleanup. **After this stage, an existing project can move over for real** |
 | 4. Make it yours | Appearance page: your own colors, a font for each part of the app, three icon sets. Calendar, table, timeline and dependency map. Saved views and your own fields. Quick-add from anywhere on your Mac |
-| 5. Rooms and crew | Group rooms, one-to-one messages, who is on shift, accounts and usage |
+| 5. Rooms and crew | Group rooms, one-to-one messages, who is on shift, resting and pausing |
 | 6. The orchestrator | First the chat window. Then goals: it writes a plan, you approve it, and it runs other agents |
 | 7. Files and docs | Open and edit files in the app, wiki pages for each project |
 | 8. The canvas | Sketching screens together with your agents: draw, talk, mark a spot and write what you think of it. Its first part needs only stage 1 and can come early |
@@ -152,7 +152,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | Mockups made in the app | Stage 8 |
 | A canvas to sketch on with agents, talking as you go and marking spots | Stage 8. The first part can follow right after stage 1; talking beside it needs stages 5 and 6 |
 | A coding environment of our own, next to the rooms | Stage 11, in four parts |
-| Signing in with your AI accounts instead of paid keys | Throughout. The page that shows them: stage 1. Usage left: stage 5 |
+| Signing in with your AI accounts instead of paid keys | Throughout. The page that shows them, and what is left on each plan: stage 1 |
 | Notices and flags in the app | Stage 1. On the phone: stage 2 |
 | Public GitHub repo, pull requests as we build, a license | Before stage 1 starts |
 | Looks like Linear, just better | Throughout |
@@ -225,7 +225,7 @@ This request replaces an earlier decision by the owner, from November, to stop w
 | Existing issue command used by the fleet | Keep its verbs and exit codes; new implementation | Agents and scripts already depend on them. Exit code 2 means "stand down" |
 | Old dispatcher that started other models' workers | **Not used** *(owner's decision: it is defunct)*. Borrow its notes on starting each program and the traps it hit | Nonlinear needs only a small starter: run a program, follow its output, continue it, stop it. Any borrowed code is copied in, read, tested and credited |
 | Its message system | **Rebuild** inside Nonlinear, keeping its rules *(owner's decision)* | Messages must share the database, history and phone access with issues |
-| Its account and usage files | **Not used** *(owner's decision)* | Nonlinear reads usage itself in stage 5 |
+| Its account and usage files | **Not used** *(owner's decision)* | Nonlinear reads usage itself in stage 1b |
 | Old dashboard's phone access | Borrow its way of pairing a phone and storing keys only as hashes | It relied on Tailscale. If any code is copied, its MIT notice, and that of the project it was forked from, must come along |
 | Old dashboard's screens | Not used | Owner's decision |
 | Paseo | Ideas only | The owner no longer uses it |
@@ -268,7 +268,7 @@ One SQLite database plus a folder of attachments named by their contents, in `~/
 
 **Rules**
 
-- Every change happens in one transaction that updates the records **and** adds a row to `events`: who, which session, what, before, after, when. `events` is never edited. The one exception is "last heard from" times, which would bury the real history. History, undo, "While you were away", time spent, live updates and phone sync all read from it.
+- Every change happens in one transaction that updates the records **and** adds a row to `events`: who, which session, what, before, after, when. `events` is never edited. Two things are saved without an event, because they would bury the real history: "last heard from" times, and readings of usage (how much of an AI plan is used, and tokens by day). Nobody decides them, so there is nothing to undo. History, undo, "While you were away", time spent, live updates and phone sync all read from it.
 - Changes that must not collide start with `BEGIN IMMEDIATE`. SQLite allows only one writer at a time, so the second waits, then sees the first one's result.
 - Every request that changes something carries its own unique ID. Repeating a request returns the first answer and does nothing new.
 - Nothing is deleted. `trashed_at` hides it. Only the owner can empty the trash, from a list that names each item.
@@ -294,7 +294,7 @@ One SQLite database plus a folder of attachments named by their contents, in `~/
 | `pull_requests` | Repository, number, branch, state, checks, open review threads, linked issues |
 | `events`, `requests`, `devices`, `settings` | Log, repeated-request answers, paired phones, preferences |
 
-**Statuses.** The defaults are Triage (off by default), Backlog, To do, In progress, In review, Needs a check, Done, Canceled, Duplicate. A team can rename them, and add or hide them. Each belongs to a fixed kind, and the rules use the kind, never the name. **Stuck** is a flag on top of a status, with its own mark and its own board column.
+**Statuses.** The defaults are Triage (off by default), Backlog, To do, In progress, In review, Needs a check, Done, Canceled, Duplicate. A team can rename them, and add or hide them. Each belongs to a fixed kind, and the rules use the kind, never the name. **Stuck** is a flag on top of a status, with its own mark: on the board a stuck issue stays in its column with a red edge, in a list the stuck ones come first (the owner chose this from the drawing on 2026-12-26).
 
 ## 2.6 Claims
 
@@ -325,7 +325,7 @@ An agent must never lose an issue just because it is busy. If Nonlinear has none
 **Time that doesn't count:**
 
 - While the Mac sleeps, or Nonlinear isn't running, no clock runs. On return, every live claim gets a fresh 30 minutes.
-- If an account is known to have hit its usage limit, its agents show as "Resting" and their claims hold until 30 minutes after the reset. If the reset time isn't known, the normal rule applies. This arrives with usage readings in stage 5.
+- If an account is known to have hit its usage limit, its agents show as "Resting" and their claims hold until 30 minutes after the reset. If the reset time isn't known, the normal rule applies. This arrives in stage 5 and goes by the usage readings that stage 1b brings.
 
 **Asking a question doesn't hold a claim.** The issue shows "Waiting on you", and the agent chooses:
 

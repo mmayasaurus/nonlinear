@@ -261,7 +261,7 @@ How `fix` works, because it isn't obvious. Tried on 2026-12-26 with a throwaway 
 - [ ] **Step 2: Icons.** `ink(name, "pencil" | "stamp" | "yarn")` draws the same paths in the three ways of `symbol()` in `kit.py`. `--ko` is the color of what lies behind, set by each surface. Every icon in all three sets at 16, 18 and 24 pixels, light and dark, in one picture that a person looks at.
 - [ ] **Step 3: Implement** as drawn, own fonts from bytes as in Task 2. **Commit.** `git commit -m "web: add the Appearance page"`
 
-**For Tasks 9 to 16.** The rule of 1b's Tasks 9 to 18 holds: a drawing with a yes; its Playwright file and the helper checks passing, once with a random own look; used by hand in the real app, by mouse and by keyboard alone, with a picture; its row in `docs/linear-parity.md` set to done; a commit named `web: add <the screen>`.
+**For Tasks 9 to 16.** The rule of 1b's Tasks 9 to 18b holds: a drawing with a yes; its Playwright file and the helper checks passing, once with a random own look; used by hand in the real app, by mouse and by keyboard alone, with a picture; its row in `docs/linear-parity.md` set to done; a commit named `web: add <the screen>`.
 
 ### Task 9: Saved views, favorites, own fields, snooze and reactions in the window
 **Files:** Create: `web/src/screens/{views,fields}/`, `web/src/parts/{snooze,reactions}.tsx`. Modify: `screens/{issue,issues,shell}/`. Test: `web/tests/{views,fields,snooze}.spec.ts`
