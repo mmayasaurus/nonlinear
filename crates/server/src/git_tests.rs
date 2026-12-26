@@ -203,6 +203,54 @@ fn git_starts_nothing_that_the_repository_names() {
     assert!(ran.exists());
 }
 
+/// Something that is missing in a partial clone is fetched when git needs it, by a
+/// program that the repository names.
+#[test]
+fn git_fetches_nothing_with_a_program_that_the_repository_names() {
+    let b = Bench::new();
+    let (tree, ran) = (b.tree(), b.dir.path().join("ran"));
+    b.git(&["add", "."]);
+    b.git(&["update-index", "--skip-worktree", ".gitignore"]);
+    // The rules are only in the index now, and what they say is nowhere.
+    let kept = tree.join(".git/objects");
+    let mut objects = fs::read_dir(&kept).unwrap().map(|entry| entry.unwrap());
+    let object = objects.find(|entry| entry.file_name().len() == 2).unwrap();
+    fs::remove_dir_all(object.path()).unwrap();
+    fs::remove_file(tree.join(".gitignore")).unwrap();
+    let fetch = format!("touch '{}'; git-upload-pack", ran.display());
+    for (name, value) in [
+        ("core.repositoryFormatVersion", "1"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.promisor", "true"),
+        ("remote.origin.url", tree.to_str().unwrap()),
+        ("remote.origin.uploadpack", &fetch),
+        ("protocol.file.allow", "always"),
+    ] {
+        b.git(&["config", name, value]);
+    }
+    let git = Git {
+        program: Path::new("git"),
+        patience: LONG,
+        worktree: &tree,
+    };
+    let starts_it = |without: &[&str]| {
+        let mut command = git.command(By::RulesAndIndex);
+        for name in without {
+            command.env_remove(name);
+        }
+        let mut asked = command.spawn().unwrap();
+        asked.stdin.take().unwrap().write_all(b"./x\0").unwrap();
+        asked.wait_with_output().unwrap();
+        fs::remove_file(&ran).is_ok()
+    };
+    let (new, old) = ("GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL");
+    assert!(!starts_it(&[]));
+    // As with a git that doesn't know the first one.
+    assert!(!starts_it(&[new]));
+    assert!(!starts_it(&[old]));
+    assert!(starts_it(&[new, old]), "this shows nothing");
+}
+
 /// Whatever it is started with, it goes by nothing else.
 #[test]
 fn git_gets_none_of_its_settings_from_whoever_started_the_server() {
@@ -215,6 +263,7 @@ fn git_gets_none_of_its_settings_from_whoever_started_the_server() {
     let set = command.get_envs().filter(|(_, value)| value.is_some());
     let names: Vec<&str> = set.map(|(name, _)| name.to_str().unwrap()).collect();
     let expected = [
+        "GIT_ALLOW_PROTOCOL",
         "GIT_CEILING_DIRECTORIES",
         "GIT_NO_LAZY_FETCH",
         "GIT_OPTIONAL_LOCKS",

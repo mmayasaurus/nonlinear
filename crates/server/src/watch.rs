@@ -329,8 +329,7 @@ impl Watch {
         self.is_over() && self.ended.is_none_or(is_time)
     }
 
-    /// Whether an agent that works here can't do so unseen. Only then has it the shorter
-    /// limit.
+    /// Whether an agent can't work in here unseen. Only then is the shorter limit enough.
     fn sees_all(&self, how: &Watching) -> bool {
         self.runs(how) && !self.shared.state().submodules
     }

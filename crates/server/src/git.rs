@@ -105,8 +105,12 @@ impl Git<'_> {
             // changes. Empty means none in every version of git.
             .args(["-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null"])
             .args(["check-ignore", "-z", "--stdin"])
-            // Nor does it fetch anything, or keep the agent's own git waiting.
+            // Nor does it fetch anything, which would start a program too. Some versions
+            // before 2.45 don't know the first of these. The second one names what git may
+            // fetch by, and nothing is called that.
             .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_ALLOW_PROTOCOL", "none")
+            // And it doesn't keep the agent's own git waiting.
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_TERMINAL_PROMPT", "0")
             .stdin(Stdio::piped())
