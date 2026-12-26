@@ -9,8 +9,12 @@
     "OFL-1.1",
     "0BSD",
     "CC0-1.0",
-    "Unicode-3.0"
+    "Unicode-3.0",
+    "Unlicense"
   ],
+  "why": {
+    "Unlicense": "deny.toml has it for Rust already. isbot needs it, which comes with the router."
+  },
   "tools": [
     {
       "names": ["@axe-core/playwright", "axe-core"],
