@@ -283,14 +283,14 @@ fn the_trash_and_an_undo_look_like_this() {
         "versions": 6, "comments": 7, "facts": 8,
     });
     same::<Trash>(json!([
-        { "items": [], "in_backups_until": null, "unfinished": false },
+        { "items": [], "in_backups_until": null, "other_copies": 0, "unfinished": false },
         {
             "items": [{
                 "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1,
                 "holds": holds, "on": "TST-1", "author": "agent-a", "fact": null,
                 "project": null, "outside": true,
             }],
-            "in_backups_until": 5, "unfinished": true,
+            "in_backups_until": 5, "other_copies": 3, "unfinished": true,
         },
     ]));
     same::<BeforeTrash>(json!([{

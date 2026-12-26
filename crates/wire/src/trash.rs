@@ -95,6 +95,12 @@ pub struct Trash {
     /// That goes for words. The contents of files stay in a backup folder for as long as
     /// the folder is there.
     pub in_backups_until: Option<Ms>,
+    /// How many other copies of the database there are by now, from before a start or an
+    /// upgrade. They have those words too, and nobody can say until when: they go by how many
+    /// there are and not by the day. The first ones are in `before-start` in the data folder,
+    /// beside a text that says what they are for. The others are beside the database, and are
+    /// called `before-upgrade-1.db` and so on.
+    pub other_copies: u32,
     /// Something was removed for good, and traces of it can still be in Nonlinear's files,
     /// because something else was reading them. It is tried again by itself.
     pub unfinished: bool,

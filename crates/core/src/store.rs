@@ -763,17 +763,19 @@ fn open_reader(home: &Home) -> Result<Connection, CoreError> {
     Ok(conn)
 }
 
+/// How the name of a copy from before an upgrade begins and ends. The version is in between.
+const ASIDE: [&str; 2] = ["before-upgrade-", ".db"];
+
 /// Keeps a copy of the database as it was before an upgrade. An earlier copy is
 /// never written over.
 fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), CoreError> {
     let failed = |error: io::Error| CoreError::Internal(disk_words(&home.dir, &error));
-    let mut copy = home.dir.join(format!("before-upgrade-{version}.db"));
+    let [begins, ends] = ASIDE;
+    let mut copy = home.dir.join(format!("{begins}{version}{ends}"));
     let mut number = 1;
     while copy.try_exists().map_err(failed)? {
         number += 1;
-        copy = home
-            .dir
-            .join(format!("before-upgrade-{version}-{number}.db"));
+        copy = home.dir.join(format!("{begins}{version}-{number}{ends}"));
     }
     // Written under another name first, so a half-made copy is never taken for a
     // whole one. One left by an earlier failure is only ever half a copy.
@@ -783,6 +785,21 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
     }
     copy_database(conn, &partial, &home.dir)?;
     rename_in(&home.dir, &partial, &copy).map_err(failed)
+}
+
+/// How many such copies there are in a data folder.
+pub(crate) fn how_many_aside(dir: &Path) -> usize {
+    let [begins, ends] = ASIDE;
+    let is_one = |entry: &fs::DirEntry| {
+        let name = entry.file_name();
+        let name = name.to_str().is_some_and(|name| {
+            name.strip_prefix(begins)
+                .is_some_and(|rest| rest.ends_with(ends))
+        });
+        name && entry.file_type().is_ok_and(|kind| kind.is_file())
+    };
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    entries.filter(is_one).count()
 }
 
 /// Writes all of the database, as it is at one moment, into a file in `dir` that

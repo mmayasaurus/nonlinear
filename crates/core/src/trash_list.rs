@@ -6,12 +6,14 @@ use rusqlite::{Connection, Row};
 
 use crate::backup_keep::{all_gone_by, snapshots_in};
 use crate::backup_second::is_there;
+use crate::before_start::how_many;
 use crate::claims::{holding, team_prefix};
 use crate::crew_settings::teams;
 use crate::emptying::is_unfinished;
 use crate::issues::issue_name;
 use crate::label_names::in_group;
 use crate::search::{cut, one_line};
+use crate::store::how_many_aside;
 use crate::teams::open_condition;
 use crate::trash::{Binned, in_events, table};
 use crate::views::shown;
@@ -26,6 +28,7 @@ impl Store {
     pub fn trashed(&self) -> Result<Trash, CoreError> {
         // Before the look, because it looks at the disk.
         let in_backups_until = self.in_backups_until()?;
+        let other_copies = how_many(self.dir()) + how_many_aside(self.dir());
         self.read(|conn| {
             let by = who_put_it_there(conn)?;
             let mut items = Vec::new();
@@ -42,6 +45,7 @@ impl Store {
             Ok(Trash {
                 items,
                 in_backups_until,
+                other_copies: u32::try_from(other_copies).unwrap_or(u32::MAX),
                 unfinished: is_unfinished(conn)?,
             })
         })

@@ -356,6 +356,16 @@ pub(crate) fn has_a_copy(dir: &Path) -> bool {
         && numbered(&copies, has_all_it_had).is_ok_and(|(_, numbers)| !numbers.is_empty())
 }
 
+/// How many copies there are in a data folder, whoever has changed them since.
+pub(crate) fn how_many(dir: &Path) -> usize {
+    let copies = dir.join(COPIES);
+    let has_a_database = |copy: &Path, _| copy.join(DATABASE).is_file();
+    if !fs::symlink_metadata(&copies).is_ok_and(|found| found.is_dir()) {
+        return 0;
+    }
+    numbered(&copies, has_a_database).map_or(0, |(_, numbers)| numbers.len())
+}
+
 /// Whether the text is there in a data folder, so that a notice or a refusal can point to it.
 pub(crate) fn is_explained(dir: &Path) -> bool {
     beside_the_copies(dir, TEXT_NAME).is_some()

@@ -2021,6 +2021,48 @@ fn the_trash_says_until_when_backups_still_have_it() {
     assert!((365..=430).contains(&days), "{days}");
 }
 
+/// Those go by how many there are and not by the day, so nobody can say until when.
+#[test]
+fn the_trash_says_how_many_other_copies_still_have_it() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    let copies = |store: &Store| store.trashed().unwrap().other_copies;
+    assert_eq!(copies(&b.store), 0);
+    let Bench { store, dir, .. } = b;
+    drop(store);
+    // Nobody folds in the log, as with a hard stop. So each start after that keeps a copy
+    // first.
+    let start = || Store::open(Home::open(dir.path()).unwrap(), Arc::new(TestClock::new()));
+    for n in 0..=2 {
+        let store = start().unwrap();
+        assert_eq!(copies(&store), n);
+        store.comment(&owner_ctx(), &id, "Hm.").unwrap();
+    }
+    // One from before an upgrade, and what is none.
+    fs::write(dir.path().join("before-upgrade-1.db"), "").unwrap();
+    fs::write(dir.path().join("before-upgrade-2-2.db"), "").unwrap();
+    fs::write(dir.path().join("before-upgrade.partial"), "").unwrap();
+    fs::create_dir(dir.path().join("before-upgrade-3.db")).unwrap();
+    fs::create_dir(dir.path().join("before-start").join("9")).unwrap();
+    fs::write(dir.path().join("before-start").join("mine.txt"), "").unwrap();
+    let store = open(dir.path());
+    store.fold_in_the_log().unwrap();
+    assert_eq!(copies(&store), 5);
+
+    // Emptying takes none of them away, and says no other number.
+    store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+    let one = these(&[(TrashKind::Issue, &id)]);
+    assert!(store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    assert_eq!(copies(&store), 5);
+    let start = dir.path().join("before-start");
+    assert!(!traces(dir.path()).is_empty());
+    assert!(
+        traces(dir.path())
+            .iter()
+            .all(|(path, _)| path.starts_with(&start))
+    );
+}
+
 // ---- Cut off ----
 
 /// How many times it is stopped, and how many of them run at the same time.
