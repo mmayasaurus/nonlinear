@@ -14,7 +14,7 @@ use crate::claims::holding;
 use crate::edit_events::Said;
 use crate::issues::{known_issue, touch};
 use crate::label_names::in_group;
-use crate::label_settings::{comes_back, one_of_each_group, others_allow};
+use crate::label_settings::{comes_back, lies_there_again, one_of_each_group, others_allow};
 use crate::labels::On;
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
@@ -55,7 +55,7 @@ impl Store {
             // Before anything is written, so that everybody is named.
             nobody_works_there(tx.conn, &found)?;
             for one in &found {
-                put_in(tx, one)?;
+                put_in(tx, one, None)?;
             }
             events_of_step(tx.conn, since)
         })
@@ -427,8 +427,9 @@ fn held_words(what: &[String], held: &[HeldIssue]) -> String {
     )
 }
 
-/// Puts one thing in. That nobody works on it is clear by now.
-pub(crate) fn put_in(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
+/// Puts one thing in. That nobody works on it is clear by now. `again` is the event that put
+/// it back, if that is taken back.
+pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(), CoreError> {
     match one.kind {
         TrashKind::Crew => return retired::retire(tx, one.id),
         TrashKind::Fact => return brain::trash(tx, None, one.id),
@@ -463,7 +464,10 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
     };
     let mut said = one.said();
     if one.kind == TrashKind::Label {
-        let others = json!(others_allow(tx.conn, one.id)?);
+        let others = match again {
+            Some(event) => lies_there_again(tx.conn, one.id, &event.before)?,
+            None => json!(others_allow(tx.conn, one.id)?),
+        };
         said = said.note("others", others.clone(), others);
     }
     said.save(tx, kind)
@@ -507,10 +511,11 @@ pub(crate) fn take_out(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
             one.name
         )));
     }
+    let mut said = one.said();
     let kind = match one.kind {
         TrashKind::Crew => return retired::bring_back(tx, one.id),
         TrashKind::Label => {
-            comes_back(tx, one.id)?;
+            said = comes_back(tx, one.id, said)?;
             "label.put_back"
         }
         TrashKind::Issue => "issue.put_back",
@@ -524,7 +529,7 @@ pub(crate) fn take_out(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
     if let Some(issue) = one.issue {
         touch(tx, issue)?;
     }
-    one.said().save(tx, kind)?;
+    said.save(tx, kind)?;
 
     // Whoever changed a group of labels meanwhile wasn't told of what is in the trash.
     let mut back = Vec::new();
@@ -599,7 +604,7 @@ pub(crate) fn turn_around(tx: &Tx, event: &Event, back: bool) -> Result<String, 
     }
     let one = one.outside(tx.conn)?;
     nobody_works_there(tx.conn, std::slice::from_ref(&one))?;
-    put_in(tx, &one)?;
+    put_in(tx, &one, Some(event))?;
     Ok(match is_crew {
         true => format!("{name} is retired again."),
         false => format!("{name} is in the trash again."),

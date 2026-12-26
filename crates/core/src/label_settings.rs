@@ -416,8 +416,9 @@ fn lose(tx: &Tx, losing: Losing) -> Result<(), CoreError> {
 // ---- Out of the trash ----
 
 /// Fits a label that is about to come out of the trash to what is there by now: whether its
-/// group allows one label at most. Refuses it if something would lose a label then.
-pub(crate) fn comes_back(tx: &Tx, id: i64) -> Result<(), CoreError> {
+/// group allows one label at most. Refuses it if something would lose a label then. The event
+/// of its return gets a note of what it had in the trash, see `lies_there_again`.
+pub(crate) fn comes_back(tx: &Tx, id: i64, said: Said) -> Result<Said, CoreError> {
     let sql = "SELECT team_id, grp, name, pick_one FROM labels WHERE id = ?1";
     let (team, group, name, own): (Option<i64>, Option<String>, String, bool) =
         tx.conn.query_row(sql, [id], |r| {
@@ -432,7 +433,7 @@ pub(crate) fn comes_back(tx: &Tx, id: i64) -> Result<(), CoreError> {
         )));
     }
     let Some(group) = group else {
-        return Ok(());
+        return Ok(said);
     };
     let label = Thing {
         kind: Kind::Label,
@@ -441,9 +442,10 @@ pub(crate) fn comes_back(tx: &Tx, id: i64) -> Result<(), CoreError> {
         name: format!("the label \"{written}\""),
         issue: None,
     };
+    let others = allowed_when_it_went(tx.conn, id)?;
     let comes = Comes::Back {
         itself: own,
-        others: allowed_when_it_went(tx.conn, id)?,
+        others,
     };
     let (_, pick_one) = known.group(&group, Some(id), comes);
     let losing = losing(tx.conn, &label, &group, Because::Joins { pick_one })?;
@@ -458,8 +460,10 @@ pub(crate) fn comes_back(tx: &Tx, id: i64) -> Result<(), CoreError> {
              put back. Let the group allow more than one first, or take the other label off."
         )));
     }
+    let said = said.note("itself", json!(own), json!(pick_one));
+    let said = said.note("others", json!(others), json!(others));
     if pick_one == own {
-        return Ok(());
+        return Ok(said);
     }
     label.store(tx, "pick_one", &json!(pick_one))?;
     let has = |it: bool| json!(it.then_some(id).as_slice());
@@ -467,7 +471,23 @@ pub(crate) fn comes_back(tx: &Tx, id: i64) -> Result<(), CoreError> {
         .said()
         .note("itself", has(own), has(pick_one))
         .field(Field::PickOne, json!(own), json!(pick_one))
-        .save(tx, "label.pick_one")
+        .save(tx, "label.pick_one")?;
+    Ok(said)
+}
+
+/// Gives a label in the trash the setting again that it had there before it came back, by the
+/// note in the event of its return. Also gives back what the others in its group allowed when
+/// it went there first, because that is what counts when it comes back the next time.
+pub(crate) fn lies_there_again(
+    conn: &Connection,
+    id: i64,
+    noted: &Value,
+) -> Result<Value, CoreError> {
+    if let Some(own) = noted["itself"].as_bool() {
+        let sql = "UPDATE labels SET pick_one = ?1 WHERE id = ?2";
+        conn.execute(sql, params![own, id])?;
+    }
+    Ok(noted["others"].clone())
 }
 
 /// What the others in its group allow when a label goes into the trash. Its event says so,

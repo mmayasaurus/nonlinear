@@ -812,6 +812,34 @@ fn a_group_allows_what_it_did_after_a_label_was_in_the_trash() {
     b.store.undo(&owner_ctx(), several[0], false).unwrap();
 }
 
+/// A label that comes back takes over what its group allows by now. Once that is taken back,
+/// it has again in the trash what it had there, and so it does whatever it would have done.
+#[test]
+fn a_label_that_goes_into_the_trash_again_is_there_as_it_was() {
+    let b = two_teams();
+    for [first, second] in [
+        [Some("TST"), Some("TST")],
+        [Some("TST"), None],
+        [None, Some("TST")],
+        [None, None],
+    ] {
+        let one = label_for(&b, first, "Bad");
+        let two = label_for(&b, second, "Good");
+        trash(&b, TrashKind::Label, one);
+        allow_one(&b, two, false);
+        let before = all_there_is(&b);
+        put_back(&b, TrashKind::Label, one);
+        let (there, after) = (newest_event(&b), all_there_is(&b));
+        let undone = b.store.undo(&owner_ctx(), there, false).unwrap();
+        same(&before, &b, &undone.message);
+        b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+        same(&after, &b, "there again");
+        for one in [one, two] {
+            trash(&b, TrashKind::Label, one);
+        }
+    }
+}
+
 // ---- What a change answers with ----
 
 /// Whoever wants to take back what they have just done needs a number for that. So every call
