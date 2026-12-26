@@ -20,6 +20,7 @@ use crate::labels::{Labels, On, note_swap, take_off};
 use crate::projects::clean_color;
 use crate::teams::team_id;
 use crate::things::Thing;
+use crate::undo::Event;
 use crate::{Actor, Change, CoreError, Ctx, Field, NewLabel, Store, Tx};
 
 impl Store {
@@ -477,17 +478,20 @@ pub(crate) fn comes_back(tx: &Tx, id: i64, said: Said) -> Result<Said, CoreError
 
 /// Gives a label in the trash the setting again that it had there before it came back, by the
 /// note in the event of its return. Also gives back what the others in its group allowed when
-/// it went there first, because that is what counts when it comes back the next time.
+/// it went there first, because that is what counts when it comes back the next time. If
+/// somebody has changed the setting since, that is left as it is.
 pub(crate) fn lies_there_again(
     conn: &Connection,
     id: i64,
-    noted: &Value,
-) -> Result<Value, CoreError> {
-    if let Some(own) = noted["itself"].as_bool() {
-        let sql = "UPDATE labels SET pick_one = ?1 WHERE id = ?2";
-        conn.execute(sql, params![own, id])?;
+    came_back: &Event,
+) -> Result<Option<bool>, CoreError> {
+    let (had, got) = (&came_back.before, &came_back.after);
+    let sql = "UPDATE labels SET pick_one = ?1 WHERE id = ?2 AND pick_one = ?3";
+    let setting = |side: &Value| side["itself"].as_bool();
+    if conn.execute(sql, params![setting(had), id, setting(got)])? == 0 {
+        return others_allow(conn, id);
     }
-    Ok(noted["others"].clone())
+    Ok(had["others"].as_bool())
 }
 
 /// What the others in its group allow when a label goes into the trash. Its event says so,

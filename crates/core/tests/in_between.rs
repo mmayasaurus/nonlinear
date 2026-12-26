@@ -920,6 +920,20 @@ fn a_label_that_goes_into_the_trash_again_is_there_as_it_was() {
     }
 }
 
+/// Unless somebody has changed the group in between: then that is what counts.
+#[test]
+fn a_group_that_was_changed_since_a_label_came_back_stays_so() {
+    let b = two_teams();
+    let label = label_for(&b, None, "Good");
+    trash(&b, TrashKind::Label, label);
+    put_back(&b, TrashKind::Label, label);
+    let there = newest_event(&b);
+    allow_one(&b, label, false);
+    b.store.undo(&owner_ctx(), there, false).unwrap();
+    put_back(&b, TrashKind::Label, label);
+    assert!(!basics(&b).labels[0].pick_one);
+}
+
 /// An issue is as new as the last thing that happened to what is on it.
 #[test]
 fn an_issue_is_new_again_when_something_on_it_goes_or_comes_back() {

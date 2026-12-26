@@ -568,6 +568,8 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
             }
             ["done_means", ..] => over(Field::DoneMeans),
             ["crew_teams", ..] => over(Field::Teams),
+            // One that has left its project by now doesn't go where that goes.
+            ["issues", _, "trashed_at" | "trashed_with"] => !steady("project_id"),
             // An issue that goes back to its team gets the project that it had there.
             ["issues", _, "project_id"] => over(Field::Project),
             [_, _, "finished_at"] => turned("status_id"),

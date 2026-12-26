@@ -465,9 +465,10 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
     let mut said = one.said();
     if one.kind == TrashKind::Label {
         let others = match again {
-            Some(event) => lies_there_again(tx.conn, one.id, &event.before)?,
-            None => json!(others_allow(tx.conn, one.id)?),
+            Some(event) => lies_there_again(tx.conn, one.id, event)?,
+            None => others_allow(tx.conn, one.id)?,
         };
+        let others = json!(others);
         said = said.note("others", others.clone(), others);
     }
     said.save(tx, kind)
