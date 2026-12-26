@@ -515,10 +515,11 @@ fn nothing_is_saved_any_more_once_that_is_said() {
 fn a_save_that_is_under_way_gets_through_before_the_last_step() {
     let b = Bench::new();
     let store = &b.store;
-    let (tell, begun) = mpsc::channel();
-    let (go_on, goes_on) = mpsc::channel::<()>();
-    let (said, is_said) = mpsc::channel();
     thread::scope(|s| {
+        // In here, so that nobody waits for ever if something is wrong.
+        let (tell, begun) = mpsc::channel();
+        let (go_on, goes_on) = mpsc::channel::<()>();
+        let (said, is_said) = mpsc::channel();
         let under_way = s.spawn(move || {
             store.write(&owner_ctx(), "note", &(), |tx| {
                 tell.send(()).unwrap();
