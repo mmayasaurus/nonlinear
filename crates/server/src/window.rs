@@ -11,7 +11,7 @@ use tokio::task;
 
 use crate::auth::Address;
 use crate::copies::{For, plain_name};
-use crate::desk::Desk;
+use crate::desk::{AtIt, Desk};
 use crate::door::{App, blocking};
 use crate::listen::Link;
 use crate::refusal::Refusal;
@@ -93,66 +93,70 @@ pub(crate) async fn answer(
                 )));
             }
             takes_its_time(link);
-            ask(
-                &app,
-                window,
-                "pick folder",
-                nothing_first,
-                move |desk, ()| Ok(json!(desk.pick_folder(&why))),
-            )
+            let turn = app.busy.with_dialog("pick folder")?;
+            ask(&app, window, turn, nothing_first, move |desk, ()| {
+                Ok(json!(desk.pick_folder(&why)))
+            })
             .await
         }
         WindowOp::SaveAs { id, version } => {
             takes_its_time(link);
+            let turn = app.busy.with_dialog("save as")?;
             let find = move |app: &App| {
                 let file = app.store.attached_file(id, version)?;
                 Ok((plain_name(&file.name), app.store.blob_path(&file.sha)?))
             };
-            ask(&app, window, "save as", find, |desk, (name, from)| {
+            ask(&app, window, turn, find, |desk, (name, from)| {
                 desk.save_as(&name, &from).map(|to| json!(to))
             })
             .await
         }
         WindowOp::OpenLink { url } => {
-            may_leave(&url)?;
-            ask(&app, window, "open link", nothing_first, move |desk, ()| {
+            let url = may_leave(&url)?;
+            let turn = app.busy.with("open link")?;
+            ask(&app, window, turn, nothing_first, move |desk, ()| {
                 desk.open_link(&url).map(|()| Value::Null)
             })
             .await
         }
         WindowOp::OpenFile { id, version } => {
+            let turn = app.busy.with("open file")?;
             let copy = move |app: &App| app.copies.of(&app.store, id, version, For::Opening);
-            ask(&app, window, "open file", copy, |desk, copy| {
+            ask(&app, window, turn, copy, |desk, copy| {
                 desk.open_file(&copy).map(|()| Value::Null)
             })
             .await
         }
         WindowOp::ShowInFinder { id, version } => {
+            let turn = app.busy.with("show in finder")?;
             let copy = move |app: &App| app.copies.of(&app.store, id, version, For::Showing);
-            ask(&app, window, "show in finder", copy, |desk, copy| {
+            ask(&app, window, turn, copy, |desk, copy| {
                 desk.show_in_finder(&copy).map(|()| Value::Null)
             })
             .await
         }
         WindowOp::NewWindow { address } => {
             is_ours(&address)?;
-            ask(
-                &app,
-                window,
-                "new window",
-                nothing_first,
-                move |desk, ()| desk.new_window(&address).map(|()| Value::Null),
-            )
+            let turn = app.busy.with("new window")?;
+            ask(&app, window, turn, nothing_first, move |desk, ()| {
+                desk.new_window(&address).map(|()| Value::Null)
+            })
             .await
         }
         WindowOp::SignIn { to } => {
-            ask(&app, window, "sign in", nothing_first, move |desk, ()| {
+            let turn = app.busy.with("sign in")?;
+            ask(&app, window, turn, nothing_first, move |desk, ()| {
                 desk.sign_in(to).map(|()| Value::Null)
             })
             .await
         }
         WindowOp::AtLogin { on } => {
-            ask(&app, window, "at login", nothing_first, move |desk, ()| {
+            let turn = match on {
+                Some(_) => app.busy.with("at login")?,
+                // Each window may look when it opens, and nobody has to hear of the others.
+                None => app.busy.soon_with("look at login").await?,
+            };
+            ask(&app, window, turn, nothing_first, move |desk, ()| {
                 desk.at_login(on).map(|on| json!(on))
             })
             .await
@@ -192,11 +196,10 @@ fn nothing_first(_: &App) -> Result<(), Refusal> {
 async fn ask<T: Send + 'static>(
     app: &Arc<App>,
     window: &Window,
-    kind: &'static str,
+    turn: AtIt,
     first: impl FnOnce(&App) -> Result<T, Refusal> + Send + 'static,
     then: impl FnOnce(&dyn Desk, T) -> Result<Value, String> + Send + 'static,
 ) -> Result<Value, Refusal> {
-    let at_it = app.busy.with(kind)?;
     let known = {
         let app = Arc::clone(app);
         blocking(move || {
@@ -209,7 +212,7 @@ async fn ask<T: Send + 'static>(
     let asked = task::spawn_blocking(move || {
         let answer = then(&*desk, known);
         // Not before it is done, whether or not anybody still waits for it.
-        drop(at_it);
+        drop(turn);
         answer
     });
     tokio::select! {
@@ -223,15 +226,23 @@ async fn ask<T: Send + 'static>(
     }
 }
 
-/// Refuses whatever isn't an address on the web. The Mac opens other addresses with other
-/// programs, and some of those do what the address says.
-fn may_leave(url: &str) -> Result<(), Refusal> {
+/// The address on the web that the Mac may open for this one. Everything else is refused: the
+/// Mac opens other addresses with other programs, and some of those do what the address says.
+fn may_leave(url: &str) -> Result<String, Refusal> {
+    if url.len() > ADDRESS {
+        return Err(Refusal::invalid(format!(
+            "That address is too long, so nothing was opened. Nonlinear opens addresses of up to \
+             {ADDRESS} characters. Copy it, and open it in your browser yourself."
+        )));
+    }
     // A browser gives an address in plain ASCII, without spaces. Anything else could be read
-    // differently by whoever gets it next.
-    let plain = url.len() <= ADDRESS
-        && url
-            .bytes()
-            .all(|b| b.is_ascii_graphic() && !matches!(b, b'"' | b'\\' | b'<' | b'>' | b'`'));
+    // differently by whoever gets it next. It leaves two signs as they are behind the first
+    // "?" or "#", and there they can be written in the way that is read the same everywhere.
+    let (before, behind) = url.split_at(url.find(['?', '#']).unwrap_or(url.len()));
+    let url = before.to_owned() + &behind.replace('\\', "%5C").replace('`', "%60");
+    let plain = url
+        .bytes()
+        .all(|b| b.is_ascii_graphic() && !matches!(b, b'"' | b'\\' | b'<' | b'>' | b'`'));
     let read: Option<Uri> = plain.then(|| url.parse().ok()).flatten();
     let fine = read.is_some_and(|url| {
         let web = matches!(url.scheme_str(), Some("http" | "https"));
@@ -242,7 +253,7 @@ fn may_leave(url: &str) -> Result<(), Refusal> {
         web && host
     });
     if fine {
-        return Ok(());
+        return Ok(url);
     }
     Err(Refusal::invalid(
         "Nonlinear opens only addresses on the web, which begin with http:// or https://. This \

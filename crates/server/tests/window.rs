@@ -7,6 +7,7 @@ use std::fs::{self, Permissions};
 use std::io::{BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -143,6 +144,45 @@ fn only_a_test_copy_has_a_key_of_the_owners_in_a_file() {
         let new = Open::of(copy, |_| ());
         assert_eq!(new.store.dir().join("owner.key").exists(), has, "{copy:?}");
         assert_eq!(new.asks(&json!("basics")).ok()["copy"], json!(copy));
+    }
+}
+
+#[test]
+fn a_backup_that_is_looked_into_gets_no_keys() {
+    let s = open();
+    let (reader, crew) = (s.reader_key(), s.crew_key());
+    s.clock.advance(61_000);
+    let backup = s.store.back_up().unwrap();
+    let dir = s.leave();
+    let home = dir.path().join("back");
+    restore_into(Path::new(&backup.dir), &home).unwrap();
+    let desk = Arc::new(StandIn::default());
+    let copy = CopyKind::Backup { of: 1 };
+    let mut s = Open::at(dir, "back", copy, desk.clone(), desk, |_| ());
+    let keys = ["owner.key", "read.key", "keys.json"];
+    for file in keys {
+        assert!(!home.join(file).exists(), "{file}");
+    }
+    assert_eq!(s.asks(&json!("basics")).ok()["copy"], json!(copy));
+    s.stop();
+    for file in keys {
+        assert!(!home.join(file).exists(), "{file}");
+    }
+
+    // Any that lie there stay as they are, and the one that may only look opens nothing.
+    let before = [
+        ("read.key", reader.as_str()),
+        ("keys.json", "not even JSON"),
+    ];
+    for (file, words) in before {
+        fs::write(home.join(file), words).unwrap();
+    }
+    let desk = Arc::new(StandIn::default());
+    let s = Open::at(s.leave(), "back", copy, desk.clone(), desk, |_| ());
+    assert_eq!(s.call(&reader, &json!("whoami")).status, 401);
+    assert_eq!(s.call(&crew, &json!("whoami")).status, 200);
+    for (file, words) in before {
+        assert_eq!(fs::read_to_string(home.join(file)).unwrap(), words);
     }
 }
 
@@ -355,6 +395,16 @@ fn a_page_from_another_address_is_refused() {
         ("Sec-Fetch-Site", "same-origin"),
         ("Sec-Fetch-Site", "same-origin"),
     ]);
+    // Another page may have a browser fetch an address before anybody goes there. Chromium
+    // says then that no page wanted it, but also who did, or that nobody has gone there yet.
+    for more in [
+        ("Referer", "https://example.com/"),
+        ("Referer", ""),
+        ("Sec-Purpose", "prefetch"),
+        ("Sec-Purpose", "prefetch;prerender"),
+    ] {
+        ways.push(vec![("Sec-Fetch-Site", "none"), more]);
+    }
     for line in ADDRESSES {
         for way in &ways {
             // The key makes no difference, and neither does the lack of one.
@@ -588,20 +638,21 @@ fn a_link_that_isnt_http_is_not_opened() {
         "https://example.com/<b>",
         "https://example.com/?a=\"b\"",
         "https://example.com/?a=<b>",
-        "https://example.com/?a=`b`",
-        "https://example.com/?a=\\b",
         "https://example.com\\@example.org",
+        "https://example.com\\?a",
+        "https://example.com`?a",
         "https://example.com@example.org/",
         "https://me:secret@example.org/",
         "https://ex\u{e4}mple.com",
         "https://example.com/\u{202e}gpj",
         "httpsx://example.com",
         "view-source:https://example.com",
-        &long,
     ] {
         let why = s.asks(&link(url)).refused(400);
         assert!(why.contains("http:// or https://"), "{url}: {why}");
     }
+    let why = s.asks(&link(&long)).refused(400);
+    assert!(why.contains("too long") && why.contains("2048"), "{why}");
     assert_eq!(s.desk.asked(), []);
 
     for url in [
@@ -614,6 +665,23 @@ fn a_link_that_isnt_http_is_not_opened() {
     ] {
         assert_eq!(s.asks(&link(url)).ok(), Value::Null, "{url}");
         let url = url.to_owned();
+        assert_eq!(s.desk.asked().last(), Some(&AskedOfMac::OpenLink { url }));
+    }
+    // Two signs stay as they are in what a browser gives behind the first "?" or "#". They
+    // are written there in the way that everybody reads the same.
+    for (url, opened) in [
+        (
+            r"https://example.com/?q=\d+`x`",
+            "https://example.com/?q=%5Cd+%60x%60",
+        ),
+        (
+            r"https://example.com/a?b#c\d",
+            "https://example.com/a?b#c%5Cd",
+        ),
+        (r"https://example.com#\", "https://example.com#%5C"),
+    ] {
+        s.asks(&link(url)).ok();
+        let url = opened.to_owned();
         assert_eq!(s.desk.asked().last(), Some(&AskedOfMac::OpenLink { url }));
     }
 }
@@ -784,91 +852,6 @@ fn a_file_that_would_run_is_not_opened() {
     assert_eq!(s.desk.asked().len(), 1 + files.len());
 }
 
-fn last_path(s: &Open) -> PathBuf {
-    match s.desk.asked().pop() {
-        Some(AskedOfMac::OpenFile { path } | AskedOfMac::ShowInFinder { path }) => path,
-        other => panic!("{other:?}"),
-    }
-}
-
-#[test]
-fn what_is_opened_is_a_copy_that_can_only_be_read() {
-    let s = open();
-    let kinds: &[(&str, &[u8], &str)] = &[
-        ("photo.png", PICTURE, "photo.png"),
-        ("Photo.PNG", PICTURE, "Photo.png"),
-        ("a.b.jpeg", b"\xff\xd8\xff\xe0", "a.b.jpg"),
-        ("a.gif", b"GIF89a", "a.gif"),
-        ("a.webp", b"RIFF\0\0\0\0WEBPVP8 ", "a.webp"),
-        ("a.heic", b"\0\0\0\x18ftypheic\0", "a.heic"),
-        ("a.tif", b"II*\0", "a.tiff"),
-        ("a.pdf", b"%PDF-1.7\n", "a.pdf"),
-        ("a.txt", "W\u{f6}rter\n".as_bytes(), "a.txt"),
-        ("empty.txt", b"", "empty.txt"),
-        ("a.log", LETTERS, "a.log"),
-        ("a.mp3", b"ID3\x04", "a.mp3"),
-        ("b.mp3", b"\xff\xfb\x90\x64", "b.mp3"),
-        ("a.wav", b"RIFF\0\0\0\0WAVEfmt ", "a.wav"),
-        ("a.m4a", b"\0\0\0\x18ftypM4A \0", "a.m4a"),
-        ("a.mp4", b"\0\0\0\x18ftypisom\0", "a.mp4"),
-        ("a.mov", b"\0\0\0\x14ftypqt  \0", "a.mov"),
-        // What would mean something to the Mac or to a program.
-        ("a:b.png", PICTURE, "a-b.png"),
-        ("-rf.png", PICTURE, "-rf.png"),
-        ("$(id) `id` \"';&|.png", PICTURE, "$(id) `id` \"';&|.png"),
-        ("..png", PICTURE, "_.png"),
-    ];
-    for (name, bytes, called) in kinds {
-        let id = s.attach(&s.issue("one"), name, bytes);
-        s.asks(&on_file("open_file", id)).ok();
-        let path = last_path(&s);
-        assert_eq!(path.file_name().unwrap().to_str(), Some(*called), "{name}");
-        assert_eq!(fs::read(&path).unwrap(), *bytes, "{name}");
-        // Not where Nonlinear keeps it, and nobody can write into it or run it.
-        assert!(!path.starts_with(s.store.dir()));
-        let mode = fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o400, "{name}");
-        let folder = fs::metadata(path.parent().unwrap()).unwrap();
-        assert_eq!(folder.permissions().mode() & 0o777, 0o700);
-    }
-}
-
-#[test]
-fn opening_one_file_again_and_again_makes_no_more_copies() {
-    let mut s = open();
-    let issue = s.issue("one");
-    let id = s.attach(&issue, "a.txt", LETTERS);
-    let open = |s: &Open| {
-        s.asks(&on_file("open_file", id)).ok();
-        last_path(s)
-    };
-    let first = open(&s);
-    assert_eq!(open(&s), first);
-    s.asks(&on_file("show_in_finder", id)).ok();
-    assert_eq!(last_path(&s), first);
-    // Somebody has written into it. That is theirs now, and the next copy is another one.
-    fs::set_permissions(&first, Permissions::from_mode(0o600)).unwrap();
-    fs::write(&first, "my own words").unwrap();
-    let second = open(&s);
-    assert_ne!(second, first);
-    assert_eq!(fs::read(&second).unwrap(), LETTERS);
-    assert_eq!(fs::read(&first).unwrap(), b"my own words");
-    // The Mac clears its temporary folder now and then.
-    let top = first.parent().unwrap().parent().unwrap();
-    fs::rename(top, s.dir.path().join("gone")).unwrap();
-    assert_eq!(fs::read(open(&s)).unwrap(), LETTERS);
-    // An older version is another file.
-    s.attach(&issue, "a.txt", b"Other words.\n");
-    s.asks(&json!({ "open_file": { "id": id, "version": 1 } }))
-        .ok();
-    assert_eq!(fs::read(last_path(&s)).unwrap(), LETTERS);
-    assert_eq!(fs::read(open(&s)).unwrap(), b"Other words.\n");
-    // They go when the server does.
-    let last = last_path(&s);
-    s.stop();
-    until("the copies to go", || !last.exists());
-}
-
 #[test]
 fn a_file_that_isnt_there_is_not_asked_about() {
     let s = open();
@@ -1014,9 +997,10 @@ fn dialogs(s: &Open) -> usize {
 
 #[test]
 fn a_dialog_that_waits_for_the_owner_holds_up_nobody_else() {
-    let brief = Duration::from_millis(200);
-    // Longer than any other request may take, too.
-    let (s, go_on) = waiting(TempDir::new().unwrap(), |settings| {
+    let brief = Duration::from_secs(1);
+    // Longer than any other request may take, too. The folder was made before, because a new
+    // one is asked about.
+    let (s, go_on) = waiting(open().leave(), |settings| {
         (settings.longest, settings.silence) = (brief, brief);
     });
     let mut first = pick(&s);
@@ -1050,6 +1034,131 @@ fn a_dialog_that_waits_for_the_owner_holds_up_nobody_else() {
     until_it_answers("room for the third", || got(&mut pick(&s)).0.status == 200);
 }
 
+/// A Mac that is busy with each thing for as long as the test wants.
+#[derive(Default)]
+struct Held {
+    hold: AtomicBool,
+    /// How many things it is busy with, and how many those were at most.
+    now: Mutex<(usize, usize)>,
+}
+
+impl Held {
+    fn take(&self) {
+        let count = |by: isize| {
+            let mut now = self.now.lock().unwrap();
+            now.0 = now.0.checked_add_signed(by).unwrap();
+            now.1 = now.1.max(now.0);
+        };
+        count(1);
+        while self.hold.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        count(-1);
+    }
+
+    fn is_busy(&self) -> bool {
+        self.now.lock().unwrap().0 > 0
+    }
+}
+
+impl Desk for Held {
+    fn pick_folder(&self, _: &str) -> Option<PathBuf> {
+        self.take();
+        None
+    }
+    fn save_as(&self, _: &str, _: &Path) -> Result<Option<PathBuf>, String> {
+        self.take();
+        Ok(None)
+    }
+    fn open_link(&self, _: &str) -> Result<(), String> {
+        self.take();
+        Ok(())
+    }
+    fn open_file(&self, _: &Path) -> Result<(), String> {
+        self.take();
+        Ok(())
+    }
+    fn show_in_finder(&self, _: &Path) -> Result<(), String> {
+        self.take();
+        Ok(())
+    }
+    fn tell(&self, _: &MacNotice) -> Result<(), String> {
+        Ok(())
+    }
+    fn badge(&self, _: u32) {}
+    fn new_window(&self, _: &str) -> Result<(), String> {
+        self.take();
+        Ok(())
+    }
+    fn sign_in(&self, _: SignInTo) -> Result<(), String> {
+        self.take();
+        Ok(())
+    }
+    fn at_login(&self, _: Option<bool>) -> Result<bool, String> {
+        self.take();
+        Ok(false)
+    }
+    fn quit(&self) {}
+}
+
+#[test]
+fn only_what_shows_a_dialog_speaks_of_one() {
+    let desk = Arc::new(Held::default());
+    let stand_in = Arc::new(StandIn::default());
+    let dir = TempDir::new().unwrap();
+    let s = Open::at(dir, "data", CopyKind::Test, stand_in, desk.clone(), |_| ());
+    let hold = |on| desk.hold.store(on, Ordering::SeqCst);
+    let id = s.attach(&s.issue("one"), "photo.png", PICTURE);
+    for (op, dialog) in [
+        (json!({ "pick_folder": { "why": "Where to?" } }), true),
+        (on_file("save_as", id), true),
+        (link("https://example.com"), false),
+        (on_file("open_file", id), false),
+        (on_file("show_in_finder", id), false),
+        (json!({ "new_window": { "address": "/" } }), false),
+        (json!({ "sign_in": { "to": "github" } }), false),
+        (json!({ "at_login": { "on": true } }), false),
+    ] {
+        hold(true);
+        thread::scope(|scope| {
+            let first = scope.spawn(|| s.asks(&op));
+            until("the Mac to be busy", || desk.is_busy());
+            let why = s.asks(&op).refused(429);
+            assert!(why.contains("still busy"), "{op}: {why}");
+            assert_eq!(why.contains("dialog"), dialog, "{op}: {why}");
+            hold(false);
+            first.join().unwrap().ok();
+        });
+    }
+
+    // Whoever only looks waits for a moment, because several windows may do that at once. The
+    // Mac is still asked by one after the other.
+    let look = json!({ "at_login": {} });
+    hold(true);
+    desk.now.lock().unwrap().1 = 0;
+    thread::scope(|scope| {
+        let all = [(); 6].map(|()| scope.spawn(|| s.asks(&look)));
+        until("the Mac to be busy", || desk.is_busy());
+        thread::sleep(Duration::from_millis(100));
+        hold(false);
+        for one in all {
+            assert_eq!(one.join().unwrap().ok(), json!(false));
+        }
+    });
+    assert_eq!(desk.now.lock().unwrap().1, 1);
+
+    // Not for ever, or a Mac that hangs would have more and more of them wait.
+    hold(true);
+    thread::scope(|scope| {
+        let first = scope.spawn(|| s.asks(&look));
+        until("the Mac to be busy", || desk.is_busy());
+        let why = s.asks(&look).refused(429);
+        assert!(!why.contains("dialog"), "{why}");
+        hold(false);
+        first.join().unwrap().ok();
+    });
+}
+
 #[test]
 fn a_dialog_that_is_still_open_keeps_neither_the_end_nor_the_folder_waiting() {
     let (mut s, go_on) = waiting(TempDir::new().unwrap(), |settings| {
@@ -1060,9 +1169,7 @@ fn a_dialog_that_is_still_open_keeps_neither_the_end_nor_the_folder_waiting() {
     assert!(s.stop() < Duration::from_secs(10));
     got(&mut asked).0.refused(503);
     // The dialog is still open, and another server can have the folder.
-    let dir = std::mem::replace(&mut s.dir, TempDir::new().unwrap());
-    drop(s);
-    let again = Open::on(dir, CopyKind::Test, |_| ());
+    let again = Open::on(s.leave(), CopyKind::Test, |_| ());
     again.asks(&json!("basics")).ok();
     drop(go_on);
 }

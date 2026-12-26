@@ -27,8 +27,8 @@ use tokio::task;
 use tokio::time::timeout;
 
 use crate::auth::{self, Address, Caller, No, Source, judge};
-use crate::call::Arrived;
-use crate::copies::Copies;
+use crate::call::{Arrived, allowed, can_change};
+use crate::copies::{Copies, When};
 use crate::desk::Busy;
 use crate::keyring::KeyRing;
 use crate::listen::Link;
@@ -36,6 +36,7 @@ use crate::live::Live;
 use crate::log::Log;
 use crate::refusal::Refusal;
 use crate::turns::Turns;
+use crate::watch::Watching;
 use crate::window::Window;
 use crate::{blobs, call, live, pages};
 
@@ -72,6 +73,8 @@ pub struct Settings {
     pub beat: Duration,
     /// Looks up where a request comes from.
     pub look_up: fn(&Place) -> Result<Spot, CoreError>,
+    /// How the files are watched where agents work.
+    pub watching: Watching,
     /// Nonlinear's own window. Without one there is no page, and no key for it.
     pub window: Option<Window>,
 }
@@ -89,6 +92,7 @@ impl Default for Settings {
             every: Duration::from_secs(30),
             beat: Duration::from_secs(15),
             look_up: Spot::look_up,
+            watching: Watching::default(),
             window: None,
         }
     }
@@ -108,6 +112,8 @@ pub struct App {
     pub(crate) at_work: Arc<RwLock<()>>,
     /// Told when a request finds that the data folder was moved.
     pub(crate) moved: Arc<Notify>,
+    /// Told when a watch has something to say.
+    pub(crate) news: Arc<Notify>,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
     /// Says to every page what changed.
@@ -156,6 +162,7 @@ impl App {
             at_once: Arc::new(Semaphore::new(CALLS_AT_ONCE)),
             at_work: Arc::default(),
             moved: Arc::default(),
+            news: Arc::default(),
             here,
             live,
             busy: Busy::default(),
@@ -185,6 +192,33 @@ impl App {
     pub(crate) fn is_only_looked_at(&self) -> bool {
         let window = self.settings.window.as_ref();
         window.is_some_and(|window| matches!(window.copy, CopyKind::Backup { .. }))
+    }
+
+    /// Takes away the copies of attachments that nobody has touched, and writes down how
+    /// many things stay. In a folder that isn't the one that was opened, it touches nothing.
+    pub(crate) fn clear_copies(&self, when: When) {
+        if !self.store.is_in_place() {
+            return;
+        }
+        let left = self.copies.clear(&self.store, when);
+        let things = match left.things {
+            1 => "1 thing stays".to_owned(),
+            some => format!("{some} things stay"),
+        };
+        let log = &self.settings.log;
+        match when {
+            // The stop goes on with it.
+            When::Start if !left.all_seen => {}
+            When::Stop { .. } if !left.all_seen => log.line(
+                "there was no time to look at everything in the folder \"copies\". The next start \
+                 goes on with it",
+            ),
+            _ if left.things == 0 => {}
+            _ => log.line(format!(
+                "{things} in the folder \"copies\", because Nonlinear only takes away what is \
+                 still as it put it there"
+            )),
+        }
     }
 
     /// Whose key a request brought.
@@ -255,6 +289,11 @@ impl App {
             (No::Key, Err(why)) => why,
             (no, _) => self.why_not(no, address),
         })?;
+        if let Some(needs) = address.needs() {
+            can_change(self, needs)?;
+            let who = known.ok_or_else(|| self.why_not(No::Key, address))?;
+            allowed(who, needs)?;
+        }
         only_by(request, &address.method())?;
 
         match (address, known) {

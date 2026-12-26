@@ -33,7 +33,8 @@ pub(crate) struct KeyRing {
     window: Option<Vec<u8>>,
     /// Only a test copy has one.
     owner: Option<Vec<u8>>,
-    read: Vec<u8>,
+    /// A backup that is looked into has none.
+    read: Option<Vec<u8>>,
     crew: Mutex<Crew>,
 }
 
@@ -64,7 +65,18 @@ impl KeyRing {
                     .into(),
             ));
         }
+        let window_key = window.map(|window| key_hash(&window.key));
         let copy = window.map(|window| window.copy);
+        // A backup that is looked into stays as it was, and what isn't there can't be found.
+        // Whatever lies there all the same stays too, and opens nothing.
+        if matches!(copy, Some(CopyKind::Backup { .. })) {
+            return Ok(KeyRing {
+                window: window_key,
+                owner: None,
+                read: None,
+                crew: Mutex::default(),
+            });
+        }
         // For test copies only. Everywhere else the owner has the window, and one that
         // lies in the folder all the same opens nothing.
         let owner = match copy {
@@ -85,15 +97,12 @@ impl KeyRing {
         }
         // All at once. If this isn't the database that the log belongs to, that may only
         // show at a later key, and the ones before it would stay in the log.
-        // A backup that is looked into gets none: that would be a change.
-        if !matches!(copy, Some(CopyKind::Backup { .. })) {
-            crew.keys.extend(store.issue_keys(&missing)?);
-        }
+        crew.keys.extend(store.issue_keys(&missing)?);
         save(store, &mut crew).map_err(|why| cant_start(CREW, &why))?;
         Ok(KeyRing {
-            window: window.map(|window| key_hash(&window.key)),
+            window: window_key,
             owner: owner.as_deref().map(key_hash),
-            read: key_hash(&read),
+            read: Some(key_hash(&read)),
             crew: Mutex::new(crew),
         })
     }
@@ -104,7 +113,7 @@ impl KeyRing {
         let is = |there: &Option<Vec<u8>>| there.as_ref().is_some_and(|it| same_hash(&hash, it));
         let window = is(&self.window);
         let owner = is(&self.owner);
-        let read = same_hash(&hash, &self.read);
+        let read = is(&self.read);
         let crew = store.crew_for_key(key);
         if window {
             return Ok(Some(Caller::Window));

@@ -870,7 +870,7 @@ pub(crate) fn end_with_last_claim(tx: &Tx, id: &str) -> Result<(), CoreError> {
 /// says it for the claims.
 fn end(tx: &Tx, id: &str, kind: &str, ending: Ending) -> Result<(), CoreError> {
     tx.conn.execute(
-        "UPDATE sessions SET ended_at = ?1 WHERE id = ?2",
+        "UPDATE sessions SET ended_at = ?1, watched = 0 WHERE id = ?2",
         params![tx.now, id],
     )?;
     tx.event(kind, None, json!({ "session": id }), Value::Null)?;

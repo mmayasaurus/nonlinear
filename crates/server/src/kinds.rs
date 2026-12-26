@@ -13,8 +13,9 @@
 pub(crate) const START: usize = 64 * 1024;
 
 /// Everything that may be opened: the ending of a name, how the copy's name ends, and what
-/// the file has to begin with.
-const OPENED: [(&[&str], &str, Begins); 20] = [
+/// the file has to begin with. None gets longer: a name can already be as long as the disk
+/// takes.
+const OPENED: [(&[&str], &str, Begins); 22] = [
     // Pictures.
     (&["png"], "png", |b| b.starts_with(b"\x89PNG\r\n\x1a\n")),
     (&["jpg", "jpeg"], "jpg", |b| b.starts_with(b"\xff\xd8\xff")),
@@ -28,9 +29,8 @@ const OPENED: [(&[&str], &str, Begins); 20] = [
         ];
         begins_with_a_brand(b) && brands.contains(&&b[8..12])
     }),
-    (&["tif", "tiff"], "tiff", |b| {
-        b.starts_with(b"II*\0") || b.starts_with(b"MM\0*")
-    }),
+    (&["tif"], "tif", is_tiff),
+    (&["tiff"], "tiff", is_tiff),
     (&["bmp"], "bmp", |b| b.starts_with(b"BM")),
     (&["pdf"], "pdf", |b| b.starts_with(b"%PDF-")),
     // Plain text.
@@ -43,9 +43,8 @@ const OPENED: [(&[&str], &str, Begins); 20] = [
     }),
     (&["m4a"], "m4a", begins_with_a_brand),
     (&["wav"], "wav", |b| is_in(b, b"RIFF", &[b"WAVE"])),
-    (&["aif", "aiff"], "aiff", |b| {
-        is_in(b, b"FORM", &[b"AIFF", b"AIFC"])
-    }),
+    (&["aif"], "aif", is_aiff),
+    (&["aiff"], "aiff", is_aiff),
     (&["flac"], "flac", |b| b.starts_with(b"fLaC")),
     (
         &["aac"],
@@ -85,6 +84,14 @@ fn is_in(start: &[u8], container: &[u8], kinds: &[&[u8]]) -> bool {
 /// The way that MP4 and its relatives begin.
 fn begins_with_a_brand(start: &[u8]) -> bool {
     start.len() >= 12 && &start[4..8] == b"ftyp"
+}
+
+fn is_tiff(start: &[u8]) -> bool {
+    start.starts_with(b"II*\0") || start.starts_with(b"MM\0*")
+}
+
+fn is_aiff(start: &[u8]) -> bool {
+    is_in(start, b"FORM", &[b"AIFF", b"AIFC"])
 }
 
 fn is_plain_text(start: &[u8]) -> bool {

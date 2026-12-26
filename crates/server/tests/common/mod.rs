@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Body;
@@ -289,6 +291,21 @@ impl Server {
             self.store.tick().unwrap();
             left -= step;
         }
+    }
+}
+
+/// Waits until nobody else holds a store. A server that has stopped can still have a round at
+/// work in a thread that waits for the disk. That can't be broken off, and until it ends no
+/// other server can have the folder. The program itself ends then, but a test goes on.
+///
+/// Whoever waits lets go last, and so closes the store. If the other one did, the folder would
+/// still be taken for a moment after that.
+pub fn wait_for_the_last_hold(store: &Arc<Store>) {
+    let since = Instant::now();
+    while Arc::strong_count(store) > 1 {
+        let waited = since.elapsed();
+        assert!(waited < Duration::from_secs(60), "somebody holds the store");
+        thread::sleep(Duration::from_millis(5));
     }
 }
 

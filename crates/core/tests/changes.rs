@@ -5,7 +5,8 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::slice;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -698,7 +699,12 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("agent-a", "session.start", "", &here),
         ],
     );
-    sign_on(1, on("there", None, false));
+    let tree = PathBuf::from(folder("there"));
+    let on_a_worktree = SignOn {
+        worktree: Some(tree.clone()),
+        ..on("there", None, false)
+    };
+    sign_on(1, on_a_worktree);
 
     // An issue, and what the owner does with it.
     let create = |title: &str, labels: &[&str], parent: Option<&str>| {
@@ -788,6 +794,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("agent-b", "issue.status", "To do", "In progress"),
         ],
     );
+    // Its files are watched, and then no longer.
+    for watched in [slice::from_ref(&tree), &[]] {
+        says(
+            &|| b.store.note_watched(watched).unwrap(),
+            &[("system", "session.watch", "", "")],
+        );
+    }
     says(
         &|| b.store.unclaim(&ctx(1), below, None).unwrap(),
         &[
