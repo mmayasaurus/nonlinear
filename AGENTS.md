@@ -31,18 +31,45 @@ Read these before you change anything. The project owner is "the owner".
   says what was tested, what was only written, and what could still break. It
   merges when checks pass and every actionable review comment is dealt with.
 - Before you use a library call for the first time, read that library's current
-  documentation. The pinned versions are in `Cargo.toml`. Don't move `rusqlite`
-  past 0.43 until `rusqlite_migration` accepts the newer version.
+  documentation. The pinned versions are in `Cargo.toml` and `web/package.json`.
+  Don't move `rusqlite` past 0.43 until `rusqlite_migration` accepts the newer
+  version.
 
 ## Checks to run
 
 ```sh
 cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 scripts/check-names.sh
 scripts/check-private.sh
 ```
 
-The last one skips itself, and says so, on a computer with no private word list.
+`check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
+
+If you changed something under `web/`, also run these there. `npm ci` comes first.
+`web/.node-version` says which Node.
+
+```sh
+npm run check
+npm test
+npm run licenses
+npm run e2e
+```
+
+`check` looks at types and style, `licenses` at what we may ship, and `e2e` opens
+the built page in WebKit. `npx playwright install webkit` gets WebKit once. It
+doesn't start inside a command sandbox on a Mac.
+
+## Packages for the window
+
+- Exact versions only, and `web/package-lock.json` is committed.
+- Packages run no programs while they are installed. `web/.npmrc` sees to that.
+- What ends up in the page belongs under `dependencies`, everything else under
+  `devDependencies`. `web/licenses.json` lists the licenses that may ship, and
+  names each tool that has another one. Don't add a license that may ship. Ask
+  the owner.
+- There are two TypeScripts. `@typescript/native` is version 7 and checks the
+  types. `typescript` is version 6, because `typescript-eslint` can't work with 7
+  yet. Take version 6 out when it can.
