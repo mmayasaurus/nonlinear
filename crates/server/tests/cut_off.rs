@@ -456,7 +456,8 @@ fn the_newest_20_stay() {
 /// disk loses a piece. Nobody has the database open, so not even an empty log is made.
 #[test]
 fn a_damaged_database_without_its_log_is_refused_and_stays_as_it_is() {
-    for empty_log in [false, true] {
+    // The first page says what kind of file it is.
+    for (page, empty_log) in [(0, false), (30, false), (30, true)] {
         let place = Place::new();
         let (server, id, all) = at_work(&place.top);
         drop(server);
@@ -464,12 +465,15 @@ fn a_damaged_database_without_its_log_is_refused_and_stays_as_it_is() {
         let database = place.data.join(DATABASE);
         let whole = fs::read(&database).unwrap();
         let mut damaged = whole.clone();
-        let middle = damaged.len() / 2 / 4096 * 4096;
-        damaged[middle..middle + 4096].fill(b'?');
+        damaged[page * 4096..(page + 1) * 4096].fill(b'?');
         fs::write(&database, damaged).unwrap();
         if empty_log {
             fs::write(place.data.join(LOG), "").unwrap();
         }
+        // A start that goes on, or one that is tried again, clears this away.
+        let unfinished = place.data.join("files/tmp/save-one");
+        fs::create_dir_all(unfinished.parent().unwrap()).unwrap();
+        fs::write(&unfinished, "half").unwrap();
 
         let said = place.refuses();
         assert!(said.contains("The database file is damaged"), "{said}");
@@ -481,7 +485,7 @@ fn a_damaged_database_without_its_log_is_refused_and_stays_as_it_is() {
         fs::write(&database, whole).unwrap();
         fs::rename(&aside[0], place.data.join(LOG)).unwrap();
         let server = Running::start(&place.top);
-        assert_eq!(server.said_on(&id), all, "{empty_log}");
+        assert_eq!(server.said_on(&id), all, "page {page}, {empty_log}");
     }
 }
 

@@ -12,7 +12,7 @@ use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 use crate::backup_keep::take_away_partial;
 use crate::backup_make::{DATABASE, is_sound};
-use crate::error::{about_path, damaged_before_start, disk_words, is_damaged};
+use crate::error::{about_path, damaged, damaged_before_start, disk_words, is_damaged};
 use crate::files::make_folder;
 use crate::home::{INDEX, JOURNAL, LOG, SERVER};
 use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
@@ -43,13 +43,20 @@ enum Step {
 }
 
 /// Looks at what the run before this one left, before the store has anything open.
-/// Refuses the start if going on could lose some of the newest work, and leaves every
-/// file as it was then. If it goes on with a log that has something in it, there is a
-/// copy of both files first, because the start uses the log up.
+/// Refuses the start if going on could lose some of the newest work, or if the database is
+/// damaged, and leaves every file as it was then. If it goes on with a log that has
+/// something in it, there is a copy of both files first, because the start uses the log up.
 ///
 /// `newest` is the newest version that a database can have here.
 pub(crate) fn look(home: &Home, newest: usize) -> Result<CutOff, CoreError> {
-    look_and(home, newest, &|_| ())
+    look_and(home, newest, &|_| ()).map_err(|error| {
+        // SQLite can say so at any step, not only once it has looked through everything.
+        if is_damaged(&error) {
+            damaged_before_start(&home.dir)
+        } else {
+            error
+        }
+    })
 }
 
 /// `look`, which says how far it has come.
@@ -100,13 +107,11 @@ fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<CutOff, Cor
 /// Refuses a newer version's database, and one in which SQLite finds anything that isn't
 /// in order. This reads all of it.
 fn look_through(conn: &Connection, home: &Home, newest: usize) -> Result<(), CoreError> {
-    let sound = known_version(conn, home, newest).and_then(|_| Ok(is_sound(conn)?));
-    match sound {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(damaged_before_start(&home.dir)),
-        // SQLite can also give up before it comes to a finding.
-        Err(error) if is_damaged(&error) => Err(damaged_before_start(&home.dir)),
-        Err(error) => Err(error),
+    known_version(conn, home, newest)?;
+    if is_sound(conn)? {
+        Ok(())
+    } else {
+        Err(damaged())
     }
 }
 
@@ -281,11 +286,12 @@ impl Left {
 }
 
 /// Refuses the start if SQLite counts entries in a log that has nothing in it, asked on
-/// the store's own connection before it saves anything. Whoever is first to open the
+/// the store's own connection before that saves anything. Whoever is first to open the
 /// index begins it anew, so somebody else has it open then. `look` can't always see that:
 /// if another file was put in the place of the database, nobody has a lock on it.
 pub(crate) fn goes_by_its_own_log(conn: &Connection, home: &Home) -> Result<(), CoreError> {
-    // This only asks (sqlite.org: pragma.html, wal_checkpoint).
+    // This only asks (sqlite.org: pragma.html, wal_checkpoint). It is below zero as long as
+    // the database has no log.
     let in_log: i64 = conn.query_row("PRAGMA wal_checkpoint(NOOP)", [], |row| row.get(1))?;
     if in_log > 0 && home.size(LOG)?.is_none_or(|size| size == 0) {
         return Err(somebody_has_it_open(home));

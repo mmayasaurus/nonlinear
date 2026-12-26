@@ -532,6 +532,7 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
 
     // Look before writing anything: a newer database is left exactly as it is.
     let version = known_version(&conn, home, migrations.len())?;
+    before_start::goes_by_its_own_log(&conn, home)?;
 
     // This comes first, so the copy below is written safely.
     write_safely(&conn)?;
@@ -555,6 +556,7 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     // SQLite makes the log only when it first reads or writes with one. From here
     // on it is there, and `Home` can note which file it is.
     conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
+    // Again, because a backup has had no log until now.
     before_start::goes_by_its_own_log(&conn, home)?;
     Ok(conn)
 }

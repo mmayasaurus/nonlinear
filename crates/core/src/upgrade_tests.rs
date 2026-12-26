@@ -1,7 +1,9 @@
 //! An upgrade can't be reached from outside while there is only one step.
 
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use rusqlite::Connection;
@@ -153,4 +155,59 @@ fn a_start_that_is_refused_folds_nothing_in() {
         assert!(now.starts_with(&log), "{what}");
         assert_eq!(now.len() > log.len(), upgraded, "{what}");
     }
+}
+
+/// Somebody still has the old database open, and SQLite would share with it what it knows
+/// about the old log. The upgrade is what would be saved first.
+#[test]
+fn an_upgrade_never_goes_by_somebody_elses_log() {
+    let (dir, elsewhere) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let (database, log) = (
+        dir.path().join("nonlinear.db"),
+        dir.path().join("nonlinear.db-wal"),
+    );
+    let steps = two_steps();
+    let store = open(&dir, &steps[..1]);
+    store.start_worked().unwrap();
+    store
+        .without_history(|tx| {
+            let add = "INSERT INTO settings(key, value) VALUES('one', 'more')";
+            Ok(tx.conn.execute(add, [])?)
+        })
+        .unwrap();
+    // A program of its own: SQLite doesn't notice a lock that this one holds itself.
+    let mut other = Command::new("/usr/bin/sqlite3")
+        .arg(&database)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ask = other.stdin.take().unwrap();
+    writeln!(ask, "BEGIN; SELECT value FROM settings WHERE key = 'one';").unwrap();
+    let mut answer = String::new();
+    let mut said = BufReader::new(other.stdout.take().unwrap());
+    said.read_line(&mut answer).unwrap();
+    assert_eq!(answer, "more\n");
+    store.fold_in_the_log().unwrap();
+    drop(store);
+    assert!(fs::metadata(&log).unwrap().len() > 0);
+    let new = elsewhere.path().join("new");
+    fs::copy(&database, &new).unwrap();
+    fs::rename(&database, elsewhere.path().join("old")).unwrap();
+    fs::rename(&new, &database).unwrap();
+    fs::rename(&log, elsewhere.path().join("log")).unwrap();
+    let before = fs::read(&database).unwrap();
+
+    for _ in 0..2 {
+        let home = Home::open(dir.path()).unwrap();
+        let refused = Store::open_with(home, Arc::new(SystemClock), Limits::default(), &steps);
+        let why = refused.err().expect("a refusal").to_string();
+        assert!(why.contains("Another program still has the"), "{why}");
+        assert!(fs::read(&database).unwrap() == before);
+        assert_eq!(fs::metadata(&log).unwrap().len(), 0);
+    }
+    drop(ask);
+    assert!(other.wait().unwrap().success());
+    drop(open(&dir, &steps));
+    assert_eq!(tables(&database), (2, 1));
 }

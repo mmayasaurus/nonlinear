@@ -123,13 +123,15 @@ fn a_newer_versions_database_is_refused_before_anything_else() {
 fn whatever_else_goes_wrong_is_told_as_what_it_is() {
     let (_dir, folder) = cut_off();
     let database = folder.join(DATABASE);
-    fs::set_permissions(&database, Permissions::from_mode(0o000)).unwrap();
-    let why = why_not(&folder);
-    fs::set_permissions(&database, Permissions::from_mode(0o600)).unwrap();
-    assert!(
-        why.to_string().contains("can't write to the folder"),
-        "{why}"
-    );
+    let index = folder.join("nonlinear.db-shm");
+    fs::write(&index, "").unwrap();
+    for file in [&database, &index] {
+        fs::set_permissions(file, Permissions::from_mode(0o000)).unwrap();
+        let why = why_not(&folder).to_string();
+        fs::set_permissions(file, Permissions::from_mode(0o600)).unwrap();
+        assert!(why.contains("can't write to the folder"), "{why}");
+        stands_alone(&why, folder.to_str().unwrap());
+    }
 
     // Somebody who doesn't let go of it.
     let other = Connection::open(&database).unwrap();
