@@ -100,6 +100,9 @@ impl KeyRing {
         // All at once. If this isn't the database that the log belongs to, that may only
         // show at a later key, and the ones before it would stay in the log.
         crew.keys.extend(store.issue_keys(&missing)?);
+        // Also if nothing is new: a start that can't write any files here is refused before it
+        // has saved its first sign of life. Otherwise each try would keep another copy of the
+        // database as it was before a start.
         save(store, &mut crew).map_err(|why| cant_start(CREW, &why))?;
         Ok(KeyRing {
             window: window_key,

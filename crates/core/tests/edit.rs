@@ -490,6 +490,13 @@ fn owners_and_labels_are_sets() {
             "The labels name number 99, and this team has no such label."
         );
     }
+    // Numbers begin at 1.
+    for number in [0, -1] {
+        for diff in [add(json!([number])), remove(json!([number]))] {
+            let refused = invalid(label(json!(null), diff));
+            assert!(refused.ends_with("with the labels' numbers."), "{refused}");
+        }
+    }
 }
 
 /// A label that is off already is as good as taken off, whatever became of it since. So a

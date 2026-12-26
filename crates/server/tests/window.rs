@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use common::open::{Line, Open, files_in, got, holds, names, open, until, until_it_answers};
 use common::window_ops::{window_ops, window_place};
-use nonlinear_core::{Home, Store, SystemClock, restore_into};
+use nonlinear_core::{Found, Home, Kept, LastLog, Store, SystemClock, ToTell, restore_into};
 
 use nonlinear_server::{Answers, App, AskedOfMac, Desk, MacNotice, Settings, StandIn, Window};
 use nonlinear_wire::{AiProgram, CopyKind, SignInTo};
@@ -188,6 +188,103 @@ fn a_backup_that_is_looked_into_gets_no_keys() {
     for (file, words) in before {
         assert_eq!(fs::read_to_string(home.join(file)).unwrap(), words);
     }
+}
+
+/// A backup and a copy of it to look into, as the app makes one: in the folder `back`, which
+/// is only there for that.
+fn a_copy_to_look_into() -> (TempDir, PathBuf) {
+    let s = open();
+    s.clock.advance(61_000);
+    // The next server begins at another time than the one that this leaves. SQLite writes
+    // nothing if a value stays the same.
+    s.issue("one");
+    let backup = s.store.back_up().unwrap();
+    let dir = s.leave();
+    let back = dir.path().join("back");
+    restore_into(Path::new(&backup.dir), &back).unwrap();
+    assert_eq!(names_in(&back), ["nonlinear.db"]);
+    (dir, back)
+}
+
+fn names_in(folder: &Path) -> Vec<String> {
+    let all = fs::read_dir(folder).unwrap();
+    let mut all: Vec<_> = all
+        .map(|one| one.unwrap().file_name().into_string().unwrap())
+        .collect();
+    all.sort();
+    all
+}
+
+/// Opened as this kind of copy, with time for many rounds of the regular jobs.
+fn opened_for_a_while(dir: TempDir, copy: CopyKind) -> Open {
+    let desk = Arc::new(StandIn::default());
+    let s = Open::at(dir, "back", copy, desk.clone(), desk, |settings| {
+        settings.every = Duration::from_millis(20);
+    });
+    thread::sleep(Duration::from_millis(500));
+    s
+}
+
+/// The same copy as another kind, so that it is the kind that decides.
+const LOOKED_INTO: [(CopyKind, bool); 2] =
+    [(CopyKind::Backup { of: 1 }, true), (CopyKind::Test, false)];
+
+/// Whatever is saved is in the log first. A start saves that it is there, before anything
+/// says so, and so does each round.
+#[test]
+fn a_backup_that_is_looked_into_gets_no_sign_of_life() {
+    for (copy, only_looks) in LOOKED_INTO {
+        let (dir, back) = a_copy_to_look_into();
+        let s = opened_for_a_while(dir, copy);
+        let log = fs::metadata(back.join("nonlinear.db-wal")).unwrap().len();
+        assert_eq!(log == 0, only_looks, "{copy:?}: {log}");
+        s.leave();
+    }
+}
+
+/// As when the data folder that the backup is from had something to tell. It isn't about this
+/// one, and nobody could close a notice in here.
+#[test]
+fn nothing_is_told_or_forgotten_in_a_backup_that_is_looked_into() {
+    for (copy, only_looks) in LOOKED_INTO {
+        let (dir, back) = a_copy_to_look_into();
+        let missing = ToTell {
+            log: LastLog::Gone,
+            copy: Kept::No,
+            at: 5,
+        };
+        let missing = serde_json::to_string(&[missing]).unwrap();
+        let note = back.join("before-start/to-tell.json");
+        fs::create_dir(back.join("before-start")).unwrap();
+        fs::write(&note, &missing).unwrap();
+        let s = opened_for_a_while(dir, copy);
+        let told = "SELECT count(*) FROM asks WHERE question LIKE '%work may be missing%'";
+        let told = common::one::<i64>(&s.store, told);
+        assert_eq!(told, i64::from(!only_looks), "{copy:?}");
+        let lines = s.lines.all();
+        let said = lines.iter().any(|line| line.contains("may be missing"));
+        assert_eq!(said, !only_looks, "{lines:?}");
+        let left = fs::read_to_string(&note).ok();
+        assert_eq!(left, only_looks.then_some(missing), "{copy:?}");
+        assert_eq!(
+            names_in(&back.join("before-start")).len(),
+            usize::from(only_looks)
+        );
+        s.leave();
+    }
+}
+
+/// The start looks before anybody can say what kind of copy it is. But a copy that was made to
+/// look into has no log and no `server.json`, so there is nothing to look at and to keep.
+#[test]
+fn a_backup_that_is_looked_into_is_never_copied_before_the_start() {
+    let (dir, back) = a_copy_to_look_into();
+    let mut s = opened_for_a_while(dir, CopyKind::Backup { of: 1 });
+    assert_eq!(*s.store.found(), Found::default());
+    assert!(!back.join("before-start").exists());
+    s.stop();
+    let _dir = s.leave();
+    assert_eq!(names_in(&back), ["nonlinear.db", "nonlinear.lock"]);
 }
 
 #[test]
