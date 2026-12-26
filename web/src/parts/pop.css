@@ -1,0 +1,146 @@
+/* What lies over the page, and the lines in it. Menus, pickers and small questions share
+   these. */
+@layer parts {
+  .pop {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: var(--shadow-menu);
+    color: var(--ink);
+    font-family: var(--font-side);
+    font-size: 14px;
+    line-height: 1.4;
+    --ko: var(--card);
+    outline: none;
+
+    &[data-entering],
+    &[data-exiting] {
+      opacity: 0;
+    }
+    &[data-entering] {
+      transition: opacity 90ms;
+    }
+    &[data-exiting] {
+      transition: opacity 70ms;
+    }
+  }
+
+  .pop-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 10px 2px 15px;
+    font-weight: 700;
+  }
+
+  .pop-lines {
+    flex: 1;
+    min-height: 0;
+    padding: 6px;
+    overflow: auto;
+    outline: none;
+  }
+
+  /* What it is at: the pointer, or the keys. */
+  .pop-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 32px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    cursor: default;
+    outline: none;
+
+    &[data-focused],
+    &[data-hovered],
+    &[data-open] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    &[data-disabled] {
+      color: var(--mut);
+    }
+  }
+  a.pop-line {
+    text-decoration: none;
+  }
+
+  .pop-words {
+    flex: 1;
+    min-width: 0;
+    font-weight: 500;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .pop-note {
+    display: block;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  .pop-right {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .pop-chosen {
+    display: flex;
+    color: var(--acc);
+  }
+
+  .pop-rule {
+    margin: 6px 3px;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .pop-title {
+    padding: 8px 9px 5px;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .pop-search {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+    margin: 0 6px;
+    padding: 2px 9px 0;
+    border-bottom: 1px solid var(--line);
+    color: var(--mut);
+
+    input {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      color: var(--ink);
+      outline: none;
+
+      &::-webkit-search-cancel-button {
+        display: none;
+      }
+    }
+  }
+
+  .pop-nothing {
+    padding: 8px 9px;
+    color: var(--mut);
+  }
+}

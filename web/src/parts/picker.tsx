@@ -1,0 +1,185 @@
+import type { ReactElement, ReactNode } from 'react'
+import { Autocomplete, useFilter } from 'react-aria-components/Autocomplete'
+import { Button } from 'react-aria-components/Button'
+import { Header } from 'react-aria-components/Header'
+import {
+  ListBox,
+  ListBoxItem,
+  ListBoxSection,
+} from 'react-aria-components/ListBox'
+import { Popover } from 'react-aria-components/Popover'
+import { FieldError, Label, Select, Text } from 'react-aria-components/Select'
+import { Icon } from '../icons/icon.tsx'
+import type { IconName } from '../icons/icons.ts'
+import { Lead } from './button.tsx'
+import { Chosen, SearchLine } from './menu.tsx'
+import { TickBox } from './tick.tsx'
+import './pop.css'
+import './field.css'
+import './picker.css'
+
+export interface PickerChoice<K extends string | number> {
+  id: K
+  name: string
+  icon?: IconName | ReactElement
+  /** Smaller, below the name. If it can't be chosen now, this says why. */
+  note?: string
+  /** At the right, such as how many issues have it. */
+  right?: ReactNode
+  /** The choices of one group stand together, under this title. */
+  group?: string
+  isDisabled?: boolean
+}
+
+interface Common<K extends string | number> {
+  /** What is chosen here. */
+  label: string
+  /** The label stands above. Otherwise only VoiceOver says it. */
+  showLabel?: boolean
+  choices: readonly PickerChoice<K>[]
+  /** What it says while nothing is chosen, such as "Label". */
+  none: string
+  /** An icon while nothing is chosen. */
+  icon?: IconName | ReactElement
+  /** Puts a line to search with at the top, with these words in it. */
+  search?: string
+  /** `pill` in a row of others, `field` in a form, `plain` beside a name, with no edge. */
+  look?: 'pill' | 'field' | 'plain'
+  /** Shows that something opens. A `field` always does. */
+  caret?: boolean
+  hint?: ReactNode
+  error?: ReactNode
+  isDisabled?: boolean
+  /** So that a key can open it too. */
+  isOpen?: boolean
+  onOpenChange?: (isOpen: boolean) => void
+  /** What opens, in pixels. A `field`'s is as wide as the field. */
+  width?: number
+}
+
+type PickerProps<K extends string | number> = Common<K> &
+  (
+    | { several?: false; value: K | null; onChange: (value: K) => void }
+    | { several: true; value: readonly K[]; onChange: (value: K[]) => void }
+  )
+
+/** A value that is picked from a list. Something that isn't in the list can't be typed. */
+export function Picker<K extends string | number>(props: PickerProps<K>) {
+  const { label, showLabel = false, choices, none, icon, search, look = 'pill' } = props
+  const { hint, error, isDisabled, isOpen, onOpenChange, width = 230 } = props
+  const { contains } = useFilter({ sensitivity: 'base' })
+  const ids: readonly K[] = props.several ? props.value : props.value === null ? [] : [props.value]
+  const [first, ...others] = choices.filter(({ id }) => ids.includes(id))
+
+  const pick = (keys: readonly unknown[]) => {
+    const now = choices.map(({ id }) => id).filter((id) => keys.includes(id))
+    if (props.several) props.onChange(now)
+    else if (now[0] !== undefined) props.onChange(now[0])
+  }
+  const list = (
+    <ListBox
+      className="pop-lines"
+      renderEmptyState={() => <p className="pop-nothing">Nothing has this name.</p>}
+    >
+      {groups(choices).map(({ title, members }) => {
+        const lines = members.map((choice) => (
+          <Line key={choice.id} choice={choice} several={props.several ?? false} />
+        ))
+        if (title === undefined) return lines
+        return (
+          <ListBoxSection key={title} id={`group ${title}`}>
+            <Header className="pop-title">{title}</Header>
+            {lines}
+          </ListBoxSection>
+        )
+      })}
+    </ListBox>
+  )
+  return (
+    <Select<object, 'single' | 'multiple'>
+      className={`field picker picker-${look}`}
+      aria-label={showLabel ? undefined : label}
+      isDisabled={isDisabled}
+      isInvalid={Boolean(error)}
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      allowsEmptyCollection
+      selectionMode={props.several ? 'multiple' : 'single'}
+      value={props.several ? ids : (ids[0] ?? null)}
+      onChange={(now) => {
+        pick([now].flat())
+      }}
+    >
+      {showLabel && <Label className="field-label">{label}</Label>}
+      <Button className="picker-button" data-none={first ? undefined : true}>
+        <Lead icon={first?.icon ?? icon} size={15} />
+        <span className="picker-words">
+          {first?.name ?? none}
+          {others.length > 0 && ` and ${String(others.length)} more`}
+        </span>
+        {(props.caret ?? look === 'field') && (
+          <span className="picker-caret">
+            <Icon name="chevron" size={look === 'field' ? 15 : 13} />
+          </span>
+        )}
+      </Button>
+      {hint && !error && (
+        <Text slot="description" className="field-hint">
+          {hint}
+        </Text>
+      )}
+      {error && <FieldError className="field-error">{error}</FieldError>}
+      <Popover
+        className="pop"
+        placement="bottom start"
+        offset={6}
+        style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)' } : { width }}
+      >
+        {search ? (
+          <Autocomplete filter={contains}>
+            <SearchLine words={search} />
+            {list}
+          </Autocomplete>
+        ) : (
+          list
+        )}
+      </Popover>
+    </Select>
+  )
+}
+
+function Line<K extends string | number>({
+  choice: { id, name, icon, note, right, isDisabled },
+  several,
+}: {
+  choice: PickerChoice<K>
+  several: boolean
+}) {
+  return (
+    <ListBoxItem id={id} className="pop-line" textValue={name} isDisabled={isDisabled}>
+      {({ isSelected }) => (
+        <>
+          {several && <TickBox on={isSelected} />}
+          <Lead icon={icon} />
+          <span className="pop-words">
+            {name}
+            {note && <span className="pop-note">{note}</span>}
+          </span>
+          {right !== undefined && <span className="pop-right">{right}</span>}
+          {!several && isSelected && <Chosen />}
+        </>
+      )}
+    </ListBoxItem>
+  )
+}
+
+/** The choices by their groups, in the order in which the groups first come. */
+function groups<K extends string | number>(choices: readonly PickerChoice<K>[]) {
+  const found = new Map<string | undefined, PickerChoice<K>[]>()
+  for (const choice of choices) {
+    const members = found.get(choice.group)
+    if (members) members.push(choice)
+    else found.set(choice.group, [choice])
+  }
+  return [...found].map(([title, members]) => ({ title, members }))
+}
