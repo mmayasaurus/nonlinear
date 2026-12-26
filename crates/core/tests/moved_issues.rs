@@ -66,7 +66,8 @@ fn an_issue_in_another_team_answers_to_both_ids() {
     let done = move_to(&b, &[" tst-2 "], "oth").unwrap();
     assert_eq!(
         serde_json::to_value(&done).unwrap(),
-        json!([{ "from": "TST-2", "to": "OTH-2", "left_project": null, "left_labels": [] }])
+        json!([{ "from": "TST-2", "to": "OTH-2", "left_project": null, "left_labels": [],
+                 "hidden_status": null }])
     );
     let (old, new) = (id.as_str(), "OTH-2");
     assert_eq!(theirs, "OTH-1");
@@ -193,8 +194,9 @@ fn what_stays_behind_in_a_move_is_named() {
         serde_json::to_value(done).unwrap(),
         json!([
             { "from": "TST-1", "to": "OTH-1", "left_project": "A project",
-              "left_labels": ["Size › Big"] },
-            { "from": "TST-2", "to": "OTH-2", "left_project": null, "left_labels": [] },
+              "left_labels": ["Size › Big"], "hidden_status": null },
+            { "from": "TST-2", "to": "OTH-2", "left_project": null, "left_labels": [],
+              "hidden_status": null },
         ])
     );
     let now = row(&b, "OTH-1");
@@ -469,6 +471,65 @@ fn an_issue_that_is_back_is_told_once() {
     let mut told = b.store.changes_since(at).unwrap().issues;
     told.sort();
     assert_eq!(told, [away, id]);
+}
+
+/// Whoever takes an issue after it moved knows it by the ID of today.
+#[test]
+fn an_agent_hears_only_of_moves_since_it_has_the_issue() {
+    let b = two_teams();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("An issue");
+    let new = moved(&b, &id, "OTH");
+    b.store.claim(&a.ctx(), &new, false, &[]).unwrap();
+    assert_eq!(b.store.notice_for(a.id).unwrap(), None);
+}
+
+/// The first status of its kind that shows there. If the team hides all of them, nobody
+/// sees the issue on its board, so the answer says so.
+#[test]
+fn an_issue_that_nobody_sees_there_is_named() {
+    let b = two_teams();
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    let review = status(&b, "TST", "review");
+    for id in [&one, &two] {
+        let todo = status(&b, "TST", "todo");
+        set(&b, id, Field::Status, json!(todo), json!(review)).unwrap();
+    }
+    b.store
+        .add_status(&owner_ctx(), "OTH", "Looking", "review")
+        .unwrap();
+    let theirs = basics(&b).teams[0].statuses.clone();
+    let of_kind: Vec<_> = theirs.iter().filter(|one| one.kind == "review").collect();
+    let hide = |at: usize| {
+        let what = What::Status(of_kind[at].id);
+        change_it(&b, what, Field::Hidden, json!(false), json!(true)).unwrap();
+    };
+    assert_eq!(of_kind.len(), 2);
+    hide(0);
+    let done = move_to(&b, &[&one], "OTH").unwrap();
+    assert_eq!(
+        (row(&b, "OTH-1").status, &done[0].hidden_status),
+        (of_kind[1].id, &None)
+    );
+    hide(1);
+    let done = move_to(&b, &[&two], "OTH").unwrap();
+    assert_eq!(done[0].hidden_status.as_ref(), Some(&of_kind[0].name));
+}
+
+/// Its level comes along, and that says that only the owner accepts the work. Without the
+/// label nobody would see why.
+#[test]
+fn the_label_for_the_owners_own_look_comes_along() {
+    let b = two_teams();
+    let id = b.issue("An issue");
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    let done = move_to(&b, &[&id], "OTH").unwrap();
+    assert_eq!(done[0].left_labels, [""; 0]);
+    let there = view(&b, "OTH-1");
+    assert_eq!(there.labels, ["I want to see it"]);
+    assert_eq!(there.proof_level, "owner");
 }
 
 /// A check can't go on either where its agent doesn't work.

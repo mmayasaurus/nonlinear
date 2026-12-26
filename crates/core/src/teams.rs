@@ -50,7 +50,7 @@ pub(crate) struct Status {
     pub id: i64,
     pub name: String,
     pub kind: String,
-    hidden: bool,
+    pub hidden: bool,
 }
 
 /// How an issue is moved to a status, apart from where.

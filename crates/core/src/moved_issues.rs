@@ -102,7 +102,8 @@ fn move_one(tx: &Tx, issue: &Found, team: i64) -> Result<MovedIssue, CoreError> 
         [issue.id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     )?;
-    let new_status = first_status(tx.conn, team, &kind)?.id;
+    let there = first_status(tx.conn, team, &kind)?;
+    let new_status = there.id;
     let new_order = top_of(tx.conn, new_status)?;
     let labels = take_labels(tx, issue, team)?;
     let was_below = above(tx.conn, issue.id)?;
@@ -134,6 +135,7 @@ fn move_one(tx: &Tx, issue: &Found, team: i64) -> Result<MovedIssue, CoreError> 
         to: id,
         left_project,
         left_labels: labels.left,
+        hidden_status: there.hidden.then_some(there.name),
     })
 }
 
@@ -152,12 +154,14 @@ struct Taken {
 fn take_labels(tx: &Tx, issue: &Found, team: i64) -> Result<Taken, CoreError> {
     let on = On::Issue(issue.id);
     let has = Labels::on(tx.conn, on, issue.team)?.worn;
-    let theirs = Labels::of_team(tx.conn, team)?;
+    let mut theirs = Labels::of_team(tx.conn, team)?;
     let mut comes: Vec<(i64, &Worn)> = Vec::new();
     let mut left = Vec::new();
     for worn in has.iter().rev() {
         let like = match worn.everywhere {
             true => Some(worn.id),
+            // A rule goes by this one, so it is made if the team has none like it.
+            false if worn.shows && worn.is_own_look() => Some(theirs.own_look(tx, team)?),
             false => theirs.known.get(&worn.key).copied().filter(|_| worn.shows),
         };
         if comes.iter().any(|(_, other)| other.key == worn.key) {

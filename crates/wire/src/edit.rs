@@ -245,3 +245,6 @@ pub struct Moved {
     /// `Size › Big`.
     pub left_labels: Vec<String>,
 }
+    /// The name of its status there, if the team hides it. It gets the first one of its kind
+    /// that shows, so this is only so if none of them does. Then no board has the issue.
+    pub hidden_status: Option<String>,

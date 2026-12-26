@@ -65,6 +65,12 @@ pub(crate) struct Worn {
     pub everywhere: bool,
 }
 
+impl Worn {
+    pub(crate) fn is_own_look(&self) -> bool {
+        self.key == label_key(None, OWNER_CHECKS)
+    }
+}
+
 /// A label that is to be put on. One that isn't there yet has no number.
 struct Wanted<'a> {
     id: Option<i64>,
@@ -366,7 +372,7 @@ impl Labels {
         }
         let own_look = label_key(None, OWNER_CHECKS);
         let comes = swap.on.iter().any(|wanted| wanted.key == own_look);
-        let goes = |worn: &Worn| worn.key == own_look && swap.off.contains(&worn.id);
+        let goes = |worn: &Worn| worn.is_own_look() && swap.off.contains(&worn.id);
         let goes = self.worn.iter().any(goes);
         if goes && tx.ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(format!(
@@ -394,6 +400,15 @@ impl Labels {
         }
         said.save(tx, "issue.label")?;
         Ok(true)
+    }
+
+    /// The label for the owner's own look, made if there is none yet.
+    pub(crate) fn own_look(&mut self, tx: &Tx, team: i64) -> Result<i64, CoreError> {
+        let label = parse_label(OWNER_CHECKS)?;
+        match self.known.get(&label.key) {
+            Some(id) => Ok(*id),
+            None => self.make(tx, team, &label),
+        }
     }
 
     /// Makes a label for a team and gives back its id. A group that exists keeps
