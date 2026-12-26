@@ -341,6 +341,31 @@ fn a_half_made_copy_is_begun_anew() {
     assert!(both(&folder.join("before-start/1")) == was);
 }
 
+/// On some disks the Mac keeps in a file beside each of the two what the disk can't. One
+/// that nobody knows would keep a copy for good, and a half-made one would be in the way of
+/// every other.
+#[test]
+fn what_a_mac_puts_beside_the_files_of_a_copy_goes_with_it() {
+    let (_dir, folder) = cut_off();
+    let copies = folder.join("before-start");
+    for number in 1..=20 {
+        made_by_hand(&copies.join(number.to_string()));
+    }
+    made_by_hand(&copies.join("partial"));
+    for copy in ["1", "partial"] {
+        for name in [".DS_Store", "._nonlinear.db", "._nonlinear.db-wal"] {
+            fs::write(copies.join(copy).join(name), "the Mac's").unwrap();
+        }
+    }
+    let found = is_cut_off_again(&folder);
+    assert_eq!(found, CutOff::Kept("before-start/21".into()));
+    let left = names(&copies);
+    assert_eq!(left.len(), 20, "{left:?}");
+    for gone in ["1", "partial"] {
+        assert!(!left.contains(&gone.into()), "{left:?}");
+    }
+}
+
 /// A start that is refused later leaves everything as it was. The copy it has made is still
 /// right then, but only as long as both files are the same to the last byte.
 #[test]

@@ -1748,7 +1748,12 @@ fn an_old_snapshot_with_anything_unexpected_stays() {
 }
 
 /// Files that the Mac puts beside others by itself.
-const OF_THE_MAC: [&str; 3] = [".DS_Store", "._nonlinear.db", "._.DS_Store"];
+const OF_THE_MAC: [&str; 4] = [
+    ".DS_Store",
+    "._nonlinear.db",
+    "._nonlinear.db-wal",
+    "._.DS_Store",
+];
 
 #[test]
 fn what_the_mac_puts_there_keeps_nothing() {
@@ -1775,7 +1780,7 @@ fn what_the_mac_puts_there_keeps_nothing() {
     b.store.back_up().unwrap();
     assert!(!old.exists());
     assert!(!partial.exists());
-    assert_eq!(names(&kept).len(), 4, "nothing is taken out of what stays");
+    assert_eq!(names(&kept).len(), 5, "nothing is taken out of what stays");
     assert_eq!(names(&not_plain), [".DS_Store", "nonlinear.db"]);
     assert_eq!(names(&link), [".DS_Store", "nonlinear.db"]);
     assert_eq!(names(&more), [".DS_Store", "._mine.txt", "nonlinear.db"]);
