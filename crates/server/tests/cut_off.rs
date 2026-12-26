@@ -455,7 +455,7 @@ fn the_newest_20_stay() {
     let copies = place.copies();
     assert_eq!(copies.len(), 19);
     assert!(copies[&13] == mix, "the copy from the swap");
-    assert!(copies[&13][0] != fs::read(&right).unwrap());
+    assert!(copies[&13][1] != fs::read(&right).unwrap());
 }
 
 /// As when some of the log was in the database already and the rest is gone, or when a
