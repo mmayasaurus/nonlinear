@@ -29,18 +29,20 @@ impl Store {
         at_once(limit as usize, "lines of the history")?;
         self.read(|conn| {
             let before = before.unwrap_or(i64::MAX);
-            let columns = "SELECT id, at, actor, kind, before, after,
-                               EXISTS(SELECT 1 FROM issues WHERE id = issue_id AND outside)
-                           FROM events";
-            let last = "ORDER BY id DESC LIMIT";
+            let columns = "SELECT events.id, at, actor, kind, before, after,
+                               coalesce(outside, 0), prefix || '-' || number
+                           FROM events
+                           LEFT JOIN issues ON issues.id = issue_id
+                           LEFT JOIN teams ON teams.id = team_id";
+            let last = "ORDER BY events.id DESC LIMIT";
             match issue {
                 Some(issue) => {
                     let issue = find_issue(conn, issue)?.id;
-                    let sql = format!("{columns} WHERE issue_id = ?1 AND id < ?2 {last} ?3");
+                    let sql = format!("{columns} WHERE issue_id = ?1 AND events.id < ?2 {last} ?3");
                     lines(conn, &sql, params![issue, before, limit])
                 }
                 None => {
-                    let sql = format!("{columns} WHERE id < ?1 {last} ?2");
+                    let sql = format!("{columns} WHERE events.id < ?1 {last} ?2");
                     lines(conn, &sql, params![before, limit])
                 }
             }
@@ -64,6 +66,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             event: row.get(0)?,
             at: row.get(1)?,
             by: shown(conn, row.get(2)?)?,
+            issue: row.get(7)?,
             outside: was_outside || is_outside,
             what,
             before: before.map(|text| given_back(&text)),

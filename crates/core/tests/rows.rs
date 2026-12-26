@@ -143,7 +143,7 @@ fn what_the_window_asks_reads_no_long_table_through() {
             // An index that is made for one look reads all of it too.
             assert!(!step.contains("AUTOMATIC"), "{step}\n{sql}");
             // So does looking for one issue's events from the newest event on.
-            let of_one = sql.contains("FROM events WHERE issue_id =");
+            let of_one = sql.contains("FROM events") && sql.contains("WHERE issue_id =");
             let by_issue = step.contains("events_by_issue (issue_id=? AND rowid<?)");
             assert!(!of_one || by_issue || !step.contains("events"), "{step}");
         }

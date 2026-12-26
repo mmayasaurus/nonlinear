@@ -262,6 +262,9 @@ pub struct HistoryLine {
     pub at: Ms,
     /// `owner`, `system` or a crew member's name of today.
     pub by: String,
+    /// The ID that its issue has today, also if that is in the trash. None if it is
+    /// about no issue.
+    pub issue: Option<String>,
     /// The kind of event, such as `issue.status`.
     pub what: String,
     /// What was there, if there was something that can be read. A long text only

@@ -517,7 +517,7 @@ fn every_kind_of_event_that_the_core_writes_is_known() {
 
 // ---- The history ----
 
-/// One line, without its number, its time and whether it can be undone.
+/// One line, without its number, its time, its issue and whether it can be undone.
 type Line = (String, String, Option<String>, Option<String>);
 
 fn line(line: HistoryLine) -> Line {
@@ -1160,6 +1160,48 @@ fn the_history_comes_in_pieces_newest_first() {
         matches!(nowhere, Err(CoreError::NotFound(_))),
         "{nowhere:?}"
     );
+}
+
+/// Or nobody could tell what a line among everything is about.
+#[test]
+fn a_line_of_the_history_names_its_issue() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    b.store.comment(&owner_ctx(), &one, "Hm.").unwrap();
+    b.store.set_pref(&owner_ctx(), "theme", json!(1)).unwrap();
+    let named = |issue: Option<&str>| -> Vec<(String, Option<String>)> {
+        let mut lines = b.store.history(issue, None, 100).unwrap();
+        lines.retain(|line| line.what != "seed");
+        lines.reverse();
+        lines
+            .into_iter()
+            .map(|line| (line.what, line.issue))
+            .collect()
+    };
+    let wanted = |one: &str| {
+        let all = [
+            ("team.add", None),
+            ("team.add", None),
+            ("issue.create", Some(one)),
+            ("issue.create", Some(two.as_str())),
+            ("comment.add", Some(one)),
+            ("pref.set", None),
+        ];
+        let owned = all.map(|(what, issue)| (what.to_owned(), issue.map(str::to_owned)));
+        Vec::from(owned)
+    };
+    assert_eq!(named(None), wanted(&one));
+    let of_one = [&wanted(&one)[2], &wanted(&one)[4]].map(Clone::clone);
+    assert_eq!(named(Some(&one)), of_one);
+
+    // By the ID it has now, after it went to another team.
+    let moved = "UPDATE issues SET team_id = 2, number = 7 WHERE id = 1";
+    seed(&b, "seed", moved);
+    assert_eq!(named(None), wanted("OTH-7"));
+    // And in the trash, because what happened to it did happen.
+    seed(&b, "seed", "UPDATE issues SET trashed_at = 1 WHERE id = 1");
+    assert_eq!(named(None), wanted("OTH-7"));
 }
 
 #[test]

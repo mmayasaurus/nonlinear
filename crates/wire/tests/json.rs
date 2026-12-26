@@ -2,8 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_wire::{
-    Call, CopyKind, ErrorBody, Flag, FolderId, Health, IssueRow, NextKind, Op, Outcome, OwnerOp,
-    Part, Reply, Rows, ServerFile, Sign,
+    Call, CopyKind, ErrorBody, Flag, FolderId, Health, HistoryLine, IssueRow, NextKind, Op,
+    Outcome, OwnerOp, Part, Reply, Rows, ServerFile, Sign,
 };
 use serde_json::{Value, from_value, json, to_value};
 
@@ -193,6 +193,13 @@ fn rows_and_what_they_come_with_look_like_this() {
     }
     let unknown = json!({ "current": { "team": null, "area": "x" } });
     assert!(from_value::<Rows>(unknown).is_err());
+
+    let line = json!({
+        "event": 9, "at": 1, "by": "agent-a", "issue": "TST-1", "what": "issue.status",
+        "before": "To do", "after": null, "can_undo": false, "outside": true,
+    });
+    let read: HistoryLine = from_value(line.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), line);
 
     let copies = [
         CopyKind::Everyday,
