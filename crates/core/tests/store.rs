@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
@@ -859,9 +859,10 @@ fn a_big_change_makes_no_temporary_file() {
     let add = |tx: &Tx| (0..200).try_for_each(|_| note(tx, &"x".repeat(3000)).map(drop));
     b.store.write(&owner_ctx(), "note", &(), add).unwrap();
     // SQLite takes the name of such a file away at once. But the folder has a new time then.
+    let long_ago = std::time::SystemTime::UNIX_EPOCH;
     let makes_a_file = || {
         let folder = File::open(&folder).unwrap();
-        folder.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        folder.set_modified(long_ago).unwrap();
         // Each note is on a page of its own, and all of them are kept as they were until
         // the change is saved. That is 800 KB, and a file would be made at 64.
         let change = |tx: &Tx| {
@@ -871,7 +872,7 @@ fn a_big_change_makes_no_temporary_file() {
         };
         let changed = b.store.write(&owner_ctx(), "change", &(), change).unwrap();
         assert!(changed >= 200);
-        folder.metadata().unwrap().modified().unwrap() != SystemTime::UNIX_EPOCH
+        folder.metadata().unwrap().modified().unwrap() != long_ago
     };
     assert!(!makes_a_file(), "everybody waited for a temporary file");
 
