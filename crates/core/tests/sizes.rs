@@ -445,7 +445,7 @@ fn a_call_that_holds_too_much_is_still_a_sign_of_life() {
 
 /// Holds that a call does nearly all of its work before its change begins,
 /// because everybody else waits for the change. Here that is a hundred times as
-/// much or more. `call` is given the number of the try: a busy disk can hold up
+/// much or more. `call` is given the number of the try: a busy Mac can hold up
 /// any change for a moment, but one that does the work itself is too long each
 /// time.
 fn keeps_nobody_waiting(b: &Bench, mut call: impl FnMut(usize)) {
