@@ -1,0 +1,141 @@
+@layer parts {
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 100%;
+  }
+
+  .field-label {
+    font-weight: 600;
+  }
+
+  .field-box {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 13px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    font-size: 15px;
+    line-height: 20px;
+    --ko: var(--card);
+
+    > .mark {
+      color: var(--mut);
+    }
+
+    input,
+    textarea {
+      flex: 1;
+      display: block;
+      min-width: 0;
+      outline: none;
+    }
+    input {
+      height: 38px;
+    }
+    textarea {
+      padding: 9px 0;
+      resize: none;
+      /* It grows with the text. */
+      field-sizing: content;
+      max-height: 60vh;
+      font-family: var(--font-docs);
+      line-height: 1.5;
+    }
+
+    /* Where the writing goes. */
+    &:has(input[data-focused], textarea[data-focused]) {
+      border-color: var(--acc);
+      box-shadow: 0 0 0 1px var(--acc);
+    }
+  }
+
+  .field-box-end {
+    align-items: flex-end;
+    padding: 6px 6px 6px 14px;
+    border-radius: 9px;
+    font-size: 14px;
+
+    input {
+      height: 34px;
+    }
+    textarea {
+      align-self: stretch;
+      padding: 6px 0;
+    }
+  }
+
+  .field-medium .field-box {
+    padding: 0 11px;
+    border-radius: 7px;
+    font-size: 14px;
+
+    input {
+      height: 32px;
+    }
+    textarea {
+      padding: 6px 0;
+    }
+  }
+
+  .field-bare {
+    .field-box {
+      padding: 0;
+      border: 0;
+      border-radius: 5px;
+      background: none;
+      font: inherit;
+      --ko: inherit;
+
+      /* Only the caret shows where the writing goes, as in any text. */
+      &:has(input[data-focused], textarea[data-focused]) {
+        box-shadow: none;
+      }
+    }
+    input,
+    textarea {
+      height: auto;
+      padding: 0;
+      font-family: inherit;
+      line-height: inherit;
+    }
+  }
+
+  .field-hint,
+  .field-error {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .field-hint {
+    color: var(--mut);
+  }
+
+  .field-error {
+    display: flex;
+    gap: 6px;
+    color: var(--stuck);
+    font-weight: 600;
+
+    .mark {
+      margin-top: 1px;
+    }
+  }
+
+  .field[data-invalid]:not(.field-bare) .field-box {
+    border-color: var(--stuck);
+
+    &:has(input[data-focused], textarea[data-focused]) {
+      box-shadow: 0 0 0 1px var(--stuck);
+    }
+  }
+
+  .field[data-disabled] .field-box {
+    background: var(--well);
+    color: var(--mut);
+    --ko: var(--well);
+  }
+}

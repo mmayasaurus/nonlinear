@@ -1,0 +1,90 @@
+@layer parts {
+  .choices {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .choices-label {
+    font-weight: 600;
+  }
+
+  .choice-field {
+    display: block;
+  }
+
+  .choice {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 13px 16px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card);
+    text-align: left;
+    cursor: default;
+    --ko: var(--card);
+
+    &[data-hovered] {
+      filter: brightness(0.97);
+    }
+    &[data-pressed] {
+      filter: brightness(0.94);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+    &[data-selected],
+    &[data-pick] {
+      border-color: var(--acc);
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+    &[data-disabled] {
+      border-color: transparent;
+      background: var(--well);
+      color: var(--mut);
+      --ko: var(--well);
+    }
+  }
+
+  .choice-icon {
+    display: flex;
+    color: var(--acc);
+
+    [data-disabled] > & {
+      color: var(--mut);
+    }
+  }
+
+  .choice-words {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .choice-name {
+    display: block;
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .choice-note {
+    display: block;
+    color: var(--mut);
+  }
+
+  .choice-chosen {
+    display: flex;
+    color: var(--acc);
+  }
+
+  .choice-pick {
+    align-self: flex-start;
+    color: var(--acc);
+    font-size: 13px;
+    font-weight: 600;
+  }
+}

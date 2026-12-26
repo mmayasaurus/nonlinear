@@ -1,0 +1,84 @@
+import type { ReactElement, ReactNode, Ref } from 'react'
+import {
+  FieldError,
+  Input,
+  Label,
+  Text,
+  TextArea,
+  TextField,
+  type TextFieldProps,
+} from 'react-aria-components/TextField'
+import type { IconName } from '../icons/icons.ts'
+import { Lead } from './button.tsx'
+import './field.css'
+
+interface FieldProps extends Omit<TextFieldProps, 'className' | 'style' | 'children' | 'aria-label' | 'isInvalid'> {
+  label: string
+  /** The label is only for VoiceOver: what stands around the field says it already. */
+  hideLabel?: boolean
+  placeholder?: string
+  /** What to know about it, below. */
+  hint?: ReactNode
+  /** What is wrong with what stands there now, and what to do. */
+  error?: ReactNode
+  /** Several lines: this many at first, and it grows with the text. */
+  lines?: number
+  /** `large` stands alone, `medium` in a form with others. `bare` has no box at all: the
+      text looks as the text around it, for a title that is changed in its place. */
+  look?: 'large' | 'medium' | 'bare'
+  icon?: IconName | ReactElement
+  /** At its end, inside the box: a `Button` that sends it, for example. */
+  end?: ReactNode
+  /** In pixels. Without one it is as wide as there is room. */
+  width?: number
+  inputRef?: Ref<HTMLInputElement & HTMLTextAreaElement>
+}
+
+/** Something to write in. */
+export function Field({
+  label,
+  hideLabel = false,
+  placeholder,
+  hint,
+  error,
+  lines,
+  look = 'large',
+  icon,
+  end,
+  width,
+  inputRef,
+  ...rest
+}: FieldProps) {
+  return (
+    <TextField
+      {...rest}
+      aria-label={hideLabel ? label : undefined}
+      isInvalid={Boolean(error)}
+      className={`field field-${look}`}
+      style={{ width }}
+    >
+      {!hideLabel && <Label className="field-label">{label}</Label>}
+      <div className={end ? 'field-box field-box-end' : 'field-box'}>
+        <Lead icon={icon} />
+        {lines === undefined ? (
+          <Input ref={inputRef} placeholder={placeholder} />
+        ) : (
+          <TextArea ref={inputRef} placeholder={placeholder} rows={lines} />
+        )}
+        {end}
+      </div>
+      {error ? (
+        <FieldError className="field-error">
+          <Lead icon="blocked" size={15} />
+          <span>{error}</span>
+        </FieldError>
+      ) : (
+        hint && (
+          <Text slot="description" className="field-hint">
+            {hint}
+          </Text>
+        )
+      )}
+    </TextField>
+  )
+}

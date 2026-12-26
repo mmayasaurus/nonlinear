@@ -1,0 +1,58 @@
+@layer parts {
+  .segments {
+    flex: none;
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--well);
+    --ko: var(--well);
+  }
+
+  .segment {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 11px;
+    border-radius: 6px;
+    color: var(--mut);
+    font-family: var(--font-button);
+    font-size: 13px;
+    white-space: nowrap;
+
+    .segments-medium & {
+      height: 28px;
+      padding: 0 10px;
+      font-size: 14px;
+    }
+
+    &[data-hovered] {
+      color: var(--ink);
+    }
+    &[data-selected] {
+      background: var(--card);
+      box-shadow: 0 0 0 1px var(--line);
+      color: var(--ink);
+      font-weight: 600;
+      --ko: var(--card);
+    }
+    &[data-disabled] {
+      opacity: 0.45;
+    }
+  }
+
+  /* As wide as it is when it is chosen, so that nothing moves. */
+  .segment-name {
+    display: inline-grid;
+
+    &::after {
+      content: attr(data-name) / '';
+      height: 0;
+      overflow: hidden;
+      font-weight: 600;
+      visibility: hidden;
+    }
+  }
+}
