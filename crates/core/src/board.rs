@@ -103,6 +103,80 @@ pub(crate) fn by_hand(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), 
     put_in(tx, issue, to, way)
 }
 
+/// The card right above an issue in its column. The history says it beside each place: a
+/// place is a number, and those mean nothing any more once the column is numbered anew.
+pub(crate) fn above(conn: &Connection, issue: i64) -> Result<Option<i64>, CoreError> {
+    let sql = "SELECT other.id FROM issues one JOIN issues other ON other.status_id = one.status_id
+               WHERE one.id = ?1 AND (other.board_order, other.id) < (one.board_order, one.id)
+               ORDER BY other.board_order DESC, other.id DESC LIMIT 1";
+    Ok(conn.query_row(sql, [issue], |r| r.get(0)).optional()?)
+}
+
+fn numbered_anew_since(conn: &Connection, status: i64, event: i64) -> Result<bool, CoreError> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM events WHERE kind = 'board.renumber' AND id > ?1
+                   AND after ->> 'status' = ?2)";
+    Ok(conn.query_row(sql, [event, status], |r| r.get(0))?)
+}
+
+/// Whether an issue still stands where an event put it. `order` is the number that it got
+/// there.
+pub(crate) fn stands_there(
+    conn: &Connection,
+    issue: i64,
+    event: i64,
+    order: f64,
+) -> Result<bool, CoreError> {
+    let (now, status): (f64, i64) = conn.query_row(
+        "SELECT board_order, status_id FROM issues WHERE id = ?1",
+        [issue],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let (column, below): (i64, Option<i64>) = conn.query_row(
+        "SELECT after ->> 'column', after ->> 'above' FROM events WHERE id = ?1",
+        [event],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if column != status {
+        return Ok(false);
+    }
+    if !numbered_anew_since(conn, status, event)? {
+        return Ok(now == order);
+    }
+    // Nobody put it anywhere else since then, or it was brought back here.
+    let last: f64 = conn.query_row(
+        "SELECT after -> 'fields' ->> 'order' FROM events
+         WHERE issue_id = ?1 AND after -> 'fields' ->> 'order' IS NOT NULL
+         ORDER BY id DESC LIMIT 1",
+        [issue],
+        |r| r.get(0),
+    )?;
+    Ok(last == order || above(conn, issue)? == below)
+}
+
+/// The place that an issue goes back to if this event is taken back: the number that it had
+/// in that column, or if the column was numbered anew since, the place below the card that
+/// it stood below. If that one is somewhere else by now, it is the top.
+pub(crate) fn place_before(
+    tx: &Tx,
+    issue: i64,
+    event: i64,
+    status: i64,
+    order: f64,
+) -> Result<f64, CoreError> {
+    if !numbered_anew_since(tx.conn, status, event)? {
+        return Ok(order);
+    }
+    let sql = "SELECT before ->> 'above' FROM events WHERE id = ?1";
+    let above = tx.conn.query_row(sql, [event], |r| r.get(0))?;
+    match room_below(tx, status, issue, above)? {
+        Some(order) => Ok(order),
+        None => {
+            let sql = "SELECT board_order FROM issues WHERE id = ?1";
+            Ok(tx.conn.query_row(sql, [issue], |r| r.get(0))?)
+        }
+    }
+}
+
 /// Puts an issue at exactly this place in its column.
 pub(crate) fn set_order(tx: &Tx, issue: i64, order: f64) -> Result<(), CoreError> {
     let sql = "SELECT board_order FROM issues WHERE id = ?1";
@@ -110,17 +184,22 @@ pub(crate) fn set_order(tx: &Tx, issue: i64, order: f64) -> Result<(), CoreError
     if before == order {
         return Ok(());
     }
+    let column = json!(status_of(tx.conn, issue)?);
+    let was_below = above(tx.conn, issue)?;
     // `updated_at` stays: nothing about the issue itself is new.
     tx.conn.execute(
         "UPDATE issues SET board_order = ?1 WHERE id = ?2",
         params![order, issue],
     )?;
     Said::of_issue(issue)
+        .note("column", column.clone(), column)
+        .note("above", json!(was_below), json!(above(tx.conn, issue)?))
         .field(Field::Order, json!(before), json!(order))
         .save(tx, "issue.order")
 }
 
-/// The number that puts an issue right below another one in a column, or at its top.
+/// The number that puts an issue right below another one in a column, or at its top, also
+/// if the other one isn't in that column.
 /// Nothing if it stands there already. If there is no number left between the two, the
 /// column is numbered anew first.
 fn room_below(

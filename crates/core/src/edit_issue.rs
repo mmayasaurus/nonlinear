@@ -3,7 +3,7 @@
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
-use crate::board::{by_hand, set_order};
+use crate::board::{by_hand, place_before, set_order, stands_there};
 use crate::edit::{Purpose, nobody_knows};
 use crate::edit_events::Said;
 use crate::edit_forms::{Diff, flag, flag_value, lines, object, status, texts};
@@ -58,7 +58,12 @@ pub(crate) fn now(conn: &Connection, issue: &Thing, field: Field) -> Result<Valu
 }
 
 /// Whether what is there is what the asker saw, or already what they want.
-pub(crate) fn as_seen(tx: &Tx, issue: &Thing, change: &Change) -> Result<bool, CoreError> {
+pub(crate) fn as_seen(
+    tx: &Tx,
+    issue: &Thing,
+    change: &Change,
+    purpose: Purpose,
+) -> Result<bool, CoreError> {
     let conn = tx.conn;
     let (from, to) = (&change.from, &change.to);
     let there = |seen: &Value| -> Result<bool, CoreError> {
@@ -81,6 +86,9 @@ pub(crate) fn as_seen(tx: &Tx, issue: &Thing, change: &Change) -> Result<bool, C
         })
     };
     match change.field {
+        Field::Order if let Purpose::TakeBack(event) = purpose => {
+            stands_there(conn, issue.id, event, from.as_f64().unwrap_or_default())
+        }
         // Two who change different ones don't undo each other.
         Field::Owners => Ok(true),
         Field::Labels => labels(tx, issue)?.as_seen(change),
@@ -94,6 +102,28 @@ pub(crate) fn as_seen(tx: &Tx, issue: &Thing, change: &Change) -> Result<bool, C
 
 fn labels(tx: &Tx, issue: &Thing) -> Result<Labels, CoreError> {
     Labels::on(tx.conn, On::Issue(issue.id), issue.as_issue().team)
+}
+
+/// Where in its column an edit puts an issue. `to` is the status that it gets by the same
+/// edit, if any.
+pub(crate) fn place(
+    tx: &Tx,
+    issue: &Thing,
+    order: f64,
+    to: Option<&Value>,
+    purpose: Purpose,
+) -> Result<f64, CoreError> {
+    let Purpose::TakeBack(event) = purpose else {
+        return Ok(order);
+    };
+    let column = match to.and_then(status) {
+        Some(then) => then.status,
+        None => {
+            let there = issue.column(tx.conn, "status_id")?;
+            there.as_i64().unwrap_or_default()
+        }
+    };
+    place_before(tx, issue.id, event, column, order)
 }
 
 /// Makes one change to an issue. `place` is where in its column the same edit puts it.
@@ -139,7 +169,7 @@ pub(crate) fn set(
         }
         Field::Status => return set_status(tx, issue, to, place, purpose),
         // One that comes with a status was put there already.
-        Field::Order => return set_order(tx, issue.id, to.as_f64().unwrap_or_default()),
+        Field::Order => return place.map_or(Ok(()), |place| set_order(tx, issue.id, place)),
         Field::Parent => return set_parent(tx, issue, rule, text),
         Field::Owners => return set_owners(tx, issue, rule, to),
         Field::Labels => {

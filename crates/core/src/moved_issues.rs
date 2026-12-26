@@ -4,7 +4,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
-use crate::board::top_of;
+use crate::board::{above, top_of};
 use crate::claims::end_in_another_team;
 use crate::issues::{Found, find_issue, touch};
 use crate::label_names::in_group;
@@ -105,6 +105,7 @@ fn move_one(tx: &Tx, issue: &Found, team: i64) -> Result<MovedIssue, CoreError> 
     let new_status = first_status(tx.conn, team, &kind)?.id;
     let new_order = top_of(tx.conn, new_status)?;
     let labels = take_labels(tx, issue, team)?;
+    let was_below = above(tx.conn, issue.id)?;
     tx.conn.execute(
         "UPDATE issues SET team_id = ?1, number = ?2, status_id = ?3, board_order = ?4,
              project_id = NULL WHERE id = ?5",
@@ -121,11 +122,11 @@ fn move_one(tx: &Tx, issue: &Found, team: i64) -> Result<MovedIssue, CoreError> 
         Some(issue.id),
         json!({
             "issue": issue.name, "team": issue.team, "status": status, "order": order,
-            "project": project, "labels": labels.before,
+            "above": was_below, "project": project, "labels": labels.before,
         }),
         json!({
             "issue": id, "team": team, "status": new_status, "order": new_order,
-            "project": null, "labels": labels.after,
+            "above": above(tx.conn, issue.id)?, "project": null, "labels": labels.after,
         }),
     )?;
     Ok(MovedIssue {

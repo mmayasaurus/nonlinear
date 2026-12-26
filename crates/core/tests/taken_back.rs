@@ -5,8 +5,8 @@
 mod common;
 
 use common::edits::{
-    Event, add, all_there_is, change, change_it, difference, drag, edit, events_after, kinds, left,
-    remove, set, status, take_back,
+    Event, add, all_there_is, change, change_it, changed, column, difference, drag, edit,
+    events_after, kinds, left, remove, row, set, status, take_back,
 };
 use common::{EDITS, LABELS, Step, World, an_edit, create, new_issue, newest_event, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
@@ -224,6 +224,114 @@ fn the_last_label_of_a_group_brings_the_groups_setting_back() {
     });
 }
 
+// ---- A column that was numbered anew ----
+
+/// Six cards in "To do", and what they are called from the top down.
+fn six_cards(b: &Bench) -> [String; 6] {
+    let mut ids: Vec<String> = (0..6).map(|n| b.issue(&format!("Issue {n}"))).collect();
+    ids.reverse();
+    assert_eq!(column(b, status(b, "TST", "todo")), ids);
+    ids.try_into().unwrap()
+}
+
+/// Two others are dragged to one spot by turns, until there is no number left between two
+/// cards and the column is numbered anew.
+fn number_anew(b: &Bench, below: &str, others: [&str; 2]) {
+    let at = newest_event(b);
+    let todo = status(b, "TST", "todo");
+    for id in others.iter().cycle().take(200) {
+        drag(b, id, todo, Some(below)).unwrap();
+        if kinds(&events_after(b, at)).contains(&"board.renumber") {
+            return;
+        }
+    }
+    panic!("the column was not numbered anew");
+}
+
+/// The history has places as numbers, and after that they mean nothing any more. So a card
+/// goes back below the one that it stood below.
+#[test]
+fn a_card_goes_back_to_its_place_after_the_column_was_numbered_anew() {
+    let b = Bench::quick();
+    let [top, x, above, away, inside, y] = six_cards(&b);
+    let (todo, backlog) = (status(&b, "TST", "todo"), status(&b, "TST", "backlog"));
+    let (_, in_column) = left(&b, || drag(&b, &inside, todo, Some(&top)).unwrap());
+    let (_, to_backlog) = left(&b, || drag(&b, &away, backlog, None).unwrap());
+    number_anew(&b, &top, [&x, &y]);
+
+    let there = column(&b, todo);
+    let ((), undone) = left(&b, || take_back(&b, &to_backlog).unwrap());
+    let ((), and_undone) = left(&b, || take_back(&b, &in_column).unwrap());
+    let now = column(&b, todo);
+    let place = |id: &String| now.iter().position(|other| other == id).unwrap();
+    let below = place(&above);
+    assert_eq!((place(&away), place(&inside)), (below + 1, below + 2));
+    assert_eq!(now.len(), 6);
+    // And there again.
+    take_back(&b, &and_undone).unwrap();
+    take_back(&b, &undone).unwrap();
+    assert_eq!(column(&b, todo), there);
+}
+
+/// Who came later is asked about, also then. What was taken back since is no reason.
+#[test]
+fn a_card_that_somebody_dragged_since_is_asked_about() {
+    let b = Bench::quick();
+    let [top, x, one, two, _, y] = six_cards(&b);
+    let todo = status(&b, "TST", "todo");
+    let (_, first) = left(&b, || drag(&b, &one, todo, Some(&two)).unwrap());
+    let (_, second) = left(&b, || drag(&b, &one, todo, None).unwrap());
+    // Not in this order: it isn't where the first one put it.
+    let too_early = || {
+        let there = all_there_is(&b);
+        let refused = changed(take_back(&b, &first));
+        assert_eq!((refused.0, refused.1), (one.clone(), Field::Order));
+        assert_eq!(difference(&there, &all_there_is(&b)), [""; 0]);
+    };
+    too_early();
+    number_anew(&b, &top, [&x, &y]);
+    too_early();
+    take_back(&b, &second).unwrap();
+    take_back(&b, &first).unwrap();
+
+    let (_, dragged) = left(&b, || drag(&b, &one, todo, None).unwrap());
+    number_anew(&b, &top, [&x, &y]);
+    drag(&b, &one, todo, Some(&y)).unwrap();
+    assert_eq!(changed(take_back(&b, &dragged)).1, Field::Order);
+}
+
+/// If that card isn't in the column any more, it goes to the top, as whatever comes into a
+/// column does.
+#[test]
+fn a_card_goes_to_the_top_if_the_one_above_it_is_gone() {
+    let b = Bench::quick();
+    let [top, x, above, away, _, y] = six_cards(&b);
+    let (todo, backlog) = (status(&b, "TST", "todo"), status(&b, "TST", "backlog"));
+    let (_, events) = left(&b, || drag(&b, &away, backlog, None).unwrap());
+    drag(&b, &above, backlog, None).unwrap();
+    number_anew(&b, &top, [&x, &y]);
+    take_back(&b, &events).unwrap();
+    assert_eq!(column(&b, todo)[..2], [away, top]);
+}
+
+/// A number from one column means nothing in another one, even if a card there happens to
+/// have the same.
+#[test]
+fn a_place_goes_back_only_in_its_own_column() {
+    let b = Bench::quick();
+    let (one, two, three) = (b.issue("One"), b.issue("Two"), b.issue("Three"));
+    let (todo, backlog) = (status(&b, "TST", "todo"), status(&b, "TST", "backlog"));
+    drag(&b, &two, todo, Some(&one)).unwrap();
+    drag(&b, &three, todo, Some(&two)).unwrap();
+    drag(&b, &one, status(&b, "TST", "done"), None).unwrap();
+    let (_, events) = left(&b, || drag(&b, &three, todo, None).unwrap());
+    let there = row(&b, &three).order;
+    drag(&b, &three, backlog, None).unwrap();
+    assert_eq!(row(&b, &three).order, there, "the same number by chance");
+    let refused = changed(take_back(&b, &events));
+    assert_eq!((refused.0, refused.1), (three, Field::Order));
+}
+
 // ---- Anything at all ----
 
 /// One request that can be taken back.
@@ -271,15 +379,15 @@ proptest! {
     #![proptest_config(ProptestConfig {
         // What fails is printed. No file is kept.
         failure_persistence: None,
-        // Each try is a whole world.
+        // Each try is a whole world, and that is what takes time.
         max_shrink_iters: 300,
-        ..ProptestConfig::with_cases(32)
+        ..ProptestConfig::with_cases(16)
     })]
 
     /// Whatever came before: what the owner changed goes back as it was, and there again.
     #[test]
     fn whatever_was_changed_goes_back_as_it_was(
-        steps in prop::collection::vec((prop::collection::vec(step(), 0..8), asked()), 1..8)
+        steps in prop::collection::vec((prop::collection::vec(step(), 0..8), asked()), 1..16)
     ) {
         let mut world = World::new();
         // A label that is made on the way stays there, so both teams have them all.

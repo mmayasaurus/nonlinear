@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::{Value, json};
 
-use crate::board::top_of;
+use crate::board::{above, top_of};
 use crate::claims::{self, Ending};
 use crate::crew::readable_name;
 use crate::edit_events::Said;
@@ -292,6 +292,7 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     // A finished issue isn't stuck.
     let unstick = way.unstick || finished.is_some();
     let stuck = stuck_now(tx.conn, issue)?.filter(|_| unstick);
+    let was_below = above(tx.conn, issue)?;
     tx.conn.execute(
         "UPDATE issues SET status_id = ?1, board_order = ?6, finished_at = ?2, updated_at = ?3,
              stuck_reason = iif(?5, NULL, stuck_reason),
@@ -303,6 +304,8 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     let mut said = Said::of_issue(issue)
         .note("status", json!(from_name), json!(to.name))
         .note("kind", json!(from_kind), json!(to.kind))
+        .note("column", json!(from), json!(to.id))
+        .note("above", json!(was_below), json!(above(tx.conn, issue)?))
         .field(
             Field::Status,
             status_value(from, was_finished),

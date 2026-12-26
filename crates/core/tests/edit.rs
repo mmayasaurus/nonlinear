@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::thread;
 
 use common::edits::{
-    Event, add, agent_in, all_there_is, change, change_it, changed, difference, drag, edit,
+    Event, add, agent_in, all_there_is, change, change_it, changed, column, difference, drag, edit,
     events_after, id_of, invalid, kinds, left, nothing_changes, remove, row, set, status,
     take_back,
 };
@@ -962,15 +962,6 @@ fn dragging_to_done_is_mark_done() {
     });
     assert_eq!(outcomes[0], outcomes[1]);
     assert_eq!(outcomes[0], outcomes[2]);
-}
-
-/// The issues of a column, from the top.
-fn column(b: &Bench, status: i64) -> Vec<String> {
-    let page = b.store.rows(nonlinear_core::Rows::Current { team: None });
-    let mut rows = page.unwrap().rows;
-    rows.retain(|row| row.status == status);
-    rows.sort_by(|a, b| a.order.total_cmp(&b.order));
-    rows.into_iter().map(|row| row.id).collect()
 }
 
 #[test]

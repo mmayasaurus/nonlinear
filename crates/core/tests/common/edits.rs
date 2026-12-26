@@ -131,6 +131,15 @@ pub fn row(b: &Bench, id: &str) -> IssueRow {
     page.rows[0].clone()
 }
 
+/// The issues of a column, from the top.
+pub fn column(b: &Bench, status: i64) -> Vec<String> {
+    let page = b.store.rows(Rows::Current { team: None });
+    let mut rows = page.unwrap().rows;
+    rows.retain(|row| row.status == status);
+    rows.sort_by(|a, b| a.order.total_cmp(&b.order));
+    rows.into_iter().map(|row| row.id).collect()
+}
+
 /// The number of a team's first status of a kind.
 pub fn status(b: &Bench, team: &str, kind: &str) -> i64 {
     let team = basics(b)
