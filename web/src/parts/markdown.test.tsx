@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
-import { LinksProvider, webAddress } from './link.tsx'
+import { Button } from './button.tsx'
+import { LinksProvider, TextLink, webAddress, whereTo } from './link.tsx'
 import { Markdown, OUTSIDE } from './markdown.tsx'
 
 const known = new Map([['TST-14', { title: 'Two agents can’t claim one issue', href: '/issue/TST-14' }]])
@@ -89,7 +90,8 @@ test('a link says where it leads, whatever its words say', () => {
   // If the words say it already, they are enough.
   for (const enough of [
     'https://example.com/x', 'https://example.com', 'https://example.com?a=1', 'HTTPS://EXAMPLE.COM/x',
-    'www.example.com/a', '[example.com](https://example.com/x)', '[https://example.com/a](https://example.com/b)',
+    'www.example.com/a', '[example.com](https://example.com/x)', '[example.com/x](https://example.com/x)',
+    '[Example.com/a/](https://example.com/a/)', 'https://example.com/ü?b=ö#é', '<https://example.com/a>',
   ]) {
     expect(words(drawn(enough)), enough).not.toContain('(')
   }
@@ -111,6 +113,25 @@ test('words that look like another address don\'t hide where a link leads', () =
     // It is this very address, but nobody can see that.
     ['https://gіthub.com/x', 'https://gіthub.com/x (xn--gthub-n2e.com)'],
     ['[http://example.com](https://example.com)', 'http://example.com'],
+  ] as const) {
+    expect(words(drawn(text)), text).toBe(reads)
+  }
+})
+
+test('words that name another page of the same host don\'t hide which one it is', () => {
+  for (const [text, reads] of [
+    [
+      '[github.com/owner/repo](https://github.com/other/repo)',
+      'github.com/owner/repo (https://github.com/other/repo)',
+    ],
+    ['[https://example.com/a](https://example.com/b)', 'https://example.com/a (https://example.com/b)'],
+    ['[example.com/a](https://example.com/a?b=1)', 'example.com/a (https://example.com/a?b=1)'],
+    ['[https://example.com/a](http://example.com/a)', 'https://example.com/a (http://example.com/a)'],
+    ['[See example.com/a, please](https://example.com/b)', 'See example.com/a, please (https://example.com/b)'],
+    ['[example.com?a](https://example.com?b)', 'example.com?a (https://example.com/?b)'],
+    // Who signs in there says nothing about where it is, so it isn't shown.
+    ['[example.com/a](https://github.com@example.com/b)', 'example.com/a (https://example.com/b)'],
+    [`[example.com/a](https://example.com/${'b'.repeat(200)})`, `example.com/a (https://example.com/${'b'.repeat(80)}…)`],
   ] as const) {
     expect(words(drawn(text)), text).toBe(reads)
   }
@@ -294,5 +315,25 @@ test('an address of the web is one that a browser would open as such', () => {
     '', 'example.com', 'https://', 'javascript://example.com/%0Aalert(1)', `https://${'a'.repeat(300)}`,
   ]) {
     expect(webAddress(no), no).toBeUndefined()
+  }
+})
+
+test('nothing that only looks like a page of our own leads the window away', () => {
+  // WebKit takes a tab and a line break out of an address, and `\\` for `/`.
+  for (const away of [
+    '//example.com', '/\\example.com', '/\t/example.com', '/\n/example.com', '/\r\n\t\\example.com', '\\\\example.com',
+    '/\t\n/example.com', ' //example.com', '\u0000//example.com', 'javascript:alert(1)', 'docs/plan.md', '',
+  ]) {
+    for (const [what, made] of Object.entries({
+      TextLink: renderToStaticMarkup(<TextLink href={away}>Go</TextLink>),
+      Button: renderToStaticMarkup(<Button href={away}>Go</Button>),
+    })) {
+      expect(addresses(made), `${what} ${JSON.stringify(away)}`).toEqual([])
+    }
+    expect(whereTo(away), JSON.stringify(away)).toEqual({})
+  }
+  for (const ours of ['/', '/issue/TST-14', '#top', '/a//b', '/issue/TST-14?tab=history#last']) {
+    expect(whereTo(ours), ours).toEqual({ page: ours })
+    expect(addresses(renderToStaticMarkup(<TextLink href={ours}>Go</TextLink>)), ours).toEqual([ours])
   }
 })

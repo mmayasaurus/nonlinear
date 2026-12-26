@@ -140,10 +140,37 @@ function withoutTurns(text: string): string {
 /** In characters. No address that is meant to be read is longer. */
 const LONGEST_ADDRESS = 100
 
-/** Whether the words are this address, or its host. What only occurs in them, or looks like
-    it, doesn't count: `github.com` may lead to `hub.com`. */
-function isRead(words: string, { host }: URL): boolean {
-  return /^(?:https?:\/\/)?([^/?#]*)/i.exec(words)?.[1]?.toLowerCase() === host
+/** What the words read as, if they are an address: the host, letter by letter, and what
+    follows it. */
+function asAddress(words: string) {
+  const [start, host = ''] = /^(?:https?:\/\/)?([^/?#]*)/i.exec(words) ?? ['']
+  return { host: host.toLowerCase(), rest: words.slice(start.length) }
+}
+
+/** Whether these words are this very address, as a browser would read them. */
+function isSame(words: string, url: URL): boolean {
+  const full = /^https?:/i.test(words) ? words : `${url.protocol}//${words}`
+  return asAddress(words).host === url.host && webAddress(full)?.href === url.href
+}
+
+/** What stands around a word and doesn't belong to it. */
+const around = /^[("'“‘<]+|(?<![)"'”’>,.;:!?])[)"'”’>,.;:!?]+$/g
+
+/** What has to be said about where a link leads, if its words don't say so. Its host, and
+    that only counts if it is read letter by letter: `github.com` may lead to `hub.com`. If
+    the words name another page of that host, then the whole address. */
+function leadsTo(words: string, url: URL): string | undefined {
+  if (isSame(words, url)) return undefined
+  const named = words.split(/\s+/).map((word) => word.replace(around, ''))
+    .filter((word) => asAddress(word).host === url.host)
+  if (named.some((word) => asAddress(word).rest.length > 1 && !isSame(word, url))) {
+    const page = new URL(url)
+    // The name to sign in with stands before the host, and can look like one.
+    page.username = ''
+    page.password = ''
+    return shortAddress(page.href)
+  }
+  return asAddress(words).host === url.host ? undefined : shortHost(url)
 }
 
 /** The end of a host says whose it is, so the end stays. */
@@ -161,22 +188,23 @@ const InLink = createContext(false)
 /** A link says where it leads, whatever its words say. It has no `href`, so nothing can
     make the window itself go there. */
 function OutLink({ to, children, words }: { to: string; children: ReactNode; words: string }) {
-  const around = useLinks()
+  const links = useLinks()
   const url = webAddress(to)
   if (use(InLink)) return children
-  if (!url || !around) {
+  if (!url || !links) {
     // The words may only make sense with the address: `[the plan](docs/plan.md)`.
     return words === to || to === '' ? children : <>{children} <span className="markdown-host">({shortAddress(to)})</span></>
   }
+  const hint = leadsTo(words, url)
   return (
     <Link
       className="link link-text"
       onPress={() => {
-        around.openLink(url.href)
+        links.openLink(url.href)
       }}
     >
       <InLink value>{children}</InLink>
-      {!isRead(words, url) && <span className="markdown-host"> ({shortHost(url)})</span>}
+      {hint && <span className="markdown-host"> ({hint})</span>}
     </Link>
   )
 }

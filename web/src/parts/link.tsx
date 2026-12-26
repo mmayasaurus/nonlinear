@@ -33,8 +33,14 @@ export function webAddress(address: string): URL | undefined {
   return url.protocol === 'https:' || url.protocol === 'http:' ? url : undefined
 }
 
-/** A page of the window itself: `/issue/TST-14`. Not `//example.com`, which is another one. */
-const ownPage = /^(?:#|\/(?![/\\]))/
+/** Where an address leads: to a page of the window itself, such as `/issue/TST-14`, or
+    outside. Or nowhere. `//example.com` is no page of ours, also with a tab in between: a
+    browser takes that out. */
+export function whereTo(address: string): { page?: string; outside?: URL } {
+  if (/^(?:#|\/(?![\t\r\n]*[/\\]))/.test(address)) return { page: address }
+  const outside = webAddress(address)
+  return outside ? { outside } : {}
+}
 
 export interface Leading {
   /** A page of the window, such as `/issue/TST-14`, or an address on the internet. That one
@@ -50,14 +56,14 @@ export function Leads({
   children,
 }: Leading & { label?: string | undefined; className: string; children: ReactNode }) {
   const around = useLinks()
-  if (ownPage.test(href)) {
+  const { page, outside } = whereTo(href)
+  if (page !== undefined) {
     return (
-      <Link className={className} href={href} aria-label={label}>
+      <Link className={className} href={page} aria-label={label}>
         {children}
       </Link>
     )
   }
-  const outside = webAddress(href)
   if (!outside || !around) return <span>{children}</span>
   return (
     <Link

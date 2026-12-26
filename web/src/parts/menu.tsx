@@ -25,7 +25,7 @@ import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
 import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
-import { useLinks, webAddress } from './link.tsx'
+import { useLinks, whereTo } from './link.tsx'
 import type { CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
 import './pop.css'
@@ -224,13 +224,13 @@ interface MenuItemProps
 export function MenuItem({ children, text, icon, note, right, off, href, onAction, ...rest }: MenuItemProps) {
   const around = useLinks()
   // A page of the internet opens outside. Nothing can make the window itself go there.
-  const outside = href === undefined ? undefined : webAddress(href)
+  const { page, outside } = whereTo(href ?? '')
   const below = off ?? note
   const said = text ?? (typeof children === 'string' ? children : undefined)
   return (
     <Line
       {...rest}
-      {...(href !== undefined && !outside && { href })}
+      {...(page !== undefined && { href: page })}
       {...(off !== undefined && { isDisabled: true })}
       className="pop-line"
       textValue={said}
