@@ -1,0 +1,581 @@
+# Stage 1b: the window Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A Mac app with a window in which the owner can see, change and answer everything that agents do through `non`, and that is safe enough to hold real work.
+
+**Architecture:** One Tauri process holds the core, the local server and the window. The window is an ordinary web page that the same server hands out, so the phone can use it later. The page has no access to the Mac at all: whatever needs the Mac (picking a folder, a notice, the badge) goes through the server to a small interface that the app fills in.
+
+**Tech Stack:** Rust (newest stable, at least 1.95), Tauri 2.13, axum 0.8, React 19, TypeScript 7, Vite 8, React Aria Components, Playwright with WebKit.
+
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.4 to 2.12 (1b), 2.14 and 2.16. The look: `docs/mockups/`. Which features: the rows marked 1b in `docs/linear-parity.md`. Read them with this plan.
+
+**In plain words, for the owner:** when this plan is finished you have the app. You open it, see your board, make and move issues, answer questions, look at files, undo things, and get told when something needs you. The last task moves the building of Nonlinear itself into Nonlinear.
+
+## Global Constraints
+
+The constraints of the 1a plan hold, with these changes and additions:
+
+- **The real data folder** may be opened by the app only, and only by a release build. Debug builds, tests and `nonlinear-server` keep refusing it. Every copy that isn't the real one shows a colored bar that says what it is.
+- **The window's key is never in a file.** It is made at each start and lives in memory. `owner.key` exists for test copies only.
+- **No plan is spent.** Nothing in 1b starts an agent.
+- **No sign-in is read, copied or stored.** The app asks each AI program whether it is signed in, and shows the answer.
+- **No screen names a font or a color directly.** Only the names in Task 8.
+- **Nothing is loaded from the internet by the window.** Fonts, icons and code come with the app. A picture that a text links to is shown as a link.
+- **Status is never shown by color alone.** Every screen works with the keyboard alone and with VoiceOver.
+- **Every sentence on a screen** is plain English, says what happened and what to do next, and uses the same word for the same thing as `non` does.
+- **No sample names** from the drawings under `crates/` or `web/`. `scripts/check-names.sh` covers `web/` from Task 2 on.
+- **Features are built from Linear's public help pages and our own drawings,** never from Linear's own app, artwork or text. The owner was told about a clause in Linear's terms on 2026-12-26 (see the plan for 1c).
+- Pinned versions, read on 2026-12-25: tauri `2.13`, tauri-plugin-single-instance `2.5`, -autostart `2.7`, -dialog `2.9`, -notification `2.8`, -window-state `2.5`, -opener `2.7`, ts-rs `12.0`, rust-embed `8.14`; react and react-dom `19.3`, vite `8.4`, typescript `7.1`, @vitejs/plugin-react `6.4`, react-aria-components `1.23`, @tanstack/react-router `1.172`, zustand `5.1`, react-markdown `10.1`, remark-gfm `4.0`, pdfjs-dist `6.5`, vitest `5.1`, @playwright/test `1.66`, @axe-core/playwright `4.14`, eslint `10.17`. Read a library's current documentation before its first use.
+- Licences: whatever ships inside the app is MIT, Apache-2.0, BSD, ISC, Zlib or OFL-1.1. MPL-2.0 only for tests. A check in Task 2 enforces it for the web side too.
+
+## Review Focus
+
+1. **Two changes to one field at the same moment,** the owner in the window and an agent through `non`. Neither is lost without a word: the second is told what stands there now. Pinned in Task 4.
+2. **An agent's text that tries to be more than text:** a comment with HTML, a link that looks like a button, a 1 MB line, an SVG with a script. It is shown as text and can't reach the key. Pinned in Tasks 6 and 14.
+3. **The Mac slept, or the app was closed, with the window open.** On return the window catches up by itself, and nothing old is shown as new. Pinned in Task 8.
+4. **The owner drags or deletes something an agent is working on.** The window says who has it before anything happens. Pinned in Tasks 9 and 15.
+5. **The disk with the data folder goes away, or the folder is moved, while the window is open.** The window says so in plain words and saves nothing anywhere else. Pinned in Task 7.
+
+## Decisions made in this plan
+
+The design left these open, or the owner asked for them after it was written. They are my calls unless marked.
+
+- **The page can't reach the Mac.** Tauri warns about pages from an address that can call the app's commands. So ours can call none. The server has a trait, `Desk`, that the app fills in, and the page asks the server. That also lets every screen be tested in a browser with a stand-in `Desk`.
+- **Live updates carry names, not contents.** The server says "TST-14 changed", and the window fetches that row. So a window that missed something can never drift: it asks again from the last number it saw.
+- **The window filters and sorts by itself.** It holds a small row for every open issue and every one finished in the last 14 days. Older ones come on demand.
+- **Every edit says what it expects to find.** `from` and `to` for each field. If `from` isn't there any more, nothing is changed and both values come back. Undo is the same thing backward.
+- **Emptying the trash really removes the words,** out of the history too. The history keeps who did what and when, with the text blanked. Backups made earlier still hold it, and the window says until when.
+- **An inbox now, not in stage 2** *(asked for by the owner on 2026-12-25)*. "Waiting on you" is what needs an answer. "Inbox" is what happened. Notices on the Mac and a number on the app's icon come with it. The phone's part stays in stage 2.
+- **Flags** *(asked for on 2026-12-25)*. Each card shows why it needs a look: stuck, waiting on you, needs your check, nobody has it, quiet, blocked, same files, overdue. The owner can also put a flag of their own on any issue.
+- **A page for the AI accounts** *(asked for on 2026-12-25)*. It shows which programs are on the Mac, whether each is signed in with a plan or runs on a paid key, and has a button that opens the program's own sign-in. Several accounts for one program are separate folders. Usage left comes in stage 5.
+- **The app doesn't start itself again after a crash.** It starts at login, and by hand. So there is no loop of crashes, and agents are told plainly meanwhile. Whoever adds a restart later has to make it give up after three.
+- **If the usual port is taken,** the app takes a free one. `non` finds it through `server.json`. That is also why nothing is kept in the browser's own storage: it goes by the port.
+- **Text is written as Markdown** in a plain field with a preview. The full editor is stage 7.
+- **Issues can move to another team.** They get a new number there, and the old one keeps working everywhere.
+- **Only issues whose pull requests are open, or change after the repository was linked,** follow GitHub. Old merged ones move nothing.
+
+## File Structure
+
+```
+rust-toolchain.toml            the newest stable Rust
+crates/core/src/
+  rows.rs changes.rs            small rows for lists; what changed since a number
+  edit.rs projects.rs team_settings.rs crew_settings.rs moved_issues.rs
+  undo.rs trash.rs history.rs inbox.rs drafts.rs prefs.rs pulls.rs
+crates/server/src/
+  window.rs pages.rs live.rs    the window's key and door; the web files; live updates
+  desk.rs                       trait Desk
+  programs.rs                   which AI programs are there and signed in
+  hooks.rs                      showing, adding and taking away hooks
+  look.rs                       opening a second folder that can only be looked at
+  github.rs                     asking `gh`
+crates/app/                     the Mac app (program: nonlinear-app, bundle: Nonlinear.app)
+  tauri.conf.json, icons/, problem.html
+  src/main.rs start.rs desk.rs windows.rs menu.rs
+web/
+  package.json package-lock.json vite.config.ts tsconfig.json eslint.config.js index.html
+  src/wire/                     made from the Rust types, never by hand
+  src/store/                    rows.ts live.ts call.ts edits.ts prefs.ts
+  src/theme/                    palettes.ts fonts.ts theme.css
+  src/icons/ src/parts/         icons, marks, portraits; small shared pieces
+  src/screens/                  one folder for each screen
+  src/keys.ts                   every keyboard shortcut, in one list
+  fonts/                        font files, each with its licence
+  tests/                        Playwright: one file for each screen, plus a11y.ts and helpers
+docs/mockups/                   new drawings (Task 1)
+docs/notes/window-trial.md, docs/notes/stage-1b-results.md
+```
+
+## What can run side by side
+
+```
+1 drawings ─────────────────────────────┐ (each screen waits for its own drawing only)
+2 tools and trial ─┬─ 7 app ────────────┤
+3 rows and changes ┤                     │
+4 editing ─ 5 undo, trash ───────────────┤
+6 the window's door ┘                    ▼
+8 web foundations ──▶ 9  10  11  12  13  14  15  16  17  18 ──▶ 19 prove it ──▶ 20 first real use
+```
+
+- At once from the start: 1, 2, 3. Then 4 and 6 beside each other, 5 after 4, and 7 and 8 after 2 and 6.
+- **Tasks 9 to 18 can be built by up to four builders at a time.** Each owns its own folder under `web/src/screens/`. Shared pieces (`parts/`, `keys.ts`, `store/`) belong to Task 8; whoever needs a new one adds it in a pull request of its own, first.
+- Only one open task at a time may change `0001_init.sql`. The order is 3, 4, 5, 12, 18. From Task 20 on the file is closed.
+
+---
+
+### Task 1: Drawings of what isn't drawn yet
+
+**Files:** Modify: `docs/mockups/*.py`, `docs/mockups/project/`
+
+- [ ] **Step 1: Draw these,** with the pieces in `kit.py`, in Fleece light and dark, at 1440 × 900 and at the smallest size (960 × 640): first start; team switcher; New issue; filter and display menus; the bar for several issues at once; the `⌘K` menu; Inbox with a notice on the Mac; every flag on a card and in a row; My issues; a project's settings; history with Undo; the "both values" question; trash and emptying it; adding a crew member with its portrait; AI accounts; adding hooks; backups and "look inside"; Preferences; linking GitHub; the bars "Test copy", "Backup from …", "Practice copy"; empty states; "Nonlinear stopped"; the menu of the menu bar icon.
+- [ ] **Step 2: Check them** with `check_contrast()` in `kit.py`, and by eye at both sizes. Text that doesn't fit is a fault in the drawing.
+- [ ] **Step 3 (owner):** Look at them on the canvas. Each screen's task starts only after the owner has said yes to its drawing. They can be shown and answered in groups, so that nothing waits for all.
+- [ ] **Step 4: Commit.** `git commit -m "docs: draw the screens that were missing"`
+
+---
+
+### Task 2: New Rust, the web tools, and a trial of the window
+
+**Files:**
+- Modify: `rust-toolchain.toml`, `Cargo.toml` (`rust-version`), `.github/workflows/ci.yml`, `scripts/check-names.sh`, `AGENTS.md`
+- Create: `web/` with an empty page, `docs/notes/window-trial.md`
+- Trial code goes in the scratch folder and isn't committed
+
+- [ ] **Step 1: Move to the newest stable Rust** (1.101.0 on 2026-12-26). Tauri 2.13.1 asks for 1.95. Run every check; fix what the new clippy finds in a commit of its own.
+- [ ] **Step 2: Set up `web/`** with `npm`, exact versions, a lock file, and the scripts `check` (types and eslint), `test` (vitest), `build`, `e2e`.
+- [ ] **Step 3: Checks on GitHub:** a job `web` (`npm ci`, `check`, `test`, `build`, and a licence check over `package-lock.json` with the list from Global Constraints), and a job `e2e` on `macos-latest` that builds `nonlinear-server` and runs Playwright's WebKit. Give every job `timeout-minutes`, and cargo `--locked`.
+- [ ] **Step 4: The trial.** A throwaway Tauri app that shows a page from a throwaway server on `127.0.0.1`. Write down for each: what happens, and what we do if it doesn't work.
+
+| Question (the documentation doesn't say) | If it doesn't work |
+|---|---|
+| Does the script that `initialization_script` adds run before the page's own, in the main frame only, and again after a reload? | Hand the key over with a one-time address |
+| Can a page in a sandboxed frame read the key, or call any Tauri command? | Show no frames at all; files as text only |
+| Red button, `⌘W`, `⌘Q`, and a click on the Dock icon: which events arrive? | Our own menu, with our own handlers |
+| Two windows, each with the key; one closed; the page's `EventSource` or a streamed `fetch` for an hour, and over a sleep of the Mac | Ask every second instead |
+| Does the WebView show a PDF by itself? And with PDF.js (legacy build) under our Content-Security-Policy? | "Open in Preview" |
+| React Aria's `GridList` with 5,000 rows in a `Virtualizer`, with dragging between lists, by mouse and by keyboard with VoiceOver | TanStack Virtual for the rows, React Aria for the rest |
+| `set_badge_count`, a notice, a click on the notice | Badge and menu bar only |
+| Where does `externalBin` put `non` inside the app, and does it run from there? | Copy it at the first start |
+| An app signed with `-` that was built again: does the Mac ask anew for the login item, notices or the Keychain? | Say so in the app and in the notes |
+
+- [ ] **Step 5: Commit** the notes and the tools. `git commit -m "web, docs: add the web tools and what the window trial showed"`
+
+---
+
+### Task 3: Core: small rows and what changed
+
+**Files:**
+- Create: `crates/core/src/{rows,changes,history,prefs}.rs`, `crates/wire/src/rows.rs`
+- Modify: `crates/core/src/{store,testing}.rs`, `crates/core/src/migrations/0001_init.sql`
+- Test: `crates/core/tests/{rows,changes}.rs`
+
+**Interfaces — Produces:**
+
+```rust
+pub struct IssueRow { pub id: String, pub team: String, pub title: String, pub status: i64, pub status_kind: String,
+  pub priority: u8, pub kind: Option<String>, pub area: Option<String>, pub project: Option<i64>, pub parent: Option<String>,
+  pub labels: Vec<i64>, pub owners: Vec<String>, pub claim: Option<ClaimView>, pub flags: Vec<Flag>,
+  pub done_means: (u32, u32), pub children: (u32, u32), pub files: u32, pub comments: u32, pub due_on: Option<String>,
+  pub order: f64, pub outside: bool, pub created_at: Ms, pub updated_at: Ms, pub finished_at: Option<Ms> }
+pub enum Flag { Stuck, WaitingOnYou, NeedsYourCheck, NeedsOwner, RunningQuiet, Blocked { by: Vec<String> },
+  SameFiles { with: Vec<String> }, Overdue, Flagged }
+pub enum Rows { Current { team: Option<String> }, These(Vec<String>), Finished { before: Option<Ms>, limit: u32 } }
+pub struct RowsPage { pub rows: Vec<IssueRow>, pub gone: Vec<String>, pub at: i64 }   // `at`: the last event it includes
+pub enum Part { Teams, Projects, Labels, Crew, Brain, Asks, Inbox, Backups, Prefs }
+pub struct Changes { pub at: i64, pub issues: Vec<String>, pub parts: Vec<Part>, pub too_many: bool }
+pub struct Basics { pub teams: Vec<TeamView>, pub projects: Vec<ProjectView>, pub labels: Vec<LabelView>,
+  pub crew: Vec<CrewView>, pub prefs: BTreeMap<String, Value>, pub copy: CopyKind, pub at: i64 }
+pub struct HistoryLine { pub event: i64, pub at: Ms, pub by: String, pub what: String, pub before: Option<String>,
+  pub after: Option<String>, pub can_undo: bool, pub outside: bool }
+
+impl Store {
+    pub fn rows(&self, which: Rows) -> Result<RowsPage, CoreError>;
+    pub fn basics(&self) -> Result<Basics, CoreError>;
+    pub fn changes_since(&self, at: i64) -> Result<Changes, CoreError>;       // more than 500 issues: too_many
+    pub fn when_changed(&self, tell: Box<dyn Fn(i64) + Send + Sync>);          // after each commit, never inside one
+    pub fn history(&self, issue: Option<&str>, before: Option<i64>, limit: u32) -> Result<Vec<HistoryLine>, CoreError>;
+    pub fn set_pref(&self, ctx: &Ctx, key: &str, value: Value) -> Result<(), CoreError>;
+}
+```
+
+- [ ] **Step 1: Write the failing tests:**
+
+```rust
+five_thousand_rows_come_in_under_150_ms()          // release build; the bench fills 5,000 issues with labels, claims, comments
+a_row_says_the_same_as_the_whole_issue()           // proptest: rows(These) against view_issue, for every shared field
+each_flag_has_its_reason()                         // one case for each Flag, and one where it must not show
+an_issue_with_three_problems_has_three_flags()     // in the order of the enum
+finished_issues_leave_after_14_days()              // 14 days to the millisecond, by the test clock
+a_change_is_told_after_it_is_saved_and_never_before()   // `tell` reads the row and finds the new value
+a_refused_change_tells_nothing()
+changes_name_each_issue_once()                     // also relations: both ends; a claim that ends by time; a status renamed: Teams
+whoever_asks_from_an_old_number_gets_everything_since()  // and too_many above 500
+the_history_of_an_imported_issue_marks_outside_text()
+signs_of_life_are_no_change()                      // 1,000 `heard` calls: no `tell`
+```
+
+- [ ] **Step 2: Run them.** `cargo test -p nonlinear-core --test rows --test changes`. Expected: they don't compile.
+- [ ] **Step 3: Implement.** One statement for the rows, one for each of the lists that hang on them, joined in memory. Look at each with `EXPLAIN QUERY PLAN`: no scan of `events`, `comments` or `claims`. `order REAL NOT NULL` on issues; a new issue goes to the top of its column. `flagged_at INTEGER` on issues.
+- [ ] **Step 4: Change `0001_init.sql`** for what later tasks need and what can't be added well afterward: `AUTOINCREMENT` on `issues`, `comments`, `handoffs`, `attachments`, `asks`, `brain`, `claims`, so that a number is never used twice; `issue_aliases(old TEXT PRIMARY KEY, issue_id)`.
+- [ ] **Step 5: Run the tests.** Expected: 11 passed, and all of 1a's.
+- [ ] **Step 6: Commit.** `git commit -m "core: add small rows for lists and say what changed"`
+
+---
+
+### Task 4: Core: changing everything
+
+**Files:**
+- Create: `crates/core/src/{edit,projects,team_settings,crew_settings,moved_issues}.rs`
+- Modify: `crates/core/src/{error,issues,labels,teams,brain,crew}.rs`, `crates/wire/src/call.rs`
+- Test: `crates/core/tests/edit.rs`
+
+**Interfaces — Produces:**
+
+```rust
+pub struct Change { pub field: Field, pub from: Value, pub to: Value }
+pub enum What { Issues(Vec<String>), Project(i64), Team(String), Status(i64), Label(i64), Crew(i64), Fact(i64), Comment(i64) }
+pub enum Field {
+  Title, Description, Type, Area, Status, Priority, Estimate, DueOn, Project, Parent, ProofLevel, Touches,   // issues
+  Owners, Labels, DoneMeans, Order, Flagged, NotStuck,
+  Name, Goal, Color, Lead, StartsOn, Health, Agreement, Orchestrator, ShownName, State,                     // projects; also Priority, Labels, DueOn
+  ProofRules, AgentsCheck, Repos, Hidden, Position, Group, PickOne,                                         // teams, statuses, labels
+  Portrait, Family, Strengths, Account, Teams, Text, CheckedBy, CheckAgainOn, Body }                        // crew, facts, comments
+CoreError::Changed { what: String, field: Field, now: Value }        // HTTP 409; stand_down is None
+
+impl Store {
+    pub fn edit(&self, ctx: &Ctx, what: &What, changes: &[Change]) -> Result<Vec<i64>, CoreError>;   // the events' numbers
+    pub fn add_project(&self, ctx: &Ctx, new: NewProject) -> Result<i64, CoreError>;
+    pub fn add_status(&self, ctx: &Ctx, team: &str, name: &str, kind: &str) -> Result<i64, CoreError>;
+    pub fn add_label_to_team(&self, ctx: &Ctx, new: NewLabel) -> Result<i64, CoreError>;
+    pub fn unrelate(&self, ctx: &Ctx, from: &str, kind: &str, to: &str) -> Result<(), CoreError>;
+    pub fn place(&self, ctx: &Ctx, id: &str, status: i64, after: Option<&str>) -> Result<Vec<i64>, CoreError>;  // a drag
+    pub fn move_to_team(&self, ctx: &Ctx, ids: &[String], team: &str) -> Result<Vec<(String, String)>, CoreError>;
+}
+```
+
+All are owner only. `OwnerOp` gets one variant for each, with the same names.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```rust
+an_edit_that_finds_something_else_changes_nothing()       // CoreError::Changed with the value that is there
+several_issues_change_together_or_not_at_all()            // 50 issues, the 31st has moved on: none changed, and it is named
+each_field_has_one_event_with_both_values()               // table over all fields; before and after are what `undo` needs
+owners_and_labels_are_sets()                              // two people adding different labels at once: both stay
+done_means_lines_keep_their_proof_when_moved_or_reworded()  // a reworded line that was met asks: "still met?"
+moving_to_a_finished_status_ends_the_claim_with_a_handoff()  // and to todo, backlog, triage, canceled, duplicate
+dragging_to_done_is_mark_done()
+an_order_has_room_for_10_000_drags_in_one_place()         // renumbered when the gap gets too small, in the same change
+a_renamed_status_changes_no_rule()                        // rules go by kind
+the_last_status_of_a_needed_kind_cant_be_hidden()         // todo, progress, needs_check, done
+a_group_that_becomes_pick_one_leaves_one_label_each()     // the newest stays; says how many issues that touches first
+an_issue_in_another_team_answers_to_both_ids()            // view, claim, `Fixes` in GitHub, search; the old number is never given again
+a_parent_cant_be_its_own_child()                          // chains of 3
+agents_cant_edit()                                        // Forbidden for each op
+```
+
+- [ ] **Step 2: Run them.** Expected: they don't compile.
+- [ ] **Step 3: Implement.** `edit` compares every `from` inside the transaction, before it writes anything. For `Owners` and `Labels`, `from` and `to` are the differences, `{"add": [...], "remove": [...]}`, so two people don't undo each other. `find_issue` looks in `issue_aliases` when an ID isn't there.
+- [ ] **Step 4: Projects** get what Linear's have: a state (`planned`, `started`, `paused`, `completed`, `canceled`), a priority and labels (`project_labels`).
+- [ ] **Step 5: Finish four things that 1a left:** an answered or closed question without `answered_at` is skipped in `notice_for`; `brief` names labels; an attachment knows `outside`; `next` leaves out an issue whose only owner is the human owner.
+- [ ] **Step 6: Run the tests.** Expected: 14 passed, and those for Steps 4 and 5.
+- [ ] **Step 7: Commit.** `git commit -m "core: let the owner change issues, projects, teams, labels and crew"`
+
+---
+
+### Task 5: Core: undo, trash, and emptying it
+
+**Files:**
+- Create: `crates/core/src/{undo,trash}.rs`
+- Modify: `crates/core/src/{files,search,brain}.rs`, `0001_init.sql` (the two triggers on `events`)
+- Test: `crates/core/tests/{undo,trash}.rs`
+
+**Interfaces — Produces:**
+
+```rust
+pub enum TrashKind { Issue, Comment, File, Project, Label, Fact, Crew, Team }
+pub struct TrashItem { pub kind: TrashKind, pub id: String, pub title: String, pub by: String, pub at: Ms, pub holds: String }  // "2 files, 14 comments"
+impl Store {
+    pub fn undo(&self, ctx: &Ctx, event: i64, anyway: bool) -> Result<Undone, CoreError>;   // CoreError::Changed if it moved on
+    pub fn trash(&self, ctx: &Ctx, kind: TrashKind, id: &str) -> Result<(), CoreError>;
+    pub fn put_back(&self, ctx: &Ctx, kind: TrashKind, id: &str) -> Result<(), CoreError>;
+    pub fn trashed(&self) -> Result<Vec<TrashItem>, CoreError>;
+    pub fn empty_trash(&self, ctx: &Ctx, items: &[(TrashKind, String)]) -> Result<Emptied, CoreError>;
+}
+```
+
+- [ ] **Step 1: Write the failing tests:**
+
+```rust
+undo_brings_back_what_was_there()                    // proptest over every kind of edit: edit, undo -> the row is as before
+undoing_an_undo_does_it_again()
+undo_of_something_changed_since_shows_both_values()  // CoreError::Changed; with anyway: true it is done and says so
+what_an_agent_acted_on_cant_be_undone()              // claims, answers, checks, handoffs: refused, with the reason
+undo_of_a_change_to_50_issues_is_one_undo()
+a_trashed_issue_is_nowhere_but_in_the_trash()        // rows, search, next, brief, overlaps, children, blockers
+trashing_an_issue_somebody_has_is_refused_until_the_claim_ends()   // names who has it
+a_retired_crew_member_signs_nobody_on()              // its key stops working at once; its name stays in the history
+putting_back_restores_every_link()
+only_what_was_listed_is_emptied()                    // something trashed since the list was shown stays
+an_emptied_text_is_nowhere_in_the_folder()           // a marker word: not in the database file, its log, search, saved replies, events or files/
+the_history_still_says_who_did_what_when()           // only before/after are blank, as {"removed":true}
+the_history_cant_be_changed_in_any_other_way()       // UPDATE of at, actor, kind, or to any other text: refused by the trigger
+a_file_that_another_issue_uses_stays()
+emptying_that_is_cut_off_is_finished_at_the_next_start()   // 200 hard stops: never half
+numbers_are_never_used_again()                       // the newest comment, issue and file emptied, then a new one
+```
+
+- [ ] **Step 2: Run them.** Expected: they don't compile.
+- [ ] **Step 3: Implement.** The trigger on `events` allows an update only if every column but `before` and `after` stays the same and both become exactly `{"removed":true}`. Emptying blanks the rows in one change, then takes the files away (a list of them is kept in `settings` until that is done), then `PRAGMA secure_delete` is on for that connection and the search table is optimized. Files that were sent but never attached go too, once they are a day old. Look up in SQLite's documentation what `secure_delete` and FTS5 leave behind, and test it with the marker word.
+- [ ] **Step 4: Run the tests.** Expected: 7 and 9 passed.
+- [ ] **Step 5: Commit.** `git commit -m "core: add undo, the trash and a way to empty it"`
+
+---
+
+### Task 6: Server: the window's door
+
+**Files:**
+- Create: `crates/server/src/{window,pages,live,desk}.rs`
+- Modify: `crates/server/src/{auth,door,call,keyring,lib}.rs`, `crates/wire/src/call.rs`
+- Test: `crates/server/tests/{window,live,pages}.rs`
+
+**Interfaces — Produces:**
+
+```rust
+pub trait Desk: Send + Sync {
+    fn pick_folder(&self, why: &str) -> Option<PathBuf>;
+    fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String>;
+    fn open_link(&self, url: &str) -> Result<(), String>;            // http and https only
+    fn open_file(&self, path: &Path) -> Result<(), String>;          // a copy, in the program the Mac chooses
+    fn show_in_finder(&self, path: &Path) -> Result<(), String>;
+    fn tell(&self, notice: &MacNotice) -> Result<(), String>;
+    fn badge(&self, waiting: u32);
+    fn new_window(&self, address: &str) -> Result<(), String>;
+    fn in_terminal(&self, command: &[&str], env: &[(&str, &str)]) -> Result<(), String>;
+    fn at_login(&self, on: Option<bool>) -> Result<bool, String>;
+    fn quit(&self);
+}
+pub struct Window { pub key: String, pub desk: Arc<dyn Desk>, pub copy: CopyKind }   // Settings gets `window: Option<Window>`
+pub enum CopyKind { Everyday, Test, Backup { of: Ms }, Practice { since: Ms } }
+pub enum WindowOp { Rows(Rows), Basics, History {..}, SetPref {..}, PickFolder {..}, SaveAs {..}, OpenLink {..}, … }  // Op::Window(WindowOp)
+```
+
+Addresses: `GET /` and `GET /assets/…` need no key and hold nothing private. `GET /v1/changes?at=N` is the live stream. Everything else is as in 1a.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```rust
+the_window_key_opens_everything_the_owner_may_do()       // and is in no file: search the data folder for it
+an_agents_key_gets_no_window_op()                        // Forbidden, for each of them
+a_page_from_another_address_is_refused()                 // Origin other than http://127.0.0.1:<port>, `null`, another port; for every address
+the_command_still_works_without_an_origin()              // and with one it is refused, as in 1a
+pages_say_what_they_may_load()                           // Content-Security-Policy, nosniff, no-referrer, frame-ancestors 'none'
+no_private_word_is_in_a_page()                           // GET / and all assets of a server with data
+a_change_arrives_within_a_second()                       // 200 changes by `non`, each seen on the stream; the slowest is printed
+a_stream_from_an_old_number_begins_with_what_it_missed()
+ten_windows_dont_slow_an_agent_down()                    // 10 streams open: a claim takes no longer than with none, within 20 ms
+a_stream_ends_with_the_server()                          // a stop within the grace time, with streams open
+a_link_that_isnt_http_is_not_opened()                    // file:, javascript:, x-apple…:, and one with a line break
+a_copy_that_can_only_be_looked_at_changes_nothing()      // every changing Op and OwnerOp, by key of owner and crew
+```
+
+- [ ] **Step 2: Run them.** Expected: failures.
+- [ ] **Step 3: Implement.** The stream is `text/event-stream` from axum's `Sse` with `KeepAlive` every 15 seconds. The page reads it with `fetch`, because the browser's `EventSource` can't send the key. The policy: `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. The web files are built in with `rust-embed` behind the feature `pages`; without it `GET /` says how to build them, so that Rust alone still builds and tests.
+- [ ] **Step 4: `Desk` for tests:** `StandIn`, which writes down what it was asked and gives prepared answers. `nonlinear-server --window-for-tests` prints an address with a key for a test copy, and refuses any other folder.
+- [ ] **Step 5: Run the tests.** Expected: 12 passed.
+- [ ] **Step 6: Commit.** `git commit -m "server: give the window a door of its own and live updates"`
+
+---
+
+### Task 7: The app
+
+**Files:** Create: `crates/app/`. Modify: `crates/core/src/home.rs`, `crates/non/src/client.rs` (the everyday folder), `deny.toml`, `ci.yml`. Test: `crates/app/src/start_tests.rs`, `crates/core/tests/home.rs`
+
+**Interfaces — Produces:** `Home::everyday() -> Result<Home, CoreError>`, behind the feature `everyday`, which only a release build of `crates/app` turns on; `start::look(home) -> Start` with `enum Start { Go, New, NoDatabase { has: Vec<What> }, Problem { words: String, ways_out: Vec<WayOut> } }`.
+
+- [ ] **Step 1: Write the failing tests:** `everyday()` isn't there in a debug build, and there it refuses as before; a folder with files or backups but no database gives `NoDatabase`, never an empty start; each refusal of the safe start becomes a `Problem` with its words and the buttons that fit; the usual port taken gives a free one, and `non` finds it; `non` without `NONLINEAR_HOME` uses the everyday folder; two starts at once give one app.
+- [ ] **Step 2: Implement the start,** in this order: one copy only (single-instance; the second start shows the window of the first), look at the folder, safe start, server, window. The window opens within 1 second with 5,000 issues. If anything before the window fails, `problem.html` is shown, which comes with the app and needs no server.
+- [ ] **Step 3: Implement the rest:** the red button hides the window, and the process goes on; the menu bar icon shows how many things wait for the owner, and has Open, New issue, Waiting on you, Quit; Quit asks first if agents hold claims ("3 agents are working. They can go on, but Nonlinear can't answer them until you open it again."); links leave through `Desk::open_link`; every other address and every new window is refused; the window's place is remembered; start at login is off until the owner says yes; `non` comes inside the app, and the first start offers to put a link to it at `~/.local/bin/non`, showing the exact path.
+- [ ] **Step 4: The folder goes away while it runs:** the server ends as in 1a, the window shows the words, and "Try again" starts everything anew. From the moment it stops, the old server answers no call with yes: unlike `nonlinear-server`, the program lives on, and what it said yes to could be lost.
+- [ ] **Step 5: Try by hand, and write down each:** open, close, open from the Dock, from the menu bar and from Spotlight; `⌘Q`; log out and in; sleep for 10 minutes; pull out a disk with the data folder; two starts at once; an agent that signs on from a folder in Documents, on the Desktop and in iCloud Drive, where the Mac may ask the owner or refuse the app; the first start on an empty Mac user's folder (`HOME` set to a scratch folder).
+- [ ] **Step 6: Commit.** `git commit -m "app: add the Mac app"`
+
+---
+
+### Task 8: Web: the foundations
+
+**Files:** Create: `web/src/{wire,store,theme,icons,parts}/`, `web/src/keys.ts`, `web/src/screens/shell/`, `web/fonts/`, `web/tests/helpers.ts`. Modify: `crates/wire` (ts-rs behind the feature `types`)
+
+**Interfaces — Produces:**
+
+```ts
+// store
+call<T>(op: Op): Promise<T>                      // throws Refused { message, detail, changed? }
+useRows(filter: Filter): IssueRow[]              // stays current by itself
+edit(what: What, changes: Change[]): Promise<void>   // shows the new value at once, takes it back if refused
+useBasics(): Basics;  usePref<T>(key: string, fallback: T): [T, (v: T) => void]
+// theme: every color and font by its job
+--side --panel --card --well --ink --mut --line --sel --acc --onacc --soft --prog --rev --check --done --stuck --ask
+--font-app --font-head --font-side --font-list --font-docs --font-button --font-code
+// parts
+Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, Field, Picker, Toast, Empty, Markdown, BothValues
+```
+
+- [ ] **Step 1: The types.** `cargo test -p nonlinear-wire --features types` writes `web/src/wire/`. They are committed, and a check fails if they are out of date. Numbers are `number`.
+- [ ] **Step 2: Themes.** Bring the eight palettes over from `T` in `docs/mockups/kit.py` (`merg` becomes `check`). A test holds 4.5 to 1 for the pairs in `check_contrast()`. Light, dark, or as the Mac is.
+- [ ] **Step 3: Fonts.** The files come from each font's own release, unchanged, with its licence and a checksum: Atkinson Hyperlegible Next (the default), Inter, Lexend, Nunito, Literata, Shantell Sans, JetBrains Mono and Atkinson Hyperlegible Mono. In 1b only `--font-app` can be chosen; the others follow it.
+- [ ] **Step 4: Icons, marks and portraits** from `kit.py`, as components, the pencil set. Portraits are named for what they show.
+- [ ] **Step 5: The store,** test first:
+
+```ts
+"a change by an agent shows without a reload"
+"an edit shows at once and is taken back with a word if it is refused"
+"both values are shown when the field has moved on"
+"after a break the window asks from the last number it saw"        // stream cut 20 times during 500 changes: same as a fresh load
+"after too many changes it loads everything anew"
+"a server that is gone shows a bar, keeps what is on the screen, and comes back by itself"
+"times such as '4 minutes ago' move on without a call"
+"the key is in no address, no storage and no global after the start"
+```
+
+- [ ] **Step 6: The shell:** sidebar, header and content as drawn, resizable; addresses for every screen, so that back, forward and a second window work; the sidebar shows only what exists; the bar for test copies; toasts of our own, read out politely by VoiceOver, because React Aria's are marked unstable.
+- [ ] **Step 7: Markdown:** `react-markdown` with `remark-gfm`; no HTML; links go out through the server; pictures from elsewhere are links; an issue ID becomes a link with its title; text from outside has its mark.
+- [ ] **Step 8: Helpers for every screen's tests:** a real `nonlinear-server` with a test copy, filled by the core's bench; `asAgent("agent-a")`; a11y check (`@axe-core/playwright`, plus a snapshot of the accessibility tree); each screen at 1440 × 900 and 960 × 640, light and dark, and once with Lexend, checked for text that is cut off.
+- [ ] **Step 9: Commit** in the steps above. Last: `git commit -m "web: add the shell of the window"`
+
+---
+
+**For Tasks 9 to 18.** Each has a drawing the owner said yes to. Each ends with: its Playwright file and the helper checks of Task 8 passing; the screen used in the real app, by mouse and by keyboard alone, with a picture in the pull request; its row in `docs/linear-parity.md` set to done; a commit named `web: add <the screen>`.
+
+### Task 9: List and board
+
+**Files:** Create: `web/src/screens/issues/`. Test: `web/tests/issues.spec.ts`, `web/src/screens/issues/arrange.test.ts`
+
+**Interfaces — Produces:** `arrange(rows, view: View): Group[]`, a pure function; `View = { filter: Filter, groupBy, sortBy, show: string[], finished: "none" | "2 weeks" | "all", layout: "list" | "board" }`, kept as the preference `view.<place>` and in the address.
+
+- [ ] **Step 1: Write the failing tests for `arrange`:** every filter by itself and two together (status, who has it, owner, priority, label, project, area, type, due, flag, "is not", "has none"); grouping by status, who has it, project, priority, label group, area, parent; sorting by hand, priority, updated, created, due, title; Stuck as a group of its own at the top and a column of its own; the same rows always give the same order.
+- [ ] **Step 2: Write the failing browser tests:**
+
+```ts
+"a board with 5,000 issues opens within a second and drags smoothly"   // no frame over 32 ms while dragging, measured
+"a drag of less than 6 pixels is a click"
+"a card moves with the keyboard, and VoiceOver is told where it is"
+"dragging an issue somebody has asks first"          // "agent-a has this. Move it and end its claim?"
+"a card that an agent moves while you drag it doesn't jump out of your hand"
+"twenty issues change together, and one undo takes it back"
+"search inside the view narrows what is shown"
+```
+
+- [ ] **Step 3: Implement** as drawn. Done is a narrow column that opens. Several at once: `X`, shift-click, or `⌘A`, with a bar for status, priority, label, project, who, trash.
+
+### Task 10: The issue page
+
+**Files:** Create: `web/src/screens/issue/`. Test: `web/tests/issue.spec.ts`
+
+- [ ] **Step 1: Write the failing tests:** title and description are edited in place, saved on leaving the field, and never lost if the window closes meanwhile; two people edit the description: both texts are shown, and nothing is thrown away; "Done means" lines are added, moved, reworded and ticked, each with its proof; the panel changes each field, and an unknown one can't be typed; relations, sub-issues and parent; who has it, since when, how long ago heard, with "End claim" and "Give it to…"; handoffs, questions, comments and history in one timeline, newest last, text from outside marked; comments can be edited and trashed; "Copy as Markdown" gives the text of `non view`; time spent.
+- [ ] **Step 2: Implement** as drawn. "Second opinion" and "Pause" come in stages 5 and 6 and don't show.
+
+### Task 11: New issue, search, and the keyboard
+
+**Files:** Create: `web/src/screens/{new,find,command}/`, `crates/core/src/drafts.rs`. Test: `web/tests/{new,find,command}.spec.ts`
+
+- [ ] **Step 1: Write the failing tests:** likely duplicates show while the title is typed, and one press opens them; a draft survives closing the window, the app and a crash, and there can be several; `⌘Enter` creates, with "Create another"; the last team and project are remembered; search finds by number, word, comment, fact and file name, with the place where it was found; `⌘K` offers everything that the current screen can do, and finds issues; every shortcut in `keys.ts` works, none is used twice, `?` shows them all, and none fires while someone types.
+- [ ] **Step 2: Implement.** Shortcuts are the ones that trackers share: `C` new, `/` search, `J` `K` and arrows, `Enter`, `Esc`, `X`, `S` status, `P` priority, `L` label, `A` who, `⌘Z` undo, `G` then a letter to go somewhere. Drafts are in the database (`prefs`, key `draft.<uuid>`), so they are in the backups too.
+
+### Task 12: Waiting on you, inbox, flags, and notices on the Mac
+
+**Files:** Create: `crates/core/src/inbox.rs`, `web/src/screens/{waiting,inbox}/`. Modify: `asks.rs`, `claims.rs`, `proof.rs`, `0001_init.sql`. Test: `crates/core/tests/inbox.rs`, `web/tests/{waiting,inbox}.spec.ts`
+
+**Interfaces — Produces:** table `inbox(id INTEGER PRIMARY KEY AUTOINCREMENT, at, kind, issue_id, ask_id, event_id, read_at, done_at)`; `Store::inbox(filter, before, limit)`, `mark_read(ids | all)`; `enum InboxKind { Asked, Reported, Stuck, NeedsYourCheck, NobodyHasIt, FromNonlinear, SentBack, Finished, PullMerged }`.
+
+- [ ] **Step 1: Write the failing core tests:** each kind is written in the same change as what it is about; the owner's own changes write none; a question that is answered marks its line done; five of the same kind about one issue within ten minutes are one line with a count; which kinds make a notice on the Mac is a preference, on for `Asked`, `Stuck`, `NeedsYourCheck`, `FromNonlinear`.
+- [ ] **Step 2: Write the failing browser tests:** answer by choice, by own words, and by keyboard alone; the agent's pick is marked; "That's not what I said" reopens a reported answer; a notice that closed itself doesn't look like an answer of the owner's; a notice of Nonlinear itself has its advice and no answer field; "Needs your check" shows the proof with Accept and Send back; the numbers in the sidebar, on the icon and in the menu bar are the same.
+- [ ] **Step 3: Implement.** A notice on the Mac has the kind and the issue's title. Several within 30 seconds are one. While the window is in front, a toast takes its place. The Mac's Focus decides about quiet hours.
+
+### Task 13: Teams, projects, shared brain, My issues
+
+**Files:** Create: `web/src/screens/{team,project,brain,mine}/`. Test: `web/tests/{team,project,brain}.spec.ts`
+
+- [ ] **Step 1: Write the failing tests:** a team is added with its prefix, and the switcher at the top left goes from one to the other; its statuses are renamed, added, hidden and put in order, and what can't be hidden says why; its labels and groups are made, colored, joined and trashed, with the number of issues that wear them; how much proof each type of work needs is chosen in plain words; a project is made, changed, given a state, a priority, labels, a color and an orchestrator with a name of its own, and trashed with a list of what is in it; "How to work here" is edited and in the next brief; decisions, rules and what agents learned, each with its source, who used it last, "checked", "check again by" and trash; a decision made from an answer links to its question; an issue in two agents' briefs shows both; My issues is what the owner has, is waiting for, or made.
+- [ ] **Step 2: Implement** as drawn. Briefs set `last_used_at`. A project has the tabs Issues and Shared brain; the others come with their stage.
+
+### Task 14: Files
+
+**Files:** Create: `web/src/screens/files/`. Test: `web/tests/files.spec.ts`
+
+- [ ] **Step 1: Write the failing tests:** drop, paste and choose, several at once, with progress and a way to stop; a file of 501 MB is refused before it is sent; a new version of the same name; pictures, PDF and text are shown, with every version; an SVG with a script and an HTML page are shown as text, and nothing in them runs; a text of 50 MB shows its first part and says so; "Save as…", "Open" (a copy) and "Show in Finder"; a file in the trash that proves something says so where it is the proof.
+- [ ] **Step 2: Implement.** Files are fetched with the key and shown from memory. PDF.js in its legacy build with its worker from our own address, or what the trial showed.
+
+### Task 15: History, undo and trash
+
+**Files:** Create: `web/src/screens/{history,trash}/`, `web/src/parts/both-values.tsx`. Test: `web/tests/{undo,trash}.spec.ts`
+
+- [ ] **Step 1: Write the failing tests:** `⌘Z` takes back the last thing done in this window, and says what; an undo of an agent's change from the history; if it has moved on, both values are shown with "Keep what's there" and "Put back the old one"; what can't be undone says why; trashing an issue that somebody has names them; the trash lists what each thing holds; emptying shows every item with a tick, says that backups keep it until a date, and needs the word `remove` typed.
+- [ ] **Step 2: Implement** as drawn.
+
+### Task 16: Crew, AI accounts and hooks
+
+**Files:** Create: `crates/server/src/{programs,hooks}.rs`, `web/src/screens/crew/`. Modify: `crates/non/src/run.rs`. Test: `crates/server/tests/{programs,hooks}.rs`, `web/tests/crew.spec.ts`
+
+**Interfaces — Produces:** `Program { name, path, version, signed_in: SignedIn }`, `enum SignedIn { Plan, PaidKey, No, Unknown(String) }`; `Account { label, program, folder: Option<PathBuf> }` in `settings`; `programs::look(&Account) -> Program`; `hooks::{show, add, take_away}(program) -> HookChange { file, before, after }`.
+
+- [ ] **Step 1: Write the failing server tests,** with small stand-in programs: signed in, signed out, not there, hanging (3 seconds, then `Unknown`), an answer it doesn't know; the e-mail address in an answer is never passed on, logged or kept; an account with a folder of its own sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, and nothing else; `non run` for a crew member uses its account; hooks are added to a file with other hooks without touching those, the file before is kept beside it, and taking them away gives back the same bytes; a file that isn't valid JSON is left alone, with a word.
+- [ ] **Step 2: Implement `programs`.** Ask the programs themselves: `claude auth status` (JSON, exit 0 or 1), `codex login status`, `agy login --status` (Google's program for personal accounts since June 2026). `Sign in…` opens the program's own sign-in in Terminal (`claude auth login`, `codex login`, `agy login`). Anthropic forbids other apps to offer its sign-in themselves, so there is no form of ours, ever. Account folders are in `~/Library/Application Support/Nonlinear Accounts/`, outside the data folder and every backup, because the programs may keep sign-ins there. A plan that works with a key of its own (GLM) gets such a folder, and the owner puts the key into that program's own settings, following its maker's guide, which the page links to.
+- [ ] **Step 3: Write the failing browser tests:** add a crew member with name, portrait, model family, strengths, account and teams; the name rules of 1a in plain words; the crew list with who is on shift, what each has, and when it was last heard; "Show how to sign on" with the text to paste; retire and bring back; a crew member whose account runs on a paid key has a warning.
+- [ ] **Step 4: Implement.** The hook page shows the file, the exact lines and what they do, then asks. Codex asks the owner once more by itself, and the page says so.
+- [ ] **Step 5 (owner):** Add the hooks for one real program on this Mac, and open one session.
+
+### Task 17: First start, backups, looking inside, preferences
+
+**Files:** Create: `crates/server/src/look.rs`, `web/src/screens/{welcome,backups,preferences}/`. Modify: `crates/app/src/{start,windows}.rs`, `crates/core/src/backup_*.rs`. Test: `crates/server/tests/look.rs`, `web/tests/backups.spec.ts`
+
+**Interfaces — Produces:** `look::open(snapshot, copy: CopyKind) -> Result<Looked, CoreError>`: a second server in the same process, on its own port, with its own folder and window, that can only be looked at. **1c uses the same for the practice copy.**
+
+- [ ] **Step 1: Write the failing tests:** the first start asks for the owner's name, one team, a second backup folder and the first crew member, each of which can be left for later, and ends on the board; looking inside opens a second window with its bar, and nothing in it can be changed; closing that window ends its server and takes its folder away; agents never find it; putting a backup back makes a backup first, moves the present folder aside as `Nonlinear before <date>`, and starts from the restored one; cut off at any moment, the next start has one whole folder or the other; `.restoring-…` left by a crash is shown with its size and can be taken away; the second folder is chosen, checked, and warned about if it is on the same disk; a failed backup names the real cause, also a linked database; a second disk that is unplugged every day is told once its newest copy is over a day old, not each day.
+- [ ] **Step 2: Implement.** Preferences: the owner's name, theme, light or dark, the app's font, row height, start at login, which notices, `non`'s place. The whole Appearance page is stage 4.
+
+### Task 18: The basic GitHub link
+
+**Files:** Create: `crates/server/src/github.rs`, `crates/core/src/pulls.rs`, `web/src/screens/github/`. Modify: `0001_init.sql`. Test: `crates/core/tests/pulls.rs`, `crates/server/tests/github.rs`, `web/tests/github.spec.ts`
+
+**Interfaces — Produces:** tables `pull_requests(id, repo, number, title, branch, state CHECK(state IN ('draft','open','merged','closed')), url, updated_at, UNIQUE(repo, number))` and `issue_pulls(issue_id, pull_id, PRIMARY KEY)`; `Store::saw_pulls(&self, repo: &str, seen: &[SeenPull]) -> Result<Vec<Moved>, CoreError>`; `IssueRow` gets `pulls: Vec<PullMark>`.
+
+- [ ] **Step 1: Write the failing core tests:**
+
+```rust
+an_id_in_the_branch_or_title_links()                // tst-12-…, TST-12, (TST-12); not TST-123 for TST-12, not XTST-12
+fixes_in_the_description_links_and_a_mention_doesnt()  // fix, fixes, fixed, close(s|d), resolve(s|d)
+opened_is_in_review()                               // and a draft isn't
+merged_with_enough_proof_is_done_and_without_needs_a_check()   // each proof level
+closed_without_merging_goes_back()                  // to In progress if claimed, else To do
+two_pull_requests_must_both_merge()
+an_old_id_after_a_move_still_links()
+what_the_owner_did_since_isnt_undone()              // moved back by hand after the merge: stays
+seeing_the_same_twice_changes_nothing()
+titles_from_github_are_outside_text()
+```
+
+- [ ] **Step 2: Write the failing server tests,** with a stand-in `gh`: not there; not signed in (exit 4): one notice, not one a minute; no internet: silent, tried again; a limit reached: waits as long as GitHub says; 300 pull requests on several pages; a repository that is gone or renamed.
+- [ ] **Step 3: Implement.** Once a minute for each repository, with one call: `gh api "repos/OWNER/NAME/pulls?state=all&sort=updated&direction=desc&per_page=50"`, going on to the next page only while it is newer than what was seen last. That is 60 calls an hour for a repository, of 5,000. When a repository is linked, only its open pull requests and those that change from then on count. Never call `gh auth status` in the background: it may renew the sign-in.
+- [ ] **Step 4: The screen:** a team's repositories, chosen from `gh repo list`, with the time of the last look.
+
+---
+
+### Task 19: Prove it
+
+The five "It works when" points from section 2.12, in the real app.
+
+**Files:** Create: `web/tests/proof.spec.ts`, `docs/notes/stage-1b-results.md`
+
+- [ ] **Step 1: Two windows** side by side: 200 changes by `non` and by hand, each seen in both within 1 second. Print the slowest.
+- [ ] **Step 2: 5,000 issues:** the app opens on the board within 1 second, measured from the click to the first cards, 10 times; dragging has no frame over 32 ms; the same with 20,000, written down, not required.
+- [ ] **Step 3 (owner): Without a manual.** On a test copy: make an issue, find an old one, move one, answer a question, undo something, look at a file. An agent watches where the owner stops, and says nothing. Each stop is a finding.
+- [ ] **Step 4: Keyboard and VoiceOver:** every screen done from start to end with the keyboard alone, and once by an agent that only gets the accessibility tree, not the picture. **(owner)** The board, an issue and Waiting on you with VoiceOver.
+- [ ] **Step 5: Widest font, smallest window:** Lexend at 960 × 640 and with the Mac's larger text: no text cut off on any screen, by a check that measures, and by eye.
+- [ ] **Step 6: A long day:** the app runs for 8 hours with 10 agents' programs going through `non`, two sleeps and one unplugged disk. Memory at the end is no more than 1.5 times that after the first hour.
+- [ ] **Step 7: Write the results,** also what was not tested: other Macs, older macOS.
+- [ ] **Step 8: Commit.** `git commit -m "docs: record what stage 1b proved"`
+
+---
+
+### Task 20: First real use
+
+From here on there is work in the database that must not be lost.
+
+**Files:** Modify: `crates/core/src/{store,migrations,cut_off}.rs`, `0001_init.sql` (last time), `AGENTS.md`, `README.md`. Test: `crates/core/tests/upgrade.rs`
+
+- [ ] **Step 1: Write the failing tests for upgrades,** with a second migration that exists only in tests: a copy is made first, one, however often the upgrade fails; foreign keys are off during it and checked after it (`foreign_key_check`), as SQLite's documentation asks; cut off at any point, the next start has the old version or the new one; a warning about a missing log is told even if the upgrade is refused; an older app refuses a newer database in plain words; the rename of the copy is on the disk before the upgrade begins.
+- [ ] **Step 2: Implement them.** Change the comment at the top of `0001_init.sql`: from now on it never changes. A test holds its checksum.
+- [ ] **Step 3: One name for one file:** `wire::SERVER_FILE` everywhere.
+- [ ] **Step 4 (owner):** Build the release app, open it, choose a second backup folder off the Mac, add the crew that builds Nonlinear.
+- [ ] **Step 5: Bring over** Nonlinear's own open work from GitHub's issues and the notes of 1a and 1b ("later"), as issues with "Done means". Close them on GitHub with a link to nowhere private.
+- [ ] **Step 6: Put a backup back** into another folder on the same day, and compare.
+- [ ] **Step 7: `AGENTS.md`:** how an agent finds its work with `non`, and that the real folder is only ever touched through it.
+- [ ] **Step 8: Commit.** `git commit -m "core, docs: close the first version of the tables and use Nonlinear for its own work"`
+
+---
+
+## What this plan leaves for later
+
+The phone, "While you were away", priority inbox and quiet hours (2). Checks, reviews and "ready to merge" (3). Own colors, a font for each part, more icon sets, other views (4). Usage left on each account, rooms, pausing (5). The full editor (7). Restarting by itself after a crash, and an app that opens on other people's Macs without a warning, which needs a paid Apple account and so another way.

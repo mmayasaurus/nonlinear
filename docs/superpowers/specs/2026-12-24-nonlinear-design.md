@@ -1,7 +1,7 @@
 # Nonlinear: design
 
 Date: 2026-12-24
-Status: **approved by the owner on 2026-12-24**, then changed the same day at the owner's request (see 1.7). **The changed parts are waiting for a second look:** how the phone connects, how the orchestrator's chat runs, and stage 9. None of them affects stage 1a. Nothing has been built. Tested once by a reviewer who had not seen the conversation; their eight questions are answered in the text.
+Status: **approved by the owner on 2026-12-24**, then changed the same day at the owner's request (see 1.7). **The changed parts are waiting for a second look:** how the phone connects, how the orchestrator's chat runs, and stage 9. None of them affects stage 1a. On 2026-12-26 the owner's wishes of the night before were added; they are marked with that date. When this was written, nothing had been built. Tested once by a reviewer who had not seen the conversation; their eight questions are answered in the text.
 
 **How to read this.** Part 1 is for the owner, in plain English. Part 2 is for whoever builds it. The shared foundations and stage 1 are detailed enough to plan from. Stages 2 to 10 are outlines, and each one gets its own short design before anyone plans it.
 
@@ -65,14 +65,14 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 
 | Stage | What you get |
 |---|---|
-| 1. A board agents can trust | Issues, projects, board and list, safe claims, briefs, simple attachments, Waiting on you, shared brain, all four themes in light and dark, backups, and a practice copy of your Linear data |
+| 1. A board agents can trust | Issues, projects, board and list, safe claims, briefs, simple attachments, Waiting on you, an inbox with notices on your Mac, flags, your AI accounts, shared brain, all four themes in light and dark, backups, and a practice copy of your Linear data |
 | 2. Your phone | The app on your home screen, answering from anywhere even while your Mac sleeps, notifications, "While you were away" |
 | 3. GitHub in full | Checks, review comments and "ready to merge" on each card, proof before Done, worktree cleanup. **After this stage, an existing project can move over for real** |
 | 4. Make it yours | Appearance page: your own colors, a font for each part of the app, three icon sets. Calendar, table, timeline and dependency map. Saved views and your own fields. Quick-add from anywhere on your Mac |
 | 5. Rooms and crew | Group rooms, one-to-one messages, who is on shift, accounts and usage |
 | 6. The orchestrator | First the chat window. Then goals: it writes a plan, you approve it, and it runs other agents |
 | 7. Files and docs | Open and edit files in the app, wiki pages for each project |
-| 8. Mockups | Drawing and trying out screens inside the app |
+| 8. The canvas | Sketching screens together with your agents: draw, talk, mark a spot and write what you think of it. Its first part needs only stage 1 and can come early |
 | 9. All the rest of Linear, and its best add-ons | In six parts; see 2.13 and the full list in `docs/linear-parity.md` |
 | 10. Cloud agents | A safe way in for agents that don't run on your Mac |
 
@@ -97,6 +97,12 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 6. **No agent names are built in.** Each project chooses its own.
 
 **Defaults you gave the go-ahead for:** Rust with Tauri (the kit that turns a web screen into a Mac app); private to you at first; the MIT license; a public repository at `mmayasaurus/nonlinear`.
+
+**What you asked for on 2026-12-25, late in the evening:**
+
+1. **Your accounts, not paid keys.** Nonlinear starts the programs that Anthropic, OpenAI and Google make, and those use your own sign-in and your own plan. A page shows which of them are on your Mac and signed in, and a button opens the program's own sign-in. Nonlinear can't offer a sign-in form of its own: Anthropic forbids other apps to do that, and then your sign-in would pass through Nonlinear, which it never should.
+2. **Notices and flags inside the app.** The inbox moves from stage 2 to stage 1. Every card shows why it needs a look, and you can put your own flag on any issue.
+3. **A canvas to sketch on with your agents,** with feedback by talking and by marking spots. That is stage 8, made bigger, and it can come early.
 
 **My calls, worth a glance:**
 
@@ -141,6 +147,9 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | Open, view and edit files in the app | Stage 7 |
 | Pages and project wikis, like Notion | Stage 7 |
 | Mockups made in the app | Stage 8 |
+| A canvas to sketch on with agents, talking as you go and marking spots | Stage 8. The first part can follow right after stage 1; talking beside it needs stages 5 and 6 |
+| Signing in with your AI accounts instead of paid keys | Throughout. The page that shows them: stage 1. Usage left: stage 5 |
+| Notices and flags in the app | Stage 1. On the phone: stage 2 |
 | Public GitHub repo, pull requests as we build, a license | Before stage 1 starts |
 | Looks like Linear, just better | Throughout |
 
@@ -424,7 +433,9 @@ Everything in 2.5 to 2.10 that doesn't need a screen: database, events, claims, 
 
 ### 1b. The window
 
-Board, list, issue page, create and edit, projects, labels, relations, sub-issues, owners, filters, grouping and sorting, search, `⌘K`, Waiting on you, shared brain, attachments (add, view images, PDF and text, download), trash, undo for one change, four themes in light and dark, crew setup, backup setup.
+Board, list, issue page, create and edit, projects, labels, relations, sub-issues, owners, filters, grouping and sorting, search, `⌘K`, Waiting on you, an inbox with notices on the Mac, flags *(both asked for on 2026-12-25)*, shared brain, attachments (add, view images, PDF and text, download), trash, undo for one change, four themes in light and dark, crew setup, the AI accounts *(asked for on 2026-12-25)*, backup setup.
+
+**The AI accounts.** The app asks each program itself whether it is signed in, for example with `claude auth status`, and shows the answer: with a plan, with a paid key, or not. It never sees the sign-in. "Sign in…" starts the program's own sign-in. A second account for the same program gets a folder of its own, outside the data folder and the backups. Each crew member runs on one account.
 
 **Undo** adds a new change that reverses the old one. If that field has changed since, the app shows both values and asks.
 
@@ -456,7 +467,7 @@ Board, list, issue page, create and edit, projects, labels, relations, sub-issue
 
 ## 2.13 Stages 2 to 10, in outline
 
-**2. Phone.** The same web app, sized for a phone and pinned to the home screen. **This opens a door to the internet, so it gets its own security review and a separate yes from the owner before it goes live.** Its address is public, but shows nothing without a paired phone. Each phone gets its own key, which can be cancelled. The key that unscrambles the data must pass only between the Mac and the phone. A short typed code can't carry a key safely, so the plan is for the pinned app to scan a picture on the Mac's screen. That needs a trial (2.14). Actions from the phone are owner-level, so the online copy only carries them; the Mac checks each one before doing it. The online copy holds open work, recent history and questions, not everything. The last-seen data is also kept on the phone. Changes made without internet are sent when the app is next open and connected; iPhone support for sending in the background isn't confirmed, so don't promise it. Comments and answers always go in. For a field that changed on the Mac in the meantime, show both and ask. Notifications cover new questions, stuck work and failed backups, with quiet hours. They pass through Apple's push service, so they carry a name and a kind of event, never issue text. "While you were away" summarizes events since the last visit. If the free allowance runs out, the phone says so and says when it resets.
+**2. Phone.** The same web app, sized for a phone and pinned to the home screen. **This opens a door to the internet, so it gets its own security review and a separate yes from the owner before it goes live.** Its address is public, but shows nothing without a paired phone. Each phone gets its own key, which can be cancelled. The key that unscrambles the data must pass only between the Mac and the phone. A short typed code can't carry a key safely, so the plan is for the pinned app to scan a picture on the Mac's screen. That needs a trial (2.14). Actions from the phone are owner-level, so the online copy only carries them; the Mac checks each one before doing it. The online copy holds open work, recent history and questions, not everything. The last-seen data is also kept on the phone. Changes made without internet are sent when the app is next open and connected; iPhone support for sending in the background isn't confirmed, so don't promise it. Comments and answers always go in. For a field that changed on the Mac in the meantime, show both and ask. The inbox and the Mac's notices already come in stage 1; the phone gets the same ones here, with quiet hours. They pass through Apple's push service, so they carry a name and a kind of event, never issue text. "While you were away" summarizes events since the last visit. If the free allowance runs out, the phone says so and says when it resets.
 
 **3. GitHub in full.** Checks, unresolved review threads and merge conflicts on the card. "Clean, ready to merge" means checks pass, no unresolved threads, no requested changes and no conflicts. Agents merge; Nonlinear reports. Conditional requests that come back unchanged don't count against GitHub's limit of 5,000 an hour. File-overlap warnings use the files a pull request really changes. Worktree cleanup lists finished ones and removes only those that are merged with nothing uncommitted, after a yes. From the add-ons: starting an issue can create its branch and worktree, and one command opens its pull request.
 
@@ -471,7 +482,7 @@ Board, list, issue page, create and edit, projects, labels, relations, sub-issue
 
 **7. Files and docs.** Editing for text, Markdown, tables and code, with versions and restore. Folders the owner adds can be browsed. Editing a repository file makes a branch and a pull request. From the phone, repository files are view-only. From the add-ons: two-way sync with a folder of Markdown notes, which also covers Obsidian. Wiki pages use blocks, a slash menu, nesting, links to issues, an owner, and a "checked until" date. Agents read and write pages as Markdown. The hard part, to be settled in that stage's design, is the owner and an agent editing one page at once with nothing lost. Pages always export as Markdown.
 
-**8. Mockups.** Freehand drawing with Excalidraw, and working screens written by agents and shown in a sealed frame. Versions side by side, comments pinned to a spot, "Pick this one", "Turn into issues".
+**8. The canvas.** *(Asked for on 2026-12-25: sketching mockups together with agents, with feedback "both via regular talking and also by tagging directly onto the canvas and writing notes about specific areas".)* Freehand drawing with Excalidraw, and working screens written by agents and shown in a sealed frame. The owner marks a spot, an area or a part of a screen and writes a note on it. The agent sees the note with a picture of just that area, answers in its thread, and changes the canvas while the owner watches. Versions side by side, "Pick this one", "Turn into issues". The first part works with any agent that uses `non` and needs only stage 1. Talking right beside the canvas needs the messages of stage 5 and the chat of stage 6a.
 
 **9. All the rest of Linear, and its best add-ons.** `docs/linear-parity.md` lists every documented feature with its stage. Before building each part, read Linear's page for each feature in it, because most entries were listed from page titles. Each part gets its own design.
 
@@ -497,7 +508,7 @@ Each is a short throwaway test at the start of the stage that needs it. If it fa
 | The pinned app can scan a pairing picture with the camera and keep the key | 2 | Paste a long code sent from the Mac |
 | A usage reset and other Claude app perks also apply to `claude -p` | 6 | Tell the owner before building the chat; offer Codex, or a session in the Claude app that reads messages through `non` |
 | A full crew's normal day stays well under Cloudflare's free limits | 2 | Send bundles less often |
-| The runner can start, follow, continue and stop a Claude, a Codex, a Gemini and a GLM program, and each counts toward the owner's plan and not a paid key | 1a for Claude and Codex; 6 for the rest | Leave out that program and offer briefs to paste |
+| The runner can start, follow, continue and stop a Claude, a Codex, a Google (Antigravity, `agy`, since June 2026) and a GLM program, and each counts toward the owner's plan and not a paid key | 1a for Claude and Codex; 6 for the rest | Leave out that program and offer briefs to paste |
 | BlockNote pages convert to Markdown and back without losing anything | 7 | Limit the kinds of block |
 
 ## 2.15 Checked, and not checked
@@ -506,9 +517,10 @@ Each is a short throwaway test at the start of the stage that needs it. If it fa
 
 **Read only through a summary of the page, so confirm before relying on them:** environment variables in `.mcp.json`; Codex support for MCP servers over HTTP; GitHub's `reviewThreads` and `isResolved` fields; Codex hooks, their file and their fields; that `codex exec` uses the saved sign-in.
 
+**Found since, in official pages, on 2026-12-25:** Linear gives at most 250 records at once, allows 2,500 requests an hour, and takes a personal key for its files. Its terms (2.2 g) forbid using its service to build something that competes with it; what that means here is the owner's question to decide before 1c. `claude -p` always uses `ANTHROPIC_API_KEY` if it is set, and a switch that ignores the plan's sign-in (`--bare`) is announced to become its default, so stage 6 has to look at that first. Personal Google accounts moved from the Gemini program to Antigravity (`agy`) in June 2026, and Google allows other programs to start it.
+
 **Not found or not checked:**
 
-- Linear's largest page size, and whether a personal key can download attached files.
 - Whether `gh` passes through the headers needed for conditional requests.
 - iPhone support for background sending.
 - Whether `claude -p` can spend paid usage credits after the plan's limit, if the owner has them turned on. The app must assume it can.

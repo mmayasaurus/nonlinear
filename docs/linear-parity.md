@@ -38,7 +38,8 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Custom views, shareable filtered views | 4 |
 | Timeline | 4 |
 | Tabs, pinned tabs, reopening a closed tab | 4 |
-| Inbox, priority inbox, notification settings, subscriptions | 2 |
+| Inbox and notification settings | 1b on the Mac, 2 on the phone |
+| Priority inbox, subscriptions | 2 |
 | Pulse, the activity feed | 2, as "While you were away" |
 | Desktop app | 1b |
 | Mobile app | 2 |
@@ -173,7 +174,8 @@ What people have built on top of Linear. The Raycast extension's store page show
 | Daily backups with restore (BackupLatte, ProBackup, SimpleBackups) | Built in | 1a |
 | Turning code comments into issues (Todo comments) | `non` command | 9e |
 | Hold an issue until a date (SnoozeThis) | Snooze | 4 |
-| Whiteboard planning (Miro, Spreo) | On the drawing page | 8 |
+| Whiteboard planning (Miro, Spreo) | On the canvas | 8 |
+| Notes pinned to a spot of a design (Marker.io, Midge, Figma) | On the canvas, answered by the agent that drew it | 8 |
 | Meeting notes into issues (Circleback, Fireflies, Tactiq) | Paste or drop notes in the orchestrator's chat | 6a |
 | Handing issues to coding agents (Cursor, Devin, Factory and many more) | The crew itself | 1a and 6b |
 
