@@ -212,7 +212,7 @@ def command(p, small, find=False):
         what = f'<span style="flex: 1; {MUT}">{CARET}<span style="margin-left: 2px">Find an issue, or say what to do</span></span>'
         groups = group(f'<span style="display: flex; align-items: center; gap: 7px">{p.st("progress",15)}<span>NON-14, Two agents can’t claim the same issue</span></span>', [
           line(p.st("progress",17), "Change the status", "S", True), line(p.pri("high",16), "Change the priority", "P"), line(m("tag"), "Add a label", "L"), line(m("person"), "Change the owner", "A"),
-          line(p.av("Merino",18), "End Merino’s claim"), line(m("flag"), "Put your flag on it"), line(m("docs"), "Copy as Markdown"), line(m("trash"), "Put it in the trash")])
+          line(p.av("Merino",18), "End Merino’s claim"), line(m("flag"), "Put your flag on it"), line(m("away"), "Show the history"), line(m("docs"), "Copy as Markdown"), line(m("trash"), "Put it in the trash")])
         groups += group("Anywhere", [line(m("write"), "New issue", "C"), line(m("search"), "Search everything", "/"), line(m("undo"), "Undo the last change", "⌘Z")])
         if not small: groups += group("Go to", [line(m("waiting"), "Waiting on you", "GW"), line(m("inbox"), "Inbox", "GI"), line(m("person"), "My issues", "GM")])
     bar = f'<span aria-hidden="true" style="position: absolute; top: 6px; right: 3px; width: 5px; height: {"72%" if small else "88%"}; border-radius: 3px; background: var(--line)"></span>' if not find else ""

@@ -1,8 +1,9 @@
 """Group B of stage 1b, what needs you: Inbox and a notice on the Mac, My issues,
-the strip with an agent's work, the history of an issue."""
+the strip with an agent's work, the history of an issue, the trash, and the question
+when a card is moved that an agent has."""
 from kit import *
 from board import ISS, chip, col
-from daily import SAYS, answer, dark, fcard, irow, page, seg, strip
+from daily import CARET, SAYS, answer, dark, fcard, irow, page, seg, strip
 from screens import H2, MUT, W, top
 
 HIDDEN = 'style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)"'
@@ -209,6 +210,51 @@ def History(small=False, state=""):
 <div style="display: flex; flex-direction: column; gap: 9px">{answer(p.pri("medium",20),"Keep Medium","It stays as it is now.")}{answer(p.pri("urgent",20),"Put back Urgent","What it was before Merino changed it.")}</div></div>'''), 190)
     return page("The history of an issue", p, sidebar(p, "board", small) + main(crumb + body) + over, small)
 
+# ------------------------------------------------ The trash, and emptying it
+def thrown(p):
+    """mark, what it is called, what it holds or where it was, when"""
+    m = lambda ic: p.ic(ic, 18, "color: var(--mut)")
+    return [(p.st("todo"), "NON-16, Try a second layout for the board", "Issue with 2 files and 14 comments", "Today at 1:12 PM"), (m("table"), "old-claim-test.csv", "File on NON-14, 3 versions", "Today at 11:02 AM"),
+            (m("comment"), "“Never mind, I found it.”", "Comment on NON-21", "Yesterday"), (m("tag"), "Maybe later", "Label on 6 issues", "Tuesday"),
+            (wave("--mut", 18), "Browser version", "Project with 4 issues", "December 19"), (m("brain"), "The build needs last year’s tools", "Learned by Weld, in the shared brain", "December 17")]
+def trash_screen(p, small):
+    rows = "".join(f'<li style="display: flex; align-items: center; gap: 13px; min-height: 58px; box-sizing: border-box; padding: 8px 18px; border-bottom: 1px solid var(--line)">{ic}<span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-weight: 600">{t}</span><br><span style="font-size: 13px; {MUT}">{holds}</span></span><span style="font-size: 13px; {MUT}">You, {when[0].lower() + when[1:] if when[:2] in ("To", "Ye") else when}</span><button style="{SEC}; height: 30px">{p.ic("undo",15)}Put back</button></li>' for ic, t, holds, when in thrown(p))
+    bar = top("Trash", "Nothing here is gone. It stays until you empty it.", f'<button style="{SEC}">{p.ic("trash",16)}Empty the trash</button>')
+    return sidebar(p, "trash", small) + main(bar + f'<ul style="flex: 1; list-style: none; margin: 0; padding: 0; overflow: hidden">{rows}</ul>')
+def Trash(small=False):
+    p = Page()
+    return page("The trash", p, trash_screen(p, small), small)
+def TrashEmpty(small=False):
+    """Everything is listed, and nothing is ticked at first. `small`: nothing typed yet, so the button can't be pressed."""
+    p = Page()
+    keep = 1
+    line = lambda i, ic, t, holds: f'<li style="display: flex; align-items: center; gap: 11px; min-height: {36 if small else 40}px; {"" if i != keep else MUT}">{tick(p, i != keep)}{ic}<span style="flex: 1; min-width: 0; font-weight: 500">{t}</span><span style="font-size: 13px; {MUT}">{"Stays in the trash" if i == keep else holds}</span></li>'
+    items = "".join(line(i, ic, t, holds) for i, (ic, t, holds, _) in enumerate(thrown(p)))
+    n = 5
+    typed = f'<span style="{MUT}">{CARET}</span>' if small else f"remove{CARET}"
+    go = f'<button aria-disabled="true" style="{BTN}; border: 0; background: var(--sel); {MUT}">Remove {n} things for good</button>' if small else f'<button style="{BTN}; border: 0; background: var(--stuck); color: var(--panel)">Remove {n} things for good</button>'
+    d = dialog("Remove these for good?", 640, f'''<div style="padding: {"18px 22px 18px" if small else "22px 24px 22px"}"><h2 style="margin: 0; font-size: 20px; line-height: 1.25; font-weight: 700">Remove these for good?</h2><p style="margin: 5px 0 {8 if small else 12}px; display: flex; justify-content: space-between; {MUT}"><span>Tick what should go. Everything else stays in the trash.</span><button style="padding: 0; border: 0; background: none; font-weight: 600; color: var(--acc)">Tick all</button></p>
+<ul style="list-style: none; margin: 0; padding: 4px 13px; border: 1px solid var(--line); border-radius: 9px">{items}</ul>
+<p style="margin: {11 if small else 15}px 0 0; line-height: 1.5"><strong>This can’t be undone.</strong> The history still says who did what and when, but the words are gone. Backups made up to now still have them, the last one until December 2027.</p>
+<div style="margin-top: {12 if small else 17}px; display: flex; align-items: center; gap: 10px"><label for="sure" style="white-space: nowrap">Type <strong>remove</strong> to go on</label><span id="sure" style="flex: 1; min-width: 0; height: 32px; box-sizing: border-box; padding: 5px 11px; border: 1px solid var(--{"line" if small else "acc"}); border-radius: 7px">{typed}</span><button style="{SEC}">Cancel</button>{go}</div></div>''')
+    return page("Emptying the trash", p, trash_screen(p, small) + veil(d, 24 if small else 130), small)
+
+# ------------------------------------------------ Moving a card that an agent has
+def Held(small=False):
+    p = Page()
+    wide = 300 if small else 336
+    ask = f"""<div role="alertdialog" aria-label="Merino has this" style="{POP}; position: absolute; z-index: 2; left: 0; top: calc(100% + 9px); width: {wide}px; padding: 15px 16px 16px"><div style="display: flex; align-items: center; gap: 12px">{p.av("Merino", 34)}<h3 style="margin: 0; font-size: 16px; line-height: 1.3; font-weight: 700">Merino has this<br><span style="font-size: 13px; font-weight: 400; {MUT}">For 12 min, heard from 20 sec ago</span></h3></div>
+<p style="margin: 11px 0 14px; line-height: 1.5">In To do nobody works on it, so Merino’s claim ends. What Merino found out stays with the issue.</p><div style="display: flex; flex-wrap: wrap; gap: 8px"><button style="{PRIM}">Move it, end the claim</button><button style="{SEC}">Leave it</button></div></div>"""
+    lifted = fcard(p, 14, small).replace("border: 1px solid var(--line)", "border: 1px solid var(--acc); box-shadow: 0 10px 26px rgba(10, 14, 20, .2)", 1)
+    moved = f'<div style="position: relative">{lifted}{ask}</div>'
+    gap = f'<div aria-label="NON-14 was here" style="flex: none; height: {118 if small else 120}px; border: 2px dashed var(--line); border-radius: 8px"></div>'
+    c = lambda st, n, first, ns: col(p, st, n, first + [fcard(p, x, small) for x in ns])
+    cut = lambda h: h.replace("min-width: 0;", "min-width: 0; overflow: hidden;", 1)
+    cols = c("todo", 5, [moved], [17, 23] if small else [17, 23, 19, 35]) + cut(c("progress", 4, [gap], [15, 34, 21])) + cut(c("review", 3, [], [9, 12, 28])) + (strip(p, "merged", 2) if small else c("merged", 2, [], [6, 3])) + strip(p, "done", 8)
+    pad = 10 if small else 18
+    board = f'<div style="flex: 1; min-height: 0; display: flex; align-items: stretch; gap: {6 if small else 10}px; padding: 0 {pad}px {pad}px">{cols}</div>'
+    return page("Moving a card that an agent has", p, sidebar(p, "board", small) + main(projhead(p, "issues", small) + viewbar(p, "board") + board), small)
+
 # name: (title on the canvas, how it is drawn, small)
 B = [
  [("Inbox", "Inbox, with what happened while you were away", Inbox, False), ("InboxDark", "Inbox, dark", dark("Inbox", "Inbox, dark"), False), ("InboxSmall", "Inbox, smallest window", lambda: Inbox(True), True), ("Notice", "A notice on the Mac", Notice, True)],
@@ -216,4 +262,6 @@ B = [
  [("CrewWork", "What an agent is working on, from the crew list", CrewWork, False), ("BoardWork", "What an agent is working on, from a portrait on the board", BoardWork, False), ("WorkStates", "The strip, 320 wide, for four agents", WorkStates, False),
   ("ChatWork", "Later, in stage 5: the strip beside a chat", ChatWork, False), ("CrewWorkDark", "What an agent is working on, dark", dark("CrewWork", "What an agent is working on, dark"), False), ("CrewWorkSmall", "What an agent is working on, smallest window", lambda: CrewWork(True), True)],
  [("History", "The history of an issue, with Undo", History, False), ("HistoryChanged", "Undo, when it has changed since", lambda: History(state="changed"), False), ("HistorySmall", "The history after an undo, smallest window", lambda: History(True, "undone"), True)],
+ [("Trash", "The trash", Trash, False), ("TrashEmpty", "Emptying the trash", TrashEmpty, False), ("TrashEmptyDark", "Emptying the trash, dark", dark("TrashEmpty", "Emptying the trash, dark"), False), ("TrashEmptySmall", "Emptying the trash, nothing typed yet, smallest window", lambda: TrashEmpty(True), True)],
+ [("Held", "Moving a card that an agent has", Held, False), ("HeldSmall", "Moving a card that an agent has, smallest window", lambda: Held(True), True)],
 ]
