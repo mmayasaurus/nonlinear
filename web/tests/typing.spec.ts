@@ -59,6 +59,33 @@ test('the rest of a word does nothing on the next card', async ({ page }) => {
   await expect(page.getByRole('menu', { name: 'TST-2' })).toBeVisible()
 })
 
+test('after an answer of one\'s own that takes the card away, the next key is for the next card', async ({ page }) => {
+  await start(page)
+  for (const answer of ['keys', 'pointer']) {
+    await card(page, 'TST-1').focus()
+    // This question belongs to its card, and goes with it.
+    await keys(page, 'q')
+    await soon(page)
+    const trash = page.getByRole('dialog', { name: 'agent-a has this' }).getByRole('button', { name: 'Put it in the trash' })
+    if (answer === 'keys') {
+      await trash.focus()
+      await keys(page, 'Enter')
+    } else {
+      await trash.click()
+    }
+    await until(page, card(page, 'TST-2'))
+    await expect(card(page, 'TST-1'), answer).toHaveCount(0)
+    // Nobody else closed it, so nothing is kept back.
+    await keys(page, 's')
+    await soon(page)
+    await expect(page.getByRole('menu', { name: 'TST-2' }), answer).toBeVisible()
+    await keys(page, 'Escape')
+    await soon(page)
+    await tell(page, 'gallery-all-back')
+    await page.clock.runFor(500)
+  }
+})
+
 test('Tab and Esc work all the time', async ({ page }) => {
   await start(page)
   await card(page, 'TST-1').focus()

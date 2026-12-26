@@ -99,6 +99,10 @@ export function Board() {
                 setAsks(null)
                 if (text) say(text)
               }}
+              onTrash={() => {
+                setAsks(null)
+                setCards((now) => now.filter((one) => one !== card))
+              }}
               returnTo={first}
             />
           </div>
@@ -182,11 +186,14 @@ function Inside({
   card,
   asks,
   onAnswer,
+  onTrash,
   returnTo,
 }: {
   card: Card
   asks: boolean
   onAnswer: (says?: string) => void
+  /** An answer of one's own that takes the card away, and its question with it. */
+  onTrash: () => void
   returnTo: () => HTMLElement | null | undefined
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -234,14 +241,17 @@ function Inside({
           }}
           returnTo={returnTo}
           answers={
-            <Button
-              look="primary"
-              onPress={() => {
-                onAnswer('Moved')
-              }}
-            >
-              Move it, end the claim
-            </Button>
+            <>
+              <Button
+                look="primary"
+                onPress={() => {
+                  onAnswer('Moved')
+                }}
+              >
+                Move it, end the claim
+              </Button>
+              <Button onPress={onTrash}>Put it in the trash</Button>
+            </>
           }
         >
           In To do nobody works on it, so the claim ends.

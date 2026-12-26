@@ -29,6 +29,28 @@ function keepBack(event: KeyboardEvent) {
   restKeys()
 }
 
+/** What somebody pressed in this very turn, with a key or the pointer. One turn later nobody
+    remembers it. */
+let pressed: EventTarget | null = null
+let turn: MessageChannel | undefined
+const presses = ['keydown', 'keyup', 'pointerdown', 'pointerup', 'click']
+
+function notePress({ target }: Event) {
+  pressed = target
+  // A message comes when this turn is over, and everything that the press led to is done. A
+  // timer could come much later.
+  turn ??= new MessageChannel()
+  turn.port1.onmessage = () => {
+    pressed = null
+  }
+  turn.port2.postMessage(null)
+}
+
+/** Whether what closes now does so because of a press inside of something that hangs: an answer
+    that takes its own card away, for example. Then nobody is in the middle of a word. Whatever
+    another one does, an agent or the server, comes in a turn of its own. */
+const isOwnDoing = () => pressed instanceof Element && pressed.closest('.pop') !== null
+
 interface HangingProps {
   /** What it hangs on, as it is on the page now. */
   on: () => Element | null | undefined
@@ -43,7 +65,7 @@ interface HangingProps {
 /** For whatever hangs on something: a menu, a picker, a small window. While it is open,
     agents go on working. So what it hangs on can move, and then it goes along. Or that goes
     away, or can't be used any more, and then it closes and says so. Nobody asked for that, so
-    the keys rest.
+    the keys rest. They don't if a press inside of it took away what it hangs on.
 
     It gives back the two properties to pass on. */
 export function useHanging({ on, isOpen: given, onOpenChange, isOff, stays }: HangingProps) {
@@ -58,13 +80,14 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, stays }: Ha
   const place = useEffectEvent(() => on()?.getBoundingClientRect())
   const isStillOpen = useEffectEvent(() => isOpen)
   const close = useEffectEvent(() => {
-    restKeys()
+    if (!isOwnDoing()) restKeys()
     change(false)
   })
   const mayStay = useEffectEvent(() => stays?.() ?? false)
 
   useEffect(() => {
     if (!isOpen) return
+    for (const press of presses) window.addEventListener(press, notePress, true)
     let before = place()
     // Once for each picture, and only while it is open. Nothing tells when something has
     // moved: it may be another part of the page that was drawn anew.
@@ -83,6 +106,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, stays }: Ha
       frame = requestAnimationFrame(look)
     })
     return () => {
+      for (const press of presses) window.removeEventListener(press, notePress, true)
       cancelAnimationFrame(frame)
       if (!isStillOpen()) return
       // It leaves the page while it is open. Either what it hangs on went, and took it

@@ -172,7 +172,8 @@ When you build a screen:
   meanwhile. If the card goes, `onClose` or `onOpenChange` tells you, and `returnTo`
   says who has the focus then. Without it that is the page: its `<main>` needs
   `tabIndex={-1}`. A question names its issue. Its `onClose` says that it is closed, not
-  that nobody answered.
+  that nobody answered. Menus and questions stand beside the list, one for all its rows,
+  and not in each row: one that goes away with its row looks as if it had closed by itself.
 - **The keys of a card or a row:** what is typed in something that hangs on it comes to
   its `onKeyDown` as well. So that begins with
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
@@ -180,8 +181,10 @@ When you build a screen:
   with.
 - **While somebody types,** a menu or a small window can close by itself. After that all
   keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
-  word would change the next card. A screen that closes something of its own in such a
-  moment calls `restKeys` from `web/src/parts/hanging.ts` first.
+  word would change the next card. They don't rest if a press inside of it took its card
+  away in the same moment: that was an answer, and no word. A screen that closes something
+  of its own while somebody may be typing calls `restKeys` from
+  `web/src/parts/hanging.ts` first.
 - **A row that goes to another group** keeps the focus only if it stays the same element.
   So make one flat list, with the ID of the issue as the `key` and the titles of the
   groups as lines in it. In the columns of a board it can't stay. There the screen has to
