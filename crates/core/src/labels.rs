@@ -80,6 +80,8 @@ pub(crate) struct Worn {
     pub key: LabelKey,
     /// It isn't in the trash, so it shows.
     pub shows: bool,
+    /// It is one for every team.
+    pub everywhere: bool,
 }
 
 /// A label that is to be put on. One that isn't there yet has no number.
@@ -184,7 +186,8 @@ pub(crate) fn parse_labels(written: &[String]) -> Result<Vec<Label<'_>>, CoreErr
 fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
     let (table, column, id) = on.stored();
     let mut statement = conn.prepare(&format!(
-        "SELECT labels.id, labels.grp, labels.name, labels.trashed_at IS NULL FROM {table} worn
+        "SELECT labels.id, labels.grp, labels.name, labels.trashed_at IS NULL, labels.team_id IS NULL
+         FROM {table} worn
          JOIN labels ON labels.id = worn.label_id
          WHERE worn.{column} = ?1 ORDER BY worn.id"
     ))?;
@@ -195,6 +198,7 @@ fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
                 id: r.get(0)?,
                 key: label_key(group.as_deref(), &name),
                 shows: r.get(3)?,
+                everywhere: r.get(4)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -357,12 +361,7 @@ impl Labels {
             if one.id.is_some_and(there) || on.iter().any(|other| other.key == one.key) {
                 continue;
             }
-            // A new group is pick-one, also one whose labels are all in the trash.
-            let pick_one = one.key.0.as_ref().is_some_and(|group| {
-                let there = self.groups.get(group);
-                there.is_none_or(|group| group.pick_one)
-            });
-            if pick_one {
+            if self.one_at_most(&one.key) {
                 stay.retain(|worn| worn.key.0 != one.key.0);
                 on.retain(|other| other.key.0 != one.key.0);
             }
@@ -382,6 +381,15 @@ impl Labels {
         Ok(Swap {
             on,
             off: off.collect(),
+        })
+    }
+
+    /// Whether something can have only one label of this one's group. A new group is so,
+    /// also one whose labels are all in the trash.
+    pub(crate) fn one_at_most(&self, key: &LabelKey) -> bool {
+        key.0.as_ref().is_some_and(|group| {
+            let there = self.groups.get(group);
+            there.is_none_or(|group| group.pick_one)
         })
     }
 
@@ -433,6 +441,7 @@ impl Labels {
                 id,
                 key: wanted.key.clone(),
                 shows: true,
+                everywhere: false,
             });
             added.push(id);
         }

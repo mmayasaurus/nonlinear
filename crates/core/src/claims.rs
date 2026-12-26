@@ -14,6 +14,7 @@ use crate::asks::waits;
 use crate::clock::ago;
 use crate::crew;
 use crate::issues::{Found, find_issue, issue_name, optional, shown_id};
+use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
 use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
@@ -65,6 +66,8 @@ pub(crate) enum Ending {
     Overruled,
     /// Somebody moved the issue to where nobody works on it.
     NewStatus,
+    /// The issue went to another team, and the agent doesn't work there.
+    AnotherTeam,
 }
 
 impl Ending {
@@ -82,6 +85,7 @@ impl Ending {
             Ending::Waiting => "waiting",
             Ending::Checked => "checked",
             Ending::NewStatus => "new status",
+            Ending::AnotherTeam => "another team",
         }
     }
 }
@@ -99,6 +103,7 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("waiting") => "you claimed something else while it waited for an answer",
         Some("checked") => "the check got its verdict",
         Some("new status") => "the issue was given another status",
+        Some("another team") => "the issue went to another team",
         _ => "it was ended",
     }
 }
@@ -704,14 +709,27 @@ fn said_last(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
     Ok(said.join("\n"))
 }
 
-/// The name that a branch for the issue could have.
+/// The name that a branch for the issue could have. It goes by the ID and the title from
+/// when the agent began, because that is when it made one.
 fn default_branch(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
-    let title: String = tx.conn.query_row(
-        "SELECT title FROM issues WHERE id = ?1",
-        [claim.issue],
-        |r| r.get(0),
-    )?;
-    Ok(branch_name(&issue_name(tx.conn, claim.issue)?, &title))
+    let first = |kind: &str, was: &str| {
+        format!(
+            "(SELECT before ->> '{was}' FROM events
+              WHERE issue_id = claims.issue_id AND kind = '{kind}' AND id > after_event
+              ORDER BY id LIMIT 1)"
+        )
+    };
+    let sql = format!(
+        "SELECT {}, coalesce({}, issues.title) FROM claims
+         JOIN issues ON issues.id = claims.issue_id WHERE claims.id = ?1",
+        first("issue.team", "$.issue"),
+        first("issue.title", "$.fields.title")
+    );
+    let (id, title): (Option<String>, String) = tx
+        .conn
+        .query_row(&sql, [claim.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let id = id.map_or_else(|| issue_name(tx.conn, claim.issue), Ok)?;
+    Ok(branch_name(&id, &title))
 }
 
 /// A comment as an automatic handoff quotes it.
@@ -747,6 +765,25 @@ pub(crate) fn end_by_a_move(tx: &Tx, issue: i64, to: &Status) -> Result<(), Core
     };
     let note = format!("{who} moved it to \"{}\".", to.name);
     end_with(tx, &claim, ending, None, Some(&note))
+}
+
+/// Ends the claim on an issue that is about to go to another team, unless its agent may
+/// work there too. The handoff says where it went. `id` is what it is called there.
+pub(crate) fn end_in_another_team(
+    tx: &Tx,
+    issue: &Found,
+    team: i64,
+    id: &str,
+) -> Result<(), CoreError> {
+    let Some(claim) = holder(tx.conn, issue.id)? else {
+        return Ok(());
+    };
+    if may_work_in(tx.conn, claim.crew, team)? {
+        return Ok(());
+    }
+    let team = team_prefix(tx.conn, team)?;
+    let note = format!("The owner moved it to the team {team}, where it is {id} now.");
+    end_with(tx, &claim, Ending::AnotherTeam, None, Some(&note))
 }
 
 /// The other issues of one command, each once, however it is written. What isn't
@@ -787,7 +824,8 @@ pub(crate) fn let_go_waiting(
             continue;
         }
         let name = issue_name(tx.conn, claim.issue)?;
-        if others.contains(&name) {
+        let named = |id: &String| others.contains(id);
+        if named(&name) || old_ids(tx.conn, claim.issue)?.iter().any(named) {
             continue;
         }
         end(tx, &claim, Ending::Waiting, None)?;

@@ -124,6 +124,7 @@ fn words(
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.relate" | "issue.unrelate" => relation(side),
+        "issue.team" => text("issue"),
         "label.create" => text("name").map(|name| in_group(text("group").as_deref(), &name)),
         "team.add" => text("name").zip(text("prefix")).map(|(name, prefix)| {
             // Both, because either is what somebody may know it by.
@@ -228,6 +229,7 @@ fn ending(reason: &str, said: Option<String>) -> String {
         "waiting" => "Took something else while this waited for an answer",
         "checked" => "The check was over",
         "new status" => "It was given another status",
+        "another team" => "The issue went to another team",
         other => other,
     };
     match said {

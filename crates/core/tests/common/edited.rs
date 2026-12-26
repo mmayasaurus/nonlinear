@@ -5,11 +5,11 @@
 use std::cell::Cell;
 
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{Ctx, Field, NewLabel, What};
+use nonlinear_core::{Actor, Ctx, Field, NewLabel, What};
 use serde_json::{Value, json};
 
 use super::edits::{add, change_it, new_project, set, status};
-use super::{create, new_issue, row_id, seed};
+use super::{create, new_issue, question, row_id, seed};
 
 /// Who did it, which kind of event it is, and what can be read of it before and after.
 pub type Said<'a> = (&'a str, &'a str, &'a str, &'a str);
@@ -389,4 +389,40 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
         "Aha.",
     );
     change_each(b, &What::Comment(comment), vec![body], says);
+}
+
+/// One that others name in every way: as their parent, as what they wait for, in a
+/// question, and as one on the same files. `one` may work in the other team and has it,
+/// and `other` is on the same files.
+pub fn an_issue_goes_to_another_team(b: &Bench, [one, other]: [&Ctx; 2], says: Says) {
+    let Actor::Crew(crew) = one.actor else {
+        panic!("an agent")
+    };
+    let any = change_it(b, What::Crew(crew), Field::Teams, json!(["TST"]), json!([]));
+    any.unwrap();
+    let new = |title: &str, parent: Option<&str>| {
+        let mut new = new_issue(title);
+        new.parent = parent.map(Into::into);
+        new.touches = vec!["shared".into()];
+        create(b, new)
+    };
+    let id = new("Goes to another team", None);
+    new("Below it", Some(&id));
+    let waits = new("Waits for it", None);
+    b.store.relate(&owner_ctx(), &id, "blocks", &waits).unwrap();
+    let beside = new("On the same files", None);
+    b.store.claim(one, &id, false, &[]).unwrap();
+    b.store.ask(one, question(&id)).unwrap();
+    b.store.claim(other, &beside, false, &[]).unwrap();
+    says(
+        &|| {
+            let ids = [id.clone()];
+            drop(b.store.move_to_team(&owner_ctx(), &ids, "OTH").unwrap());
+        },
+        &[("owner", "issue.team", &id, "OTH-1")],
+    );
+    let ask = b.store.open_asks().unwrap()[0].id;
+    b.store.answer(&owner_ctx(), ask, "Yes.").unwrap();
+    b.store.unclaim(one, &id, None).unwrap();
+    b.store.unclaim(other, &beside, None).unwrap();
 }

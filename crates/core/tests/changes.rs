@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use common::edited::{issues_are_edited, projects_are_edited, the_rest_is_edited};
+use common::edited::{
+    an_issue_goes_to_another_team, issues_are_edited, projects_are_edited, the_rest_is_edited,
+};
 use common::{
     DAY, World, create, led_by, new_issue, newest_event, parts, question, row_id, seed, step,
 };
@@ -950,6 +952,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     issues_are_edited(b, [&ctx(0), &ctx(1)], &mut says);
     projects_are_edited(b, &mut says);
     the_rest_is_edited(b, id(0), &mut says);
+    an_issue_goes_to_another_team(b, [&ctx(0), &ctx(1)], &mut says);
 
     // What the owner chose, and what Nonlinear does by itself.
     let elsewhere = TempDir::new().unwrap();
@@ -969,7 +972,8 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.tell_trouble(Trouble::OldReplies, true).unwrap(),
         &[("system", "ask.new", "", &notice_text(b))],
     );
-    b.store.answer(&owner(), 2, "I know.").unwrap();
+    let notice = b.store.open_asks().unwrap()[0].id;
+    b.store.answer(&owner(), notice, "I know.").unwrap();
     says(
         &|| b.store.tell_trouble(Trouble::OldReplies, false).unwrap(),
         &[("system", "ask.over", "", "")],
@@ -1354,10 +1358,12 @@ fn catch_up(
     assert!(!changes.too_many);
     let told = parts(b).into_iter();
     parts_now.extend(told.filter(|(part, _)| changes.parts.contains(part)));
-    let page = b.store.rows(Rows::These(changes.issues))?;
-    for gone in page.gone {
-        held_now.remove(&gone);
+    // First off, and then back if it is still there: one that went to another team has
+    // another ID now.
+    for id in &changes.issues {
+        held_now.remove(id);
     }
+    let page = b.store.rows(Rows::These(changes.issues))?;
     held_now.extend(held(page.rows));
     Ok(changes.at)
 }

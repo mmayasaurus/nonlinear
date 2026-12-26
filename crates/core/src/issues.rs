@@ -12,6 +12,7 @@ use crate::access::may_change;
 use crate::board::{by_hand, top_of};
 use crate::duplicates::refuse_copy;
 use crate::labels::{Label, Labels, On, parse_label, parse_labels};
+use crate::moved_issues::once_called;
 use crate::overlaps::plain;
 use crate::search;
 use crate::sizes::{ATTACH, DONE_MEANS, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any};
@@ -111,7 +112,8 @@ pub(crate) fn shown_id(id: &str) -> Option<String> {
     Some(format!("{prefix}-{number}"))
 }
 
-/// Looks an issue up by its ID, in any capitals. One in the trash isn't given.
+/// Looks an issue up by its ID, in any capitals, also by one that it had in another
+/// team. One in the trash isn't given.
 pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError> {
     at_most(NAME, id, "An issue's ID", "An ID looks like ABC-12.")?;
     let (prefix, number) = halves(id).ok_or_else(|| {
@@ -123,7 +125,7 @@ pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError
     let unknown = |shown: &str| CoreError::NotFound(format!("There is no issue {prefix}-{shown}."));
     // A number too big to hold is one that no issue has.
     let number: i64 = number.parse().map_err(|_| unknown(number))?;
-    let (issue, team, trashed): (i64, i64, bool) = conn
+    let found: Option<(i64, i64, bool)> = conn
         .query_row(
             "SELECT issues.id, teams.id,
                  issues.trashed_at IS NOT NULL OR teams.trashed_at IS NOT NULL
@@ -132,9 +134,15 @@ pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError
             params![prefix, number],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
-        .optional()?
-        .ok_or_else(|| unknown(&number.to_string()))?;
+        .optional()?;
     let name = format!("{prefix}-{number}");
+    let Some((issue, team, trashed)) = found else {
+        // One that it had in another team means the same issue, by its ID of today.
+        return match once_called(conn, &name)? {
+            Some(issue) => find_issue(conn, &issue_name(conn, issue)?),
+            None => Err(unknown(&number.to_string())),
+        };
+    };
     if trashed {
         return Err(CoreError::NotFound(format!("{name} is in the trash.")));
     }

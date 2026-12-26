@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::thread;
 
 use common::edits::{
-    Event, add, all_there_is, change, change_it, changed, difference, edit, events_after, id_of,
-    invalid, kinds, left, nothing_changes, remove, row, set, status, way_back,
+    Event, add, agent_in, all_there_is, change, change_it, changed, difference, edit, events_after,
+    id_of, invalid, kinds, left, nothing_changes, remove, row, set, status, way_back,
 };
 use common::{create, led_by, new_issue, newest_event, row_id, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -1099,36 +1099,6 @@ const FOR_AGENTS: [Field; 9] = [
     Field::Touches,
     Field::Parent,
 ];
-
-fn agent_in(b: &Bench, name: &str, teams: &[&str]) -> Agent {
-    let new = NewCrew {
-        name: name.into(),
-        family: "one".into(),
-        portrait: None,
-        strengths: String::new(),
-        account_label: None,
-        teams: teams.iter().map(|team| (*team).into()).collect(),
-    };
-    let (id, key) = b.store.add_crew(&owner_ctx(), new).unwrap();
-    let folder = b.dir.path().join(name);
-    std::fs::create_dir_all(&folder).unwrap();
-    let ctx = Ctx {
-        actor: Actor::Crew(id),
-        session: None,
-        request_id: None,
-    };
-    let on = nonlinear_core::SignOn {
-        program: "test".into(),
-        folder,
-        worktree: None,
-        external_id: None,
-        hooked: true,
-        wrapped: false,
-        take_over: false,
-    };
-    let session = b.store.sign_on(&ctx, on).unwrap();
-    Agent { id, key, session }
-}
 
 #[test]
 fn agents_change_only_what_they_may() {

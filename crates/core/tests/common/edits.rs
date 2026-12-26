@@ -1,10 +1,10 @@
 //! Saying what to edit, and what an edit left in the history.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
-use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Basics, Change, CopyKind, CoreError, Ctx, Edit, Field, IssueRow, NewProject, ProjectView, Rows,
-    What,
+    Actor, Basics, Change, CopyKind, CoreError, Ctx, Edit, Field, IssueRow, NewCrew, NewProject,
+    ProjectView, Rows, SignOn, What,
 };
 use serde_json::{Value, json};
 
@@ -62,6 +62,37 @@ pub fn new_project(name: &str) -> NewProject {
         starts_on: None,
         due_on: None,
     }
+}
+
+/// An agent on shift that works in these teams only.
+pub fn agent_in(b: &Bench, name: &str, teams: &[&str]) -> Agent {
+    let new = NewCrew {
+        name: name.into(),
+        family: "one".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: teams.iter().map(|team| (*team).into()).collect(),
+    };
+    let (id, key) = b.store.add_crew(&owner_ctx(), new).unwrap();
+    let folder = b.dir.path().join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    let ctx = Ctx {
+        actor: Actor::Crew(id),
+        session: None,
+        request_id: None,
+    };
+    let on = SignOn {
+        program: "test".into(),
+        folder,
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    let session = b.store.sign_on(&ctx, on).unwrap();
+    Agent { id, key, session }
 }
 
 /// The words of a refusal of something that makes no sense.

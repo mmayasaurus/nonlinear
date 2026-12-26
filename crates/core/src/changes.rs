@@ -97,6 +97,9 @@ enum Others {
     /// All that somebody works on: nobody can tell any more which of them it touched the
     /// files of.
     AtWork,
+    /// All that have its ID in them: what is below it, those that it blocks, and those that
+    /// somebody works on, where it may stand among the ones with the same files.
+    Naming,
     /// Those with the name of a crew member in them, by the crew member's number.
     Named,
     /// Those of a team that wait to be checked, by the team's number.
@@ -120,6 +123,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "claim.end" | "claim.start" => (&[], Others::SameFiles),
         "issue.touches" => (&[], Others::AtWork),
         "board.renumber" => (&[], Others::Column),
+        // A question says which issue it is about.
+        "issue.team" => (&[Part::Asks], Others::Naming),
         "status.add" | "status.hidden" | "status.position" | "status.rename" | "team.add"
         | "team.name" | "team.repos" => (&[Part::Teams], Others::None),
         // Whether the owner has to accept what is done goes by these.
@@ -167,7 +172,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     })
 }
 
-/// Each kind of event since one, with its issue and the numbers that `Others` go by.
+/// Each kind of event since one, with its issue and the numbers that `Others` go by. Last
+/// the ID that an issue had until it went to another team.
 const SINCE: &str = "
     SELECT DISTINCT kind, issue_id,
         CASE kind
@@ -178,7 +184,8 @@ const SINCE: &str = "
             WHEN 'team.proof_rules' THEN after ->> 'team'
             ELSE issue_id
         END,
-        iif(kind = 'issue.parent', before ->> 'parent', NULL)
+        iif(kind = 'issue.parent', before ->> 'parent', NULL),
+        iif(kind = 'issue.team', before ->> 'issue', NULL)
     FROM events WHERE id > ?1";
 
 impl Store {
@@ -203,6 +210,7 @@ impl Store {
             }
             let mut parts = BTreeSet::new();
             let mut issues = BTreeSet::new();
+            let mut old_ids = BTreeSet::new();
             let mut others: BTreeMap<Others, Vec<i64>> = BTreeMap::new();
             let mut statement = conn.prepare(SINCE)?;
             let mut rows = statement.query([at])?;
@@ -216,6 +224,8 @@ impl Store {
                 let by = others.entry(which).or_default();
                 by.extend(row.get::<_, Option<i64>>(2)?);
                 by.extend(row.get::<_, Option<i64>>(3)?);
+                // Whoever has it under that one has to take it off.
+                old_ids.extend(row.get::<_, Option<String>>(4)?);
             }
             // Before anything more is looked up for them.
             if issues.len() <= NAMED {
@@ -223,13 +233,17 @@ impl Store {
                     issues.extend(which.go_by(conn, by)?);
                 }
             }
-            let too_many = issues.len() > NAMED;
+            let too_many = issues.len() + old_ids.len() > NAMED;
             if too_many {
                 issues.clear();
+                old_ids.clear();
             }
+            let mut issues = ids(conn, &issues)?;
+            old_ids.retain(|id| !issues.contains(id));
+            issues.extend(old_ids);
             Ok(Changes {
                 at: newest,
-                issues: ids(conn, &issues)?,
+                issues,
                 parts: parts.into_iter().collect(),
                 too_many,
             })
@@ -251,6 +265,16 @@ impl Others {
                  SELECT relations.to_id FROM json_each(?1) these
                  CROSS JOIN relations
                      ON relations.from_id = these.value AND relations.kind = 'blocks'"
+            }
+            Others::Naming => {
+                "SELECT issues.id FROM json_each(?1) these
+                 CROSS JOIN issues ON issues.parent_id = these.value
+                 UNION
+                 SELECT relations.to_id FROM json_each(?1) these
+                 CROSS JOIN relations
+                     ON relations.from_id = these.value AND relations.kind = 'blocks'
+                 UNION
+                 SELECT issue_id FROM claims WHERE ended_at IS NULL AND kind = 'work'"
             }
             // A claim that hasn't ended belongs to a session that hasn't either.
             Others::Named => {

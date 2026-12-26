@@ -255,7 +255,8 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             prop_assert!(page.gone.contains(id), "{}", id);
             continue;
         };
-        let row = by_id.remove(id).unwrap();
+        // It may have been asked for by an ID that it had before.
+        let row = by_id.remove(&view.id).unwrap();
         let flagged: bool = b
             .store
             .read(|c| {

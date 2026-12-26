@@ -37,6 +37,7 @@ mod label_settings;
 mod labels;
 mod lines;
 mod moved;
+mod moved_issues;
 mod next;
 mod notices;
 mod overlaps;
