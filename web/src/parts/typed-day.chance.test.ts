@@ -49,31 +49,31 @@ const orders = {
   'day first, with dots': { isDayFirst: true, hasDots: true },
 }
 
-function waysToSay(day: string, today: string, order: Order): Set<string> {
+/** By kind. */
+function waysToSay(day: string, today: string, order: Order): string[][] {
   const [year, month, on] = parts(day)
   const [thisYear, thisMonth] = parts(today)
   const far = (utc(day) - utc(today)) / DAY
   const names = weekdays[new Date(utc(day)).getUTCDay()] ?? []
-  const all: string[] = []
 
-  if (far === 0) all.push('today')
-  if (far === 1) all.push('tomorrow', 'tmr')
-  if (far === -1) all.push('yesterday')
-  if (far >= 0 && far < 7) all.push(...names, ...names.map((name) => `this ${name}`))
+  const named = { '0': ['today'], '1': ['tomorrow', 'tmr'], '-1': ['yesterday'] }[String(far)] ?? []
+  const byWeekday: string[] = []
+  if (far >= 0 && far < 7) byWeekday.push(...names, ...names.map((name) => `this ${name}`))
   // January 5, 1970 was a Monday.
   const week = (one: string) => Math.floor((utc(one) / DAY - 4) / 7)
-  if (week(day) - week(today) === 1) all.push(...names.map((name) => `next ${name}`))
+  if (week(day) - week(today) === 1) byWeekday.push(...names.map((name) => `next ${name}`))
 
-  all.push(...lengths(far, 'day', 'd'))
-  if (far % 7 === 0) all.push(...lengths(far / 7, 'week', 'w'))
+  const inDays = lengths(far, 'day', 'd')
+  const inMore: string[] = far % 7 === 0 ? lengths(far / 7, 'week', 'w') : []
   const between = (year - thisYear) * 12 + month - thisMonth
   if (monthsLater(today, between) === day) {
-    all.push(...lengths(between, 'month', 'mo'))
-    if (between % 12 === 0) all.push(...lengths(between / 12, 'year', 'y'))
+    inMore.push(...lengths(between, 'month', 'mo'))
+    if (between % 12 === 0) inMore.push(...lengths(between / 12, 'year', 'y'))
   }
-  if (far === 7) all.push('next week')
-  if (between === 1 && monthsLater(today, 1) === day) all.push('next month')
-  if (between === 12 && monthsLater(today, 12) === day) all.push('next year')
+  const next: string[] = []
+  if (far === 7) next.push('next week')
+  if (between === 1 && monthsLater(today, 1) === day) next.push('next month')
+  if (between === 12 && monthsLater(today, 12) === day) next.push('next year')
 
   // Without a year it is the first one that isn't over.
   const isFirst = (last: (year: number) => string) => {
@@ -83,43 +83,48 @@ function waysToSay(day: string, today: string, order: Order): Set<string> {
   }
   const two = (much: number) => String(much).padStart(2, '0')
   const needsNoYear = isFirst((other) => (lastOf(other, month).slice(8) < two(on) ? '' : `${String(other)}-${day.slice(5)}`))
-  const th = `${String(on)}${on % 10 === 1 && on !== 11 ? 'st' : on % 10 === 2 && on !== 12 ? 'nd' : on % 10 === 3 && on !== 13 ? 'rd' : 'th'}`
+  // Whoever writes "3th" means the third.
   const dated: string[] = []
   for (const name of months[month - 1] ?? []) {
-    for (const number of new Set([String(on), two(on), th])) {
+    for (const number of new Set([String(on), two(on), ...['st', 'nd', 'rd', 'th'].map((th) => `${String(on)}${th}`)])) {
       for (const one of [`${name} ${number}`, `${name}${number}`, `${number} ${name}`, `${number}${name}`, `${number} of ${name}`]) {
         if (needsNoYear) dated.push(one)
         dated.push(`${one} ${String(year)}`, `${one}, ${String(year)}`)
       }
     }
   }
+  const inNumbers: string[] = []
+  const yearFirst: string[] = []
   const isDayFirst = order !== 'month first'
   for (const [m, d] of [[String(month), String(on)], [two(month), two(on)], [String(month), two(on)], [two(month), String(on)]]) {
     for (const sign of ['/', '.', '-']) {
       const one = isDayFirst ? `${d ?? ''}${sign}${m ?? ''}` : `${m ?? ''}${sign}${d ?? ''}`
-      if (needsNoYear && sign === '/') dated.push(one)
-      if (needsNoYear && sign === '.' && order === 'day first, with dots') dated.push(one, `${one}.`)
-      dated.push(`${one}${sign}${String(year)}`)
-      if (sign !== '-' && year >= 2000 && year < 2100) dated.push(`${one}${sign}${String(year).slice(2)}`)
-      all.push(`${String(year)}${sign}${m ?? ''}${sign}${d ?? ''}`)
+      if (needsNoYear && sign === '/') inNumbers.push(one)
+      if (needsNoYear && sign === '.' && order === 'day first, with dots') inNumbers.push(one, `${one}.`)
+      inNumbers.push(`${one}${sign}${String(year)}`)
+      if (sign !== '-' && year >= 2000 && year < 2100) inNumbers.push(`${one}${sign}${String(year).slice(2)}`)
+      yearFirst.push(`${String(year)}${sign}${m ?? ''}${sign}${d ?? ''}`)
     }
   }
-  all.push(...dated, ...names.flatMap((name) => dated.flatMap((one) => [`${name} ${one}`, `${name}, ${one}`])))
+  const withWeekday = (some: string[]) => names.flatMap((name) => some.flatMap((one) => [`${name} ${one}`, `${name}, ${one}`]))
+  const ends: string[] = []
 
   if (new Date(utc(day)).getUTCDay() === 5 && far >= 0 && far < 7) {
-    all.push('end of week', 'end of the week', 'end of this week')
+    ends.push('end of week', 'end of the week', 'end of this week')
   }
   if (day === lastOf(year, month)) {
     for (const name of months[month - 1] ?? []) {
-      if (isFirst((other) => lastOf(other, month))) all.push(`end of ${name}`)
-      all.push(`end of ${name} ${String(year)}`)
+      if (isFirst((other) => lastOf(other, month))) ends.push(`end of ${name}`)
+      ends.push(`end of ${name} ${String(year)}`)
     }
-    if (between === 0) all.push('end of month', 'end of the month', 'end of this month')
-    if (between === 1) all.push('end of next month')
-    if (month === 12 && year === thisYear) all.push('end of year', 'end of the year', 'end of this year')
-    if (month === 12 && year === thisYear + 1) all.push('end of next year')
+    if (between === 0) ends.push('end of month', 'end of the month', 'end of this month')
+    if (between === 1) ends.push('end of next month')
+    if (month === 12 && year === thisYear) ends.push('end of year', 'end of the year', 'end of this year')
+    if (month === 12 && year === thisYear + 1) ends.push('end of next year')
   }
-  return new Set(all)
+  return [
+    named, byWeekday, inDays, inMore, next, dated, withWeekday(dated), inNumbers, withWeekday(inNumbers), yearFirst, ends,
+  ].filter((kind) => kind.length > 0)
 }
 
 /** Always the same numbers, so that the test finds today what it found yesterday. */
@@ -144,29 +149,40 @@ function someToday(any: (below: number) => number): string {
 }
 const someOrder = (any: (below: number) => number): Order =>
   (Object.keys(orders) as Order[])[any(3)] ?? 'month first'
+/** Days soon, days within two years, the same day some months on, and the ends of months. */
+function someDay(any: (below: number) => number, today: string): string {
+  const [year, month] = parts(today)
+  switch (any(5)) {
+    case 0:
+      return iso(utc(today) + (any(11) - 2) * DAY)
+    case 1:
+      return iso(utc(today) + (any(800) - 30) * DAY)
+    case 2:
+      return monthsLater(today, any(30) - 4)
+    case 3:
+      return lastOf(year, month + any(14))
+    default:
+      return lastOf(year + any(3), 12)
+  }
+}
+/** One of the ways. Each kind comes as often as the others, however many there are of it. */
+function oneWay(any: (below: number) => number, ways: string[][]): string {
+  const kind = ways[any(ways.length)] ?? []
+  return kind[any(kind.length)] ?? ''
+}
 
 test('every way to say a day gives that day, whichever day it is today', { timeout: 60_000 }, () => {
   const any = numbers(1)
-  let tried = 0
-  for (let i = 0; i < 1500; i++) {
+  for (let i = 0; i < 2000; i++) {
     const today = someToday(any)
     const order = someOrder(any)
-    // Mostly days soon, some within two years, and now and then the same day some months on.
-    const day =
-      any(4) === 0
-        ? monthsLater(today, any(30) - 4)
-        : any(4) === 0
-          ? lastOf(...(parts(iso(utc(today) + any(700) * DAY)).slice(0, 2) as [number, number]))
-          : iso(utc(today) + (any(2) === 0 ? any(24) - 8 : any(800) - 30) * DAY)
-    const ways = [...waysToSay(day, today, order)]
-    // Of each kind there is something in it. Trying all of them would take minutes.
+    const day = someDay(any, today)
+    const ways = waysToSay(day, today, order)
     for (let j = 0; j < 30; j++) {
-      const text = ways[any(j < 10 ? Math.min(60, ways.length) : ways.length)] ?? ''
+      const text = oneWay(any, ways)
       expect(typedDay(text, { today, order: orders[order] }), `“${text}” on ${today}, ${order}`).toBe(day)
-      tried++
     }
   }
-  expect(tried).toBe(45_000)
 })
 
 test('whatever is taken is one of these ways, however the words are mixed', { timeout: 60_000 }, () => {
@@ -174,19 +190,27 @@ test('whatever is taken is one of these ways, however the words are mixed', { ti
   const words = [
     'today', 'tomorrow', 'friday', 'fri', 'mon', 'sun.', 'next', 'this', 'last', 'past', 'in', 'a', 'an', 'the', 'two', 'half',
     '1', '2', '3', '12', '28', '30', '31', '2027', '2028', '27', '+', '-', '+3', '-1', '/', '.', ',', 'day', 'days', 'week', 'w', 'weeks',
-    'month', 'months', 'mo', 'year', 'd', 'ago', 'from', 'now', 'after', 'before', 'and', 'of', 'end', 'end of', 'start of', 'jan',
+    'month', 'months', 'mo', 'year', 'd', 'ago', 'from now', 'after', 'before', 'and', 'of', 'end', 'end of', 'start of', 'jan',
     'february', 'may', 'dec', '3rd', '3/4', '3.4', '12/31', '2027-01-31', '5pm', 'noon', 'morning', 'at', 'to', 'quarter', 'weekend',
   ]
+  const word = () => words[any(words.length)] ?? ''
   let taken = 0
-  for (let i = 0; i < 150_000; i++) {
+  for (let i = 0; i < 100_000; i++) {
     const today = someToday(any)
     const order = someOrder(any)
-    let text = words[any(words.length)] ?? ''
-    for (let more = any(4); more > 0; more--) text += `${any(5) === 0 ? '' : ' '}${words[any(words.length)] ?? ''}`
+    let text = word()
+    if (any(2) === 0) {
+      for (let more = any(4); more > 0; more--) text += `${any(5) === 0 ? '' : ' '}${word()}`
+    } else {
+      // A way to say it, with one word more, less or another.
+      const way = oneWay(any, waysToSay(someDay(any, today), today, order)).split(' ')
+      way.splice(any(way.length + 1), any(2), ...(any(3) === 0 ? [] : [text]))
+      text = way.join(' ')
+    }
     const day = typedDay(text, { today, order: orders[order] })
     if (day === undefined) continue
     taken++
-    expect([...waysToSay(day, today, order)], `“${text}” on ${today}, ${order}: ${day}`).toContain(text)
+    expect(waysToSay(day, today, order).flat(), `“${text}” on ${today}, ${order}: ${day}`).toContain(text)
   }
   // It isn't quiet because nothing gets through.
   expect(taken).toBeGreaterThan(5_000)
@@ -199,15 +223,11 @@ test('a way to say a day with something before or behind it is none', { timeout:
     ' at noon', ' 17:00', ' to sunday', ' - jan 5', ' and 1 day', ' 2 days', ' or so', '?', ' utc', ' +02:00',
   ]
   const before = ['last ', 'past ', '1 week after ', '2 days before ', 'by ', 'before ', 'until ', 'about ', '+', '-', 'end of next ', 'the week of ']
-  for (let i = 0; i < 1500; i++) {
+  for (let i = 0; i < 30_000; i++) {
     const today = someToday(any)
     const order = someOrder(any)
-    const day = iso(utc(today) + (any(60) - 8) * DAY)
-    const ways = [...waysToSay(day, today, order)]
-    for (let j = 0; j < 20; j++) {
-      const one = ways[any(j < 10 ? Math.min(60, ways.length) : ways.length)] ?? ''
-      const text = any(3) === 0 ? `${before[any(before.length)] ?? ''}${one}` : `${one}${behind[any(behind.length)] ?? ''}`
-      expect(typedDay(text, { today, order: orders[order] }), `“${text}” on ${today}, ${order}`).toBeUndefined()
-    }
+    const one = oneWay(any, waysToSay(someDay(any, today), today, order))
+    const text = any(3) === 0 ? `${before[any(before.length)] ?? ''}${one}` : `${one}${behind[any(behind.length)] ?? ''}`
+    expect(typedDay(text, { today, order: orders[order] }), `“${text}” on ${today}, ${order}`).toBeUndefined()
   }
 })

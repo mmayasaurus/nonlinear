@@ -22,12 +22,12 @@ const kinds = {
   weekday: all(`(?:(this|next) )?(${WEEKDAY})`),
   /** "In 2 weeks", "2w", "a month ago" */
   length: all(
-    `(in )?(?:(\\d{1,4}) ?(d|w|mo|days?|weeks?|months?)|(\\d{1,3}) ?(y|years?)|(${COUNT}) ((?:day|week|month|year)s?))( from now| ago)?`,
+    `(in )?(?:(0|[1-9]\\d{0,3}) ?(d|w|mo|days?|weeks?|months?)|(0|[1-9]\\d{0,2}) ?(y|years?)|(${COUNT}) ((?:day|week|month|year)s?))( from now| ago)?`,
   ),
   /** "Next week" */
   nextLength: all('next (week|month|year)'),
   /** "Jan 3", "Sunday, 3rd of January 2027" */
-  withMonth: all(`(?:(${WEEKDAY}),? )?(?:(${MONTH}) ?${DAY}|${DAY} ?(?:of )?(${MONTH}))(?:,? ${YEAR})?`),
+  withMonth: all(`(?:(${WEEKDAY}),? )?(?:(${MONTH}) ?${DAY}|${DAY}(?: of | ?)(${MONTH}))(?:,? ${YEAR})?`),
   /** "3/4", "3.4.2027" */
   inNumbers: all(`(?:(${WEEKDAY}),? )?(\\d{1,2})([/.-])(\\d{1,2})(?:\\3(\\d{4}|\\d\\d))?(\\.?)`),
   /** "2027-01-03" */
