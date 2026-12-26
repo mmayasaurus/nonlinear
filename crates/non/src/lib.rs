@@ -24,7 +24,7 @@ use std::sync::{Mutex, PoisonError};
 pub fn run() -> ExitCode {
     let given: Vec<OsString> = env::args_os().skip(1).collect();
     let json = args::wants_json(&given);
-    guarded(json, || commands::run(&given, json))
+    ExitCode::from(guarded(json, || commands::run(&given, json)))
 }
 
 /// Where the last crash was, in the source.
@@ -32,11 +32,15 @@ static CRASHED_AT: Mutex<Option<String>> = Mutex::new(None);
 
 /// Runs `work`, and says a crash in words. By itself it would end with another exit
 /// code, and print what it was busy with.
-fn guarded(json: bool, work: impl FnOnce() -> u8) -> ExitCode {
+fn guarded(json: bool, work: impl FnOnce() -> u8) -> u8 {
     let at = || CRASHED_AT.lock().unwrap_or_else(PoisonError::into_inner);
     panic::set_hook(Box::new(move |crash| {
         *at() = crash.location().map(ToString::to_string);
     }));
     let code = panic::catch_unwind(AssertUnwindSafe(work));
-    ExitCode::from(code.unwrap_or_else(|_| commands::crashed(json, at().as_deref())))
+    code.unwrap_or_else(|_| commands::crashed(json, at().as_deref()))
 }
+
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod lib_tests;

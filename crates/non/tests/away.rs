@@ -1,0 +1,364 @@
+//! A server that isn't there, isn't the right one, or goes away.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs;
+use std::io::Read;
+use std::net::TcpListener;
+use std::path::Path;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+
+use common::fake::{Answer, Fake, Seen};
+use common::{NOT_RUNNING, Said, Team, non, run};
+use nonlinear_wire::SERVER_FILE;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+/// A data folder as a server leaves it, with one agent in it.
+fn data_folder() -> TempDir {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().join("data");
+    fs::create_dir(&home).unwrap();
+    fs::write(dir.path().join(".fleet-agent"), "").unwrap();
+    fs::write(home.join("keys.json"), r#"{"AGENT-A":"key-of-a"}"#).unwrap();
+    fs::write(home.join("read.key"), "key-to-read\n").unwrap();
+    dir
+}
+
+/// `non` as this agent types it there.
+fn typed(dir: &TempDir, words: &[&str]) -> Command {
+    let mut command = non(&dir.path().join("data"), dir.path());
+    command.args(words).env("NONLINEAR_AGENT", "agent-a");
+    command
+}
+
+fn says(dir: &TempDir, words: &[&str]) -> Said {
+    run(typed(dir, words), None)
+}
+
+fn plain(code: i32, said: &Said) -> &str {
+    assert_eq!((said.code, said.out.as_str()), (Some(code), ""), "{said:?}");
+    &said.err
+}
+
+fn refusal(message: &str) -> Value {
+    json!({ "stand_down": null, "message": message, "detail": null, "notice": null })
+}
+
+#[test]
+fn a_proxy_never_hears_of_anything() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+    proxy.set_nonblocking(true).unwrap();
+    let at = format!("http://{}", proxy.local_addr().unwrap());
+    let mut behind = a.clone();
+    for name in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+        behind = behind.with(name, &at).with(&name.to_lowercase(), &at);
+    }
+    behind.does(&["whoami"]);
+    behind.does(&["create", "Through no proxy"]);
+    fs::write(a.folder.join("log.txt"), "what is in it").unwrap();
+    behind.does(&["attach", "TST-1", "log.txt"]);
+    let number = a.ok(&["view", "TST-1"])["attachments"][0]["id"].to_string();
+    behind.does(&["save", &number, "--to", "copy"]);
+    let nobody = proxy.accept().unwrap_err();
+    assert_eq!(nobody.kind(), std::io::ErrorKind::WouldBlock);
+}
+
+/// Copies a folder's files, each through `copy`.
+fn copied(from: &Path, copy: impl Fn(&Path, &Path)) -> TempDir {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join(".fleet-agent"), "").unwrap();
+    fs::create_dir(dir.path().join("data")).unwrap();
+    for file in fs::read_dir(from).unwrap() {
+        let file = file.unwrap();
+        if file.file_type().unwrap().is_file() {
+            copy(
+                &file.path(),
+                &dir.path().join("data").join(file.file_name()),
+            );
+        }
+    }
+    dir
+}
+
+#[test]
+fn a_copy_of_the_data_folder_gets_nobodys_answer() {
+    let dir = data_folder();
+    let home = dir.path().join("data");
+    fs::write(home.join("nonlinear.lock"), "").unwrap();
+    let fake = Fake::on(&home, |_| Answer::ok(json!([])));
+    assert_eq!(says(&dir, &["list"]).code, Some(0));
+    let before = fake.seen().len();
+
+    let copy = copied(&home, |from, to| assert!(fs::copy(from, to).is_ok()));
+    // Another one with the same lock. That is said at once, and in its own words.
+    let twin = copied(&home, |from, to| fs::hard_link(from, to).unwrap());
+    let said = says(&twin, &["list"]);
+    let why = plain(1, &said);
+    assert_ne!(why, NOT_RUNNING);
+    assert!(why.contains("copy"), "{why}");
+    let said = says(&copy, &["list"]);
+    assert_eq!(plain(1, &said), NOT_RUNNING);
+    // Neither key nor question got to the server of the first.
+    assert_eq!(fake.seen().len(), before);
+}
+
+#[test]
+fn without_a_data_folder_it_says_what_to_set() {
+    let dir = data_folder();
+    for value in [None, Some("")] {
+        let mut command = typed(&dir, &["list"]);
+        match value {
+            Some(value) => command.env("NONLINEAR_HOME", value),
+            None => command.env_remove("NONLINEAR_HOME"),
+        };
+        let said = run(command, None);
+        let why = plain(1, &said);
+        assert!(
+            why.contains("NONLINEAR_HOME") && why.lines().count() < 4,
+            "{why}"
+        );
+    }
+}
+
+#[test]
+fn what_the_server_says_is_final_and_comes_as_it_is() {
+    let dir = data_folder();
+    let home = dir.path().join("data");
+    for (status, message) in [
+        (
+            400,
+            "Nothing was done, because an earlier change couldn't be saved in keys.json here:\n\
+             > /some/folder",
+        ),
+        (503, "The data folder was moved."),
+        (500, "Something went wrong."),
+    ] {
+        let fake = Fake::on(&home, move |_| Answer::Json(status, refusal(message)));
+        let said = says(&dir, &["comment", "TST-1", "Hello"]);
+        assert_eq!(plain(1, &said), format!("{message}\n"));
+        assert_eq!(fake.asked().len(), 1);
+    }
+}
+
+#[test]
+fn a_change_that_may_have_been_done_says_how_to_find_out() {
+    let mut commands = Vec::new();
+    let cases = [
+        (&["comment", "TST-1", "Hello"][..], Some("non view TST-1")),
+        (&["sign-on"], Some("non whoami")),
+        (&["ask", "TST-1", "Which?"], Some("non ask list")),
+        (&["create", "A", "title"], Some("non search")),
+        // It only looks.
+        (&["view", "TST-1"], None),
+    ];
+    // Each has a server of its own that goes away in the middle of the call.
+    for (words, _) in cases {
+        let dir = data_folder();
+        let file = dir.path().join("data").join(SERVER_FILE);
+        let _fake = Fake::on(&dir.path().join("data"), move |_| {
+            let _ = fs::remove_file(&file);
+            Answer::HangUp
+        });
+        let command = typed(&dir, words);
+        commands.push((dir, std::thread::spawn(move || run(command, None))));
+    }
+    for ((words, look), (_dir, said)) in cases.iter().zip(commands) {
+        let said = said.join().unwrap();
+        let why = plain(1, &said);
+        let Some(look) = look else {
+            assert_eq!(why, NOT_RUNNING, "{words:?}");
+            continue;
+        };
+        // The known message as it always is, and one line more.
+        let more = why
+            .strip_prefix(NOT_RUNNING)
+            .unwrap_or_else(|| panic!("{why}"));
+        assert!(
+            more.contains("It isn't known whether that was done."),
+            "{why}"
+        );
+        assert!(more.contains(look), "{words:?}: {why}");
+        assert_eq!(more.lines().count(), 1, "{why}");
+    }
+}
+
+#[test]
+fn a_server_that_goes_away_between_claims_leaves_nothing_unsaid() {
+    let claim = json!({
+        "claim": 1, "kind": "work", "already_yours": false, "overlaps": [], "handoffs": [],
+        "let_go": [],
+    });
+    let mut running = Vec::new();
+    for json in [false, true] {
+        let dir = data_folder();
+        let home = dir.path().join("data");
+        let (file, claim, mut calls) = (home.join(SERVER_FILE), claim.clone(), 0);
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&asked);
+        let _fake = Fake::on(&home, move |call: &Seen| {
+            seen.lock()
+                .unwrap()
+                .push(call.json()["op"]["claim"].clone());
+            calls += 1;
+            if calls == 1 {
+                return Answer::ok(claim.clone());
+            }
+            let _ = fs::remove_file(&file);
+            Answer::HangUp
+        });
+        let words = ["claim", "TST-1", "TST-2", "TST-3", "TST-4"];
+        let mut command = typed(&dir, if json { &["--json"] } else { &[] });
+        command.args(words);
+        running.push((dir, asked, std::thread::spawn(move || run(command, None))));
+    }
+    let said: Vec<_> = running
+        .into_iter()
+        .map(|(_dir, asked, said)| (asked, said.join().unwrap()))
+        .collect();
+
+    let (asked, text) = &said[0];
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked[0]["with"], json!(["TST-2", "TST-3", "TST-4"]));
+    assert_eq!(asked[1]["with"], json!(["TST-1", "TST-3", "TST-4"]));
+    assert_eq!(asked.len(), 2);
+    assert_eq!(text.code, Some(1), "{text:?}");
+    assert!(text.out.starts_with("TST-1 is yours."), "{text:?}");
+    let mut lines = text.err.lines();
+    assert_eq!(lines.next(), Some(NOT_RUNNING.trim_end()));
+    let unsure = lines.next().unwrap();
+    assert!(unsure.ends_with(": non view TST-2"), "{text:?}");
+    let rest = "You got TST-1. These weren't tried: TST-3, TST-4.";
+    assert_eq!(lines.next(), Some(rest));
+
+    let json = &said[1].1;
+    assert_eq!((json.code, json.err.as_str()), (Some(1), ""));
+    let value: Value = serde_json::from_str(&json.out).unwrap();
+    let results = value["ok"].as_array().unwrap();
+    assert_eq!(results.len(), 4);
+    assert_eq!(results[0]["ok"]["kind"], "work");
+    for (number, words) in [
+        (1, "isn't running"),
+        (2, "wasn't tried"),
+        (3, "wasn't tried"),
+    ] {
+        let message = results[number]["error"]["message"].as_str().unwrap();
+        assert!(message.contains(words), "{value}");
+    }
+}
+
+#[test]
+fn an_answer_of_more_than_10_mb_is_shown_whole() {
+    let dir = data_folder();
+    let home = dir.path().join("data");
+    let body = format!("{}the end", "x".repeat(11 * 1024 * 1024));
+    let comment = json!([{
+        "author": "agent-b", "kind": "comment", "body": body, "outside": false, "at": 0,
+        "attachment": null,
+    }]);
+    let _fake = Fake::on(&home, move |_| Answer::ok(comment.clone()));
+    let said = says(&dir, &["comments", "TST-1"]);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+    assert!(said.out.len() > 11 * 1024 * 1024 && said.out.ends_with("the end\n"));
+}
+
+#[test]
+fn a_newer_server_is_no_mystery() {
+    let dir = data_folder();
+    let home = dir.path().join("data");
+    let _fake = Fake::on(&home, |_| Answer::ok(json!({ "something": "new" })));
+    let said = says(&dir, &["view", "TST-1"]);
+    let why = plain(1, &said);
+    assert!(
+        why.starts_with("Nonlinear is newer than this `non`"),
+        "{why}"
+    );
+    // A change was made all the same, so it is no failure.
+    let said = says(&dir, &["claim", "TST-1"]);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    assert!(said.out.starts_with("That worked."), "{said:?}");
+}
+
+#[test]
+fn what_was_read_is_told_only_once_it_was_printed() {
+    let dir = data_folder();
+    let home = dir.path().join("data");
+    let notice = json!({ "line": "Answered: TST-1.", "asks": [{ "ask": 1, "changed_at": 2 }] });
+    let told = |fake: &Fake| {
+        let calls = fake.asked();
+        calls
+            .iter()
+            .filter(|c| c.json()["op"]["told"].is_object())
+            .count()
+    };
+    let answer = |refuses: bool| {
+        let notice = notice.clone();
+        move |call: &Seen| {
+            if call.json()["op"]["told"].is_object() {
+                // Whatever comes of it, nobody hears of it.
+                return Answer::Json(500, refusal("No."));
+            }
+            if refuses {
+                let mut body = refusal("Not this.");
+                body["notice"] = notice.clone();
+                return Answer::Json(400, body);
+            }
+            Answer::Json(200, json!({ "ok": [], "notice": notice }))
+        }
+    };
+    for json in [false, true] {
+        let options: &[&str] = if json { &["--json"] } else { &[] };
+        let fake = Fake::on(&home, answer(false));
+        let said = says(&dir, &[options, &["list"]].concat());
+        assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+        assert!(said.out.contains("Answered: TST-1."));
+        assert_eq!(told(&fake), 1);
+
+        // Nobody read it, so it has to come again.
+        let fake = Fake::on(&home, answer(false));
+        let mut child = typed(&dir, &[options, &["list"]].concat()).spawn().unwrap();
+        drop(child.stdout.take());
+        let mut said = String::new();
+        let mut errors = child.stderr.take().unwrap();
+        errors.read_to_string(&mut said).unwrap();
+        assert_eq!((child.wait().unwrap().code(), said.as_str()), (Some(0), ""));
+        assert_eq!(told(&fake), 0);
+
+        let fake = Fake::on(&home, answer(true));
+        let said = says(&dir, &[options, &["list"]].concat());
+        assert_eq!(said.code, Some(1));
+        assert_eq!(told(&fake), 1);
+        if !json {
+            assert_eq!(said.err, "Not this.\n\nAnswered: TST-1.\n");
+        }
+    }
+}
+
+#[test]
+fn what_a_program_says_about_itself_goes_along() {
+    let dir = data_folder();
+    let home = dir.path().join("data");
+    let fake = Fake::on(&home, |_| Answer::ok(json!([])));
+    says(&dir, &["list"]);
+    let mut command = typed(&dir, &["list"]);
+    command
+        .env("NONLINEAR_PROGRAM", "some-program")
+        .env("NONLINEAR_SESSION", "run-7");
+    run(command, None);
+    let places: Vec<Value> = fake
+        .asked()
+        .iter()
+        .map(|call| call.json()["place"].clone())
+        .collect();
+    let folder = dir.path().canonicalize().unwrap();
+    assert_eq!(places[0]["folder"], folder.to_str().unwrap());
+    assert_eq!(places[0]["program"], "non");
+    // Nothing is made up.
+    assert_eq!(places[0]["session"], Value::Null);
+    assert_eq!(places[1]["program"], "some-program");
+    assert_eq!(places[1]["session"], "run-7");
+}
