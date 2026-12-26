@@ -450,6 +450,21 @@ impl Bench {
         self.number("SELECT count(*) FROM events WHERE kind = 'session.watch'")
     }
 
+    /// Lets time pass until what the agent has is nearly over. Only then does it show what a
+    /// file that changes gives: it never takes anything away.
+    fn has_little_time_left(&self) {
+        let limits = self.store.limits();
+        loop {
+            let left = self.of("expires_at") - self.clock.now();
+            if left < limits.quiet {
+                break;
+            }
+            self.clock
+                .advance((left - limits.quiet / 2).min(limits.gap));
+            self.store.tick().unwrap();
+        }
+    }
+
     /// The agent does something that is seen.
     fn works(&mut self) {
         self.clock.advance(1);
@@ -512,6 +527,7 @@ fn a_sign_from_just_before_the_watch_ended_still_counts() {
 #[test]
 fn what_was_saved_before_a_watch_began_gets_the_longer_limit() {
     let mut b = Bench::new(QUIET, |_| ());
+    b.has_little_time_left();
     b.works();
     assert_eq!(b.limit(), QUIET);
     // Another server on the same data folder, which finds the watch in order at once.
@@ -524,9 +540,13 @@ fn what_was_saved_before_a_watch_began_gets_the_longer_limit() {
     }
     assert!(b.watches.round());
     assert_eq!(b.limit(), QUIET_UNSEEN);
-    // From then on it counts, and the shorter one goes with the next sign.
+    // From then on it counts. A sign takes nothing from that, and once it is nearly over,
+    // one is good for the shorter limit again.
     b.rounds_until("the watch to count", |b| b.is_watched());
     assert_eq!(b.limit(), QUIET_UNSEEN);
+    b.works();
+    assert_eq!(b.limit(), QUIET_UNSEEN - 1);
+    b.has_little_time_left();
     b.works();
     assert_eq!(b.limit(), QUIET);
 }
@@ -538,6 +558,7 @@ fn when_something_was_left_out_the_longer_limit_counts_for_a_while() {
     let mut b = Bench::new(quiet, |_| ());
     // In the worktree, in one folder of it, and somewhere around it.
     for folder in ["", "src", "/"] {
+        b.has_little_time_left();
         b.works();
         assert_eq!(b.limit(), quiet);
         b.left_out(Path::new(folder));
@@ -546,6 +567,7 @@ fn when_something_was_left_out_the_longer_limit_counts_for_a_while() {
     }
     // A sign shows that the agent is there, whatever was missed before. Without one it
     // takes as long as the shorter limit itself.
+    b.has_little_time_left();
     b.works();
     assert_eq!(b.limit(), quiet);
     let since = Instant::now();

@@ -57,10 +57,11 @@ fn counted(count: u64, unit: &str) -> String {
     format!("{count} {unit}{s}")
 }
 
-/// How long a claim lasts with no sign of life, when the agent has hooks, a
-/// watched worktree or a wrapper.
+/// How long a claim lasts with no sign of life, when the agent has hooks or a
+/// wrapper. And how long it lasts at least after a file has changed where it works
+/// and all of that is seen.
 pub const QUIET: Ms = 30 * 60_000;
-/// The same, for an agent with none of those.
+/// How long it lasts after a command of an agent with neither of those.
 pub const QUIET_UNSEEN: Ms = 120 * 60_000;
 /// Longer than this between ticks means the computer slept.
 pub const GAP: Ms = 2 * 60_000;
@@ -73,8 +74,8 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// How long a session may stay quiet, if something would show that its agent is there
-    /// or if nothing would.
+    /// How long a session may stay quiet, if its agent is heard from wherever it is at
+    /// work, or if only its commands show it.
     pub(crate) fn of(self, seen: bool) -> Ms {
         if seen { self.quiet } else { self.unseen }
     }

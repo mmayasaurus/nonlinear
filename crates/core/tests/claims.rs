@@ -627,10 +627,11 @@ fn signing_off_ends_claims_at_once() {
 
 #[test]
 fn a_claim_lasts_exactly_as_long_as_its_limit() {
+    // Files that are watched make it no shorter: the agent may be at work somewhere else.
     for (hooked, wrapped, watched, limit) in [
         (true, false, false, QUIET),
         (false, true, false, QUIET),
-        (false, false, true, QUIET),
+        (false, false, true, QUIET_UNSEEN),
         (false, false, false, QUIET_UNSEEN),
     ] {
         let b = bench();
@@ -807,27 +808,27 @@ fn an_agent_within_its_limit_at_the_last_tick_is_renewed() {
 
 #[test]
 fn waking_never_shortens_a_limit() {
-    // Watched since its last sign, so the short limit is the one from now on.
-    let watched = |jump: i64| {
+    // Its hooks are heard since its last sign, so the short limit is the one from now on.
+    let heard = |jump: i64| {
         let b = bench();
         let id = b.issue("An issue");
         let a = agent_with(&b, "agent-a", &[], false, false);
         let claim = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
         let before = claim_times(&b, claim).2;
         assert_eq!(before, b.clock.now() + QUIET_UNSEEN);
-        seed(&b, "UPDATE sessions SET watched = 1");
+        seed(&b, "UPDATE sessions SET hooked = 1");
         b.sleep(jump);
         b.store.tick().unwrap();
         let after = (claim_times(&b, claim).2, session_times(&b, &a.session).2);
         (before, after, b.clock.now())
     };
-    let (before, after, _) = watched(GAP + 1);
+    let (before, after, _) = heard(GAP + 1);
     assert_eq!(after, (before, before));
     // Once the old time is the shorter one, the new one counts.
-    let (_, after, now) = watched(9 * HOUR);
+    let (_, after, now) = heard(9 * HOUR);
     assert_eq!(after, (now + QUIET, now + QUIET));
     // A clock that went back leaves the old time meaning nothing.
-    let (_, after, now) = watched(-9 * HOUR);
+    let (_, after, now) = heard(-9 * HOUR);
     assert_eq!(after, (now + QUIET, now + QUIET));
 }
 

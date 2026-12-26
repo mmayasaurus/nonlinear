@@ -292,17 +292,11 @@ impl Store {
     /// The same for a command that a session's agent gave from this place. Where there are
     /// neither hooks nor a wrapper, only such a command says where the agent is at work.
     /// So the session goes along to another git worktree, and what changes there counts
-    /// from now on. Where there is no git, nothing can be watched. The session stays where
-    /// it was, as its agent may only have looked something up, and has more time.
+    /// from now on. Where there is no git, nothing can be watched, and the session stays
+    /// where it was: its agent may only have looked something up.
     pub fn asked_from(&self, session: &str, from: &Spot) -> Result<(), CoreError> {
         let Some(crew) = self.read(|conn| moves_to(conn, session, from))? else {
-            return self.without_history(|tx| {
-                tx.conn.execute(
-                    "UPDATE sessions SET away = ?1 WHERE id = ?2 AND ended_at IS NULL",
-                    params![from.worktree.is_none(), session],
-                )?;
-                refresh(tx, session, Sign::Command)
-            });
+            return self.without_history(|tx| refresh(tx, session, Sign::Command));
         };
         let ctx = Ctx {
             actor: Actor::Crew(crew),
@@ -314,7 +308,7 @@ impl Store {
             // Looked up again: it may have ended just now, or be there already.
             if moves_to(tx.conn, session, from)?.is_some() {
                 let program: String = tx.conn.query_row(
-                    "UPDATE sessions SET folder = ?1, worktree = ?2, watched = 0, away = 0
+                    "UPDATE sessions SET folder = ?1, worktree = ?2, watched = 0
                      WHERE id = ?3 RETURNING program",
                     params![folder, worktree, session],
                     |r| r.get(0),
@@ -483,12 +477,12 @@ pub(crate) fn awake_until(conn: &Connection, now: Ms, limits: Limits) -> Result<
     })
 }
 
-/// Whether something would show that a session's agent is there, for a query on sessions.
-/// The one place that decides it. Where the end of the run was heard, it isn't that
-/// something could have gone unseen. Files that are watched show nothing of an agent that
-/// has gone somewhere else.
-pub(crate) const SEEN: &str =
-    "hooked OR wrapped OR (watched AND NOT away) OR run_ended_at IS NOT NULL";
+/// Whether a session's agent is heard from wherever it is at work, for a query on
+/// sessions: its program has hooks, or `non run` looks after it. The one place that decides
+/// it. Where the end of the run was heard, it isn't that something could have gone unseen
+/// either. Files that are watched don't make it so: the agent may be at work in another
+/// folder, or on something that changes no file for a while.
+pub(crate) const SEEN: &str = "hooked OR wrapped OR run_ended_at IS NOT NULL";
 
 /// How long a session may stay quiet.
 pub(crate) fn limit_of(tx: &Tx, session: &str) -> Result<Ms, CoreError> {
@@ -501,17 +495,26 @@ pub(crate) fn limit_of(tx: &Tx, session: &str) -> Result<Ms, CoreError> {
 }
 
 /// Notes a sign of life for a session that hasn't ended and for its live
-/// claims. What has ended stays as it is.
+/// claims. What has ended stays as it is. A file that changes where all of them are
+/// seen is good for the shorter limit from then, and it never takes away what there was:
+/// a command may have given more.
 pub(crate) fn refresh(tx: &Tx, session: &str, sign: Sign) -> Result<(), CoreError> {
-    let expires = tx.now + limit_of(tx, session)?;
+    let file = sign == Sign::FileChange;
+    let watched = "SELECT watched FROM sessions WHERE id = ?1";
+    let limit = if file && tx.conn.query_row(watched, [session], |r| r.get(0))? {
+        tx.limits.quiet
+    } else {
+        limit_of(tx, session)?
+    };
     for (table, owner) in TIMED {
         tx.conn.execute(
             &format!(
-                "UPDATE {table} SET last_heard = ?1, expires_at = ?2,
+                "UPDATE {table} SET last_heard = ?1,
+                     expires_at = iif(?5, max(expires_at, ?2), ?2),
                      last_moved = iif(?3, ?1, last_moved)
                  WHERE {owner} = ?4 AND ended_at IS NULL"
             ),
-            params![tx.now, expires, sign != Sign::Running, session],
+            params![tx.now, tx.now + limit, sign != Sign::Running, session, file],
         )?;
     }
     Ok(())
@@ -610,9 +613,9 @@ fn turned<'a>(going: &'a [Going], watched: &[PathBuf]) -> Vec<(&'a str, bool)> {
 }
 
 /// Notes that the files of a session are watched from now on, or not any more. That
-/// never makes a limit shorter. Once they are watched, the shorter one goes with the
-/// next sign. When they no longer are, nothing may show that the agent is there, so
-/// the longer one counts, from the last sign or from when time last began to count.
+/// never makes a limit shorter. When they no longer are, a file that changed may have
+/// been the last sign, and nobody sees the next one. So the longer limit counts from the
+/// last sign, or from when time last began to count.
 fn set_watched(tx: &Tx, session: &str, watched: bool) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE sessions SET watched = ?1 WHERE id = ?2",
@@ -629,17 +632,10 @@ fn set_watched(tx: &Tx, session: &str, watched: bool) -> Result<(), CoreError> {
     )
 }
 
-/// Notes that the agent of a session may be somewhere else, where nobody sees what it
-/// does. That is no sign of life, so the longer limit counts from the last one.
-pub(crate) fn may_be_away(tx: &Tx, session: &str) -> Result<(), CoreError> {
-    tx.conn
-        .execute("UPDATE sessions SET away = 1 WHERE id = ?1", [session])?;
-    lengthen(tx, session)
-}
-
 /// Gives a session and its claims the limit that goes for it now, from the last sign or
-/// from when time last began to count, if that is longer than what they have.
-fn lengthen(tx: &Tx, session: &str) -> Result<(), CoreError> {
+/// from when time last began to count, if that is longer than what they have. This is
+/// for when its agent may be where nobody sees what it does, and it is no sign of life.
+pub(crate) fn lengthen(tx: &Tx, session: &str) -> Result<(), CoreError> {
     let limit = limit_of(tx, session)?;
     let from = kept_time(tx.conn, COUNTS_FROM)?.unwrap_or(0);
     for (table, owner) in TIMED {

@@ -794,7 +794,7 @@ fn a_quiet_session_elsewhere_is_ended() {
     for (hooked, wrapped, watched, limit) in [
         (true, false, false, QUIET),
         (false, true, false, QUIET),
-        (false, false, true, QUIET),
+        (false, false, true, QUIET_UNSEEN),
         (false, false, false, QUIET_UNSEEN),
     ] {
         let b = Bench::new();
@@ -812,7 +812,7 @@ fn a_quiet_session_elsewhere_is_ended() {
                     tx.event("session.watch", None, Value::Null, Value::Null)
                 })
                 .unwrap();
-            // A shorter limit applies from the next sign.
+            // A file that changes takes nothing from what signing on gave.
             b.store.heard(&first, Sign::FileChange).unwrap();
         }
         let there = folder(&b, "there");

@@ -340,6 +340,15 @@ impl Running {
         });
     }
 
+    /// Lets time pass until what the agent's last command gave is nearly over. Only then
+    /// does it show what a file that changes gives: it never takes anything away.
+    fn has_little_time_left(&self, agent: &Agent) {
+        while self.of("expires_at", agent) - self.clock.clock.now() > 20 * MINUTE {
+            self.passes(MINUTE);
+            self.store.tick().unwrap();
+        }
+    }
+
     /// Waits until several rounds have come and gone. Whatever a watch has found by
     /// now is passed on after that.
     fn rounds(&self) {
@@ -394,9 +403,17 @@ fn a_saved_file_is_a_sign_of_life() {
     let (a, z) = (s.at_work("agent-a", &tree), s.at_work("agent-b", &other));
     s.watches(&[&a, &z]);
     let quiet = s.heard(&z);
+    let long = s.of("expires_at", &a);
     fs::write(tree.join("src/main.rs"), "two").unwrap();
     s.hears(&a);
-    // From then on the limit is the one for somebody who shows what they do.
+    // It takes nothing from what the claim gave.
+    assert_eq!(s.of("expires_at", &a), long);
+    // Once that is nearly over, a file is good for the limit of somebody who shows what
+    // they do.
+    s.has_little_time_left(&a);
+    s.passes(MINUTE);
+    fs::write(tree.join("src/main.rs"), "three").unwrap();
+    s.hears(&a);
     assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET);
     // Every other way to change a file.
     let source = |name: &str| tree.join("src").join(name);
@@ -410,7 +427,7 @@ fn a_saved_file_is_a_sign_of_life() {
             fs::rename(source("new.rs"), source("old.rs")).unwrap();
         }),
         ("one put in the place of another, as editors do", &|| {
-            fs::write(source("tmp"), "three").unwrap();
+            fs::write(source("tmp"), "four").unwrap();
             fs::rename(source("tmp"), source("main.rs")).unwrap();
         }),
         ("one that goes", &|| {
@@ -709,6 +726,7 @@ fn an_agent_that_works_in_a_submodule_keeps_its_issue() {
     let (there, aside) = (tree.join(".gitmodules"), place.top.join("aside"));
     fs::rename(&there, &aside).unwrap();
     s.watches(&[&a]);
+    s.has_little_time_left(&a);
     s.hears_of_nothing_but(&tree.join("src/main.rs"), &a);
     assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET);
     fs::rename(&aside, &there).unwrap();
@@ -964,11 +982,13 @@ fn an_agent_that_goes_to_another_worktree_is_watched_there() {
     calls(&one, json!("whoami"));
     let id = s.claims(&a);
     s.watches(&[&a]);
+    s.has_little_time_left(&a);
     s.hears_of_nothing_but(&one.join("src/main.rs"), &a);
     assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET);
     calls(&two, json!({ "comment": { "id": id, "body": "Here now" } }));
     assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET_UNSEEN);
     s.watches(&[&a]);
+    s.has_little_time_left(&a);
     s.hears_of_nothing_but(&two.join("src/main.rs"), &a);
     assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET);
     s.stop();
@@ -993,6 +1013,8 @@ fn an_agent_whose_commands_name_no_run_has_more_time_in_another_worktree() {
     let sign_on = |wrapped: bool| json!({ "sign_on": { "wrapped": wrapped } });
     for (op, code) in [(json!("whoami"), 200), (sign_on(false), 409)] {
         assert_eq!(answers(&one, json!("whoami")), 200);
+        // A file that changes is the last that is seen of it, with little time left.
+        s.has_little_time_left(&a);
         s.hears_of_nothing_but(&one.join("src/main.rs"), &a);
         // Not only the save that was heard first, or a later one would be another sign.
         s.has_seen_all(&place, &one);
@@ -1077,6 +1099,8 @@ fn a_question_that_git_refuses_ends_no_watch() {
     assert_eq!(s.heard(&a), before);
     assert_eq!(s.of("expires_at", &a), before + QUIET_UNSEEN);
     // The watch goes on all the same, and the next sign settles it.
+    s.has_little_time_left(&a);
+    s.passes(MINUTE);
     fs::write(tree.join("src/main.rs"), "two").unwrap();
     s.hears(&a);
     until("the shorter limit", || s.is_watched(&a));
@@ -1135,7 +1159,8 @@ fn while_there_is_trouble_nothing_counts_as_watched() {
         assert!(watches.round());
         of("watched") == 1
     });
-    // With the shorter limit, as after a sign.
+    // With the shorter limit, as after a sign when what the claim gave is nearly over.
+    s.pass(100 * MINUTE);
     let mut turn = 0;
     until("a sign of life", || {
         turn += 1;
