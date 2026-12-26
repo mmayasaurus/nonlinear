@@ -646,9 +646,12 @@ fn a_deleted_worktree_is_handled() {
     fs::create_dir(tree.join("target")).unwrap();
     fs::write(tree.join("target/main.rs"), "").unwrap();
     s.has_seen_all(&place, &tree);
+    let new = place.top.join("work/new");
+    fs::create_dir_all(new.join("target")).unwrap();
+    git(&new, &["init", "-q"]);
+    // Right behind the other one, so that the place is hardly ever empty.
     fs::rename(&tree, &moved).unwrap();
-    fs::create_dir_all(tree.join("target")).unwrap();
-    git(&tree, &["init", "-q"]);
+    fs::rename(&new, &tree).unwrap();
     s.passes(MINUTE);
     let since = Instant::now();
     until("a sign from the new one", || {
@@ -680,9 +683,12 @@ fn a_session_that_ends_is_no_longer_watched_and_a_later_claim_is() {
     until("the watch to end", || !s.is_watched(&a));
     let before = s.heard(&a);
     s.passes(MINUTE);
-    fs::write(tree.join("src/main.rs"), "two").unwrap();
+    fs::write(tree.join("src/unseen.rs"), "").unwrap();
     s.rounds();
     assert_eq!(s.heard(&a), before);
+    // Nobody looks there any more.
+    let asked = place.asked();
+    assert!(!asked.iter().any(|name| name.contains("unseen")));
     s.claims(&a);
     s.watches(&[&a]);
     s.store.sign_off(&a.ctx()).unwrap();
@@ -1151,10 +1157,13 @@ fn the_real_program_sees_files_that_change_also_after_a_crash() {
     fs::write(tree.join("src/main.rs"), "two").unwrap();
     until("a sign of life", || place.number(heard) > before);
     assert!(since.elapsed() < Duration::from_secs(35));
-    // What git says about this one has its name in it, and goes nowhere.
+    // What git says about this one has its name in it, and goes nowhere. Once it has
+    // refused, it is asked whether it answers at all, as at the start.
     fs::write(odd, "").unwrap();
-    until("git to be asked about it", || {
-        place.asked().iter().any(|name| name == "./vendor/x.log")
+    until("git to refuse", || {
+        let asked = place.asked();
+        let there = |one: &str| asked.iter().filter(|name| *name == one).count();
+        there("./vendor/x.log") > 0 && there("./a") > 1
     });
     assert!(!ran.exists(), "git started what the repository told it to");
     assert!(!place.top.join("trace").exists());
