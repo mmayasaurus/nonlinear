@@ -99,7 +99,7 @@ pub async fn serve_until(
             keyring::say_where(&app.store, &app.here)?;
             // Nothing else can refuse the start any more.
             app.store.start_worked()?;
-            tell_what_was_found(&app.store, &app.settings.log);
+            tell_what_was_found(&app);
             Ok(app)
         })
         .await?

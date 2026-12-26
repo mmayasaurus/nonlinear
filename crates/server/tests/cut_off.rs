@@ -594,7 +594,11 @@ fn what_stays_written_down_isnt_told_again() {
     let heard = &server.heard;
     assert_eq!(heard.matches(failed).count(), 1, "{heard}");
     let (_, asks) = server.ask(json!("ask_list"));
-    server.stops();
+    // The regular jobs have tried it again, and that isn't another line.
+    server.ask_to_stop();
+    let (code, said) = server.ends();
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains("forgetting"), "{said}");
     flag("nouchg", &note);
 
     let server = Running::start(&place.top);

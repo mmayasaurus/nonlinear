@@ -7,6 +7,7 @@
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
@@ -71,8 +72,10 @@ impl Jobs {
         });
         // Another program can have been in the middle of saving when it was tried at the
         // start. What went wrong then is in the log already.
-        let _ = catch_unwind(AssertUnwindSafe(|| self.app.store.tell_cut_off()));
-        let _ = self.app.store.forget_what_was_told();
+        attempt(&self.app, "telling the owner", false, |store| {
+            store.tell_cut_off()
+        });
+        forget_what_was_told(&self.app);
         let now = match catch_unwind(AssertUnwindSafe(|| self.app.store.now())) {
             Ok(now) => now,
             Err(_) => return Folder::InPlace,
@@ -196,14 +199,16 @@ fn tell(store: &Store, log: &Log, trouble: Trouble, there: bool) {
 ///
 /// If it fails, the start goes on. The first round tries it again, and tells the owner.
 pub(crate) fn save_a_sign_of_life(app: &App) {
-    let (store, log) = (&app.store, &app.settings.log);
-    attempt(store, log, "saving a first sign of life", || store.tick());
+    attempt(app, "saving a first sign of life", true, |store| {
+        store.tick()
+    });
 }
 
 /// Writes down what the start found before it opened the database, and tells the owner if
 /// the run before was cut off. Whatever goes wrong with that, the server goes on, and the
 /// regular jobs try again to tell the owner.
-pub(crate) fn tell_what_was_found(store: &Store, log: &Log) {
+pub(crate) fn tell_what_was_found(app: &App) {
+    let (store, log) = (&app.store, &app.settings.log);
     let found = store.found();
     if let Some(Err(why)) = &found.copy {
         write_down(store, log, "copying the database before this start", why);
@@ -223,9 +228,22 @@ pub(crate) fn tell_what_was_found(store: &Store, log: &Log) {
              that hasn't worked yet",
         );
     }
-    telling(store, log, || store.tell_cut_off());
-    if let Err(why) = store.forget_what_was_told() {
-        write_down(store, log, "forgetting what the owner has been told", &why);
+    attempt(app, "telling the owner", true, |store| store.tell_cut_off());
+    forget_what_was_told(app);
+}
+
+/// Takes away the note about what the owner has been told, or tries to. Each round tries it
+/// again. Only the first failure is a line in the log, whether that is at the start or in a
+/// round: at the start there is nothing to forget yet if the owner couldn't be told.
+fn forget_what_was_told(app: &App) {
+    forget_with(app, |store| store.forget_what_was_told());
+}
+
+fn forget_with(app: &App, forget: impl FnOnce(&Store) -> Result<(), CoreError>) {
+    let say_so = !app.couldnt_forget.load(Ordering::SeqCst);
+    let name = "forgetting what the owner has been told";
+    if !attempt(app, name, say_so, forget) {
+        app.couldnt_forget.store(true, Ordering::SeqCst);
     }
 }
 
@@ -259,17 +277,30 @@ fn line_about(found: &Found) -> Option<String> {
 }
 
 fn telling(store: &Store, log: &Log, tell: impl FnOnce() -> Result<(), CoreError>) {
-    attempt(store, log, "telling the owner", tell);
+    match catch_unwind(AssertUnwindSafe(tell)) {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => write_down(store, log, "telling the owner", &error),
+        Err(_) => log.line("telling the owner crashed"),
+    }
 }
 
-/// Does something that nothing else may depend on. If it fails or crashes, that is a line in
-/// the log.
-fn attempt(store: &Store, log: &Log, name: &str, work: impl FnOnce() -> Result<(), CoreError>) {
-    match catch_unwind(AssertUnwindSafe(work)) {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => write_down(store, log, name, &error),
+/// Does something that neither a start nor a round may depend on, whatever becomes of it, and
+/// gives back whether it worked. If not, that is a line in the log, if `say_so`.
+fn attempt(
+    app: &App,
+    name: &str,
+    say_so: bool,
+    work: impl FnOnce(&Store) -> Result<(), CoreError>,
+) -> bool {
+    let (store, log) = (&app.store, &app.settings.log);
+    let done = catch_unwind(AssertUnwindSafe(|| work(store)));
+    match &done {
+        Ok(Ok(())) => return true,
+        _ if !say_so => {}
+        Ok(Err(error)) => write_down(store, log, name, error),
         Err(_) => log.line(format!("{name} crashed")),
     }
+    false
 }
 
 fn write_down(store: &Store, log: &Log, name: &str, error: &dyn fmt::Display) {
@@ -316,3 +347,7 @@ pub(crate) fn back_up(store: &Arc<Store>, log: &Log) -> Receiver<Result<Snapshot
     }
     made
 }
+
+#[cfg(test)]
+#[path = "jobs_tests.rs"]
+mod jobs_tests;
