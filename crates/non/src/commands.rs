@@ -16,7 +16,7 @@ use crate::client::{Client, ClientError, SignedIn, WAIT, home, shaped};
 use crate::ending::{Done, Ending, FAILED, Failed, STAND_DOWN, WORKED};
 use crate::identity::{self, Source};
 use crate::output::{To, What, print};
-use crate::place::{self, Here};
+use crate::place;
 use crate::show::{Show, size};
 use crate::words::{
     SPELLING, WHO, checked, claimed, failed, finished, for_a_shell, hint, nobody, nothing_next,
@@ -123,7 +123,7 @@ impl Ready {
         json: bool,
     ) -> Result<Ready, Failed> {
         let home = home()?;
-        let Here { place, unsure } = place::here()?;
+        let place = place::here()?;
         let named = identity::find(agent, &place.folder).map_err(|why| why.to_string())?;
         let needs_somebody = changes(command) || is_about_me(command);
         if needs_somebody && named.is_none() {
@@ -153,11 +153,6 @@ impl Ready {
                 let only_reads = format!("{who}\nSo this only reads. {SPELLING}\n");
                 print(To::Errors, What::Text(&only_reads));
             }
-        }
-        // Only an agent is anywhere. A guess could make it stand down from its own
-        // work.
-        if let Some(why) = unsure.filter(|_| signed_in == SignedIn::Crew) {
-            return Err(Failed::new(why));
         }
         let name = named
             .filter(|_| signed_in == SignedIn::Crew)

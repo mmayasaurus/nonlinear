@@ -6,7 +6,6 @@ mod common;
 use std::fs;
 use std::io::Read;
 use std::net::TcpListener;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -413,90 +412,6 @@ fn nothing_is_asked_for_if_there_is_no_place_for_it() {
     );
     assert!(fake.seen().is_empty());
     assert_eq!(fs::read(dir.path().join("there")).unwrap(), b"mine");
-}
-
-#[test]
-fn nothing_is_sent_as_an_agent_if_git_doesnt_say_where_this_is() {
-    const WHY: &str = "Git didn't say within 5 seconds which work tree this is, so nothing was \
-                       sent. Try again in a moment.";
-    let dir = data_folder();
-    let slow = dir.path().join("slow");
-    fs::create_dir(&slow).unwrap();
-    fs::write(slow.join("git"), "#!/bin/sh\nexec sleep 60\n").unwrap();
-    fs::set_permissions(slow.join("git"), fs::Permissions::from_mode(0o700)).unwrap();
-    let fake = Fake::on(&dir.path().join("data"), |_| Answer::ok(json!([])));
-    // All at once, because each has to wait for git.
-    let start = |name: Option<&str>, words: &[&str]| {
-        let mut command = typed(&dir, words);
-        command.env("PATH", format!("{}:/usr/bin:/bin", slow.display()));
-        match name {
-            Some(name) => command.env("NONLINEAR_AGENT", name),
-            None => command.env_remove("NONLINEAR_AGENT"),
-        };
-        std::thread::spawn(move || {
-            let since = Instant::now();
-            (run(command, None), since.elapsed())
-        })
-    };
-    let agents = [
-        start(Some("agent-a"), &["comment", "TST-1", "Hello"]),
-        start(Some("agent-a"), &["claim", "TST-1", "TST-2"]),
-        // Looking counts as a sign of life, so it has a place too.
-        start(Some("agent-a"), &["list"]),
-    ];
-    let json = start(Some("agent-a"), &["--json", "whoami"]);
-    for said in agents {
-        let (said, took) = said.join().unwrap();
-        assert_eq!(plain(1, &said), format!("{WHY}\n"));
-        assert!(took >= Duration::from_secs(5), "{took:?}");
-    }
-    let (said, _) = json.join().unwrap();
-    assert_eq!((said.code, said.err.as_str()), (Some(1), ""));
-    let value: Value = serde_json::from_str(&said.out).unwrap();
-    assert_eq!(value["error"]["message"], WHY);
-    assert_eq!(value["error"]["stand_down"], Value::Null);
-    assert!(fake.asked().is_empty(), "{:?}", fake.asked());
-
-    // Whoever only reads is in no place that matters.
-    let readers = [start(None, &["list"]), start(Some("agent-x"), &["list"])];
-    for said in readers {
-        let (said, _) = said.join().unwrap();
-        assert_eq!(said.code, Some(0), "{said:?}");
-        assert!(!said.err.contains("Git"), "{said:?}");
-    }
-    let asked = fake.asked();
-    assert_eq!(asked.len(), 2);
-    for call in asked {
-        assert_eq!(call.header("authorization"), Some("Bearer key-to-read"));
-    }
-}
-
-#[test]
-fn nothing_is_sent_as_an_agent_if_git_cant_be_started() {
-    let dir = data_folder();
-    let fake = Fake::on(&dir.path().join("data"), |_| Answer::ok(json!([])));
-    let git = dir.path().join("git");
-    fs::write(&git, "#!/bin/sh\nexit 128\n").unwrap();
-    let with_mode = |mode: u32, words: &[&str]| {
-        fs::set_permissions(&git, fs::Permissions::from_mode(mode)).unwrap();
-        let mut command = typed(&dir, words);
-        command.env("PATH", dir.path());
-        run(command, None)
-    };
-    // It is there, and nobody may start it.
-    let said = with_mode(0o600, &["comment", "TST-1", "Hello"]);
-    let why = plain(1, &said);
-    let expected = "Git can't be started, so `non` doesn't know which work tree this is, and \
-                    nothing was sent. Try again in a moment. Details: ";
-    assert!(why.starts_with(expected), "{why}");
-    assert!(fake.asked().is_empty());
-    // One that says that there is no repository is an answer, and so is no git.
-    assert_eq!(with_mode(0o700, &["list"]).code, Some(0));
-    fs::remove_file(&git).unwrap();
-    let mut command = typed(&dir, &["list"]);
-    command.env("PATH", dir.path());
-    assert_eq!(run(command, None).code, Some(0));
-    assert_eq!(fake.asked().len(), 2);
 }
 
 #[test]

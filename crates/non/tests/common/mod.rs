@@ -276,9 +276,6 @@ pub fn non(home: &Path, folder: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_non"));
     command
         .env_clear()
-        // For git. The one in /usr/bin looks for the real one each time, which takes
-        // long if it can't note where that is.
-        .env("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin")
         .env("HOME", folder)
         .env("TZ", "America/New_York")
         .env("NONLINEAR_HOME", home)

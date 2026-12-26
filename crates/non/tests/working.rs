@@ -6,6 +6,7 @@ mod common;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::process::Command;
 
 use common::{Team, last, run};
@@ -311,22 +312,72 @@ fn an_agent_is_in_one_place_at_a_time() {
 }
 
 #[test]
-fn a_folder_inside_a_repository_is_the_same_place() {
+fn trouble_with_git_in_the_middle_of_a_shift_changes_nothing() {
     let team = Team::new();
-    let a = team.agent("agent-a");
     let id = team.issue("One");
-    let git = Command::new("git")
-        .args(["init", "--quiet"])
-        .current_dir(&a.folder)
-        .status();
-    assert!(git.unwrap().success());
-    a.does(&["sign-on"]);
-    a.does(&["claim", &id]);
+    // What a person has set up for git, away from where the agents work.
+    let person = team.server.folder(&team.real("home TST"));
+    let settings = person.join(".gitconfig");
+    let a = team.agent("agent-a").with("HOME", person.to_str().unwrap());
+    let git = |folder: &Path, words: &[&str]| {
+        let mut git = Command::new("git");
+        // Nothing of whoever runs the tests has a say, not even a repository.
+        git.env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap());
+        git.env("HOME", &person).args(words).current_dir(folder);
+        git.output().unwrap().status.success()
+    };
+    let asks = ["rev-parse", "--show-toplevel"];
+    assert!(git(&a.folder, &["init", "--quiet"]));
     let inside = a.folder.join("inside");
     fs::create_dir(&inside).unwrap();
     let below = a.at(&inside);
-    below.does(&["comment", &id, "Hello"]);
-    assert!(below.does(&["whoami"]).contains("You're on shift since "));
+    a.does(&["sign-on"]);
+    a.does(&["claim", &id]);
+
+    let goes_on = |agents: [&common::Agent; 2]| {
+        for agent in agents {
+            agent.does(&["comment", &id, "It goes on"]);
+            assert!(agent.does(&["whoami"]).contains("You're on shift since "));
+        }
+    };
+    goes_on([&a, &below]);
+    // The person's configuration breaks, for every repository at once.
+    fs::write(&settings, "[broken\n").unwrap();
+    assert!(!git(&inside, &asks));
+    goes_on([&a, &below]);
+    fs::remove_file(&settings).unwrap();
+    assert!(git(&inside, &asks));
+    // Then the repository's own.
+    let config = a.folder.join(".git/config");
+    let good = fs::read(&config).unwrap();
+    fs::write(&config, "[broken\n").unwrap();
+    assert!(!git(&inside, &asks));
+    goes_on([&a, &below]);
+    // One that signed on while it was broken is in the same place afterwards.
+    a.does(&["sign-off"]);
+    below.does(&["sign-on"]);
+    fs::write(&config, good).unwrap();
+    assert!(git(&inside, &asks));
+    goes_on([&a, &below]);
+
+    // There may be no git at all, or one that would leave a trace if it was started.
+    let bin = team.server.folder(&team.real("bin TST"));
+    goes_on(
+        [&a, &below]
+            .map(|agent| agent.with("PATH", bin.to_str().unwrap()))
+            .each_ref(),
+    );
+    let trace = bin.join("started");
+    let tells = format!("#!/bin/sh\necho x > '{}'\nexit 128\n", trace.display());
+    fs::write(bin.join("git"), tells).unwrap();
+    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o700)).unwrap();
+    goes_on(
+        [&a, &below]
+            .map(|agent| agent.with("PATH", bin.to_str().unwrap()))
+            .each_ref(),
+    );
+    assert!(!trace.exists());
 }
 
 #[test]

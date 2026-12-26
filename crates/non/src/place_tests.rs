@@ -1,54 +1,65 @@
+use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, Permissions};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-use super::{PATIENCE, Unsure, place_in, worktree};
-
-const GIT: &str = "git";
-
-/// How long a test waits that isn't about waiting. A Mac with a lot to do can take
-/// seconds to start a program that it hasn't seen before.
-const ENOUGH: Duration = Duration::from_secs(60);
+use super::place_in;
 
 fn nothing(_: &str) -> Option<OsString> {
     None
 }
 
-/// A git repository with a folder in it, by their real paths.
-fn repository() -> (TempDir, PathBuf, PathBuf) {
-    let dir = TempDir::new().unwrap();
-    let top = dir.path().canonicalize().unwrap().join("a repository");
-    let inside = top.join("inside");
-    fs::create_dir_all(&inside).unwrap();
-    let mut git = Command::new(GIT);
-    git.args(["init", "--quiet"]).current_dir(&top);
-    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
-        git.env_remove(name);
-    }
-    assert!(git.status().unwrap().success());
-    (dir, top, inside)
+fn worktree(folder: &Path) -> Option<PathBuf> {
+    place_in(folder, nothing).unwrap().worktree
 }
 
-/// A program in git's place.
-fn instead_of_git(dir: &Path, script: &str) -> PathBuf {
-    let path = dir.join("instead");
-    fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-    fs::set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
-    path
+/// Runs the real git, without anything that the person here has set up for it.
+fn git(folder: &Path, words: &[&str]) -> Result<String, String> {
+    let output = Command::new("git")
+        .env_clear()
+        .env("PATH", env::var_os("PATH").unwrap())
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .args(["-c", "user.name=test", "-c", "user.email=test"])
+        .args(["-c", "protocol.file.allow=always"])
+        .args(words)
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+    }
+    Ok(String::from_utf8(output.stdout).unwrap())
+}
+
+/// A new folder in another one, by its real path.
+fn folder(within: &Path, name: &str) -> PathBuf {
+    let folder = within.canonicalize().unwrap().join(name);
+    fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// A repository with something in it, in a new folder.
+fn repository(within: &Path, name: &str) -> PathBuf {
+    let top = folder(within, name);
+    git(&top, &["init", "--quiet"]).unwrap();
+    git(&top, &["commit", "--quiet", "--allow-empty", "-m", "One"]).unwrap();
+    top
 }
 
 #[test]
 fn the_folder_is_the_real_one() {
-    let (dir, top, inside) = repository();
+    let dir = TempDir::new().unwrap();
+    let top = repository(dir.path(), "a repository");
+    let inside = folder(&top, "inside");
     let link = dir.path().join("link");
     symlink(&inside, &link).unwrap();
-    let place = place_in(&link, nothing, ENOUGH).unwrap().place;
+    let place = place_in(&link, nothing).unwrap();
     assert_eq!(place.folder, inside);
     assert_eq!(place.worktree, Some(top));
     assert_eq!((place.program.as_str(), place.session), ("non", None));
@@ -62,108 +73,94 @@ fn the_program_says_what_it_is_and_which_run() {
         "NONLINEAR_SESSION" => Some("run-1".into()),
         _ => None,
     };
-    let place = place_in(dir.path(), set, ENOUGH).unwrap().place;
+    let place = place_in(dir.path(), set).unwrap();
     assert_eq!(place.program, "a program");
     assert_eq!(place.session.as_deref(), Some("run-1"));
-    let place = place_in(dir.path(), |_| Some("".into()), ENOUGH)
-        .unwrap()
-        .place;
+    let place = place_in(dir.path(), |_| Some("".into())).unwrap();
     assert_eq!((place.program.as_str(), place.session), ("non", None));
     let odd = |_: &str| Some(OsStr::from_bytes(b"\xff").to_owned());
-    let why = place_in(dir.path(), odd, ENOUGH).unwrap_err();
+    let why = place_in(dir.path(), odd).unwrap_err();
     assert!(why.contains("NONLINEAR_PROGRAM"), "{why}");
 }
 
 #[test]
 fn a_folder_that_is_gone_is_said_in_words() {
     let dir = TempDir::new().unwrap();
-    let why = place_in(&dir.path().join("gone"), nothing, ENOUGH).unwrap_err();
+    let why = place_in(&dir.path().join("gone"), nothing).unwrap_err();
     assert!(why.contains("folder"), "{why}");
 }
 
 #[test]
-fn without_a_repository_or_without_git_there_is_no_worktree() {
+fn the_worktree_is_the_one_that_git_says() {
     let dir = TempDir::new().unwrap();
-    let no_git = dir.path().join("no git");
-    assert_eq!(worktree(OsStr::new(GIT), dir.path(), ENOUGH), Ok(None));
-    let (_dir, top, _) = repository();
-    assert_eq!(worktree(no_git.as_os_str(), &top, ENOUGH), Ok(None));
-    // It says something and fails.
-    let failing = instead_of_git(dir.path(), "echo /somewhere; exit 128");
-    assert_eq!(worktree(failing.as_os_str(), &top, ENOUGH), Ok(None));
-}
-
-#[test]
-fn what_git_was_told_about_another_repository_doesnt_count() {
-    let dir = TempDir::new().unwrap();
-    // Says which of the three it got to see.
-    let telling = instead_of_git(
-        dir.path(),
-        r#"printf '/%s%s%s\n' "$GIT_DIR" "$GIT_WORK_TREE" "$GIT_INDEX_FILE""#,
-    );
-    let me = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "place::place_tests::says_what_git_sees",
-            "--nocapture",
-        ])
-        .env("TEST_GIT", &telling)
-        .env("GIT_DIR", "one")
-        .env("GIT_WORK_TREE", "two")
-        .env("GIT_INDEX_FILE", "three")
-        .output()
-        .unwrap();
-    let said = String::from_utf8(me.stdout).unwrap();
-    assert!(said.contains("seen: Ok(Some(\"/\"))"), "{said}");
-}
-
-/// Only does something for the test above, which starts it with an environment of
-/// its own.
-#[test]
-fn says_what_git_sees() {
-    if let Some(git) = std::env::var_os("TEST_GIT") {
-        println!("seen: {:?}", worktree(&git, Path::new("/"), ENOUGH));
+    let top = repository(dir.path(), "one");
+    // Another worktree of it, inside it as many have it, and one beside it.
+    for path in [".worktrees/two", "../three"] {
+        git(&top, &["worktree", "add", "--quiet", "--detach", path]).unwrap();
     }
-}
+    // Another repository in it, and one that is a part of it.
+    let within = repository(&top, "within");
+    let whole = top.to_str().unwrap();
+    let beside = repository(dir.path(), "beside");
+    git(&beside, &["submodule", "--quiet", "add", whole, "part"]).unwrap();
 
-#[test]
-fn nobody_waits_long_for_git() {
-    let dir = TempDir::new().unwrap();
-    let short = Duration::from_millis(200);
-    for script in [
-        "exec sleep 30",
-        "echo /x; exec 1>&-; exec sleep 30",
-        "sleep 30 & wait",
-    ] {
-        let slow = instead_of_git(dir.path(), script);
-        let since = Instant::now();
-        assert_eq!(
-            worktree(slow.as_os_str(), dir.path(), short),
-            Err(Unsure::Late)
-        );
-        assert!(since.elapsed() < Duration::from_secs(15), "{script}");
+    let two = top.join(".worktrees/two");
+    let three = dir.path().canonicalize().unwrap().join("three");
+    let part = beside.join("part");
+    for at in [&top, &two, &three, &within, &beside, &part] {
+        for asked in [at.clone(), folder(at, "a/b")] {
+            let said = git(&asked, &["rev-parse", "--show-toplevel"]).unwrap();
+            assert_eq!(Path::new(said.trim_end()), at, "{asked:?}");
+            assert_eq!(worktree(&asked).as_ref(), Some(at), "{asked:?}");
+        }
     }
-    assert_eq!(PATIENCE, Duration::from_secs(5));
+    // Between the two worktrees it is still the first one.
+    assert_eq!(worktree(&top.join(".worktrees")), Some(top));
+
+    let outside = folder(dir.path(), "outside");
+    git(&outside, &["rev-parse", "--show-toplevel"]).unwrap_err();
+    assert_eq!(worktree(&outside), None);
 }
 
 #[test]
-fn a_line_break_in_the_name_of_a_folder_stays() {
+fn the_worktree_stays_the_same_whatever_is_wrong_with_git() {
     let dir = TempDir::new().unwrap();
-    let odd = instead_of_git(dir.path(), r"printf '/one\ntwo\n\n'");
-    let found = worktree(odd.as_os_str(), dir.path(), ENOUGH);
-    assert_eq!(found, Ok(Some("/one\ntwo\n".into())));
+    let top = repository(dir.path(), "one");
+    let inside = folder(&top, "inside");
+    let same = |what: &str| {
+        for asked in [&top, &inside] {
+            assert_eq!(worktree(asked).as_ref(), Some(&top), "{what}");
+        }
+    };
+    same("nothing");
+    let config = top.join(".git/config");
+    fs::write(&config, "[broken\n").unwrap();
+    git(&inside, &["rev-parse", "--show-toplevel"]).unwrap_err();
+    same("a configuration that makes no sense");
+    fs::set_permissions(&config, Permissions::from_mode(0o000)).unwrap();
+    same("a configuration that can't be opened");
+    fs::set_permissions(top.join(".git"), Permissions::from_mode(0o000)).unwrap();
+    same("a folder of git's that can't be opened");
+    fs::set_permissions(top.join(".git"), Permissions::from_mode(0o700)).unwrap();
 }
 
 #[test]
-fn only_a_git_that_isnt_there_is_none() {
+fn where_git_says_something_else_it_is_still_one_answer() {
     let dir = TempDir::new().unwrap();
-    // It is there, and nobody may start it.
-    let locked = instead_of_git(dir.path(), "echo /somewhere");
-    fs::set_permissions(&locked, Permissions::from_mode(0o600)).unwrap();
-    let found = worktree(locked.as_os_str(), dir.path(), ENOUGH);
-    assert!(matches!(found, Err(Unsure::NotStarted(_))), "{found:?}");
-    // Somebody ended it before it could say anything.
-    let ended = instead_of_git(dir.path(), "kill -9 $$");
-    let found = worktree(ended.as_os_str(), dir.path(), ENOUGH);
-    assert_eq!(found, Err(Unsure::Ended));
+    let top = repository(dir.path(), "one");
+    // Git has no work tree here, and these are in the one around it.
+    assert_eq!(worktree(&top.join(".git")), Some(top.clone()));
+    assert_eq!(worktree(&top.join(".git/hooks")), Some(top.clone()));
+    // Nor here, where a folder only leads to a repository.
+    let around = folder(dir.path(), "around");
+    git(&around, &["init", "--quiet", "--bare", ".bare"]).unwrap();
+    fs::write(around.join(".git"), "gitdir: ./.bare\n").unwrap();
+    assert_eq!(worktree(&folder(&around, "notes")), Some(around));
+    // For git these two aren't there.
+    let empty = folder(&top, "empty");
+    fs::create_dir(empty.join(".git")).unwrap();
+    assert_eq!(worktree(&empty), Some(empty));
+    let away = folder(&top, "away");
+    symlink(dir.path().join("not there now"), away.join(".git")).unwrap();
+    assert_eq!(worktree(&away), Some(away));
 }
