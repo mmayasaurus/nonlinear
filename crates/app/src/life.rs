@@ -19,6 +19,8 @@ pub enum Now {
         ended: Option<Problem>,
         /// A window comes into sight when it runs.
         in_sight: bool,
+        /// It no longer waits for the last server.
+        has_folder: bool,
     },
     Running(Running),
     Stopped(Problem),
@@ -41,18 +43,27 @@ impl Life {
         self.now = Now::Starting {
             ended: None,
             in_sight,
+            has_folder: false,
         };
         Some(self.number)
     }
 
-    pub fn is_starting(&self) -> bool {
-        matches!(self.now, Now::Starting { .. })
+    /// The start has the folder now, and makes a server there. False if the app ends meanwhile.
+    pub fn got_the_folder(&mut self) -> bool {
+        let Now::Starting { has_folder, .. } = &mut self.now else {
+            return false;
+        };
+        *has_folder = true;
+        true
     }
 
     /// The start has come to something. Gives back whether a window comes into sight for it. A
     /// problem is always shown.
     pub fn began(&mut self, begun: Result<Running, Problem>) -> bool {
-        let Now::Starting { ended, in_sight } = &mut self.now else {
+        let Now::Starting {
+            ended, in_sight, ..
+        } = &mut self.now
+        else {
             // The app ends, and nobody would ever stop this server. Dropping it does.
             return false;
         };

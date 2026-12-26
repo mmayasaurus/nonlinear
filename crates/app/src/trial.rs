@@ -11,7 +11,7 @@ use std::env;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -79,12 +79,20 @@ fn say(line: &Value) {
     let _ = writeln!(out, "{line}").and_then(|()| out.flush());
 }
 
-/// How long the disk takes for each answer from now on, in milliseconds.
-static DISK: AtomicU64 = AtomicU64::new(0);
+/// How long the disk takes for each answer from now on, in milliseconds. From the beginning, if
+/// `NONLINEAR_TRIAL_DISK_TAKES` says so.
+static DISK: LazyLock<AtomicU64> = LazyLock::new(|| {
+    let named = env::var("NONLINEAR_TRIAL_DISK_TAKES").ok();
+    AtomicU64::new(named.and_then(|long| long.parse().ok()).unwrap_or(0))
+});
 
 /// A disk that sleeps, or one in the network. The app calls this where it asks for its folder.
 pub fn wait_for_the_disk() {
-    thread::sleep(Duration::from_millis(DISK.load(Ordering::Relaxed)));
+    let long = DISK.load(Ordering::Relaxed);
+    if long > 0 {
+        say(&json!({ "asked": { "the_disk": long } }));
+        thread::sleep(Duration::from_millis(long));
+    }
 }
 
 // ---- What the app would do outside of itself ----

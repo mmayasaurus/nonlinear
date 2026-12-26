@@ -1602,8 +1602,12 @@ fn quitting_while_it_tries_again_waits_as_well() {
             assert!(app.ended().success());
             assert!(!wal.exists());
         } else {
-            // It can't wait for ever, but then it says so.
+            // It can't wait for ever, but then it says so. This start never had the folder, so
+            // nobody waits for it as for one that did.
+            let since = Instant::now();
             assert!(app.ended().success());
+            let long = since.elapsed();
+            assert!(long < Duration::from_secs(15), "{long:?}");
             assert!(wal.exists());
         }
         let log = app.log();
@@ -1625,6 +1629,25 @@ fn ending_in_the_middle_of_the_start_leaves_a_closed_database() {
         assert!(app.ended().success(), "{after}: {}", app.log());
         assert!(!mac.data().join("nonlinear.db-wal").exists(), "{after}");
         assert!(!mac.data().join("server.json").exists(), "{after}");
+    }
+}
+
+/// It has to get up before it can stop, and both can take a while. If the app didn't wait, the
+/// next start would tell the owner that Nonlinear was cut off.
+#[test]
+fn quitting_waits_for_a_start_as_long_as_for_a_server_that_runs() {
+    let mac = Mac::new();
+    let mut command = mac.command();
+    command.env("NONLINEAR_TRIAL_DISK_TAKES", "7000");
+    let mut app = App::start(command);
+    // From here on the start has the folder.
+    app.asked("the_disk");
+    assert!(app.shut_down());
+    assert!(app.ended().success());
+    assert!(!app.log().contains("without waiting"), "{}", app.log());
+    assert!(mac.data().join("nonlinear.db").exists(), "{}", app.log());
+    for left in ["nonlinear.db-wal", "server.json"] {
+        assert!(!mac.data().join(left).exists(), "{left}: {}", app.log());
     }
 }
 

@@ -55,9 +55,9 @@ fn there_is_one_start_at_a_time() {
 fn a_server_that_comes_when_the_app_ends_is_let_go() {
     let mut life = Life::new();
     life.start(true).unwrap();
-    assert!(life.is_starting());
+    assert!(life.got_the_folder());
     life.now = Now::NotYet;
-    assert!(!life.is_starting());
+    assert!(!life.got_the_folder());
     assert!(!life.began(Ok(Running::for_a_test())));
     assert!(matches!(life.now, Now::NotYet));
 }

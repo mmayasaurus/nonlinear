@@ -27,7 +27,7 @@ use crate::outside::Outside;
 use crate::outside::TheMac;
 use crate::problem::{Problem, WayOut};
 use crate::quit::{self, Answer, AtWork, Question};
-use crate::running::{self, Begun, Data, Hold, Running, TO_LET_GO};
+use crate::running::{self, Begun, Data, Hold, Running, TO_LET_GO, TO_THE_END};
 use crate::turn::Turn;
 use crate::windows::{self, Shows};
 
@@ -305,11 +305,13 @@ impl Nonlinear {
         let Some(held) = self.hold.take(TO_LET_GO) else {
             return Err(Problem::still_finishing());
         };
-        if !self.life().is_starting() {
+        if !self.life().got_the_folder() {
             // The app ends meanwhile, and nobody reads this.
             return Err(Problem::still_finishing());
         }
         if let Some(folder) = given.data.folder() {
+            #[cfg(feature = "trial")]
+            crate::trial::wait_for_the_disk();
             match running::look(&folder) {
                 Data::There => self.has_had_data.store(true, Ordering::Relaxed),
                 found @ (Data::NoDatabase | Data::NoFolder)
@@ -355,13 +357,17 @@ impl Nonlinear {
         self.end_the_turn();
         Turn::tidy(&self.app.config().identifier);
         let now = std::mem::replace(&mut self.life().now, Now::NotYet);
-        let is_over = match now {
-            Now::Running(running) => running.stop(),
-            Now::Stopped(_) | Now::NotYet | Now::Starting { .. } => true,
+        let (is_over, to_let_go) = match now {
+            Now::Running(running) => (running.stop(), TO_LET_GO),
+            // It stops as soon as it is there. Nobody hears when that is, so both come in one.
+            Now::Starting {
+                has_folder: true, ..
+            } => (true, TO_THE_END + TO_LET_GO),
+            // A start that still waits for the last server gives up at once.
+            Now::Starting { .. } | Now::Stopped(_) | Now::NotYet => (true, TO_LET_GO),
         };
-        // A server closes its database last. That goes for one that ended by itself too, and for
-        // one that is just starting: it stops as soon as it is there.
-        if !(is_over && self.hold.end(TO_LET_GO)) {
+        // A server closes its database last. That goes for one that ended by itself too.
+        if !(is_over && self.hold.end(to_let_go)) {
             self.log
                 .line("ended without waiting any longer for the disk");
         }
