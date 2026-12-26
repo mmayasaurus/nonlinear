@@ -21,8 +21,9 @@ use common::edits::{
 use common::{DAY, create, new_issue, newest_event, question, seed};
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, BeforeTrash, CoreError, Ctx, Field, GoneFile, HeldIssue, Holds, Home, ListFilter,
-    NewHandoff, NewLabel, Outcome, ProofFile, Rows, Store, TrashId, TrashItem, TrashKind, What,
+    Actor, AskView, BeforeTrash, CoreError, Ctx, Field, GoneFile, HeldIssue, Holds, Home,
+    ListFilter, NewHandoff, NewLabel, Outcome, ProofFile, Rows, Store, TrashId, TrashItem,
+    TrashKind, What, restore_into,
 };
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -328,6 +329,7 @@ fn putting_back_restores_every_link() {
         all
     };
     let before = there(&b);
+    let mut kinds = Vec::new();
     for (kind, one) in [
         (TrashKind::Issue, id.clone()),
         (TrashKind::File, file.to_string()),
@@ -339,6 +341,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Team, "oth".into()),
         (TrashKind::Crew, a.id.to_string()),
     ] {
+        kinds.push(kind);
         // Nothing of the owner that it is comes back, so that is taken away first.
         if kind == TrashKind::Crew {
             set(
@@ -373,6 +376,7 @@ fn putting_back_restores_every_link() {
         assert_eq!(difference(&before, &there(&b)), [""; 0], "{kind:?}");
     }
     assert_eq!(trashed(&b), []);
+    assert!(TrashKind::ALL.iter().all(|kind| kinds.contains(kind)));
 }
 
 /// Only what is stored, for something that can't be looked at right now.
@@ -1755,6 +1759,33 @@ fn a_file_that_another_issue_uses_stays() {
     assert_eq!(files(), ["In the trash", "Sent now", "The same"]);
 }
 
+/// Its row is still there, and nobody misses the file that it had.
+#[test]
+fn a_backup_misses_no_file_that_was_removed_for_good() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let stays = attach(&b, &owner_ctx(), &id, "a.csv", b"1");
+    let file = attach(&b, &owner_ctx(), &id, "b.csv", b"2");
+    b.store.back_up().unwrap();
+    trash(&b, TrashKind::File, file);
+    empty(&b, &[(TrashKind::File, &file)]);
+    b.pass(DAY);
+    let made = b.store.back_up().unwrap();
+    let notices = b.store.open_asks().unwrap();
+    let missing = |ask: &AskView| ask.question.contains("copied into the last backup");
+    assert!(!notices.iter().any(missing), "{notices:?}");
+    let missed = "SELECT count(*) FROM events WHERE kind = 'backup.not_copied'";
+    let count = |conn: &Connection| Ok(conn.query_row(missed, [], |r| r.get::<_, i64>(0))?);
+    assert_eq!(b.store.read(count).unwrap(), 0);
+    let back = TempDir::new().unwrap();
+    let home = back.path().join("back");
+    assert_eq!(restore_into(&made.dir, &home).unwrap().missing, [""; 0]);
+    let store = open(&home);
+    let files = store.view_issue(&id).unwrap().attachments;
+    assert_eq!(files.iter().map(|f| f.id).collect::<Vec<_>>(), [stays]);
+    assert!(store.finish_emptying().unwrap());
+}
+
 /// Somebody sends the same content again while the traces are being removed.
 #[test]
 fn a_file_that_was_sent_again_meanwhile_stays() {
@@ -1899,6 +1930,8 @@ fn an_emptying_that_waits_is_told_from_the_next_one() {
     assert_eq!(overwrites(), 0);
     let unknown = these(&[(TrashKind::Comment, &7)]);
     not_found(b.store.empty_trash(&owner_ctx(), &unknown));
+    assert_eq!(overwrites(), 0);
+    b.store.empty_trash(&owner_ctx(), &[]).unwrap();
     assert_eq!(overwrites(), 0);
 }
 

@@ -131,6 +131,10 @@ impl Store {
         let removed = removed?;
         // What was chosen is gone, whatever comes of the traces. They are tried again.
         let finished = self.finish_emptying().unwrap_or(false);
+        if finished {
+            // Also if there was nothing to finish, because nothing was chosen.
+            self.overwrite_what_goes(false)?;
+        }
         Ok(Emptied { removed, finished })
     }
 
