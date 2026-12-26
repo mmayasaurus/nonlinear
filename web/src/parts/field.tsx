@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode, Ref } from 'react'
+import type { KeyboardEvent, ReactElement, ReactNode, Ref } from 'react'
 import {
   FieldError,
   Input,
@@ -36,6 +36,12 @@ interface FieldProps
   inputRef?: Ref<HTMLInputElement> | Ref<HTMLTextAreaElement>
 }
 
+/** Nothing can be written in a field that is off, so its keys would mean something else:
+    Backspace is "one page back" to WebKit, and Enter sends the form around it. */
+function holdBack(event: KeyboardEvent) {
+  if (event.key === 'Backspace' || event.key === 'Enter') event.preventDefault()
+}
+
 /** Something to write in. */
 export function Field({
   label,
@@ -53,6 +59,7 @@ export function Field({
   ...rest
 }: FieldProps) {
   const { whileOff, describedBy, why } = useOff(off)
+  const input = { placeholder, onKeyDown: off === undefined ? undefined : holdBack }
   return (
     <TextField
       {...rest}
@@ -67,9 +74,9 @@ export function Field({
       <div className={end ? 'field-box field-box-end' : 'field-box'}>
         <Lead icon={icon} />
         {lines === undefined ? (
-          <Input ref={inputRef as Ref<HTMLInputElement>} placeholder={placeholder} />
+          <Input {...input} ref={inputRef as Ref<HTMLInputElement>} />
         ) : (
-          <TextArea ref={inputRef as Ref<HTMLTextAreaElement>} placeholder={placeholder} rows={lines} />
+          <TextArea {...input} ref={inputRef as Ref<HTMLTextAreaElement>} rows={lines} />
         )}
         {end}
       </div>

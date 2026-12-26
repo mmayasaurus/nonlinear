@@ -87,7 +87,15 @@ export function Off() {
       </Row>
       <div className="gallery-two">
         <Field label="Title" value={text} onChange={setText} off={off} />
-        <Field label="Say it your way" hideLabel placeholder="Or say it your way" off={off} hint="It is kept in this window" />
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            toast({ text: 'It was sent' })
+          }}
+        >
+          <Field label="Say it your way" hideLabel placeholder="Or say it your way" off={off} hint="It is kept in this window" />
+        </form>
+        <Field label="What it is about" lines={2} value={text} onChange={setText} off={off} />
         <Choices
           label="How tall?"
           choices={[
