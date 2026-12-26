@@ -274,6 +274,6 @@ pub struct HistoryLine {
     /// What is there since.
     pub after: Option<String>,
     pub can_undo: bool,
-    /// Somebody outside wrote what is in `before` and `after`.
+    /// Some of what is in `before` or `after` may be from somebody outside.
     pub outside: bool,
 }
