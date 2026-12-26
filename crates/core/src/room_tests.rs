@@ -1,12 +1,13 @@
 //! How much room is asked for, in words, and where SQLite's own files go.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::os::unix::fs::MetadataExt;
 
 use rusqlite::Connection;
 
-use super::{about, free_space, in_megabytes, temporary_folder};
+use super::{about, free_space, in_megabytes, needed_on_each, temporary_folder};
 
 #[test]
 fn sizes_are_rounded_up_as_the_mac_counts() {
@@ -30,6 +31,16 @@ fn sizes_are_rounded_up_as_the_mac_counts() {
     // However large the number is.
     about(u64::MAX);
     in_megabytes(u64::MAX);
+}
+
+/// The new database is there twice on the way: among the temporary files, and in the log.
+#[test]
+fn one_disk_needs_room_for_both_of_them() {
+    assert_eq!(
+        [1, 2].map(|disks| needed_on_each(1000, disks)),
+        [2500, 1250]
+    );
+    needed_on_each(u64::MAX, 1);
 }
 
 /// As the system's own tool says it. Others write to the disk meanwhile.
@@ -59,17 +70,18 @@ fn the_free_space_is_what_the_mac_says() {
 fn temporary_files_are_looked_for_where_sqlite_puts_them() {
     let conn = Connection::open_in_memory().unwrap();
     let folder = temporary_folder().unwrap();
-    let open = || -> Vec<u64> {
+    // By the disk and the number: other tests open and close some at the same time.
+    let open = || -> BTreeSet<(u64, u64)> {
         let all = fs::read_dir("/dev/fd").unwrap().flatten();
         let all = all.filter_map(|one| one.file_name().to_str()?.parse::<u32>().ok());
         // Opened once more, because the name itself is on a disk of its own.
         let files = all.filter_map(|n| File::open(format!("/dev/fd/{n}")).ok()?.metadata().ok());
         files
             .filter(|it| it.is_file() && it.nlink() == 0)
-            .map(|it| it.dev())
+            .map(|it| (it.dev(), it.ino()))
             .collect()
     };
-    let before = open().len();
+    let before = open();
     conn.execute_batch(
         "PRAGMA temp_store = FILE;
          PRAGMA temp.cache_size = 1;
@@ -79,7 +91,7 @@ fn temporary_files_are_looked_for_where_sqlite_puts_them() {
     )
     .unwrap();
     let now = open();
-    assert!(now.len() > before, "SQLite has no file of its own");
+    let mut new = now.difference(&before);
     let disk = fs::metadata(folder).unwrap().dev();
-    assert!(now.contains(&disk));
+    assert!(new.any(|(its, _)| *its == disk), "{before:?} {now:?}");
 }

@@ -56,21 +56,30 @@ impl Store {
     /// and also if nobody can say, because then trying it does no harm.
     pub(crate) fn lacks_room(&self) -> Result<Option<NoRoom>, CoreError> {
         let size = self.read(size_of)?;
-        // Measured: with two times its size it can fail, with two and a half it never did.
-        let each = size.saturating_add(size / 4);
         let disk = |folder: &Path| Some(fs::metadata(folder).ok()?.dev());
         let data = (self.dir(), OF_THE_DATA);
         let temporary = temporary_folder().unwrap_or_else(|| self.dir().into());
         let places = if disk(self.dir()) == disk(&temporary) {
-            vec![(data, each.saturating_mul(2))]
+            vec![data]
         } else {
-            vec![(data, each), ((&*temporary, OF_TEMPORARY_FILES), each)]
+            vec![data, (&*temporary, OF_TEMPORARY_FILES)]
         };
+        let needed = needed_on_each(size, places.len());
         let keep_free = self.limits().keep_free;
-        Ok(places.into_iter().find_map(|((folder, disk), needed)| {
+        Ok(places.into_iter().find_map(|(folder, disk)| {
             let (needed, free) = (needed.saturating_add(keep_free), free_space(folder)?);
             (free < needed).then_some(NoRoom { needed, free, disk })
         }))
+    }
+}
+
+/// How much of a database of this size goes to each of one or two disks.
+fn needed_on_each(size: u64, disks: usize) -> u64 {
+    // Measured: with two times its size it can fail, with two and a half it never did.
+    let each = size.saturating_add(size / 4);
+    match disks {
+        1 => each.saturating_mul(2),
+        _ => each,
     }
 }
 
