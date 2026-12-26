@@ -6,16 +6,21 @@
 //! An agent claims an issue and works on it for four hours, in ordinary ways. Around it
 //! things happen that have cost an agent its issue before, or have kept one that nobody
 //! worked on: it goes to another worktree, clears its conversation, starts a helper,
-//! somebody opens a second window under its name, and another agent works next door. Then
-//! it stops, with a word or without, and everybody else goes on. The first rule is looked
-//! at after every step, the second after the end.
+//! somebody opens a second window under its name, and another agent works next door. Now
+//! and then it is in one command of 40 minutes, in which only its files show it, and which
+//! starts a helper at its end: that one takes its place and says when it has ended. In
+//! some courses its own start was never heard. Then it stops, with a word or without, and
+//! everybody else goes on. The first rule is looked at after every step, the second after
+//! the end.
 //!
 //! What a course leaves out, because Nonlinear can't tell it from work, or from none:
-//! - An agent with hooks is heard from every five minutes. One without types a command at
-//!   least every 100 minutes, where it counts: where it is if its commands name its run,
-//!   and otherwise where it claimed, as it is told to.
+//! - An agent with hooks is heard from every five minutes, but for one long command. One
+//!   without types a command at least every 100 minutes, where it counts: where it is if
+//!   its commands name its run, and otherwise where it claimed, as it is told to.
 //! - Helpers and the second window are Claude Code, whose commands name their run. A
 //!   helper of another program can't be told from the agent that started it.
+//! - A long command is where the agent claimed, and ends well before the agent stops. While
+//!   the helper from its end has the place, the agent clears nothing and types nothing.
 //! - After the end nobody changes a file where the agent was, and nobody types a command
 //!   under its name. Either could be work on its issue.
 //! - The computer never sleeps, and files are watched all the time.
@@ -32,9 +37,15 @@ const MINUTE: i64 = 60_000;
 /// How many steps of five minutes the agent works, and how many the others go on after.
 const WORKS: u64 = 48;
 const AFTER: u64 = 27;
-/// After the last work on an issue nobody may have it for longer than this: the longer
-/// limit, and one step.
+/// After the last work on an issue nobody may have it for longer than this: the limit that
+/// counts for its agent, and one step. That is the longer one for an agent that shows only
+/// by its commands that it is there, and the shorter one for an agent with hooks.
 const FREE_AFTER: i64 = 125 * MINUTE;
+const FREE_AFTER_HOOKS: i64 = 35 * MINUTE;
+/// How many steps one long command takes, and how long before the agent stops the last
+/// one may begin: the helper from its end has to be over by then.
+const LONG: u64 = 8;
+const LAST_LONG: u64 = WORKS - LONG - 4;
 /// The two worktrees: the one that the agent claims in, and another.
 const MAIN: usize = 0;
 const TREE: usize = 1;
@@ -214,9 +225,12 @@ fn course(seed: u64) {
         neighbour.is_some()
     ));
 
-    if agent.hooks {
+    // In one course of three nobody hears its start, as when the server was closed then.
+    let start_is_heard = seed % 3 != 2;
+    if agent.hooks && start_is_heard {
         w.hook(&agent, MAIN, Report::Started(Start::New));
     }
+    w.log.push(format!("its start is heard: {start_is_heard}"));
     w.claims(&agent, MAIN, &id);
     if let Some(neighbour) = &neighbour {
         w.hook(neighbour, TREE, Report::Started(Start::New));
@@ -226,13 +240,39 @@ fn course(seed: u64) {
     // name.
     let (mut at, mut due) = (MAIN, 1 + dice.below(12));
     let (mut helper, mut window): (Option<(Program, usize)>, Option<Program>) = (None, None);
+    // How many steps of one long command are left, and whether the helper from its end
+    // has the agent's place.
+    let (mut long, mut waits) = (0, false);
     let mut ended = 0;
 
     for step in 0..WORKS + AFTER {
         w.step();
         let works = step < WORKS;
         let mut happened = Vec::new();
-        if works {
+        if works && waits {
+            // The helper says that it has ended. The agent's command is over with that,
+            // and what its tools say next has to give it the place back.
+            if let Some((program, place)) = helper.take() {
+                w.hook(&program, place, Report::Ended);
+            }
+            waits = false;
+            happened.push("the helper from its long command has ended".into());
+        }
+        if works && long > 0 {
+            // Nothing is heard from it, and nothing else happens around it.
+            long -= 1;
+            w.file_changes(MAIN);
+            happened.push("is in its long command, and changes a file".into());
+            if long == 0 {
+                let new = program("claude", &format!("helper-{step}"), true);
+                w.hook(&new, MAIN, Report::Started(Start::New));
+                helper = Some((new, MAIN));
+                waits = true;
+                // It types nothing for a while after, so only its hooks can show it.
+                due = due.max(step + LONG);
+                happened.push("ends it by starting a helper, which has its place".into());
+            }
+        } else if works {
             match dice.below(12) {
                 0 => {
                     at = 1 - at;
@@ -257,6 +297,10 @@ fn course(seed: u64) {
                     w.hook(&new, MAIN, Report::Started(Start::New));
                     window = Some(new);
                     happened.push("a second window opens".into());
+                }
+                4 if agent.hooks && at == MAIN && helper.is_none() && step < LAST_LONG => {
+                    long = LONG;
+                    happened.push("begins one long command".into());
                 }
                 _ => {}
             }
@@ -292,7 +336,8 @@ fn course(seed: u64) {
             if works && dice.one_in(3) {
                 w.command(program, *place);
             }
-            if dice.one_in(8) {
+            // The one from a long command ends with a word, in the next step.
+            if !waits && dice.one_in(8) {
                 // Stopped hard, it says nothing.
                 if dice.one_in(2) {
                     w.hook(program, *place, Report::Ended);
@@ -311,7 +356,12 @@ fn course(seed: u64) {
         w.log.push(format!("{step}: {}", happened.join(", ")));
 
         let told = |rule: &str| format!("seed {seed}: {rule}\n{}", w.log.join("\n"));
-        let free_by_now = !works && w.b.store.now() - ended > FREE_AFTER;
+        let free_after = if agent.hooks {
+            FREE_AFTER_HOOKS
+        } else {
+            FREE_AFTER
+        };
+        let free_by_now = !works && w.b.store.now() - ended > free_after;
         if works {
             assert!(
                 w.held(&id),
