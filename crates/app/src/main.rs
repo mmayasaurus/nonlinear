@@ -5,6 +5,25 @@ compile_error!("Only a release build may open the everyday data folder. Add --re
 #[cfg(all(feature = "everyday", feature = "trial"))]
 compile_error!("The app that the owner uses doesn't take orders from anybody. Leave out `trial`.");
 
+/// Tauri's feature `devtools` puts a web inspector into every window. Then a window has a method
+/// with this name of its own, that one is meant below, and it doesn't compile.
+#[cfg(feature = "everyday")]
+mod no_inspector {
+    pub struct NoInspectorInTheOwnersApp;
+
+    trait Without {
+        fn open_devtools(&self) -> NoInspectorInTheOwnersApp {
+            NoInspectorInTheOwnersApp
+        }
+    }
+
+    impl Without for tauri::WebviewWindow {}
+
+    pub fn _there_is_none(window: &tauri::WebviewWindow) -> NoInspectorInTheOwnersApp {
+        window.open_devtools()
+    }
+}
+
 mod address;
 mod app;
 mod desk;

@@ -233,6 +233,7 @@ fn nothing_lies_in_the_folder_that_nobody_expects() {
             "src",
             "tauri.conf.json",
             "tests",
+            "whole.rs",
         ]
     );
     let pages = names("pages", &["licenses.html"]);
@@ -244,6 +245,11 @@ fn nothing_lies_in_the_folder_that_nobody_expects() {
 fn what_runs_before_the_build_is_this_and_no_more() {
     let text = fs::read_to_string(here().join("build.rs")).unwrap();
     assert_eq!(text, BUILD, "Look at each new line, then put it here too.");
+    // The other file only looks what is there.
+    let looks = fs::read_to_string(here().join("whole.rs")).unwrap();
+    for other in ["tauri_build", "println", "env::", "write", "include"] {
+        assert!(!looks.contains(other), "{other}");
+    }
 }
 
 /// A web inspector, for one, would be in every app with one more word here.
@@ -520,20 +526,36 @@ fn only_the_app_can_open_the_everyday_folder() {
 const BUILD: &str = r#"use std::env;
 use std::path::Path;
 
-/// The words of everybody whose work is inside. `scripts/build-app.sh` makes this page.
-const LICENSES: &str = "pages/licenses.html";
+mod whole;
 
 fn main() {
-    println!("cargo::rerun-if-changed={LICENSES}");
-    // Nobody may be given an app without them.
-    if env::var_os("CARGO_FEATURE_EVERYDAY").is_some() && !Path::new(LICENSES).is_file() {
+    // Nobody may be given an app that isn't whole.
+    if env::var_os("CARGO_FEATURE_EVERYDAY").is_some()
+        && let Some(what) = what_is_missing()
+    {
         println!(
-            "cargo::error=The licenses of what is inside are missing. Build the app with \
-             scripts/build-app.sh, which puts them together."
+            "cargo::error={what} Build the app with scripts/build-app.sh, which puts everything \
+             together."
         );
         return;
     }
     // Makes what `tauri::generate_context!` reads. It fails with words of its own.
     tauri_build::build();
+}
+
+fn what_is_missing() -> Option<&'static str> {
+    let target = env::var("TARGET").unwrap_or_default();
+    let non = format!("{}-{target}", whole::NON);
+    for file in [whole::LICENSES, whole::PAGE, &non] {
+        println!("cargo::rerun-if-changed={file}");
+    }
+    // Tauri's own program sets the first one for each app that it makes, and cargo doesn't. The
+    // second one has the settings that were named to it.
+    for name in ["MACOSX_DEPLOYMENT_TARGET", "TAURI_CONFIG"] {
+        println!("cargo::rerun-if-env-changed={name}");
+    }
+    let settings = env::var_os("MACOSX_DEPLOYMENT_TARGET")
+        .map(|_| env::var("TAURI_CONFIG").unwrap_or_default());
+    whole::missing(Path::new("."), &target, settings.as_deref())
 }
 "#;

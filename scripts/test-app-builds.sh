@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Two builds of the app that must never compile: one for debugging that opens the everyday
-# data folder, and one that opens it and takes orders from outside. Each has to fail for that
-# reason and no other. Exit codes: 0 both failed as they should, 1 one didn't.
+# Builds of the app that must never compile. Each of them would open the everyday data folder:
+# one for debugging, one that takes orders from outside, one with a web inspector in its windows,
+# and an app that is made without the command `non` inside. Each has to fail for that reason and
+# no other. Exit codes: 0 all failed as they should, 1 one didn't.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -28,3 +29,8 @@ fi
 refuses "Only a release build may open the everyday data folder." --features everyday
 refuses "The app that the owner uses doesn't take orders from anybody." \
   --release --features everyday,trial
+refuses "NoInspectorInTheOwnersApp" --release --features everyday,tauri/devtools
+# Tauri's own program sets this for every app that it makes, and here nobody named the settings
+# with `non` in them.
+export MACOSX_DEPLOYMENT_TARGET=14.0
+refuses "The command \`non\` is missing." --release --features everyday
