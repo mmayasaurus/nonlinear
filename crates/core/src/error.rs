@@ -350,6 +350,14 @@ impl From<rusqlite::Error> for CoreError {
             Some(ErrorCode::ConstraintViolation) => {
                 "That change breaks one of the database's rules, so nothing was saved."
             }
+            // The index for searching has no code for it, only words: what it keeps about
+            // itself isn't there.
+            _ if error
+                .to_string()
+                .contains("invalid fts5 file format (found 0,") =>
+            {
+                DAMAGED
+            }
             _ => return bug(error),
         };
         CoreError::Internal(message.into())
