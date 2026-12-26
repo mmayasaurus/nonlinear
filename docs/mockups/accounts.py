@@ -1,6 +1,6 @@
 """Group C of stage 1b, setting up: AI accounts, hooks, adding an agent."""
 from kit import *
-from daily import CARET, DOWN, dark, page, seg
+from daily import DOWN, dark, page, seg
 from needs_you import crewlist
 from screens import MUT
 from setup import box, choice

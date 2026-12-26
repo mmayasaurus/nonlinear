@@ -2,7 +2,7 @@
 import json
 from kit import *
 from board import ISS, chip, who
-from screens import H2, top, MUT, W, fchip
+from screens import H2, top, MUT, W
 
 HID = 'style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)"'
 
