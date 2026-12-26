@@ -775,9 +775,12 @@ fn a_program_that_an_agent_starts_cant_let_go_of_its_claims() {
 #[test]
 fn a_program_that_another_one_starts_can_be_an_agent_of_its_own() {
     // One agent starts another one in a folder of its own, under a name of its own.
+    // The names are as long as real ones, because both together are one here.
+    let around = "0198f3a2-7c41-7d10-9b5e-2f6a8c0d1e34";
+    let inside = "5b1c9e70-42ad-4f38-8a6d-c3e7f1029b84";
     for (own, set) in [
-        (claude("c-2"), [(CODEX, "x-1"), (CLAUDE, "c-2")]),
-        (codex("x-2"), [(CLAUDE, "c-1"), (CODEX, "x-2")]),
+        (claude(inside), [(CODEX, around), (CLAUDE, inside)]),
+        (codex(inside), [(CLAUDE, around), (CODEX, inside)]),
     ] {
         let team = Team::new();
         let a = agent(&team, "agent-a");
