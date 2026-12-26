@@ -408,7 +408,7 @@ function IssueLink({ id }: { id: string }) {
   if (!issue) return id
   return (
     <Link className="link link-text" href={issue.href}>
-      {id}, {issue.title}
+      {id}, <Words>{issue.title}</Words>
     </Link>
   )
 }

@@ -1,3 +1,4 @@
+import { Words } from './long-words.tsx'
 import './found.css'
 
 interface FoundProps {
@@ -9,9 +10,9 @@ interface FoundProps {
 /** A text in which what was searched for is marked, for a line of a list. */
 export function Found({ children, words }: FoundProps) {
   return pieces(children, words).map((piece, i) =>
-    i % 2 === 0 ? piece : (
+    i % 2 === 0 ? <Words key={i}>{piece}</Words> : (
       <mark key={i} className="found">
-        {piece}
+        <Words>{piece}</Words>
       </mark>
     ),
   )

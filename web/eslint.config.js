@@ -25,6 +25,13 @@ const plain = {
   message: 'Use a part from src/parts/, or one of React Aria. Tab passes by a plain one.',
 }
 
+// WebKit takes seconds for a few hundred titles of odd letters, and anybody can write a title.
+const inWords = String.raw`:not([openingElement.name.name=/^(Words|Found)$/])`
+const bareTitle = {
+  selector: `:matches(JSXElement${inWords}, JSXFragment) > JSXExpressionContainer > :matches(Identifier[name=title], MemberExpression[property.name=title], ChainExpression[expression.property.name=title])`,
+  message: 'Show a title in <Words>, from src/parts/long-words.tsx, or in <Found>.',
+}
+
 export default defineConfig(
   globalIgnores(['dist/', 'test-results/', 'playwright-report/']),
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
@@ -45,11 +52,11 @@ export default defineConfig(
     // The page itself: no printing left behind, and React's own rules.
     files: ['src/**'],
     extends: [reactHooks.configs.flat.recommended],
-    rules: { 'no-console': 'error', 'no-restricted-syntax': ['error', ...noColorOrFont, plain] },
+    rules: { 'no-console': 'error', 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle] },
   },
   {
     files: ['src/gallery/**'],
-    rules: { 'no-restricted-syntax': ['error', ...noColorOrFont] },
+    rules: { 'no-restricted-syntax': ['error', ...noColorOrFont, bareTitle] },
   },
   {
     // Where the names get their colors and fonts. And a portrait is a picture, with colors

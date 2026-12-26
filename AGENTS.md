@@ -198,9 +198,11 @@ When you build a screen:
   the crew wrote it. It is made for texts that stay as they are. All texts on the page
   share half a second in three, so one that grows ten times a second takes that from the
   others.
-- **A title that may take several lines,** or anything else that isn't a `Markdown` and
-  that somebody else wrote, goes into `Words` from `web/src/parts/long-words.tsx`. WebKit
-  takes long for some words of 500 letters, and a board has many titles.
+- **A title that somebody else wrote,** and anything else of theirs that isn't a
+  `Markdown`, goes into `Words` from `web/src/parts/long-words.tsx`, or into `Found`.
+  WebKit takes long for some words of 500 letters, and a board has many titles. `check`
+  refuses `{title}` and `{issue.title}` anywhere else. It can't see a title that has
+  another name, or that is a part of a longer text.
 - **Whatever shows a long text in another way** has to be tried in WebKit first, layout
   included. `web/tests/texts.spec.ts` has the texts for that, and
   `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more.

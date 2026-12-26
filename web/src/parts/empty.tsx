@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
+import { Words } from './long-words.tsx'
 import './empty.css'
 
 interface EmptyProps {
@@ -21,7 +22,7 @@ export function Empty({ title, children, icon, actions, note }: EmptyProps) {
   if (!icon) {
     return (
       <div className="nothing">
-        <strong>{title}</strong>
+        <strong><Words>{title}</Words></strong>
         {children && <div>{children}</div>}
         {actions && <div className="empty-actions">{actions}</div>}
       </div>
@@ -30,7 +31,7 @@ export function Empty({ title, children, icon, actions, note }: EmptyProps) {
   return (
     <div className="empty">
       <Icon name={icon} size={34} color="acc" />
-      <h2>{title}</h2>
+      <h2><Words>{title}</Words></h2>
       {children && <div className="empty-words">{children}</div>}
       {actions && <div className="empty-actions">{actions}</div>}
       {note && <div className="empty-note">{note}</div>}

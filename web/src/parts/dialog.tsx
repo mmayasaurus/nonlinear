@@ -4,6 +4,7 @@ import { Modal, ModalOverlay } from 'react-aria-components/Modal'
 import { Text } from 'react-aria-components/Text'
 import { IconButton } from './button.tsx'
 import { focusAfter, type ReturnTo } from './hanging.ts'
+import { Words } from './long-words.tsx'
 import { Scroller } from './scroller.tsx'
 import './dialog.css'
 
@@ -86,7 +87,7 @@ export function Dialog({
           {title && (
             <header className="dialog-head">
               <Heading slot="title" className="dialog-title">
-                {title}
+                <Words>{title}</Words>
               </Heading>
               {sub && (
                 <Text slot="description" elementType="div" className="dialog-sub">

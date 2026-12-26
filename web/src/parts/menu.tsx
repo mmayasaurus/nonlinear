@@ -28,6 +28,7 @@ import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
 import { focusAfter, reasonOf, restKeys, useHanging, type ReturnTo } from './hanging.ts'
 import { useLinks, whereTo } from './link.tsx'
+import { Words } from './long-words.tsx'
 import type { CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
 import './pop.css'
@@ -325,7 +326,7 @@ export function MenuSection({
   }
   return (
     <Section {...chooses} aria-label={title ? undefined : label}>
-      {title && <Header className="pop-title">{title}</Header>}
+      {title && <Header className="pop-title"><Words>{title}</Words></Header>}
       {children}
     </Section>
   )

@@ -12,6 +12,7 @@ import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
 import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
+import { Words } from './long-words.tsx'
 import { Chosen, Nothing, Searched, type Searching } from './menu.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
@@ -117,7 +118,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
         if (title === undefined) return lines
         return (
           <ListBoxSection key={title} id={`group ${title}`}>
-            <Header className="pop-title">{title}</Header>
+            <Header className="pop-title"><Words>{title}</Words></Header>
             {lines}
           </ListBoxSection>
         )

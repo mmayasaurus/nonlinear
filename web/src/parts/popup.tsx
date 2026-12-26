@@ -3,6 +3,7 @@ import { Dialog, DialogTrigger, Heading } from 'react-aria-components/Dialog'
 import { Popover, type PopoverProps } from 'react-aria-components/Popover'
 import { Text } from 'react-aria-components/Text'
 import { focusAfter, reasonOf, useHanging, type ReturnTo } from './hanging.ts'
+import { Words } from './long-words.tsx'
 import { AllOff } from './off.tsx'
 import './pop.css'
 import './popup.css'
@@ -146,7 +147,7 @@ export function Ask({
         <div className="ask-top">
           {lead}
           <Heading className="ask-title" level={3}>
-            {title}
+            <Words>{title}</Words>
             {about && <span className="ask-about">{about}</span>}
             {note && <span className="ask-note">{note}</span>}
           </Heading>

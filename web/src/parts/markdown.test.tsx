@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { Button } from './button.tsx'
 import { LinksProvider, TextLink, webAddress, whereTo } from './link.tsx'
 import { countHolders, Markdown, OUTSIDE } from './markdown.tsx'
+import { Found } from './found.tsx'
 import { Words } from './long-words.tsx'
 import { renew } from './share.ts'
 
@@ -425,6 +426,12 @@ test('a text that is too much is shown as it was written, and soon', () => {
 const together = (texts: readonly string[]) =>
   renderToStaticMarkup(<>{texts.map((text) => <Markdown key={text} text={text} />)}</>).split('<div class="markdown">').slice(1)
     .map((one) => (one.includes('markdown-written') ? 'as written' : 'formatted'))
+
+test('a long word can break in what was found too', () => {
+  const html = renderToStaticMarkup(<Found words="claim">{`A claim ${'ب'.repeat(40)}`}</Found>)
+  expect(html).toContain('<mark class="found">claim</mark>')
+  expect(html.match(/<wbr\/>/g)).toHaveLength(2)
+})
 
 test('a long word can break wherever it stands', () => {
   const word = 'ب'.repeat(40)
