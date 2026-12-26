@@ -154,6 +154,10 @@ impl Known {
             let pick_one = in_reach.iter().any(|label| label.pick_one);
             return (first.group.clone().unwrap_or_default(), pick_one);
         }
+        // Alone in it, and only written in another way: then it allows what it did.
+        let itself = self.all.iter().find(|label| Some(label.id) == own);
+        let itself = itself.filter(|label| label.is_in(group));
+        let begins = itself.map(|label| label.pick_one).or(begins);
         if self.team.is_some() {
             return (group.into(), begins.unwrap_or(true));
         }

@@ -1043,6 +1043,31 @@ fn a_group_that_begins_in_a_team_takes_nothing_from_another_team() {
     }
 }
 
+/// Who only writes a group with other capitals says nothing about how many it allows. It
+/// is still the same group, also if this is the only label in it.
+#[test]
+fn a_group_in_other_capitals_allows_as_many_as_before() {
+    for (team, any) in [(Some("TST"), true), (None, true), (Some("TST"), false)] {
+        let b = Bench::quick();
+        let new = new_label(team, Some("size"), "Big");
+        let big = b.store.add_label_to_team(&owner_ctx(), new).unwrap();
+        let set = |field, from, to| change_it(&b, What::Label(big), field, from, to).unwrap();
+        if any {
+            set(Field::PickOne, json!(true), json!(false));
+        }
+        let before = all_there_is(&b);
+        let (_, events) = left(&b, || set(Field::Group, json!("size"), json!("Size")));
+        let label = label_of(&b, "Big");
+        assert_eq!(
+            (label.group.as_deref(), label.pick_one),
+            (Some("Size"), !any),
+            "{team:?}"
+        );
+        take_back(&b, &events).unwrap();
+        assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+    }
+}
+
 // ---- Crew ----
 
 #[test]
