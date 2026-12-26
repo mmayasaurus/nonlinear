@@ -33,6 +33,7 @@ use crate::listen::Link;
 use crate::log::Log;
 use crate::refusal::Refusal;
 use crate::turns::Turns;
+use crate::watch::Watching;
 use crate::{blobs, call};
 
 /// How many files may be on their way in at once. Each one keeps a thread busy,
@@ -68,6 +69,8 @@ pub struct Settings {
     pub every: Duration,
     /// Looks up where a request comes from.
     pub look_up: fn(&Place) -> Result<Spot, CoreError>,
+    /// How the files are watched where agents work.
+    pub watching: Watching,
 }
 
 impl Default for Settings {
@@ -82,6 +85,7 @@ impl Default for Settings {
             grace: Duration::from_secs(5),
             every: Duration::from_secs(30),
             look_up: Spot::look_up,
+            watching: Watching::default(),
         }
     }
 }
@@ -100,6 +104,8 @@ pub struct App {
     pub(crate) at_work: Arc<RwLock<()>>,
     /// Told when a request finds that the data folder was moved.
     pub(crate) moved: Arc<Notify>,
+    /// Told when a watch has something to say.
+    pub(crate) news: Arc<Notify>,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
 }
@@ -139,6 +145,7 @@ impl App {
             at_once: Arc::new(Semaphore::new(CALLS_AT_ONCE)),
             at_work: Arc::default(),
             moved: Arc::default(),
+            news: Arc::default(),
             here,
         })
     }

@@ -50,6 +50,33 @@ fn until(what: &str, so: impl Fn() -> bool) {
     }
 }
 
+/// Waits until this many have come. Each of them may wait for a busy disk, and all of
+/// them together for much longer than one. So it gives up only once no more have come
+/// for a long time.
+fn until_come(what: &str, many: usize, come: impl Fn() -> usize) {
+    let (mut before, mut since) = (come(), Instant::now());
+    while before < many {
+        assert!(
+            since.elapsed() < LONG,
+            "waited too long for: {what}. There are {before} of {many}, and no more come"
+        );
+        thread::sleep(Duration::from_millis(5));
+        let now = come();
+        if now != before {
+            (before, since) = (now, Instant::now());
+        }
+    }
+}
+
+/// What became of many calls at once, each of which was sent from a thread of its own
+/// on a `patient` connection.
+fn all_ended<T>(calls: Vec<JoinHandle<T>>) -> Vec<thread::Result<T>> {
+    until_come("the answers", calls.len(), || {
+        calls.iter().filter(|call| call.is_finished()).count()
+    });
+    calls.into_iter().map(JoinHandle::join).collect()
+}
+
 fn start(clock: Arc<dyn Clock>, change: impl FnOnce(&mut Settings)) -> Running {
     let dir = TempDir::new().unwrap();
     let store = Arc::new(Store::open(Home::open(dir.path()).unwrap(), clock).unwrap());
@@ -131,6 +158,15 @@ impl Running {
     fn connect(&self) -> TcpStream {
         let stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         stream.set_read_timeout(Some(LONG)).unwrap();
+        stream
+    }
+
+    /// A connection that waits for its answer however long that takes. For one of many
+    /// calls at once, where the last one waits for all the others. `all_ended` sees to
+    /// it that nobody waits for ever.
+    fn patient(&self) -> TcpStream {
+        let stream = self.connect();
+        stream.set_read_timeout(None).unwrap();
         stream
     }
 
@@ -522,12 +558,13 @@ fn fifty_at_once_all_get_an_answer() {
             thread::spawn(move || {
                 let title = format!("Number {turn}");
                 let issue = json!({ "issue": { "title": title }, "anyway": true });
-                s.call(&json!({ "create": issue })).status
+                let call = s.call_as_json(&json!({ "create": issue }));
+                s.ask_on(&mut s.patient(), &s.key, &call)
             })
         })
         .collect();
-    for call in calls {
-        assert_eq!(call.join().unwrap(), 200);
+    for call in all_ended(calls) {
+        assert_eq!(call.unwrap(), 200);
     }
     let issues: i64 = common::one(&s.store, "SELECT count(*) FROM issues");
     assert_eq!(issues, 50);
@@ -553,7 +590,7 @@ fn more_calls_at_once_than_there_is_room_for_all_get_an_answer() {
                 }
                 thread::spawn(move || {
                     all_ready.wait();
-                    let mut stream = s.connect();
+                    let mut stream = s.patient();
                     if health_first {
                         let head = "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1:";
                         write!(stream, "{head}{}\r\n\r\n", s.port).unwrap();
@@ -564,7 +601,7 @@ fn more_calls_at_once_than_there_is_room_for_all_get_an_answer() {
             })
             .collect();
         // Whoever is told to go in the middle gets none.
-        let answered = calls.into_iter().filter_map(|call| call.join().ok());
+        let answered = all_ended(calls).into_iter().filter_map(Result::ok);
         let good = answered.filter(|status| *status == 200).count();
         assert_eq!(good, many, "{op}, health first: {health_first}");
         let issues: i64 = common::one(&s.store, "SELECT count(*) FROM issues");
@@ -791,7 +828,10 @@ fn every_yes_is_in_the_database_itself_once_it_has_stopped() {
             })
             .collect();
         let count = "SELECT count(*) FROM comments";
-        until("a few of them", || common::one::<i64>(&s.store, count) > 20);
+        until_come("a few of them", 21, || {
+            let come: i64 = common::one(&s.store, count);
+            usize::try_from(come).unwrap()
+        });
         s.stop().unwrap();
         let log = fs::metadata(s.store.dir().join("nonlinear.db-wal")).unwrap();
         over.store(true, Ordering::SeqCst);
@@ -846,7 +886,8 @@ fn an_agent_that_hangs_up_a_lot_holds_up_nobody_else() {
             .filter(|line| line.contains(" crew 1 comment 200 "));
         of_them.count()
     };
-    until("all of them", || done() == 1500);
+    until_come("all of them", 1500, done);
+    assert_eq!(done(), 1500);
     let comments: i64 = common::one(&s.store, "SELECT count(*) FROM comments");
     assert_eq!(comments, 1500);
     s.stop().unwrap();
@@ -908,13 +949,15 @@ fn a_folder_that_does_not_answer_holds_up_only_whoever_is_in_it() {
         assert!(why.contains("nothing was done"), "{why}");
     }
     // That stays so when the disk is back.
-    until("their lines", || {
+    let refused = || {
         let lines = s.lines.all();
         let of_them = lines
             .iter()
             .filter(|line| line.contains(" crew 1 comment 400 "));
-        of_them.count() == 121
-    });
+        of_them.count()
+    };
+    until_come("their lines", 121, refused);
+    assert_eq!(refused(), 121);
     ANSWERS.store(true, Ordering::SeqCst);
     assert_eq!(answer(from_there()).status, 200);
     let comments: i64 = common::one(&s.store, "SELECT count(*) FROM comments");
@@ -943,7 +986,7 @@ fn every_request_that_was_read_gets_its_line() {
             drop(stream);
         }
         let lines = || s.lines.all().iter().filter(|l| l.contains(line)).count();
-        until(line, || lines() >= 80);
+        until_come(line, 80, lines);
         assert_eq!(lines(), 80, "{line}");
     }
     // One without a body has been read whole when the sender turns out to be gone.
@@ -956,7 +999,7 @@ fn every_request_that_was_read_gets_its_line() {
         let all = s.lines.all();
         all.iter().filter(|line| line.contains(refused)).count()
     };
-    until(refused, || lines() >= 80);
+    until_come(refused, 80, lines);
     s.stop().unwrap();
     let comments: i64 = common::one(&s.store, "SELECT count(*) FROM comments");
     assert_eq!(comments, 80);

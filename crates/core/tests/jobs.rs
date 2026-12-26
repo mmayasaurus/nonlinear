@@ -81,12 +81,13 @@ fn only_whoever_asked_has_an_answer() {
 
 // ---- Trouble ----
 
-const ALL: [Trouble; 5] = [
+const ALL: [Trouble; 6] = [
     Trouble::LateBackup,
     Trouble::Backup,
     Trouble::Housekeeping,
     Trouble::OldReplies,
     Trouble::AgentKeys,
+    Trouble::Watching,
 ];
 
 #[test]
