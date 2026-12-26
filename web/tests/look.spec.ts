@@ -47,7 +47,8 @@ for (const { theme, mode } of palettes) {
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'End claim', exact: true }).hover()
     await expect(page.getByRole('tooltip')).toBeVisible()
-    await expectNoBarriers(page, '.off-why')
+    // It goes as soon as what the pointer is at can't be seen. So that stays in sight too.
+    await expectNoBarriers(page, '.off-why, [data-off]:hover')
     expect(said).toEqual([])
   })
 
