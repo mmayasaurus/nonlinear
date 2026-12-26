@@ -88,4 +88,10 @@ echo "The app"
 
 app="$out/$target/release/bundle/macos/Nonlinear.app"
 codesign --verify --deep --strict "$app"
+# Whoever gets the app learns nothing about the folders of the one who built it. Cargo leaves them
+# out: see `trim-paths` in Cargo.toml.
+if told="$(grep -rlF -e "/Users/" -e "$HOME/" -e "$top/" "$app")"; then
+  printf 'These files name folders of this Mac:\n%s\n' "$told" >&2
+  exit 1
+fi
 echo "$app"
