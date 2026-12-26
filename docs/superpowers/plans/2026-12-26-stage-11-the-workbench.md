@@ -113,7 +113,7 @@ xterm.js's own guide says plainly that a terminal in a page is open to every scr
 | 6a | What a message typed in the window may set off without a further press. *My proposal:* agents start in their asking mode, and only the pane can loosen it | Else the window's key would again be a way to run commands |
 | 6a | Where conversations are kept, searched and backed up, and the runner that carries one on | 11c shows them, and must not build a second store |
 | 6a | The trial of a real usage reset, and what replaces plain `-p` once `--bare` is its default. No page names a switch for that | Without it, no Claude inside |
-| 5 | Usage left for each account, "Resting", "Pause new claims"; how a room's message gets into a running conversation | Shown at each conversation; one way in, not two |
+| 1b and 5 | Usage left for each account (1b), "Resting", "Pause new claims" (5); how a room's message gets into a running conversation | Shown at each conversation; one way in, not two |
 | 1b | **Which session holds an issue:** `AgentWork.held_by`, issue and session. In 1b's plan (Task 16) since 2026-12-26 | So that a conversation knows its issue. See Task 17 |
 
 ## Global Constraints

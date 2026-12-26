@@ -435,7 +435,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 ---
 
-**For Tasks 9 to 18.** Each has a drawing the owner said yes to. Each ends with: its Playwright file and the helper checks of Task 8 passing; the screen used in the real app, by mouse and by keyboard alone, with a picture in the pull request; its row in `docs/linear-parity.md` set to done; a commit named `web: add <the screen>`.
+**For Tasks 9 to 18b.** Each has a drawing the owner said yes to. Each ends with: its Playwright file and the helper checks of Task 8 passing; the screen used in the real app, by mouse and by keyboard alone, with a picture in the pull request; its row in `docs/linear-parity.md` set to done; a commit named `web: add <the screen>`.
 
 ### Task 9: List and board
 

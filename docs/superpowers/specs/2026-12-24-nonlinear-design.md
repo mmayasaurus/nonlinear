@@ -225,7 +225,7 @@ This request replaces an earlier decision by the owner, from November, to stop w
 | Existing issue command used by the fleet | Keep its verbs and exit codes; new implementation | Agents and scripts already depend on them. Exit code 2 means "stand down" |
 | Old dispatcher that started other models' workers | **Not used** *(owner's decision: it is defunct)*. Borrow its notes on starting each program and the traps it hit | Nonlinear needs only a small starter: run a program, follow its output, continue it, stop it. Any borrowed code is copied in, read, tested and credited |
 | Its message system | **Rebuild** inside Nonlinear, keeping its rules *(owner's decision)* | Messages must share the database, history and phone access with issues |
-| Its account and usage files | **Not used** *(owner's decision)* | Nonlinear reads usage itself in stage 5 |
+| Its account and usage files | **Not used** *(owner's decision)* | Nonlinear reads usage itself in stage 1b |
 | Old dashboard's phone access | Borrow its way of pairing a phone and storing keys only as hashes | It relied on Tailscale. If any code is copied, its MIT notice, and that of the project it was forked from, must come along |
 | Old dashboard's screens | Not used | Owner's decision |
 | Paseo | Ideas only | The owner no longer uses it |
@@ -325,7 +325,7 @@ An agent must never lose an issue just because it is busy. If Nonlinear has none
 **Time that doesn't count:**
 
 - While the Mac sleeps, or Nonlinear isn't running, no clock runs. On return, every live claim gets a fresh 30 minutes.
-- If an account is known to have hit its usage limit, its agents show as "Resting" and their claims hold until 30 minutes after the reset. If the reset time isn't known, the normal rule applies. This arrives with usage readings in stage 5.
+- If an account is known to have hit its usage limit, its agents show as "Resting" and their claims hold until 30 minutes after the reset. If the reset time isn't known, the normal rule applies. This arrives in stage 5 and goes by the usage readings that stage 1b brings.
 
 **Asking a question doesn't hold a claim.** The issue shows "Waiting on you", and the agent chooses:
 
