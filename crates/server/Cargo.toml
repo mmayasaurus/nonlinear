@@ -27,4 +27,6 @@ uuid = { workspace = true, features = ["v4"] }
 nonlinear-core = { path = "../core", features = ["testing"] }
 rusqlite = { workspace = true }
 sha2 = { workspace = true }
+# Lets a test stop the clock.
+tokio = { workspace = true, features = ["test-util"] }
 tower = { workspace = true }
