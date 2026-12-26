@@ -1,7 +1,7 @@
 //! What only the inside of `before_start.rs` can reach.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -13,7 +13,9 @@ use std::time::{Duration, SystemTime};
 use rusqlite::Connection;
 use tempfile::TempDir;
 
-use super::{Counted, Left, Step, beside_others, counted, is_newer, look_and, what_there_is_of_it};
+use super::{
+    Counted, Left, Step, TRIES, beside_others, counted, is_newer, look_and, what_there_is_of_it,
+};
 use crate::home::{INDEX, LOG};
 use crate::testing::{Bench, TestClock, owner_ctx};
 use crate::to_tell::note;
@@ -121,7 +123,7 @@ fn teams(database: &Path) -> i64 {
 /// all of the log into it and takes that away.
 #[test]
 fn another_program_that_closes_in_between_loses_nothing() {
-    for (when, has_a_log) in [(Step::LookedThrough, false), (Step::LogCopied, true)] {
+    for when in [Step::LookedThrough, Step::LogCopied] {
         let (dir, home) = cut_off();
         let other = Connection::open(dir.path().join(DATABASE)).unwrap();
         other
@@ -137,7 +139,7 @@ fn another_program_that_closes_in_between_loses_nothing() {
         let found = found.unwrap();
         assert_eq!(found.copy, Some(Ok("before-start/1".into())), "{when:?}");
         let kept = dir.path().join("before-start/1");
-        assert_eq!(kept.join(LOG).exists(), has_a_log, "{when:?}");
+        assert!(!kept.join(LOG).exists(), "{when:?}");
         assert_eq!(teams(&kept.join(DATABASE)), 2, "{when:?}: the copy");
 
         let store = Store::open(home, Arc::new(TestClock::new())).unwrap();
@@ -146,6 +148,48 @@ fn another_program_that_closes_in_between_loses_nothing() {
             .read(|conn| Ok(conn.query_row(count, [], |row| row.get(0))?))
             .unwrap();
         assert_eq!(now, 2, "{when:?}: the start");
+    }
+}
+
+/// If it puts its work into the database between the two copies, they don't belong together:
+/// an older log, and a database that is newer. SQLite would find that in order.
+#[test]
+fn a_copy_is_made_anew_if_another_program_saves_in_between() {
+    // How often that one saves, and how often both files are copied then.
+    for (saves, copied) in [(0, 1), (1, 2), (TRIES - 1, TRIES), (u32::MAX, TRIES)] {
+        let (dir, home) = cut_off();
+        let other = Connection::open(dir.path().join(DATABASE)).unwrap();
+        let tries = Cell::new(0);
+        let found = look_and(&home, 1, 0, &|step| {
+            if step == Step::LogCopied {
+                tries.set(tries.get() + 1);
+                if tries.get() <= saves {
+                    let new = "INSERT INTO settings(key, value) VALUES(?1, 'new')";
+                    other.execute(new, [tries.get()]).unwrap();
+                    let all_of_it = "PRAGMA wal_checkpoint(FULL)";
+                    let held_up = other.query_row(all_of_it, [], |row| row.get::<_, i64>(0));
+                    assert_eq!(held_up, Ok(0));
+                }
+            }
+        });
+        assert_eq!(tries.get(), copied, "{saves}");
+        let copy_of_it = found.unwrap().copy.unwrap();
+        let copies = dir.path().join("before-start");
+        if saves < TRIES {
+            assert_eq!(copy_of_it, Ok("before-start/1".into()));
+            // Read by another program, for the same reason as above.
+            let now = dir.path().join("now");
+            fs::create_dir(&now).unwrap();
+            for name in [DATABASE, LOG] {
+                copy(&dir.path().join(name), &now.join(name));
+                let kept = fs::read(copies.join("1").join(name)).unwrap();
+                assert!(kept == fs::read(now.join(name)).unwrap(), "{saves}: {name}");
+            }
+        } else {
+            let why = copy_of_it.unwrap_err();
+            assert_eq!(why, "Another program is just saving to the database");
+            assert_eq!(fs::read_dir(&copies).unwrap().count(), 0);
+        }
     }
 }
 

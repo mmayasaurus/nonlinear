@@ -94,9 +94,10 @@ const MAY_BE_MISSING: About = About {
 };
 
 /// What to do about a copy that couldn't be made.
-const NEXT_TIME: &str = "So that a copy works the next time, check that the disk has free space, \
-                         that you're allowed to change Nonlinear's data folder, and that \
-                         before-start in there is an ordinary folder.";
+const NEXT_TIME: &str = "So that a copy works the next time, check that no other program has \
+                         Nonlinear's database open, that the disk has free space, that you're \
+                         allowed to change Nonlinear's data folder, and that before-start in \
+                         there is an ordinary folder.";
 
 /// That Nonlinear was cut off the last time it ran. `explained` says whether the text beside
 /// the copies is there.

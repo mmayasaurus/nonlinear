@@ -5,8 +5,9 @@ use std::cmp::Reverse;
 use std::error::Error;
 use std::fs::{self, DirBuilder, File, Metadata, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, SystemTime};
 
 use nonlinear_wire::SERVER_FILE;
@@ -42,6 +43,10 @@ const TEXT_NAME: &str = "READ ME.txt";
 const UNFINISHED: &str = "partial";
 /// How many copies stay.
 const STAY: usize = 20;
+/// How often both files are copied at most until nobody has changed them meanwhile, and how
+/// long is waited before each try but the first.
+const TRIES: u32 = 5;
+const PAUSE: Duration = Duration::from_millis(100);
 /// How much of a file is read at once.
 const PIECE: usize = 64 * 1024;
 /// How the name of a file beside the copies starts until it is whole.
@@ -255,12 +260,13 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
         }
         created => created?,
     }
-    let made = copy_both(home, &partial, at).and_then(|()| rename_in(&copies, &partial, &copy));
-    if let Err(error) = made {
+    let made = copy_both(home, &partial, at)
+        .and_then(|()| rename_in(&copies, &partial, &copy).map_err(Into::into));
+    if made.is_err() {
         // It may be what fills the disk.
         let _ = take_away_partial(&partial);
-        return Err(error.into());
     }
+    made?;
     numbers.push(number);
     numbers.sort_unstable_by_key(|number| Reverse(*number));
     for old in numbers.iter().skip(STAY) {
@@ -315,25 +321,67 @@ pub(crate) fn unfinished(copies: &Path, what: &[u8]) -> io::Result<NamedTempFile
     Ok(file)
 }
 
-/// Copies the log first. If another program closes the database in between, and with that
-/// puts the log into it, the copy has everything twice. The other way round, it would have
-/// the database from before and no log.
-fn copy_both(home: &Home, to: &Path, at: &dyn Fn(Step)) -> io::Result<()> {
-    let copy = |name: &str| {
-        let copy = to.join(name);
-        fs::copy(home.dir.join(name), &copy)?;
-        File::open(&copy)?.sync_all()
-    };
-    match copy(LOG) {
-        // Then everything that was in it is in the database by now.
+/// Copies both files as they were at one moment. The folder's lock keeps only Nonlinear out.
+/// If another program saves in between and puts the log into the database, an older log and
+/// a newer database would be together, and SQLite would find nothing wrong with that. So
+/// both are copied again until neither has changed meanwhile, but not for ever.
+fn copy_both(home: &Home, to: &Path, at: &dyn Fn(Step)) -> Result<(), Box<dyn Error>> {
+    for again in 0..TRIES {
+        if again > 0 {
+            thread::sleep(PAUSE);
+        }
+        let before = as_they_are(home)?;
+        let names = copy_once(home, to, at)?;
+        if as_they_are(home)? == before {
+            for name in names {
+                File::open(to.join(name))?.sync_all()?;
+            }
+            return Ok(sync_folder(to)?);
+        }
+        for name in names {
+            fs::remove_file(to.join(name))?;
+        }
+    }
+    Err("Another program is just saving to the database".into())
+}
+
+/// Copies what there is of the two, and gives back the names. Nothing is safely on the disk
+/// yet: that takes long, and another program could come in between.
+fn copy_once(home: &Home, to: &Path, at: &dyn Fn(Step)) -> io::Result<Vec<&'static str>> {
+    let mut names = Vec::new();
+    match fs::copy(home.dir.join(LOG), to.join(LOG)) {
+        // Then everything that was in it is in the database.
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         // An empty one would only be in the way of a log that turns up later.
-        Ok(()) if length(&to.join(LOG))? == 0 => fs::remove_file(to.join(LOG))?,
-        copied => copied?,
+        Ok(0) => fs::remove_file(to.join(LOG))?,
+        copied => {
+            copied?;
+            names.push(LOG);
+        }
     }
     at(Step::LogCopied);
-    copy(DATABASE)?;
-    sync_folder(to)
+    fs::copy(home.dir.join(DATABASE), to.join(DATABASE))?;
+    names.push(DATABASE);
+    Ok(names)
+}
+
+/// What shows that a file is still the same, and that nobody has written to it: its number
+/// on the disk, how long it is, and when it was last changed, to the nanosecond.
+type AsItIs = Option<(u64, u64, i64, i64)>;
+
+/// The log and the database as they are at the moment. Nothing for one that isn't there.
+fn as_they_are(home: &Home) -> io::Result<[AsItIs; 2]> {
+    let as_it_is = |name: &str| match fs::symlink_metadata(home.dir.join(name)) {
+        Ok(found) => Ok(Some((
+            found.ino(),
+            found.len(),
+            found.mtime(),
+            found.mtime_nsec(),
+        ))),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    };
+    Ok([as_it_is(LOG)?, as_it_is(DATABASE)?])
 }
 
 /// Whether no run has begun since a copy was made. What a run saved can all have been in a
