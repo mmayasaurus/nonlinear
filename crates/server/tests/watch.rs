@@ -945,11 +945,15 @@ fn a_question_that_git_refuses_ends_no_watch() {
     until("git to be asked", || {
         place.asked().iter().any(|name| name == "./vendor/x.log")
     });
-    s.rounds();
-    assert!(s.is_watched(&a));
+    // Nobody knows what else changed together with it, so the agent has longer for now.
+    until("the longer limit", || !s.is_watched(&a));
     assert_eq!(s.heard(&a), before);
+    assert_eq!(s.of("expires_at", &a), before + QUIET_UNSEEN);
+    // The watch goes on all the same, and the next sign settles it.
     fs::write(tree.join("src/main.rs"), "two").unwrap();
     s.hears(&a);
+    until("the shorter limit", || s.is_watched(&a));
+    assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET);
     assert_eq!(s.says("isn't watched"), 0);
     s.stop();
 }
@@ -1352,6 +1356,9 @@ fn the_real_program_sees_files_that_change_also_after_a_crash() {
     });
     assert!(!ran.exists(), "git started what the repository told it to");
     assert!(!place.top.join("trace").exists());
+    until("the longer limit", || place.number(watched) == 0);
+    fs::write(tree.join("src/main.rs"), "three").unwrap();
+    until("the shorter limit", || place.number(watched) == 1);
 
     // It ends in the middle of everything, as in a crash, and what it had noted stays.
     // The next one finds no git.

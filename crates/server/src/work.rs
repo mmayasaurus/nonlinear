@@ -37,7 +37,7 @@ pub(crate) struct Found {
     pub real_work: bool,
     /// Folders in which nothing counts.
     pub apart: Vec<PathBuf>,
-    /// Some of the files could be work too, and nobody looked.
+    /// Some of the files could be work too, and nobody knows.
     pub unclear: bool,
 }
 
@@ -90,10 +90,9 @@ pub(crate) fn judge(
     if ours.is_empty() {
         return Ok(found(false, apart, false));
     }
-    // One odd name spoils the answer for all of them. Nothing is known then, but the next
-    // change is looked at again.
+    // One odd name spoils the answer for all of them. Any of them could be work then.
     let unknown = |error, apart| match error {
-        NoAnswer::Refused if git.answers() => Ok(found(false, apart, false)),
+        NoAnswer::Refused if git.answers() => Ok(found(false, apart, true)),
         _ => Err(error),
     };
     let by_rules = match git.ignored(By::Rules, &ours, &folders) {
