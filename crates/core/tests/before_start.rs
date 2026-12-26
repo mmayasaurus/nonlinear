@@ -347,6 +347,31 @@ fn a_half_made_copy_is_begun_anew() {
     assert!(both(&folder.join("before-start/1")) == was);
 }
 
+/// A hard stop can leave one. Nothing else with such a name is from here.
+#[test]
+fn an_unfinished_file_beside_the_copies_is_cleared() {
+    let (dir, folder) = cut_off();
+    let copies = folder.join("before-start");
+    let ours = |name: &str| copies.join(format!(".nonlinear-unfinished-{name}"));
+    fs::create_dir_all(ours("folder")).unwrap();
+    fs::write(ours("a1B2c3"), "half").unwrap();
+    fs::write(ours("Z"), "half").unwrap();
+    let mine = dir.path().join("mine");
+    fs::write(&mine, "mine").unwrap();
+    symlink(&mine, ours("link")).unwrap();
+    fs::write(copies.join(".mine"), "mine").unwrap();
+    assert_eq!(is_cut_off_again(&folder), kept(1));
+    let left = [
+        ".mine",
+        ".nonlinear-unfinished-folder",
+        ".nonlinear-unfinished-link",
+        "1",
+        READ_ME,
+    ];
+    assert_eq!(names(&copies), left);
+    assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
+}
+
 /// On some disks the Mac keeps in a file beside each of the two what the disk can't. One
 /// that nobody knows would keep a copy for good, and a half-made one would be in the way of
 /// every other.

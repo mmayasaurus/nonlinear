@@ -442,10 +442,13 @@ pub(crate) fn remove_unfinished(dir: &Path) -> bool {
     let tmp = files.join("tmp");
     // A link isn't followed.
     let real = |path: &Path| fs::symlink_metadata(path).is_ok_and(|found| found.is_dir());
-    if !real(&files) || !real(&tmp) {
-        return false;
-    }
-    let Ok(entries) = fs::read_dir(&tmp) else {
+    real(&files) && real(&tmp) && remove_named(&tmp, UNFINISHED)
+}
+
+/// Removes the files in a folder whose names start like this. Says whether anything was
+/// removed.
+pub(crate) fn remove_named(folder: &Path, start: &str) -> bool {
+    let Ok(entries) = fs::read_dir(folder) else {
         return false;
     };
     let mut removed = false;
@@ -453,7 +456,7 @@ pub(crate) fn remove_unfinished(dir: &Path) -> bool {
         let ours = entry
             .file_name()
             .as_encoded_bytes()
-            .starts_with(UNFINISHED.as_bytes());
+            .starts_with(start.as_bytes());
         // Says what the entry itself is, so a link isn't taken for a file.
         if ours && entry.file_type().is_ok_and(|kind| kind.is_file()) {
             // Nothing to do about a failure but to leave it.

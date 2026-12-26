@@ -12,7 +12,7 @@ use std::io;
 
 use serde::{Deserialize, Serialize};
 
-use crate::before_start::{COPIES, beside_the_copies, put_beside_the_copies};
+use crate::before_start::{COPIES, beside_the_copies, unfinished};
 use crate::files::make_folder;
 use crate::store::sync_folder;
 use crate::{Home, LastLog};
@@ -94,7 +94,8 @@ pub(crate) fn left_to_tell(home: &Home) -> Option<ToTell> {
 pub(crate) fn note(home: &Home, what: &ToTell) -> Result<(), Box<dyn Error>> {
     let copies = home.dir.join(COPIES);
     make_folder(&home.dir, &copies)?;
-    put_beside_the_copies(&copies, NAME, &serde_json::to_vec(what)?)?;
+    unfinished(&copies, &serde_json::to_vec(what)?)?.persist(copies.join(NAME))?;
+    sync_folder(&copies)?;
     // That one may be new.
     Ok(sync_folder(&home.dir)?)
 }

@@ -49,7 +49,7 @@ The server's log has a line with what was found and the name of the copy, also a
 
 ## How something is had back
 
-One place says it for people: `before-start/READ ME.txt`. It is written together with a copy, only if nothing with that name is there, because somebody may have written into it, and nothing ever takes it away. If it can't be written, that is a line in the server's log. A test does what it says, word for word.
+One place says it for people: `before-start/READ ME.txt`. It is written together with a copy, only if nothing with that name is there, because somebody may have written into it, and nothing ever takes it away. A file that gets that name while it is being written stays as well. What a hard stop left half written there is cleared before the next copy. If it can't be written, that is a line in the server's log. A test does what it says, word for word.
 
 **Which copy:** the first one that was created after the file was swapped, moved away or put back, from the start that came after that. In every later one, what was done since is mixed in. The date on which its folder was created says when that was. If Nonlinear had already run again before that, there was no log at that start, and no copy helps. If nobody knows when the file was swapped, whatever is older than the last change of the right file is left out, and the others are tried from the lowest number up. Each wrong one shows by what was done last: it is missing.
 

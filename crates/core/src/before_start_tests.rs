@@ -179,6 +179,22 @@ fn an_index_that_somebody_is_just_writing_says_nothing() {
     assert_eq!(found.copy, Some(Ok("before-start/1".into())));
 }
 
+/// Somebody may be writing there at the same moment.
+#[test]
+fn the_text_never_takes_the_place_of_a_file() {
+    let (dir, home) = cut_off();
+    let copies = dir.path().join("before-start");
+    let text = copies.join("READ ME.txt");
+    let found = look_and(&home, 1, &|step| {
+        if step == Step::TextIsMissing {
+            fs::write(&text, "mine").unwrap();
+        }
+    });
+    assert_eq!(found.unwrap().no_text, None);
+    assert_eq!(fs::read_to_string(&text).unwrap(), "mine");
+    assert_eq!(fs::read_dir(&copies).unwrap().count(), 2);
+}
+
 /// As on a full disk.
 #[test]
 fn a_copy_that_fails_halfway_leaves_nothing() {

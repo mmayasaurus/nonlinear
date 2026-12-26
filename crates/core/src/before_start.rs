@@ -10,11 +10,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{Connection, ErrorCode, OpenFlags};
+use tempfile::NamedTempFile;
 
 use crate::backup_keep::take_away_partial;
 use crate::backup_make::{DATABASE, is_sound};
 use crate::error::{about_path, damaged, damaged_before_start, disk_words, is_damaged};
-use crate::files::make_folder;
+use crate::files::{make_folder, remove_named};
 use crate::home::{INDEX, JOURNAL, LOG, SERVER};
 use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
 use crate::to_tell::{Kept, ToTell, left_to_tell, note, together};
@@ -43,7 +44,7 @@ const STAY: usize = 20;
 /// How much of a file is read at once.
 const PIECE: usize = 64 * 1024;
 /// How the name of a file beside the copies starts until it is whole.
-const BEGUN: &str = ".begun-";
+const BEGUN: &str = ".nonlinear-unfinished-";
 
 /// Where another program can come in between.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +52,7 @@ enum Step {
     InOrder,
     LookedThrough,
     LogCopied,
+    TextIsMissing,
 }
 
 /// Looks at what the run before this one left, before the store has anything open. If the
@@ -123,7 +125,7 @@ fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<Found, Core
     {
         noted = note(home, &what);
     }
-    let text = copy.as_ref().map_or(Ok(()), |_| explain(home));
+    let text = copy.as_ref().map_or(Ok(()), |_| explain(home, at));
     Ok(Found {
         cut_off: left.was_cut_off,
         log,
@@ -206,6 +208,8 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     make_folder(&home.dir, &copies)?;
     // Its name is only safe from a power cut once the folder it is in is synced.
     sync_folder(&home.dir)?;
+    // A hard stop can have left one.
+    remove_named(&copies, BEGUN);
     let (highest, mut numbers) = numbered(&copies)?;
     if let Some(newest) = numbers.iter().max() {
         // A start that is refused later, as when its port is taken, leaves both files as
@@ -247,14 +251,19 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
 
 /// Puts the text beside the copies, unless there is anything with that name: somebody may
 /// have written into it.
-fn explain(home: &Home) -> io::Result<()> {
+fn explain(home: &Home, at: &dyn Fn(Step)) -> io::Result<()> {
     let copies = home.dir.join(COPIES);
     let text = copies.join(TEXT_NAME);
     match fs::symlink_metadata(&text) {
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         there => return there.map(|_| ()),
     }
-    put_beside_the_copies(&copies, TEXT_NAME, TEXT.as_bytes())
+    at(Step::TextIsMissing);
+    match unfinished(&copies, TEXT.as_bytes())?.persist_noclobber(&text) {
+        Err(error) if error.error.kind() == ErrorKind::AlreadyExists => Ok(()),
+        written => written.map(|_| ()).map_err(|error| error.error),
+    }?;
+    sync_folder(&copies)
 }
 
 /// Whether the text is there, so that a notice can point to it.
@@ -273,16 +282,16 @@ pub(crate) fn beside_the_copies(home: &Home, name: &str) -> Option<PathBuf> {
     (is(&copies, Metadata::is_dir) && is(&file, Metadata::is_file)).then_some(file)
 }
 
-/// Writes a file for the owner alone. It has its name only once it is whole.
-pub(crate) fn put_beside_the_copies(copies: &Path, name: &str, what: &[u8]) -> io::Result<()> {
+/// A file beside the copies for the owner alone, which has no name of its own until all of
+/// it is safely on the disk. It goes by itself if it never gets one.
+pub(crate) fn unfinished(copies: &Path, what: &[u8]) -> io::Result<NamedTempFile> {
     let mut file = tempfile::Builder::new()
         .prefix(BEGUN)
         .permissions(Permissions::from_mode(0o600))
         .tempfile_in(copies)?;
     file.write_all(what)?;
     file.as_file().sync_all()?;
-    file.persist(copies.join(name))?;
-    sync_folder(copies)
+    Ok(file)
 }
 
 /// Copies the log first. If another program closes the database in between, and with that

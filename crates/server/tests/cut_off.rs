@@ -1172,6 +1172,13 @@ fn every_start_after_a_hard_stop_goes_on() {
             assert_eq!(server.add_team("TST").0, 200, "{which}");
         }
         assert!(!server.heard.contains(ENDS_TOO_EARLY), "{which}");
+        let beside = fs::read_dir(on.data.join("before-start"));
+        let mut beside = beside
+            .into_iter()
+            .flatten()
+            .map(|one| one.unwrap().file_name());
+        let hidden = beside.find(|name| name.to_str().unwrap().starts_with('.'));
+        assert_eq!(hidden, None, "{which}");
         let told = ["may be missing", "is in before-start/", "There is no copy"];
         let told = told.iter().find(|words| server.heard.contains(**words));
         *found
