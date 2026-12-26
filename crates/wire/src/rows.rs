@@ -175,7 +175,10 @@ pub enum CopyKind {
     /// The real one.
     Everyday,
     Test,
-    /// A backup from this time, opened to look into.
+    /// A backup from this time, opened to look into. That is always a copy of the backup, as
+    /// `restore_into` makes one, and never the backup itself. Nothing of Nonlinear's in it is
+    /// changed, but whoever opens it leaves something there all the same: SQLite its own
+    /// files and a note in the database, and the server its lock and where it is.
     Backup {
         of: Ms,
     },

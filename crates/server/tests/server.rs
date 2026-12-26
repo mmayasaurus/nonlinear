@@ -2574,7 +2574,9 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
 
     let only = "This is a backup that was opened to look into";
     let mut refused = 0;
-    for who in [&window, &a, &s.reader()] {
+    // The key that may only look is from before, and opens nothing here.
+    s.call(&s.reader(), json!("whoami")).await.refused(401);
+    for who in [&window, &a] {
         let ops = agent_ops();
         for (op, looks) in ops {
             let named = format!("{op:?}");

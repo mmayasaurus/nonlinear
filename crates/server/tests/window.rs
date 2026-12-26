@@ -148,6 +148,45 @@ fn only_a_test_copy_has_a_key_of_the_owners_in_a_file() {
 }
 
 #[test]
+fn a_backup_that_is_looked_into_gets_no_keys() {
+    let s = open();
+    let (reader, crew) = (s.reader_key(), s.crew_key());
+    s.clock.advance(61_000);
+    let backup = s.store.back_up().unwrap();
+    let dir = s.leave();
+    let home = dir.path().join("back");
+    restore_into(Path::new(&backup.dir), &home).unwrap();
+    let desk = Arc::new(StandIn::default());
+    let copy = CopyKind::Backup { of: 1 };
+    let mut s = Open::at(dir, "back", copy, desk.clone(), desk, |_| ());
+    let keys = ["owner.key", "read.key", "keys.json"];
+    for file in keys {
+        assert!(!home.join(file).exists(), "{file}");
+    }
+    assert_eq!(s.asks(&json!("basics")).ok()["copy"], json!(copy));
+    s.stop();
+    for file in keys {
+        assert!(!home.join(file).exists(), "{file}");
+    }
+
+    // Any that lie there stay as they are, and the one that may only look opens nothing.
+    let before = [
+        ("read.key", reader.as_str()),
+        ("keys.json", "not even JSON"),
+    ];
+    for (file, words) in before {
+        fs::write(home.join(file), words).unwrap();
+    }
+    let desk = Arc::new(StandIn::default());
+    let s = Open::at(s.leave(), "back", copy, desk.clone(), desk, |_| ());
+    assert_eq!(s.call(&reader, &json!("whoami")).status, 401);
+    assert_eq!(s.call(&crew, &json!("whoami")).status, 200);
+    for (file, words) in before {
+        assert_eq!(fs::read_to_string(home.join(file)).unwrap(), words);
+    }
+}
+
+#[test]
 fn an_agents_key_gets_no_window_op() {
     let s = open();
     let id = s.issue("one");
