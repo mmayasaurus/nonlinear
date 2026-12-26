@@ -312,8 +312,9 @@ impl Swapped {
     /// `nonlinear.db` was right alone.
     fn goes_by_trying(&mut self, mut folders: Vec<u32>) -> Option<u32> {
         says(
-            "If that file is nonlinear.db, try it alone first, and then with each folder that is left, \
-             from the lowest number up. If it is nonlinear.db-wal, try from the highest number down.",
+            "If that file is nonlinear.db, try it alone first, and then with each folder that is \
+             left, from the lowest number up. If it is nonlinear.db-wal, try from the highest \
+             number down.",
         );
         says("if something is missing that was there before. Look for what was done last.");
         let is_the_log = self.right.contains_key(LOG);

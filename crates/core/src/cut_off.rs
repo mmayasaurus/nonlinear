@@ -4,8 +4,9 @@
 //! newest work may be missing. A newer one takes the place of an older one of its kind. The
 //! first says the same each time, so one that is open stays. The second is about other work
 //! each time, so the newer one has a time of its own, and says how often it was and when
-//! else. It also takes the place of the first, but never the other way round: that there is a copy now says nothing
-//! about what was gone before. Otherwise each stays until the owner closes it.
+//! else. It also takes the place of the first, but never the other way round: that there is
+//! a copy now says nothing about what was gone before. Otherwise each stays until the owner
+//! closes it.
 
 use std::sync::atomic::Ordering;
 
