@@ -20,7 +20,7 @@ use crate::place;
 use crate::show::{Show, size};
 use crate::words::{
     SPELLING, WHO, checked, claimed, failed, finished, for_a_shell, hint, nobody, nothing_next,
-    summed_up, unknown, whoami, with_option,
+    open_questions, summed_up, unknown, whoami, with_option,
 };
 use crate::{input, save};
 
@@ -511,15 +511,7 @@ impl Ready {
                 what: Some(Asks::List),
                 ..
             } => self.look(command, Op::AskList, |show, asks: Vec<AskView>| {
-                if asks.is_empty() {
-                    return "No question waits for the owner.".into();
-                }
-                let asks: Vec<String> = asks.iter().map(|ask| show.question(ask)).collect();
-                format!(
-                    "{}\n\nIf the owner answered one in chat, pass that on: non ask answered \
-                     NUMBER ANSWER",
-                    asks.join("\n\n")
-                )
+                open_questions(show, &asks)
             }),
             Command::Ask {
                 what: Some(Asks::Answered { which, answer }),

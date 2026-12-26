@@ -4,8 +4,9 @@
 mod common;
 
 use std::fs;
+use std::sync::Arc;
 
-use common::{Team, last};
+use common::{Server, Team, last};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use nonlinear_core::testing::owner_ctx;
@@ -112,6 +113,58 @@ fn everything_that_view_leads_to_is_there() {
     for text in ["The first way", "Answer 2", "Comment 1"] {
         assert!(rest.contains(&format!("> {text}")), "{text}: {rest}");
     }
+}
+
+#[test]
+fn what_nonlinear_tells_the_owner_comes_after_the_questions() {
+    // On a server of its own, because everybody sees what is said there.
+    let team = Team::on(Arc::new(Server::start()));
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    let store = &team.server.store;
+    store.system_notice("The disk is full.").unwrap();
+    // What comes first, and what comes after the line that divides the two. A new
+    // server has something to say to the owner itself.
+    let list = || {
+        let shown = a.does(&["ask", "list"]);
+        let line = "\n\nThe rest is from Nonlinear itself and for the owner. An agent has nothing \
+                    to do about it.\n\n";
+        let (first, rest) = shown.split_once(line).expect(&shown);
+        (first.to_owned(), rest.to_owned())
+    };
+    let (first, rest) = list();
+    assert_eq!(first, "No question waits for the owner.");
+    assert!(rest.contains("> The disk is full.\n"), "{rest}");
+    a.does(&["ask", &id, "Which?"]);
+    store.system_notice("Still full.").unwrap();
+    let (first, rest) = list();
+    let end = ":\n> Which?\n\nIf the owner answered one in chat, pass that on: non ask answered \
+               NUMBER ANSWER";
+    assert!(
+        first.starts_with("Question ") && first.ends_with(end),
+        "{first}"
+    );
+    assert_eq!(first.matches(":\n> ").count(), 1, "{first}");
+    for notice in ["The disk is full.", "Still full."] {
+        assert!(rest.contains(&format!(":\n> {notice}\n")), "{rest}");
+    }
+    assert!(
+        !rest.contains("Question ") && !rest.contains("Which?"),
+        "{rest}"
+    );
+    // In JSON it is the one that nobody asked, and the help says so.
+    let all = a.ok(&["ask", "list"]);
+    for ask in all.as_array().unwrap() {
+        let is_ours = ask["question"] == "Which?";
+        let by = if is_ours {
+            json!("agent-a")
+        } else {
+            Value::Null
+        };
+        assert_eq!(ask["crew"], by, "{ask}");
+    }
+    let help = a.does(&["ask", "list", "--help"]);
+    assert!(help.contains("the ones whose \"crew\" is null"), "{help}");
 }
 
 #[test]

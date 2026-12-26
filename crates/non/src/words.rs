@@ -1,6 +1,6 @@
 //! What `non` says of what came of a command, and which command helps.
 
-use nonlinear_wire::{ClaimReply, Me, Outcome, Role, quoted, quoted_from};
+use nonlinear_wire::{AskView, ClaimReply, Me, Outcome, Role, quoted, quoted_from};
 
 use crate::args::Command;
 use crate::client::{ClientError, PATIENCE};
@@ -159,6 +159,32 @@ pub(crate) fn summed_up(taken: &[&str], unsure: &[&str], untried: &[&str]) -> St
         said.push(format!("These weren't tried: {}.", untried.join(", ")));
     }
     said.join(" ")
+}
+
+/// The questions first, because only they can be of use to an agent.
+pub(crate) fn open_questions(show: &Show, asks: &[AskView]) -> String {
+    let (questions, notices): (Vec<&AskView>, Vec<&AskView>) =
+        asks.iter().partition(|ask| ask.crew.is_some());
+    let shown = |asks: &[&AskView]| {
+        let asks: Vec<String> = asks.iter().map(|ask| show.question(ask)).collect();
+        asks.join("\n\n")
+    };
+    let mut said = if questions.is_empty() {
+        "No question waits for the owner.".into()
+    } else {
+        format!(
+            "{}\n\nIf the owner answered one in chat, pass that on: non ask answered NUMBER ANSWER",
+            shown(&questions)
+        )
+    };
+    if !notices.is_empty() {
+        said.push_str(&format!(
+            "\n\nThe rest is from Nonlinear itself and for the owner. An agent has nothing to do \
+             about it.\n\n{}",
+            shown(&notices)
+        ));
+    }
+    said
 }
 
 pub(crate) fn finished(id: &str, outcome: &Outcome) -> String {

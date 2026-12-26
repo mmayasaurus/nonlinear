@@ -354,7 +354,10 @@ pub(crate) enum Command {
 #[derive(Debug, Subcommand)]
 pub(crate) enum Asks {
     /// The questions that wait for the owner
-    #[command(after_help = "Example:\n  non ask list")]
+    #[command(
+        after_help = "With --json, the ones whose \"crew\" is null are from Nonlinear itself \
+                      and for the owner.\n\nExample:\n  non ask list"
+    )]
     List,
     /// Pass on what the owner answered in chat. It is kept as your report
     #[command(after_help = AFTER_ID.to_owned()
