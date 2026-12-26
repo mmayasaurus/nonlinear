@@ -79,8 +79,6 @@ fn windows_are_made_in_one_place_and_each_has_what_it_needs() {
         "NewWindowResponse::Create",
         "PermissionResponse::Allow",
         "PermissionResponse::Default",
-        // A frame would get the key too.
-        "for_all_frames",
         // Tauri loads a page again by itself when its process died, but only without this.
         "on_web_content_process_terminate",
     ] {
@@ -91,6 +89,37 @@ fn windows_are_made_in_one_place_and_each_has_what_it_needs() {
         }
         assert_eq!(found, BTreeMap::new(), "{other}");
     }
+    only("mac::close_off(&window, ", 1);
+}
+
+/// A frame would get the key too, if it stood in such a script. So there is one, and this is all
+/// of it.
+#[test]
+fn the_script_that_runs_in_every_frame_knows_nothing() {
+    let windows = &sources()["windows.rs"];
+    let expected = BTreeMap::from([("windows.rs".to_owned(), 1)]);
+    assert_eq!(with("for_all_frames"), expected);
+    assert!(windows.contains(".initialization_script_for_all_frames(NO_CALLS_ELSEWHERE)"));
+    let script = "const NO_CALLS_ELSEWHERE: &str = \"\\
+for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) delete window[name]\";
+";
+    assert!(windows.contains(script), "{windows}");
+}
+
+/// The script above does the same as the last of these, so no try would notice if one of the two
+/// went. A later macOS may keep only one.
+#[test]
+fn what_could_carry_something_out_is_off() {
+    let list = "const SWITCHED_OFF: [&str; 4] = [
+    \"LinkPreconnect\",
+    \"LinkPreconnectEarlyHintsEnabled\",
+    \"LinkDNSPrefetchEnabled\",
+    \"PeerConnectionEnabled\",
+];
+";
+    assert!(sources()["mac.rs"].contains(list));
+    assert_eq!(with("in switch_off(&preferences)")["mac.rs"], 1);
+    assert_eq!(with("_setEnabled: false")["mac.rs"], 1);
 }
 
 /// Whatever needs the Mac goes through the server, which looks at it first.
@@ -107,13 +136,16 @@ fn no_page_can_call_the_app() {
         "apability",
         "uri_scheme_protocol",
         "js_init_script",
-        "with_webview",
     ] {
         let mut found = with(way_in);
         // The driver for tries looks at a window. It is in no app that anybody uses.
         found.remove("trial.rs");
         assert_eq!(found, BTreeMap::new(), "{way_in}");
     }
+    // The web view itself is only needed to close more of it.
+    let mut found = with("with_webview");
+    found.remove("trial.rs");
+    assert_eq!(found, BTreeMap::from([("mac.rs".to_owned(), 1)]));
     // A plugin brings calls and scripts of its own. These three have no script, and nobody
     // has a right to their calls.
     let plugins = with(".plugin(");

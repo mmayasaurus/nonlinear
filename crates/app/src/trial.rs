@@ -317,6 +317,7 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
                 json!(button.is_some_and(|button| picture(&button, dark, scale, &to)))
             })
         }
+        "has_licenses" => json!(crate::windows::has_licenses(app)),
         "pid" => json!(std::process::id()),
         _ => json!({ "error": "no such order" }),
     }

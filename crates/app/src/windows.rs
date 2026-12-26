@@ -1,12 +1,14 @@
 //! Every window of the app is made here, in `build`, and nowhere else. `tests/rules.rs` sees to
 //! that. What stands there was tried out: see docs/notes/window-trial.md.
 
+use nonlinear_server::Log;
 use serde_json::json;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::webview::{NewWindowResponse, PermissionResponse};
 use tauri::{AppHandle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::address::Ours;
+use crate::mac;
 use crate::problem::{Problem, WayOut};
 
 /// Where the pages are that come with the app.
@@ -81,6 +83,12 @@ addEventListener('keydown', (event) => {
 });
 ";
 
+/// Runs in every page and every frame, also in empty ones, and so it has no key in it. WebRTC can
+/// call any address, and asks the page's policy about none. `mac::close_off` turns it off as well,
+/// with a switch that Apple doesn't document. This holds without that.
+const NO_CALLS_ELSEWHERE: &str = "\
+for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) delete window[name]";
+
 /// Gives the page its key. It can be taken once, and whoever takes it is the page's own first
 /// script, because nothing runs before that one.
 ///
@@ -110,8 +118,13 @@ pub fn has_licenses(app: &AppHandle) -> bool {
 
 /// Makes a window. It isn't in sight yet: whoever asked for it shows it when it is in its
 /// place.
-pub fn build(app: &AppHandle, label: &str, shows: Shows) -> tauri::Result<WebviewWindow> {
-    WebviewWindowBuilder::new(app, label, shows.start())
+pub fn build(
+    app: &AppHandle,
+    label: &str,
+    shows: Shows,
+    log: &Log,
+) -> tauri::Result<WebviewWindow> {
+    let window = WebviewWindowBuilder::new(app, label, shows.start())
         .title("Nonlinear")
         .inner_size(1440.0, 900.0)
         .min_inner_size(960.0, 640.0)
@@ -126,13 +139,16 @@ pub fn build(app: &AppHandle, label: &str, shows: Shows) -> tauri::Result<Webvie
         .disable_drag_drop_handler()
         // In the main frame only.
         .initialization_script(shows.script())
+        .initialization_script_for_all_frames(NO_CALLS_ELSEWHERE)
         // `Allow` would end the whole app.
         .on_new_window(|_, _| NewWindowResponse::Deny)
         // Without an answer of ours, the camera and the microphone are allowed.
         .on_permission_request(|_, _| PermissionResponse::Deny)
         .on_download(|_, _| false)
         .on_navigation(move |url| shows.may_go(url))
-        .build()
+        .build()?;
+    mac::close_off(&window, log.clone())?;
+    Ok(window)
 }
 
 #[cfg(test)]

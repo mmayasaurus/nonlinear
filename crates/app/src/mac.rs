@@ -10,16 +10,93 @@
 #![allow(unsafe_code)]
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use block2::RcBlock;
-use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
-use objc2::{MainThreadMarker, sel};
+use nonlinear_server::Log;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject, Imp, NSObjectProtocol, Sel};
+use objc2::{ClassType, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSApplication};
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
-use objc2_foundation::NSString;
+use objc2_foundation::{NSArray, NSObject, NSString};
+use objc2_web_kit::{WKPreferences, WKWebView};
+use tauri::WebviewWindow;
 
 use crate::quit::{Answer, Question};
+
+/// What WebKit does by itself, and what could carry something out of a page to another
+/// computer. It asks neither the page's policy nor us before it does it.
+///
+/// The first three connect ahead of time to whatever a link names. The name stands in the first
+/// words of that connection, and a name has room for the window's key. The last one is WebRTC,
+/// which can call any address.
+///
+/// **Apple documents none of these.** They are the switches behind "Feature Flags" in Safari, and
+/// there is no public way to the same. So each one is asked for by its name, and used only if it
+/// is there. If a later macOS doesn't know one any more, the log says so, and the try
+/// `a_page_cant_send_anything_out_in_a_name` fails.
+const SWITCHED_OFF: [&str; 4] = [
+    "LinkPreconnect",
+    "LinkPreconnectEarlyHintsEnabled",
+    "LinkDNSPrefetchEnabled",
+    "PeerConnectionEnabled",
+];
+
+/// Closes what a page could use to reach the app or another computer. For every window, right
+/// after it is made: until then its page has only been asked for.
+pub fn close_off(window: &WebviewWindow, log: Log) -> tauri::Result<()> {
+    window.with_webview(move |view| {
+        // SAFETY: this is the web view of the window, and Tauri runs this on the main thread.
+        let view = unsafe { &*(view.inner().cast::<WKWebView>()) };
+        // SAFETY: all of these are WebKit's own methods with the arguments that it documents.
+        let preferences = unsafe {
+            let configuration = view.configuration();
+            // Tauri's own entrance. Nothing here uses it, no page may, and the library below
+            // Tauri ends the whole app if a page says `undefined` there. With it goes `webkit`
+            // from every page and every frame.
+            configuration
+                .userContentController()
+                .removeScriptMessageHandlerForName(&NSString::from_str("ipc"));
+            let preferences = configuration.preferences();
+            // The same library looks for the window's screen before it asks us about a new
+            // window, and ends the app if there is none. Only a hidden window can be on no
+            // screen, and there nobody clicks.
+            preferences.setJavaScriptCanOpenWindowsAutomatically(false);
+            preferences
+        };
+        for name in switch_off(&preferences) {
+            log.line(format!("this macOS has no switch {name} for its web view"));
+        }
+    })
+}
+
+/// Gives back the ones that aren't there.
+fn switch_off(preferences: &WKPreferences) -> BTreeSet<&'static str> {
+    let mut missing = BTreeSet::from(SWITCHED_OFF);
+    let class = WKPreferences::class();
+    let set = sel!(_setEnabled:forFeature:);
+    if class.class_method(sel!(_features)).is_none() || !preferences.respondsToSelector(set) {
+        return missing;
+    }
+    // SAFETY: both methods are there, and these are their arguments and answers in WebKit's
+    // source (WKPreferencesPrivate.h): a list of objects that have a `key`, and nothing.
+    unsafe {
+        let all: Option<Retained<NSArray<NSObject>>> = msg_send![class, _features];
+        for switch in all.iter().flatten() {
+            if !switch.respondsToSelector(sel!(key)) {
+                continue;
+            }
+            let key: Option<Retained<NSString>> = msg_send![&switch, key];
+            let key = key.map(|key| key.to_string()).unwrap_or_default();
+            if missing.remove(&*key) {
+                let () = msg_send![preferences, _setEnabled: false, forFeature: &*switch];
+            }
+        }
+    }
+    missing
+}
 
 /// What `applicationShouldTerminate:` answers.
 const STAY: usize = 0;

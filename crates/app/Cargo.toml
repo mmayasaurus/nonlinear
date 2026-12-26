@@ -45,7 +45,9 @@ trial = [
     "objc2-app-kit/NSPanel",
     "objc2-app-kit/NSStatusBarButton",
     "objc2-app-kit/NSView",
-    "dep:objc2-web-kit",
+    "objc2-web-kit/WKSnapshotConfiguration",
+    "objc2-web-kit/block2",
+    "objc2-web-kit/objc2-app-kit",
 ]
 
 [build-dependencies]
@@ -78,8 +80,13 @@ objc2-app-kit = { workspace = true, features = [
     "NSWindow",
 ] }
 objc2-core-foundation = { workspace = true, features = ["CFRunLoop", "block2"] }
-objc2-foundation = { workspace = true, features = ["NSString"] }
-objc2-web-kit = { version = "0.3", features = ["WKWebView"], optional = true }
+objc2-foundation = { workspace = true, features = ["NSArray", "NSEnumerator", "NSString"] }
+objc2-web-kit = { workspace = true, features = [
+    "WKPreferences",
+    "WKUserContentController",
+    "WKWebView",
+    "WKWebViewConfiguration",
+] }
 
 [dev-dependencies]
 nonlinear-core = { path = "../core", features = ["testing"] }

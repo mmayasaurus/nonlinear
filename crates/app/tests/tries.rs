@@ -14,7 +14,7 @@
 use std::cell::Cell;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
@@ -324,7 +324,8 @@ fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
 /// Another server on this Mac, which writes down what it hears.
 struct Elsewhere {
     port: u16,
-    /// The first line of each request, or nothing for a connection without a word.
+    /// What came over each connection. In front of an address with `https` that is the name of
+    /// whom it is for, and a name can be anything.
     heard: Arc<Mutex<Vec<String>>>,
 }
 
@@ -337,20 +338,19 @@ impl Elsewhere {
         thread::spawn(move || {
             for stream in listener.incoming().map_while(Result::ok) {
                 let all = Arc::clone(&all);
-                thread::spawn(move || all.lock().unwrap().push(first_line(stream)));
+                thread::spawn(move || all.lock().unwrap().push(what_came(stream)));
             }
         });
         Elsewhere { port, heard }
     }
 
-    fn requests(&self) -> Vec<String> {
-        let all = self.heard.lock().unwrap().clone();
-        all.into_iter().filter(|line| !line.is_empty()).collect()
+    fn heard(&self) -> Vec<String> {
+        self.heard.lock().unwrap().clone()
     }
 }
 
-/// Answers a request with a page, and gives back what it asked for.
-fn first_line(mut stream: TcpStream) -> String {
+/// Answers a request with a page, and gives back what came.
+fn what_came(mut stream: TcpStream) -> String {
     let mut some = [0; 2048];
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let many = stream.read(&mut some).unwrap_or(0);
@@ -358,8 +358,7 @@ fn first_line(mut stream: TcpStream) -> String {
         b"HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: 5\r\nconnection: \
           close\r\n\r\nhello",
     );
-    let text = String::from_utf8_lossy(&some[..many]);
-    text.lines().next().unwrap_or_default().to_owned()
+    String::from_utf8_lossy(&some[..many]).into_owned()
 }
 
 fn is_reached(data: &Path) -> bool {
@@ -488,21 +487,19 @@ fn a_window_goes_to_no_other_address_whoever_wants_it() {
         thread::sleep(Duration::from_millis(120));
         let now = &app.windows()[&page]["url"];
         assert_eq!(*now, before, "{way}");
-        // Not even a question gets there: it could carry something away.
-        assert_eq!(elsewhere.requests(), [""; 0], "{way}");
+        // Nobody even knocks there: a name to connect to could carry something away.
+        assert_eq!(elsewhere.heard(), [""; 0], "{way}");
     }
-    // Nor does the app itself send it there.
+    // One that comes late, or that says nothing for a while, is waited for.
+    thread::sleep(Duration::from_secs(4));
+    assert_eq!(elsewhere.heard(), [""; 0]);
+    // Nor does the app itself send it there. WebKit connects before it asks about that too, but no
+    // page can make the app do it.
     app.send(json!({ "do": "navigate", "window": page, "url": out }));
     thread::sleep(A_MOMENT);
     assert_eq!(app.windows()[&page]["url"], before);
     assert_eq!(app.js(&page, "document.title"), "Nonlinear");
-    // A connection ahead without a word is waited for, in case one comes late.
-    thread::sleep(Duration::from_secs(4));
-    println!(
-        "what another server heard: {:?}",
-        elsewhere.heard.lock().unwrap()
-    );
-    assert_eq!(elsewhere.requests(), [""; 0]);
+    assert!(elsewhere.heard().iter().all(String::is_empty));
     assert_eq!(app.windows().as_object().unwrap().len(), 1);
     assert!(app.asked_nothing("open_link"));
     // It isn't broken by all that.
@@ -512,7 +509,94 @@ fn a_window_goes_to_no_other_address_whoever_wants_it() {
 
 // ---- What a page can call ----
 
-/// Tauri's own entrance is there in every page. Nobody has a right to anything behind it.
+/// WebKit connects ahead of time, before it asks anybody. With `https` the name of the other
+/// computer stands in the first thing that it says, and a name has room for the key.
+#[test]
+fn a_page_cant_send_anything_out_in_a_name() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let elsewhere = Elsewhere::new();
+    let port = elsewhere.port;
+    let link = |n: usize, more: &str| {
+        format!(
+            "const a = document.createElement('a'); a.href = 'https://word-{n}.localhost:{port}/'; \
+             {more}; document.body.append(a); a.click()"
+        )
+    };
+    let ahead = |n: usize, rel: &str, scheme: &str| {
+        format!(
+            "const l = document.createElement('link'); l.rel = '{rel}'; \
+             l.href = '{scheme}://word-{n}.localhost:{port}'; document.head.append(l)"
+        )
+    };
+    let ways = [
+        ahead(0, "preconnect", "https"),
+        ahead(1, "preconnect", "http"),
+        ahead(2, "dns-prefetch", "https"),
+        ahead(3, "prefetch", "https"),
+        format!("location.href = 'https://word-4.localhost:{port}/'"),
+        format!("window.open('https://word-5.localhost:{port}/')"),
+        link(6, ""),
+        link(7, "a.target = '_blank'"),
+        link(8, "a.rel = 'noopener noreferrer'"),
+        link(9, "a.ping = a.href"),
+    ];
+    // With a click and without one: what the driver does counts as one for some seconds.
+    for wait in [0, 3000] {
+        for way in &ways {
+            app.js(&page, &format!("setTimeout(() => {{ {way} }}, {wait}); 1"));
+        }
+        thread::sleep(Duration::from_millis(wait) + Duration::from_secs(3));
+        assert_eq!(elsewhere.heard(), [""; 0]);
+    }
+    let log = app.log();
+    assert!(!log.contains("no switch"), "{log}");
+}
+
+/// A call between browsers goes to any address without asking the policy of the page, and takes
+/// a name and a password with it.
+#[test]
+fn a_page_cant_call_another_computer() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let elsewhere = UdpSocket::bind("127.0.0.1:0").unwrap();
+    elsewhere
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let port = elsewhere.local_addr().unwrap().port();
+    let found = app.js_later(
+        &page,
+        &format!(
+            "const frame = () => {{ const f = document.createElement('iframe'); \
+                 document.body.append(f); return f.contentWindow }}
+             const late = frame()
+             await new Promise((done) => setTimeout(done, 300))
+             const all = []
+             for (const w of [window, frame(), late]) {{
+                 const Peer = w.RTCPeerConnection ?? w.webkitRTCPeerConnection
+                 all.push(typeof Peer)
+                 if (!Peer) continue
+                 const peer = window['peer' + all.length] = new Peer({{ iceServers: [{{ urls: \
+                     'turn:127.0.0.1:{port}', username: window.keptKey ?? 'x', credential: 'y' }}] }})
+                 peer.createDataChannel('x')
+                 await peer.setLocalDescription(await peer.createOffer())
+             }}
+             return all"
+        ),
+    );
+    let mut some = [0; 2048];
+    let came = elsewhere.recv(&mut some).ok();
+    assert_eq!(came, None, "{found}");
+    assert_eq!(
+        found["value"],
+        json!(["undefined", "undefined", "undefined"]),
+        "{found}"
+    );
+}
+
+/// Tauri's own script is there in every page, but nothing answers it.
 #[test]
 fn a_page_can_call_nothing_of_the_app() {
     let mac = Mac::new();
@@ -559,24 +643,103 @@ fn a_page_can_call_nothing_of_the_app() {
         ("anything", "{}"),
     ];
     for (name, given) in calls {
-        let answer = app.js_later(
-            &page,
-            &format!("return await window.__TAURI_INTERNALS__.invoke('{name}', {given})"),
-        );
-        let error = answer["error"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{name}: {answer}"));
-        assert!(
-            error.contains("not allowed") || error.contains("not found"),
-            "{name}: {error}"
-        );
+        no_answer(&app, &page, name, given);
     }
     assert_eq!(app.windows().as_object().unwrap().len(), 1);
     assert!(!mac.dir.path().join("home/Library/LaunchAgents").exists());
 }
 
-/// The page about a problem comes with the app, so Tauri trusts it more. It has no right to
-/// anything either.
+/// Asks Tauri for something in both of its ways, and sees to it that nothing comes back: no
+/// answer, and not even a refusal.
+fn no_answer(app: &App, window: &str, name: &str, given: &str) {
+    let answer = app.js_later(
+        window,
+        &format!(
+            "const asked = window.__TAURI_INTERNALS__.invoke('{name}', {given})
+                 .then((x) => ['answered', x], (error) => ['refused', String(error)])
+             const straight = fetch('ipc://localhost/' + encodeURIComponent('{name}'), {{ method: \
+                 'POST', body: '{{}}', headers: {{ 'Tauri-Callback': '1', 'Tauri-Error': '2' }} }})
+                 .then((x) => ['answered', x.status], () => null)
+             const late = new Promise((done) => setTimeout(done, 200, null))
+             return (await straight) ?? (await Promise.race([asked, late]))"
+        ),
+    );
+    // Tauri's own script finds no way to ask any more, and says so by itself.
+    let nobody = answer["value"].is_null()
+        || answer["value"][1]
+            .as_str()
+            .is_some_and(|error| error.contains("webkit"));
+    assert!(nobody && answer["error"].is_null(), "{name}: {answer}");
+}
+
+/// Tauri's own entrance ends the whole app if it hears `undefined`, whoever says it. So there is
+/// none, in no window and in no frame.
+#[test]
+fn a_page_has_no_entrance_to_the_app() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    let page = app.page();
+    let mut windows = vec![page.clone()];
+    if app.does("has_licenses") == true {
+        app.send(json!({ "do": "menu", "menu": "Nonlinear", "entry": "Licenses" }));
+        windows.push(app.window("licenses"));
+    }
+    fs::rename(mac.data(), mac.dir.path().join("away")).unwrap();
+    app.call(&page, &json!({ "window": "basics" }));
+    windows.push(app.window("problem-"));
+    for window in &windows {
+        app.loaded(window);
+        let found = app.js_later(
+            window,
+            "const frame = document.createElement('iframe'); document.body.append(frame)
+             const at_once = frame.contentWindow
+             const say = (w) => { try { w.webkit.messageHandlers.ipc.postMessage(undefined); \
+                 return 'there' } catch { return typeof w.webkit } }
+             const all = [say(window), say(at_once)]
+             await new Promise((done) => setTimeout(done, 300))
+             return [...all, say(frame.contentWindow)]",
+        );
+        assert_eq!(
+            found["value"],
+            json!(["undefined", "undefined", "undefined"]),
+            "{window}: {found}"
+        );
+        thread::sleep(A_MOMENT);
+        assert!(app.is_running(), "{window}: {}", app.log());
+    }
+}
+
+/// The library below Tauri asks for the screen of a window before it asks us, and ends the app
+/// if there is none. A page may open a window by itself only after a click, and a hidden window
+/// gets none.
+#[test]
+fn a_page_opens_no_window_by_itself() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    let page = app.page();
+    // Until then what the driver does counts as a click.
+    app.js(
+        &page,
+        "window.tries = 0
+         setTimeout(() => setInterval(() => { window.tries++; window.open('/issues/TST-1') }, \
+             100), 3000)
+         1",
+    );
+    app.with(&page, "red");
+    until("a hidden window", || {
+        (app.windows()[&page]["visible"] == false).then_some(())
+    });
+    let far = 60_000;
+    app.send(json!({ "do": "place", "window": page, "x": far, "y": far, "w": 2000, "h": 1300 }));
+    until("some tries", || {
+        assert!(app.is_running(), "{}", app.log());
+        (app.js(&page, "window.tries").as_i64()? >= 10).then_some(())
+    });
+    assert_eq!(app.windows().as_object().unwrap().len(), 1);
+}
+
+/// The page about a problem comes with the app, so Tauri trusts it more. It gets no
+/// answer either.
 #[test]
 fn the_page_about_a_problem_can_call_nothing_either() {
     let mac = Mac::new();
@@ -589,11 +752,7 @@ fn the_page_about_a_problem_can_call_nothing_either() {
         "plugin:event|emit",
         "plugin:autostart|enable",
     ] {
-        let answer = app.js_later(
-            &problem,
-            &format!("return await window.__TAURI_INTERNALS__.invoke('{name}', {{ event: 'x' }})"),
-        );
-        assert!(answer["error"].is_string(), "{name}: {answer}");
+        no_answer(&app, &problem, name, "{ event: 'x' }");
     }
     assert_eq!(app.js(&problem, "typeof window.givenKey"), "undefined");
 }
@@ -1265,16 +1424,17 @@ fn the_menus_do_what_they_say() {
     });
     app.send(json!({ "do": "menu", "menu": "Nonlinear", "entry": "Licenses" }));
     // They are inside if scripts/build-app.sh ran here before.
-    if Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("pages/licenses.html")
-        .is_file()
-    {
+    if app.does("has_licenses") == true {
         let licenses = app.window("licenses");
         app.loaded(&licenses);
         let shown = app.js(&licenses, "document.querySelector('main').innerText");
         assert!(shown.as_str().unwrap().contains("What is inside"));
     } else {
-        assert_eq!(app.alert()["title"], "Licenses");
+        let texts = app.alert()["texts"].to_string();
+        assert!(
+            texts.contains("Licenses") && texts.contains("for tests"),
+            "{texts}"
+        );
         app.press("OK");
     }
 }

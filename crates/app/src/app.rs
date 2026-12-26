@@ -420,7 +420,7 @@ impl Nonlinear {
         let window = match (self.app.get_webview_window(&label), shows) {
             (Some(window), _) => window,
             (None, Some(shows)) => {
-                let window = windows::build(&self.app, &label, shows)?;
+                let window = windows::build(&self.app, &label, shows, &self.log)?;
                 self.close_old_problems(&label);
                 window
             }
@@ -456,7 +456,7 @@ impl Nonlinear {
             ));
         }
         let label = format!("{MORE}{}", self.count.fetch_add(1, Ordering::Relaxed));
-        windows::build(&self.app, &label, shows)
+        windows::build(&self.app, &label, shows, &self.log)
             .and_then(|window| into_sight(&window))
             .map_err(|error| format!("The window couldn't be opened. Try again. Details: {error}"))
     }
@@ -475,7 +475,7 @@ impl Nonlinear {
         }
         let window = match self.app.get_webview_window(LICENSES) {
             Some(window) => Ok(window),
-            None => windows::build(&self.app, LICENSES, Shows::Licenses),
+            None => windows::build(&self.app, LICENSES, Shows::Licenses, &self.log),
         };
         if let Err(error) = window.and_then(|window| into_sight(&window)) {
             self.log
