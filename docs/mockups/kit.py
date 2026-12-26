@@ -55,6 +55,7 @@ I = {
  "tag": dict(body=["M4.700 5c2.500-.3 4.900-.3 7.300-.1l7.700 7.700c-2.100 2.500-4.400 4.800-6.900 7L5 11.900c-.3-2.300-.4-4.600-.3-6.900z"], det=["M8.700 8.800l.1.1"]),
  "person": dict(body=["M12.100 11.300c-2.100-.1-3.500-1.600-3.400-3.700.1-2 1.600-3.400 3.600-3.300 2.100.1 3.400 1.600 3.300 3.700-.1 1.900-1.500 3.400-3.500 3.300z", "M5.600 19.700c.1-3.500 2.600-5.700 6.400-5.700s6.300 2.200 6.400 5.600c-4.300.5-8.500.5-12.800.1z"]),
  "inbox": dict(body=["M4.300 5.300c5.100-.4 10.300-.4 15.400 0 .4 4.600.4 9.200 0 13.700-5.100.4-10.300.4-15.400 0-.4-4.500-.4-9.100 0-13.700z"], det=["M4.600 13.300c1.500 0 2.900 0 4.300.1.3 1.700 1.400 2.600 3.100 2.600s2.800-.9 3.100-2.600c1.400-.1 2.800-.1 4.300-.1"]),
+ "cloud": dict(body=["M7.300 18.600c-2.600 0-4.300-1.700-4.200-4 .1-2 1.500-3.500 3.500-3.700.3-3 2.500-5 5.500-4.900 2.600.1 4.600 1.700 5.200 4.200 2.200.2 3.700 1.900 3.700 4.200-.1 2.500-1.900 4.200-4.500 4.200-3.100.1-6.200.1-9.200 0z"]),
  "close": dict(line=["M6.400 6.500c3.700 3.600 7.500 7.300 11.200 11.100", "M17.700 6.300c-3.800 3.700-7.500 7.500-11.300 11.300"]),
 }
 
@@ -262,7 +263,8 @@ body{{margin:0}}
 APP = "box-sizing: border-box; min-height: 100vh; display: flex; flex-wrap: wrap"
 PROJ = [("Claims and status", "--prog"), ("Phone app", "--rev"), ("Look and feel", "--merg"), ("GitHub", "--done")]
 
-def sidebar(p, active, small=False):
+def sidebar(p, active, small=False, teams=""):
+    """`teams`: what is open under the team's name. The name is then a button."""
     row, gap, wide = ("28px", "14px", "224px") if small else ("32px", "20px", "236px")  # small: the 960 by 640 window
     def nav(key, icon, label, href, badge=""):
         on = key == active
@@ -276,8 +278,10 @@ def sidebar(p, active, small=False):
     live = [("Merino", "Working"), ("Shetland", "Working"), ("Jacob", "Waiting on you"), ("Weld", "Stuck")]
     crew = "".join(f'<a href="Crew.dc.html" style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px">{p.av(n,20)}<span style="flex: 1">{n}</span><span style="font-size: 13px; color: var({ {"Working":"--mut","Waiting on you":"--ask","Stuck":"--stuck"}[s] }); {"" if s=="Working" else "font-weight: 600"}">{s}</span></a>' for n, s in live)
     lab = "margin: 0; padding: 0 10px 6px; font-size: 13px; font-weight: 500; color: var(--mut)"
+    team = '<span style="flex: 1; font-size: 16px; font-weight: 700">Nonlinear</span>'
+    if teams: team = f'<span style="position: relative; flex: 1; display: flex"><button aria-expanded="true" style="display: flex; align-items: center; gap: {"1px" if small else "4px"}; height: 30px; margin-left: {"-3px" if small else "-6px"}; padding: 0 {"2px 0 4px" if small else "5px 0 6px"}; border: 0; border-radius: 7px; background: var(--sel); font-size: 16px; font-weight: 700">Nonlinear<span style="display: flex; transform: rotate(90deg); color: var(--mut)">{p.ic("chevron", 13)}</span></button>{teams}</span>'
     return f"""<nav aria-label="Main" style="--ko: var(--side); flex: 1 1 {wide}; box-sizing: border-box; padding: 14px 10px; display: flex; flex-direction: column; gap: {gap}">
-<div style="display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px">{MARK}<span style="flex: 1; font-size: 16px; font-weight: 700">Nonlinear</span>
+<div style="display: flex; align-items: center; gap: {"4px" if teams and small else "8px"}; padding: 0 4px 0 10px">{MARK}{team}
 <button aria-label="Search" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--mut)">{p.ic("search")}</button>
 <button aria-label="New issue" style="width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); --ko: var(--panel)">{p.ic("write")}</button></div>
 <div style="display: flex; flex-direction: column; gap: 2px">

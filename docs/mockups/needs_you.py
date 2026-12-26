@@ -268,7 +268,7 @@ def Search(small=False):
               row(p.st("todo"), "NON-35, Compare both sides and list anything missing", "Done means: every [marker] is followed to the last page", "", "Today"),
               row(p.st("done"), "NON-32, Save a full copy of Linear first", "How it was resolved: …kept the [marker] of each page, so that it can go on…", "Shetland", "1:20 PM")]
     comments = [row(m("comment"), "Weld on NON-21", "I was counting rows. Trying the [marker] now.", "Weld", "2:43 PM"), row(m("comment"), "Niddy on NON-21", "Are you asking for the next page with the [marker] from the last reply?", "Niddy", "2:42 PM")]
-    files = [row(m("file"), "import-plan.md", "File on NON-21: Ask for the next page with the [marker] from the last reply.", "Weld", "2:36 PM")]
+    files = [row(m("table"), "[marker]-test.csv", "File on NON-21, 2 versions", "Weld", "2:36 PM")]
     brain = [row(m("brain"), "Linear sends issues one page at a time. Use the [marker], not a row count.", "Learned by Niddy, used by Weld", "Niddy", "2:46 PM")]
     tab = lambda t, n, on=False: f'<button aria-pressed="{"true" if on else "false"}" style="height: 30px; padding: 0 11px; border: 0; border-radius: 7px; white-space: nowrap; {"background: var(--sel); font-weight: 600" if on else "background: none; font-weight: 500; " + MUT}">{t} <span style="font-weight: 400">{n}</span></button>'
     bar = f'<header style="flex: none; display: flex; align-items: center; gap: 12px; height: 56px; box-sizing: border-box; padding: 0 14px 0 18px; border-bottom: 1px solid var(--line); font-size: 17px">{p.ic("search", 19, "color: var(--mut)")}<h1 style="margin: 0; flex: 1; font-size: 17px; font-weight: 500">marker{CARET}</h1>{kbd("Esc")}</header>'

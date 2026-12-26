@@ -764,6 +764,85 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "StartYou.dc.html": {
+   "x": 0,
+   "y": 17410,
+   "w": 1440,
+   "h": 900,
+   "title": "First start, 1: you",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StartTeam.dc.html": {
+   "x": 1520,
+   "y": 17410,
+   "w": 1440,
+   "h": 900,
+   "title": "First start, 2: your first team",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StartBackup.dc.html": {
+   "x": 3040,
+   "y": 17410,
+   "w": 1440,
+   "h": 900,
+   "title": "First start, 3: a second backup folder",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StartAgent.dc.html": {
+   "x": 4560,
+   "y": 17410,
+   "w": 1440,
+   "h": 900,
+   "title": "First start, 4: your first agent",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StartBackupDark.dc.html": {
+   "x": 6080,
+   "y": 17410,
+   "w": 1440,
+   "h": 900,
+   "title": "First start, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "StartBackupSmall.dc.html": {
+   "x": 7600,
+   "y": 17410,
+   "w": 960,
+   "h": 640,
+   "title": "First start, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TeamSwitch.dc.html": {
+   "x": 0,
+   "y": 18540,
+   "w": 1440,
+   "h": 900,
+   "title": "The team switcher",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TeamSwitchSmall.dc.html": {
+   "x": 1520,
+   "y": 18540,
+   "w": 960,
+   "h": 640,
+   "title": "The team switcher, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -842,7 +921,15 @@
   "Search.dc.html",
   "SearchSmall.dc.html",
   "Shortcuts.dc.html",
-  "ShortcutsSmall.dc.html"
+  "ShortcutsSmall.dc.html",
+  "StartYou.dc.html",
+  "StartTeam.dc.html",
+  "StartBackup.dc.html",
+  "StartAgent.dc.html",
+  "StartBackupDark.dc.html",
+  "StartBackupSmall.dc.html",
+  "TeamSwitch.dc.html",
+  "TeamSwitchSmall.dc.html"
  ],
  "notes": {},
  "designSystems": []
