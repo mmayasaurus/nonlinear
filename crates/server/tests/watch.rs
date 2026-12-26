@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use common::{Lines, one};
+use common::{Lines, one, wait_for_the_last_hold};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, SignOn, Store,
@@ -360,11 +360,13 @@ impl Running {
         lines.iter().filter(|line| line.contains(words)).count()
     }
 
+    /// Stops it, with nothing holding on to its folder any more.
     fn stop(mut self) {
         drop(self.stop.take());
         let served = self.served.take().unwrap();
         until("the server to stop", || served.is_finished());
         served.join().unwrap().unwrap();
+        wait_for_the_last_hold(&self.store);
     }
 }
 

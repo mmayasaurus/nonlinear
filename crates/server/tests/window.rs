@@ -1169,9 +1169,7 @@ fn a_dialog_that_is_still_open_keeps_neither_the_end_nor_the_folder_waiting() {
     assert!(s.stop() < Duration::from_secs(10));
     got(&mut asked).0.refused(503);
     // The dialog is still open, and another server can have the folder.
-    let dir = std::mem::replace(&mut s.dir, TempDir::new().unwrap());
-    drop(s);
-    let again = Open::on(dir, CopyKind::Test, |_| ());
+    let again = Open::on(s.leave(), CopyKind::Test, |_| ());
     again.asks(&json!("basics")).ok();
     drop(go_on);
 }

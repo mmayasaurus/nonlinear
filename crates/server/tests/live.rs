@@ -334,11 +334,10 @@ fn a_page_that_never_reads_keeps_neither_the_end_nor_the_folder_waiting() {
     }
     let took = s.stop();
     assert!(took < Duration::from_secs(5), "{took:?}");
-    let dir = std::mem::replace(&mut s.dir, tempfile::TempDir::new().unwrap());
     let data = s.store.dir().to_owned();
-    drop(s);
     drop(say);
     // Nothing of the old server holds on to it.
+    let dir = s.leave();
     let clock = Arc::new(SystemClock);
     Store::open(Home::open(&data).unwrap(), clock).unwrap();
     drop((asleep, dir));

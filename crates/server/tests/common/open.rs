@@ -364,6 +364,7 @@ impl Open {
         if self.served.is_some() {
             self.stop();
         }
+        super::wait_for_the_last_hold(&self.store);
         std::mem::replace(&mut self.dir, TempDir::new().unwrap())
     }
 }
