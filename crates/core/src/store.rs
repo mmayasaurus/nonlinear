@@ -22,7 +22,7 @@ use crate::changes::News;
 use crate::error::{about_path, disk_words, name_folder, while_reading};
 use crate::undo_rules::GONE;
 use crate::{
-    Actor, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims, files,
+    Actor, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims, crew, files,
 };
 
 pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -477,6 +477,8 @@ impl Store {
         let mut conn = self.to_save()?;
         // Dropping either of these without committing, as a crash does, rolls back.
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Before anything of theirs is saved or answered.
+        crew::still_here(&outer, ctx)?;
         if let Some(reply) = earlier_reply(&outer, ctx, asked)? {
             return Ok(serde_json::from_str(&reply)?);
         }

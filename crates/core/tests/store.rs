@@ -899,6 +899,17 @@ fn a_big_change_makes_no_temporary_file() {
     assert!(makes_a_file(), "this test sees nothing");
 }
 
+/// Somebody in the crew, without the line in the history that they would have.
+fn crew_member(b: &Bench, id: i64) {
+    Connection::open(b.dir.path().join("nonlinear.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO crew(id, name, name_key, family) VALUES(?1, 'agent-a', 'agent-a', 'one')",
+            [id],
+        )
+        .unwrap();
+}
+
 #[test]
 fn the_same_request_twice_makes_one_change() {
     let b = Bench::empty();
@@ -937,6 +948,7 @@ fn a_request_id_belongs_to_whoever_used_it() {
     let b = Bench::empty();
     let ctx = owner_ctx();
     b.store.write(&ctx, "note", &(), add_note).unwrap();
+    crew_member(&b, 1);
     let other = Ctx {
         actor: Actor::Crew(1),
         ..ctx
@@ -996,6 +1008,7 @@ fn history_says_who_did_it() {
     let b = Bench::empty();
     let owner = owner_ctx();
     b.store.write(&owner, "note", &(), add_note).unwrap();
+    crew_member(&b, 7);
     let crew = Ctx {
         actor: Actor::Crew(7),
         session: Some("s1".into()),

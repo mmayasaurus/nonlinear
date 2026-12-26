@@ -293,17 +293,9 @@ impl Store {
             ..ctx.clone()
         };
         self.write(&ctx, "sign_on", on, |tx| {
-            let name: String = tx
-                .conn
-                .query_row(
-                    "SELECT name FROM crew WHERE id = ?1 AND trashed_at IS NULL",
-                    [crew],
-                    |r| r.get(0),
-                )
-                .optional()?
-                .ok_or_else(|| {
-                    CoreError::Forbidden("This crew member can't sign on any more.".into())
-                })?;
+            let name: String =
+                tx.conn
+                    .query_row("SELECT name FROM crew WHERE id = ?1", [crew], |r| r.get(0))?;
             let sessions = live_sessions(tx.conn, crew)?;
             if let Some(session) = belongs_to(&sessions, at).filter(|s| s.may_be_run(run, tx.now)) {
                 if by_itself {
@@ -958,5 +950,18 @@ fn in_use(session: &Session, message: &str) -> CoreError {
             "worktree": session.worktree,
             "last_heard": session.last_heard,
         }),
+    }
+}
+
+/// Refuses whoever isn't in the crew any more. They asked while they still were, and had to
+/// wait for their turn.
+pub(crate) fn still_here(conn: &Connection, ctx: &Ctx) -> Result<(), CoreError> {
+    let Actor::Crew(id) = ctx.actor else {
+        return Ok(());
+    };
+    let sql = "SELECT EXISTS(SELECT 1 FROM crew WHERE id = ?1 AND trashed_at IS NULL)";
+    match conn.query_row(sql, [id], |r| r.get(0))? {
+        true => Ok(()),
+        false => Err(CoreError::UnknownKey),
     }
 }

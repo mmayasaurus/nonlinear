@@ -39,6 +39,10 @@ impl StandDownCode {
     }
 }
 
+/// What whoever has a key that opens nothing is told.
+pub const UNKNOWN_KEY: &str = "That key doesn't work any more, or never did. The ones that do are \
+     in the files keys.json and read.key in Nonlinear's data folder.";
+
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
     #[error("{message}")]
@@ -74,6 +78,10 @@ pub enum CoreError {
         /// All of them.
         held: Vec<HeldIssue>,
     },
+    /// Whoever asked isn't in the crew any more. Their key opened something when they asked,
+    /// and since then the owner has retired them.
+    #[error("{}", UNKNOWN_KEY)]
+    UnknownKey,
     #[error("{0}")]
     Internal(String),
     /// The server is at its last step. See `Store::stop_saving`.

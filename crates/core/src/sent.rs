@@ -12,8 +12,9 @@ use std::collections::BTreeSet;
 
 use rusqlite::{Connection, params};
 
+use crate::crew::still_here;
 use crate::files::{files_in_use, take_away, written_at};
-use crate::{CoreError, Ms, Store, Tx};
+use crate::{CoreError, Ctx, Ms, Store, Tx};
 
 /// How long a file is kept that was sent and isn't attached.
 const UNATTACHED: Ms = 24 * 60 * 60_000;
@@ -21,9 +22,10 @@ const UNATTACHED: Ms = 24 * 60 * 60_000;
 impl Store {
     /// Notes that a file was sent. Before it has its name, so that none is ever there without
     /// a note. `written` says which one it is: if the same is sent again, that is another.
-    pub(crate) fn note_sent(&self, sha: &str, written: i64) -> Result<(), CoreError> {
+    pub(crate) fn note_sent(&self, ctx: &Ctx, sha: &str, written: i64) -> Result<(), CoreError> {
         // Nothing that anybody would look for in the history.
         self.without_history(|tx| {
+            still_here(tx.conn, ctx)?;
             tx.conn.execute(
                 "INSERT INTO sent_files(sha, at, written) VALUES(?1, ?2, ?3)
                  ON CONFLICT(sha) DO UPDATE SET at = excluded.at, written = excluded.written",

@@ -34,7 +34,7 @@ impl Store {
     pub fn save_blob(&self, ctx: &Ctx, from: impl Read) -> Result<(String, u64), CoreError> {
         // Here, before anything is written: there is no change to refuse it.
         may_attach(ctx)?;
-        let note = |sha: &str, written| self.note_sent(sha, written);
+        let note = |sha: &str, written| self.note_sent(ctx, sha, written);
         save(self.dir(), from, MAX_FILE, note)
     }
 

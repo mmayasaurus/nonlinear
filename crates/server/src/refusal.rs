@@ -4,6 +4,8 @@ use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Moved, given_back};
 use serde_json::{Value, json};
 
+use crate::auth::{Source, unknown_key};
+
 /// Why a call didn't work.
 #[derive(Debug)]
 pub(crate) struct Refusal {
@@ -115,6 +117,8 @@ impl From<CoreError> for Refusal {
             CoreError::NotFound(message) => Refusal::new(StatusCode::NOT_FOUND, message),
             CoreError::Invalid(message) => Refusal::invalid(message),
             CoreError::Forbidden(message) => Refusal::forbidden(message),
+            // The same as at the door, which they had passed.
+            CoreError::UnknownKey => unknown_key(Source::Program),
             CoreError::Internal(message) => {
                 Refusal::new(StatusCode::INTERNAL_SERVER_ERROR, message)
             }

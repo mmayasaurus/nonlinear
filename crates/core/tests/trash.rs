@@ -27,12 +27,13 @@ use nonlinear_core::testing::{Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{
     Actor, AskView, BeforeTrash, CoreError, Ctx, Field, GoneFile, HeldIssue, Holds, Home,
     ListFilter, NewHandoff, NewLabel, Outcome, ProofFile, Rows, Store, TrashId, TrashItem,
-    TrashKind, What, restore_into,
+    TrashKind, UNKNOWN_KEY, What, restore_into,
 };
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use uuid::Uuid;
 
 // ---- In and out ----
 
@@ -834,6 +835,67 @@ fn what_makes_no_sense_is_refused() {
 
 // ---- Retiring ----
 
+/// Its key was good when it asked, and then it had to wait for its turn. The owner's change
+/// came first, and it is as if it had never asked.
+#[test]
+fn what_an_agent_asked_for_before_it_was_retired_isnt_done_after() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (id, its) = (b.issue("An issue"), b.issue("It had this one"));
+    b.store.claim(&a.ctx(), &its, false, &[]).unwrap();
+    b.store.ask(&a.ctx(), question(&its)).unwrap();
+    let once = Ctx {
+        request_id: Some(Uuid::new_v4()),
+        ..a.ctx()
+    };
+    b.store.comment(&once, &id, "Hm.").unwrap();
+    trash(&b, TrashKind::Crew, a.id);
+
+    let before = all_there_is(&b);
+    let without = Ctx {
+        session: None,
+        ..a.ctx()
+    };
+    let handoff = || NewHandoff {
+        tried: "This.".into(),
+        works: String::new(),
+        next: "That.".into(),
+        branch: None,
+    };
+    for ctx in [&a.ctx(), &without] {
+        let refused = [
+            b.store.comment(ctx, &id, "Still here.").map(|_| ()),
+            b.store.claim(ctx, &id, false, &[]).map(|_| ()),
+            b.store.learn(ctx, "learned", "A.", None, None).map(|_| ()),
+            b.store.ask(ctx, question(&id)).map(|_| ()),
+            b.store.report_answer(ctx, &its, Some("Yes.")).map(|_| ()),
+            b.store.resolve(ctx, &its, "Done.").map(|_| ()),
+            b.store.prove(ctx, &its, None, "It works.", None),
+            b.store.handoff(ctx, &its, handoff()),
+            b.store.stuck(ctx, &its, Some("Hm.")),
+            b.store
+                .create_issue(ctx, new_issue("One"), true)
+                .map(|_| ()),
+            b.store.relate(ctx, &id, "blocks", &its),
+            b.store.save_blob(ctx, &b"Sent late"[..]).map(|_| ()),
+            b.store.sign_off(ctx),
+        ];
+        for (n, refused) in refused.into_iter().enumerate() {
+            let error = refused.expect_err(&format!("call {n}"));
+            assert!(matches!(error, CoreError::UnknownKey), "call {n}: {error}");
+        }
+    }
+    // Nor is it given what it was told the first time.
+    let again = b.store.comment(&once, &id, "Hm.").unwrap_err();
+    assert_eq!(again.to_string(), UNKNOWN_KEY);
+    assert_eq!(all_there_is(&b), before);
+    assert!(!b.dir.path().join("files").exists() || files(b.dir.path()).is_empty());
+
+    // It is back, and so it can go on.
+    put_back(&b, TrashKind::Crew, a.id);
+    b.store.comment(&without, &id, "Here again.").unwrap();
+}
+
 #[test]
 fn a_retired_crew_member_signs_nobody_on() {
     let b = Bench::quick();
@@ -854,9 +916,11 @@ fn a_retired_crew_member_signs_nobody_on() {
         wrapped: false,
         take_over: true,
     };
+    // In the words that its key gets.
     let e = b.store.sign_on(&a.ctx(), on.clone()).unwrap_err();
-    assert_eq!(e.to_string(), "This crew member can't sign on any more.");
-    assert!(b.store.start_session(a.id, on).is_err());
+    assert_eq!(e.to_string(), UNKNOWN_KEY);
+    let e = b.store.start_session(a.id, on).unwrap_err();
+    assert_eq!(e.to_string(), UNKNOWN_KEY);
     // It is in the list of those who are retired, and not in the trash.
     let now = basics(&b);
     assert_eq!((now.crew.len(), trashed(&b)), (0, vec![]));
