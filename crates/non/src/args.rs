@@ -381,8 +381,8 @@ pub(crate) fn read(given: &[OsString]) -> Result<Read, NotRead> {
         let word = word.to_str().ok_or_else(|| {
             NotRead::Wrong(format!(
                 "Word {number} after `non` can't be read as text: it isn't UTF-8. Nothing was \
-                 done. Give the text through standard input, with - in its place, or write it \
-                 in another way."
+                 done. Give the text through standard input, with `-` in its place, or write \
+                 it in another way."
             ))
         })?;
         words.push(word);
@@ -576,7 +576,7 @@ fn after_id<'a>(path: &[&str], rest: &'a [&'a str]) -> Result<Text<'a>, String> 
                 "`{name}` comes after the ID, where everything is text. Nothing was done, \
                  because it could be meant as an option too. As an option it goes before the \
                  ID. As text it goes into quotes together with the words around it, or after \
-                 `--`, or the text comes from standard input with - in its place."
+                 `--`, or the text comes from standard input with `-` in its place."
             ));
         }
     }

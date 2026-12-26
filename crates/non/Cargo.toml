@@ -14,8 +14,13 @@ clap = { workspace = true }
 jiff = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
 ureq = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
-tempfile = { workspace = true }
+# The tests start a real server in their own process. The program has neither.
+nonlinear-core = { path = "../core", features = ["testing"] }
+nonlinear-server = { path = "../server" }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }

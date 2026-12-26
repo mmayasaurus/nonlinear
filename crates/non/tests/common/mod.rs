@@ -1,0 +1,393 @@
+//! A real server on a free port, and `non` as an agent runs it.
+#![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
+
+pub mod fake;
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::{Home, Store, SystemClock};
+use nonlinear_server::{Log, Settings, listen, serve_until};
+use nonlinear_wire::{SERVER_FILE, ServerFile, name_key};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::runtime::Runtime;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+
+/// The message that has to be exactly this.
+pub const NOT_RUNNING: &str =
+    "Nonlinear isn't running. Carry on with your work and try again later.\n";
+
+/// A server that runs in this process, on a data folder of its own.
+pub struct Server {
+    pub store: Arc<Store>,
+    pub home: PathBuf,
+    stop: Option<oneshot::Sender<()>>,
+    serving: Option<JoinHandle<()>>,
+    runtime: Option<Runtime>,
+    // Last, when nothing uses it any more.
+    dir: TempDir,
+}
+
+impl Server {
+    pub fn start() -> Server {
+        Server::on(TempDir::new().unwrap())
+    }
+
+    /// On a folder that a server may have run on before.
+    pub fn on(dir: TempDir) -> Server {
+        // So that no test ever looks for an agent's name further up.
+        fs::write(dir.path().join(".fleet-agent"), "").unwrap();
+        let home = dir.path().canonicalize().unwrap().join("data");
+        let store = Store::open(Home::open(&home).unwrap(), Arc::new(SystemClock)).unwrap();
+        let store = Arc::new(store);
+        let runtime = Runtime::new().unwrap();
+        let (stop, stopped) = oneshot::channel();
+        let (served, listener) = (Arc::clone(&store), runtime.block_on(listen(0)).unwrap());
+        let settings = Settings {
+            log: Log::new(|_| ()),
+            ..Settings::default()
+        };
+        let serving = runtime.spawn(async move {
+            let asked = async {
+                let _ = stopped.await;
+            };
+            serve_until(served, listener, settings, asked)
+                .await
+                .unwrap();
+        });
+        while !home.join(SERVER_FILE).exists() {
+            assert!(!serving.is_finished(), "it doesn't start");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        Server {
+            store,
+            home,
+            stop: Some(stop),
+            serving: Some(serving),
+            runtime: Some(runtime),
+            dir,
+        }
+    }
+
+    pub fn stop(mut self) -> TempDir {
+        self.halt();
+        // It has nothing in it by now but what the test needs.
+        std::mem::replace(&mut self.dir, TempDir::new().unwrap())
+    }
+
+    fn halt(&mut self) {
+        drop(self.stop.take());
+        if let (Some(serving), Some(runtime)) = (self.serving.take(), self.runtime.take()) {
+            let _ = runtime.block_on(serving);
+            runtime.shutdown_background();
+        }
+    }
+
+    pub fn file(&self) -> ServerFile {
+        ServerFile::read(&self.home).unwrap()
+    }
+
+    /// Does something as the owner, through the door.
+    pub fn owner(&self, op: Value) -> Value {
+        let key = fs::read_to_string(self.home.join("owner.key")).unwrap();
+        let call = json!({
+            "request_id": uuid::Uuid::new_v4(),
+            "place": { "program": "test", "folder": self.home },
+            "op": op,
+        });
+        let at = format!("http://127.0.0.1:{}/v1/call", self.file().port);
+        let mut answer = ureq::post(at)
+            .header("Authorization", format!("Bearer {key}"))
+            .send(call.to_string())
+            .unwrap_or_else(|error| panic!("{op}: {error}"));
+        let text = answer.body_mut().read_to_string().unwrap();
+        serde_json::from_str::<Value>(&text).unwrap()["ok"].clone()
+    }
+
+    /// A folder in which nobody has said who works there.
+    pub fn folder(&self, name: &str) -> PathBuf {
+        let folder = self
+            .dir
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("work")
+            .join(name);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.halt();
+    }
+}
+
+/// The server that the tests of one file share for as long as one of them runs.
+static SHARED: Mutex<Weak<Server>> = Mutex::new(Weak::new());
+/// How many teams there are in it.
+static TEAMS: AtomicU32 = AtomicU32::new(0);
+
+/// A team with its own agents and issues on the shared server. A test writes `TST`
+/// and `agent-a`, and gets to read them, whatever they are called really. So no
+/// test sees what another one does.
+pub struct Team {
+    pub server: Arc<Server>,
+    number: u32,
+}
+
+impl Team {
+    pub fn new() -> Team {
+        let server = {
+            let mut shared = SHARED.lock().unwrap();
+            shared.upgrade().unwrap_or_else(|| {
+                let server = Arc::new(Server::start());
+                *shared = Arc::downgrade(&server);
+                server
+            })
+        };
+        Team::on(server)
+    }
+
+    pub fn on(server: Arc<Server>) -> Team {
+        let number = 100 + TEAMS.fetch_add(1, Ordering::Relaxed);
+        let team = Team { server, number };
+        let prefix = team.real("TST");
+        team.server
+            .store
+            .add_team(&owner_ctx(), &prefix, "Test")
+            .unwrap();
+        team
+    }
+
+    /// As it is called in the database. What is so already stays.
+    pub fn real(&self, text: &str) -> String {
+        let mut real = String::new();
+        let mut rest = text;
+        while let Some(at) = rest.find(['T', 'a', 'A']) {
+            let (before, from) = rest.split_at(at);
+            real.push_str(before);
+            let names = ["TST", "agent-a", "agent-b", "agent-c", "AGENT-A", "AGENT-B"];
+            let name = names.into_iter().find(|name| from.starts_with(name));
+            let (name, after) = from.split_at(name.map_or(1, str::len));
+            real.push_str(name);
+            let whole = !after.starts_with(|c: char| c.is_alphanumeric());
+            if name.len() > 1 && whole {
+                real.push_str(&self.number.to_string());
+            }
+            rest = after;
+        }
+        real + rest
+    }
+
+    /// As the test calls it.
+    pub fn plain(&self, text: &str) -> String {
+        let mut text = text.to_owned();
+        for name in ["TST", "agent-a", "agent-b", "agent-c"] {
+            text = text.replace(&format!("{name}{}", self.number), name);
+        }
+        text
+    }
+
+    /// Something the owner does.
+    pub fn owner(&self, op: Value) -> Value {
+        let op = serde_json::from_str(&self.real(&op.to_string())).unwrap();
+        let done = self.server.owner(op);
+        serde_json::from_str(&self.plain(&done.to_string())).unwrap()
+    }
+
+    /// Adds an agent that works in this team only, in a folder of its own. Its model
+    /// family has the same name.
+    pub fn agent(&self, name: &str) -> Agent<'_> {
+        self.owner(json!({ "owner": { "add_crew": {
+            "name": name, "family": name, "teams": ["TST"],
+        } } }));
+        Agent {
+            team: self,
+            name: Some(name.into()),
+            folder: self.server.folder(&self.real(name)),
+            vars: Vec::new(),
+        }
+    }
+
+    /// Somebody who doesn't say who it is.
+    pub fn nobody(&self) -> Agent<'_> {
+        Agent {
+            team: self,
+            name: None,
+            folder: self.server.folder(&format!("nobody {}", self.number)),
+            vars: Vec::new(),
+        }
+    }
+
+    /// An issue of the owner's, ready to be worked on.
+    pub fn issue(&self, title: &str) -> String {
+        self.issue_with(json!({ "title": title }))
+    }
+
+    pub fn issue_with(&self, mut issue: Value) -> String {
+        issue["team"] = json!("TST");
+        let id = self.owner(json!({ "create": { "issue": issue, "anyway": true } }));
+        let id = id.as_str().unwrap().to_owned();
+        self.server
+            .store
+            .set_status(&owner_ctx(), &self.real(&id), "todo")
+            .unwrap();
+        id
+    }
+
+    pub fn key_of(&self, name: &str) -> String {
+        let keys = fs::read_to_string(self.server.home.join("keys.json")).unwrap();
+        let keys: Value = serde_json::from_str(&keys).unwrap();
+        keys[name_key(&self.real(name))].as_str().unwrap().into()
+    }
+}
+
+/// Somebody in a folder who types `non`.
+#[derive(Clone)]
+pub struct Agent<'a> {
+    pub team: &'a Team,
+    pub name: Option<String>,
+    pub folder: PathBuf,
+    /// What else is in the environment.
+    pub vars: Vec<(String, String)>,
+}
+
+/// What came of a command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    pub code: Option<i32>,
+    pub out: String,
+    pub err: String,
+}
+
+/// `non` with an empty environment, so that nothing of whoever runs the tests has
+/// a say: no agent's name, no data folder and no proxy.
+pub fn non(home: &Path, folder: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_non"));
+    command
+        .env_clear()
+        // For git. The one in /usr/bin looks for the real one each time, which takes
+        // long if it can't note where that is.
+        .env("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin")
+        .env("HOME", folder)
+        .env("TZ", "America/New_York")
+        .env("NONLINEAR_HOME", home)
+        .current_dir(folder)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+/// Runs a command to its end, with something on its standard input.
+pub fn run(mut command: Command, input: Option<&[u8]>) -> Said {
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
+    let mut child: Child = command.spawn().unwrap();
+    let writing = input.map(|input| {
+        let (mut stdin, input) = (child.stdin.take().unwrap(), input.to_vec());
+        // It may not want all of it.
+        std::thread::spawn(move || drop(stdin.write_all(&input)))
+    });
+    let output = child.wait_with_output().unwrap();
+    if let Some(writing) = writing {
+        writing.join().unwrap();
+    }
+    Said {
+        code: output.status.code(),
+        out: String::from_utf8(output.stdout).unwrap(),
+        err: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+impl Agent<'_> {
+    pub fn with(&self, name: &str, value: &str) -> Self {
+        let mut agent = self.clone();
+        agent.vars.push((name.into(), self.team.real(value)));
+        agent
+    }
+
+    pub fn at(&self, folder: &Path) -> Self {
+        Agent {
+            folder: folder.into(),
+            ..self.clone()
+        }
+    }
+
+    pub fn command(&self, words: &[&str]) -> Command {
+        let mut command = non(&self.team.server.home, &self.folder);
+        if let Some(name) = &self.name {
+            command.env("NONLINEAR_AGENT", self.team.real(name));
+        }
+        command.envs(self.vars.iter().map(|(name, value)| (name, value)));
+        command.args(words.iter().map(|word| self.team.real(word)));
+        command
+    }
+
+    pub fn non(&self, words: &[&str]) -> Said {
+        self.non_with(words, None)
+    }
+
+    pub fn non_with(&self, words: &[&str], input: Option<&[u8]>) -> Said {
+        let Said { code, out, err } = run(self.command(words), input);
+        Said {
+            code,
+            out: self.team.plain(&out),
+            err: self.team.plain(&err),
+        }
+    }
+
+    /// What a command prints that has to work.
+    pub fn does(&self, words: &[&str]) -> String {
+        let said = self.non(words);
+        assert_eq!(
+            (said.code, said.err.as_str()),
+            (Some(0), ""),
+            "{words:?}: {said:?}"
+        );
+        said.out
+    }
+
+    /// What a command prints that has to fail with this exit code.
+    pub fn fails(&self, code: i32, words: &[&str]) -> String {
+        let said = self.non(words);
+        assert_eq!(
+            (said.code, said.out.as_str()),
+            (Some(code), ""),
+            "{words:?}: {said:?}"
+        );
+        said.err
+    }
+
+    /// The whole document, whatever the exit code.
+    pub fn json(&self, words: &[&str]) -> (i32, Value) {
+        let said = self.non(&[&["--json"], words].concat());
+        assert_eq!(said.err, "", "{words:?}");
+        assert_eq!(said.out.lines().count(), 1, "{words:?}: {said:?}");
+        let value = serde_json::from_str(&said.out).unwrap_or_else(|_| panic!("{said:?}"));
+        (said.code.unwrap(), value)
+    }
+
+    /// What is in `ok`, of a command that has to work.
+    pub fn ok(&self, words: &[&str]) -> Value {
+        let (code, value) = self.json(words);
+        assert_eq!(code, 0, "{words:?}: {value}");
+        value["ok"].clone()
+    }
+}
+
+/// The last line of a text.
+pub fn last(text: &str) -> &str {
+    text.lines().last().unwrap_or_default()
+}

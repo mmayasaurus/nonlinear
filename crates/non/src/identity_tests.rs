@@ -101,7 +101,7 @@ fn a_file_that_cant_be_read_is_an_error_that_names_it() {
     fs::write(&path, b"caf\xe9").unwrap();
     refused("isn't text");
     fs::write(&path, "agent-a").unwrap();
-    fs::set_permissions(&path, Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(&path, Permissions::from_mode(0o000)).unwrap();
     refused("can't be read");
     fs::remove_file(&path).unwrap();
 
