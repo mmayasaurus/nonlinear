@@ -109,7 +109,7 @@ test('a day without a time, such as when something is due', () => {
   const over = (on: string) => daysOver(on, today)
   expect(['2026-12-28', '2026-12-26', '2026-12-25', '2026-12-24', '2025-12-26'].map(over)).toEqual([0, 0, 1, 2, 365])
   // What isn't a day is none, and never "Overdue by NaN days".
-  for (const no of ['', '2026-13-01', '2026-02-30', 'soon', '2026-12-26T10:00:00Z']) {
+  for (const no of ['', '0000-01-01', '2026-13-01', '2026-02-30', 'soon', '2026-12-26T10:00:00Z']) {
     expect(isDay(no), no).toBe(false)
     expect(dayInWords(no, '2026-12-26', 'day'), no).toBe('')
     expect(over(no), no).toBe(0)

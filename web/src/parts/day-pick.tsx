@@ -258,7 +258,7 @@ function TwoDays({ from, to, today: given, onChange, onEnd }: TwoDaysProps) {
         today={today}
         chosen={[
           ...(from === null ? [] : [{ day: from, as: from === to ? 'the beginning and the end' : 'the beginning' }]),
-          ...(to === null || to === from ? [] : [{ day: to, as: 'the end' }]),
+          ...(to === null ? [] : [{ day: to, as: 'the end' }]),
         ]}
         isRange
         at={at}
