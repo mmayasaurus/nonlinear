@@ -96,6 +96,8 @@ pub(crate) fn help() -> String {
          While it runs, Nonlinear knows that you are at work. When it ends, what you have\n\
          claimed stays yours for up to 30 minutes, and your next run here goes on with it.\n\
          If Nonlinear isn't running, the program starts all the same.\n\n\
+         Start the agent first, and let it claim. What is claimed by hand before the start\n\
+         can pass for somebody else's work in this folder, and then nothing is started.\n\n\
          A script that starts an agent again when it crashes: inside the script, start the\n\
          agent with `non run -- PROGRAM`, and not the script itself. Otherwise the crash\n\
          isn't noticed, and the next one is told that the last one is still at work.\n\n\

@@ -941,3 +941,58 @@ fn a_hook_inside_goes_with_the_run_around_it() {
         .unwrap();
     assert_eq!(count, 1);
 }
+
+/// A script of the test's own, which is only called like a program whose commands name
+/// their run. It writes a file when it was started.
+fn called_claude(agent: &Agent) -> (String, std::path::PathBuf) {
+    let bin = agent.folder.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let (script, mark) = (bin.join("claude"), agent.folder.join("started.txt"));
+    let text = format!("#!/bin/sh\nprintf started > '{}'\n", mark.display());
+    fs::write(&script, text).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    (script.to_str().unwrap().to_owned(), mark)
+}
+
+/// What a hook of Claude Code says, as the agent that it is a hook of.
+fn hook_of(agent: &Agent, event: &Value) {
+    let agent = agent.with("TMPDIR", agent.folder.to_str().unwrap());
+    let words = ["hook", "--program", "claude"];
+    let said = agent.non_with(&words, Some(event.to_string().as_bytes()));
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{event}");
+}
+
+/// A run has ended and left an issue for the next one here. Then somebody looks at it by
+/// hand. That command doesn't say which run it came from, and it only looks, so it
+/// changes nothing: nobody is on shift by it, and the next program is started and goes on
+/// with the issue. Also one whose own commands always name their run.
+#[test]
+fn a_look_by_hand_keeps_nobody_from_starting_where_a_run_has_ended() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("NON_TEST_BEFORE", "1");
+    let id = team.issue("One");
+    let first = a.with("CLAUDE_CODE_SESSION_ID", "run-1");
+    hook_of(&first, &claude("run-1").starts(&a.folder, "startup"));
+    first.does(&["claim", &id]);
+    hook_of(&first, &claude("run-1").ends(&a.folder, "other"));
+    let before = sessions(
+        &a,
+        "external_id, run_ended_at IS NULL, last_heard, expires_at",
+    );
+    for words in [&["view", &id][..], &["mine"], &["whoami"], &["brief", &id]] {
+        a.does(words);
+    }
+    let after = sessions(
+        &a,
+        "external_id, run_ended_at IS NULL, last_heard, expires_at",
+    );
+    assert_eq!(after, before);
+    let (script, mark) = called_claude(&a);
+    let said = a.non(&["run", "--", &script, "-p", "Take the next issue"]);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    assert!(mark.exists());
+    all_over(&a);
+    // It is the same session all along, and it still has the issue for whoever is next.
+    assert_eq!(sessions(&a, "run_ended_at IS NULL").len(), 1);
+    assert_eq!(who_has(&a, &id)["crew"], "agent-a");
+}

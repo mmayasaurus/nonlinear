@@ -446,6 +446,22 @@ impl Store {
         Ok(found.map(|session| session.id))
     }
 
+    /// The session here whose run has ended, for a request that only looks and names no
+    /// run. Somebody typed that by hand, or a program did whose commands never say. It is
+    /// nobody that is known, and to look takes nothing. So it gets to see what is there
+    /// and changes nothing: the session keeps waiting for the next run, nobody is on shift
+    /// by it, and whoever starts here next is not kept out.
+    pub fn left_by_a_run(&self, crew: i64, from: &Spot) -> Result<Option<String>, CoreError> {
+        if from.run.is_some() {
+            return Ok(None);
+        }
+        let waits = |session: &Session| {
+            session.external_id.is_none() && session.run_ended_at.is_some() && session.is_at(from)
+        };
+        let sessions = self.read(|conn| live_sessions(conn, crew))?;
+        Ok(sessions.into_iter().find(waits).map(|session| session.id))
+    }
+
     /// Notes that a command came from a place where this crew member has no session. The
     /// commands of some programs name no run, so it can be the agent of the session that
     /// is somewhere else, and a file that changed there may be the last that is seen of it.

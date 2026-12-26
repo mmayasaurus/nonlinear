@@ -332,6 +332,13 @@ pub(crate) async fn visitor(
 /// Finds the session that an agent's request comes from, and notes that the
 /// agent is there. That is so whatever becomes of the request.
 pub(crate) fn visit(store: &Store, needs: Needs, who: &Visitor) -> Result<Option<String>, Refusal> {
+    // Where a run has ended, a look that names no run is nobody's that is known. It sees
+    // what is there, and is no sign of anybody.
+    if needs == Needs::Looks
+        && let Some(session) = store.left_by_a_run(who.crew, &who.spot)?
+    {
+        return Ok(Some(session));
+    }
     let session = match store.session_for(who.crew, &who.spot) {
         // Which run this is can't be noted, such as on a full disk. Looking goes
         // on. A change could be another run's, and waits until it can be.
