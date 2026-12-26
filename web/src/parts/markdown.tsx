@@ -219,22 +219,32 @@ function IssueLink({ id }: { id: string }) {
 /** Cells of all tables of one text together. In a row that is too short the missing ones
     are put in, so a few thousand characters can make millions of cells. */
 const MOST_CELLS = 5_000
+/** Letters of all addresses together. One that is written once can be used in every word. */
+const MOST_IN_ADDRESSES = 200_000
 
-/** Stops a text with too many cells, before they are made. */
-function stopIfTooManyCells() {
+/** Stops a text that would become much more than it is, before it does. */
+function stopIfItGrows() {
   return (tree: { children: unknown[] }) => {
     let cells = 0
+    const used: string[] = []
+    const addresses = new Map<string, number>()
     const open: unknown[] = [tree]
     for (let next = open.pop(); next; next = open.pop()) {
-      const { type, align, children = [] } = next as {
+      const { type, align, children = [], identifier = '', url = '' } = next as {
         type?: string
         align?: unknown[]
         children?: unknown[]
+        identifier?: string
+        url?: string
       }
-      if (type !== 'table') open.push(...children)
-      else cells += (align?.length ?? 0) * children.length
+      if (type === 'table') cells += (align?.length ?? 0) * children.length
+      if (type === 'definition') addresses.set(identifier, url.length)
+      if (type === 'linkReference' || type === 'imageReference') used.push(identifier)
       if (cells > MOST_CELLS) throw new RangeError('This text has too many cells.')
+      open.push(...children)
     }
+    const letters = used.reduce((sum, name) => sum + (addresses.get(name) ?? 0), 0)
+    if (letters > MOST_IN_ADDRESSES) throw new RangeError('This text has too much in its addresses.')
   }
 }
 
@@ -303,7 +313,7 @@ const components: Components = {
 }
 
 const options: Options = {
-  remarkPlugins: [remarkGfm, stopIfTooManyCells, findIssues],
+  remarkPlugins: [remarkGfm, stopIfItGrows, findIssues],
   rehypePlugins: [stopIfTooDeep],
   // `a` and `img` look at each address themselves. Nothing else that is allowed has one.
   urlTransform: (address) => address,

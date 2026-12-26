@@ -179,17 +179,6 @@ test('text from outside says so, in the words that agents read', () => {
 const table = (columns: number, rows: number) =>
   `${'a|'.repeat(columns)}\n${'-|'.repeat(columns)}${'\na'.repeat(rows - 1)}`
 
-test('one long address that is used very often takes no time', () => {
-  const text = `[a]: ${'x'.repeat(20_000)}\n\n${'[a] '.repeat(2_500)}`
-  const web = text.replace('x', 'https://x')
-  for (const [name, one] of Object.entries({ 'a path': text, 'a host': web })) {
-    const began = performance.now()
-    const html = drawn(one)
-    expect(performance.now() - began, name).toBeLessThan(1_000)
-    expect(html.length, name).toBeLessThan(2_000_000)
-  }
-})
-
 test('a text that is too much is shown as it was written, and soon', () => {
   const million = 'a'.repeat(1_000_000)
   const deep = 10_000
@@ -213,6 +202,8 @@ test('a text that is too much is shown as it was written, and soon', () => {
     'a table of 5,000 by 8,000 cells': table(5_000, 8_000),
     'many tables': `${table(50, 30)}\n\n`.repeat(4),
     'tables in lists': `- ${table(50, 30).replaceAll('\n', '\n  ')}\n`.repeat(4),
+    'one long address, used very often': `${'[a] '.repeat(2_500)}\n\n[a]: ${'x'.repeat(20_000)}`,
+    'the same as a picture': `${'![][a] '.repeat(2_500)}\n\n[a]: https://example.com/${'x'.repeat(20_000)}`,
   })) {
     const began = performance.now()
     const html = drawn(text)
@@ -232,6 +223,8 @@ test('a list that people really write is never too much', () => {
   const names = `| Name | What it does |\n|---|---|\n${'| `name` | It does **this**, see [here](https://example.com/a) |\n'.repeat(60)}`
   expect(drawn(names)).not.toContain('markdown-written')
   expect(drawn(table(12, 400))).not.toContain('markdown-written')
+  const often = `${'See [the guide][a]. '.repeat(300)}\n\n[a]: https://example.com/guide`
+  expect(drawn(often).match(/role="link"/g)).toHaveLength(300)
 })
 
 test('an address of the web is one that a browser would open as such', () => {
