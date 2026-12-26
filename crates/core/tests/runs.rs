@@ -794,6 +794,9 @@ fn a_program_that_outlives_its_wrapper_keeps_its_claims() {
         b.clock.advance(1500);
         assert!(!program.known(Report::Working));
         b.pass(MINUTE);
+        // It goes on, so nobody takes its place just by working here.
+        let other = Run::plain(&b, crew, &here, "run-2");
+        assert!(!other.known(Report::Working));
         if says_something {
             assert_eq!(program.session().unwrap().as_ref(), Some(&session));
         }
