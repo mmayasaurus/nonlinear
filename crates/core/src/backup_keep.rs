@@ -18,6 +18,9 @@ use crate::{CoreError, Ms, Snapshot};
 /// How a snapshot's folder is named: when it was made, in UTC.
 const TIME: &str = "%Y-%m-%dT%H-%M-%SZ";
 
+/// Where the snapshots are in the data folder.
+pub(crate) const BACKUPS: &str = "backups";
+
 /// How the name of a snapshot ends until it counts.
 pub(crate) const PARTIAL: &str = ".partial";
 

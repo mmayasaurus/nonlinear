@@ -853,8 +853,8 @@ fn a_damaged_database_is_told_as_that() {
     assert_eq!(next.len(), 1, "{next:?}");
     let go_back = "go back to the newest backup in the folder";
     assert!(next[0].1.contains(go_back), "{}", next[0].1);
-    let leave = "leave Nonlinear's data folder as it is";
-    assert!(first[0].1.contains(leave), "{}", first[0].1);
+    let nothing = "there is nothing to go back to that Nonlinear can find: no backup, ";
+    assert!(first[0].1.contains(nothing), "{}", first[0].1);
     assert!(next[0].1.contains(STILL_THERE), "{}", next[0].1);
 }
 

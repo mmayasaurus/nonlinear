@@ -344,6 +344,13 @@ fn explain(home: &Home, at: &dyn Fn(Step)) -> io::Result<()> {
     sync_folder(&copies)
 }
 
+/// Whether there is a copy in a data folder.
+pub(crate) fn has_a_copy(dir: &Path) -> bool {
+    let copies = dir.join(COPIES);
+    fs::symlink_metadata(&copies).is_ok_and(|found| found.is_dir())
+        && numbered(&copies).is_ok_and(|(_, numbers)| !numbers.is_empty())
+}
+
 /// Whether the text is there in a data folder, so that a notice or a refusal can point to it.
 pub(crate) fn is_explained(dir: &Path) -> bool {
     beside_the_copies(dir, TEXT_NAME).is_some()

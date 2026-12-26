@@ -13,8 +13,7 @@ use nonlinear_wire::name_key;
 
 use crate::CoreError;
 use crate::backup_make::DATABASE;
-use crate::before_start::is_explained;
-use crate::error::{about_path, disk_words, go_on_from};
+use crate::error::{ToGoBackTo, about_path, disk_words, go_on_from};
 use crate::moved::Moved;
 use crate::overlaps::plain;
 use crate::sizes::{DATA_FOLDER, PATH, at_most, leaves_room};
@@ -273,7 +272,7 @@ fn database_isnt_gone(dir: &Path) -> Result<(), CoreError> {
             "The database nonlinear.db in the folder below is {what}, but a file beside it still \
              holds a part of it, the newest work too, and starting now would lose that. {STOP} Put \
              nonlinear.db back, then try again. If it is gone for good, {}",
-            go_on_from(is_explained(dir))
+            go_on_from(ToGoBackTo::found_in(dir))
         ),
         dir,
     )))

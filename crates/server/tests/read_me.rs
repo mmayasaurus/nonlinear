@@ -652,6 +652,22 @@ fn loses(place: &Place) {
     place.takes_away(DATABASE);
 }
 
+impl Place {
+    /// Moves every file whose name begins with nonlinear.db from the data folder itself to
+    /// another place, and gives back where they are.
+    fn moves_the_database_out(&self) -> PathBuf {
+        let kept = self.top.join("kept");
+        fs::create_dir(&kept).unwrap();
+        for entry in fs::read_dir(&self.data).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            if name.starts_with("nonlinear.db") {
+                fs::rename(self.data.join(&name), kept.join(name)).unwrap();
+            }
+        }
+        kept
+    }
+}
+
 /// Then nobody can look whether anything is missing. What it says itself comes first, and it
 /// has to be enough: this goes by the words that are really there.
 #[test]
@@ -768,14 +784,7 @@ fn without_copies_the_refusal_alone_leads_to_the_newest_backup() {
             "move every file whose name begins with nonlinear.db from the data folder itself to \
              another place, keep them, ",
         );
-        let kept = swapped.place.top.join("kept");
-        fs::create_dir(&kept).unwrap();
-        for entry in fs::read_dir(data).unwrap() {
-            let name = entry.unwrap().file_name().into_string().unwrap();
-            if name.starts_with("nonlinear.db") {
-                fs::rename(data.join(&name), kept.join(name)).unwrap();
-            }
-        }
+        let kept = swapped.place.moves_the_database_out();
         goes_on_with("and copy nonlinear.db from that backup into the data folder. ");
         fs::copy(backup.join("nonlinear.db"), data.join("nonlinear.db")).unwrap();
 
@@ -784,6 +793,77 @@ fn without_copies_the_refusal_alone_leads_to_the_newest_backup() {
         // The newest work is still in what was moved away.
         assert!(fs::metadata(kept.join(LOG)).unwrap().len() > 90_000);
     }
+}
+
+/// Then nothing on this Mac has the work any more but the files that are there. The last
+/// sentence has to be true too: whoever starts Nonlinear after that finds it empty.
+#[test]
+fn with_nothing_to_go_back_to_the_refusal_says_what_is_left() {
+    for (goes_wrong, has_a_second) in [
+        (damages as fn(&Place), false),
+        (loses, false),
+        (damages, true),
+        (loses, true),
+    ] {
+        let place = Place::new();
+        let mut server = Running::start(&place.top);
+        server.is_quiet();
+        let id = server.add_issue();
+        add_agent(&server, "agent-a");
+        server.say(&id, "this morning", 10);
+        let second = place.top.join("second");
+        if has_a_second {
+            fs::create_dir(&second).unwrap();
+            let choose = json!({ "owner": { "set_second_backup_folder": { "folder": second } } });
+            assert_eq!(server.ask(choose).0, 200);
+        }
+        server.stops();
+        // There would only be another one after an hour.
+        place.takes_away("backups");
+        let mut server = Running::start(&place.top);
+        server.is_quiet();
+        for n in 0..30 {
+            server.say(&id, &format!("today {n}"), 3000);
+        }
+        drop(server);
+        place.takes_away("backups");
+        goes_wrong(&place);
+
+        let (code, said) = Running::begin(&place.top).ends();
+        assert_eq!(code, Some(1), "{said}");
+        let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+        let words = "gone for good, there is nothing to go back to that Nonlinear can find: no \
+                     backup, and no copy from before a start. Move every file whose name begins \
+                     with nonlinear.db from the data folder itself to another place, and keep \
+                     them: they may be all that is left of your work. If you ever chose a second \
+                     backup folder, copy nonlinear.db from the newest backup in it into the data \
+                     folder after that. If you didn't, the next start begins with an empty \
+                     database, without issues and agents. ";
+        assert!(said.contains(words), "{said}");
+        let kept = place.moves_the_database_out();
+        if has_a_second {
+            let own = one_in(&second);
+            fs::copy(one_in(&own).join(DATABASE), place.data.join(DATABASE)).unwrap();
+        }
+        let server = Running::start(&place.top);
+        if has_a_second {
+            assert_eq!(server.said_on(&id), ["this morning"], "{said}");
+        } else {
+            let (status, answer) = server.ask(json!({ "comments": { "id": id } }));
+            assert_eq!(status, 404, "{answer}");
+            let keys = fs::read_to_string(place.data.join("keys.json")).unwrap();
+            assert!(!keys.contains("AGENT-A"), "{said}");
+        }
+        assert!(fs::metadata(kept.join(LOG)).unwrap().len() > 90_000);
+    }
+}
+
+/// The only thing in a folder.
+fn one_in(folder: &Path) -> PathBuf {
+    let mut all = fs::read_dir(folder).unwrap();
+    let one = all.next().unwrap().unwrap().path();
+    assert!(all.next().is_none(), "{folder:?}");
+    one
 }
 
 /// Nothing has what was only in that log. But the database from the folder has everything from

@@ -11,15 +11,16 @@ use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use rusqlite::Connection;
 
 use crate::backup_files::{Lacking, tell_of_files};
-use crate::backup_keep::{no_longer_needed, snapshots_in, take_away_emptied, take_away_old};
+use crate::backup_keep::{
+    BACKUPS, no_longer_needed, snapshots_in, take_away_emptied, take_away_old,
+};
 use crate::backup_make::{DATABASE, Made, Order, copy_file, is_sound, make};
 use crate::backup_notices::{
     self as notices, DAMAGED, FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies, raise,
     told_otherwise, works_again,
 };
 use crate::backup_second::{Choice, is_there, kept_choice};
-use crate::before_start::is_explained;
-use crate::error::{about_path, damaged, is_damaged};
+use crate::error::{ToGoBackTo, about_path, damaged, is_damaged};
 use crate::files::{copy_kept, make_folder};
 use crate::store::{SYSTEM, copy_database};
 use crate::{CoreError, Moved, Ms, Snapshot, Store, Tx};
@@ -138,7 +139,7 @@ impl Store {
     }
 
     pub(crate) fn backups(&self) -> PathBuf {
-        self.dir().join("backups")
+        self.dir().join(BACKUPS)
     }
 
     fn back_up_in_steps(&self, written: &dyn Fn(&Path)) -> Result<Snapshot, CoreError> {
@@ -331,12 +332,11 @@ impl Store {
     /// Tells the owner that there is no new backup, and what to do about it.
     fn tell_failed(&self, database_damaged: bool) -> Result<(), CoreError> {
         // Before the change, because it looks at the disk.
-        let earlier = self.has_a_backup();
-        let copies = is_explained(&self.home.dir);
+        let there = ToGoBackTo::found_in(self.dir());
         let (about, other, text) = if database_damaged {
-            (&DAMAGED, &FAILED, notices::damaged(earlier, copies))
+            (&DAMAGED, &FAILED, notices::damaged(there))
         } else {
-            (&FAILED, &DAMAGED, FAILED.with_earlier(earlier))
+            (&FAILED, &DAMAGED, FAILED.with_earlier(there.backup))
         };
         self.write(&SYSTEM, "backup.failed", &(), |tx| {
             told_otherwise(tx, other)?;

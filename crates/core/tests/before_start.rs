@@ -1311,34 +1311,48 @@ fn a_second_loss_is_written_down_although_the_first_still_is() {
 /// The newest copy can be newer than any backup. But a refusal never points to what isn't
 /// there. What it says is followed in the server's tests, word for word.
 #[test]
-fn a_refusal_names_the_newest_copy_if_there_is_one() {
+fn a_refusal_names_only_what_there_is_to_go_back_to() {
     let (_dir, folder) = cut_off();
     let store = open(&folder).unwrap();
     store.start_worked().unwrap();
-    for is_gone in [false, true] {
-        for has_a_copy in [false, true] {
-            let what = format!("gone: {is_gone}, copy: {has_a_copy}");
-            let (_dir, folder) = stopped_hard(&folder);
-            if is_gone {
-                fs::rename(folder.join(DATABASE), folder.join("aside")).unwrap();
-            } else {
-                fs::write(folder.join(DATABASE), "?".repeat(9000)).unwrap();
-            }
-            if !has_a_copy {
-                fs::rename(folder.join("before-start"), folder.join("copies")).unwrap();
-            }
-            let why = why_not(&folder).to_string();
-            stands_alone(&why, folder.to_str().unwrap());
-            let last = "take what was created last (not by a backup's name, the time in there is \
-                        UTC): what is in the newest folder in before-start";
-            for words in ["before-start", READ_ME, last] {
-                assert_eq!(why.contains(words), has_a_copy, "{what}, {words}: {why}");
-            }
-            let by_hand = "go back to the newest backup";
-            assert_eq!(why.contains(by_hand), !has_a_copy, "{why}");
-            // Nobody can do that yet.
-            assert!(!why.to_lowercase().contains("restore"), "{what}: {why}");
+    let last = "take what was created last (not by a backup's name, the time in there is UTC): \
+                what is in the newest folder in before-start, or nonlinear.db from the newest \
+                backup in ";
+    for n in 0..16 {
+        let [is_gone, backup, copy, text] = [1, 2, 4, 8].map(|bit| n & bit > 0);
+        let what = format!("gone: {is_gone}, backup: {backup}, copy: {copy}, text: {text}");
+        let (_dir, folder) = stopped_hard(&folder);
+        if is_gone {
+            fs::rename(folder.join(DATABASE), folder.join("aside")).unwrap();
+        } else {
+            fs::write(folder.join(DATABASE), "?".repeat(9000)).unwrap();
         }
+        let copies = folder.join("before-start");
+        if !copy {
+            // One of somebody's own is still there.
+            fs::remove_file(copies.join("1").join(MADE_HERE)).unwrap();
+        }
+        if !text {
+            fs::rename(copies.join(READ_ME), copies.join("mine")).unwrap();
+        }
+        // A folder that isn't finished is no backup.
+        let name = ["2025-12-26T07-00-00Z.partial", "2025-12-26T07-00-00Z"][usize::from(backup)];
+        looks_like_a_copy(&folder.join("backups").join(name));
+        let why = why_not(&folder).to_string();
+        stands_alone(&why, folder.to_str().unwrap());
+        let (_, then) = why.split_once("gone for good, ").expect(&what);
+        let says = match (backup, copy) {
+            (true, true) if text => format!("{last}backups. WHAT TO DO in before-start/{READ_ME}"),
+            (false, true) if text => {
+                format!("{last}a second backup folder, if you ever chose one. WHAT TO DO in ")
+            }
+            (true, _) => "go back to the newest backup in the folder \"backups\" in ".into(),
+            (false, true) => "go back to the newest folder in \"before-start\" in ".into(),
+            (false, false) => "there is nothing to go back to that Nonlinear can find: ".into(),
+        };
+        assert!(then.starts_with(&says), "{what}: {why}");
+        // Nobody can do that yet.
+        assert!(!why.to_lowercase().contains("restore"), "{what}: {why}");
     }
 }
 

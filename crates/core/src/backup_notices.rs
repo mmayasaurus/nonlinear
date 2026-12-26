@@ -6,7 +6,7 @@
 use rusqlite::params;
 
 use crate::asks::{add_notice, close_notice, notice_over};
-use crate::error::go_on_from;
+use crate::error::{ToGoBackTo, go_on_from};
 use crate::{CoreError, Ms, Tx};
 
 pub(crate) const DAY: Ms = 24 * 60 * 60_000;
@@ -88,37 +88,25 @@ impl About {
     }
 }
 
-/// The text of `DAMAGED`. `earlier` says whether there is a backup on this Mac, and `copies`
-/// whether there are any from before a start.
-pub(crate) fn damaged(earlier: bool, copies: bool) -> String {
-    let then = match (earlier, copies) {
-        (true, _) => {
-            let place = if copies {
-                "in Nonlinear's data folder, "
-            } else {
-                ""
-            };
-            format!(
-                "Then stop Nonlinear. If somebody replaced nonlinear.db and you still have the \
-                 right one, put that in its place, alone. Otherwise, {place}{} {STILL_THERE}",
-                go_on_from(copies)
-            )
-        }
-        (false, true) => "There is no backup on this Mac to go back to. But the newest folder in \
-             before-start in Nonlinear's data folder has the database as it was before a start. \
-             WHAT TO DO in READ ME.txt there says how to go on from it, or from a backup in a \
-             second backup folder, if you ever chose one."
-            .into(),
-        (false, false) => {
-            "There is no backup on this Mac to go back to, so leave Nonlinear's data folder as it \
-             is. If you ever chose a second backup folder, look there. If it has a backup, stop \
-             Nonlinear, move every file whose name begins with nonlinear.db out of its data \
-             folder, keep them, and put a copy of nonlinear.db from the newest backup in their \
-             place."
-                .into()
-        }
+/// The text of `DAMAGED`. Everybody stops Nonlinear first, and whoever still has the right
+/// file needs nothing else.
+pub(crate) fn damaged(there: ToGoBackTo) -> String {
+    let place = if there.has_steps() {
+        "in Nonlinear's data folder, "
+    } else {
+        ""
     };
-    format!("{} {then}", DAMAGED.text())
+    let text = format!(
+        "{} Then stop Nonlinear. If somebody replaced nonlinear.db and you still have the right \
+         one, put that in its place, alone. Otherwise, {place}{}",
+        DAMAGED.text(),
+        go_on_from(there)
+    );
+    if there.backup {
+        format!("{text} {STILL_THERE}")
+    } else {
+        text
+    }
 }
 
 /// Tells the owner, unless they are being told already or have heard it lately.
