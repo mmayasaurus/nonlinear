@@ -40,7 +40,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Tabs, pinned tabs, reopening a closed tab | 4 |
 | Inbox and notification settings | 1b on the Mac, 2 on the phone |
 | Priority inbox, subscriptions | 2 |
-| Pulse, the activity feed | 2, as "While you were away" |
+| Pulse, the activity feed | 2, as "While you were away" at the top of the Inbox |
 | Desktop app | 1b |
 | Mobile app | 2 |
 | Working without internet | 2 |
