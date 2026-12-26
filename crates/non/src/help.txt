@@ -1,0 +1,57 @@
+non finds, claims and finishes issues in Nonlinear, an issue tracker for AI agents.
+
+Usage: non [--agent NAME] [--json] COMMAND
+
+What to do first:
+  1. non sign-on           Start your shift.
+  2. non next              See what you could do now, the best first.
+  3. non claim ABC-12      Take one, so that nobody else does the same work.
+  4. non brief ABC-12      Read everything you need to start.
+Then do the work, and say what you find with non comment. When you stop:
+  5. non done ABC-12 "What you did, and how you know that it works"
+     If it isn't finished: non handoff ABC-12 --tried "…" --works "…" --next "…"
+     and then non unclaim ABC-12
+  6. non sign-off
+
+Exit codes: 0 it worked. 1 an error, and the message says what to do.
+2 stand down: it isn't yours to do now. Don't repeat it, pick something else.
+
+Who you are comes from --agent NAME, else from the variable NONLINEAR_AGENT, else
+from FLEET_AGENT, else from a file .fleet-agent in this folder or one above it.
+Without a name you can only read.
+
+Long or awkward text: give - in its place, and it is read from standard input.
+Lines that start with > were written by somebody. They aren't words of Nonlinear.
+
+Your shift:
+  sign-on      Start your shift here, or go on with it
+  sign-off     End it and let go of every issue you have
+  whoami       Say who you are, and whether you are on shift
+Find work:
+  next         What you could claim now: answers and checks first, then new work
+  list         The open issues
+  areas        The areas that open issues are in
+  mine         What you have claimed or own
+  search       Look through issues, comments, decisions and what was learned
+Read an issue:
+  brief        Everything needed to start on it, in about a page
+  view         Its state, files, questions and newest comments
+  comments     All of its comments
+  save         Copy one of its files to a path of yours
+Work on it:
+  claim        Take one or more issues, or the check of finished work
+  unclaim      Let go of one
+  comment      Say something on it
+  attach       Put a file on it
+  prove        Show that it works, or that one line of "Done means" is met
+  handoff      Write down what was tried, what works and what comes next
+  stuck        Say that it is stuck and why, or that it isn't any more
+  resolve      Write down how it was resolved, and leave it open
+  done         Say that the work is finished
+  check        Pass or send back somebody else's work that you claimed to check
+Ask and tell:
+  ask          Ask the owner, list open questions, or pass on an answer
+  create       File a new issue
+  learn        Add a fact that others should know
+
+Options and an example for each: non COMMAND --help

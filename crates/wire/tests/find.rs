@@ -108,7 +108,8 @@ fn whoever_cannot_prove_it_is_not_the_server() {
         ..file.clone()
     };
     let old = hex(&[9; 32]);
-    let answers: [&dyn Fn(&str) -> Option<String>; 5] = [
+    type Answer<'a> = &'a dyn Fn(&str) -> Option<String>;
+    let answers: [Answer; 5] = [
         &|_| None,
         &|_| Some("<html>".into()),
         &|_| Some(r#"{"name":"nonlinear","version":"0.1.0","pid":1}"#.into()),

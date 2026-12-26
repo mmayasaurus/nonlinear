@@ -1,0 +1,381 @@
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStrExt;
+
+use clap::CommandFactory;
+
+use super::{Asks, Cli, Command, NotRead, Read, read, wants_json};
+
+fn given(words: &[&str]) -> Vec<OsString> {
+    words.iter().map(OsString::from).collect()
+}
+
+fn reads(words: &[&str]) -> Read {
+    match read(&given(words)) {
+        Ok(read) => read,
+        Err(why) => panic!("{words:?}: {why:?}"),
+    }
+}
+
+fn wrong(words: &[&str]) -> String {
+    match read(&given(words)) {
+        Err(NotRead::Wrong(why)) => why,
+        other => panic!("{words:?} should be wrong: {other:?}"),
+    }
+}
+
+fn shown(words: &[&str]) -> String {
+    match read(&given(words)) {
+        Err(NotRead::Shown(text)) => text,
+        other => panic!("{words:?} should show something: {other:?}"),
+    }
+}
+
+/// The ID and the text of one of the six commands whose text comes after an ID.
+fn text_of(words: &[&str]) -> (String, String, bool) {
+    let read = reads(words);
+    let (id, text) = match read.cli.command {
+        Command::Comment { id, text }
+        | Command::Resolve { id, text }
+        | Command::Done { id, text } => (id, text),
+        Command::Unclaim { id, reason } => (id, reason),
+        Command::Stuck { id, why, clear } => {
+            assert!(!clear, "{words:?}");
+            (id, why)
+        }
+        Command::Ask {
+            what: Some(Asks::Answered { which, answer }),
+            ..
+        } => (which, answer),
+        other => panic!("{words:?}: {other:?}"),
+    };
+    (id, text.join(" "), read.dash_is_text)
+}
+
+/// The six, each as it is typed up to the ID.
+const SIX: [&[&str]; 6] = [
+    &["comment"],
+    &["resolve"],
+    &["done"],
+    &["unclaim"],
+    &["stuck"],
+    &["ask", "answered"],
+];
+
+#[test]
+fn the_definition_is_sound() {
+    Cli::command().debug_assert();
+}
+
+#[test]
+fn everything_after_the_id_is_text() {
+    for six in SIX {
+        for (words, text) in [
+            (&["plain", "words"][..], "plain words"),
+            (&["-x"], "-x"),
+            (&["--nocapture", "helped"], "--nocapture helped"),
+            (&["--color=never"], "--color=never"),
+            (&["- a list\n- of two"], "- a list\n- of two"),
+            (&["say --json here"], "say --json here"),
+            (&["list", "answered"], "list answered"),
+            (&["a", "", "b"], "a  b"),
+            (&["a", "-", "b"], "a - b"),
+            // It says so itself: after `--` everything is text.
+            (&["--", "--json"], "--json"),
+            (
+                &["--", "--agent", "x", "--help", "-h"],
+                "--agent x --help -h",
+            ),
+            (&["--", "-x", "--", "y"], "-x -- y"),
+            // Once the text has begun, it is a part of it.
+            (&["cargo", "test", "--", "--json"], "cargo test -- --json"),
+        ] {
+            let all = [six, &["TST-1"], words].concat();
+            let (id, read, _) = text_of(&all);
+            assert_eq!((id.as_str(), read.as_str()), ("TST-1", text), "{all:?}");
+        }
+        let none = [six, &["TST-1"]].concat();
+        assert_eq!(text_of(&none), ("TST-1".into(), "".into(), false));
+    }
+}
+
+#[test]
+fn a_word_that_could_be_an_option_is_never_guessed() {
+    for six in SIX {
+        for word in [
+            "--json",
+            "--agent",
+            "--agent=agent-a",
+            "--anyway",
+            "--help",
+            "-h",
+        ] {
+            for text in [&[word][..], &["some", word], &[word, "some"]] {
+                let why = wrong(&[six, &["TST-1"], text].concat());
+                assert!(why.contains(word.split('=').next().unwrap()), "{why}");
+                assert!(why.contains("Nothing was done"), "{why}");
+            }
+        }
+    }
+    let why = wrong(&["stuck", "TST-1", "--clear", "now"]);
+    assert!(why.contains("--clear"), "{why}");
+    wrong(&["stuck", "TST-1", "now", "--clear"]);
+}
+
+#[test]
+fn a_dash_is_standard_input_unless_it_says_that_it_is_text() {
+    for six in SIX {
+        let dash = [six, &["TST-1", "-"]].concat();
+        assert_eq!(text_of(&dash), ("TST-1".into(), "-".into(), false));
+        let text = [six, &["TST-1", "--", "-"]].concat();
+        assert_eq!(text_of(&text), ("TST-1".into(), "-".into(), true));
+    }
+    assert!(!reads(&["prove", "TST-1", "-"]).dash_is_text);
+    assert!(reads(&["prove", "TST-1", "--", "-"]).dash_is_text);
+    assert!(!reads(&["create", "--desc", "-", "--", "A title"]).dash_is_text);
+}
+
+#[test]
+fn options_come_before_the_id_there() {
+    for six in SIX {
+        let first = [&["--json", "--agent", "agent-a"], six, &["TST-1", "x"]].concat();
+        let after = [six, &["--json", "--agent=agent-a", "TST-1", "x"]].concat();
+        for words in [first, after] {
+            let read = reads(&words);
+            assert!(read.cli.json, "{words:?}");
+            assert_eq!(read.cli.agent.as_deref(), Some("agent-a"), "{words:?}");
+        }
+        assert!(shown(&[six, &["--help"]].concat()).contains("Example:"));
+        assert!(shown(&[six, &["-h", "TST-1"]].concat()).contains("Example:"));
+    }
+}
+
+#[test]
+fn clear_is_an_option_only_where_nothing_else_is() {
+    for words in [
+        &["stuck", "TST-1", "--clear"],
+        &["stuck", "--clear", "TST-1"],
+    ] {
+        let Command::Stuck { id, why, clear } = reads(words).cli.command else {
+            panic!("{words:?}");
+        };
+        assert_eq!((id.as_str(), why.len(), clear), ("TST-1", 0, true));
+    }
+    assert_eq!(text_of(&["stuck", "TST-1", "--", "--clear"]).1, "--clear");
+    wrong(&["stuck", "--clear", "TST-1", "because"]);
+}
+
+#[test]
+fn the_other_commands_take_options_anywhere() {
+    for words in [
+        &[
+            "claim", "TST-1", "--json", "TST-2", "--anyway", "--agent", "agent-a",
+        ][..],
+        &[
+            "--agent=agent-a",
+            "claim",
+            "--anyway",
+            "TST-1",
+            "TST-2",
+            "--json",
+        ],
+        &[
+            "--json", "claim", "--agent", "agent-a", "--anyway", "--", "TST-1", "TST-2",
+        ],
+    ] {
+        let cli = reads(words).cli;
+        assert!(cli.json, "{words:?}");
+        assert_eq!(cli.agent.as_deref(), Some("agent-a"), "{words:?}");
+        let Command::Claim { ids, anyway } = cli.command else {
+            panic!("{words:?}");
+        };
+        assert!(anyway && ids == ["TST-1", "TST-2"], "{words:?}");
+    }
+}
+
+#[test]
+fn a_question_is_never_taken_for_another_command() {
+    for (words, text) in [
+        (
+            &["ask", "TST-1", "list", "or", "table?"][..],
+            "list or table?",
+        ),
+        (
+            &["ask", "TST-1", "answered questions?"],
+            "answered questions?",
+        ),
+        (&["ask", "TST-1", "answered", "too?"], "answered too?"),
+        (&["ask", "TST-1", "- which one?"], "- which one?"),
+        (&["ask", "--pick", "a", "TST-1", "help", "me"], "help me"),
+    ] {
+        let Command::Ask {
+            what: None,
+            id,
+            question,
+            ..
+        } = reads(words).cli.command
+        else {
+            panic!("{words:?}");
+        };
+        assert_eq!(id.as_deref(), Some("TST-1"));
+        assert_eq!(question.join(" "), text);
+    }
+    assert!(matches!(
+        reads(&["ask", "list"]).cli.command,
+        Command::Ask {
+            what: Some(Asks::List),
+            ..
+        }
+    ));
+    wrong(&["ask"]);
+    wrong(&["ask", "TST-1"]);
+    wrong(&["ask", "list", "TST-1"]);
+}
+
+#[test]
+fn an_option_gets_the_text_it_is_given() {
+    let words = [
+        "handoff",
+        "TST-1",
+        "--tried",
+        "- one\n- two",
+        "--works",
+        "-x",
+        "--next",
+        "--nocapture",
+        "--branch=--odd",
+    ];
+    let Command::Handoff {
+        tried,
+        works,
+        next,
+        branch,
+        ..
+    } = reads(&words).cli.command
+    else {
+        panic!("a handoff");
+    };
+    assert_eq!(tried.as_deref(), Some("- one\n- two"));
+    assert_eq!(works.as_deref(), Some("-x"));
+    assert_eq!(next.as_deref(), Some("--nocapture"));
+    assert_eq!(branch.as_deref(), Some("--odd"));
+
+    // Its text was forgotten, or it is that very word. Nobody can tell.
+    let why = wrong(&["handoff", "TST-1", "--tried", "--works", "x"]);
+    assert!(why.contains("--tried") && why.contains("--works"), "{why}");
+    wrong(&["check", "TST-1", "--pass", "--json"]);
+    wrong(&["check", "TST-1", "--pass", "--"]);
+    let Command::Check { verdict, .. } = reads(&["check", "TST-1", "--pass=--json"]).cli.command
+    else {
+        panic!("a check");
+    };
+    assert_eq!(verdict.pass.as_deref(), Some("--json"));
+}
+
+#[test]
+fn a_wrong_command_line_says_what_is_wrong() {
+    for (words, part) in [
+        (&["clam", "TST-1"][..], "clam"),
+        (&["claim"], "<ID>"),
+        (&["claim", "TST-1", "--anywya"], "--anywya"),
+        (&["claim", "TST-1", "-x"], "-x"),
+        (&["check", "TST-1"], "--pass"),
+        (&["check", "TST-1", "--pass", "a", "--fail", "b"], "--fail"),
+        (&["save", "x", "--to", "y"], "x"),
+        (&["prove", "TST-1", "--version", "1", "text"], "--file"),
+        (&["list", "--limit"], "--limit"),
+        (&["learn", "a fact"], "--source"),
+        (&["view", "TST-1", "TST-2"], "TST-2"),
+    ] {
+        let why = wrong(words);
+        assert!(why.contains(part), "{words:?}: {why}");
+        assert!(!why.contains('\u{1b}'), "{why}");
+    }
+    let odd = [
+        OsString::from("comment"),
+        OsString::from("TST-1"),
+        OsStr::from_bytes(b"caf\xe9").to_owned(),
+    ];
+    let Err(NotRead::Wrong(why)) = read(&odd) else {
+        panic!("it can't be read");
+    };
+    assert!(
+        why.contains("UTF-8") && why.contains("Nothing was done"),
+        "{why}"
+    );
+}
+
+#[test]
+fn json_is_known_before_the_rest_can_be_read() {
+    for words in [
+        &["--json", "clam"][..],
+        &["claim", "--anywya", "--json"],
+        &["claim", "--json", "TST-1"],
+        &["comment", "--json", "TST-1", "x"],
+        &["ask", "list", "--json"],
+        // These are refused before they are read to the end.
+        &["--json", "done", "TST-1", "--help"],
+        &["handoff", "--json", "TST-1", "--tried", "--works"],
+        &["handoff", "TST-1", "--tried", "--works", "x", "--json"],
+    ] {
+        assert!(wants_json(&given(words)), "{words:?}");
+    }
+    for words in [
+        &["comment", "TST-1", "--json"][..],
+        &["comment", "TST-1", "--", "--json"],
+        &["ask", "answered", "TST-1", "--json"],
+        &["handoff", "TST-1", "--tried", "--json"],
+        &["--agent", "--json", "list"],
+        &["list", "--", "--json"],
+    ] {
+        assert!(!wants_json(&given(words)), "{words:?}");
+    }
+}
+
+#[test]
+fn help_is_there_for_each_command() {
+    let top = shown(&["--help"]);
+    assert_eq!(top, shown(&["-h"]));
+    assert_eq!(top, shown(&[]));
+    assert_eq!(top, shown(&["help"]));
+    assert!(top.lines().count() <= 60, "{} lines", top.lines().count());
+    assert!(shown(&["--version"]).contains(env!("CARGO_PKG_VERSION")));
+    let mut all = Cli::command();
+    all.build();
+    let mut looked_at = 0;
+    for command in all.get_subcommands().filter(|c| c.get_name() != "help") {
+        let name = command.get_name();
+        // Each has a line of its own there, which begins with it.
+        let line = |line: &str| {
+            let mut words = line.trim_start().split([' ', ',']);
+            line.starts_with("  ") && words.next() == Some(name)
+        };
+        assert!(top.lines().any(line), "{name} isn't in the help");
+        let own = shown(&[name, "--help"]);
+        assert_eq!(own, shown(&["help", name]), "{name}");
+        // One real example, which has to be right.
+        let (_, example) = own.split_once("Example:\n").expect(name);
+        let example = example.trim();
+        assert_eq!(example.lines().count(), 1, "{name}: {example}");
+        let words = split(example);
+        assert_eq!(words[0], "non");
+        let words: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+        assert_eq!(words[0], name);
+        reads(&words);
+        looked_at += 1;
+    }
+    assert_eq!(looked_at, 25);
+}
+
+/// A command line as a shell would split it, as far as the examples go.
+fn split(line: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    let mut inside = false;
+    for c in line.chars() {
+        match c {
+            '"' => inside = !inside,
+            ' ' if !inside => words.push(String::new()),
+            c => words.last_mut().unwrap().push(c),
+        }
+    }
+    words
+}

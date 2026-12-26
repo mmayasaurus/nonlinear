@@ -1,0 +1,611 @@
+//! The command line: what can be asked for, and how text is told from options.
+//!
+//! The library that reads command lines guesses in two places. It takes a word
+//! for an option until the first word of a text has come, and for text after
+//! that. So `walk` looks at the words first, by the same definitions, and hands
+//! them on in an order in which nothing is left to guess.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use clap::error::ErrorKind;
+use clap::{Args, CommandFactory, Parser, Subcommand};
+
+const HELP: &str = include_str!("help.txt");
+
+#[derive(Debug, Parser)]
+#[command(name = "non", version, override_help = HELP)]
+pub(crate) struct Cli {
+    /// Your name in the crew
+    #[arg(long, global = true, value_name = "NAME")]
+    pub agent: Option<String>,
+    /// Answer with one JSON document, also when something goes wrong
+    #[arg(long, global = true)]
+    pub json: bool,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum Command {
+    /// Start your shift in this folder, or go on with it
+    #[command(after_help = "Example:\n  non sign-on")]
+    SignOn {
+        /// End your shift somewhere else first. What you had claimed there is let go
+        #[arg(long)]
+        take_over: bool,
+    },
+    /// End your shift, and let go of every issue you have
+    #[command(after_help = "Example:\n  non sign-off")]
+    SignOff,
+    /// Say who you are, and whether you are on shift
+    #[command(after_help = "Example:\n  non whoami")]
+    Whoami,
+    /// What you could claim now: answers and checks first, then new work
+    #[command(after_help = "Example:\n  non next --area \"voice input\"")]
+    Next {
+        /// Only what is in this area
+        #[arg(long, value_name = "AREA")]
+        area: Option<String>,
+        /// How many to show. 0 shows all of them
+        #[arg(long, value_name = "NUMBER", default_value_t = 5)]
+        limit: usize,
+    },
+    /// The open issues: urgent first, then by priority, then the oldest
+    #[command(after_help = "Example:\n  non list --area \"voice input\" --limit 10")]
+    List {
+        /// Only those of this team, by the letters that its IDs begin with
+        #[arg(long, value_name = "TEAM")]
+        team: Option<String>,
+        /// Only those in this area
+        #[arg(long, value_name = "AREA")]
+        area: Option<String>,
+        /// Only those that you have claimed or own
+        #[arg(long)]
+        mine: bool,
+        /// How many to show. 0 shows all of them
+        #[arg(long, value_name = "NUMBER", default_value_t = 50)]
+        limit: usize,
+    },
+    /// The areas that open issues are in, and how many each has
+    #[command(after_help = "Example:\n  non areas")]
+    Areas {
+        /// Only those of this team, by the letters that its IDs begin with
+        #[arg(long, value_name = "TEAM")]
+        team: Option<String>,
+    },
+    /// What you have claimed or own, in any team
+    #[command(after_help = "Example:\n  non mine")]
+    Mine,
+    /// One issue: its state, files, questions, last handoff and newest comments
+    #[command(after_help = "Example:\n  non view ABC-12")]
+    View {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// All comments of an issue, the oldest first
+    #[command(after_help = "Example:\n  non comments ABC-12")]
+    Comments {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Look through issues, comments, decisions and what was learned
+    #[command(after_help = "Example:\n  non search microphone permission")]
+    Search {
+        /// Every one of them has to be there
+        #[arg(value_name = "WORD", required = true)]
+        words: Vec<String>,
+        /// How many to show. 0 shows all of them
+        #[arg(long, value_name = "NUMBER", default_value_t = 20)]
+        limit: usize,
+    },
+    /// Everything needed to start on an issue, in about a page
+    #[command(after_help = "Example:\n  non brief ABC-12 --part handoff")]
+    Brief {
+        #[arg(value_name = "ID")]
+        id: String,
+        /// Only this part, whole. A brief that left something out names the parts
+        #[arg(long, value_name = "NAME")]
+        part: Option<String>,
+    },
+    /// Take one or more issues, or the check of finished work
+    #[command(after_help = "Example:\n  non claim ABC-12 ABC-14")]
+    Claim {
+        #[arg(value_name = "ID", required = true)]
+        ids: Vec<String>,
+        /// Also if another issue blocks it. That is written down
+        #[arg(long)]
+        anyway: bool,
+    },
+    /// Let go of an issue. A handoff is kept for whoever takes it next
+    #[command(after_help = AFTER_ID.to_owned()
+        + "Example:\n  non unclaim ABC-12 \"It needs a Mac with two screens\"")]
+    Unclaim {
+        #[arg(value_name = "ID")]
+        id: String,
+        /// Why, if you want to say so
+        #[arg(value_name = "REASON")]
+        reason: Vec<String>,
+    },
+    /// Say something on an issue
+    #[command(after_help = AFTER_ID.to_owned()
+        + "Example:\n  non comment ABC-12 \"The crash only happens after a restart\"")]
+    Comment {
+        #[arg(value_name = "ID")]
+        id: String,
+        #[arg(value_name = "TEXT")]
+        text: Vec<String>,
+    },
+    /// Write down how an issue was resolved, and leave it open
+    #[command(after_help = AFTER_ID.to_owned()
+        + "Example:\n  non resolve ABC-12 \"The permission is asked for at the start now\"")]
+    Resolve {
+        #[arg(value_name = "ID")]
+        id: String,
+        #[arg(value_name = "TEXT")]
+        text: Vec<String>,
+    },
+    /// Say that the work on an issue is finished
+    #[command(after_help = AFTER_ID.to_owned()
+        + "Example:\n  non done ABC-12 \"Asks for the permission first. All tests pass\"")]
+    Done {
+        #[arg(value_name = "ID")]
+        id: String,
+        /// What you did, and how you know that it works
+        #[arg(value_name = "TEXT")]
+        text: Vec<String>,
+    },
+    /// Say that an issue is stuck and why, or that it isn't any more
+    #[command(after_help = AFTER_ID.to_owned()
+        + "Example:\n  non stuck ABC-12 \"Three tries, and signing the app still fails\"")]
+    Stuck {
+        #[arg(value_name = "ID")]
+        id: String,
+        #[arg(value_name = "WHY")]
+        why: Vec<String>,
+        /// It isn't stuck any more
+        #[arg(long, conflicts_with = "why")]
+        clear: bool,
+    },
+    /// Write down what was tried, what works and what comes next. Your claim stays
+    #[command(
+        after_help = "Example:\n  non handoff ABC-12 --tried \"A new key\" --next \"Ask \
+                            for the old one\""
+    )]
+    Handoff {
+        #[arg(value_name = "ID")]
+        id: String,
+        /// What was tried, and what came of it
+        #[arg(long, value_name = "TEXT")]
+        tried: Option<String>,
+        /// What works already
+        #[arg(long, value_name = "TEXT")]
+        works: Option<String>,
+        /// What comes next
+        #[arg(long, value_name = "TEXT")]
+        next: Option<String>,
+        /// The git branch that the work is on
+        #[arg(long, value_name = "BRANCH")]
+        branch: Option<String>,
+    },
+    /// Put a file on an issue. The same name again makes a new version of it
+    #[command(after_help = "Example:\n  non attach ABC-12 screenshots/after.png --name after.png")]
+    Attach {
+        #[arg(value_name = "ID")]
+        id: String,
+        #[arg(value_name = "PATH")]
+        path: PathBuf,
+        /// What to call it there, if not by its own name
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
+    },
+    /// Copy a file of an issue to a path where nothing is yet. It is never opened
+    #[command(after_help = "Example:\n  non save 3 --to /tmp/after.png")]
+    Save {
+        /// The number that non view shows
+        #[arg(value_name = "FILE-NUMBER")]
+        file: i64,
+        #[arg(long, value_name = "PATH")]
+        to: PathBuf,
+        /// Which version, if not the newest
+        #[arg(long, value_name = "NUMBER")]
+        version: Option<u32>,
+    },
+    /// Show that an issue's work does what it should, with words, a file or both
+    #[command(
+        after_help = "Example:\n  non prove ABC-12 \"The log shows no crash\" --line 1 \
+                            --file 3"
+    )]
+    Prove {
+        #[arg(value_name = "ID")]
+        id: String,
+        #[arg(value_name = "TEXT")]
+        text: Vec<String>,
+        /// The line of "Done means" that this shows to be met
+        #[arg(long, value_name = "NUMBER")]
+        line: Option<u32>,
+        /// A file that is on the issue already
+        #[arg(long, value_name = "FILE-NUMBER")]
+        file: Option<i64>,
+        /// Which version of the file, if somebody else added the newest
+        #[arg(long, value_name = "NUMBER", requires = "file")]
+        version: Option<u32>,
+    },
+    /// Pass somebody else's finished work or send it back, once you claimed the check
+    #[command(after_help = "Example:\n  non check ABC-12 --fail \"It still crashes on wake\"")]
+    Check {
+        #[arg(value_name = "ID")]
+        id: String,
+        #[command(flatten)]
+        verdict: Verdict,
+    },
+    /// Ask the owner something, list the open questions, or pass on an answer
+    #[command(
+        args_conflicts_with_subcommands = true,
+        subcommand_negates_reqs = true,
+        override_usage = "non ask [OPTIONS] <ID> <QUESTION>...\n       non ask list\n       \
+                          non ask answered <ID-OR-NUMBER> [ANSWER]...",
+        after_help = "Example:\n  non ask ABC-12 \"Which sound?\" --choice Bell --choice Drum \
+                      --pick Bell"
+    )]
+    Ask {
+        #[command(subcommand)]
+        what: Option<Asks>,
+        #[arg(value_name = "ID", required = true)]
+        id: Option<String>,
+        #[arg(value_name = "QUESTION", required = true)]
+        question: Vec<String>,
+        /// An answer to choose from. Repeat it for each
+        #[arg(long = "choice", value_name = "TEXT")]
+        choices: Vec<String>,
+        /// What you would choose
+        #[arg(long, value_name = "TEXT")]
+        pick: Option<String>,
+        /// Why you would choose that
+        #[arg(long, value_name = "TEXT")]
+        reason: Option<String>,
+        /// What you do while you wait
+        #[arg(long, value_name = "TEXT")]
+        meanwhile: Option<String>,
+    },
+    /// File a new issue. One that seems to be there already is refused
+    #[command(
+        after_help = "Example:\n  non create \"The microphone stays on after a call\" \
+                            --type bug --priority 2"
+    )]
+    Create {
+        #[arg(value_name = "TITLE", required = true)]
+        title: Vec<String>,
+        /// The team it is for, by the letters that its IDs begin with
+        #[arg(long, value_name = "TEAM")]
+        team: Option<String>,
+        /// The description
+        #[arg(long, value_name = "TEXT")]
+        desc: Option<String>,
+        /// Such as bug, feature, chore or docs
+        #[arg(long = "type", value_name = "TYPE")]
+        kind: Option<String>,
+        /// The part of the product that it is about
+        #[arg(long, value_name = "AREA")]
+        area: Option<String>,
+        /// The platform. It becomes the label "Platform › PLATFORM"
+        #[arg(long, value_name = "PLATFORM")]
+        platform: Option<String>,
+        /// 1 is urgent, 2 high, 3 medium and 4 low
+        #[arg(long, value_name = "1-4")]
+        priority: Option<u8>,
+        /// A label. Repeat it for each
+        #[arg(long = "label", value_name = "LABEL")]
+        labels: Vec<String>,
+        /// The issue that this is a part of
+        #[arg(long, value_name = "ID")]
+        parent: Option<String>,
+        /// What has to be so for it to be done. Repeat it for each line
+        #[arg(long = "done-means", value_name = "TEXT")]
+        done_means: Vec<String>,
+        /// A file or folder it will change. Repeat it for each
+        #[arg(long = "touches", value_name = "PATH")]
+        touches: Vec<String>,
+        /// Also if there seems to be one like it
+        #[arg(long)]
+        anyway: bool,
+    },
+    /// Add something you found out that other agents should know
+    #[command(after_help = "Example:\n  non learn \"The build needs Xcode 27\" --source ABC-12")]
+    Learn {
+        #[arg(value_name = "FACT", required = true)]
+        fact: Vec<String>,
+        /// Where it comes from: an issue's ID, a file or an address
+        #[arg(long, value_name = "SOURCE")]
+        source: String,
+        /// The number of the project that it is about
+        #[arg(long, value_name = "NUMBER")]
+        project: Option<i64>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum Asks {
+    /// The questions that wait for the owner
+    #[command(after_help = "Example:\n  non ask list")]
+    List,
+    /// Pass on what the owner answered in chat. It is kept as your report
+    #[command(after_help = AFTER_ID.to_owned()
+        + "Example:\n  non ask answered ABC-12 \"Take the bell\"")]
+    Answered {
+        /// The issue's ID, or the question's number
+        #[arg(value_name = "ID-OR-NUMBER")]
+        which: String,
+        /// The owner's words
+        #[arg(value_name = "ANSWER")]
+        answer: Vec<String>,
+    },
+}
+
+#[derive(Debug, Args)]
+#[group(required = true, multiple = false)]
+pub(crate) struct Verdict {
+    /// It does what it should, and this is how you know
+    #[arg(long, value_name = "TEXT")]
+    pub pass: Option<String>,
+    /// It doesn't, and this is what you found
+    #[arg(long, value_name = "TEXT")]
+    pub fail: Option<String>,
+}
+
+/// What the help of the six commands says whose text comes after an ID.
+const AFTER_ID: &str = "Everything after the ID is text, so options go before it. A single - \
+                        reads the text\nfrom standard input. After -- even a word such as --json \
+                        is text.\n\n";
+
+/// A command line that was read.
+#[derive(Debug)]
+pub(crate) struct Read {
+    pub cli: Cli,
+    /// A `-` among the words stands for itself, because it came after `--`.
+    pub dash_is_text: bool,
+}
+
+/// Why there is nothing to do.
+#[derive(Debug)]
+pub(crate) enum NotRead {
+    /// Only help or the version was asked for. This is it.
+    Shown(String),
+    Wrong(String),
+}
+
+/// Reads the words after the program's name.
+pub(crate) fn read(given: &[OsString]) -> Result<Read, NotRead> {
+    let mut words = Vec::new();
+    for (number, word) in (1..).zip(given) {
+        let word = word.to_str().ok_or_else(|| {
+            NotRead::Wrong(format!(
+                "Word {number} after `non` can't be read as text: it isn't UTF-8. Nothing was \
+                 done. Give the text through standard input, with - in its place, or write it \
+                 in another way."
+            ))
+        })?;
+        words.push(word);
+    }
+    if words.is_empty() {
+        return Err(NotRead::Shown(HELP.into()));
+    }
+    let Walked {
+        words,
+        dash_is_text,
+        ..
+    } = walk(&words).map_err(|unclear| NotRead::Wrong(unclear.why))?;
+    let name = ["non".to_owned()];
+    match Cli::try_parse_from(name.into_iter().chain(words)) {
+        Ok(cli) => Ok(Read { cli, dash_is_text }),
+        Err(error) => {
+            let text = error.render().to_string();
+            Err(match error.kind() {
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => NotRead::Shown(text),
+                _ => NotRead::Wrong(format!("{}\nNothing was done.", text.trim_end())),
+            })
+        }
+    }
+}
+
+/// Whether JSON is asked for, also on a command line that can't be read.
+pub(crate) fn wants_json(given: &[OsString]) -> bool {
+    let words: Vec<&str> = given.iter().map(|w| w.to_str().unwrap_or("?")).collect();
+    match walk(&words) {
+        Ok(walked) => walked.json,
+        Err(unclear) => unclear.json,
+    }
+}
+
+/// The words in an order that can be read in one way only: the command, its
+/// options, each in one piece with its text, then `--` and everything else.
+struct Walked {
+    words: Vec<String>,
+    json: bool,
+    dash_is_text: bool,
+}
+
+/// A command line that could be meant in two ways.
+struct Unclear {
+    why: String,
+    /// Whether JSON is asked for all the same.
+    json: bool,
+}
+
+/// The commands whose text comes after an ID and can begin with anything.
+const TEXT_AFTER_ID: [&[&str]; 6] = [
+    &["unclaim"],
+    &["comment"],
+    &["resolve"],
+    &["done"],
+    &["stuck"],
+    &["ask", "answered"],
+];
+
+/// In such a text these alone could be meant either way.
+const NEVER_GUESSED: [&str; 5] = ["--json", "--agent", "--anyway", "--help", "-h"];
+
+fn walk(given: &[&str]) -> Result<Walked, Unclear> {
+    let mut definition = Cli::command();
+    definition.build();
+    let mut command = &definition;
+    let mut path: Vec<&str> = Vec::new();
+    let mut options: Vec<String> = Vec::new();
+    let mut plain: Vec<String> = Vec::new();
+    let mut json = false;
+    let mut dash_is_text = false;
+    let mut words = given.iter().copied();
+    while let Some(word) = words.next() {
+        if word == "--" {
+            let rest: Vec<String> = words.map(str::to_owned).collect();
+            dash_is_text = rest.iter().any(|word| word == "-");
+            plain.extend(rest);
+            break;
+        }
+        // An option has no space in its name, so a list item isn't one.
+        let looks_like_one = word.starts_with('-') && word != "-";
+        let (name, value) = match word.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (word, None),
+        };
+        if looks_like_one && !name.contains(char::is_whitespace) {
+            json |= word == "--json";
+            match (takes_text(command, name), value) {
+                (Some(true), None) => {
+                    let value = words.next();
+                    if let Some(next) = value.filter(|next| is_option(command, next)) {
+                        json |= words
+                            .take_while(|word| *word != "--")
+                            .any(|w| w == "--json");
+                        let why = format!(
+                            "`{name}` needs its text after it, and `{next}` is an option itself. \
+                             Nothing was done. If `{next}` is the text, write \
+                             `{name}={next}`."
+                        );
+                        return Err(Unclear { why, json });
+                    }
+                    options.push(match value {
+                        Some(value) => format!("{name}={value}"),
+                        // What is missing is said later.
+                        None => name.into(),
+                    });
+                }
+                // Also one that nobody knows, which is said later too.
+                _ => options.push(word.into()),
+            }
+            continue;
+        }
+        if plain.is_empty() {
+            if word == "help" && path.is_empty() {
+                // Its words are names of commands.
+                let words = given.iter().map(|&word| word.to_owned()).collect();
+                return Ok(Walked {
+                    words,
+                    json,
+                    dash_is_text,
+                });
+            }
+            if let Some(next) = command.find_subcommand(word) {
+                command = next;
+                path.push(next.get_name());
+                continue;
+            }
+        }
+        plain.push(word.into());
+        if TEXT_AFTER_ID.contains(&path.as_slice()) {
+            let rest: Vec<&str> = words.collect();
+            let text = after_id(&path, &rest).map_err(|why| Unclear { why, json })?;
+            match text {
+                Text::Clear => options.push("--clear".into()),
+                Text::Words { words, literal } => {
+                    dash_is_text = literal;
+                    plain.extend(words.iter().map(|&word| word.to_owned()));
+                }
+            }
+            break;
+        }
+    }
+    let mut words: Vec<String> = path.iter().map(|&name| name.to_owned()).collect();
+    words.append(&mut options);
+    if !plain.is_empty() {
+        // What isn't a command is looked at as one, so that a slip is noticed.
+        if !path.is_empty() {
+            words.push("--".into());
+        }
+        words.append(&mut plain);
+    }
+    Ok(Walked {
+        words,
+        json,
+        dash_is_text,
+    })
+}
+
+/// What comes after the ID.
+enum Text<'a> {
+    Words {
+        words: &'a [&'a str],
+        /// It came after `--`.
+        literal: bool,
+    },
+    /// Only `--clear`, for `stuck`.
+    Clear,
+}
+
+/// Tells the text after an ID from an option that was put there by mistake. An
+/// issue must not be finished by somebody who wanted to read the help.
+fn after_id<'a>(path: &[&str], rest: &'a [&'a str]) -> Result<Text<'a>, String> {
+    if let Some((&"--", words)) = rest.split_first() {
+        return Ok(Text::Words {
+            words,
+            literal: true,
+        });
+    }
+    let stuck = path == ["stuck"];
+    if stuck && rest == ["--clear"] {
+        return Ok(Text::Clear);
+    }
+    let looked_at = rest.iter().take_while(|word| **word != "--");
+    for word in looked_at {
+        let name = match word.strip_prefix("--agent=") {
+            Some(_) => "--agent",
+            None => word,
+        };
+        if NEVER_GUESSED.contains(&name) || (stuck && name == "--clear") {
+            return Err(format!(
+                "`{name}` comes after the ID, where everything is text. Nothing was done, \
+                 because it could be meant as an option too. As an option it goes before the \
+                 ID. As text it goes into quotes together with the words around it, or after \
+                 `--`, or the text comes from standard input with - in its place."
+            ));
+        }
+    }
+    Ok(Text::Words {
+        words: rest,
+        literal: false,
+    })
+}
+
+/// Whether this option of a command takes text. Nothing if it has no such option.
+fn takes_text(command: &clap::Command, name: &str) -> Option<bool> {
+    let long = name.strip_prefix("--");
+    let short = name.strip_prefix('-').filter(|name| name.len() == 1);
+    command
+        .get_arguments()
+        .find(|arg| {
+            (long.is_some() && arg.get_long() == long)
+                || arg
+                    .get_short()
+                    .is_some_and(|c| short == Some(c.to_string().as_str()))
+        })
+        .map(|arg| arg.get_action().takes_values())
+}
+
+/// Whether a word is an option of a command, or ends them.
+fn is_option(command: &clap::Command, word: &str) -> bool {
+    word == "--" || takes_text(command, word.split('=').next().unwrap_or(word)).is_some()
+}
+
+#[cfg(test)]
+#[path = "args_tests.rs"]
+mod args_tests;
