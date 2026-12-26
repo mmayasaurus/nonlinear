@@ -1557,6 +1557,33 @@ fn started_at_login_it_stays_out_of_sight_until_somebody_wants_it() {
     }
 }
 
+/// The Mac may open the app again by itself after somebody has logged in, because it was open before.
+/// The start at login comes second then. It isn't somebody who wants to see something.
+#[test]
+fn a_second_start_at_login_leaves_the_window_as_it_is() {
+    let mac = Mac::new();
+    mac.fill(|_| ());
+    let app = mac.start();
+    let page = app.page();
+    let once_more = || {
+        let before = app.windows();
+        assert!(at_login(&mac).ended().success());
+        thread::sleep(A_MOMENT);
+        assert_eq!(app.windows(), before);
+        before[&page]["visible"].clone()
+    };
+    assert_eq!(once_more(), true);
+    app.with(&page, "red");
+    until("a hidden window", || {
+        (app.windows()[&page]["visible"] == false).then_some(())
+    });
+    assert_eq!(once_more(), false);
+    // Whoever starts it by hand wants to see it.
+    assert!(mac.start().ended().success());
+    assert_eq!(app.window("page-"), page);
+    assert_eq!(once_more(), true);
+}
+
 /// A click that comes while it still starts isn't forgotten.
 #[test]
 fn whoever_wants_it_while_it_starts_at_login_gets_it() {
