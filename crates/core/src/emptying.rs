@@ -9,8 +9,9 @@
 //! What SQLite leaves behind (sqlite.org: pragma.html, "secure_delete", fts5.html, 6.13, and
 //! lang_vacuum.html): with `secure_delete` a row that goes is overwritten, but not everything
 //! that was ever moved within a page. Only writing the whole database anew leaves none of it.
-//! The index for searching keeps the words of rows that went until it is built anew. And
-//! until the log is emptied, all of it is in there as well.
+//! The index for searching keeps the words of rows that went until it is built anew. (It has a
+//! setting against that. That would stay on for good, make every change slower, and still
+//! leave some.) And until the log is emptied, all of it is in there as well.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -47,7 +48,7 @@ const REMOVED_FILE: &str = "a file that was removed for good";
 struct Unfinished {
     /// Counted up by each emptying, so that one of them never clears the note of another.
     round: u64,
-    /// By their hashes, the files that nothing needs any more, each as it was found then.
+    /// By their hashes, the files of what was removed, each as it was found then.
     files: BTreeMap<String, Found>,
 }
 
@@ -123,7 +124,11 @@ impl Store {
             }
             empty(tx, self.dir(), &chosen)?;
             Ok(u32::try_from(chosen.len()).unwrap_or(u32::MAX))
-        })?;
+        });
+        if removed.is_err() {
+            self.overwrite_what_goes(false)?;
+        }
+        let removed = removed?;
         // What was chosen is gone, whatever comes of the traces. They are tried again.
         let finished = self.finish_emptying().unwrap_or(false);
         Ok(Emptied { removed, finished })
@@ -188,7 +193,8 @@ impl Store {
                 }
                 let removed = todo.files.get(&sha);
                 let its = removed.is_some_and(|then| Found::at(&path).as_ref() == Some(then));
-                if its || is_old(&path) {
+                // Asked again right before, because looking at many of them takes a while.
+                if (its || is_old(&path)) && self.is_in_place() {
                     fs::remove_file(&path).map_err(|error| write_failed(self.dir(), error))?;
                     folders.extend(path.parent().map(Path::to_owned));
                 }
@@ -345,11 +351,6 @@ impl Going {
 fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     let going = Going::from(tx.conn, chosen)?;
     going.all_chosen(tx.conn, chosen)?;
-    // From here on the index overwrites what goes.
-    tx.conn.execute(
-        "INSERT INTO search(search, rank) VALUES('secure-delete', 1)",
-        [],
-    )?;
     let mut todo = Unfinished::of(tx.conn)?.unwrap_or_default();
     todo.round += 1;
 
@@ -613,7 +614,8 @@ fn names_in_notices(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// The files that nothing needs any more once these are gone.
+/// The files of what goes, each as it is now. One that something else has too stays all the
+/// same: that is looked at once more right before they go.
 fn its_files(
     conn: &Connection,
     dir: &Path,
@@ -621,9 +623,7 @@ fn its_files(
 ) -> Result<BTreeMap<String, Found>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT DISTINCT sha FROM attachment_versions
-         WHERE attachment_id IN (SELECT value FROM json_each(?1))
-             AND sha NOT IN (SELECT sha FROM attachment_versions
-                 WHERE attachment_id NOT IN (SELECT value FROM json_each(?1)))",
+         WHERE attachment_id IN (SELECT value FROM json_each(?1))",
     )?;
     let hashes = statement
         .query_map([going.list(TrashKind::File)], |r| r.get(0))?

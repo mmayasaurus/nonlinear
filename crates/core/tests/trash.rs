@@ -1704,6 +1704,7 @@ fn a_file_that_another_issue_uses_stays() {
     let shared = attach(&b, &owner_ctx(), &one, "a.csv", b"The same");
     attach(&b, &owner_ctx(), &one, "a.csv", b"Only here");
     let theirs = attach(&b, &owner_ctx(), &two, "b.csv", b"The same");
+    let kept = attach(&b, &owner_ctx(), &two, "c.csv", b"In the trash");
     let files = || {
         let mut all = Vec::new();
         for folder in fs::read_dir(b.dir.path().join("files")).unwrap() {
@@ -1716,25 +1717,30 @@ fn a_file_that_another_issue_uses_stays() {
     };
     // Sent, and never attached.
     b.store.save_blob(&owner_ctx(), &b"Sent now"[..]).unwrap();
-    let (old, _) = b
-        .store
-        .save_blob(&owner_ctx(), &b"Sent long ago"[..])
-        .unwrap();
-    let path = b.dir.path().join("files").join(&old[..2]).join(&old);
-    let yesterday = SystemTime::now() - Duration::from_secs(25 * 60 * 60);
-    let file = File::options().write(true).open(&path).unwrap();
-    file.set_modified(yesterday).unwrap();
-    assert_eq!(
-        files(),
-        ["Only here", "Sent long ago", "Sent now", "The same"]
-    );
+    // How old a file is only says something about those that nobody has attached.
+    for old in ["Sent long ago", "The same", "In the trash"] {
+        let (old, _) = b.store.save_blob(&owner_ctx(), old.as_bytes()).unwrap();
+        let path = b.dir.path().join("files").join(&old[..2]).join(&old);
+        let yesterday = SystemTime::now() - Duration::from_secs(25 * 60 * 60);
+        let file = File::options().write(true).open(&path).unwrap();
+        file.set_modified(yesterday).unwrap();
+    }
+    let all = [
+        "In the trash",
+        "Only here",
+        "Sent long ago",
+        "Sent now",
+        "The same",
+    ];
+    assert_eq!(files(), all);
 
     trash(&b, TrashKind::File, shared);
+    trash(&b, TrashKind::File, kept);
     // In the trash it is still needed.
     b.store.finish_emptying().unwrap();
-    assert_eq!(files().len(), 4);
+    assert_eq!(files(), all);
     empty(&b, &[(TrashKind::File, &shared)]);
-    assert_eq!(files(), ["Sent now", "The same"]);
+    assert_eq!(files(), ["In the trash", "Sent now", "The same"]);
     let file = b.store.attached_file(theirs, None).unwrap();
     assert_eq!(
         fs::read(b.store.blob_path(&file.sha).unwrap()).unwrap(),
@@ -1743,9 +1749,10 @@ fn a_file_that_another_issue_uses_stays() {
     // And it can be attached again.
     trash(&b, TrashKind::File, theirs);
     empty(&b, &[(TrashKind::File, &theirs)]);
-    assert_eq!(files(), ["Sent now"]);
+    assert_eq!(files(), ["In the trash", "Sent now"]);
     attach(&b, &owner_ctx(), &two, "b.csv", b"The same");
-    assert_eq!(files().len(), 2);
+    put_back(&b, TrashKind::File, kept);
+    assert_eq!(files(), ["In the trash", "Sent now", "The same"]);
 }
 
 /// Somebody sends the same content again while the traces are being removed.
@@ -1844,6 +1851,83 @@ fn a_request_whose_answer_was_removed_is_not_done_again() {
          when the trash was emptied, so look at what is there now."
     );
     assert_eq!(newest_event(&b), at);
+}
+
+/// Reads the database as another program does, and goes on reading until it is dropped. So
+/// nothing that was there leaves the files meanwhile.
+fn reads_on(b: &Bench) -> Connection {
+    let reader = Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let count = |r: &rusqlite::Row| r.get::<_, i64>(0);
+    reader
+        .query_row("SELECT count(*) FROM issues", [], count)
+        .unwrap();
+    reader
+}
+
+/// Whoever finishes the first one must not take the note of the second one for its own: the
+/// words of that one are still in the files.
+#[test]
+fn an_emptying_that_waits_is_told_from_the_next_one() {
+    let b = Bench::quick();
+    let ids = [b.issue("One"), b.issue("Two")];
+    let reader = reads_on(&b);
+    let notes = ids.map(|id| {
+        trash(&b, TrashKind::Issue, &id);
+        let one = these(&[(TrashKind::Issue, &id)]);
+        assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+        let note = |conn: &Connection| {
+            let sql = "SELECT value FROM settings WHERE key = 'emptying'";
+            Ok(conn.query_row(sql, [], |r| r.get::<_, String>(0))?)
+        };
+        b.store.read(note).unwrap()
+    });
+    assert_ne!(notes[0], notes[1]);
+    assert!(b.store.trashed().unwrap().unfinished);
+    // Meanwhile SQLite writes over what goes, in case the database can't be written anew. It
+    // costs time with every change, so not for any longer.
+    let overwrites = || {
+        let pragma = |conn: &mut Connection| {
+            Ok(conn.query_row("PRAGMA secure_delete", [], |r| r.get::<_, i64>(0))?)
+        };
+        b.store.with_writer(pragma).unwrap()
+    };
+    assert_eq!(overwrites(), 1);
+    drop(reader);
+    assert!(b.store.finish_emptying().unwrap());
+    assert!(!b.store.trashed().unwrap().unfinished);
+    assert_eq!(overwrites(), 0);
+    let unknown = these(&[(TrashKind::Comment, &7)]);
+    not_found(b.store.empty_trash(&owner_ctx(), &unknown));
+    assert_eq!(overwrites(), 0);
+}
+
+/// The database that is open knows nothing of the files in such a folder, so all of them
+/// would seem to be there for nobody.
+#[test]
+fn in_a_folder_that_was_put_in_the_place_of_this_one_no_file_goes() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    trash(&b, TrashKind::Issue, &id);
+    let reader = reads_on(&b);
+    let one = these(&[(TrashKind::Issue, &id)]);
+    assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    drop(reader);
+    let apart = TempDir::new_in(b.dir.path().parent().unwrap()).unwrap();
+    let away = apart.path().join("away");
+    fs::rename(b.dir.path(), &away).unwrap();
+    let sha = "ab".repeat(32);
+    let theirs = b.dir.path().join("files").join("ab");
+    fs::create_dir_all(&theirs).unwrap();
+    fs::write(theirs.join(&sha), "Somebody's work").unwrap();
+    let file = File::options().write(true).open(theirs.join(&sha)).unwrap();
+    let long_ago = SystemTime::now() - Duration::from_secs(90 * 24 * 60 * 60);
+    file.set_modified(long_ago).unwrap();
+    assert!(!b.store.finish_emptying().unwrap());
+    assert!(theirs.join(&sha).exists());
+    fs::rename(b.dir.path(), apart.path().join("theirs")).unwrap();
+    fs::rename(&away, b.dir.path()).unwrap();
+    assert!(b.store.finish_emptying().unwrap());
 }
 
 #[test]
