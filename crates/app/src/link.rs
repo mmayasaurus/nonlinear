@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
+use crate::login::is_passing;
 use crate::quit::Question;
 
 /// Where the link goes, as the owner reads it.
@@ -56,10 +57,7 @@ pub fn look(user: &Path, non: &Path) -> Link {
 
 /// Makes the link, if nothing else is there. An error is a sentence for the owner.
 pub fn make(user: &Path, non: &Path) -> Result<(), String> {
-    if non
-        .components()
-        .any(|part| part.as_os_str() == "AppTranslocation")
-    {
+    if is_passing(non) {
         return Err(
             "Nonlinear runs from a place that the Mac made for this one time, so a link to it \
              would soon lead nowhere. Quit Nonlinear, move it into your Applications folder, and \

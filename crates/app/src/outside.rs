@@ -4,11 +4,10 @@
 use std::path::{Path, PathBuf};
 
 use tauri::AppHandle;
-use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::{open_path, open_url, reveal_item_in_dir};
 
-use crate::mac;
 use crate::quit::{Answer, Question};
+use crate::{login, mac};
 
 /// Each of these may take as long as it needs. Only `ask` is called on the main thread. An
 /// error is what the Mac said.
@@ -25,6 +24,8 @@ pub trait Outside: Send + Sync {
     /// Lets the owner choose where a file goes, which begins with this name. It asks before
     /// something else is replaced.
     fn choose_place(&self, name: &str) -> Option<PathBuf>;
+    /// Whether Nonlinear starts when the owner logs in, after changing it if asked to. Here an
+    /// error is a sentence for the owner.
     fn at_login(&self, on: Option<bool>) -> Result<bool, String>;
     /// Asks the owner. Nothing, if it can't be asked.
     fn ask(&self, question: &Question) -> Option<Answer>;
@@ -69,15 +70,7 @@ impl Outside for TheMac {
     }
 
     fn at_login(&self, on: Option<bool>) -> Result<bool, String> {
-        let login = self.app.autolaunch();
-        match on {
-            Some(true) => login.enable(),
-            // Taking away what isn't there would be an error.
-            Some(false) if login.is_enabled().unwrap_or(false) => login.disable(),
-            Some(false) | None => Ok(()),
-        }
-        .and_then(|()| login.is_enabled())
-        .map_err(|error| error.to_string())
+        login::at_login(&self.app, on)
     }
 
     fn ask(&self, question: &Question) -> Option<Answer> {

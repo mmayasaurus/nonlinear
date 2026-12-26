@@ -45,6 +45,7 @@ tauri-plugin-opener = "2.7"
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-window-state = "2.5"
 # The dialogs of the Mac. Tauri's own plugin is made from this one.
+plist = "1.11"
 rfd = { version = "0.18", default-features = false }
 rustix = { version = "1.1", features = ["fs"] }
 # The Mac's own interface, in the versions that Tauri uses.

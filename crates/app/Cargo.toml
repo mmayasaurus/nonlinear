@@ -59,6 +59,7 @@ tauri-build = { workspace = true }
 nonlinear-core = { path = "../core" }
 nonlinear-server = { path = "../server" }
 nonlinear-wire = { path = "../wire" }
+plist = { workspace = true }
 rfd = { workspace = true }
 rustix = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

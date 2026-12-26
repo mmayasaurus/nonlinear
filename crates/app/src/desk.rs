@@ -161,12 +161,7 @@ impl Desk for Mac {
                 ),
             };
         }
-        self.outside.at_login(on).map_err(|error| {
-            format!(
-                "The Mac didn't take that, so nothing was changed. You can do it by hand in System \
-                 Settings, under General, Login Items. Details: {error}"
-            )
-        })
+        self.outside.at_login(on)
     }
 
     fn quit(&self) {

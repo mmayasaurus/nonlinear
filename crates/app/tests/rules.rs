@@ -290,13 +290,14 @@ fn only_one_file_reaches_other_programs() {
         ("open_file", "open_path(path, None::<&str>)"),
         ("show_in_finder", "reveal_item_in_dir(path)"),
         ("run_in_terminal", "open_path(program, Some(\"Terminal\"))"),
+        ("at_login", "login::at_login(&self.app, on)"),
         ("ask", "mac::ask(question)"),
     ] {
         let (_, after) = the_mac.split_once(&format!("fn {what}(")).unwrap();
         let (_, body) = after.split_once(" {\n").unwrap();
         let (body, _) = body.split_once("\n    }").unwrap();
         let expected = match what {
-            "ask" => how.to_owned(),
+            "ask" | "at_login" => how.to_owned(),
             _ => format!("{how}.map_err(|error| error.to_string())"),
         };
         assert_eq!(body.trim(), expected, "{what}");

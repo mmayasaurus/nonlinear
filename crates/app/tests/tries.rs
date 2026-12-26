@@ -1191,16 +1191,61 @@ fn the_mac_is_told_to_start_it_out_of_sight() {
     fs::create_dir(&library).unwrap();
     let app = mac.start();
     app.page();
-    assert_eq!(app.does("start_at_login"), true);
+    let at_login = |on: Option<bool>| app.send(json!({ "do": "at_login", "on": on }));
+    assert_eq!(at_login(None), false);
+    assert_eq!(at_login(Some(false)), false);
+    assert_eq!(at_login(Some(true)), true);
     let file = library.join("LaunchAgents/Nonlinear.plist");
-    let output = Command::new("/usr/bin/plutil")
-        .args(["-extract", "ProgramArguments", "json", "-o", "-"])
-        .arg(&file)
-        .output()
+    let told = || {
+        let mut read = Command::new("/usr/bin/plutil");
+        read.args(["-extract", "ProgramArguments", "json", "-o", "-"]);
+        serde_json::from_slice::<Value>(&read.arg(&file).output().unwrap().stdout).unwrap()
+    };
+    let program = Path::new(env!("CARGO_BIN_EXE_nonlinear-app"))
+        .canonicalize()
         .unwrap();
-    let told: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let program = Path::new(env!("CARGO_BIN_EXE_nonlinear-app"));
-    assert_eq!(told, json!([program.canonicalize().unwrap(), "--at-login"]));
+    assert_eq!(told(), json!([program, "--at-login"]));
+    assert_eq!(at_login(None), true);
+    // The app was moved, and the file names the old place. The Mac starts nothing then.
+    let text = fs::read_to_string(&file).unwrap();
+    let old = text.replace(
+        program.to_str().unwrap(),
+        "/Applications/Old.app/Contents/x",
+    );
+    assert_ne!(old, text);
+    fs::write(&file, old).unwrap();
+    assert_eq!(at_login(None), false);
+    // Turning it on again mends that.
+    assert_eq!(at_login(Some(true)), true);
+    assert_eq!(told(), json!([program, "--at-login"]));
+    fs::write(&file, "nothing that a Mac understands").unwrap();
+    assert_eq!(at_login(Some(false)), false);
+    assert!(!file.exists());
+}
+
+/// The Mac runs a downloaded app that nobody has moved from a folder that is gone later.
+#[test]
+fn from_a_passing_place_it_never_starts_at_login() {
+    let mac = Mac::new();
+    let folder = mac.dir.path().join("AppTranslocation/6B/d");
+    fs::create_dir_all(&folder).unwrap();
+    let program = folder.join("nonlinear-app");
+    fs::copy(env!("CARGO_BIN_EXE_nonlinear-app"), &program).unwrap();
+    let like = mac.command();
+    let mut command = Command::new(program);
+    command
+        .env_clear()
+        .envs(like.get_envs().map(|(name, value)| (name, value.unwrap())))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let app = App::start(command);
+    app.page();
+    let answer = app.send(json!({ "do": "at_login", "on": true }));
+    let why = answer["error"].as_str().unwrap_or_default();
+    assert!(why.contains("your Applications folder"), "{answer}");
+    assert!(!mac.dir.path().join("home/Library/LaunchAgents").exists());
+    assert_eq!(app.send(json!({ "do": "at_login" })), false);
 }
 
 #[test]
