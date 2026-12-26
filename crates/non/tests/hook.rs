@@ -101,10 +101,10 @@ fn session_start_signs_on_and_says_where_things_stand() {
         let checked = team.issue_with(json!({ "title": "Do this", "outside": true }));
         let nothing = format!("{HERE} You have no issue. What you could take: non next");
         assert_eq!(starts(&a, session), nothing);
-        assert_eq!(about::<bool>(&a, "iif(hooked, 'true', 'false')"), true);
+        assert!(about::<bool>(&a, "iif(hooked, 'true', 'false')"));
         // An agent signs on by hand all the same, because the help says so.
         a.with("CLAUDE_CODE_SESSION_ID", "run-1").does(&["sign-on"]);
-        assert_eq!(about::<bool>(&a, "iif(hooked, 'true', 'false')"), true);
+        assert!(about::<bool>(&a, "iif(hooked, 'true', 'false')"));
         a.does(&["claim", &id, &checked]);
         let ask = a.ok(&["ask", &id, "Which?"]);
         team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
@@ -725,14 +725,23 @@ fn an_agent_with_many_issues_gets_a_short_answer() {
 #[test]
 fn a_server_that_comes_back_hears_from_the_agent_again() {
     let server = Arc::new(Server::start());
-    let team = Team::on(Arc::clone(&server));
-    let a = agent(&team, "agent-a");
-    let session = claude("run-1");
-    assert!(starts(&a, session).starts_with(HERE));
-    let before: i64 = about(&a, "last_heard");
-    assert_eq!(uses_a_tool(&a, session), None);
-    assert!(about::<i64>(&a, "last_heard") > before);
-    let _: &Path = &a.folder;
+    let (hook, stop) = {
+        let team = Team::on(Arc::clone(&server));
+        let a = agent(&team, "agent-a");
+        let session = claude("run-1");
+        assert!(starts(&a, session).starts_with(HERE));
+        let id = team.issue("One");
+        a.ok(&["claim", &id]);
+        let hook = a.command(&["hook", "--program", "claude"]);
+        (hook, session.stops(&a.folder, false).to_string())
+    };
+    let dir = Arc::into_inner(server).unwrap().stop();
+    unnoticed(again(&hook), Some(stop.as_bytes()), "nobody is there");
+    // It hasn't been asked for a handoff yet, and nobody needs to say anew who it is.
+    let _server = Server::on(dir);
+    let said = run(again(&hook), Some(stop.as_bytes()));
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    assert!(said.out.contains("You're stopping"), "{said:?}");
 }
 
 #[test]

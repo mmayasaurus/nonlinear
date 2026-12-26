@@ -242,7 +242,7 @@ fn what_the_program_claims_stays_for_the_next_run() {
 /// Starts a program that writes down each signal it gets, and waits until it can. It
 /// isn't a shell: the one of macOS does a trap a second time if the next signal comes
 /// while it is still at it.
-fn notes_signals(agent: &Agent, own_group: bool) -> (Child, String) {
+fn notes_signals(agent: &Agent) -> (Running, String) {
     let log = agent.folder.join("signals");
     let text = format!(
         r#"exec perl -e '
@@ -254,11 +254,7 @@ fn notes_signals(agent: &Agent, own_group: bool) -> (Child, String) {
              exit 9' '{}'"#,
         log.display()
     );
-    let mut command = script(agent, &[], &text);
-    if own_group {
-        command.process_group(0);
-    }
-    let child = command.spawn().unwrap();
+    let child = Running(script(agent, &[], &text).process_group(0).spawn().unwrap());
     assert_eq!(written(&log), "ready\n");
     (child, log.to_str().unwrap().to_owned())
 }
@@ -270,8 +266,8 @@ fn each_signal_reaches_the_program_once() {
     // and whatever else stops a command.
     for (name, whole_group) in [("agent-a", false), ("agent-b", true)] {
         let a = agent(&team, name);
-        let (child, log) = notes_signals(&a, true);
-        let pid = Pid::from_raw(child.id().try_into().unwrap());
+        let (mut child, log) = notes_signals(&a);
+        let pid = Pid::from_raw(child.0.id().try_into().unwrap());
         let mut expected = String::from("ready\n");
         for (signal, word) in [
             (Signal::SIGINT, "INT"),
@@ -287,9 +283,8 @@ fn each_signal_reaches_the_program_once() {
             until(word, || fs::read_to_string(&log).unwrap() == expected);
         }
         fs::write(format!("{log}.stop"), "").unwrap();
-        let said = child.wait_with_output().unwrap();
         // It was there to the end, and nothing came twice.
-        assert_eq!(said.status.code(), Some(9));
+        assert_eq!(child.0.wait().unwrap().code(), Some(9));
         assert_eq!(fs::read_to_string(&log).unwrap(), expected);
         all_over(&a);
     }
