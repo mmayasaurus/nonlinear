@@ -389,8 +389,6 @@ fn whoever_does_what_the_text_says_has_everything_back() {
     says("If it starts, first look whether anything is missing in it.");
     says("If not, leave everything as it is.");
     says("or if Nonlinear had already run between the swap and the date of the folder: the");
-    says("press Control-C in the Terminal window in which nonlinear-server runs.");
-    says("If you can't find it, restart the Mac.");
     let all = [
         What::BothMovedOut,
         What::BothSwapped,
@@ -443,6 +441,31 @@ fn whoever_does_what_the_text_says_has_everything_back() {
             let (status, answer) = server.ask_with(&key, mine.clone()).unwrap();
             assert_eq!(status, 200, "{what:?}: {answer}");
         }
+    }
+}
+
+/// Whoever moves the files of a database that is in use loses work. The app can be there without
+/// a window, and it can come back by itself with the Mac. That the menu really has these words
+/// is a rule of the app's own tests.
+#[test]
+fn the_text_says_how_to_stop_nonlinear_wherever_it_runs() {
+    let in_this_order = [
+        "1. Stop Nonlinear.",
+        "As the app, maybe without a window.",
+        "Click its icon in the menu bar",
+        "choose \"Quit Nonlinear\"",
+        "Wait until the icon is gone.",
+        "look for Nonlinear in the Dock",
+        "As nonlinear-server in a Terminal window. Press Control-C there, and wait until it has ended.",
+        "If you find neither, restart the Mac.",
+        "If Nonlinear comes back by itself after that, quit it as above before you go on.",
+        "2. If you need a folder from here",
+    ];
+    let text = TEXT.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut rest = text.as_str();
+    for words in in_this_order {
+        let after = rest.split_once(words);
+        (_, rest) = after.unwrap_or_else(|| panic!("not there, or too early: {words}"));
     }
 }
 

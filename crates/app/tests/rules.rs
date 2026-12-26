@@ -460,6 +460,26 @@ fn nothing_ends_the_app_without_asking() {
     assert_eq!(names, ["mac.rs"]);
 }
 
+/// The text beside the copies of the database says how to quit the app before its files are moved.
+/// Whoever can't find those words in the menu moves them while the database is in use.
+#[test]
+fn the_text_about_the_copies_has_the_words_of_the_menu() {
+    let text = here().join("../core/src/before_start_read_me.txt");
+    let text = fs::read_to_string(text).unwrap();
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let all = sources();
+    let first = |text: &str, before: &str| -> String {
+        let (_, after) = text.split_once(before).unwrap();
+        after.split_once('"').unwrap().0.to_owned()
+    };
+    let (_, icon) = all["menu.rs"].split_once("impl Bar {").unwrap();
+    let quit = first(icon, ".quit_with_text(\"");
+    let yes = first(&all["quit.rs"], "second: Some(\"");
+    // Each in its own place: the word of one could be in the place of the other.
+    let words = format!("and choose \"{quit}\". If it asks first, choose \"{yes}\".");
+    assert!(text.contains(&words), "it doesn't say: {words}");
+}
+
 /// The driver takes orders from whoever started the app.
 #[test]
 fn the_driver_for_tries_is_in_no_app_that_anybody_uses() {
