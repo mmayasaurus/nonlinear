@@ -2577,6 +2577,75 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "ChatTroubles.dc.html": {
+   "x": 0,
+   "y": 62400,
+   "w": 1440,
+   "h": 900,
+   "title": "Chats that stopped, and why",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatTroublesDark.dc.html": {
+   "x": 1520,
+   "y": 62400,
+   "w": 1440,
+   "h": 900,
+   "title": "Chats that stopped, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "ChatSearch.dc.html": {
+   "x": 3040,
+   "y": 62400,
+   "w": 1440,
+   "h": 900,
+   "title": "Finding a chat",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatFiles.dc.html": {
+   "x": 4560,
+   "y": 62400,
+   "w": 1440,
+   "h": 900,
+   "title": "Files that go along, and one that can\u2019t",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatModelAdd.dc.html": {
+   "x": 6080,
+   "y": 62400,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding a model of this Mac",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatNoSplash.dc.html": {
+   "x": 7600,
+   "y": 62400,
+   "w": 1440,
+   "h": 900,
+   "title": "Nothing there to run a model",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatWindow.dc.html": {
+   "x": 9120,
+   "y": 62400,
+   "w": 620,
+   "h": 640,
+   "title": "A chat in a window of its own",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -2839,7 +2908,14 @@
   "ChatStart.dc.html",
   "ChatModels.dc.html",
   "ChatFirst.dc.html",
-  "ChatBig.dc.html"
+  "ChatBig.dc.html",
+  "ChatTroubles.dc.html",
+  "ChatTroublesDark.dc.html",
+  "ChatSearch.dc.html",
+  "ChatFiles.dc.html",
+  "ChatModelAdd.dc.html",
+  "ChatNoSplash.dc.html",
+  "ChatWindow.dc.html"
  ],
  "notes": {},
  "designSystems": []
