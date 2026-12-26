@@ -1056,6 +1056,13 @@ fn a_changed_fact_or_comment_is_found_by_its_new_words() {
     assert_eq!(changed(by(json!("owner"), json!(null))).2, json!("agent-z"));
     by(json!("agent-z"), json!("owner")).unwrap();
 
+    seed(&b, "seed", "UPDATE crew SET trashed_at = 1");
+    assert_eq!(
+        invalid(by(json!("owner"), json!("agent-z"))),
+        "\"agent-z\" isn't in the crew any more. Choose somebody else."
+    );
+    seed(&b, "seed", "UPDATE crew SET trashed_at = NULL");
+
     // Nobody's words stand under somebody else's name.
     let theirs = b.store.comment(&a.ctx(), &id, "I did it.").unwrap();
     let theirs = [edit(

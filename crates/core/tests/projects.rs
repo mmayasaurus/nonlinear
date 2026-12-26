@@ -110,6 +110,13 @@ fn a_project_is_made_and_changed() {
         "\"agent-a\" isn't in the crew any more. Choose somebody else."
     );
 
+    let mut led = new_project("Led by nobody any more");
+    led.lead = Some("agent-a".into());
+    assert_eq!(
+        invalid(b.store.add_project(&owner_ctx(), led)),
+        "\"agent-a\" isn't in the crew any more. Choose somebody else."
+    );
+
     // An issue goes into a project of its own team only.
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let mut new = new_issue("Theirs");

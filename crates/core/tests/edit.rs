@@ -489,6 +489,21 @@ fn owners_and_labels_are_sets() {
     );
     assert_eq!(gone.unwrap(), [0; 0]);
 
+    // Whoever isn't in the crew any more can go, and can't come.
+    seed(
+        &b,
+        "seed",
+        "UPDATE crew SET trashed_at = 1 WHERE name IN ('agent-a', 'agent-b')",
+    );
+    let comes = set(&b, &id, Field::Owners, json!(null), add(json!(["agent-b"])));
+    assert_eq!(
+        invalid(comes),
+        "\"agent-b\" isn't in the crew any more. Choose somebody else."
+    );
+    let goes = remove(json!(["agent-a"]));
+    set(&b, &id, Field::Owners, json!(null), goes).unwrap();
+    assert_eq!(owners(&b), [""; 0]);
+
     // Labels by number and in words. One that nobody has is made.
     b.store.add_label(&owner_ctx(), &id, "Red").unwrap();
     let labels = |b: &Bench| view(b, &id).labels;
@@ -1455,6 +1470,22 @@ fn an_agent_can_ask_for_the_owners_look_and_not_call_it_off() {
     b.store
         .edit(&owner_ctx(), &labels(remove(json!([number]))))
         .unwrap();
+}
+
+/// The command that only puts a label on goes by the same rule as an edit.
+#[test]
+fn an_agent_labels_only_what_it_may_change() {
+    let b = Bench::quick();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "one"));
+    let (mine, theirs) = (b.issue("Mine"), b.issue("Theirs"));
+    claim(&b, &a, &mine);
+    claim(&b, &z, &theirs);
+    b.store.add_label(&a.ctx(), &mine, "Red").unwrap();
+    let error = nothing_changes(&b, &a.ctx(), |ctx| b.store.add_label(ctx, &theirs, "Red"));
+    assert!(
+        error.to_string().starts_with("\"agent-b\" has TST-2"),
+        "{error}"
+    );
 }
 
 #[test]
