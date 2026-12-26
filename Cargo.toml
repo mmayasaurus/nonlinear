@@ -31,6 +31,8 @@ clap = { version = "4.6", default-features = false, features = [
 # Only ever talks to this Mac, so without TLS.
 ureq = { version = "3.6", default-features = false }
 notify = "9.0"
+# To hear from the system when another program ends.
+nix = { version = "0.31", default-features = false, features = ["event", "signal"] }
 rmcp = { version = "3.17", features = ["server", "transport-io"] }
 serde = "1"
 serde_json = "1"

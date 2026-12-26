@@ -1,6 +1,6 @@
 //! What `non` says of what came of a command, and which command helps.
 
-use nonlinear_wire::{AskView, ClaimReply, Me, Outcome, Role, quoted, quoted_from};
+use nonlinear_wire::{AskView, ClaimReply, HeldIssue, Me, Outcome, Role, quoted, quoted_from};
 
 use crate::args::Command;
 use crate::client::{ClientError, PATIENCE};
@@ -91,6 +91,62 @@ pub(crate) fn whoami(show: &Show, me: Me) -> String {
         }
     });
     lines.join("\n")
+}
+
+/// How many issues a hook names, and how much of each title. The programs hand an
+/// agent only so much of what a hook says.
+const NAMED: usize = 8;
+const TITLE: usize = 200;
+
+/// Issues that an agent has, each with its title below it.
+fn named(issues: &[HeldIssue]) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for issue in issues.iter().take(NAMED) {
+        let check = if issue.check { ", to check it" } else { "" };
+        let title = match issue.title.char_indices().nth(TITLE) {
+            Some((end, _)) => format!("{}…", &issue.title[..end]),
+            None => issue.title.clone(),
+        };
+        lines.push(format!(
+            "{}{check}:\n{}",
+            issue.id,
+            quoted_from(&title, issue.outside)
+        ));
+    }
+    if issues.len() > NAMED {
+        lines.push(format!("And {} more: non mine", issues.len() - NAMED));
+    }
+    lines.join("\n")
+}
+
+/// What an agent gets to read when its program starts. It is information, and no order:
+/// the owner may want something else of it.
+pub(crate) fn started(name: &str, issues: &[HeldIssue]) -> String {
+    let who = format!(
+        "This folder's work is tracked in Nonlinear. You're on shift there as \"{name}\", and it \
+         notices by itself that you're at work."
+    );
+    if issues.is_empty() {
+        return format!("{who} You have no issue. What you could take: non next");
+    }
+    format!(
+        "{who} You have:\n{}\nTo read one: non brief ID",
+        named(issues)
+    )
+}
+
+/// What an agent gets to read when it is about to stop while it has issues.
+pub(crate) fn asked_for_a_handoff(issues: &[HeldIssue]) -> String {
+    let id = issues
+        .first()
+        .map(|issue| issue.id.as_str())
+        .unwrap_or_default();
+    format!(
+        "You're stopping, and nobody would know yet where these stand:\n{}\nIf you don't come \
+         back to one, somebody else goes on from its handoff. To leave one: non handoff {id} \
+         --tried TEXT --works TEXT --next TEXT\nIt stays yours, and this is asked once for each.",
+        named(issues)
+    )
 }
 
 pub(crate) fn nothing_next(in_an_area: bool) -> String {
@@ -227,6 +283,19 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
         ("name_in_use", _) if failed.message.contains("--take-over") => return None,
         // What costs nothing first. An agent that is only in another folder shouldn't
         // take over from anybody.
+        ("name_in_use", _) if failed.detail["started_this"] == true => {
+            "If no other program is at work here, and only your own conversation was cleared, you \
+             can end that run from here, which lets go of every issue it has claimed: non sign-on \
+             --take-over"
+                .into()
+        }
+        ("name_in_use", _) if failed.detail["same_place"] == true => {
+            "To use another name of yours: --agent NAME\nIf that is you, and your conversation \
+             was cleared or started again since, or if that other run has stopped for good, you \
+             can end it from here, which lets go of every issue it has claimed: non sign-on \
+             --take-over"
+                .into()
+        }
         ("name_in_use", _) => "If that is you in another folder, go back there. Or type `non \
                                sign-off` there, which lets go of what you have, and `non sign-on` \
                                here.\nTo use another name of yours: --agent NAME\nIf that other \

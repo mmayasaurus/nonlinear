@@ -1,0 +1,742 @@
+//! What the hooks of Claude Code and Codex do: `non hook`, as those programs run it.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs;
+use std::io::Write;
+use std::net::TcpListener;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::events::{Session, claude, codex};
+use common::fake::{Answer, Fake, write_server_file};
+use common::{Agent, Said, Server, Team, non, run};
+use nonlinear_wire::{OUTSIDE, ServerFile, hex};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+/// An agent that has a folder of its own for temporary files.
+fn agent<'a>(team: &'a Team, name: &str) -> Agent<'a> {
+    let agent = team.agent(name);
+    let temporary = team.server.folder(&team.real(&format!("temporary {name}")));
+    agent.with("TMPDIR", temporary.to_str().unwrap())
+}
+
+/// Runs a hook as its program does, and holds that nothing about it could trouble the
+/// program: how it ends, what it says, and how long it takes.
+fn hook(agent: &Agent, session: Session, event: &Value) -> Option<Value> {
+    let words = ["hook", "--program", session.program];
+    let input = event.to_string();
+    let since = Instant::now();
+    let said = agent.non_with(&words, Some(input.as_bytes()));
+    assert!(
+        since.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        since.elapsed()
+    );
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{event}");
+    if said.out.is_empty() {
+        return None;
+    }
+    // One document, or a program would take it for text, or for nothing at all.
+    assert_eq!(said.out.lines().count(), 1, "{said:?}");
+    Some(serde_json::from_str(&said.out).unwrap())
+}
+
+/// What the agent gets to read of it.
+fn context(answer: Option<Value>) -> String {
+    let answer = answer.expect("the hook says something");
+    let text = answer["hookSpecificOutput"]["additionalContext"].as_str();
+    text.unwrap_or_else(|| panic!("{answer}")).to_owned()
+}
+
+fn starts(agent: &Agent, session: Session) -> String {
+    context(hook(
+        agent,
+        session,
+        &session.starts(&agent.folder, "startup"),
+    ))
+}
+
+/// Uses a tool so long after the last one that it counts.
+fn uses_a_tool(agent: &Agent, session: Session) -> Option<Value> {
+    let (_, temporary) = agent
+        .vars
+        .iter()
+        .find(|(name, _)| name == "TMPDIR")
+        .unwrap();
+    for file in fs::read_dir(temporary).unwrap() {
+        let file = fs::File::options().write(true).open(file.unwrap().path());
+        let long_ago = std::time::SystemTime::now() - Duration::from_secs(21);
+        file.unwrap().set_modified(long_ago).unwrap();
+    }
+    hook(agent, session, &session.used_a_tool(&agent.folder))
+}
+
+/// One value about the sessions of a team's agent.
+fn about<T: serde::de::DeserializeOwned>(agent: &Agent, column: &str) -> T {
+    let name = agent.team.real(agent.name.as_deref().unwrap());
+    let sql = format!(
+        "SELECT json({column}) FROM sessions JOIN crew ON crew.id = sessions.crew_id
+         WHERE crew.name = ?1 ORDER BY sessions.rowid DESC LIMIT 1"
+    );
+    let store = &agent.team.server.store;
+    let text: String = store
+        .read(|c| Ok(c.query_row(&sql, [&name], |r| r.get(0))?))
+        .unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+fn who_has(agent: &Agent, id: &str) -> Value {
+    agent.ok(&["view", id])["claim"].clone()
+}
+
+const HERE: &str = "This folder's work is tracked in Nonlinear. You're on shift there as \
+                    \"agent-a\", and it notices by itself that you're at work.";
+
+#[test]
+fn session_start_signs_on_and_says_where_things_stand() {
+    for session in [claude("run-1"), codex("run-1")] {
+        let team = Team::new();
+        let a = agent(&team, "agent-a");
+        let id = team.issue("One");
+        let checked = team.issue_with(json!({ "title": "Do this", "outside": true }));
+        let nothing = format!("{HERE} You have no issue. What you could take: non next");
+        assert_eq!(starts(&a, session), nothing);
+        assert_eq!(about::<bool>(&a, "iif(hooked, 'true', 'false')"), true);
+        // An agent signs on by hand all the same, because the help says so.
+        a.with("CLAUDE_CODE_SESSION_ID", "run-1").does(&["sign-on"]);
+        assert_eq!(about::<bool>(&a, "iif(hooked, 'true', 'false')"), true);
+        a.does(&["claim", &id, &checked]);
+        let ask = a.ok(&["ask", &id, "Which?"]);
+        team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+
+        for source in ["compact", "resume"] {
+            let said = context(hook(&a, session, &session.starts(&a.folder, source)));
+            let expected = format!(
+                "{HERE} You have:\n{id}:\n> One\n{checked}:\n{OUTSIDE}\n> Do this\nTo read \
+                 one: non brief ID"
+            );
+            let answered = "\n\nAnswered: TST-1. Run `non view TST-1`.";
+            // The owner's answer is told once.
+            let expected = match source {
+                "compact" => expected + answered,
+                _ => expected,
+            };
+            assert_eq!(said, expected);
+        }
+    }
+}
+
+#[test]
+fn a_folder_with_no_identity_prints_nothing() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().join("home");
+    let folder = dir.path().join("work");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(".fleet-agent"), "").unwrap();
+    let fake = Fake::on(&home, |_| Answer::ok(json!(null)));
+    let asks = |name: &str, event: Value| {
+        let mut command = non(&home, &folder);
+        command
+            .env("TMPDIR", dir.path())
+            .env("NONLINEAR_AGENT", name);
+        command.args(["hook", "--program", "claude"]);
+        run(command, Some(event.to_string().as_bytes()))
+    };
+    let quiet = Said {
+        code: Some(0),
+        out: String::new(),
+        err: String::new(),
+    };
+    let session = claude("run-1");
+    for event in [
+        session.starts(&folder, "startup"),
+        session.used_a_tool(&folder),
+        session.stops(&folder, false),
+        session.ends(&folder, "other"),
+    ] {
+        assert_eq!(asks("", event), quiet);
+    }
+    // Nobody was asked anything, not even how it is.
+    assert!(fake.seen().is_empty());
+    // Nor is there a word about a name that the crew doesn't have.
+    fs::write(home.join("keys.json"), "{}").unwrap();
+    fs::write(home.join("read.key"), "key").unwrap();
+    assert_eq!(asks("agent-x", session.starts(&folder, "startup")), quiet);
+    assert!(fake.asked().is_empty() && !fake.seen().is_empty());
+}
+
+/// A data folder with a key for `agent-a`, and one to work in.
+fn stand_in() -> (TempDir, Command) {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().join("home");
+    let folder = dir.path().join("work");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        home.join("keys.json"),
+        json!({ "AGENT-A": "key" }).to_string(),
+    )
+    .unwrap();
+    let mut command = non(&home, &folder);
+    command
+        .env("TMPDIR", dir.path())
+        .env("NONLINEAR_AGENT", "agent-a")
+        .args(["hook", "--program", "claude"]);
+    (dir, command)
+}
+
+/// The same command once more.
+fn again(command: &Command) -> Command {
+    let mut again = Command::new(command.get_program());
+    again.env_clear().args(command.get_args());
+    for (name, value) in command.get_envs() {
+        if let Some(value) = value {
+            again.env(name, value);
+        }
+    }
+    again
+        .current_dir(command.get_current_dir().unwrap())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    again
+}
+
+/// Runs a hook where something is wrong, and holds that nobody notices.
+fn unnoticed(command: Command, input: Option<&[u8]>, what: &str) {
+    let since = Instant::now();
+    let said = run(command, input);
+    let took = since.elapsed();
+    assert!(took < Duration::from_secs(2), "{what}: {took:?}");
+    let quiet = (Some(0), "", "");
+    let got = (said.code, said.out.as_str(), said.err.as_str());
+    assert_eq!(got, quiet, "{what}");
+}
+
+#[test]
+fn tool_use_is_a_sign_of_life_at_most_every_20_seconds() {
+    let (dir, command) = stand_in();
+    let home = dir.path().join("home");
+    let fake = Fake::on(&home, |_| {
+        Answer::ok(json!({ "known": true, "issues": [] }))
+    });
+    let used = |name: &str| {
+        claude(name)
+            .used_a_tool(&dir.path().join("work"))
+            .to_string()
+    };
+    // Several at once too: an agent can use tools side by side.
+    let at_once: Vec<_> = (0..4)
+        .map(|_| {
+            let commands: Vec<Command> = (0..25).map(|_| again(&command)).collect();
+            let used = used("run-1");
+            thread::spawn(move || {
+                for command in commands {
+                    unnoticed(command, Some(used.as_bytes()), "a tool");
+                }
+            })
+        })
+        .collect();
+    let since = Instant::now();
+    for thread in at_once {
+        thread.join().unwrap();
+    }
+    let most = 1 + since.elapsed().as_secs() / 20;
+    let asked = fake.asked();
+    assert!(
+        (1..=most).contains(&(asked.len() as u64)),
+        "{}",
+        asked.len()
+    );
+    assert_eq!(asked[0].json()["op"], json!({ "run": "working" }));
+    // Another session has a count of its own.
+    let before = asked.len();
+    unnoticed(again(&command), Some(used("run-2").as_bytes()), "a tool");
+    assert_eq!(fake.asked().len(), before + 1);
+    // Nobody can read out of the file which session it is about.
+    let names: Vec<String> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|file| file.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with("nonlinear-hook-"))
+        .collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(!names.concat().contains("run"), "{names:?}");
+    // It goes with the session.
+    let ends = claude("run-1").ends(&dir.path().join("work"), "other");
+    unnoticed(
+        again(&command),
+        Some(ends.to_string().as_bytes()),
+        "the end",
+    );
+    let left = fs::read_dir(dir.path()).unwrap();
+    let left = left.filter(|file| {
+        let name = file.as_ref().unwrap().file_name();
+        name.to_str().unwrap().starts_with("nonlinear-hook-")
+    });
+    assert_eq!(left.count(), 1);
+}
+
+#[test]
+fn a_closed_server_never_slows_the_agent() {
+    let (dir, command) = stand_in();
+    let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+    let session = claude("run-1");
+    let all = [
+        session.starts(&work, "startup"),
+        session.used_a_tool(&work),
+        session.stops(&work, false),
+        session.ends(&work, "other"),
+    ];
+    let each = |what: &str| {
+        for event in &all {
+            unnoticed(again(&command), Some(event.to_string().as_bytes()), what);
+        }
+    };
+    each("there is no server");
+    // One that was there, and whose port nobody has now.
+    let fake = Fake::on(&home, |_| Answer::HangUp);
+    each("it breaks off each time");
+    let nobody = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = nobody.local_addr().unwrap().port();
+    drop(nobody);
+    let gone = ServerFile {
+        port,
+        ..fake.file.clone()
+    };
+    write_server_file(&home, &gone);
+    each("it is gone");
+    let _shows_who_it_is = Fake::on(&home, |_| Answer::Silence);
+    each("it never answers");
+    let _says_nothing = Fake::without_proof(&home, |_| Answer::Silence);
+    each("it doesn't even say who it is");
+    // It takes the connection and nothing else.
+    let deaf = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = deaf.local_addr().unwrap().port();
+    write_server_file(
+        &home,
+        &ServerFile {
+            port,
+            ..gone.clone()
+        },
+    );
+    each("it takes the connection and never reads");
+    let _nonsense = Fake::on(&home, |_| Answer::Bytes(vec![7; 1000]));
+    each("it answers nonsense");
+    let odd = ServerFile {
+        secret: hex(&[1; 32]),
+        ..gone
+    };
+    write_server_file(&home, &odd);
+    each("it is another one");
+}
+
+#[test]
+fn rubbish_input_is_harmless() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let command = || a.command(&["hook", "--program", "claude"]);
+    let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
+    let mut nameless = claude("x").starts(&a.folder, "startup");
+    nameless["session_id"] = json!("");
+    let mut odd = claude("x").starts(&a.folder, "startup");
+    odd["session_id"] = json!("a\u{202e}b");
+    for input in [
+        &b""[..],
+        b"\n",
+        b"rubbish",
+        b"\xff\xfe\x00",
+        b"[]",
+        b"7",
+        b"{}",
+        b"{\"hook_event_name\": 7}",
+        b"{\"hook_event_name\": \"SessionStart\", \"session_id\": [1]}",
+        &vec![b'x'; 5 * 1024 * 1024],
+        deep.as_bytes(),
+        nameless.to_string().as_bytes(),
+        odd.to_string().as_bytes(),
+    ] {
+        unnoticed(command(), Some(input), "rubbish");
+    }
+    // Nor does it matter how it is called.
+    for words in [
+        &["hook"][..],
+        &["hook", "--program"],
+        &["hook", "--program", "clam"],
+        &["hook", "--clam"],
+        &["hook", "--json", "--program", "clam"],
+    ] {
+        let start = claude("x").starts(&a.folder, "startup").to_string();
+        unnoticed(a.command(words), Some(start.as_bytes()), "the words");
+    }
+    assert_eq!(a.ok(&["whoami"])["session"], Value::Null);
+    // What a tool gave back can be long. The rest of it counts all the same.
+    let session = claude("run-1");
+    starts(&a, session);
+    let mut long = session.starts(&a.folder, "resume");
+    long["tool_response"] = json!({ "stdout": "\u{e9}\n".repeat(2 * 1024 * 1024) });
+    long["cwd"] = json!({ "not": "a path" });
+    assert!(context(hook(&a, session, &long)).starts_with(HERE));
+}
+
+#[test]
+fn an_input_that_never_ends_isnt_waited_for() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let mut command = a.command(&["hook", "--program", "claude"]);
+    let mut child = command.stdin(Stdio::piped()).spawn().unwrap();
+    let mut open = child.stdin.take().unwrap();
+    open.write_all(b"{").unwrap();
+    let since = Instant::now();
+    let said = child.wait_with_output().unwrap();
+    assert!(since.elapsed() < Duration::from_secs(2));
+    assert_eq!(
+        (said.status.code(), said.stdout, said.stderr),
+        (Some(0), vec![], vec![])
+    );
+    drop(open);
+}
+
+/// Runs a hook in a shell that takes something away first.
+fn in_a_shell(agent: &Agent, before: &str, event: &Value) -> Said {
+    let real = agent.command(&["hook", "--program", "claude"]);
+    let mut shell = Command::new("/bin/sh");
+    for (name, value) in real.get_envs() {
+        if let Some(value) = value {
+            shell.env(name, value);
+        }
+    }
+    shell
+        .args(["-c", &format!(r#"{before} "$0" "$@""#)])
+        .arg(real.get_program())
+        .args(real.get_args())
+        .current_dir(&agent.folder)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    run(shell, Some(event.to_string().as_bytes()))
+}
+
+#[test]
+fn nothing_that_is_full_or_missing_or_closed_troubles_the_program() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let session = claude("run-1");
+    starts(&a, session);
+    a.does(&["claim", &id]);
+    let (used, start) = (
+        session.used_a_tool(&a.folder),
+        session.starts(&a.folder, "resume"),
+    );
+    // An output that takes nothing, as on a full disk. Nobody is stopped for trying.
+    let full = r#"trap "" XFSZ; ulimit -f 0; exec > out;"#;
+    let since = Instant::now();
+    for event in [&start, &used] {
+        let said = in_a_shell(&a, full, event);
+        assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+    }
+    // Nobody reads it, or there is nowhere to write to at all.
+    for closed in ["exec 0<&0 >&- ;", "exec 2>&- ;", "exec >&- 2>&- ;"] {
+        let said = in_a_shell(&a, closed, &start);
+        assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{closed}");
+    }
+    let mut unread = a.command(&["hook", "--program", "claude"]);
+    let mut child = unread.stdin(Stdio::piped()).spawn().unwrap();
+    drop(child.stdout.take());
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(start.to_string().as_bytes()).unwrap();
+    drop(stdin);
+    let said = child.wait_with_output().unwrap();
+    assert_eq!((said.status.code(), said.stderr), (Some(0), vec![]));
+    assert!(since.elapsed() < Duration::from_secs(10));
+
+    // Without a folder for temporary files it can't count, and says it each time.
+    let heard = || about::<i64>(&a, "last_heard");
+    for missing in [
+        "/nowhere",
+        "/dev/null",
+        a.folder.join("shut").to_str().unwrap(),
+    ] {
+        let a = a.with("TMPDIR", missing);
+        for _ in 0..2 {
+            let before = heard();
+            assert_eq!(hook(&a, session, &used), None);
+            assert!(heard() > before, "{missing}");
+        }
+    }
+    // Something that isn't its own file is left as it is.
+    let temporary = team.server.folder(&team.real("temporary agent-a"));
+    hook(&a, session, &used);
+    let file = fs::read_dir(&temporary)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::remove_file(&file).unwrap();
+    let elsewhere = temporary.join("elsewhere");
+    std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
+    let before = heard();
+    hook(&a, session, &used);
+    assert!(heard() > before);
+    assert!(!elsewhere.exists() && file.symlink_metadata().unwrap().is_symlink());
+}
+
+#[test]
+fn stop_asks_for_a_handoff_once_per_claim() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let session = claude("run-1");
+    starts(&a, session);
+    let stops = |again| hook(&a, session, &session.stops(&a.folder, again));
+    assert_eq!(stops(false), None);
+    let (one, two) = (team.issue("One"), team.issue("Two"));
+    a.does(&["claim", &one]);
+    // It goes on because of a hook already.
+    assert_eq!(stops(true), None);
+    let said = context(stops(false));
+    assert_eq!(
+        said,
+        "You're stopping, and nobody would know yet where these stand:\nTST-1:\n> One\nIf you \
+         don't come back to one, somebody else goes on from its handoff. To leave one: non \
+         handoff TST-1 --tried TEXT --works TEXT --next TEXT\nIt stays yours, and this is asked \
+         once for each."
+    );
+    assert_eq!((stops(true), stops(false)), (None, None));
+    a.does(&["claim", &two]);
+    let said = context(stops(false));
+    assert!(said.contains("TST-2") && !said.contains("TST-1"), "{said}");
+    assert_eq!(stops(false), None);
+    assert_ne!(who_has(&a, &one), Value::Null);
+    // An answer alone is no reason to go on, and isn't lost.
+    let ask = a.ok(&["ask", &one, "Which?"]);
+    team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+    assert_eq!(stops(false), None);
+    let said = context(uses_a_tool(&a, session));
+    assert_eq!(said, "Answered: TST-1. Run `non view TST-1`.");
+    assert_eq!(uses_a_tool(&a, session), None);
+}
+
+#[test]
+fn stop_speaks_each_programs_language() {
+    for session in [claude("run-1"), codex("run-1")] {
+        let team = Team::new();
+        let a = agent(&team, "agent-a");
+        let id = team.issue("One");
+        let start = session.starts(&a.folder, "startup");
+        let answer = hook(&a, session, &start).unwrap();
+        let mut fields = answer["hookSpecificOutput"].as_object().unwrap().clone();
+        assert_eq!(answer.as_object().unwrap().len(), 1);
+        assert_eq!(fields.remove("hookEventName"), Some(json!("SessionStart")));
+        assert_eq!(fields.keys().collect::<Vec<_>>(), ["additionalContext"]);
+
+        a.does(&["claim", &id]);
+        let answer = hook(&a, session, &session.stops(&a.folder, false)).unwrap();
+        let text = match session.program {
+            "codex" => {
+                assert_eq!(answer["decision"], "block");
+                assert_eq!(answer.as_object().unwrap().len(), 2);
+                &answer["reason"]
+            }
+            _ => {
+                assert_eq!(answer.as_object().unwrap().len(), 1);
+                assert_eq!(answer["hookSpecificOutput"]["hookEventName"], "Stop");
+                &answer["hookSpecificOutput"]["additionalContext"]
+            }
+        };
+        assert!(
+            text.as_str().unwrap().contains("non handoff TST-1"),
+            "{answer}"
+        );
+    }
+}
+
+#[test]
+fn session_end_keeps_the_claim() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let (first, next) = (claude("run-1"), claude("run-2"));
+    starts(&a, first);
+    a.does(&["claim", &id]);
+    assert_eq!(hook(&a, first, &first.ends(&a.folder, "other")), None);
+    assert_ne!(who_has(&a, &id), Value::Null);
+    // The next one here goes on with it. Without that it would be refused.
+    let said = starts(&a, next);
+    assert!(said.contains("You have:\nTST-1:\n> One\n"), "{said}");
+}
+
+#[test]
+fn clearing_a_conversation_keeps_the_claim() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let (first, next) = (claude("run-1"), claude("run-2"));
+    starts(&a, first);
+    let types = |session: Session, words: &[&str]| {
+        a.with("CLAUDE_CODE_SESSION_ID", session.name).non(words)
+    };
+    assert_eq!(types(first, &["claim", &id]).code, Some(0));
+    assert_eq!(hook(&a, first, &first.ends(&a.folder, "clear")), None);
+    // Until the start says so, the new name is somebody else's.
+    assert_eq!(types(next, &["comment", &id, "Hello"]).code, Some(2));
+    let said = context(hook(&a, next, &next.starts(&a.folder, "clear")));
+    assert!(said.contains("You have:\nTST-1:\n"), "{said}");
+    assert_eq!(types(next, &["comment", &id, "Hello"]).code, Some(0));
+    assert_eq!(types(first, &["comment", &id, "Hello"]).code, Some(2));
+}
+
+#[test]
+fn another_run_is_told_who_is_there_and_what_to_do() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let first = claude("run-1");
+    starts(&a, first);
+    a.does(&["claim", &id]);
+    // After a crash, a second program, or a copy of the conversation: all the same.
+    let second = claude("run-2");
+    for source in ["startup", "resume", "fork", "clear"] {
+        let said = context(hook(&a, second, &second.starts(&a.folder, source)));
+        let first = "\"agent-a\" is already working in this same place, the folder below, in \
+                     another run, last heard from less than a minute ago. ";
+        assert!(said.starts_with(first), "{said}");
+        assert!(
+            said.contains(" it makes way by itself in 30 minutes. "),
+            "{said}"
+        );
+        assert!(said.ends_with(": non sign-on --take-over"), "{said}");
+        let path = format!("\n> {}\n", team.plain(a.folder.to_str().unwrap()));
+        assert!(said.contains(&path), "{said}");
+    }
+    // Whatever else it says is nothing, and ends nothing.
+    for event in [
+        second.used_a_tool(&a.folder),
+        second.stops(&a.folder, false),
+        second.ends(&a.folder, "other"),
+    ] {
+        assert_eq!(hook(&a, second, &event), None);
+    }
+    assert!(starts(&a, first).contains("You have:\nTST-1:\n"));
+    // What it was told to type works.
+    let there = a.with("CLAUDE_CODE_SESSION_ID", second.name);
+    there.does(&["sign-on", "--take-over"]);
+    assert!(starts(&a, second).starts_with(HERE));
+}
+
+#[test]
+fn a_session_that_the_codex_app_makes_for_itself_is_nobody() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let (real, own) = (codex("run-1"), codex("run-2"));
+    starts(&a, real);
+    a.does(&["claim", &id]);
+    let before: i64 = about(&a, "last_heard");
+    let start = own.starts_without_a_transcript(&a.folder);
+    assert_eq!(hook(&a, own, &start), None);
+    assert_eq!(hook(&a, own, &own.ends(&a.folder, "other")), None);
+    assert_eq!(about::<i64>(&a, "last_heard"), before);
+    assert!(starts(&a, real).contains("You have:\nTST-1:\n"));
+}
+
+/// What a hook does in a program that `non run` started.
+#[test]
+fn inside_a_wrapper_only_its_own_program_counts() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let wrapped = a.with("NONLINEAR_SESSION", "wrapper-1");
+    let types = |session: Session, words: &[&str]| {
+        let agent = wrapped.with("CLAUDE_CODE_SESSION_ID", session.name);
+        agent.non(words)
+    };
+    let (own, inner) = (claude("run-1"), claude("run-2"));
+    assert!(starts(&wrapped, own).starts_with(HERE));
+    assert_eq!(types(own, &["claim", &id]).code, Some(0));
+    for event in [
+        inner.starts(&a.folder, "startup"),
+        inner.used_a_tool(&a.folder),
+        inner.stops(&a.folder, false),
+        inner.ends(&a.folder, "other"),
+    ] {
+        assert_eq!(hook(&wrapped, inner, &event), None);
+    }
+    for words in [&["unclaim", &id][..], &["sign-off"], &["done", &id, "Yes"]] {
+        let said = types(inner, words);
+        assert_eq!((said.code, said.out.as_str()), (Some(2), ""), "{words:?}");
+        assert!(said.err.contains("started inside that run"), "{said:?}");
+        let last = "every issue it has claimed: non sign-on --take-over\n";
+        assert!(said.err.ends_with(last), "{said:?}");
+    }
+    assert_ne!(who_has(&a, &id), Value::Null);
+    let said = context(hook(&wrapped, own, &own.stops(&a.folder, false)));
+    assert!(said.contains("non handoff TST-1"), "{said}");
+    assert_eq!(types(own, &["comment", &id, "Hello"]).code, Some(0));
+}
+
+#[test]
+fn a_helper_in_the_program_keeps_it_going_and_hears_nothing() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let session = claude("run-1");
+    starts(&a, session);
+    let ask = a.ok(&["ask", &id, "Which?"]);
+    team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+    let before: i64 = about(&a, "last_heard");
+    let mut used = session.used_a_tool(&a.folder);
+    used["agent_id"] = json!("helper-1");
+    used["agent_type"] = json!("Explore");
+    assert_eq!(hook(&a, session, &used), None);
+    assert!(about::<i64>(&a, "last_heard") > before);
+    // The agent itself does.
+    let said = context(uses_a_tool(&a, session));
+    assert_eq!(said, "Answered: TST-1. Run `non view TST-1`.");
+}
+
+#[test]
+fn an_agent_with_many_issues_gets_a_short_answer() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let long = format!("Fix it {}", "x".repeat(900));
+    let ids: Vec<String> = (0..12).map(|_| team.issue(&long)).collect();
+    let session = claude("run-1");
+    starts(&a, session);
+    for id in &ids {
+        a.does(&["claim", id]);
+    }
+    let said = starts(&a, session);
+    let cut = format!("\n> Fix it {}…\n", "x".repeat(193));
+    assert!(said.contains(&cut), "{said}");
+    assert!(said.contains("\nAnd 4 more: non mine\n"), "{said}");
+    // The programs cut off what is longer, or put it in a file.
+    assert!(said.chars().count() < 5000, "{}", said.chars().count());
+}
+
+#[test]
+fn a_server_that_comes_back_hears_from_the_agent_again() {
+    let server = Arc::new(Server::start());
+    let team = Team::on(Arc::clone(&server));
+    let a = agent(&team, "agent-a");
+    let session = claude("run-1");
+    assert!(starts(&a, session).starts_with(HERE));
+    let before: i64 = about(&a, "last_heard");
+    assert_eq!(uses_a_tool(&a, session), None);
+    assert!(about::<i64>(&a, "last_heard") > before);
+    let _: &Path = &a.folder;
+}
+
+#[test]
+fn whoever_asks_for_help_gets_it() {
+    let team = Team::new();
+    let said = team.nobody().does(&["hook", "--help"]);
+    assert!(said.contains("It isn't for you to type"), "{said}");
+    assert!(said.contains("non hooks show"), "{said}");
+}

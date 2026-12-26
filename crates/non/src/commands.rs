@@ -11,12 +11,13 @@ use nonlinear_wire::{
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::args::{self, Asks, Command, NotRead};
+use crate::args::{self, Asks, Command, Hooks, NotRead};
 use crate::client::{Client, ClientError, SignedIn, WAIT, home, shaped};
 use crate::ending::{Done, Ending, FAILED, Failed, STAND_DOWN, WORKED};
 use crate::identity::{self, Source};
 use crate::output::{To, What, print};
 use crate::place;
+use crate::run::Run;
 use crate::show::{Show, size};
 use crate::words::{
     SPELLING, WHO, checked, claimed, failed, finished, for_a_shell, hint, nobody, nothing_next,
@@ -45,6 +46,35 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     let changes = changes(&command);
     let ending = Ending::new(json, changes);
     let agent = read.cli.agent.as_deref();
+    match &command {
+        Command::Run {
+            stdin,
+            keep_env,
+            command,
+        } => {
+            let run = Run {
+                agent,
+                stdin: *stdin,
+                keep_env,
+                command,
+                json,
+            };
+            return run.start();
+        }
+        Command::Hooks {
+            what: Hooks::Show { program },
+        } => {
+            let shown = program.show();
+            let done = Done {
+                ok: json!({ "file": shown.file, "settings": shown.settings }),
+                text: shown.text,
+                notice: None,
+                more: None,
+            };
+            return ending.end(Ok(done), None);
+        }
+        _ => {}
+    }
     let ready = Ready::for_command(&mut command, agent, read.dash_is_text, json);
     let mut ready = match ready {
         Ok(ready) => ready,
@@ -66,6 +96,8 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
 pub(crate) fn changes(command: &Command) -> bool {
     match command {
         Command::Whoami
+        | Command::Hooks { .. }
+        | Command::Hook { .. }
         | Command::Next { .. }
         | Command::List { .. }
         | Command::Areas { .. }
@@ -81,6 +113,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         } => false,
         Command::SignOn { .. }
         | Command::SignOff
+        | Command::Run { .. }
         | Command::Claim { .. }
         | Command::Unclaim { .. }
         | Command::Comment { .. }
@@ -558,6 +591,10 @@ impl Ready {
                 })
             }
             Command::Create { .. } => self.create(command),
+            // These need nobody to be signed in, and were done before.
+            Command::Run { .. } | Command::Hooks { .. } | Command::Hook { .. } => {
+                Err(Failed::new("That isn't something to ask Nonlinear for."))
+            }
             Command::Learn {
                 fact,
                 source,

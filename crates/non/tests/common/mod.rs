@@ -1,6 +1,7 @@
 //! A real server on a free port, and `non` as an agent runs it.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+pub mod events;
 pub mod fake;
 
 use std::fs;

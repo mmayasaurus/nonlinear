@@ -1,0 +1,226 @@
+//! `non hook`: what Claude Code and Codex run by themselves when a session starts or
+//! ends, after each tool, and before an agent stops.
+//!
+//! Whatever goes wrong here, the agent's program must not notice: the exit code is
+//! always 0, nothing goes to the errors, and it takes less than 2 seconds.
+
+use std::ffi::OsString;
+use std::io::{self, Read};
+use std::panic;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+use nonlinear_wire::{Op, Report, Reported};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::args::Command;
+use crate::client::{Client, ClientError, SignedIn, home, shaped};
+use crate::hooks::Program;
+use crate::identity;
+use crate::once::Once;
+use crate::output::{Printed, To, What, as_text, print};
+use crate::place;
+use crate::words::{asked_for_a_handoff, failed, hint, started};
+
+/// What the programs call it by.
+pub(crate) const NAME: &str = "hook";
+
+/// How long all of it may take, from the first byte that is read to the word that a
+/// notice was heard. Then it ends where it stands.
+const LONGEST: Duration = Duration::from_millis(1500);
+
+/// How often it is said that an agent uses tools.
+const EVERY: Duration = Duration::from_secs(20);
+
+/// How much of what a program says is looked at. A tool can have given back anything.
+const MOST: u64 = 64 * 1024 * 1024;
+
+/// Whether somebody wants to read about it, instead of a program that runs it.
+pub(crate) fn asks_for_help(given: &[OsString]) -> bool {
+    given.iter().any(|word| word == "--help" || word == "-h")
+}
+
+/// Runs it, and gives back 0.
+pub(crate) fn run(given: &[OsString]) -> u8 {
+    // A crash has nothing to say either.
+    panic::set_hook(Box::new(|_| {}));
+    let program = Program::given(given);
+    within(LONGEST, move || work(program));
+    0
+}
+
+/// Does something, and gives it no longer than this. Whatever it still waits for
+/// then, such as a disk that doesn't answer, goes with the program.
+pub(crate) fn within<T: Send + 'static>(
+    most: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (done, wait) = mpsc::channel();
+    let work = move || drop(done.send(work()));
+    thread::Builder::new().spawn(work).ok()?;
+    wait.recv_timeout(most).ok()
+}
+
+/// What a program says when it runs a hook, as far as it matters here. Each program
+/// adds to it as it likes, so nothing is refused because it looks unusual.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Event {
+    hook_event_name: Value,
+    session_id: Value,
+    cwd: Value,
+    source: Value,
+    reason: Value,
+    transcript_path: Value,
+    stop_hook_active: Value,
+    /// Only if it is about a helper that the agent started in its own program.
+    agent_id: Value,
+}
+
+/// What is made of it.
+struct Said {
+    report: Report,
+    /// Whether there is anybody to hear an answer. A helper isn't the agent, and
+    /// after the end nobody is there.
+    heard: bool,
+}
+
+impl Event {
+    /// Reads all of it, also if none of it can be used. A program could mind that
+    /// nobody takes what it says.
+    fn read(from: impl Read) -> Option<Event> {
+        let mut all = Vec::new();
+        from.take(MOST).read_to_end(&mut all).ok()?;
+        serde_json::from_slice(&all).ok()
+    }
+
+    /// Nothing if it is about a session that isn't an agent's.
+    fn said(&self) -> Option<Said> {
+        let helper = self.agent_id.is_string();
+        let said = |report, heard: bool| {
+            Some(Said {
+                report,
+                heard: heard && !helper,
+            })
+        };
+        match self.hook_event_name.as_str()? {
+            // The Codex app starts such a session by itself, beside the real one, and
+            // ends it again. It has no conversation that is kept anywhere.
+            "SessionStart" if self.source == "fork" && !self.transcript_path.is_string() => None,
+            "SessionStart" => {
+                let cleared = self.source == "clear";
+                said(Report::Started { cleared }, true)
+            }
+            "SessionEnd" if self.reason == "clear" => said(Report::Cleared, false),
+            "SessionEnd" => said(Report::Ended, false),
+            // It goes on because of a hook already, and isn't asked again.
+            "Stop" if self.stop_hook_active == true || helper => said(Report::Working, false),
+            "Stop" => said(Report::Stopping, true),
+            "PostToolUse" | "PostToolUseFailure" => said(Report::Working, true),
+            // Somebody has put it in for something else. It shows that it runs, and
+            // what such a hook could answer isn't known.
+            _ => said(Report::Working, false),
+        }
+    }
+
+    /// The folder that the agent is in, which is most often this one.
+    fn folder(&self) -> Option<PathBuf> {
+        let named = self.cwd.as_str().map(Path::new);
+        let named = named.filter(|folder| folder.is_absolute() && folder.is_dir());
+        named
+            .map(Path::to_owned)
+            .or_else(|| std::env::current_dir().ok())
+    }
+}
+
+/// All there is to do. Nothing means that there is nothing to say.
+fn work(program: Option<Program>) -> Option<()> {
+    let event = Event::read(io::stdin().lock());
+    let (event, program) = (event?, program?);
+    let Said { report, heard } = event.said()?;
+    let folder = event.folder()?;
+    // Most sessions on a Mac are none of an agent of ours, and nobody is asked about
+    // them.
+    let name = identity::find(None, &folder).ok()??.name;
+    // Without a name it could be any run here.
+    let own = event.session_id.as_str();
+    let own = own.filter(|own| !own.trim().is_empty())?;
+    let place = place::of_a_hook(&folder, program.name(), own).ok()?;
+    let home = home().ok()?;
+    let run = place.session.as_deref().unwrap_or_default();
+    let once = Once::new(&[&home.to_string_lossy(), &name, run, own]);
+    // Before anything is asked, so that a server that doesn't answer is waited for as
+    // seldom.
+    if report == Report::Working && !once.is_due(EVERY) {
+        return None;
+    }
+    if report == Report::Ended {
+        once.forget();
+    }
+    let mut client = Client::hurried(home, LONGEST);
+    if client.sign_in(Some(&name), Duration::ZERO).ok()? != SignedIn::Crew {
+        return None;
+    }
+    let (text, notice) = match client.call(&place, Op::Run(report), Duration::ZERO) {
+        Ok(reply) => {
+            let Reported { known, issues } = shaped(&reply.ok)?;
+            // The notice is for another run of the same agent then.
+            if !known || !heard {
+                return None;
+            }
+            let text = match report {
+                Report::Started { .. } => Some(started(&name, &issues)),
+                Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
+                // A notice by itself is no reason to go on, which uses some of the
+                // owner's plan. It comes with the next thing that is said.
+                Report::Stopping => return None,
+                _ => None,
+            };
+            (text, reply.notice)
+        }
+        Err(error) => (Some(refused(error, report)?), None),
+    };
+    let line = notice.as_ref().map(|notice| notice.line.clone());
+    let said: Vec<String> = text.into_iter().chain(line).collect();
+    if said.is_empty() {
+        return None;
+    }
+    let event = event.hook_event_name.as_str()?;
+    let answer = program.answer(event, &as_text(&said.join("\n\n")));
+    if let (Printed::Yes, Some(notice)) = (print(To::Output, What::Json(&answer)), notice) {
+        client.told(&place, &notice);
+    }
+    Some(())
+}
+
+/// What an agent has to know when it starts and can't go on shift: who is there, and
+/// what to do about it. Everything else it hears from `non` once it asks.
+fn refused(error: ClientError, report: Report) -> Option<String> {
+    let on = Command::SignOn { take_over: false };
+    let refused = matches!(&error, ClientError::Refused(body) if body.stand_down.is_some());
+    if !refused || !matches!(report, Report::Started { .. }) {
+        return None;
+    }
+    let mut failed = failed(error, &on);
+    failed.hint = hint(&failed, &on);
+    Some(failed.text())
+}
+
+impl Program {
+    /// A text in the form in which this program hands it to its agent.
+    fn answer(self, event: &str, text: &str) -> Value {
+        match (self, event) {
+            (Program::Codex, "Stop") => json!({ "decision": "block", "reason": text }),
+            _ => json!({
+                "hookSpecificOutput": { "hookEventName": event, "additionalContext": text },
+            }),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "hook_tests.rs"]
+mod hook_tests;

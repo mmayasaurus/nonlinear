@@ -109,7 +109,10 @@ fn filled(words: &[String]) -> Vec<OsString> {
         word if word.starts_with('{') => "TST-1".into(),
         word => word.into(),
     };
-    words.iter().enumerate().map(fill).collect()
+    // None of them is needed.
+    let options = |(_, word): &(usize, &String)| *word != "[OPTIONS]";
+    let words = words.iter().enumerate().filter(options);
+    words.map(fill).collect()
 }
 
 /// Why this can't be typed, if it can't.
@@ -161,6 +164,11 @@ fn every_command_that_is_mentioned_exists() {
     for (file, words) in [
         ("core/brief.rs", "brief {id} --part {}"),
         ("core/crew.rs", "sign-on --take-over"),
+        ("core/crew.rs", "run --agent NAME -- COMMAND"),
+        (
+            "non/words.rs",
+            "handoff {id} --tried TEXT --works TEXT --next TEXT",
+        ),
         ("core/notices.rs", "view {only}"),
         ("non/words.rs", "check {id} --fail TEXT"),
         ("non/commands.rs", "ask answered {number} ANSWER"),
