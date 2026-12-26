@@ -252,6 +252,7 @@ several_issues_change_together_or_not_at_all()            // 50 issues, each wit
 each_field_has_one_event_with_both_values()               // table over all fields; before and after are what `undo` needs
 owners_and_labels_are_sets()                              // two people adding different labels at once: both stay
 done_means_lines_keep_their_proof_when_moved_or_reworded()  // a reworded line that was met asks: "still met?"
+a_line_ticked_by_hand_gets_its_time_from_the_core()       // owner only, with or without proof; undo gives the time it had
 moving_to_a_finished_status_ends_the_claim_with_a_handoff()  // and to todo, backlog, triage, canceled, duplicate
 dragging_to_done_is_mark_done()
 an_order_has_room_for_10_000_drags_in_one_place()         // renumbered when the gap gets too small, in the same change
@@ -270,7 +271,7 @@ an_agents_new_text_on_an_outside_issue_stays_outside()
 - [ ] **Step 3: Implement.** `edit` compares every `from` inside the transaction, before it writes anything. For `Owners` and `Labels`, `from` and `to` are the differences, `{"add": [...], "remove": [...]}`, so two people don't undo each other. `find_issue` looks in `issue_aliases` when an ID isn't there.
 - [ ] **Step 4: Projects** get what Linear's have: a state (`planned`, `started`, `paused`, `completed`, `canceled`), a priority and labels (`project_labels`).
 - [ ] **Step 5: Finish four things that 1a left:** an answered or closed question without `answered_at` is skipped in `notice_for`; `brief` names labels; an attachment knows `outside`; `next` leaves out an issue whose only owner is the human owner.
-- [ ] **Step 6: Run the tests.** Expected: 17 passed, and those for Steps 4 and 5.
+- [ ] **Step 6: Run the tests.** Expected: 18 passed, and those for Steps 4 and 5.
 - [ ] **Step 7: Commit.** `git commit -m "core: change issues, projects, teams, labels and crew"`
 
 ---
@@ -490,7 +491,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 **Files:** Create: `web/src/screens/issue/`. Test: `web/tests/issue.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** title and description are edited in place, saved on leaving the field, and never lost if the window closes meanwhile; two people edit the description: both texts are shown, and nothing is thrown away: what was there is in the history, and what the owner wrote is kept as a draft if theirs isn't taken; "Done means" lines are added, moved, reworded and ticked, each with its proof; if both texts of a description are shown, there is a third way beside the two, "Put both in, and I'll tidy it up", and neither answer is picked by `Enter` alone; the panel changes each field, and an unknown one can't be typed; relations, sub-issues and parent; who has it, since when, how long ago heard, with "End claim" and "Give it to…"; handoffs, questions, comments and history in one timeline, newest last, text from outside marked; comments can be edited and trashed; "Copy as Markdown" gives the text of `non view`; time spent.
+- [ ] **Step 1: Write the failing tests:** title and description are edited in place, saved on leaving the field, and never lost if the window closes meanwhile; two people edit the description: both texts are shown, and nothing is thrown away: what was there is in the history, and what the owner wrote is kept as a draft if theirs isn't taken; "Done means" lines are added, moved, reworded and ticked, each with its proof or "without proof"; an open question stands on top and is answered right there, and an issue that needs the owner's check has Accept and Send back, both with the parts of Task 12; a stuck one says why, and "It isn't stuck any more" can be undone; an answer alone doesn't end that, and the line says that the agent hears it at its next step; if both texts of a description are shown, there is a third way beside the two, "Put both in, and I'll tidy it up", and neither answer is picked by `Enter` alone; the panel changes each field, and an unknown one can't be typed; relations, sub-issues and parent, each added and taken away in the window's own words (Blocks, Is blocked by, Belongs to, Is the same as, Has to do with); who has it, since when, how long ago heard, with "End claim" and "Give it to…"; handoffs, questions, comments and history in one timeline, newest last, text from outside marked; comments can be edited and trashed; "Copy as Markdown" gives the text of `non view`; time spent.
 - [ ] **Step 2: Implement** as drawn. "Second opinion" and "Pause" come in stages 5 and 6 and don't show.
 
 ### Task 11: New issue, search, and the keyboard
@@ -529,7 +530,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 **Files:** Create: `web/src/screens/{history,trash}/`, `web/src/parts/both-values.tsx`. Test: `web/tests/{undo,trash}.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** `⌘Z` takes back the last thing done in this window, and says what; an undo of an agent's change from the history; if it has moved on, both values are shown with "Keep what's there" and "Put back the old one"; what can't be undone says why; trashing an issue that somebody has names them; the trash lists what each thing holds, each with "Put back"; emptying shows every item with nothing ticked at first, removes only what the owner ticks, says until when backups still have it (worked out from the backups that are there), and needs the word `remove` typed. The trash has no line in the sidebar *(decided by the owner on 2026-12-26)*: it opens from `⌘K` and from the menu of All issues.
+- [ ] **Step 1: Write the failing tests:** `⌘Z` takes back the last thing done in this window, and says what; an undo of an agent's change from the history; the history of everything, from the menu of All issues, is the same with the issue before each line and a filter by who did it; if it has moved on, both values are shown with "Keep what's there" and "Put back the old one"; what can't be undone says why; trashing an issue that somebody has names them; the trash lists what each thing holds, each with "Put back"; emptying shows every item with nothing ticked at first, removes only what the owner ticks, says until when backups still have it (worked out from the backups that are there), and needs the word `remove` typed. The trash has no line in the sidebar *(decided by the owner on 2026-12-26)*: it opens from `⌘K` and from the menu of All issues.
 - [ ] **Step 2: Implement** as drawn.
 
 ### Task 16: Crew, AI accounts and hooks
