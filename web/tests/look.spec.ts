@@ -36,6 +36,18 @@ for (const { theme, mode } of palettes) {
 
     await page.getByRole('button', { name: 'Move the card' }).click()
     await expectNoBarriers(page, '.pop')
+    await page.keyboard.press('Escape')
+
+    // What the server found, and why something is off.
+    await page.getByRole('button', { name: 'Add another' }).click()
+    await page.keyboard.type('claim')
+    await expect(page.locator('.pop mark')).toHaveCount(4)
+    await expectNoBarriers(page, '.pop')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'End claim', exact: true }).hover()
+    await expect(page.getByRole('tooltip')).toBeVisible()
+    await expectNoBarriers(page, '.off-why')
     expect(said).toEqual([])
   })
 
@@ -44,15 +56,16 @@ for (const { theme, mode } of palettes) {
     const said = await openGallery(page, { theme, mode })
     const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
 
-    for (const name of ['With buttons', 'With a long text', 'Both values, long', 'Both values, short']) {
+    for (const name of ['With buttons', 'With a long text', 'Both values, long', 'Both values, short', 'The command menu']) {
       await press(name)
       await expectNoBarriers(page, '.dialog-frame')
       await page.keyboard.press('Escape')
       await expect(page.locator('.veil')).toHaveCount(0)
     }
 
-    await press('With something to press')
-    await press('One that stays')
+    await press('With a second line')
+    await press('Seven that stay')
+    await press('Something was refused')
     await expectNoBarriers(page, '.toasts')
     expect(said).toEqual([])
   })
@@ -63,7 +76,7 @@ for (const { theme, mode } of palettes) {
     // Each part that can be used is among them.
     for (const name of [
       'Create issue', 'Search', 'What should your agents call you?', 'Description', 'Title',
-      'Ticked', 'Create another', 'Board', 'iCloud Drive', 'Keep High', 'More', 'Filter',
+      'Ticked', 'Create another', 'Comments', 'Board', 'iCloud Drive', 'In review', 'Plum', 'Keep High', 'More', 'Filter',
       'Status', 'Labels', 'Which one leads it?', 'guide (example.com)', 'TST-14, Two agents can’t claim the same issue',
       'Table',
     ]) {

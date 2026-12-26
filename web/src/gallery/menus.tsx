@@ -186,7 +186,7 @@ export function Menus() {
             onChange={setLabel}
           />
           <Picker label="Owner" none="Owner" icon="person" choices={crew} value={owner} onChange={setOwner} />
-          <Picker label="Due" none="Due" icon="calendar" choices={crew} value={null} onChange={setOwner} isDisabled />
+          <Picker label="Area" none="Area" icon="folder" choices={crew} value={null} onChange={setOwner} isDisabled />
         </Row>
         <Row name="Not in the list">
           <Picker
