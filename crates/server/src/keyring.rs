@@ -9,7 +9,8 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nonlinear_core::{
-    Actor, CoreError, Ctx, Edit, Field, Moved, NewCrew, Store, What, key_hash, new_key, same_hash,
+    Actor, CantUse, CoreError, Ctx, Edit, Field, Moved, NewCrew, Store, What, key_hash, new_key,
+    same_hash,
 };
 use nonlinear_wire::{CopyKind, SERVER_FILE, ServerFile};
 
@@ -431,20 +432,30 @@ impl From<io::Error> for Unsaved {
 
 /// A server without its key files doesn't start.
 fn cant_start(name: &str, why: &Unsaved) -> CoreError {
+    let mut moved = None;
     let why = match why {
         Unsaved::Unknown(why) => return CoreError::Internal(why.to_string()),
         Unsaved::Moved(Moved::Folder) => {
+            moved = Some(CantUse::FolderMoved);
             "The folder was moved. Set NONLINEAR_HOME to where it is now"
         }
         // Nothing was saved since it was opened, so it has all that it had.
-        Unsaved::Moved(Moved::Log) => "The file nonlinear.db-wal in it was moved. Put it back",
+        Unsaved::Moved(Moved::Log) => {
+            let all_is_saved = false;
+            moved = Some(CantUse::LogMoved { all_is_saved });
+            "The file nonlinear.db-wal in it was moved. Put it back"
+        }
         Unsaved::Full => "The disk is full. Free up some space",
         Unsaved::Denied => "Check that you're allowed to change the data folder and what is in it",
     };
-    CoreError::Internal(format!(
+    let words = format!(
         "Nonlinear can't save the file {name} in its data folder. {why}, then start Nonlinear \
          again. It makes every key that is missing when it starts."
-    ))
+    );
+    match moved {
+        Some(moved) => moved.because(words),
+        None => CoreError::Internal(words),
+    }
 }
 
 /// Says where the server listens, for the programs that look for it.

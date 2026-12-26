@@ -6,11 +6,11 @@ use std::path::Path;
 use rusqlite::ErrorCode;
 use serde_json::Value;
 
-use crate::Field;
 use crate::backup_keep::{BACKUPS, snapshots_in};
 use crate::before_start::{has_a_copy, is_explained};
 use crate::issues::quoted;
 use crate::things::begin;
+use crate::{CantUse, Field};
 
 /// Why an agent has to stand down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,9 +66,20 @@ pub enum CoreError {
     },
     #[error("{0}")]
     Internal(String),
+    /// The data folder can't be used as it is.
+    #[error("{message}")]
+    CantUse { why: CantUse, message: String },
     /// The server is at its last step. See `Store::stop_saving`.
     #[error("Nonlinear is stopping, so nothing was saved. Try again once it runs again.")]
     Stopping,
+}
+
+impl CoreError {
+    /// Whether the database is damaged, at whatever moment that was noticed.
+    pub fn is_damage(&self) -> bool {
+        let before_a_start = |why: &CantUse| *why == CantUse::Damaged;
+        is_damaged(self) || matches!(self, CoreError::CantUse { why, .. } if before_a_start(why))
+    }
 }
 
 fn changed_words(what: &str, field: Field, now: &Value) -> String {
@@ -137,7 +148,7 @@ pub(crate) fn is_damaged(error: &CoreError) -> bool {
 /// back. So that comes first.
 pub(crate) fn damaged_before_start(dir: &Path) -> CoreError {
     let then = go_on_from(ToGoBackTo::found_in(dir));
-    CoreError::Invalid(about_path(
+    CantUse::Damaged.because(about_path(
         &format!(
             "The database file is damaged, so Nonlinear doesn't start. Neither nonlinear.db nor \
              nonlinear.db-wal was changed. If somebody moved or replaced one of them in the folder \
@@ -187,8 +198,8 @@ pub(crate) fn go_on_from(there: ToGoBackTo) -> String {
          before a start. Move every file whose name begins with nonlinear.db from the data folder \
          itself to another place, and keep them: they may be all that is left of your work. If you \
          ever chose a second backup folder, copy nonlinear.db from the newest backup in it into \
-         the data folder after that. If you didn't, the next start begins with an empty database, \
-         without issues and agents."
+         the data folder after that. If you didn't, Nonlinear can only begin again with an empty \
+         database after that, without issues and agents."
             .into()
     }
 }

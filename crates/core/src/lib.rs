@@ -15,6 +15,7 @@ mod brief;
 mod brief_facts;
 mod brief_parts;
 mod brief_warnings;
+mod cant_use;
 mod changes;
 mod claims;
 mod clock;
@@ -69,6 +70,7 @@ mod troubles;
 mod views;
 
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
+pub use cant_use::{CantUse, Lacking, Odd};
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};
 pub use cut_off::{Found, LastLog};
