@@ -842,41 +842,42 @@ fn keys_that_are_made_before_a_start_is_refused_stay_in_the_log() {
 
 /// Or the log would grow for as long as it runs, and the newest work would never be in
 /// the database itself.
+///
+/// While it runs, the log says so. The database alone may be half old and half new then: if
+/// somebody was reading, SQLite leaves out each page that has changed again since. The log
+/// has what is missing, and begins anew only once all of it is in the database.
 #[test]
 fn a_server_that_runs_folds_its_log_in_by_itself_and_when_it_stops() {
+    const LENGTH: usize = 100_000;
     let top = TempDir::new().unwrap();
     let top = top.path();
     let data = top.join("data");
-    let alone = || {
-        let place = TempDir::new().unwrap();
-        let copy = place.path().join("nonlinear.db");
-        fs::copy(data.join("nonlinear.db"), &copy).unwrap();
-        let conn = Connection::open(&copy).unwrap();
-        let mut asked = conn
-            .prepare("SELECT body FROM comments ORDER BY id")
-            .unwrap();
-        let found = asked.query_map([], |row| row.get::<_, String>(0)).unwrap();
-        found
-            .map(|body| in_short(&body.unwrap()))
-            .collect::<Vec<_>>()
-    };
     let mut server = Running::start(top);
     server.is_quiet();
     let id = server.add_issue();
-    let all: Vec<_> = (0..50).map(|n| format!("newer {n}")).collect();
-    server.say(&id, &all[0], 100_000);
-    assert!(alone().is_empty());
-    for one in &all[1..] {
-        server.say(&id, one, 100_000);
-    }
-    let there = alone();
-    assert!(!there.is_empty() && all.starts_with(&there), "{there:?}");
+    let mut all = Vec::new();
+    // How much shorter the log is than everything that was said.
+    let mut shorter = || {
+        all.push(format!("newer {}", all.len()));
+        server.say(&id, all.last().unwrap(), LENGTH);
+        let log = fs::metadata(data.join(LOG)).unwrap().len();
+        (all.len() * LENGTH).saturating_sub(log.try_into().unwrap())
+    };
+    assert_eq!(shorter(), 0);
+    let begins_anew = (0..200).any(|_| shorter() > 5 * LENGTH);
+    assert!(begins_anew, "it only ever grew");
 
     server.ask_to_stop();
     let (code, said) = server.ends();
     assert_eq!(code, Some(0), "{said}");
-    assert_eq!(alone(), all);
     for name in [LOG, INDEX] {
         assert!(!data.join(name).exists(), "{name}");
     }
+    let conn = Connection::open(data.join("nonlinear.db")).unwrap();
+    let mut asked = conn
+        .prepare("SELECT body FROM comments ORDER BY id")
+        .unwrap();
+    let found = asked.query_map([], |row| row.get::<_, String>(0)).unwrap();
+    let there: Vec<_> = found.map(|body| in_short(&body.unwrap())).collect();
+    assert_eq!(there, all);
 }
