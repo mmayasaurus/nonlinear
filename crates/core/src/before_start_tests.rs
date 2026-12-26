@@ -7,11 +7,12 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use rusqlite::Connection;
 use tempfile::TempDir;
 
-use super::{Counted, Step, counted, look_and};
+use super::{Counted, Step, counted, is_newer, look_and};
 use crate::home::{INDEX, LOG};
 use crate::testing::{Bench, TestClock, owner_ctx};
 use crate::{Home, LastLog, Store};
@@ -177,6 +178,25 @@ fn an_index_that_somebody_is_just_writing_says_nothing() {
     assert_eq!(found.log, LastLog::NotCounted);
     assert_eq!((found.cut_off, found.to_tell), (true, None));
     assert_eq!(found.copy, Some(Ok("before-start/1".into())));
+}
+
+/// Files can't be given every time that they could have.
+#[test]
+fn a_copy_counts_as_newer_only_if_the_times_leave_no_doubt() {
+    let at = |seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+    for (made, began, newer) in [
+        (20, None, true),
+        (20, Some(10), true),
+        (20, Some(20), false),
+        (20, Some(25), false),
+        // The clock was set back since then.
+        (40, None, false),
+        (40, Some(10), false),
+        (40, Some(35), false),
+    ] {
+        let found = is_newer(at(made), began.map(at), at(30));
+        assert_eq!(found, newer, "{made}, {began:?}");
+    }
 }
 
 /// Somebody may be writing there at the same moment.

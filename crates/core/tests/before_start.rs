@@ -7,6 +7,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use nonlinear_core::testing::{Bench, owner_ctx, stands_alone};
 use nonlinear_core::{
@@ -443,6 +444,36 @@ fn the_same_files_are_copied_only_once() {
     }
 }
 
+/// What a run saves can all be in the log, and then the database is still as it was before
+/// that. If the log is taken away after it, the copy from before the run has the right
+/// database, but its date says that it is too old. People go by that.
+#[test]
+fn a_copy_from_before_another_run_isnt_used_again() {
+    let (_dir, folder) = cut_off();
+    without_its_log(&folder);
+    let copy = || {
+        let store = open(&folder).unwrap();
+        store.found().copy.clone().unwrap().unwrap()
+    };
+    // Starts that are refused later don't write their address down.
+    for _ in 0..25 {
+        assert_eq!(copy(), "before-start/1");
+        without_its_log(&folder);
+    }
+    fs::write(folder.join("server.json"), "{ }").unwrap();
+    for _ in 0..3 {
+        assert_eq!(copy(), "before-start/2");
+        without_its_log(&folder);
+    }
+    // One from tomorrow says that a clock was wrong, so nobody knows.
+    let address = fs::File::options()
+        .write(true)
+        .open(folder.join("server.json"));
+    let tomorrow = SystemTime::now() + Duration::from_secs(24 * 60 * 60);
+    address.unwrap().set_modified(tomorrow).unwrap();
+    assert_eq!(copy(), "before-start/3");
+}
+
 /// What it leads to is about to change.
 #[test]
 fn a_link_to_the_same_is_no_copy() {
@@ -724,10 +755,10 @@ fn told_again(folder: &Path, before: Before) -> (TempDir, PathBuf, Store, Vec<As
 }
 
 fn without_its_log(folder: &Path) {
-    fs::remove_file(folder.join(LOG)).unwrap();
-    let index = folder.join("nonlinear.db-shm");
-    if index.exists() {
-        fs::remove_file(index).unwrap();
+    for name in [LOG, "nonlinear.db-shm"] {
+        if folder.join(name).exists() {
+            fs::remove_file(folder.join(name)).unwrap();
+        }
     }
 }
 

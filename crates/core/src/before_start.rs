@@ -7,7 +7,7 @@ use std::fs::{self, DirBuilder, File, Metadata, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use tempfile::NamedTempFile;
@@ -215,7 +215,10 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
         // A start that is refused later, as when its port is taken, leaves both files as
         // they were. If each try made another copy, they would use up the older ones.
         let copy = copies.join(newest.to_string());
-        if same_in(&home.dir, &copy, LOG) && same_in(&home.dir, &copy, DATABASE) {
+        if no_run_since(home, &copy)
+            && same_in(&home.dir, &copy, LOG)
+            && same_in(&home.dir, &copy, DATABASE)
+        {
             sync_folder(&copies)?;
             return Ok(*newest);
         }
@@ -313,6 +316,31 @@ fn copy_both(home: &Home, to: &Path, at: &dyn Fn(Step)) -> io::Result<()> {
     at(Step::LogCopied);
     copy(DATABASE)?;
     sync_folder(to)
+}
+
+/// Whether no run has begun since a copy was made. What a run saved can all have been in a
+/// log that was taken away then, so that both files are the same again. But people look for
+/// the first copy from after that, by its date.
+///
+/// A run writes `server.json` anew when it begins, and a start that is refused leaves it as
+/// it is. If it is gone, the last run stopped in order, and whatever that saved shows in one
+/// of the two files.
+fn no_run_since(home: &Home, copy: &Path) -> bool {
+    let times = || {
+        let made = fs::symlink_metadata(copy)?.created()?;
+        let began = match fs::symlink_metadata(home.dir.join(SERVER)) {
+            Err(error) if error.kind() == ErrorKind::NotFound => None,
+            address => Some(address?.modified()?),
+        };
+        Ok::<_, io::Error>(is_newer(made, began, SystemTime::now()))
+    };
+    times().unwrap_or(false)
+}
+
+/// Whether a copy was made after the last run began. Not if it is from a time that is still
+/// to come: then a clock was wrong, and the times say nothing.
+fn is_newer(made: SystemTime, began: Option<SystemTime>, now: SystemTime) -> bool {
+    made <= now && began.is_none_or(|began| began < made)
 }
 
 /// Whether the file with this name is the same in both folders. If that can't be seen, it
