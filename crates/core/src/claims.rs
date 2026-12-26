@@ -295,7 +295,12 @@ impl Store {
     /// from now on. Where there is no git, nothing can be watched, and the session stays
     /// where it was: its agent may only have looked something up.
     pub fn asked_from(&self, session: &str, from: &Spot) -> Result<(), CoreError> {
-        let Some(crew) = self.read(|conn| moves_to(conn, session, from))? else {
+        let limits = self.limits();
+        let moves = |conn: &Connection| {
+            // Time the computer slept doesn't count, as when signing on.
+            moves_to(conn, session, from, awake_until(conn, self.now(), limits)?)
+        };
+        let Some(crew) = self.read(moves)? else {
             return self.without_history(|tx| refresh(tx, session, Sign::Command));
         };
         let ctx = Ctx {
@@ -306,7 +311,7 @@ impl Store {
         let (folder, worktree) = (&from.folder, &from.worktree);
         self.write(&ctx, "asked_from", worktree, |tx| {
             // Looked up again: it may have ended just now, or be there already.
-            if moves_to(tx.conn, session, from)?.is_some() {
+            if moves_to(tx.conn, session, from, tx.now)?.is_some() {
                 let program: String = tx.conn.query_row(
                     "UPDATE sessions SET folder = ?1, worktree = ?2, watched = 0
                      WHERE id = ?3 RETURNING program",
@@ -520,11 +525,22 @@ pub(crate) fn refresh(tx: &Tx, session: &str, sign: Sign) -> Result<(), CoreErro
     Ok(())
 }
 
-/// Whose session this is, if a command from there moves it to another git worktree.
-fn moves_to(conn: &Connection, session: &str, from: &Spot) -> Result<Option<i64>, CoreError> {
+/// Whose session this is, if a command from there moves it to another git worktree. It
+/// stays where it is if somebody else has a claim there: from then on a file that changes
+/// there would be a sign of neither of them.
+fn moves_to(
+    conn: &Connection,
+    session: &str,
+    from: &Spot,
+    now: Ms,
+) -> Result<Option<i64>, CoreError> {
     let Some(worktree) = &from.worktree else {
         return Ok(None);
     };
+    let is_taken = |one: &Going| one.id != session && one.has_claim && one.is_in(worktree);
+    if going_on(conn, now)?.iter().any(is_taken) {
+        return Ok(None);
+    }
     Ok(conn
         .query_row(
             "SELECT crew_id FROM sessions

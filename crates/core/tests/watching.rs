@@ -1204,36 +1204,62 @@ fn hooks_or_a_wrapper_leave_a_session_where_it_is() {
     }
 }
 
-/// Then a file there could be anybody's.
+/// A file there could be anybody's then, and neither of them would be seen any more. The
+/// other one may be in one long command, with nothing but its files to show it.
 #[test]
-fn an_agent_that_comes_to_another_one_has_the_longer_limit() {
+fn nobody_moves_into_a_worktree_where_somebody_else_has_a_claim() {
+    for other_has_hooks in [false, true] {
+        let goes = Goes::from("main", |_| ());
+        let b = &goes.b;
+        let (main, tree) = (folder(b, "main"), folder(b, "tree"));
+        let other = match other_has_hooks {
+            true => with_hooks(b, "agent-b", &tree),
+            false => in_worktree(b, "agent-b", &tree),
+        };
+        let (theirs, _) = claim(b, &other);
+        b.store.note_watched(&to_watch(b)).unwrap();
+        assert!(watched(b, &other));
+        let (was, events) = (goes.is_in(), goes.events());
+        // It only looks something up there, or works there from now on.
+        goes.types_in(&tree, Some(&tree));
+        assert_eq!(goes.is_in(), was, "hooks: {other_has_hooks}");
+        assert_eq!(goes.events(), events);
+        assert_eq!(goes.has(), QUIET_UNSEEN);
+        for _ in 0..48 {
+            b.pass(5 * MINUTE);
+            b.store.note_watched(&to_watch(b)).unwrap();
+            b.store.note_change_in(&tree).unwrap();
+            b.store.note_change_in(&main).unwrap();
+        }
+        assert!(watched(b, &other) && watched(b, &goes.agent));
+        assert!(held(b, &theirs), "hooks: {other_has_hooks}");
+        assert!(goes.holds(), "hooks: {other_has_hooks}");
+        // Once the other one has let go of what it had, the way is free.
+        b.store.unclaim(&other.ctx(), &theirs, None).unwrap();
+        goes.types_in(&tree, Some(&tree));
+        assert_ne!(goes.is_in(), was);
+    }
+}
+
+/// A session that is over doesn't go anywhere.
+#[test]
+fn a_command_moves_no_session_that_has_ended() {
     let goes = Goes::from("main", |_| ());
     let b = &goes.b;
-    let tree = folder(b, "tree");
-    let other = in_worktree(b, "agent-b", &tree);
-    claim(b, &other);
-    b.store.note_watched(&to_watch(b)).unwrap();
-    assert!(watched(b, &other));
-    goes.types_in(&tree, Some(&tree));
-    b.store.note_watched(&to_watch(b)).unwrap();
-    assert!(!watched(b, &other) && !watched(b, &goes.agent));
-    b.pass(QUIET_UNSEEN);
-    assert!(goes.holds());
-    // Nor does anything of this happen to one that is over.
     b.store.sign_off(&goes.agent.ctx()).unwrap();
-    let main = folder(b, "main");
+    let tree = folder(b, "tree");
     let spot = Spot::look_up(&Place {
         program: "test".into(),
-        folder: main.clone(),
-        worktree: Some(main),
+        folder: tree.clone(),
+        worktree: Some(tree),
         session: Some("run-1".into()),
         program_run: None,
     });
-    let events = goes.events();
+    let (was, events) = (goes.is_in(), goes.events());
     b.store
         .asked_from(&goes.agent.session, &spot.unwrap())
         .unwrap();
-    assert_eq!(goes.events(), events);
+    assert_eq!((goes.is_in(), goes.events()), (was, events));
 }
 
 // ---- What another run is told ----
