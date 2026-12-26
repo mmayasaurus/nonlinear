@@ -148,36 +148,7 @@ impl Copies {
         // Nobody makes one meanwhile. Only a page waits for this.
         let mut given = self.given();
         let still = Copies::of_what_is_attached(store)?;
-        let top = store.dir().join(FOLDER);
-        let mut changed = 0;
-        if !is_folder(&top) {
-            return Ok(changed);
-        }
-        for entry in fs::read_dir(&top).into_iter().flatten().flatten() {
-            // Before each, because reading them takes a while.
-            if !store.is_in_place() {
-                break;
-            }
-            let (folder, name) = (entry.path(), entry.file_name());
-            let name = name.to_string_lossy();
-            if is_unfinished(&name) {
-                clear_unfinished(&folder);
-                continue;
-            }
-            let hash = hash_in(&name).filter(|_| is_folder(&folder));
-            let Some(hash) = hash.filter(|hash| !still.contains(*hash)) else {
-                continue;
-            };
-            for copy in files_in(&folder) {
-                match as_made(given.get(&*name).copied(), &copy, &name, &|| true) {
-                    Some(marks) => take_away(&copy, &marks),
-                    None => changed += u32::from(before.contains(hash)),
-                }
-            }
-            take_away_if_empty(&folder);
-            given.remove(&*name);
-        }
-        Ok(changed)
+        Ok(take_away_others(store, &mut given, &still, before))
     }
 
     /// Has the tidying up at the start end where it is, because the server stops.
@@ -345,6 +316,45 @@ fn clear_unfinished(folder: &Path) {
         }
         let _ = fs::remove_dir(folder);
     }
+}
+
+/// Takes away every copy but those of `still`, and counts the changed ones of `before`.
+fn take_away_others(
+    store: &Store,
+    given: &mut Given,
+    still: &BTreeSet<String>,
+    before: &BTreeSet<String>,
+) -> u32 {
+    let top = store.dir().join(FOLDER);
+    let mut changed = 0;
+    if !is_folder(&top) {
+        return changed;
+    }
+    for entry in fs::read_dir(&top).into_iter().flatten().flatten() {
+        // Before each, because reading them takes a while.
+        if !store.is_in_place() {
+            break;
+        }
+        let (folder, name) = (entry.path(), entry.file_name());
+        let name = name.to_string_lossy();
+        if is_unfinished(&name) {
+            clear_unfinished(&folder);
+            continue;
+        }
+        let hash = hash_in(&name).filter(|_| is_folder(&folder));
+        let Some(hash) = hash.filter(|hash| !still.contains(*hash)) else {
+            continue;
+        };
+        for copy in files_in(&folder) {
+            match as_made(given.get(&*name).copied(), &copy, &name, &|| true) {
+                Some(marks) => take_away(&copy, &marks),
+                None => changed += u32::from(before.contains(hash)),
+            }
+        }
+        take_away_if_empty(&folder);
+        given.remove(&*name);
+    }
+    changed
 }
 
 /// The marks of a copy that still has the name, the permissions and everything in it that it

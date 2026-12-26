@@ -603,7 +603,10 @@ fn a_file_that_couldnt_be_attached_goes_a_day_later() {
         b.store
             .attach(&owner_ctx(), &id, "a.csv", &sha)
             .unwrap_err();
+        b.store.blob_path(&sha).unwrap()
     };
+    // Somebody takes this one out of the folder, so the next one is another file.
+    fs::remove_file(send("One")).unwrap();
     send("One");
     send("Two");
     b.clock.advance(DAY / 2);

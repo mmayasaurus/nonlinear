@@ -173,8 +173,10 @@ fn the_copies_of_a_file_go_when_it_is_removed_for_good() {
 
     let one = [("issue", gone)];
     of_the_owner(&s, "trash", &one);
-    // In the trash it can come back, and so it is all still there.
+    // In the trash it can come back, and so it is all still there. So can the other one, also
+    // after this one was removed.
     assert!(again.exists());
+    of_the_owner(&s, "trash", &[("file", other.to_string())]);
     let emptied = of_the_owner(&s, "empty_trash", &one);
     let answer = json!({ "removed": 1, "finished": true, "changed_copies": 1 });
     assert_eq!(emptied, answer);
