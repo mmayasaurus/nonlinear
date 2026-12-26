@@ -67,7 +67,7 @@ pub(crate) struct Session {
     /// next run here.
     pub run_ended_at: Option<Ms>,
     /// The run that was at work in it until the start of another one took its place, by
-    /// the name that its own hooks give.
+    /// the name that its own hooks give. It waits for the place until it has it back.
     pub run_before: Option<String>,
     /// A companion of `non run` says that it runs, and will say when all of it is over.
     pub wrapped: bool,
@@ -939,7 +939,8 @@ fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<
 /// longer ends by itself.
 /// Within one run, its hooks and `non run` each say only what they know of
 /// themselves, and an agent that signs on by hand says neither. So what is known
-/// stays. The next run says it anew, and with it nobody waits for the place any more.
+/// stays. The next run says it anew. A run that waits for the place still does: this
+/// one may be the next of several that it started, one after the other.
 pub(crate) fn resume(
     tx: &Tx,
     session: &Session,
@@ -968,7 +969,7 @@ pub(crate) fn resume(
              hooked = ?3 OR (?8 AND hooked), wrapped = ?4 OR (?8 AND wrapped),
              folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL, cleared_in = NULL,
              run_ended_at = NULL, program_run = iif(?8, program_run, NULL),
-             program_heard = iif(?8, program_heard, NULL), run_before = iif(?8, run_before, NULL)
+             program_heard = iif(?8, program_heard, NULL)
          WHERE id = ?7",
         params![
             on.program,

@@ -598,6 +598,83 @@ fn an_agent_gets_its_place_back_once_a_helper_has_ended() {
     }
 }
 
+/// One long command can start several programs, one after the other. Each goes on with
+/// what the one before it left, and the agent still gets its place back at the end.
+#[test]
+fn an_agent_gets_its_place_back_after_helpers_one_after_the_other() {
+    for how in [How::Named, How::Nameless, How::InTheBackground] {
+        let case = format!("{how:?}");
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let (program, commands, helper, session) = at_work(&b, how, &id);
+        files_change(&b, &session, 30);
+        for name in ["helper", "helper-2", "helper-3"] {
+            let helper = helper.named(name);
+            assert_eq!(ids(&helper.says(START).unwrap()), [id.as_str()], "{case}");
+            b.pass(MINUTE);
+            assert!(!program.known(Report::Working), "{case}");
+            assert!(helper.known(Report::Ended), "{case}");
+            b.pass(MINUTE);
+        }
+        for _ in 0..24 {
+            assert!(program.known(Report::Working), "{case}");
+            b.pass(10 * MINUTE);
+        }
+        assert_eq!(holder(&b, &id).as_ref(), Some(&session), "{case}");
+        assert_eq!(commands.session().unwrap(), Some(session), "{case}");
+    }
+}
+
+/// Once it has its place back, nobody waits for it any more. So what it still sends after
+/// its own end takes nothing, and the next run there goes on with what it left.
+#[test]
+fn an_agent_that_has_its_place_back_and_ends_takes_nothing_afterwards() {
+    for how in [How::Named, How::Nameless, How::InTheBackground] {
+        let case = format!("{how:?}");
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let (program, _, helper, session) = at_work(&b, how, &id);
+        files_change(&b, &session, 30);
+        assert!(helper.known(START), "{case}");
+        b.pass(MINUTE);
+        assert!(helper.known(Report::Ended), "{case}");
+        b.pass(MINUTE);
+        assert!(program.known(Report::Working), "{case}");
+        b.pass(MINUTE);
+        assert!(program.known(Report::Ended), "{case}");
+        // Sent before its end, and held up on the way.
+        b.clock.advance(1000);
+        assert!(!program.known(Report::Working), "{case}");
+        let next = program.named("run-2");
+        assert_eq!(ids(&next.says(START).unwrap()), [id.as_str()], "{case}");
+        assert_eq!(holder(&b, &id), Some(session), "{case}");
+    }
+}
+
+/// It can end while another run has its place, as when a window is closed with everything
+/// in it. Then it waits for nothing, and what it sent before its end takes nothing either.
+#[test]
+fn a_run_that_ends_while_it_waits_for_its_place_gets_none() {
+    for how in [How::Named, How::Nameless, How::InTheBackground] {
+        let case = format!("{how:?}");
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let (program, _, helper, session) = at_work(&b, how, &id);
+        files_change(&b, &session, 30);
+        assert!(helper.known(START), "{case}");
+        b.pass(MINUTE);
+        assert!(!program.known(Report::Ended), "{case}");
+        assert!(helper.known(Report::Ended), "{case}");
+        b.clock.advance(1000);
+        assert!(!program.known(Report::Working), "{case}");
+        b.pass(MINUTE);
+        assert!(!program.known(Report::Working), "{case}");
+        let next = program.named("run-2");
+        assert_eq!(ids(&next.says(START).unwrap()), [id.as_str()], "{case}");
+        assert_eq!(holder(&b, &id), Some(session), "{case}");
+    }
+}
+
 /// The start of its program wasn't heard, as when the server was closed then. The first
 /// command of its agent began a session, and didn't say of which run.
 #[test]

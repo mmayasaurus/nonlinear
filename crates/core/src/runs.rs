@@ -25,8 +25,8 @@ const UNDER_WAY: Ms = 5000;
 
 impl Store {
     /// Notes what was said about the run at `at`, by a program that is called
-    /// `program`. A start can be refused, as signing on is. Everything else that is
-    /// about a run nobody knows does nothing, and the answer says so.
+    /// `program`. A start can be refused, as signing on is. Whatever else is said about
+    /// a run that nobody knows gives it nothing, and the answer says so.
     pub fn report(
         &self,
         ctx: &Ctx,
@@ -236,8 +236,9 @@ impl Store {
         })
     }
 
-    /// Changes something about a run that is known. That it was heard from is noted
-    /// before, by what is known about it until then.
+    /// Changes something about a run that is known, when its name is over. That it was
+    /// heard from is noted before, by what is known about it until then. One that another
+    /// run took the place of isn't known, and no longer waits to get it back.
     fn on_known(
         &self,
         ctx: &Ctx,
@@ -248,6 +249,17 @@ impl Store {
     ) -> Result<Reported, CoreError> {
         let known = self.write(ctx, op, &(&at.run, &at.program_run), |tx| {
             let Some(session) = known_run(tx.conn, crew, at)? else {
+                let waited = |session: &&Session| {
+                    session.run_before.is_some() && session.run_before.as_deref() == at.own_run()
+                };
+                for session in live_sessions(tx.conn, crew)?.iter().filter(waited) {
+                    tx.conn.execute(
+                        "UPDATE sessions SET run_before = NULL WHERE id = ?1",
+                        [&session.id],
+                    )?;
+                    let before = json!({ "session": session.id, "run": at.own_run() });
+                    tx.event("session.run_end", None, before, Value::Null)?;
+                }
                 return Ok(false);
             };
             refresh(tx, &session.id, Sign::Hook)?;
@@ -315,9 +327,9 @@ fn at_work(
         goes_on.then_some(Shows::GoesOn)
     };
     // An agent can lose its place to a program that it started, while it was in one long
-    // command. When that has ended, this is how the agent gets it back, and nobody else
-    // does. A helper that goes on after its agent has ended, or a second window, was never
-    // at work on what that one left.
+    // command. When that has ended, or the last of several, this is how the agent gets it
+    // back, and nobody else does. A helper that goes on after its agent has ended, or a
+    // second window, was never at work on what that one left.
     let gets_back = |session: &Session| {
         let had_it = session.run_before.is_some() && session.run_before.as_deref() == at.own_run();
         let free = session.run_ended_at.is_some() && session.program().is_none();
