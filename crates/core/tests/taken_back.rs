@@ -224,6 +224,23 @@ fn the_last_label_of_a_group_brings_the_groups_setting_back() {
     });
 }
 
+/// Nobody works on what is in the backlog. So the claim that somebody made since ends, as
+/// if the card was dragged there.
+#[test]
+fn a_claim_that_no_longer_fits_ends_when_a_drag_goes_back() {
+    let b = Bench::quick();
+    let (id, a) = (b.issue("An issue"), b.agent("agent-a", "one"));
+    drag(&b, &id, status(&b, "TST", "backlog"), None).unwrap();
+    let progress = status(&b, "TST", "progress");
+    let (_, dragged) = left(&b, || drag(&b, &id, progress, None).unwrap());
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    take_back(&b, &dragged).unwrap();
+    let issue = b.store.view_issue(&id).unwrap();
+    assert_eq!((&*issue.status_kind, issue.claim), ("backlog", None));
+    let reason = issue.handoffs[0].reason.as_deref();
+    assert_eq!(reason, Some("The owner moved it to \"Backlog\"."));
+}
+
 // ---- A column that was numbered anew ----
 
 /// Six cards in "To do", and what they are called from the top down.
@@ -238,9 +255,9 @@ fn six_cards(b: &Bench) -> [String; 6] {
 /// cards and the column is numbered anew.
 fn number_anew(b: &Bench, below: &str, others: [&str; 2]) {
     let at = newest_event(b);
-    let todo = status(b, "TST", "todo");
+    let column = row(b, below).status;
     for id in others.iter().cycle().take(200) {
-        drag(b, id, todo, Some(below)).unwrap();
+        drag(b, id, column, Some(below)).unwrap();
         if kinds(&events_after(b, at)).contains(&"board.renumber") {
             return;
         }
@@ -271,6 +288,25 @@ fn a_card_goes_back_to_its_place_after_the_column_was_numbered_anew() {
     take_back(&b, &and_undone).unwrap();
     take_back(&b, &undone).unwrap();
     assert_eq!(column(&b, todo), there);
+}
+
+/// The numbers of its own column still hold if another one was numbered anew. The card that
+/// it stood below may be elsewhere by then, so that says less.
+#[test]
+fn a_card_goes_by_its_number_if_another_column_was_numbered_anew() {
+    let b = Bench::quick();
+    let [top, one, above, dragged, last, ..] = six_cards(&b);
+    let (todo, backlog) = (status(&b, "TST", "todo"), status(&b, "TST", "backlog"));
+    let others: Vec<String> = (0..3).map(|n| b.issue(&format!("Later {n}"))).collect();
+    for id in &others {
+        drag(&b, id, backlog, None).unwrap();
+    }
+    let (_, events) = left(&b, || drag(&b, &dragged, todo, Some(&top)).unwrap());
+    // The last of them is on top.
+    number_anew(&b, &others[2], [&others[0], &others[1]]);
+    drag(&b, &above, todo, Some(&last)).unwrap();
+    take_back(&b, &events).unwrap();
+    assert_eq!(column(&b, todo)[..5], [top, one, dragged, last, above]);
 }
 
 /// Who came later is asked about, also then. What was taken back since is no reason.

@@ -1701,6 +1701,26 @@ fn the_same_change_twice_is_fine_however_it_is_written() {
         let again = again.unwrap_or_else(|why| panic!("{which}, once more: {why}"));
         assert_eq!((again.len(), events.len()), (0, 0), "{which}");
     }
+    // A team is kept as tidy as it was compared, and what can't be kept is refused.
+    let kept = &common::edits::basics(&b).teams[0];
+    assert_eq!(
+        (&*kept.name, &kept.repos[..]),
+        ("Tests", &["a/b".into()][..])
+    );
+    let looking = What::Status(status(&b, "TST", "review"));
+    assert!(kept.statuses.iter().any(|status| status.name == "Looking"));
+    for (what, field, from, to) in [
+        (team(), Field::Name, json!("Tests"), json!("  ")),
+        (team(), Field::Repos, json!(["a/b"]), json!([" "])),
+        (looking, Field::Name, json!("Looking"), json!("  ")),
+    ] {
+        let edits = [edit(what, field, from, to)];
+        let error = nothing_changes(&b, &owner_ctx(), |ctx| b.store.edit(ctx, &edits));
+        assert!(
+            matches!(error, CoreError::Invalid(_)),
+            "{field:?}: {error:?}"
+        );
+    }
 }
 
 /// `updated_at` is what a list is sorted by, so it follows whatever is another than before.
