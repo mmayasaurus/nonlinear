@@ -4,6 +4,7 @@
 //! Whatever goes wrong here, the agent's program must not notice: the exit code is
 //! always 0, nothing goes to the errors, and it takes less than 2 seconds.
 
+use std::env;
 use std::ffi::OsString;
 use std::io::{self, Read};
 use std::panic;
@@ -48,8 +49,17 @@ pub(crate) fn run(given: &[OsString]) -> u8 {
     // A crash has nothing to say either.
     panic::set_hook(Box::new(|_| {}));
     let program = Program::given(given);
-    within(LONGEST, move || work(program));
+    let most = longest(LONGEST);
+    within(most, move || work(program, most));
     0
+}
+
+/// How long something may take. On a busy computer a test could run out of time before
+/// it has seen what it looks for, so only the programs that tests run can be given more.
+pub(crate) fn longest(usual: Duration) -> Duration {
+    let given = || env::var("NON_TEST_LONGEST").ok()?.parse().ok();
+    let more = cfg!(debug_assertions).then(given).flatten();
+    more.map_or(usual, Duration::from_secs)
 }
 
 /// Does something, and gives it no longer than this. Whatever it still waits for
@@ -132,12 +142,12 @@ impl Event {
         let named = named.filter(|folder| folder.is_absolute() && folder.is_dir());
         named
             .map(Path::to_owned)
-            .or_else(|| std::env::current_dir().ok())
+            .or_else(|| env::current_dir().ok())
     }
 }
 
 /// All there is to do. Nothing means that there is nothing to say.
-fn work(program: Option<Program>) -> Option<()> {
+fn work(program: Option<Program>, most: Duration) -> Option<()> {
     let event = Event::read(io::stdin().lock());
     let (event, program) = (event?, program?);
     let Said { report, heard } = event.said()?;
@@ -160,7 +170,7 @@ fn work(program: Option<Program>) -> Option<()> {
     if report == Report::Ended {
         once.forget();
     }
-    let mut client = Client::hurried(home, LONGEST);
+    let mut client = Client::hurried(home, most);
     if client.sign_in(Some(&name), Duration::ZERO).ok()? != SignedIn::Crew {
         return None;
     }

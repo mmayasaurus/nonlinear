@@ -62,6 +62,11 @@ impl Follow {
             .is_ok_and(|status| status.success())
     }
 
+    /// For when there is no companion that could say it.
+    pub(crate) fn say_that_it_is_over(&self) {
+        let _ = self.say(Op::Run(Report::Ended), Duration::ZERO);
+    }
+
     fn client(&self) -> Option<Client> {
         Some(Client::hurried(home().ok()?, PATIENCE))
     }

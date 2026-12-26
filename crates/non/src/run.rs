@@ -19,7 +19,7 @@ use crate::args;
 use crate::client::{Client, ClientError, SignedIn, home};
 use crate::ending::{Ending, Failed};
 use crate::follow::Follow;
-use crate::hook::within;
+use crate::hook::{longest, within};
 use crate::identity::{self, Named};
 use crate::output::{To, What, print};
 use crate::place::{self, CLAUDE_RUN, PROGRAM, RUN};
@@ -228,6 +228,8 @@ impl Run<'_> {
             every: u64::try_from(EVERY.as_millis()).unwrap_or(60_000),
         };
         if !follow.start(process::id()) {
+            // Then nothing will be heard of this run by itself, and it mustn't look as if.
+            follow.say_that_it_is_over();
             self.say(
                 "Nonlinear won't notice when this program ends, because `non` couldn't start what \
                  looks after that. The program starts all the same.",
@@ -269,14 +271,15 @@ enum Trouble {
 }
 
 fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(), Trouble> {
-    let until = Instant::now() + BEFORE;
+    let most = longest(LONGEST);
+    let until = Instant::now() + longest(BEFORE);
     loop {
         let (mut client, name, place) = (
-            Client::hurried(home.into(), LONGEST),
+            Client::hurried(home.into(), most),
             named.name.clone(),
             place.clone(),
         );
-        let asked = within(LONGEST, move || {
+        let asked = within(most, move || {
             let signed_in = client.sign_in(Some(&name), Duration::ZERO)?;
             if signed_in == SignedIn::Crew {
                 let on = Op::SignOn {

@@ -20,6 +20,16 @@ use nix::unistd::Pid;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+/// A program that doesn't outlive its test, whatever becomes of that.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// How long something may take that is waited for. Only a broken test waits so long.
 const LONG: Duration = Duration::from_secs(60);
 
@@ -31,10 +41,13 @@ fn until(what: &str, mut is_so: impl FnMut() -> bool) {
     }
 }
 
-/// An agent whose programs find the usual ones.
+/// An agent whose programs find the usual ones. What is tried here isn't how long
+/// something takes, and many tests ask the same server at once.
 fn agent<'a>(team: &'a Team, name: &str) -> Agent<'a> {
-    team.agent(name)
-        .with("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    let agent = team
+        .agent(name)
+        .with("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+    agent.with("NON_TEST_LONGEST", "60")
 }
 
 /// The command for `non run -- /bin/sh -c SCRIPT`.
@@ -226,13 +239,19 @@ fn what_the_program_claims_stays_for_the_next_run() {
     assert_eq!(a.ok(&["comments", &id]).as_array().unwrap().len(), 5);
 }
 
-/// Starts a program that writes down each signal it gets, and waits until it can.
+/// Starts a program that writes down each signal it gets, and waits until it can. It
+/// isn't a shell: the one of macOS does a trap a second time if the next signal comes
+/// while it is still at it.
 fn notes_signals(agent: &Agent, own_group: bool) -> (Child, String) {
     let log = agent.folder.join("signals");
     let text = format!(
-        r#"for one in INT TERM HUP; do trap "echo $one >> '{0}'" $one; done
-           echo ready > '{0}'
-           while ! test -e '{0}.stop'; do sleep 0.02; done; exit 9"#,
+        r#"exec perl -e '
+             my $log = shift;
+             sub note {{ open(my $f, ">>", $log) or die; print $f "$_[0]\n"; close $f }}
+             $SIG{{$_}} = \&note for qw(INT TERM HUP);
+             note("ready");
+             select(undef, undef, undef, 0.02) until -e "$log.stop";
+             exit 9' '{}'"#,
         log.display()
     );
     let mut command = script(agent, &[], &text);
@@ -294,18 +313,18 @@ fn whatever_ends_the_program_nothing_is_left_that_lies() {
             team.real(&id),
             ready.display()
         );
-        let mut child = script(&a, &[], &text).process_group(0).spawn().unwrap();
+        let mut child = Running(script(&a, &[], &text).process_group(0).spawn().unwrap());
         written(&ready);
         let open = sessions(&a, "external_id IS NOT NULL, ended_at");
         assert_eq!(open, [json!([1, null])]);
         // Killing `non run` is killing the program: there is only one process.
-        let pid = Pid::from_raw(child.id().try_into().unwrap());
+        let pid = Pid::from_raw(child.0.id().try_into().unwrap());
         if whole_group {
             killpg(pid, signal).unwrap();
         } else {
             kill(pid, signal).unwrap();
         }
-        assert_eq!(child.wait().unwrap().signal(), Some(signal as i32));
+        assert_eq!(child.0.wait().unwrap().signal(), Some(signal as i32));
         all_over(&a);
         assert_ne!(who_has(&a, &id), Value::Null);
         // It is open only for the claim, and nobody takes it for a run.
@@ -349,10 +368,12 @@ fn a_program_that_isnt_there_is_said_in_words() {
 #[test]
 fn whoever_isnt_known_or_is_at_work_already_starts_nothing() {
     let team = Team::new();
-    let a = agent(&team, "agent-a");
+    // How long it waits for the other one to be over is what it is in earnest.
+    let path = "/usr/bin:/bin";
+    let a = team.agent("agent-a").with("PATH", path);
     let mark = a.folder.join("started");
     let touch = ["run", "--", "touch", mark.to_str().unwrap()];
-    let nobody = team.nobody().with("PATH", "/usr/bin:/bin");
+    let nobody = team.nobody().with("PATH", path);
     let why = nobody.fails(1, &touch);
     assert!(
         why.starts_with("I don't know which agent you are.\n"),
@@ -457,12 +478,12 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
     let (dir, command) = stand_in();
     let (home, work) = (dir.path().join("home"), dir.path().join("work"));
     // Closed at first, so nobody could sign on.
-    let mut program = Command::new("sleep").arg("600").spawn().unwrap();
+    let mut program = Running(Command::new("sleep").arg("600").spawn().unwrap());
     let place = json!({ "program": "sleep", "folder": work, "session": "run-1" });
     let follow = json!({
         "name": "agent-a", "place": place, "signed_on": false, "every": 20,
     });
-    let mut companion = follows(command, program.id(), &follow);
+    let mut companion = Running(follows(command, program.0.id(), &follow));
     thread::sleep(Duration::from_millis(100));
     let fake = Fake::on(&home, |_| {
         Answer::ok(json!({ "known": true, "issues": [] }))
@@ -472,9 +493,9 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
         asked.iter().map(|seen| seen.json()["op"].clone()).collect()
     };
     until("it says so again and again", || ops().len() >= 4);
-    program.kill().unwrap();
-    program.wait().unwrap();
-    assert!(companion.wait().unwrap().success());
+    program.0.kill().unwrap();
+    program.0.wait().unwrap();
+    assert!(companion.0.wait().unwrap().success());
     let ops = ops();
     // It signs on as soon as it can, says that it runs, and says once that it is over.
     let on = json!({ "hooked": false, "wrapped": true, "take_over": false });
@@ -489,6 +510,33 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
         assert_eq!(seen.json()["place"]["session"], "run-1");
         assert_eq!(seen.header("authorization"), Some("Bearer key"));
     }
+}
+
+#[test]
+fn without_its_companion_the_program_runs_and_nobody_is_told_that_it_does() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let real = script(&a, &[], "exit 7");
+    let mut shell = Command::new("/bin/sh");
+    for (name, value) in real.get_envs() {
+        if let Some(value) = value {
+            shell.env(name, value);
+        }
+    }
+    // No new process can be started, and a shell needs none to become another program.
+    shell
+        .args(["-c", r#"ulimit -u 1; exec "$0" "$@""#])
+        .arg(real.get_program())
+        .args(real.get_args())
+        .current_dir(&a.folder)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let said = run(shell, None);
+    assert_eq!(said.code, Some(7), "{said:?}");
+    let first = "Nonlinear won't notice when this program ends";
+    assert!(said.err.starts_with(first), "{said:?}");
+    let left = sessions(&a, "ended_at IS NOT NULL, wrapped");
+    assert_eq!(left, [json!([1, 0])]);
 }
 
 #[test]
