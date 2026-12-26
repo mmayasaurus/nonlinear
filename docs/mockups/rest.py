@@ -18,7 +18,7 @@ def saved(p): return f'<span role="status" style="display: flex; align-items: ce
 # ------------------------------------------------ Preferences
 def Preferences(small=False):
     p = Page()
-    tell = [("An agent asks me something", True), ("Somebody finished an issue", False), ("An agent is stuck", True), ("A pull request is merged", False), ("Something needs my check", True), ("Work was sent back", False), ("Nonlinear itself has trouble", True), ("Nobody has an issue any more", False)]
+    tell = [("An agent asks me something", True), ("Somebody finished an issue", False), ("An agent is stuck", True), ("A pull request is merged", False), ("Something needs my check", True), ("Work was sent back", False), ("Nonlinear itself has trouble", True), ("An issue needs somebody", False)]
     on = f'<div style="display: grid; grid-template-columns: 1fr 1fr; margin-left: -6px">{"".join(switch(o, t) for t, o in tell)}</div>'.replace("white-space: nowrap", "justify-self: start; white-space: nowrap")
     non = f'<div style="display: flex; align-items: center; gap: 12px"><span style="{MONO}">~/.local/bin/non</span><span style="display: flex; align-items: center; gap: 6px; font-size: 13px; {MUT}">{p.st("done", 16)}It works</span><button style="{SEC}; margin-left: auto">Put it somewhere else…</button></div>'
     lines = [form("Your name", write("Fred", "300px"), small, "Your agents call you this.", first=True),

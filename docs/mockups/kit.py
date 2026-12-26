@@ -383,7 +383,7 @@ FLAGS = {
  "stuck": ("", "--stuck", "Stuck"),
  "waiting": ("waiting", "--ask", "Waiting on you"),
  "check": ("seal", "--merg", "Needs your check"),
- "nobody": ("nobody", "--prog", "Nobody has it"),
+ "nobody": ("nobody", "--prog", "Needs somebody"),  # in review, and nobody looks after it
  "quiet": ("quiet", "--prog", "Quiet"),
  "blocked": ("blocked", "--mut", "Blocked"),
  "same": ("same", "--mut", "Same files"),

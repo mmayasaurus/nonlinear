@@ -39,7 +39,7 @@ def Inbox(small=False):
     right = f"""<article style="flex: 1; min-width: 0; box-sizing: border-box; padding: {pad}; display: flex; flex-direction: column; gap: 20px">
 <div style="display: flex; align-items: center; gap: 14px">{p.av("Weld", 44 if small else 52)}<div style="min-width: 0"><h2 style="margin: 0; font-size: {20 if small else 25}px; line-height: 1.22; font-weight: 700">Weld is stuck</h2><a href="Issue.dc.html" style="{MUT}; text-decoration: underline">NON-21, Bring issues over from Linear</a></div></div>
 <div style="max-width: 62ch"><p style="margin: 0; font-size: 15px; line-height: 1.55">“The import stops after the first page every time. I tried smaller batches and a slower pace. It stops at the same spot.”</p><p style="margin: 7px 0 0; font-size: 13px; {MUT}">Weld, at 2:22 PM</p></div>
-<div style="display: flex; flex-wrap: wrap; gap: 8px 18px">{flag(p, "overdue", "Overdue by 2 days")}{flag(p, "yours")}</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px 18px">{flag(p, "waiting")}{flag(p, "overdue", "Overdue by 2 days")}{flag(p, "yours")}</div>
 <div style="max-width: 640px">{field(p, "help", "Write to Weld", "send", "Send")}<p style="margin: 8px 0 0; font-size: 13px; {MUT}">Weld reads it at its next step. It is kept on the issue as a comment.</p></div>
 <div style="display: flex; flex-wrap: wrap; gap: 8px"><button style="{SEC}">{p.ic("mine",16)}Open NON-21</button><button style="{SEC}">{p.ic("crew",16)}Give it to somebody else</button></div></article>"""
     bar = top("Inbox", "What happened. Nothing here waits for an answer.", f'<button style="{SEC}">{p.ic("check",16)}Mark all as read</button>')
@@ -91,7 +91,7 @@ WORK = {
    has=[(28, "for 6 min", (1, 2), (32, "Open", [("close", "1 of 6 checks failed", "--stuck"), ("comment", "2 comments to answer", "--prog")]))],
    checks=[(20, "for 18 min, made by Merino", None, None)], owns=[],
    lately=[(24, "checked it at 12:10 PM", None, None)]),
- "Romney": dict(state=("Not on shift", "since 12:35 PM"), asks=0, has=[], owns=[],
+ "Romney": dict(state=("Not on shift", "since 12:35 PM"), asks=1, has=[], owns=[],
    lately=[(9, "let go at 1:05 PM", None, (24, "Open", [("comment", "2 comments to answer", "--prog")])), (22, "done at 11:48 AM", None, None)]),
 }
 OTHER[8] = "Show when an agent was last heard from"
@@ -186,7 +186,7 @@ def past(p, state):
     today = [("Fred", "2:50 PM", "You changed the priority", pr("High"), pr("Medium"), True, ""), ("Merino", "2:46 PM", "Merino changed the priority", pr("Urgent"), pr("High"), True, ""),
              ("Merino", "2:41 PM", "Merino changed the description", "", "1 sentence added", True, text), ("Merino", "2:38 PM", "Merino showed that this works", "", "A claim is saved even if the app closes mid-way", False, ""),
              ("Merino", "2:36 PM", "Merino added a label", "", label("Database"), "back" if state == "undone" else True, ""), ("Merino", "2:35 PM", "Merino claimed it", "", "", False, ""),
-             ("Fred", "1:47 PM", "You changed the priority", pr("High"), pr("Urgent"), True, ""), ("Distaff", "1:05 PM", "Distaff changed the status", f'{p.st("backlog", 16)}Backlog', f'{p.st("todo", 16)}To do', True, "")]
+             ("Fred", "1:47 PM", "You changed the priority", pr("High"), pr("Urgent"), True, ""), ("Distaff", "1:05 PM", "Distaff let it go", "", f'{p.st("todo", 16)}To do', False, ""), ("Distaff", "12:48 PM", "Distaff claimed it", "", "", False, "")]
     if state == "undone": today = [("Fred", "Just now", "You took back Merino’s label", label("Database"), "No label", True, "")] + today
     return [("Today", today), ("Yesterday", [("Fred", "4:10 PM", "You filed it", "", "", False, "")])]
 def History(small=False, state=""):

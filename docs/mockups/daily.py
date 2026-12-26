@@ -8,12 +8,12 @@ SW, SH = 960, 640  # the smallest window
 
 # What each issue's flags say, in the order of FLAGS. Most issues have none.
 SAYS = {
- 21: [("stuck", "Stuck"), ("overdue", "Overdue by 2 days"), ("yours", "Flagged by you")],
+ 21: [("stuck", "Stuck"), ("waiting", "Waiting on you"), ("overdue", "Overdue by 2 days"), ("yours", "Flagged by you")],
  15: [("waiting", "Waiting on you")],
  28: [("same", "Same files as NON-34")],
  34: [("quiet", "Quiet for 2 hr"), ("same", "Same files as NON-28")],
- 9: [("nobody", "Nobody has it")],
- 6: [("check", "Needs your check")],
+ 9: [("waiting", "Waiting on you"), ("nobody", "Needs somebody")],
+ 6: [("waiting", "Waiting on you"), ("check", "Needs your check")],
  17: [("yours", "Flagged by you")],
  23: [("overdue", "Overdue by 2 days")],
  19: [("blocked", "Blocked by NON-21")],
@@ -29,7 +29,7 @@ def why21(p):
         return f'<li style="display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line)"><span style="display: flex; padding-top: 1px">{flagmark(p, key, 18)}</span><span style="flex: 1; line-height: 1.4"><span style="font-weight: 600">{t}</span><br><span style="font-size: 13px; {MUT}">{why}</span></span>{more}</li>'
     off = '<button style="align-self: center; padding: 4px 0; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--acc)">Take it off</button>'
     return f"""<div role="dialog" aria-label="Why NON-21 needs a look" style="{POP}; position: absolute; z-index: 2; left: calc(100% + 10px); bottom: -44px; width: 330px; padding: 12px 14px 5px"><h3 style="margin: 0 0 9px; font-size: 14px; font-weight: 700">Why NON-21 needs a look</h3><ul style="list-style: none; margin: 0; padding: 0">
-{line("stuck", "Stuck", "Weld, 25 min ago: “It stops after the first page every time.”")}{line("overdue", "Overdue by 2 days", "It was due on December 24.")}{line("yours", "Flagged by you", "You put this on it yesterday.", off)}</ul></div>"""
+{line("stuck", "Stuck", "Weld, 25 min ago: “It stops after the first page every time.”")}{line("waiting", "Waiting on you", "Weld asks: “Keep trying, or hand it over?”")}{line("overdue", "Overdue by 2 days", "It was due on December 24.")}{line("yours", "Flagged by you", "You put this on it yesterday.", off)}</ul></div>"""
 
 def fcard(p, n, small=False, opened=False):
     says = SAYS.get(n, [])
@@ -233,7 +233,7 @@ def Both(small=False):
     same = "Today an agent checks who owns an issue, then takes it. If two do that at the same moment, both think they won. Make it one step: the first agent gets the issue and the second is told who has it. "
     def side(a, t, when, text, press):
         return f'''<section style="flex: 1; min-width: 0; box-sizing: border-box; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 11px"><h3 style="margin: 0; display: flex; align-items: center; gap: 11px; font-size: 15px; line-height: 1.3; font-weight: 700">{p.av(a,32)}<span>{t}<br><span style="font-size: 13px; font-weight: 400; {MUT}">{when}</span></span></h3><p style="margin: 0; flex: 1; font-size: 15px; line-height: 1.55">{text}</p><button style="{SEC}; justify-content: center; height: 36px">{press}</button></section>'''
-    d = dialog("Merino changed the description while you were writing", 860, f'''<div style="padding: 22px 24px 18px"><h2 style="margin: 0; font-size: 20px; line-height: 1.25; font-weight: 700">Merino changed the description while you were writing</h2><p style="margin: 6px 0 17px; {MUT}">Both are safe. Pick the one that stays, and the other one is kept in the history. What differs is underlined.</p>
+    d = dialog("Merino changed the description while you were writing", 860, f'''<div style="padding: 22px 24px 18px"><h2 style="margin: 0; font-size: 20px; line-height: 1.25; font-weight: 700">Merino changed the description while you were writing</h2><p style="margin: 6px 0 17px; {MUT}">Both are safe. Pick the one that stays. What was there is kept in the history, and yours is kept as a draft. What differs is underlined.</p>
 <div style="display: flex; gap: 14px">{side("Merino","There now","Merino, 1 minute ago", same + new("The database decides who was first, so it also holds when the app closes halfway."), "Keep what’s there")}{side("Fred","Yours","Not saved yet", same + new("Also tell the second one what else is free, so that it doesn’t stand still."), "Use mine")}</div>
 <div style="margin-top: 13px; display: flex; justify-content: center">{plain(p,"write","Put both in, and I’ll tidy it up")}</div></div>''')
     return page("Both values, a long text", p, sidebar(p, "board", small) + main(issuepage(p)) + veil(d, 60 if small else 170), small)
