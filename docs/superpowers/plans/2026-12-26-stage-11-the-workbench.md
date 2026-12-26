@@ -359,7 +359,7 @@ nothing_typed_or_printed_is_written_anywhere()   // marker word: database, logs,
 
 # 11c: agents inside
 
-The conversations themselves are built in [stage 12](2026-12-26-stage-12-chats.md), second part (12b), because the owner wants the chats early. Its Tasks 12 to 15 are what stood here as Tasks 15 to 18. "11c" in the tables above means 12b, except for this one task, which needs 11a.
+The conversations themselves are built in [stage 12](2026-12-26-stage-12-chats.md), second part (12b), because the owner wants the chats early. Its Tasks 12 to 15 are what stood here as Tasks 15 to 18. "11c" in the tables above means 12b, except for this one task. It needs 11a and all of 12b, with the owner's yes to it (stage 12, Task 16), because until then the pane can't start anybody.
 
 ### Task 15: A chat beside the code
 
