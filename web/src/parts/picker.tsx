@@ -148,6 +148,14 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           isPending={isOff}
           onFocus={onFocus}
           onBlur={onBlur}
+          onKeyDown={(event) => {
+            // A letter picks the next choice that begins with it. Then it isn't also a key
+            // of the card or the line that the button stands in.
+            const { key, ctrlKey, metaKey, altKey } = event
+            const isLetter = key.length === 1 && !ctrlKey && !metaKey && !altKey
+            if (!isLetter || isOff || props.several) event.continuePropagation()
+            else if (!event.isPropagationStopped()) event.stopPropagation()
+          }}
           className="picker-button"
           data-none={ids.length > 0 ? undefined : true}
         >

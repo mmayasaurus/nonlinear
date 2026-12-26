@@ -179,3 +179,30 @@ test('a question says which issue it is about', async ({ page }) => {
   await expect(ask).toBeVisible()
   await expect(ask.getByText('TST-2, Show a refused claim in the history')).toBeVisible()
 })
+
+test('what is typed in something that hangs on a card is not for the card', async ({ page }) => {
+  await openGallery(page)
+  await card(page, 'TST-1').focus()
+  await keys(page, 'Tab', 'Tab', 'Enter')
+  const find = page.getByRole('searchbox', { name: 'Find somebody' })
+  await expect(find).toBeFocused()
+  // Every one of these letters opens something on the card.
+  await page.keyboard.type('safdq')
+  await expect(find).toHaveValue('safdq')
+  await expect(page.locator('.pop')).toHaveCount(1)
+  await expect(page.locator('.veil')).toHaveCount(0)
+  await keys(page, 'Escape', 'Escape')
+  await expect(page.locator('.pop')).toHaveCount(0)
+  // A letter on what is in the card is for the card.
+  await card(page, 'TST-1').getByRole('button', { name: 'Flags of TST-1' }).focus()
+  await keys(page, 's')
+  await expect(page.getByRole('menu', { name: 'TST-1' })).toBeVisible()
+  await keys(page, 'Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  // But one that picks something on a button by its first letter isn't.
+  const owner = card(page, 'TST-1').getByRole('button', { name: /Owner of TST-1/ })
+  await owner.focus()
+  await keys(page, 'a')
+  await expect(owner).toContainText('agent-a')
+  await expect(page.locator('.pop')).toHaveCount(0)
+})

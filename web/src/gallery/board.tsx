@@ -74,7 +74,9 @@ export function Board() {
             tabIndex={0}
             onKeyDown={(event) => {
               const { key, target, currentTarget } = event
-              if (target !== currentTarget || !'sfaqd'.includes(key)) return
+              // What is typed in something that hangs on it comes here too, although it
+              // isn't in it on the page.
+              if (!currentTarget.contains(target as Node) || !'sfaqd'.includes(key)) return
               // Or the letter would be written into the line to search with.
               event.preventDefault()
               at.current = currentTarget
@@ -177,7 +179,8 @@ function Inside({
   returnTo: () => HTMLElement | null | undefined
 }) {
   const box = useRef<HTMLDivElement>(null)
-  const [owner, setOwner] = useState<string | null>(null)
+  // "Nobody" is one of the choices, so it goes in as one too.
+  const [owner, setOwner] = useState('nobody')
   return (
     <div ref={box}>
       <small>{card}</small>
@@ -190,7 +193,12 @@ function Inside({
           label={`Owner of ${card}`}
           look="plain"
           none="Nobody"
-          choices={[{ id: 'a', name: 'agent-a' }]}
+          search="Find somebody"
+          choices={[
+            { id: 'nobody', name: 'Nobody' },
+            { id: 'a', name: 'agent-a' },
+            { id: 'b', name: 'agent-b' },
+          ]}
           value={owner}
           onChange={setOwner}
           returnTo={returnTo}
