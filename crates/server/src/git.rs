@@ -4,9 +4,9 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::env;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::io::{Read, Write};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
@@ -23,6 +23,17 @@ pub(crate) struct Git<'a> {
     pub worktree: &'a Path,
 }
 
+/// What git goes by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum By {
+    /// The rules alone, which is quick however many names there are.
+    Rules,
+    /// Also the files that it keeps although a rule ignores them. For each name it goes
+    /// through all that it keeps: 5,000 names took it half a minute in a repository of
+    /// 500,000 files. So this is for a few.
+    RulesAndIndex,
+}
+
 /// Why there is no answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NoAnswer {
@@ -36,20 +47,20 @@ pub(crate) enum NoAnswer {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Ignored {
     pub files: HashSet<PathBuf>,
-    pub folders: Vec<PathBuf>,
+    pub folders: HashSet<PathBuf>,
 }
 
 impl Git<'_> {
     /// Whether git answers at all for this worktree.
     pub(crate) fn answers(&self) -> bool {
-        self.ask(b"./a\0".to_vec()).is_ok()
+        self.ask(By::RulesAndIndex, b"./a\0".to_vec()).is_ok()
     }
 
     /// Which of these files and folders git ignores. All are named from the top of the
-    /// worktree. A file that is ignored by a rule, but that git keeps all the same,
-    /// isn't.
+    /// worktree. By its index, a folder isn't ignored if git keeps anything in it.
     pub(crate) fn ignored(
         &self,
+        by: By,
         files: &[PathBuf],
         folders: &BTreeSet<PathBuf>,
     ) -> Result<Ignored, NoAnswer> {
@@ -68,21 +79,18 @@ impl Git<'_> {
             add(folder, b"/\0");
         }
         let mut ignored = Ignored::default();
-        for name in self.ask(question)?.split(|byte| *byte == 0) {
+        for name in self.ask(by, question)?.split(|byte| *byte == 0) {
             let name = name.strip_prefix(b"./").unwrap_or(name);
             match name.strip_suffix(b"/") {
-                Some(folder) => ignored.folders.push(OsStr::from_bytes(folder).into()),
-                None if name.is_empty() => {}
-                None => {
-                    let file = OsString::from_vec(name.to_vec());
-                    ignored.files.insert(file.into());
-                }
-            }
+                Some(folder) => ignored.folders.insert(OsStr::from_bytes(folder).into()),
+                None if name.is_empty() => continue,
+                None => ignored.files.insert(OsStr::from_bytes(name).into()),
+            };
         }
         Ok(ignored)
     }
 
-    fn command(&self) -> Command {
+    fn command(&self, by: By) -> Command {
         let mut command = Command::new(self.program);
         // They could lead git to another repository, or have it write somewhere.
         for (name, _) in env::vars_os() {
@@ -105,6 +113,9 @@ impl Git<'_> {
             .stdout(Stdio::piped())
             // What it says there has paths in it.
             .stderr(Stdio::null());
+        if by == By::Rules {
+            command.arg("--no-index");
+        }
         // If this one is broken, git would go by the repository around it.
         if let Some(above) = self.worktree.parent() {
             command.env("GIT_CEILING_DIRECTORIES", above);
@@ -114,9 +125,9 @@ impl Git<'_> {
 
     /// Gives git a list of names, each with a zero behind it, and gives back those that
     /// it ignores.
-    fn ask(&self, question: Vec<u8>) -> Result<Vec<u8>, NoAnswer> {
+    fn ask(&self, by: By, question: Vec<u8>) -> Result<Vec<u8>, NoAnswer> {
         let silent = |_| NoAnswer::Silent;
-        let mut git = Running(self.command().spawn().map_err(silent)?);
+        let mut git = Running(self.command(by).spawn().map_err(silent)?);
         let (Some(mut to), Some(mut from)) = (git.0.stdin.take(), git.0.stdout.take()) else {
             return Err(NoAnswer::Silent);
         };

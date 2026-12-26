@@ -81,7 +81,11 @@ impl Place {
             .args(["-c", "command -v git"])
             .output();
         let git = String::from_utf8(find.unwrap().stdout).unwrap();
-        let line = format!("tee \"$ASKED/$$\" | '{}' \"$@\"\n", git.trim());
+        let line = format!(
+            "by=index\ncase \"$*\" in *--no-index*) by=rules;; esac\n\
+             tee \"$ASKED/$by-$$\" | '{}' \"$@\"\n",
+            git.trim()
+        );
         self.script("git", &line);
     }
 
@@ -637,13 +641,19 @@ fn a_deleted_worktree_is_handled() {
     fs::write(tree.join("src/main.rs"), "four").unwrap();
     s.hears(&a);
 
-    // Another one in its place counts too, and soon.
+    // Another one in its place counts too, and by its own rules. In the first one nothing
+    // counted in this folder.
+    fs::create_dir(tree.join("target")).unwrap();
+    fs::write(tree.join("target/main.rs"), "").unwrap();
+    s.has_seen_all(&place, &tree);
     fs::rename(&tree, &moved).unwrap();
-    place.worktree("one");
+    fs::create_dir_all(tree.join("target")).unwrap();
+    git(&tree, &["init", "-q"]);
     s.passes(MINUTE);
     let since = Instant::now();
     until("a sign from the new one", || {
-        fs::write(tree.join("src/main.rs"), format!("{:?}", since.elapsed())).unwrap();
+        let new = format!("{:?}", since.elapsed());
+        fs::write(tree.join("target/main.rs"), new).unwrap();
         s.heard(&a) == s.clock.clock.now()
     });
 
@@ -728,7 +738,7 @@ fn where_git_refuses(tree: &Path) -> PathBuf {
     let entry = format!("160000,{},vendor", "1".repeat(40));
     git(tree, &["update-index", "--add", "--cacheinfo", &entry]);
     fs::create_dir(tree.join("vendor")).unwrap();
-    tree.join("vendor/x")
+    tree.join("vendor/x.log")
 }
 
 #[test]
@@ -742,7 +752,7 @@ fn a_question_that_git_refuses_ends_no_watch() {
     let before = s.heard(&a);
     fs::write(odd, "").unwrap();
     until("git to be asked", || {
-        place.asked().iter().any(|name| name == "./vendor/x")
+        place.asked().iter().any(|name| name == "./vendor/x.log")
     });
     s.rounds();
     assert!(s.is_watched(&a));
@@ -861,8 +871,17 @@ fn thousands_of_files_at_once_cost_little_and_hide_nothing() {
     let took = since.elapsed();
     assert_eq!(s.heard(&a), before.0);
     let asked = place.questions() - before.1;
-    let most = took.as_millis() / 500 + 2;
+    // Twice each time: by its rules, and whether it keeps one of them all the same.
+    let most = 2 * (took.as_millis() / 500 + 2);
     assert!(asked as u128 <= most, "{asked} questions in {took:?}");
+    // Going through all that it keeps takes git long, if it does so for many names.
+    for question in fs::read_dir(place.top.join("asked")).unwrap() {
+        let question = question.unwrap();
+        let names = fs::read(question.path()).unwrap();
+        let names = names.iter().filter(|byte| **byte == 0).count();
+        let by_index = question.file_name().to_string_lossy().starts_with("index");
+        assert!(!by_index || names <= 100, "{names}");
+    }
     // Once it is known that nothing counts in there, git isn't asked about it again.
     let names = || {
         place
@@ -1135,7 +1154,7 @@ fn the_real_program_sees_files_that_change_also_after_a_crash() {
     // What git says about this one has its name in it, and goes nowhere.
     fs::write(odd, "").unwrap();
     until("git to be asked about it", || {
-        place.asked().iter().any(|name| name == "./vendor/x")
+        place.asked().iter().any(|name| name == "./vendor/x.log")
     });
     assert!(!ran.exists(), "git started what the repository told it to");
     assert!(!place.top.join("trace").exists());

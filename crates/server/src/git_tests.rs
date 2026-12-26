@@ -55,6 +55,7 @@ impl Bench {
     fn ask(
         &self,
         program: &Path,
+        by: By,
         patience: Duration,
         files: &[&str],
         folders: &[&str],
@@ -67,16 +68,23 @@ impl Bench {
         };
         let files: Vec<PathBuf> = files.iter().map(Into::into).collect();
         let folders = folders.iter().map(Into::into).collect();
-        let ignored = git.ignored(&files, &folders)?;
+        let ignored = git.ignored(by, &files, &folders)?;
         let text = |path: PathBuf| path.to_str().unwrap().to_owned();
         let mut files: Vec<String> = ignored.files.into_iter().map(text).collect();
         files.sort_unstable();
-        let folders = ignored.folders.into_iter().map(text).collect();
+        let mut folders: Vec<String> = ignored.folders.into_iter().map(text).collect();
+        folders.sort_unstable();
         Ok((files, folders))
     }
 
     fn asks(&self, files: &[&str], folders: &[&str]) -> Said {
-        self.ask(Path::new("git"), LONG, files, folders).unwrap()
+        self.ask(Path::new("git"), By::RulesAndIndex, LONG, files, folders)
+            .unwrap()
+    }
+
+    fn asks_by_rules(&self, files: &[&str], folders: &[&str]) -> Said {
+        self.ask(Path::new("git"), By::Rules, LONG, files, folders)
+            .unwrap()
     }
 }
 
@@ -99,6 +107,7 @@ fn git_says_what_it_ignores_whatever_it_is_called() {
     ];
     odd.sort_unstable();
     assert_eq!(b.asks(&odd, &[]), said(&odd, &[]));
+    assert_eq!(b.asks_by_rules(&odd, &[]), said(&odd, &[]));
     let plain = [":!x", "-x", ":(top)x", "out", "log", "a\nb"];
     assert_eq!(b.asks(&plain, &[]), said(&[], &[]));
     // Folders that aren't there any more, with rules that are for folders only.
@@ -117,6 +126,11 @@ fn git_says_what_it_ignores_whatever_it_is_called() {
         ),
         said(&["out/deep/x"], &["out/other"])
     );
+    // The rules alone don't know that.
+    assert_eq!(
+        b.asks_by_rules(&["out/deep/kept", "src/x"], &["out", "src"]),
+        said(&["out/deep/kept"], &["out"])
+    );
 }
 
 /// More than fits between two programs at once, in both directions.
@@ -127,7 +141,7 @@ fn a_long_question_gets_a_whole_answer() {
         .map(|number| format!("a/folder/number-{number}.log"))
         .collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    assert_eq!(b.asks(&names, &[]).0.len(), names.len());
+    assert_eq!(b.asks_by_rules(&names, &[]).0.len(), names.len());
 }
 
 #[test]
@@ -137,11 +151,13 @@ fn a_question_that_git_refuses_is_told_from_a_git_that_is_silent() {
     // Behind a link, or outside. One of them spoils the answer for all.
     symlink("/tmp", b.tree().join("link")).unwrap();
     for odd in ["link/x", "../x"] {
-        let asked = b.ask(git, LONG, &["x.log", odd], &[]);
-        assert_eq!(asked, Err(NoAnswer::Refused));
+        for by in [By::Rules, By::RulesAndIndex] {
+            let asked = b.ask(git, by, LONG, &["x.log", odd], &[]);
+            assert_eq!(asked, Err(NoAnswer::Refused), "{odd}");
+        }
     }
     let missing = b.dir.path().join("missing");
-    let asked = b.ask(&missing, LONG, &["x"], &[]);
+    let asked = b.ask(&missing, By::Rules, LONG, &["x"], &[]);
     assert_eq!(asked, Err(NoAnswer::Silent));
     // One that reads nothing, one that says nothing, and one that never ends.
     let short = Duration::from_millis(300);
@@ -153,7 +169,7 @@ fn a_question_that_git_refuses_is_told_from_a_git_that_is_silent() {
         let program = b.script(name, lines);
         let names = vec!["a/long/name"; 20_000];
         let since = Instant::now();
-        let asked = b.ask(&program, short, &names, &[]);
+        let asked = b.ask(&program, By::Rules, short, &names, &[]);
         assert_eq!(asked, Err(NoAnswer::Silent), "{name}");
         assert!(since.elapsed() < LONG, "{name}");
     }
@@ -167,7 +183,7 @@ fn only_the_worktrees_own_repository_answers() {
         dir: TempDir::new_in(outer.tree()).unwrap(),
     };
     fs::create_dir_all(inner.tree().join(".git")).unwrap();
-    let asked = inner.ask(Path::new("git"), LONG, &["x.log"], &[]);
+    let asked = inner.ask(Path::new("git"), By::Rules, LONG, &["x.log"], &[]);
     assert_eq!(asked, Err(NoAnswer::Refused));
 }
 
@@ -195,7 +211,7 @@ fn git_gets_none_of_its_settings_from_whoever_started_the_server() {
         patience: LONG,
         worktree: Path::new("/a/tree"),
     };
-    let command = git.command();
+    let command = git.command(By::Rules);
     let set = command.get_envs().filter(|(_, value)| value.is_some());
     let names: Vec<&str> = set.map(|(name, _)| name.to_str().unwrap()).collect();
     let expected = [

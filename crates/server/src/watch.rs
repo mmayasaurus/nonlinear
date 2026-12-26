@@ -27,7 +27,7 @@ use rustix::process::{Resource, getrlimit};
 use tokio::sync::Notify;
 
 use crate::door::App;
-use crate::git::{Git, NoAnswer};
+use crate::git::{By, Git, NoAnswer};
 use crate::jobs;
 
 /// How long is waited after the first of several changes. One save is often a few of
@@ -37,6 +37,9 @@ const GATHERING: Duration = Duration::from_millis(200);
 /// folder and in all. One that counts is enough.
 const IN_ONE_FOLDER: usize = 100;
 const IN_ALL: usize = 5000;
+/// About how many of them, and of the folders that they are in, git looks through all
+/// that it keeps.
+const FEW: usize = 50;
 /// How long it is remembered that git ignores a folder. Not everything that changes
 /// the answer can be seen from here.
 const REMEMBERED: Duration = Duration::from_secs(10 * 60);
@@ -81,9 +84,9 @@ impl Default for Watching {
 
 impl Watching {
     /// How long a thread may say nothing before its disk counts as one that doesn't
-    /// answer. Git may be asked twice in between.
+    /// answer. Git may be asked three times in between.
     fn late(&self) -> Duration {
-        self.look * 3 + self.patience * 2
+        self.look * 3 + self.patience * 3
     }
 }
 
@@ -649,31 +652,45 @@ fn judge(root: &Path, git: &Git, files: Vec<PathBuf>) -> Result<Found, Why> {
         let real_work = false;
         return Ok(Found { real_work, apart });
     }
-    // The folders too, to know those in which nothing counts.
-    let ignored = match git.ignored(&ours, &folders) {
-        Ok(ignored) => ignored,
-        // One odd name spoils the answer for all of them. Nothing is known then, but
-        // the next change is looked at again.
-        Err(NoAnswer::Refused) if git.answers() => {
-            let real_work = false;
-            return Ok(Found { real_work, apart });
-        }
-        Err(_) => return Err(Why::Git),
+    // One odd name spoils the answer for all of them. Nothing is known then, but the next
+    // change is looked at again.
+    let unknown = |error, apart| match error {
+        NoAnswer::Refused if git.answers() => Ok(Found {
+            real_work: false,
+            apart,
+        }),
+        _ => Err(Why::Git),
     };
-    let real: Vec<&PathBuf> = ours
-        .iter()
-        .filter(|file| !ignored.files.contains(*file))
-        .collect();
-    for folder in ignored.folders {
-        // Git goes by what stands in its index too, so this only makes sure.
-        if !real.iter().any(|file| file.starts_with(&folder)) {
-            apart.push(folder);
-        }
+    let by_rules = match git.ignored(By::Rules, &ours, &folders) {
+        Ok(ignored) => ignored,
+        Err(error) => return unknown(error, apart),
+    };
+    if !ours.iter().all(|file| by_rules.files.contains(file)) {
+        let real_work = true;
+        return Ok(Found { real_work, apart });
     }
-    Ok(Found {
-        real_work: !real.is_empty(),
-        apart,
-    })
+    // Every one of them is ignored by a rule, but git may keep it all the same. A few
+    // are enough to find out: once a folder is known in which nothing counts, no more
+    // comes from there.
+    let topmost = ours.iter().filter_map(|file| {
+        let above = file.ancestors().skip(1);
+        above
+            .filter(|above| by_rules.folders.contains(*above))
+            .last()
+    });
+    let topmost: BTreeSet<PathBuf> = topmost.map(Path::to_owned).collect();
+    let folders = topmost.into_iter().take(FEW).collect();
+    let few = &ours[..ours.len().min(FEW)];
+    match git.ignored(By::RulesAndIndex, few, &folders) {
+        Ok(ignored) => {
+            apart.extend(ignored.folders);
+            Ok(Found {
+                real_work: !few.iter().all(|file| ignored.files.contains(file)),
+                apart,
+            })
+        }
+        Err(error) => unknown(error, apart),
+    }
 }
 
 /// Whose a file is that changed, and at which folder or file that shows. What is above
