@@ -262,6 +262,53 @@ fn only_a_copy_that_nobody_touched_goes_when_the_server_does() {
 }
 
 #[test]
+fn a_folder_of_the_owners_stays_whatever_it_is_called() {
+    let mut s = open();
+    let copies = s.store.dir().join("copies");
+    let untouched = shown(&s, attached(&s, "a.txt", LETTERS));
+    let hash = "0123456789abcdef0123456789abcdef";
+    let mut work = Vec::new();
+    for name in [
+        "unfinished-novels",
+        "unfinished-aB3x9Z",
+        "unfinished-",
+        "unfinished",
+        ".unfinished-",
+        ".unfinished-novels",
+        &format!(".unfinished-{}", &hash[1..]),
+        &format!(".unfinished-{hash}0"),
+        &format!(".unfinished-{hash}-2"),
+        &format!(".unfinished-{}", hash.replace('a', "A")),
+        &format!(".unfinished-{}", hash.replace('a', "g")),
+        &format!("unfinished-{hash}"),
+        hash,
+    ] {
+        let folder = copies.join(name);
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("chapter 1.txt"), "three weeks of work").unwrap();
+        work.push(folder.join("chapter 1.txt"));
+    }
+    // A copy that nobody touched, but its folder has another name now.
+    for (n, more) in ["-old", "-1", "-02", "-", "-2-2", " copy"]
+        .into_iter()
+        .enumerate()
+    {
+        let id = attached(&s, "b.txt", format!("Number {n}.\n").as_bytes());
+        let copy = shown(&s, id);
+        let folder = copy.parent().unwrap().to_str().unwrap();
+        fs::rename(folder, format!("{folder}{more}")).unwrap();
+        work.push(PathBuf::from(format!("{folder}{more}/b.txt")));
+    }
+    let gone = || work.iter().find(|file| !file.exists());
+    s.stop();
+    assert_eq!(gone(), None);
+    assert!(!untouched.exists());
+    let mut s = Open::on(s.leave(), CopyKind::Test, |_| ());
+    s.stop();
+    assert_eq!(gone(), None);
+}
+
+#[test]
 fn what_the_finder_leaves_goes_with_a_copy_and_stays_with_work() {
     const VIEW: &str = ".DS_Store";
     let mut s = open();
@@ -322,7 +369,8 @@ fn the_next_start_takes_away_what_a_hard_end_has_left() {
     fs::rename(&copies, s.dir.path().join("stopped")).unwrap();
     fs::rename(&left, &copies).unwrap();
     // One that isn't whole was never given to anybody.
-    let unfinished = copies.join("unfinished-aB3x9Z");
+    let hash = untouched[0].parent().unwrap().file_name().unwrap();
+    let unfinished = copies.join(format!(".unfinished-{}", hash.to_str().unwrap()));
     fs::create_dir(&unfinished).unwrap();
     fs::write(unfinished.join("half.txt"), "Some pla").unwrap();
     for copy in &untouched {

@@ -29,8 +29,9 @@ use crate::refusal::Refusal;
 
 /// Where they are in the data folder.
 const FOLDER: &str = "copies";
-/// How the name of a copy's folder begins until the copy is whole.
-const UNFINISHED: &str = "unfinished-";
+/// What stands before the name of a copy's folder until the copy is whole. The Finder
+/// doesn't show such a folder, and nobody would call one of their own like that.
+const UNFINISHED: &str = ".unfinished-";
 /// The permissions of a copy. One that has others was unlocked, and may be open in an
 /// editor.
 const ONLY_READ: u32 = 0o400;
@@ -110,14 +111,17 @@ impl Copies {
             let (folder, name) = (entry.path(), entry.file_name());
             let name = name.to_string_lossy();
             let in_time = until.is_none_or(|until| Instant::now() < until);
-            if in_time && is_named_by_us(&name) && is_folder(&folder) {
-                for copy in files_in(&folder) {
-                    // One that isn't whole was never given to anybody.
-                    if name.starts_with(UNFINISHED) || is_as_made(&mut known, &copy, &name) {
-                        let _ = fs::remove_file(copy);
+            if in_time && is_folder(&folder) {
+                if is_unfinished(&name) {
+                    clear_unfinished(&folder);
+                } else if hash_in(&name).is_some() {
+                    for copy in files_in(&folder) {
+                        if is_as_made(&mut known, &copy, &name) {
+                            let _ = fs::remove_file(copy);
+                        }
                     }
+                    take_away_if_empty(&folder);
                 }
-                take_away_if_empty(&folder);
             }
             stay += usize::from(!is_free(&folder).unwrap_or(false));
         }
@@ -150,7 +154,7 @@ fn find_or_make(
         };
         let path = top.join(&folder).join(name);
         if is_free(&top.join(&folder))? {
-            make(top, kept, &path)?;
+            make(kept, &path, &top.join(format!("{UNFINISHED}{first}")))?;
             known.extend(marks(&path).map(|marks| (path.clone(), marks)));
             return Ok(path);
         }
@@ -162,30 +166,45 @@ fn find_or_make(
     }
 }
 
-/// Makes a copy, which gets its place only when it is whole and marked. Until then its
-/// folder removes itself.
-fn make(top: &Path, kept: &Path, path: &Path) -> io::Result<()> {
+/// Makes a copy, which gets its place only when it is whole and marked. Until then it is in
+/// the folder `unfinished`.
+fn make(kept: &Path, path: &Path, unfinished: &Path) -> io::Result<()> {
     let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(ErrorKind::InvalidInput.into());
     };
-    let unfinished = tempfile::Builder::new()
-        .prefix(UNFINISHED)
-        .permissions(Permissions::from_mode(0o700))
-        .tempdir_in(top)?;
+    // One can be there from before that couldn't be taken away.
+    clear_unfinished(unfinished);
+    DirBuilder::new().mode(0o700).create(unfinished)?;
+    let made =
+        copy_and_mark(kept, &unfinished.join(name)).and_then(|()| fs::rename(unfinished, folder));
+    if made.is_err() {
+        clear_unfinished(unfinished);
+    }
+    made
+}
+
+fn copy_and_mark(kept: &Path, path: &Path) -> io::Result<()> {
     // Only what is in the file: what else belongs to it could say how to open it.
     let mut to = File::options()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(unfinished.path().join(name))?;
+        .open(path)?;
     io::copy(&mut File::open(kept)?, &mut to)?;
     to.flush()?;
     mark_as_downloaded(&to)?;
-    to.set_permissions(Permissions::from_mode(ONLY_READ))?;
-    fs::rename(unfinished.path(), folder)?;
-    // It has moved, so nothing is left there that could remove itself.
-    let _ = unfinished.keep();
-    Ok(())
+    to.set_permissions(Permissions::from_mode(ONLY_READ))
+}
+
+/// Takes away a copy that isn't whole. It was never given to anybody, so nobody has to look
+/// at what is in it.
+fn clear_unfinished(folder: &Path) {
+    if is_folder(folder) {
+        for file in files_in(folder) {
+            let _ = fs::remove_file(file);
+        }
+        let _ = fs::remove_dir(folder);
+    }
 }
 
 /// Whether a copy still has the name, the permissions and everything in it that it was made
@@ -198,10 +217,9 @@ fn is_as_made(known: &mut Known, path: &Path, folder: &str) -> bool {
         return true;
     }
     let name = path.file_name().and_then(|name| name.to_str());
-    let made = folder.split('-').next();
-    let same = name.is_some_and(|name| {
-        hash_of(path).is_ok_and(|sha| made == Some(folder_name(&sha, name).as_str()))
-    });
+    let same = name
+        .zip(hash_in(folder))
+        .is_some_and(|(name, made)| hash_of(path).is_ok_and(|sha| folder_name(&sha, name) == made));
     if same {
         known.insert(path.to_owned(), now);
     }
@@ -229,11 +247,23 @@ fn folder_name(sha: &str, name: &str) -> String {
     hex(&Sha256::digest(format!("{sha}/{name}"))[..16])
 }
 
-/// Whether a folder has a name that only a copy's folder gets.
-fn is_named_by_us(folder: &str) -> bool {
-    let hash = folder.split('-').next().unwrap_or_default();
-    let is_hash = hash.len() == 32 && hash.bytes().all(|b| b.is_ascii_hexdigit());
-    is_hash || folder.starts_with(UNFINISHED)
+/// The hash in the name of a copy's folder. Nothing if it has any other name, such as one
+/// that the owner has given it.
+fn hash_in(folder: &str) -> Option<&str> {
+    let (hash, number) = folder.split_once('-').unwrap_or((folder, "2"));
+    let is_ours = number
+        .parse::<u32>()
+        .is_ok_and(|n| n >= 2 && n.to_string() == number);
+    (is_ours && is_hash(hash)).then_some(hash)
+}
+
+/// Whether this is exactly what `make` calls a folder until the copy is whole.
+fn is_unfinished(folder: &str) -> bool {
+    folder.strip_prefix(UNFINISHED).is_some_and(is_hash)
+}
+
+fn is_hash(text: &str) -> bool {
+    text.len() == 32 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn hash_of(path: &Path) -> io::Result<String> {
