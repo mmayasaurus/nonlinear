@@ -1146,6 +1146,61 @@ fn an_agent_for_every_team_isnt_held_by_one_in_the_trash() {
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
 }
 
+/// If all of an agent's teams are in the trash, no list shows one, and yet it can work
+/// nowhere. So "every team" is something to do then too, and it goes back like anything
+/// else.
+#[test]
+fn every_team_can_be_chosen_when_the_only_one_is_in_the_trash() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("An issue");
+    for prefix in ["OTH", "BIN"] {
+        b.store.add_team(&owner_ctx(), prefix, "Other").unwrap();
+    }
+    let to = |from: Value, to: Value| change_it(&b, What::Crew(a.id), Field::Teams, from, to);
+    let trash = |prefix: &str| {
+        let sql = format!("UPDATE teams SET trashed_at = 1 WHERE prefix = '{prefix}'");
+        seed(&b, "seed", &sql);
+    };
+    let there_and_back = |change: &dyn Fn()| {
+        let before = all_there_is(&b);
+        let ((), events) = left(&b, change);
+        let after = all_there_is(&b);
+        assert_ne!(difference(&before, &after), [""; 0]);
+        let ((), undone) = left(&b, || take_back(&b, &events).unwrap());
+        assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+        let ((), redone) = left(&b, || take_back(&b, &undone).unwrap());
+        assert_eq!(difference(&after, &all_there_is(&b)), [""; 0]);
+        take_back(&b, &redone).unwrap();
+        assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+        events
+    };
+    to(json!([]), json!(["OTH", "BIN"])).unwrap();
+    trash("BIN");
+    // Beside one that shows.
+    let events = there_and_back(&|| {
+        to(json!(["OTH"]), json!([])).unwrap();
+    });
+    assert_eq!(events[0].before["in_the_trash"], json!(["BIN"]));
+    // With another one it stays limited to the one that nobody sees, also on the way back.
+    there_and_back(&|| {
+        to(json!(["OTH"]), json!(["TST"])).unwrap();
+    });
+    // And if none shows.
+    trash("OTH");
+    assert!(b.store.claim(&a.ctx(), &id, false, &[]).is_err());
+    let events = there_and_back(&|| {
+        to(json!([]), json!([])).unwrap();
+    });
+    assert_eq!(kinds(&events), ["crew.teams"]);
+    assert_eq!(events[0].before["in_the_trash"], json!(["BIN", "OTH"]));
+
+    to(json!([]), json!([])).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    // Now there is nothing left to do.
+    assert_eq!(to(json!([]), json!([])).unwrap(), [0; 0]);
+}
+
 // ---- Facts and comments ----
 
 #[test]

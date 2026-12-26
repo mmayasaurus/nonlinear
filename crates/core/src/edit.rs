@@ -252,7 +252,10 @@ fn make(tx: &Tx, planned: &Planned, purpose: Purpose) -> Result<(), CoreError> {
                 label_settings::set(tx, thing, rule, change, pick_one)?;
                 continue;
             }
-            Kind::Crew => crew_settings::set,
+            Kind::Crew => {
+                crew_settings::set(tx, thing, rule, change, purpose)?;
+                continue;
+            }
             Kind::Fact => texts::set_fact,
             Kind::Comment => texts::set_comment,
         };
