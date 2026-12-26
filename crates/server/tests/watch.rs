@@ -34,7 +34,7 @@ const LONG: Duration = Duration::from_secs(60);
 const MINUTE: Ms = 60_000;
 
 /// Waits until something is so.
-fn until(what: &str, so: impl Fn() -> bool) {
+fn until(what: &str, mut so: impl FnMut() -> bool) {
     let since = Instant::now();
     while !so() {
         assert!(since.elapsed() < LONG, "waited too long for: {what}");
@@ -1030,11 +1030,9 @@ fn a_question_that_git_refuses_ends_no_watch() {
     s.stop();
 }
 
-#[test]
-fn trouble_with_it_is_told_once_and_ends() {
-    let s = common::Server::new();
-    let mut watches = Watches::new(Arc::clone(&s.app));
-    assert!(watches.round());
+/// Has an agent at work in a new git worktree, on a server whose rounds the test does
+/// itself. Gives back the worktree.
+fn somebody_at_work(s: &common::Server) -> PathBuf {
     let tree = s.folder("one");
     git(&tree, &["init", "-q"]);
     let store = &s.store;
@@ -1045,7 +1043,7 @@ fn trouble_with_it_is_told_once_and_ends() {
     let on = SignOn {
         program: "test".into(),
         folder: tree.clone(),
-        worktree: Some(tree),
+        worktree: Some(tree.clone()),
         external_id: None,
         hooked: false,
         wrapped: false,
@@ -1056,15 +1054,70 @@ fn trouble_with_it_is_told_once_and_ends() {
     let id = store.create_issue(&owner_ctx(), new, true).unwrap();
     let asks = ctx(crew, Some(&session));
     store.claim(&asks, &id, false, &[]).unwrap();
+    tree
+}
 
-    let change = |sql: &str| {
-        let changed = store.write(&owner_ctx(), "change", &sql, |tx| {
-            tx.conn.execute_batch(sql)?;
-            tx.event("change", None, Value::Null, Value::Null)
-        });
-        changed.unwrap();
+/// Something that every round needs to read, and can't.
+const NONSENSE: &str = "INSERT INTO settings VALUES('backup.second_folder', 'nonsense')";
+const NO_NONSENSE: &str = "DELETE FROM settings WHERE key = 'backup.second_folder'";
+
+fn change(store: &Store, sql: &str) {
+    let changed = store.write(&owner_ctx(), "change", &sql, |tx| {
+        tx.conn.execute_batch(sql)?;
+        tx.event("change", None, Value::Null, Value::Null)
+    });
+    changed.unwrap();
+}
+
+/// Then nobody looks at what changes, and the agent needs the time of one that nobody sees.
+#[test]
+fn while_there_is_trouble_nothing_counts_as_watched() {
+    let s = common::Server::new();
+    let mut watches = Watches::new(Arc::clone(&s.app));
+    let tree = somebody_at_work(&s);
+    let of = |what: &str| -> i64 { one(&s.store, &format!("SELECT {what} FROM sessions")) };
+    until("the watch to begin", || {
+        assert!(watches.round());
+        of("watched") == 1
+    });
+    // With the shorter limit, as after a sign.
+    let mut turn = 0;
+    until("a sign of life", || {
+        turn += 1;
+        fs::write(tree.join("main.rs"), format!("{turn}")).unwrap();
+        assert!(watches.round());
+        of("expires_at - last_heard") == QUIET
+    });
+    change(&s.store, NONSENSE);
+    let events = || {
+        one::<i64>(
+            &s.store,
+            "SELECT count(*) FROM events WHERE kind = 'session.watch'",
+        )
     };
-    change("INSERT INTO settings VALUES('backup.second_folder', 'nonsense')");
+    let before = events();
+    for _ in 0..3 {
+        assert!(!watches.round());
+        assert_eq!(of("watched"), 0);
+        assert_eq!(of("expires_at - last_heard"), QUIET_UNSEEN);
+    }
+    assert_eq!(events(), before + 1);
+    // It goes on by itself.
+    change(&s.store, NO_NONSENSE);
+    until("the watch to count again", || {
+        assert!(watches.round());
+        of("watched") == 1
+    });
+}
+
+#[test]
+fn trouble_with_it_is_told_once_and_ends() {
+    let s = common::Server::new();
+    let mut watches = Watches::new(Arc::clone(&s.app));
+    assert!(watches.round());
+    somebody_at_work(&s);
+    let store = &s.store;
+    change(store, NONSENSE);
     let told = || -> Vec<String> {
         let asks = store.open_asks().unwrap();
         let of_it = asks.into_iter().map(|ask| ask.question);
@@ -1080,7 +1133,7 @@ fn trouble_with_it_is_told_once_and_ends() {
         .iter()
         .filter(|line| line.contains(" watching for changes of files failed: "));
     assert_eq!(failed.count(), 2);
-    change("DELETE FROM settings WHERE key = 'backup.second_folder'");
+    change(store, NO_NONSENSE);
     assert!(watches.round());
     assert_eq!(told(), [] as [String; 0]);
 }
