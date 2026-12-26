@@ -194,6 +194,12 @@ impl Work {
         // One that can be written into may be open in an editor.
         let unlocked = opened(s, attached(s, "unlocked.txt", LETTERS));
         fs::set_permissions(&unlocked, Permissions::from_mode(0o600)).unwrap();
+        // Its folder was moved somewhere else, and a link to that was left.
+        let moved = shown(s, attached(s, "moved.txt", LETTERS));
+        let elsewhere = tempfile::Builder::new().tempdir_in(s.dir.path());
+        let elsewhere = elsewhere.unwrap().keep().join("moved");
+        fs::rename(moved.parent().unwrap(), &elsewhere).unwrap();
+        symlink(&elsewhere, moved.parent().unwrap()).unwrap();
         // Something that was only put there.
         let top = s.store.dir().join("copies");
         fs::create_dir(top.join("mine")).unwrap();
@@ -203,6 +209,7 @@ impl Work {
             (changed.clone(), b"My own words now.\n"),
             (named, PICTURE),
             (unlocked, LETTERS),
+            (moved, LETTERS),
             (top.join("mine/notes.txt"), LETTERS),
             (top.join("loose.txt"), LETTERS),
         ];
@@ -244,7 +251,7 @@ fn only_a_copy_that_nobody_touched_goes_when_the_server_does() {
         assert!(!copy.parent().unwrap().exists());
     }
     // The log says how many there are, and not which.
-    let said = "7 things stay in the folder \"copies\"";
+    let said = "8 things stay in the folder \"copies\"";
     let log = s.lines.all().join("\n");
     assert!(log.contains(said), "{log}");
     for name in ["project", "changed", "holiday", "chapter", "mine", "empty"] {
@@ -450,7 +457,8 @@ fn a_link_in_the_place_of_the_copies_leads_nowhere() {
 
 #[test]
 fn in_a_folder_that_was_put_in_the_place_of_this_one_nothing_goes() {
-    let mut s = open();
+    // Without a round of its own, in which it would notice before it is asked.
+    let mut s = Open::with(|settings| settings.every = 1000 * LONG);
     let copy = opened(&s, attached(&s, "a.txt", LETTERS));
     let (data, moved) = (s.store.dir().to_owned(), s.dir.path().join("moved"));
     fs::rename(&data, &moved).unwrap();
