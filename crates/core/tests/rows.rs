@@ -87,7 +87,6 @@ fn five_thousand_rows_come_in_under_150_ms() {
         took
     });
     let took: Vec<Duration> = took.collect();
-    println!("5,000 rows, five times: {took:?}");
     assert!(took.iter().min().unwrap() < &limit, "{took:?}");
 }
 
