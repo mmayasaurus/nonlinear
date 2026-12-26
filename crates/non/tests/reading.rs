@@ -40,13 +40,18 @@ fn a_list_that_is_cut_names_the_command_for_all_of_it() {
         let (_, all) = last(&cut)
             .split_once("There are more than these 2. All of them: ")
             .unwrap_or_else(|| panic!("{cut}"));
+        // Whoever reads JSON gets as many as they asked for, and the same command.
+        let (_, json) = a.json(&limited("2"));
+        assert_eq!(json["ok"].as_array().unwrap().len(), 2);
+        assert_eq!(json["more"], all, "{json}");
         let all = a.types(all);
         assert_eq!(all.matches("> Number").count(), 4, "{all}");
         for enough in ["4", "0"] {
             assert_eq!(a.does(&limited(enough)), all, "{words:?}");
+            // Nothing is there if nothing was cut, not even an empty one.
+            let (_, json) = a.json(&limited(enough));
+            assert!(json.get("more").is_none(), "{json}");
         }
-        // Whoever reads JSON gets as many as they asked for.
-        assert_eq!(a.ok(&limited("2")).as_array().unwrap().len(), 2);
     }
     // Without a limit each has its own.
     for number in 5..=55 {

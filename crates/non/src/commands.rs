@@ -32,6 +32,8 @@ struct Done {
     ok: Value,
     text: String,
     notice: Option<Notice>,
+    /// The command that shows all of a list, if this isn't all of it.
+    more: Option<String>,
 }
 
 /// What didn't.
@@ -92,6 +94,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
                 ok: json!(text),
                 text,
                 notice: None,
+                more: None,
             };
             return Ending::new(json, false).end(Ok(done), None);
         }
@@ -167,7 +170,11 @@ impl Ending {
         let (code, notice) = match done {
             Ok(done) => {
                 if self.json {
-                    let document = json!({ "ok": done.ok, "notice": done.notice });
+                    let mut document = json!({ "ok": done.ok, "notice": done.notice });
+                    // Only then, so that nobody has to look what is in it.
+                    if let Some(more) = done.more {
+                        document["more"] = json!(more);
+                    }
                     self.print(To::Output, What::Json(&document));
                 } else {
                     self.print(To::Output, What::Text(&done.text));
@@ -393,7 +400,12 @@ impl Ready {
     ) -> Result<Done, Failed> {
         let Reply { ok, notice } = self.call(command, op)?;
         let text = words(&self.show, found(&ok)?);
-        Ok(Done { ok, text, notice })
+        Ok(Done {
+            ok,
+            text,
+            notice,
+            more: None,
+        })
     }
 
     /// The same for a list. It asks for one more than it shows, which says whether
@@ -410,21 +422,26 @@ impl Ready {
             limit => limit.saturating_add(1),
         };
         let Reply { mut ok, notice } = self.call(command, op(one_more))?;
-        let mut cut = false;
+        let mut more = None;
         if let Some(list) = ok.as_array_mut()
             && limit > 0
             && list.len() > limit
         {
-            cut = true;
             list.pop();
+            more = Some(all);
         }
         let mut text = words(&self.show, found(&ok)?);
-        if cut {
+        if let Some(all) = &more {
             text.push_str(&format!(
                 "\n\nThere are more than these {limit}. All of them: {all}"
             ));
         }
-        Ok(Done { ok, text, notice })
+        Ok(Done {
+            ok,
+            text,
+            notice,
+            more,
+        })
     }
 
     /// Asks for a change, and says what came of it.
@@ -442,7 +459,12 @@ impl Ready {
                      it. With --json it shows what came."
                 .into(),
         };
-        Ok(Done { ok, text, notice })
+        Ok(Done {
+            ok,
+            text,
+            notice,
+            more: None,
+        })
     }
 
     fn ask_for(&mut self, command: &Command) -> Result<Done, Failed> {
@@ -907,7 +929,12 @@ impl Ready {
         );
         let mut ok = ok;
         ok["path"] = json!(path);
-        Ok(Done { ok, text, notice })
+        Ok(Done {
+            ok,
+            text,
+            notice,
+            more: None,
+        })
     }
 
     /// Claims several issues, one after the other, and says of each what came of it.
