@@ -1241,6 +1241,67 @@ fn nobody_moves_into_a_worktree_where_somebody_else_has_a_claim() {
     }
 }
 
+/// The same for a run that goes on from there: its program is started again or compacted
+/// while its agent is in the other one's worktree, its conversation is cleared there, or
+/// the agent signs on there by hand.
+#[test]
+fn a_run_that_goes_on_from_somebody_elses_worktree_stays_where_it_is() {
+    for goes_on in ["a start", "a cleared conversation", "signing on by hand"] {
+        let b = bench();
+        let (main, tree) = (folder(&b, "main"), folder(&b, "tree"));
+        let by_hand = goes_on == "signing on by hand";
+        let a = match by_hand {
+            true => signed_on(&b, "agent-a", &main, Some(&main), |on| {
+                on.external_id = Some("run-1".into());
+            }),
+            false => with_hooks(&b, "agent-a", &main),
+        };
+        let (mine, _) = claim(&b, &a);
+        let other = with_hooks(&b, "agent-b", &tree);
+        let (theirs, _) = claim(&b, &other);
+        b.store.note_watched(&to_watch(&b)).unwrap();
+        assert!(watched(&b, &other) && watched(&b, &a), "{goes_on}");
+        let mut run = "run-1";
+        match goes_on {
+            "a start" => assert!(says(&b, a.crew, &tree, (run, None), START)),
+            "a cleared conversation" => {
+                assert!(says(&b, a.crew, &tree, (run, None), Report::Cleared));
+                run = "run-2";
+                let cleared = Report::Started(Start::Cleared);
+                assert!(says(&b, a.crew, &tree, (run, None), cleared));
+            }
+            _ => {
+                let on = SignOn {
+                    program: "test".into(),
+                    folder: tree.clone(),
+                    worktree: Some(tree.clone()),
+                    external_id: Some(run.into()),
+                    hooked: false,
+                    wrapped: false,
+                    take_over: false,
+                };
+                let again = b.store.sign_on(&ctx(a.crew, None), on).unwrap();
+                assert_eq!(again, a.session);
+            }
+        }
+        let place = "SELECT worktree FROM sessions WHERE id = ?1";
+        let is_in: String = one(&b, place, [&a.session]);
+        assert_eq!(Path::new(&is_in), main, "{goes_on}");
+        // The other one is in one long command, with nothing but its files to show it.
+        for _ in 0..48 {
+            b.pass(5 * MINUTE);
+            b.store.note_watched(&to_watch(&b)).unwrap();
+            b.store.note_change_in(&tree).unwrap();
+            match by_hand {
+                true => b.store.note_change_in(&main).unwrap(),
+                false => assert!(says(&b, a.crew, &tree, (run, None), Report::Working)),
+            }
+        }
+        assert!(held(&b, &theirs), "{goes_on}");
+        assert!(held(&b, &mine), "{goes_on}");
+    }
+}
+
 /// A session that is over doesn't go anywhere.
 #[test]
 fn a_command_moves_no_session_that_has_ended() {

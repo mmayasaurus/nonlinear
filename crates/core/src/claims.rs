@@ -525,9 +525,7 @@ pub(crate) fn refresh(tx: &Tx, session: &str, sign: Sign) -> Result<(), CoreErro
     Ok(())
 }
 
-/// Whose session this is, if a command from there moves it to another git worktree. It
-/// stays where it is if somebody else has a claim there: from then on a file that changes
-/// there would be a sign of neither of them.
+/// Whose session this is, if a command from there moves it to another git worktree.
 fn moves_to(
     conn: &Connection,
     session: &str,
@@ -537,8 +535,7 @@ fn moves_to(
     let Some(worktree) = &from.worktree else {
         return Ok(None);
     };
-    let is_taken = |one: &Going| one.id != session && one.has_claim && one.is_in(worktree);
-    if going_on(conn, now)?.iter().any(is_taken) {
+    if is_somebody_elses(conn, worktree, session, now)? {
         return Ok(None);
     }
     Ok(conn
@@ -550,6 +547,18 @@ fn moves_to(
             |r| r.get(0),
         )
         .optional()?)
+}
+
+/// Whether somebody else has a claim in this worktree. Then no session moves in: from
+/// then on a file that changes there would be a sign of neither of them.
+pub(crate) fn is_somebody_elses(
+    conn: &Connection,
+    worktree: &str,
+    session: &str,
+    now: Ms,
+) -> Result<bool, CoreError> {
+    let is_theirs = |one: &Going| one.id != session && one.has_claim && one.is_in(worktree);
+    Ok(going_on(conn, now)?.iter().any(is_theirs))
 }
 
 // ---- Files that change ----

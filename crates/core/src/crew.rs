@@ -930,7 +930,8 @@ fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<
 
 /// The same agent back in the same place, or the same run in another one, which
 /// is a sign of life. The folder and worktree are taken together, so that the
-/// place is one that the agent was in.
+/// place is one that the agent was in. It stays where it was if that is somebody
+/// else's worktree.
 /// The run's name stays known if it isn't given this time, or another run
 /// couldn't be told from it. Whoever signs on also signs off, so the session no
 /// longer ends by itself.
@@ -944,11 +945,20 @@ pub(crate) fn resume(
     at: &Spot,
     same_run: bool,
 ) -> Result<(), CoreError> {
-    let (id, worktree) = (&session.id, &at.worktree);
+    let id = &session.id;
     // Coming back from a folder inside makes its place no smaller, or the agent
     // would be elsewhere once it goes up.
-    let inside = session.is_at(at) && session.worktree.is_none() && worktree.is_none();
-    let folder = if inside { &session.folder } else { &at.folder };
+    let inside = session.is_at(at) && session.worktree.is_none() && at.worktree.is_none();
+    let taken = match &at.worktree {
+        Some(there) if session.worktree.as_ref() != Some(there) => {
+            claims::is_somebody_elses(tx.conn, there, id, tx.now)?
+        }
+        _ => false,
+    };
+    let (folder, worktree) = match inside || taken {
+        true => (&session.folder, &session.worktree),
+        false => (&at.folder, &at.worktree),
+    };
     let by_hand = !on.hooked && !on.wrapped;
     tx.conn.execute(
         "UPDATE sessions SET program = iif(?8 AND ?9, program, ?1),
