@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
@@ -826,6 +826,8 @@ fn the_database_is_opened_safely() {
     assert_eq!(pragma("synchronous"), "Integer(2)");
     assert_eq!(pragma("fullfsync"), "Integer(1)");
     assert_eq!(pragma("foreign_keys"), "Integer(1)");
+    // In memory (sqlite.org: pragma.html, temp_store).
+    assert_eq!(pragma("temp_store"), "Integer(2)");
     assert_eq!(pragma("busy_timeout"), "Integer(5000)");
     // As every connection has it.
     let usual: i64 = Connection::open_in_memory()
@@ -833,6 +835,51 @@ fn the_database_is_opened_safely() {
         .query_row("PRAGMA wal_autocheckpoint", [], |r| r.get(0))
         .unwrap();
     assert_eq!(pragma("wal_autocheckpoint"), format!("Integer({usual})"));
+}
+
+/// Everybody waits for a change, so none may wait for a file that SQLite makes on the
+/// side. Where it would make one can only be said from outside, so this runs itself again.
+/// On Linux nothing would show, because SQLite makes files there that never have a name.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_big_change_makes_no_temporary_file() {
+    const AGAIN: &str = "NONLINEAR_TEST_TEMPORARY";
+    let Some(folder) = std::env::var_os(AGAIN) else {
+        let folder = TempDir::new().unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "a_big_change_makes_no_temporary_file"])
+            .env(AGAIN, folder.path())
+            .env("SQLITE_TMPDIR", folder.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    };
+    let b = Bench::new();
+    let add = |tx: &Tx| (0..200).try_for_each(|_| note(tx, &"x".repeat(3000)).map(drop));
+    b.store.write(&owner_ctx(), "note", &(), add).unwrap();
+    // SQLite takes the name of such a file away at once. But the folder has a new time then.
+    let makes_a_file = || {
+        let folder = File::open(&folder).unwrap();
+        folder.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        // Each note is on a page of its own, and all of them are kept as they were until
+        // the change is saved. That is 800 KB, and a file would be made at 64.
+        let change = |tx: &Tx| {
+            let changed = tx.conn.execute("UPDATE brain SET at = at + 1", [])?;
+            add_note(tx)?;
+            Ok(changed)
+        };
+        let changed = b.store.write(&owner_ctx(), "change", &(), change).unwrap();
+        assert!(changed >= 200);
+        folder.metadata().unwrap().modified().unwrap() != SystemTime::UNIX_EPOCH
+    };
+    assert!(!makes_a_file(), "everybody waited for a temporary file");
+
+    // This would see one.
+    b.store
+        .with_writer(|c| Ok(c.pragma_update(None, "temp_store", "FILE")?))
+        .unwrap();
+    assert!(makes_a_file(), "this test sees nothing");
 }
 
 #[test]
