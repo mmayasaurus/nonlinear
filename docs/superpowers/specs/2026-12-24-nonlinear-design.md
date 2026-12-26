@@ -268,7 +268,7 @@ One SQLite database plus a folder of attachments named by their contents, in `~/
 
 **Rules**
 
-- Every change happens in one transaction that updates the records **and** adds a row to `events`: who, which session, what, before, after, when. `events` is never edited. The one exception is "last heard from" times, which would bury the real history. History, undo, "While you were away", time spent, live updates and phone sync all read from it.
+- Every change happens in one transaction that updates the records **and** adds a row to `events`: who, which session, what, before, after, when. `events` is never edited. Two things are saved without an event, because they would bury the real history: "last heard from" times, and readings of usage (how much of an AI plan is used, and tokens by day). Nobody decides them, so there is nothing to undo. History, undo, "While you were away", time spent, live updates and phone sync all read from it.
 - Changes that must not collide start with `BEGIN IMMEDIATE`. SQLite allows only one writer at a time, so the second waits, then sees the first one's result.
 - Every request that changes something carries its own unique ID. Repeating a request returns the first answer and does nothing new.
 - Nothing is deleted. `trashed_at` hides it. Only the owner can empty the trash, from a list that names each item.

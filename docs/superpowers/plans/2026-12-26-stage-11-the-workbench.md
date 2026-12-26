@@ -297,7 +297,7 @@ the_agent_hears_what_i_changed()                 // once, with file and lines, i
 every_save_is_a_version_and_can_be_put_back()    // putting back is a save like any other
 a_file_that_starts_programs_asks_the_mac_first() // `StandIn` says no: nothing written
 a_draft_survives_everything()                    // hard stop, restart, the worktree gone: it opens, and can be saved elsewhere or copied
-a_draft_is_no_event_and_no_change()              // the second exception, beside "last heard from"
+a_draft_is_no_event_and_no_change()              // one more exception, beside "last heard from" and usage
 a_save_is_one_event_without_the_text()           // kind `code.save`
 versions_leave_only_through_the_trash()
 ```
