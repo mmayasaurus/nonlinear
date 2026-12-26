@@ -74,20 +74,21 @@ function isTooMuch(all: string): boolean {
   if (count(text, /\n/g) > MOST_LINES || count(text, pairs) > MOST_PAIRS) return true
   if (count(text, /\[/g) > MOST_OPENED) return true
   if (text.length > SHORT && count(text, signs) > text.length * 0.3) return true
-  return holdsTooMuch(text)
+  const { deepest, all: holders } = countHolders(text)
+  return deepest >= DEEPEST || holders > MOST_HOLDERS
 }
 
 /** What can stand at the start of a line and hold others of its kind: a quote, a line of a
     list, a footnote. */
 const holder = /[ \t]*(?:>|\[\^(?:\\.|[^\\\]\s])+\]:|(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$))/y
 
-/** Whether they lie too deep in each other, or are too many. It never says that a text is
-    less deep than it is. A line goes on inside of those before it if it is indented, by two
+/** How deep they lie in each other, and how many there are. It never says that a text is less
+    deep than it is, but maybe that it is deeper. A line goes on inside of those before it if it is indented, by two
     columns at least for each, and by four for any number of footnotes. So every line can be
     deeper than the last one, although none has many signs. */
-function holdsTooMuch(text: string): boolean {
+export function countHolders(text: string): { deepest: number; all: number } {
   let deepest = 0
-  let holders = 0
+  let all = 0
   let footnotes = 0
   for (const line of text.split('\n')) {
     let own = 0
@@ -98,11 +99,10 @@ function holdsTooMuch(text: string): boolean {
     const columns = count(start, / /g) + 4 * count(start, /\t/g)
     const goesOn = Math.floor(columns / 2) + (columns >= 4 ? footnotes : 0)
     deepest = Math.max(deepest, own + Math.min(deepest, goesOn))
-    holders += own
+    all += own
     footnotes += count(start, /\^/g)
-    if (deepest >= DEEPEST || holders > MOST_HOLDERS) return true
   }
-  return false
+  return { deepest, all }
 }
 
 /** The text without the code in it, where signs are only signs. It leaves out nothing of

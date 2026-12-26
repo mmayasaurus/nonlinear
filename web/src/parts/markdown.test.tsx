@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Button } from './button.tsx'
 import { LinksProvider, TextLink, webAddress, whereTo } from './link.tsx'
-import { Markdown, OUTSIDE } from './markdown.tsx'
+import { countHolders, Markdown, OUTSIDE } from './markdown.tsx'
 
 const known = new Map([['TST-14', { title: 'Two agents can’t claim one issue', href: '/issue/TST-14' }]])
 
@@ -64,6 +64,13 @@ test('HTML is shown as text', () => {
   }
 })
 
+test('HTML that never ends takes no time, and changes nothing around it', () => {
+  // From each of these a browser would look for the end through the whole rest of the text.
+  expect(drawn('#//<!--a'.repeat(6_000))).not.toContain('markdown-written')
+  expect(drawn('<?php\n\n**bold**')).toContain('<strong>bold</strong>')
+  expect(drawn('<!--\n\n- one')).toContain('<li dir="auto">one</li>')
+})
+
 test('only addresses of the web become links, and none can take the window there', () => {
   const html = drawn('[the page](https://example.com/a?b=1) and https://example.com/c')
   expect(html.match(/role="link"/g)).toHaveLength(2)
@@ -95,8 +102,9 @@ test('a link says where it leads, whatever its words say', () => {
     'https://example.com/x', 'https://example.com', 'https://example.com?a=1', 'HTTPS://EXAMPLE.COM/x',
     'www.example.com/a', '[example.com](https://example.com/x)', '[example.com/x](https://example.com/x)',
     '[Example.com/a/](https://example.com/a/)', 'https://example.com/ü?b=ö#é', '<https://example.com/a>',
+    '<https://example.com/a(b)>',
   ]) {
-    expect(words(drawn(enough)), enough).not.toContain('(')
+    expect(words(drawn(enough)).replace('a(b)', ''), enough).not.toContain('(')
   }
 })
 
@@ -131,6 +139,9 @@ test('words that name another page of the same host don\'t hide which one it is'
     ['[example.com/a](https://example.com/a?b=1)', 'example.com/a (https://example.com/a?b=1)'],
     ['[https://example.com/a](http://example.com/a)', 'https://example.com/a (http://example.com/a)'],
     ['[See example.com/a, please](https://example.com/b)', 'See example.com/a, please (https://example.com/b)'],
+    ['[The page (example.com/a)](https://example.com/b)', 'The page (example.com/a) (https://example.com/b)'],
+    // The right one, with something behind it that isn't a part of it.
+    ['[See example.com/a.](https://example.com/a)', 'See example.com/a. (example.com)'],
     ['[example.com?a](https://example.com?b)', 'example.com?a (https://example.com/?b)'],
     // Who signs in there says nothing about where it is, so it isn't shown.
     ['[example.com/a](https://github.com@example.com/b)', 'example.com/a (https://example.com/b)'],
@@ -307,11 +318,28 @@ test('a text for which the parser takes long is given up in time', () => {
   expect(drawn('one two three four five six seven')).not.toContain('markdown-written')
 })
 
+test('a text is never taken for less deep than it is', () => {
+  // How deep each one really is, by the rules of Markdown.
+  for (const [text, depth] of [
+    ['a', 0], ['- a', 1], ['> - 1. a', 3], ['>>>a', 3], ['- a\n  - b\n    - c', 3], ['1. a\n   - b', 2],
+    ['-\ta\n\t-\tb\n\t\t-\tc', 3],
+    // A tab is as wide as four spaces, and so it goes on in two lists at once.
+    ['- - a\n\t- b', 3],
+    // And four spaces go on in any number of footnotes.
+    ['[^a]: [^b]: [^c]: a\n    - b', 4], ['> [^a]: [^b]: [^c]: a\n>     [^d]: b', 5], ['[^a\\]]: - a', 2],
+  ] as const) {
+    expect(countHolders(text).deepest, text).toBeGreaterThanOrEqual(depth)
+  }
+  // And not for so much deeper that a real list would lose its format.
+  expect(countHolders('- a\n  - b\n- c\n  - d\n'.repeat(100))).toEqual({ deepest: 2, all: 400 })
+  expect(countHolders('- a\n    - b\n        - c\n'.repeat(100)).deepest).toBeLessThan(8)
+})
+
 test('looking at the clock changes nothing in a text', () => {
   // Code begins and ends with the same number of backticks, and not in the middle of them.
-  expect(words(drawn('``a`'))).toBe('``a`')
+  expect(drawn('``a`')).toContain('<p dir="auto">``a`</p>')
   expect(drawn('``a` b``')).toContain('<code>a` b</code>')
-  expect(drawn('```a``')).not.toContain('<code>')
+  expect(drawn('```a``')).toContain('<p dir="auto">```a``</p>')
   expect(words(drawn('1a@example.com, b2http://example.com and awww.example.com'))).toContain('and awww.example.com')
 })
 
