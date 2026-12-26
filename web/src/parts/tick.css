@@ -57,6 +57,38 @@
     background: currentColor;
   }
 
+  .chip {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    color: var(--mut);
+    font-size: 13px;
+
+    &[data-hovered] {
+      border-color: var(--mut);
+    }
+    &[data-selected] {
+      padding: 0 11px 0 8px;
+      border-color: var(--soft);
+      background: var(--soft);
+      color: var(--ink);
+      font-weight: 600;
+      --ko: var(--soft);
+
+      .mark {
+        color: var(--acc);
+      }
+    }
+    &[data-selected][data-hovered] {
+      border-color: var(--acc);
+    }
+  }
+
   .switch {
     gap: 8px;
     min-height: 32px;

@@ -4,6 +4,7 @@
   .button[data-off],
   .icon-button[data-off],
   .choice[data-off],
+  .chip[data-off],
   .picker[data-off] .picker-caret,
   .tick-field[data-off] .tick-box,
   .switch-field[data-off] .switch-track,

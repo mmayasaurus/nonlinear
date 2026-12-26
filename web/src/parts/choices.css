@@ -162,6 +162,18 @@
     }
   }
 
+  .choice-answer {
+    padding-block: 14px;
+
+    .choice-note {
+      margin-top: 3px;
+    }
+    /* The advice is read like the answer itself. */
+    &[data-pick] .choice-note {
+      color: inherit;
+    }
+  }
+
   .choice-icon {
     display: flex;
     color: var(--acc);

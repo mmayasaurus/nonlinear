@@ -33,7 +33,7 @@ interface FieldProps
   end?: ReactNode
   /** In pixels. Without one it is as wide as there is room. */
   width?: number
-  inputRef?: Ref<HTMLInputElement & HTMLTextAreaElement>
+  inputRef?: Ref<HTMLInputElement> | Ref<HTMLTextAreaElement>
 }
 
 /** Something to write in. */
@@ -67,9 +67,9 @@ export function Field({
       <div className={end ? 'field-box field-box-end' : 'field-box'}>
         <Lead icon={icon} />
         {lines === undefined ? (
-          <Input ref={inputRef} placeholder={placeholder} />
+          <Input ref={inputRef as Ref<HTMLInputElement>} placeholder={placeholder} />
         ) : (
-          <TextArea ref={inputRef} placeholder={placeholder} rows={lines} />
+          <TextArea ref={inputRef as Ref<HTMLTextAreaElement>} placeholder={placeholder} rows={lines} />
         )}
         {end}
       </div>

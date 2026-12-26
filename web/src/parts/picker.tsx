@@ -42,8 +42,12 @@ interface Common<K extends string | number> extends CanBeOff, Searching {
   none: string
   /** An icon while nothing is chosen. */
   icon?: IconName | ReactElement
-  /** `pill` in a row of others, `field` in a form, `plain` beside a name, with no edge. */
-  look?: 'pill' | 'field' | 'plain'
+  /** `pill` in a row of others, and `field` in a form. Two have no edge: `plain` in a column
+      of names and values, where its words stand in line with those above and below, and
+      `beside` right behind a word, as in "New issue in Nonlinear". */
+  look?: 'pill' | 'field' | 'plain' | 'beside'
+  /** Of a `field`: `large` stands alone, `medium` in a form with others. As for `Field`. */
+  size?: 'large' | 'medium'
   /** Shows that something opens. A `field` always does. */
   caret?: boolean
   hint?: ReactNode
@@ -69,7 +73,7 @@ type PickerProps<K extends string | number> = Common<K> &
 /** A value that is picked from a list. Something that isn't in the list can't be typed. */
 export function Picker<K extends string | number>(props: PickerProps<K>) {
   const { label, showLabel = false, choices, none, icon, look = 'pill' } = props
-  const { hint, error, isDisabled, isOpen, onOpenChange, returnTo, width = 230 } = props
+  const { size = 'large', hint, error, isDisabled, isOpen, onOpenChange, returnTo, width = 230 } = props
   const button = useRef<HTMLButtonElement>(null)
   const isOff = props.off !== undefined
   const { whileOff, describedBy, why } = useOff(props.off)
@@ -122,7 +126,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
     <>
       <Select<object, 'single' | 'multiple'>
         {...whileOff}
-        className={`field picker picker-${look}`}
+        className={`field picker picker-${look} picker-${size}`}
         aria-label={showLabel ? undefined : label}
         aria-describedby={describedBy}
         isDisabled={isDisabled}

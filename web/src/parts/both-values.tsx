@@ -1,5 +1,5 @@
 import { diffSentences } from 'diff'
-import type { ReactElement, ReactNode } from 'react'
+import { useMemo, type ReactElement, type ReactNode } from 'react'
 import type { IconName } from '../icons/icons.ts'
 import { Button } from './button.tsx'
 import { Answer } from './choices.tsx'
@@ -51,7 +51,9 @@ type BothValuesProps = {
 /** Somebody changed what the owner is changing, or is undoing. Both values are shown, and
     neither goes without a word. No answer has the focus at first, so Enter picks none. */
 export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValuesProps) {
-  const window = { title, isOpen, onClose, role: 'alertdialog', stays: true } as const
+  const window = { title, isOpen, onClose, close: null, role: 'alertdialog', stays: true } as const
+  const both = isOpen && 'texts' in values ? values.texts : undefined
+  const pieces = useDiffering(both?.[0].text ?? '', both?.[1].text ?? '')
   if ('answers' in values) {
     return (
       <Dialog {...window} sub={sub} width={460}>
@@ -66,7 +68,6 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
     )
   }
   const { texts, onBoth } = values
-  const pieces = differing(texts[0].text, texts[1].text)
   const usual =
     'Both are safe. Pick the one that stays. What was there is kept in the history, and yours is kept as a draft.' +
     (pieces ? ' What differs is underlined.' : '')
@@ -101,6 +102,11 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
       )}
     </Dialog>
   )
+}
+
+/** Once for the same two texts, because it takes a while if they are long. */
+function useDiffering(one: string, other: string) {
+  return useMemo(() => (one === '' || other === '' ? undefined : differing(one, other)), [one, other])
 }
 
 interface Piece {

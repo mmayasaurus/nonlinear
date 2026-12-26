@@ -165,7 +165,7 @@ interface AnswerProps extends CanBeOff {
 export function Answer({ children, note, icon, pick, onPress, isDisabled, off }: AnswerProps) {
   return (
     <MayBeOff
-      className="choice"
+      className="choice choice-answer"
       data-pick={pick ? true : undefined}
       onPress={onPress}
       isDisabled={isDisabled}

@@ -95,7 +95,8 @@ test('what hangs on a card goes along when the card moves', async ({ page }) => 
     await happens(page, 'first-last')
     await expect(card(page, 'TST-1')).toHaveJSProperty('nextElementSibling', null)
     expect((await card(page, 'TST-1').boundingBox())?.y, what).toBeGreaterThan(before.at + 50)
-    await expect.poll(distance, what).toBeCloseTo(before.distance, 0)
+    // Both are placed on whole pixels, each by itself.
+    await expect.poll(async () => Math.abs((await distance()) - before.distance), what).toBeLessThanOrEqual(1)
     await keys(page, 'Escape')
     await expect(pop, what).toHaveCount(0)
     await expect(page.locator(':focus'), what).not.toHaveCount(0)

@@ -16,18 +16,27 @@ type DialogProps = {
   returnTo?: ReturnTo
   /** In pixels. In a small window it is as wide as there is room. */
   width?: number
-  /** The buttons at the bottom right, the main one last. */
-  actions?: ReactNode
-  /** At the bottom left, beside the buttons. */
-  note?: ReactNode
-  /** Puts a button to close it at the top right, and says what that does, such as
-      "Close, and keep the draft". Without other buttons there has to be one. */
-  close?: string
   /** `alertdialog` for a question that comes by itself. */
   role?: 'dialog' | 'alertdialog'
   /** A press beside it doesn't close it: something would be lost, or left open. */
   stays?: boolean
 } & (
+  | {
+      /** The buttons at the bottom right, the main one last. */
+      actions: ReactNode
+      /** At the bottom left, beside the buttons. */
+      note?: ReactNode
+      close?: string
+    }
+  | {
+      actions?: undefined
+      note?: undefined
+      /** Puts a button to close it at the top right, and says what that does, such as
+          "Close, and keep the draft". `null` only if what is inside says how it closes: its
+          answers do, or it shows that Esc does. */
+      close: string | null
+    }
+) & (
   | {
       title: string
       /** Below the title. */

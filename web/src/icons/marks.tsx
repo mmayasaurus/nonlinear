@@ -329,6 +329,16 @@ export function LabelDot({ color }: PickedProps) {
 
 const dots = [3, 8, 13].flatMap((y) => [2, 8].map((x) => [x, y] as const))
 
+/** Behind what came from another place, such as GitHub: nobody of the crew wrote it. */
+export function FromOutside() {
+  return (
+    <span className="outside-mark">
+      <Icon name="cloud" size={15} />
+      From outside
+    </span>
+  )
+}
+
 /** Where a line of a list is held to move it. What it stands in says so in words. */
 export function Grip() {
   return (

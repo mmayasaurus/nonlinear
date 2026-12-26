@@ -138,6 +138,35 @@
     }
   }
 
+  /* The command menu: in a window of its own, with more room for what is typed. */
+  .pop-alone {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: inherit;
+    font-family: var(--font-side);
+    outline: none;
+
+    .pop-search {
+      gap: 11px;
+      height: 54px;
+      margin: 0;
+      padding: 0 14px 0 17px;
+
+      > .mark {
+        width: 19px;
+        height: 19px;
+      }
+      input {
+        font-size: 17px;
+      }
+    }
+    .pop-foot {
+      margin: 0;
+      padding: 9px 15px;
+    }
+  }
+
   .pop-foot {
     flex: none;
     margin: 0 9px;

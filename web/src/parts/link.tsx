@@ -43,11 +43,16 @@ export interface Leading {
 }
 
 /** Whatever leads somewhere. If it can't lead there, only its words are left. */
-export function Leads({ href, className, children }: Leading & { className: string; children: ReactNode }) {
+export function Leads({
+  href,
+  label,
+  className,
+  children,
+}: Leading & { label?: string | undefined; className: string; children: ReactNode }) {
   const around = useLinks()
   if (ownPage.test(href)) {
     return (
-      <Link className={className} href={href}>
+      <Link className={className} href={href} aria-label={label}>
         {children}
       </Link>
     )
@@ -57,6 +62,7 @@ export function Leads({ href, className, children }: Leading & { className: stri
   return (
     <Link
       className={className}
+      aria-label={label}
       onPress={() => {
         around.openLink(outside.href)
       }}

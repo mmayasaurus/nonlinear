@@ -5,6 +5,7 @@ import {
   type CheckboxFieldProps,
 } from 'react-aria-components/Checkbox'
 import { SwitchButton, SwitchField, type SwitchFieldProps } from 'react-aria-components/Switch'
+import { ToggleButton } from 'react-aria-components/ToggleButton'
 import { Icon } from '../icons/icon.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
 import './tick.css'
@@ -47,6 +48,34 @@ export function TickBox({ on, some = false }: { on: boolean; some?: boolean }) {
     <span className="tick-box" data-on={on || some || undefined} aria-hidden="true">
       {some ? <span className="tick-some" /> : on && <Icon name="check" size={14} />}
     </span>
+  )
+}
+
+interface ChipProps extends CanBeOff {
+  children: string
+  isOn: boolean
+  onChange: (isOn: boolean) => void
+}
+
+/** A small word that is on or off, in a row of others: what a card shows, for example. */
+export function Chip({ children, isOn, onChange, off }: ChipProps) {
+  const { whileOff, describedBy, why } = useOff(off)
+  return (
+    <>
+      <ToggleButton
+        {...whileOff}
+        {...(off !== undefined && { 'aria-disabled': true, 'aria-describedby': describedBy })}
+        className="chip"
+        isSelected={isOn}
+        onChange={(now) => {
+          if (off === undefined) onChange(now)
+        }}
+      >
+        {isOn && <Icon name="check" size={14} />}
+        {children}
+      </ToggleButton>
+      {why}
+    </>
   )
 }
 

@@ -8,6 +8,7 @@
   }
   /* Its words stand in line with what is above and below. */
   .picker-plain {
+    max-width: calc(100% + 9px);
     margin-left: -9px;
   }
 
@@ -58,12 +59,25 @@
       font-weight: 400;
       --ko: var(--card);
     }
+    .picker-field.picker-medium & {
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 7px;
+      font-size: 14px;
+    }
+    .picker-beside & {
+      padding: 0 5px;
+      border-color: transparent;
+      font-size: 14px;
+    }
     .picker-plain & {
       padding: 0 8px;
       border-color: transparent;
       font-size: 14px;
       font-weight: 500;
-
+    }
+    .picker-beside &,
+    .picker-plain & {
       &[data-hovered] {
         background: var(--sel);
         --ko: var(--sel);

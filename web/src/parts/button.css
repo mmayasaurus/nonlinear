@@ -40,6 +40,25 @@
     padding: 0 10px;
     font-size: 13px;
   }
+  /* Low, but as easy to press as the others. */
+  .button-tiny {
+    position: relative;
+    min-width: 24px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 6px;
+    font-size: 13px;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -3px 0;
+    }
+  }
+  .button-tall {
+    height: 34px;
+    padding: 0 10px;
+  }
   .button-snug {
     height: 30px;
   }
@@ -92,6 +111,7 @@
   }
 
   .button-quiet,
+  .button-plain,
   .icon-button:not(.icon-button-framed) {
     &[data-hovered] {
       background: var(--sel);
@@ -107,6 +127,7 @@
   /* What it opens is open. */
   .button-secondary,
   .button-quiet,
+  .button-plain,
   .icon-button {
     &[aria-expanded='true'] {
       border-color: transparent;

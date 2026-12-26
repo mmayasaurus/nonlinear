@@ -125,7 +125,11 @@ export function Menu({
 /** The lines of a menu by themselves, without a window of their own: for the command menu,
     in a `Dialog` with a `label`. `onClose` comes after something was chosen. */
 export function MenuLines({ onClose, ...list }: ListProps & { onClose: () => void }) {
-  return <List {...list} onClose={onClose} />
+  return (
+    <div className="pop-alone">
+      <List {...list} onClose={onClose} />
+    </div>
+  )
 }
 
 interface LinesProps extends ListProps {

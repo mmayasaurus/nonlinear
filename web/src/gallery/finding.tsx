@@ -110,7 +110,7 @@ export function Finding() {
           label="Command menu"
           width={620}
           isOpen={isOpen}
-          close="Close"
+          close={null}
           onClose={() => {
             setIsOpen(false)
           }}

@@ -5,7 +5,7 @@ import { Button } from '../parts/button.tsx'
 import { Answer, Choices, Swatches } from '../parts/choices.tsx'
 import { Field } from '../parts/field.tsx'
 import { Segments } from '../parts/segments.tsx'
-import { Switch, Tick } from '../parts/tick.tsx'
+import { Chip, Switch, Tick } from '../parts/tick.tsx'
 import { Part, Row } from './part.tsx'
 
 export function Forms() {
@@ -13,6 +13,7 @@ export function Forms() {
   const [kind, setKind] = useState<string | null>('review')
   const [color, setColor] = useState<PickedColor | null>('check')
   const [face, setFace] = useState<FaceName | null>('sheep-white')
+  const [shows, setShows] = useState<string[]>(['Number', 'Priority'])
   const [checks, setChecks] = useState('crew')
   const [place, setPlace] = useState<'cloud' | 'folder' | 'none' | null>('cloud')
   return (
@@ -64,6 +65,22 @@ export function Forms() {
             On
           </Switch>
           <Switch label="Can’t now" isDisabled />
+        </Row>
+        <Row name="On each card">
+          {(['Number', 'Priority', 'Comments'] as const).map((name) => (
+            <Chip
+              key={name}
+              isOn={shows.includes(name)}
+              onChange={(isOn) => {
+                setShows(isOn ? [...shows, name] : shows.filter((one) => one !== name))
+              }}
+            >
+              {name}
+            </Chip>
+          ))}
+          <Chip isOn off="Not while Nonlinear doesn’t answer" onChange={() => undefined}>
+            Due
+          </Chip>
         </Row>
         <Row name="Side by side">
           <Segments

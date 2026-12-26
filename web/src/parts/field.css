@@ -61,8 +61,11 @@
     border-radius: 9px;
     font-size: 14px;
 
+    &:has(input) {
+      align-items: center;
+    }
     input {
-      height: 34px;
+      height: 36px;
     }
     textarea {
       align-self: stretch;

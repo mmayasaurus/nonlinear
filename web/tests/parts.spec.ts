@@ -80,6 +80,44 @@ test('the buttons that close, and the third way, do what they say', async ({ pag
   await expect(page.getByRole('status')).toHaveText('Both are in')
 })
 
+test('the parts have the sizes that are drawn', async ({ page }) => {
+  await openGallery(page)
+  const height = async (one: ReturnType<Page['locator']>) => (await one.first().boundingBox())?.height ?? 0
+  const answers = page.getByRole('region', { name: 'Answers' })
+  expect(await height(answers.getByRole('button', { name: /^Keep them/ }))).toBeCloseTo(74, -0.5)
+  expect(await height(page.locator('.field-box-end:has(input)'))).toBe(50)
+  expect(await height(page.getByRole('button', { name: 'agent-a Font' }))).toBe(34)
+  expect(await height(page.locator('.button-tall'))).toBe(34)
+  expect(await height(button(page, '2 more, show all'))).toBe(20)
+  expect(await height(button(page, 'Number'))).toBe(28)
+  // The words below the advice are read like the answer, and the others are quiet.
+  const color = (name: RegExp) =>
+    answers.getByRole('button', { name }).locator('.choice-note').first().evaluate((one) => getComputedStyle(one).color)
+  expect(await color(/^Keep them/)).toBe(await page.locator('body').evaluate((one) => getComputedStyle(one).color))
+  expect(await color(/^Remove them/)).not.toBe(await color(/^Keep them/))
+  // In a box as wide as its words, a picker still shows all of them.
+  const narrow = page.getByRole('button', { name: 'In a narrow box' }).locator('.picker-words')
+  expect(await narrow.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0)
+})
+
+test('a small word is on or off', async ({ page }) => {
+  await openGallery(page)
+  const comments = button(page, 'Comments')
+  await expect(comments).toHaveAttribute('aria-pressed', 'false')
+  await expect(comments.locator('svg')).toHaveCount(0)
+  await comments.focus()
+  await keys(page, 'Space')
+  await expect(comments).toHaveAttribute('aria-pressed', 'true')
+  // By more than color.
+  await expect(comments.locator('svg')).toHaveCount(1)
+  // One that is off stays as it is.
+  const due = page.getByRole('button', { name: 'Due', exact: true, pressed: true })
+  await due.focus()
+  await keys(page, 'Space')
+  await expect(due).toBeFocused()
+  await expect(page.getByRole('tooltip')).toBeVisible()
+})
+
 test('a button that can\'t be pressed yet looks like it', async ({ page }) => {
   await openGallery(page)
   const look = (name: string) =>

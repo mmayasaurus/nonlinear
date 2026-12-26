@@ -14,10 +14,13 @@ type Base = Omit<MayBeOffProps, 'className' | 'style' | 'children' | 'aria-label
 interface ButtonLook {
   children: ReactNode
   /** `primary`: the one thing to do here, once on a screen. `danger`: what can't be taken
-      back. `quiet`: no edge, in muted words. `text`: only words, in the accent color. */
-  look?: 'primary' | 'secondary' | 'quiet' | 'danger' | 'text'
-  /** 28, 30, 32 or 38 pixels high. */
-  size?: 'small' | 'snug' | 'medium' | 'large'
+      back. `quiet`: no edge, in muted words. `plain`: no edge, in ink, for the bar over
+      several issues. `text`: only words, in the accent color. */
+  look?: 'primary' | 'secondary' | 'quiet' | 'plain' | 'danger' | 'text'
+  /** 20, 28, 30, 32, 34 or 38 pixels high. `tiny` is for the "+2" behind flags. */
+  size?: 'tiny' | 'small' | 'snug' | 'medium' | 'tall' | 'large'
+  /** What VoiceOver says, if the words alone aren't enough: "2 more, show all". */
+  label?: string
   /** Goes before the words: an icon by its name, or a mark. */
   icon?: IconName | ReactElement
   /** The keys that do the same, such as `⌘ Enter`. */
@@ -51,6 +54,7 @@ export function Button({
   size = 'medium',
   icon,
   keys,
+  label,
   ...rest
 }: ButtonProps) {
   const className = `button button-${look} button-${size}`
@@ -66,14 +70,14 @@ export function Button({
   )
   if (rest.href !== undefined) {
     return (
-      <Leads href={rest.href} className={className}>
+      <Leads href={rest.href} label={label} className={className}>
         <Lead icon={icon} />
         {words}
       </Leads>
     )
   }
   return (
-    <MayBeOff {...rest} className={className}>
+    <MayBeOff {...rest} aria-label={label} className={className}>
       {rest.isPending && rest.off === undefined ? <Working /> : <Lead icon={icon} />}
       {words}
     </MayBeOff>
@@ -85,7 +89,7 @@ interface IconButtonProps extends Base {
   /** What it does, for whoever can't see it or doesn't know the icon. */
   label: string
   /** Its own size in pixels, both ways, and that of the icon in it. */
-  size?: 26 | 28 | 30 | 32
+  size?: 26 | 28 | 30 | 32 | 34
   iconSize?: number
   /** With an edge of its own. */
   framed?: boolean

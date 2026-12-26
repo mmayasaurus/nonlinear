@@ -206,6 +206,18 @@ export function Menus() {
           <Picker label="Status" look="plain" none="No status" choices={statuses} value={status} onChange={setStatus} />
           <Picker label="Owner" look="plain" none="Nobody" choices={crew} value={owner} onChange={setOwner} />
         </Row>
+        <Row name="Behind a word">
+          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+            New issue in
+            <Picker label="Team" look="beside" caret none="Which team?" choices={crew} value="a" onChange={setOwner} />
+          </span>
+          <span style={{ display: 'inline-flex', paddingLeft: 9 }}>
+            <Picker label="In a narrow box" look="plain" none="Database" choices={crew} value={null} onChange={setOwner} />
+          </span>
+        </Row>
+        <div style={{ width: 300 }}>
+          <Picker label="Font" showLabel look="field" size="medium" none="None" choices={crew} value="a" onChange={setOwner} />
+        </div>
         <div style={{ width: 300 }}>
           <Picker
             label="Which one leads it?"

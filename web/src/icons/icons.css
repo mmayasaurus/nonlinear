@@ -16,6 +16,14 @@
     background: var(--card);
   }
 
+  .outside-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
   .grip {
     color: var(--mut);
     opacity: 0.7;
