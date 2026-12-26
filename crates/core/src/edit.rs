@@ -292,7 +292,7 @@ fn make(tx: &Tx, planned: &Planned, purpose: Purpose) -> Result<(), CoreError> {
             Kind::Team => team_settings::set_team,
             Kind::Status => team_settings::set_status,
             Kind::Label => {
-                label_settings::set(tx, thing, rule, change, comes)?;
+                label_settings::set(tx, thing, rule, change, comes, purpose)?;
                 continue;
             }
             Kind::Crew => {

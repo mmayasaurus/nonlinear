@@ -519,7 +519,7 @@ fn a_group_that_allows_one_again_says_who_would_lose_a_label() {
 }
 
 /// A team can write a group in other capitals than a label for every team does. It is one
-/// group all the same, so nobody has changed anything if it comes back in the other ones.
+/// group all the same, and what comes back to it is written as it was.
 #[test]
 fn a_group_in_other_capitals_is_the_same_group() {
     let b = Bench::quick();
@@ -561,9 +561,9 @@ fn a_group_in_other_capitals_is_the_same_group() {
             assert_eq!(group(odd).as_deref(), expected);
             undone.events[0]
         };
-        let in_again = back(goes_out, Some("Kind"));
+        let in_again = back(goes_out, Some("kind"));
         let out_again = back(goes_in, None);
-        goes_in = back(out_again, Some("Kind"));
+        goes_in = back(out_again, Some("kind"));
         goes_out = back(in_again, None);
     }
 }
