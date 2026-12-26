@@ -55,6 +55,8 @@ const ACCENT = 0x101
     belong, but much next to anything else. */
 const isPart = (code: number) => (code >= 0xdde6 && code <= 0xddff) || (code >= 0xdffb && code <= 0xdfff)
 const isAccent = (code: number) => code >= 0x300 && code < 0x370
+/** Joins two letters, or keeps them apart, as Malayalam and Persian need it. */
+const isJoiner = (code: number) => code === 0x200c || code === 0x200d
 /** Of a sign that has two, such as most emoji. */
 const isSecondHalf = (code: number) => code >= 0xdc00 && code < 0xe000
 /** The first half of a rare Chinese letter. In a word such a letter costs nothing. But for each
@@ -86,7 +88,9 @@ export function slowIn(text: string, rare = new Set<number>()): Slow {
   let last = 0
   let inWord = 0
   const endWord = () => {
-    costly += inWord > FITS ? inWord * 6 : inWord
+    // Eight times in a word that is still longer and gets no place to break: see `ONE_SCRIPT`.
+    const isWhole = inWord > COSTLY.most && inWord <= ONE_SCRIPT.most
+    costly += inWord > FITS ? inWord * (isWhole ? 8 : 6) : inWord
     inWord = 0
   }
   for (let i = 0; i < text.length; i++) {
@@ -115,22 +119,41 @@ const letters = new Intl.Segmenter('en', { granularity: 'grapheme' })
 const words = new Intl.Segmenter('en', { granularity: 'word' })
 
 /** Nobody sees the places in a word that wouldn't fit into one line anyway. Of the costly
-    letters fewer are enough: no word that people write has so many. */
+    letters fewer are enough, if the script changes inside of the word. */
 const CHEAP = { most: 99, piece: 50, between: letters }
 const COSTLY = { most: 20, piece: 16, between: letters }
+/** A word as people write it: its costly letters stand together, all in one script, and it has
+    a few accents at most. In Tamil, Malayalam or Georgian such a word often has more than 20
+    letters, and in French if its accents are written apart. A browser puts it on the next line
+    as a whole, so it gets no place to break either. For 49,000 letters in such words WebKit
+    takes a third of a second in a narrow column. With an accent on every letter it would be
+    most of a second. */
+const ONE_SCRIPT = { most: 40, piece: 16, between: letters }
 /** Without spaces a whole sentence is one word. It may break between its real words, as it
     does by itself. */
 const UNSPACED = { most: 20, piece: 16, between: words }
 
 /** How long a word may get, and where it may break. */
 function limitsOf(word: string) {
-  let limits = CHEAP
+  let isCostly = false
+  let accents = 0
+  let changes = 0
+  let last = 0
   for (let i = 0; i < word.length; i++) {
-    const kind = kindOf(word, i) ?? 0
+    const code = word.charCodeAt(i)
+    // Both belong to the letter before them.
+    if (isAccent(code)) accents++
+    if (isAccent(code) || isJoiner(code)) continue
+    const kind = kindOf(word, i)
+    if (kind === undefined) continue
     if (unspaced.has(kind)) return UNSPACED
-    if (kind > 0 || isAccent(word.charCodeAt(i))) limits = COSTLY
+    if (kind > 0) isCostly = true
+    if (kind !== last) changes++
+    last = kind
   }
-  return limits
+  if (!isCostly && accents === 0) return CHEAP
+  // To its letters and back: something may stand around the word, as in “word”.
+  return changes <= 2 && accents * 4 <= word.length ? ONE_SCRIPT : COSTLY
 }
 
 /** Where long words may break, but not between a letter and its accents. */

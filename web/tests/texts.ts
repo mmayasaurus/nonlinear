@@ -74,7 +74,7 @@ export function letters(size: number, length = 49_000, seed = size): Record<stri
     ['tamil', 'latin'], ['hebrew', 'arabic'], ['devanagari', 'latin'], ['bengali', 'tamil'], ['thai', 'latin'], ['latin', 'picks a form'],
     ['latin', 'tags'], ['jamo', 'accents'], ['arabic'], ['mongolian'], ['latin', 'accents'],
     ['vowel signs', 'bengali'], ['line separators', 'skin'], ['tibetan'], ['bengali'], ['arabic', 'thai'], ['digits', 'syriac'], ['latin', 'armenian'], ['syriac', 'burmese'],
-    ['vowel signs', 'dots'], ['skin', 'stays together'], ['flags', 'stays together'],
+    ['vowel signs', 'dots'], ['skin', 'stays together'], ['flags', 'stays together'], ['syriac'], ['devanagari'], ['tamil'],
   ]
   return Object.fromEntries(
     pairs.map((pair) => [pair.join(' and '), text(any, pair.map((kind) => kinds[kind] ?? []), size, length)]),

@@ -40,8 +40,28 @@ test('a very long word gets a place after each fifty letters', () => {
 test('letters that cost WebKit much get them sooner', () => {
   expect(placesToBreak('אa'.repeat(10))).toEqual([])
   expect(placesToBreak('אa'.repeat(11))).toEqual([16])
-  expect(placesToBreak('ب'.repeat(40))).toEqual([16, 32])
   expect(placesToBreak('a\ufe0f'.repeat(11))).toEqual([16])
+  // Signs between the letters of a word, and letters of a second script.
+  expect(placesToBreak('ب.'.repeat(11))).toEqual([16])
+  expect(placesToBreak('தமிழ்abc'.repeat(3))).toEqual([16])
+  expect(placesToBreak('தமிழ்-'.repeat(4))).toEqual([15])
+})
+
+test('a word in one script only may have forty letters, as some languages have them', () => {
+  for (const word of [
+    'பயன்பாட்டிற்குரியவர்களுக்கெல்லாம்', 'ஒருங்கிணைப்பாளர்களிடமிருந்து', 'തിരഞ്ഞെടുക്കപ്പെട്ടവരുടെ', 'ഉപയോഗിക്കുന്നതിനുവേണ്ടി',
+    'ურთიერთდამოკიდებულებებისათვის', 'պատասխանատվությունների', 'désinstitutionnalisés'.normalize('NFD'),
+    'électroencéphalographistes'.normalize('NFD'), 'intercommunautairement-dégradés.'.normalize('NFD'),
+    // With what stands around a word, and with the signs that join two letters or keep them apart.
+    '“ഉത്തരവാദിത്തപ്പെട്ടവരോട്”.', '(ആവശ്യപ്പെടാവുന്നതാണ്),', 'പ്രവര്\u200dത്തനങ്ങളെക്കുറിച്ചുള്ള', 'نمی\u200cتوانیم\u200cبارگذاری\u200cشده',
+  ]) {
+    expect(word.length, word).toBeGreaterThan(20)
+    expect(placesToBreak(word), word).toEqual([])
+  }
+  expect(placesToBreak('ب'.repeat(40))).toEqual([])
+  expect(placesToBreak('ب'.repeat(41))).toEqual([16, 32])
+  // With an accent on every letter it is no such word.
+  expect(cut('e\u0301'.repeat(12))).toBe(`${'e\u0301'.repeat(8)}|${'e\u0301'.repeat(4)}`)
 })
 
 test('no letter is cut from its accents, and no sign in two', () => {
@@ -90,6 +110,11 @@ test('how often the script changes, and how many letters are costly', () => {
   expect(slowIn(`${'ব'.repeat(10)} ${'ব'.repeat(10)}`).costly).toBe(20)
   expect(slowIn(`${'ব'.repeat(11)} ${'ব'.repeat(10)}`).costly).toBe(76)
   expect(slowIn('ก'.repeat(100)).costly).toBe(100)
+  // Eight times in a word of up to 40, which gets no place to break. A longer one does.
+  expect(slowIn('ব'.repeat(20)).costly).toBe(120)
+  expect(slowIn('ব'.repeat(21)).costly).toBe(168)
+  expect(slowIn('ব'.repeat(40)).costly).toBe(320)
+  expect(slowIn('ব'.repeat(41)).costly).toBe(246)
   // Rare Chinese costs nothing in a word. But for each of these letters that it hasn't seen,
   // WebKit looks for a font, as long as it takes for 16 changes. A name or two in a sentence is
   // next to nothing, however often they stand there.

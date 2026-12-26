@@ -207,6 +207,15 @@ test('twenty texts together take no longer than one', async ({ page }) => {
     ['flags and stays together', 60, 49_000, '', ''],
     ['bengali', 20, 49_000, '', ''],
     ['bengali', 14, 49_000, '', ''],
+    // Words of one script get no place to break up to 40 letters, as people write them.
+    ['arabic', 40, 49_000, '', ''],
+    ['bengali', 40, 49_000, '', ''],
+    ['tibetan', 30, 49_000, '', ''],
+    ['mongolian', 40, 49_000, '', ''],
+    ['syriac', 40, 49_000, '', ''],
+    ['syriac', 24, 49_000, '', ''],
+    ['devanagari', 24, 49_000, '', ''],
+    ['tamil', 30, 49_000, '', ''],
     ['latin and armenian', 0, 49_000, '', ''],
     ['digits and syriac', 5, 4_900, '|a|b|c|d|e|f|\n|-|-|-|-|-|-|\n|', '|b|c|d|e|f|'],
     ['arabic and thai', 12, 9_900, '', ''],
@@ -214,6 +223,11 @@ test('twenty texts together take no longer than one', async ({ page }) => {
   ] as const) {
     const texts = Array.from({ length: 20 }, (_, i) => open + (letters(size, length, i)[name] ?? '') + close)
     await expectSoon(page, `${open} ${name}, ${String(length)}, words of ${String(size)}, all different`, texts, NARROW)
+  }
+  // A word of 40 doesn't fit into a wider column either.
+  for (const name of ['syriac', 'devanagari', 'tamil']) {
+    const texts = Array.from({ length: 20 }, (_, i) => letters(40, 49_000, i)[name] ?? '')
+    await expectSoon(page, `${name}, words of 40, all different, 300 pixels`, texts, 300)
   }
 })
 

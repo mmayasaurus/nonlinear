@@ -527,7 +527,7 @@ test('whatever a text refers to, what it shows was counted, and is not much more
   const between = ['', '\n\n', '\n- ', '\n- [ ] ', '\n> ', '\n# ', '\n1. ', '\n|a|b|c|\n|-|:-:|-|\n|']
   const every =
     '# one\n\n## two\n\n### three\n\n#### four\n\n##### five\n\n###### six\n\n- [ ] a\n\n1. b\n\n> c\n\n`d` *e* **f** ~~g~~ h\\\ni\n\n---\n\n' +
-    `\`\`\`js k\nl\n\`\`\`\n\n![m](https://b.example/n.png "o") ${'ب'.repeat(40)}\n\n|a|\n|-|\n|b|\n\n`
+    `\`\`\`js k\nl\n\`\`\`\n\n![m](https://b.example/n.png "o") ${'ب'.repeat(41)}\n\n|a|\n|-|\n|b|\n\n`
   const written = (use: string, often: number, much: number, join = ' ') => {
     const address = one(['https://b.example/', `https://b.example/${'x'.repeat(much)}`, `docs/${'x'.repeat(much)}`, '<אבג דהו>'])
     const row = one(['', `${'a|'.repeat(one([3, 12, 50]))}\n${'-|'.repeat(50)}${'\na'.repeat(one([3, 100, 400]))}\n\n`])
@@ -580,13 +580,13 @@ const together = (texts: readonly string[], issue: AnIssue = () => undefined) =>
   ).split('<div class="markdown">').slice(1).map((one) => (one.includes('markdown-written') ? 'as written' : 'formatted'))
 
 test('a long word can break in what was found too', () => {
-  const html = renderToStaticMarkup(<Found words="claim">{`A claim ${'ب'.repeat(40)}`}</Found>)
+  const html = renderToStaticMarkup(<Found words="claim">{`A claim ${'ب'.repeat(41)}`}</Found>)
   expect(html).toContain('<mark class="found">claim</mark>')
   expect(html.match(/<wbr\/>/g)).toHaveLength(2)
 })
 
 test('a long word can break wherever it stands', () => {
-  const word = 'ب'.repeat(40)
+  const word = 'ب'.repeat(41)
   for (const [name, text] of Object.entries({
     'a paragraph': word,
     'code': `\`${word}\``,
