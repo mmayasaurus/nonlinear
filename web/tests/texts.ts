@@ -9,7 +9,7 @@ const kinds: Record<string, readonly string[]> = {
   persian: Array.from('پچژگیک'), 'arabic points': range(0x64b, 8), syriac: range(0x712, 25), thaana: range(0x780, 30), nko: range(0x7ca, 30),
   devanagari: range(0x915, 35), virama: ['\u094d'], 'vowel signs': range(0x93e, 10), bengali: range(0x995, 20), tamil: Array.from('கஙசஞடணதநபமயரலவ'), telugu: range(0xc15, 20),
   malayalam: range(0xd15, 20), sinhala: range(0xd9a, 20), thai: range(0xe01, 40), tibetan: range(0xf40, 30), burmese: range(0x1000, 33),
-  georgian: range(0x10d0, 30), jamo: range(0x1100, 18), ethiopic: range(0x1200, 60), khmer: range(0x1780, 33), mongolian: range(0x1820, 35),
+  georgian: range(0x10d0, 30), armenian: range(0x561, 30), jamo: range(0x1100, 18), ethiopic: range(0x1200, 60), khmer: range(0x1780, 33), mongolian: range(0x1820, 35),
   chinese: range(0x4e00, 300), kana: range(0x3041, 80), korean: range(0xac00, 300), emoji: Array.from('👩👍🎉🐑🚀❤✈☎'), skin: range(0x1f3fb, 5),
   flags: range(0x1f1e6, 26), 'joins emoji': ['\u200d'], 'joins nothing': ['\u200c', '\u2060'], 'no width': ['\u200b', '\ufeff'],
   'picks a form': ['\ufe0f', '\ufe0e', '\ufe00', '\u{e0100}'], tags: range(0xe0061, 26), accents: range(0x300, 60), keycap: ['\u20e3'],
@@ -68,7 +68,7 @@ export function letters(size: number, length = 49_000, seed = size): Record<stri
   const pairs = [
     ['tamil', 'latin'], ['hebrew', 'arabic'], ['devanagari', 'latin'], ['bengali', 'tamil'], ['thai', 'latin'], ['latin', 'picks a form'],
     ['latin', 'tags'], ['jamo', 'accents'], ['arabic'], ['mongolian'], ['latin', 'accents'],
-    ['vowel signs', 'bengali'], ['line separators', 'skin'], ['tibetan'], ['bengali'], ['arabic', 'thai'], ['digits', 'syriac'], ['syriac', 'burmese'],
+    ['vowel signs', 'bengali'], ['line separators', 'skin'], ['tibetan'], ['bengali'], ['arabic', 'thai'], ['digits', 'syriac'], ['latin', 'armenian'], ['syriac', 'burmese'],
     ['vowel signs', 'dots'], ['skin', 'stays together'], ['flags', 'stays together'],
   ]
   return Object.fromEntries(

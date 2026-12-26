@@ -12,8 +12,8 @@ export const hiddenHyphen = /\u00ad/g
 /** Where in Unicode a script begins whose letters cost something, or a few signs of one kind. The
     numbers are those of its `Blocks.txt`, version 18. */
 const beginnings = [
-  0x590, 0x600, 0x700, 0x750, 0x780, 0x7c0, 0x800, 0x840, 0x860, 0x870, 0x8a0, 0x900, 0x980, 0xa00, 0xa80, 0xb00, 0xb80, 0xc00,
-  0xc80, 0xd00, 0xd80, 0xe00, 0xe80, 0xf00, 0x1000, 0x1100, 0x1200, 0x13a0, 0x1400, 0x1680, 0x16a0, 0x1700, 0x1720, 0x1740,
+  0x530, 0x590, 0x600, 0x700, 0x750, 0x780, 0x7c0, 0x800, 0x840, 0x860, 0x870, 0x8a0, 0x900, 0x980, 0xa00, 0xa80, 0xb00, 0xb80, 0xc00,
+  0xc80, 0xd00, 0xd80, 0xe00, 0xe80, 0xf00, 0x1000, 0x10a0, 0x1100, 0x1200, 0x13a0, 0x1400, 0x1680, 0x16a0, 0x1700, 0x1720, 0x1740,
   0x1760, 0x1780, 0x1800, 0x18b0, 0x1900, 0x1950, 0x1980, 0x19e0, 0x1a00, 0x1a20, 0x1ab0, 0x1b00, 0x1b80, 0x1bc0, 0x1c00,
   0x1c50, 0x1c80, 0x1c90, 0x1cc0, 0x1cd0, 0x1d00, 0x1dc0, 0x2c00, 0x2c60, 0x2c80, 0x2d00, 0x2d30, 0x2d80, 0x2de0, 0x2e00,
   0xa4d0, 0xa500, 0xa640, 0xa6a0, 0xa700, 0xa720, 0xa800, 0xa830, 0xa840, 0xa880, 0xa8e0, 0xa900, 0xa930, 0xa960, 0xa980,
@@ -35,7 +35,7 @@ function kindOf(text: string, at: number): number | undefined {
   if (isIn(0x200e, 0x200f) || isIn(0x20d0, 0x20ff)) return SIGN
   if (code === 0xd83c && isPart(text.charCodeAt(at + 1))) return SIGN
   const isCheap =
-    code < 0x590 || isIn(0x10a0, 0x10ff) || isIn(0x1e00, 0x2bff) || isIn(0x2e80, 0xa4cf) || isIn(0xac00, 0xd7af) ||
+    code < 0x530 || isIn(0x1e00, 0x2bff) || isIn(0x2e80, 0xa4cf) || isIn(0xac00, 0xd7af) ||
     isIn(0xf900, 0xfaff) || isIn(0xfe10, 0xfe6f) || isIn(0xff00, 0xffef) ||
     // The first halves of emoji, and of rare Chinese.
     isIn(0xd83c, 0xd83e) || isIn(0xd840, 0xd8bf)
@@ -147,13 +147,30 @@ function cut(text: string, places: readonly number[]): string[] {
   return [...places, text.length].map((end, i) => text.slice(places[i - 1] ?? 0, end))
 }
 
-/** A text of which no word is too long for WebKit. */
+/** If letters run both ways, a piece of text that is twice as long takes WebKit four times as
+    long. So none is longer than this, if there is a space. Nobody sees that. */
+const LONGEST_PIECE = 1_000
+
+function inPieces(text: string): string[] {
+  const pieces: string[] = []
+  let from = 0
+  while (text.length - from > LONGEST_PIECE) {
+    const last = from + LONGEST_PIECE - 1
+    const end = Math.max(text.lastIndexOf(' ', last), text.lastIndexOf('\n', last)) + 1
+    if (end <= from) break
+    pieces.push(text.slice(from, end))
+    from = end
+  }
+  return [...pieces, text.slice(from)]
+}
+
+/** A text of which no word and no piece is too long for WebKit. */
 export function Words({ children }: { children: string }) {
   const text = children.replace(hiddenHyphen, '')
   return cut(text, placesToBreak(text)).map((piece, i) => (
     <Fragment key={i}>
       {i > 0 && <wbr />}
-      {piece}
+      {inPieces(piece)}
     </Fragment>
   ))
 }
@@ -184,7 +201,7 @@ export function breakLongWords() {
     }
     collect(tree)
     const places = placesToBreak(all)
-    if (places.length === 0) return
+    if (places.length === 0 && all.length <= LONGEST_PIECE) return
     let from = 0
     let next = 0
     const pieces = parents.map(({ of, at }) => {
@@ -197,10 +214,10 @@ export function breakLongWords() {
     // From the end, so that what comes before stays where it is.
     for (let i = parents.length - 1; i >= 0; i--) {
       const [parent, own] = [parents[i], pieces[i]]
-      if (!parent || !own || own.length === 1) continue
+      if (!parent || !own) continue
       const nodes = own.flatMap((value): Node[] => [
         { type: 'element', tagName: 'wbr', properties: {}, children: [] },
-        { type: 'text', value },
+        ...inPieces(value).map((piece) => ({ type: 'text', value: piece })),
       ])
       parent.of.children?.splice(parent.at, 1, ...nodes.slice(1))
     }

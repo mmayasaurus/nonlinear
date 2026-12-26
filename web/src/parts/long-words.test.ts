@@ -89,8 +89,28 @@ test('how often the script changes, and how many letters are costly', () => {
   expect(slowIn(`${'ব'.repeat(10)} ${'ব'.repeat(10)}`).costly).toBe(20)
   expect(slowIn(`${'ব'.repeat(11)} ${'ব'.repeat(10)}`).costly).toBe(76)
   expect(slowIn('ก'.repeat(100)).costly).toBe(100)
+  // Armenian and Georgian aren't in our font, so WebKit takes another one for them.
+  expect(changesIn('aբ'.repeat(100))).toBe(199)
+  expect(changesIn('გამარჯობა')).toBe(1)
   expect(slowIn('Größe').accents).toBe(0)
   expect(slowIn('Größe'.normalize('NFD')).accents).toBe(1)
+})
+
+test('a long text is cut into pieces, behind a space and nowhere else', () => {
+  const pieces = (value: string) => {
+    const tree = { type: 'root', children: [{ type: 'text', value }] }
+    breakLongWords()(tree)
+    expect(tree.children.map((one) => one.value).join('')).toBe(value)
+    return tree.children.map((one) => one.value)
+  }
+  const long = pieces('some words '.repeat(500))
+  expect(Math.max(...long.map((piece) => piece.length))).toBeLessThanOrEqual(1_000)
+  expect(long).toHaveLength(6)
+  for (const piece of long) expect(piece).toMatch(/ $/)
+  expect(pieces('some words '.repeat(50))).toHaveLength(1)
+  // Lines of a log, and a word that is longer itself.
+  expect(pieces('line\n'.repeat(300))).toHaveLength(2)
+  expect(pieces(`a ${'x '.repeat(400)}${'y'.repeat(90)}`)).toHaveLength(1)
 })
 
 test('a word can go on from bold to slanted', () => {

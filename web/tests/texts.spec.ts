@@ -102,6 +102,8 @@ test('no text holds the window up, laid out and all', async ({ page }) => {
       await expectSoon(page, `${name} ${where}`, [open + (letters(0)[name] ?? '') + close])
     }
   }
+  const signs = many('TST-14 > \u07ca ')
+  await expectSoon(page, 'numbers and signs before a letter from right to left', [`![${signs}](https://a.com/)`], 300)
   await expectSoon(page, 'digits and Syriac in a cell', [`|${letters(5, 9_900)['digits and syriac'] ?? ''}|\n|-|\n|a|`], 300)
   await expectSoon(page, 'line separators and colors of skin', [letters(100)['line separators and skin'] ?? ''], 300)
   // Where a column is narrow, each change of the script costs more.
@@ -158,6 +160,7 @@ test('twenty texts together take no longer than one', async ({ page }) => {
     ['flags and stays together', 60, 49_000, '', ''],
     ['bengali', 20, 49_000, '', ''],
     ['bengali', 14, 49_000, '', ''],
+    ['latin and armenian', 0, 49_000, '', ''],
     ['digits and syriac', 5, 4_900, '|a|b|c|d|e|f|\n|-|-|-|-|-|-|\n|', '|b|c|d|e|f|'],
     ['arabic and thai', 12, 9_900, '', ''],
     ['arabic and thai', 12, 1_600, '', ''],
