@@ -230,6 +230,7 @@ fn ending(reason: &str, said: Option<String>) -> String {
         "finished" => "It was done",
         "waiting" => "Took something else while this waited for an answer",
         "checked" => "The check was over",
+        "new status" => "It was given another status",
         other => other,
     };
     match said {

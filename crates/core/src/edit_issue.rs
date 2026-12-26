@@ -10,7 +10,7 @@ use crate::edit_forms::{Diff, lines, object, status, texts};
 use crate::edit_rules::Rule;
 use crate::issues::{
     clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description, issue_name,
-    same_issue, touch,
+    proof_level, same_issue, touch,
 };
 use crate::labels::{Labels, On, shown_now, worn};
 use crate::lines::{as_seen as lines_as_seen, lines_now, set_lines};
@@ -135,7 +135,7 @@ fn set(
         Field::Priority => ("priority", to.clone()),
         Field::Estimate => ("estimate", to.clone()),
         Field::DueOn => ("due_on", to.clone()),
-        Field::ProofLevel => ("proof_level", to.clone()),
+        Field::ProofLevel => return set_proof_level(tx, issue, rule, to),
         Field::Project => {
             if let Some(project) = to.as_i64() {
                 in_this_team(tx, issue, project)?;
@@ -182,6 +182,24 @@ fn set(
         }
     }
     Ok(())
+}
+
+/// The history says which level counted before and which does now. Without one of its own
+/// that is what the team's rules say.
+fn set_proof_level(tx: &Tx, issue: &Thing, rule: &Rule, to: &Value) -> Result<(), CoreError> {
+    let own = issue.column(tx.conn, "proof_level")?;
+    if own == *to {
+        return Ok(());
+    }
+    let before = proof_level(tx.conn, issue.id)?;
+    issue.store(tx, "proof_level", to)?;
+    touch(tx, issue.id)?;
+    let after = proof_level(tx.conn, issue.id)?;
+    issue
+        .said()
+        .note("proof_level", json!(before), json!(after))
+        .field(Field::ProofLevel, own, to.clone())
+        .save(tx, rule.event)
 }
 
 fn set_status(tx: &Tx, issue: &Thing, to: &Value, order: Option<f64>) -> Result<(), CoreError> {

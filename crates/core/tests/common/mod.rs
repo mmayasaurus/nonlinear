@@ -3,6 +3,7 @@
 //! what the store asks.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+pub mod edited;
 pub mod edits;
 
 use std::collections::BTreeMap;
