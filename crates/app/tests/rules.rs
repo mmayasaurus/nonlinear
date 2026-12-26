@@ -2,7 +2,7 @@
 //! what they hold can't be seen from outside: a page that can call the Mac looks like any other.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -149,6 +149,25 @@ fn the_configuration_opens_nothing() {
     let least = &config["bundle"]["macOS"]["minimumSystemVersion"];
     assert_eq!(least, &json!("14.0"));
     assert_eq!(config.as_object().unwrap().get("plugins"), None);
+}
+
+/// A size that is missing is made from another one, and at 16 and 32 pixels that is a blur.
+/// The names are those of Apple's format: 16, 32, 128, 256 and 512, each also twice as sharp.
+#[test]
+fn the_icon_has_every_size_that_the_mac_asks_for() {
+    let icon = fs::read(here().join("icons/icon.icns")).unwrap();
+    assert_eq!(&icon[..4], b"icns");
+    let (mut at, mut found) = (8, BTreeSet::new());
+    while at < icon.len() {
+        let long = u32::from_be_bytes(icon[at + 4..at + 8].try_into().unwrap());
+        found.insert(String::from_utf8_lossy(&icon[at..at + 4]).into_owned());
+        at += usize::try_from(long).unwrap();
+    }
+    for size in [
+        "ic04", "ic11", "ic05", "ic12", "ic07", "ic13", "ic08", "ic14", "ic09", "ic10",
+    ] {
+        assert!(found.contains(size), "{size}: {found:?}");
+    }
 }
 
 /// What is added while the app is packed changes nothing about what it may do.

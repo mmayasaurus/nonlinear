@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Makes the app's icons again, from the drawing that the owner chose: `tool` and `sign("c")` in
+docs/mockups/icon.py. Run it when that drawing changes, and commit what it writes.
+
+    scripts/make-icons.py [folder with icon.py]
+
+What it writes, all in crates/app/icons:
+
+    icon.svg, icon-32.svg, icon-16.svg   the icon, and its two smallest sizes, which are
+                                         drawings of their own
+    menu-bar.svg                         the sign in the menu bar, in one color
+    icon.icns                            every size that the Mac asks for
+    icon.png                             the icon at 512
+    menu-bar.png                         the sign as the menu bar takes it
+
+It needs tauri-cli, which draws the pictures (see build-app.sh for the version), and Apple's
+iconutil, which puts them into one file. Inside a command sandbox iconutil says only that it
+failed, so run this outside of one.
+
+The shape is 824 wide on a canvas of 1024. A Mac before macOS 26 shows the picture as it is, so
+the margin has to be in it, and Apple's own icons have that one. At 16 the drawing uses a
+smaller one, because it would lose too much there.
+"""
+
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TOP = Path(__file__).resolve().parent.parent
+ICONS = TOP / "crates/app/icons"
+THEME = "fleece-l"
+
+# The names and pixels are Apple's, for an .iconset. What is 32 pixels wide or less comes from
+# its own drawing, and isn't made smaller from the big one.
+ICONSET = [(16, 1), (16, 2), (32, 1), (32, 2), (128, 1), (128, 2), (256, 1), (256, 2), (512, 1), (512, 2)]
+
+# Tauri's icon in the menu bar is at most 22 points high, and what is bigger is made smaller.
+# With 44 pixels nothing is: 2 for each point, and on an older screen exactly every second one.
+# The sign itself is 18 points, as it is drawn.
+BAR, SIGN = 22, 18
+
+
+def plain(svg, colors):
+    """The drawing as a file of its own: with its colors written out, and without what only the
+    page around it needs."""
+
+    def mix(found):
+        much = float(found[2]) / 100
+        a, b = (bytes.fromhex(color[1:]) for color in (found[1], found[3]))
+        return "#" + "".join(f"{round(x * much + y * (1 - much)):02X}" for x, y in zip(a, b))
+
+    svg = re.sub(r"var\(--(\w+)\)", lambda found: colors[found[1]], svg)
+    svg = re.sub(r"color-mix\(in srgb, (#\w{6}) ([\d.]+)%, (#\w{6})\)", mix, svg)
+    svg = svg.replace("currentColor", "#000000")
+    svg = re.sub(r'style="stop-color: (#\w{6})"', r'stop-color="\1"', svg)
+    svg = re.sub(r"></(path|stop|feGaussianBlur)>", "/>", svg)
+    inner = re.fullmatch(r"<svg [^>]*>(.*)</svg>", svg, re.S)[1]
+    wrong = re.search(r"var\(|color-mix|style=|class=|currentColor", inner)
+    if wrong:
+        sys.exit(f"The drawing has something that this script doesn't know: {wrong[0]}")
+    return re.sub(r"(<(?:/?defs|/?g|/?mask|/?clipPath|/?linearGradient|/?filter|path)\b)", r"\n\1", inner)
+
+
+def file(inner, function, box="0 0 1024 1024"):
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}">\n'
+        f"<!-- Made by scripts/make-icons.py from {function} in docs/mockups/icon.py. -->"
+        f"{inner}\n</svg>\n"
+    )
+
+
+def draw(svg, sizes, to):
+    """Draws an SVG at each of these sizes, in pixels. Gives back where each one is."""
+    to.mkdir()
+    sizes = sorted(set(sizes))
+    asked = [word for size in sizes for word in ("--png", str(size))]
+    subprocess.run(["cargo", "tauri", "icon", *asked, "--output", to, svg], cwd=TOP / "crates/app", check=True)
+    return {size: to / f"{size}x{size}.png" for size in sizes}
+
+
+def main():
+    drawings = Path(sys.argv[1]) if len(sys.argv) > 1 else TOP / "docs/mockups"
+    if not (drawings / "icon.py").is_file():
+        sys.exit(f"There is no icon.py in {drawings}. Name the folder that has it.")
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(drawings.resolve()))
+    import icon
+    import kit
+
+    colors = dict(zip(kit.KEYS, kit.T[THEME].split()))
+    # On the sheet each drawing gets names of its own inside. A file has them for itself.
+    icon.own = lambda inner: inner
+    own = {"icon": 512, "icon-32": 32, "icon-16": 16}
+    for name, size in own.items():
+        (ICONS / f"{name}.svg").write_text(file(plain(icon.tool(size), colors), f"tool({size})"))
+    edge = 1024 * (BAR - SIGN) / SIGN / 2
+    box = f"{-edge:.3f} {-edge:.3f} {1024 + 2 * edge:.3f} {1024 + 2 * edge:.3f}"
+    sign = plain(icon.sign("c"), colors)
+    # The thread's round end is a little longer than the needle is wide, and would stand on its
+    # other side as a speck. So the thread is seen only as far as the needle's middle, as in the
+    # icon.
+    sign = sign.replace('d="M0 0H1024V1024H0Z" fill="white"', 'd="M0 0H730V1024H0Z" fill="white"')
+    (ICONS / "menu-bar.svg").write_text(file(sign, 'sign("c")', box))
+
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        pixels = [size * scale for size, scale in ICONSET]
+        drawn = draw(ICONS / "icon.svg", [n for n in pixels if n > 32], folder / "big")
+        drawn |= draw(ICONS / "icon-32.svg", [32], folder / "32")
+        drawn |= draw(ICONS / "icon-16.svg", [16], folder / "16")
+        iconset = folder / "icon.iconset"
+        iconset.mkdir()
+        for size, scale in ICONSET:
+            name = f"icon_{size}x{size}{'@2x' if scale == 2 else ''}.png"
+            (iconset / name).write_bytes(drawn[size * scale].read_bytes())
+        subprocess.run(["iconutil", "--convert", "icns", "--output", ICONS / "icon.icns", iconset], check=True)
+        (ICONS / "icon.png").write_bytes(drawn[512].read_bytes())
+        bar = draw(ICONS / "menu-bar.svg", [2 * BAR], folder / "bar")
+        (ICONS / "menu-bar.png").write_bytes(bar[2 * BAR].read_bytes())
+
+
+if __name__ == "__main__":
+    main()

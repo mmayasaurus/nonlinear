@@ -19,9 +19,10 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, Imp, Sel};
 use objc2::{AnyThread, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSButton, NSEvent,
-    NSEventModifierFlags, NSEventType, NSImage, NSMenu, NSModalResponseCancel, NSTextField, NSView,
-    NSWindow, NSWindowDidBecomeKeyNotification,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSButton, NSDeviceRGBColorSpace,
+    NSEvent, NSEventModifierFlags, NSEventType, NSImage, NSMenu, NSModalResponseCancel,
+    NSStatusBarButton, NSTextField, NSView, NSWindow, NSWindowDidBecomeKeyNotification,
 };
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventSendOptions, NSDictionary, NSError, NSHomeDirectory,
@@ -292,6 +293,26 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
             json!(true)
         }),
         "badge" => on_main(|app| json!(app.dockTile().badgeLabel().map(|text| text.to_string()))),
+        // The icon in the menu bar, as the Mac has it.
+        "bar" => on_main(|app| {
+            let Some(button) = in_the_menu_bar(app) else {
+                return Value::Null;
+            };
+            let image = button.image();
+            json!({
+                "title": button.title().to_string(),
+                "size": image.as_ref().map(|image| (image.size().width, image.size().height)),
+                "takes_its_color": image.is_some_and(|image| image.isTemplate()),
+            })
+        }),
+        "bar_picture" => {
+            let (to, dark) = (word("to"), order["dark"] == json!(true));
+            let scale = order["scale"].as_f64().unwrap_or(2.0);
+            on_main(move |app| {
+                let button = in_the_menu_bar(app);
+                json!(button.is_some_and(|button| picture(&button, dark, scale, &to)))
+            })
+        }
         "pid" => json!(std::process::id()),
         _ => json!({ "error": "no such order" }),
     }
@@ -449,7 +470,63 @@ fn type_keys(window: &NSWindow, keys: &Value) -> Value {
     json!(sent)
 }
 
+fn in_the_menu_bar(app: &NSApplication) -> Option<Retained<NSStatusBarButton>> {
+    let windows = app.windows();
+    let mut views: Vec<_> = windows.iter().filter_map(|one| one.contentView()).collect();
+    while let Some(view) = views.pop() {
+        views.extend(view.subviews().iter());
+        if let Ok(button) = view.downcast::<NSStatusBarButton>() {
+            return Some(button);
+        }
+    }
+    None
+}
+
 // ---- Pictures ----
+
+/// Has a view draw itself as it does on a light or a dark ground, with so many pixels for each
+/// point. The ground isn't in the picture.
+fn picture(view: &NSView, dark: bool, scale: f64, to: &str) -> bool {
+    // SAFETY: both are names that AppKit has had since macOS 10.14.
+    let name = unsafe {
+        if dark {
+            NSAppearanceNameDarkAqua
+        } else {
+            NSAppearanceNameAqua
+        }
+    };
+    let rect = view.bounds();
+    let pixels = |points: f64| (points * scale).round() as isize;
+    // SAFETY: AppKit makes the memory for the picture itself, and 4 parts of 8 bits each are a
+    // kind that it knows.
+    let bitmap = unsafe {
+        NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+            NSBitmapImageRep::alloc(),
+            std::ptr::null_mut(),
+            pixels(rect.size.width),
+            pixels(rect.size.height),
+            8,
+            4,
+            true,
+            false,
+            NSDeviceRGBColorSpace,
+            0,
+            0,
+        )
+    };
+    let Some(bitmap) = bitmap else {
+        return false;
+    };
+    bitmap.setSize(rect.size);
+    view.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+    view.cacheDisplayInRect_toBitmapImageRep(rect, &bitmap);
+    view.setAppearance(None);
+    // SAFETY: there are no properties that could be of a wrong kind.
+    let png = unsafe {
+        bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+    };
+    png.is_some_and(|png| std::fs::write(to, png.to_vec()).is_ok())
+}
 
 /// A picture of what the window shows, as a PNG.
 fn snapshot(window: &WebviewWindow, to: &str) -> Value {

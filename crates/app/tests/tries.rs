@@ -1126,10 +1126,17 @@ fn the_number_that_waits_is_on_the_icon() {
     let app = mac.start();
     app.page();
     assert_eq!(app.does("badge"), Value::Null);
+    // In the menu bar as well. The sign there is as big as the Mac shows it, so it isn't made
+    // smaller, which would blur it.
+    let bar =
+        |title: &str| json!({ "title": title, "size": [22.0, 22.0], "takes_its_color": true });
+    assert_eq!(app.does("bar"), bar(""));
     app.send(json!({ "waiting": 4 }));
     until("the number", || (app.does("badge") == "4").then_some(()));
+    until("the number", || (app.does("bar") == bar("4")).then_some(()));
     app.send(json!({ "waiting": 0 }));
     until("no number", || app.does("badge").is_null().then_some(()));
+    until("no number", || (app.does("bar") == bar("")).then_some(()));
 }
 
 #[test]

@@ -3,6 +3,7 @@
 //! "Quit" is the Mac's own entry in both, because that one goes the way on which the owner is
 //! asked: see `mac.rs`.
 
+use tauri::image::Image;
 use tauri::menu::{AboutMetadata, Menu, MenuBuilder, MenuItem, SubmenuBuilder, WINDOW_SUBMENU_ID};
 use tauri::tray::{TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, include_image};
@@ -102,6 +103,13 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .build()
 }
 
+/// What stands in the menu bar. Tauri shows it at most 22 points high, and takes each pixel for a
+/// point. So a picture of twice that is made exactly half as big, and has one
+/// pixel for each one of a sharp screen.
+fn sign() -> Image<'static> {
+    include_image!("icons/menu-bar.png")
+}
+
 /// The icon in the menu bar. It is there as long as Nonlinear runs, also without a window.
 pub struct Bar {
     icon: TrayIcon,
@@ -129,7 +137,7 @@ impl Bar {
             .build()?;
         let icon = TrayIconBuilder::with_id("nonlinear")
             // The Mac gives it the color that can be seen there.
-            .icon_templated(include_image!("icons/menu-bar.png"))
+            .icon_templated(sign())
             .tooltip("Nonlinear")
             .menu(&menu)
             .on_tray_icon_event(move |_, event| {

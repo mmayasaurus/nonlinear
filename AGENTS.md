@@ -107,6 +107,8 @@ cargo test -p nonlinear-app --features trial,pages --test tries -- --test-thread
 - Every window is made by `build` in `src/windows.rs`, and no page can call the app. It has no
   Tauri commands and no permissions. A page asks the server, and the server asks the app
   through `Desk`. `tests/rules.rs` checks that.
+- The icons are made by `scripts/make-icons.py` from the drawing in `docs/mockups/icon.py`.
+  Change the drawing, not the files.
 - `unsafe` is only in `src/mac.rs`, and in `src/trial.rs`, which is in no finished app.
 - A new package needs the text of its license. `scripts/build-app.sh` stops if one is missing,
   and says what to do. `crates/app/licenses` keeps the few that come without one.
