@@ -516,6 +516,24 @@ test('the title of an issue counts each time that its ID is named', () => {
   expect(drawn(often, false, titled(usual))).not.toContain('markdown-written')
 })
 
+test('a text asks about no more issues than it could show', () => {
+  // The window is asked each time that a text is drawn, and a text can name thousands of issues.
+  let asked = 0
+  const issue: AnIssue = (id) => {
+    asked++
+    return { title: 'word '.repeat(100), href: `/issue/${id}` }
+  }
+  const many = Array.from({ length: 1_000 }, (_, i) => `TST-${String(i + 1)}`).join(' ')
+  expect(drawn(many, false, issue)).toContain('markdown-written')
+  expect(asked).toBeLessThan(150)
+  // Those that it does ask about are there, also in a text that only names them as code.
+  asked = 0
+  const few = Array.from({ length: 30 }, (_, i) => `TST-${String(i + 1)}`).join(' ')
+  expect(drawn(few, false, issue).match(/href="\/issue\/TST-/g)).toHaveLength(30)
+  expect(asked).toBe(30)
+  expect(drawn(`\`\`\`\n${many}\n\`\`\``, false, issue)).not.toContain('markdown-written')
+})
+
 /** What comes out of a text: the letters that are read and those in attributes, and how many
     pieces they stand in. Our own drawings are no text. */
 function comesOut(html: string) {

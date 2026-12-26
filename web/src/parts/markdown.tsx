@@ -239,10 +239,11 @@ interface Watch {
     and name a few issues. */
 const TIMES = 4
 const ON_TOP = 20_000
+const mostFor = (text: string) => TIMES * text.length + ON_TOP
 
 const watchFor = (text: string, end: number): Watch => ({
   end,
-  most: TIMES * text.length + ON_TOP,
+  most: mostFor(text),
   shown: 0,
   pieces: 0,
   slow: { letters: 0, costly: 0, accents: 0, changes: 0 },
@@ -254,7 +255,7 @@ const watchFor = (text: string, end: number): Watch => ({
 export function shownBy(written: string, issue?: LinksAround['issue']): number {
   const text = clean(written)
   const watch = watchFor(text, Infinity)
-  ReactMarkdown({ ...optionsFor(watch, issuesIn(knownOf(namedIn(text), issue))), children: text })
+  ReactMarkdown({ ...optionsFor(watch, issuesIn(knownOf(text, namedIn(text), issue))), children: text })
   return watch.shown
 }
 
@@ -451,17 +452,24 @@ interface Issue {
 function useKnown(text: string): string {
   const issue = useLinks()?.issue
   const named = useMemo(() => namedIn(text), [text])
-  return knownOf(named, issue)
+  return knownOf(text, named, issue)
 }
 
 /** The IDs in a text. One that is longer gets no format, so it shows no titles. */
 const namedIn = (text: string) => (text.length > LONGEST ? [] : [...new Set(text.match(issueId))])
 
-function knownOf(named: readonly string[], issue: LinksAround['issue'] | undefined): string {
-  const known = named.flatMap((id): [string, Issue][] => {
+/** This is asked each time that the text is drawn, so it may not be much: no more titles than
+    the text could show at all. The issues after those keep their bare IDs. */
+function knownOf(text: string, named: readonly string[], issue: LinksAround['issue'] | undefined): string {
+  const known: [string, Issue][] = []
+  let room = mostFor(text)
+  for (const id of named) {
     const { title, href } = issue?.(id) ?? {}
-    return title === undefined || href === undefined ? [] : [[id, { title, href }]]
-  })
+    if (title === undefined || href === undefined) continue
+    room -= title.length + href.length
+    if (room < 0) break
+    known.push([id, { title, href }])
+  }
   return JSON.stringify(known)
 }
 
@@ -581,9 +589,10 @@ function stopBeforeItGrows({ most }: Watch) {
       }
       if (type === 'table') cells += (align?.length ?? 0) * children.length
       if (cells > MOST_CELLS) throw new RangeError('This text has too many cells.')
-      // Of two with the same name the first one counts.
-      if (type === 'definition' && !written.has(identifier)) written.set(identifier, url.length + (title?.length ?? 0))
-      if (type === 'linkReference' || type === 'imageReference') used.push(identifier)
+      // Of two with the same name the first one counts, and capitals are no other name.
+      const name = identifier.toUpperCase()
+      if (type === 'definition' && !written.has(name)) written.set(name, url.length + (title?.length ?? 0))
+      if (type === 'linkReference' || type === 'imageReference') used.push(name)
       open.push(...children)
     }
     const taken = used.reduce((sum, name) => sum + (written.get(name) ?? 0), 0)
@@ -728,7 +737,7 @@ const components: Components = {
 }
 
 /** What a text may be made of. */
-export const allowed = [
+export const allowed: readonly string[] = [
   'a', 'blockquote', 'br', 'code', 'data', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
   'hr', 'img', 'input', 'li', 'ol', 'p', 'pre', 'section', 'strong', 'sup', 'table', 'tbody',
   'td', 'th', 'thead', 'tr', 'ul', 'wbr',
