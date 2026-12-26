@@ -13,6 +13,7 @@ The approved look, and the scripts that draw it.
 - `rest.py`: preferences, backups, looking inside one, the bars of the copies, empty screens, Nonlinear stopped, the menu in the Mac's menu bar
 - `issue.py`: the page of an issue: reading it, changing it where it stands, its menu, who has it, an issue that nobody has
 - `issue_states.py`: the page of an issue that is stuck, and of one that needs your check; ticking a line of "Done means"; tying an issue to another one
+- `day.py`: a day to pick, at "Due" of an issue and at "From, to" of a project
 - `waiting.py`: Waiting on you: a question, a check, an answer that was passed on, a notice of Nonlinear itself
 - `files.py`: the files of an issue: a picture, a PDF, text, a film, sound, what is only shown as text or not at all, adding several, a proof that is in the trash
 - `small_ones.py`: Nonlinear doesn't answer, searching inside a view, drafts, the menu of All issues, making a project or a team, the shared brain, moving an issue to another team, the link for `non`, a paid key in the crew list, two backups on the same disk, two states of Usage and stats
@@ -25,6 +26,8 @@ These are pictures with working buttons, not app code. Take the colors, icons an
 ## Read them with the plan
 
 Names, counts, times and sums are samples, and they don't always agree from one drawing to the next. What a number counts and when a flag shows is in [the plan of stage 1b](../superpowers/plans/2026-12-26-stage-1b-the-window.md). The exact lines of a hook are those that `non hooks show` prints. Tokens are counted from the session files of Claude and Codex only; for any other program the page says "Not counted", and shows how full its plan is if the program tells.
+
+**A day to pick:** the week begins as the Mac's region says (in the drawings on Sunday), and there are always six weeks, so that nothing jumps from month to month. The chosen day is filled, the one that the arrow keys are at has a ring, today has a dot, and days of another month stand on a gray ground. "End of the week" is the next Friday. While the end of a project is chosen, days before its beginning can't be pressed. The small window hangs beside its button and moves up as far as it has to.
 
 **In the drawings, but not in stage 1b:** Calendar and Table; Docs and Rooms; the pages Plan, Docs and Room of a project; what a card, a pull request or the strip says about checks and review comments on GitHub; "Second opinion", "Pause" and "Start with a brief"; `ChatWork`. The sidebar and the tabs show only what exists.
 
@@ -91,6 +94,7 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | Nobody has it; giving it to somebody; small: ending a claim | `IssueFree`, `IssueGive`, `IssueFreeDark`, `IssueEnd` |
 | Stuck, with an open question that is answered right there; one that needs your check, with Accept and Send back | `IssueStuck`, `IssueCheck`, `IssueStuckDark`, `IssueCheckDark`, `IssueStuckSmall`, `IssueCheckSmall` |
 | Ticking a line of "Done means" yourself; tying it to another issue, first how, then which one; small: taking a tie away, and what it belongs to | `IssueTick`, `IssueTie`, `IssueTieFind`, `IssueUntie`, `IssueUntieParent` |
+| A day to pick, at "Due"; one that is typed; typed, but no day; "From, to" of a project; small: just opened on an issue without a day, and a project with its end | `DayPick`, `DayTyped`, `DayOdd`, `DayRange`, `DayPickDark`, `DayPickSmall`, `DayRangeSmall` |
 | **Waiting on you** | |
 | A question; a check with its proof; sending it back | `WaitingAsk`, `WaitingCheck`, `WaitingBack`, `WaitingCheckDark`, `WaitingCheckSmall` |
 | An answer that an agent passed on; a notice of Nonlinear itself | `WaitingSaid`, `WaitingNotice`, `WaitingNoticeDark`, `WaitingSaidSmall`, `WaitingNoticeSmall` |
