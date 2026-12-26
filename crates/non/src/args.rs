@@ -526,12 +526,14 @@ fn walk(given: &[&str]) -> Result<Walked, Unclear> {
         }
     }
     let mut words: Vec<String> = path.iter().map(|&name| name.to_owned()).collect();
+    if path.is_empty() {
+        // What isn't a command is looked at as one, and first, so that a slip is
+        // noticed whatever comes with it.
+        words.append(&mut plain);
+    }
     words.append(&mut options);
     if !plain.is_empty() {
-        // What isn't a command is looked at as one, so that a slip is noticed.
-        if !path.is_empty() {
-            words.push("--".into());
-        }
+        words.push("--".into());
         words.append(&mut plain);
     }
     Ok(Walked {

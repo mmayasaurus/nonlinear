@@ -6,6 +6,8 @@ mod client;
 mod commands;
 mod identity;
 mod input;
+#[cfg(test)]
+mod mentions_tests;
 mod output;
 mod place;
 mod save;

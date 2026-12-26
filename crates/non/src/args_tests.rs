@@ -379,3 +379,15 @@ fn split(line: &str) -> Vec<String> {
     }
     words
 }
+
+#[test]
+fn a_command_that_isnt_there_has_no_help_either() {
+    for words in [
+        &["clam", "--help"][..],
+        &["--help", "clam"],
+        &["clam", "--version"],
+        &["ask", "TST-1", "--clam", "Which?"],
+    ] {
+        assert!(wrong(words).contains("clam"), "{words:?}");
+    }
+}

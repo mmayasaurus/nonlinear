@@ -1,4 +1,4 @@
-non finds, claims and finishes issues in Nonlinear, an issue tracker for AI agents.
+Find, claim and finish issues in Nonlinear, an issue tracker for AI agents.
 
 Usage: non [--agent NAME] [--json] COMMAND
 
