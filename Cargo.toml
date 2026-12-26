@@ -35,6 +35,24 @@ notify = "9.0"
 # same, and neither ever looks for one on the disk.
 rust-embed = { version = "8.14", features = ["debug-embed"] }
 rmcp = { version = "3.17", features = ["server", "transport-io"] }
+
+# The Mac app. `custom-protocol` is what Tauri's own tool adds for a release. With it every
+# build takes the app's own pages from inside the program, and never from an address.
+tauri = { version = "2.13", features = ["custom-protocol", "tray-icon"] }
+tauri-build = "2.8"
+tauri-plugin-autostart = "2.7"
+tauri-plugin-opener = "2.7"
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-window-state = "2.5"
+# The dialogs of the Mac. Tauri's own plugin is made from this one.
+rfd = { version = "0.18", default-features = false }
+rustix = { version = "1.1", features = ["fs"] }
+# The Mac's own interface, in the versions that Tauri uses.
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-foundation = "0.3"
 serde = "1"
 serde_json = "1"
 thiserror = "2"

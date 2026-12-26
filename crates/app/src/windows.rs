@@ -1,0 +1,134 @@
+//! Every window of the app is made here, in `build`, and nowhere else. `tests/rules.rs` sees to
+//! that. What stands there was tried out: see docs/notes/window-trial.md.
+
+use serde_json::json;
+use tauri::utils::config::BackgroundThrottlingPolicy;
+use tauri::webview::{NewWindowResponse, PermissionResponse};
+use tauri::{AppHandle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use crate::address::Ours;
+use crate::problem::{Problem, WayOut};
+
+/// Where the pages are that come with the app. The second is only in an app that was built to
+/// be used.
+const PROBLEM: &str = "problem.html";
+const LICENSES: &str = "licenses.html";
+/// As Tauri gives them.
+const OWN: &str = "tauri://localhost/";
+
+/// What a window shows.
+pub enum Shows {
+    /// Our own page, from the server, beginning at this address.
+    Page { ours: Ours, key: String, url: Url },
+    /// The page that needs no server. It tells the app which button was pressed.
+    Problem {
+        problem: Problem,
+        pressed: Box<dyn Fn(WayOut) + Send>,
+    },
+    /// The licenses of everything that is inside.
+    Licenses,
+}
+
+impl Shows {
+    /// Where it begins.
+    fn start(&self) -> WebviewUrl {
+        match self {
+            Shows::Page { url, .. } => WebviewUrl::External(url.clone()),
+            Shows::Problem { .. } => WebviewUrl::App(PROBLEM.into()),
+            Shows::Licenses => WebviewUrl::App(LICENSES.into()),
+        }
+    }
+
+    /// What runs before anything of the page does.
+    fn script(&self) -> String {
+        let own = match self {
+            Shows::Page { ours, key, .. } => key_script(*ours, key),
+            Shows::Problem { problem, .. } => problem.script(),
+            Shows::Licenses => String::new(),
+        };
+        format!("{NO_WAY_BACK}{own}")
+    }
+
+    /// Whether the window may go to an address. It is asked about each one, whoever wants to
+    /// go there: the page, a link, a frame or the app itself.
+    fn may_go(&self, url: &Url) -> bool {
+        match self {
+            Shows::Page { ours, .. } => ours.holds(url),
+            Shows::Problem { pressed, .. } => {
+                if let Some(way) = WayOut::of(url) {
+                    pressed(way);
+                }
+                url.as_str() == format!("{OWN}{PROBLEM}")
+            }
+            Shows::Licenses => url.as_str().split('#').next() == Some(&format!("{OWN}{LICENSES}")),
+        }
+    }
+}
+
+/// Runs in every page of the app. In the Mac's web view Backspace goes back to the page before,
+/// unless somebody types. That would take away what is on the screen, and what isn't saved.
+///
+/// It listens last, so that a page can still use the key.
+const NO_WAY_BACK: &str = "\
+addEventListener('keydown', (event) => {
+  if (event.key !== 'Backspace') return
+  const at = event.composedPath()[0]
+  const other = ['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']
+  const field = at instanceof HTMLTextAreaElement ||
+    (at instanceof HTMLInputElement && !other.includes(at.type))
+  const types = at instanceof HTMLElement && at.isContentEditable
+  if (!types && !(field && !at.readOnly && !at.disabled)) event.preventDefault()
+});
+";
+
+/// Gives the page its key. It can be taken once, and whoever takes it is the page's own first
+/// script, because nothing runs before that one.
+///
+/// Tauri runs this in the main frame only. It looks at the address all the same: if anything
+/// ever gets the window to another page, that one finds nothing here.
+fn key_script(ours: Ours, key: &str) -> String {
+    let (origin, key) = (json!(ours.origin()), json!(key));
+    format!(
+        "(() => {{
+  if (window !== window.top || location.origin !== {origin}) return
+  Object.defineProperty(window, 'givenKey', {{
+    configurable: true,
+    get() {{
+      delete window.givenKey
+      return {key}
+    }},
+  }})
+}})()"
+    )
+}
+
+/// Makes a window. It isn't in sight yet: whoever asked for it shows it when it is in its
+/// place.
+pub fn build(app: &AppHandle, label: &str, shows: Shows) -> tauri::Result<WebviewWindow> {
+    WebviewWindowBuilder::new(app, label, shows.start())
+        .title("Nonlinear")
+        .inner_size(1440.0, 900.0)
+        .min_inner_size(960.0, 640.0)
+        .prevent_overflow()
+        .visible(false)
+        // All windows that share a store have 6 connections to us together, and each window
+        // follows the changes over one of them. The sixth window would stop everything.
+        .incognito(true)
+        // Else the Mac lets a window stand still that is hidden, or behind another program's.
+        .background_throttling(BackgroundThrottlingPolicy::Disabled)
+        // Else the page hears nothing of what is dragged, not even its own cards.
+        .disable_drag_drop_handler()
+        // In the main frame only.
+        .initialization_script(shows.script())
+        // `Allow` would end the whole app.
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        // Without an answer of ours, the camera and the microphone are allowed.
+        .on_permission_request(|_, _| PermissionResponse::Deny)
+        .on_download(|_, _| false)
+        .on_navigation(move |url| shows.may_go(url))
+        .build()
+}
+
+#[cfg(test)]
+#[path = "windows_tests.rs"]
+mod windows_tests;

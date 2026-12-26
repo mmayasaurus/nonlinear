@@ -1,0 +1,33 @@
+use super::{AtWork, before_quitting};
+
+#[test]
+fn nobody_at_work_means_no_question() {
+    assert_eq!(before_quitting(AtWork::Agents(0)), None);
+}
+
+#[test]
+fn agents_at_work_are_named_and_staying_is_the_first_choice() {
+    let asked = |agents| before_quitting(AtWork::Agents(agents)).unwrap();
+    assert_eq!(asked(7).title, "Quit Nonlinear?");
+    assert_eq!(
+        asked(7).text,
+        "7 agents are working. They can go on, but Nonlinear can’t answer them until you open it \
+         again."
+    );
+    assert_eq!(
+        asked(1).text,
+        "1 agent is working. It can go on, but Nonlinear can’t answer it until you open it again."
+    );
+    assert_eq!(
+        (asked(7).first, asked(7).second),
+        ("Keep it open", Some("Quit"))
+    );
+}
+
+/// If the disk doesn't say, somebody may be at work.
+#[test]
+fn not_knowing_is_a_reason_to_ask() {
+    let asked = before_quitting(AtWork::Unknown).unwrap();
+    assert!(asked.text.contains("can’t tell"), "{}", asked.text);
+    assert_eq!((asked.first, asked.second), ("Keep it open", Some("Quit")));
+}

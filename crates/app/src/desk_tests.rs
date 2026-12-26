@@ -1,0 +1,246 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use nonlinear_server::{Desk, MacNotice};
+use nonlinear_wire::{AiProgram, SignInTo};
+use tempfile::TempDir;
+
+use super::{Front, Mac};
+use crate::downloaded::is_marked;
+use crate::outside::Outside;
+use crate::quit::{Answer, Question};
+
+/// Writes down what would have been done.
+#[derive(Default)]
+struct Noted {
+    did: Mutex<Vec<String>>,
+    chosen: Option<PathBuf>,
+}
+
+impl Noted {
+    fn note(&self, what: impl Into<String>) {
+        self.did.lock().unwrap().push(what.into());
+    }
+}
+
+impl Outside for Noted {
+    fn open_link(&self, url: &str) -> Result<(), String> {
+        self.note(format!("link {url}"));
+        Ok(())
+    }
+    fn open_file(&self, path: &Path) -> Result<(), String> {
+        self.note(format!("open {}", path.display()));
+        Ok(())
+    }
+    fn show_in_finder(&self, path: &Path) -> Result<(), String> {
+        self.note(format!("show {}", path.display()));
+        Ok(())
+    }
+    fn run_in_terminal(&self, program: &Path) -> Result<(), String> {
+        let mode = fs::metadata(program).unwrap().permissions().mode() & 0o777;
+        let text = fs::read_to_string(program).unwrap();
+        let name = program.file_name().unwrap().to_str().unwrap();
+        self.note(format!("terminal {name} {mode:o}\n{text}"));
+        Ok(())
+    }
+    fn choose_folder(&self, why: &str) -> Option<PathBuf> {
+        self.note(format!("folder {why}"));
+        self.chosen.clone()
+    }
+    fn choose_place(&self, name: &str) -> Option<PathBuf> {
+        self.note(format!("place {name}"));
+        self.chosen.clone()
+    }
+    fn at_login(&self, on: Option<bool>) -> Result<bool, String> {
+        self.note(format!("login {on:?}"));
+        Ok(on.unwrap_or(false))
+    }
+    fn ask(&self, _: &Question) -> Option<Answer> {
+        None
+    }
+}
+
+impl Front for Noted {
+    fn new_window(&self, address: &str) -> Result<(), String> {
+        self.note(format!("window {address}"));
+        Ok(())
+    }
+    fn waiting(&self, waiting: u32) {
+        self.note(format!("waiting {waiting}"));
+    }
+    fn quit(&self) {
+        self.note("quit");
+    }
+}
+
+struct Bench {
+    dir: TempDir,
+    noted: Arc<Noted>,
+    mac: Mac,
+}
+
+fn bench(everyday: bool, chosen: Option<&str>) -> Bench {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join("data")).unwrap();
+    let noted = Arc::new(Noted {
+        chosen: chosen.map(|name| dir.path().join(name)),
+        ..Noted::default()
+    });
+    let mac = Mac {
+        outside: Arc::clone(&noted) as Arc<dyn Outside>,
+        front: Arc::clone(&noted) as Arc<dyn Front>,
+        everyday,
+        data: dir.path().join("data"),
+        programs: Mutex::default(),
+    };
+    Bench { dir, noted, mac }
+}
+
+impl Bench {
+    /// A copy of an attachment as the server hands it over.
+    fn copy(&self, name: &str) -> PathBuf {
+        let path = self.dir.path().join(name);
+        fs::write(&path, "from somebody").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+        path
+    }
+
+    fn did(&self) -> Vec<String> {
+        self.noted.did.lock().unwrap().clone()
+    }
+}
+
+/// The server has marked it by then, and looks later whether anybody changed it.
+#[test]
+fn a_file_to_open_or_show_is_handed_on_as_it_is() {
+    let b = bench(false, None);
+    let (open, show) = (b.copy("a.txt"), b.copy("b.command"));
+    b.mac.open_file(&open).unwrap();
+    b.mac.show_in_finder(&show).unwrap();
+    assert_eq!(
+        b.did(),
+        [
+            format!("open {}", open.display()),
+            format!("show {}", show.display()),
+        ]
+    );
+    assert!(!is_marked(&open).unwrap() && !is_marked(&show).unwrap());
+}
+
+#[test]
+fn a_copy_is_saved_where_the_owner_says_and_is_marked_too() {
+    let b = bench(false, Some("Report.command"));
+    let from = b.copy("kept");
+    let saved = b.mac.save_as("Report.command", &from).unwrap().unwrap();
+    assert_eq!(saved, b.dir.path().join("Report.command"));
+    assert_eq!(fs::read_to_string(&saved).unwrap(), "from somebody");
+    assert!(is_marked(&saved).unwrap());
+    assert_eq!(b.did(), ["place Report.command"]);
+}
+
+#[test]
+fn a_dialog_that_is_closed_again_saves_nothing() {
+    let b = bench(false, None);
+    let from = b.copy("kept");
+    assert_eq!(b.mac.save_as("a.txt", &from), Ok(None));
+    assert_eq!(b.mac.pick_folder("Which folder?"), None);
+    assert_eq!(b.did(), ["place a.txt", "folder Which folder?"]);
+}
+
+/// A file with the right name there would be the end of the database.
+#[test]
+fn nothing_is_saved_into_the_data_folder() {
+    for place in ["data/nonlinear.db", "data/files/a.txt", "DATA/new.txt"] {
+        let b = bench(false, Some(place));
+        fs::create_dir(b.dir.path().join("data/files")).unwrap();
+        fs::write(b.dir.path().join("data/nonlinear.db"), "work").unwrap();
+        let from = b.copy("kept");
+        let refused = b.mac.save_as("a.txt", &from).unwrap_err();
+        assert!(refused.contains("own folder"), "{refused}");
+        let db = fs::read_to_string(b.dir.path().join("data/nonlinear.db")).unwrap();
+        assert_eq!(db, "work");
+        assert_eq!(fs::read_dir(b.dir.path().join("data")).unwrap().count(), 2);
+    }
+}
+
+/// Every way to sign in is one fixed file. There is no word of anybody in it.
+#[test]
+fn signing_in_runs_one_of_four_fixed_commands() {
+    let ai = |program| SignInTo::Ai {
+        program,
+        account: None,
+    };
+    for (to, name, line) in [
+        (ai(AiProgram::Claude), "Claude", "claude auth login"),
+        (ai(AiProgram::Codex), "Codex", "codex login"),
+        (ai(AiProgram::Antigravity), "Antigravity", "agy login"),
+        (SignInTo::GitHub, "GitHub", "gh auth login"),
+    ] {
+        let b = bench(true, None);
+        b.mac.sign_in(to).unwrap();
+        let did = b.did();
+        let (first, text) = did[0].split_once('\n').unwrap();
+        assert_eq!(first, format!("terminal Sign in to {name}.command 700"));
+        assert!(text.starts_with("#!/bin/sh\n"), "{text}");
+        let last = text.trim_end().lines().last().unwrap();
+        assert_eq!(last, format!("exec {line}"));
+        assert_eq!(did.len(), 1);
+        // The shell would run what stands in these.
+        assert!(!text.contains(['`', '$']), "{text}");
+    }
+}
+
+#[test]
+fn an_account_that_nobody_knows_yet_opens_nothing() {
+    let b = bench(true, None);
+    let to = SignInTo::Ai {
+        program: AiProgram::Claude,
+        account: Some(1),
+    };
+    assert!(b.mac.sign_in(to).unwrap_err().contains("account"));
+    assert!(b.did().is_empty());
+}
+
+/// A copy for tests would start each day, on a folder that may be gone.
+#[test]
+fn only_the_everyday_app_starts_at_login() {
+    let everyday = bench(true, None);
+    assert_eq!(everyday.mac.at_login(None), Ok(false));
+    assert_eq!(everyday.mac.at_login(Some(true)), Ok(true));
+    assert_eq!(everyday.did(), ["login None", "login Some(true)"]);
+    let test = bench(false, None);
+    assert_eq!(test.mac.at_login(None), Ok(false));
+    assert!(test.mac.at_login(Some(true)).unwrap_err().contains("test"));
+    assert!(test.did().is_empty());
+}
+
+#[test]
+fn what_belongs_to_the_app_goes_to_the_app() {
+    let b = bench(false, Some("chosen"));
+    b.mac.new_window("/issues/TST-1").unwrap();
+    b.mac.badge(3);
+    b.mac.quit();
+    b.mac.open_link("https://example.com/").unwrap();
+    let chosen = b.mac.pick_folder("Which one?").unwrap();
+    assert_eq!(chosen, b.dir.path().join("chosen"));
+    let did = b.did();
+    let (all, last) = did.split_at(4);
+    assert_eq!(
+        all,
+        [
+            "window /issues/TST-1",
+            "waiting 3",
+            "quit",
+            "link https://example.com/"
+        ]
+    );
+    assert_eq!(last, ["folder Which one?"]);
+    let notice = MacNotice {
+        title: "a".into(),
+        text: "b".into(),
+        address: None,
+    };
+    assert!(b.mac.tell(&notice).unwrap_err().contains("yet"));
+}

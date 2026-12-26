@@ -1,0 +1,179 @@
+//! What the server asks of the Mac, answered. The server has looked at each thing before it
+//! gets here, and a file that it hands over to be opened or shown is marked as one from
+//! outside already. Only a copy that is saved is written here, so it is marked here.
+
+use std::fs::{File, Permissions};
+use std::io::{self, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use nonlinear_server::{Desk, MacNotice};
+use nonlinear_wire::{AiProgram, SignInTo};
+use tempfile::TempDir;
+
+use crate::downloaded;
+use crate::outside::Outside;
+
+/// Our own windows and icons.
+pub trait Front: Send + Sync {
+    /// `address` is one of our own page, from the first `/` on.
+    fn new_window(&self, address: &str) -> Result<(), String>;
+    /// So many things wait for the owner.
+    fn waiting(&self, waiting: u32);
+    /// The owner is asked first, if there is a reason.
+    fn quit(&self);
+}
+
+pub struct Mac {
+    pub outside: Arc<dyn Outside>,
+    pub front: Arc<dyn Front>,
+    /// This is what the owner uses every day, and not a copy for tests.
+    pub everyday: bool,
+    /// The data folder.
+    pub data: PathBuf,
+    /// The small programs that Terminal was given. They go with the app.
+    pub programs: Mutex<Vec<TempDir>>,
+}
+
+impl Mac {
+    /// Whether a place is in Nonlinear's own folder, whatever way it is written.
+    fn is_its_own(&self, place: &Path) -> bool {
+        let Ok(data) = self.data.canonicalize() else {
+            return false;
+        };
+        let folder = place.parent().and_then(|folder| folder.canonicalize().ok());
+        folder.is_some_and(|folder| folder.starts_with(data))
+    }
+
+    fn sign_in_with(&self, name: &str, words: &str) -> io::Result<PathBuf> {
+        let folder = tempfile::Builder::new().prefix("nonlinear-").tempdir()?;
+        let path = folder.path().join(format!("Sign in to {name}.command"));
+        let mut file = File::create_new(&path)?;
+        file.write_all(words.as_bytes())?;
+        file.set_permissions(Permissions::from_mode(0o700))?;
+        let mut all = self.programs.lock().unwrap_or_else(PoisonError::into_inner);
+        all.push(folder);
+        Ok(path)
+    }
+}
+
+/// The name that the owner knows a program by, and what its own sign-in is started with. These
+/// are all there are. Nothing that anybody says ever gets in here.
+fn sign_in(to: SignInTo) -> (&'static str, &'static str) {
+    match to {
+        SignInTo::Ai { program, .. } => match program {
+            AiProgram::Claude => ("Claude", include_str!("sign_in/claude.sh")),
+            AiProgram::Codex => ("Codex", include_str!("sign_in/codex.sh")),
+            AiProgram::Antigravity => ("Antigravity", include_str!("sign_in/antigravity.sh")),
+        },
+        SignInTo::GitHub => ("GitHub", include_str!("sign_in/github.sh")),
+    }
+}
+
+impl Desk for Mac {
+    fn pick_folder(&self, why: &str) -> Option<PathBuf> {
+        self.outside.choose_folder(why)
+    }
+
+    fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String> {
+        let Some(to) = self.outside.choose_place(name) else {
+            return Ok(None);
+        };
+        if self.is_its_own(&to) {
+            return Err(
+                "That is Nonlinear's own folder, and a file there could take the place of your \
+                 issues. So nothing was saved. Choose another folder."
+                    .into(),
+            );
+        }
+        downloaded::copy(from, &to).map_err(|error| {
+            format!(
+                "The copy couldn't be saved. Check that there is room on the disk and that you're \
+                 allowed to save there, then try again. Details: {error}"
+            )
+        })?;
+        Ok(Some(to))
+    }
+
+    fn open_link(&self, url: &str) -> Result<(), String> {
+        self.outside.open_link(url).map_err(|error| {
+            format!("Your browser couldn't be opened. Try again. Details: {error}")
+        })
+    }
+
+    fn open_file(&self, path: &Path) -> Result<(), String> {
+        self.outside.open_file(path).map_err(|error| {
+            format!(
+                "The Mac couldn't open that file. Choose \"Show in Finder\" and open it from \
+                 there. Details: {error}"
+            )
+        })
+    }
+
+    fn show_in_finder(&self, path: &Path) -> Result<(), String> {
+        self.outside.show_in_finder(path).map_err(|error| {
+            format!("The Finder couldn't show that file. Try again. Details: {error}")
+        })
+    }
+
+    fn tell(&self, _: &MacNotice) -> Result<(), String> {
+        Err("This version of Nonlinear can't show notices on the Mac yet.".into())
+    }
+
+    fn badge(&self, waiting: u32) {
+        self.front.waiting(waiting);
+    }
+
+    fn new_window(&self, address: &str) -> Result<(), String> {
+        self.front.new_window(address)
+    }
+
+    fn sign_in(&self, to: SignInTo) -> Result<(), String> {
+        if matches!(
+            to,
+            SignInTo::Ai {
+                account: Some(_),
+                ..
+            }
+        ) {
+            return Err(
+                "This version of Nonlinear can't sign in to a second account yet. Nothing was \
+                 opened."
+                    .into(),
+            );
+        }
+        let (name, words) = sign_in(to);
+        self.sign_in_with(name, words)
+            .map_err(|error| error.to_string())
+            .and_then(|program| self.outside.run_in_terminal(&program))
+            .map_err(|error| format!("Terminal couldn't be opened. Try again. Details: {error}"))
+    }
+
+    fn at_login(&self, on: Option<bool>) -> Result<bool, String> {
+        if !self.everyday {
+            return match on {
+                None | Some(false) => Ok(false),
+                Some(true) => Err(
+                    "This is a copy for tests, and only the Nonlinear that you use every day can \
+                     start when you log in. Nothing was changed."
+                        .into(),
+                ),
+            };
+        }
+        self.outside.at_login(on).map_err(|error| {
+            format!(
+                "The Mac didn't take that, so nothing was changed. You can do it by hand in System \
+                 Settings, under General, Login Items. Details: {error}"
+            )
+        })
+    }
+
+    fn quit(&self) {
+        self.front.quit();
+    }
+}
+
+#[cfg(test)]
+#[path = "desk_tests.rs"]
+mod desk_tests;

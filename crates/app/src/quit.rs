@@ -1,0 +1,54 @@
+//! What is asked before the app ends.
+
+/// A question that the Mac shows in a dialog of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub title: String,
+    pub text: String,
+    /// The button that Return presses.
+    pub first: &'static str,
+    pub second: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    First,
+    Second,
+}
+
+/// Who would be left alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtWork {
+    Agents(u32),
+    /// The data couldn't be looked at in time.
+    Unknown,
+}
+
+/// The question, if there is a reason to ask.
+pub fn before_quitting(at_work: AtWork) -> Option<Question> {
+    let text = match at_work {
+        AtWork::Agents(0) => return None,
+        AtWork::Agents(1) => {
+            "1 agent is working. It can go on, but Nonlinear can’t answer it until you open it \
+             again."
+                .into()
+        }
+        AtWork::Agents(many) => format!(
+            "{many} agents are working. They can go on, but Nonlinear can’t answer them until you \
+             open it again."
+        ),
+        AtWork::Unknown => "Nonlinear can’t tell right now whether agents are working. They can \
+                            go on, but Nonlinear can’t answer them until you open it again."
+            .into(),
+    };
+    Some(Question {
+        title: "Quit Nonlinear?".into(),
+        text,
+        first: "Keep it open",
+        second: Some("Quit"),
+    })
+}
+
+#[cfg(test)]
+#[path = "quit_tests.rs"]
+mod quit_tests;
