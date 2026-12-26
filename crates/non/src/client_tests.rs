@@ -364,3 +364,47 @@ fn what_isnt_a_file_isnt_sent() {
     }
     assert!(fake.asked().is_empty());
 }
+
+#[test]
+fn a_file_whose_way_breaks_is_fetched_again() {
+    let home = home();
+    // Before a word, in the middle of the head, and in the middle of the file.
+    for lost in [
+        &b""[..],
+        b"HTTP/1.1 200 OK\r\nContent-Le",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nwhat is",
+    ] {
+        let mut left = 2;
+        let fake = Fake::on(home.path(), move |_| {
+            left -= 1;
+            if left < 0 {
+                Answer::With(200, "X: y".into(), b"what is in it".into())
+            } else {
+                Answer::Bytes(lost.into())
+            }
+        });
+        let mut client = client(home.path());
+        let got = client.fetch(&place(), "00", LONG, |from| {
+            let mut got = Vec::new();
+            Ok(from.read_to_end(&mut got).ok().map(|_| got))
+        });
+        assert_eq!(got.unwrap(), b"what is in it");
+        let asked = fake.asked();
+        assert_eq!(asked.len(), 3);
+        assert_eq!(asked[2].line, "GET /v1/blobs/00");
+        assert_eq!(asked[2].header("authorization"), Some("Bearer key-of-a"));
+    }
+}
+
+#[test]
+fn a_file_that_isnt_given_says_why() {
+    let home = home();
+    let body = json!({ "stand_down": null, "message": "It is gone.", "detail": 0, "notice": null });
+    let fake = Fake::on(home.path(), move |_| Answer::Json(500, body.clone()));
+    let refused = client(home.path()).fetch(&place(), "00", LONG, |_| Ok(Some(())));
+    let Err(ClientError::Refused(body)) = refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(body.message, "It is gone.");
+    assert_eq!(fake.asked().len(), 1);
+}

@@ -241,7 +241,10 @@ impl Client {
                     keep(&mut answer.into_body().into_reader()).map_err(ClientError::Words)
                 }
                 // It says why in the same way as to a call.
-                other => reply(other).and_then(|_| Err(unreadable())),
+                other => match reply(other)? {
+                    None => Ok(None),
+                    Some(_) => Err(unreadable()),
+                },
             }
         })
     }
