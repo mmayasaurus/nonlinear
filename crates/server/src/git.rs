@@ -15,6 +15,11 @@ use std::time::Duration;
 
 /// What git says when none of the files it was asked about is ignored.
 const NONE: i32 = 1;
+/// Apple's git, which only passes everything on to the one in its command line tools.
+/// Without those it opens a window that offers to install them.
+const APPLES: &str = "/usr/bin/git";
+/// Says where those tools are, and opens no window.
+const FINDS_TOOLS: &str = "/usr/bin/xcode-select";
 
 pub(crate) struct Git<'a> {
     pub program: &'a Path,
@@ -53,7 +58,9 @@ pub(crate) struct Ignored {
 impl Git<'_> {
     /// Whether git answers at all for this worktree.
     pub(crate) fn answers(&self) -> bool {
-        self.ask(By::RulesAndIndex, b"./a\0".to_vec()).is_ok()
+        let path = env::var_os("PATH").unwrap_or_default();
+        can_be_started(self.program, &path, Path::new(FINDS_TOOLS))
+            && self.ask(By::RulesAndIndex, b"./a\0".to_vec()).is_ok()
     }
 
     /// Which of these files and folders git ignores. All are named from the top of the
@@ -156,6 +163,22 @@ impl Git<'_> {
             Err(NoAnswer::Refused)
         }
     }
+}
+
+/// Whether nobody is bothered if this program is started. It is looked for as the system
+/// does, in the folders of `path`.
+fn can_be_started(program: &Path, path: &OsStr, finds_tools: &Path) -> bool {
+    let mut files = env::split_paths(path).map(|folder| folder.join(program));
+    let first = files.find(|file| file.is_file());
+    if first.is_some_and(|file| file != Path::new(APPLES)) {
+        return true;
+    }
+    let mut command = Command::new(finds_tools);
+    let said = command.arg("-p").stderr(Stdio::null()).output();
+    said.is_ok_and(|said| {
+        let tools = Path::new(OsStr::from_bytes(said.stdout.trim_ascii_end()));
+        said.status.success() && tools.join("usr/bin/git").is_file()
+    })
 }
 
 /// Git at work, for as long as somebody waits for it. Only when the whole server ends

@@ -251,6 +251,44 @@ fn git_fetches_nothing_with_a_program_that_the_repository_names() {
     assert!(starts_it(&[new, old]), "this shows nothing");
 }
 
+/// The one in `/usr/bin` opens a window if there is nothing behind it.
+#[test]
+fn apples_git_is_only_started_if_its_tools_are_there() {
+    let b = Bench::new();
+    let git = Path::new("git");
+    let folder = |name: &str| b.dir.path().join(name).display().to_string();
+    let tools = |name: &str, lines: &str| {
+        let finds = b.script(name, lines);
+        can_be_started(git, OsStr::new("/usr/bin:/bin"), &finds)
+    };
+    // It says where they are, whether they are there or not.
+    let says = format!("[ \"$1\" = -p ] && echo '{}'", folder("tools"));
+    assert!(!tools("moved", &says));
+    fs::create_dir_all(b.dir.path().join("tools/usr/bin")).unwrap();
+    fs::write(b.dir.path().join("tools/usr/bin/git"), "").unwrap();
+    assert!(tools("there", &says));
+    assert!(!tools("fails", &format!("{says}; exit 2")));
+    assert!(!tools("silent", "exit 0"));
+    // Any other git is what it looks like, if it comes first.
+    let never = b.script("never", "exit 2");
+    b.script("git", "");
+    let starts = |path: &str| can_be_started(git, OsStr::new(path), &never);
+    let own = folder("");
+    assert!(starts(&format!("/nowhere:{own}:/usr/bin")));
+    assert!(!starts(&format!("/usr/bin:{own}")));
+    assert!(can_be_started(
+        &b.dir.path().join("git"),
+        OsStr::new(""),
+        &never
+    ));
+    // Whoever builds this has Apple's tools.
+    assert!(can_be_started(
+        git,
+        OsStr::new("/usr/bin"),
+        Path::new(FINDS_TOOLS)
+    ));
+}
+
 /// Whatever it is started with, it goes by nothing else.
 #[test]
 fn git_gets_none_of_its_settings_from_whoever_started_the_server() {
