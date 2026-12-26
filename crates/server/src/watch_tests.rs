@@ -197,12 +197,16 @@ fn a_disk_that_does_not_answer_is_no_watch() {
     // Since then its thread waits for the disk.
     let long_ago = Instant::now().checked_sub(how.late());
     watch.shared.state().in_order = Some(long_ago.unwrap());
-    assert!(!watch.runs(&how) && !watch.has_a_sign(&how));
+    assert!(!watch.runs(&how));
+    // What it had found before is still so.
+    assert!(watch.has_a_sign(&how));
     assert_eq!(watch.is_silent(&how), Some(Why::Silent));
     assert_eq!(watch.is_silent(&how), None, "it is said once");
     // Nor is a second one started, which would only wait too.
     watch.stop();
     assert!(!watch.is_over() && !watch.can_begin_again(&how));
+    // Whose sign it would be isn't known any more then.
+    assert!(!watch.has_a_sign(&how));
 }
 
 #[test]
@@ -454,6 +458,37 @@ fn git(tree: &Path, args: &[&str]) {
     command.env("GIT_CONFIG_GLOBAL", "/dev/null");
     command.env("GIT_CONFIG_SYSTEM", "/dev/null");
     assert!(command.output().unwrap().status.success(), "{args:?}");
+}
+
+/// It can come while the sign before it was passed on only just now. Then this one has to
+/// wait, and meanwhile the watch is tried again.
+#[test]
+fn a_sign_from_just_before_the_watch_ended_still_counts() {
+    let mut b = Bench::new(QUIET, |watching| {
+        watching.between = Duration::from_secs(2);
+    });
+    b.works();
+    b.clock.advance(1);
+    let now = b.clock.now();
+    b.changed(["src/other.rs".into()]);
+    let waits = |what: &str, so: &dyn Fn() -> bool| {
+        let since = Instant::now();
+        while !so() {
+            assert!(since.elapsed() < LONG, "waited too long for: {what}");
+            thread::sleep(Duration::from_millis(1));
+        }
+    };
+    waits("it to be looked at", &|| b.shared().state().sign);
+    fs::rename(&b.tree, b.tree.with_file_name("aside")).unwrap();
+    waits("the watch to end", &|| b.watches.all[&b.tree].is_over());
+    assert!(b.of("last_heard") < now);
+    b.rounds_until("the sign", |b| b.of("last_heard") == now);
+    assert!(!b.is_watched());
+    assert_eq!(b.limit(), QUIET_UNSEEN);
+    // After that it goes on as with any worktree that was away.
+    fs::rename(b.tree.with_file_name("aside"), &b.tree).unwrap();
+    b.rounds_until("the watch to begin", |b| b.is_watched());
+    b.works();
 }
 
 /// Nobody knows what it was, so the agent may be busy unseen.

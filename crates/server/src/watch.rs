@@ -328,14 +328,15 @@ impl Watch {
 
     /// One whose folder was missing can begin soon after that is back. Anything else
     /// takes a while, and trying costs something. But no try comes right after another:
-    /// one that fails sets off a round, and that would never end.
+    /// one that fails sets off a round, and that would never end. Nor does one come before
+    /// the last sign was passed on, because the new watch knows nothing of it.
     fn can_begin_again(&self, how: &Watching) -> bool {
         let pause = |why| match why {
             Why::Gone => how.look,
             _ => how.look.max(how.between * 10),
         };
         let is_time = |(at, why): (Instant, Why)| at.elapsed() >= pause(why);
-        self.is_over() && self.ended.is_none_or(is_time)
+        self.is_over() && !self.owes_a_sign() && self.ended.is_none_or(is_time)
     }
 
     /// Whether an agent can't have worked in here unseen, as far back as the shorter limit
@@ -355,7 +356,14 @@ impl Watch {
 
     fn has_a_sign(&self, how: &Watching) -> bool {
         let is_time = self.passed_on.is_none_or(|at| at.elapsed() >= how.between);
-        is_time && self.shared.state().sign && self.runs(how)
+        is_time && self.owes_a_sign()
+    }
+
+    /// Whether work was found that no round has passed on yet. It was work, also if the
+    /// watch has ended since. But one that was told to stop doesn't know any more whose.
+    fn owes_a_sign(&self) -> bool {
+        let state = self.shared.state();
+        state.sign && !state.stop
     }
 
     fn passed_it_on(&mut self) {
