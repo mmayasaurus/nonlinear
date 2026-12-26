@@ -124,6 +124,15 @@ impl Place {
     }
 }
 
+/// The names of all that is in a folder.
+fn names(folder: &Path) -> Vec<String> {
+    let found = fs::read_dir(folder).unwrap();
+    let name = |entry: std::io::Result<fs::DirEntry>| entry.unwrap().file_name();
+    let mut names: Vec<_> = found.map(|one| name(one).into_string().unwrap()).collect();
+    names.sort();
+    names
+}
+
 /// The database and its log as they are.
 fn both(folder: &Path) -> [Vec<u8>; 2] {
     [DATABASE, LOG].map(|name| fs::read(folder.join(name)).unwrap())
@@ -205,17 +214,74 @@ fn without_the_index_too_it_goes_on_and_says_so() {
             place.takes_away(INDEX);
         }
         assert!(!place.data.join(INDEX).exists(), "{looked_into}");
-        assert_eq!(place.found(), CutOff::LogGone, "{looked_into}");
+        let copy = Some("before-start/1".into());
+        assert_eq!(place.found(), CutOff::LogGone(copy), "{looked_into}");
 
         let server = Running::start(&place.top);
         assert_eq!(server.said_on(&id), all[..1], "{looked_into}");
         server.say(&id, "after that", 1);
-        // There was nothing to keep a copy of that a backup wouldn't have.
-        assert!(!place.data.join("before-start").exists());
         drop(server);
         let server = Running::start(&place.top);
         assert_eq!(server.said_on(&id), ["early", "after that"]);
     }
+}
+
+/// A log fits only the database that stood beside it. Once a start has gone on without it
+/// and people have worked, that database is only in the copy.
+#[test]
+fn a_log_that_turns_up_later_gives_everything_back_with_the_copy() {
+    let place = Place::new();
+    let mut server = Running::start(&place.top);
+    server.is_quiet();
+    let id = server.add_issue();
+    server.say(&id, "early", 700);
+    let another = json!({ "create": { "issue": { "title": "another" }, "anyway": true } });
+    let others: Vec<String> = (0..120)
+        .map(|_| server.ask(another.clone()).1["ok"].as_str().unwrap().into())
+        .collect();
+    server.stops();
+    let server = Running::start(&place.top);
+    let mut all = vec!["early".to_string()];
+    for n in 0..5 {
+        all.push(format!("newer {n}"));
+        server.say(&id, &all[n + 1], 700);
+    }
+    drop(server);
+    let log = place.takes_away(LOG);
+    place.takes_away(INDEX);
+    let before = fs::read(place.data.join(DATABASE)).unwrap();
+
+    // The first of these is refused once it has made the copy.
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    for _ in 0..2 {
+        let (code, said) = Running::begin_on(&place.top, port).ends();
+        assert_eq!(code, Some(1), "{said}");
+        assert!(said.contains("is already in use"), "{said}");
+    }
+    let server = Running::start(&place.top);
+    assert_eq!(server.said_on(&id), all[..1]);
+    for other in &others {
+        server.say(other, "since then", 700);
+    }
+    server.stops();
+
+    let copies = place.data.join("before-start");
+    assert_eq!(names(&copies), ["1"]);
+    // An empty log beside it would only be in the way.
+    assert_eq!(names(&copies.join("1")), [DATABASE]);
+    let copy = copies.join("1").join(DATABASE);
+    assert!(fs::read(&copy).unwrap() == before);
+    assert!(place.gives_back(&copy, &log, &id, &all));
+
+    // Not with the one that people went on with.
+    let now = Place::new();
+    fs::create_dir(&now.data).unwrap();
+    fs::copy(place.data.join(DATABASE), now.data.join(DATABASE)).unwrap();
+    fs::copy(&log, now.data.join(LOG)).unwrap();
+    let (code, said) = Running::begin(&now.top).ends();
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("The database file is damaged"), "{said}");
 }
 
 /// An orderly stop takes the log away itself.
@@ -501,18 +567,24 @@ const CUT_OFF: &str = "Nonlinear was cut off the last time it ran";
 #[test]
 fn a_cut_off_run_is_one_line_in_the_log_and_one_notice() {
     type Before = fn(&Place);
-    let ways: [(Before, &str); 3] = [
-        (|_| (), "are in before-start/1"),
-        (
-            |place| fs::write(place.data.join("before-start"), "mine").unwrap(),
-            "there is no copy of its files",
-        ),
+    const LOG_GONE: &str = "the newest work may be missing";
+    fn without_a_log(place: &Place) {
+        place.takes_away(LOG);
+        place.takes_away(INDEX);
+    }
+    fn no_room_for_a_copy(place: &Place) {
+        fs::write(place.data.join("before-start"), "mine").unwrap();
+    }
+    let ways: [(Before, &[&str]); 4] = [
+        (|_| (), &["are in before-start/1"]),
+        (no_room_for_a_copy, &["there is no copy of its files"]),
+        (without_a_log, &[LOG_GONE, "is in before-start/1"]),
         (
             |place| {
-                place.takes_away(LOG);
-                place.takes_away(INDEX);
+                without_a_log(place);
+                no_room_for_a_copy(place);
             },
-            "the newest work may be missing",
+            &[LOG_GONE, "there is no copy of the database"],
         ),
     ];
     for (before, words) in ways {
@@ -522,27 +594,29 @@ fn a_cut_off_run_is_one_line_in_the_log_and_one_notice() {
         before(&place);
         let server = Running::start(&place.top);
         let heard = &server.heard;
-        assert_eq!(heard.matches(CUT_OFF).count(), 1, "{words}: {heard}");
-        assert_eq!(heard.matches(words).count(), 1, "{words}: {heard}");
+        assert_eq!(heard.matches(CUT_OFF).count(), 1, "{words:?}: {heard}");
+        for words in words {
+            assert_eq!(heard.matches(words).count(), 1, "{words}: {heard}");
+        }
         assert!(!heard.contains(place.top.to_str().unwrap()), "{heard}");
         let mut asks = server.asks();
         asks.retain(|ask| ask.starts_with("Nonlinear was cut off"));
-        assert_eq!(asks.len(), 1, "{words}: {asks:?}");
+        assert_eq!(asks.len(), 1, "{words:?}: {asks:?}");
         let missing = "Nonlinear was cut off, and the newest work may be missing.";
-        let is_missing = words.contains("may be missing");
+        let is_missing = words.contains(&LOG_GONE);
         assert_eq!(asks[0].starts_with(missing), is_missing, "{asks:?}");
 
         // Another hard stop, and with that a copy. Whatever may be missing still is.
         drop(server);
         let server = Running::start(&place.top);
-        assert_eq!(server.heard.matches(CUT_OFF).count(), 1, "{words}");
+        assert_eq!(server.heard.matches(CUT_OFF).count(), 1, "{words:?}");
         let mut now = server.asks();
         now.retain(|ask| ask.starts_with("Nonlinear was cut off"));
         if is_missing {
             assert_eq!(now.len(), 2, "{now:?}");
             assert!(now.contains(&asks[0]), "{now:?}");
         } else {
-            assert_eq!(now.len(), 1, "{words}: {now:?}");
+            assert_eq!(now.len(), 1, "{words:?}: {now:?}");
         }
     }
 }
@@ -564,7 +638,8 @@ fn an_orderly_stop_is_never_told_as_a_cut_off_run() {
 
     let server = Running::start(&place.top);
     assert!(!server.heard.contains(CUT_OFF), "{}", server.heard);
-    assert!(!server.asks().iter().any(|ask| ask.starts_with(CUT_OFF)));
+    let cut_off = |ask: &String| ask.starts_with("Nonlinear was cut off");
+    assert!(!server.asks().iter().any(cut_off));
     assert_eq!(server.said_on(&id).len(), all.len() + 1);
     // That log can be swapped like any other.
     assert_eq!(place.copies().len(), 1);

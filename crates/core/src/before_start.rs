@@ -26,7 +26,8 @@ const IN_LOG: usize = 16;
 const IN_DATABASE: usize = 96;
 
 /// Where the copies are in the data folder, each in a folder of its own that is named by
-/// its number. They aren't backups. A restore refuses them, because of the log.
+/// its number. They aren't backups. A restore refuses one that has a log, because it would
+/// leave out what is in there.
 const COPIES: &str = "before-start";
 /// What a copy is called until it is whole.
 const UNFINISHED: &str = "partial";
@@ -46,6 +47,8 @@ enum Step {
 /// Refuses the start if going on could lose some of the newest work, or if the database is
 /// damaged, and leaves every file as it was then. If it goes on with a log that has
 /// something in it, there is a copy of both files first, because the start uses the log up.
+/// If it goes on although the log is gone, there is one of the database: should that log
+/// turn up, it fits only the database as it is now.
 ///
 /// `newest` is the newest version that a database can have here.
 pub(crate) fn look(home: &Home, newest: usize) -> Result<CutOff, CoreError> {
@@ -101,7 +104,10 @@ fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<CutOff, Cor
         return Ok(CutOff::No);
     }
     look_through(&conn, home, newest)?;
-    Ok(CutOff::LogGone)
+    // Before the copy, as above.
+    drop(conn);
+    at(Step::LookedThrough);
+    Ok(CutOff::LogGone(keep(home, at)))
 }
 
 /// Refuses a newer version's database, and one in which SQLite finds anything that isn't
@@ -130,9 +136,10 @@ fn open(database: &Path) -> rusqlite::Result<Connection> {
     Connection::open_with_flags(database, flags)
 }
 
-/// Keeps a copy of the log and the database as they are now, and gives back its name in
-/// the data folder. Nothing if there can't be one, whatever the reason: the start goes on
-/// all the same, and what the owner can do about it is told in one go.
+/// Keeps a copy of the database as it is now, and of the log if that has something in it.
+/// Gives back its name in the data folder. Nothing if there can't be one, whatever the
+/// reason: the start goes on all the same, and what the owner can do about it is told in
+/// one go.
 ///
 /// Only for while this program has no connection to the database.
 fn keep(home: &Home, at: &dyn Fn(Step)) -> Option<String> {
@@ -183,29 +190,43 @@ fn copy_both(home: &Home, to: &Path, at: &dyn Fn(Step)) -> io::Result<()> {
         fs::copy(home.dir.join(name), &copy)?;
         File::open(&copy)?.sync_all()
     };
-    match copy(LOG) {
-        // Then everything that was in it is in the database by now.
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        copied => copied?,
+    // An empty one would only be in the way of a log that turns up later.
+    if length(&home.dir.join(LOG))? > 0 {
+        match copy(LOG) {
+            // Then everything that was in it is in the database by now.
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            copied => copied?,
+        }
     }
     at(Step::LogCopied);
     copy(DATABASE)?;
     sync_folder(to)
 }
 
-/// Whether both folders have a file with this name and the same in it. If that can't be
-/// seen, they don't.
+/// Whether the file with this name is the same in both folders. If that can't be seen, it
+/// isn't. One that isn't there is as good as an empty one: a start that goes on without a
+/// log leaves an empty one if it is refused later.
 fn same_in(one: &Path, other: &Path, name: &str) -> bool {
     let (one, other) = (one.join(name), other.join(name));
-    let size = |path: &Path| {
-        let found = fs::symlink_metadata(path).ok()?;
-        found.is_file().then_some(found.len())
+    let same = || {
+        let long = length(&one)?;
+        Ok::<_, io::Error>(long == length(&other)? && (long == 0 || begins_the_same(&one, &other)?))
     };
-    size(&one).is_some() && size(&one) == size(&other) && same_bytes(&one, &other).unwrap_or(false)
+    same().unwrap_or(false)
+}
+
+/// How long a file is, and 0 if it isn't there. Anything but a file is an error.
+fn length(path: &Path) -> io::Result<u64> {
+    match fs::symlink_metadata(path) {
+        Ok(found) if found.is_file() => Ok(found.len()),
+        Ok(_) => Err(ErrorKind::InvalidInput.into()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(0),
+        Err(error) => Err(error),
+    }
 }
 
 /// Whether the second of two files begins with all that is in the first.
-fn same_bytes(one: &Path, other: &Path) -> io::Result<bool> {
+fn begins_the_same(one: &Path, other: &Path) -> io::Result<bool> {
     let (mut one, mut other) = (File::open(one)?, File::open(other)?);
     let (mut here, mut there) = (vec![0; PIECE], vec![0; PIECE]);
     loop {

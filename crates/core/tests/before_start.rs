@@ -343,11 +343,34 @@ fn the_same_files_are_copied_only_once() {
         start(number);
     }
     assert!(both(&copies.join("3")) == both(&folder));
-    // A link to the same is no copy.
-    let database = copies.join("3").join(DATABASE);
+    // Whoever goes on without a log leaves an empty one if it is refused later. The one
+    // is as good as the other, and a copy has neither.
+    fs::remove_file(folder.join(LOG)).unwrap();
+    fs::remove_file(folder.join("nonlinear.db-shm")).unwrap();
+    for emptied in [false, true, false] {
+        assert_eq!(folder.join(LOG).exists(), emptied);
+        let store = open(&folder).unwrap();
+        let copy = Some("before-start/4".into());
+        assert_eq!(*store.cut_off(), CutOff::LogGone(copy), "{emptied}");
+        drop(store);
+        assert_eq!(names(&copies.join("4")), [DATABASE]);
+        if emptied {
+            fs::remove_file(folder.join(LOG)).unwrap();
+            fs::remove_file(folder.join("nonlinear.db-shm")).unwrap();
+        }
+    }
+}
+
+/// What it leads to is about to change.
+#[test]
+fn a_link_to_the_same_is_no_copy() {
+    let (_dir, folder) = cut_off();
+    drop(open(&folder).unwrap());
+    let database = folder.join("before-start/1").join(DATABASE);
     fs::remove_file(&database).unwrap();
     symlink(folder.join(DATABASE), &database).unwrap();
-    start(4);
+    let store = open(&folder).unwrap();
+    assert_eq!(*store.cut_off(), CutOff::Kept("before-start/2".into()));
 }
 
 /// An orderly stop leaves a log too if somebody reads. There is a copy then, because that
@@ -409,7 +432,7 @@ fn told(folder: &Path) -> (Store, Vec<AskView>) {
 
 type Before = fn(&Path);
 /// What can be found after a cut-off run, how that comes about, and what is said of it.
-const FOUND: [(&str, Before, &[&str]); 3] = [
+const FOUND: [(&str, Before, &[&str]); 4] = [
     (
         "a copy",
         |_| (),
@@ -436,7 +459,26 @@ const FOUND: [(&str, Before, &[&str]); 3] = [
         &[
             "The database is in order",
             "nonlinear.db-wal was gone or empty",
-            "the newest work may be missing",
+            "Look whether what was done last before that is there",
+            "don't put it back",
+            "nonlinear.db from before-start/1 in Nonlinear's data folder",
+            "a new folder",
+            "a copy of the folder \"files\"",
+        ],
+    ),
+    (
+        "no log and no copy",
+        |folder| {
+            fs::rename(folder.join(LOG), folder.join("moved")).unwrap();
+            fs::write(folder.join("before-start"), "mine").unwrap();
+        },
+        &[
+            "The database is in order",
+            "nonlinear.db-wal was gone or empty",
+            "Look whether what was done last before that is there",
+            "don't put it back",
+            "couldn't be copied",
+            "free space",
         ],
     ),
 ];
@@ -450,11 +492,8 @@ fn the_owner_is_told_once_after_a_cut_off_run() {
         assert_eq!(asks.len(), 1, "{what}");
         assert_eq!((&asks[0].issue, &asks[0].crew), (&None, &None), "{what}");
         let said = &asks[0].question;
-        let begins = if what == "no log" {
-            MAY_BE_MISSING
-        } else {
-            CUT_OFF
-        };
+        let has_no_log = what.starts_with("no log");
+        let begins = if has_no_log { MAY_BE_MISSING } else { CUT_OFF };
         assert!(said.starts_with(begins), "{said}");
         for part in words {
             assert!(said.contains(part), "{what}, {part}: {said}");
@@ -468,10 +507,10 @@ fn the_owner_is_told_once_after_a_cut_off_run() {
         store.tick().unwrap();
         assert_eq!(store.open_asks().unwrap(), [], "{what}");
         let (_dir, again) = stopped_hard(&folder);
-        if what == "no log" {
+        if has_no_log {
             // Out of the way, and there is another one now.
             fs::remove_file(again.join("moved")).unwrap();
-            before(&again);
+            fs::rename(again.join(LOG), again.join("moved")).unwrap();
             fs::remove_file(again.join("nonlinear.db-shm")).unwrap();
         }
         let (_store, asks) = told(&again);
@@ -547,7 +586,12 @@ fn that_work_may_be_missing_is_told_until_the_owner_closes_it() {
 
     let (_dir, folder, _store, asks) = told_again(&folder, |_| ());
     let (_dir, folder, store, later) = told_again(&folder, |_| ());
-    for (asks, number) in [(&asks, 2), (&later, 3)] {
+    // The second copy is of the database alone, from when the log was gone.
+    assert!(
+        missing[0].question.contains("before-start/2 "),
+        "{missing:?}"
+    );
+    for (asks, number) in [(&asks, 3), (&later, 4)] {
         assert_eq!(asks.len(), 2, "{asks:?}");
         assert!(asks.contains(&missing[0]), "{asks:?}");
         let other = asks.iter().find(|ask| ask.id != missing[0].id).unwrap();

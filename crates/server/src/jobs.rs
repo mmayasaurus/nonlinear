@@ -184,8 +184,12 @@ pub(crate) fn tell_cut_off(store: &Store, log: &Log) {
         CutOff::NotKept => "The database is in order, but there is no copy of its files as they \
                             were before this start"
             .into(),
-        CutOff::LogGone => {
-            "nonlinear.db-wal was gone or empty, so the newest work may be missing".into()
+        CutOff::LogGone(copy) => {
+            let copy = match copy {
+                Some(copy) => format!(". The database as it was before this start is in {copy}"),
+                None => ", and there is no copy of the database as it was before this start".into(),
+            };
+            format!("nonlinear.db-wal was gone or empty, so the newest work may be missing{copy}")
         }
     };
     log.line(format!(

@@ -20,35 +20,38 @@ Only at a start, under the folder's lock, before the store opens the database. T
 
 - Not all of them are in the database: refused, without changing anything. The words name the ways out: close other programs that have the database open; put `nonlinear.db-wal` back; or, if the database was replaced on purpose or the log is lost for good, move `nonlinear.db-shm` out of the folder as well.
 - All of them are, and another program still has the database open: refused until that is closed, because what is saved now would go into a log that nobody can read. (A log that is gone is refused then whatever the numbers say.)
-- Otherwise it goes on. If the last run was cut off, step 2 is done, and the owner is told that the newest work may be missing.
+- Otherwise it goes on. If the last run was cut off, steps 2 and 3 are done, and the owner is told that the newest work may be missing.
 
 **2. Look through it.** If the log has something in it, or as said above: SQLite's `integrity_check`, with the log, without saving anything or putting anything from the log into the database. Damaged: the start is refused, nothing has changed, and no copy is made.
 
-**3. Keep a copy.** If the log has something in it: first the log, then the database, into `before-start/<number>/` in the data folder. The newest 20 are kept, counted in order, not by the clock. If a copy can't be made, the start goes on, and the owner is told that there is none.
+**3. Keep a copy.** If the log has something in it: first the log, then the database, into `before-start/<number>/` in the data folder. If the start goes on although the last run was cut off and its log is gone or empty: the database alone. Should that log turn up later, it fits only the database as it was before this start, not the one that people went on with, and not a backup.
+
+The newest 20 are kept, whichever of the two they are, counted in order, not by the clock. If the newest copy is still the same as what is there, no other is made, so a start that is refused later, however often it is tried, uses up only one. If a copy can't be made, the start goes on, and the owner is told that there is none.
 
 **4. Tell the owner.** After a cut-off run there is one of two notices. Each stays until the owner closes it, and a newer one takes the place of an older one of its kind.
 
 - That Nonlinear was cut off the last time it ran, that the database is in order, and the name of the copy.
-- That the newest work may be missing, if the log was gone or empty. The other notice never takes its place, however often Nonlinear is cut off after that. This one does take the place of the other, which was about an earlier run.
+- That the newest work may be missing, if the log was gone or empty, the name of the copy, and what to do if the log turns up. The other notice never takes its place, however often Nonlinear is cut off after that. This one does take the place of the other, which was about an earlier run.
 
-`before-start/` is no backup and isn't called one: a restore can't use it, because that would leave out the log.
+`before-start/` is no backup and isn't called one. A restore refuses a copy that has a log, because it would leave that out. It would take one of the database alone: that is sound, and the owner has been told what may be missing in it.
 
 ## How something is had back
 
-A start took in a wrong pair that was sound. Stop Nonlinear, then in a new folder put together:
+A start took in a wrong pair that was sound, or went on without a log that turned up later. Stop Nonlinear, then in a new folder put these together, with a copy of the folder `files`:
 
 | What was wrong | What gives everything back |
 |---|---|
 | an older database stood beside the log | the database that was taken away, with the log from the copy |
 | an old log stood beside the database | the database from the copy, with the log that was taken away |
+| the log was gone, and has turned up | the database from the copy, with that log |
 
-The copy alone gives the same mix again.
+A copy of both alone gives the same mix again. What was done after such a start is only in the folder that people went on with.
 
 ## Known limits
 
 - A database that already had a fault, even one that a usual start doesn't notice, is refused after a hard stop. Backups refuse it too, and tell the owner.
 - After a power cut the numbers in `nonlinear.db-shm` can be old. A start may be refused then that needn't be. The words name the way out. The same after a program that used SQLite's exclusive locking.
-- If both `nonlinear.db-wal` and `nonlinear.db-shm` were taken away, or somebody looked into the database after the log was, nothing says how much is missing. The start goes on, and the owner is told that the newest work may be missing.
+- If both `nonlinear.db-wal` and `nonlinear.db-shm` were taken away, or somebody looked into the database after the log was, nothing says how much is missing. The start goes on, keeps the database as it was, and the owner is told that the newest work may be missing.
 - If the right file was written over instead of moved, there is nothing to put together with the copy.
 - On a disk that can't clone files each copy takes as much room as the database.
 - After 20 more cut-off runs a copy is gone. Whatever starts the server again by itself after a crash has to give up after a few tries.

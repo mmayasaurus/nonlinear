@@ -20,8 +20,9 @@ pub enum CutOff {
     Kept(String),
     /// Its log had something in it, and no copy could be made.
     NotKept,
-    /// Its log was gone or empty, so the newest work may be missing.
-    LogGone,
+    /// Its log was gone or empty, so the newest work may be missing. The database as it was
+    /// before this start is in a copy with this name, if one could be made.
+    LogGone(Option<String>),
 }
 
 const LAST_TIME: About = About {
@@ -37,6 +38,11 @@ const MAY_BE_MISSING: About = About {
     advice: "Look whether what was done last before that is there.",
     quiet: None,
 };
+
+/// What to do about a copy that couldn't be made.
+const NEXT_TIME: &str = "So that a copy works the next time, check that the disk has free space, \
+                         that you're allowed to change Nonlinear's data folder, and that \
+                         before-start in there is an ordinary folder with nothing of yours in it.";
 
 /// What the owner is told, if anything, and which of the two that is.
 fn notice(found: &CutOff) -> Option<(&'static About, String)> {
@@ -57,22 +63,31 @@ fn notice(found: &CutOff) -> Option<(&'static About, String)> {
             &LAST_TIME,
             format!(
                 "The database is in order, but its files couldn't be copied before this start, \
-                 so there is no copy of them as they were. {} So that it works the next time, \
-                 check that the disk has free space, that you're allowed to change Nonlinear's \
-                 data folder, and that before-start in there is an ordinary folder with nothing \
-                 of yours in it.",
+                 so there is no copy of them as they were. {} {NEXT_TIME}",
                 LAST_TIME.advice
             ),
         ),
-        CutOff::LogGone => (
-            &MAY_BE_MISSING,
-            format!(
+        CutOff::LogGone(copy) => {
+            let then = match copy {
+                Some(copy) => format!(
+                    "Stop Nonlinear, put the file into a new folder, together with nonlinear.db \
+                     from {copy} in Nonlinear's data folder and a copy of the folder \"files\", \
+                     and start Nonlinear there. What was done since then is only in the old \
+                     folder, so keep that too."
+                ),
+                None => format!(
+                    "Keep it anyway. The database as it was before that start couldn't be copied, \
+                     so there is none that the file fits for certain. {NEXT_TIME}"
+                ),
+            };
+            let advice = MAY_BE_MISSING.advice;
+            let more = format!(
                 "When it was started again, its log nonlinear.db-wal was gone or empty. The \
-                 database is in order. {} If that file turns up, don't put it back any more: the \
-                 database has changed since, and the two no longer belong together.",
-                MAY_BE_MISSING.advice
-            ),
-        ),
+                 database is in order. {advice} If that file turns up, don't put it back: the \
+                 database has changed since. {then}"
+            );
+            (&MAY_BE_MISSING, more)
+        }
     };
     Some((about, format!("{} {more}", about.what)))
 }
@@ -90,7 +105,7 @@ impl Store {
             return Ok(());
         };
         self.write(&SYSTEM, "cut_off", &(), |tx| {
-            if self.cut_off == CutOff::LogGone {
+            if matches!(self.cut_off, CutOff::LogGone(_)) {
                 // That was about a run before the last one.
                 told_otherwise(tx, &LAST_TIME)?;
             }
