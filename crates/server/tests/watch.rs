@@ -974,6 +974,8 @@ fn an_agent_whose_commands_name_no_run_has_more_time_in_another_worktree() {
     for (op, code) in [(json!("whoami"), 200), (sign_on(false), 409)] {
         assert_eq!(answers(&one, json!("whoami")), 200);
         s.hears_of_nothing_but(&one.join("src/main.rs"), &a);
+        // Not only the save that was heard first, or a later one would be another sign.
+        s.has_seen_all(&place, &one);
         let last = s.heard(&a);
         assert_eq!(s.of("expires_at", &a), last + QUIET);
         s.passes(MINUTE);
