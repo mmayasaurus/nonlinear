@@ -86,6 +86,7 @@ test.each([
   '1 week after friday', '2 days before friday', '1 week after dec 28', '2 weeks after jan 3', 'friday in 2 weeks',
   'last friday', 'past monday', 'friday last week', 'monday past', 'last week', 'last month', 'friday next week',
   '1 month 1 day', '1 month and 1 week', '1 year 2 months', 'end of next week', 'half a year', '1.5 weeks', '2 mon',
+  '08 weeks', '3of jan',
   // Digits are never turned around until they fit.
   '2027-13-03', '27-01-03', 'jan 3 12', '24/12', '24/12/2027', '24.12.2027', '3-4', '3/4-27',
   // A month, a year or a length alone isn't a day.
