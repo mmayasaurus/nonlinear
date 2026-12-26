@@ -407,17 +407,38 @@ const together = (texts: readonly string[]) =>
   renderToStaticMarkup(<>{texts.map((text) => <Markdown key={text} text={text} />)}</>).split('<div class="markdown">').slice(1)
     .map((one) => (one.includes('markdown-written') ? 'as written' : 'formatted'))
 
+test('a long word can break wherever it stands', () => {
+  const word = 'ب'.repeat(40)
+  for (const [name, text] of Object.entries({
+    'a paragraph': word,
+    'code': `\`${word}\``,
+    'a block of code': `\`\`\`\n${word}\n\`\`\``,
+    'a title': `# ${word}`,
+    'a link': `[${word}](https://a.com/)`,
+    'the title of a link': `[a](https://a.com/ "${word}")`,
+    'the words of a picture': `![${word}](https://a.com/)`,
+    'a cell': `|a|\n|-|\n|${word}|`,
+    'as it was written': `${word}${' a'.repeat(30_000)}`,
+  })) {
+    expect(drawn(text).match(/<wbr\/>/g), name).toHaveLength(2)
+  }
+})
+
 test('what the browser needs to lay a text out counts too', () => {
   // The parser itself takes no time here.
   vi.spyOn(performance, 'now').mockReturnValue(9_000_000)
-  for (const [name, text] of Object.entries({
-    'many lines': '- a\n'.repeat(1_500),
-    'letters both ways': 'א a '.repeat(2_000),
-    'letters of a script that takes long': 'مرحبا '.repeat(8_000),
-  })) {
+  for (const [name, many, text] of [
+    ['many lines', 8, '- a\n'.repeat(1_500)],
+    ['very many letters', 11, 'some words '.repeat(4_500)],
+    ['letters both ways', 3, 'א a '.repeat(2_000)],
+    ['letters of a script that takes long', 2, 'مرحبا '.repeat(8_000)],
+    ['accents behind their letters', 6, 'e\u0301'.repeat(12_000)],
+    ['the title of a link', 2, `[a](https://a.com/ "${'مرحبا '.repeat(8_000)}")`],
+    ['the words of a picture', 2, `![${'مرحبا '.repeat(8_000)}](https://a.com/)`],
+  ] as const) {
     renew()
     const drawn = together(Array.from({ length: 12 }, (_, i) => `${String(i)}\n\n${text}`))
-    expect(drawn.slice(0, 2), name).toEqual(['formatted', 'formatted'])
+    expect(drawn.filter((how) => how === 'formatted'), name).toHaveLength(many)
     expect(drawn.at(-1), name).toBe('as written')
   }
 })

@@ -7,7 +7,7 @@ const kinds: Record<string, readonly string[]> = {
   latin: range(97, 26), capitals: range(65, 26), digits: range(48, 10), greek: range(0x3b1, 24), cyrillic: range(0x430, 32),
   accented: Array.from('áéíóúñçüöäßøåæ'), hebrew: range(0x5d0, 27), 'hebrew points': range(0x5b0, 10), arabic: range(0x628, 20),
   persian: Array.from('پچژگیک'), 'arabic points': range(0x64b, 8), syriac: range(0x712, 25), thaana: range(0x780, 30), nko: range(0x7ca, 30),
-  devanagari: range(0x915, 35), virama: ['\u094d'], bengali: range(0x995, 20), tamil: Array.from('கஙசஞடணதநபமயரலவ'), telugu: range(0xc15, 20),
+  devanagari: range(0x915, 35), virama: ['\u094d'], 'vowel signs': range(0x93e, 10), bengali: range(0x995, 20), tamil: Array.from('கஙசஞடணதநபமயரலவ'), telugu: range(0xc15, 20),
   malayalam: range(0xd15, 20), sinhala: range(0xd9a, 20), thai: range(0xe01, 40), tibetan: range(0xf40, 30), burmese: range(0x1000, 33),
   georgian: range(0x10d0, 30), jamo: range(0x1100, 18), ethiopic: range(0x1200, 60), khmer: range(0x1780, 33), mongolian: range(0x1820, 35),
   chinese: range(0x4e00, 300), kana: range(0x3041, 80), korean: range(0xac00, 300), emoji: Array.from('👩👍🎉🐑🚀❤✈☎'), skin: range(0x1f3fb, 5),
@@ -16,6 +16,7 @@ const kinds: Record<string, readonly string[]> = {
   marks: ['\u200f', '\u200e', '\u061c'], 'soft hyphen': ['\u00ad'], 'stays together': ['\u00a0', '\u202f'], mathematical: Array.from('𝐚𝐛𝕔𝖉𝒆'),
   'of nobody': range(0xe000, 60), 'not yet known': ['\u0378', '\u{1fffe}'], cuneiform: range(0x12000, 60), adlam: range(0x1e922, 30),
   lao: Array.from('ກຂຄງຈຊຍດຕຖທນບປ'), spaces: [' ', '\t', '\u2003', '\u3000'], lines: ['\n'], hyphens: Array.from('-‐–—'), dots: Array.from('.,:;!?\'"'),
+  'line separators': ['\u2028', '\u2029'],
   brackets: Array.from('()[]{}<>'), signs: Array.from('*_~`|\\#=+&@/%^$'), stars: ['*'], backticks: ['`'], pipes: ['|'], ands: ['&'],
   'by number': ['&amp;', '&#x202E;', '&#1488;', '&rlm;'], quotes: ['> '], 'list lines': ['- ', '1. '], 'line ends': ['  \n', '\\\n'],
   addresses: ['www.', 'https://a.b/'], mails: ['a@b.c'], footnotes: ['[^a]'], definitions: ['\n[a]: b\n'], pictures: ['![', ']('], issues: ['TST-14 '],
@@ -66,13 +67,15 @@ export function letters(size: number): Record<string, string> {
   const pairs = [
     ['tamil', 'latin'], ['hebrew', 'arabic'], ['devanagari', 'latin'], ['bengali', 'tamil'], ['thai', 'latin'], ['latin', 'picks a form'],
     ['latin', 'tags'], ['jamo', 'accents'], ['arabic'], ['mongolian'], ['latin', 'accents'],
+    ['vowel signs', 'bengali'], ['line separators', 'skin'], ['tibetan'],
   ]
   return Object.fromEntries(
     pairs.map((pair) => [pair.join(' and '), text(any, pair.map((kind) => kinds[kind] ?? []), size, 49_000)]),
   )
 }
 
-/** So many texts of the kind "a beginning, a few signs very often, an end". */
+/** So many texts of the kind "a beginning, a few signs very often, an end". Each sixth time it
+    is a page with twenty of them, all different. */
 export function* oddTexts(many: number) {
   const any = numbers(1)
   const one = <T,>(from: readonly T[]) => from[any(from.length)] as T
@@ -82,8 +85,13 @@ export function* oddTexts(many: number) {
     const size = one([0, 0, 5, 12, 20, 21, 40, 60, 99, 100, 300])
     const width = one([700, 300, 100])
     const isSame = any(3) === 0
-    const inside = text(any, from.map((kind) => kinds[kind] ?? []), size, open === LONGER ? 60_000 : 49_000, isSame)
-    const name = `${JSON.stringify(open)}, ${from.join(' and ')}${isSame ? ', always the same' : ''}, words of ${String(size)}, ${String(width)} pixels`
-    yield { name, text: open + inside + close, width }
+    const many = any(6) === 0 ? 20 : 1
+    const texts = Array.from({ length: many }, (_, i) => {
+      const inside = text(any, from.map((kind) => kinds[kind] ?? []), size, open === LONGER ? 60_000 : 49_000, isSame)
+      return open + inside + (many > 1 ? ` ${String(i)}` : '') + close
+    })
+    const signs = `${from.join(' and ')}${isSame ? ', always the same' : ''}`
+    const name = `${String(many)} of ${JSON.stringify(open)}, ${signs}, words of ${String(size)}, ${String(width)} pixels`
+    yield { name, texts, width }
   }
 }

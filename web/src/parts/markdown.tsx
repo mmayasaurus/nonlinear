@@ -188,9 +188,10 @@ const LATER = Symbol('later')
 /** Texts that had their chance. It isn't tried again as long as the page lives. */
 const givenUp = new Set<string>()
 
-/** About how long the browser takes to lay out so many pieces and letters, in milliseconds. */
-function layout({ changes, letters }: Slow, pieces = 0): number {
-  return pieces * 0.04 + changes * 0.05 + letters * 0.002
+/** About how long the browser takes to lay out so many pieces and letters, in milliseconds.
+    Measured in WebKit, in a narrow column. */
+function layout({ letters, costly, accents, changes }: Slow, pieces = 0): number {
+  return pieces * 0.015 + letters * 0.001 + costly * 0.006 + accents * 0.005 + changes * 0.05
 }
 
 /** The text with its format, or nothing if it can only be shown as it was written. The parser
@@ -201,7 +202,7 @@ function format(text: string, isItsTurn: boolean): ReactNode | typeof LATER {
   const most = isItsTurn ? SHARE : left()
   if (most <= 0) return LATER
   const began = performance.now()
-  const watch: Watch = { end: began + most, pieces: 0, slow: { changes: 0, letters: 0 } }
+  const watch: Watch = { end: began + most, pieces: 0, slow: { letters: 0, costly: 0, accents: 0, changes: 0 } }
   try {
     if (isTooMuch(text)) throw new RangeError('This text is too much.')
     // It has no hooks and no state, so it can be called like any function. That way a text
@@ -235,8 +236,10 @@ const MORE = { characters: 1_000_000, milliseconds: 500 }
 /** Where the next part of a text ends. */
 function endOfPart(text: string, from: number, { characters, milliseconds }: typeof FIRST): number {
   let end = Math.min(from + characters, text.length)
-  // Shorter by half, until it is little enough. A hundred letters always are.
-  while (end - from > 100 && layout(slowIn(text.slice(from, end))) > milliseconds) end = from + Math.floor((end - from) / 2)
+  // Shorter by half, until it is little enough. A hundred letters always are, and of those that
+  // cost next to nothing there may be `characters`.
+  const costOf = (part: string) => layout({ ...slowIn(part), letters: 0 })
+  while (end - from > 100 && costOf(text.slice(from, end)) > milliseconds) end = from + Math.floor((end - from) / 2)
   if (end === text.length) return end
   // At the end of a line, if there is one near. Between two lines nobody sees it.
   const line = text.lastIndexOf('\n', end - 1) + 1
@@ -506,6 +509,12 @@ function stopIfItGrows() {
   }
 }
 
+/** What of a piece of the text is on the screen: a title and the words of a picture too. */
+interface Shown {
+  value?: string
+  properties?: { alt?: string; title?: string }
+}
+
 /** Stops a text whose parts lie too deep inside each other, or in which the script changes too
     often: a letter can be written by its number. And counts what the browser has to lay out. */
 function stopIfTooDeep(watch: Watch) {
@@ -514,10 +523,12 @@ function stopIfTooDeep(watch: Watch) {
     for (let next = open.pop(); next; next = open.pop()) {
       const { node, depth } = next
       watch.pieces++
-      const { value } = node as { value?: string }
-      const { changes, letters } = slowIn(value ?? '')
-      watch.slow.changes += changes
+      const { value = '', properties: { alt = '', title = '' } = {} } = node as Shown
+      const { letters, costly, accents, changes } = slowIn(value + alt + title)
       watch.slow.letters += letters
+      watch.slow.costly += costly
+      watch.slow.accents += accents
+      watch.slow.changes += changes
       if (watch.slow.changes > MOST_CHANGES) throw new RangeError('This text changes its script too often.')
       if (depth > DEEPEST) throw new RangeError('This text lies too deep inside itself.')
       const { children = [] } = node as { children?: unknown[] }

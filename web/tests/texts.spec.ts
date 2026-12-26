@@ -29,11 +29,15 @@ const show = (page: Page, texts: string[], width = 700) =>
     [texts, width] as const,
   )
 
-/** Something else on a busy computer can come in between once. */
+/** Something else on a busy computer can come in between once. The second time is on a new
+    page: on this one the text was given up already, and the browser knows its letters. */
 async function expectSoon(page: Page, name: string, texts: string[], width?: number) {
   const took = await show(page, texts, width)
-  if (took >= MOST) expect(await show(page, texts, width), name).toBeLessThan(MOST)
-  return took
+  if (took < MOST) return took
+  await openGallery(page, { only: 'texts' })
+  const again = await show(page, texts, width)
+  expect(again, name).toBeLessThan(MOST)
+  return again
 }
 
 const written = (page: Page) => page.locator('.markdown-written')
@@ -72,6 +76,7 @@ const rows: Record<string, string> = {
   'one sentence of Thai and dots in the title of a link': `[a](https://a.com/ "${many('ก.')}")`,
   'one sentence of Thai, as written': many('ก_ข', 60_000),
   'one long line': 'a'.repeat(1_000_000),
+  'soft hyphens in a table': `|a|b|c|d|e|f|\n|-|-|-|-|-|-|\n|${many('\u00ad')}|b|c|d|e|f|`,
   '4,000 lines of a list': '- a word\n'.repeat(3_990),
   '5,000 cells': `|${'some words|'.repeat(50)}\n|${'-|'.repeat(50)}\n${'b\n'.repeat(98)}`,
 }
@@ -80,7 +85,21 @@ test('no text holds the window up, laid out and all', async ({ page }) => {
   test.slow()
   await openGallery(page, { only: 'texts' })
   for (const [name, text] of Object.entries(rows)) await expectSoon(page, name, [text])
+  // One very long word, wherever a text can stand. Its script doesn't change, so nobody refuses it.
+  for (const [where, open, close] of [
+    ['in code', '`', '`'],
+    ['in a link', '[', '](https://a.com/)'],
+    ['in the title of a link', '[a](https://a.com/ "', '")'],
+    ['in the words of a picture', '![', '](https://a.com/)'],
+    ['in a table', '|a|\n|-|\n|', '|'],
+  ] as const) {
+    for (const name of ['arabic', 'mongolian', 'latin and accents']) {
+      await expectSoon(page, `${name} ${where}`, [open + (letters(0)[name] ?? '') + close])
+    }
+  }
+  await expectSoon(page, 'line separators and colors of skin', [letters(100)['line separators and skin'] ?? ''], 300)
   // Where a column is narrow, each change of the script costs more.
+  await expectSoon(page, 'two scripts of India in turn', [letters(12)['vowel signs and bengali'] ?? ''], 100)
   await expectSoon(page, 'rare letters and dashes in code', [`\`\`\`\n${many('\u07caTST-14 -\u07caTST-14 - ')}\n\`\`\``], 100)
   // Letters that WebKit can't remember from the last word, in columns of any width.
   for (const width of [700, 300, 100]) {
@@ -98,8 +117,8 @@ test('no text of many odd ones holds the window up', async ({ page }) => {
   await openGallery(page, { only: 'texts' })
   const took: [number, string][] = []
   let formatted = 0
-  for (const { name, text, width } of oddTexts(most)) {
-    took.push([await expectSoon(page, name, [text], width), name])
+  for (const { name, texts, width } of oddTexts(most)) {
+    took.push([await expectSoon(page, name, texts, width), name])
     if ((await written(page).count()) === 0) formatted++
   }
   // Not all of them are refused at a glance, or this would say little.
@@ -115,11 +134,23 @@ test('twenty texts together take no longer than one', async ({ page }) => {
   for (const [name, text] of [
     ['what the clock ends', `[${'. '.repeat(24_000)}`],
     ['4,000 lines of a list', '- a word\n'.repeat(3_990)],
+    ['pictures', '![a](https://a.com/) '.repeat(2_300)],
     ['letters both ways, as written', many('אa', 60_000)],
     ['words both ways', many('שלום hello ')],
     ['Arabic letters without an end', many('بتثجحخدذرزسشصضطظعغفق ')],
   ] as const) {
     await expectSoon(page, name, Array.from({ length: 20 }, (_, i) => `${String(i)} ${text}`))
+  }
+  // Here the browser can't remember the letters of one text for the next one.
+  for (const [name, open, close] of [
+    ['arabic', '', ''],
+    ['tamil and latin', '', ''],
+    ['latin and accents', '', ''],
+    ['tibetan', '[a](https://a.com/ "', '")'],
+    ['tibetan', '![', '](https://a.com/)'],
+  ] as const) {
+    const texts = Array.from({ length: 20 }, (_, i) => open + (letters(12 + i)[name] ?? '') + close)
+    await expectSoon(page, `${open} ${name}, all different`, texts, 100)
   }
 })
 
@@ -147,6 +178,15 @@ test('a text for which there was no time gets its format afterwards, without hol
   await expect(written(page)).toHaveCount(0, { timeout: 60_000 })
   await expect(page.getByRole('listitem')).toHaveCount(5 * 3_900)
   expect(await page.evaluate(() => (window as unknown as { longest: number }).longest)).toBeLessThan(MOST)
+})
+
+test('a page as people have it gets its format at once', async ({ page }) => {
+  await openGallery(page, { only: 'texts' })
+  const comment = (i: number) =>
+    `Looked at **TST-${String(i)}**. The \`retry\` in [the client](https://example.com/${String(i)}) waits too long.\n\n- the first point\n- the second one\n\n${'Some more words about what happened, and why. '.repeat(8)}\n\n\`\`\`rust\nfn main() {}\n\`\`\`\n`
+  await show(page, Array.from({ length: 200 }, (_, i) => comment(i)))
+  expect(await written(page).count()).toBe(0)
+  await expect(page.getByRole('listitem')).toHaveCount(400)
 })
 
 test('the rest of a very long text comes when it is asked for', async ({ page }) => {

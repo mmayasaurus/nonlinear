@@ -5,57 +5,78 @@ import { Fragment } from 'react'
 // line can take a hundredth of a second, and a text has many. So a long word gets places where
 // it may break, and nobody has to format a text in which the script changes all the time.
 
-/** What a letter or a sign is to WebKit: 0 if it costs nothing in words of any length, as
-    Latin, Greek, Cyrillic, Chinese, Japanese, Korean and most emoji. Otherwise a number for
-    its script, or nearly so. Nothing for what goes with any script. */
-function kindOf(code: number): number | undefined {
+/** Where in Unicode a script begins whose letters cost something, or a few signs of one kind. The
+    numbers are those of its `Blocks.txt`. */
+const beginnings = [
+  0x590, 0x600, 0x700, 0x750, 0x780, 0x7c0, 0x800, 0x840, 0x860, 0x870, 0x8a0, 0x900, 0x980, 0xa00, 0xa80, 0xb00, 0xb80, 0xc00,
+  0xc80, 0xd00, 0xd80, 0xe00, 0xe80, 0xf00, 0x1000, 0x1100, 0x1200, 0x13a0, 0x1400, 0x1680, 0x16a0, 0x1700, 0x1720, 0x1740,
+  0x1760, 0x1780, 0x1800, 0x18b0, 0x1900, 0x1950, 0x1980, 0x19e0, 0x1a00, 0x1a20, 0x1ab0, 0x1b00, 0x1b80, 0x1bc0, 0x1c00,
+  0x1c50, 0x1c80, 0x1c90, 0x1cc0, 0x1cd0, 0x1d00, 0x1dc0, 0x2c00, 0x2c60, 0x2c80, 0x2d00, 0x2d30, 0x2d80, 0x2de0, 0x2e00,
+  0xa4d0, 0xa500, 0xa640, 0xa6a0, 0xa700, 0xa720, 0xa800, 0xa830, 0xa840, 0xa880, 0xa8e0, 0xa900, 0xa930, 0xa960, 0xa980,
+  0xa9e0, 0xaa00, 0xaa60, 0xaa80, 0xaae0, 0xab00, 0xab30, 0xab70, 0xabc0, 0xd7b0, 0xe000, 0xfb00, 0xfb50, 0xfe00, 0xfe70, 0xfff0,
+]
+/** For each sixteen signs the number of their script. */
+const scripts = new Uint8Array(0x1000)
+beginnings.forEach((from, i) => scripts.fill(i + 1, from >> 4))
+const scriptOf = (code: number) => scripts[code >> 4] ?? 0
+
+/** What the letter or sign at this place is to WebKit: 0 if it costs nothing in words of any
+    length, as Latin, Greek, Cyrillic, Chinese, Japanese, Korean and most emoji. Otherwise a
+    number for its script. Nothing for what goes with any script. */
+function kindOf(text: string, at: number): number | undefined {
+  const code = text.charCodeAt(at)
   const isIn = (from: number, to: number) => code >= from && code <= to
   if (code < 0x300) return isIn(0x30, 0x39) || isIn(0x41, 0x5a) || isIn(0x61, 0x7a) || code >= 0xc0 ? 0 : undefined
   if (isAccent(code) || isSecondHalf(code)) return undefined
-  // These two turn the direction, and the others are put on the sign before them.
-  if (isIn(0x200e, 0x200f) || isIn(0x20d0, 0x20ff)) return 0x20
+  // These turn the direction, end a line, or are put on the sign before them.
+  if (isIn(0x200e, 0x200f) || isIn(0x2028, 0x2029) || isIn(0x20d0, 0x20ff)) return SIGN
   const isCheap =
     code < 0x590 || isIn(0x10a0, 0x10ff) || isIn(0x1e00, 0x2bff) || isIn(0x2e80, 0xa4cf) || isIn(0xac00, 0xd7af) ||
     isIn(0xf900, 0xfaff) || isIn(0xfe10, 0xfe6f) || isIn(0xff00, 0xffef) ||
     // The first halves of emoji, and of rare Chinese.
     isIn(0xd83c, 0xd83e) || isIn(0xd840, 0xd8bf)
   if (isCheap) return 0
-  // Thai and Lao share these. And the first half says of a rare sign what it is.
-  if (isIn(0xe80, 0xeff)) return LAO
-  return isIn(0xd800, 0xdbff) ? code : code >> 8
+  // Rare scripts have two halves for each letter, and few letters.
+  if (isIn(0xd800, 0xdbff)) return code * 0x20 + ((text.charCodeAt(at + 1) & 0x3ff) >> 5)
+  return scriptOf(code)
 }
 
-const ACCENT = 0x03
-const LAO = 0x0f8
+const SIGN = 0x100
+const ACCENT = 0x101
 const isAccent = (code: number) => code >= 0x300 && code < 0x370
 /** Of a sign that has two, such as most emoji. */
 const isSecondHalf = (code: number) => code >= 0xdc00 && code < 0xe000
 
-/** Thai and Lao, Burmese, Khmer: there are no spaces between the words. */
-const unspaced = new Set([0x0e, LAO, 0x10, 0x17])
+/** Thai, Lao, Burmese and Khmer: there are no spaces between the words. */
+const unspaced = new Set([0xe00, 0xe80, 0x1000, 0x1780].map(scriptOf))
 
-/** What makes a text slow to lay out: how often its script changes, which in most lines is
-    never, and how many letters are of a script for which WebKit takes long. */
+/** What a text costs to lay out: how many letters it has, how many of them are of a script for
+    which WebKit takes long, how many accents stand by themselves behind their letter, and how
+    often the script changes, which in most lines is never. */
 export interface Slow {
-  changes: number
   letters: number
+  costly: number
+  accents: number
+  changes: number
 }
 
 export function slowIn(text: string): Slow {
   let changes = 0
-  let slow = 0
+  let costly = 0
+  let accents = 0
   let last = 0
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i)
+    if (isAccent(code)) accents++
     // Nobody puts one of our accents on a letter of a costly script.
-    const kind = last > 0 && isAccent(code) ? ACCENT : kindOf(code)
+    const kind = last > 0 && isAccent(code) ? ACCENT : kindOf(text, i)
     if (kind === undefined) continue
-    if (kind > 0) slow++
+    if (kind > 0) costly++
     if (kind === last) continue
     changes++
     last = kind
   }
-  return { changes, letters: slow }
+  return { letters: text.length, costly, accents, changes }
 }
 
 const letters = new Intl.Segmenter('en', { granularity: 'grapheme' })
@@ -73,10 +94,9 @@ const UNSPACED = { most: 20, piece: 16, between: words }
 function limitsOf(word: string) {
   let limits = CHEAP
   for (let i = 0; i < word.length; i++) {
-    const code = word.charCodeAt(i)
-    const kind = kindOf(code) ?? 0
+    const kind = kindOf(word, i) ?? 0
     if (unspaced.has(kind)) return UNSPACED
-    if (kind > 0 || isAccent(code)) limits = COSTLY
+    if (kind > 0 || isAccent(word.charCodeAt(i))) limits = COSTLY
   }
   return limits
 }

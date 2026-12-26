@@ -54,7 +54,7 @@ test('no letter is cut from its accents, and no sign in two', () => {
   for (const piece of pieces) expect(piece).not.toMatch(/^[\udc00-\udfff]|[\ud800-\udbff]$/)
 })
 
-test('how often the script changes, and how many letters take long', () => {
+test('how often the script changes, and how many letters are costly', () => {
   const changesIn = (text: string) => slowIn(text).changes
   expect(changesIn('Something, 12 people – and their Größe. 漢字 👍')).toBe(0)
   expect(changesIn('שלום לכולם, 12.')).toBe(2)
@@ -66,8 +66,19 @@ test('how often the script changes, and how many letters take long', () => {
   expect(changesIn('ᄀ\u0301'.repeat(100))).toBe(200)
   expect(changesIn('ກก'.repeat(100))).toBe(200)
   expect(changesIn('\u{12000}\u{1e922}'.repeat(100))).toBe(200)
-  expect(slowIn('Something, 12 people – and their Größe. 漢字 👍').letters).toBe(0)
-  expect(slowIn('Say שלום to them ❤\ufe0f').letters).toBe(5)
+  // Scripts that stand close together in Unicode.
+  for (const two of ['काক'.slice(1), '\u0c15\u0c95', '\u0780\u07ca', '\u1720\u1740', '\u{10280}\u{102a0}']) {
+    expect(changesIn(two.repeat(100)), two).toBe(200)
+  }
+  // And those that take up much room there.
+  expect(changesIn('ሰላም ለሁሉም ገና ጀመርኩ')).toBe(1)
+  expect(changesIn('\u1112\u1161\u11ab\u1100\u1173\u11af')).toBe(1)
+  expect(changesIn('\u2028\u{1f3fb}'.repeat(100))).toBe(200)
+  expect(slowIn('Something, 12 people – and their Größe. 漢字 👍').costly).toBe(0)
+  expect(slowIn('Say שלום to them ❤\ufe0f').costly).toBe(5)
+  expect(slowIn('Something ❤\ufe0f').letters).toBe(12)
+  expect(slowIn('Größe').accents).toBe(0)
+  expect(slowIn('Größe'.normalize('NFD')).accents).toBe(1)
 })
 
 test('a word can go on from bold to slanted', () => {

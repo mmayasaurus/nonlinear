@@ -19,6 +19,9 @@
     font-family: var(--font-app);
     font-size: 14px;
     line-height: 1.4;
+    /* A hidden hyphen is no place to break. In a table, many of them together with the
+       places that we put into long words take WebKit eighteen seconds. */
+    hyphens: none;
   }
 
   h1,
