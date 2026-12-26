@@ -451,7 +451,7 @@ function Line({ typing, month, words, onTake, onFocus, ref }: LineProps) {
         // The rest goes to the choices, which React Aria steers from here.
         if (key === 'Backspace' || key === 'ArrowLeft' || key === 'ArrowRight') {
           // There, outside of any field, Backspace means "one page back" to WebKit. And after
-          // an arrow to the side no choice would have the keys any more, and Enter does nothing.
+          // an arrow to the side no choice would be marked any more, and Enter took none.
           event.stopPropagation()
         } else if (key === 'Enter' && typing.meant) {
           // React Aria would only take it while it is at that line. When the keys come back

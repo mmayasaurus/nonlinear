@@ -122,6 +122,12 @@ test('the arrow keys that go through the text leave the choice alone', async ({ 
   await expect(line(page)).toHaveValue('jan 13')
   await keys(page, 'ArrowLeft', 'Enter')
   await expect(part(page).getByRole('button', { name: '2027-01-13' })).toBeFocused()
+  // Also when there is more than one line.
+  await open(page, '2027-01-13')
+  await page.keyboard.type('t')
+  await expect(choices(page)).toHaveCount(2)
+  await keys(page, 'ArrowDown', 'ArrowLeft', 'Enter')
+  await expect(part(page).getByRole('button', { name: '2026-12-27' })).toBeFocused()
 })
 
 test('what is typed stays as it is when the line gets the keys back', async ({ page }) => {
