@@ -18,7 +18,8 @@ const NONE: i32 = 1;
 /// Apple's git, which only passes everything on to the one in its command line tools.
 /// Without those it opens a window that offers to install them.
 const APPLES: &str = "/usr/bin/git";
-/// Says where those tools are, and opens no window.
+/// Says where those tools are, and ends with an error if there are none. By its manual
+/// only `--install` opens a window.
 const FINDS_TOOLS: &str = "/usr/bin/xcode-select";
 
 pub(crate) struct Git<'a> {
