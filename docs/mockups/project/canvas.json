@@ -517,6 +517,65 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "Inbox.dc.html": {
+   "x": 0,
+   "y": 8140,
+   "w": 1440,
+   "h": 900,
+   "title": "Inbox, with what happened while you were away",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "InboxDark.dc.html": {
+   "x": 1520,
+   "y": 8140,
+   "w": 1440,
+   "h": 900,
+   "title": "Inbox, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "InboxSmall.dc.html": {
+   "x": 3040,
+   "y": 8140,
+   "w": 960,
+   "h": 640,
+   "title": "Inbox, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Notice.dc.html": {
+   "x": 4080,
+   "y": 8140,
+   "w": 960,
+   "h": 640,
+   "title": "A notice on the Mac",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MyIssues.dc.html": {
+   "x": 0,
+   "y": 9270,
+   "w": 1440,
+   "h": 900,
+   "title": "My issues",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MyIssuesSmall.dc.html": {
+   "x": 1520,
+   "y": 9270,
+   "w": 960,
+   "h": 640,
+   "title": "My issues, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -570,7 +629,13 @@
   "Both.dc.html",
   "BothShort.dc.html",
   "BothDark.dc.html",
-  "BothSmall.dc.html"
+  "BothSmall.dc.html",
+  "Inbox.dc.html",
+  "InboxDark.dc.html",
+  "InboxSmall.dc.html",
+  "Notice.dc.html",
+  "MyIssues.dc.html",
+  "MyIssuesSmall.dc.html"
  ],
  "notes": {},
  "designSystems": []

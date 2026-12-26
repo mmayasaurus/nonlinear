@@ -68,7 +68,7 @@ def FlagsBoard(small=False):
     p = Page()
     return page("Flags on the board", p, boardmain(p, small, opened=not small), small)
 
-def irow(p, n, st, when="Today", small=False, ticked=None):
+def irow(p, n, st, when="Today", small=False, ticked=None, proj=""):
     """One issue in a list. `ticked` is None while nothing is being chosen."""
     pr, title = ISS[n][1:]
     says, most = SAYS.get(n, []), 1 if small else 2
@@ -77,6 +77,7 @@ def irow(p, n, st, when="Today", small=False, ticked=None):
     has = HAS.get(n, ("",))[0]
     face = p.av(has, 20) if has else ""
     who_ = f'<span style="display: flex; justify-content: flex-end; width: 20px">{face}</span>' if small else f'<span style="display: flex; align-items: center; gap: 7px; width: 98px; font-size: 13px">{face}{has}</span><span style="width: 62px; text-align: right; font-size: 13px; {MUT}">{when}</span>'
+    if proj and not small: who_ = f'<span style="display: inline-flex; align-items: center; gap: 6px; width: 142px; font-size: 13px; {MUT}">{wave(dict(PROJ)[proj],15)}{proj}</span>' + who_
     ground = "; background: var(--soft); --ko: var(--soft); box-shadow: inset 3px 0 0 var(--acc)" if ticked else ""
     return f"""<a href="Issue.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 40px; box-sizing: border-box; padding: 4px 18px; border-bottom: 1px solid var(--line){ground}">
 {"" if ticked is None else tick(p, ticked)}{p.pri(pr)}<span style="width: 58px; font-size: 13px; {MUT}">NON-{n}</span>{p.st(st)}<span style="flex: 1 1 200px; min-width: 0; font-weight: 500">{title}</span><span style="display: flex; align-items: center; gap: 14px">{marks}</span>{who_}</a>"""
@@ -213,7 +214,7 @@ def command(p, small, find=False):
           line(p.st("progress",17), "Change the status", "S", True), line(p.pri("high",16), "Change the priority", "P"), line(m("tag"), "Add a label", "L"), line(m("person"), "Change the owner", "A"),
           line(p.av("Merino",18), "End Merino’s claim"), line(m("flag"), "Put your flag on it"), line(m("docs"), "Copy as Markdown"), line(m("trash"), "Put it in the trash")])
         groups += group("Anywhere", [line(m("write"), "New issue", "C"), line(m("search"), "Search everything", "/"), line(m("undo"), "Undo the last change", "⌘Z")])
-        if not small: groups += group("Go to", [line(m("waiting"), "Waiting on you", "GW"), line(m("mine"), "My issues", "GM"), line(m("board"), "Board", "GB")])
+        if not small: groups += group("Go to", [line(m("waiting"), "Waiting on you", "GW"), line(m("inbox"), "Inbox", "GI"), line(m("person"), "My issues", "GM")])
     bar = f'<span aria-hidden="true" style="position: absolute; top: 6px; right: 3px; width: 5px; height: {"72%" if small else "88%"}; border-radius: 3px; background: var(--line)"></span>' if not find else ""
     foot = lambda k, t: f'<span style="display: inline-flex; align-items: center; gap: 7px">{kbd(*k)}{t}</span>'
     return veil(dialog("Command menu", 620, f'''<div style="display: flex; align-items: center; gap: 11px; height: 54px; padding: 0 14px 0 17px; border-bottom: 1px solid var(--line); font-size: 17px">{p.ic("search",19,"color: var(--mut)")}{what}{kbd("Esc")}</div>

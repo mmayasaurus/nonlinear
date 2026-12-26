@@ -54,6 +54,7 @@ I = {
  "trash": dict(body=["M6.600 7.400c.2 4.100.5 8.100 1 12.100 2.900.3 5.900.3 8.800 0 .5-4 .8-8 1-12.100-3.600.2-7.200.2-10.800 0z"], det=["M10.300 11l.2 5.200", "M13.800 11l-.2 5.200"], line=["M4.800 7.200c4.800.3 9.600.3 14.400 0", "M9.500 6.900c.1-1.700.9-2.600 2.500-2.600s2.400.9 2.500 2.600"]),
  "tag": dict(body=["M4.700 5c2.500-.3 4.900-.3 7.300-.1l7.700 7.700c-2.100 2.500-4.400 4.800-6.900 7L5 11.900c-.3-2.300-.4-4.600-.3-6.900z"], det=["M8.700 8.800l.1.1"]),
  "person": dict(body=["M12.100 11.300c-2.100-.1-3.500-1.600-3.400-3.700.1-2 1.600-3.400 3.600-3.300 2.100.1 3.400 1.600 3.300 3.700-.1 1.900-1.500 3.400-3.500 3.300z", "M5.600 19.700c.1-3.500 2.600-5.700 6.400-5.700s6.300 2.200 6.400 5.600c-4.300.5-8.500.5-12.800.1z"]),
+ "inbox": dict(body=["M4.300 5.300c5.100-.4 10.300-.4 15.400 0 .4 4.600.4 9.200 0 13.700-5.100.4-10.300.4-15.400 0-.4-4.500-.4-9.100 0-13.700z"], det=["M4.600 13.300c1.500 0 2.900 0 4.300.1.3 1.700 1.400 2.600 3.100 2.600s2.800-.9 3.100-2.600c1.400-.1 2.800-.1 4.300-.1"]),
  "close": dict(line=["M6.400 6.500c3.700 3.600 7.500 7.300 11.200 11.100", "M17.700 6.300c-3.800 3.700-7.500 7.500-11.300 11.300"]),
 }
 
@@ -261,7 +262,8 @@ body{{margin:0}}
 APP = "box-sizing: border-box; min-height: 100vh; display: flex; flex-wrap: wrap"
 PROJ = [("Claims and status", "--prog"), ("Phone app", "--rev"), ("Look and feel", "--merg"), ("GitHub", "--done")]
 
-def sidebar(p, active, small=False):
+def sidebar(p, active, small=False, inbox=False):
+    """`inbox`: "While you were away" is the top of the Inbox, and My issues has a line of its own."""
     row, gap, wide = ("28px", "14px", "224px") if small else ("32px", "20px", "236px")  # small: the 960 by 640 window
     def nav(key, icon, label, href, badge=""):
         on = key == active
@@ -281,7 +283,7 @@ def sidebar(p, active, small=False):
 <button aria-label="New issue" style="width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); --ko: var(--panel)">{p.ic("write")}</button></div>
 <div style="display: flex; flex-direction: column; gap: 2px">
 {nav("waiting","waiting","Waiting on you","Waiting.dc.html",count)}
-{nav("away","away","While you were away","Waiting.dc.html",new("12"))}
+{nav("inbox","inbox","Inbox","Inbox.dc.html",new("6")) + chr(10) + nav("my","person","My issues","MyIssues.dc.html") if inbox else nav("away","away","While you were away","Waiting.dc.html",new("12"))}
 {nav("list","mine","All issues","List.dc.html")}
 {nav("alldocs","docs","Docs","AllDocs.dc.html")}
 {nav("rooms","rooms","Rooms","Rooms.dc.html",new("5"))}
