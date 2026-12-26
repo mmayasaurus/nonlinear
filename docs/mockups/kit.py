@@ -170,6 +170,10 @@ def lum(h):
     return .2126*c[0]+.7152*c[1]+.0722*c[2]
 def contrast(a, b):
     x, y = sorted((lum(a), lum(b)), reverse=True); return (x+.05)/(y+.05)
+def mixed(a, b, much):
+    """`much` of a over b, as color-mix() does it."""
+    part = lambda h: [int(h[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x * much + y * (1 - much)):02X}" for x, y in zip(part(a), part(b)))
 def check_contrast():
     bad = []
     for n, v in T.items():
@@ -187,6 +191,10 @@ def check_contrast():
             for fg, need in [("ink", 4.5), ("mut", 4.5)] + [(m, 3) for m in ("prog", "rev", "merg", "done", "stuck", "ask")]:
                 c = contrast(t[fg], t[bg])
                 if c < need: bad.append((n, fg, bg, round(c, 2)))
+        # Charts: a gray bar on the page, and the filled part of a bar against its empty part.
+        for n1, x, y in (("gray bar", mixed(t["mut"], t["panel"], .7), t["panel"]), ("blue bar", t["rev"], mixed(t["rev"], t["panel"], .18)), ("red bar", t["stuck"], mixed(t["stuck"], t["panel"], .18))):
+            c = contrast(x, y)
+            if c < 3: bad.append((n, n1, round(c, 2)))
         c = contrast(t["panel"], t["stuck"])
         if c < 4.5: bad.append((n, "panel", "stuck", round(c, 2)))
     return bad

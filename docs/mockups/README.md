@@ -8,6 +8,7 @@ The approved look, and the scripts that draw it.
 - `needs_you.py`: what needs you: Inbox, a notice on the Mac, My issues, the strip with an agent's work, the history of an issue, the trash, moving a card that an agent has, search, the list of shortcuts
 - `setup.py`: setting up: the first start, the team switcher
 - `accounts.py`: AI accounts, hooks, adding an agent
+- `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
 - `python3 build.py` redraws `project/` and says whether every color can be read. The new screens are on the canvas page "New in 1b", one row for each, with dark and the smallest window (960 by 640) at the right. `node static.mjs` then writes plain pages to `static/` that open in any browser

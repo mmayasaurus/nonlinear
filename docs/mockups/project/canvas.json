@@ -971,6 +971,104 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "Usage.dc.html": {
+   "x": 0,
+   "y": 23290,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: AI plans, one nearly used up",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageIssues.dc.html": {
+   "x": 1520,
+   "y": 23290,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: tokens by issue, pointing at a day",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageTrouble.dc.html": {
+   "x": 3040,
+   "y": 23290,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: an account that didn\u2019t answer, and a paid key",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageEmpty.dc.html": {
+   "x": 4560,
+   "y": 23290,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: nothing is counted yet",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageDark.dc.html": {
+   "x": 6080,
+   "y": 23290,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: AI plans, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "UsageSmall.dc.html": {
+   "x": 7600,
+   "y": 23290,
+   "w": 960,
+   "h": 640,
+   "title": "Usage and stats: AI plans, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageSmallDown.dc.html": {
+   "x": 8640,
+   "y": 23290,
+   "w": 960,
+   "h": 640,
+   "title": "Usage and stats: tokens, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageWork.dc.html": {
+   "x": 0,
+   "y": 24420,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: work",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageWorkDark.dc.html": {
+   "x": 1520,
+   "y": 24420,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: work, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "UsageWorkSmall.dc.html": {
+   "x": 3040,
+   "y": 24420,
+   "w": 960,
+   "h": 640,
+   "title": "Usage and stats: work, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -1070,7 +1168,17 @@
   "AgentAdd.dc.html",
   "AgentSignOn.dc.html",
   "AgentAddDark.dc.html",
-  "AgentAddSmall.dc.html"
+  "AgentAddSmall.dc.html",
+  "Usage.dc.html",
+  "UsageIssues.dc.html",
+  "UsageTrouble.dc.html",
+  "UsageEmpty.dc.html",
+  "UsageDark.dc.html",
+  "UsageSmall.dc.html",
+  "UsageSmallDown.dc.html",
+  "UsageWork.dc.html",
+  "UsageWorkDark.dc.html",
+  "UsageWorkSmall.dc.html"
  ],
  "notes": {},
  "designSystems": []
