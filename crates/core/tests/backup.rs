@@ -569,11 +569,16 @@ fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
         fs::rename(dir, &other).unwrap();
         fs::rename(&aside, dir).unwrap();
 
-        let said = made.unwrap_err().to_string();
-        assert!(said.contains("moved or replaced"), "{when}: {said}");
-        assert!(said.contains("Put back what was there"), "{when}: {said}");
-        assert!(!said.contains("nonlinear.db-wal"), "{when}: {said}");
-        stands_alone(&said, b.store.dir().to_str().unwrap());
+        if when == "at the second copy" {
+            // The first one has its name by then, and everything is in it.
+            assert_eq!(b.store.snapshots().unwrap(), [made.unwrap()]);
+        } else {
+            let said = made.unwrap_err().to_string();
+            assert!(said.contains("so this backup doesn't count"), "{said}");
+            assert!(said.contains("Put back what was there"), "{when}: {said}");
+            assert!(!said.contains("nonlinear.db-wal"), "{when}: {said}");
+            stands_alone(&said, b.store.dir().to_str().unwrap());
+        }
         assert!(all_of(&other) == before, "{when}");
         assert_eq!(folders(&own), Vec::<String>::new(), "{when}");
         // The disk is fine, so nobody is told to look after it.

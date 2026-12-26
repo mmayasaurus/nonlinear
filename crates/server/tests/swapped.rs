@@ -29,7 +29,9 @@ fn it_stops_before_it_saves_into_a_database_that_isnt_there_any_more() {
     for what in ["another file", "no file", "a second name"] {
         let top = TempDir::new().unwrap();
         let top = top.path();
-        let server = Running::start(top);
+        let mut server = Running::start(top);
+        // Or a backup that is still running would say what was moved too.
+        server.is_quiet();
         assert_eq!(server.add_team("TST").0, 200);
         let (db, aside) = (top.join("data/nonlinear.db"), top.join("aside"));
         match what {
@@ -78,7 +80,8 @@ fn what_was_swapped_is_told_at_the_end_too_if_it_was_asked_to_stop() {
     for what in ["another database", "no database", "another folder"] {
         let top = TempDir::new().unwrap();
         let top = top.path();
-        let server = Running::start(top);
+        let mut server = Running::start(top);
+        server.is_quiet();
         assert_eq!(server.add_team("TST").0, 200);
         let (data, aside) = (top.join("data"), top.join("aside"));
         let db = data.join("nonlinear.db");
