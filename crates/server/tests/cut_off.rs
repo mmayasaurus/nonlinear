@@ -10,11 +10,14 @@ use std::fs;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, stands_alone};
 use nonlinear_core::{CutOff, Home, Store, SystemClock};
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
+use serde_json::json;
 use tempfile::TempDir;
 
 use running::{Content, INDEX, LOG, Running, content, copy_folder};
@@ -568,4 +571,124 @@ fn a_notice_that_cant_be_saved_stops_nothing() {
     assert_eq!(heard.matches(failed).count(), 1, "{heard}");
     assert_eq!(server.said_on(&id), all);
     assert!(!server.asks().iter().any(|ask| ask.starts_with(CUT_OFF)));
+}
+
+/// Numbers that look random and are the same each time.
+struct Chance(u64);
+
+impl Chance {
+    /// One below `end`.
+    fn below(&mut self, end: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) % end
+    }
+
+    fn sleeps_below(&mut self, ms: u64) {
+        thread::sleep(Duration::from_micros(self.below(ms * 1000)));
+    }
+}
+
+/// A number that somebody who runs this by hand can set.
+fn number(name: &str, usual: u64) -> u64 {
+    std::env::var(name).map_or(usual, |number| number.parse().unwrap())
+}
+
+/// Nobody has changed anything in these folders, so none of them may be refused, and all
+/// that was answered with yes has to be there. To try it for longer: HARD_STOPS=500, and
+/// another CHANCE for other moments.
+#[test]
+fn every_start_after_a_hard_stop_goes_on() {
+    let mut chance = Chance(number("CHANCE", 1));
+    let place = Place::new();
+    let (server, id, mut all) = at_work(&place.top);
+    drop(server);
+    let mut found = BTreeMap::new();
+    for round in 0..number("HARD_STOPS", 40) {
+        let mut new = None;
+        let when = match round % 5 {
+            0 => {
+                let folder = new.insert(Place::new());
+                let server = Running::begin(&folder.top);
+                chance.sleeps_below(150);
+                server.stop_hard();
+                "a first start"
+            }
+            1 => {
+                let server = Running::begin(&place.top);
+                chance.sleeps_below(250);
+                server.stop_hard();
+                "a start"
+            }
+            2 => {
+                let server = Running::begin(&place.top);
+                let half = place.data.join("before-start/partial");
+                let since = Instant::now();
+                while !half.exists() && since.elapsed() < Duration::from_secs(1) {
+                    thread::yield_now();
+                }
+                chance.sleeps_below(60);
+                server.stop_hard();
+                "the copy"
+            }
+            3 => {
+                let server = Running::begin(&place.top).listens(&place.top).unwrap();
+                let length = [1, 700, 6000][chance.below(3) as usize];
+                thread::scope(|scope| {
+                    let working = scope.spawn(|| {
+                        let mut said = Vec::new();
+                        for n in 0..200 {
+                            let what = format!("round {round}, {n}");
+                            let body = format!("{what} {}", "x".repeat(length));
+                            let op = json!({ "comment": { "id": &id, "body": body } });
+                            match server.try_to_ask(op) {
+                                Ok((200, _)) => said.push(what),
+                                _ => break,
+                            }
+                        }
+                        said
+                    });
+                    chance.sleeps_below(500);
+                    server.stop_hard();
+                    all.extend(working.join().unwrap());
+                });
+                "work"
+            }
+            _ => {
+                let server = Running::begin(&place.top).listens(&place.top).unwrap();
+                all.push(format!("round {round}"));
+                server.say(&id, all.last().unwrap(), 700);
+                server.ask_to_stop();
+                chance.sleeps_below(60);
+                server.stop_hard();
+                "a stop"
+            }
+        };
+        let which = format!("round {round}, a hard stop in {when}");
+        let on = new.as_ref().unwrap_or(&place);
+        let server = Running::begin(&on.top).listens(&on.top);
+        let server = server.unwrap_or_else(|| panic!("{which}: the start is refused"));
+        if new.is_none() {
+            let now: BTreeSet<_> = server.said_on(&id).into_iter().collect();
+            let missing: Vec<_> = all.iter().filter(|one| !now.contains(*one)).collect();
+            assert!(missing.is_empty(), "{which}: {missing:?} are gone");
+        } else {
+            assert_eq!(server.add_team("TST").0, 200, "{which}");
+        }
+        let told = ["are in before-start/", "there is no copy", "may be missing"];
+        let told = told.iter().find(|words| server.heard.contains(**words));
+        *found
+            .entry((when, told.copied().unwrap_or("nothing")))
+            .or_insert(0) += 1;
+        // A hard stop too.
+        drop(server);
+        assert!(on.is_sound(), "{which}");
+    }
+    assert!(place.copies().len() <= 20);
+    println!(
+        "{} were answered with yes. Then a start said: {found:#?}",
+        all.len()
+    );
 }
