@@ -39,7 +39,7 @@ def Inbox(small=False):
 <div style="max-width: 640px">{field(p, "help", "Write to Weld", "send", "Send")}<p style="margin: 8px 0 0; font-size: 13px; {MUT}">Weld reads it at its next step. It is kept on the issue as a comment.</p></div>
 <div style="display: flex; flex-wrap: wrap; gap: 8px"><button style="{SEC}">{p.ic("mine",16)}Open NON-21</button><button style="{SEC}">{p.ic("crew",16)}Give it to somebody else</button></div></article>"""
     bar = top("Inbox", "" if small else "What happened. Nothing here waits for an answer.", f'<button style="{SEC}">{p.ic("check",16)}Mark all as read</button>')
-    return page("Inbox", p, sidebar(p, "inbox", small, inbox=True) + main(bar + f'<div style="flex: 1; min-height: 0; display: flex">{left}{right}</div>'), small)
+    return page("Inbox", p, sidebar(p, "inbox", small) + main(bar + f'<div style="flex: 1; min-height: 0; display: flex">{left}{right}</div>'), small)
 
 # ------------------------------------------------ A notice on the Mac
 def Notice():
@@ -66,7 +66,7 @@ def MyIssues(small=False):
         out.append(f'<section><h2 style="--ko: var(--well); margin: 0; display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 18px; background: var(--well); font-size: 14px; font-weight: 600">{lead}{name}<span style="font-weight: 400; {MUT}">{len(rows)}</span></h2>{"".join(irow(p, n, ISS[n][0], "Yesterday" if n in (9, 26) else "Today", small, proj=pr) for n, pr in rows)}</section>')
     new = f'<button style="{PRIM}">{p.ic("plus",16)}New issue</button>'
     body = f'<div style="flex: 1; min-height: 0; overflow: hidden">{"".join(out)}</div>'
-    return page("My issues", p, sidebar(p, "my", small, inbox=True) + main(top("My issues", "Each one stands here once", new) + viewbar(p, "list") + body), small)
+    return page("My issues", p, sidebar(p, "my", small) + main(top("My issues", "Each one stands here once", new) + viewbar(p, "list") + body), small)
 
 # name: (title on the canvas, how it is drawn, small)
 B = [

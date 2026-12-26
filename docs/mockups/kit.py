@@ -262,8 +262,7 @@ body{{margin:0}}
 APP = "box-sizing: border-box; min-height: 100vh; display: flex; flex-wrap: wrap"
 PROJ = [("Claims and status", "--prog"), ("Phone app", "--rev"), ("Look and feel", "--merg"), ("GitHub", "--done")]
 
-def sidebar(p, active, small=False, inbox=False):
-    """`inbox`: "While you were away" is the top of the Inbox, and My issues has a line of its own."""
+def sidebar(p, active, small=False):
     row, gap, wide = ("28px", "14px", "224px") if small else ("32px", "20px", "236px")  # small: the 960 by 640 window
     def nav(key, icon, label, href, badge=""):
         on = key == active
@@ -283,7 +282,8 @@ def sidebar(p, active, small=False, inbox=False):
 <button aria-label="New issue" style="width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); --ko: var(--panel)">{p.ic("write")}</button></div>
 <div style="display: flex; flex-direction: column; gap: 2px">
 {nav("waiting","waiting","Waiting on you","Waiting.dc.html",count)}
-{nav("inbox","inbox","Inbox","Inbox.dc.html",new("6")) + chr(10) + nav("my","person","My issues","MyIssues.dc.html") if inbox else nav("away","away","While you were away","Waiting.dc.html",new("12"))}
+{nav("inbox","inbox","Inbox","Inbox.dc.html",new("12"))}
+{nav("my","person","My issues","MyIssues.dc.html")}
 {nav("list","mine","All issues","List.dc.html")}
 {nav("alldocs","docs","Docs","AllDocs.dc.html")}
 {nav("rooms","rooms","Rooms","Rooms.dc.html",new("5"))}
