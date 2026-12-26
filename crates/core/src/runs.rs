@@ -315,8 +315,9 @@ fn at_work(
         let free = match session.run_ended_at {
             Some(ended) => now - ended > UNDER_WAY,
             // A command that named no run began it, or went on with it. That may have been
-            // this program's agent. In one that `non run` started, commands have a name.
-            None => session.by_itself && at.program_run.is_none(),
+            // this program's agent, unless its commands always name their run. In one that
+            // `non run` started, commands have a name.
+            None => session.by_itself && at.program_run.is_none() && session.may_be_run(at, now),
         };
         let nobodys = session.external_id.is_none() && session.program().is_none();
         (free && nobodys && session.is_at(at)).then_some(Shows::TakesOn)

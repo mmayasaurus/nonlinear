@@ -26,6 +26,8 @@ struct Run<'a> {
     folder: PathBuf,
     name: Option<String>,
     program_run: Option<String>,
+    /// What the program is called. The commands of "claude" always name their run.
+    program: &'static str,
 }
 
 fn agent(b: &Bench, name: &str) -> i64 {
@@ -55,6 +57,15 @@ impl<'a> Run<'a> {
             folder: folder.into(),
             name: Some(name.into()),
             program_run: None,
+            program: "program",
+        }
+    }
+
+    /// The same run of Claude Code, whose commands always name their run.
+    fn of_claude(&self) -> Run<'a> {
+        Run {
+            program: "claude",
+            ..self.clone()
         }
     }
 
@@ -78,7 +89,7 @@ impl<'a> Run<'a> {
 
     fn spot(&self) -> Spot {
         Spot::look_up(&Place {
-            program: "program".into(),
+            program: self.program.into(),
             folder: self.folder.clone(),
             worktree: None,
             session: self.name.clone(),
@@ -90,7 +101,7 @@ impl<'a> Run<'a> {
     fn says(&self, report: Report) -> Result<Reported, CoreError> {
         self.b
             .store
-            .report(&self.ctx(None), "program", &self.spot(), report)
+            .report(&self.ctx(None), self.program, &self.spot(), report)
     }
 
     fn known(&self, report: Report) -> bool {
@@ -631,6 +642,96 @@ fn hooks_count_for_a_session_that_a_command_without_a_name_began() {
     assert!(row::<bool>(&b, "hooked AND NOT by_itself", &session));
     assert_eq!(nameless.session().unwrap(), Some(session.clone()));
     assert_eq!(ids(&run.says(Report::Stopping).unwrap()), [id.as_str()]);
+    assert_eq!(holder(&b, &id), Some(session));
+}
+
+/// An agent is at work here whose commands name no run, as those of a program without
+/// hooks do. Claude Code under the same name is a helper that it started, or a window
+/// that was open already: its own commands would have named the session. Whatever that
+/// one does, the agent keeps what it has, and can go on for as long as before.
+#[test]
+fn a_session_without_a_name_that_holds_something_is_never_claude_codes() {
+    for began_by_hand in [false, true] {
+        for comes_in in ["with its start", "with a later hook", "with a command"] {
+            let case = format!("began by hand: {began_by_hand}, it comes in {comes_in}");
+            let b = Bench::quick();
+            let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+            let worker = Run {
+                name: None,
+                ..Run::plain(&b, crew, &here, "")
+            };
+            let session = if began_by_hand {
+                worker.signs_on(false, false).unwrap()
+            } else {
+                let on = SignOn {
+                    program: "program".into(),
+                    folder: here.clone(),
+                    worktree: None,
+                    external_id: None,
+                    hooked: false,
+                    wrapped: false,
+                    take_over: false,
+                };
+                b.store.start_session_at(crew, on, &worker.spot()).unwrap()
+            };
+            let id = b.issue("One");
+            worker.claims(&id);
+            b.pass(10 * MINUTE);
+            let helper = Run::plain(&b, crew, &here, "helper").of_claude();
+            match comes_in {
+                "with its start" => {
+                    let (message, detail) = refusal(helper.says(START));
+                    for part in [
+                        "in this same place",
+                        "last heard from 10 minutes ago",
+                        "it makes way by itself in 110 minutes.",
+                        "take over",
+                    ] {
+                        assert!(message.contains(part), "{case}, {part}: {message}");
+                    }
+                    assert_eq!(detail["same_place"], true);
+                }
+                "with a command" => drop(refusal(helper.session())),
+                _ => {}
+            }
+            for report in [
+                Report::Working,
+                Report::Stopping,
+                Report::Cleared,
+                Report::Ended,
+            ] {
+                let said = helper.says(report).unwrap();
+                assert_eq!(said, Reported::default(), "{case}: {report:?}");
+            }
+            let as_it_was = "external_id IS NULL AND NOT hooked AND run_ended_at IS NULL";
+            assert!(row::<bool>(&b, as_it_was, &session), "{case}");
+            // The agent goes on without a command for a while, as it may.
+            b.pass(100 * MINUTE);
+            assert_eq!(holder(&b, &id).as_ref(), Some(&session), "{case}");
+            assert_eq!(worker.session().unwrap(), Some(session), "{case}");
+        }
+    }
+}
+
+/// Nothing can be lost there, and whoever began it may have been this program after all.
+#[test]
+fn claude_code_goes_on_with_a_session_without_a_name_that_holds_nothing() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let by_hand = Run {
+        name: None,
+        ..Run::plain(&b, crew, &here, "")
+    };
+    let session = by_hand.signs_on(false, false).unwrap();
+    let run = Run::plain(&b, crew, &here, "run-1").of_claude();
+    assert!(run.known(START));
+    assert_eq!(run.session().unwrap().as_ref(), Some(&session));
+    // And with what a run that has ended left behind, as every program does.
+    let id = b.issue("One");
+    run.claims(&id);
+    assert!(run.known(Report::Ended));
+    let next = run.named("run-2");
+    assert_eq!(ids(&next.says(START).unwrap()), [id.as_str()]);
     assert_eq!(holder(&b, &id), Some(session));
 }
 

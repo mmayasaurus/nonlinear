@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 
-use nonlinear_wire::Place;
+use nonlinear_wire::{Place, names_its_run};
 
 use crate::hooks::Program;
 
@@ -20,7 +20,8 @@ pub(crate) const CLAUDE_RUN: &str = "CLAUDE_CODE_SESSION_ID";
 
 /// The same of Codex, whose older versions have only the second. By its source it is the
 /// one that its hooks give. Nobody has seen that yet, and if it weren't, an agent would
-/// be refused as another run. So alone it isn't used.
+/// be refused as another run. So alone it isn't used, until Codex is among the programs
+/// whose commands name their run.
 pub(crate) const CODEX_RUN: &str = "CODEX_SESSION_ID";
 pub(crate) const CODEX_THREAD: &str = "CODEX_THREAD_ID";
 
@@ -84,8 +85,10 @@ fn place_in(
         // be seen. Both together are neither the name of the one around nor that of
         // another program in it, and the hooks of this one say the same.
         (Some(claude), Some(codex)) => Some(format!("{claude}+{codex}")),
-        (None, codex) => codex.filter(|_| in_a_hook),
-        (claude, None) => claude,
+        // A hook knows the name of its run. A command says it only for a program whose
+        // commands are known to.
+        (None, codex) => codex.filter(|_| in_a_hook || names_its_run(Program::Codex.name())),
+        (claude, None) => claude.filter(|_| in_a_hook || names_its_run(Program::Claude.name())),
     };
     let program = said(PROGRAM)?.unwrap_or_else(|| unnamed.into());
     // Inside a run that has a name already, the program's own tells it from one that

@@ -60,6 +60,20 @@ pub struct Place {
     pub program_run: Option<String>,
 }
 
+/// The agent programs whose commands always say which run they come from, by the name
+/// that their hooks give too. Claude Code puts it into the environment of every command
+/// that its agent runs. Codex has such a variable as well, but nobody has seen yet that it
+/// is the name its hooks give, so it isn't one of these.
+///
+/// This is the one place that says so. `non` goes by it for which name a command gives,
+/// and the server for whose session one without a name can be.
+const NAME_THEIR_RUN: [&str; 1] = ["claude"];
+
+/// Whether the commands of this agent program always name their run.
+pub fn names_its_run(program: &str) -> bool {
+    NAME_THEIR_RUN.contains(&program)
+}
+
 /// What is asked for. The fields are those of the `Store` method of the same
 /// name, and the answer is what that gives back.
 #[derive(Debug, Clone, Serialize, Deserialize)]

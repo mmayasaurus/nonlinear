@@ -6,7 +6,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
-use nonlinear_wire::{Place, as_seen, is_hidden, is_readable_line, name_key};
+use nonlinear_wire::{Place, as_seen, is_hidden, is_readable_line, name_key, names_its_run};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -76,6 +76,8 @@ pub(crate) struct Session {
     seen: bool,
     /// Nobody signed on to it.
     pub by_itself: bool,
+    /// It holds an issue.
+    has_claim: bool,
 }
 
 /// Where a request comes from, as real paths, and which run it says it is.
@@ -86,6 +88,9 @@ pub struct Spot {
     pub(crate) run: Option<String>,
     /// The program's own name for a run that `non run` named.
     pub(crate) program_run: Option<String>,
+    /// Every command of the program that asks names its run. So a session without a
+    /// name that somebody works in is never its own.
+    names_its_run: bool,
 }
 
 impl Spot {
@@ -98,6 +103,7 @@ impl Spot {
             worktree: from.worktree.as_deref().map(real_path).transpose()?,
             run: from.session.clone(),
             program_run: from.program_run.clone(),
+            names_its_run: names_its_run(&from.program),
         })
     }
 
@@ -129,12 +135,17 @@ impl Session {
 
     /// Whether this can be the run of the agent program that asks. Two names that
     /// differ show that it isn't. Past its limit, a run with a name has most
-    /// likely ended, so one that gives no name is another run.
-    fn may_be_run(&self, spot: &Spot, now: Ms) -> bool {
+    /// likely ended, so one that gives no name is another run. One without a name that
+    /// somebody works in was begun by a command that named no run. That is never a
+    /// program whose commands always do: it is a helper of whoever works there, or a
+    /// window beside it, and would take away what the other one has.
+    pub(crate) fn may_be_run(&self, spot: &Spot, now: Ms) -> bool {
+        let somebody_works_in_it = self.has_claim && self.run_ended_at.is_none();
         match (&self.external_id, &spot.run) {
             (Some(mine), Some(theirs)) => mine == theirs && !self.is_around(spot),
             (Some(_), None) => !self.past_limit(now),
-            (None, _) => true,
+            (None, Some(_)) => !(spot.names_its_run && somebody_works_in_it),
+            (None, None) => true,
         }
     }
 
@@ -176,8 +187,8 @@ impl Session {
     /// that started by itself and holds no claim doesn't: its agent only said
     /// something, and may have been closed since. `claims::ON_SHIFT` asks the
     /// same for everybody else.
-    fn keeps_others_out(&self, conn: &Connection) -> Result<bool, CoreError> {
-        Ok(!self.by_itself || !claims::held_by(conn, &self.id)?.is_empty())
+    fn keeps_others_out(&self) -> bool {
+        !self.by_itself || self.has_claim
     }
 }
 
@@ -401,7 +412,7 @@ impl Store {
                 return Ok(None);
             };
             if !session.may_be_run(from, tx.now) {
-                if !session.keeps_others_out(tx.conn)? {
+                if !session.keeps_others_out() {
                     return Ok(None);
                 }
                 return another_run(tx.conn, crew, tx.now, tx.limits, session, from);
@@ -460,7 +471,7 @@ impl Store {
             if session.may_be_run(spot, now) {
                 return Ok(Some(session.clone()));
             }
-            if session.past_limit(now) || !session.keeps_others_out(conn)? {
+            if session.past_limit(now) || !session.keeps_others_out() {
                 return Ok(None);
             }
             another_run(conn, crew, now, limits, session, spot)
@@ -775,7 +786,8 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
     let mut statement = conn.prepare(&format!(
         "SELECT id, folder, worktree, external_id, last_heard, expires_at, by_itself,
              program_run, cleared_at, run_ended_at, program_heard, wrapped, watched, {},
-             cleared_in
+             cleared_in, EXISTS(SELECT 1 FROM claims
+                 WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL)
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
         claims::SEEN
     ))?;
@@ -797,6 +809,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
                 watched: r.get(12)?,
                 seen: r.get(13)?,
                 cleared_in: r.get(14)?,
+                has_claim: r.get(15)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -810,7 +823,7 @@ fn in_the_way<'a>(tx: &Tx, sessions: &'a [Session]) -> Result<Vec<&'a Session>, 
     for session in sessions {
         if session.past_limit(tx.now) {
             end(tx, &session.id, "session.lapse", Ending::Lapsed)?;
-        } else if session.keeps_others_out(tx.conn)? {
+        } else if session.keeps_others_out() {
             left.push(session);
         } else {
             end(tx, &session.id, "session.end", Ending::SignedOff)?;

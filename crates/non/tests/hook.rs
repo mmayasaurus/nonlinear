@@ -90,8 +90,11 @@ fn about<T: serde::de::DeserializeOwned>(agent: &Agent, column: &str) -> T {
     serde_json::from_str(&text).unwrap()
 }
 
+/// Looked up without a command of the agent. One that names no run would be somebody at
+/// work there, and that is no program whose commands always name theirs.
 fn who_has(agent: &Agent, id: &str) -> Value {
-    agent.ok(&["view", id])["claim"].clone()
+    let issue = agent.team.server.store.view_issue(&agent.team.real(id));
+    serde_json::to_value(issue.unwrap().claim).unwrap()
 }
 
 const HERE: &str = "This folder's work is tracked in Nonlinear. You're on shift there as \
@@ -639,6 +642,75 @@ fn clearing_a_conversation_keeps_the_claim() {
     assert_eq!(types(first, &["comment", &id, "Hello"]).code, Some(2));
 }
 
+/// It claimed in one folder and went on in another, such as a worktree that it made for
+/// the work. Claude Code says where its agent is, also when the conversation is cleared.
+#[test]
+fn clearing_a_conversation_in_another_folder_keeps_the_claim() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let (first, next) = (claude("run-1"), claude("run-2"));
+    starts(&a, first);
+    let types = |agent: &Agent, session: Session, words: &[&str]| {
+        agent
+            .with("CLAUDE_CODE_SESSION_ID", session.name)
+            .non(words)
+    };
+    assert_eq!(types(&a, first, &["claim", &id]).code, Some(0));
+    let there = a.at(&team.server.folder(&team.real("a worktree of agent-a")));
+    assert_eq!(hook(&there, first, &first.used_a_tool(&there.folder)), None);
+    let cleared = first.ends(&there.folder, "clear");
+    assert_eq!(hook(&there, first, &cleared), None);
+    let said = context(hook(&there, next, &next.starts(&there.folder, "clear")));
+    assert!(said.contains("You have:\nTST-1:\n"), "{said}");
+    assert_eq!(
+        types(&there, next, &["comment", &id, "Hello"]).code,
+        Some(0)
+    );
+    assert_ne!(who_has(&a, &id), Value::Null);
+}
+
+/// The agent's own program has no hooks, and its commands name no run. Claude Code under
+/// the same name beside it is a helper that it started, or a window that was open. Its
+/// own commands would have named the session, so nothing here is its own.
+#[test]
+fn claude_code_takes_nothing_from_an_agent_whose_commands_name_no_run() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let helper = claude("helper");
+    let said = context(hook(&a, helper, &helper.starts(&a.folder, "startup")));
+    let first = "If another agent started you, leave this as it is and do what you were asked \
+                 to do. \"agent-a\" is already working in this same place, the folder below, in \
+                 another run, last heard from less than a minute ago. ";
+    assert!(said.starts_with(first), "{said}");
+    assert!(
+        said.contains(" it makes way by itself in 2 hours. "),
+        "{said}"
+    );
+    assert!(said.ends_with(": non sign-on --take-over"), "{said}");
+    // Nor do its commands, which name its run, or what its hooks say later.
+    let as_helper = a.with("CLAUDE_CODE_SESSION_ID", helper.name);
+    let typed = as_helper.non(&["comment", &id, "Hello"]);
+    assert_eq!(typed.code, Some(2), "{typed:?}");
+    for event in [
+        helper.used_a_tool(&a.folder),
+        helper.stops(&a.folder, false),
+        helper.ends(&a.folder, "other"),
+    ] {
+        assert_eq!(hook(&a, helper, &event), None);
+    }
+    let as_it_was = "external_id IS NULL AND NOT hooked AND run_ended_at IS NULL";
+    assert!(about::<bool>(
+        &a,
+        &format!("iif({as_it_was}, 'true', 'false')")
+    ));
+    // The agent goes on as before.
+    a.does(&["comment", &id, "Still here"]);
+    assert_ne!(who_has(&a, &id), Value::Null);
+}
+
 #[test]
 fn another_run_is_told_who_is_there_and_what_to_do() {
     let team = Team::new();
@@ -938,7 +1010,7 @@ fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
     let about = || -> String {
         let all = "SELECT (SELECT max(id) FROM events) || (SELECT json_group_array(json_array(
                        id, folder, external_id, hooked, wrapped, last_heard, expires_at, ended_at,
-                       run_ended_at, program_heard, cleared_at, away)) FROM sessions)";
+                       run_ended_at, program_heard, cleared_at, cleared_in)) FROM sessions)";
         let read = server
             .store
             .read(|c| Ok(c.query_row(all, [], |r| r.get(0))?));
