@@ -311,10 +311,13 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<S
         [team],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    // A new one goes to the top of its column.
     tx.conn.execute(
         "INSERT INTO issues(team_id, number, title, description, type, area, status_id, priority,
-             project_id, parent_id, touches, outside, created_by, created_at, updated_at)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)",
+             project_id, parent_id, touches, outside, created_by, created_at, updated_at,
+             board_order)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14,
+             (SELECT coalesce(min(board_order) - 1, 0) FROM issues WHERE status_id = ?7))",
         params![
             team,
             number,
