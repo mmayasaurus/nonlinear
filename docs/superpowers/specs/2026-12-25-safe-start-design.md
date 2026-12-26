@@ -67,6 +67,8 @@ One place says it for people: `before-start/READ ME.txt`. It is written together
 - An older log that is put back after an orderly stop is taken for one that belongs there. Newer work can be missing then, and only the server's log says that there was a log. The database as it was is in the copy.
 - If the right file was written over instead of moved, there is nothing to put together with the copy.
 - On a disk that can't clone files each copy takes as much room as the database.
+- A person's own folder in `before-start/` counts as a copy if it has a plain number for a name and nothing in it but files that are called like SQLite's. It can be taken away then.
+- If a key file is missing, a start makes new keys, and with that it changes the log. If it is refused after that, the next try keeps another copy.
 - The dates say when a copy was made only as long as nobody has copied the whole data folder.
 - After 20 more cut-off runs a copy is gone. Whatever starts the server again by itself after a crash has to give up after a few tries.
 
