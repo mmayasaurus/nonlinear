@@ -205,10 +205,11 @@ fn no_page_can_call_the_app() {
         found.remove("trial.rs");
         assert_eq!(found, BTreeMap::new(), "{way_in}");
     }
-    // The web view itself is only needed to close more of it.
+    // The web view itself is only needed to close more of it: when it is made, and when the list
+    // of what a page may load comes later than that.
     let mut found = with("with_webview");
     found.remove("trial.rs");
-    assert_eq!(found, BTreeMap::from([("mac.rs".to_owned(), 1)]));
+    assert_eq!(found, BTreeMap::from([("mac.rs".to_owned(), 2)]));
     // A plugin brings calls and scripts of its own. These three have no script, and nobody
     // has a right to their calls.
     only_in("plugin", &[("app.rs", 3)]);
@@ -567,6 +568,7 @@ fn ci_runs_the_tries_about_what_a_page_can_reach() {
         named,
         [
             "a_window_opens_here",
+            "a_list_that_comes_late_reaches_the_window_that_is_there",
             "a_page_can_call_nothing_of_the_app",
             "a_page_cant_call_another_computer",
             "a_page_cant_send_anything_out_in_a_name",

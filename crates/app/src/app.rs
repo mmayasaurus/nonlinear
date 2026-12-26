@@ -218,8 +218,16 @@ impl Nonlinear {
         let make = move || {
             let me = Arc::clone(&me);
             mac::make_the_list(&folder, move |made| {
-                if let Err(why) = made {
-                    me.no_list(&why);
+                match made {
+                    // One that took too long comes to the windows that didn't wait for it.
+                    Ok(()) => {
+                        for window in me.app.webview_windows().into_values() {
+                            if let Err(why) = mac::add_the_list(&window) {
+                                me.no_list(&why.to_string());
+                            }
+                        }
+                    }
+                    Err(why) => me.no_list(&why),
                 }
                 *me.list.0.lock().unwrap_or_else(PoisonError::into_inner) = true;
                 me.list.1.notify_all();
@@ -246,7 +254,7 @@ impl Nonlinear {
             .wait_timeout_while(is_over, A_LIST, |is_over| !*is_over)
             .unwrap_or_else(PoisonError::into_inner);
         if !*is_over {
-            self.no_list("it takes too long");
+            self.no_list("it takes too long. If it still comes, each window gets it then");
         }
     }
 

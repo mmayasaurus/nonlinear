@@ -432,6 +432,16 @@ impl Elsewhere {
     }
 }
 
+/// Has a page connect ahead of time to an address that ends with the port of this one.
+fn connects_ahead(app: &App, page: &str, address: &str, elsewhere: &Elsewhere) {
+    let link = format!(
+        "document.head.append(Object.assign(document.createElement('link'), \
+         {{ rel: 'preconnect', href: '{address}{}/' }})); 1",
+        elsewhere.port
+    );
+    app.js(page, &link);
+}
+
 /// Answers a request with a page, and gives back what came.
 fn what_came(mut stream: TcpStream) -> String {
     let mut some = [0; 2048];
@@ -708,14 +718,7 @@ fn the_list_alone_keeps_a_page_from_connecting_ahead() {
         let page = app.page();
         let all = AHEAD.map(|address| (address, Elsewhere::new()));
         for (address, elsewhere) in &all {
-            app.js(
-                &page,
-                &format!(
-                    "document.head.append(Object.assign(document.createElement('link'), \
-                     {{ rel: 'preconnect', href: '{address}{}/' }})); 1",
-                    elsewhere.port
-                ),
-            );
+            connects_ahead(&app, &page, address, elsewhere);
         }
         if walls == "none" {
             // So each of these is a way out. With `https` the name gets there too.
@@ -750,6 +753,31 @@ fn the_first_window_waits_for_the_list_and_not_for_ever() {
         assert_eq!(app.does("has_the_list"), has_it, "{takes}: {}", app.log());
         assert_eq!(app.log().contains("takes too long"), !has_it, "{takes}");
     }
+}
+
+/// The owner may work in that window all day.
+#[test]
+fn a_list_that_comes_late_reaches_the_window_that_is_there() {
+    const ADDRESS: &str = "https://word.localhost:";
+    let mac = Mac::new();
+    let mut command = mac.command();
+    command.env("NONLINEAR_TRIAL_WALLS", "list");
+    command.env("NONLINEAR_TRIAL_LIST_TAKES", "60000");
+    let app = App::start(command);
+    let page = app.page();
+    let (before, after) = (Elsewhere::new(), Elsewhere::new());
+    // The window has come without it, and nothing else holds this.
+    connects_ahead(&app, &page, ADDRESS, &before);
+    until("a connection", || {
+        (!before.heard().is_empty()).then_some(())
+    });
+    app.does("the_list_comes");
+    until("the list", || {
+        (app.does("has_the_list") == true).then_some(())
+    });
+    connects_ahead(&app, &page, ADDRESS, &after);
+    thread::sleep(Duration::from_secs(5));
+    assert_eq!(after.heard(), [""; 0], "{}", app.log());
 }
 
 /// It is only the second wall. A window that never comes would help nobody.

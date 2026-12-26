@@ -23,7 +23,9 @@ use objc2::{ClassType, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSApplication};
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
 use objc2_foundation::{NSArray, NSError, NSObject, NSString, NSURL};
-use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKPreferences, WKWebView};
+use objc2_web_kit::{
+    WKContentRuleList, WKContentRuleListStore, WKPreferences, WKUserContentController, WKWebView,
+};
 use tauri::WebviewWindow;
 
 use crate::quit::{Answer, Question};
@@ -48,8 +50,9 @@ thread_local! {
     static MADE: RefCell<Option<Retained<WKContentRuleList>>> = const { RefCell::new(None) };
 }
 
-/// Has WebKit make the list, once, for all windows that come later. Only on the main thread, and
-/// `made` hears there what came of it, a moment later. WebKit keeps the list in this folder.
+/// Has WebKit make the list, once, for all windows that come later. Those that are there already
+/// need `add_the_list` then. Only on the main thread, and `made` hears there what came of it, a
+/// moment later. WebKit keeps the list in this folder.
 pub fn make_the_list(folder: &Path, made: impl Fn(Result<(), String>) + 'static) {
     let Some(main) = MainThreadMarker::new() else {
         return made(Err("this isn't the main thread".into()));
@@ -135,16 +138,34 @@ pub fn close_off(window: &WebviewWindow, log: Log) -> tauri::Result<()> {
             preferences.setJavaScriptCanOpenWindowsAutomatically(false);
             (controller, preferences)
         };
-        if let Some(list) = MADE.with_borrow(Clone::clone).filter(|_| stands("list")) {
-            // SAFETY: as above.
-            unsafe { controller.addContentRuleList(&list) };
-        }
+        give_the_list(&controller);
         if stands("switches") {
             for name in switch_off(&preferences) {
                 log.line(format!("this macOS has no switch {name} for its web view"));
             }
         }
     })
+}
+
+/// For a window that was there before the list was. It holds at once, without loading the page
+/// again.
+pub fn add_the_list(window: &WebviewWindow) -> tauri::Result<()> {
+    window.with_webview(|view| {
+        // SAFETY: as in `close_off`.
+        let controller = unsafe {
+            let view = &*(view.inner().cast::<WKWebView>());
+            view.configuration().userContentController()
+        };
+        give_the_list(&controller);
+    })
+}
+
+/// Nothing if there is none yet.
+fn give_the_list(controller: &WKUserContentController) {
+    if let Some(list) = MADE.with_borrow(Clone::clone).filter(|_| stands("list")) {
+        // SAFETY: this is WebKit's own method, and the list is one that WebKit made.
+        unsafe { controller.addContentRuleList(&list) };
+    }
 }
 
 /// Always, except in a try that wants to see what another wall holds alone.

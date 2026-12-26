@@ -11,7 +11,7 @@ use std::env;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -52,14 +52,20 @@ pub fn has(wall: &str) -> bool {
     env::var("NONLINEAR_TRIAL_WALLS").map_or(true, |walls| walls.split(' ').any(|one| one == wall))
 }
 
-/// Has the list of what a page may load come later, as on a Mac that is busy.
+/// The list of what a page may load comes now, although it would take longer.
+static LIST_COMES: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+/// Has that list come later, as on a Mac that is busy.
 pub fn wait_for_the_list(make: impl Fn() + Send + 'static) {
     let named = env::var("NONLINEAR_TRIAL_LIST_TAKES").ok();
     let Some(long) = named.and_then(|long| long.parse().ok()) else {
         return make();
     };
     thread::spawn(move || {
-        thread::sleep(Duration::from_millis(long));
+        let (comes, told) = &LIST_COMES;
+        let comes = comes.lock().unwrap_or_else(PoisonError::into_inner);
+        let long = Duration::from_millis(long);
+        drop(told.wait_timeout_while(comes, long, |comes| !*comes));
         mac::later(make);
     });
 }
@@ -399,6 +405,11 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
         }),
         "slow_disk" => {
             DISK.store(order["ms"].as_u64().unwrap_or(0), Ordering::Relaxed);
+            json!(true)
+        }
+        "the_list_comes" => {
+            *LIST_COMES.0.lock().unwrap_or_else(PoisonError::into_inner) = true;
+            LIST_COMES.1.notify_all();
             json!(true)
         }
         "has_the_list" => on_main(|_| json!(mac::has_the_list())),

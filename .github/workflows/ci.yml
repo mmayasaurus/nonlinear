@@ -100,6 +100,7 @@ jobs:
         timeout-minutes: 20
         run: |
           cargo test --package nonlinear-app --features trial,pages --locked --test tries -- --test-threads=1 --exact \
+            a_list_that_comes_late_reaches_the_window_that_is_there \
             a_page_can_call_nothing_of_the_app \
             a_page_cant_call_another_computer \
             a_page_cant_send_anything_out_in_a_name \
