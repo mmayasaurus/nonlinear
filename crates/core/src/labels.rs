@@ -384,11 +384,26 @@ impl Labels {
     /// Whether an edit finds what it expects. Two who change different ones don't undo each
     /// other, so that is only about what would come off: all of it has to be spoken of, in
     /// the edit itself or in what it expects to find there.
-    pub(crate) fn as_seen(&self, change: &Change) -> Result<bool, CoreError> {
+    ///
+    /// On the way back all that came off has to come on again. By now two of them can be in a
+    /// group that allows only one.
+    pub(crate) fn as_seen(&self, change: &Change, purpose: Purpose) -> Result<bool, CoreError> {
         let (Some(seen), Some(diff)) = (object(&change.from), object(&change.to)) else {
             return Ok(true);
         };
-        Ok(!self.takes_more_off(&self.asked(&diff)?, &diff, &seen))
+        let swap = self.asked(&diff)?;
+        let all_come = match purpose {
+            Purpose::Change => true,
+            Purpose::TakeBack { .. } => self.all_come_on(&swap, &diff),
+        };
+        Ok(all_come && !self.takes_more_off(&swap, &diff, &seen))
+    }
+
+    fn all_come_on(&self, swap: &Swap, diff: &Diff) -> bool {
+        let stays = |id: i64| self.worn.iter().any(|worn| worn.id == id) && !swap.off.contains(&id);
+        let comes = |id: i64| swap.on.iter().any(|wanted| wanted.id == Some(id));
+        let mut wanted = diff.add.iter().filter_map(Value::as_i64);
+        wanted.all(|id| comes(id) || stays(id))
     }
 
     fn takes_more_off(&self, swap: &Swap, diff: &Diff, seen: &Diff) -> bool {

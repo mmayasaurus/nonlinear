@@ -104,13 +104,18 @@ pub(crate) fn as_seen(
         Field::Order if let Purpose::TakeBack { event, .. } = purpose => {
             stands_there(conn, issue.id, event, from.as_f64().unwrap_or_default())
         }
+        // Whoever has finished it again since has done what this would do, at another time.
+        Field::Status if matches!(purpose, Purpose::TakeBack { .. }) => {
+            let number = |value: &Value| status(value).map(|then| then.status);
+            Ok(there(from)? || number(to) == number(&now(conn, issue, change.field)?))
+        }
         // One that went into the trash since doesn't show, and nobody has changed the parent.
         Field::Parent if let Purpose::TakeBack { event, .. } = purpose => {
             Ok(is_below_it_still(conn, issue.id, event)? || there(to)?)
         }
         // Two who change different ones don't undo each other.
         Field::Owners => Ok(true),
-        Field::Labels => labels(tx, issue)?.as_seen(change),
+        Field::Labels => labels(tx, issue)?.as_seen(change, purpose),
         Field::DoneMeans => Ok(
             lines_as_seen(conn, issue.id, &lines(from).unwrap_or_default())?
                 || lines_as_wanted(tx, &issue.as_issue(), &lines(to).unwrap_or_default())?,

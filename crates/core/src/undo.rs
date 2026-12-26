@@ -218,6 +218,9 @@ fn with_their_words(conn: &Connection, issue: i64, lines: &mut Value) -> Result<
 
 // ---- What changed since ----
 
+const ONLY_THE_LAST: &str = "By now some of these labels are in a group that allows only one, so \
+                             only the last of those";
+
 /// What was there and what is there again, once all has gone back. `at` is the newest event
 /// from before that.
 fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSince, CoreError> {
@@ -233,6 +236,11 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
     };
     let (by, at) = who_changed(conn, [event, at], &thing, field)?;
     let words = |value| value_words(conn, field, value);
+    let also = match field {
+        // Nobody has put another one on or taken one off, so it is about their groups.
+        Field::Labels if by.is_none() => Some(format!("{ONLY_THE_LAST} would be on.")),
+        _ => losing_words(&was),
+    };
     Ok(ChangedSince {
         field: Some(field),
         called: field.called().into(),
@@ -240,7 +248,7 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
         back: words(&back)?,
         by,
         at,
-        also: losing_words(&was),
+        also,
         what: thing.name,
     })
 }
@@ -488,15 +496,19 @@ impl Told {
                 ),
             });
         }
-        let of_a_group = |one: &ChangedSince| {
-            one.also.is_some() && matches!(one.field, Some(Field::Group | Field::PickOne))
+        let with_more = |fields: &[Field]| {
+            let mut also = over.iter().filter(|one| one.also.is_some());
+            also.any(|one| one.field.is_some_and(|field| fields.contains(&field)))
         };
-        if over.iter().any(of_a_group) {
+        if with_more(&[Field::Group, Field::PickOne]) {
             said.push(
                 "Where there was more than one label of that group, only the one that was put on \
                  last is still on."
                     .into(),
             );
+        }
+        if with_more(&[Field::Labels]) {
+            said.push(format!("{ONLY_THE_LAST} is on."));
         }
         Ok(said.join(" "))
     }

@@ -181,7 +181,9 @@ fn compare(
     let field = change.field;
     let as_seen = match (thing.kind, field) {
         (Kind::Issue, _) => edit_issue::as_seen(tx, thing, change, purpose)?,
-        (Kind::Project, Field::Labels) => projects::labels(tx.conn, thing)?.as_seen(change)?,
+        (Kind::Project, Field::Labels) => {
+            projects::labels(tx.conn, thing)?.as_seen(change, purpose)?
+        }
         (Kind::Label, Field::Group | Field::PickOne) => {
             let now = label_settings::not_as_seen(tx, thing, change, comes)?;
             return now.map_or(Ok(()), |now| changed(thing, field, now, purpose));

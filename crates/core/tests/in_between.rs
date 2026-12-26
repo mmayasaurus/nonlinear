@@ -1339,3 +1339,74 @@ fn nothing_is_called_changed_that_nobody_has_changed() {
         "{words}"
     );
 }
+
+/// Two labels came off. Meanwhile somebody has put both into one group, and that allows one.
+#[test]
+fn labels_that_cant_all_come_back_are_spoken_of() {
+    let b = Bench::quick();
+    let labels = ["One", "Two"].map(|name| {
+        let new = NewLabel {
+            team: None,
+            group: None,
+            name: name.into(),
+            color: None,
+        };
+        b.store.add_label_to_team(&owner_ctx(), new).unwrap()
+    });
+    let project = b.store.add_project(&owner_ctx(), new_project("P")).unwrap();
+    let id = b.issue("An issue");
+    let (issue, project) = (What::Issue(id.clone()), What::Project(project));
+    let events = [&issue, &project].map(|what| {
+        let change =
+            |to: Value| change_it(&b, what.clone(), Field::Labels, json!(null), to).unwrap()[0];
+        change(add(json!(labels)));
+        change(remove(json!(labels)))
+    });
+    for label in labels {
+        let what = What::Label(label);
+        change_it(&b, what, Field::Group, json!(null), json!("Size")).unwrap();
+    }
+    for event in events {
+        let (over, words) = asked(&b, event);
+        assert_eq!((over.len(), over[0].field), (1, Some(Field::Labels)));
+        assert_eq!(
+            (
+                over[0].now.as_deref(),
+                over[0].back.as_deref(),
+                over[0].by.as_deref()
+            ),
+            (None, Some("Size › Two"), None)
+        );
+        assert_eq!(
+            words,
+            "Taking this back would change more than that, so nothing was saved. By now some of \
+             these labels are in a group that allows only one, so only the last of those would be \
+             on. Look at what is there now, then decide."
+        );
+        let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+        let words = undone.message.split_once(". ").unwrap().1;
+        assert_eq!(
+            words,
+            "By now some of these labels are in a group that allows only one, so only the last of \
+             those is on."
+        );
+        assert_eq!(undone.over, over);
+    }
+    assert_eq!(row(&b, &id).labels, [labels[1]]);
+}
+
+/// Whoever finished it again has done what this would do.
+#[test]
+fn an_issue_that_was_finished_again_since_is_not_asked_about() {
+    let b = Bench::quick();
+    let id = b.issue("An issue");
+    b.store.set_status(&owner_ctx(), &id, "done").unwrap();
+    b.clock.advance(1000);
+    let event = dragged(&b, &id, "todo");
+    b.clock.advance(1000);
+    b.store.set_status(&owner_ctx(), &id, "done").unwrap();
+    let before = all_there_is(&b);
+    let undone = b.store.undo(&owner_ctx(), event, false).unwrap();
+    assert_eq!((undone.over, undone.events), (vec![], vec![]));
+    same(&before, &b, "it is finished since then");
+}
