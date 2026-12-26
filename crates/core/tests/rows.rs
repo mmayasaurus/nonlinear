@@ -94,7 +94,7 @@ fn five_thousand_rows_come_in_under_150_ms() {
 /// What may be read from one end to the other, as SQLite calls it: a list that came
 /// with the question, the claims that haven't ended, and the few rows that a team
 /// has of these.
-const SHORT: [&str; 10] = [
+const SHORT: [&str; 11] = [
     "SCAN these VIRTUAL TABLE",
     "SCAN json_each VIRTUAL TABLE",
     "SCAN claims USING INDEX live_claims_by_expiry",
@@ -105,6 +105,8 @@ const SHORT: [&str; 10] = [
     "SCAN crew_teams",
     "SCAN crew",
     "SCAN prefs",
+    // Only once somebody has a new name.
+    "SCAN issue_owners",
 ];
 
 /// Everything else gets longer for as long as Nonlinear is used: the history, the
@@ -112,7 +114,7 @@ const SHORT: [&str; 10] = [
 #[test]
 fn what_the_window_asks_reads_no_long_table_through() {
     let b = Bench::quick();
-    b.fill(50);
+    let agents = b.fill(50);
     let heard = listen_to_reading(&b);
     rows(&b, CURRENT);
     rows(&b, these(&["TST-1", "TST-2"]));
@@ -122,6 +124,16 @@ fn what_the_window_asks_reads_no_long_table_through() {
     };
     rows(&b, finished);
     basics(&b);
+    // More than a comment: these also lead to other issues.
+    b.store
+        .rename_crew(&owner_ctx(), agents[0].id, "agent-z")
+        .unwrap();
+    set_status(&b, "TST-4", "done");
+    b.store.end_claim(&owner_ctx(), "TST-6", None).unwrap();
+    let changes = b.store.changes_since(newest_event(&b) - 6).unwrap();
+    assert!(changes.issues.len() > 3, "{changes:?}");
+    let history = |issue| b.store.history(issue, None, 5).unwrap().len();
+    assert_eq!((history(Some("TST-1")), history(None)), (5, 5));
 
     let heard = std::mem::take(&mut *heard.lock().unwrap());
     assert!(heard.len() > 30, "it was listened to");

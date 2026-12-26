@@ -85,6 +85,33 @@ pub(crate) fn same_files_now(conn: &Connection) -> Result<HashMap<i64, Vec<Strin
     Ok(all.iter().map(|mine| (mine.issue, others(mine))).collect())
 }
 
+/// The issues that someone works on now and that touch some of the same files as one
+/// of these, by their numbers. Nobody has to work on these.
+pub(crate) fn with_the_same_files(
+    conn: &Connection,
+    issues: &[i64],
+) -> Result<Vec<i64>, CoreError> {
+    if issues.is_empty() {
+        return Ok(Vec::new());
+    }
+    let at_work = at_work(conn)?;
+    let mut statement = conn.prepare(
+        "SELECT id, team_id, touches FROM issues WHERE id IN (SELECT value FROM json_each(?1))",
+    )?;
+    let mut rows = statement.query([serde_json::to_string(issues)?])?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (issue, team): (i64, i64) = (row.get(0)?, row.get(1)?);
+        let touches = Touched::read(&row.get::<_, String>(2)?)?;
+        let others = at_work
+            .iter()
+            .filter(|other| other.team == team && other.issue != issue)
+            .filter(|other| touches.meets(&other.touches));
+        found.extend(others.map(|other| other.issue));
+    }
+    Ok(found)
+}
+
 /// A path as its text reads it, without asking the disk: it belongs to an
 /// agent's worktree, not to the folder this program is in. `..` takes away the
 /// ordinary part before it and otherwise stays, but right after the root it

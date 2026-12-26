@@ -726,6 +726,18 @@ fn a_live_database_that_lost_rows_is_not_backed_up() {
     }
 }
 
+/// Then everything else can still be looked at, and only what is saved is refused.
+#[test]
+fn a_damaged_history_keeps_nobody_from_looking() {
+    let b = quick();
+    b.issue("one");
+    fill(&b);
+    let b = with_its_file(b, |db| drop(blank_a_page(db, "events")));
+    assert_eq!(b.store.view_issue("TST-1").unwrap().title, "one");
+    let refused = b.store.comment(&owner_ctx(), "TST-1", "Hm.").unwrap_err();
+    assert!(refused.to_string().contains("damaged"), "{refused}");
+}
+
 #[test]
 fn a_damaged_database_is_told_as_that() {
     let b = quick();
