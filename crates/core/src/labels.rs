@@ -14,7 +14,7 @@ use crate::sizes::{LABEL, LABELS, SHORTER, at_most};
 use crate::{Actor, Change, CoreError, Field, Tx};
 
 /// The label that means the owner checks the work in person.
-const OWNER_CHECKS: &str = "I want to see it";
+pub(crate) const OWNER_CHECKS: &str = "I want to see it";
 
 /// A label as someone wrote it.
 pub(crate) struct Label<'a> {
@@ -48,7 +48,7 @@ pub(crate) struct Labels {
 }
 
 /// What can have labels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum On {
     Issue(i64),
     Project(i64),
@@ -114,9 +114,7 @@ pub(crate) fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
         || name.contains('›')
         || written.chars().any(breaks_line)
     {
-        return Err(CoreError::Invalid(format!(
-            "\"{written}\" isn't a label. Write it on one line, as Name or as Group › Name."
-        )));
+        return Err(not_a_label(written));
     }
     Ok(Label {
         written,
@@ -124,6 +122,40 @@ pub(crate) fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
         name,
         key: label_key(group, name),
     })
+}
+
+fn not_a_label(written: &str) -> CoreError {
+    CoreError::Invalid(format!(
+        "\"{written}\" isn't a label. Write it on one line, as Name or as Group › Name."
+    ))
+}
+
+/// The two parts of a label that were given one by one, each as it is stored.
+pub(crate) fn clean_label<'a>(
+    group: Option<&'a str>,
+    name: &'a str,
+) -> Result<(Option<&'a str>, &'a str), CoreError> {
+    let (group, name) = (group.map(str::trim), name.trim());
+    let written = in_group(group, name);
+    let read = parse_label(&written)?;
+    // Written together they have to come apart where they were put together.
+    if (read.group, read.name) != (group, name) {
+        return Err(not_a_label(&written));
+    }
+    Ok((group, name))
+}
+
+/// A label as it is shown.
+pub(crate) fn in_group(group: Option<&str>, name: &str) -> String {
+    match group {
+        Some(group) => format!("{group} › {name}"),
+        None => name.to_owned(),
+    }
+}
+
+/// Whether that is the label for the owner's own look.
+pub(crate) fn own_look(group: Option<&str>, name: &str) -> bool {
+    label_key(group, name) == label_key(None, OWNER_CHECKS)
 }
 
 /// The labels someone wrote, each of them once: spelled as at first, and in the

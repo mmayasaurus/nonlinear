@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::edit_events::Said;
 use crate::edit_rules::Kind;
 use crate::issues::{Found, find_issue};
+use crate::teams::team_id;
 use crate::{CoreError, Field, Tx, What};
 
 /// Something that is edited.
@@ -43,7 +44,45 @@ impl Thing {
                 let named = |name: &str| format!("the project \"{name}\"");
                 Thing::by_number(conn, Kind::Project, *id, sql, named)
             }
-            _ => Err(CoreError::Internal("not built yet".into())),
+            What::Team(prefix) => {
+                let id = team_id(conn, prefix)?;
+                let sql = "SELECT prefix, id, trashed_at IS NOT NULL FROM teams WHERE id = ?1";
+                let named = |prefix: &str| format!("the team {prefix}");
+                Thing::by_number(conn, Kind::Team, id, sql, named)
+            }
+            What::Status(id) => {
+                let sql = "SELECT statuses.name, team_id, trashed_at IS NOT NULL
+                           FROM statuses JOIN teams ON teams.id = team_id WHERE statuses.id = ?1";
+                let named = |name: &str| format!("the status \"{name}\"");
+                Thing::by_number(conn, Kind::Status, *id, sql, named)
+            }
+            What::Label(id) => {
+                let sql = "SELECT coalesce(grp || ' › ', '') || labels.name, team_id,
+                               coalesce(labels.trashed_at, teams.trashed_at) IS NOT NULL
+                           FROM labels LEFT JOIN teams ON teams.id = team_id WHERE labels.id = ?1";
+                let named = |name: &str| format!("the label \"{name}\"");
+                Thing::by_number(conn, Kind::Label, *id, sql, named)
+            }
+            What::Crew(id) => {
+                let sql = "SELECT name, NULL, trashed_at IS NOT NULL FROM crew WHERE id = ?1";
+                let named = |name: &str| format!("\"{name}\"");
+                Thing::by_number(conn, Kind::Crew, *id, sql, named)
+            }
+            What::Fact(id) => {
+                let sql = "SELECT '', team_id, trashed_at IS NOT NULL FROM brain WHERE id = ?1";
+                let named = |_: &str| format!("fact number {id}");
+                Thing::by_number(conn, Kind::Fact, *id, sql, named)
+            }
+            What::Comment(id) => {
+                let sql = "SELECT '', team_id, coalesce(comments.trashed_at, issues.trashed_at,
+                               teams.trashed_at) IS NOT NULL
+                           FROM comments JOIN issues ON issues.id = issue_id
+                           JOIN teams ON teams.id = team_id WHERE comments.id = ?1";
+                let named = |_: &str| format!("comment number {id}");
+                let mut comment = Thing::by_number(conn, Kind::Comment, *id, sql, named)?;
+                comment.issue = comment.column(conn, "issue_id")?.as_i64();
+                Ok(comment)
+            }
         }
     }
 
@@ -64,10 +103,10 @@ impl Thing {
         })?;
         let name = named(&name);
         if trashed {
-            return Err(CoreError::NotFound(format!(
-                "{} is in the trash.",
-                begin(&name)
-            )));
+            return Err(CoreError::NotFound(match kind {
+                Kind::Crew => format!("{name} isn't in the crew any more."),
+                _ => format!("{} is in the trash.", begin(&name)),
+            }));
         }
         Ok(Thing {
             kind,

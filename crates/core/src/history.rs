@@ -9,12 +9,16 @@ use crate::edit_rules::field_of;
 use crate::error::given_back;
 use crate::history_fields::{comment_is_outside, field_words};
 use crate::issues::{OUTSIDE, find_issue};
+use crate::labels::in_group;
 use crate::sizes::at_once;
 use crate::views::{Text, shown};
 use crate::{CoreError, Field, HistoryLine, Store};
 
 /// What can be read, and whether somebody outside wrote any of it.
 type Said = (Option<String>, bool);
+
+/// A label's group and its name.
+type Label = (Option<String>, String);
 
 /// Stands for a file that is in the trash.
 const TRASHED_FILE: &str = "a file that is in the trash";
@@ -112,7 +116,7 @@ fn words(
     let ours = match kind {
         "issue.create" => return its(text("title"), Text::Own),
         "attachment.add" => return its(text("name"), Text::FileName),
-        "project.add" | "crew.add" | "crew.rename" | "status.rename" => text("name"),
+        "project.add" | "status.add" | "crew.add" => text("name"),
         "issue.status" => text("status").map(|status| match stuck(side) {
             Some(why) => format!("{status}, stuck: {why}"),
             None => status,
@@ -120,7 +124,7 @@ fn words(
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.relate" | "issue.unrelate" => relation(side),
-        "label.create" => text("name").map(|name| in_group(text("group"), name)),
+        "label.create" => text("name").map(|name| in_group(text("group").as_deref(), &name)),
         "team.add" => text("name").zip(text("prefix")).map(|(name, prefix)| {
             // Both, because either is what somebody may know it by.
             format!("{name} ({prefix})")
@@ -206,16 +210,9 @@ pub(crate) fn label_names(conn: &Connection, labels: &Value) -> Result<Option<St
         let label = statement
             .query_row([id.as_i64()], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
-        names.extend(label.map(|(group, name)| in_group(group, name)));
+        names.extend(label.map(|(group, name): Label| in_group(group.as_deref(), &name)));
     }
     Ok((!names.is_empty()).then(|| names.join(", ")))
-}
-
-fn in_group(group: Option<String>, name: String) -> String {
-    match group {
-        Some(group) => format!("{group} › {name}"),
-        None => name,
-    }
 }
 
 /// Why a claim ended, and what the agent said about it.

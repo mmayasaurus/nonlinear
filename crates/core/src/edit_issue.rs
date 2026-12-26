@@ -90,24 +90,8 @@ fn labels(tx: &Tx, issue: &Thing) -> Result<Labels, CoreError> {
     Labels::on(tx.conn, On::Issue(issue.id), issue.as_issue().team)
 }
 
-/// Makes the changes to one issue.
-pub(crate) fn make(
-    tx: &Tx,
-    issue: &Thing,
-    changes: &[(&'static Rule, &Change)],
-) -> Result<(), CoreError> {
-    let place = changes
-        .iter()
-        .find(|(_, change)| change.field == Field::Order)
-        .and_then(|(_, change)| change.to.as_f64());
-    for (rule, change) in changes {
-        set(tx, issue, rule, change, place)?;
-    }
-    Ok(())
-}
-
-/// Makes one of them. `place` is where in its column the same edit puts it.
-fn set(
+/// Makes one change to an issue. `place` is where in its column the same edit puts it.
+pub(crate) fn set(
     tx: &Tx,
     issue: &Thing,
     rule: &Rule,

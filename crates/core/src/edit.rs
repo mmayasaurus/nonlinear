@@ -5,8 +5,9 @@
 //! something else than it expects leaves all as it was, and whoever asked hears what is
 //! there now.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
+use rusqlite::Connection;
 use serde_json::Value;
 
 use crate::access::may_change;
@@ -18,7 +19,9 @@ use crate::sizes::changed_at_once;
 use crate::store::newest_event;
 use crate::things::{Thing, same};
 use crate::{Actor, Change, CoreError, Ctx, Edit, Field, Store, Tx};
-use crate::{edit_issue, projects};
+use crate::{
+    crew_settings, edit_forms, edit_issue, label_settings, projects, team_settings, texts,
+};
 
 /// The changes to one thing, in the order in which they are made.
 struct Planned<'a> {
@@ -38,7 +41,9 @@ impl Store {
             let planned = plan(tx, edits)?;
             for one in &planned {
                 for (_, change) in &one.changes {
-                    compare(tx, &one.thing, change)?;
+                    if !goes_by_others(one.thing.kind, change.field) {
+                        compare(tx, &one.thing, change)?;
+                    }
                 }
             }
             for one in &planned {
@@ -93,13 +98,29 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit]) -> Result<Vec<Planned<'a>>, CoreError> {
     Ok(planned)
 }
 
+/// Whether a change can only be judged once those before it are made. Which labels can
+/// stand side by side goes by their group, and that can change in the same step. If such
+/// a change is refused then, the ones before it are undone with it.
+fn goes_by_others(kind: Kind, field: Field) -> bool {
+    match field {
+        Field::Labels => true,
+        Field::Group | Field::PickOne => kind == Kind::Label,
+        _ => false,
+    }
+}
+
 /// Refuses a change that expects to find something else than what is there.
 fn compare(tx: &Tx, thing: &Thing, change: &Change) -> Result<(), CoreError> {
-    let as_seen = match (thing.kind, change.field) {
+    let field = change.field;
+    let as_seen = match (thing.kind, field) {
         (Kind::Issue, _) => edit_issue::as_seen(tx, thing, change)?,
         (Kind::Project, Field::Labels) => projects::labels(tx.conn, thing)?.as_seen(change)?,
-        (_, field) => {
-            let now = now(tx, thing, field)?;
+        (Kind::Label, Field::Group | Field::PickOne) => {
+            let now = label_settings::not_as_seen(tx, thing, change)?;
+            return now.map_or(Ok(()), |now| Err(changed(thing, field, now)));
+        }
+        _ => {
+            let now = now(tx.conn, thing, field)?;
             // Or somebody else did the same already.
             means(tx, field, &now, &change.from)? || means(tx, field, &now, &change.to)?
         }
@@ -107,11 +128,15 @@ fn compare(tx: &Tx, thing: &Thing, change: &Change) -> Result<(), CoreError> {
     if as_seen {
         return Ok(());
     }
-    Err(CoreError::Changed {
+    Err(changed(thing, field, now(tx.conn, thing, field)?))
+}
+
+fn changed(thing: &Thing, field: Field, now: Value) -> CoreError {
+    CoreError::Changed {
         what: thing.name.clone(),
-        field: change.field,
-        now: now(tx, thing, change.field)?,
-    })
+        field,
+        now,
+    }
 }
 
 /// Whether what is there is what somebody wrote.
@@ -119,29 +144,55 @@ fn means(tx: &Tx, field: Field, now: &Value, written: &Value) -> Result<bool, Co
     let who = |named: &Value| person_or_nobody(tx.conn, named);
     Ok(match field {
         Field::Lead | Field::Orchestrator | Field::CheckedBy => who(now)? == who(written)?,
+        // In any order and any capitals.
+        Field::Teams => teams(now) == teams(written),
         _ => same(now, written),
     })
 }
 
+fn teams(written: &Value) -> BTreeSet<String> {
+    let teams = edit_forms::texts(written).unwrap_or_default().into_iter();
+    teams.map(|prefix| prefix.to_ascii_uppercase()).collect()
+}
+
 /// What is there, written as an edit takes it.
-fn now(tx: &Tx, thing: &Thing, field: Field) -> Result<Value, CoreError> {
-    match thing.kind {
-        Kind::Issue => edit_issue::now(tx.conn, thing, field),
-        Kind::Project => projects::now(tx.conn, thing, field),
-        _ => Err(nobody_knows(thing, field)),
-    }
+fn now(conn: &Connection, thing: &Thing, field: Field) -> Result<Value, CoreError> {
+    let now = match thing.kind {
+        Kind::Issue => edit_issue::now,
+        Kind::Project => projects::now,
+        Kind::Team => team_settings::team_now,
+        Kind::Status => team_settings::status_now,
+        Kind::Label => label_settings::now,
+        Kind::Crew => crew_settings::now,
+        Kind::Fact => texts::fact_now,
+        Kind::Comment => texts::comment_now,
+    };
+    now(conn, thing, field)
 }
 
 fn make(tx: &Tx, planned: &Planned) -> Result<(), CoreError> {
     let Planned { thing, changes } = planned;
-    if thing.kind == Kind::Issue {
-        return edit_issue::make(tx, thing, changes);
-    }
+    // Where in its column the same edit puts an issue.
+    let place = changes.iter().find(|(_, c)| c.field == Field::Order);
+    let place = place.and_then(|(_, change)| change.to.as_f64());
     for (rule, change) in changes {
-        match thing.kind {
-            Kind::Project => projects::set(tx, thing, rule, change)?,
-            _ => return Err(nobody_knows(thing, change.field)),
+        if goes_by_others(thing.kind, change.field) {
+            compare(tx, thing, change)?;
         }
+        let set = match thing.kind {
+            Kind::Issue => {
+                edit_issue::set(tx, thing, rule, change, place)?;
+                continue;
+            }
+            Kind::Project => projects::set,
+            Kind::Team => team_settings::set_team,
+            Kind::Status => team_settings::set_status,
+            Kind::Label => label_settings::set,
+            Kind::Crew => crew_settings::set,
+            Kind::Fact => texts::set_fact,
+            Kind::Comment => texts::set_comment,
+        };
+        set(tx, thing, rule, change)?;
     }
     Ok(())
 }

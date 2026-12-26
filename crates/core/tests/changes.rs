@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use common::edited::{issues_are_edited, projects_are_edited};
+use common::edited::{issues_are_edited, projects_are_edited, the_rest_is_edited};
 use common::{
     DAY, World, create, led_by, new_issue, newest_event, parts, question, row_id, seed, step,
 };
@@ -949,6 +949,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     );
     issues_are_edited(b, [&ctx(0), &ctx(1)], &mut says);
     projects_are_edited(b, &mut says);
+    the_rest_is_edited(b, id(0), &mut says);
 
     // What the owner chose, and what Nonlinear does by itself.
     let elsewhere = TempDir::new().unwrap();

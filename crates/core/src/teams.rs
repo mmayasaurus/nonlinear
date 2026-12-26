@@ -15,7 +15,7 @@ use crate::{Actor, CoreError, Ctx, Field, Ms, Store, Tx};
 const PREFIX_LIMIT: usize = 7;
 
 /// How much proof an issue needs, by its type. `*` is every other type.
-const PROOF_RULES: &str = r#"{"docs":"checks","chore":"checks","*":"agent"}"#;
+const PROOF_RULES: &str = r#"{"*":"agent","chore":"checks","docs":"checks"}"#;
 
 /// A new team's statuses, in order: name, kind, hidden. Rules go by the kind,
 /// never the name.

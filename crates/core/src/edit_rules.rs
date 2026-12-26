@@ -222,6 +222,34 @@ const RULES: &[Rule] = &[
     rule(Kind::Project, Field::State, "project.state", PROJECTS),
     rule(Kind::Project, Field::Priority, "project.priority", PROJECTS),
     rule(Kind::Project, Field::Labels, "project.labels", PROJECTS),
+    // ---- Teams, statuses and labels ----
+    rule(Kind::Team, Field::Name, "team.name", TEAMS),
+    rule(Kind::Team, Field::ProofRules, "team.proof_rules", TEAMS),
+    rule(Kind::Team, Field::AgentsCheck, "team.agents_check", TEAMS),
+    rule(Kind::Team, Field::Repos, "team.repos", TEAMS),
+    rule(Kind::Status, Field::Name, "status.rename", TEAMS),
+    rule(Kind::Status, Field::Hidden, "status.hidden", TEAMS),
+    rule(Kind::Status, Field::Position, "status.position", TEAMS),
+    rule(Kind::Label, Field::Name, "label.name", TEAMS),
+    rule(Kind::Label, Field::Color, "label.color", TEAMS),
+    rule(Kind::Label, Field::Group, "label.group", TEAMS),
+    rule(Kind::Label, Field::PickOne, "label.pick_one", TEAMS),
+    // ---- Crew, the shared brain and comments ----
+    rule(Kind::Crew, Field::Name, "crew.rename", CREW),
+    rule(Kind::Crew, Field::Portrait, "crew.portrait", CREW),
+    rule(Kind::Crew, Field::Family, "crew.family", CREW),
+    rule(Kind::Crew, Field::Strengths, "crew.strengths", CREW),
+    rule(Kind::Crew, Field::Account, "crew.account", CREW),
+    rule(Kind::Crew, Field::Teams, "crew.teams", CREW),
+    rule(Kind::Fact, Field::Text, "brain.text", FACTS),
+    rule(Kind::Fact, Field::CheckedBy, "brain.checked_by", FACTS),
+    rule(
+        Kind::Fact,
+        Field::CheckAgainOn,
+        "brain.check_again_on",
+        FACTS,
+    ),
+    rule(Kind::Comment, Field::Body, "comment.body", COMMENTS),
 ];
 
 /// The rule for a field of a kind of thing. Nothing if it has no such field.

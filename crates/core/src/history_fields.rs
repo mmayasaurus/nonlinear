@@ -72,13 +72,16 @@ pub(crate) fn field_words(
         Field::Lead | Field::Orchestrator | Field::CheckedBy => people(conn, &json!([value]))?,
         Field::Position => value.as_u64().map(|place| format!("Place {}", place + 1)),
         Field::Teams => Some(list(value).unwrap_or_else(|| "Every team".into())),
-        Field::ProofRules => value.as_object().map(|rules| {
-            let rule = |(kind, level): (&String, &Value)| {
-                let kind = if kind == "*" { "everything else" } else { kind };
-                format!("{kind}: {}", level.as_str().unwrap_or_default())
-            };
-            rules.iter().map(rule).collect::<Vec<_>>().join(", ")
-        }),
+        Field::ProofRules => value
+            .as_object()
+            .filter(|rules| !rules.is_empty())
+            .map(|rules| {
+                let rule = |(kind, level): (&String, &Value)| {
+                    let kind = if kind == "*" { "everything else" } else { kind };
+                    format!("{kind}: {}", level.as_str().unwrap_or_default())
+                };
+                rules.iter().map(rule).collect::<Vec<_>>().join(", ")
+            }),
         Field::Flagged => either("Flagged", ""),
         Field::Hidden => either("Hidden", "Shown"),
         Field::AgentsCheck => either(

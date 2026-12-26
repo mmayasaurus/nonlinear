@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use jiff::civil::Date;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::lines::Line;
 use crate::stuck::Stuck;
@@ -45,13 +45,23 @@ pub(crate) struct StatusThen {
 /// What was seen of a group of labels, and how many things would lose a label of it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct GroupSeen {
+pub(crate) struct GroupSeen {
     #[serde(default)]
     pick_one: Option<bool>,
     #[serde(default)]
     group: Option<String>,
-    issues: u64,
-    projects: u64,
+    pub issues: u64,
+    pub projects: u64,
+}
+
+impl GroupSeen {
+    /// What was seen of the field itself.
+    pub(crate) fn value(&self, field: Field) -> Value {
+        match field {
+            Field::Group => json!(self.group),
+            _ => json!(self.pick_one),
+        }
+    }
 }
 
 /// Reads an object as one of these. A list is never read as one.

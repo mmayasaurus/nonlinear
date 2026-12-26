@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 use crate::claims::{may_work_in, wrong_team_for_a_fact};
 use crate::issues::optional;
 use crate::search;
-use crate::sizes::{LINE, LONG, NAME, SHORTER, at_most, at_most_if_any};
+use crate::sizes::{LINE, NAME, SHORTER, at_most, at_most_if_any};
+use crate::texts::fits_fact;
 use crate::{Actor, CoreError, Ctx, Store, Tx};
 
 const KINDS: [&str; 3] = ["learned", "decision", "rule"];
@@ -53,13 +54,9 @@ impl Store {
             ));
         }
         self.write(ctx, "learn", &(kind, text, source, project), |tx| {
-            at_most(LONG, text, "A fact", SHORTER)?;
+            fits_fact(text)?;
             at_most_if_any(LINE, source, "A source", SHORTER)?;
-            // Nothing to read, whether or not there are characters in it.
             let key = name_key(text);
-            if key.is_empty() {
-                return Err(CoreError::Invalid("A fact can't be empty.".into()));
-            }
             let team = filed_under(tx, project)?;
             if let Some(there) = same(tx, kind, &key, team, project)? {
                 return Ok(there);

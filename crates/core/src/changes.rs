@@ -99,6 +99,8 @@ enum Others {
     AtWork,
     /// Those with the name of a crew member in them, by the crew member's number.
     Named,
+    /// Those of a team that wait to be checked, by the team's number.
+    ToCheck,
     /// Those in the column of a status, by the status's number.
     Column,
 }
@@ -118,8 +120,13 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "claim.end" | "claim.start" => (&[], Others::SameFiles),
         "issue.touches" => (&[], Others::AtWork),
         "board.renumber" => (&[], Others::Column),
-        "team.add" | "status.rename" => (&[Part::Teams], Others::None),
-        "label.create" => (&[Part::Labels], Others::None),
+        "status.add" | "status.hidden" | "status.position" | "status.rename" | "team.add"
+        | "team.name" | "team.repos" => (&[Part::Teams], Others::None),
+        // Whether the owner has to accept what is done goes by these.
+        "team.agents_check" | "team.proof_rules" => (&[Part::Teams], Others::ToCheck),
+        "label.color" | "label.create" | "label.group" | "label.name" | "label.pick_one" => {
+            (&[Part::Labels], Others::None)
+        }
         "project.add"
         | "project.agreement"
         | "project.color"
@@ -134,14 +141,21 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "project.shown_name"
         | "project.starts_on"
         | "project.state" => (&[Part::Projects], Others::None),
-        "crew.add" | "crew.key" | "session.continue" | "session.end" | "session.lapse"
-        | "session.run" | "session.start" | "session.take_over" => (&[Part::Crew], Others::None),
+        "crew.account" | "crew.add" | "crew.family" | "crew.key" | "crew.portrait"
+        | "crew.strengths" | "crew.teams" | "session.continue" | "session.end"
+        | "session.lapse" | "session.run" | "session.start" | "session.take_over" => {
+            (&[Part::Crew], Others::None)
+        }
         // The name is also on what they lead, wrote and asked.
         "crew.rename" => (
             &[Part::Projects, Part::Crew, Part::Brain, Part::Asks],
             Others::Named,
         ),
-        "brain.add" | "brain.trash" => (&[Part::Brain], Others::None),
+        "brain.add"
+        | "brain.check_again_on"
+        | "brain.checked_by"
+        | "brain.text"
+        | "brain.trash" => (&[Part::Brain], Others::None),
         "ask.answer" | "ask.new" | "ask.over" | "ask.reopen" | "ask.report" | "ask.told" => {
             (&[Part::Asks], Others::None)
         }
@@ -160,6 +174,8 @@ const SINCE: &str = "
             WHEN 'crew.rename' THEN after ->> 'crew'
             WHEN 'board.renumber' THEN after ->> 'status'
             WHEN 'issue.parent' THEN after ->> 'parent'
+            WHEN 'team.agents_check' THEN after ->> 'team'
+            WHEN 'team.proof_rules' THEN after ->> 'team'
             ELSE issue_id
         END,
         iif(kind = 'issue.parent', before ->> 'parent', NULL)
@@ -249,6 +265,12 @@ impl Others {
             Others::AtWork => {
                 "SELECT issue_id FROM claims
                  WHERE ended_at IS NULL AND kind = 'work' AND json_array_length(?1) > 0"
+            }
+            Others::ToCheck => {
+                "SELECT issues.id FROM json_each(?1) these
+                 CROSS JOIN statuses
+                     ON statuses.team_id = these.value AND statuses.kind = 'needs_check'
+                 CROSS JOIN issues ON issues.status_id = statuses.id"
             }
             Others::Column => {
                 "SELECT issues.id FROM json_each(?1) these

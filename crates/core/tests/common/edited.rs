@@ -5,7 +5,7 @@
 use std::cell::Cell;
 
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{Ctx, Field, What};
+use nonlinear_core::{Ctx, Field, NewLabel, What};
 use serde_json::{Value, json};
 
 use super::edits::{add, change_it, new_project, set, status};
@@ -283,4 +283,110 @@ pub fn projects_are_edited(b: &Bench, says: Says) {
         (Field::Labels, null(), add(json!(["Size › Big"])), "project.labels", "", "Size › Big"),
     ];
     change_each(b, &What::Project(id.get()), changes, says);
+}
+
+/// Teams, statuses, labels, crew, facts and comments. `crew` is the number of `agent-a`.
+/// An issue waits to be checked meanwhile, because its row goes by its team's rules.
+pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
+    let owner = owner_ctx;
+    let mut waits = new_issue("Waits for a check");
+    waits.kind = Some("bug".into());
+    let waits = create(b, waits);
+    b.store.set_status(&owner(), &waits, "needs_check").unwrap();
+    b.store.add_label(&owner(), &waits, "Size › Big").unwrap();
+    let comment = b.store.comment(&owner(), &waits, "Hm.").unwrap();
+    let fact = b
+        .store
+        .learn(&owner(), "rule", "Be kind.", None, None)
+        .unwrap();
+    let null = || json!(null);
+
+    let ids = [Cell::new(0), Cell::new(0)];
+    let add_status = || ids[0].set(b.store.add_status(&owner(), "TST", "Soon", "todo").unwrap());
+    says(&add_status, &[("owner", "status.add", "", "Soon")]);
+    let new = NewLabel {
+        team: Some("TST".into()),
+        group: None,
+        name: "Green".into(),
+        color: None,
+    };
+    let add_label = || ids[1].set(b.store.add_label_to_team(&owner(), new.clone()).unwrap());
+    says(&add_label, &[("owner", "label.create", "", "Green")]);
+
+    let rules = json!({ "*": "agent", "chore": "checks", "docs": "checks" });
+    let named = "everything else: agent, chore: checks, docs: checks";
+    let (yes, no) = (|| json!(true), || json!(false));
+    let agents = "Agents check each other's work";
+    #[rustfmt::skip]
+    let team = vec![
+        (Field::Name, json!("Test"), json!("Tests"), "team.name", "Test", "Tests"),
+        (Field::ProofRules, rules, json!({ "*": "owner" }), "team.proof_rules", named,
+            "everything else: owner"),
+        (Field::ProofRules, json!({ "*": "owner" }), json!({}), "team.proof_rules",
+            "everything else: owner", ""),
+        (Field::AgentsCheck, yes(), no(), "team.agents_check", agents,
+            "The owner does the checks"),
+        (Field::Repos, json!([]), json!(["a/b", "c/d"]), "team.repos", "", "a/b, c/d"),
+    ];
+    change_each(b, &What::Team("TST".into()), team, says);
+    #[rustfmt::skip]
+    let status = vec![
+        (Field::Name, json!("Soon"), json!("Next"), "status.rename", "Soon", "Next"),
+        (Field::Hidden, no(), yes(), "status.hidden", "Shown", "Hidden"),
+        (Field::Position, json!(3), json!(0), "status.position", "Place 4", "Place 1"),
+    ];
+    change_each(b, &What::Status(ids[0].get()), status, says);
+    #[rustfmt::skip]
+    let label = vec![
+        (Field::Name, json!("Green"), json!("Lime"), "label.name", "Green", "Lime"),
+        (Field::Color, null(), json!("leaf"), "label.color", "", "leaf"),
+        (Field::Group, null(), json!("Size"), "label.group", "", "Size"),
+        (Field::PickOne, yes(), no(), "label.pick_one", "One label at most",
+            "Any number of labels"),
+    ];
+    let what = What::Label(ids[1].get());
+    change_each(b, &what, label, says);
+    // Then it has two of the group, and loses the older one.
+    b.store.add_label(&owner(), &waits, "Size › Lime").unwrap();
+    let seen = json!({ "pick_one": false, "issues": 1, "projects": 0 });
+    says(
+        &|| drop(change_it(b, what.clone(), Field::PickOne, seen.clone(), yes()).unwrap()),
+        &[
+            ("owner", "issue.label", "Size › Big", ""),
+            (
+                "owner",
+                "label.pick_one",
+                "Any number of labels",
+                "One label at most",
+            ),
+        ],
+    );
+    #[rustfmt::skip]
+    let member = vec![
+        (Field::Portrait, null(), json!("cat"), "crew.portrait", "", "cat"),
+        (Field::Family, json!("one"), json!("three"), "crew.family", "one", "three"),
+        (Field::Strengths, json!(""), json!("Tests"), "crew.strengths", "", "Tests"),
+        (Field::Account, null(), json!("work"), "crew.account", "", "work"),
+        (Field::Teams, json!([]), json!(["TST"]), "crew.teams", "Every team", "TST"),
+    ];
+    change_each(b, &What::Crew(crew), member, says);
+    #[rustfmt::skip]
+    let brain = vec![
+        (Field::Text, json!("Be kind."), json!("Be nice."), "brain.text", "Be kind.", "Be nice."),
+        (Field::CheckedBy, null(), json!("agent-a"), "brain.checked_by", "", "agent-a"),
+        (Field::CheckedBy, json!("agent-a"), json!("owner"), "brain.checked_by", "agent-a",
+            "owner"),
+        (Field::CheckAgainOn, null(), json!("2027-06-01"), "brain.check_again_on", "",
+            "2027-06-01"),
+    ];
+    change_each(b, &What::Fact(fact), brain, says);
+    let body = (
+        Field::Body,
+        json!("Hm."),
+        json!("Aha."),
+        "comment.body",
+        "Hm.",
+        "Aha.",
+    );
+    change_each(b, &What::Comment(comment), vec![body], says);
 }
