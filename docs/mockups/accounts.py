@@ -63,7 +63,7 @@ def hookpage(p, small=False):
             line(p.st("progress"), "Codex, the app", says("No sign from Codex yet", "--prog"), because("Codex waits until you approve a hook, and doesn’t tell you that it waits.") + steps, away),
             line(p.st("todo"), "Codex, in Terminal", says("No hooks yet"), "" if small else because("It has settings of its own, apart from the app’s."), f'<button style="{SEC}">Add hooks…</button>'),
             line(p.st("done"), "GLM", ok("just now"), right=away)]
-    return sidebar(p, "crew", small) + main(crewhead("hooks") + settings("A hook is a small command that a program runs by itself while an agent works. It tells Nonlinear that the agent is busy, so that nobody else is given its issue.", rows, "Antigravity, Google’s program for Gemini, has no hooks here. Nonlinear notices its agents by their commands and by the files they save.", small))
+    return sidebar(p, "crew", small) + main(crewhead("hooks") + settings("A hook is a small command that a program runs by itself while an agent works. It tells Nonlinear that the agent is busy, so that nobody else is given its issue.", rows, "Antigravity has no hooks here. Nonlinear notices it by its commands and by the files it saves.", small))
 def Hooks(small=False):
     p = Page()
     return page("Hooks", p, hookpage(p, small), small)
@@ -99,7 +99,8 @@ def AgentAdd(small=False, paid=False):
 def AgentSignOn(other=False):
     """`other`: its account has a settings folder of its own, which only `non run` uses."""
     p = Page()
-    text = lambda t: f'<div style="padding: 13px 15px; border: 1px solid var(--line); border-radius: 9px; background: var(--well); {MONO}; line-height: 1.75">{t}</div>'
+    copy = f'<button style="{SEC}; flex: none; align-self: flex-start; height: 28px; margin: -3px -6px -3px 0; padding: 0 10px; font-size: 13px; font-family: inherit">Copy</button>' if other else ""
+    text = lambda t: f'<div style="display: flex; gap: 12px; padding: 13px 15px; border: 1px solid var(--line); border-radius: 9px; background: var(--well)"><div style="flex: 1; min-width: 0; {MONO}; line-height: 1.75">{t}</div>{copy}</div>'
     say = lambda t: f'<p style="margin: 0; line-height: 1.5; text-wrap: pretty">{t}</p>'
     name, help_ = "In Nonlinear, where our issues are, your name is Cormo.", "For everything else: <strong>non --help</strong>"
     head = f'<div style="padding: 24px 20px 0; display: flex; align-items: center; gap: 15px">{p.av("Cormo", 54)}<div style="line-height: 1.4"><h2 style="margin: 0; font-size: 19px; font-weight: 700">Cormo is in the crew</h2><p style="margin: 0; {MUT}">Runs on Claude, account {2 if other else 1}</p></div></div>'
@@ -109,7 +110,7 @@ def AgentSignOn(other=False):
     else:
         parts = [say("Cormo starts to work once a session knows its name. Open a new session of Claude in the folder of your project, and paste this:"), text(f"{name}<br>Sign on first: <strong>non --agent Cormo sign-on</strong><br>Then see what you could do: <strong>non --agent Cormo next</strong><br>{help_}")]
     body = f'<div style="padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 12px">{"".join(parts)}</div>'
-    d = dialog("Cormo is in the crew", 560, head + body + footer("You find this again in the menu of Cormo, under “Show how to sign on”.", "Done", f'<button style="{PRIM}">Copy the text</button>'))
+    d = dialog("Cormo is in the crew", 620 if other else 560, head + body + footer("You find this again in the menu of Cormo, under “Show how to sign on”.", *(("", f'<button style="{PRIM}">Done</button>') if other else ("Done", f'<button style="{PRIM}">Copy the text</button>'))))
     return page("How an agent signs on", p, crewpage(p, False) + veil(d, 190))
 
 # ------------------------------------------------ Retiring an agent, and bringing it back

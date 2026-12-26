@@ -17,6 +17,22 @@ The approved look, and the scripts that draw it.
 
 These are pictures with working buttons, not app code. Take the colors, icons and spacing from here. Don't build the app on top of them.
 
+## Read them with the plan
+
+Names, counts, times and sums are samples, and they don't always agree from one drawing to the next. What a number counts and when a flag shows is in [the plan of stage 1b](../superpowers/plans/2026-12-26-stage-1b-the-window.md). The exact lines of a hook are those that `non hooks show` prints.
+
+**In the drawings, but not in stage 1b:** Calendar and Table; Docs and Rooms; the pages Plan, Docs and Room of a project; what a card, a pull request or the strip says about checks and review comments on GitHub; "Second opinion", "Pause" and "Start with a brief"; `ChatWork`. The sidebar and the tabs show only what exists.
+
+**Where an older drawing shows the same thing, the newer one counts:**
+
+| What | Build it like | Not like |
+|---|---|---|
+| Cards, rows and their flags ("Blocked by NON-21", "Stuck") | `FlagsBoard`, `FlagsList` | `Main`, `List` ("Waits for NON-21", "failed 3 times") |
+| The crew | `CrewWork`, `Accounts`, `Hooks` | `Crew`, which has the limits and pauses of stage 5 |
+| How the app looks | `PreferencesLook` | `Appearance`, the whole page of stage 4 |
+
+`Files` is the editor of stage 7. `Issue` and `Waiting` are the right look, but not yet everything that stage 1b has there.
+
 ## What is drawn for stage 1b
 
 On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen in Fleece dark, `…Small` the smallest window.

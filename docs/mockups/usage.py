@@ -129,7 +129,7 @@ def UsageEmpty():
     return screen(p, "plans", plans(p, False) + f'<section aria-label="Tokens">{head("Tokens", "Pieces of words that your agents read and wrote")}{box_}</section>', False, "Usage and stats: nothing is counted yet")
 
 # ------------------------------------------------ Work
-FINISHED = [1, 0, 0, 1, 2, 1, 2, 2, 0, 0, 1, 2, 1, 3, 2, 0, 0, 1, 2, 1, 3, 1, 0, 0, 2, 1, 3, 1, 3, 5]
+FINISHED = [1, 0, 0, 1, 2, 1, 2, 2, 0, 0, 1, 2, 1, 3, 2, 0, 0, 1, 2, 1, 3, 1, 0, 0, 2, 1, 3, 1, 2, 6]
 NEW =      [3, 1, 0, 2, 1, 0, 2, 1, 0, 1, 3, 1, 0, 2, 1, 0, 1, 2, 1, 0, 1, 2, 0, 1, 1, 2, 1, 3, 2, 3]
 # agent: finished, checked for others, sent back to it, hours at work
 DID = {"Distaff": (3, 4, 0, 26), "Merino": (8, 3, 1, 48), "Shetland": (6, 2, 1, 35), "Jacob": (4, 2, 0, 21), "Weld": (4, 2, 1, 29), "Madder": (5, 8, 0, 33), "Niddy": (2, 1, 0, 18), "Bobbin": (7, 4, 1, 22), "Romney": (2, 1, 0, 8)}
@@ -141,7 +141,7 @@ assert CAME == 38, CAME
 assert sum(d[3] for d in DID.values()) == sum(w[3] for w in WHERE) and sum(w[0] for w in WHERE) == 17
 def pile(p, h):
     """Finished grows up, new grows down, so nobody has to tell colors apart."""
-    most = 5.6
+    most = 6.7
     name = lambda n, t, c, side: f'<span style="position: absolute; left: 0; {side}: 0; width: 96px; line-height: 1.3"><span style="display: block; font-size: 20px; font-weight: 700">{n}</span><span style="display: inline-flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 9px; height: 9px; border-radius: 2px; background: {c}"></span>{t}</span></span>'
     row = lambda vals, c, up, what: f'<div style="height: {h}px; display: flex">{"".join(bar(v, most, c, f"{day(i, True)}: {v} {what}", up, said=str(v) if i == DAYS - 1 else "") for i, v in enumerate(vals))}</div>'
     low = round(h * max(NEW) / most) + 20
@@ -151,8 +151,8 @@ def facts(p, small):
     s = lambda t: f'<p style="margin: 0; line-height: 1.5; text-wrap: pretty">{t}</p>'
     li = lambda n, t: f'<li style="display: flex; gap: 9px; line-height: 23px"><a href="Issue.dc.html" style="flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis"><span style="{MUT}; font-size: 13px">NON-{n}</span> {ISS[n][2]}</a><span style="white-space: nowrap">{t}</span></li>'
     slow = f'<p style="margin: 5px 0 0; font-size: 13px; {MUT}">The slowest</p><ul style="list-style: none; margin: 0; padding: 0">{li(32, "19 hr")}{li(29, "14 hr")}</ul>'
-    parts = [(25, "--done", p.st("done", 16), "passed the first time"), (4, "--prog", p.ic("undo", 16, "color: var(--prog)"), "were sent back"), (2, "--merg", p.st("merged", 16), "still to check")]
-    thin = f'<div role="img" aria-label="25 passed the first time, 4 were sent back, 2 are still to check" style="display: flex; gap: 2px; height: 8px; margin: 7px 0 8px; border-radius: 4px; overflow: hidden">{"".join(f"<span style=\"flex: {n}; background: var({c})\"></span>" for n, c, _, _ in parts)}</div>'
+    parts = [(25, "--done", p.st("done", 16), "passed the first time"), (4, "--prog", p.ic("undo", 16, "color: var(--prog)"), "were sent back"), (3, "--merg", p.st("merged", 16), "still to check")]
+    thin = f'<div role="img" aria-label="25 passed the first time, 4 were sent back, 3 are still to check" style="display: flex; gap: 2px; height: 8px; margin: 7px 0 8px; border-radius: 4px; overflow: hidden">{"".join(f"<span style=\"flex: {n}; background: var({c})\"></span>" for n, c, _, _ in parts)}</div>'
     checks = thin + '<ul style="list-style: none; margin: 0; padding: 0">' + "".join(f'<li style="display: flex; align-items: center; gap: 8px; line-height: 23px">{m}<span><strong>{n}</strong> {t}</span></li>' for n, _, m, t in parts) + "</ul>"
     four = [fact("How long things waited for you", s("Half of your answers came within <strong>35 min</strong>. The longest took 1 day 3 hr, for NON-6.")),
             fact("How long an issue takes", s("Half of them were done within <strong>2 hr 40 min</strong> of being claimed.") + slow),

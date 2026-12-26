@@ -64,7 +64,7 @@ def Notice():
 
 # ------------------------------------------------ My issues
 MINE = [("person", "You own", [(18, "Phone app"), (26, "Look and feel")]), ("flag", "Flagged by you", [(21, "Claims and status"), (17, "Claims and status")]),
-        ("write", "Filed by you", [(37, "Claims and status"), (23, "GitHub"), (12, "Claims and status"), (9, "Look and feel")]), ("done", "Done in the last 2 weeks", [(30, "Claims and status"), (32, "Claims and status")])]
+        ("write", "Filed by you", [(37, "Claims and status"), (23, "Claims and status"), (12, "Claims and status"), (9, "Claims and status")]), ("done", "Done in the last 2 weeks", [(30, "Claims and status"), (32, "Claims and status")])]
 def MyIssues(small=False):
     p = Page()
     out = []
@@ -86,7 +86,7 @@ WORK = {
    owns=[(35, "", None, None)],
    lately=[(29, "done at 1:52 PM", None, (26, "Merged", [])), (6, "finished yesterday", None, (27, "Merged", []))]),
  "Weld": dict(state=("Stuck,", "heard from 2 min ago"), asks=1, tone="--stuck",
-   has=[(21, "for 25 min", (0, 3), None)], owns=[], lately=[(8, "done at 9:40 AM", None, (25, "Merged", []))]),
+   has=[(21, "for 25 min", (0, 3), None)], owns=[], lately=[(8, "finished yesterday", None, (25, "Merged", []))]),
  "Madder": dict(state=("Working,", "heard from 1 min ago"), asks=0,
    has=[(28, "for 6 min", (1, 2), (32, "Open", [("close", "1 of 6 checks failed", "--stuck"), ("comment", "2 comments to answer", "--prog")]))],
    checks=[(20, "for 18 min, made by Merino", None, None)], owns=[],
@@ -116,7 +116,7 @@ def work(p, who, close=True, wide=STRIP):
     part = lambda t, rows, brief=False: f'<section><h3 style="margin: 0 0 7px; font-size: 13px; font-weight: 500; {MUT}">{t}</h3><ul style="list-style: none; margin: 0; padding: 0">{"".join(workline(p, *r, brief=brief) for r in rows)}</ul></section>' if rows else ""
     does, heard = w["state"]
     x = f'<button aria-label="Close" style="align-self: flex-start; width: 28px; height: 28px; margin: -3px -7px 0 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close",15)}</button>' if close else ""
-    asks = f'<a href="Waiting.dc.html" style="display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 9px; background: var(--soft); --ko: var(--soft); font-weight: 600">{p.ic("waiting",17,"color: var(--ask)")}<span style="flex: 1">{who} asks you something</span><span style="color: var(--acc)">Answer</span></a>' if w["asks"] else ""
+    asks = f'<a href="Waiting.dc.html" style="display: flex; align-items: center; gap: 7px; padding: 9px 11px; border-radius: 9px; background: var(--soft); --ko: var(--soft); font-weight: 600">{p.ic("waiting",17,"color: var(--ask)")}<span style="flex: 1">{who} asks you something</span><span style="color: var(--acc)">Answer</span></a>' if w["asks"] else ""
     nothing = f'<p style="margin: 0; padding: 14px; border-radius: 9px; background: var(--well); line-height: 1.45"><strong>{who} has nothing now.</strong><br><span style="{MUT}">It can take one when it is back. Until then you can make it the owner of one.</span></p>' if not (w["has"] or w.get("checks") or w["owns"]) else ""
     return f"""<aside aria-label="What {who} is working on" style="--ko: var(--panel); flex: 0 0 {wide}px; width: {wide}px; box-sizing: border-box; padding: 16px 16px 18px; overflow: hidden; display: flex; flex-direction: column; gap: 17px">
 <div style="display: flex; align-items: center; gap: 12px">{p.av(who, 40)}<div style="flex: 1; min-width: 0; line-height: 1.35"><h2 style="margin: 0; font-size: 16px; font-weight: 700">{who} <span style="font-size: 13px; font-weight: 400; {MUT}">{AV[who][0]}</span></h2><span style="font-size: 13px; {MUT}"><span style="{f"font-weight: 600; color: var({w['tone']})" if "tone" in w else ""}">{does}</span> {heard}</span></div>{x}</div>
@@ -283,7 +283,7 @@ def Search(small=False):
 KEYLIST = [
  [("Anywhere", [("Do something, or find an issue", ["⌘", "K"]), ("New issue", ["C"]), ("Search everything", ["/"]), ("Undo the last change", ["⌘", "Z"]), ("Show this list", ["?"]), ("Close, or go back", ["Esc"])]),
   ("Go to: press G, then", [("Waiting on you", ["W"]), ("Inbox", ["I"]), ("My issues", ["M"]), ("All issues", ["A"]), ("Crew and accounts", ["C"])])],
- [("In a list and on the board", [("Up and down", ["K", "J"]), ("Open it", ["Enter"]), ("Select it", ["X"]), ("Select all", ["⌘", "A"]), ("Pick a card up, and put it down", ["Space"]), ("Move the card", ["←", "↑", "↓", "→"])]),
+ [("In a list and on the board", [("Up and down", ["↑", "↓", "K", "J"]), ("Open it", ["Enter"]), ("Select it", ["X"]), ("Select all", ["⌘", "A"]), ("Pick a card up, and put it down", ["Space"]), ("Move the card", ["←", "↑", "↓", "→"])]),
   ("On an issue, or on those you selected", [("Status", ["S"]), ("Priority", ["P"]), ("Label", ["L"]), ("Owner", ["A"]), ("Send, or create", ["⌘", "Enter"])])],
 ]
 def Shortcuts(small=False):
@@ -292,7 +292,7 @@ def Shortcuts(small=False):
     group = lambda t, rows: f'<section><h3 style="margin: 0 0 5px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 700">{t}</h3><dl style="margin: 0">{"".join(line(*r) for r in rows)}</dl></section>'
     cols = "".join(f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: {16 if small else 22}px">{"".join(group(*g) for g in c)}</div>' for c in KEYLIST)
     close = f'<button aria-label="Close" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close", 16)}</button>'
-    d = dialog("Shortcuts", 760, f'<div style="padding: {"15px 24px 20px" if small else "20px 26px 26px"}"><div style="display: flex; align-items: center; margin-right: -8px"><h2 style="margin: 0; font-size: 20px; font-weight: 700">Shortcuts</h2><span style="flex: 1; padding-left: 13px; {MUT}">They do nothing while you type.</span>{close}</div><div style="margin-top: {12 if small else 18}px; display: flex; gap: 36px">{cols}</div></div>')
+    d = dialog("Shortcuts", 760, f'<div style="padding: {"15px 24px 20px" if small else "20px 26px 26px"}"><div style="display: flex; align-items: center; margin-right: -8px"><h2 style="margin: 0; font-size: 20px; font-weight: 700">Shortcuts</h2><span style="flex: 1; padding-left: 13px; {MUT}">Single keys do nothing while you type.</span>{close}</div><div style="margin-top: {12 if small else 18}px; display: flex; gap: 36px">{cols}</div></div>')
     return page("Shortcuts", p, sidebar(p, "board", small) + main(projhead(p, "issues", small) + viewbar(p, "board") + boardbody(p, small)) + veil(d, 28 if small else 150), small)
 
 # name: (title on the canvas, how it is drawn, small)

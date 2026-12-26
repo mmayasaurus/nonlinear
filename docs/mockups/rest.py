@@ -18,13 +18,13 @@ def saved(p): return f'<span role="status" style="display: flex; align-items: ce
 # ------------------------------------------------ Preferences
 def Preferences(small=False):
     p = Page()
-    tell = [("An agent asks me something", True), ("Somebody finished an issue", False), ("An agent is stuck", True), ("A pull request is merged", False), ("Something needs my check", True), ("Work was sent back", False), ("Nonlinear itself has trouble", True), ("An issue needs somebody", False)]
+    tell = [("An agent asks me something", True), ("Somebody finished an issue", False), ("An agent is stuck", True), ("A pull request is merged", False), ("Something needs my check", True), ("Work was sent back", False), ("Nonlinear itself has trouble", True), ("An issue needs somebody", False), ("An agent passed on my answer", False)]
     on = f'<div style="display: grid; grid-template-columns: 1fr 1fr; margin-left: -6px">{"".join(switch(o, t) for t, o in tell)}</div>'.replace("white-space: nowrap", "justify-self: start; white-space: nowrap")
     non = f'<div style="display: flex; align-items: center; gap: 12px"><span style="{MONO}">~/.local/bin/non</span><span style="display: flex; align-items: center; gap: 6px; font-size: 13px; {MUT}">{p.st("done", 16)}It works</span><button style="{SEC}; margin-left: auto">Put it somewhere else…</button></div>'
     lines = [form("Your name", write("Fred", "300px"), small, "Your agents call you this.", first=True),
-             form("Start by itself", f'<div style="margin-left: -6px">{switch(False, "When this Mac starts")}</div>', small, "It then waits in the menu bar and opens no window."),
+             form("Start by itself", f'<div style="margin-left: -6px">{switch(False, "When you log in to this Mac")}</div>', small, "Then your agents can use it before you open it."),
              form("The command non", non, small, "Your agents talk to Nonlinear with it."),
-             form("Tell me on the Mac", on, small, "The Inbox shows all of it in any case.")]
+             form("Tell me on the Mac", on, small, "Inbox and Waiting on you show all of it in any case.")]
     return page("Preferences", p, sidebar(p, "prefs", small) + main(prefhead("general", saved(p)) + column("".join(lines), small)), small)
 def PreferencesLook():
     p = Page()
@@ -46,12 +46,12 @@ def backups(p, small=False, trouble=False):
         places = [line(p.st("stuck"), "On this Mac", says("No new backup since 1:10 PM", "--stuck"), because("Free up some space on the disk, and check that you’re allowed to change the folder “backups” in Nonlinear’s data folder and what is in it."), finder, first=True),
                   line(p.st("todo"), "On the disk “Old photos”", says("It can’t be reached", "--prog"), because("Connect the disk it’s on, or choose another folder. The last copy there is from Thursday."), f'<button style="{SEC}">Choose…</button>')]
     else:
-        places = [line(p.st("done"), "On this Mac", says("55 backups, 2.1 GB. The oldest is from October 31."), right=finder, first=True),
+        places = [line(p.st("done"), "On this Mac", says("78 backups, 2.1 GB. The oldest is from October 31."), right=finder, first=True),
                   line(p.st("done"), "In iCloud Drive", says("The last copy is from today at 2:10 PM."), right=f'<button style="{QUIET}">Choose another…</button>')]
     look = lambda t, first=False: row(f'{p.ic("away", 17, MUT)}<span style="flex: 1; font-weight: 500">{t}</span><button style="{QUIET}; color: var(--acc); font-weight: 600">Look inside</button>', 38, first)
     more_ = lambda t: row(f'<button style="{QUIET}; margin-left: -9px; gap: 7px">{p.ic("plus", 16)}{t}</button>', 38)
     part = lambda t, first=False: row(f'<span style="font-size: 13px; font-weight: 600; {MUT}">{t}</span>', 32, first, "background: var(--well)")
-    times = [part("Every hour", True)] + [look(t) for t in ((["Today, 1:10 PM"] if trouble else ["Today, 2:10 PM", "Today, 1:10 PM"]) + ["Today, 12:10 PM"])] + [more_("45 more from today, Friday and Thursday"), part("Every day"), look("Wednesday, December 23"), more_("4 more days"), part("Every month"), look("November 30"), look("October 31")]
+    times = [part("Every hour", True)] + [look(t) for t in ((["Today, 1:10 PM"] if trouble else ["Today, 2:10 PM", "Today, 1:10 PM"]) + ["Today, 12:10 PM"])] + [more_("45 more from today, Friday and Thursday"), part("Every day"), look("Wednesday, December 23"), more_("27 more days"), part("Every month"), look("November 25"), look("October 31")]
     back = f'<div style="margin: {16 if small else 26}px 0 10px">{H2("Go back to an earlier time")}<p style="margin: 1px 0 0; {MUT}">Look inside first. Nothing changes until you say so.</p></div>'
     return sidebar(p, "prefs", small) + main(prefhead("backups") + column(top_ + card(places) + back + card(times), small))
 def Backups(small=False, trouble=False):
@@ -79,7 +79,7 @@ def LookInside(small=False):
 def GoBack():
     p = Page()
     li = lambda ic, t: f'<li style="display: flex; gap: 11px; padding: 6px 0; line-height: 1.45"><span style="display: flex; padding-top: 2px">{p.ic(ic, 18, "color: var(--mut)")}</span><span>{t}</span></li>'
-    d = dialog("Go back to today, 1:10 PM?", 520, title("Go back to today, 1:10 PM?") + f'<ul style="list-style: none; margin: 0; padding: 10px 20px 14px">{li("undo", "<strong>What happened since then isn’t in it:</strong> 2 new issues, 9 comments and 31 other changes.")}{li("check", "<strong>You can come back.</strong> Nonlinear first makes a backup of how it is now.")}{li("folder", "The folder with everything as it is now is kept too, as “Nonlinear before December 26”.")}{li("crew", "<strong>6 agents are working now.</strong> Their claims end, and Nonlinear tells them why.")}</ul>' + footer("Nonlinear then starts again.", "Cancel", f'<button style="{PRIM}">Go back to 1:10 PM</button>'))
+    d = dialog("Go back to today, 1:10 PM?", 520, title("Go back to today, 1:10 PM?") + f'<ul style="list-style: none; margin: 0; padding: 10px 20px 14px">{li("undo", "<strong>What happened since then isn’t in it:</strong> 2 new issues, 9 comments and 31 other changes.")}{li("check", "<strong>You can come back.</strong> Nonlinear first makes a backup of how it is now.")}{li("folder", "The folder with everything as it is now is kept too, as “Nonlinear before December 26”.")}{li("crew", "<strong>7 agents are working now.</strong> Their claims end, and Nonlinear tells them why.")}</ul>' + footer("Nonlinear then starts again.", "Cancel", f'<button style="{PRIM}">Go back to 1:10 PM</button>'))
     return page("Going back to a backup", p, under(p, lookbar(p), still=True) + veil(d, 190))
 def BarTest():
     p = Page()
@@ -129,21 +129,21 @@ def Stopped():
         ["Connect the disk “Work”.", "Press Try again."], f'<button style="{PRIM}">Try again</button><button style="{SEC}">Quit</button>', f'Your agents can carry on with their work. They just can’t tell Nonlinear about it until it runs again.<br>Is the disk broken? <button style="{LINK}">Go back to a backup…</button>', False))
 def StoppedMissing():
     p = Page()
-    return page("Nonlinear can’t start: the database is missing", p, alone(p, "Your issues aren’t where they were", "Nonlinear’s folder has 214 files and 55 backups, but the database with your issues is missing. Nonlinear has changed nothing.", [],
-        f'<button style="{PRIM}">Look inside the newest backup</button><button style="{SEC}">Choose another folder…</button>', f'The newest backup is from today at 2:10 PM. If you moved the database yourself, put it back and <button style="{LINK}">try again</button>.', True), True)
+    return page("Nonlinear can’t start: the database is missing", p, alone(p, "Your issues aren’t where they were", "Nonlinear’s folder has 214 files and 78 backups, but the database with your issues is missing. Nonlinear has changed nothing.", [],
+        f'<button style="{PRIM}">Look inside the newest backup</button><button style="{SEC}">Show the folder in the Finder</button>', f'The newest backup is from today at 2:10 PM. If you moved the database yourself, put it back and <button style="{LINK}">try again</button>.', True), True)
 
 # ------------------------------------------------ The menu in the Mac's menu bar
 def MenuBar():
     p = Page()
     item = lambda t, right="", on=False, off=False: f'<span role="menuitem" style="display: flex; align-items: center; justify-content: space-between; height: 24px; padding: 0 10px; border-radius: 5px; {"background: var(--acc); color: var(--onacc)" if on else MUT if off else ""}">{t}<span style="{"" if on else MUT}">{right}</span></span>'
     rule = '<span style="display: block; margin: 5px 10px; border-top: 1px solid var(--line)"></span>'
-    menu = f'<span role="menu" aria-label="Nonlinear" style="position: absolute; z-index: 3; top: 29px; right: 0; width: 230px; box-sizing: border-box; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); box-shadow: 0 10px 30px rgba(10, 14, 20, .24); font-weight: 400">{item("6 agents are working", off=True)}{rule}{item("Waiting on you", "4", on=True)}{item("New issue")}{item("Open Nonlinear")}{rule}{item("Quit Nonlinear", "⌘Q")}</span>'
+    menu = f'<span role="menu" aria-label="Nonlinear" style="position: absolute; z-index: 3; top: 29px; right: 0; width: 230px; box-sizing: border-box; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); box-shadow: 0 10px 30px rgba(10, 14, 20, .24); font-weight: 400">{item("7 agents are working", off=True)}{rule}{item("Waiting on you", "4", on=True)}{item("New issue")}{item("Open Nonlinear")}{rule}{item("Quit Nonlinear", "⌘Q")}</span>'
     menubar, app, dock, _ = desktop(p, menu)
     return wrap("The menu in the menu bar", app + dock + menubar, p, 960, 640, WINDOW + "; background: var(--sel)")
 def Quit():
     p = Page()
     menubar, app, dock, face = desktop(p)
-    ask = f'<div role="alertdialog" aria-label="Quit Nonlinear?" style="position: absolute; left: 50%; top: 170px; transform: translateX(-50%); width: 400px; box-sizing: border-box; padding: 22px 22px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); --ko: var(--card); box-shadow: 0 24px 64px rgba(10, 14, 20, .32); display: flex; gap: 16px">{face(48)}<div style="flex: 1"><h2 style="margin: 0; font-size: 17px; font-weight: 700">Quit Nonlinear?</h2><p style="margin: 6px 0 17px; line-height: 1.5">6 agents are working. They can go on, but Nonlinear can’t answer them until you open it again.</p><div style="display: flex; justify-content: flex-end; gap: 8px"><button style="{SEC}">Quit</button><button style="{PRIM}">Keep it open</button></div></div></div>'
+    ask = f'<div role="alertdialog" aria-label="Quit Nonlinear?" style="position: absolute; left: 50%; top: 170px; transform: translateX(-50%); width: 400px; box-sizing: border-box; padding: 22px 22px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); --ko: var(--card); box-shadow: 0 24px 64px rgba(10, 14, 20, .32); display: flex; gap: 16px">{face(48)}<div style="flex: 1"><h2 style="margin: 0; font-size: 17px; font-weight: 700">Quit Nonlinear?</h2><p style="margin: 6px 0 17px; line-height: 1.5">7 agents are working. They can go on, but Nonlinear can’t answer them until you open it again.</p><div style="display: flex; justify-content: flex-end; gap: 8px"><button style="{SEC}">Quit</button><button style="{PRIM}">Keep it open</button></div></div></div>'
     return wrap("Quit Nonlinear?", app + dock + menubar + ask, p, 960, 640, WINDOW + "; background: var(--sel)")
 
 # name: (title on the canvas, how it is drawn, small)

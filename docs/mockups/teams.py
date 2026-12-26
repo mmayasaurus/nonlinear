@@ -20,8 +20,8 @@ def adding(p, *names):
 def statuspage(p, small=False):
     m = lambda ic: p.ic(ic, 18, "color: var(--mut)")
     # mark, name, what it means, issues, how it is shown: True, False, or None if it can't be hidden
-    rows = [(m("away"), "Triage", "New, and you haven’t looked yet", 0, False), (p.st("backlog"), "Backlog", "Not now, maybe later", 2, True), (p.st("todo"), "To do", "Ready for somebody to claim", 6, None),
-            (p.st("progress"), "In progress", "Somebody has claimed it", 4, None), (p.st("review"), "In review", "Its pull request is open", 3, True), (p.st("merged"), "Needs a check", "Finished, and somebody has to look at it", 2, None),
+    rows = [(m("away"), "Triage", "New, and you haven’t looked yet", 0, False), (p.st("backlog"), "Backlog", "Not now, maybe later", 2, True), (p.st("todo"), "To do", "Ready for somebody to claim", 7, None),
+            (p.st("progress"), "In progress", "Somebody has claimed it", 4, None), (p.st("review"), "In review", "Its pull request is open", 3, True), (p.st("merged"), "Needs a check", "Finished, and somebody has to look at it", 3, None),
             (p.st("done"), "Done", "Finished and checked", 41, None), (m("blocked"), "Canceled", "It won’t be done", 3, True), (m("same"), "Duplicate", "Another issue is about the same thing", 2, True)]
     def one(i, mark, name, means, n, shown):
         called = f'<span style="box-sizing: border-box; display: block; width: 128px; margin-left: -9px; padding: 4px 8px; border: 1px solid var(--acc); border-radius: 7px; font-weight: 600">Someday{CARET}</span>' if name == "Backlog" else f'<span style="font-weight: 600{"; " + MUT if shown is False else ""}">{name}</span>'
@@ -36,7 +36,7 @@ def TeamStatuses(small=False):
 
 # ------------------------------------------------ Labels
 # group, only one of these, [(name, color, issues)]
-LABELS = [("Area", True, [("Database", "--rev", 9), ("Screens", "--merg", 14), ("Import", "--prog", 7)]), ("Size", True, [("Small", "--done", 12), ("Big", "--stuck", 5)]), ("In no group", None, [("I want to see it", "--ask", 4), ("Good to start with", "--done", 3), ("Old idea", "--mut", 11)])]
+LABELS = [("Part of the app", True, [("Database", "--rev", 9), ("Screens", "--merg", 14), ("Import", "--prog", 7)]), ("Size", True, [("Small", "--done", 12), ("Big", "--stuck", 5)]), ("In no group", None, [("I want to see it", "--ask", 4), ("Good to start with", "--done", 3), ("Old idea", "--mut", 11)])]
 def labelpage(p, opened=False):
     out = []
     for g, one, labels in LABELS:
@@ -56,7 +56,7 @@ def TeamLabels():
 # ------------------------------------------------ How much proof
 def TeamProof(small=False):
     p = Page()
-    ways = [("check", "Checks", "Done as soon as its pull request is merged and all checks have passed."), ("crew", "Another agent", "Somebody looks who didn’t work on it, if possible with another AI."), ("person", "You", "Only you can say that it is done.")]
+    ways = [("check", "Checks", "Done as soon as its pull request is merged, if every line of “Done means” is shown to work."), ("crew", "Another agent", "Somebody looks who didn’t work on it, if possible with another AI."), ("person", "You", "Only you can say that it is done.")]
     three = f'<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-bottom: {16 if small else 26}px">{"".join(f"<div><h2 style=\"margin: 0; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700\">{p.ic(ic, 18, "color: var(--acc)")}{t}</h2><p style=\"margin: 3px 0 0; line-height: 1.45; {MUT}\">{d}</p></div>" for ic, t, d in ways)}</div>'
     kinds = [("Docs", "Texts and guides", "Checks"), ("Chores", "Tidying up, updates", "Checks"), ("Bugs", "Something is broken", "Another agent"), ("Features", "Something new", "Another agent"), ("Everything else", "", "Another agent")]
     high = 46 if small else 52
@@ -99,7 +99,7 @@ def GitHubMissing():
     return page("GitHub: its program is missing", p, notyet(p, "GitHub’s program is missing", "Nonlinear asks GitHub through GitHub’s own program, <strong>gh</strong>. It isn’t on this Mac yet. It is free.", f'<button style="{PRIM}">Open cli.github.com</button><button style="{SEC}">Look again</button>', "Install it from there, and then come back here.", True), True)
 
 # ------------------------------------------------ A project's settings
-COLORS = ["--prog", "--rev", "--merg", "--done", "--stuck", "--acc", "--mut"]
+COLORS = [("--prog", "Ochre"), ("--rev", "Sky"), ("--merg", "Plum"), ("--done", "Moss"), ("--stuck", "Rust"), ("--acc", "Indigo"), ("--mut", "Stone")]
 def form(name, inner, small, hint="", first=False, top_=False):
     """One line of a form: what it is at the left, what it is set to at the right."""
     h = f'<p style="margin: 5px 0 0; font-size: 13px; line-height: 1.4; {MUT}">{hint}</p>' if hint else ""
@@ -107,10 +107,10 @@ def form(name, inner, small, hint="", first=False, top_=False):
 def write(value, wide="100%", gone=False):
     return f'<span style="box-sizing: border-box; display: block; width: {wide}; max-width: 100%; padding: 6px 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); line-height: 20px{"; " + MUT if gone else ""}">{value}</span>'
 def projectpage(p, small=False):
-    ways = "".join(f'<button aria-label="Color {i + 1}" aria-pressed="{"true" if c == "--merg" else "false"}" style="width: 34px; height: 34px; display: grid; place-items: center; border: 2px solid {"var(--acc)" if c == "--merg" else "transparent"}; border-radius: 9px; background: none">{wave(c, 22)}</button>' for i, c in enumerate(COLORS))
+    ways = "".join(f'<button aria-label="{name}" title="{name}" aria-pressed="{"true" if c == "--merg" else "false"}" style="width: 34px; height: 34px; display: grid; place-items: center; border: 2px solid {"var(--acc)" if c == "--merg" else "transparent"}; border-radius: 9px; background: none">{wave(c, 22)}</button>' for c, name in COLORS)
     lead = f'<button style="display: inline-flex; align-items: center; gap: 9px; height: 34px; padding: 0 11px 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); font-weight: 600">{p.av("Romney", 22)}Romney{DOWN(p, 14)}</button>'
     lines = [form("Name", write("Look and feel", "300px"), small, first=True), form("What it is for", write("Nonlinear is pleasant to look at all day, in light and in dark."), small),
-             form("Mark", f'<div style="display: flex; gap: 3px; margin-left: -6px">{ways}</div>', small), form("State", seg(p, "Started", "Planned", "Started", "Paused", "Completed", "Canceled"), small),
+             form("Mark", f'<div style="display: flex; align-items: center; gap: 3px; margin-left: -6px">{ways}<span style="padding-left: 8px; {MUT}">Plum</span></div>', small), form("State", seg(p, "Started", "Planned", "Started", "Paused", "Completed", "Canceled"), small),
              form("Priority, labels", f'<div style="display: flex; gap: 7px">{pick(p.pri("medium", 14), "Medium")}{pick(dot("--merg"), "Screens")}{pick(p.ic("plus", 14), "Label", False)}</div>', small),
              form("From, to", f'<div style="display: flex; align-items: center; gap: 7px">{pick(p.ic("calendar", 15), "December 1")}{pick(p.ic("calendar", 15), "No end yet", False)}</div>', small),
              form("Who leads it", f'<div style="display: flex; align-items: center; gap: 10px"><span style="flex: none">{lead}</span><span style="{MUT}; white-space: nowrap">called here</span>{write("Romney", "190px", True)}</div>', small, "It can have a name that is used only in this project. If this is empty, it keeps its own."),
