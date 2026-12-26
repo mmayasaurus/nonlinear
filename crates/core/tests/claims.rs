@@ -1567,11 +1567,36 @@ fn the_reason_for_letting_go_of_a_check_is_kept_too() {
     };
     // A check leaves the work as it was, so without a reason there is nothing to say.
     assert_eq!(let_go(None), []);
+    // With one it has to be plain that nobody gave up the work.
     let handoffs = let_go(Some("I have no iPad."));
     assert_eq!(handoffs.len(), 1);
     let handoff = &handoffs[0];
-    assert_eq!(handoff.reason.as_deref(), Some("I have no iPad."));
+    let of_the_check = "Only the check was let go, not the work: I have no iPad.";
+    assert_eq!(handoff.reason.as_deref(), Some(of_the_check));
     assert_eq!((handoff.tried.as_str(), &handoff.branch), ("", &None));
+    // The history has the agent's words as they were.
+    let ended = events(&b, "claim.end");
+    assert_eq!(ended.last().unwrap().after["words"], "I have no iPad.");
+    // The same if it wrote a handoff itself.
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    let new = NewHandoff {
+        next: "try it on an iPad".into(),
+        ..NewHandoff::default()
+    };
+    b.store.handoff(&z.ctx(), &id, new).unwrap();
+    b.store
+        .unclaim(&z.ctx(), &id, Some("I have no iPad."))
+        .unwrap();
+    let handoff = &view(&b, &id).handoffs[0];
+    assert_eq!(handoff.next, "try it on an iPad");
+    assert_eq!(handoff.reason.as_deref(), Some(of_the_check));
+    // Also a reason as long as one can be.
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    let longest = "x".repeat(100_000);
+    b.store.unclaim(&z.ctx(), &id, Some(&longest)).unwrap();
+    let reason = view(&b, &id).handoffs[0].reason.clone().unwrap();
+    assert!(reason.starts_with("Only the check") && reason.ends_with(&longest));
+    b.store.brief(&z.ctx(), &id, None).unwrap();
     // It isn't work on the issue, so the same agent may still check it.
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
     b.store.check(&z.ctx(), &id, true, "Good.").unwrap();
