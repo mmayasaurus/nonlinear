@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Color } from '../theme/palettes.ts'
+import type { Flag as FlagOfRow } from '../wire/Flag.ts'
 import { Icon, said } from './icon.tsx'
 import type { IconName } from './icons.ts'
 import './icons.css'
@@ -121,14 +122,20 @@ const statuses = {
 export type StatusKind = keyof typeof statuses
 export const statusKinds = Object.keys(statuses) as StatusKind[]
 
+/** What a kind looks like. One that isn't known here is a plain ring. */
+function statusLook(kind: string): StatusLook {
+  return Object.hasOwn(statuses, kind) ? statuses[kind as StatusKind] : { ...statuses.todo, name: kind }
+}
+
 interface StatusMarkProps extends MarkProps {
-  kind: StatusKind
+  /** One of `statusKinds`, as `status_kind` of a row says it. */
+  kind: string
   /** What the team calls this status, if that is something else. */
   name?: string
 }
 
 export function StatusMark({ kind, name, size = 18, silent = false }: StatusMarkProps) {
-  const look: StatusLook = statuses[kind]
+  const look = statusLook(kind)
   const label = silent ? undefined : (name ?? look.name)
   if (look.icon) {
     return <Icon name={look.icon} size={size} color={look.color} label={label} />
@@ -141,8 +148,8 @@ export function StatusMark({ kind, name, size = 18, silent = false }: StatusMark
 }
 
 /** What a status is called as long as the team hasn't given it another name. */
-export function statusName(kind: StatusKind): string {
-  return statuses[kind].name
+export function statusName(kind: string): string {
+  return statusLook(kind).name
 }
 
 // ---------- Priority ----------
@@ -152,8 +159,8 @@ export type Priority = 0 | 1 | 2 | 3 | 4
 export const priorities: readonly Priority[] = [1, 2, 3, 4, 0]
 const priorityNames = ['No priority', 'Urgent', 'High', 'Medium', 'Low'] as const
 
-export function priorityName(level: Priority): string {
-  return priorityNames[level]
+export function priorityName(level: number): string {
+  return priorityNames[level] ?? priorityNames[0]
 }
 
 const bars = ['M5.5 15.5l.1 3.3', 'M12 10.8l-.1 8', 'M18.4 5.6l.1 13.2'] as const
@@ -161,12 +168,14 @@ const bars = ['M5.5 15.5l.1 3.3', 'M12 10.8l-.1 8', 'M18.4 5.6l.1 13.2'] as cons
 const feet = 'M5.6 18.7v.1M11.9 18.7v.1M18.5 18.7v.1'
 
 interface PriorityMarkProps extends MarkProps {
-  level: Priority
+  /** As `priority` of a row says it. Anything else than 1 to 4 is none. */
+  level: number
 }
 
 export function PriorityMark({ level, size = 16, silent = false }: PriorityMarkProps) {
-  const name = priorityNames[level]
-  const label = silent ? undefined : level === 0 ? name : `${name} priority`
+  const none = level === 0 || !(level in priorityNames)
+  const name = priorityName(level)
+  const label = silent ? undefined : none ? name : `${name} priority`
   if (level === 1) {
     return (
       <Mark size={size} color="stuck" label={label}>
@@ -181,7 +190,7 @@ export function PriorityMark({ level, size = 16, silent = false }: PriorityMarkP
   return (
     <Mark size={size} color="mut" label={label}>
       <g stroke="currentColor" strokeWidth="3.2">
-        {level === 0 ? (
+        {none ? (
           <path d={feet} />
         ) : (
           bars.map((d, i) => <path key={d} d={d} opacity={i < 5 - level ? undefined : 0.28} />)
@@ -212,7 +221,15 @@ const flags = {
   same_files: { name: 'Same files', color: 'mut', icon: 'same' },
   overdue: { name: 'Overdue', color: 'prog', icon: 'calendar' },
   flagged: { name: 'Flagged by you', color: 'ink', icon: 'flag' },
-} satisfies Record<string, FlagLook>
+} satisfies Record<KindOf<FlagOfRow> | 'overdue', FlagLook>
+
+/** A flag of a row is a word, or a word with what belongs to it. */
+type KindOf<F> = F extends string ? F : keyof F
+
+/** Which one a flag of a row is. */
+export function flagKind(flag: FlagOfRow): FlagKind {
+  return typeof flag === 'string' ? flag : (Object.keys(flag)[0] as KindOf<typeof flag>)
+}
 
 export type FlagKind = keyof typeof flags
 export const flagKinds = Object.keys(flags) as FlagKind[]
