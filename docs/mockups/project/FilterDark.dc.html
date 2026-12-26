@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Filter, dark</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+.t-fleece-l{--side:#EEF0F0;--panel:#FFFFFF;--card:#FFFFFF;--well:#F5F7F7;--ink:#1D2226;--mut:#596067;--line:#DCE1E2;--sel:#DDE3E6;--acc:#2E4A86;--onacc:#FFFFFF;--soft:#E6EBF6;--prog:#936000;--rev:#2B68AA;--merg:#7A4A86;--done:#2C7447;--stuck:#B3372F;--ask:#2E4A86;--ko:var(--panel)}
+.t-fleece-d{--side:#15181B;--panel:#1C2023;--card:#252A2E;--well:#181C1F;--ink:#ECEFF1;--mut:#A5AEB5;--line:#343B40;--sel:#2D3439;--acc:#9DB7EE;--onacc:#131A2A;--soft:#28324A;--prog:#E0B04A;--rev:#8DB8E8;--merg:#CBA5D6;--done:#86C29A;--stuck:#F2938A;--ask:#9DB7EE;--ko:var(--panel)}
+.t-sheep-l{--side:#E9E6E4;--panel:#FDFCFC;--card:#FFFFFF;--well:#F3F1F0;--ink:#231E1B;--mut:#625953;--line:#D9D3CF;--sel:#DAD4D0;--acc:#3A2F29;--onacc:#FFFFFF;--soft:#E8E3E0;--prog:#835500;--rev:#2B5F99;--merg:#744280;--done:#2A6B42;--stuck:#A93028;--ask:#2B5F99;--ko:var(--panel)}
+.t-sheep-d{--side:#1A1817;--panel:#211F1D;--card:#2A2725;--well:#1D1B19;--ink:#EFECE8;--mut:#ABA49D;--line:#3A3633;--sel:#35312E;--acc:#B9CDE3;--onacc:#16202B;--soft:#2D353E;--prog:#E0B04A;--rev:#8DB8E8;--merg:#CBA5D6;--done:#86C29A;--stuck:#F2938A;--ask:#B9CDE3;--ko:var(--panel)}
+.t-indigo-l{--side:#E4E9F6;--panel:#FBFCFF;--card:#FFFFFF;--well:#F0F3FB;--ink:#16213F;--mut:#505D7F;--line:#CFD8EC;--sel:#D2DBF1;--acc:#263F85;--onacc:#FFFFFF;--soft:#E1E8F8;--prog:#835400;--rev:#235E9E;--merg:#70418A;--done:#256A43;--stuck:#AD2F2A;--ask:#263F85;--ko:var(--panel)}
+.t-indigo-d{--side:#111B36;--panel:#172445;--card:#1F2E55;--well:#142040;--ink:#EDF1FB;--mut:#A9B6D6;--line:#2E3F6B;--sel:#263862;--acc:#EDF1FB;--onacc:#14203F;--soft:#293B66;--prog:#F0C566;--rev:#8FC1F5;--merg:#D6B3E8;--done:#8CD0A8;--stuck:#FFA598;--ask:#EDF1FB;--ko:var(--panel)}
+.t-madder-l{--side:#F1DFDC;--panel:#FDF8F7;--card:#FFFFFF;--well:#F8ECEA;--ink:#3A1A1A;--mut:#75504D;--line:#E4CCC8;--sel:#E8CDC8;--acc:#9C2F2C;--onacc:#FFFFFF;--soft:#F6DEDA;--prog:#875900;--rev:#2C5F97;--merg:#7A4277;--done:#2C6A43;--stuck:#B02A22;--ask:#2C5F97;--ko:var(--panel)}
+.t-madder-d{--side:#241112;--panel:#2E1718;--card:#3A1F20;--well:#291415;--ink:#F8ECEA;--mut:#CDA9A5;--line:#523031;--sel:#482829;--acc:#F4C4BC;--onacc:#351415;--soft:#4A2A2B;--prog:#E8B95A;--rev:#9CC3EE;--merg:#D9B3E3;--done:#93CCA5;--stuck:#FF8F82;--ask:#9CC3EE;--ko:var(--panel)}
+.nl a{color:inherit;text-decoration:none}.nl button,.nl input{font:inherit;color:inherit}
+.nl a:hover,.nl button:hover{filter:brightness(.97)}
+.nl ::placeholder{color:var(--mut);opacity:1}
+.nl :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+</style>
+</helmet>
+<div style="min-height: 900px"><dc-import name="Filter" theme="Fleece" mode="Dark" icons="Pencil" hint-size="100%,900px"></dc-import></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 900}}'>
+class Component extends DCLogic {
+
+renderVals() {
+const theme = this.props.theme ?? 'Fleece';
+const set = this.props.icons ?? 'Pencil';
+const mode = this.props.mode ?? 'Dark';
+const t = 't-' + ({"Fleece": "fleece", "Black Sheep": "sheep", "Indigo": "indigo", "Madder": "madder"}[theme] || 'fleece') + '-' + (mode === 'Dark' ? 'd' : 'l');
+const k = {"Pencil": "p", "Stamp": "s", "Yarn": "y"}[set] || 'p';
+return { t, i: {} };
+}
+}
+</script>
+</body>
+</html>
