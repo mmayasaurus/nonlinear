@@ -84,7 +84,7 @@ Linear's AI features use Linear's credits. Here they run on the owner's own plan
 | Tools for outside AI apps (MCP server), limited by team | 1a |
 | Connecting outside tools to agents (MCP connectors) | 9e |
 | A built-in agent to talk to | 6a, as the orchestrator's chat |
-| Workbench: running several coding agents side by side | 11c |
+| Workbench: running several coding agents side by side | 12b |
 | Cloud coding agent, coding environments, secrets, browser testing | 6b on the Mac; cloud agents 10 |
 | Code intelligence: questions about the code | 6a |
 | Automations and loops, scheduled or set off by an event, with trial runs | 9b |

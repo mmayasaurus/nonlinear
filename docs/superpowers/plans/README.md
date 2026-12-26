@@ -13,7 +13,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | [4, make it yours](2026-12-26-stage-4-make-it-yours.md) | design and plan |
 | [8, the canvas](2026-12-26-stage-8-the-canvas.md) | design and plan; its first part can come early |
 | [11, the workbench](2026-12-26-stage-11-the-workbench.md) | design and plan; its first part can come right after stage 3 |
-| 12, chats | outlined in the design; drawn, waits for the owner's yes. Its plan comes next, and its first part right after 1b |
+| 12, chats | outlined in the design; drawn and approved. Its plan comes next, and its first part right after 1b; it doesn't wait for 1c |
 | 5, 6, 7, 9, 10 | outlined in the design. Each gets its short design and plan when 1b is done |
 
 **The further a plan is from today's code, the more of it will have to be corrected.** So the first step of every plan is to read it against the code as it is by then.
@@ -29,7 +29,7 @@ lane A     1b screens, up to four at a time: 9 to 18b
 lane B     1c, after 1b's 3, 4, 14 and 17
 lane C     the canvas, first part, after 1b's 3 to 6, 8, 14 and 18 (its tables come after 1b's)
            ─── 1b's 19 and 20: proven, and in real use ───
-first      12a, chats: just talk ▸ 12b, chats that work in a project (moves 11c forward)
+first      12a, chats: just talk, after 1b ▸ 12b, chats that work in a project (moves 11c forward)
 lane D     3, GitHub in full
 lane E     4, make it yours
 lane F     2, the phone
