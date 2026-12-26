@@ -33,7 +33,7 @@ def PreferencesLook():
     font = f'<button style="display: flex; align-items: center; justify-content: space-between; width: 300px; height: 34px; padding: 0 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--card)">Atkinson Hyperlegible Next{DOWN(p, 15)}</button>'
     lines = [form("Theme", f'<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px">{tiles}</div>', False, "Every theme has a light and a dark side.", first=True),
              form("Light or dark", seg(p, "Like my Mac", "Light", "Dark", "Like my Mac"), False), form("Font", font, False, "This one was made to be easy to read."), form("Height of a row", seg(p, "Roomy", "Roomy", "Compact"), False)]
-    return page("Preferences: how it looks", p, sidebar(p, "look") + main(prefhead("look", saved(p)) + column("".join(lines), False)))
+    return page("Preferences: how it looks", p, sidebar(p, "prefs") + main(prefhead("look", saved(p)) + column("".join(lines), False)))
 
 # ------------------------------------------------ Backups
 def backups(p, small=False, trouble=False):

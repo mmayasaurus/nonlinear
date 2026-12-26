@@ -322,7 +322,7 @@ def sidebar(p, active, small=False, teams="", bare=False):
 <div style="margin-top: auto; display: flex; flex-direction: column; gap: 2px">
 {nav("usage","stats","Usage and stats","Usage.dc.html")}
 {nav("crew","crew","Crew and accounts","Crew.dc.html")}
-{nav("look","brush","Appearance","Appearance.dc.html")}
+{nav("prefs","display","Preferences","Preferences.dc.html")}
 </div>
 </nav>"""
 
