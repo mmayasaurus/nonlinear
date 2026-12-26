@@ -19,6 +19,7 @@ axum = { workspace = true }
 futures-util = { workspace = true }
 http-body-util = { workspace = true }
 jiff = { workspace = true }
+notify = { workspace = true }
 rust-embed = { workspace = true, optional = true }
 rustix = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

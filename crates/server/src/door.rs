@@ -36,6 +36,7 @@ use crate::live::Live;
 use crate::log::Log;
 use crate::refusal::Refusal;
 use crate::turns::Turns;
+use crate::watch::Watching;
 use crate::window::Window;
 use crate::{blobs, call, live, pages};
 
@@ -72,6 +73,8 @@ pub struct Settings {
     pub beat: Duration,
     /// Looks up where a request comes from.
     pub look_up: fn(&Place) -> Result<Spot, CoreError>,
+    /// How the files are watched where agents work.
+    pub watching: Watching,
     /// Nonlinear's own window. Without one there is no page, and no key for it.
     pub window: Option<Window>,
 }
@@ -89,6 +92,7 @@ impl Default for Settings {
             every: Duration::from_secs(30),
             beat: Duration::from_secs(15),
             look_up: Spot::look_up,
+            watching: Watching::default(),
             window: None,
         }
     }
@@ -108,6 +112,8 @@ pub struct App {
     pub(crate) at_work: Arc<RwLock<()>>,
     /// Told when a request finds that the data folder was moved.
     pub(crate) moved: Arc<Notify>,
+    /// Told when a watch has something to say.
+    pub(crate) news: Arc<Notify>,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
     /// Says to every page what changed.
@@ -156,6 +162,7 @@ impl App {
             at_once: Arc::new(Semaphore::new(CALLS_AT_ONCE)),
             at_work: Arc::default(),
             moved: Arc::default(),
+            news: Arc::default(),
             here,
             live,
             busy: Busy::default(),

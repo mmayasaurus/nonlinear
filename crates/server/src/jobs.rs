@@ -128,22 +128,33 @@ impl Jobs {
     }
 
     fn job(&self, name: &str, trouble: Trouble, work: impl FnOnce(&App) -> Result<(), CoreError>) {
-        let (store, log) = (&self.app.store, &self.app.settings.log);
-        let failed = match catch_unwind(AssertUnwindSafe(|| work(&self.app))) {
-            Ok(Ok(())) => false,
-            // It has begun just before the end. The next start does it.
-            Ok(Err(CoreError::Stopping)) => return,
-            Ok(Err(error)) => {
-                write_down(store, log, name, &error);
-                true
-            }
-            Err(_) => {
-                log.line(format!("{name} crashed"));
-                true
-            }
-        };
-        tell(store, log, trouble, failed);
+        job(&self.app, name, trouble, work);
     }
+}
+
+/// Does one job, whatever becomes of it, and gives back whether it worked.
+pub(crate) fn job(
+    app: &App,
+    name: &str,
+    trouble: Trouble,
+    work: impl FnOnce(&App) -> Result<(), CoreError>,
+) -> bool {
+    let (store, log) = (&app.store, &app.settings.log);
+    let failed = match catch_unwind(AssertUnwindSafe(|| work(app))) {
+        Ok(Ok(())) => false,
+        // It has begun just before the end. The next start does it.
+        Ok(Err(CoreError::Stopping)) => return true,
+        Ok(Err(error)) => {
+            write_down(store, log, name, &error);
+            true
+        }
+        Err(_) => {
+            log.line(format!("{name} crashed"));
+            true
+        }
+    };
+    tell(store, log, trouble, failed);
+    !failed
 }
 
 /// Whether something that was last done then is due again. A time that is still

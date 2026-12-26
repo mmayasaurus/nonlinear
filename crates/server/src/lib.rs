@@ -8,6 +8,7 @@ mod copies;
 mod desk;
 mod door;
 mod downloaded;
+mod git;
 mod jobs;
 mod keyring;
 mod kinds;
@@ -19,7 +20,9 @@ mod pages;
 mod program;
 mod refusal;
 mod turns;
+mod watch;
 mod window;
+mod work;
 
 use std::fs;
 use std::future::{Future, IntoFuture};
@@ -33,7 +36,7 @@ use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 use tokio::task;
-use tokio::time::{MissedTickBehavior, interval, timeout};
+use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
 pub use desk::{Answers, AskedOfMac, Desk, MacNotice, StandIn};
 pub use door::{App, Settings};
@@ -42,6 +45,7 @@ pub use jobs::{Folder, Jobs};
 pub use listen::listen;
 pub use log::{Log, quiet_crashes};
 pub use program::run;
+pub use watch::{Watches, Watching};
 pub use window::Window;
 
 use door::without_folder;
@@ -127,6 +131,7 @@ pub async fn serve_until(
         let _ = finishing.await;
     });
     let mut serving = task::spawn(serving.into_future());
+    let watching = task::spawn(watch_files(Arc::clone(&app), every));
     let mut working = task::spawn(work(Arc::clone(&app), every));
 
     let ended = tokio::select! {
@@ -142,6 +147,7 @@ pub async fn serve_until(
     // The streams never end by themselves, and neither does a dialog that is still open.
     live.end();
     working.abort();
+    watching.abort();
     // First, so that nobody new is sent here. Not even for this is a disk waited
     // for that doesn't answer.
     let tidied = Arc::clone(&store);
@@ -231,6 +237,28 @@ async fn work(app: Arc<App>, every: Duration) {
             Ok((jobs, Folder::InPlace)) => jobs,
             Err(_) => Jobs::new(Arc::clone(&app)),
         };
+    }
+}
+
+/// Follows the files where agents work. On its own, because it looks far more often
+/// than the regular jobs need to run, and at once when a file has changed.
+async fn watch_files(app: Arc<App>, every: Duration) {
+    let look = app.settings.watching.look;
+    let mut watches = Watches::new(Arc::clone(&app));
+    loop {
+        let round = task::spawn_blocking(move || {
+            let worked = watches.round();
+            (watches, worked)
+        });
+        let worked;
+        (watches, worked) = round
+            .await
+            .unwrap_or_else(|_| (Watches::new(Arc::clone(&app)), false));
+        if worked {
+            let _ = timeout(look, app.news.notified()).await;
+        } else {
+            sleep(every).await;
+        }
     }
 }
 

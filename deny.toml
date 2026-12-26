@@ -18,3 +18,6 @@ allow = [
     "Unicode-3.0",
     "MPL-2.0",
 ]
+# `notify`, which watches files, can't do without this one. The Boost license is as free
+# as MIT and asks for nothing in a finished program.
+exceptions = [{ crate = "xxhash-rust", allow = ["BSL-1.0"] }]
