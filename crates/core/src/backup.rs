@@ -18,6 +18,7 @@ use crate::backup_notices::{
     told_otherwise, works_again,
 };
 use crate::backup_second::{Choice, is_there, kept_choice};
+use crate::before_start::is_explained;
 use crate::error::{about_path, damaged, is_damaged};
 use crate::files::{copy_kept, make_folder};
 use crate::store::{SYSTEM, copy_database};
@@ -203,7 +204,7 @@ impl Store {
             Second::Busy(top.clone())
         };
         // The same here: it was no fault of the second folder.
-        if matches!(second, Second::Failed(_)) && !self.may_go_on()? {
+        if matches!(second, Second::Failed(_)) && !self.may_go_on() {
             return Ok(());
         }
         if let Some(place) = &place {
@@ -224,14 +225,11 @@ impl Store {
             .map_or(Ok(()), |moved| Err(self.doesnt_count(moved)))
     }
 
-    /// Whether anything more is done once a backup has its name. If only the log is gone,
-    /// it counts, because all that was saved before is in it. The next one does the rest.
-    fn may_go_on(&self) -> Result<bool, CoreError> {
-        match self.moved() {
-            None => Ok(true),
-            Some(Moved::Log) => Ok(false),
-            Some(Moved::Folder) => Err(self.doesnt_count(Moved::Folder)),
-        }
+    /// Whether anything more is done once a backup has its name. It counts then, because all
+    /// that was saved before is in it, so this is no trouble with the backup. The next one
+    /// does the rest, and the server says itself what was moved.
+    fn may_go_on(&self) -> bool {
+        self.moved().is_none()
     }
 
     fn doesnt_count(&self, moved: Moved) -> CoreError {
@@ -265,7 +263,7 @@ impl Store {
             return Err(damaged());
         }
         let made = self.copy_checked(&conn, now, written)?;
-        self.clear_own(now, &made.snapshot.dir)?;
+        self.clear_own(now, &made.snapshot.dir);
         Ok(made)
     }
 
@@ -292,11 +290,10 @@ impl Store {
     }
 
     /// Clears the old ones among the first copies, now that `made` counts.
-    fn clear_own(&self, now: Ms, made: &Path) -> Result<(), CoreError> {
-        if self.may_go_on()? {
+    fn clear_own(&self, now: Ms, made: &Path) {
+        if self.may_go_on() {
             clear_old(&self.backups(), now, made);
         }
-        Ok(())
     }
 
     /// Copies the snapshot that was just checked to the second folder.
@@ -335,8 +332,9 @@ impl Store {
     fn tell_failed(&self, database_damaged: bool) -> Result<(), CoreError> {
         // Before the change, because it looks at the disk.
         let earlier = self.has_a_backup();
+        let copies = is_explained(&self.home.dir);
         let (about, other, text) = if database_damaged {
-            (&DAMAGED, &FAILED, notices::damaged(earlier))
+            (&DAMAGED, &FAILED, notices::damaged(earlier, copies))
         } else {
             (&FAILED, &DAMAGED, FAILED.with_earlier(earlier))
         };

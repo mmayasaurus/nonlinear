@@ -1,0 +1,297 @@
+//! What only the inside of `before_start.rs` can reach.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::cell::RefCell;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+use std::process::Command;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use rusqlite::Connection;
+use tempfile::TempDir;
+
+use super::{Counted, Left, Step, beside_others, counted, is_newer, look_and, what_there_is_of_it};
+use crate::home::{INDEX, LOG};
+use crate::testing::{Bench, TestClock, owner_ctx};
+use crate::to_tell::note;
+use crate::{Home, Kept, LastLog, Store, ToTell};
+
+const DATABASE: &str = "nonlinear.db";
+
+/// Copies with another program. If this one opened a file of the database and closed
+/// it again, it would let go of the locks that its own connections have there.
+fn copy(from: &Path, to: &Path) {
+    let mut copy = Command::new("/bin/cp");
+    assert!(copy.arg("-R").args([from, to]).status().unwrap().success());
+}
+
+/// SQLite's page about the file contradicts itself about where the second number is. If
+/// a newer SQLite keeps either of them somewhere else, this notices.
+#[test]
+fn the_index_says_how_much_of_the_log_is_in_the_database() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let say = |text: &str| b.store.comment(&owner_ctx(), &id, text).unwrap();
+    let place = TempDir::new().unwrap();
+    let mut copies = 0;
+    let mut both_say = || {
+        // As many as somebody who reads lets into the database.
+        let asked = b.store.with_writer(|conn| {
+            Ok(conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| {
+                Ok((row.get::<_, u32>(1)?, row.get::<_, u32>(2)?))
+            })?)
+        });
+        let (in_log, in_database) = asked.unwrap();
+        copies += 1;
+        let index = place.path().join(format!("{copies}"));
+        copy(&b.dir.path().join(INDEX), &index);
+        let expected = Counted {
+            in_log,
+            in_database,
+        };
+        assert_eq!(counted(&index).unwrap(), Some(expected));
+        (in_log, in_database)
+    };
+
+    say("first");
+    let (in_log, in_database) = both_say();
+    assert!(in_log > 0);
+    assert_eq!(in_database, in_log);
+
+    // From here on, this one keeps back whatever is newer.
+    say("second");
+    let mut other = Connection::open(b.dir.path().join(DATABASE)).unwrap();
+    let reading = other.transaction().unwrap();
+    let look = "SELECT count(*) FROM comments";
+    reading.query_row(look, [], |_| Ok(())).unwrap();
+    say("third");
+    let (in_log, in_database) = both_say();
+    assert!(0 < in_database && in_database < in_log);
+
+    // After a hard stop, whoever comes first has nothing of the log in the database yet
+    // as far as SQLite knows. A number close by says how much was tried, and that is all.
+    let left = place.path().join("left");
+    fs::create_dir(&left).unwrap();
+    for name in [DATABASE, LOG] {
+        copy(&b.dir.path().join(name), &left.join(name));
+    }
+    let first = Connection::open(left.join(DATABASE)).unwrap();
+    first.query_row(look, [], |_| Ok(())).unwrap();
+    let index = place.path().join("index");
+    copy(&left.join(INDEX), &index);
+    let expected = Counted {
+        in_log,
+        in_database: 0,
+    };
+    assert_eq!(counted(&index).unwrap(), Some(expected));
+
+    // One that is too short says nothing, and neither does one that isn't there.
+    let whole = fs::read(place.path().join("2")).unwrap();
+    for (length, says) in [(0, false), (3, false), (135, false), (136, true)] {
+        let index = place.path().join("cut");
+        fs::write(&index, &whole[..length]).unwrap();
+        assert_eq!(counted(&index).unwrap().is_some(), says, "{length}");
+    }
+    assert_eq!(counted(&place.path().join("nothing")).unwrap(), None);
+}
+
+/// A data folder as a hard stop leaves it. The team `LOG` is only in the log.
+fn cut_off() -> (TempDir, Home) {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "LOG", "Test").unwrap();
+    let dir = TempDir::new().unwrap();
+    for name in [DATABASE, LOG] {
+        copy(&b.dir.path().join(name), &dir.path().join(name));
+    }
+    fs::write(dir.path().join("server.json"), "{}").unwrap();
+    let home = Home::open(dir.path()).unwrap();
+    (dir, home)
+}
+
+fn teams(database: &Path) -> i64 {
+    let conn = Connection::open(database).unwrap();
+    let count = "SELECT count(*) FROM teams";
+    conn.query_row(count, [], |row| row.get(0)).unwrap()
+}
+
+/// The folder's lock keeps only Nonlinear out. The last one that closes the database puts
+/// all of the log into it and takes that away.
+#[test]
+fn another_program_that_closes_in_between_loses_nothing() {
+    for (when, has_a_log) in [(Step::LookedThrough, false), (Step::LogCopied, true)] {
+        let (dir, home) = cut_off();
+        let other = Connection::open(dir.path().join(DATABASE)).unwrap();
+        other
+            .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+            .unwrap();
+        let other = RefCell::new(Some(other));
+        let found = look_and(&home, 1, 0, &|step| {
+            if step == when {
+                drop(other.take());
+                assert!(!dir.path().join(LOG).exists(), "{when:?}");
+            }
+        });
+        let found = found.unwrap();
+        assert_eq!(found.copy, Some(Ok("before-start/1".into())), "{when:?}");
+        let kept = dir.path().join("before-start/1");
+        assert_eq!(kept.join(LOG).exists(), has_a_log, "{when:?}");
+        assert_eq!(teams(&kept.join(DATABASE)), 2, "{when:?}: the copy");
+
+        let store = Store::open(home, Arc::new(TestClock::new())).unwrap();
+        let count = "SELECT count(*) FROM teams";
+        let now: i64 = store
+            .read(|conn| Ok(conn.query_row(count, [], |row| row.get(0))?))
+            .unwrap();
+        assert_eq!(now, 2, "{when:?}: the start");
+    }
+}
+
+/// Another program writes the head of the index twice, one after the other. If the two
+/// aren't the same, SQLite makes it anew from the log, but only if nobody is just saving.
+/// Otherwise it can't say how much is in there, and that is no sign that something is
+/// missing.
+#[test]
+fn an_index_that_somebody_is_just_writing_says_nothing() {
+    let (dir, home) = cut_off();
+    let other = Connection::open(dir.path().join(DATABASE)).unwrap();
+    other
+        .execute_batch("BEGIN IMMEDIATE; INSERT INTO settings(key, value) VALUES('one', 'more')")
+        .unwrap();
+    let left = Left::by_the_last_run(&home).unwrap();
+    let conn = beside_others(&home.database().unwrap()).unwrap();
+    let is_there = |conn: &Connection| what_there_is_of_it(conn, &left).unwrap();
+    assert_eq!(is_there(&conn), LastLog::Whole);
+    // By another program, for the same reason as above.
+    let index = format!("of={}", dir.path().join(INDEX).display());
+    let mut write = Command::new("/bin/dd");
+    write.args([
+        "if=/dev/zero",
+        &index,
+        "bs=1",
+        "seek=16",
+        "count=4",
+        "conv=notrunc",
+    ]);
+    assert!(write.output().unwrap().status.success());
+    assert_eq!(is_there(&conn), LastLog::NotCounted);
+}
+
+/// Whatever was in the way for a moment. The database is in order, so the start goes on.
+#[test]
+fn a_start_goes_on_if_the_log_couldnt_be_counted() {
+    let (dir, home) = cut_off();
+    let log = dir.path().join(LOG);
+    let may = |mode| fs::set_permissions(&log, Permissions::from_mode(mode)).unwrap();
+    let found = look_and(&home, 1, 0, &|step| match step {
+        Step::Opened => may(0o000),
+        Step::Counted => may(0o600),
+        _ => {}
+    });
+    let found = found.unwrap();
+    assert_eq!(found.log, LastLog::NotCounted);
+    assert_eq!((found.cut_off, found.to_tell), (true, Vec::new()));
+    assert_eq!(found.copy, Some(Ok("before-start/1".into())));
+}
+
+/// An older loss is still written down, and this start finds another one. Wherever it is
+/// stopped after that, the next start knows of both.
+#[test]
+fn a_second_loss_is_written_down_before_the_copy_is_made() {
+    for stops_at in [Step::Counted, Step::LookedThrough, Step::LogCopied] {
+        let (dir, home) = cut_off();
+        let path = |name: &str| dir.path().join(name);
+        // By another program that is stopped hard too, so that the index counts all of it.
+        let other = Connection::open(path(DATABASE)).unwrap();
+        other
+            .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+            .unwrap();
+        copy(&path(INDEX), &path("counted"));
+        copy(&path(LOG), &path("whole"));
+        drop(other);
+        let (first, second) = cut_off();
+        copy(&first.path().join(DATABASE), &path(DATABASE));
+        drop(second);
+        let log = fs::read(path("whole")).unwrap();
+        fs::write(path(LOG), &log[..log.len() - 1]).unwrap();
+        copy(&path("counted"), &path(INDEX));
+        let older = ToTell {
+            log: LastLog::Gone,
+            copy: Kept::As(7),
+            at: 5,
+        };
+        note(&home, &[older]).unwrap();
+        let stopped = catch_unwind(AssertUnwindSafe(|| {
+            look_and(&home, 1, 10, &|step| {
+                assert!(step != stops_at, "stopped");
+            })
+        }));
+        assert!(stopped.is_err(), "{stops_at:?}");
+        let found = look_and(&home, 1, 20, &|_| ()).unwrap();
+        assert_eq!(found.log, LastLog::Whole, "{stops_at:?}");
+        let newer = ToTell {
+            log: LastLog::NotWhole,
+            copy: Kept::As(1),
+            at: 10,
+        };
+        assert_eq!(found.to_tell, [older, newer], "{stops_at:?}");
+    }
+}
+
+/// Files can't be given every time that they could have.
+#[test]
+fn a_copy_counts_as_newer_only_if_the_times_leave_no_doubt() {
+    let at = |seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+    for (made, began, newer) in [
+        (20, None, true),
+        (20, Some(10), true),
+        (20, Some(20), false),
+        (20, Some(25), false),
+        // The clock was set back since then.
+        (40, None, false),
+        (40, Some(10), false),
+        (40, Some(35), false),
+    ] {
+        let found = is_newer(at(made), began.map(at), at(30));
+        assert_eq!(found, newer, "{made}, {began:?}");
+    }
+}
+
+/// Somebody may be writing there at the same moment.
+#[test]
+fn the_text_never_takes_the_place_of_a_file() {
+    let (dir, home) = cut_off();
+    let copies = dir.path().join("before-start");
+    let text = copies.join("READ ME.txt");
+    let found = look_and(&home, 1, 0, &|step| {
+        if step == Step::TextIsMissing {
+            fs::write(&text, "mine").unwrap();
+        }
+    });
+    assert_eq!(found.unwrap().no_text, None);
+    assert_eq!(fs::read_to_string(&text).unwrap(), "mine");
+    assert_eq!(fs::read_dir(&copies).unwrap().count(), 2);
+}
+
+/// As on a full disk.
+#[test]
+fn a_copy_that_fails_halfway_leaves_nothing() {
+    let (dir, home) = cut_off();
+    let database = dir.path().join(DATABASE);
+    let may = |mode| fs::set_permissions(&database, Permissions::from_mode(mode)).unwrap();
+    let found = look_and(&home, 1, 0, &|step| {
+        if step == Step::LogCopied {
+            assert!(dir.path().join("before-start/partial").join(LOG).exists());
+            may(0o000);
+        }
+    });
+    may(0o600);
+    let found = found.unwrap();
+    assert_eq!((found.cut_off, found.log), (true, LastLog::Whole));
+    let why = found.copy.unwrap().unwrap_err();
+    assert!(why.contains("Permission denied"), "{why}");
+    let left = fs::read_dir(dir.path().join("before-start")).unwrap();
+    assert_eq!(left.count(), 0);
+}

@@ -6,6 +6,7 @@
 use rusqlite::params;
 
 use crate::asks::{add_notice, close_notice, notice_over};
+use crate::error::go_on_from;
 use crate::{CoreError, Ms, Tx};
 
 pub(crate) const DAY: Ms = 24 * 60 * 60_000;
@@ -87,18 +88,35 @@ impl About {
     }
 }
 
-/// The text of `DAMAGED`.
-pub(crate) fn damaged(earlier: bool) -> String {
-    let then = if earlier {
-        format!(
-            "Then restore the newest backup into a new folder, and go on there. Until then, leave \
-             Nonlinear's data folder as it is. {STILL_THERE}"
-        )
-    } else {
-        "There is no backup on this Mac to go back to, so leave Nonlinear's data folder as it is. \
-         If you ever chose a second backup folder, look there: a backup from it can be restored \
-         into a new folder."
-            .into()
+/// The text of `DAMAGED`. `earlier` says whether there is a backup on this Mac, and `copies`
+/// whether there are any from before a start.
+pub(crate) fn damaged(earlier: bool, copies: bool) -> String {
+    let then = match (earlier, copies) {
+        (true, _) => {
+            let place = if copies {
+                "in Nonlinear's data folder, "
+            } else {
+                ""
+            };
+            format!(
+                "Then stop Nonlinear. If somebody replaced nonlinear.db and you still have the \
+                 right one, put that in its place, alone. Otherwise, {place}{} {STILL_THERE}",
+                go_on_from(copies)
+            )
+        }
+        (false, true) => "There is no backup on this Mac to go back to. But the newest folder in \
+             before-start in Nonlinear's data folder has the database as it was before a start. \
+             WHAT TO DO in READ ME.txt there says how to go on from it, or from a backup in a \
+             second backup folder, if you ever chose one."
+            .into(),
+        (false, false) => {
+            "There is no backup on this Mac to go back to, so leave Nonlinear's data folder as it \
+             is. If you ever chose a second backup folder, look there. If it has a backup, stop \
+             Nonlinear, move every file whose name begins with nonlinear.db out of its data \
+             folder, keep them, and put a copy of nonlinear.db from the newest backup in their \
+             place."
+                .into()
+        }
     };
     format!("{} {then}", DAMAGED.text())
 }
@@ -123,6 +141,43 @@ pub(crate) fn raise(tx: &Tx, about: &About, text: &str) -> Result<(), CoreError>
 /// Closes what is open about this, because it is told in another way now.
 pub(crate) fn told_otherwise(tx: &Tx, about: &About) -> Result<(), CoreError> {
     close(tx, about, "This no longer applies.")
+}
+
+/// What closes a notice when it has happened once more.
+const NEWER: &str = "A newer notice takes the place of this one.";
+
+/// The same, because it has happened once more and a newer notice says so. Gives back when
+/// each of those was that the owner hasn't closed themselves, the newest first. One that they
+/// have closed says that they knew of everything before it.
+pub(crate) fn told_anew(tx: &Tx, about: &About) -> Result<Vec<Ms>, CoreError> {
+    close(tx, about, NEWER)?;
+    let mut all = tx.conn.prepare(
+        "SELECT asked_at, answer FROM asks
+         WHERE issue_id IS NULL AND crew_id IS NULL
+           AND substr(question, 1, length(?1)) = ?1
+         ORDER BY id DESC",
+    )?;
+    let mut all = all.query([about.what])?;
+    let mut times = Vec::new();
+    while let Some(row) = all.next()? {
+        let answer: Option<String> = row.get(1)?;
+        if answer.as_deref() != Some(NEWER) {
+            break;
+        }
+        times.push(row.get(0)?);
+    }
+    Ok(times)
+}
+
+/// Whether there is a notice about this from that time already, whatever has become of it.
+pub(crate) fn is_told(tx: &Tx, about: &About, at: Ms) -> Result<bool, CoreError> {
+    Ok(tx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM asks
+             WHERE issue_id IS NULL AND crew_id IS NULL
+               AND substr(question, 1, length(?1)) = ?1 AND asked_at = ?2)",
+        params![about.what, at],
+        |r| r.get(0),
+    )?)
 }
 
 /// Closes what is open about this, because a backup worked, and with that the
@@ -184,3 +239,7 @@ fn heard(tx: &Tx, text: &str, quiet: Option<Ms>) -> Result<bool, CoreError> {
         |r| r.get(0),
     )?)
 }
+
+#[cfg(test)]
+#[path = "backup_notices_tests.rs"]
+mod backup_notices_tests;

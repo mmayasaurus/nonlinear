@@ -1,193 +1,26 @@
 //! The real program, when somebody changes the files of its database while it runs.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::{BTreeMap, BTreeSet};
+#[path = "common/running.rs"]
+mod running;
+
+use std::collections::BTreeSet;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
+use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, stands_alone};
-use nonlinear_core::{Home, Store, SystemClock};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use uuid::Uuid;
 
-const LONG: Duration = Duration::from_secs(60);
-const LOG: &str = "nonlinear.db-wal";
-/// What SQLite keeps beside the database for everybody who has it open.
-const INDEX: &str = "nonlinear.db-shm";
+use running::{INDEX, LOG, LONG, Running, content, copy_folder, in_short};
+
 /// What the server's log says if something else used the database at the end.
 const CLOSE_IT: &str = "If that was another program, close it before Nonlinear is started again";
-
-/// The program on a data folder in `top`, with nothing in its environment that
-/// could lead it to anybody's real data.
-struct Running {
-    child: Child,
-    said: BufReader<std::process::ChildStderr>,
-    port: u16,
-    key: String,
-}
-
-impl Running {
-    /// Only just begun, so it may still be refused.
-    fn begin(top: &Path) -> Running {
-        Running::begin_on(top, 0)
-    }
-
-    fn begin_on(top: &Path, port: u16) -> Running {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_nonlinear-server"))
-            .env_clear()
-            .env("HOME", top)
-            .env("NONLINEAR_HOME", top.join("data"))
-            .env("NONLINEAR_PORT", port.to_string())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        Running {
-            said: BufReader::new(child.stderr.take().unwrap()),
-            child,
-            port: 0,
-            key: String::new(),
-        }
-    }
-
-    fn start(top: &Path) -> Running {
-        Running::begin(top).comes_up(top)
-    }
-
-    /// Waits until it takes calls.
-    fn comes_up(mut self, top: &Path) -> Running {
-        let mut line = String::new();
-        while !line.contains("is listening on 127.0.0.1:") {
-            line.clear();
-            let more = self.said.read_line(&mut line).unwrap() > 0;
-            assert!(more, "it doesn't start");
-        }
-        // The first backup reads the database too, and takes long on a busy disk. As
-        // long as it does, not all of the log may get into the database.
-        let since = Instant::now();
-        while !has_a_backup(&top.join("data/backups")) {
-            assert!(since.elapsed() < LONG, "it makes no backup");
-            thread::sleep(Duration::from_millis(5));
-        }
-        self.port = line.trim().rsplit(':').next().unwrap().parse().unwrap();
-        self.key = fs::read_to_string(top.join("data/owner.key")).unwrap();
-        self
-    }
-
-    /// Waits until a first start has nothing more to save by itself. Its first backup
-    /// saves something once it is in its place, and is written down after that.
-    fn is_quiet(&mut self) {
-        let mut line = String::new();
-        while !line.contains("backup made") {
-            line.clear();
-            assert!(self.said.read_line(&mut line).unwrap() > 0, "it ended");
-        }
-    }
-
-    /// Adds a team as the owner, and gives back the status and the answer.
-    fn add_team(&self, prefix: &str) -> (u16, Value) {
-        self.ask(json!({ "owner": { "add_team": { "prefix": prefix, "name": prefix } } }))
-    }
-
-    /// Adds a team with one issue, and gives back its ID.
-    fn add_issue(&self) -> String {
-        assert_eq!(self.add_team("TST").0, 200);
-        let (status, made) = self.ask(json!({ "create": { "issue": { "title": "one" } } }));
-        assert_eq!(status, 200, "{made}");
-        made["ok"].as_str().unwrap().into()
-    }
-
-    /// Says something on an issue that is as long as this.
-    fn say(&self, id: &str, what: &str, length: usize) {
-        let body = format!("{what} {}", "x".repeat(length));
-        let (status, answer) = self.ask(json!({ "comment": { "id": id, "body": body } }));
-        assert_eq!(status, 200, "{answer}");
-    }
-
-    /// What was said on an issue.
-    fn said_on(&self, id: &str) -> Vec<String> {
-        let (status, answer) = self.ask(json!({ "comments": { "id": id } }));
-        assert_eq!(status, 200, "{answer}");
-        let comments = answer["ok"].as_array().unwrap().iter();
-        comments
-            .map(|one| in_short(one["body"].as_str().unwrap()))
-            .collect()
-    }
-
-    /// Asks for something as the owner, and gives back the status and the answer.
-    fn ask(&self, op: Value) -> (u16, Value) {
-        let body = json!({
-            "request_id": Uuid::new_v4(),
-            "place": { "program": "test", "folder": "/" },
-            "op": op,
-        })
-        .to_string();
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        stream.set_read_timeout(Some(LONG)).unwrap();
-        write!(
-            stream,
-            "POST /v1/call HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\
-             Authorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
-            self.port,
-            self.key,
-            body.len()
-        )
-        .unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
-        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
-        (status, serde_json::from_str(body).unwrap())
-    }
-
-    /// Asks it to stop, as the system does.
-    fn ask_to_stop(&self) {
-        let pid = self.child.id().to_string();
-        let mut signal = Command::new("/bin/kill");
-        assert!(signal.args(["-TERM", &pid]).status().unwrap().success());
-    }
-
-    /// Waits until it has stopped. Its exit code and its last words.
-    fn ends(mut self) -> (Option<i32>, String) {
-        let since = Instant::now();
-        let code = loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                break status.code();
-            }
-            assert!(since.elapsed() < LONG, "it doesn't stop");
-            thread::sleep(Duration::from_millis(5));
-        };
-        let mut said = String::new();
-        self.said.read_to_string(&mut said).unwrap();
-        (code, said)
-    }
-}
-
-/// A comment without what only makes it long.
-fn in_short(body: &str) -> String {
-    body.trim_end_matches('x').trim_end().into()
-}
-
-fn has_a_backup(backups: &Path) -> bool {
-    let all = fs::read_dir(backups).into_iter().flatten().flatten();
-    // Until it is finished, its name ends with more than the time.
-    all.map(|one| one.file_name())
-        .any(|name| name.to_string_lossy().ends_with('Z'))
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
 
 /// Otherwise it would go on and say yes, and SQLite would save into the file that
 /// was there. At the next start all of that would be gone.
@@ -196,7 +29,9 @@ fn it_stops_before_it_saves_into_a_database_that_isnt_there_any_more() {
     for what in ["another file", "no file", "a second name"] {
         let top = TempDir::new().unwrap();
         let top = top.path();
-        let server = Running::start(top);
+        let mut server = Running::start(top);
+        // Or a backup that is still running would say what was moved too.
+        server.is_quiet();
         assert_eq!(server.add_team("TST").0, 200);
         let (db, aside) = (top.join("data/nonlinear.db"), top.join("aside"));
         match what {
@@ -245,7 +80,8 @@ fn what_was_swapped_is_told_at_the_end_too_if_it_was_asked_to_stop() {
     for what in ["another database", "no database", "another folder"] {
         let top = TempDir::new().unwrap();
         let top = top.path();
-        let server = Running::start(top);
+        let mut server = Running::start(top);
+        server.is_quiet();
         assert_eq!(server.add_team("TST").0, 200);
         let (data, aside) = (top.join("data"), top.join("aside"));
         let db = data.join("nonlinear.db");
@@ -580,33 +416,6 @@ fn a_log_that_is_gone_and_couldnt_be_saved_has_to_be_put_back() {
     }
 }
 
-/// Copies a folder with another program. If this one opened the database as a file and
-/// closed it again, it would let go of the locks that its own connection has there.
-fn copy_folder(from: &Path, to: &Path) {
-    let mut copy = Command::new("/bin/cp");
-    assert!(copy.arg("-R").args([from, to]).status().unwrap().success());
-}
-
-/// Every file in a folder, however deep, and what is in it.
-fn content(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    let place = TempDir::new().unwrap();
-    let copy = place.path().join("copy");
-    copy_folder(folder, &copy);
-    let (mut found, mut folders) = (BTreeMap::new(), vec![copy.clone()]);
-    while let Some(folder) = folders.pop() {
-        for entry in fs::read_dir(&folder).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                folders.push(path);
-            } else {
-                let name = path.strip_prefix(&copy).unwrap().to_owned();
-                found.insert(name, fs::read(&path).unwrap());
-            }
-        }
-    }
-    found
-}
-
 /// A server that was stopped while this test's own connection was still at the
 /// database, and these files beside that were taken away.
 fn stopped_beside(top: &Path, reads: bool, taken_away: &[&str]) -> Connection {
@@ -671,6 +480,98 @@ fn nothing_starts_on_a_database_without_its_log_that_somebody_else_has_open() {
     }
 }
 
+/// Somebody who looks into the database after its log is gone leaves an empty one there.
+/// Whoever had it open before still goes by the old one, and so would the new server.
+#[test]
+fn an_empty_log_that_somebody_goes_by_is_refused() {
+    let top = TempDir::new().unwrap();
+    let top = fs::canonicalize(top.path()).unwrap();
+    let other = stopped_beside(&top, true, &[LOG]);
+    let data = top.join("data");
+    let look = || {
+        let conn = Connection::open(data.join("nonlinear.db")).unwrap();
+        conn.query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+            .unwrap();
+    };
+    look();
+    assert_eq!(fs::metadata(data.join(LOG)).unwrap().len(), 0);
+
+    let before = content(&data);
+    let (code, said) = Running::begin(&top).ends();
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("Another program still has the"), "{said}");
+    assert!(said.contains("Close that program, then start"), "{said}");
+    stands_alone(&said, data.to_str().unwrap());
+    assert!(content(&data) == before, "something was changed");
+
+    drop(other);
+    let server = Running::start(&top);
+    assert_eq!(server.add_team("TST").0, 400);
+    assert_eq!(server.add_team("ONE").0, 200);
+    // A hard stop.
+    drop(server);
+    let server = Running::start(&top);
+    assert_eq!(server.add_team("ONE").0, 400, "ONE is gone");
+}
+
+/// It may just be about to go, and then nothing is wrong.
+#[test]
+fn a_start_waits_a_little_for_whoever_goes_by_the_old_log() {
+    for emptied in [false, true] {
+        let top = TempDir::new().unwrap();
+        let top = fs::canonicalize(top.path()).unwrap();
+        let other = stopped_beside(&top, true, &[LOG]);
+        if emptied {
+            fs::write(top.join("data").join(LOG), "").unwrap();
+        }
+        let server = Running::begin(&top);
+        // Long enough for the start to find it, and much less than the 5 seconds that it
+        // waits.
+        thread::sleep(Duration::from_secs(1));
+        drop(other);
+        let server = server.comes_up(&top);
+        assert_eq!(server.add_team("TST").0, 400, "{emptied}");
+    }
+}
+
+/// As when a backup is put in place by hand while another program still has the database
+/// open that was there. It holds no lock on the new one, but SQLite would share with it
+/// what it knows about the old log.
+#[test]
+fn a_new_database_beside_somebody_who_has_the_old_one_open_is_refused() {
+    for a_backup in [false, true] {
+        let top = TempDir::new().unwrap();
+        let top = fs::canonicalize(top.path()).unwrap();
+        let other = stopped_beside(&top, true, &[]);
+        let data = top.join("data");
+        let (db, new) = (data.join("nonlinear.db"), top.join("new"));
+        let from = if a_backup {
+            let made = fs::read_dir(data.join("backups")).unwrap().next().unwrap();
+            made.unwrap().path().join("nonlinear.db")
+        } else {
+            db.clone()
+        };
+        copy_folder(&from, &new);
+        fs::rename(&db, top.join("old")).unwrap();
+        fs::rename(&new, &db).unwrap();
+        fs::rename(data.join(LOG), top.join("log")).unwrap();
+
+        for _ in 0..3 {
+            let (code, said) = Running::begin(&top).ends();
+            assert_eq!(code, Some(1), "{a_backup}: {said}");
+            assert!(said.contains("Another program still has the"), "{said}");
+            assert!(said.contains("Close that program, then start"), "{said}");
+        }
+        drop(other);
+        let server = Running::start(&top);
+        assert_eq!(server.add_team("ONE").0, 200, "{a_backup}");
+        // A hard stop.
+        drop(server);
+        let server = Running::start(&top);
+        assert_eq!(server.add_team("ONE").0, 400, "{a_backup}: ONE is gone");
+    }
+}
+
 /// Another program alone does no harm, and neither does a log that is gone.
 #[test]
 fn a_start_beside_another_program_or_without_the_log_goes_on() {
@@ -701,48 +602,20 @@ fn a_start_beside_another_program_or_without_the_log_goes_on() {
     }
 }
 
-/// The database of a folder with many agents, all of it in the one file. What is newest
-/// in another folder's log lands in the middle of them.
-fn with_many_agents(to: &Path) {
-    let Bench { store, dir, .. } = Bench::new();
-    drop(store);
-    let database = dir.path().join("nonlinear.db");
-    let conn = Connection::open(&database).unwrap();
-    conn.execute_batch(
-        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 800)
-         INSERT INTO crew(name, name_key, family, strengths)
-         SELECT 'agent-' || i, 'AGENT-' || i, 'one', printf('%.*c', 3000, 'x') FROM n",
-    )
-    .unwrap();
-    drop(conn);
-    assert!(!database.with_file_name(LOG).exists());
-    fs::copy(&database, to).unwrap();
-}
-
-/// As when somebody puts another folder's database beside the log. The store opens it,
-/// and only then something is wrong. If the log went into it, the newest work would be
-/// gone even once the right database is back.
+/// The store is open by then. If the log went into the database, a mistake with the files
+/// that only shows later couldn't be put right any more.
 #[test]
 fn a_start_that_is_refused_once_the_database_is_open_folds_nothing_in() {
-    let place = TempDir::new().unwrap();
-    let other = place.path().join("other.db");
-    with_many_agents(&other);
-    for (newer, port_taken) in [(1, false), (30, false), (150, false), (30, true)] {
-        let which = format!("{newer} newer comments, port taken: {port_taken}");
+    for newer in [1, 30, 150] {
         let top = TempDir::new().unwrap();
         let top = top.path();
         let data = top.join("data");
-        let (db, log, key) = (
-            data.join("nonlinear.db"),
-            data.join(LOG),
-            data.join("owner.key"),
-        );
+        let (db, log) = (data.join("nonlinear.db"), data.join(LOG));
         let mut server = Running::start(top);
         server.is_quiet();
         let id = server.add_issue();
         server.say(&id, "early", 5000);
-        server.ask_to_stop();
-        assert_eq!(server.ends().0, Some(0), "{which}");
+        server.stops();
 
         let server = Running::start(top);
         let mut all = vec!["early".to_string()];
@@ -752,31 +625,18 @@ fn a_start_that_is_refused_once_the_database_is_open_folds_nothing_in() {
         }
         // A hard stop.
         drop(server);
-        let aside = top.join("aside");
-        fs::rename(&db, &aside).unwrap();
-        fs::copy(&other, &db).unwrap();
-        // It makes this again, but only once it has opened the database.
-        fs::rename(&key, top.join("key")).unwrap();
         let before = (fs::read(&db).unwrap(), fs::read(&log).unwrap());
 
         let taken = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = taken.local_addr().unwrap().port();
-        let refused = Running::begin_on(top, if port_taken { port } else { 0 });
+        let refused = Running::begin_on(top, taken.local_addr().unwrap().port());
         let (code, said) = refused.ends();
-        assert_eq!(code, Some(1), "{which}: {said}");
-        let why = if port_taken {
-            "is already in use"
-        } else {
-            "The database file is damaged"
-        };
-        assert!(said.contains(why), "{which}: {said}");
-        assert_eq!(key.exists(), !port_taken, "{which}: it was refused earlier");
-        assert!(fs::read(&db).unwrap() == before.0, "{which}: the database");
-        assert!(fs::read(&log).unwrap() == before.1, "{which}: the log");
+        assert_eq!(code, Some(1), "{newer}: {said}");
+        assert!(said.contains("is already in use"), "{newer}: {said}");
+        assert!(fs::read(&db).unwrap() == before.0, "{newer}: the database");
+        assert!(fs::read(&log).unwrap() == before.1, "{newer}: the log");
 
-        fs::rename(&aside, &db).unwrap();
         let server = Running::start(top);
-        assert_eq!(server.said_on(&id), all, "{which}");
+        assert_eq!(server.said_on(&id), all, "{newer}");
     }
 }
 
@@ -827,11 +687,11 @@ fn with_a_free_page_among(pages: &BTreeSet<u32>, to: &Path) {
     fs::copy(dir.path().join("nonlinear.db"), to).unwrap();
 }
 
-/// What is wrong with another folder's database may only show when a later key is saved.
-/// The ones before it would stay in the log, made from both folders. With some logs, the
-/// right database couldn't even be opened any more after that.
+/// What is wrong with another folder's database may only show when something is saved, and
+/// not even at once. By then the log would hold what was made from both folders. With some
+/// logs, the right database couldn't even be opened any more after that.
 #[test]
-fn a_start_that_cant_save_all_the_keys_it_makes_saves_none() {
+fn a_wrong_database_is_refused_even_if_something_could_be_saved_in_it() {
     let top = TempDir::new().unwrap();
     let top = top.path();
     let data = top.join("data");
@@ -859,23 +719,73 @@ fn a_start_that_cant_save_all_the_keys_it_makes_saves_none() {
     fs::rename(&db, &aside).unwrap();
     fs::copy(&other, &db).unwrap();
     let before = (fs::read(&db).unwrap(), fs::read(&log).unwrap());
-    // One key can be saved in there, but not all of them.
-    let copy = top.join("copy");
-    copy_folder(&data, &copy);
-    let store = Store::open(Home::open(&copy).unwrap(), Arc::new(SystemClock)).unwrap();
-    store.issue_keys(&[1]).unwrap();
-    drop(store);
-
     let (code, said) = Running::begin(top).ends();
     assert_eq!(code, Some(1), "{said}");
     assert!(said.contains("The database file is damaged"), "{said}");
     assert!(fs::read(&db).unwrap() == before.0, "the database");
-    let now = fs::read(&log).unwrap();
-    assert!(now == before.1, "{} bytes more", now.len() - before.1.len());
+    assert!(fs::read(&log).unwrap() == before.1, "the log");
 
     fs::rename(&aside, &db).unwrap();
     let server = Running::start(top);
     assert_eq!(server.said_on(&id), all);
+}
+
+/// Or the ones before it would stay in the log, and nobody would know them.
+#[test]
+fn a_start_that_cant_save_all_the_keys_it_makes_saves_none() {
+    let top = TempDir::new().unwrap();
+    let top = top.path();
+    let data = top.join("data");
+    let db = data.join("nonlinear.db");
+    let mut server = Running::start(top);
+    server.is_quiet();
+    let id = server.add_issue();
+    for name in ["agent-a", "agent-b", "agent-c"] {
+        let agent = json!({ "name": name, "family": "one" });
+        let (status, added) = server.ask(json!({ "owner": { "add_crew": agent } }));
+        assert_eq!(status, 200, "{added}");
+    }
+    server.stops();
+    // Nothing is damaged, but the last one can't have a key.
+    let other = Connection::open(&db).unwrap();
+    other
+        .execute_batch(
+            "CREATE TRIGGER no_key BEFORE INSERT ON crew_keys
+             WHEN NEW.crew_id = (SELECT max(id) FROM crew)
+             BEGIN SELECT RAISE(ABORT, 'no key for this one'); END",
+        )
+        .unwrap();
+    drop(other);
+    let server = Running::start(top);
+    server.say(&id, "newer", 1);
+    // A hard stop.
+    drop(server);
+    let keys = top.join("keys");
+    fs::rename(data.join("keys.json"), &keys).unwrap();
+    let before = fs::read(&db).unwrap();
+
+    let (code, said) = Running::begin(top).ends();
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("breaks one of the database's rules"),
+        "{said}"
+    );
+    assert!(fs::read(&db).unwrap() == before, "the database");
+    let copy = top.join("copy");
+    copy_folder(&data, &copy);
+    let left = Connection::open(copy.join("nonlinear.db")).unwrap();
+    let new: i64 = left
+        .query_row(
+            "SELECT count(*) FROM events WHERE kind = 'crew.key'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(new, 0, "some were saved");
+
+    fs::rename(&keys, data.join("keys.json")).unwrap();
+    let server = Running::start(top);
+    assert_eq!(server.said_on(&id), ["newer"]);
 }
 
 /// Making a key is a save, and after a save SQLite puts a long log into the database by
@@ -932,41 +842,42 @@ fn keys_that_are_made_before_a_start_is_refused_stay_in_the_log() {
 
 /// Or the log would grow for as long as it runs, and the newest work would never be in
 /// the database itself.
+///
+/// While it runs, the log says so. The database alone may be half old and half new then: if
+/// somebody was reading, SQLite leaves out each page that has changed again since. The log
+/// has what is missing, and begins anew only once all of it is in the database.
 #[test]
 fn a_server_that_runs_folds_its_log_in_by_itself_and_when_it_stops() {
+    const LENGTH: usize = 100_000;
     let top = TempDir::new().unwrap();
     let top = top.path();
     let data = top.join("data");
-    let alone = || {
-        let place = TempDir::new().unwrap();
-        let copy = place.path().join("nonlinear.db");
-        fs::copy(data.join("nonlinear.db"), &copy).unwrap();
-        let conn = Connection::open(&copy).unwrap();
-        let mut asked = conn
-            .prepare("SELECT body FROM comments ORDER BY id")
-            .unwrap();
-        let found = asked.query_map([], |row| row.get::<_, String>(0)).unwrap();
-        found
-            .map(|body| in_short(&body.unwrap()))
-            .collect::<Vec<_>>()
-    };
     let mut server = Running::start(top);
     server.is_quiet();
     let id = server.add_issue();
-    let all: Vec<_> = (0..50).map(|n| format!("newer {n}")).collect();
-    server.say(&id, &all[0], 100_000);
-    assert!(alone().is_empty());
-    for one in &all[1..] {
-        server.say(&id, one, 100_000);
-    }
-    let there = alone();
-    assert!(!there.is_empty() && all.starts_with(&there), "{there:?}");
+    let mut all = Vec::new();
+    // How much shorter the log is than everything that was said.
+    let mut shorter = || {
+        all.push(format!("newer {}", all.len()));
+        server.say(&id, all.last().unwrap(), LENGTH);
+        let log = fs::metadata(data.join(LOG)).unwrap().len();
+        (all.len() * LENGTH).saturating_sub(log.try_into().unwrap())
+    };
+    assert_eq!(shorter(), 0);
+    let begins_anew = (0..200).any(|_| shorter() > 5 * LENGTH);
+    assert!(begins_anew, "it only ever grew");
 
     server.ask_to_stop();
     let (code, said) = server.ends();
     assert_eq!(code, Some(0), "{said}");
-    assert_eq!(alone(), all);
     for name in [LOG, INDEX] {
         assert!(!data.join(name).exists(), "{name}");
     }
+    let conn = Connection::open(data.join("nonlinear.db")).unwrap();
+    let mut asked = conn
+        .prepare("SELECT body FROM comments ORDER BY id")
+        .unwrap();
+    let found = asked.query_map([], |row| row.get::<_, String>(0)).unwrap();
+    let there: Vec<_> = found.map(|body| in_short(&body.unwrap())).collect();
+    assert_eq!(there, all);
 }

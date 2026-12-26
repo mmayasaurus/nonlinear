@@ -401,7 +401,7 @@ Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check r
 
 - An hourly snapshot using SQLite's own live-copy feature, plus new attachments. Keep 24 hourly, 30 daily and 12 monthly.
 - A second copy goes to a folder the owner picks at setup, meant to be off the Mac, such as iCloud Drive. Until one is picked, the app shows a reminder. Never put the live database in a synced folder.
-- Each snapshot is opened and checked before it counts. A failed or late backup shows up in Waiting on you.
+- Each snapshot is opened and checked before it counts. Then it gets its name, and counts from then on, whatever happens to the files in the data folder after that. A failed or late backup shows up in Waiting on you.
 - "Look inside a backup" opens a snapshot as a read-only test copy. Restoring first saves the current state.
 
 ## 2.11 Look and feel

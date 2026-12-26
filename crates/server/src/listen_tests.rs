@@ -43,8 +43,10 @@ async fn a_request_is_being_answered_until_its_last_piece_is_gone() {
     assert!(!answering());
 }
 
-#[test]
-fn who_makes_way_and_who_does_not() {
+/// The clock stands still, because a slow computer can take longer between two lines than a
+/// connection may be silent.
+#[tokio::test(start_paused = true)]
+async fn who_makes_way_and_who_does_not() {
     // How long ago it came and something moved, whether a request of it is being
     // answered, whether it has shown a good key, and whether it goes.
     for (came, moved, answering, known, goes) in [

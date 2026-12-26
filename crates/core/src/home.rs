@@ -13,7 +13,8 @@ use nonlinear_wire::name_key;
 
 use crate::CoreError;
 use crate::backup_make::DATABASE;
-use crate::error::{about_path, disk_words};
+use crate::before_start::is_explained;
+use crate::error::{about_path, disk_words, go_on_from};
 use crate::moved::Moved;
 use crate::overlaps::plain;
 use crate::sizes::{DATA_FOLDER, PATH, at_most, leaves_room};
@@ -28,12 +29,12 @@ const REAL: [&str; 3] = ["Library", "Application Support", "Nonlinear"];
 /// what SQLite may keep beside it.
 const OPENED: [&str; 5] = [LOCK, DATABASE, LOG, INDEX, JOURNAL];
 /// Where SQLite keeps the newest changes until it puts them into the database.
-const LOG: &str = "nonlinear.db-wal";
+pub(crate) const LOG: &str = "nonlinear.db-wal";
 /// Where it keeps, for everybody who has the database open, what is where in the log.
-const INDEX: &str = "nonlinear.db-shm";
+pub(crate) const INDEX: &str = "nonlinear.db-shm";
 /// Where it keeps what was in the database before a change, but only until the
 /// database has a log.
-const JOURNAL: &str = "nonlinear.db-journal";
+pub(crate) const JOURNAL: &str = "nonlinear.db-journal";
 /// What to do before any of these files is touched. The checks run before each
 /// backup too, and a server would go on writing into the file that was there.
 const STOP: &str = "Stop Nonlinear first, if it runs on this folder.";
@@ -112,11 +113,9 @@ impl Home {
         Ok(self.dir.join(DATABASE))
     }
 
-    /// Whether the log is gone, and only the log. What SQLite keeps about it is still
-    /// there, so another program may still go by it.
-    pub(crate) fn lost_its_log(&self) -> Result<bool, CoreError> {
-        let there = |name: &str| Ok::<_, CoreError>(size(&self.dir, name)?.is_some());
-        Ok(there(DATABASE)? && there(INDEX)? && !there(LOG)?)
+    /// How big a file in the folder is, or nothing if it isn't there.
+    pub(crate) fn size(&self, name: &str) -> Result<Option<u64>, CoreError> {
+        size(&self.dir, name)
     }
 
     /// Notes which files the database and its log are, for `moved`. For whoever
@@ -273,7 +272,8 @@ fn database_isnt_gone(dir: &Path) -> Result<(), CoreError> {
         &format!(
             "The database nonlinear.db in the folder below is {what}, but a file beside it still \
              holds a part of it, the newest work too, and starting now would lose that. {STOP} Put \
-             nonlinear.db back, then try again, or restore a backup into another folder."
+             nonlinear.db back, then try again. If it is gone for good, {}",
+            go_on_from(is_explained(dir))
         ),
         dir,
     )))

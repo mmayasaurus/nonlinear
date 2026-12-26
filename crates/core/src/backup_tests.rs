@@ -82,7 +82,7 @@ fn told(b: &Bench) -> Vec<String> {
 /// It has its name then, and all that was saved until then is in it. Clearing old ones
 /// waits for the next backup, because nothing more is done in a folder like that.
 #[test]
-fn a_backup_with_its_name_counts_even_if_the_log_goes_then() {
+fn a_backup_with_its_name_counts_even_if_a_file_goes_then() {
     let b = Bench::new();
     let top = b.store.backups();
     // Of two in one hour that long ago, the older one isn't kept.
@@ -93,23 +93,13 @@ fn a_backup_with_its_name_counts_even_if_the_log_goes_then() {
     });
     let aside = TempDir::new().unwrap();
     let (now, new) = (b.store.now(), top.join("2023-11-14T22-13-20Z"));
-    let gone = |name: &str| {
+    for name in ["nonlinear.db-wal", "nonlinear.db", "nonlinear.lock"] {
         fs::rename(b.dir.path().join(name), aside.path().join("aside")).unwrap();
-        let said = b.store.clear_own(now, &new).map_err(|e| e.to_string());
+        b.store.clear_own(now, &new);
         fs::rename(aside.path().join("aside"), b.dir.path().join(name)).unwrap();
         assert!(old.exists(), "{name}: nothing may be cleared then");
-        said
-    };
-    assert_eq!(gone("nonlinear.db-wal"), Ok(()));
-    for name in ["nonlinear.db", "nonlinear.lock"] {
-        let said = gone(name).unwrap_err();
-        assert!(
-            said.contains("so this backup doesn't count"),
-            "{name}: {said}"
-        );
-        assert!(said.contains("Put back what was there"), "{name}: {said}");
     }
-    b.store.clear_own(now, &new).unwrap();
+    b.store.clear_own(now, &new);
     assert!(!old.exists(), "with everything in its place it goes");
 }
 
@@ -324,12 +314,11 @@ fn old_backups_in_a_folder_that_was_swapped_are_left_alone() {
     plant(b.dir.path());
     let clear = || b.store.clear_own(b.store.now(), &made.dir);
     let swapped = Swapped::new(&b, plant);
-    let said = clear().unwrap_err().to_string();
-    assert!(said.contains("moved or replaced"), "{said}");
+    clear();
     assert!(b.dir.path().join(old).exists());
 
     swapped.put_back(&b);
-    clear().unwrap();
+    clear();
     assert!(!b.dir.path().join(old).exists());
 }
 

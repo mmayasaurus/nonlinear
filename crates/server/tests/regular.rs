@@ -450,3 +450,107 @@ fn nothing_is_done_in_a_folder_that_was_moved() {
     assert_eq!(fs::read_dir(&data).unwrap().count(), 0);
     assert!(b.jobs.last_backup().is_none());
 }
+
+/// A data folder as a server that was cut off leaves it, with a store that has just been
+/// opened on it.
+fn cut_off(clock: &Arc<Trap>) -> (TempDir, Arc<Store>) {
+    let first = Bench::new();
+    let dir = TempDir::new().unwrap();
+    let data = dir.path().join("data");
+    fs::create_dir(&data).unwrap();
+    for name in ["nonlinear.db", "nonlinear.db-wal"] {
+        fs::copy(first.dir.path().join("data").join(name), data.join(name)).unwrap();
+    }
+    fs::write(data.join("server.json"), "{}").unwrap();
+    let store = Store::open(Home::open(&data).unwrap(), clock.clone()).unwrap();
+    assert!(store.found().cut_off);
+    (dir, Arc::new(store))
+}
+
+/// It stays written down until then, for the next start. After that it would only be told
+/// again.
+#[test]
+fn what_is_written_down_goes_once_the_regular_jobs_have_told_it() {
+    let clock = Arc::new(Trap::default());
+    let (dir, store) = cut_off(&clock);
+    drop(store);
+    let data = dir.path().join("data");
+    for name in ["nonlinear.db-wal", "nonlinear.db-shm"] {
+        fs::remove_file(data.join(name)).unwrap();
+    }
+    let store = Store::open(Home::open(&data).unwrap(), clock.clone()).unwrap();
+    let store = Arc::new(store);
+    let lines = Lines::default();
+    let mut b = Bench {
+        jobs: jobs(&store, &lines),
+        store,
+        clock,
+        lines,
+        dir,
+    };
+    let note = data.join("before-start/to-tell.json");
+    b.change(
+        "CREATE TRIGGER no_notice BEFORE INSERT ON asks
+         WHEN NEW.question LIKE 'Nonlinear was cut off%'
+         BEGIN SELECT RAISE(ABORT, 'not this one'); END",
+    );
+    b.round();
+    assert!(note.exists());
+    b.change("DROP TRIGGER no_notice");
+    b.round();
+    let missing = |notice: &String| notice.contains("the newest work may be missing");
+    assert_eq!(b.notices().iter().filter(|one| missing(one)).count(), 1);
+    assert!(!note.exists());
+}
+
+/// Another program can be in the middle of saving just then. The owner would never hear of
+/// it otherwise, because the next start is about the next run.
+#[test]
+fn that_nonlinear_was_cut_off_is_told_until_it_has_worked_once() {
+    let clock = Arc::new(Trap::default());
+    let (dir, store) = cut_off(&clock);
+    let lines = Lines::default();
+    let mut b = Bench {
+        jobs: jobs(&store, &lines),
+        store,
+        clock,
+        lines,
+        dir,
+    };
+    let told = |b: &Bench| {
+        let mut told = b.notices();
+        told.retain(|notice| notice.starts_with("Nonlinear was cut off"));
+        told.len()
+    };
+    b.change(
+        "CREATE TRIGGER no_notice BEFORE INSERT ON asks
+         WHEN NEW.question LIKE 'Nonlinear was cut off%'
+         BEGIN SELECT RAISE(ABORT, 'not this one'); END",
+    );
+    for _ in 0..3 {
+        b.round();
+        assert_eq!(told(&b), 0);
+    }
+    b.change("DROP TRIGGER no_notice");
+    b.round();
+    assert_eq!(told(&b), 1);
+
+    // Once the owner has closed it, that was it.
+    let asks = b.store.open_asks().unwrap();
+    let ask = asks
+        .iter()
+        .find(|ask| ask.question.starts_with("Nonlinear was cut off"));
+    b.store
+        .answer(&owner_ctx(), ask.unwrap().id, "I know.")
+        .unwrap();
+    for _ in 0..3 {
+        b.round();
+        assert_eq!(told(&b), 0);
+    }
+    // What fails at the start is written down there, and not each time after that.
+    let lines = b.lines.all();
+    assert!(
+        !lines.iter().any(|line| line.contains("telling")),
+        "{lines:?}"
+    );
+}

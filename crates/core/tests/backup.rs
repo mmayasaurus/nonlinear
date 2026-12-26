@@ -578,11 +578,16 @@ fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
         fs::rename(dir, &other).unwrap();
         fs::rename(&aside, dir).unwrap();
 
-        let said = made.unwrap_err().to_string();
-        assert!(said.contains("moved or replaced"), "{when}: {said}");
-        assert!(said.contains("Put back what was there"), "{when}: {said}");
-        assert!(!said.contains("nonlinear.db-wal"), "{when}: {said}");
-        stands_alone(&said, b.store.dir().to_str().unwrap());
+        if when == "at the second copy" {
+            // The first one has its name by then, and everything is in it.
+            assert_eq!(b.store.snapshots().unwrap(), [made.unwrap()]);
+        } else {
+            let said = made.unwrap_err().to_string();
+            assert!(said.contains("so this backup doesn't count"), "{said}");
+            assert!(said.contains("Put back what was there"), "{when}: {said}");
+            assert!(!said.contains("nonlinear.db-wal"), "{when}: {said}");
+            stands_alone(&said, b.store.dir().to_str().unwrap());
+        }
         assert!(all_of(&other) == before, "{when}");
         assert_eq!(folders(&own), Vec::<String>::new(), "{when}");
         // The disk is fine, so nobody is told to look after it.
@@ -643,6 +648,34 @@ fn a_backup_counts_when_the_log_is_taken_away_at_the_second_copy() {
     assert_eq!(b.store.snapshots().unwrap(), [made]);
     assert_eq!(folders(&own), Vec::<String>::new());
     assert_eq!(b.store.open_asks().unwrap().len(), 0);
+}
+
+/// What is left to do then is only to clear old ones. Whoever swaps a file is told that by
+/// the server itself.
+#[test]
+fn a_backup_that_has_its_name_isnt_called_failed() {
+    for name in ["nonlinear.db", "nonlinear.db-wal"] {
+        let b = quick();
+        b.issue("one");
+        let aside = TempDir::new().unwrap();
+        let (file, aside) = (b.dir.path().join(name), aside.path().join("aside"));
+        let has_its_name = || folders(&backups(&b)).iter().any(|one| one.ends_with('Z'));
+        let made = thread::scope(|s| {
+            s.spawn(|| {
+                let since = Instant::now();
+                while !has_its_name() {
+                    assert!(since.elapsed() < Duration::from_secs(60), "{name}");
+                    thread::yield_now();
+                }
+                fs::rename(&file, &aside).unwrap();
+            });
+            b.store.back_up()
+        });
+        fs::rename(&aside, &file).unwrap();
+        let made = made.unwrap_or_else(|why| panic!("{name}: {why}"));
+        assert_eq!(b.store.snapshots().unwrap(), [made], "{name}");
+        assert_eq!(open_notices(&b, FAILED), [], "{name}");
+    }
 }
 
 #[test]
@@ -727,11 +760,12 @@ fn a_live_database_that_lost_rows_is_not_backed_up() {
         let (here, there) = (folders(&top), folders(&own));
         b.clock.advance(3 * DAY);
         let error = b.store.back_up().unwrap_err().to_string();
-        // By hand, restoring means copying files over the ones that are there.
+        // By hand, going back means copying a file to where the ones are that are there.
         for part in [
             "database file is damaged",
-            "Restore a backup into another folder",
-            "leave the files in Nonlinear's data folder as they are until then",
+            "Stop work now",
+            "stop Nonlinear, move every file whose name begins with nonlinear.db out of its data \
+             folder, keep them",
         ] {
             assert!(error.contains(part), "{table}: {error}");
         }
@@ -817,10 +851,10 @@ fn a_damaged_database_is_told_as_that() {
     b.store.back_up().unwrap_err();
     let next = open_notices(&b, DAMAGED);
     assert_eq!(next.len(), 1, "{next:?}");
-    assert!(next[0].1.contains("new folder"), "{}", next[0].1);
+    let go_back = "go back to the newest backup in the folder";
+    assert!(next[0].1.contains(go_back), "{}", next[0].1);
     let leave = "leave Nonlinear's data folder as it is";
     assert!(first[0].1.contains(leave), "{}", first[0].1);
-    assert!(next[0].1.contains(leave), "{}", next[0].1);
     assert!(next[0].1.contains(STILL_THERE), "{}", next[0].1);
 }
 
@@ -1806,7 +1840,12 @@ fn an_old_snapshot_with_anything_unexpected_stays() {
 }
 
 /// Files that the Mac puts beside others by itself.
-const OF_THE_MAC: [&str; 3] = [".DS_Store", "._nonlinear.db", "._.DS_Store"];
+const OF_THE_MAC: [&str; 4] = [
+    ".DS_Store",
+    "._nonlinear.db",
+    "._nonlinear.db-wal",
+    "._.DS_Store",
+];
 
 #[test]
 fn what_the_mac_puts_there_keeps_nothing() {
@@ -1833,7 +1872,7 @@ fn what_the_mac_puts_there_keeps_nothing() {
     b.store.back_up().unwrap();
     assert!(!old.exists());
     assert!(!partial.exists());
-    assert_eq!(names(&kept).len(), 4, "nothing is taken out of what stays");
+    assert_eq!(names(&kept).len(), 5, "nothing is taken out of what stays");
     assert_eq!(names(&not_plain), [".DS_Store", "nonlinear.db"]);
     assert_eq!(names(&link), [".DS_Store", "nonlinear.db"]);
     assert_eq!(names(&more), [".DS_Store", "._mine.txt", "nonlinear.db"]);

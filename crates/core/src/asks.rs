@@ -325,9 +325,14 @@ impl Store {
 
 /// Adds one of Nonlinear's own notices to the owner.
 pub(crate) fn add_notice(tx: &Tx, text: &str) -> Result<(), CoreError> {
+    add_notice_of(tx, text, tx.now)
+}
+
+/// The same with the time of what it is about, if that was found earlier.
+pub(crate) fn add_notice_of(tx: &Tx, text: &str, at: Ms) -> Result<(), CoreError> {
     tx.conn.execute(
         "INSERT INTO asks(question, asked_at) VALUES(?1, ?2)",
-        params![text, tx.now],
+        params![text, at],
     )?;
     let id = tx.conn.last_insert_rowid();
     tx.event(

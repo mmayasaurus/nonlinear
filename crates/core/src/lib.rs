@@ -7,6 +7,7 @@ mod backup_keep;
 mod backup_make;
 mod backup_notices;
 mod backup_second;
+mod before_start;
 mod brain;
 mod brief;
 mod brief_facts;
@@ -16,6 +17,7 @@ mod changes;
 mod claims;
 mod clock;
 mod crew;
+mod cut_off;
 mod duplicates;
 mod error;
 mod events;
@@ -41,12 +43,14 @@ mod store;
 mod teams;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod to_tell;
 mod troubles;
 mod views;
 
 pub use backup_keep::no_longer_needed;
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};
+pub use cut_off::{Found, LastLog};
 pub use error::{CoreError, StandDownCode, given_back, without_path};
 pub use events::{Actor, Ctx};
 pub use home::Home;
@@ -64,4 +68,5 @@ pub use nonlinear_wire::{
 };
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};
+pub use to_tell::{Kept, ToTell};
 pub use troubles::Trouble;

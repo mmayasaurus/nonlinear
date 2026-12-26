@@ -1,5 +1,6 @@
 //! What the server does regularly, whoever asks for what: the housekeeping, the
-//! backups, saving keys that couldn't be saved, and clearing away old replies.
+//! backups, saving keys that couldn't be saved, telling the owner what couldn't be
+//! told at the start, and clearing away old replies.
 //! Each job stands alone. One that fails or crashes is written down, told to the
 //! owner once, and tried again.
 
@@ -10,7 +11,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_core::{CoreError, Ms, Snapshot, Store, Trouble};
+use nonlinear_core::{CoreError, Found, LastLog, Ms, Snapshot, Store, Trouble};
 
 use crate::door::{App, without_folder};
 use crate::log::Log;
@@ -68,6 +69,10 @@ impl Jobs {
         self.job("saving the agents' keys", Trouble::AgentKeys, |app| {
             app.keys.save_what_is_owed(&app.store)
         });
+        // Another program can have been in the middle of saving when it was tried at the
+        // start. What went wrong then is in the log already.
+        let _ = catch_unwind(AssertUnwindSafe(|| self.app.store.tell_cut_off()));
+        let _ = self.app.store.forget_what_was_told();
         let now = match catch_unwind(AssertUnwindSafe(|| self.app.store.now())) {
             Ok(now) => now,
             Err(_) => return Folder::InPlace,
@@ -181,7 +186,69 @@ pub(crate) fn none_just_made(store: &Store) -> Result<(), CoreError> {
 /// Tells the owner about trouble, or that it is over. If that can't be saved
 /// either, the log has it.
 fn tell(store: &Store, log: &Log, trouble: Trouble, there: bool) {
-    match catch_unwind(AssertUnwindSafe(|| store.tell_trouble(trouble, there))) {
+    telling(store, log, || store.tell_trouble(trouble, there));
+}
+
+/// Writes down what the start found before it opened the database, and tells the owner if
+/// the run before was cut off. Whatever goes wrong with that, the server goes on, and the
+/// regular jobs try again to tell the owner.
+pub(crate) fn tell_what_was_found(store: &Store, log: &Log) {
+    let found = store.found();
+    if let Some(Err(why)) = &found.copy {
+        write_down(store, log, "copying the database before this start", why);
+    }
+    if let Some(why) = &found.no_text {
+        write_down(store, log, "writing the text beside the copies", why);
+    }
+    if let Some(why) = &found.not_noted {
+        write_down(store, log, "writing down what has to be told", why);
+    }
+    if let Some(line) = line_about(found) {
+        log.line(line);
+    }
+    if !found.to_tell.is_empty() && !found.is_missing_something() {
+        log.line(
+            "An earlier start found that the newest work may be missing. The owner is told, if \
+             that hasn't worked yet",
+        );
+    }
+    telling(store, log, || store.tell_cut_off());
+    if let Err(why) = store.forget_what_was_told() {
+        write_down(store, log, "forgetting what the owner has been told", &why);
+    }
+}
+
+/// Also if nothing was cut off: a log that is there can be swapped, and whoever finds that
+/// out later looks for the copy.
+fn line_about(found: &Found) -> Option<String> {
+    let run = if found.cut_off {
+        "Nonlinear was cut off the last time it ran"
+    } else {
+        // It can still have been: while it stopped, after `server.json` was taken away.
+        "Nothing says that Nonlinear was cut off, but nonlinear.db-wal still had something in it"
+    };
+    let database = match found.log {
+        LastLog::None => return None,
+        LastLog::Whole => "The database is in order",
+        LastLog::NotCounted => {
+            "The database is in order, but another program was just using it, so nothing can say \
+             whether the end of nonlinear.db-wal was missing"
+        }
+        LastLog::NotWhole => {
+            "The end of nonlinear.db-wal was missing or couldn't be read, so the newest work may \
+             be missing"
+        }
+        LastLog::Gone => "nonlinear.db-wal was gone or empty, so the newest work may be missing",
+    };
+    let copy = match &found.copy {
+        Some(Ok(copy)) => format!("The database as it was before this start is in {copy}"),
+        _ => "There is no copy of the database as it was before this start".into(),
+    };
+    Some(format!("{run}. {database}. {copy}"))
+}
+
+fn telling(store: &Store, log: &Log, tell: impl FnOnce() -> Result<(), CoreError>) {
+    match catch_unwind(AssertUnwindSafe(tell)) {
         Ok(Ok(())) => {}
         Ok(Err(error)) => write_down(store, log, "telling the owner", &error),
         Err(_) => log.line("telling the owner crashed"),

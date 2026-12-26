@@ -31,8 +31,14 @@ const UNFINISHED: [&str; 4] = [
 ];
 
 /// What the Mac itself puts in a folder: how it is shown, and what some disks
-/// can't keep in the file it belongs to. None of it is anyone's work.
-const OF_THE_MAC: [&str; 3] = [".DS_Store", "._nonlinear.db", "._.DS_Store"];
+/// can't keep in the file it belongs to. None of it is anyone's work. A backup has no log,
+/// but a copy from before a start does.
+const OF_THE_MAC: [&str; 4] = [
+    ".DS_Store",
+    "._nonlinear.db",
+    "._nonlinear.db-wal",
+    "._.DS_Store",
+];
 
 const HOUR: Ms = 60 * 60_000;
 const DAY: Ms = 24 * HOUR;
