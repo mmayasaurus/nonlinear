@@ -395,10 +395,31 @@ fn the_page_gets_the_key_once_for_each_load_and_it_works() {
     assert_eq!(app.key(&page), key);
     // Neither in the log nor in a file.
     assert!(!app.log().contains("nlw_"));
-    for file in ["server.json", "read.key", "owner.key"] {
-        let text = fs::read_to_string(mac.data().join(file)).unwrap_or_default();
-        assert!(!text.contains(&key), "{file}");
+    let files = files_in(mac.dir.path());
+    assert!(files.iter().any(|file| file.ends_with("server.json")));
+    for file in files {
+        // A socket can't be read, and a file may be gone by now.
+        let has_it = fs::read(&file).is_ok_and(|all| holds(&all, key.as_bytes()));
+        assert!(!has_it, "{}", file.display());
     }
+}
+
+/// Every file below a folder: the data, the home and what is there for the moment.
+fn files_in(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).unwrap().map_while(Result::ok) {
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            found.extend(files_in(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found
+}
+
+fn holds(all: &[u8], words: &[u8]) -> bool {
+    all.windows(words.len()).any(|some| some == words)
 }
 
 /// The page can't make a frame, because the server's policy stops it. The app has to hold it
@@ -1161,6 +1182,43 @@ fn a_folder_that_goes_away_stops_it_and_says_so() {
         "[...document.querySelectorAll('button')].at(-1).click()",
     );
     app.ended();
+}
+
+/// A disk that sleeps, or one in the network. The owner doesn't wait for it.
+#[test]
+fn a_disk_that_takes_long_holds_nobody_up() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let has_problem = || {
+        let all = app.windows();
+        let mut labels = all.as_object().unwrap().keys();
+        labels.any(|label| label.starts_with("problem-"))
+    };
+    app.send(json!({ "do": "slow_disk", "ms": 8000 }));
+    let away = mac.dir.path().join("away");
+    fs::rename(mac.data(), &away).unwrap();
+    app.call(&page, &json!({ "window": "basics" }));
+    fs::rename(&away, mac.data()).unwrap();
+    // It has stopped, and asks for its folder now. The red button works all the same.
+    app.with(&page, "red");
+    until("a hidden window", || {
+        (app.windows()[&page]["visible"] == false).then_some(())
+    });
+    assert!(!has_problem());
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.js(
+        &problem,
+        "const button = document.querySelectorAll('button')[1]; button.click(); button.textContent",
+    );
+    assert_eq!(shown, "Show the folder in the Finder");
+    // The page answers while the disk doesn't.
+    thread::sleep(A_MOMENT);
+    assert_eq!(app.js(&problem, "1 + 1"), 2);
+    assert!(app.asked_nothing("show_in_finder"));
+    let asked = app.asked("show_in_finder");
+    assert_eq!(asked["path"], mac.data().to_str().unwrap());
 }
 
 /// The button has the focus, so one Return presses it. An empty Nonlinear in the old place

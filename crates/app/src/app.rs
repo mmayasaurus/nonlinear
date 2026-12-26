@@ -18,6 +18,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use crate::desk::{Front, Mac};
 use crate::given::Given;
+use crate::life::{Life, Now};
 use crate::link::{self, Link};
 use crate::mac;
 use crate::menu::{self, Bar, Entry};
@@ -72,24 +73,6 @@ pub struct Nonlinear {
     /// For the labels of windows.
     count: AtomicU64,
     bar: OnceLock<Bar>,
-}
-
-/// One start of the server, with what became of it. "Try again" begins another one.
-struct Life {
-    number: u64,
-    now: Now,
-}
-
-enum Now {
-    NotYet,
-    Starting {
-        /// It may end before anybody knows that it began.
-        ended: Option<CoreError>,
-        /// A window comes into sight when it runs.
-        in_sight: bool,
-    },
-    Running(Running),
-    Stopped(Problem),
 }
 
 /// Runs the app until it is quit.
@@ -189,10 +172,7 @@ impl Nonlinear {
             given,
             outside,
             log,
-            life: Mutex::new(Life {
-                number: 0,
-                now: Now::NotYet,
-            }),
+            life: Mutex::new(Life::new()),
             has_had_data: AtomicBool::new(false),
             count: AtomicU64::new(0),
             bar: OnceLock::new(),
@@ -209,6 +189,7 @@ impl Nonlinear {
         Ok(me)
     }
 
+    /// Never ask the disk while you hold this: whatever the owner does next waits for it.
     fn life(&self) -> MutexGuard<'_, Life> {
         self.life.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -218,39 +199,21 @@ impl Nonlinear {
     /// Starts the server, if it doesn't run. The first window follows when it answers. It is made
     /// in any case. If it isn't `in_sight`, it is as after a click on the red button.
     fn start(self: &Arc<Self>, turn: Option<Turn>, in_sight: bool) {
-        let number = {
-            let mut life = self.life();
-            if matches!(life.now, Now::Starting { .. } | Now::Running(_)) {
-                return;
-            }
-            life.number += 1;
-            life.now = Now::Starting {
-                ended: None,
-                in_sight,
-            };
-            life.number
+        let Some(number) = self.life().start(in_sight) else {
+            return;
         };
         let me = Arc::clone(self);
         // The disk may take long, and the main thread never waits for one.
         thread::spawn(move || {
             let begun = me.begin(number);
             let is_new = begun.as_ref().is_ok_and(|begun| begun.is_new);
-            let in_sight = {
-                let mut life = me.life();
-                let (ended, in_sight) = match &mut life.now {
-                    Now::Starting { ended, in_sight } => (ended.take(), *in_sight),
-                    _ => (None, true),
-                };
-                life.now = match (begun, ended) {
-                    (Ok(begun), None) => Now::Running(begun.running),
-                    (Ok(_), Some(why)) => Now::Stopped(me.with_folder(Problem::while_it_ran(&why))),
-                    (Err(problem), _) => Now::Stopped(me.with_folder(problem)),
-                };
-                // A problem is always shown, and so is a folder without any data: if there was
-                // some before, the owner has to see that it is gone.
-                in_sight || is_new || !matches!(life.now, Now::Running(_))
-            };
-            me.show_at("/", in_sight);
+            let begun = begun
+                .map(|begun| begun.running)
+                .map_err(|problem| me.with_folder(problem));
+            let in_sight = me.life().began(begun);
+            // A folder without any data is always shown: if there was some before, the owner has
+            // to see that it is gone.
+            me.show_at("/", in_sight || is_new);
             // From here on a second start finds this one.
             drop(turn);
             if is_new {
@@ -292,18 +255,10 @@ impl Nonlinear {
 
     /// The server ended by itself.
     fn ended(&self, number: u64, why: CoreError) {
-        {
-            let mut life = self.life();
-            if life.number != number {
-                return;
-            }
-            if let Now::Starting { ended, .. } = &mut life.now {
-                *ended = Some(why);
-                return;
-            }
-            life.now = Now::Stopped(self.with_folder(Problem::while_it_ran(&why)));
+        let problem = self.with_folder(Problem::while_it_ran(&why));
+        if self.life().ended(number, problem) {
+            self.show();
         }
-        self.show();
     }
 
     /// The last thing that the app does. Nothing that was said yes to is lost after this.
@@ -581,9 +536,12 @@ impl Nonlinear {
             WayOut::TryAgain => self.start(None, true),
             WayOut::Quit => mac::quit(),
             WayOut::ShowFolder => {
-                if let Some(folder) = self.folder() {
-                    let _ = self.outside.show_in_finder(&folder);
-                }
+                let me = Arc::clone(self);
+                thread::spawn(move || {
+                    if let Some(folder) = me.folder() {
+                        let _ = me.outside.show_in_finder(&folder);
+                    }
+                });
             }
         }
     }
@@ -598,8 +556,10 @@ impl Nonlinear {
         });
     }
 
-    /// The data folder, if there is one to show.
+    /// The data folder, if there is one to show. This asks the disk, so never on the main thread.
     fn folder(&self) -> Option<PathBuf> {
+        #[cfg(feature = "trial")]
+        crate::trial::wait_for_the_disk();
         let folder = self.given.as_ref().ok()?.data.folder()?;
         folder.is_dir().then_some(folder)
     }

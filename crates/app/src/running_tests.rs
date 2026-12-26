@@ -1,14 +1,16 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use nonlinear_core::CoreError;
 use nonlinear_server::{Log, StandIn};
 use nonlinear_wire::ServerFile;
 use tempfile::TempDir;
 
-use super::{Begun, Data as Found, at_work, begin, look};
+use super::{Begun, Data as Found, Running, at_work, begin, look};
 use crate::given::{Data, Given, PORT};
 use crate::quit::AtWork;
 
@@ -25,9 +27,33 @@ fn quiet() -> Log {
     Log::new(|_| ())
 }
 
-fn start(given: &Given) -> Begun {
-    let ended = |why| panic!("it ended by itself: {why}");
-    begin(given, |_| Arc::new(StandIn::default()), quiet(), ended).unwrap()
+/// One that runs until the test stops it.
+struct Started {
+    is_new: bool,
+    running: Running,
+    /// Gone without a word when the server is over and nobody was told that it ended by itself.
+    ended: Receiver<String>,
+}
+
+fn start(given: &Given) -> Started {
+    let (tell, ended) = mpsc::channel();
+    // A panic in here would be in the server's thread, where no test sees it.
+    let by_itself = move |why: CoreError| tell.send(why.to_string()).unwrap();
+    let begun = begin(given, |_| Arc::new(StandIn::default()), quiet(), by_itself);
+    let Begun { running, is_new } = begun.unwrap();
+    Started {
+        is_new,
+        running,
+        ended,
+    }
+}
+
+impl Started {
+    fn stop(self) {
+        assert!(self.running.stop());
+        let heard = self.ended.recv_timeout(LONG);
+        assert_eq!(heard, Err(RecvTimeoutError::Disconnected));
+    }
 }
 
 /// Asks for the health as `non` does, and gives back whether this server answers.
@@ -63,12 +89,12 @@ fn it_runs_until_it_is_told_to_stop_and_then_lets_go_of_the_folder() {
     let second = begin(&given, |_| Arc::new(StandIn::default()), quiet(), |_| ());
     let refused = second.err().unwrap().to_string();
     assert!(refused.contains("already open"), "{refused}");
-    assert!(begun.running.stop());
+    begun.stop();
     assert_eq!(is_found(&data), None);
     // It isn't new any more, and the key is another one.
     let again = start(&given);
     assert!(!again.is_new);
-    assert!(again.running.stop());
+    again.stop();
 }
 
 /// Another program may have the usual port, or a copy for tests does.
@@ -80,7 +106,7 @@ fn a_taken_port_gives_a_free_one_and_programs_find_it() {
     let begun = start(&given(&dir, None));
     let port = is_found(&dir.path().join("data")).unwrap();
     assert_ne!(port, PORT);
-    assert!(begun.running.stop());
+    begun.stop();
     drop(taken);
 }
 
@@ -100,30 +126,23 @@ fn a_port_that_was_named_is_the_only_one() {
 fn a_folder_that_cant_be_used_is_told_before_anything_runs() {
     let dir = TempDir::new().unwrap();
     std::fs::write(dir.path().join("data"), "a file").unwrap();
-    let ended = |_| panic!("it never ran");
+    let (tell, told) = mpsc::channel();
     let refused = begin(
         &given(&dir, Some(0)),
         |_| Arc::new(StandIn::default()),
         quiet(),
-        ended,
+        move |_| tell.send(()).unwrap(),
     );
     assert!(refused.is_err());
+    // It never ran, so it didn't end either.
+    assert_eq!(told.recv_timeout(LONG), Err(RecvTimeoutError::Disconnected));
 }
 
 /// The folder is moved away while it runs.
 #[test]
 fn whoever_shows_the_windows_hears_that_it_ended_by_itself() {
     let dir = TempDir::new().unwrap();
-    let (tell, told) = mpsc::channel();
-    let tell = Mutex::new(tell);
-    let given = given(&dir, Some(0));
-    let begun = begin(
-        &given,
-        |_| Arc::new(StandIn::default()),
-        quiet(),
-        move |why| tell.lock().unwrap().send(why.to_string()).unwrap(),
-    )
-    .unwrap();
+    let begun = start(&given(&dir, Some(0)));
     let data = dir.path().join("data");
     std::fs::rename(&data, dir.path().join("elsewhere")).unwrap();
     // Any call notices it at once. Without one it would be the next round of the regular jobs.
@@ -142,12 +161,18 @@ fn whoever_shows_the_windows_hears_that_it_ended_by_itself() {
         begun.running.key
     );
     let call = r#"{"request_id":"8c5b1a9e-6a4f-4a35-9f3c-0f2f9b3f6d11","place":{"program":"window","folder":"/"},"op":{"window":"basics"}}"#;
-    let mut to = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    write!(to, "{words}content-length: {}\r\n\r\n{call}", call.len()).unwrap();
-    let mut answer = String::new();
-    to.read_to_string(&mut answer).unwrap();
-    assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
-    let why = told.recv_timeout(LONG).unwrap();
+    let ask = || {
+        let mut to = TcpStream::connect(("127.0.0.1", port))?;
+        write!(to, "{words}content-length: {}\r\n\r\n{call}", call.len())?;
+        let mut answer = String::new();
+        to.read_to_string(&mut answer)?;
+        std::io::Result::Ok(answer)
+    };
+    // Nobody answers if one of those jobs was faster.
+    if let Ok(answer) = ask() {
+        assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
+    }
+    let why = begun.ended.recv_timeout(LONG).unwrap();
     assert!(why.contains("moved"), "{why}");
     // There is nothing left to stop, and nobody waits.
     let since = Instant::now();
@@ -163,7 +188,7 @@ fn it_knows_who_would_be_left_alone() {
     // The app itself never holds on to the folder. Something that is just ending may, for a
     // moment.
     let store = begun.running.store.clone();
-    assert!(begun.running.stop());
+    begun.stop();
     let since = Instant::now();
     while store.upgrade().is_some() {
         assert!(since.elapsed() < LONG);
@@ -185,7 +210,7 @@ fn looking_for_the_data_makes_nothing() {
     assert_eq!(look(&link), Found::NoFolder);
     let begun = start(&given(&dir, Some(0)));
     assert_eq!(look(&data), Found::There);
-    assert!(begun.running.stop());
+    begun.stop();
     assert_eq!(look(&data), Found::There);
     std::fs::write(dir.path().join("a file"), "").unwrap();
     assert_eq!(look(&dir.path().join("a file")), Found::CantTell);

@@ -135,6 +135,18 @@ pub fn begin(
 }
 
 impl Running {
+    /// One that nobody can reach, and that has ended.
+    #[cfg(test)]
+    pub fn for_a_test() -> Running {
+        Running {
+            ours: Ours::on(1),
+            key: String::new(),
+            store: Weak::new(),
+            stop: oneshot::channel().0,
+            over: mpsc::channel().1,
+        }
+    }
+
     /// Stops the server and waits until it lets go of the folder. False if that took too long.
     pub fn stop(self) -> bool {
         let _ = self.stop.send(());

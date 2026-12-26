@@ -10,6 +10,7 @@ mod app;
 mod desk;
 mod downloaded;
 mod given;
+mod life;
 mod link;
 mod mac;
 mod menu;

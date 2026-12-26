@@ -10,6 +10,7 @@ use std::cell::Cell;
 use std::env;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -58,6 +59,14 @@ pub fn may_run() -> Result<(), String> {
 fn say(line: &Value) {
     let mut out = io::stdout().lock();
     let _ = writeln!(out, "{line}").and_then(|()| out.flush());
+}
+
+/// How long the disk takes for each answer from now on, in milliseconds.
+static DISK: AtomicU64 = AtomicU64::new(0);
+
+/// A disk that sleeps, or one in the network. The app calls this where it asks for its folder.
+pub fn wait_for_the_disk() {
+    thread::sleep(Duration::from_millis(DISK.load(Ordering::Relaxed)));
 }
 
 // ---- What the app would do outside of itself ----
@@ -316,6 +325,10 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
                 let button = in_the_menu_bar(app);
                 json!(button.is_some_and(|button| picture(&button, dark, scale, &to)))
             })
+        }
+        "slow_disk" => {
+            DISK.store(order["ms"].as_u64().unwrap_or(0), Ordering::Relaxed);
+            json!(true)
         }
         "has_licenses" => json!(crate::windows::has_licenses(app)),
         "pid" => json!(std::process::id()),
