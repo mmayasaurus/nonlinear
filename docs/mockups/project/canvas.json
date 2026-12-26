@@ -274,6 +274,14 @@
    "title": "Icon sets and crew portraits",
    "page": "looks"
   },
+  "AppIcon.dc.html": {
+   "x": 0,
+   "y": 5510,
+   "w": 1888,
+   "h": 1296,
+   "title": "The app\u2019s icon: three proposals",
+   "page": "looks"
+  },
   "FlagsBoard.dc.html": {
    "x": 0,
    "y": 0,
@@ -2390,6 +2398,7 @@
   "ThemeMadder.dc.html",
   "MadderDark.dc.html",
   "Icons.dc.html",
+  "AppIcon.dc.html",
   "FlagsBoard.dc.html",
   "FlagsList.dc.html",
   "FlagsBoardDark.dc.html",

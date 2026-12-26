@@ -10,6 +10,7 @@ if os.path.exists(os.path.join(os.path.dirname(OUT), "screens.py")):
     todo.update(importlib.import_module("screens").ALL)
 NEW = [importlib.import_module("daily").A, importlib.import_module("needs_you").B, importlib.import_module("setup").C + importlib.import_module("accounts").C + importlib.import_module("teams").C, importlib.import_module("usage").U, importlib.import_module("rest").D, importlib.import_module("issue").E + importlib.import_module("issue_states").E + importlib.import_module("day").E + importlib.import_module("waiting").E + importlib.import_module("files").E + importlib.import_module("small_ones").E]  # one for each group of stage 1b, each a list of rows
 todo.update({name: draw for group in NEW for r in group for name, _, draw, _ in r})
+todo["AppIcon"] = importlib.import_module("icon").AppIcon
 pages = {}
 for name, spec in todo.items():
     if isinstance(spec, tuple): html = getattr(importlib.import_module(spec[0]), spec[1])()
@@ -45,6 +46,7 @@ for i, (n, t) in enumerate([("PhoneWaiting", "Phone: waiting on you"), ("PhoneIs
 for r, (l, d, t, ic) in enumerate([("FleeceLight","FleeceDark","Fleece","pencil"),("SheepLight","ThemeSheep","Black Sheep","pencil"),("IndigoLight","ThemeIndigo","Indigo","yarn"),("ThemeMadder","MadderDark","Madder","stamp")]):
     put(l, f"{t}, light, {ic} icons", c(0), row(r), page="looks", inter=False); put(d, f"{t}, dark, {ic} icons", c(1), row(r), page="looks", inter=False)
 put("Icons", "Icon sets and crew portraits", c(0), row(4), h=760, page="looks", app=False, inter=False)
+put("AppIcon", "The app’s icon: three proposals", c(0), row(4) + 760 + R, importlib.import_module("icon").W, importlib.import_module("icon").H, page="looks", app=False, inter=False)
 y = 0
 for group in NEW:
     for r in group:
