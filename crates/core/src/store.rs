@@ -538,7 +538,7 @@ fn change<T: Serialize>(
 
 /// The id of the latest history row, or 0. History is never removed, so it
 /// only grows.
-fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
+pub(crate) fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("SELECT coalesce(max(id), 0) FROM events", [], |row| {
         row.get(0)
     })

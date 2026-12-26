@@ -1,0 +1,396 @@
+//! A small world in which anything can happen that the owner and three agents can
+//! do, for what has to hold whatever came before. And a look at how SQLite runs
+//! what the store asks.
+#![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
+
+use std::sync::{Arc, Mutex};
+
+use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::{Ctx, GAP, NewAsk, NewIssue};
+use proptest::prelude::*;
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
+use serde_json::json;
+
+pub const MINUTE: i64 = 60_000;
+pub const DAY: i64 = 24 * 60 * MINUTE;
+
+const AGENTS: usize = 3;
+
+/// Changes the database the way a later call will, and says so in the history as
+/// an event of this kind.
+pub fn seed(b: &Bench, kind: &str, sql: &str) {
+    b.store
+        .write(&owner_ctx(), "seed", &(kind, sql), |tx| {
+            tx.conn.execute_batch(sql)?;
+            tx.event(kind, None, json!(null), json!(null))
+        })
+        .unwrap();
+}
+
+pub fn new_issue(title: &str) -> NewIssue {
+    NewIssue {
+        team: Some("TST".into()),
+        title: title.into(),
+        description: String::new(),
+        kind: None,
+        area: None,
+        priority: 0,
+        project: None,
+        parent: None,
+        labels: Vec::new(),
+        done_means: Vec::new(),
+        touches: Vec::new(),
+        outside: false,
+    }
+}
+
+pub fn create(b: &Bench, new: NewIssue) -> String {
+    b.store.create_issue(&owner_ctx(), new, true).unwrap()
+}
+
+pub fn question(issue: &str) -> NewAsk {
+    NewAsk {
+        issue: issue.into(),
+        question: "Which one?".into(),
+        choices: Vec::new(),
+        pick: None,
+        reason: None,
+        meanwhile: None,
+    }
+}
+
+/// The database's own number of an issue.
+pub fn row_id(b: &Bench, id: &str) -> i64 {
+    b.store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT issues.id FROM issues JOIN teams ON teams.id = team_id
+                 WHERE prefix || '-' || number = ?1",
+                [id],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap()
+}
+
+/// The number of the newest event.
+pub fn newest_event(b: &Bench) -> i64 {
+    b.store
+        .read(|c| Ok(c.query_row("SELECT max(id) FROM events", [], |r| r.get(0))?))
+        .unwrap()
+}
+
+// ---- What can happen ----
+
+/// One thing that somebody does. Issues and agents go by their places, and one
+/// that isn't there means another. Nobody asks whether it is allowed: a refusal is
+/// something that happens too.
+#[derive(Debug, Clone)]
+pub enum Step {
+    Create {
+        team: bool,
+        kind: usize,
+        parent: Option<usize>,
+        labels: Vec<usize>,
+        done_means: usize,
+        touches: Vec<usize>,
+        outside: bool,
+    },
+    Relate(usize, usize, usize),
+    Claim(usize, usize),
+    Unclaim(usize, usize),
+    EndClaim(usize, Option<usize>),
+    Done(Option<usize>, usize),
+    Check(Option<usize>, usize, bool),
+    Status(usize, usize),
+    Comment(Option<usize>, usize),
+    Ask(usize, usize),
+    Answer(usize),
+    Stuck(Option<usize>, usize, bool),
+    Prove(Option<usize>, usize, u32),
+    Attach(usize, usize),
+    Label(usize, usize),
+    Rename(usize),
+    /// So many times two minutes, in which nobody says anything.
+    Pass(i64),
+    /// What no call does yet.
+    Sql(usize, usize, &'static str),
+}
+
+/// What the calls there are can do.
+pub fn step() -> impl Strategy<Value = Step> {
+    let issue = || 0..12_usize;
+    let agent = || 0..AGENTS;
+    let anybody = || prop::option::of(0..AGENTS);
+    let create = (
+        any::<bool>(),
+        0..KINDS.len(),
+        prop::option::of(issue()),
+        prop::collection::vec(0..5_usize, 0..3),
+        0..3_usize,
+        prop::collection::vec(0..4_usize, 0..3),
+        prop::bool::weighted(0.2),
+    )
+        .prop_map(
+            |(team, kind, parent, labels, done_means, touches, outside)| Step::Create {
+                team,
+                kind,
+                parent,
+                labels,
+                done_means,
+                touches,
+                outside,
+            },
+        );
+    prop_oneof![
+        4 => create,
+        3 => (issue(), 0..3_usize, issue()).prop_map(|(a, kind, b)| Step::Relate(a, kind, b)),
+        6 => (agent(), issue()).prop_map(|(who, at)| Step::Claim(who, at)),
+        1 => (agent(), issue()).prop_map(|(who, at)| Step::Unclaim(who, at)),
+        1 => (issue(), anybody()).prop_map(|(at, to)| Step::EndClaim(at, to)),
+        3 => (anybody(), issue()).prop_map(|(who, at)| Step::Done(who, at)),
+        2 => (anybody(), issue(), any::<bool>()).prop_map(|(who, at, ok)| Step::Check(who, at, ok)),
+        4 => (issue(), 0..STATUSES.len()).prop_map(|(at, kind)| Step::Status(at, kind)),
+        1 => (anybody(), issue()).prop_map(|(who, at)| Step::Comment(who, at)),
+        2 => (agent(), issue()).prop_map(|(who, at)| Step::Ask(who, at)),
+        1 => (0..4_usize).prop_map(Step::Answer),
+        2 => (anybody(), issue(), any::<bool>()).prop_map(|(who, at, is)| Step::Stuck(who, at, is)),
+        2 => (anybody(), issue(), 0..3_u32).prop_map(|(who, at, line)| Step::Prove(who, at, line)),
+        1 => (issue(), 0..3_usize).prop_map(|(at, file)| Step::Attach(at, file)),
+        1 => (issue(), 0..6_usize).prop_map(|(at, label)| Step::Label(at, label)),
+        1 => agent().prop_map(Step::Rename),
+        2 => (1..25_i64).prop_map(Step::Pass),
+    ]
+}
+
+/// The same, and what later calls will do.
+pub fn any_step() -> impl Strategy<Value = Step> {
+    let later = prop::sample::select(LATER);
+    prop_oneof![
+        3 => step(),
+        1 => (0..12_usize, 0..AGENTS, later).prop_map(|(at, who, sql)| Step::Sql(at, who, sql)),
+    ]
+}
+
+const KINDS: [Option<&str>; 4] = [None, Some("bug"), Some("docs"), Some("feature")];
+
+const STATUSES: [&str; 9] = [
+    "backlog",
+    "todo",
+    "progress",
+    "review",
+    "review",
+    "needs_check",
+    "done",
+    "canceled",
+    "duplicate",
+];
+
+/// The last one makes the owner check the work.
+const LABELS: [&str; 6] = [
+    "Red",
+    "blue",
+    "Size › Big",
+    "Size › small",
+    "élan",
+    "I want to see it",
+];
+
+/// `{issue}` and `{crew}` are the numbers of an issue and of a crew member.
+const LATER: &[&str] = &[
+    "INSERT OR IGNORE INTO issue_owners(issue_id, crew_id) VALUES({issue}, {crew})",
+    "INSERT OR IGNORE INTO issue_owners(issue_id, crew_id) VALUES({issue}, NULL)",
+    "UPDATE issues SET flagged_at = 5 WHERE id = {issue}",
+    "UPDATE issues SET due_on = '2026-12-24', project_id = 1 WHERE id = {issue}",
+    "UPDATE issues SET trashed_at = 5 WHERE id = {issue}",
+    "UPDATE comments SET trashed_at = 5 WHERE issue_id = {issue}",
+    "UPDATE attachments SET trashed_at = 5 WHERE issue_id = {issue}",
+    "UPDATE labels SET trashed_at = 5 WHERE id = {crew}",
+    "UPDATE teams SET agents_check = 1 - agents_check",
+    "UPDATE teams SET proof_rules = '{\"*\":\"owner\"}' WHERE prefix = 'OTH'",
+];
+
+/// Everything that happened, and who did it.
+pub struct World {
+    pub b: Bench,
+    pub agents: Vec<Agent>,
+    /// The IDs of all issues.
+    pub issues: Vec<String>,
+    asks: Vec<i64>,
+    files: Vec<String>,
+    renamed: usize,
+}
+
+impl World {
+    /// Two teams, three agents of two families, and four issues that belong to
+    /// somebody.
+    pub fn new() -> World {
+        let b = Bench::quick();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        let agents: Vec<Agent> = [("agent-a", "one"), ("agent-b", "one"), ("agent-c", "two")]
+            .map(|(name, family)| b.agent(name, family))
+            .into();
+        let issues: Vec<String> = (0..4)
+            .map(|n| {
+                let mut new = new_issue(&format!("At the start {n}"));
+                new.touches = vec![format!("src/{}", n % 2)];
+                create(&b, new)
+            })
+            .collect();
+        let owned = format!(
+            "INSERT INTO projects(id, team_id, name) VALUES(1, 1, 'A project');
+             INSERT INTO issue_owners(issue_id, crew_id) VALUES(1, {}), (1, NULL), (2, {})",
+            agents[0].id, agents[1].id
+        );
+        seed(&b, "seed", &owned);
+        let files = (0..3).map(|n: u8| b.store.save_blob(&owner_ctx(), &[n][..]).unwrap().0);
+        World {
+            files: files.collect(),
+            b,
+            agents,
+            issues,
+            asks: Vec::new(),
+            renamed: 0,
+        }
+    }
+
+    fn issue(&self, at: usize) -> String {
+        self.issues[at % self.issues.len()].clone()
+    }
+
+    fn who(&self, who: Option<usize>) -> Ctx {
+        who.map_or_else(owner_ctx, |who| self.agents[who].ctx())
+    }
+
+    /// Lets one thing happen, if it may.
+    pub fn take(&mut self, step: &Step) {
+        let store = &self.b.store;
+        let owner = owner_ctx();
+        match step {
+            Step::Create {
+                team,
+                kind,
+                parent,
+                labels,
+                done_means,
+                touches,
+                outside,
+            } => {
+                let mut new = new_issue("Another one");
+                new.team = Some(if *team { "TST" } else { "OTH" }.into());
+                new.kind = KINDS[*kind].map(Into::into);
+                new.priority = u8::try_from(*kind).unwrap();
+                new.area = (*kind == 1).then(|| "An area".into());
+                new.parent = parent.map(|at| self.issue(at));
+                new.labels = labels.iter().map(|at| LABELS[*at].into()).collect();
+                new.done_means = (0..*done_means).map(|n| format!("Line {n}")).collect();
+                new.touches = touches.iter().map(|n| format!("src/{n}")).collect();
+                new.outside = *outside;
+                self.issues.extend(store.create_issue(&owner, new, true));
+            }
+            Step::Relate(from, kind, to) => {
+                let kind = ["blocks", "blocks", "related"][*kind];
+                let _ = store.relate(&owner, &self.issue(*from), kind, &self.issue(*to));
+            }
+            Step::Claim(who, at) => {
+                let ctx = self.agents[*who].ctx();
+                let _ = store.claim(&ctx, &self.issue(*at), *at % 2 == 0, &[]);
+            }
+            Step::Unclaim(who, at) => {
+                let ctx = self.agents[*who].ctx();
+                let _ = store.unclaim(&ctx, &self.issue(*at), Some("No time."));
+            }
+            Step::EndClaim(at, to) => {
+                let to = to.map(|to| self.agents[to].id);
+                let _ = store.end_claim(&owner, &self.issue(*at), to);
+            }
+            Step::Done(who, at) => {
+                let _ = store.done(&self.who(*who), &self.issue(*at), "Did it.");
+            }
+            Step::Check(who, at, pass) => {
+                let _ = store.check(&self.who(*who), &self.issue(*at), *pass, "Looked.");
+            }
+            Step::Status(at, kind) => {
+                let _ = store.set_status(&owner, &self.issue(*at), STATUSES[*kind]);
+            }
+            Step::Comment(who, at) => {
+                let _ = store.comment(&self.who(*who), &self.issue(*at), "Hm.");
+            }
+            Step::Ask(who, at) => {
+                let ctx = self.agents[*who].ctx();
+                self.asks
+                    .extend(store.ask(&ctx, question(&self.issue(*at))));
+            }
+            Step::Answer(at) => {
+                if let Some(ask) = self.asks.get(*at) {
+                    let _ = store.answer(&owner, *ask, "This one.");
+                }
+            }
+            Step::Stuck(who, at, is) => {
+                let why = is.then_some("No idea.");
+                let _ = store.stuck(&self.who(*who), &self.issue(*at), why);
+            }
+            Step::Prove(who, at, line) => {
+                let line = (*line > 0).then_some(*line);
+                let _ = store.prove(&self.who(*who), &self.issue(*at), line, "Seen.", None);
+            }
+            Step::Attach(at, file) => {
+                let name = format!("{file}.txt");
+                let _ = store.attach(&owner, &self.issue(*at), &name, &self.files[*file]);
+            }
+            Step::Label(at, label) => {
+                let _ = store.add_label(&owner, &self.issue(*at), LABELS[*label]);
+            }
+            Step::Rename(who) => {
+                self.renamed += 1;
+                let name = format!("agent-{}", self.renamed);
+                store
+                    .rename_crew(&owner, self.agents[*who].id, &name)
+                    .unwrap();
+            }
+            Step::Pass(times) => {
+                for _ in 0..*times {
+                    // As long as it can be without passing for a sleep.
+                    self.b.clock.advance(GAP);
+                    store.tick().unwrap();
+                }
+            }
+            Step::Sql(at, who, sql) => {
+                let issue = row_id(&self.b, &self.issue(*at)).to_string();
+                let crew = self.agents[*who].id.to_string();
+                let sql = sql.replace("{issue}", &issue).replace("{crew}", &crew);
+                seed(&self.b, "seed", &sql);
+            }
+        }
+    }
+}
+
+// ---- How SQLite runs what it is asked ----
+
+/// Writes down everything that `read` asks from now on, with its values.
+pub fn listen_to_reading(b: &Bench) -> Arc<Mutex<Vec<String>>> {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&heard);
+    let write_down = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            list.lock().unwrap().extend(statement.expanded_sql());
+        }
+    };
+    b.store
+        .with_reader(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
+        .unwrap();
+    heard
+}
+
+/// How SQLite says it will run a query, one for each step.
+pub fn plan(b: &Bench, sql: &str) -> Vec<String> {
+    b.store
+        .read(|c| {
+            let mut statement = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+            let steps = statement
+                .query_map([], |r| r.get(3))?
+                .collect::<Result<_, _>>()?;
+            Ok(steps)
+        })
+        .unwrap()
+}

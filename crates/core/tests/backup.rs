@@ -234,15 +234,7 @@ fn twist(copy: &Path) {
 /// A bench that doesn't wait for the disk when something in it changes. Nothing
 /// in it outlives its test.
 fn quick() -> Bench {
-    let b = Bench::empty();
-    b.store
-        .with_writer(|c| {
-            c.pragma_update(None, "synchronous", "OFF")?;
-            Ok(c.pragma_update(None, "fullfsync", false)?)
-        })
-        .unwrap();
-    b.store.add_team(&owner_ctx(), "TST", "Test").unwrap();
-    b
+    Bench::quick()
 }
 
 /// Closes a bench's store, does something to its database file, and opens it

@@ -179,14 +179,11 @@ pub(crate) fn issue_view(
     view.created_by = shown(conn, created_by)?;
     view.stuck_by = view.stuck_by.take().map(|by| shown(conn, by)).transpose()?;
     view.proof_level = proof_level(conn, issue)?;
-    // Where the owner does the team's checks, work that checks alone can pass is only
-    // the owner's once it waits for someone to look.
-    view.owner_accepts = view.proof_level == "owner"
-        || (!agents_check && (view.proof_level != "checks" || view.status_kind == NEEDS_CHECK));
+    view.owner_accepts = owner_accepts(&view.proof_level, agents_check, &view.status_kind);
     view.branch_name = branch_name(&view.id, &view.title);
     view.labels = labels(conn, issue)?;
     view.claim = live_claim(conn, issue, quiet_before)?;
-    view.needs_owner = view.status_kind == "review" && view.claim.is_none();
+    view.needs_owner = needs_owner(&view.status_kind, view.claim.as_ref());
     view.handoffs = handoffs(conn, issue)?;
     view.owners = owners(conn, issue)?;
     view.blocked_by = blockers(conn, issue)?;
@@ -196,6 +193,18 @@ pub(crate) fn issue_view(
     view.attachments = attachments(conn, issue)?;
     (view.asks, view.waiting) = of_issue(conn, issue)?;
     Ok(view)
+}
+
+/// Whether nobody but the owner can accept the work, by the level that applies and
+/// by whether agents do the team's checks. Where the owner does them, work that
+/// checks alone can pass is only the owner's once it waits for someone to look.
+pub(crate) fn owner_accepts(level: &str, agents_check: bool, status_kind: &str) -> bool {
+    level == "owner" || (!agents_check && (level != "checks" || status_kind == NEEDS_CHECK))
+}
+
+/// Whether an issue is in review and nobody has it.
+pub(crate) fn needs_owner(status_kind: &str, claim: Option<&ClaimView>) -> bool {
+    status_kind == "review" && claim.is_none()
 }
 
 /// An author as a person reads it: the crew member's name of today.

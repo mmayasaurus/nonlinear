@@ -1,5 +1,6 @@
 //! Which issues that someone has now touch the same files.
 
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use rusqlite::Connection;
@@ -7,43 +8,81 @@ use rusqlite::Connection;
 use crate::issues::Found;
 use crate::{CoreError, Overlap};
 
+/// An issue that someone works on now.
+struct AtWork {
+    issue: i64,
+    team: i64,
+    /// Its ID.
+    name: String,
+    touches: Touched,
+    outside: bool,
+}
+
+/// Every issue that someone works on now, in the order of their numbers. A check
+/// changes no files, so it doesn't count.
+fn at_work(conn: &Connection) -> Result<Vec<AtWork>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT issues.id, issues.team_id, teams.prefix || '-' || issues.number, issues.touches,
+             issues.outside
+         FROM claims
+         JOIN issues ON issues.id = claims.issue_id
+         JOIN teams ON teams.id = issues.team_id
+         WHERE claims.ended_at IS NULL AND claims.kind = 'work' AND issues.trashed_at IS NULL
+         ORDER BY issues.number",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()? {
+        found.push(AtWork {
+            issue: row.get(0)?,
+            team: row.get(1)?,
+            name: row.get(2)?,
+            touches: Touched::read(&row.get::<_, String>(3)?)?,
+            outside: row.get(4)?,
+        });
+    }
+    Ok(found)
+}
+
 /// The other issues in the same team that someone works on now and that touch
-/// some of the same files. A check changes no files, so it doesn't count.
+/// some of the same files.
 pub(crate) fn overlaps(conn: &Connection, issue: &Found) -> Result<Vec<Overlap>, CoreError> {
     let (mine, outside): (String, bool) = conn.query_row(
         "SELECT touches, outside FROM issues WHERE id = ?1",
         [issue.id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let mine = Touched::of(&serde_json::from_str::<Vec<String>>(&mine)?);
-    let mut statement = conn.prepare(
-        "SELECT teams.prefix || '-' || issues.number, issues.touches, issues.outside
-         FROM claims
-         JOIN issues ON issues.id = claims.issue_id
-         JOIN teams ON teams.id = issues.team_id
-         WHERE claims.ended_at IS NULL AND claims.kind = 'work'
-           AND issues.team_id = ?1 AND issues.id <> ?2 AND issues.trashed_at IS NULL
-         ORDER BY issues.number",
-    )?;
-    let others: Vec<(String, String, bool)> = statement
-        .query_map([issue.team, issue.id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })?
-        .collect::<Result<_, _>>()?;
+    let mine = Touched::read(&mine)?;
     let mut found = Vec::new();
-    for (other, theirs, theirs_is_outside) in others {
-        let theirs = Touched::of(&serde_json::from_str::<Vec<String>>(&theirs)?);
-        let files = mine.shared_with(&theirs);
+    for other in at_work(conn)? {
+        if other.team != issue.team || other.issue == issue.id {
+            continue;
+        }
+        let files = mine.shared_with(&other.touches);
         if !files.is_empty() {
             found.push(Overlap {
-                issue: other,
+                issue: other.name,
                 files,
                 // Either of the two may be where a path's text came from.
-                outside: outside || theirs_is_outside,
+                outside: outside || other.outside,
             });
         }
     }
     Ok(found)
+}
+
+/// For each issue that someone works on now, by its number, the IDs of those that
+/// `overlaps` would name.
+pub(crate) fn same_files_now(conn: &Connection) -> Result<HashMap<i64, Vec<String>>, CoreError> {
+    let all = at_work(conn)?;
+    let others = |mine: &AtWork| -> Vec<String> {
+        all.iter()
+            .filter(|other| other.team == mine.team && other.issue != mine.issue)
+            .filter(|other| mine.touches.meets(&other.touches))
+            .map(|other| other.name.clone())
+            .collect()
+    };
+    Ok(all.iter().map(|mine| (mine.issue, others(mine))).collect())
 }
 
 /// A path as its text reads it, without asking the disk: it belongs to an
@@ -75,6 +114,11 @@ struct Touched {
 }
 
 impl Touched {
+    /// From the list as it is stored.
+    fn read(stored: &str) -> Result<Touched, CoreError> {
+        Ok(Touched::of(&serde_json::from_str::<Vec<String>>(stored)?))
+    }
+
     fn of(paths: &[String]) -> Touched {
         let mut all: Vec<PathBuf> = paths.iter().map(|path| plain(Path::new(path))).collect();
         all.sort();
@@ -94,6 +138,13 @@ impl Touched {
         // come after the path can hold it.
         let after = self.topmost.partition_point(|top| top.as_path() <= path);
         after > 0 && path.starts_with(&self.topmost[after - 1])
+    }
+
+    /// Whether `shared_with` would name anything. The topmost ones tell: if two paths
+    /// meet, so do the ones that hold them.
+    fn meets(&self, other: &Touched) -> bool {
+        self.topmost.iter().any(|path| other.hold(path))
+            || other.topmost.iter().any(|path| self.hold(path))
     }
 
     /// The paths that are the same in both lists or in a folder that the other
@@ -174,7 +225,10 @@ mod tests {
         fn the_same_is_found_as_by_comparing_each_with_each(
             mine in some_paths(), theirs in some_paths()
         ) {
-            prop_assert_eq!(shared(&mine, &theirs), each_with_each(&mine, &theirs));
+            let wanted = each_with_each(&mine, &theirs);
+            prop_assert_eq!(&shared(&mine, &theirs), &wanted);
+            let meet = Touched::of(&mine).meets(&Touched::of(&theirs));
+            prop_assert_eq!(meet, !wanted.is_empty());
         }
     }
 

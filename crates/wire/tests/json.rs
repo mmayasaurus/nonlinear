@@ -2,7 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_wire::{
-    Call, ErrorBody, FolderId, Health, NextKind, Op, Outcome, OwnerOp, Reply, ServerFile, Sign,
+    Call, CopyKind, ErrorBody, Flag, FolderId, Health, IssueRow, NextKind, Op, Outcome, OwnerOp,
+    Part, Reply, Rows, ServerFile, Sign,
 };
 use serde_json::{Value, from_value, json, to_value};
 
@@ -158,4 +159,55 @@ fn every_name_is_written_the_same_way() {
     assert_eq!(to_value(Outcome::NeedsCheck { level }).unwrap(), needs);
     assert_eq!(to_value(NextKind::Answered).unwrap(), "answered");
     assert_eq!(to_value(Sign::Running).unwrap(), "running");
+}
+
+/// The window is written in another language, and goes by these.
+#[test]
+fn rows_and_what_they_come_with_look_like_this() {
+    let row = json!({
+        "id": "TST-1", "team": "TST", "title": "An issue", "status": 4, "status_kind": "progress",
+        "priority": 1, "type": "bug", "area": null, "project": 2, "parent": "TST-7",
+        "labels": [3, 5], "owners": ["owner", "agent-a"],
+        "claim": { "crew": "agent-a", "kind": "work", "since": 1, "last_heard": 2,
+                   "running_quiet": false },
+        "flags": [ "stuck", "waiting_on_you", "needs_your_check", "needs_owner", "running_quiet",
+                   { "blocked": { "by": ["TST-2"] } }, { "same_files": { "with": ["TST-3"] } },
+                   "flagged" ],
+        "done_means": [1, 3], "children": [0, 2], "files": 1, "comments": 4,
+        "due_on": "2026-12-31", "order": -1.5, "outside": false, "created_at": 1,
+        "updated_at": 2, "finished_at": null,
+    });
+    let read: IssueRow = from_value(row.clone()).unwrap();
+    // In the order in which they are shown.
+    assert!(read.flags.is_sorted());
+    assert_eq!(read.flags.last(), Some(&Flag::Flagged));
+    assert_eq!(to_value(&read).unwrap(), row);
+
+    for asked in [
+        json!({ "current": { "team": null } }),
+        json!({ "these": ["TST-1"] }),
+        json!({ "finished": { "before": 5, "limit": 100 } }),
+    ] {
+        let read: Rows = from_value(asked.clone()).unwrap();
+        assert_eq!(to_value(&read).unwrap(), asked);
+    }
+    let unknown = json!({ "current": { "team": null, "area": "x" } });
+    assert!(from_value::<Rows>(unknown).is_err());
+
+    let copies = [
+        CopyKind::Everyday,
+        CopyKind::Test,
+        CopyKind::Backup { of: 1 },
+        CopyKind::Practice { since: 2 },
+    ];
+    assert_eq!(
+        to_value(copies).unwrap(),
+        json!(["everyday", "test", { "backup": { "of": 1 } }, { "practice": { "since": 2 } }])
+    );
+    assert_eq!(
+        to_value(Part::ALL).unwrap(),
+        json!([
+            "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs"
+        ])
+    );
 }
