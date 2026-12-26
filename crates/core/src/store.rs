@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::backup::Running;
 use crate::changes::News;
 use crate::error::{about_path, disk_words, name_folder, while_reading};
+use crate::home::LOG;
 use crate::{
     Actor, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims, files,
 };
@@ -264,6 +265,24 @@ impl Store {
                 Ok(in_log >= 0 && in_log == in_database)
             })?,
         )
+    }
+
+    /// Closes the database, for whoever is the last one who has it. Gives back the folder, which
+    /// is still held, if the database in it is the one that was open and nothing is left in a
+    /// log. SQLite puts everything into the database when the last one closes it, and takes the
+    /// log away.
+    pub fn close(self) -> Option<Home> {
+        let Store {
+            readers,
+            key_reader,
+            writer,
+            home,
+            ..
+        } = self;
+        drop((readers, key_reader, writer));
+        // If the disk can't say, something may be left.
+        let is_empty = matches!(home.size(LOG), Ok(None | Some(0)));
+        (is_empty && home.has_its_database()).then_some(home)
     }
 
     pub fn limits(&self) -> Limits {

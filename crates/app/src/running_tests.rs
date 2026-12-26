@@ -291,7 +291,7 @@ fn whoever_waits_for_it_closes_it() {
     let (tell, told) = mpsc::channel();
     let mine = Arc::new(Closed(tell));
     let other = Arc::clone(&mine);
-    let waiting = thread::spawn(move || close_last(mine));
+    let waiting = thread::spawn(move || close_last(mine, drop));
     thread::sleep(Duration::from_millis(50));
     assert!(!waiting.is_finished());
     drop(other);

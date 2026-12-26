@@ -114,14 +114,14 @@ fn is_over(
     true
 }
 
-/// Waits until this is the only one who has it, and closes it then.
+/// Waits until this is the only one who has it, and has it closed then.
 ///
 /// How many still have it says too little: that is nobody already while the last one is still
 /// closing it. So whoever wants to know when it is closed has to be the last one.
-fn close_last<T>(mut mine: Arc<T>) {
+fn close_last<T>(mut mine: Arc<T>, close: impl FnOnce(T)) {
     loop {
         mine = match Arc::try_unwrap(mine) {
-            Ok(only) => return drop(only),
+            Ok(only) => return close(only),
             Err(others) => others,
         };
         thread::sleep(Duration::from_millis(20));
@@ -172,6 +172,7 @@ pub fn begin(
         stop,
         over,
     };
+    let at_the_end = log.clone();
     let settings = Settings {
         log,
         window: Some(window),
@@ -204,7 +205,7 @@ pub fn begin(
             Ok(()) => {}
         }
         // Last. Only the next start waits for this, and the end of the app.
-        close_last(mine);
+        close_last(mine, |store| nonlinear_server::close(store, &at_the_end));
         drop(held);
     };
     let name = thread::Builder::new().name("server".into());

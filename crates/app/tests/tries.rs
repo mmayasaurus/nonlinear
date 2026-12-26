@@ -1592,6 +1592,10 @@ fn trying_again_waits_for_what_the_old_server_still_does() {
     app.loaded(&new);
     let basics = app.call(&new, &json!({ "window": "basics" }));
     assert_eq!(basics["status"], 200, "{basics}");
+    // The old one has closed its database in order, so nothing is missing and nobody is told so.
+    let told = app.call(&new, &json!("ask_list"));
+    assert_eq!(told["status"], 200, "{told}");
+    assert!(!told.to_string().contains("cut off"), "{told}");
 }
 
 /// The same when the owner has had enough. The database is closed before the app is gone.
