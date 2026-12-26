@@ -15,6 +15,7 @@ mod program;
 mod refusal;
 mod turns;
 mod watch;
+mod work;
 
 use std::fs;
 use std::future::{Future, IntoFuture};

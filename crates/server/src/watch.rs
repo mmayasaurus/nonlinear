@@ -3,16 +3,12 @@
 //! from a thread of its own: its disk may never answer, and then nobody else waits.
 //! The rounds only take what those threads have found, and are the only ones here
 //! that touch the database.
-//!
-//! Only real work counts: a file that git doesn't ignore, in this worktree and in no
-//! other one inside it, that isn't Nonlinear's own.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io::ErrorKind;
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -27,8 +23,9 @@ use rustix::process::{Resource, getrlimit};
 use tokio::sync::Notify;
 
 use crate::door::App;
-use crate::git::{By, Git, NoAnswer};
+use crate::git::Git;
 use crate::jobs;
+use crate::work::{can_count, judge};
 
 /// How long is waited after the first of several changes. One save is often a few of
 /// them, and a build is thousands.
@@ -37,9 +34,6 @@ const GATHERING: Duration = Duration::from_millis(200);
 /// folder and in all. One that counts is enough.
 const IN_ONE_FOLDER: usize = 100;
 const IN_ALL: usize = 5000;
-/// About how many of them, and of the folders that they are in, git looks through all
-/// that it keeps.
-const FEW: usize = 50;
 /// How long it is remembered that git ignores a folder. Not everything that changes
 /// the answer can be seen from here.
 const REMEMBERED: Duration = Duration::from_secs(10 * 60);
@@ -483,17 +477,6 @@ impl State {
     }
 }
 
-/// Whether a file can be somebody's work, by its name alone. Neither what git keeps for
-/// itself is, nor what macOS leaves in folders that somebody looked into, nor what
-/// `non save` hasn't finished yet.
-fn can_count(path: &Path) -> bool {
-    path.components().all(|part| {
-        let name = part.as_os_str().as_bytes();
-        let starts = |with: &[u8]| name.starts_with(with);
-        name != b".git" && name != b".DS_Store" && !starts(b"._") && !starts(b".non-save-")
-    })
-}
-
 /// Watches one worktree until it is told to stop, or can't any longer. Everything that
 /// waits for its disk happens in here.
 fn follow(root: &Path, how: &Watching, shared: &Arc<Shared>, news: &Notify) -> Result<(), Why> {
@@ -524,7 +507,7 @@ fn follow(root: &Path, how: &Watching, shared: &Arc<Shared>, news: &Notify) -> R
                 shared.state().apart.clear();
                 forget = Instant::now() + REMEMBERED;
             }
-            let found = judge(root, &git, files)?;
+            let found = judge(root, &git, files).map_err(|_| Why::Git)?;
             let mut state = shared.state();
             state.apart.extend(found.apart);
             if found.real_work {
@@ -614,111 +597,6 @@ fn why(error: &std::io::Error) -> Why {
         ErrorKind::PermissionDenied => Why::Closed,
         _ => Why::Gone,
     }
-}
-
-/// What came of looking at files that changed.
-struct Found {
-    real_work: bool,
-    /// Folders in which nothing counts.
-    apart: Vec<PathBuf>,
-}
-
-/// Whose a file or folder is.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Whose {
-    /// This worktree's.
-    Ours,
-    /// A worktree or repository of its own.
-    Another,
-    /// A link, which git doesn't go through.
-    Link,
-}
-
-fn judge(root: &Path, git: &Git, files: Vec<PathBuf>) -> Result<Found, Why> {
-    let mut apart = Vec::new();
-    let mut seen = HashMap::new();
-    let mut ours = Vec::new();
-    let mut folders = BTreeSet::new();
-    for file in files {
-        let whose = whose(root, &file, &mut seen);
-        if let Whose::Another = whose.0 {
-            apart.push(whose.1.to_owned());
-        }
-        if let Whose::Ours = whose.0 {
-            let above = file.ancestors().skip(1);
-            let above = above.filter(|above| above.file_name().is_some());
-            folders.extend(above.map(Path::to_owned));
-            ours.push(file);
-        }
-    }
-    if ours.is_empty() {
-        let real_work = false;
-        return Ok(Found { real_work, apart });
-    }
-    // One odd name spoils the answer for all of them. Nothing is known then, but the next
-    // change is looked at again.
-    let unknown = |error, apart| match error {
-        NoAnswer::Refused if git.answers() => Ok(Found {
-            real_work: false,
-            apart,
-        }),
-        _ => Err(Why::Git),
-    };
-    let by_rules = match git.ignored(By::Rules, &ours, &folders) {
-        Ok(ignored) => ignored,
-        Err(error) => return unknown(error, apart),
-    };
-    if !ours.iter().all(|file| by_rules.files.contains(file)) {
-        let real_work = true;
-        return Ok(Found { real_work, apart });
-    }
-    // Every one of them is ignored by a rule, but git may keep it all the same. A few
-    // are enough to find out: once a folder is known in which nothing counts, no more
-    // comes from there.
-    let topmost = ours.iter().filter_map(|file| {
-        let above = file.ancestors().skip(1);
-        above
-            .filter(|above| by_rules.folders.contains(*above))
-            .last()
-    });
-    let topmost: BTreeSet<PathBuf> = topmost.map(Path::to_owned).collect();
-    let folders = topmost.into_iter().take(FEW).collect();
-    let few = &ours[..ours.len().min(FEW)];
-    match git.ignored(By::RulesAndIndex, few, &folders) {
-        Ok(ignored) => {
-            apart.extend(ignored.folders);
-            Ok(Found {
-                real_work: !few.iter().all(|file| ignored.files.contains(file)),
-                apart,
-            })
-        }
-        Err(error) => unknown(error, apart),
-    }
-}
-
-/// Whose a file is that changed, and at which folder or file that shows. What is above
-/// it is looked at from the top down, once for all files of a batch.
-fn whose<'a>(root: &Path, file: &'a Path, seen: &mut HashMap<PathBuf, Whose>) -> (Whose, &'a Path) {
-    let mut way: Vec<&Path> = file.ancestors().collect();
-    // Without the root itself.
-    way.pop();
-    for part in way.into_iter().rev() {
-        let whose = *seen.entry(part.to_owned()).or_insert_with(|| {
-            let path = root.join(part);
-            if fs::symlink_metadata(path.join(".git")).is_ok() {
-                Whose::Another
-            } else if path.is_symlink() {
-                Whose::Link
-            } else {
-                Whose::Ours
-            }
-        });
-        // To make a link is work like any other. What is behind it is somewhere else.
-        if whose == Whose::Another || (whose == Whose::Link && part != file) {
-            return (whose, part);
-        }
-    }
-    (Whose::Ours, file)
 }
 
 #[cfg(test)]
