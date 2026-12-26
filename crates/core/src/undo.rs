@@ -47,6 +47,12 @@ impl Store {
         }
         self.write(ctx, "undo", &(event, anyway), |tx| undo(tx, event, anyway))
     }
+
+    /// Whether taking back what a call did would change somebody of the crew. Then whoever
+    /// keeps the file with the keys has to write it again.
+    pub fn undo_changes_the_crew(&self, event: i64) -> Result<bool, CoreError> {
+        self.read(|conn| Ok(verdict_on(conn, event)?.is_ok_and(|verdict| verdict.of_the_crew)))
+    }
 }
 
 /// An event as it is stored.

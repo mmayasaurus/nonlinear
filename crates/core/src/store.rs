@@ -214,6 +214,22 @@ impl Store {
         if !self.home.has_its_database() {
             return Ok(false);
         }
+        let (in_use, all_there) = self.empty_the_log(BUSY_TIMEOUT)?;
+        if !all_there {
+            return Err(CoreError::Internal(about_path(
+                "Some of the newest changes are still only in nonlinear.db-wal, because \
+                 something else was still using the database in the folder below. If that was \
+                 another program, close it before Nonlinear is started again.",
+                &self.home.dir,
+            )));
+        }
+        Ok(in_use)
+    }
+
+    /// Puts what is in the log into the database and empties the log. Gives back whether
+    /// somebody still read it after this long, so that it isn't empty, and whether all of it
+    /// is in the database. Whoever wants to save something waits meanwhile.
+    fn empty_the_log(&self, patience: Duration) -> Result<(bool, bool), CoreError> {
         let run = || {
             let mut writer = lock(&self.writer);
             // By the clock. SQLite only adds up the pauses that it asks for, and a Mac that
@@ -222,7 +238,7 @@ impl Store {
             let since = Instant::now();
             writer.busy_handler(Some(move |_| {
                 thread::sleep(Duration::from_millis(20));
-                since.elapsed() < BUSY_TIMEOUT
+                since.elapsed() < patience
             }))?;
             let folded = writer.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
                 let (held_up, in_log, in_database): (bool, i64, i64) =
@@ -235,18 +251,16 @@ impl Store {
             // However it ended: the time above is used up then, and whoever saves next
             // wouldn't wait at all.
             writer.busy_timeout(BUSY_TIMEOUT)?;
-            let (in_use, all_there) = folded?;
-            if !all_there {
-                return Err(CoreError::Internal(about_path(
-                    "Some of the newest changes are still only in nonlinear.db-wal, because \
-                     something else was still using the database in the folder below. If that was \
-                     another program, close it before Nonlinear is started again.",
-                    &self.home.dir,
-                )));
-            }
-            Ok(in_use)
+            Ok(folded?)
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
+    }
+
+    /// Whether nothing is left in the log. If somebody goes on reading it, that takes until
+    /// they are done, and nobody waits for that here.
+    pub(crate) fn log_is_empty(&self) -> Result<bool, CoreError> {
+        const MOMENT: Duration = Duration::from_millis(500);
+        Ok(!self.empty_the_log(MOMENT)?.0)
     }
 
     pub fn limits(&self) -> Limits {

@@ -147,11 +147,11 @@ impl Store {
         self.overwrite_what_goes(true)?;
         self.take_files_away(&todo)?;
         // Before the long part: as long as somebody reads the log, nothing can leave it.
-        if self.fold_in_the_log()? {
+        if !self.log_is_empty()? {
             return Ok(false);
         }
         self.write_anew()?;
-        if self.fold_in_the_log()? {
+        if !self.log_is_empty()? {
             return Ok(false);
         }
         let finished = self.write(&SYSTEM, "finish_emptying", &(), |tx| {

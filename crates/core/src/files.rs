@@ -79,23 +79,45 @@ impl Store {
         Ok((sha == saved.sha).then_some(size))
     }
 
+    /// The hash of every file that is attached somewhere, with each name that it has there.
+    /// What is in the trash counts, and what was removed for good doesn't.
+    pub fn attached_names(&self) -> Result<Vec<(String, String)>, CoreError> {
+        self.read(|conn| {
+            let mut statement = conn.prepare(
+                "SELECT DISTINCT sha, name FROM attachments
+                 JOIN attachment_versions ON attachment_id = attachments.id
+                 WHERE emptied_at IS NULL",
+            )?;
+            let names = statement
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            Ok(names)
+        })
+    }
+
     /// Which file a version of an attachment is, by the attachment's number.
     /// Without a version it is the newest one. What is in the trash is as good as
     /// not there, as when an issue is looked at.
     pub fn attached_file(&self, id: i64, version: Option<u32>) -> Result<AttachedFile, CoreError> {
         self.read(|conn| {
             let unknown = || CoreError::NotFound(format!("There is no file number {id}."));
-            let (issue, name, trashed): (Option<i64>, String, bool) = conn
+            let (issue, name, trashed, removed): (Option<i64>, String, bool, bool) = conn
                 .query_row(
-                    "SELECT issue_id, name, trashed_at IS NOT NULL FROM attachments WHERE id = ?1",
+                    "SELECT issue_id, name, trashed_at IS NOT NULL, emptied_at IS NOT NULL
+                     FROM attachments WHERE id = ?1",
                     [id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
                 .optional()?
                 .ok_or_else(unknown)?;
             let issue = issue_name(conn, issue.ok_or_else(unknown)?)?;
             // Refuses an issue in the trash in its own words.
             find_issue(conn, &issue)?;
+            if removed {
+                return Err(CoreError::NotFound(format!(
+                    "File number {id} was removed for good."
+                )));
+            }
             if trashed {
                 return Err(CoreError::NotFound(format!(
                     "File number {id} is in the trash."

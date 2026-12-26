@@ -209,6 +209,8 @@ pub(crate) struct Verdict {
     pub ways: Vec<(i64, Way)>,
     /// All of it was taken back, and that still holds.
     pub undone: bool,
+    /// Something about somebody of the crew is among them.
+    pub of_the_crew: bool,
     refused: Option<&'static str>,
 }
 
@@ -236,13 +238,14 @@ impl Verdict {
         )?;
         let mut rows = statement.query((step, GONE))?;
         let mut ways = Vec::new();
-        let mut refused = None;
+        let (mut refused, mut of_the_crew) = (None, false);
         while let Some(row) = rows.next()? {
             if !row.get::<_, bool>(3)? {
                 break;
             }
             let (kind, op): (String, Option<String>) = (row.get(1)?, row.get(2)?);
             let call = CALLS.iter().find(|(name, _)| op.as_deref() == Some(*name));
+            of_the_crew |= kind.starts_with("crew.");
             let along = row.get::<_, bool>(5)?;
             let way = if along { Way::None } else { way(&kind) };
             refused = refused.or(if row.get(4)? {
@@ -266,6 +269,7 @@ impl Verdict {
         Ok(Verdict {
             ways,
             undone,
+            of_the_crew,
             refused: refused.or(undone.then_some(UNDONE)),
         })
     }
