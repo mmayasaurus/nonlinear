@@ -21,6 +21,10 @@
   {
    "id": "looks",
    "name": "Themes and icons"
+  },
+  {
+   "id": "new",
+   "name": "New in 1b"
   }
  ],
  "boards": {
@@ -269,6 +273,55 @@
    "h": 760,
    "title": "Icon sets and crew portraits",
    "page": "looks"
+  },
+  "FlagsBoard.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Flags on the board",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FlagsList.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Flags in a list",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FlagsBoardDark.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Flags on the board, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "FlagsBoardSmall.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 960,
+   "h": 640,
+   "title": "Flags on the board, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FlagsListSmall.dc.html": {
+   "x": 5600,
+   "y": 0,
+   "w": 960,
+   "h": 640,
+   "title": "Flags in a list, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -297,7 +350,12 @@
   "ThemeIndigo.dc.html",
   "ThemeMadder.dc.html",
   "MadderDark.dc.html",
-  "Icons.dc.html"
+  "Icons.dc.html",
+  "FlagsBoard.dc.html",
+  "FlagsList.dc.html",
+  "FlagsBoardDark.dc.html",
+  "FlagsBoardSmall.dc.html",
+  "FlagsListSmall.dc.html"
  ],
  "notes": {},
  "designSystems": []
