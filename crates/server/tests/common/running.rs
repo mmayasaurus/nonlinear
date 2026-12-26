@@ -141,6 +141,13 @@ impl Running {
         (status, serde_json::from_str(body).unwrap())
     }
 
+    /// Asks it to stop, and waits until everything it saved is in the database.
+    pub fn stops(self) {
+        self.ask_to_stop();
+        let (code, said) = self.ends();
+        assert_eq!(code, Some(0), "{said}");
+    }
+
     /// Asks it to stop, as the system does.
     pub fn ask_to_stop(&self) {
         let pid = self.child.id().to_string();

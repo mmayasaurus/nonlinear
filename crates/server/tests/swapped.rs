@@ -400,6 +400,40 @@ fn nothing_starts_on_a_database_without_its_log_that_somebody_else_has_open() {
     }
 }
 
+/// Somebody who looks into the database after its log is gone leaves an empty one there.
+/// Whoever had it open before still goes by the old one, and so would the new server.
+#[test]
+fn an_empty_log_that_somebody_goes_by_is_refused() {
+    let top = TempDir::new().unwrap();
+    let top = fs::canonicalize(top.path()).unwrap();
+    let other = stopped_beside(&top, true, &[LOG]);
+    let data = top.join("data");
+    let look = || {
+        let conn = Connection::open(data.join("nonlinear.db")).unwrap();
+        conn.query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+            .unwrap();
+    };
+    look();
+    assert_eq!(fs::metadata(data.join(LOG)).unwrap().len(), 0);
+
+    let before = content(&data);
+    let (code, said) = Running::begin(&top).ends();
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("Another program still has the"), "{said}");
+    assert!(said.contains("Close that program, then start"), "{said}");
+    stands_alone(&said, data.to_str().unwrap());
+    assert!(content(&data) == before, "something was changed");
+
+    drop(other);
+    let server = Running::start(&top);
+    assert_eq!(server.add_team("TST").0, 400);
+    assert_eq!(server.add_team("ONE").0, 200);
+    // A hard stop.
+    drop(server);
+    let server = Running::start(&top);
+    assert_eq!(server.add_team("ONE").0, 400, "ONE is gone");
+}
+
 /// Another program alone does no harm, and neither does a log that is gone.
 #[test]
 fn a_start_beside_another_program_or_without_the_log_goes_on() {
