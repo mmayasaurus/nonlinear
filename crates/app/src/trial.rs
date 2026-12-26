@@ -41,6 +41,10 @@ use crate::quit::{Answer, Question};
 /// How long a window is waited for.
 const LONG: Duration = Duration::from_secs(100);
 
+/// By these words `tests/tries.rs` knows a build that takes orders, without starting it. They
+/// stand in no other file here.
+const FOR_TRIES: &str = "This copy of Nonlinear takes orders from tries.";
+
 /// Whether the folder for test data is treated as the everyday one.
 pub fn as_everyday() -> bool {
     env::var_os("NONLINEAR_TRIAL_KIND").is_some_and(|kind| kind == "everyday")
@@ -172,6 +176,7 @@ pub fn listen(
     waiting: impl Fn(u32) + Send + 'static,
     store: impl Fn() -> Option<Arc<Store>> + Send + 'static,
 ) {
+    say(&json!({ "told": FOR_TRIES }));
     let app = app.clone();
     thread::spawn(move || {
         let mut held = None;

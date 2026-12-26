@@ -3,8 +3,12 @@
 //!
 //! ```sh
 //! (cd web && npm ci && npm run build)
-//! cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
+//! CARGO_TARGET_DIR=target/tries cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
 //! ```
+//!
+//! They have a build folder of their own. A build without `trial` takes no orders, so its windows
+//! would stand on the screen until somebody closes them. So each try looks first at what it is
+//! about to start.
 //!
 //! They open windows for some seconds each. Nothing of the owner's is touched: each try has a
 //! home and a data folder of its own, and what would be done outside of the app is only
@@ -15,7 +19,7 @@ use std::cell::Cell;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{MetadataExt, symlink};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
@@ -39,6 +43,40 @@ static LONG: LazyLock<Duration> = LazyLock::new(|| {
 });
 /// Longer than the app takes to do what it shouldn't.
 const A_MOMENT: Duration = Duration::from_millis(700);
+
+/// What only a build for tries has in it: see `src/trial.rs`.
+const FOR_TRIES: &str = "This copy of Nonlinear takes orders from tries.";
+
+/// The app that the tries start. This is asked before each start, because another build can come
+/// into the same folder at any moment.
+fn program() -> &'static Path {
+    let program = Path::new(env!("CARGO_BIN_EXE_nonlinear-app"));
+    assert!(
+        is_for_tries(program),
+        "nothing was started: {} isn't a build for tries, and its window would stay on the \
+         screen. Somebody built the app without `trial` into this folder. Give the tries a build \
+         folder of their own, and run them again",
+        program.display()
+    );
+    program
+}
+
+/// Looks into the program, and never starts it to find out.
+fn is_for_tries(program: &Path) -> bool {
+    /// Which file was looked at last, and what came of it. Reading all of it takes a moment.
+    static LAST: Mutex<Option<((u64, u64, i64, i64), bool)>> = Mutex::new(None);
+    let there = fs::metadata(program).unwrap();
+    let it = (there.ino(), there.len(), there.mtime(), there.mtime_nsec());
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, is)) = last.filter(|(which, _)| *which == it) {
+        return is;
+    }
+    let mut look = Command::new("/usr/bin/grep");
+    let look = look.args(["-a", "-q", "-F", FOR_TRIES]).arg(program);
+    let is = look.status().unwrap().success();
+    *last = Some((it, is));
+    is
+}
 
 /// Somebody's Mac, with a home and a data folder.
 struct Mac {
@@ -70,7 +108,7 @@ impl Mac {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_nonlinear-app"));
+        let mut command = Command::new(program());
         command
             .env_clear()
             .env("HOME", self.dir.path().join("home"))
@@ -452,6 +490,13 @@ fn what_came(mut stream: TcpStream) -> String {
           close\r\n\r\nhello",
     );
     String::from_utf8_lossy(&some[..many]).into_owned()
+}
+
+/// The wrong build stood on somebody's screen once, for as long as each try waited for an answer.
+#[test]
+fn a_build_that_takes_no_orders_is_never_started() {
+    assert!(is_for_tries(program()));
+    assert!(!is_for_tries(Path::new("/usr/bin/true")));
 }
 
 /// Whether this Mac lets the app open a window at all. CI asks this first: without a window, the
@@ -1471,9 +1516,7 @@ fn the_mac_is_told_to_start_it_out_of_sight() {
         read.args(["-extract", "ProgramArguments", "json", "-o", "-"]);
         serde_json::from_slice::<Value>(&read.arg(&file).output().unwrap().stdout).unwrap()
     };
-    let program = Path::new(env!("CARGO_BIN_EXE_nonlinear-app"))
-        .canonicalize()
-        .unwrap();
+    let program = program().canonicalize().unwrap();
     assert_eq!(told(), json!([program, "--at-login"]));
     assert_eq!(at_login(None), true);
     // The app was moved, and the file names the old place. The Mac starts nothing then.
@@ -1500,7 +1543,7 @@ fn from_a_passing_place_it_never_starts_at_login() {
     let folder = mac.dir.path().join("AppTranslocation/6B/d");
     fs::create_dir_all(&folder).unwrap();
     let program = folder.join("nonlinear-app");
-    fs::copy(env!("CARGO_BIN_EXE_nonlinear-app"), &program).unwrap();
+    fs::copy(self::program(), &program).unwrap();
     let like = mac.command();
     let mut command = Command::new(program);
     command
@@ -2316,7 +2359,7 @@ fn the_first_start_offers_a_link_to_non_and_the_second_doesnt() {
     let inside = mac.dir.path().join("Nonlinear.app/Contents/MacOS");
     fs::create_dir_all(&inside).unwrap();
     let program = inside.join("nonlinear-app");
-    fs::copy(env!("CARGO_BIN_EXE_nonlinear-app"), &program).unwrap();
+    fs::copy(self::program(), &program).unwrap();
     fs::write(inside.join("non"), "program").unwrap();
     let link = mac.dir.path().join("home/.local/bin/non");
     let start = || {

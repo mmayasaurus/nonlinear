@@ -115,8 +115,12 @@ What a person does with the app is tried out from inside it. If you changed anyt
 minutes, or a quarter of an hour on a busy Mac, and it touches nothing of the owner's:
 
 ```sh
-cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
+CARGO_TARGET_DIR=target/tries cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
 ```
+
+The tries have a build folder of their own. A build without `trial` takes no orders, so its
+window would stand on the screen until somebody closes it. Each try looks at what is there before
+it starts it, and refuses anything else.
 
 A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
 didn't let the app have the keys. CI runs only the tries about what a page can reach, by

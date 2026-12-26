@@ -549,6 +549,25 @@ fn the_driver_for_tries_is_in_no_app_that_anybody_uses() {
     }
 }
 
+/// The tries know a build that takes orders by its words, and never start another one: its windows
+/// would stay on the screen of whoever sits there.
+#[test]
+fn the_tries_start_only_a_build_that_is_for_them() {
+    let tries = fs::read_to_string(here().join("tests/tries.rs")).unwrap();
+    let words = "const FOR_TRIES: &str = \"This copy of Nonlinear takes orders from tries.\";";
+    assert_eq!(with(words), BTreeMap::from([("trial.rs".to_owned(), 1)]));
+    assert_eq!(tries.matches(words).count(), 1);
+    assert_eq!(with("takes orders from tries").len(), 1);
+    // What is said is in the program, whatever a compiler leaves out.
+    assert_eq!(with("say(&json!({ \"told\": FOR_TRIES }));")["trial.rs"], 1);
+    // One place names the program, and it looks first.
+    assert_eq!(tries.matches("CARGO_BIN_EXE").count(), 1);
+    let looks = "let program = Path::new(env!(\"CARGO_BIN_EXE_nonlinear-app\"));
+    assert!(
+        is_for_tries(program),";
+    assert!(tries.contains(looks));
+}
+
 /// What the script says to install when a tool is missing is what CI installs, word for word.
 /// Without `cli`, `cargo install cargo-about` ends well and installs nothing.
 #[test]
