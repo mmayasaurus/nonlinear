@@ -349,11 +349,12 @@ pub trait Desk: Send + Sync {
     fn tell(&self, notice: &MacNotice) -> Result<(), String>;
     fn badge(&self, waiting: u32);
     fn new_window(&self, address: &str) -> Result<(), String>;
-    fn sign_in(&self, to: SignInTo, account: Option<i64>) -> Result<(), String>;   // Terminal, with one of the fixed sign-in commands; no word of a call gets there
+    fn sign_in(&self, to: SignInTo) -> Result<(), String>;   // Terminal, with one of the fixed sign-in commands; no word of a call gets there
     fn at_login(&self, on: Option<bool>) -> Result<bool, String>;
     fn quit(&self);
 }
-pub enum SignInTo { Claude, Codex, Antigravity, GitHub }            // GitHub: `gh auth login`. `account`: the number of an `Account` of Task 16; None: the program's usual sign-in
+pub enum AiProgram { Claude, Codex, Antigravity }
+pub enum SignInTo { Ai { program: AiProgram, account: Option<i64> }, GitHub }   // `account`: the number of an `Account` of Task 16; None: the program's usual sign-in. GitHub: `gh auth login`, which has no such number
 pub struct Window { pub key: String, pub desk: Arc<dyn Desk>, pub copy: CopyKind }   // Settings gets `window: Option<Window>`
 pub enum CopyKind { Everyday, Test, Backup { of: Ms }, Practice { since: Ms } }
 pub enum WindowOp { Rows(Rows), Basics, History {..}, SetPref {..}, PickFolder {..}, SaveAs {..}, OpenLink {..}, … }  // Op::Window(WindowOp)
