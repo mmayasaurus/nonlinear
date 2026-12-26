@@ -166,7 +166,8 @@ test('a text that is too much is shown as it was written, and soon', () => {
     const took = performance.now() - began
     expect(html, name).toContain('class="markdown-written"')
     expect(words(html), name).toContain(text.slice(0, 200).replaceAll('>', '&gt;'))
-    expect(took, `${name}: ${String(took)} ms`).toBeLessThan(3_000)
+    // Most of them are known at a glance. Only the depth of emphasis shows on the way.
+    expect(took, `${name}: ${String(took)} ms`).toBeLessThan(name.includes('deep') ? 3_000 : 1_000)
   }
   expect(words(drawn(million))).toContain('Show the other 980,000 characters')
   expect(words(drawn(million)).length).toBeLessThan(20_100)

@@ -33,6 +33,9 @@ test('every font has its license beside it', () => {
 test('every font file is used, and every font that can be picked is there', () => {
   const used = [...sheet.matchAll(/url\('\.\.\/\.\.\/fonts\/([^']+)'\)/g)].map(([, file]) => file)
   expect(used.sort()).toEqual(fontFiles)
+  const there = [...sheet.matchAll(/@font-face \{\s+font-family: '([^']+)'/g)].map(([, name]) => name)
+  expect(there).toHaveLength(fontFiles.length)
+  for (const { id, name } of fonts) if (id !== 'mac') expect(there).toContain(name)
   // The first one is what the page has without a choice, so it has no block of its own.
   for (const { id, name } of fonts.slice(1)) {
     const block = new RegExp(`\\[data-font='${id}'\\] \\{\\s+--font-app: ([^;]+);`).exec(sheet)

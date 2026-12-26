@@ -20,9 +20,12 @@ test('nothing is marked if all of it would be', () => {
   expect(differing('', 'Something.')).toBeUndefined()
 })
 
-test('two long texts that have nothing in common don\'t hold up the window', () => {
-  const long = (word: string) => Array.from({ length: 20_000 }, (_, i) => `${word} ${String(i)}. `).join('')
+test('two long texts that are hard to compare don\'t hold up the window', () => {
+  // The same few sentences over and over, each time in another order. Without a limit this
+  // takes about six seconds.
+  const mixed = (step: number) =>
+    Array.from({ length: 20_000 }, (_, i) => `Say ${String((i * i * step + i) % 97)}.`).join(' ')
   const began = performance.now()
-  expect(differing(long('one'), long('two'))).toBeUndefined()
+  expect(differing(mixed(3), mixed(5))).toBeUndefined()
   expect(performance.now() - began).toBeLessThan(3_000)
 })

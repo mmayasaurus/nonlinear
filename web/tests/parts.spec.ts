@@ -145,8 +145,14 @@ test('a press beside a dialog closes it, unless it stays for an answer', async (
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
   await button(page, 'Both values, short').click()
+  const stays = page.getByRole('alertdialog')
+  await expect(stays).toBeVisible()
   await page.mouse.click(5, 5)
-  await expect(page.getByRole('alertdialog')).toBeVisible()
+  // What closes is gone after a few frames.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame)
+  })
+  await expect(stays).toBeVisible()
 })
 
 test('a long text scrolls inside its dialog, and the buttons stay', async ({ page }) => {
