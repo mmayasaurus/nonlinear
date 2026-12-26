@@ -449,13 +449,12 @@ function Line({ typing, month, words, onTake, onFocus, ref }: LineProps) {
       onKeyDownCapture={(event) => {
         const { key, currentTarget } = event
         // The rest goes to the choices, which React Aria steers from here.
-        if (key === 'Backspace' || key === 'ArrowLeft' || key === 'ArrowRight') {
-          // There, outside of any field, Backspace means "one page back" to WebKit. And after
-          // an arrow to the side no choice would be marked any more, and Enter took none.
+        if (key === 'Backspace') {
+          // There, outside of any field, it means "one page back" to WebKit.
           event.stopPropagation()
         } else if (key === 'Enter' && typing.meant) {
-          // React Aria would only take it while it is at that line. When the keys come back
-          // to this field, it isn't.
+          // React Aria would only take it while that line is marked. It isn't after an arrow to
+          // the side, or when the keys come back to this field.
           event.stopPropagation()
           onTake(typing.meant.day)
         } else if (key === 'Enter' && (typing.isBehind || typing.isOdd)) {

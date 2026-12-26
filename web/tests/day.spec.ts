@@ -112,7 +112,7 @@ test('what is no day says so, and Enter takes nothing', async ({ page }) => {
   await expect(part(page).getByRole('button', { name: '2027-01-01' })).toBeFocused()
 })
 
-test('the arrow keys that go through the text leave the choice alone', async ({ page }) => {
+test('Enter takes what the foot says, also after the arrow keys went through the text', async ({ page }) => {
   await openGallery(page)
   await open(page, 'No date')
   await page.keyboard.type('jan 3')
@@ -122,12 +122,6 @@ test('the arrow keys that go through the text leave the choice alone', async ({ 
   await expect(line(page)).toHaveValue('jan 13')
   await keys(page, 'ArrowLeft', 'Enter')
   await expect(part(page).getByRole('button', { name: '2027-01-13' })).toBeFocused()
-  // Also when there is more than one line.
-  await open(page, '2027-01-13')
-  await page.keyboard.type('t')
-  await expect(choices(page)).toHaveCount(2)
-  await keys(page, 'ArrowDown', 'ArrowLeft', 'Enter')
-  await expect(part(page).getByRole('button', { name: '2026-12-27' })).toBeFocused()
 })
 
 test('what is typed stays as it is when the line gets the keys back', async ({ page }) => {
@@ -826,6 +820,21 @@ test('after a press somebody can go on at once with the keys, and soon with the 
     await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 200 })
   }).toPass()
   await expect(picked(page, '2026-12-29 to 2026-12-31')).toBeFocused()
+})
+
+test('Enter pressed again and again takes a beginning, and nothing more', async ({ page }) => {
+  await openGallery(page)
+  await open(page, 'From, to')
+  await page.keyboard.type('jan 5')
+  await keys(page, 'Enter', 'Enter', 'Enter')
+  await page.keyboard.down('Enter')
+  await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await expect(to(page)).toBeFocused()
+  await expect(to(page)).toHaveValue('')
+  await expect(from(page)).toHaveValue('January 5')
+  await keys(page, 'Escape')
+  await expect(picked(page, 'From 2027-01-05')).toBeFocused()
 })
 
 test('the month and its foot say which end they are for', async ({ page }) => {
