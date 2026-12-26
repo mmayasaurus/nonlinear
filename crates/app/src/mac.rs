@@ -26,13 +26,16 @@ use objc2_app_kit::{
     NSWindowDidExitFullScreenNotification,
 };
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
-use objc2_foundation::{NSArray, NSError, NSNotificationCenter, NSObject, NSString, NSURL};
+use objc2_foundation::{
+    NSArray, NSError, NSLocale, NSNotificationCenter, NSObject, NSString, NSURL,
+};
 use objc2_web_kit::{
     WKContentRuleList, WKContentRuleListStore, WKPreferences, WKUserContentController, WKWebView,
 };
 use tauri::WebviewWindow;
 
 use crate::quit::{Answer, Question};
+use crate::region::Region;
 
 /// What a page may load: from the server, which is on this Mac, and from no other address. With
 /// `https` it is never the server, and nothing of ours calls over a WebSocket. WebKit asks this
@@ -204,6 +207,13 @@ pub fn once_out_of_full_screen(
         )
     }));
     Ok(())
+}
+
+/// The region that is set on this Mac, also if somebody chose one that doesn't go with the
+/// language. Nothing if there is none.
+pub fn region() -> Option<Region> {
+    let region = NSLocale::currentLocale().regionCode()?;
+    Region::of(&region.to_string())
 }
 
 /// Always, except in a try that wants to see what another wall holds alone.

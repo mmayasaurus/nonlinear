@@ -28,6 +28,7 @@ use crate::outside::Outside;
 use crate::outside::TheMac;
 use crate::problem::{Problem, WayOut};
 use crate::quit::{self, Answer, AtWork, Question};
+use crate::region::Region;
 use crate::running::{self, Begun, Data, Hold, Running, TO_LET_GO, TO_THE_END};
 use crate::turn::Turn;
 use crate::windows::{self, Shows};
@@ -65,6 +66,8 @@ fn place() -> StateFlags {
 pub struct Nonlinear {
     app: AppHandle,
     given: Result<Given, CoreError>,
+    /// Asked for once, so that all windows of one run say the same.
+    region: Option<Region>,
     outside: Arc<dyn Outside>,
     log: Log,
     /// Until a second start finds this one.
@@ -186,6 +189,7 @@ impl Nonlinear {
         let me = Arc::new(Nonlinear {
             app: app.clone(),
             given,
+            region: mac::region(),
             outside,
             log,
             turn: Mutex::new(turn),
@@ -490,7 +494,7 @@ impl Nonlinear {
                 }
                 Now::Running(running) => {
                     let label = format!("{PAGE}{number}");
-                    (label, page(running, address))
+                    (label, self.page(running, address))
                 }
                 Now::Stopped(problem) => {
                     let label = format!("{PROBLEM}{number}");
@@ -518,6 +522,16 @@ impl Nonlinear {
         Ok(())
     }
 
+    /// Our page at this address, if it is one of ours.
+    fn page(&self, running: &Running, address: &str) -> Option<Shows> {
+        Some(Shows::Page {
+            ours: running.ours,
+            key: running.key.clone(),
+            region: self.region.clone(),
+            url: running.ours.page(address)?,
+        })
+    }
+
     /// A window about a problem that is over goes. One with our page stays until the owner
     /// closes it, because something may be written in it that isn't saved.
     fn close_old_problems(&self, but: &str) {
@@ -531,7 +545,7 @@ impl Nonlinear {
     /// Another window of our page.
     fn another(self: &Arc<Self>, address: &str) -> Result<(), String> {
         let shows = match &self.life().now {
-            Now::Running(running) => page(running, address),
+            Now::Running(running) => self.page(running, address),
             _ => None,
         };
         let shows = shows.ok_or("That isn't a page of Nonlinear's, so no window was opened.")?;
@@ -810,14 +824,6 @@ impl Front for Windows {
     fn quit(&self) {
         mac::quit();
     }
-}
-
-fn page(running: &Running, address: &str) -> Option<Shows> {
-    Some(Shows::Page {
-        ours: running.ours,
-        key: running.key.clone(),
-        url: running.ours.page(address)?,
-    })
 }
 
 /// `non` inside this app.

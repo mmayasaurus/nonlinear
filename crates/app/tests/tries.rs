@@ -610,6 +610,61 @@ fn no_frame_gets_the_key() {
     assert_eq!(app.js(&page, "typeof window.givenKey"), "string");
 }
 
+/// The Mac itself says it, so this has the Mac read another setting for this one start. Whatever
+/// comes first of the arguments is what counts there (Apple: "The Argument Domain").
+#[test]
+fn the_page_gets_the_region_as_it_gets_the_key() {
+    let mac = Mac::new();
+    let with = |set: &str| {
+        let mut command = mac.command();
+        command.args(["-AppleLocale", set]);
+        App::start(command)
+    };
+    for (set, region) in [
+        ("de_AT", "AT"),
+        ("en_US@rg=gbzzzz", "GB"),
+        ("es_419", "419"),
+    ] {
+        let app = with(set);
+        let page = app.page();
+        let take = || app.js(&page, "String(window.givenRegion)");
+        assert_eq!(take(), region, "{set}");
+        // Whoever comes later finds nothing.
+        assert_eq!(app.js(&page, "'givenRegion' in window"), false);
+        if region != "AT" {
+            continue;
+        }
+        app.js(&page, "window.old = true; location.reload()");
+        until("the page again", || {
+            (app.js(&page, "typeof window.old") == "undefined").then_some(())
+        });
+        app.loaded(&page);
+        // A frame finds none, and what it does takes nothing from the page.
+        let seen = app.js_later(
+            &page,
+            "const frame = document.createElement('iframe');
+             document.body.append(frame);
+             return typeof frame.contentWindow.givenRegion",
+        );
+        assert_eq!(seen["value"], "undefined", "{seen}");
+        assert_eq!(take(), "AT");
+        // Nor does the page about a problem.
+        fs::rename(mac.data(), mac.dir.path().join("away")).unwrap();
+        app.call(&page, &json!({ "window": "basics" }));
+        let problem = app.window("problem-");
+        app.loaded(&problem);
+        assert_eq!(app.js(&problem, "'givenRegion' in window"), false);
+        fs::rename(mac.dir.path().join("away"), mac.data()).unwrap();
+    }
+    // A Mac that names none, or something else.
+    for set in ["en", "en_'];alert(1)//"] {
+        let app = with(set);
+        let page = app.page();
+        assert_eq!(app.js(&page, "'givenRegion' in window"), false, "{set}");
+        assert_eq!(app.js(&page, "typeof window.givenKey"), "string");
+    }
+}
+
 // ---- Addresses ----
 
 #[test]

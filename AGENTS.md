@@ -148,6 +148,13 @@ their names: if you add or rename one of them, do the same in the job `page` in
 
 ## The page
 
+The app gives the page two things: the window's key as `window.givenKey`, and the Mac's region as
+`window.givenRegion`, such as `US`, `AT` or `419`. Each can be read once after a page has loaded,
+and is gone then. So the page's own first script reads both before anything else runs, and keeps
+them. No frame gets them, and no other page. `givenRegion` isn't there if the Mac names no region,
+and in a browser neither is. Then take `en-US`, and otherwise `en-` with the region behind it. Two
+letters or three digits are all that ever comes.
+
 Code in `web/src/` runs in the window, so it can't use anything of Node. If
 TypeScript says that it doesn't know `process` or `node:fs` there, find another
 way. Don't add Node's types to `web/tsconfig.page.json`.

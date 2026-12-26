@@ -113,6 +113,7 @@ jobs:
             the_list_alone_keeps_a_page_from_connecting_ahead \
             the_page_about_a_problem_can_call_nothing_either \
             the_page_gets_the_key_once_for_each_load_and_it_works \
+            the_page_gets_the_region_as_it_gets_the_key \
             trying_again_while_the_data_is_away_begins_nothing_new \
             without_the_list_a_window_comes_all_the_same
 

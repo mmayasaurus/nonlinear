@@ -35,6 +35,7 @@ mod menu;
 mod outside;
 mod problem;
 mod quit;
+mod region;
 mod running;
 mod saved;
 #[cfg(feature = "trial")]
