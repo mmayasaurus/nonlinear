@@ -127,6 +127,9 @@ impl Copies {
 
     /// Takes away every copy that is still as it was made, and then its folder if nothing
     /// else is in it. Whatever there is no time for stays until the next start.
+    ///
+    /// This can take long, and the data folder can be moved meanwhile. So right before anything
+    /// goes, it is asked once more whether that is still in its place.
     pub(crate) fn clear(&self, store: &Store, when: When) -> Left {
         let goes_on = || match when {
             When::Start => !self.stops.load(Ordering::SeqCst),
@@ -142,27 +145,39 @@ impl Copies {
                 }
                 let name = entry.file_name();
                 let name = name.to_string_lossy();
-                self.clear_one(&entry.path(), &name, when, &goes_on);
+                self.clear_one(store, &entry.path(), &name, when, &goes_on);
                 let is_new = matches!(when, When::Start) && self.given().contains_key(&*name);
                 things += usize::from(!is_new && !is_free(&entry.path()).unwrap_or(false));
             }
             let _nobody_makes_one = self.given();
-            take_away_if_empty(&top);
+            if store.is_in_place() {
+                take_away_if_empty(&top);
+            }
         }
         Left {
             things,
-            all_seen: goes_on(),
+            all_seen: goes_on() && store.is_in_place(),
         }
     }
 
-    fn clear_one(&self, folder: &Path, name: &str, when: When, goes_on: &dyn Fn() -> bool) {
+    fn clear_one(
+        &self,
+        store: &Store,
+        folder: &Path,
+        name: &str,
+        when: When,
+        goes_on: &dyn Fn() -> bool,
+    ) {
         if !is_folder(folder) {
             return;
         }
         if is_unfinished(name) {
             // Nobody makes one meanwhile, so it is from before.
             let _nobody_makes_one = self.given();
-            return clear_unfinished(folder);
+            if store.is_in_place() {
+                clear_unfinished(folder);
+            }
+            return;
         }
         if hash_in(name).is_none() {
             return;
@@ -173,7 +188,8 @@ impl Copies {
             .filter_map(|copy| Some((as_made(known, &copy, name, goes_on)?, copy)))
             .collect();
         let given = self.given();
-        if matches!(when, When::Start) && given.contains_key(name) {
+        let is_new = matches!(when, When::Start) && given.contains_key(name);
+        if is_new || !store.is_in_place() {
             return;
         }
         for (marks, copy) in untouched {

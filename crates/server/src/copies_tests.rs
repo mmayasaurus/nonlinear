@@ -13,13 +13,14 @@ use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 use super::{
-    Copies, FOLDER, Left, PIECE, When, as_made, folder_name, hash_of, hex, is_the_same, take_away,
+    Copies, FOLDER, Left, PIECE, UNFINISHED, When, as_made, folder_name, hash_of, hex, is_the_same,
+    take_away,
 };
 
 /// A data folder with a copy in it, as a hard end leaves it.
 fn left_behind(name: &str, words: &str) -> (Store, PathBuf, TempDir) {
     let dir = TempDir::new().unwrap();
-    let home = Home::open(dir.path()).unwrap();
+    let home = Home::open(&dir.path().join("data")).unwrap();
     let store = Store::open(home, Arc::new(SystemClock)).unwrap();
     let sha = hex(&Sha256::digest(words));
     let folder = store.dir().join(FOLDER).join(folder_name(&sha, name));
@@ -68,6 +69,33 @@ fn what_there_is_no_time_for_waits_for_the_next_start() {
     };
     assert_eq!(copies.clear(&store, When::Start), nothing);
     assert!(!store.dir().join(FOLDER).exists());
+}
+
+/// Reading can take long, and the data folder can be moved meanwhile.
+#[test]
+fn in_a_folder_that_came_in_the_place_of_the_data_folder_nothing_is_taken_away() {
+    let (store, copy, dir) = left_behind("a.txt", "words");
+    let copies = Copies::default();
+    fs::rename(store.dir(), dir.path().join("moved")).unwrap();
+    // Somebody else's, and it looks just the same.
+    let top = store.dir().join(FOLDER);
+    let unfinished = top.join(format!("{UNFINISHED}{}", name_of_folder(&copy)));
+    for folder in [copy.parent().unwrap(), &unfinished] {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join("a.txt"), "words").unwrap();
+        lock(&folder.join("a.txt"));
+    }
+    for when in [When::Start, at_leisure()] {
+        let left = copies.clear(&store, when);
+        assert!(copy.exists());
+        assert!(unfinished.join("a.txt").exists());
+        // So nothing is said about what stays there.
+        assert!(!left.all_seen);
+    }
+    fs::rename(&top, dir.path().join("aside")).unwrap();
+    fs::create_dir(&top).unwrap();
+    copies.clear(&store, at_leisure());
+    assert!(top.exists());
 }
 
 #[test]
