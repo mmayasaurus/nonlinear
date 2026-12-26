@@ -363,6 +363,8 @@ fn whoever_does_what_the_text_says_has_everything_back() {
     says("Copy those two at step 4.");
     says("First look whether anything is missing in Nonlinear. If not, leave everything as it is.");
     says("or if Nonlinear had already run between the swap and the date of the folder: the");
+    says("press Control-C in the Terminal window in which nonlinear-server runs.");
+    says("If you can't find it, restart the Mac.");
     let all = [
         What::BothMovedOut,
         What::BothSwapped,
