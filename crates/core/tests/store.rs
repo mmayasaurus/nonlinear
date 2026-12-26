@@ -355,11 +355,10 @@ fn a_log_whose_database_is_gone_is_never_cleared_away() {
 /// database is back.
 ///
 /// With other sizes SQLite may not notice, and then the wrong database opens. That is
-/// a known limit, and not what this is about. How many newer comments it takes changes
-/// with how the tables fill their pages. With 1 or 2 it isn't noticed now.
+/// a known limit, and not what this is about.
 #[test]
 fn a_refused_start_keeps_the_log_for_the_database_it_belongs_to() {
-    for newer in [3, 5, 30, 150] {
+    for newer in [1, 5, 30, 150] {
         let b = Bench::new();
         let id = b.issue("one");
         let say = |text: &str| b.store.comment(&owner_ctx(), &id, text).unwrap();
