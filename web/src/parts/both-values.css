@@ -1,0 +1,69 @@
+@layer parts {
+  .both-answers {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .both-texts {
+    display: flex;
+    gap: 14px;
+  }
+
+  .both-text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    min-width: 0;
+    padding: 14px 16px 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+    h3 {
+      font-size: 15px;
+      line-height: 1.3;
+    }
+    small {
+      display: block;
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 400;
+    }
+    .button {
+      height: 36px;
+    }
+  }
+
+  .both-words {
+    flex: 1;
+    max-height: 46vh;
+    overflow: auto;
+    font-family: var(--font-docs);
+    font-size: 15px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border-radius: 4px;
+
+    mark {
+      background: var(--soft);
+      color: inherit;
+      text-decoration: underline;
+      text-decoration-color: var(--acc);
+      text-decoration-thickness: 2px;
+      text-underline-offset: 3px;
+    }
+  }
+
+  .both-third {
+    display: flex;
+    justify-content: center;
+    margin-top: 13px;
+  }
+}
