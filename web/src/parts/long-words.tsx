@@ -46,6 +46,8 @@ function kindOf(text: string, at: number): number | undefined {
 }
 
 const SPACE = 0x20
+/** So many letters fit into a very narrow line, in every script. */
+const FITS = 10
 const SIGN = 0x100
 const ACCENT = 0x101
 /** The second half of a letter of a flag, or of a color of skin. They cost nothing where they
@@ -60,8 +62,9 @@ const unspaced = new Set([0xe00, 0xe80, 0x1000, 0x1780].map(scriptOf))
 
 /** What a text costs to lay out: how many letters it has, how many of them are of a script for
     which WebKit takes long, how many accents stand by themselves behind their letter, and how
-    often the script changes, which in most lines is never. From one that takes long to another
-    one it counts six times. */
+    often the script changes, which in most lines is never. What costs six times as much counts
+    six times: a change between two scripts that take long, and a letter of one of them in a
+    word that may not fit into a narrow line. */
 export interface Slow {
   letters: number
   costly: number
@@ -74,17 +77,25 @@ export function slowIn(text: string): Slow {
   let costly = 0
   let accents = 0
   let last = 0
+  let inWord = 0
+  const endWord = () => {
+    costly += inWord > FITS ? inWord * 6 : inWord
+    inWord = 0
+  }
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i)
+    if (code <= SPACE) endWord()
     if (isAccent(code)) accents++
     // Nobody puts one of our accents on a letter of a costly script.
     const kind = last > 0 && isAccent(code) ? ACCENT : kindOf(text, i)
     if (kind === undefined) continue
-    if (kind > 0) costly++
+    if (unspaced.has(kind)) costly++
+    else if (kind > 0) inWord++
     if (kind === last) continue
     changes += last > 0 && kind > 0 ? 6 : 1
     last = kind
   }
+  endWord()
   return { letters: text.length, costly, accents, changes }
 }
 

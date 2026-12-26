@@ -63,12 +63,12 @@ function text(any: (below: number) => number, from: readonly (readonly string[])
 
 /** For each of a few pairs of scripts, words in which they change with each letter. In a long
     text most of these change too often to get a format. A short one can be just below that. */
-export function letters(size: number, length = 49_000): Record<string, string> {
-  const any = numbers(size)
+export function letters(size: number, length = 49_000, seed = size): Record<string, string> {
+  const any = numbers(seed)
   const pairs = [
     ['tamil', 'latin'], ['hebrew', 'arabic'], ['devanagari', 'latin'], ['bengali', 'tamil'], ['thai', 'latin'], ['latin', 'picks a form'],
     ['latin', 'tags'], ['jamo', 'accents'], ['arabic'], ['mongolian'], ['latin', 'accents'],
-    ['vowel signs', 'bengali'], ['line separators', 'skin'], ['tibetan'], ['arabic', 'thai'], ['syriac', 'burmese'],
+    ['vowel signs', 'bengali'], ['line separators', 'skin'], ['tibetan'], ['bengali'], ['arabic', 'thai'], ['syriac', 'burmese'],
     ['vowel signs', 'dots'], ['skin', 'stays together'], ['flags', 'stays together'],
   ]
   return Object.fromEntries(

@@ -155,11 +155,13 @@ test('twenty texts together take no longer than one', async ({ page }) => {
     ['tibetan', 12, 49_000, '[a](https://a.com/ "', '")'],
     ['tibetan', 12, 49_000, '![', '](https://a.com/)'],
     ['flags and stays together', 60, 49_000, '', ''],
+    ['bengali', 20, 49_000, '', ''],
+    ['bengali', 14, 49_000, '', ''],
     ['arabic and thai', 12, 9_900, '', ''],
     ['arabic and thai', 12, 1_600, '', ''],
   ] as const) {
-    const texts = Array.from({ length: 20 }, (_, i) => open + (letters(size + i, length)[name] ?? '') + close)
-    await expectSoon(page, `${open} ${name}, ${String(length)}, all different`, texts, NARROW)
+    const texts = Array.from({ length: 20 }, (_, i) => open + (letters(size, length, i)[name] ?? '') + close)
+    await expectSoon(page, `${open} ${name}, ${String(length)}, words of ${String(size)}, all different`, texts, NARROW)
   }
 })
 
@@ -195,6 +197,7 @@ test('a page as people have it gets its format at once', async ({ page }) => {
     english: 'Some more words about what happened, and why. ',
     arabic: 'نظرت إلى المهمة مرة أخرى وهي تتوقف بعد الخطوة الثالثة. ',
     hindi: 'मैंने काम को फिर से देखा और वह तीसरे चरण के बाद रुक जाता है। ',
+    tamil: 'அது மூன்றாவது படிக்குப் பிறகு நின்றுவிடுகிறது ஏனெனில் கோப்பு இன்னும் திறந்திருக்கிறது. ',
     mixed: 'הסתכלתי שוב על build והיא נעצרת אחרי step השלישי. ',
   }
   const comment = (i: number, more: string) =>

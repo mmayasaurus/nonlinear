@@ -84,6 +84,11 @@ test('how often the script changes, and how many letters are costly', () => {
   expect(slowIn('Something, 12 people – and their Größe. 漢字 👍').costly).toBe(0)
   expect(slowIn('Say שלום to them ❤\ufe0f').costly).toBe(5)
   expect(slowIn('Something ❤\ufe0f').letters).toBe(12)
+  // In a word that may not fit into a narrow line each one counts six times. But a sentence of
+  // Thai is no such word.
+  expect(slowIn(`${'ব'.repeat(10)} ${'ব'.repeat(10)}`).costly).toBe(20)
+  expect(slowIn(`${'ব'.repeat(11)} ${'ব'.repeat(10)}`).costly).toBe(76)
+  expect(slowIn('ก'.repeat(100)).costly).toBe(100)
   expect(slowIn('Größe').accents).toBe(0)
   expect(slowIn('Größe'.normalize('NFD')).accents).toBe(1)
 })
