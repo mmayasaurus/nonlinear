@@ -34,9 +34,6 @@ pub(crate) const INDEX: &str = "nonlinear.db-shm";
 /// Where it keeps what was in the database before a change, but only until the
 /// database has a log.
 pub(crate) const JOURNAL: &str = "nonlinear.db-journal";
-/// Where the server says how to reach it. It takes that away when it stops, unless it is
-/// cut off.
-pub(crate) const SERVER: &str = "server.json";
 /// What to do before any of these files is touched. The checks run before each
 /// backup too, and a server would go on writing into the file that was there.
 const STOP: &str = "Stop Nonlinear first, if it runs on this folder.";

@@ -9,6 +9,7 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use nonlinear_wire::SERVER_FILE;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use tempfile::NamedTempFile;
 
@@ -16,7 +17,7 @@ use crate::backup_keep::take_away_partial;
 use crate::backup_make::{DATABASE, is_sound};
 use crate::error::{about_path, damaged, damaged_before_start, disk_words, is_damaged};
 use crate::files::{make_folder, remove_named};
-use crate::home::{INDEX, JOURNAL, LOG, SERVER};
+use crate::home::{INDEX, JOURNAL, LOG};
 use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
 use crate::to_tell::{Kept, ToTell, left_to_tell, note, together};
 use crate::{CoreError, Found, Home, LastLog};
@@ -328,7 +329,7 @@ fn copy_both(home: &Home, to: &Path, at: &dyn Fn(Step)) -> io::Result<()> {
 fn no_run_since(home: &Home, copy: &Path) -> bool {
     let times = || {
         let made = fs::symlink_metadata(copy)?.created()?;
-        let began = match fs::symlink_metadata(home.dir.join(SERVER)) {
+        let began = match fs::symlink_metadata(home.dir.join(SERVER_FILE)) {
             Err(error) if error.kind() == ErrorKind::NotFound => None,
             address => Some(address?.modified()?),
         };
@@ -428,7 +429,8 @@ impl Left {
             counted: counted(&home.dir.join(INDEX))
                 .map_err(|error| CoreError::Invalid(disk_words(&home.dir, &error)))?,
             has_a_journal: holds(JOURNAL)?,
-            was_cut_off: home.size(SERVER)?.is_some(),
+            // The server takes it away when it stops, unless it is cut off.
+            was_cut_off: home.size(SERVER_FILE)?.is_some(),
         })
     }
 
