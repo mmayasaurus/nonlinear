@@ -9,6 +9,9 @@ license.workspace = true
 workspace = true
 
 [features]
+# `Home::everyday`, the way into the owner's own data. Only the app that is built to be used
+# turns it on, and a debug build doesn't have it even then.
+everyday = []
 # The test bench, for this crate's tests and for crates that test against it.
 testing = []
 

@@ -1,0 +1,300 @@
+//! The server inside the app: how it starts, and how it ends.
+
+use std::net::Ipv4Addr;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::{Duration, Instant};
+use std::{fs, io, thread};
+
+use nonlinear_core::{CoreError, Store, SystemClock};
+use nonlinear_server::{Desk, Log, Settings, Window, listen, serve_until};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::runtime::Runtime;
+use tokio::sync::oneshot;
+use tokio::time::sleep;
+
+use crate::address::Ours;
+use crate::given::{Given, PORT};
+use crate::quit::AtWork;
+
+/// How long the end is waited for. The server itself gives up after 5 seconds for what still
+/// runs, and 10 for the database, so this is only for a disk that doesn't answer at all.
+pub const TO_THE_END: Duration = Duration::from_secs(20);
+/// How long the next start, and the end of the app, wait until nothing of the last server holds the
+/// folder any more.
+pub const TO_LET_GO: Duration = Duration::from_secs(5);
+/// How long the owner waits at most until they are asked whether they want to quit.
+const TO_LOOK: Duration = Duration::from_secs(2);
+
+/// The database in a data folder.
+const DATABASE: &str = "nonlinear.db";
+
+/// What is there of a data folder. Looking changes nothing.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Data {
+    There,
+    /// The folder is there, and has no database.
+    NoDatabase,
+    NoFolder,
+    /// Opening it says what is wrong.
+    CantTell,
+}
+
+/// Looks for the data before anything is opened, because opening makes what isn't there.
+pub fn look(folder: &Path) -> Data {
+    let missing = |path: &Path| match fs::metadata(path) {
+        Ok(_) => Some(false),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(true),
+        Err(_) => None,
+    };
+    match (missing(folder), missing(&folder.join(DATABASE))) {
+        (Some(true), _) => Data::NoFolder,
+        (Some(false), Some(true)) => Data::NoDatabase,
+        (Some(false), Some(false)) => Data::There,
+        _ => Data::CantTell,
+    }
+}
+
+/// Which server has the data folder. That can go on after a server has ended: a round of its
+/// regular jobs may be waiting for the disk, in a thread of its own.
+#[derive(Default)]
+pub struct Hold {
+    /// Nothing is ever said here. The other end is gone when the store is closed.
+    last: Mutex<Option<Receiver<Never>>>,
+    /// The app ends, and no server gets the folder any more.
+    no_more: AtomicBool,
+}
+
+/// One server has the folder as long as this is there.
+pub struct Held {
+    _until: Sender<Never>,
+}
+
+enum Never {}
+
+impl Hold {
+    /// Waits until the folder is free and takes it, in one step, so that nobody comes in between.
+    /// Nothing if that takes longer than this, or if the app ends.
+    pub fn take(&self, within: Duration) -> Option<Held> {
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        let ends = || self.no_more.load(Ordering::SeqCst);
+        if !is_over(&mut last, within, ends) || ends() {
+            return None;
+        }
+        let (_until, next) = mpsc::channel();
+        *last = Some(next);
+        Some(Held { _until })
+    }
+
+    /// Waits until the folder is free, and nobody gets it after that. False if it takes longer.
+    pub fn end(&self, within: Duration) -> bool {
+        // Whoever is waiting in `take` gives up now, and lets go of the lock.
+        self.no_more.store(true, Ordering::SeqCst);
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        is_over(&mut last, within, || false)
+    }
+}
+
+fn is_over(
+    last: &mut Option<Receiver<Never>>,
+    within: Duration,
+    gives_up: impl Fn() -> bool,
+) -> bool {
+    let until = Instant::now() + within;
+    while let Some(still) = last {
+        let left = until.saturating_duration_since(Instant::now());
+        match still.recv_timeout(left.min(Duration::from_millis(50))) {
+            Err(RecvTimeoutError::Timeout) if left.is_zero() || gives_up() => return false,
+            Err(RecvTimeoutError::Timeout) => {}
+            _ => *last = None,
+        }
+    }
+    true
+}
+
+/// Waits until this is the only one who has it, and has it closed then.
+///
+/// How many still have it says too little: that is nobody already while the last one is still
+/// closing it. So whoever wants to know when it is closed has to be the last one.
+fn close_last<T>(mut mine: Arc<T>, close: impl FnOnce(T)) {
+    loop {
+        mine = match Arc::try_unwrap(mine) {
+            Ok(only) => return close(only),
+            Err(others) => others,
+        };
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A server that runs. Dropping this stops it, without waiting for it.
+pub struct Running {
+    pub ours: Ours,
+    /// The window's key in this run. It goes into our own page and nowhere else.
+    pub key: String,
+    /// Weak, because the folder is held as long as anybody has the store.
+    pub store: Weak<Store>,
+    stop: oneshot::Sender<()>,
+    over: Receiver<()>,
+}
+
+pub struct Begun {
+    pub running: Running,
+    /// The data folder had no database before.
+    pub is_new: bool,
+}
+
+/// Starts the server in the folder that it `held`, and comes back when it answers. `desk` is told the data folder. `ended`
+/// hears of it if the server ends by itself later on, and never if it was stopped.
+pub fn begin(
+    given: &Given,
+    held: Held,
+    desk: impl FnOnce(&Path) -> Arc<dyn Desk>,
+    log: Log,
+    ended: impl FnOnce(CoreError) + Send + 'static,
+) -> Result<Begun, CoreError> {
+    let home = given.data.open()?;
+    let is_new = !home.dir.join(DATABASE).exists();
+    let store = Arc::new(Store::open(home, Arc::new(SystemClock))?);
+    let window = Window::new(desk(store.dir()), given.data.kind())?;
+    let runtime = Runtime::new().map_err(failed)?;
+    let listener = runtime.block_on(find_a_port(given.port))?;
+    let port = listener.local_addr().map_err(failed)?.port();
+
+    let (stop, stopping) = oneshot::channel::<()>();
+    let (say_over, over) = mpsc::channel();
+    let (say_up, up) = mpsc::channel();
+    let running = Running {
+        ours: Ours::on(port),
+        key: window.key.clone(),
+        store: Arc::downgrade(&store),
+        stop,
+        over,
+    };
+    let at_the_end = log.clone();
+    let settings = Settings {
+        log,
+        window: Some(window),
+        ..Settings::default()
+    };
+    let mine = Arc::clone(&store);
+    let work = move || {
+        let (served, was_up) = runtime.block_on(async {
+            let stopping = async {
+                // Also when nobody is there any more who could say it.
+                let _ = stopping.await;
+            };
+            let mut serving = std::pin::pin!(serve_until(store, listener, settings, stopping));
+            tokio::select! {
+                served = &mut serving => return (served, false),
+                () = answers(port) => {
+                    let _ = say_up.send(Ok(()));
+                }
+            }
+            (serving.await, true)
+        });
+        // Without waiting for a backup that a disk holds up, as `nonlinear-server` does it.
+        runtime.shutdown_background();
+        let _ = say_over.send(());
+        match served {
+            Err(why) if was_up => ended(why),
+            Err(why) => {
+                let _ = say_up.send(Err(why));
+            }
+            Ok(()) => {}
+        }
+        // Last. Only the next start waits for this, and the end of the app.
+        close_last(mine, |store| {
+            // One that never came up hasn't written a `server.json` of its own. If one is there,
+            // an earlier server left it for the next start.
+            if was_up {
+                nonlinear_server::close(store, &at_the_end);
+            }
+        });
+        drop(held);
+    };
+    let name = thread::Builder::new().name("server".into());
+    name.spawn(work).map_err(failed)?;
+    up.recv()
+        .map_err(|error| failed(io::Error::other(error)))??;
+    Ok(Begun { running, is_new })
+}
+
+impl Running {
+    /// One that nobody can reach, and that has ended.
+    #[cfg(test)]
+    pub fn for_a_test() -> Running {
+        Running {
+            ours: Ours::on(1),
+            key: String::new(),
+            store: Weak::new(),
+            stop: oneshot::channel().0,
+            over: mpsc::channel().1,
+        }
+    }
+
+    /// Stops the server and waits until it is over. False if that took too long. Something of it
+    /// may still hold the folder: see `Hold`.
+    pub fn stop(self) -> bool {
+        let _ = self.stop.send(());
+        // If it has crashed, it is over too.
+        self.over.recv_timeout(TO_THE_END) != Err(RecvTimeoutError::Timeout)
+    }
+}
+
+/// Who has an issue now. A disk that doesn't answer is given up on.
+pub fn at_work(store: &Weak<Store>) -> AtWork {
+    let Some(store) = store.upgrade() else {
+        return AtWork::Agents(0);
+    };
+    let (say, said) = mpsc::channel();
+    thread::spawn(move || {
+        let count = store.agents_at_work();
+        // First, so that whoever has the answer can stop the server.
+        drop(store);
+        let _ = say.send(count);
+    });
+    match said.recv_timeout(TO_LOOK) {
+        Ok(Ok(count)) => AtWork::Agents(count),
+        _ => AtWork::Unknown,
+    }
+}
+
+/// The usual port, or a free one if somebody has it. Programs find it through `server.json`.
+async fn find_a_port(named: Option<u16>) -> Result<TcpListener, CoreError> {
+    match named {
+        Some(port) => listen(port).await,
+        None => match listen(PORT).await {
+            Ok(listener) => Ok(listener),
+            Err(_) => listen(0).await,
+        },
+    }
+}
+
+/// Ends when the server has answered. A call may be sent before it does: it waits in line. If
+/// one ends without a word, it asks again. If the server never comes up, whoever waits for this
+/// hears that from the server itself.
+async fn answers(port: u16) {
+    let words =
+        format!("GET /v1/health HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: close\r\n\r\n");
+    let ask = async || {
+        let mut to = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
+        to.write_all(words.as_bytes()).await?;
+        to.read_u8().await
+    };
+    while ask().await.is_err() {
+        sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn failed(error: io::Error) -> CoreError {
+    CoreError::Internal(format!(
+        "The computer couldn't start Nonlinear. Try again. Details: {error}"
+    ))
+}
+
+#[cfg(test)]
+#[path = "running_tests.rs"]
+mod running_tests;

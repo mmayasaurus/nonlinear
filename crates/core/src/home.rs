@@ -9,7 +9,7 @@ use std::path::{self, Component, Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_wire::name_key;
+use nonlinear_wire::{EVERYDAY_FOLDER as REAL, name_key};
 
 use crate::CoreError;
 use crate::backup_make::DATABASE;
@@ -22,8 +22,6 @@ use crate::sizes::{DATA_FOLDER, PATH, at_most, leaves_room};
 const INSTEAD: &str = "Set NONLINEAR_HOME to a different folder.";
 /// The file that carries the lock.
 const LOCK: &str = "nonlinear.lock";
-/// Where the real data folder is in a person's home.
-const REAL: [&str; 3] = ["Library", "Application Support", "Nonlinear"];
 /// The files that are opened by name in a data folder: the lock, the database and
 /// what SQLite may keep beside it.
 const OPENED: [&str; 5] = [LOCK, DATABASE, LOG, INDEX, JOURNAL];
@@ -42,6 +40,19 @@ const LOCK_WAIT: Duration = Duration::from_secs(1);
 const LOCK_PAUSE: Duration = Duration::from_millis(20);
 
 /// The data folder, held by one program at a time.
+///
+/// Every program can open a folder for test data, with `open`:
+///
+/// ```
+/// let _ = nonlinear_core::Home::open;
+/// ```
+///
+/// The everyday one is only for the app that the owner uses, so other builds have no call
+/// for it:
+#[cfg_attr(
+    not(feature = "everyday"),
+    doc = "```compile_fail\nlet _ = nonlinear_core::Home::everyday;\n```"
+)]
 #[derive(Debug)]
 pub struct Home {
     pub dir: PathBuf,
@@ -65,10 +76,37 @@ impl Home {
         outside(dir, &real_data_folder()?, DATA_FOLDER, INSTEAD)
     }
 
+    /// Opens the everyday data folder, the owner's real one, making it if needed. It is where
+    /// `HOME` says, and it may be a link to another disk.
+    #[cfg(all(feature = "everyday", not(debug_assertions)))]
+    pub fn everyday() -> Result<Home, CoreError> {
+        let real = real_data_folder()?;
+        let failed = |error: io::Error| CoreError::Invalid(disk_words(&real, &error));
+        let resolved = resolve(&real).map_err(failed)?;
+        // An empty folder in its place would look as if everything were gone.
+        if real.is_symlink() && !resolved.exists() {
+            return Err(CoreError::Invalid(about_path(
+                "Nonlinear's folder is a link to the folder below, and that isn't there. If it is \
+                 on another disk, connect that disk, then try again.",
+                &resolved,
+            )));
+        }
+        leaves_room(
+            DATA_FOLDER,
+            &resolved,
+            "Move Nonlinear's folder to a shorter path.",
+        )?;
+        Home::open_resolved(&real, resolved)
+    }
+
     fn open_outside(dir: &Path, real: &Path) -> Result<Home, CoreError> {
-        let failed = |error: io::Error| CoreError::Invalid(disk_words(dir, &error));
         // Decide before anything is created or changed.
-        let resolved = outside(dir, real, DATA_FOLDER, INSTEAD)?;
+        Home::open_resolved(dir, outside(dir, real, DATA_FOLDER, INSTEAD)?)
+    }
+
+    /// Opens the folder that `dir` leads to.
+    fn open_resolved(dir: &Path, resolved: PathBuf) -> Result<Home, CoreError> {
+        let failed = |error: io::Error| CoreError::Invalid(disk_words(dir, &error));
         can_be_opened(&resolved)?;
 
         DirBuilder::new()

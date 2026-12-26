@@ -1,0 +1,49 @@
+//! Nonlinear for the Mac: the server and its window in one program.
+
+#[cfg(all(feature = "everyday", debug_assertions))]
+compile_error!("Only a release build may open the everyday data folder. Add --release.");
+#[cfg(all(feature = "everyday", feature = "trial"))]
+compile_error!("The app that the owner uses doesn't take orders from anybody. Leave out `trial`.");
+
+/// Tauri's feature `devtools` puts a web inspector into every window. Then a window has a method
+/// with this name of its own, that one is meant below, and it doesn't compile.
+#[cfg(feature = "everyday")]
+mod no_inspector {
+    struct NoInspectorInTheOwnersApp;
+
+    trait Without {
+        fn open_devtools(&self) -> NoInspectorInTheOwnersApp {
+            NoInspectorInTheOwnersApp
+        }
+    }
+
+    impl Without for tauri::WebviewWindow {}
+
+    const _: fn(&tauri::WebviewWindow) -> NoInspectorInTheOwnersApp =
+        |window| window.open_devtools();
+}
+
+mod address;
+mod app;
+mod desk;
+mod given;
+mod life;
+mod link;
+mod login;
+mod mac;
+mod menu;
+mod outside;
+mod problem;
+mod quit;
+mod running;
+mod saved;
+#[cfg(feature = "trial")]
+mod trial;
+mod turn;
+mod windows;
+
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    app::run()
+}

@@ -1,0 +1,20 @@
+use super::{END, STAY, decide};
+
+/// Agents may be at work, and nobody has said yes.
+#[test]
+fn the_app_stays_if_asking_goes_wrong() {
+    assert_eq!(decide(|| panic!("the question crashes")), STAY);
+    // It can be asked again after that.
+    assert_eq!(decide(|| true), END);
+    assert_eq!(decide(|| false), STAY);
+}
+
+#[test]
+fn a_second_time_while_the_question_is_open_ends_nothing() {
+    let mut second = None;
+    let first = decide(|| {
+        second = Some(decide(|| true));
+        true
+    });
+    assert_eq!((first, second), (END, Some(STAY)));
+}
