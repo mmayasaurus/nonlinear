@@ -7,7 +7,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{Actor, Clock, Ctx, GAP, NewCrew, QUIET, QUIET_UNSEEN, Sign, SignOn};
+use nonlinear_core::{
+    Actor, Clock, CoreError, Ctx, GAP, NewCrew, QUIET, QUIET_UNSEEN, Report, Sign, SignOn, Spot,
+    Start,
+};
+use nonlinear_wire::Place;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -84,6 +88,44 @@ fn signed_on(
     change(&mut on);
     let session = b.store.sign_on(&ctx(crew, None), on).unwrap();
     Agent { crew, session }
+}
+
+/// What a hook of an agent's program says in a worktree, or the companion of `non run`,
+/// and whether the run is known. A name of its own is only given in a wrapper.
+fn says(b: &Bench, crew: i64, tree: &Path, run: (&str, Option<&str>), report: Report) -> bool {
+    let spot = Spot::look_up(&Place {
+        program: "test".into(),
+        folder: tree.into(),
+        worktree: Some(tree.into()),
+        session: Some(run.0.into()),
+        program_run: run.1.map(Into::into),
+    });
+    let said = b
+        .store
+        .report(&ctx(crew, None), "test", &spot.unwrap(), report);
+    said.unwrap().known
+}
+
+const START: Report = Report::Started(Start::New);
+
+/// An agent whose program has hooks and is at work in a worktree, as the run "run-1".
+fn with_hooks(b: &Bench, name: &str, tree: &Path) -> Agent {
+    let mut agent = in_worktree(b, name, tree);
+    b.store.sign_off(&agent.ctx()).unwrap();
+    assert!(says(b, agent.crew, tree, ("run-1", None), START));
+    let newest = "SELECT id FROM sessions WHERE crew_id = ?1 ORDER BY rowid DESC LIMIT 1";
+    agent.session = one(b, newest, [agent.crew]);
+    agent
+}
+
+/// Goes on for this long in steps of five minutes, as far as files say something: each
+/// time one has changed in a worktree, and the round notes what is watched.
+fn files_change(b: &Bench, tree: &Path, minutes: i64) {
+    for _ in 0..minutes / 5 {
+        b.pass(5 * MINUTE);
+        b.store.note_watched(&to_watch(b)).unwrap();
+        b.store.note_change_in(tree).unwrap();
+    }
 }
 
 /// An issue that this agent has claimed, and the claim's number.
@@ -476,4 +518,202 @@ fn a_watch_that_is_gone_after_a_sleep_gives_the_longer_limit_from_then() {
     b.store.note_watched(&[]).unwrap();
     let long = b.clock.now() + QUIET_UNSEEN;
     assert_eq!(runs_out(&b, &a), (long, long));
+}
+
+// ---- A run that has ended ----
+
+/// Its claims stay for the next run there. Whoever else is there and changes files must
+/// not keep them for ever, and nobody waits for one that isn't there.
+#[test]
+fn files_keep_no_claim_of_a_run_that_has_ended() {
+    let b = bench();
+    let tree = folder(&b, "tree");
+    let a = with_hooks(&b, "agent-a", &tree);
+    let (id, _) = claim(&b, &a);
+    files_change(&b, &tree, 60);
+    assert!(watched(&b, &a) && held(&b, &id));
+    assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Ended));
+    let ended = b.clock.now();
+    assert_eq!(to_watch(&b), [] as [PathBuf; 0]);
+    assert!(!watched(&b, &a));
+    files_change(&b, &tree, 30);
+    assert_eq!(heard(&b, &a), ended);
+    assert!(held(&b, &id));
+    b.pass(1);
+    assert!(!held(&b, &id));
+
+    // One that goes on there is at work again, and so is what changes.
+    assert!(says(&b, a.crew, &tree, ("run-2", None), START));
+    let a = with_hooks(&b, "agent-b", &folder(&b, "other"));
+    let tree = folder(&b, "other");
+    let (id, _) = claim(&b, &a);
+    assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Ended));
+    b.pass(20 * MINUTE);
+    assert!(says(&b, a.crew, &tree, ("run-2", None), START));
+    files_change(&b, &tree, 60);
+    assert!(watched(&b, &a) && held(&b, &id));
+}
+
+#[test]
+fn a_run_that_has_ended_is_no_second_one_in_a_worktree() {
+    let b = bench();
+    let tree = folder(&b, "tree");
+    let a = with_hooks(&b, "agent-a", &tree);
+    let (left, _) = claim(&b, &a);
+    let z = in_worktree(&b, "agent-b", &tree);
+    let (id, _) = claim(&b, &z);
+    files_change(&b, &tree, 5);
+    assert!(!watched(&b, &a) && !watched(&b, &z), "either could be it");
+    assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Ended));
+    let ended = heard(&b, &a);
+    // From now on it is only the other one that changes something there.
+    files_change(&b, &tree, 5);
+    assert!(watched(&b, &z) && !watched(&b, &a));
+    assert_eq!((heard(&b, &z), heard(&b, &a)), (b.clock.now(), ended));
+    assert!(held(&b, &id) && held(&b, &left));
+    files_change(&b, &tree, 30);
+    assert_eq!((heard(&b, &z), heard(&b, &a)), (b.clock.now(), ended));
+    assert!(held(&b, &id) && !held(&b, &left));
+}
+
+/// So the owner can't give it something that nobody would work on.
+#[test]
+fn an_agent_whose_run_has_ended_isnt_on_shift() {
+    let b = bench();
+    let a = with_hooks(&b, "agent-a", &folder(&b, "a"));
+    claim(&b, &a);
+    let id = b.issue("Another");
+    let give = || b.store.end_claim(&owner_ctx(), &id, Some(a.crew));
+    give().unwrap();
+    b.store.end_claim(&owner_ctx(), &id, None).unwrap();
+    let tree = folder(&b, "a");
+    assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Ended));
+    let Err(CoreError::Invalid(why)) = give() else {
+        panic!("nobody is there to take it");
+    };
+    assert!(why.contains("isn't on shift"), "{why}");
+    assert!(says(&b, a.crew, &tree, ("run-2", None), START));
+    give().unwrap();
+}
+
+/// Waking gives every claim a whole limit again. For a run that has ended that is the
+/// shorter one, as at its end.
+#[test]
+fn a_sleep_gives_a_run_that_has_ended_no_more_than_its_end_did() {
+    for jump in [9 * HOUR, -9 * HOUR] {
+        let b = bench();
+        let tree = folder(&b, "tree");
+        let a = with_hooks(&b, "agent-a", &tree);
+        let (id, _) = claim(&b, &a);
+        files_change(&b, &tree, 10);
+        assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Ended));
+        b.pass(20 * MINUTE);
+        b.sleep(jump);
+        b.store.tick().unwrap();
+        files_change(&b, &tree, 30);
+        assert!(held(&b, &id), "{jump}");
+        b.pass(1);
+        assert!(!held(&b, &id), "{jump}");
+    }
+}
+
+// ---- Hooks and files together ----
+
+/// Either of them shows that the agent is there, and one is enough for the shorter limit.
+#[test]
+fn hooks_and_files_each_keep_a_claim_without_the_other() {
+    for (hooks, files) in [(true, false), (false, true), (true, true), (false, false)] {
+        let b = bench();
+        let tree = folder(&b, "tree");
+        let a = with_hooks(&b, "agent-a", &tree);
+        let (id, _) = claim(&b, &a);
+        files_change(&b, &tree, 5);
+        let in_30_minutes = |b: &Bench| b.clock.now() + QUIET;
+        assert_eq!(runs_out(&b, &a), (in_30_minutes(&b), in_30_minutes(&b)));
+        for _ in 0..12 {
+            if files {
+                files_change(&b, &tree, 10);
+            } else {
+                b.pass(10 * MINUTE);
+            }
+            if hooks {
+                assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Working));
+            }
+        }
+        assert_eq!(
+            held(&b, &id),
+            hooks || files,
+            "hooks {hooks}, files {files}"
+        );
+        if hooks || files {
+            assert_eq!(runs_out(&b, &a), (in_30_minutes(&b), in_30_minutes(&b)));
+            // And once both have gone quiet, it is over as soon as with one of them.
+            b.pass(QUIET + 1);
+            assert!(!held(&b, &id));
+        }
+    }
+}
+
+/// The watch of an agent with hooks may stop. It would still be heard from, so it gets no
+/// longer limit for that, and what its hooks said counts on.
+#[test]
+fn a_watch_that_stops_leaves_an_agent_with_hooks_as_it_is() {
+    for asleep in [false, true] {
+        let b = bench();
+        let tree = folder(&b, "tree");
+        let a = with_hooks(&b, "agent-a", &tree);
+        let (id, _) = claim(&b, &a);
+        files_change(&b, &tree, 10);
+        b.pass(20 * MINUTE);
+        let mut last = b.clock.now() - 20 * MINUTE;
+        if asleep {
+            // After that everybody has a whole limit, and the disk may be gone.
+            b.sleep(9 * HOUR);
+            last = b.clock.now();
+        }
+        b.store.note_watched(&[]).unwrap();
+        assert!(!watched(&b, &a));
+        assert_eq!(runs_out(&b, &a), (last + QUIET, last + QUIET), "{asleep}");
+        assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Working));
+        b.pass(QUIET);
+        assert!(held(&b, &id));
+        b.pass(1);
+        assert!(!held(&b, &id));
+    }
+}
+
+/// In a script that `non run` started, a program can end and the script goes on. What
+/// changes then is still its work. Only at the end of all of it nobody is there.
+#[test]
+fn files_count_for_as_long_as_a_wrapper_goes_on() {
+    let b = bench();
+    let tree = folder(&b, "tree");
+    let mut a = in_worktree(&b, "agent-a", &tree);
+    b.store.sign_off(&a.ctx()).unwrap();
+    let on = SignOn {
+        program: "test".into(),
+        folder: tree.clone(),
+        worktree: Some(tree.clone()),
+        external_id: Some("wrapper-1".into()),
+        hooked: false,
+        wrapped: true,
+        take_over: false,
+    };
+    a.session = b.store.sign_on(&ctx(a.crew, None), on).unwrap();
+    let (id, _) = claim(&b, &a);
+    let program = ("wrapper-1", Some("run-1"));
+    assert!(says(&b, a.crew, &tree, program, START));
+    assert!(says(&b, a.crew, &tree, program, Report::Ended));
+    files_change(&b, &tree, 60);
+    assert!(watched(&b, &a) && held(&b, &id));
+    // The agent's program was put into the background, and outlives the script.
+    let last = ("wrapper-1", Some("run-2"));
+    assert!(says(&b, a.crew, &tree, last, START));
+    assert!(says(&b, a.crew, &tree, ("wrapper-1", None), Report::Ended));
+    assert!(!watched(&b, &a));
+    assert_eq!(to_watch(&b), [] as [PathBuf; 0]);
+    b.pass(MINUTE);
+    assert!(says(&b, a.crew, &tree, last, Report::Working));
+    files_change(&b, &tree, 60);
+    assert!(watched(&b, &a) && held(&b, &id));
 }

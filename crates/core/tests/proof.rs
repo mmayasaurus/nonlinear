@@ -4,8 +4,9 @@
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, CoreError, Ctx, Handoff, IssueView, NewAsk, NewCrew, NewHandoff, NewIssue, Outcome,
-    ProofFile, QUIET, SignOn, StandDownCode,
+    ProofFile, QUIET, Report, SignOn, Spot, StandDownCode, Start,
 };
+use nonlinear_wire::Place;
 use serde_json::Value;
 
 const MINUTE: i64 = 60_000;
@@ -857,6 +858,30 @@ fn in_team(b: &Bench, name: &str, family: &str, team: &str) -> Agent {
     Agent { id, key, session }
 }
 
+/// The agent's program says that it has started where the agent is, and has ended.
+fn run_ends(b: &Bench, agent: &Agent) {
+    let ctx = Ctx {
+        session: None,
+        ..agent.ctx()
+    };
+    let spot = Spot::look_up(&Place {
+        program: "program".into(),
+        folder: b.dir.path().join(format!("crew-{}", agent.id)),
+        worktree: None,
+        session: Some("a run".into()),
+        program_run: None,
+    });
+    let spot = spot.unwrap();
+    for report in [Report::Started(Start::New), Report::Ended] {
+        let ctx = Ctx {
+            request_id: None,
+            ..ctx.clone()
+        };
+        let said = b.store.report(&ctx, "program", &spot, report);
+        assert!(said.unwrap().known, "{report:?}");
+    }
+}
+
 /// Whether an agent of the worker's family may check, given what is done with
 /// the only agent of another family before it asks.
 fn same_family_may(other: impl FnOnce(&Bench, &str)) {
@@ -881,6 +906,14 @@ fn only_one_who_could_check_now_makes_the_same_family_wait() {
     same_family_may(|b, _| {
         b.agent("agent-c", "family-y");
         b.pass(QUIET + MINUTE);
+    });
+    // Its run has ended, and only an issue that it left keeps the session open.
+    same_family_may(|b, _| {
+        let other = b.agent("agent-c", "family-y");
+        let left = b.issue("Another");
+        b.store.claim(&other.ctx(), &left, false, &[]).unwrap();
+        run_ends(b, &other);
+        assert!(view(b, &left).claim.is_some());
     });
     // Doesn't work in this team.
     same_family_may(|b, _| {

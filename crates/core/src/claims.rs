@@ -29,8 +29,10 @@ const TIMED: [(&str, &str); 2] = [("sessions", "id"), ("claims", "session_id")];
 
 /// Which sessions count as being on shift, for whoever wants to give work to
 /// their agent or waits for it. One that started by itself and holds no claim
-/// doesn't: its agent only said something, and may have been closed since.
-pub(crate) const ON_SHIFT: &str = "sessions.ended_at IS NULL AND sessions.expires_at >= :now
+/// doesn't: its agent only said something, and may have been closed since. Nor
+/// does one whose run has ended, which is only open for what it had claimed.
+pub(crate) const ON_SHIFT: &str = "sessions.ended_at IS NULL AND sessions.run_ended_at IS NULL
+     AND sessions.expires_at >= :now
      AND (NOT sessions.by_itself OR EXISTS(
          SELECT 1 FROM claims
          WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL))";
@@ -439,10 +441,12 @@ pub(crate) fn awake_until(conn: &Connection, now: Ms, limits: Limits) -> Result<
     })
 }
 
-/// How long a session may stay quiet. The one place that decides it.
+/// How long a session may stay quiet. The one place that decides it. Where the end of
+/// the run was heard, it isn't that something could have gone unseen.
 pub(crate) fn limit_of(tx: &Tx, session: &str) -> Result<Ms, CoreError> {
     let seen: bool = tx.conn.query_row(
-        "SELECT hooked OR wrapped OR watched FROM sessions WHERE id = ?1",
+        "SELECT hooked OR wrapped OR watched OR run_ended_at IS NOT NULL
+         FROM sessions WHERE id = ?1",
         [session],
         |r| r.get(0),
     )?;
@@ -472,7 +476,7 @@ pub(crate) fn refresh(tx: &Tx, session: &str, sign: Sign) -> Result<(), CoreErro
 
 // ---- Files that change ----
 
-/// A session that hasn't ended, and what counts when files change where it is.
+/// A session that somebody works in, and what counts when files change where it is.
 struct Going {
     id: String,
     folder: String,
@@ -496,14 +500,15 @@ impl Going {
     }
 }
 
-/// The sessions that haven't ended. Those with no hooks and no wrapper come first,
-/// and then the oldest.
+/// The sessions that somebody works in. Those with no hooks and no wrapper come first,
+/// and then the oldest. One whose run has ended is open only for its claims: whatever
+/// changes there, it was somebody else.
 fn going_on(conn: &Connection, now: Ms) -> Result<Vec<Going>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT id, folder, worktree, watched, expires_at < ?1, EXISTS(
              SELECT 1 FROM claims
              WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL)
-         FROM sessions WHERE ended_at IS NULL
+         FROM sessions WHERE ended_at IS NULL AND run_ended_at IS NULL
          ORDER BY hooked OR wrapped, started_at, rowid",
     )?;
     let going = statement
