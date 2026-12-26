@@ -591,8 +591,8 @@ impl Ready {
         self.change(command, op, |_, _: String| {
             format!(
                 "You're on shift as \"{name}\", here:\n{here}\nUse `non` in this folder or one \
-                 below it. From another folder it looks like a second agent with the same name, \
-                 which is refused. What you could do now: non next"
+                 below it. A git worktree or another repository in here is a place of its own: if \
+                 you work in one, sign on there. What you could do now: non next"
             )
         })
     }

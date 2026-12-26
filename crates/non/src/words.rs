@@ -225,9 +225,13 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
     let others = "What else there is: non next";
     let hint = match (failed.stand_down.as_deref()?, command) {
         ("name_in_use", _) if failed.message.contains("--take-over") => return None,
-        ("name_in_use", _) => "Taking over ends that other shift and lets go of every issue it \
-                               has claimed. To do so: non sign-on --take-over\nTo use another \
-                               name of yours: --agent NAME"
+        // What costs nothing first. An agent that is only in another folder shouldn't
+        // take over from anybody.
+        ("name_in_use", _) => "If that is you in another folder, go back there. Or type `non \
+                               sign-off` there, which lets go of what you have, and `non sign-on` \
+                               here.\nTo use another name of yours: --agent NAME\nIf that other \
+                               shift has stopped for good, you can end it from here, which lets \
+                               go of every issue it has claimed: non sign-on --take-over"
             .into(),
         ("blocked", Command::Claim { ids, .. }) => {
             let id = ids.first()?;

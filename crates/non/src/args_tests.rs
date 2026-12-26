@@ -362,6 +362,11 @@ fn help_is_there_for_each_command() {
     assert_eq!(top, shown(&[]));
     assert_eq!(top, shown(&["help"]));
     assert!(top.lines().count() <= 60, "{} lines", top.lines().count());
+    let first = "Find, claim and finish issues in Nonlinear, an issue tracker and workspace for\n\
+                 agentic AI work.\n";
+    assert!(top.starts_with(first), "{top}");
+    let shift = "  1. non sign-on           Start your shift in the folder you'll work in.\n";
+    assert!(top.contains(shift), "{top}");
     // Which of the two makes the commits is the first thing that somebody wonders.
     let git = "\n`non` never touches git. Commit and branch yourself, as your project does it.\n";
     assert!(top.contains(git), "{top}");

@@ -412,10 +412,13 @@ fn an_agent_is_in_one_place_at_a_time() {
         // The path belongs to the message, and stands on a line of its own.
         let path = format!("\n> {}\n", team.plain(a.folder.to_str().unwrap()));
         assert!(why.contains(&path), "{words:?}: {why}");
-        // Whoever only follows it has to know what it costs.
-        let costs = "\nTaking over ends that other shift and lets go of every issue it has \
-                     claimed. To do so: non sign-on --take-over\n";
-        let known = words == ["sign-off"] || why.contains(costs);
+        // What costs nothing comes first, and what costs somebody else last.
+        let ways = "\nIf that is you in another folder, go back there. Or type `non sign-off` \
+                    there, which lets go of what you have, and `non sign-on` here.\nTo use \
+                    another name of yours: --agent NAME\nIf that other shift has stopped for \
+                    good, you can end it from here, which lets go of every issue it has claimed: \
+                    non sign-on --take-over\n";
+        let known = words == ["sign-off"] || why.ends_with(ways);
         assert!(known && why.contains("--take-over"), "{words:?}: {why}");
     }
     // Another run in the same place isn't answered either, not even if it looks.
@@ -431,10 +434,36 @@ fn an_agent_is_in_one_place_at_a_time() {
     let here = team.plain(elsewhere.folder.to_str().unwrap());
     let expected = format!(
         "You're on shift as \"agent-a\", here:\n> {here}\nUse `non` in this folder or one below \
-         it. From another folder it looks like a second agent with the same name, which is \
-         refused. What you could do now: non next\n"
+         it. A git worktree or another repository in here is a place of its own: if you work in \
+         one, sign on there. What you could do now: non next\n"
     );
     assert_eq!(said, expected);
+}
+
+#[test]
+fn a_worktree_in_the_repository_is_a_place_of_its_own() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    let two = a.folder.join(".worktrees/two");
+    fs::create_dir_all(a.folder.join(".git")).unwrap();
+    fs::create_dir_all(&two).unwrap();
+    fs::write(two.join(".git"), "gitdir: ../../.git/worktrees/two\n").unwrap();
+    let there = a.at(&two);
+    let said = a.does(&["sign-on"]);
+    assert!(
+        said.contains("if you work in one, sign on there."),
+        "{said}"
+    );
+    a.does(&["claim", &id]);
+    let why = there.fails(2, &["comment", &id, "Hello"]);
+    // What the refusal says to do works, one step after the other.
+    assert!(why.contains("type `non sign-off` there"), "{why}");
+    assert!(why.contains("`non sign-on` here"), "{why}");
+    a.does(&["sign-off"]);
+    there.does(&["sign-on"]);
+    there.does(&["claim", &id]);
+    there.does(&["comment", &id, "Hello"]);
 }
 
 #[test]
