@@ -1,9 +1,9 @@
 """Chats: the owner and one AI at a time, on an AI account or on this Mac, several beside each other."""
 from kit import *
-from accounts import LINK, QUIET, accountlist, because, crewhead, footer, line, says, settings, title
+from accounts import LINK, QUIET, because, crewhead, footer, line, says, settings, title
 from board import ISS, issue_link
-from daily import CARET, DOWN, dark, page, seg
-from needs_you import HIDDEN, desktop
+from daily import CARET, DOWN, dark, page, seg, switch
+from needs_you import HIDDEN
 from screens import MUT, W
 
 SMALL = "font-size: 13px"
@@ -159,7 +159,6 @@ def effort(p, name, at, steps, says_):
     track = f'<span role="slider" aria-label="Effort" aria-valuetext="{name}" tabindex="0" style="position: relative; display: block; height: 22px; margin: 7px 9px 0"><span style="position: absolute; left: -9px; right: -9px; top: 6px; height: 10px; border-radius: 5px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line)"></span><span style="position: absolute; left: -9px; width: calc({at / (steps - 1) * 100:.2f}% + 9px); top: 6px; height: 10px; border-radius: 5px 0 0 5px; background: var(--acc)"></span>{dots}<span style="position: absolute; left: {at / (steps - 1) * 100:.2f}%; top: 2px; width: 18px; height: 18px; margin-left: -9px; border-radius: 9px; background: var(--card); box-shadow: 0 0 0 1.5px var(--acc), 0 1px 4px rgba(10, 14, 20, .25)"></span></span>'
     return f'<section><div style="display: flex; align-items: baseline; gap: 8px"><h3 style="margin: 0; font-size: 14px; font-weight: 700">Effort</h3><span style="font-weight: 600; color: var(--acc)">{name}</span></div>{track}<div style="display: flex; justify-content: space-between; margin-top: 3px; {SMALL}; {MUT}"><span>Quick, uses less</span><span>Thorough, uses more</span></div><p style="margin: 7px 0 0; {SMALL}; line-height: 1.45; text-wrap: pretty">{says_}</p></section>'
 def flip(on, name, text, grey=False):
-    from daily import switch
     return f'<section style="display: flex; align-items: flex-start; gap: 10px{"; opacity: .55" if grey else ""}"><span style="flex: 1; min-width: 0; line-height: 1.4"><h3 style="margin: 0; font-size: 14px; font-weight: 700">{name}</h3><span style="{SMALL}; {MUT}">{text}</span></span><span style="flex: none; margin: -5px -10px 0 0">{switch(on, "")}</span></section>'
 def choose(p, name, on, *names, text=""):
     return f'<section><div style="display: flex; align-items: center; gap: 10px"><h3 style="flex: 1; margin: 0; font-size: 14px; font-weight: 700">{name}</h3>{seg(p, on, *names)}</div>{f"<p style=\"margin: 5px 0 0; {SMALL}; line-height: 1.45; {MUT}\">{text}</p>" if text else ""}</section>'
