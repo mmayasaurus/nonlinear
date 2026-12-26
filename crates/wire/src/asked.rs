@@ -129,11 +129,7 @@ pub enum Sign {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Report {
-    /// The program started, or goes on after a break.
-    Started {
-        /// It goes on after its conversation was cleared, which gave it another name.
-        cleared: bool,
-    },
+    Started(Start),
     /// The agent is at work.
     Working,
     /// The agent is about to stop. Whether it goes on later isn't known.
@@ -144,4 +140,16 @@ pub enum Report {
     Ended,
     /// The program is still running, which says nothing about progress.
     Running,
+}
+
+/// What kind of start it is that a program speaks of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Start {
+    /// Somebody has just started it, with a new conversation or an old one.
+    New,
+    /// It was running already. Its conversation was cleared, which gave it another name.
+    Cleared,
+    /// It was running already. Its conversation was made shorter.
+    Compacted,
 }

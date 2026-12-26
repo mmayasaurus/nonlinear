@@ -1575,7 +1575,7 @@ async fn what_is_said_about_a_run_is_for_that_run_alone() {
         let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
         s.post(&a.key, serde_json::to_vec(&call).unwrap()).await
     };
-    let start = || json!({ "run": { "started": { "cleared": false } } });
+    let start = || json!({ "run": { "started": "new" } });
     let started = says("run-1", start()).await;
     assert_eq!(started.body["ok"], json!({ "known": true, "issues": [] }));
     s.clock.advance(MINUTE);

@@ -284,9 +284,9 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
         // What costs nothing first. An agent that is only in another folder shouldn't
         // take over from anybody.
         ("name_in_use", _) if failed.detail["started_this"] == true => {
-            "If no other program is at work here, and only your own conversation was cleared, you \
-             can end that run from here, which lets go of every issue it has claimed: non sign-on \
-             --take-over"
+            "If you are this agent, started again after a crash, or if only your own \
+             conversation was cleared, you can end that run from here, which lets go of every \
+             issue it has claimed: non sign-on --take-over"
                 .into()
         }
         ("name_in_use", _) if failed.detail["same_place"] == true => {

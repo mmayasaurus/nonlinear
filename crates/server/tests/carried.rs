@@ -14,7 +14,7 @@ use nonlinear_core::testing::owner_ctx;
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, BackedUp, ClaimReply, CommentView, HeldIssue, Hit, IssueView,
     ListFilter, Me, NewAsk, NewCrew, NewHandoff, NewIssue, NextItem, NextKind, Notice, Op, Outcome,
-    OwnerOp, ProofFile, Report, Reported, Role, Saved, Sign,
+    OwnerOp, ProofFile, Report, Reported, Role, Saved, Sign, Start,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -679,11 +679,11 @@ async fn what_is_said_about_a_run() {
         known: true,
         issues,
     };
-    let start = |cleared| Report::Started { cleared };
-    assert_eq!(says("run-1", start(false)).await, knows(Vec::new()));
+    let start = Report::Started;
+    assert_eq!(says("run-1", start(Start::New)).await, knows(Vec::new()));
     assert!(is(
         "program = 'test' AND external_id = 'wrapper-1' AND program_run = 'run-1'
-         AND hooked AND wrapped"
+         AND hooked AND NOT wrapped"
     ));
     let place: Vec<Option<String>> = ["folder", "worktree"]
         .map(|one| s.one(&format!("SELECT {one} FROM sessions")))
@@ -715,7 +715,11 @@ async fn what_is_said_about_a_run() {
     let to_check = held(&checked, "To check", false, true);
     let to_do = held(&strange, "From outside", true, false);
     assert_eq!(
-        says("run-1", start(false)).await,
+        says("run-1", start(Start::New)).await,
+        knows(vec![to_check.clone(), to_do.clone()])
+    );
+    assert_eq!(
+        says("run-1", start(Start::Compacted)).await,
         knows(vec![to_check.clone(), to_do.clone()])
     );
     assert_eq!(
@@ -729,19 +733,25 @@ async fn what_is_said_about_a_run() {
         s.clock.advance(1000);
         assert_eq!(says("run-1", report).await, knows(Vec::new()));
         assert_eq!(s.one::<i64>(mine) > before, moves, "{report:?}");
+        // The first of them comes from whoever will say that all of it has ended.
+        assert!(s.one::<bool>("SELECT wrapped FROM sessions WHERE external_id = 'wrapper-1'"));
     }
 
     // Another program is nobody here, until the first one says that it was cleared.
-    assert_eq!(says("run-2", start(true)).await, Reported::default());
+    assert_eq!(
+        says("run-2", start(Start::Cleared)).await,
+        Reported::default()
+    );
     assert_eq!(says("run-1", Report::Cleared).await, knows(Vec::new()));
     assert_eq!(
-        says("run-2", start(true)).await,
+        says("run-2", start(Start::Cleared)).await,
         knows(vec![to_check, to_do])
     );
     assert_eq!(says("run-1", Report::Ended).await, Reported::default());
     assert_eq!(says("run-2", Report::Ended).await, knows(Vec::new()));
-    let name = "SELECT program_run FROM sessions WHERE external_id = 'wrapper-1'";
-    assert_eq!(s.one::<Option<String>>(name), None);
+    let last = "SELECT program_run FROM sessions WHERE external_id = 'wrapper-1'
+                AND program_heard IS NULL";
+    assert_eq!(s.one::<String>(last), "run-2");
 }
 
 #[tokio::test]

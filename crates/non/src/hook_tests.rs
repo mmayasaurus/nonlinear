@@ -1,7 +1,7 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_wire::Report;
+use nonlinear_wire::{Report, Start};
 use serde_json::{Value, json};
 
 use super::{Event, Said, within};
@@ -14,7 +14,7 @@ fn said(event: &Value) -> Option<(Report, bool)> {
 
 #[test]
 fn each_event_is_told_for_what_it_is() {
-    let started = |cleared| Report::Started { cleared };
+    let started = Report::Started;
     let event = |name: &str, more: Value| {
         let mut event = json!({
             "hook_event_name": name, "session_id": "run-1", "transcript_path": "/a.jsonl",
@@ -27,16 +27,25 @@ fn each_event_is_told_for_what_it_is() {
     for (event, expected) in [
         (
             event("SessionStart", json!({ "source": "startup" })),
-            Some((started(false), true)),
+            Some((started(Start::New), true)),
         ),
         (
             event("SessionStart", json!({ "source": "clear" })),
-            Some((started(true), true)),
+            Some((started(Start::Cleared), true)),
+        ),
+        (
+            event("SessionStart", json!({ "source": "compact" })),
+            Some((started(Start::Compacted), true)),
+        ),
+        // It may be another program that goes on with an old conversation.
+        (
+            event("SessionStart", json!({ "source": "resume" })),
+            Some((started(Start::New), true)),
         ),
         // A copy of a conversation is somebody's work.
         (
             event("SessionStart", json!({ "source": "fork" })),
-            Some((started(false), true)),
+            Some((started(Start::New), true)),
         ),
         (
             event(
@@ -51,7 +60,7 @@ fn each_event_is_told_for_what_it_is() {
                 "SessionStart",
                 json!({ "source": "startup", "transcript_path": null }),
             ),
-            Some((started(false), true)),
+            Some((started(Start::New), true)),
         ),
         (
             event("SessionEnd", json!({ "reason": "clear" })),

@@ -6,16 +6,20 @@
 //! one's claims going, take them on or end them by mistake. Only a start can begin a
 //! session, or go on with one that has no name.
 
-use nonlinear_wire::{HeldIssue, Report, Reported};
+use nonlinear_wire::{HeldIssue, Report, Reported, Start};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::claims::{held_by, refresh};
 use crate::crew::{
-    Session, come_on_shift, crew_member, end_with_last_claim, live_sessions, resume,
+    Session, come_on_shift, crew_member, end_with_last_claim, live_sessions, resume, take_run,
 };
 use crate::issues::issue_name;
-use crate::{Actor, CoreError, Ctx, Sign, SignOn, Spot, Store, Tx};
+use crate::{Actor, CoreError, Ctx, Ms, Sign, SignOn, Spot, Store, Tx};
+
+/// How long after a run has ended a hook of it can still arrive that was sent before.
+/// A hook gives up after 1.5 seconds.
+const UNDER_WAY: Ms = 5000;
 
 impl Store {
     /// Notes what was said about the run at `at`, by a program that is called
@@ -36,7 +40,7 @@ impl Store {
             request_id: ctx.request_id,
         };
         match report {
-            Report::Started { cleared } => self.started(&ctx, crew, program, at, cleared),
+            Report::Started(start) => self.started(&ctx, crew, program, at, start),
             Report::Working => self.is_there(crew, at, Sign::Hook),
             Report::Running => self.is_there(crew, at, Sign::Running),
             Report::Stopping => self.stopping(&ctx, crew, at),
@@ -51,19 +55,21 @@ impl Store {
         crew: i64,
         program: &str,
         at: &Spot,
-        cleared: bool,
+        start: Start,
     ) -> Result<Reported, CoreError> {
+        let cleared = start == Start::Cleared;
         let on = SignOn {
             program: program.into(),
             folder: at.folder.clone().into(),
             worktree: at.worktree.clone().map(Into::into),
             external_id: at.run.clone(),
             hooked: true,
-            // Only `non run` gives a run a name beside the program's own.
-            wrapped: at.program_run.is_some(),
+            // Its companion says so itself. It may have ended already, and only what it
+            // started goes on.
+            wrapped: false,
             take_over: false,
         };
-        let session = self.write(ctx, "run_started", &(&on, &at.program_run, cleared), |tx| {
+        let session = self.write(ctx, "run_started", &(&on, &at.program_run, start), |tx| {
             let sessions = live_sessions(tx.conn, crew)?;
             let same_run = sessions
                 .iter()
@@ -71,6 +77,14 @@ impl Store {
             let goes_on = match same_run {
                 Some(session) if !session.is_around(at) => Some(session),
                 Some(session) if cleared && session.was_cleared(tx.now) => Some(session),
+                // The one that was at work has most likely crashed, and was started again.
+                // Only somebody who has just been started can be that: a helper that goes on
+                // may be what the other one is waiting for.
+                Some(session)
+                    if start == Start::New && session.program_is_silent(tx.now, tx.limits) =>
+                {
+                    Some(session)
+                }
                 // A program that was started inside the one that is at work.
                 Some(_) => return Ok(None),
                 None => sessions.iter().find(|session| {
@@ -89,13 +103,8 @@ impl Store {
                 }
                 None => come_on_shift(tx, crew, &on, at, false)?,
             };
-            if at.program_run.is_some() {
-                // The event for it was written with the start.
-                tx.conn.execute(
-                    "UPDATE sessions SET program_run = ?1 WHERE id = ?2",
-                    params![at.program_run, session],
-                )?;
-            }
+            // The event for it was written with the start.
+            tie(tx, &session, at)?;
             Ok(Some(session))
         })?;
         let Some(session) = session else {
@@ -107,9 +116,23 @@ impl Store {
         })
     }
 
-    /// Only a sign of life.
+    /// Only a sign of life, of the program itself or of the companion of `non run`.
     fn is_there(&self, crew: i64, at: &Spot, sign: Sign) -> Result<Reported, CoreError> {
-        let known = self.without_history(|tx| Ok(note(tx, crew, at, sign)?.is_some()))?;
+        let known = self.without_history(|tx| {
+            if sign == Sign::Hook {
+                return Ok(heard(tx, crew, at)?.is_some());
+            }
+            let session = known_run(tx.conn, crew, at)?;
+            if let Some(session) = &session {
+                // Whoever signed on here didn't have to know that there is one.
+                tx.conn.execute(
+                    "UPDATE sessions SET wrapped = 1 WHERE id = ?1",
+                    [&session.id],
+                )?;
+                refresh(tx, &session.id, sign)?;
+            }
+            Ok(session.is_some())
+        })?;
         Ok(Reported {
             known,
             issues: Vec::new(),
@@ -121,21 +144,21 @@ impl Store {
     /// Its program waits for the answer, and saving takes the longest, so whatever
     /// there is to save is saved in one go.
     fn stopping(&self, ctx: &Ctx, crew: i64, at: &Spot) -> Result<Reported, CoreError> {
-        let to_ask = |conn: &Connection| match known_run(conn, crew, at)? {
-            Some(session) => without_handoff(conn, &session.id),
+        let to_ask = |conn: &Connection, now| match at_work(conn, crew, at, now)? {
+            Some((session, _)) => without_handoff(conn, &session.id),
             None => Ok(Vec::new()),
         };
-        let any = self.read(|conn| Ok(!to_ask(conn)?.is_empty()))?;
+        let any = self.read(|conn| Ok(!to_ask(conn, self.now())?.is_empty()))?;
         // If the answer got lost on its way, the same request comes again.
         if !any && !self.has_answered(ctx)? {
             return self.is_there(crew, at, Sign::Hook);
         }
         self.write(ctx, "ask_for_handoffs", &(&at.run, &at.program_run), |tx| {
             // Looked up again: it may have let go of one just now.
-            let claims = to_ask(tx.conn)?;
+            let claims = to_ask(tx.conn, tx.now)?;
             let known = match claims.is_empty() {
-                true => known_run(tx.conn, crew, at)?.is_some(),
-                false => note(tx, crew, at, Sign::Hook)?.is_some(),
+                true => at_work(tx.conn, crew, at, tx.now)?.is_some(),
+                false => heard(tx, crew, at)?.is_some(),
             };
             let mut issues = Vec::new();
             for (claim, issue) in claims {
@@ -169,14 +192,18 @@ impl Store {
     fn ended(&self, ctx: &Ctx, crew: i64, at: &Spot) -> Result<Reported, CoreError> {
         self.on_known(ctx, "run_ended", crew, at, |tx, session| {
             // If only a program in it ended, `non run` says when all of it has. Until
-            // then the next one can start in it.
-            let only_the_program = at.program_run.is_some();
+            // then the next one can start in it. Without a companion nobody would say so.
+            let only_the_program = at.program_run.is_some() && session.wrapped;
+            // If `non run` says it, what it started may still be there: a program that
+            // was put into the background. Then its hooks go on.
+            let may_go_on = at.program_run.is_none();
             // What is known about how to hear from the agent was about this run. From here
             // on a file that changes there is no sign of it either.
             tx.conn.execute(
-                "UPDATE sessions SET program_run = NULL, cleared_at = NULL, hooked = 0
+                "UPDATE sessions SET program_heard = iif(?2, program_heard, NULL),
+                     cleared_at = NULL, hooked = 0
                  WHERE id = ?1",
-                [&session.id],
+                params![session.id, may_go_on],
             )?;
             if !only_the_program {
                 tx.conn.execute(
@@ -207,9 +234,10 @@ impl Store {
         change: impl FnOnce(&Tx, &Session) -> Result<(), CoreError>,
     ) -> Result<Reported, CoreError> {
         let known = self.write(ctx, op, &(&at.run, &at.program_run), |tx| {
-            let Some(session) = note(tx, crew, at, Sign::Hook)? else {
+            let Some(session) = known_run(tx.conn, crew, at)? else {
                 return Ok(false);
             };
+            refresh(tx, &session.id, Sign::Hook)?;
             change(tx, &session)?;
             Ok(true)
         })?;
@@ -228,18 +256,78 @@ fn known_run(conn: &Connection, crew: i64, at: &Spot) -> Result<Option<Session>,
     }
     let is_it = |session: &Session| {
         session.external_id == at.run
-            && (at.program_run.is_none() || session.program_run == at.program_run)
+            && (at.program_run.is_none() || session.program() == at.program_run.as_deref())
     };
     Ok(live_sessions(conn, crew)?.into_iter().find(is_it))
 }
 
-/// Notes a sign of life for the session of this run, if there is one.
-fn note(tx: &Tx, crew: i64, at: &Spot, sign: Sign) -> Result<Option<Session>, CoreError> {
-    let session = known_run(tx.conn, crew, at)?;
-    if let Some(session) = &session {
-        refresh(tx, &session.id, sign)?;
+/// What a hook of a program that is at work shows about its session.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shows {
+    /// Nothing new.
+    Known,
+    /// Which program is at work in what `non run` started. Its start wasn't heard.
+    Program,
+    /// That the program goes on, although what `non run` started has ended.
+    GoesOn,
+}
+
+/// The session that a program is at work in, as its hooks say.
+fn at_work(
+    conn: &Connection,
+    crew: i64,
+    at: &Spot,
+    now: Ms,
+) -> Result<Option<(Session, Shows)>, CoreError> {
+    if let Some(session) = known_run(conn, crew, at)? {
+        return Ok(Some((session, Shows::Known)));
     }
-    Ok(session)
+    if at.run.is_none() || at.program_run.is_none() {
+        return Ok(None);
+    }
+    let shows = |session: &Session| {
+        let same_program = session.program_run == at.program_run;
+        let nobody_yet = session.external_id == at.run && session.program().is_none();
+        // What a program that has said its end still sends was held up on its way.
+        if nobody_yet && !same_program {
+            return Some(Shows::Program);
+        }
+        let over = session.run_ended_at.is_some_and(|at| now - at > UNDER_WAY);
+        let goes_on = over && same_program && session.program().is_some();
+        goes_on.then_some(Shows::GoesOn)
+    };
+    let mut sessions = live_sessions(conn, crew)?.into_iter();
+    Ok(sessions.find_map(|session| shows(&session).map(|shows| (session, shows))))
+}
+
+/// Notes a sign of life of the program that is at work, and what it shows.
+fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
+    let Some((session, shows)) = at_work(tx.conn, crew, at, tx.now)? else {
+        return Ok(None);
+    };
+    match shows {
+        Shows::Known => {}
+        Shows::Program => {
+            let after = json!({ "session": session.id, "run": at.program_run });
+            tx.event("session.run", None, Value::Null, after)?;
+        }
+        Shows::GoesOn => take_run(tx, &session, at.run.as_deref())?,
+    }
+    tie(tx, &session.id, at)?;
+    refresh(tx, &session.id, Sign::Hook)?;
+    Ok(Some(session))
+}
+
+/// Notes that this program is at work in a session that `non run` named, and that its
+/// hooks can be heard.
+fn tie(tx: &Tx, session: &str, at: &Spot) -> Result<(), CoreError> {
+    if at.program_run.is_some() {
+        tx.conn.execute(
+            "UPDATE sessions SET program_run = ?1, program_heard = ?2, hooked = 1 WHERE id = ?3",
+            params![at.program_run, tx.now, session],
+        )?;
+    }
+    Ok(())
 }
 
 /// The claims of a session to work on something for which nobody was asked to leave a

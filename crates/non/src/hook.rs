@@ -13,7 +13,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_wire::{Op, Report, Reported};
+use nonlinear_wire::{Op, Report, Reported, Start};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -122,8 +122,12 @@ impl Event {
             // ends it again. It has no conversation that is kept anywhere.
             "SessionStart" if self.source == "fork" && !self.transcript_path.is_string() => None,
             "SessionStart" => {
-                let cleared = self.source == "clear";
-                said(Report::Started { cleared }, true)
+                let start = match self.source.as_str() {
+                    Some("clear") => Start::Cleared,
+                    Some("compact") => Start::Compacted,
+                    _ => Start::New,
+                };
+                said(Report::Started(start), true)
             }
             "SessionEnd" if self.reason == "clear" => said(Report::Cleared, false),
             "SessionEnd" => said(Report::Ended, false),
@@ -183,7 +187,7 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
                 return None;
             }
             let text = match report {
-                Report::Started { .. } => Some(started(&name, &issues)),
+                Report::Started(_) => Some(started(&name, &issues)),
                 Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
                 // A notice by itself is no reason to go on, which uses some of the
                 // owner's plan. It comes with the next thing that is said.
@@ -212,7 +216,7 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
 fn refused(error: ClientError, report: Report) -> Option<String> {
     let on = Command::SignOn { take_over: false };
     let refused = matches!(&error, ClientError::Refused(body) if body.stand_down.is_some());
-    if !refused || !matches!(report, Report::Started { .. }) {
+    if !refused || !matches!(report, Report::Started(_)) {
         return None;
     }
     let mut failed = failed(error, &on);

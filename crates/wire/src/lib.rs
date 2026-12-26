@@ -9,7 +9,9 @@ mod text;
 mod views;
 mod words;
 
-pub use asked::{ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, ProofFile, Report, Sign};
+pub use asked::{
+    ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, ProofFile, Report, Sign, Start,
+};
 pub use call::{
     BackedUp, Call, ErrorBody, MAX_CALL, MAX_FILE, Op, OwnerOp, PLACE_HEADER, Place, Reply, Saved,
 };

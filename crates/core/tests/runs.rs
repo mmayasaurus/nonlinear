@@ -8,15 +8,15 @@ use std::path::{Path, PathBuf};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
     Actor, CoreError, Ctx, Ms, NewCrew, NewHandoff, QUIET, QUIET_UNSEEN, Report, Reported, Sign,
-    SignOn, Spot, StandDownCode,
+    SignOn, Spot, StandDownCode, Start,
 };
 use nonlinear_wire::Place;
 use serde_json::Value;
 use uuid::Uuid;
 
 const MINUTE: Ms = 60_000;
-const START: Report = Report::Started { cleared: false };
-const CLEAR_START: Report = Report::Started { cleared: true };
+const START: Report = Report::Started(Start::New);
+const CLEAR_START: Report = Report::Started(Start::Cleared);
 
 /// A run of an agent program: who it is, where, and what it is called.
 #[derive(Clone)]
@@ -404,10 +404,242 @@ fn a_start_signs_on_for_a_wrapper_that_couldnt() {
     assert!(!wrapper.known(Report::Running));
     assert!(program.known(START));
     let session = program.session().unwrap().unwrap();
-    assert!(row::<bool>(&b, "hooked AND wrapped", &session));
+    // Whether anybody will say that the wrapper has ended shows once it speaks.
+    assert!(row::<bool>(&b, "hooked AND NOT wrapped", &session));
     assert!(wrapper.known(Report::Running));
+    assert!(row::<bool>(&b, "hooked AND wrapped", &session));
     assert_eq!(wrapper.wraps().unwrap(), session);
     assert_eq!(row::<String>(&b, "program_run", &session), "run-1");
+}
+
+/// Time passes in which the wrapper says that it runs, as it does every minute.
+fn runs_for(wrapper: &Run, minutes: Ms) {
+    for _ in 0..minutes {
+        wrapper.b.pass(MINUTE);
+        assert!(wrapper.known(Report::Running));
+    }
+}
+
+#[test]
+fn a_program_that_crashed_in_a_wrapper_makes_way_for_the_next_one() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let (wrapper, session) = wrapped(&b, crew, &here);
+    let id = b.issue("One");
+    let crashed = wrapper.program("run-1");
+    assert!(crashed.known(START));
+    crashed.claims(&id);
+    // A script starts it again. For all that is known the first one is at work, and
+    // this one was started by it.
+    let next = wrapper.program("run-2");
+    runs_for(&wrapper, 10);
+    assert!(!next.known(START));
+    // A file that somebody changes says nothing about that program.
+    b.store.heard(&session, Sign::FileChange).unwrap();
+    runs_for(&wrapper, 19);
+    assert!(!next.known(START));
+    runs_for(&wrapper, 1);
+    // What was running already isn't a new start, or a helper that has been at work
+    // for that long would take the place of the agent that waits for it.
+    for report in [
+        Report::Started(Start::Compacted),
+        CLEAR_START,
+        Report::Working,
+        Report::Stopping,
+    ] {
+        assert_eq!(
+            next.says(report).unwrap(),
+            Reported::default(),
+            "{report:?}"
+        );
+    }
+    assert_eq!(ids(&next.says(START).unwrap()), [id.as_str()]);
+    assert_eq!(next.session().unwrap().as_ref(), Some(&session));
+    assert!(next.known(Report::Working));
+    assert_eq!(holder(&b, &id), Some(session));
+    // If the other one was there after all, it is the one inside now, until this one
+    // has ended. Then it counts again with the next thing it does.
+    assert!(!crashed.known(Report::Working));
+    refusal(crashed.session());
+    assert!(next.known(Report::Ended));
+    assert!(crashed.known(Report::Working));
+    assert!(!wrapper.program("run-3").known(START));
+}
+
+#[test]
+fn a_program_that_was_heard_from_keeps_its_place_in_a_wrapper() {
+    for asleep in [false, true] {
+        let b = Bench::new();
+        let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+        let (wrapper, _) = wrapped(&b, crew, &here);
+        let program = wrapper.program("run-1");
+        assert!(program.known(START));
+        runs_for(&wrapper, 20);
+        if asleep {
+            // It couldn't say anything while the computer slept.
+            b.sleep(8 * 60 * MINUTE);
+            runs_for(&wrapper, 9);
+        } else {
+            assert!(program.known(Report::Working));
+            runs_for(&wrapper, 29);
+        }
+        assert!(!wrapper.program("run-2").known(START), "asleep: {asleep}");
+        assert!(program.known(Report::Working));
+    }
+}
+
+#[test]
+fn a_program_whose_start_went_unheard_counts_from_the_next_thing_it_does() {
+    for (report, took_over) in [
+        (Report::Working, false),
+        (Report::Stopping, false),
+        (Report::Working, true),
+        (Report::Stopping, true),
+    ] {
+        let b = Bench::new();
+        let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+        let (wrapper, _) = wrapped(&b, crew, &here);
+        let id = b.issue("One");
+        let program = wrapper.program("run-1");
+        // The other way to come to this: it was told to take over, and did.
+        if took_over {
+            assert!(wrapper.program("run-0").known(START));
+            program.signs_on(false, true).unwrap();
+        }
+        program.claims(&id);
+        let said = program.says(report).unwrap();
+        assert!(said.known, "{report:?}");
+        let asked = if report == Report::Stopping {
+            vec![id.as_str()]
+        } else {
+            vec![]
+        };
+        assert_eq!(ids(&said), asked);
+        let session = holder(&b, &id).unwrap();
+        assert!(row::<bool>(&b, "hooked", &session));
+        // So one that it starts now can't pass for it.
+        let helper = wrapper.program("run-2");
+        assert_eq!(helper.says(START).unwrap(), Reported::default());
+        refusal(helper.session());
+        assert_eq!(program.session().unwrap(), Some(session.clone()));
+        // Once the wrapper speaks, this is again a program in it that ends, and not all
+        // of it.
+        assert!(wrapper.known(Report::Running));
+        assert!(program.known(Report::Ended));
+        assert!(row::<bool>(&b, "external_id = 'wrapper-1'", &session));
+    }
+}
+
+#[test]
+fn a_program_that_has_ended_says_nothing_more() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let (wrapper, _) = wrapped(&b, crew, &here);
+    let (program, next) = (wrapper.program("run-1"), wrapper.program("run-2"));
+    assert!(program.known(START));
+    assert!(program.known(Report::Ended));
+    // A hook that was held up on its way. The next program in the script isn't one that
+    // this one has started.
+    for report in [Report::Working, Report::Stopping] {
+        assert!(!program.known(report), "{report:?}");
+    }
+    assert!(next.known(START));
+    // Unless it is started again.
+    assert!(next.known(Report::Ended));
+    assert!(program.known(START));
+    assert!(program.known(Report::Working));
+}
+
+#[test]
+fn a_program_that_outlives_its_wrapper_keeps_its_claims() {
+    // With a command of its agent in between or without.
+    for says_something in [false, true] {
+        let b = Bench::new();
+        let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+        let (wrapper, session) = wrapped(&b, crew, &here);
+        let id = b.issue("One");
+        let program = wrapper.program("run-1");
+        assert!(program.known(START));
+        program.claims(&id);
+        assert!(wrapper.known(Report::Ended));
+        // One that was under way when everything ended shows nothing.
+        b.clock.advance(1500);
+        assert!(!program.known(Report::Working));
+        b.pass(MINUTE);
+        if says_something {
+            assert_eq!(program.session().unwrap().as_ref(), Some(&session));
+        }
+        for _ in 0..QUIET / MINUTE + 10 {
+            b.pass(MINUTE);
+            assert!(program.known(Report::Working));
+        }
+        assert_eq!(holder(&b, &id).as_ref(), Some(&session));
+        assert!(row::<bool>(
+            &b,
+            "hooked AND NOT wrapped AND run_ended_at IS NULL",
+            &session
+        ));
+        // It is asked for a handoff too, and nobody else gets in.
+        assert_eq!(ids(&program.says(Report::Stopping).unwrap()), [id.as_str()]);
+        refusal(Run::plain(&b, crew, &here, "run-2").says(START));
+        // Nobody is left who could say more than that it has ended.
+        assert!(program.known(Report::Ended));
+        let next = Run::plain(&b, crew, &here, "run-2");
+        assert_eq!(ids(&next.says(START).unwrap()), [id.as_str()]);
+    }
+}
+
+#[test]
+fn a_program_that_outlives_its_wrapper_gives_way_to_whoever_goes_on_there() {
+    for goes_on in [
+        "a start",
+        "a wrapper",
+        "a command",
+        "a command without a name",
+    ] {
+        let b = Bench::new();
+        let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+        let (wrapper, session) = wrapped(&b, crew, &here);
+        let id = b.issue("One");
+        let program = wrapper.program("run-1");
+        assert!(program.known(START));
+        program.claims(&id);
+        assert!(wrapper.known(Report::Ended));
+        let next = Run::plain(&b, crew, &here, "run-2");
+        match goes_on {
+            "a start" => assert!(next.known(START)),
+            "a wrapper" => assert_eq!(next.wraps().unwrap(), session),
+            "a command" => assert_eq!(next.session().unwrap().as_ref(), Some(&session)),
+            _ => {
+                let nameless = Run { name: None, ..next };
+                assert_eq!(nameless.session().unwrap().as_ref(), Some(&session));
+            }
+        }
+        b.pass(MINUTE);
+        for report in [Report::Working, Report::Stopping, Report::Ended] {
+            assert!(!program.known(report), "{goes_on}: {report:?}");
+        }
+        assert_eq!(row::<Option<String>>(&b, "program_run", &session), None);
+        assert_eq!(holder(&b, &id), Some(session), "{goes_on}");
+    }
+}
+
+#[test]
+fn a_program_that_starts_after_its_wrapper_has_ended_is_a_run_of_its_own() {
+    // As when the wrapper only started a terminal in the background.
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let (wrapper, _) = wrapped(&b, crew, &here);
+    assert!(wrapper.known(Report::Ended));
+    let program = wrapper.program("run-1");
+    assert!(program.known(START));
+    let id = b.issue("One");
+    program.claims(&id);
+    assert!(program.known(Report::Working));
+    // Nobody will say that the wrapper ends, so its end is the end of all.
+    assert!(program.known(Report::Ended));
+    let next = Run::plain(&b, crew, &here, "run-2");
+    assert_eq!(ids(&next.says(START).unwrap()), [id.as_str()]);
 }
 
 #[test]

@@ -326,6 +326,11 @@ pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
             )?;
         }
     }
+    // Nor was that time in which a program in a wrapper was silent.
+    tx.conn.execute(
+        "UPDATE sessions SET program_heard = min(program_heard + ?1, ?2) WHERE ended_at IS NULL",
+        [passed.max(0), tx.now],
+    )?;
     tx.event(
         "clock.gap",
         None,

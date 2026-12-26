@@ -54,13 +54,18 @@ pub(crate) struct Session {
     worktree: Option<String>,
     /// The run's name: what `non run` called it, or else the agent program's own.
     pub external_id: Option<String>,
-    /// If `non run` named it, the program's own name for it. Only a hook of the
-    /// program says that, when it starts.
+    /// If `non run` named it, the own name of the program that was last at work in it.
+    /// Only a hook of the program says that.
     pub program_run: Option<String>,
+    /// When a hook of that program last said something. Nothing once it has said that
+    /// the program ended.
+    pub program_heard: Option<Ms>,
     cleared_at: Option<Ms>,
     /// Its run is over, and nobody works in it now. It only keeps its claims for the
     /// next run here.
-    run_ended_at: Option<Ms>,
+    pub run_ended_at: Option<Ms>,
+    /// A companion of `non run` says that it runs, and will say when all of it is over.
+    pub wrapped: bool,
     last_heard: Ms,
     expires_at: Ms,
     /// Nobody signed on to it.
@@ -132,7 +137,20 @@ impl Session {
     /// name tells it apart.
     pub(crate) fn is_around(&self, spot: &Spot) -> bool {
         self.external_id == spot.run
-            && matches!((&self.program_run, &spot.program_run), (Some(a), Some(b)) if a != b)
+            && matches!((self.program(), &spot.program_run), (Some(a), Some(b)) if a != b)
+    }
+
+    /// In a run that `non run` named, the program that is at work in it, as far as its
+    /// hooks say so.
+    pub(crate) fn program(&self) -> Option<&str> {
+        self.program_heard.and(self.program_run.as_deref())
+    }
+
+    /// Whether that program may have crashed: nothing was heard from it itself for so
+    /// long. What the companion says and files that change don't count.
+    pub(crate) fn program_is_silent(&self, now: Ms, limits: Limits) -> bool {
+        self.program_heard
+            .is_some_and(|at| now - at >= limits.quiet)
     }
 
     /// Whether its conversation was cleared just now, and nobody went on with it yet.
@@ -714,7 +732,7 @@ pub(crate) fn not_text(path: &Path) -> CoreError {
 pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT id, folder, worktree, external_id, last_heard, expires_at, by_itself,
-             program_run, cleared_at, run_ended_at
+             program_run, cleared_at, run_ended_at, program_heard, wrapped
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
     )?;
     let sessions = statement
@@ -730,6 +748,8 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
                 program_run: r.get(7)?,
                 cleared_at: r.get(8)?,
                 run_ended_at: r.get(9)?,
+                program_heard: r.get(10)?,
+                wrapped: r.get(11)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -860,7 +880,8 @@ pub(crate) fn resume(
              external_id = coalesce(?2, external_id),
              hooked = ?3 OR (?8 AND hooked), wrapped = ?4 OR (?8 AND wrapped),
              folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL,
-             run_ended_at = NULL
+             run_ended_at = NULL, program_run = iif(?8, program_run, NULL),
+             program_heard = iif(?8, program_heard, NULL)
          WHERE id = ?7",
         params![
             on.program,
@@ -884,14 +905,15 @@ pub(crate) fn resume(
 }
 
 /// Notes which run a session is, if it didn't know that yet, and that somebody works
-/// in it again.
-fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<(), CoreError> {
+/// in it again. Which program that is shows with the next thing its hooks say.
+pub(crate) fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<(), CoreError> {
     let knows = session.external_id.is_some() || run.is_none();
     if knows && session.run_ended_at.is_none() {
         return Ok(());
     }
     tx.conn.execute(
-        "UPDATE sessions SET external_id = coalesce(external_id, ?1), run_ended_at = NULL
+        "UPDATE sessions SET external_id = coalesce(external_id, ?1), run_ended_at = NULL,
+             program_run = NULL, program_heard = NULL
          WHERE id = ?2",
         params![run, session.id],
     )?;

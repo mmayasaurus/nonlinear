@@ -685,6 +685,8 @@ fn inside_a_wrapper_only_its_own_program_counts() {
         let said = types(inner, words);
         assert_eq!((said.code, said.out.as_str()), (Some(2), ""), "{words:?}");
         assert!(said.err.contains("started inside that run"), "{said:?}");
+        let case = "If you are this agent, started again after a crash, ";
+        assert!(said.err.contains(case), "{said:?}");
         let last = "every issue it has claimed: non sign-on --take-over\n";
         assert!(said.err.ends_with(last), "{said:?}");
     }
