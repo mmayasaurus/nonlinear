@@ -206,6 +206,14 @@ When you build a screen:
   WebKit takes long for some words of 500 letters, and a board has many titles. `check`
   refuses `{title}` and `{issue.title}` anywhere else. It can't see a title that has
   another name, or that is a part of a longer text.
+- **Whoever adds something to `Markdown`:** a text may show four times what was written,
+  and 20,000 on top. One place holds that: `countAll` in `web/src/parts/markdown.tsx`
+  counts every piece and every letter right before the text is drawn. So whatever a text
+  shows has to be a part of it by then, as the title of an issue is. A part that gets words
+  from the page or from anywhere else while it is drawn is never counted, and one comment
+  can hold the window up with it. The test "whatever a text refers to" in
+  `markdown.test.tsx` holds what is really drawn against the count. It lists every thing
+  that may be in a text: put a new one there, and into the texts that it draws.
 - **Whatever shows a long text in another way** has to be tried in WebKit first, layout
   included. `web/tests/texts.spec.ts` has the texts for that, and
   `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more.
