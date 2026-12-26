@@ -214,7 +214,7 @@ impl Thing {
 }
 
 /// The same words as a sentence begins.
-fn begin(words: &str) -> String {
+pub(crate) fn begin(words: &str) -> String {
     let mut letters = words.chars();
     let first = letters.next().into_iter().flat_map(char::to_uppercase);
     first.chain(letters).collect()

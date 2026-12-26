@@ -11,9 +11,9 @@ use crate::issues::{fits_priority, optional};
 use crate::labels::{Labels, On, note_swap, shown_now};
 use crate::people::{Person, crew_or_nobody, person};
 use crate::sizes::{LONG, NAME, SHORTER, at_most, at_most_if_any};
-use crate::teams::team_id;
+use crate::teams::{of_another_team, team_id};
 use crate::things::Thing;
-use crate::{Actor, Change, CoreError, Ctx, Field, NewProject, Store, Tx};
+use crate::{Actor, Change, CoreError, Ctx, Field, NewProject, Store, Tx, What};
 
 impl Store {
     /// Adds a project to a team and gives back its number. Owner only.
@@ -142,6 +142,20 @@ pub(crate) fn set(tx: &Tx, project: &Thing, rule: &Rule, change: &Change) -> Res
     }
     match field {
         Field::Lead => {
+/// Refuses a project that isn't there, or is another team's than the issue that goes into it.
+pub(crate) fn in_this_team(
+    conn: &Connection,
+    project: i64,
+    team: Option<i64>,
+    issue: &str,
+) -> Result<(), CoreError> {
+    let project = Thing::find(conn, &What::Project(project))?;
+    if project.team == team {
+        return Ok(());
+    }
+    Err(of_another_team(&project, issue))
+}
+
             let there = project.column(tx.conn, LEAD)?;
             let lead = crew_or_nobody(tx.conn, to)?;
             let lead = match lead {

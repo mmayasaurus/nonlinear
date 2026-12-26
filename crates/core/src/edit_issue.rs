@@ -15,6 +15,7 @@ use crate::issues::{
 use crate::labels::{Labels, On, shown_now};
 use crate::lines::{as_seen as lines_as_seen, as_wanted as lines_as_wanted, lines_now, set_lines};
 use crate::people::{Person, person};
+use crate::projects::in_this_team;
 use crate::search;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
 use crate::teams::{Way, finishes, status_to_choose, status_value};
@@ -151,7 +152,7 @@ pub(crate) fn set(
         Field::ProofLevel => return set_proof_level(tx, issue, rule, to),
         Field::Project => {
             if let Some(project) = to.as_i64() {
-                in_this_team(tx, issue, project)?;
+                in_this_team(tx.conn, project, issue.team, &issue.name)?;
             }
             ("project_id", to.clone())
         }
@@ -233,22 +234,6 @@ fn set_status(
         ..Way::default()
     };
     by_hand(tx, issue.id, &status, way)
-}
-
-fn in_this_team(tx: &Tx, issue: &Thing, project: i64) -> Result<(), CoreError> {
-    let there: bool = tx.conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM projects
-             WHERE id = ?1 AND team_id = ?2 AND trashed_at IS NULL)",
-        params![project, issue.team],
-        |r| r.get(0),
-    )?;
-    if there {
-        return Ok(());
-    }
-    Err(CoreError::NotFound(format!(
-        "There is no project {project} in the team of {}.",
-        issue.name
-    )))
 }
 
 fn set_parent(tx: &Tx, issue: &Thing, rule: &Rule, to: Option<&str>) -> Result<(), CoreError> {

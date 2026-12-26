@@ -15,6 +15,7 @@ use crate::label_names::{Label, parse_label, parse_labels};
 use crate::labels::{Labels, On};
 use crate::moved_issues::once_called;
 use crate::overlaps::plain;
+use crate::projects::in_this_team;
 use crate::search;
 use crate::sizes::{ATTACH, DONE_MEANS, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any};
 use crate::teams::{Way, first_status, only_team, shows, starting_status, team_id};
@@ -330,17 +331,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<S
         }
     }
     if let Some(project) = new.project {
-        let there: bool = tx.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM projects
-                 WHERE id = ?1 AND team_id = ?2 AND trashed_at IS NULL)",
-            [project, team],
-            |r| r.get(0),
-        )?;
-        if !there {
-            return Err(CoreError::NotFound(format!(
-                "There is no project {project} in that team."
-            )));
-        }
+        in_this_team(tx.conn, project, Some(team), "this issue")?;
     }
     let parent = new
         .parent

@@ -453,7 +453,7 @@ fn an_edit_goes_by_the_issue_and_not_by_its_id() {
     let twice = b.store.edit(&owner_ctx(), &[title(&parent), title(&new)]);
     assert_eq!(
         invalid(twice),
-        "The title of OTH-1 is named twice. Say once what it should be."
+        "This asks twice for OTH-1 to have another title. Say once what it should be."
     );
     set(&b, &id, Field::Parent, json!(parent), json!(null)).unwrap();
     assert_eq!(row(&b, &id).parent, None);

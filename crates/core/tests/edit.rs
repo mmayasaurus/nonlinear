@@ -45,7 +45,7 @@ fn an_edit_that_finds_something_else_changes_nothing() {
     let error = nothing_changes(&b, &owner_ctx(), |ctx| b.store.edit(ctx, &mine));
     assert_eq!(
         error.to_string(),
-        "The title of TST-1 was changed by somebody else meanwhile, so nothing was saved. Look \
+        "TST-1 has another title by now, so nothing was saved. Look \
          at what is there now, then decide."
     );
     assert_eq!(
@@ -300,7 +300,7 @@ fn a_field_that_a_thing_does_not_have_is_refused_by_name() {
     let error = nothing_changes(&b, &owner_ctx(), |ctx| b.store.edit(ctx, &twice));
     assert_eq!(
         error.to_string(),
-        "The priority of TST-1 is named twice. Say once what it should be."
+        "This asks twice for TST-1 to have another priority. Say once what it should be."
     );
 }
 
@@ -886,7 +886,7 @@ fn dragging_to_done_is_mark_done() {
             assert_eq!(done, Outcome::Done);
         },
         |b, done| {
-            drag(&b, "TST-1", done, None).unwrap();
+            drag(b, "TST-1", done, None).unwrap();
         },
         |b, done| {
             let from = json!(status(b, "TST", "progress"));
@@ -968,12 +968,12 @@ fn a_card_goes_where_it_is_put() {
     let theirs = status(&b, "OTH", "todo");
     assert_eq!(
         refused("TST-3", theirs, None),
-        format!("The team of TST-3 has no status number {theirs}.")
+        "The status \"To do\" belongs to another team than TST-3."
     );
     let triage = 1;
     assert_eq!(
         refused("TST-3", triage, None),
-        "The status \"Triage\" is hidden, so an issue can't be moved to it."
+        "The status \"Triage\" is hidden, so an issue can't be moved to it. Show it again first."
     );
     let a = b.agent("agent-a", "one");
     let refused = b.store.place(&a.ctx(), "TST-3", todo, todo, None);

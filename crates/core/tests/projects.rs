@@ -128,7 +128,7 @@ fn a_project_is_made_and_changed() {
     let refused = set(&b, &theirs, Field::Project, json!(null), json!(id)).unwrap_err();
     assert_eq!(
         refused.to_string(),
-        format!("There is no project {id} in the team of OTH-1.")
+        "The project \"A project\" belongs to another team than OTH-1."
     );
     // Nor into one in the trash.
     let ours = b.issue("Ours");
@@ -136,7 +136,7 @@ fn a_project_is_made_and_changed() {
     let refused = set(&b, &ours, Field::Project, json!(null), json!(id)).unwrap_err();
     assert_eq!(
         refused.to_string(),
-        format!("There is no project {id} in the team of TST-1.")
+        "The project \"A project\" is in the trash."
     );
 }
 

@@ -309,7 +309,12 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
         let error = nothing_changes(&b, &a.ctx(), |ctx| b.store.edit(ctx, &edits));
         assert!(matches!(error, CoreError::Forbidden(_)), "{error:?}");
         let words = error.to_string();
-        assert!(words.starts_with("Only the owner changes "), "{words}");
+        let begins = match field {
+            // Not even the owner changes what an agent wrote.
+            Field::Body => "An agent can't change a comment.",
+            _ => "Only the owner changes ",
+        };
+        assert!(words.starts_with(begins), "{words}");
         assert!(words.matches(". ").count() == 1, "{words}");
     }
     let find = |what: What, field| {
@@ -846,11 +851,6 @@ fn a_group_for_every_team_decides_for_the_groups_of_each() {
         b.store.add_label_to_team(&owner_ctx(), label).unwrap()
     };
     let (all, own) = (new(None, "Tiny"), new(Some("TST"), "Big"));
-    let any_number = |label| {
-        change_it(
-            &b,
-            What::Label(label),
-            Field::PickOne,
     // Also if it was the team's own to allow any number: it shows what holds.
     seed(
         &b,
@@ -858,6 +858,11 @@ fn a_group_for_every_team_decides_for_the_groups_of_each() {
         "UPDATE labels SET pick_one = 0 WHERE name = 'Big'",
     );
     assert!(label_of(&b, "Big").pick_one);
+    let any_number = |label| {
+        change_it(
+            &b,
+            What::Label(label),
+            Field::PickOne,
             json!(true),
             json!(false),
         )
@@ -1058,11 +1063,6 @@ fn a_changed_fact_or_comment_is_found_by_its_new_words() {
     );
     trash("NULL");
 
-    // Nobody's words stand under somebody else's name.
-    let theirs = b.store.comment(&a.ctx(), &id, "I did it.").unwrap();
-    let theirs = [edit(
-        What::Comment(theirs),
-        Field::Body,
     // And a fact with the team or the project that it is about.
     let project = b
         .store
@@ -1088,6 +1088,11 @@ fn a_changed_fact_or_comment_is_found_by_its_new_words() {
         trash("NULL");
     }
 
+    // Nobody's words stand under somebody else's name.
+    let theirs = b.store.comment(&a.ctx(), &id, "I did it.").unwrap();
+    let theirs = [edit(
+        What::Comment(theirs),
+        Field::Body,
         json!("I did it."),
         json!("I didn't."),
     )];

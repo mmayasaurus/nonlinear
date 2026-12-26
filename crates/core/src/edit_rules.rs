@@ -1,5 +1,7 @@
 //! Which fields each thing has, what the history calls a change to one, and who may make
-//! it. All of it stands in one table.
+//! it. All of it stands in one table, apart from what goes by the value: nobody changes a
+//! comment that somebody else wrote (`texts.rs`), and only the owner takes the label for
+//! their own look off (`labels.rs`). Which issues an agent may change is in `access.rs`.
 
 use crate::{Field, What};
 
@@ -90,8 +92,9 @@ const FACTS: May = May::Owner(
     "Only the owner changes what is in the shared brain. If something in it is wrong, add what \
      you learned.",
 );
+/// Only their own: see `set_comment`.
 const COMMENTS: May =
-    May::Owner("Only the owner changes a comment. To put something right, add another one.");
+    May::Owner("An agent can't change a comment. To put something right, add another one.");
 
 const RULES: &[Rule] = &[
     // ---- Issues ----

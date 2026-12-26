@@ -10,7 +10,8 @@ use crate::edit_events::Said;
 use crate::issues::Found;
 use crate::sizes::at_most;
 use crate::stuck::stuck_now;
-use crate::{Actor, CoreError, Ctx, Field, Ms, Store, Tx};
+use crate::things::{Thing, begin};
+use crate::{Actor, CoreError, Ctx, Field, Ms, Store, Tx, What};
 
 const PREFIX_LIMIT: usize = 7;
 
@@ -200,17 +201,13 @@ pub(crate) fn status_to_choose(
     issue: &Found,
     status: i64,
 ) -> Result<Status, CoreError> {
-    let found = status_where(
-        conn,
-        "id = ?1 AND team_id = ?2",
-        params![status, issue.team],
-    )?;
-    let status = found.ok_or_else(|| {
-        CoreError::NotFound(format!(
-            "The team of {} has no status number {status}.",
-            issue.name
-        ))
-    })?;
+    let of_a_team = Thing::find(conn, &What::Status(status))?;
+    if of_a_team.team != Some(issue.team) {
+        return Err(of_another_team(&of_a_team, &issue.name));
+    }
+    let found = status_where(conn, "id = ?1", [status])?;
+    let status =
+        found.ok_or_else(|| CoreError::NotFound(format!("There is no status number {status}.")))?;
     let there: bool = conn.query_row(
         "SELECT status_id = ?1 FROM issues WHERE id = ?2",
         params![status.id, issue.id],
@@ -220,6 +217,15 @@ pub(crate) fn status_to_choose(
         shows(&status)?;
     }
     Ok(status)
+}
+
+/// The refusal for something that belongs to one team and that an issue of another one is
+/// to get.
+pub(crate) fn of_another_team(thing: &Thing, issue: &str) -> CoreError {
+    CoreError::NotFound(format!(
+        "{} belongs to another team than {issue}.",
+        begin(&thing.name)
+    ))
 }
 
 /// The id of the status a new issue starts in.
@@ -232,7 +238,7 @@ pub(crate) fn starting_status(conn: &Connection, team: i64) -> Result<i64, CoreE
 pub(crate) fn shows(status: &Status) -> Result<(), CoreError> {
     if status.hidden {
         return Err(CoreError::Invalid(format!(
-            "The status \"{}\" is hidden, so an issue can't be moved to it.",
+            "The status \"{}\" is hidden, so an issue can't be moved to it. Show it again first.",
             status.name
         )));
     }

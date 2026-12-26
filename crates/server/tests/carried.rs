@@ -826,10 +826,8 @@ async fn what_is_changed() {
         json!({ "what": id, "field": "title", "now": "A new one" })
     );
     let why = answer.refused(409);
-    assert!(
-        why.contains("was changed by somebody else meanwhile"),
-        "{why}"
-    );
+    let words = format!("{id} has another title by now, so nothing was saved.");
+    assert!(why.starts_with(&words), "{why}");
 
     // An agent only on an issue that it has.
     assert_eq!(refused(&s, &a, title("A new one", "Its own")).await, "403");

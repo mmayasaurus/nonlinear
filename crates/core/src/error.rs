@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::Field;
 use crate::issues::quoted;
+use crate::things::begin;
 
 /// Why an agent has to stand down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +57,9 @@ pub enum CoreError {
         /// An issue's ID, or what the thing is and its name.
         what: String,
         field: Field,
-        /// What is there now, written as an edit takes it.
+        /// What is there now, as `from` takes it, apart from three: labels and owners are
+        /// a list of all that are there, a finished status has `finished_at` beside it,
+        /// and a flag has `flagged_at`.
         now: Value,
     },
     #[error("{0}")]
@@ -96,8 +99,8 @@ fn changed_words(what: &str, field: Field, now: &Value) -> String {
         );
     }
     format!(
-        "The {} of {what} was changed by somebody else meanwhile, so nothing was saved. Look at \
-         what is there now, then decide.",
+        "{} has another {} by now, so nothing was saved. Look at what is there now, then decide.",
+        begin(what),
         field.called()
     )
 }

@@ -106,9 +106,9 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit]) -> Result<Vec<Planned<'a>>, CoreError> {
         for (_, change) in &changes {
             if !named.insert((kind, thing.id, change.field)) {
                 return Err(CoreError::Invalid(format!(
-                    "The {} of {} is named twice. Say once what it should be.",
-                    change.field.called(),
-                    thing.name
+                    "This asks twice for {} to have another {}. Say once what it should be.",
+                    thing.name,
+                    change.field.called()
                 )));
             }
         }
