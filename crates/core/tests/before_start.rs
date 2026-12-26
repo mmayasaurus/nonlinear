@@ -858,8 +858,7 @@ fn work_that_may_be_missing_is_told_each_time() {
         }
         store.tell_cut_off().unwrap();
         assert_eq!(store.open_asks().unwrap(), asks, "{often}, tried again");
-        // With this notice in the database, and not only in the log that goes next.
-        store.fold_in_the_log().unwrap();
+        // The log that has this goes next, and the notice isn't only in there.
         store.write(&owner_ctx(), "note", &(), add_note).unwrap();
         let (next_dir, next) = stopped_hard(&folder);
         without_its_log(&next);
@@ -969,14 +968,45 @@ fn two_losses_that_werent_told_are_two() {
     store.write(&owner_ctx(), "note", &(), add_note).unwrap();
     let (_dir, folder) = stopped_hard(&folder);
     without_its_log(&folder);
-    let (store, asks) = told(&folder);
+    let (_store, asks) = told(&folder);
     assert!(asks[0].question.contains("the second time"), "{asks:?}");
 
     // One more, on top of the notice that is open.
-    store.fold_in_the_log().unwrap();
     let (_dir, _, _store, asks) = told_again(&folder, without_its_log);
     assert_eq!(asks.len(), 1, "{asks:?}");
     assert!(asks[0].question.contains("the third time"), "{asks:?}");
+}
+
+/// A notice that is only in the log gets lost with it, and then nothing would say any more
+/// that there was an earlier loss. As long as somebody reads, some of the log can't go into
+/// the database.
+#[test]
+fn what_was_told_is_forgotten_only_once_the_database_has_it() {
+    let (_dir, folder) = cut_off();
+    without_its_log(&folder);
+    let store = open(&folder).unwrap();
+    store.start_worked().unwrap();
+    let mut other = Connection::open(folder.join(DATABASE)).unwrap();
+    let reading = other.transaction().unwrap();
+    reading
+        .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+        .unwrap();
+    store.tell_cut_off().unwrap();
+    store.forget_what_was_told().unwrap();
+    assert!(folder.join(TO_TELL).exists(), "it is only in the log");
+    let (_dir, lost) = stopped_hard(&folder);
+    without_its_log(&lost);
+    let (_store, asks) = told(&lost);
+    assert!(asks[0].question.starts_with(MAY_BE_MISSING), "{asks:?}");
+    assert!(asks[0].question.contains("the second time"), "{asks:?}");
+
+    drop(reading);
+    store.forget_what_was_told().unwrap();
+    assert!(!folder.join(TO_TELL).exists());
+    let (_dir, lost) = stopped_hard(&folder);
+    without_its_log(&lost);
+    let (_store, asks) = told(&lost);
+    assert!(asks[0].question.contains("the second time"), "{asks:?}");
 }
 
 /// It still says that there is something to tell.

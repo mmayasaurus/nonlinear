@@ -7,7 +7,6 @@
 //! place of the first, but never the other way round: that there is a copy now says nothing
 //! about what was gone before. Otherwise each stays until the owner closes it.
 
-use std::io;
 use std::sync::atomic::Ordering;
 
 use serde::{Deserialize, Serialize};
@@ -16,7 +15,7 @@ use crate::asks::add_notice;
 use crate::backup_notices::{About, over, raise, told_anew, told_otherwise};
 use crate::before_start::is_explained;
 use crate::store::SYSTEM;
-use crate::to_tell::{Kept, ToTell, forget};
+use crate::to_tell::{Kept, ToTell, forget, written_down};
 use crate::{CoreError, Store};
 
 /// What a start found in the data folder before it opened the database.
@@ -247,11 +246,21 @@ impl Store {
 
     /// Once the owner has been told that work may be missing, nothing needs to remember it
     /// any more. If this fails, the next start tells it again.
-    pub fn forget_what_was_told(&self) -> io::Result<()> {
+    ///
+    /// Not before the notice is in the database itself. Until then it is only in the log,
+    /// which can get lost like the one that the notice is about. If somebody who reads keeps
+    /// it out of the database, this does nothing yet, so it can be tried again and again.
+    pub fn forget_what_was_told(&self) -> Result<(), CoreError> {
         if self.found.to_tell.is_none() || !self.told.load(Ordering::SeqCst) {
             return Ok(());
         }
-        forget(&self.home)
+        let Some(note) = written_down(&self.home) else {
+            return Ok(());
+        };
+        if self.fold_in_at_once()? {
+            forget(&self.home, &note).map_err(|why| CoreError::Internal(why.to_string()))?;
+        }
+        Ok(())
     }
 }
 

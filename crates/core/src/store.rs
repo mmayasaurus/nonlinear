@@ -249,6 +249,23 @@ impl Store {
         run().map_err(|e| name_folder(e, &self.home.dir))
     }
 
+    /// Puts what is in the log into the database as far as that goes without waiting for
+    /// anybody, and syncs it if that is all (sqlite3.h: SQLITE_CHECKPOINT_PASSIVE). Gives
+    /// back whether it is. Somebody who reads can keep some of it out.
+    pub(crate) fn fold_in_at_once(&self) -> Result<bool, CoreError> {
+        // The log stays with the database that was opened, as above.
+        if !self.home.has_its_database() {
+            return Ok(false);
+        }
+        // Below zero, SQLite couldn't even begin.
+        Ok(
+            lock(&self.writer).query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |r| {
+                let (in_log, in_database): (i64, i64) = (r.get(1)?, r.get(2)?);
+                Ok(in_log >= 0 && in_log == in_database)
+            })?,
+        )
+    }
+
     pub fn limits(&self) -> Limits {
         self.limits
     }

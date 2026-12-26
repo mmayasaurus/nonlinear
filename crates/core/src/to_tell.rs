@@ -9,6 +9,7 @@
 use std::error::Error;
 use std::fs;
 use std::io;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -85,7 +86,7 @@ pub(crate) fn together(
 /// What an earlier start has left to be told. A file that can't be read says at least that
 /// there is something.
 pub(crate) fn left_to_tell(home: &Home) -> Option<ToTell> {
-    let read = fs::read(beside_the_copies(home, NAME)?).ok();
+    let read = fs::read(written_down(home)?).ok();
     let read = read.and_then(|text| serde_json::from_slice(&text).ok());
     Some(read.unwrap_or(ToTell::just_found(LastLog::None)))
 }
@@ -100,11 +101,13 @@ pub(crate) fn note(home: &Home, what: &ToTell) -> Result<(), Box<dyn Error>> {
     Ok(sync_folder(&home.dir)?)
 }
 
+/// Where it is, if there is anything to tell.
+pub(crate) fn written_down(home: &Home) -> Option<PathBuf> {
+    beside_the_copies(home, NAME)
+}
+
 /// Takes it away once the owner has been told.
-pub(crate) fn forget(home: &Home) -> io::Result<()> {
-    let Some(note) = beside_the_copies(home, NAME) else {
-        return Ok(());
-    };
+pub(crate) fn forget(home: &Home, note: &Path) -> io::Result<()> {
     fs::remove_file(note)?;
     sync_folder(&home.dir.join(COPIES))
 }

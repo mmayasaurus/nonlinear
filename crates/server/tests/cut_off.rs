@@ -855,11 +855,6 @@ fn a_second_loss_is_told_while_the_first_one_is_still_open() {
     place.takes_away(INDEX);
     let server = Running::start(&place.top);
     let first = missing(&server);
-    server.say(&id, "work went on", 1);
-    server.stops();
-
-    let server = Running::start(&place.top);
-    assert_eq!(missing(&server), first);
     for n in 0..3 {
         server.say(&id, &format!("after that {n}"), 1);
     }
@@ -867,7 +862,7 @@ fn a_second_loss_is_told_while_the_first_one_is_still_open() {
     place.takes_away(LOG);
     place.takes_away(INDEX);
     let server = Running::start(&place.top);
-    assert_eq!(server.said_on(&id), ["early", "work went on"]);
+    assert_eq!(server.said_on(&id), ["early"]);
     let second = missing(&server);
     let time = |ask: &serde_json::Value| ask["asked_at"].as_i64().unwrap();
     assert!(time(&second) > time(&first), "{first}, {second}");
