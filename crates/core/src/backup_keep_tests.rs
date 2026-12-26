@@ -8,8 +8,7 @@ use std::process::Command;
 use tempfile::TempDir;
 
 use super::{
-    name_of, read_name, snapshots_in, take_away, take_away_copy, take_away_emptied, take_away_old,
-    take_file,
+    name_of, read_name, snapshots_in, take_away, take_away_emptied, take_away_old, take_file,
 };
 use crate::Ms;
 
@@ -75,27 +74,6 @@ fn the_database_goes_first_so_that_what_a_crash_leaves_counts_as_empty() {
     assert!(!dir.join("nonlinear.db").exists());
     take_away_emptied(top.path(), NOON, top.path());
     assert!(!dir.exists());
-}
-
-/// Or it would be taken for somebody's own from then on, and stay for good.
-#[test]
-fn what_a_crash_leaves_of_a_copy_still_says_who_made_it() {
-    let top = TempDir::new().unwrap();
-    let copy = top.path().join("7");
-    fs::create_dir(&copy).unwrap();
-    for name in ["who", "nonlinear.db", "nonlinear.db-wal", ".DS_Store"] {
-        fs::write(copy.join(name), name).unwrap();
-    }
-    for last in ["nonlinear.db-wal", ".DS_Store"] {
-        lock(&copy.join(last), true);
-        let stopped = take_away_copy(&copy, "who");
-        lock(&copy.join(last), false);
-        assert!(stopped.is_err());
-        assert!(!copy.join("nonlinear.db").exists());
-        assert!(copy.join("who").exists());
-    }
-    take_away_copy(&copy, "who").unwrap();
-    assert!(!copy.exists());
 }
 
 #[test]

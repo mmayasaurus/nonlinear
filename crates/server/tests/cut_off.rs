@@ -1322,6 +1322,8 @@ fn every_start_after_a_hard_stop_goes_on() {
             .map(|one| one.unwrap().file_name());
         let hidden = beside.find(|name| name.to_str().unwrap().starts_with('.'));
         assert_eq!(hidden, None, "{which}");
+        let whole = |copy: &[Vec<u8>; 2]| !copy[0].is_empty();
+        assert!(on.copies().values().all(whole), "{which}");
         let told = ["is in before-start/", "There is no copy"];
         let told = told.iter().find(|words| server.heard.contains(**words));
         *found
@@ -1331,8 +1333,8 @@ fn every_start_after_a_hard_stop_goes_on() {
         drop(server);
         assert!(on.is_sound(), "{which}");
     }
-    // A stop can have come while an old copy was taken away. The next start that makes one
-    // takes what is left of it along.
+    // A stop can have come before an old copy was taken away. The next start that makes one
+    // does it.
     let server = Running::start(&place.top);
     server.say(&id, "one more", 1);
     drop(server);

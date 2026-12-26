@@ -14,7 +14,7 @@ use nonlinear_wire::SERVER_FILE;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use tempfile::NamedTempFile;
 
-use crate::backup_keep::take_away_copy;
+use crate::backup_keep::{is_only_a_copy, take_away_copy};
 use crate::backup_make::{DATABASE, is_sound};
 use crate::error::{about_path, damaged, damaged_before_start, disk_words, is_damaged};
 use crate::files::make_folder;
@@ -64,6 +64,7 @@ enum Step {
     Counted,
     LookedThrough,
     LogCopied,
+    OldOneHasNoNumber,
     TextIsMissing,
 }
 
@@ -254,13 +255,7 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     let number = highest
         .checked_add(1)
         .ok_or_else(|| format!("There is no higher number left for it in \"{COPIES}\""))?;
-    let begun = tempfile::Builder::new()
-        .prefix(BEGUN)
-        .rand_bytes(RANDOM)
-        .permissions(Permissions::from_mode(0o700))
-        .tempdir_in(&copies)?;
-    // Or it would go with whatever is in it.
-    let partial = begun.keep();
+    let partial = unfinished_folder(&copies)?;
     let made = says_who_made_it(&partial, number)
         .map_err(Into::into)
         .and_then(|()| copy_both(home, &partial, at))
@@ -280,9 +275,40 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     numbers.sort_unstable_by_key(|number| Reverse(*number));
     for old in numbers.iter().skip(STAY) {
         // Nothing to do about a failure but to leave it.
-        let _ = take_away_copy(&copies.join(old.to_string()), MADE_HERE);
+        let _ = take_away_old(&copies, *old, at);
     }
     Ok(number)
+}
+
+/// Takes away one of the older copies, if there is nothing else in it. It gives up its number
+/// first. Whatever a hard stop leaves of it is then cleared like a copy that was never
+/// finished, and nobody finds half a copy under a number.
+fn take_away_old(copies: &Path, number: u64, at: &dyn Fn(Step)) -> io::Result<()> {
+    let old = copies.join(number.to_string());
+    if !is_only_a_copy(&old, MADE_HERE)? {
+        return Ok(());
+    }
+    // It takes the place of an empty folder.
+    let going = unfinished_folder(copies)?;
+    rename_in(copies, &old, &going)?;
+    at(Step::OldOneHasNoNumber);
+    let gone = take_away_copy(&going, MADE_HERE);
+    if gone.is_err() {
+        // As when somebody has locked it. The database goes first, so it is still whole.
+        rename_in(copies, &going, &old)?;
+    }
+    gone
+}
+
+/// A new folder beside the copies for the owner alone, under a name for what isn't finished.
+fn unfinished_folder(copies: &Path) -> io::Result<PathBuf> {
+    let begun = tempfile::Builder::new()
+        .prefix(BEGUN)
+        .rand_bytes(RANDOM)
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir_in(copies)?;
+    // Or it would go by itself, with whatever is in it.
+    Ok(begun.keep())
 }
 
 /// Takes away what a start has left that was itself cut off, which can be a copy or a file.

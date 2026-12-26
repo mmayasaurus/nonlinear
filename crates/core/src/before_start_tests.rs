@@ -14,7 +14,8 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 
 use super::{
-    Counted, Left, Step, TRIES, beside_others, counted, is_newer, look_and, what_there_is_of_it,
+    Counted, Left, Step, TRIES, beside_others, counted, is_made_here, is_newer, look_and,
+    says_who_made_it, what_there_is_of_it,
 };
 use crate::home::{INDEX, LOG};
 use crate::testing::{Bench, TestClock, owner_ctx};
@@ -282,6 +283,65 @@ fn a_second_loss_is_written_down_before_the_copy_is_made() {
         };
         assert_eq!(found.to_tell, [older, newer], "{stops_at:?}");
     }
+}
+
+/// The number goes first, or somebody could find half a copy under it. And an empty folder
+/// doesn't say any more who made it, so it would stay for good.
+#[test]
+fn a_hard_stop_while_an_old_copy_goes_leaves_no_half_of_it() {
+    let (dir, home) = cut_off();
+    let copies = dir.path().join("before-start");
+    for number in 1..=20 {
+        let copy = copies.join(number.to_string());
+        fs::create_dir_all(&copy).unwrap();
+        fs::write(copy.join(DATABASE), "from an earlier start").unwrap();
+        says_who_made_it(&copy, number).unwrap();
+    }
+    // Somebody has locked the oldest in the Finder. That one stays as it is, number and all.
+    let locked = copies.join("1").join(DATABASE);
+    let lock = |flag: &str| {
+        let mut change = Command::new("/usr/bin/chflags");
+        assert!(change.arg(flag).arg(&locked).status().unwrap().success());
+    };
+    lock("uchg");
+    let whole = |number: u64| {
+        let copy = copies.join(number.to_string());
+        copy.join(DATABASE).exists() && is_made_here(&copy, number)
+    };
+    let left = || {
+        let left = fs::read_dir(&copies).unwrap();
+        let mut left: Vec<_> = left
+            .map(|one| one.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        left
+    };
+    // Each start makes another one, because what is there has changed.
+    let change = |text: &str| {
+        let conn = beside_others(&home.database().unwrap()).unwrap();
+        let new = "INSERT INTO settings(key, value) VALUES(?1, '')";
+        conn.execute(new, [text]).unwrap();
+    };
+    look_and(&home, 1, 0, &|_| ()).unwrap();
+    assert!((1..=21).all(whole), "{:?}", left());
+
+    lock("nouchg");
+    fs::remove_dir_all(copies.join("1")).unwrap();
+    change("one");
+    let stopped = catch_unwind(AssertUnwindSafe(|| {
+        look_and(&home, 1, 0, &|step| {
+            assert!(step != Step::OldOneHasNoNumber, "stopped");
+        })
+    }));
+    assert!(stopped.is_err());
+    assert!((3..=22).all(whole), "{:?}", left());
+    assert!(!copies.join("2").exists());
+    assert_eq!(left().len(), 20 + 1 + 1, "and the text: {:?}", left());
+
+    change("two");
+    look_and(&home, 1, 0, &|_| ()).unwrap();
+    assert!((4..=23).all(whole), "{:?}", left());
+    assert_eq!(left().len(), 20 + 1, "and the text: {:?}", left());
 }
 
 /// Files can't be given every time that they could have.

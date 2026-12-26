@@ -217,27 +217,46 @@ pub(crate) fn take_away_partial(dir: &Path) -> io::Result<()> {
     take_away(dir, &UNFINISHED)
 }
 
-/// Takes away a copy from before a start, whether it is finished or not. The file that says
-/// who made it goes last, so that what a crash leaves of it still says so.
+/// The same for a copy from before a start, which also says who made it.
 pub(crate) fn take_away_copy(dir: &Path, who_made_it: &str) -> io::Result<()> {
-    let names = UNFINISHED.iter().chain(&OF_THE_MAC).copied();
-    take_away_in_order(dir, &names.chain([who_made_it]).collect::<Vec<_>>())
+    take_away(dir, &of_a_copy(who_made_it))
+}
+
+/// Whether there is nothing in such a copy that would keep it from being taken away.
+pub(crate) fn is_only_a_copy(dir: &Path, who_made_it: &str) -> io::Result<bool> {
+    Ok(only_these(dir, &with_the_macs(&of_a_copy(who_made_it)))?.is_some())
+}
+
+fn of_a_copy(who_made_it: &str) -> Vec<&str> {
+    UNFINISHED.into_iter().chain([who_made_it]).collect()
 }
 
 /// Takes away a folder that holds nothing but plain files with these names, and
-/// what the Mac itself put there. What a crash leaves of it is then either whole or
-/// counts as empty.
+/// what the Mac itself put there. If it is a link, or there is anything else in
+/// it, all of it stays. This never removes a folder with whatever is in it:
+/// should something arrive meanwhile, the last step fails.
 fn take_away(dir: &Path, only: &[&str]) -> io::Result<()> {
-    let names: Vec<&str> = only.iter().chain(&OF_THE_MAC).copied().collect();
-    take_away_in_order(dir, &names)
+    // In the order in which they go. What a crash leaves of it is then either
+    // whole or counts as empty.
+    let names = with_the_macs(only);
+    let Some(found) = only_these(dir, &names)? else {
+        return Ok(());
+    };
+    for name in names.iter().filter(|name| found.contains(name)) {
+        take_file(&dir.join(name))?;
+    }
+    fs::remove_dir(dir)
 }
 
-/// Takes away a folder that holds nothing but plain files with these names, in this order.
-/// If it is a link, or there is anything else in it, all of it stays. This never removes a
-/// folder with whatever is in it: should something arrive meanwhile, the last step fails.
-fn take_away_in_order(dir: &Path, names: &[&str]) -> io::Result<()> {
+fn with_the_macs<'a>(names: &[&'a str]) -> Vec<&'a str> {
+    names.iter().chain(&OF_THE_MAC).copied().collect()
+}
+
+/// Which of these names are in a folder, if there is nothing else in it and all of them are
+/// plain files.
+fn only_these<'a>(dir: &Path, names: &[&'a str]) -> io::Result<Option<Vec<&'a str>>> {
     if !fs::symlink_metadata(dir)?.is_dir() {
-        return Ok(());
+        return Ok(None);
     }
     let mut found = Vec::new();
     for entry in fs::read_dir(dir)? {
@@ -245,13 +264,10 @@ fn take_away_in_order(dir: &Path, names: &[&str]) -> io::Result<()> {
         let name = names.iter().find(|name| entry.file_name() == **name);
         match name {
             Some(name) if entry.file_type()?.is_file() => found.push(*name),
-            _ => return Ok(()),
+            _ => return Ok(None),
         }
     }
-    for name in names.iter().filter(|name| found.contains(name)) {
-        take_file(&dir.join(name))?;
-    }
-    fs::remove_dir(dir)
+    Ok(Some(found))
 }
 
 /// Takes one file away, if it is still there: some disks take a "._" file away
