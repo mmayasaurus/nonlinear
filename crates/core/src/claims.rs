@@ -5,6 +5,7 @@
 //! computer was asleep never counts against either.
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 pub(crate) use nonlinear_wire::NEEDS_CHECK;
 use rusqlite::{Connection, OptionalExtension, ToSql, named_params, params};
@@ -17,6 +18,7 @@ use crate::issues::{Found, find_issue, issue_name, optional, shown_id};
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
 use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
+use crate::store::SYSTEM;
 use crate::teams::{finishes, move_to};
 use crate::views::{blockers, branch_name, handoffs};
 use crate::{Actor, ClaimReply, CoreError, Ctx, Limits, Ms, Sign, StandDownCode, Store, Tx};
@@ -32,6 +34,11 @@ pub(crate) const ON_SHIFT: &str = "sessions.ended_at IS NULL AND sessions.expire
      AND (NOT sessions.by_itself OR EXISTS(
          SELECT 1 FROM claims
          WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL))";
+
+/// The settings that hold a time: when the housekeeping last ran, and when the
+/// computer last woke up or had its clock set, from which on quiet time counts.
+const LAST_TICK: &str = "last_tick";
+const COUNTS_FROM: &str = "counts_from";
 
 /// What comes before the reason of an agent that let go of a check. Without it the
 /// reason would read as if the work had been given up.
@@ -279,6 +286,51 @@ impl Store {
         })?;
         live.ok_or_else(|| CoreError::NotFound("There's no such session.".into()))
     }
+
+    /// The git worktrees where a file that changes is a sign of life: an agent works
+    /// there on what it has claimed, and nobody else is there. First come those of
+    /// agents that have no hooks and no wrapper, in case there isn't room for all.
+    pub fn worktrees_to_watch(&self) -> Result<Vec<PathBuf>, CoreError> {
+        let limits = self.limits();
+        self.read(|conn| {
+            // Time the computer slept doesn't count, as when signing on.
+            let going = going_on(conn, awake_until(conn, self.now(), limits)?)?;
+            let alone = alone(&going).map(|(_, worktree)| worktree.into());
+            Ok(alone.collect())
+        })
+    }
+
+    /// Notes where files are being watched right now: in these worktrees, and nowhere
+    /// else. Most of the time that is noted already, and then nothing is written.
+    pub fn note_watched(&self, worktrees: &[PathBuf]) -> Result<(), CoreError> {
+        let limits = self.limits();
+        let as_noted = self.read(|conn| {
+            let going = going_on(conn, awake_until(conn, self.now(), limits)?)?;
+            Ok(turned(&going, worktrees).is_empty())
+        })?;
+        if as_noted {
+            return Ok(());
+        }
+        self.write(&SYSTEM, "note_watched", &(), |tx| {
+            for (session, watched) in turned(&going_on(tx.conn, tx.now)?, worktrees) {
+                set_watched(tx, session, watched)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Notes that a file changed in a worktree, which is a sign of life of whoever
+    /// works there alone. If it could have been one of several, it is nobody's.
+    pub fn note_change_in(&self, worktree: &Path) -> Result<(), CoreError> {
+        self.without_history(|tx| {
+            let going = going_on(tx.conn, tx.now)?;
+            let whose = alone(&going).find(|(_, place)| Path::new(place) == worktree);
+            match whose {
+                Some((session, _)) => refresh(tx, &session.id, Sign::FileChange),
+                None => Ok(()),
+            }
+        })
+    }
 }
 
 // ---- Time ----
@@ -289,11 +341,7 @@ impl Store {
 /// issue in the moment after waking.
 pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
     let last = last_tick(tx.conn)?;
-    tx.conn.execute(
-        "INSERT INTO settings(key, value) VALUES('last_tick', ?1)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        [tx.now.to_string()],
-    )?;
+    keep_time(tx, LAST_TICK)?;
     // The first time there is nothing to make up for.
     let Some(last) = last else {
         return Ok(());
@@ -303,6 +351,7 @@ pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
     if passed.abs() <= tx.limits.gap {
         return Ok(());
     }
+    keep_time(tx, COUNTS_FROM)?;
     let slept = passed > 0;
     if !slept {
         // By the new time these would have a while to go. They stay as long
@@ -348,10 +397,24 @@ pub(crate) fn end_quiet(tx: &Tx) -> Result<(), CoreError> {
 
 /// When the housekeeping last ran.
 fn last_tick(conn: &Connection) -> Result<Option<Ms>, CoreError> {
+    kept_time(conn, LAST_TICK)
+}
+
+/// Remembers now under a name.
+fn keep_time(tx: &Tx, name: &str) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "INSERT INTO settings(key, value) VALUES(?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [name, &tx.now.to_string()],
+    )?;
+    Ok(())
+}
+
+fn kept_time(conn: &Connection, name: &str) -> Result<Option<Ms>, CoreError> {
     Ok(conn
         .query_row(
-            "SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'last_tick'",
-            [],
+            "SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?1",
+            [name],
             |r| r.get(0),
         )
         .optional()?)
@@ -400,6 +463,114 @@ pub(crate) fn refresh(tx: &Tx, session: &str, sign: Sign) -> Result<(), CoreErro
         )?;
     }
     Ok(())
+}
+
+// ---- Files that change ----
+
+/// A session that hasn't ended, and what counts when files change where it is.
+struct Going {
+    id: String,
+    folder: String,
+    worktree: Option<String>,
+    /// It is noted that the files there are watched.
+    watched: bool,
+    has_claim: bool,
+    /// Nothing was heard from it for so long that nobody waits for it any more.
+    run_out: bool,
+}
+
+impl Going {
+    /// Whether its agent can be the one that changes files in this worktree. One
+    /// that knows of no worktree may have started before there was one around it.
+    fn is_in(&self, worktree: &str) -> bool {
+        let in_it = match &self.worktree {
+            Some(mine) => mine == worktree,
+            None => Path::new(&self.folder).starts_with(worktree),
+        };
+        in_it && !self.run_out
+    }
+}
+
+/// The sessions that haven't ended. Those with no hooks and no wrapper come first,
+/// and then the oldest.
+fn going_on(conn: &Connection, now: Ms) -> Result<Vec<Going>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id, folder, worktree, watched, expires_at < ?1, EXISTS(
+             SELECT 1 FROM claims
+             WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL)
+         FROM sessions WHERE ended_at IS NULL
+         ORDER BY hooked OR wrapped, started_at, rowid",
+    )?;
+    let going = statement
+        .query_map([now], |r| {
+            Ok(Going {
+                id: r.get(0)?,
+                folder: r.get(1)?,
+                worktree: r.get(2)?,
+                watched: r.get(3)?,
+                run_out: r.get(4)?,
+                has_claim: r.get(5)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(going)
+}
+
+/// Those that have a claim and a worktree of their own, each with that worktree.
+fn alone(going: &[Going]) -> impl Iterator<Item = (&Going, &str)> {
+    let has_it_alone = |worktree| going.iter().filter(|one| one.is_in(worktree)).count() == 1;
+    going.iter().filter_map(move |one| {
+        let worktree = one.worktree.as_deref()?;
+        let counts = one.has_claim && one.is_in(worktree) && has_it_alone(worktree);
+        counts.then_some((one, worktree))
+    })
+}
+
+/// The sessions for which it is noted wrongly whether their files are watched, if
+/// they are in these worktrees, and what is right.
+fn turned<'a>(going: &'a [Going], watched: &[PathBuf]) -> Vec<(&'a str, bool)> {
+    let watched: HashSet<&str> = alone(going)
+        .filter(|(_, worktree)| watched.iter().any(|one| one == Path::new(worktree)))
+        .map(|(session, _)| session.id.as_str())
+        .collect();
+    let of_each = going.iter().map(|one| (one, watched.contains(&*one.id)));
+    of_each
+        .filter(|(one, now)| one.watched != *now)
+        .map(|(one, now)| (one.id.as_str(), now))
+        .collect()
+}
+
+/// Notes that the files of a session are watched from now on, or not any more. That
+/// never makes a limit shorter. Once they are watched, the shorter one goes with the
+/// next sign. When they no longer are, nothing may show that the agent is there, so
+/// the longer one counts, from the last sign or from when time last began to count.
+fn set_watched(tx: &Tx, session: &str, watched: bool) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE sessions SET watched = ?1 WHERE id = ?2",
+        params![watched, session],
+    )?;
+    if !watched {
+        let limit = limit_of(tx, session)?;
+        let from = kept_time(tx.conn, COUNTS_FROM)?.unwrap_or(0);
+        for (table, owner) in TIMED {
+            // What has run out stays so. A sign from a time that hasn't come yet is
+            // from before the clock went back, and says nothing.
+            tx.conn.execute(
+                &format!(
+                    "UPDATE {table} SET expires_at = max(expires_at,
+                         max(iif(last_heard - ?1 > ?2, 0, last_heard), ?3) + ?4)
+                     WHERE {owner} = ?5 AND ended_at IS NULL AND expires_at >= ?1"
+                ),
+                params![tx.now, tx.limits.gap, from, limit, session],
+            )?;
+        }
+    }
+    tx.event(
+        "session.watch",
+        None,
+        json!({ "session": session, "watched": !watched }),
+        json!({ "session": session, "watched": watched }),
+    )
 }
 
 /// Counts a request as a sign of life, if it comes from a live session of the
