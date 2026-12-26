@@ -295,6 +295,49 @@ fn a_handoff_that_says_nothing_isnt_spoken_of() {
 }
 
 #[test]
+fn view_says_who_checks_as_the_issue_stands() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue_with(json!({
+        "title": "One", "kind": "docs", "done_means": ["It is clear"],
+    }));
+    let both = |met: &str| {
+        let line =
+            format!("\n{met} of 1 met. Another agent has to check the work before it is done.\n");
+        for reader in [&a, &b] {
+            let view = reader.does(&["view", &id]);
+            assert!(view.contains(&line), "{view}");
+        }
+    };
+    let alone = "Once every line is met, saying done finishes it, and nobody has to check it.";
+    assert!(a.does(&["view", &id]).contains(alone));
+    a.does(&["claim", &id]);
+    a.does(&["done", &id, "Written"]);
+    // For whoever checks it as for whoever did it, also once the line is met.
+    b.does(&["claim", &id]);
+    both("0");
+    b.does(&["unclaim", &id]);
+    a.does(&["prove", &id, "A friend followed it", "--line", "1"]);
+    both("1");
+    b.does(&["claim", &id]);
+    b.does(&["check", &id, "--pass", "I followed it too"]);
+    let view = a.does(&["view", &id]);
+    assert!(view.contains("\n1 of 1 met.\n"), "{view}");
+
+    let bare = team.issue_with(json!({ "title": "Two", "kind": "docs" }));
+    let expected = "\nNo lines are written. Saying done finishes it, and nobody has to check it.\n";
+    let view = a.does(&["view", &bare]);
+    assert!(view.contains(expected), "{view}");
+    a.does(&["claim", &bare]);
+    assert!(
+        a.does(&["done", &bare, "Written"])
+            .starts_with("TST-2 is done")
+    );
+    let view = a.does(&["view", &bare]);
+    assert!(view.contains("\nNo lines are written.\n"), "{view}");
+}
+
+#[test]
 fn a_question_says_nothing_of_who_has_the_issue() {
     let team = Team::new();
     let a = team.agent("agent-a");

@@ -9,14 +9,28 @@ pub const FILES: &str = "Files it changes";
 /// a branch of that name.
 pub const BRANCH_NAME: &str = "A git branch for it could be called";
 
+/// The kind of status in which finished work waits to be checked.
+pub const NEEDS_CHECK: &str = "needs_check";
+
 impl IssueView {
-    /// Who has to check the work, in a sentence.
-    pub fn who_checks(&self) -> &'static str {
-        match self.proof_level.as_str() {
-            _ if self.owner_accepts => "Only the owner can accept the work.",
-            "checks" => "Once every line is met, it is done, and nobody has to check it.",
-            _ => "Another agent has to check the work before it is done.",
+    /// Who has to check the work, in a sentence. Nobody, once it is finished.
+    pub fn who_checks(&self) -> Option<&'static str> {
+        if self.finished_at.is_some() {
+            return None;
         }
+        // Where it stands comes before what its type asks for: work that nobody would
+        // have had to check needs a check if a line wasn't met when it was said to be
+        // done, and still does once the line is.
+        let alone = self.proof_level == "checks" && self.status_kind != NEEDS_CHECK;
+        Some(if self.owner_accepts {
+            "Only the owner can accept the work."
+        } else if !alone {
+            "Another agent has to check the work before it is done."
+        } else if self.done_means.is_empty() {
+            "Saying done finishes it, and nobody has to check it."
+        } else {
+            "Once every line is met, saying done finishes it, and nobody has to check it."
+        })
     }
 }
 

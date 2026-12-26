@@ -5,8 +5,6 @@
 use nonlinear_wire::{BRANCH_NAME, FILES, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
 
-use std::iter;
-
 use crate::brief::{Entry, Part, Share};
 use crate::brief_facts;
 use crate::brief_warnings::warnings;
@@ -268,14 +266,12 @@ impl About<'_> {
             .optional()?)
     }
 
-    /// Who has to check the work, then the lines.
+    /// Who has to check the work, if it isn't finished, then the lines.
     fn done_means(&self) -> Vec<Entry> {
-        let checks = self.view.who_checks();
-        let first = if self.view.done_means.is_empty() {
-            format!("No \"done means\" lines are written. {checks}")
-        } else {
-            checks.into()
-        };
+        let none = "No \"done means\" lines are written.";
+        let none = self.view.done_means.is_empty().then_some(none);
+        let first: Vec<&str> = none.into_iter().chain(self.view.who_checks()).collect();
+        let first = (!first.is_empty()).then(|| first.join(" "));
         let lines = (1..)
             .zip(&self.view.done_means)
             .map(|(number, line): (usize, _)| {
@@ -305,7 +301,7 @@ impl About<'_> {
                 }
                 entry
             });
-        iter::once(first).chain(lines).map(Entry::whole).collect()
+        first.into_iter().chain(lines).map(Entry::whole).collect()
     }
 
     /// The newest handoffs first. While the issue waits to be checked, the

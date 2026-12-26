@@ -21,7 +21,7 @@ pub use views::{
     FileView, Handoff, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk, Outcome,
     Overlap, Role, Shift, Snapshot, VersionView,
 };
-pub use words::{BRANCH_NAME, FILES};
+pub use words::{BRANCH_NAME, FILES, NEEDS_CHECK};
 
 /// UTC milliseconds.
 pub type Ms = i64;

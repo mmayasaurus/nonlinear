@@ -296,9 +296,10 @@ impl Show {
     }
 
     fn done_means(&self, issue: &IssueView) -> String {
-        let who = issue.who_checks();
+        let who = issue.who_checks().map(|who| format!(" {who}"));
+        let who = who.unwrap_or_default();
         if issue.done_means.is_empty() {
-            return format!("## Done means\nNo lines are written. {who}");
+            return format!("## Done means\nNo lines are written.{who}");
         }
         let met = issue
             .done_means
@@ -306,7 +307,7 @@ impl Show {
             .filter(|line| line.met_at.is_some())
             .count();
         let mut lines = vec![format!(
-            "## Done means\n{met} of {} met. {who}",
+            "## Done means\n{met} of {} met.{who}",
             issue.done_means.len()
         )];
         for (number, line) in (1..).zip(&issue.done_means) {

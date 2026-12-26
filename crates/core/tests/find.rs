@@ -1286,7 +1286,7 @@ fn a_brief_says_who_has_to_check_the_work() {
     let id = b.issue("Bare");
     let owner = "Only the owner can accept the work.";
     let agent = "Another agent has to check the work before it is done.";
-    let checks = "Once every line is met, it is done, and nobody has to check it.";
+    let checks = "Saying done finishes it, and nobody has to check it.";
     // Whether agents check in this team decides too.
     for (level, agents_check, who) in [
         ("agent", 1, agent),
@@ -1300,7 +1300,54 @@ fn a_brief_says_who_has_to_check_the_work() {
         seed(&b, &(team + &issue));
         let done = part(&brief(&b, &id), "Done means");
         assert!(done.ends_with(who), "{level}, {agents_check}: {done}");
-        assert_eq!(view(&b, &id).who_checks(), who);
+        assert_eq!(view(&b, &id).who_checks(), Some(who));
+    }
+}
+
+#[test]
+fn a_brief_says_who_checks_as_the_issue_stands() {
+    let b = Bench::new();
+    let (a, z) = crew(&b);
+    let mut new = new_issue("Say how to start it");
+    new.kind = Some("docs".into());
+    new.done_means = vec!["Somebody new could follow it".into()];
+    let id = file(&b, new);
+    let said = |agent: &Agent| {
+        let text = b.store.brief(&agent.ctx(), &id, None).unwrap();
+        part(&text, "Done means")
+    };
+    let alone =
+        "Once every line is met, saying done finishes it, and nobody has to check it.\n\n1.";
+    assert!(said(&a).starts_with(alone), "{}", said(&a));
+    // Said to be done with a line that isn't met, so somebody else has to look, and
+    // proving the line afterwards doesn't change that.
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Written.").unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    let agent = "Another agent has to check the work before it is done.\n\n1.";
+    for reader in [&a, &z] {
+        assert!(said(reader).starts_with(agent), "{}", said(reader));
+    }
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    b.store
+        .prove(&a.ctx(), &id, Some(1), "A friend did.", None)
+        .unwrap();
+    for reader in [&a, &z] {
+        assert!(said(reader).starts_with(agent), "{}", said(reader));
+    }
+    // Where the owner does the checks, it waits for the owner.
+    seed(&b, "UPDATE teams SET agents_check = 0");
+    assert!(said(&a).starts_with("Only the owner can accept the work.\n\n1."));
+    seed(&b, "UPDATE teams SET agents_check = 1");
+    // Once it is finished, nobody has to do anything.
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Good.").unwrap();
+    assert!(said(&a).starts_with("1. Met."), "{}", said(&a));
+    let bare = b.issue("Bare");
+    for kind in ["done", "canceled", "duplicate"] {
+        b.store.set_status(&owner_ctx(), &bare, kind).unwrap();
+        let done = part(&brief(&b, &bare), "Done means");
+        assert_eq!(done, "No \"done means\" lines are written.", "{kind}");
     }
 }
 

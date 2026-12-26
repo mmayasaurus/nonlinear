@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 
+pub(crate) use nonlinear_wire::NEEDS_CHECK;
 use rusqlite::{Connection, OptionalExtension, ToSql, named_params, params};
 use serde_json::{Value, json};
 
@@ -31,9 +32,6 @@ pub(crate) const ON_SHIFT: &str = "sessions.ended_at IS NULL AND sessions.expire
      AND (NOT sessions.by_itself OR EXISTS(
          SELECT 1 FROM claims
          WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL))";
-
-/// The kind of status in which finished work waits to be checked.
-pub(crate) const NEEDS_CHECK: &str = "needs_check";
 
 /// How many of its comments an automatic handoff quotes, and how much of each.
 const TRIED_COMMENTS: usize = 5;
