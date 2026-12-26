@@ -93,12 +93,15 @@ Keep `HOME` in that line. Without it the app keeps the places of its windows in 
 Library.
 
 What a person does with the app is tried out from inside it. If you changed anything in
-`crates/app`, run this too, outside a command sandbox. It opens windows for about two
-minutes, and it touches nothing of the owner's:
+`crates/app`, run this too, outside a command sandbox. It opens windows for about four
+minutes, or a quarter of an hour on a busy Mac, and it touches nothing of the owner's:
 
 ```sh
 cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
 ```
+
+A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
+didn't let the app have the keys. CI runs only the tries about what a page can reach.
 
 - `scripts/build-app.sh` builds the finished app and says where it is. Don't start that one:
   it would open the owner's data. `--trial` gives it another identifier, but it still opens the

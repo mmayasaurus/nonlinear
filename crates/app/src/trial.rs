@@ -6,7 +6,7 @@
 //! And it runs only with a home of its own, so that no try changes anything of the owner's.
 #![allow(unsafe_code)]
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::env;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -18,16 +18,16 @@ use std::time::Duration;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, Imp, Sel};
-use objc2::{AnyThread, MainThreadMarker, msg_send, sel};
+use objc2::{AnyThread, MainThreadMarker, Message, msg_send, sel};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSButton, NSDeviceRGBColorSpace,
     NSEvent, NSEventModifierFlags, NSEventType, NSImage, NSMenu, NSModalResponseCancel,
-    NSStatusBarButton, NSTextField, NSView, NSWindow, NSWindowDidBecomeKeyNotification,
+    NSRunningApplication, NSStatusBarButton, NSTextField, NSView, NSWindow,
 };
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventSendOptions, NSDictionary, NSError, NSHomeDirectory,
-    NSNotificationCenter, NSPoint, NSString,
+    NSPoint, NSString,
 };
 use objc2_web_kit::WKWebView;
 use serde_json::{Value, json};
@@ -205,14 +205,14 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
             json!(window.set_size(size).is_ok() && window.set_position(at).is_ok())
         }),
         "red" => with(window, &|window| {
-            native(&window, |window| {
+            native(&window, |_, window| {
                 window.performClose(None);
                 json!(true)
             })
         }),
         "keys" => with(window, &|window| {
             let keys = order["keys"].clone();
-            native(&window, move |window| type_keys(window, &keys))
+            native(&window, move |app, window| type_keys(app, window, &keys))
         }),
         "snapshot" => with(window, &|window| snapshot(&window, &word("to"))),
         // Nobody waits for these two: they may open a question, and then they come back only
@@ -270,6 +270,7 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
             let Some(window) = app.modalWindow() else {
                 return Value::Null;
             };
+            let gets_keys = pretend_in_front(app, &window);
             let (mut texts, mut buttons) = (Vec::new(), Vec::new());
             parts_of(&window, &mut texts, &mut buttons);
             let first = buttons
@@ -279,7 +280,23 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
                 "texts": texts,
                 "buttons": buttons.iter().map(|one| one.title().to_string()).collect::<Vec<_>>(),
                 "return_presses": first.map(|button| button.title().to_string()),
+                "gets_keys": gets_keys,
             })
+        }),
+        // Return, in the question that is open.
+        "return" => on_main(|app| {
+            let Some(window) = app.modalWindow() else {
+                return json!(false);
+            };
+            let event = key_event(
+                "Enter",
+                NSEventModifierFlags::empty(),
+                window.windowNumber(),
+            );
+            json!(
+                pretend_in_front(app, &window)
+                    && event.is_some_and(|event| window.performKeyEquivalent(&event))
+            )
         }),
         "press" => {
             let name = word("button");
@@ -326,6 +343,16 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
                 json!(button.is_some_and(|button| picture(&button, dark, scale, &to)))
             })
         }
+        // What decides who gets a key. It depends on the Mac and on what else is open there.
+        "front" => on_main(|app| {
+            let title = |window: Retained<NSWindow>| window.title().to_string();
+            json!({
+                "really_in_front": NSRunningApplication::currentApplication().isActive(),
+                "says_it_is": app.isActive(),
+                "keys_go_to": app.keyWindow().map(title),
+                "has_a_question": app.modalWindow().is_some(),
+            })
+        }),
         "slow_disk" => {
             DISK.store(order["ms"].as_u64().unwrap_or(0), Ordering::Relaxed);
             json!(true)
@@ -358,7 +385,10 @@ fn on_main(work: impl Fn(&NSApplication) -> Value + Send + 'static) -> Value {
         .unwrap_or(json!({ "error": "the main thread didn't answer" }))
 }
 
-fn native(window: &WebviewWindow, work: impl Fn(&NSWindow) -> Value + Send + 'static) -> Value {
+fn native(
+    window: &WebviewWindow,
+    work: impl Fn(&NSApplication, &NSWindow) -> Value + Send + 'static,
+) -> Value {
     let Ok(at) = window.ns_window().map(|window| window as usize) else {
         return json!({ "error": "no window" });
     };
@@ -368,7 +398,7 @@ fn native(window: &WebviewWindow, work: impl Fn(&NSWindow) -> Value + Send + 'st
         let found = windows
             .iter()
             .find(|one| Retained::as_ptr(one) as usize == at);
-        found.map_or(json!({ "error": "no window" }), |window| work(&window))
+        found.map_or(json!({ "error": "no window" }), |window| work(app, &window))
     })
 }
 
@@ -434,25 +464,76 @@ fn key_event(name: &str, flags: NSEventModifierFlags, window: isize) -> Option<R
 }
 
 thread_local! {
-    static IS_KEY: Cell<bool> = const { Cell::new(false) };
+    /// The window that says it is in front.
+    static IN_FRONT: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
 }
 
-extern "C-unwind" fn is_key(_: *mut AnyObject, _: Sel) -> Bool {
-    Bool::new(IS_KEY.get())
+/// As long as it is on the screen. A question that was answered isn't.
+fn in_front() -> *mut AnyObject {
+    IN_FRONT.with_borrow(|window| {
+        let window = window.as_ref().filter(|window| window.isVisible());
+        window.map_or(std::ptr::null_mut(), |window| {
+            Retained::as_ptr(window).cast_mut().cast()
+        })
+    })
 }
 
-/// Sends keys to the page. A window that isn't in front gets none, and coming to the front
-/// would take the keys from whoever works at this Mac. So the window says that it is in front.
-fn type_keys(window: &NSWindow, keys: &Value) -> Value {
-    IS_KEY.set(true);
+extern "C-unwind" fn is_in_front(window: *mut AnyObject, _: Sel) -> Bool {
+    Bool::new(in_front() == window)
+}
+
+extern "C-unwind" fn is_active(_: *mut AnyObject, _: Sel) -> Bool {
+    Bool::YES
+}
+
+extern "C-unwind" fn the_one_in_front(_: *mut AnyObject, _: Sel) -> *mut AnyObject {
+    in_front()
+}
+
+/// A window that isn't in front gets no keys. Whether the app comes to the front is up to the
+/// Mac: it doesn't while a dialog of the Mac's own is open, for one. And it would take the keys
+/// from whoever works there. So the app only says that it is in front, with this window.
+///
+/// Gives back whether the window gets the keys now.
+fn pretend_in_front(app: &NSApplication, window: &NSWindow) -> bool {
+    type Asks = extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool;
+    type Gives = extern "C-unwind" fn(*mut AnyObject, Sel) -> *mut AnyObject;
     let object: &AnyObject = window.as_ref();
-    // SAFETY: the function has the arguments and the answer of the method that it takes the
-    // place of.
+    if in_front() == std::ptr::from_ref(object).cast_mut() {
+        return true;
+    }
+    IN_FRONT.set(Some(window.retain()));
+    let (of_the_app, of_the_window) = (app.as_ref() as &AnyObject, object);
+    // SAFETY: each function has the arguments and the answer of the method that it takes the
+    // place of. The window is held as long as it may be given out.
     unsafe {
-        let method =
-            std::mem::transmute::<extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool, Imp>(is_key);
-        let class = std::ptr::from_ref(object.class()).cast_mut();
-        objc2::ffi::class_replaceMethod(class, sel!(isKeyWindow), method, c"B@:".as_ptr());
+        let asks = |object: &AnyObject, name, function: Asks| {
+            let class = std::ptr::from_ref(object.class()).cast_mut();
+            let method = std::mem::transmute::<Asks, Imp>(function);
+            objc2::ffi::class_replaceMethod(class, name, method, c"B@:".as_ptr());
+        };
+        let gives = |name, function: Gives| {
+            let class = std::ptr::from_ref(of_the_app.class()).cast_mut();
+            let method = std::mem::transmute::<Gives, Imp>(function);
+            objc2::ffi::class_replaceMethod(class, name, method, c"@@:".as_ptr());
+        };
+        asks(of_the_window, sel!(isKeyWindow), is_in_front);
+        asks(of_the_window, sel!(isMainWindow), is_in_front);
+        asks(of_the_app, sel!(isActive), is_active);
+        gives(sel!(keyWindow), the_one_in_front);
+        gives(sel!(mainWindow), the_one_in_front);
+    }
+    // Tells the window and whoever listens, WebKit for one. A question gives Return to its first
+    // button only now.
+    window.becomeKeyWindow();
+    let keys_go_to = app.keyWindow();
+    app.isActive() && keys_go_to.is_some_and(|one| std::ptr::eq(&*one, window))
+}
+
+/// Sends keys to the page.
+fn type_keys(app: &NSApplication, window: &NSWindow, keys: &Value) -> Value {
+    if !pretend_in_front(app, window) {
+        return json!({ "error": "the window doesn't get the keys" });
     }
     let mut views: Vec<Retained<NSView>> = window.contentView().into_iter().collect();
     while let Some(view) = views.pop() {
@@ -461,13 +542,6 @@ fn type_keys(window: &NSWindow, keys: &Value) -> Value {
             break;
         }
         views.extend(view.subviews().iter());
-    }
-    // WebKit goes by this too.
-    let center = NSNotificationCenter::defaultCenter();
-    // SAFETY: the name is AppKit's own, and it is about this window.
-    unsafe {
-        let name = NSWindowDidBecomeKeyNotification;
-        center.postNotificationName_object(name, Some(object));
     }
     let mut sent = 0;
     for key in keys.as_array().into_iter().flatten() {

@@ -18,7 +18,7 @@ use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -263,9 +263,51 @@ impl App {
             (asked.count() >= next).then_some(())
         });
         self.questions.set(next);
-        until("a question", || {
+        let alert = until("a question", || {
             Some(self.does("alert")).filter(Value::is_object)
-        })
+        });
+        if alert["gets_keys"] == false {
+            self.couldnt_be_tried("the question doesn't get the keys");
+        }
+        alert
+    }
+
+    fn red(&self, window: &str) {
+        self.with(window, "red");
+    }
+
+    fn menu(&self, menu: &str, entry: &str) {
+        self.send(json!({ "do": "menu", "menu": menu, "entry": entry }));
+    }
+
+    /// Presses keys in a window.
+    fn keys(&self, window: &str, keys: &[&str]) {
+        let answer = self.send(json!({ "do": "keys", "window": window, "keys": keys }));
+        if let Some(why) = answer["error"].as_str() {
+            self.couldnt_be_tried(why);
+        }
+    }
+
+    /// Not a yes and not a no: the Mac didn't let this try get as far as what it is about.
+    fn couldnt_be_tried(&self, why: &str) -> ! {
+        panic!("couldn't be tried: {why}. Look at what is in front, and run it again.")
+    }
+
+    /// What decides who gets the keys. Nothing if the app doesn't say.
+    fn front(&self) -> Option<Value> {
+        // No other order has this number.
+        writeln!(&self.to, "{}", json!({ "do": "front", "id": "front" })).ok()?;
+        let until = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < until {
+            let lines = self.heard.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let found = lines.iter().rfind(|line| line["to"] == "front");
+            if let Some(found) = found {
+                return Some(found["answer"].clone());
+            }
+            drop(lines);
+            thread::sleep(Duration::from_millis(20));
+        }
+        None
     }
 
     fn press(&self, button: &str) {
@@ -295,6 +337,8 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        // Asked for now, because it is over in a moment.
+        let front = thread::panicking().then(|| self.front());
         // So that it leaves nothing behind in /tmp.
         let until = Instant::now() + Duration::from_secs(5);
         if self.is_running() && self.shut_down() {
@@ -305,6 +349,7 @@ impl Drop for App {
         let _ = self.child.kill();
         let _ = self.child.wait();
         if thread::panicking() {
+            eprintln!("what was in front: {}", json!(front.flatten()));
             eprintln!("what the app said:\n{}", self.log());
         }
     }
@@ -702,7 +747,7 @@ fn a_page_has_no_entrance_to_the_app() {
     let page = app.page();
     let mut windows = vec![page.clone()];
     if app.does("has_licenses") == true {
-        app.send(json!({ "do": "menu", "menu": "Nonlinear", "entry": "Licenses" }));
+        app.menu("Nonlinear", "Licenses");
         windows.push(app.window("licenses"));
     }
     fs::rename(mac.data(), mac.dir.path().join("away")).unwrap();
@@ -807,10 +852,10 @@ fn the_red_button_hides_the_window_and_nonlinear_goes_on() {
     app.js(&page, "window.mark = 'the same page'");
     for close in ["red", "command and w", "the menu"] {
         match close {
-            "red" => app.with(&page, "red"),
-            "command and w" => app.send(json!({ "do": "keys", "window": page, "keys": ["cmd+w"] })),
-            _ => app.send(json!({ "do": "menu", "menu": "File", "entry": "Close window" })),
-        };
+            "red" => app.red(&page),
+            "command and w" => app.keys(&page, &["cmd+w"]),
+            _ => app.menu("File", "Close window"),
+        }
         until(close, || {
             (app.windows()[&page]["visible"] == false).then_some(())
         });
@@ -886,7 +931,12 @@ fn quitting_asks_first_while_agents_work() {
         }
         thread::sleep(A_MOMENT);
         assert!(app.is_running(), "{way}");
-        app.press("Keep it open");
+        // Return is the button that has it, and here the owner only presses the key.
+        if way == "the menu" {
+            assert_eq!(app.does("return"), true);
+        } else {
+            app.press("Keep it open");
+        }
         until("no question", || app.does("alert").is_null().then_some(()));
         thread::sleep(A_MOMENT);
         assert!(app.does("alert").is_null(), "{way}: asked twice");
@@ -1028,7 +1078,7 @@ fn started_at_login_it_stays_out_of_sight_until_somebody_wants_it() {
         match way {
             "the Dock" => drop(app.does("dock_click")),
             "the menu" => {
-                app.send(json!({ "do": "menu", "menu": "View", "entry": "Waiting on you" }));
+                app.menu("View", "Waiting on you");
             }
             _ => assert!(mac.start().ended().success()),
         }
@@ -1250,7 +1300,7 @@ fn trying_again_while_the_data_is_away_begins_nothing_new() {
         for _ in 0..2 {
             app.loaded(&problem);
             let before = problem.clone();
-            app.send(json!({ "do": "keys", "window": problem, "keys": ["Enter"] }));
+            app.keys(&problem, &["Enter"]);
             problem = until("another problem", || {
                 Some(app.window("problem-")).filter(|label| *label != before)
             });
@@ -1464,7 +1514,7 @@ fn the_menus_do_what_they_say() {
         until("a hidden window", || {
             (app.windows()[&page]["visible"] == false).then_some(())
         });
-        app.send(json!({ "do": "menu", "menu": menu, "entry": entry }));
+        app.menu(menu, entry);
         app.window("page-");
         until(entry, || {
             (app.js(&page, "window.went.at(-1) ?? null") == address).then_some(())
@@ -1476,11 +1526,11 @@ fn the_menus_do_what_they_say() {
         (app.js(&page, "typeof window.went") == "undefined").then_some(())
     });
     app.loaded(&page);
-    app.send(json!({ "do": "menu", "menu": "View", "entry": "Waiting on you" }));
+    app.menu("View", "Waiting on you");
     until("the other page", || {
         (app.js(&page, "location.pathname") == "/waiting").then_some(())
     });
-    app.send(json!({ "do": "menu", "menu": "Nonlinear", "entry": "Licenses" }));
+    app.menu("Nonlinear", "Licenses");
     // They are inside if scripts/build-app.sh ran here before.
     if app.does("has_licenses") == true {
         let licenses = app.window("licenses");
@@ -1534,7 +1584,7 @@ fn backspace_never_leaves_a_page_and_still_works_in_a_field() {
               <textarea id=area>ab</textarea><div id=rich contenteditable>ab</div>'); 1",
     );
     let backspace = |keys: usize| {
-        app.send(json!({ "do": "keys", "window": page, "keys": ["Backspace"] }));
+        app.keys(&page, &["Backspace"]);
         until("the key", || {
             (app.js(&page, "window.keys.length") == keys).then_some(())
         });
@@ -1651,7 +1701,7 @@ fn the_first_start_offers_a_link_to_non_and_the_second_doesnt() {
     );
     // Asked for by hand, it says that all is well.
     let entry = "Let your agents find Nonlinear…";
-    app.send(json!({ "do": "menu", "menu": "Nonlinear", "entry": entry }));
+    app.menu("Nonlinear", entry);
     assert!(app.alert()["texts"].to_string().contains("nothing to do"));
     app.press("OK");
     app.tell(&json!({ "do": "quit" }));
@@ -1664,7 +1714,7 @@ fn the_first_start_offers_a_link_to_non_and_the_second_doesnt() {
     assert!(app.does("alert").is_null());
     assert!(!link.exists());
     symlink("/usr/bin/true", &link).unwrap();
-    app.send(json!({ "do": "menu", "menu": "Nonlinear", "entry": entry }));
+    app.menu("Nonlinear", entry);
     app.alert();
     app.press("Put the link there");
     let refusal = app.alert()["texts"].to_string();
