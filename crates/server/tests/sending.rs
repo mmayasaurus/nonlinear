@@ -339,7 +339,8 @@ fn whoever_may_only_look_saves_nothing() {
     write!(stream, "{head}\r\nhello").unwrap();
     let refused = answer(stream);
     assert_eq!(refused.status, 403);
-    assert!(refused.message().contains("can only look"));
+    // By the door, before the core hears of it. That would refuse it too, in other words.
+    assert!(refused.message().starts_with("This key can only look"));
     assert_eq!(s.kept(), (Vec::new(), 0));
 }
 
