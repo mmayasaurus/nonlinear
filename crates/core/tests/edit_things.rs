@@ -604,6 +604,14 @@ fn labels_are_added_to_a_team_or_to_all() {
     }
     // Another team's own one is another label.
     new(new_label(Some("OTH"), None, "Red")).unwrap();
+    // A new name is held to the same.
+    let green = new(new_label(Some("TST"), None, "Green")).unwrap();
+    let named = |name: &str| {
+        let to = json!(name);
+        change_it(&b, What::Label(green), Field::Name, json!("Green"), to)
+    };
+    assert_eq!(invalid(named("RED")), "The label \"Red\" is there already.");
+    named("GREEN").unwrap();
     for (group, name) in [
         (None, ""),
         (None, "a › b"),
@@ -688,6 +696,15 @@ fn a_group_that_becomes_pick_one_leaves_one_label_each() {
     on_project(add(json!([small]))).unwrap();
     on_project(add(json!([tiny]))).unwrap();
 
+    // What is in the trash isn't counted, and stays as it is for when it comes back.
+    let gone = b.issue("Gone");
+    put(&gone, json!([small, big]));
+    seed(
+        &b,
+        "seed",
+        "UPDATE issues SET trashed_at = 1 WHERE title = 'Gone'",
+    );
+
     let pick_one = |from: Value| [edit(What::Label(big), Field::PickOne, from, json!(true))];
     let error = nothing_changes(&b, &owner_ctx(), |ctx| {
         b.store.edit(ctx, &pick_one(json!(false)))
@@ -731,6 +748,15 @@ fn a_group_that_becomes_pick_one_leaves_one_label_each() {
     assert_eq!(row(&b, &three).labels, [tiny]);
     // Another team's group is another group.
     assert_eq!(row(&b, &other).labels, [tiny, theirs]);
+    let sql = format!(
+        "SELECT count(*) FROM issue_labels WHERE issue_id = {}",
+        common::row_id(&b, &gone)
+    );
+    let still: i64 = b
+        .store
+        .read(|conn| Ok(conn.query_row(&sql, [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(still, 2);
     assert_eq!(common::edits::project(&b, project).labels, [tiny]);
     let pick_one: Vec<bool> = ["Big", "Small", "Tiny", "Huge"]
         .map(|name| label_of(&b, name).pick_one)
@@ -865,6 +891,25 @@ fn a_group_for_every_team_decides_for_the_groups_of_each() {
         (label_of(&b, "Big").pick_one, label_of(&b, "Tiny").pick_one),
         (false, false)
     );
+
+    // One for every team that comes later takes nothing away from a team that has such a
+    // group: if one of them may have any number, all may.
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let add = |team, group: &str, name| {
+        let label = new_label(team, Some(group), name);
+        b.store.add_label_to_team(&owner_ctx(), label).unwrap()
+    };
+    for (group, frees, pick_one) in [("Kind", false, true), ("Part", true, false)] {
+        let ours = add(Some("TST"), group, "Ours");
+        add(Some("OTH"), group, "Theirs");
+        if frees {
+            any_number(ours).unwrap();
+        }
+        let id = add(None, group, "For all");
+        let labels = basics(&b).labels;
+        let label = labels.into_iter().find(|label| label.id == id).unwrap();
+        assert_eq!(label.pick_one, pick_one, "{group}");
+    }
 }
 
 // ---- Crew ----

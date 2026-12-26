@@ -104,6 +104,12 @@ fn a_project_is_made_and_changed() {
         "\"agent-a\" isn't in the crew any more. Choose somebody else."
     );
 
+    to(Field::Orchestrator, json!("agent-a"), json!("agent-b")).unwrap();
+    assert_eq!(
+        invalid(to(Field::Orchestrator, json!("agent-b"), json!("agent-a"))),
+        "\"agent-a\" isn't in the crew any more. Choose somebody else."
+    );
+
     // An issue goes into a project of its own team only.
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let mut new = new_issue("Theirs");

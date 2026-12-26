@@ -1,8 +1,6 @@
 //! Moving issues to another team. Each gets a number of the new team, and the ID it had
 //! goes on meaning it: nothing else ever gets that number.
 
-use std::collections::HashSet;
-
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
@@ -36,10 +34,10 @@ impl Store {
         self.write(ctx, "move_to_team", &(ids, team), |tx| {
             let team = team_id(tx.conn, team)?;
             let mut moved = Vec::new();
-            let mut named = HashSet::new();
             for id in ids {
+                // One that is named twice is there by the second time.
                 let issue = find_issue(tx.conn, id)?;
-                if named.insert(issue.id) && issue.team != team {
+                if issue.team != team {
                     moved.push(move_one(tx, &issue, team)?);
                 }
             }

@@ -159,6 +159,7 @@ fn what_stays_behind_in_a_move_is_named() {
     let red = label(Some("TST"), None, "Red");
     let big = label(Some("TST"), Some("Size"), "Big");
     let old = label(Some("TST"), None, "Old");
+    label(Some("OTH"), None, "Old");
     // Written in other capitals it is still like it.
     let their_red = label(Some("OTH"), None, "RED");
     let project = b
@@ -185,6 +186,7 @@ fn what_stays_behind_in_a_move_is_named() {
     );
     let plain = b.issue("Another issue");
     let whole = view(&b, &id);
+    b.pass(60_000);
 
     let (done, events) = left(&b, || move_to(&b, &[&id, &plain], "OTH").unwrap());
     assert_eq!(
@@ -218,6 +220,7 @@ fn what_stays_behind_in_a_move_is_named() {
         (then.title, then.created_at),
         (whole.title, whole.created_at)
     );
+    assert_eq!(then.updated_at, whole.updated_at + 60_000);
     let line = &b.store.history(Some("OTH-1"), None, 1).unwrap()[0];
     assert_eq!(
         (line.before.as_deref(), line.after.as_deref()),

@@ -668,6 +668,20 @@ fn done_means_lines_keep_their_proof_when_moved_or_reworded() {
     // One that isn't met has nothing to say about it.
     let words = json!([{ "id": first, "text": "1st." }, { "id": second }, { "id": third }]);
     to(words).unwrap();
+    // What shows that it is met has to be there: a file on this issue, and somebody known.
+    let shown_by = |met: Value| {
+        invalid(to(
+            json!([{ "id": first, "met": met }, { "id": second }, { "id": third }]),
+        ))
+    };
+    assert_eq!(
+        shown_by(json!({ "attachment": 99, "version": 1 })),
+        "The proof of a line on TST-1 names a file that isn't on it."
+    );
+    assert_eq!(
+        shown_by(json!({ "at": 1, "by": "crew:99" })),
+        "The proof of a line on TST-1 names somebody who isn't known here."
+    );
     // Without other words a line can be made unmet too.
     to(json!([{ "id": first }, { "id": second, "still_met": false }, { "id": third }])).unwrap();
     assert_eq!(row(&b, &id).done_means, (0, 3));
