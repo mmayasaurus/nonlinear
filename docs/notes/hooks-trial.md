@@ -23,19 +23,24 @@ Two sessions, with messages streamed in, so that `/compact` and `/clear` could b
 
 **Not known yet:** the same in the Claude desktop app.
 
-## Codex CLI 0.172.0
+## Codex: the command (0.172.0) and the app (0.180.0-alpha, inside ChatGPT.app)
 
 | Question | Answer |
 |---|---|
 | `codex exec` in a folder that isn't trusted | **Seen:** no hook runs, the exit code is 0, and only standard error says why |
-| Does a git worktree have hooks of its own | **Read in the source and the documentation:** no. They are read from the `.codex` folder of the main checkout |
+| The app in a trusted folder whose hooks nobody has approved | **Seen:** no hook runs. The app's own list (`hooks/list` of `codex app-server`) shows them as `untrusted` |
+| Where hooks are approved | **Read:** in the app "Review hooks" at the text field, or Settings > Hooks; in the command `/hooks`. A changed hook has to be approved again |
+| Do trust and approval in the app count for the command too | **Seen:** only if both use the same settings folder (`CODEX_HOME`). On the Mac of this trial they were two, so a folder trusted in the app was unknown to the command |
+| Does a git worktree have hooks of its own | **Seen:** no. For a trusted worktree the app listed the hooks of the main checkout's `.codex` folder. **Read in the source:** the worktree needs a `.codex` folder as well, or the project's settings aren't looked at |
 | Is there a session id for the agent's commands | **Seen:** `CODEX_SESSION_ID` and `CODEX_THREAD_ID` |
 | Does the hook's text reach the agent | **Read:** at the start and after a tool as `additionalContext`; at the stop only as `decision: "block"` with a `reason` |
 
-**Not known yet:** everything that needs a trusted folder, in `codex exec` and in the Codex app.
+**Not known yet:** what approved hooks do in Codex, and whether its session id stays after compacting and clearing.
 
 ## What follows for Nonlinear
 
 1. A new id after `/clear` is the same program going on, not a second one. The hook knows it by the `SessionEnd` with `reason: "clear"` that came just before.
 2. A crash leaves the old id standing. The same id coming back is the same run. Another one in that folder is a new run, and is told what the last one left.
-3. Until Codex has been seen with a trusted folder, `non` and changed files are its only signs of life.
+3. For Codex, the hooks belong in the owner's own file, `hooks.json` in `CODEX_HOME`, not in a project: one approval, and worktrees don't matter. If there are several such folders, each needs its own.
+4. A Codex hook that isn't approved says nothing at all. So Nonlinear has to look by itself whether hooks arrive, and say "Codex hasn't approved the hooks yet. Open Settings > Hooks."
+5. Until approved hooks have been seen at work in Codex, `non` and changed files are its only signs of life.
