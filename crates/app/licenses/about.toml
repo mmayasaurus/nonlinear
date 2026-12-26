@@ -18,6 +18,10 @@ targets = ["aarch64-apple-darwin"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
 
+# As in deny.toml: only for this one. The app watches files with it.
+[xxhash-rust]
+accepted = ["BSL-1.0"]
+
 # These have a text that cargo-about doesn't find by itself. If one of them changes, its
 # entry no longer counts and the build stops: look at the new text, then change the entry.
 

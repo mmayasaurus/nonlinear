@@ -9,7 +9,7 @@ compile_error!("The app that the owner uses doesn't take orders from anybody. Le
 /// with this name of its own, that one is meant below, and it doesn't compile.
 #[cfg(feature = "everyday")]
 mod no_inspector {
-    pub struct NoInspectorInTheOwnersApp;
+    struct NoInspectorInTheOwnersApp;
 
     trait Without {
         fn open_devtools(&self) -> NoInspectorInTheOwnersApp {
@@ -19,9 +19,8 @@ mod no_inspector {
 
     impl Without for tauri::WebviewWindow {}
 
-    pub fn _there_is_none(window: &tauri::WebviewWindow) -> NoInspectorInTheOwnersApp {
-        window.open_devtools()
-    }
+    const _: fn(&tauri::WebviewWindow) -> NoInspectorInTheOwnersApp =
+        |window| window.open_devtools();
 }
 
 mod address;

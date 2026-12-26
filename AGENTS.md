@@ -93,7 +93,7 @@ Keep `HOME` in that line. Without it the app keeps the places of its windows in 
 Library.
 
 What a person does with the app is tried out from inside it. If you changed anything in
-`crates/app`, run this too, outside a command sandbox. It opens windows for about four
+`crates/app`, run this too, outside a command sandbox. It opens windows for about three
 minutes, or a quarter of an hour on a busy Mac, and it touches nothing of the owner's:
 
 ```sh
