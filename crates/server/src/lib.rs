@@ -16,6 +16,7 @@ mod turns;
 
 use std::fs;
 use std::future::{Future, IntoFuture};
+use std::io;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,6 +38,10 @@ pub use program::run;
 use door::without_folder;
 use jobs::tell_cut_off;
 use listen::{Few, Link, Patience};
+
+/// For the log, if the next start will take this run for one that was cut off.
+const STAYS: &str = "server.json couldn't be taken away. If it stays, the next start will say \
+                     that Nonlinear was cut off";
 
 /// How long is waited at the end until everything is in the database itself.
 const FOLDING: Duration = Duration::from_secs(10);
@@ -129,11 +134,12 @@ pub async fn serve_until(
     // First, so that nobody new is sent here. Not even for this is a disk waited
     // for that doesn't answer.
     let tidied = Arc::clone(&store);
-    let tidying = away(move || {
-        gone(tidied.dir(), &here);
-        Ok(())
-    });
-    let _ = timeout(Duration::from_secs(1), tidying).await;
+    let tidying = away(move || gone(tidied.dir(), &here));
+    let tidied = timeout(Duration::from_secs(1), tidying).await;
+    if let Err(error) = tidied.unwrap_or_else(|_| Err(too_long())) {
+        let why = without_folder(&store, &error.to_string());
+        log.line(format!("{STAYS}. What went wrong: {why}"));
+    }
     let _ = finish.send(());
     let finished = async {
         if !serving.is_finished() {
@@ -159,10 +165,7 @@ pub async fn serve_until(
     let (done, gone) = match timeout(FOLDING, folding).await {
         Ok(Ok((done, gone))) => (done, gone),
         Ok(Err(error)) => (Err(error), None),
-        Err(_) => (
-            Err(CoreError::Internal("The disk took too long.".into())),
-            None,
-        ),
+        Err(_) => (Err(too_long()), None),
     };
     match done {
         Err(error) => {
@@ -225,11 +228,27 @@ fn asked_to_stop() -> Result<impl Future<Output = ()>, CoreError> {
 
 /// Takes `server.json` away, if it is still about this server. In a folder that
 /// was put in the place of this one it is about another.
-fn gone(dir: &Path, here: &ServerFile) {
-    if keyring::where_it_is(dir).as_ref() == Some(here) {
-        // One that stays names a process that isn't there, which programs notice.
-        let _ = fs::remove_file(dir.join(keyring::SERVER));
+///
+/// If it stays, it names a process that isn't there, and programs notice that. But the
+/// next start takes a run that has left one for a run that was cut off.
+fn gone(dir: &Path, here: &ServerFile) -> Result<(), CoreError> {
+    let file = dir.join(keyring::SERVER);
+    let done = match keyring::where_it_is(dir) {
+        Some(found) if found == *here => fs::remove_file(file),
+        Some(_) => Ok(()),
+        // It isn't there, or nobody can say whose it is.
+        None => fs::symlink_metadata(file).and_then(|_| Err(io::Error::other("It can't be read."))),
+    };
+    match done {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            Err(CoreError::Internal(error.to_string()))
+        }
+        _ => Ok(()),
     }
+}
+
+fn too_long() -> CoreError {
+    CoreError::Internal("The disk took too long.".into())
 }
 
 fn moved(moved: Moved) -> CoreError {

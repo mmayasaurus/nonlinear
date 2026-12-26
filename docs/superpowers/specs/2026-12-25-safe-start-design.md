@@ -14,7 +14,7 @@ Nonlinear keeps its data in `nonlinear.db` and the newest changes in a log besid
 
 Only at a start, under the folder's lock, before the store opens the database. The usual start after an orderly stop finds no log, or an empty one, and no `server.json`, and nothing below happens.
 
-**Was the last run cut off?** Then the address file `server.json` is still there: an orderly stop takes it away, a hard one can't.
+**Was the last run cut off?** Then the address file `server.json` is still there: an orderly stop takes it away, a hard one can't. If an orderly stop can't take it away either, that is a line in the server's log, because the next start will say that Nonlinear was cut off.
 
 **1. The log is gone or empty.** `nonlinear.db-shm` still says how many entries the log had (`mxFrame`, byte 16) and how many of them are in the database (`nBackfill`, byte 96). A file shorter than 136 bytes says nothing.
 

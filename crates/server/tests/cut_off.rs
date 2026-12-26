@@ -10,6 +10,7 @@ use std::fs::{self, Permissions};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -645,6 +646,51 @@ fn an_orderly_stop_is_never_told_as_a_cut_off_run() {
     // That log can be swapped like any other.
     assert_eq!(place.copies().len(), 1);
     drop(reading);
+}
+
+/// As long as it is there, the next start takes the run for one that was cut off, and says
+/// that work may be missing. Whoever reads that finds here why.
+#[test]
+fn an_address_that_stays_after_a_stop_is_a_line_in_the_log() {
+    let flag = |flag: &str, file: &Path| {
+        let mut change = Command::new("/usr/bin/chflags");
+        assert!(change.arg(flag).arg(file).status().unwrap().success());
+    };
+    for (can_be_read, why) in [
+        (true, "Operation not permitted"),
+        (false, "It can't be read."),
+    ] {
+        let place = Place::new();
+        let (server, id, all) = at_work(&place.top);
+        let address = place.data.join("server.json");
+        if can_be_read {
+            flag("uchg", &address);
+        } else {
+            fs::set_permissions(&address, Permissions::from_mode(0o000)).unwrap();
+        }
+        server.ask_to_stop();
+        let (code, said) = server.ends();
+        if can_be_read {
+            flag("nouchg", &address);
+        }
+        assert_eq!(code, Some(0), "{said}");
+        let words = "server.json couldn't be taken away. If it stays, the next start will say \
+                     that Nonlinear was cut off. What went wrong: ";
+        assert_eq!(said.matches(words).count(), 1, "{said}");
+        assert!(said.contains(why), "{said}");
+        assert!(!said.contains(place.top.to_str().unwrap()), "{said}");
+
+        assert!(!place.data.join(LOG).exists());
+        let server = Running::start(&place.top);
+        assert!(server.heard.contains(CUT_OFF), "{}", server.heard);
+        assert_eq!(server.said_on(&id), all);
+        let (code, said) = {
+            server.ask_to_stop();
+            server.ends()
+        };
+        assert_eq!(code, Some(0));
+        assert!(!said.contains("server.json"), "{said}");
+    }
 }
 
 /// Whether it was cut off or not: a log that is there can be swapped, and somebody who looks
