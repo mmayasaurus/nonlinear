@@ -1424,3 +1424,40 @@ fn an_issue_that_was_finished_again_since_is_not_asked_about() {
     assert_eq!((undone.over, undone.events), (vec![], vec![]));
     same(&before, &b, "it is finished since then");
 }
+
+/// A project stays with whoever led it, and a fact still says who checked it, also when they
+/// are retired. So that can come back too.
+#[test]
+fn what_stays_with_somebody_who_is_retired_goes_back_to_them() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    b.agent("agent-b", "two");
+    let project = b.store.add_project(&owner_ctx(), new_project("P")).unwrap();
+    let learn = b.store.learn(&owner_ctx(), "rule", "Be kind.", None, None);
+    let (project, fact) = (What::Project(project), What::Fact(learn.unwrap()));
+    let fields = [
+        (&project, Field::Lead),
+        (&project, Field::Orchestrator),
+        (&fact, Field::CheckedBy),
+    ];
+    let set = |(what, field): (&What, Field), from: Value, to: Value| {
+        change_it(&b, what.clone(), field, from, to).unwrap()[0]
+    };
+    for one in fields {
+        set(one, json!(null), json!("agent-a"));
+    }
+    trash(&b, TrashKind::Crew, a.id);
+    let before = all_there_is(&b);
+    for one in fields {
+        let event = set(one, json!("agent-a"), json!("agent-b"));
+        b.store.undo(&owner_ctx(), event, false).unwrap();
+        same(&before, &b, &format!("{one:?}"));
+        // Nobody can choose them anew.
+        set(one, json!("agent-a"), json!(null));
+        let e = change_it(&b, one.0.clone(), one.1, json!(null), json!("agent-a"));
+        let words = "\"agent-a\" isn't in the crew any more. Choose somebody else.";
+        assert_eq!(invalid(e), words);
+        b.store.undo(&owner_ctx(), newest_event(&b), false).unwrap();
+        same(&before, &b, &format!("{one:?}"));
+    }
+}

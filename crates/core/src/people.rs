@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
 use crate::CoreError;
+use crate::edit::Purpose;
 use crate::error::given_back;
 
 /// Who the owner is called.
@@ -25,6 +26,15 @@ impl Person {
         match self.crew {
             Some(id) => json!(id),
             None => json!(OWNER),
+        }
+    }
+
+    /// For what stays with somebody who is retired, such as a project that they lead. Nobody can
+    /// choose them anew, but it can go back to them.
+    pub(crate) fn chosen_for(self, purpose: Purpose) -> Result<Person, CoreError> {
+        match purpose {
+            Purpose::Change => self.can_be_chosen(),
+            Purpose::TakeBack { .. } => Ok(self),
         }
     }
 

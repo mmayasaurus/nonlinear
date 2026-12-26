@@ -299,26 +299,16 @@ fn make(tx: &Tx, planned: &Planned, purpose: Purpose) -> Result<(), CoreError> {
         if goes_by_others(thing.kind, change.field) {
             compare(tx, thing, change, comes, purpose)?;
         }
-        let set = match thing.kind {
-            Kind::Issue => {
-                edit_issue::set(tx, thing, rule, change, place, purpose)?;
-                continue;
-            }
-            Kind::Project => projects::set,
-            Kind::Team => team_settings::set_team,
-            Kind::Status => team_settings::set_status,
-            Kind::Label => {
-                label_settings::set(tx, thing, rule, change, comes, purpose)?;
-                continue;
-            }
-            Kind::Crew => {
-                crew_settings::set(tx, thing, rule, change, purpose)?;
-                continue;
-            }
-            Kind::Fact => texts::set_fact,
-            Kind::Comment => texts::set_comment,
-        };
-        set(tx, thing, rule, change)?;
+        match thing.kind {
+            Kind::Issue => edit_issue::set(tx, thing, rule, change, place, purpose)?,
+            Kind::Project => projects::set(tx, thing, rule, change, purpose)?,
+            Kind::Team => team_settings::set_team(tx, thing, rule, change)?,
+            Kind::Status => team_settings::set_status(tx, thing, rule, change)?,
+            Kind::Label => label_settings::set(tx, thing, rule, change, comes, purpose)?,
+            Kind::Crew => crew_settings::set(tx, thing, rule, change, purpose)?,
+            Kind::Fact => texts::set_fact(tx, thing, rule, change, purpose)?,
+            Kind::Comment => texts::set_comment(tx, thing, rule, change)?,
+        }
     }
     Ok(())
 }
