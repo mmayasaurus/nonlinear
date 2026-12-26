@@ -552,3 +552,7 @@ fn older(count: usize) -> String {
         count => format!("{count} older versions are"),
     }
 }
+
+#[cfg(test)]
+#[path = "show_tests.rs"]
+mod show_tests;

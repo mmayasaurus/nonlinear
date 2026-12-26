@@ -16,7 +16,7 @@ impl Times {
         Times::new(Timestamp::now().as_millisecond(), TimeZone::system())
     }
 
-    fn new(now: Ms, zone: TimeZone) -> Times {
+    pub(crate) fn new(now: Ms, zone: TimeZone) -> Times {
         Times {
             today: zoned(now, &zone).map(|now| now.date()),
             zone,
