@@ -2,14 +2,26 @@
    window's usual look, light and dark. */
 :root {
   color-scheme: light dark;
-  --side: light-dark(#eef0f0, #15181b);
-  --panel: light-dark(#ffffff, #1c2023);
-  --card: light-dark(#ffffff, #252a2e);
-  --ink: light-dark(#1d2226, #eceff1);
-  --mut: light-dark(#596067, #a5aeb5);
-  --line: light-dark(#dce1e2, #343b40);
-  --acc: light-dark(#2e4a86, #9db7ee);
-  --onacc: light-dark(#ffffff, #131a2a);
+  --side: #eef0f0;
+  --panel: #ffffff;
+  --card: #ffffff;
+  --ink: #1d2226;
+  --mut: #596067;
+  --line: #dce1e2;
+  --acc: #2e4a86;
+  --onacc: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --side: #15181b;
+    --panel: #1c2023;
+    --card: #252a2e;
+    --ink: #eceff1;
+    --mut: #a5aeb5;
+    --line: #343b40;
+    --acc: #9db7ee;
+    --onacc: #131a2a;
+  }
 }
 * {
   box-sizing: border-box;

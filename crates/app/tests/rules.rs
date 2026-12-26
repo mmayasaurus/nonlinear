@@ -260,6 +260,25 @@ fn nothing_lies_in_the_folder_that_nobody_expects() {
     assert_eq!(pages, ["page.css", "problem.html", "problem.js"]);
 }
 
+/// The app says that it runs from macOS 14.0 on, and the WebKit there doesn't know `light-dark()`,
+/// which came with Safari 17.5. A page would have no colors there at all.
+#[test]
+fn the_oldest_mac_knows_the_colors_of_our_pages() {
+    let style = fs::read_to_string(here().join("pages/page.css")).unwrap();
+    assert!(!style.contains("light-dark("));
+    let names = |part: &str| -> Vec<String> {
+        let lines = part
+            .lines()
+            .filter_map(|line| line.trim().split_once(": #"));
+        lines.map(|(name, _)| name.to_owned()).collect()
+    };
+    let (light, dark) = style
+        .split_once("@media (prefers-color-scheme: dark)")
+        .unwrap();
+    assert_eq!(names(light).len(), 8);
+    assert_eq!(names(light), names(dark));
+}
+
 /// Rights could come in here too, from a folder of any name, and so could other settings.
 #[test]
 fn what_runs_before_the_build_is_this_and_no_more() {
