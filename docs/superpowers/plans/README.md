@@ -13,7 +13,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | [4, make it yours](2026-12-26-stage-4-make-it-yours.md) | design and plan |
 | [8, the canvas](2026-12-26-stage-8-the-canvas.md) | design and plan; its first part can come early |
 | [11, the workbench](2026-12-26-stage-11-the-workbench.md) | design and plan; its first part can come right after stage 3 |
-| 12, chats | outlined in the design; drawn and approved. Its plan comes next, and its first part right after 1b; it doesn't wait for 1c |
+| [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, and planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own |
 | 5, 6, 7, 9, 10 | outlined in the design. Each gets its short design and plan when 1b is done |
 
 **The further a plan is from today's code, the more of it will have to be corrected.** So the first step of every plan is to read it against the code as it is by then.
