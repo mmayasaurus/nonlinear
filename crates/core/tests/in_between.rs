@@ -1233,3 +1233,61 @@ fn a_claim_from_before_a_move_stays_when_the_move_goes_back() {
     let (over, _) = asked(&b, event);
     assert!(over.iter().any(|one| one.called == "claim"), "{over:?}");
 }
+
+/// The issue above counts those below it that are finished. One can be finished in one team and
+/// open in the other, as it was there.
+#[test]
+fn the_issue_above_is_told_of_a_move_that_goes_back() {
+    let b = two_teams();
+    let above = b.issue("Above");
+    let mut new = new_issue("Below");
+    new.parent = Some(above.clone());
+    let id = create(&b, new);
+    let event = moved(&b, &id);
+    b.store.set_status(&owner_ctx(), "OTH-1", "done").unwrap();
+    let mut event = b.store.undo(&owner_ctx(), event, true).unwrap().events[0];
+    for finished in [1, 0] {
+        let at = newest_event(&b);
+        event = b.store.undo(&owner_ctx(), event, false).unwrap().events[0];
+        assert_eq!(row(&b, &above).children, (finished, 1));
+        let told = b.store.changes_since(at).unwrap();
+        assert!(told.issues.contains(&above), "{told:?}");
+    }
+}
+
+/// Then the question is about what else would change, and it says so.
+#[test]
+fn nothing_is_called_changed_that_nobody_has_changed() {
+    let b = Bench::quick();
+    let id = b.issue("With one of them");
+    let [small, big] = ["Small", "Big"].map(|name| label_for(&b, None, name));
+    let group = |from: &str, to: &str| {
+        change_it(&b, What::Label(small), Field::Group, json!(from), json!(to)).unwrap()[0]
+    };
+    let event = group("Size", "Mood");
+    let what = What::Issue(id.clone());
+    change_it(
+        &b,
+        what,
+        Field::Labels,
+        json!(null),
+        add(json!([small, big])),
+    )
+    .unwrap();
+    let (over, words) = asked(&b, event);
+    assert_eq!(over[0].by, None);
+    assert_eq!(
+        words,
+        "Taking this back would change more than that, so nothing was saved. 1 issue has several \
+         labels of that group, and would keep only the one that was put on last. Look at what is \
+         there now, then decide."
+    );
+
+    // If something else was changed too, that is all that is counted.
+    group("Mood", "Look");
+    let (_, words) = asked(&b, event);
+    assert!(
+        words.starts_with("The group of the label \"Look › Small\" has changed since then, "),
+        "{words}"
+    );
+}

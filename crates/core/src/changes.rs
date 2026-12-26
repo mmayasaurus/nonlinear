@@ -98,7 +98,8 @@ enum Others {
     /// files of.
     AtWork,
     /// All that have its ID in them: what is below it, those that it blocks, and those that
-    /// somebody works on, where it may stand among the ones with the same files.
+    /// somebody works on, where it may stand among the ones with the same files. And its
+    /// parent, because a move that is taken back can finish it or open it.
     Naming,
     /// Those with the name of a crew member in them, by the crew member's number.
     Named,
@@ -307,7 +308,10 @@ impl Others {
                      ON relations.from_id = these.value AND relations.kind = 'blocks'"
             }
             Others::Naming => {
-                "SELECT issues.id FROM json_each(?1) these
+                "SELECT issues.parent_id FROM json_each(?1) these
+                 CROSS JOIN issues ON issues.id = these.value WHERE issues.parent_id IS NOT NULL
+                 UNION
+                 SELECT issues.id FROM json_each(?1) these
                  CROSS JOIN issues ON issues.parent_id = these.value
                  UNION
                  SELECT relations.to_id FROM json_each(?1) these

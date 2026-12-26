@@ -133,13 +133,17 @@ pub(crate) fn losing_words(now: &Value) -> Option<String> {
     None
 }
 
-fn since_words(changed: &[ChangedSince]) -> String {
-    let what = match changed {
-        [one] => format!("The {} of {} has", one.called, one.what),
-        several => format!("{} things have", several.len()),
+fn since_words(over: &[ChangedSince]) -> String {
+    // Something else can hang on it by now, and then nobody has changed the thing itself.
+    let nobody_did = |one: &&ChangedSince| one.by.is_none() && one.also.is_some();
+    let changed: Vec<_> = over.iter().filter(|one| !nobody_did(one)).collect();
+    let what = match changed.as_slice() {
+        [] => "Taking this back would change more than that".into(),
+        [one] => format!("The {} of {} has changed since then", one.called, one.what),
+        several => format!("{} things have changed since then", several.len()),
     };
-    let mut said = vec![format!("{what} changed since then, so nothing was saved.")];
-    said.extend(changed.iter().filter_map(|one| one.also.clone()));
+    let mut said = vec![format!("{what}, so nothing was saved.")];
+    said.extend(over.iter().filter_map(|one| one.also.clone()));
     said.push("Look at what is there now, then decide.".into());
     said.join(" ")
 }
