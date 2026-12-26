@@ -29,9 +29,6 @@ use crate::words::{NOT_RUNNING, SPELLING, WHO, failed, hint, nobody, unknown};
 const NOT_THERE: u8 = 127;
 const NOT_STARTED: u8 = 126;
 
-/// How often its companion says that the program runs.
-const EVERY: Duration = Duration::from_secs(60);
-
 /// How long signing on may take. A server that isn't there keeps nobody from working.
 const LONGEST: Duration = Duration::from_secs(3);
 
@@ -52,6 +49,7 @@ pub(crate) const TAKEN: [(&str, &[&str]); 3] = [
             "ANTHROPIC_BASE_URL",
             "ANTHROPIC_CUSTOM_HEADERS",
             "ANTHROPIC_PROFILE",
+            "ANTHROPIC_CONFIG_DIR",
             "ANTHROPIC_FEDERATION_RULE_ID",
             "ANTHROPIC_AWS_API_KEY",
             "ANTHROPIC_FOUNDRY_API_KEY",
@@ -78,6 +76,8 @@ pub(crate) const TAKEN: [(&str, &[&str]); 3] = [
         &[
             "GEMINI_API_KEY",
             "GOOGLE_API_KEY",
+            "GOOGLE_GEMINI_BASE_URL",
+            "CODE_ASSIST_ENDPOINT",
             "GOOGLE_GENAI_USE_VERTEXAI",
             "GOOGLE_GENAI_USE_ENTERPRISE",
             "AGY_ADC_AUTH",
@@ -221,12 +221,7 @@ impl Run<'_> {
                 false
             }
         };
-        let follow = Follow {
-            name: named.name.clone(),
-            place: place.clone(),
-            signed_on,
-            every: u64::try_from(EVERY.as_millis()).unwrap_or(60_000),
-        };
+        let follow = Follow::new(&named.name, &place, signed_on);
         if !follow.start(process::id()) {
             // Then nothing will be heard of this run by itself, and it mustn't look as if.
             follow.say_that_it_is_over();

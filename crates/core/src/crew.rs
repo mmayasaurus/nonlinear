@@ -1021,8 +1021,10 @@ fn name_in_use(now: Ms, limits: Limits, name: &str, session: &Session, spot: &Sp
              there, or sign that session off. {frees_itself} If it has stopped for good, sign on \
              here again and take over. Or sign on under another name."
         ),
+        // It can also be a helper of the one that is there. Nobody can tell, but it can.
         Whose::Here => format!(
-            "\"{name}\" is already working in this same place, the folder below, in another run, \
+            "If another agent started you, leave this as it is and do what you were asked to do. \
+             \"{name}\" is already working in this same place, the folder below, in another run, \
              last heard from {ago}. Sign that session off first. {frees_itself} If it has stopped \
              for good, sign on here again and take over. Or sign on under another name."
         ),

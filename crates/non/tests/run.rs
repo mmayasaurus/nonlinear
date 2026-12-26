@@ -139,25 +139,42 @@ fn the_exit_code_is_the_programs_own() {
 fn keys_that_cost_money_stay_behind_unless_one_is_kept() {
     let team = Team::new();
     let a = agent(&team, "agent-a");
+    // All of them, written out: one that got lost on the way would cost money.
     let taken = [
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_AWS_API_KEY",
         "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_CONFIG_DIR",
         "ANTHROPIC_CUSTOM_HEADERS",
         "ANTHROPIC_FEDERATION_RULE_ID",
+        "ANTHROPIC_FOUNDRY_API_KEY",
+        "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
         "ANTHROPIC_PROFILE",
         "AWS_BEARER_TOKEN_BEDROCK",
+        "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+        "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
         "CLAUDE_CODE_USE_BEDROCK",
         "CLAUDE_CODE_USE_FOUNDRY",
+        "CLAUDE_CODE_USE_MANTLE",
         "CLAUDE_CODE_USE_VERTEX",
         "CODEX_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENAI_FEDERATION_RULE_ID",
+        "AGY_ADC_AUTH",
+        "CODE_ASSIST_ENDPOINT",
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
-        "OPENAI_API_KEY",
+        "GOOGLE_GEMINI_BASE_URL",
+        "GOOGLE_GENAI_USE_ENTERPRISE",
+        "GOOGLE_GENAI_USE_VERTEXAI",
     ];
     let kept = [
         "CLAUDE_CODE_OAUTH_TOKEN",
         "CODEX_ACCESS_TOKEN",
+        // Which of several sign-ins of the plan it is.
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
         "ANYTHING_ELSE",
     ];
     let mut rich = a.clone();
@@ -215,6 +232,28 @@ fn the_program_knows_who_it_is_and_which_run() {
     let started = sessions(&a, "program, json(iif(wrapped, 'true', 'false'))");
     assert_eq!(started.len(), 1);
     assert_eq!(started[0][0], "sh");
+}
+
+#[test]
+fn everything_finds_a_data_folder_that_was_named_by_a_part_of_its_path() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    // From the agent's folder, as somebody may have typed it.
+    let folders = a.with("NONLINEAR_HOME", "../../data");
+    let non = env!("CARGO_BIN_EXE_non");
+    let text = team.real(&format!(
+        r#"echo "$NONLINEAR_HOME"; cd / && '{non}' claim {id} > /dev/null"#
+    ));
+    let said = says(&folders, &[], &text);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    let home = team.real(said.out.trim_end());
+    let home = Path::new(&home);
+    assert!(home.is_absolute(), "{said:?}");
+    assert_eq!(home.canonicalize().unwrap(), team.server.home);
+    // Its companion is somewhere else as well, and says that all of it is over.
+    assert_eq!(sessions(&a, "sessions.id").len(), 1);
+    all_over(&a);
 }
 
 #[test]

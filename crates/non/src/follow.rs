@@ -11,7 +11,7 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::panic;
-use std::path::Path;
+use std::path::{Path, absolute};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
@@ -31,6 +31,9 @@ pub(crate) const NAME: &str = "_follow";
 /// companion is nobody's child.
 const APART: &str = "apart";
 
+/// How often it says that the program runs.
+const EVERY: Duration = Duration::from_secs(60);
+
 /// How long the companion may take until it follows the program.
 const READY: Duration = Duration::from_secs(3);
 
@@ -41,16 +44,25 @@ const PATIENCE: Duration = Duration::from_secs(10);
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Follow {
     /// The agent's name.
-    pub name: String,
+    name: String,
     /// Where the run is, and what it is called.
-    pub place: Place,
+    place: Place,
     /// Whether `non run` could sign on. If not, this does once it can.
-    pub signed_on: bool,
+    signed_on: bool,
     /// How often it says that the program runs, in milliseconds.
-    pub every: u64,
+    every: u64,
 }
 
 impl Follow {
+    pub(crate) fn new(name: &str, place: &Place, signed_on: bool) -> Follow {
+        Follow {
+            name: name.into(),
+            place: place.clone(),
+            signed_on,
+            every: u64::try_from(EVERY.as_millis()).unwrap_or(60_000),
+        }
+    }
+
     /// Starts a companion for the process `pid`, and says whether it follows it.
     pub(crate) fn start(&self, pid: u32) -> bool {
         let Ok(what) = serde_json::to_vec(self) else {
@@ -111,8 +123,9 @@ impl Follow {
 fn start(program: &Path, words: &[&str], what: &[u8], out: Stdio) -> io::Result<Child> {
     let mut command = Command::new(program);
     command.arg(NAME).args(words).env_clear();
+    // It starts in another folder, so a part of a path would lead somewhere else.
     if let Some(home) = env::var_os("NONLINEAR_HOME") {
-        command.env("NONLINEAR_HOME", home);
+        command.env("NONLINEAR_HOME", absolute(&home).unwrap_or(home.into()));
     }
     let mut child = command
         // So that it keeps no disk from being taken out.

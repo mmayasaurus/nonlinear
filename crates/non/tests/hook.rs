@@ -685,8 +685,10 @@ fn another_run_is_told_who_is_there_and_what_to_do() {
     let second = claude("run-2");
     for source in ["startup", "resume", "fork", "clear"] {
         let said = context(hook(&a, second, &second.starts(&a.folder, source)));
-        let first = "\"agent-a\" is already working in this same place, the folder below, in \
-                     another run, last heard from less than a minute ago. ";
+        // It can be a helper of the one that is there, which must not end that one.
+        let first = "If another agent started you, leave this as it is and do what you were \
+                     asked to do. \"agent-a\" is already working in this same place, the folder \
+                     below, in another run, last heard from less than a minute ago. ";
         assert!(said.starts_with(first), "{said}");
         assert!(
             said.contains(" it makes way by itself in 30 minutes. "),

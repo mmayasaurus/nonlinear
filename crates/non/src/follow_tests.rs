@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-use super::{NAME, Program, start};
+use super::{Follow, NAME, Program, start};
+use crate::place;
 
 const LONG: Duration = Duration::from_secs(60);
 
@@ -26,6 +27,14 @@ fn the_end_of_a_program_is_noticed_at_once() {
     // This one is, and its waiting comes to an end.
     let this = Program::find(id().try_into().unwrap()).unwrap();
     assert!(!this.has_ended_within(Duration::from_millis(1)));
+}
+
+#[test]
+fn a_companion_speaks_at_least_once_a_minute() {
+    // What `non run` hands over. After 30 minutes without a word a claim ends.
+    let place = place::of_a_hook(&env::temp_dir(), "a program", "run-1").unwrap();
+    let follow = Follow::new("agent-a", &place, true);
+    assert!((1000..=60_000).contains(&follow.every), "{follow:?}");
 }
 
 /// Something in its place says what it was given.
