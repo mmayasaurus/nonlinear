@@ -158,8 +158,13 @@ pub fn run() -> ExitCode {
                 app,
                 outside,
                 {
-                    let windows = Windows(app.clone());
-                    move |many| windows.waiting(many)
+                    let app = app.clone();
+                    move |many, number| {
+                        // Of the server that runs now, or of another one.
+                        let number = number.unwrap_or_else(|| Nonlinear::of(&app).life().number);
+                        let app = app.clone();
+                        Windows { app, number }.waiting(many);
+                    }
                 },
                 move || me.store(),
             );
@@ -306,6 +311,7 @@ impl Nonlinear {
                 .map(|begun| begun.running)
                 .map_err(|problem| me.named(problem));
             let in_sight = me.life().began(begun);
+            me.nothing_waits_once_it_has_stopped();
             // A folder without any data is always shown: if there was some before, the owner has
             // to see that it is gone.
             me.show_at("/", in_sight || is_new);
@@ -353,7 +359,10 @@ impl Nonlinear {
         let desk = |data: &Path| -> Arc<dyn Desk> {
             Arc::new(Mac {
                 outside: Arc::clone(&self.outside),
-                front: Arc::new(Windows(self.app.clone())),
+                front: Arc::new(Windows {
+                    app: self.app.clone(),
+                    number,
+                }),
                 everyday: given.data.is_everyday(),
                 data: data.to_owned(),
                 programs: Mutex::default(),
@@ -406,8 +415,27 @@ impl Nonlinear {
         });
         let problem = self.named(problem);
         if self.life().ended(number, problem) {
+            self.nothing_waits_once_it_has_stopped();
             self.show();
         }
+    }
+
+    /// The number on the icon is what the server said last, and nobody answers any of it now.
+    fn nothing_waits_once_it_has_stopped(&self) {
+        Nonlinear::of(&self.app).on_main(|me| {
+            let has_stopped = matches!(me.life().now, Now::Stopped(_));
+            if has_stopped {
+                me.show_waiting(0);
+            }
+        });
+    }
+
+    /// So many things wait for the owner. Only on the main thread.
+    fn show_waiting(&self, waiting: u32) {
+        if let Some(bar) = self.bar.get() {
+            let _ = bar.show_waiting(waiting);
+        }
+        mac::show_on_the_icon(waiting);
     }
 
     /// The last thing that the app does. Nothing that was said yes to is lost after this.
@@ -871,14 +899,17 @@ impl Nonlinear {
     }
 }
 
-/// Our own windows, for whoever is asked by the server.
-struct Windows(AppHandle);
+/// Our own windows, for whoever is asked by the server of this start.
+struct Windows {
+    app: AppHandle,
+    number: u64,
+}
 
 impl Front for Windows {
     fn new_window(&self, address: &str) -> Result<(), String> {
         let (say, said) = mpsc::channel();
         let address = address.to_owned();
-        Nonlinear::of(&self.0).on_main(move |me| {
+        Nonlinear::of(&self.app).on_main(move |me| {
             let _ = say.send(me.another(&address));
         });
         said.recv_timeout(A_WINDOW)
@@ -886,13 +917,12 @@ impl Front for Windows {
     }
 
     fn waiting(&self, waiting: u32) {
-        Nonlinear::of(&self.0).on_main(move |me| {
-            if let Some(bar) = me.bar.get() {
-                let _ = bar.show_waiting(waiting);
-            }
-            // The icon is the app's, whichever window it is said to.
-            if let Some(window) = me.app.webview_windows().values().next() {
-                let _ = window.set_badge_count((waiting > 0).then_some(waiting.into()));
+        let number = self.number;
+        Nonlinear::of(&self.app).on_main(move |me| {
+            // One that has stopped may still say something, also when the next one runs.
+            let counts = me.life().is_served_by(number);
+            if counts {
+                me.show_waiting(waiting);
             }
         });
     }

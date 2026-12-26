@@ -77,3 +77,21 @@ fn a_server_that_comes_when_the_app_ends_is_let_go() {
     assert!(!life.began(Ok(Running::for_a_test())));
     assert!(matches!(life.now, Now::NotYet));
 }
+
+/// An old server may still say how many things wait, while the next one runs or after it has stopped
+/// itself. Then nobody can answer any of them.
+#[test]
+fn only_the_server_that_runs_says_what_waits() {
+    let mut life = Life::new();
+    let first = life.start(true).unwrap();
+    // It may say so before anybody knows that it runs.
+    assert!(life.is_served_by(first));
+    life.began(Ok(Running::for_a_test()));
+    assert!(life.is_served_by(first));
+    life.ended(first, problem("over"));
+    assert!(!life.is_served_by(first));
+    let second = life.start(true).unwrap();
+    assert!(life.is_served_by(second) && !life.is_served_by(first));
+    life.began(Err(problem("no")));
+    assert!(!life.is_served_by(second));
+}

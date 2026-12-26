@@ -209,6 +209,16 @@ pub fn once_out_of_full_screen(
     Ok(())
 }
 
+/// Shows how many things wait for the owner on the icon in the Dock, and nothing if none does. Only
+/// on the main thread. Tauri asks a window for this, and there may be none.
+pub fn show_on_the_icon(waiting: u32) {
+    if let Some(main) = MainThreadMarker::new() {
+        let label = (waiting > 0).then(|| NSString::from_str(&waiting.to_string()));
+        let icon = NSApplication::sharedApplication(main).dockTile();
+        icon.setBadgeLabel(label.as_deref());
+    }
+}
+
 /// The region that is set on this Mac, also if somebody chose one that doesn't go with the
 /// language. Nothing if there is none.
 pub fn region() -> Option<Region> {

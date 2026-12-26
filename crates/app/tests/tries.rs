@@ -2602,6 +2602,51 @@ fn the_number_that_waits_is_on_the_icon() {
     until("no number", || (app.does("bar") == bar("")).then_some(()));
 }
 
+/// Nobody can answer anything while Nonlinear isn't running, and what the last server counted may be
+/// wrong by then.
+#[test]
+fn the_number_goes_away_when_nonlinear_has_stopped() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let shows = |number: &str| {
+        let badge = if number.is_empty() {
+            Value::Null
+        } else {
+            json!(number)
+        };
+        until(&format!("the number {number:?}"), || {
+            let both = (app.does("badge"), app.does("bar")["title"].clone());
+            (both == (badge.clone(), json!(number))).then_some(())
+        });
+    };
+    app.send(json!({ "waiting": 4 }));
+    shows("4");
+    let away = mac.dir.path().join("away");
+    fs::rename(mac.data(), &away).unwrap();
+    app.call(&page, &json!({ "window": "basics" }));
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    shows("");
+    // The one that has stopped may still say something. Not even the next one shows that.
+    let too_late = || {
+        app.send(json!({ "waiting": 7, "of_start": 1 }));
+        thread::sleep(A_MOMENT);
+        shows("");
+    };
+    too_late();
+    fs::rename(&away, mac.data()).unwrap();
+    app.click(&problem, "Try again");
+    until("the next server", || {
+        let all = app.windows();
+        let mut labels = all.as_object()?.keys();
+        labels.any(|label| label == "page-2").then_some(())
+    });
+    too_late();
+    app.send(json!({ "waiting": 2 }));
+    shows("2");
+}
+
 /// The two run beside each other and have the same icon.
 #[test]
 fn a_copy_for_tests_says_so_wherever_it_shows_itself() {

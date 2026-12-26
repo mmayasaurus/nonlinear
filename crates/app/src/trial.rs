@@ -173,7 +173,7 @@ impl Outside for Told {
 pub fn listen(
     app: &AppHandle,
     told: Arc<Told>,
-    waiting: impl Fn(u32) + Send + 'static,
+    waiting: impl Fn(u32, Option<u64>) + Send + 'static,
     store: impl Fn() -> Option<Arc<Store>> + Send + 'static,
 ) {
     say(&json!({ "told": FOR_TRIES }));
@@ -191,7 +191,8 @@ pub fn listen(
                 *told.answers.lock().unwrap_or_else(PoisonError::into_inner) = answers.clone();
                 json!(true)
             } else if let Some(many) = order["waiting"].as_u64() {
-                waiting(many.try_into().unwrap_or(u32::MAX));
+                let many = many.try_into().unwrap_or(u32::MAX);
+                waiting(many, order["of_start"].as_u64());
                 json!(true)
             } else if let Some(hold) = order["hold_the_store"].as_bool() {
                 // As a job does that waits for the disk while the server ends.

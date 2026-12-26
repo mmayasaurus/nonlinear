@@ -48,6 +48,11 @@ impl Life {
         Some(self.number)
     }
 
+    /// Whether the server of this start is the one that counts, and hasn't stopped.
+    pub fn is_served_by(&self, number: u64) -> bool {
+        self.number == number && matches!(self.now, Now::Starting { .. } | Now::Running(_))
+    }
+
     /// The start has the folder now, and makes a server there. False if the app ends meanwhile.
     pub fn got_the_folder(&mut self) -> bool {
         let Now::Starting { has_folder, .. } = &mut self.now else {
