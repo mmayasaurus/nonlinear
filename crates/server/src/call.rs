@@ -14,6 +14,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::auth::Caller;
+use crate::copies::Copies;
 use crate::door::{App, blocking, without_folder};
 use crate::listen::Link;
 use crate::refusal::Refusal;
@@ -568,12 +569,16 @@ impl Asked<'_> {
             OwnerOp::Trash(these) => value(keys.trash(store, ctx, &these)),
             OwnerOp::PutBack(these) => value(keys.put_back(store, ctx, &these)),
             OwnerOp::EmptyTrash(these) => {
-                let emptied = store.empty_trash(ctx, &these)?;
+                let copies = Copies::of_what_is_attached(store)?;
+                let mut emptied = store.empty_trash(ctx, &these)?;
                 // It is done, whatever comes of these. What stays goes when the server stops.
-                if let Err(error) = self.app.copies.take_away_removed(store) {
-                    let why = without_folder(store, &error.to_string());
-                    let log = &self.app.settings.log;
-                    log.line(format!("taking away copies of removed files failed: {why}"));
+                match self.app.copies.take_away_removed(store, &copies) {
+                    Ok(changed) => emptied.changed_copies = changed,
+                    Err(error) => {
+                        let why = without_folder(store, &error.to_string());
+                        let log = &self.app.settings.log;
+                        log.line(format!("taking away copies of removed files failed: {why}"));
+                    }
                 }
                 value(Ok(emptied))
             }

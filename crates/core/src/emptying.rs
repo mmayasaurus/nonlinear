@@ -134,7 +134,12 @@ impl Store {
             // Also if there was nothing to finish, because nothing was chosen.
             self.overwrite_what_goes(false)?;
         }
-        Ok(Emptied { removed, finished })
+        Ok(Emptied {
+            removed,
+            finished,
+            // Only the server makes any.
+            changed_copies: 0,
+        })
     }
 
     /// Finishes what emptying the trash began, if there is something to finish. Whoever runs
@@ -791,8 +796,12 @@ fn blank(conn: &Connection, condition: &str, of: impl rusqlite::ToSql) -> Result
 
 fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     let conn = tx.conn;
+    // What says who made a fact and who put it in the trash has only its number, and the fact
+    // can still be there.
+    let of_an_issue = "issue_id = ?2
+         AND kind NOT IN ('brain.add', 'brain.put_back', 'brain.trash')";
     for issue in going.of(TrashKind::Issue) {
-        blank(conn, "issue_id = ?2", issue)?;
+        blank(conn, of_an_issue, issue)?;
     }
     let of_issue = |table: &str| format!("issue_id = (SELECT issue_id FROM {table} WHERE id = ?2)");
     // Only what is about the thing itself. What else names it by its number belongs to

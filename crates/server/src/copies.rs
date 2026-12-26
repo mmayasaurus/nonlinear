@@ -120,11 +120,8 @@ impl Copies {
         })
     }
 
-    /// Takes away the copies of files that were removed for good, right after that. As
-    /// everywhere here, one that somebody has changed is theirs and stays.
-    pub(crate) fn take_away_removed(&self, store: &Store) -> Result<(), CoreError> {
-        // Nobody makes one meanwhile. Only a page waits for this.
-        let mut given = self.given();
+    /// The folders that the copies of all attached files can have.
+    pub(crate) fn of_what_is_attached(store: &Store) -> Result<BTreeSet<String>, CoreError> {
         let names = store.attached_names()?;
         let of_a_file = |(sha, name): &(String, String)| {
             let shown = Some(plain_name(name));
@@ -137,30 +134,50 @@ impl Copies {
                 .map(|name| folder_name(sha, &name))
                 .collect::<Vec<_>>()
         };
-        let still: BTreeSet<String> = names.iter().flat_map(of_a_file).collect();
+        Ok(names.iter().flat_map(of_a_file).collect())
+    }
+
+    /// Takes away the copies of files that were removed for good, right after that. As
+    /// everywhere here, one that somebody has changed is theirs and stays. Gives back how many
+    /// of those there are. `before` is what `of_what_is_attached` said before the removal.
+    pub(crate) fn take_away_removed(
+        &self,
+        store: &Store,
+        before: &BTreeSet<String>,
+    ) -> Result<u32, CoreError> {
+        // Nobody makes one meanwhile. Only a page waits for this.
+        let mut given = self.given();
+        let still = Copies::of_what_is_attached(store)?;
         let top = store.dir().join(FOLDER);
-        if !is_folder(&top) || !store.is_in_place() {
-            return Ok(());
+        let mut changed = 0;
+        if !is_folder(&top) {
+            return Ok(changed);
         }
         for entry in fs::read_dir(&top).into_iter().flatten().flatten() {
+            // Before each, because reading them takes a while.
+            if !store.is_in_place() {
+                break;
+            }
             let (folder, name) = (entry.path(), entry.file_name());
             let name = name.to_string_lossy();
             if is_unfinished(&name) {
                 clear_unfinished(&folder);
                 continue;
             }
-            if !is_folder(&folder) || hash_in(&name).is_none_or(|hash| still.contains(hash)) {
+            let hash = hash_in(&name).filter(|_| is_folder(&folder));
+            let Some(hash) = hash.filter(|hash| !still.contains(*hash)) else {
                 continue;
-            }
+            };
             for copy in files_in(&folder) {
-                if let Some(marks) = as_made(given.get(&*name).copied(), &copy, &name, &|| true) {
-                    take_away(&copy, &marks);
+                match as_made(given.get(&*name).copied(), &copy, &name, &|| true) {
+                    Some(marks) => take_away(&copy, &marks),
+                    None => changed += u32::from(before.contains(hash)),
                 }
             }
             take_away_if_empty(&folder);
             given.remove(&*name);
         }
-        Ok(())
+        Ok(changed)
     }
 
     /// Has the tidying up at the start end where it is, because the server stops.

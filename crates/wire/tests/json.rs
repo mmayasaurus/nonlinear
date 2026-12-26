@@ -298,7 +298,7 @@ fn the_trash_and_an_undo_look_like_this() {
         "held": [{ "issue": "TST-1", "title": "An issue", "crew": "agent-a", "checks": false }],
         "nowhere": ["agent-b"], "decisions": [{ "id": 5, "text": "Blue." }], "answer_on": "TST-2",
     }]));
-    same::<Emptied>(json!([{ "removed": 3, "finished": true }]));
+    same::<Emptied>(json!([{ "removed": 3, "finished": true, "changed_copies": 1 }]));
     let unknown = json!({ "kind": "issue", "id": "TST-1", "and": "more" });
     assert!(from_value::<TrashId>(unknown).is_err());
     same::<ShownInTrash>(json!([{ "kind": "file", "id": "4", "at": 5 }]));

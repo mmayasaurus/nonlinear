@@ -11,7 +11,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
-use common::bin::{attach, copy_folder, empty, files, open, put_back, reads_on, these, trash};
+use common::bin::{
+    attach, copy_folder, empty, files, open, put_back, reads_on, these, trash, trashed,
+};
 use common::edits::{
     agent_in, change_it, edit, events_after, new_project, nothing_changes, row, set, status,
 };
@@ -770,4 +772,26 @@ fn a_file_that_cant_be_removed_holds_nothing_else_up() {
     assert!(b.store.finish_emptying().unwrap());
     assert_eq!(files(b.dir.path()), [""; 0]);
     assert_eq!(heard.load(Ordering::SeqCst), 1);
+}
+
+/// A rejected answer is a fact in the trash. Its question goes with the issue, the fact stays.
+#[test]
+fn who_put_a_fact_in_the_trash_is_still_known_without_its_issue() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("asked");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let asked = b.store.ask(&a.ctx(), question(&id)).unwrap();
+    b.store
+        .report_answer(&a.ctx(), &id, Some("Keep it."))
+        .unwrap();
+    b.store.reject_report(&owner_ctx(), asked).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let by = || trashed(&b)[0].by.clone();
+    let before = by();
+    assert!(!before.is_empty());
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert_eq!(trashed(&b).len(), 1);
+    assert_eq!(by(), before);
 }

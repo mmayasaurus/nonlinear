@@ -178,6 +178,9 @@ pub struct Emptied {
     /// - Whatever somebody wrote by hand about it somewhere else.
     /// - The name of a folder in which an agent is still at work.
     pub finished: bool,
+    /// How many copies of the removed files stay in the folder `copies` in the data folder,
+    /// because somebody has changed them. Each is somebody's own work by now.
+    pub changed_copies: u32,
 }
 
 /// Somebody who isn't in the crew any more.

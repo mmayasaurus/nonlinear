@@ -176,12 +176,19 @@ fn the_copies_of_a_file_go_when_it_is_removed_for_good() {
     // In the trash it can come back, and so it is all still there.
     assert!(again.exists());
     let emptied = of_the_owner(&s, "empty_trash", &one);
-    assert_eq!(emptied, json!({ "removed": 1, "finished": true }));
+    let answer = json!({ "removed": 1, "finished": true, "changed_copies": 1 });
+    assert_eq!(emptied, answer);
     assert!(!again.exists() && !again.parent().unwrap().exists());
     assert_eq!(fs::read_to_string(&changed).unwrap(), "My own words.");
     for copy in &theirs {
         assert_eq!(fs::read_to_string(copy).unwrap(), words);
     }
+    // One that was told of before isn't told of again with something else.
+    let one = [("issue", s.issue("three"))];
+    of_the_owner(&s, "trash", &one);
+    let emptied = of_the_owner(&s, "empty_trash", &one);
+    let answer = json!({ "removed": 1, "finished": true, "changed_copies": 0 });
+    assert_eq!(emptied, answer);
 }
 
 /// Everything that a file, an issue and a comment leave behind while the server runs: the
@@ -265,7 +272,8 @@ async fn the_jobs_finish_an_emptying_that_was_held_up() {
     let these = serde_json::from_value::<Vec<TrashId>>(these).unwrap();
     let these = json!({ "owner": { "empty_trash": shown(&s.store, &these) } });
     let emptied = s.call(&s.owner(), these).await.ok();
-    assert_eq!(emptied, json!({ "removed": 1, "finished": false }));
+    let answer = json!({ "removed": 1, "finished": false, "changed_copies": 0 });
+    assert_eq!(emptied, answer);
     let trash = || s.store.trashed().unwrap();
     assert_eq!((trash().items.len(), trash().unfinished), (0, true));
     let mut jobs = Jobs::new(Arc::clone(&s.app));
