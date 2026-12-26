@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::Value;
 
 use crate::error::given_back;
-use crate::issues::find_issue;
+use crate::issues::{OUTSIDE, find_issue};
 use crate::sizes::at_once;
 use crate::views::{Text, shown};
 use crate::{CoreError, HistoryLine, Store};
@@ -133,7 +133,14 @@ fn words(
             };
         }
         "handoff.add" => return handoff(conn, number("handoff"), issue_is_outside),
-        "ask.new" => text("question"),
+        "ask.new" => {
+            // Nonlinear's own notices can name files of several issues. Their text says
+            // which of those are from outside.
+            let question = text("question");
+            let mut lines = question.iter().flat_map(|question| question.lines());
+            let outside = lines.any(|line| line == OUTSIDE);
+            return Ok((question, outside));
+        }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "ask.told" | "crew.key" => crew()?,
         "brain.add" | "brain.trash" => number("brain")

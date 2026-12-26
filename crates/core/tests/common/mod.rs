@@ -10,6 +10,7 @@ use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{CopyKind, Ctx, GAP, NewAsk, NewIssue, Part};
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
+use rusqlite::types::Value;
 use serde_json::json;
 
 pub const MINUTE: i64 = 60_000;
@@ -85,33 +86,41 @@ pub fn newest_event(b: &Bench) -> i64 {
 /// before is seen.
 pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
     let basics = b.store.basics(CopyKind::Test).unwrap();
-    // For what no call gives yet.
-    let lines = |sql: &str| {
+    // For what no call gives yet: whole rows, so that a new column counts at once.
+    let rows = |sql: &str| {
         let read = b.store.read(|c| {
             let mut statement = c.prepare(sql)?;
-            let lines = statement.query_map([], |r| r.get(0))?;
-            Ok(lines.collect::<Result<Vec<String>, _>>()?)
+            let columns = 0..statement.column_count();
+            let rows = statement.query_map([], |r| {
+                let fields = columns.clone().map(|at| r.get::<_, Value>(at));
+                fields.collect::<rusqlite::Result<Vec<_>>>()
+            })?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
         });
-        read.unwrap().join("\n")
+        format!("{:?}", read.unwrap())
     };
     let shown = |part| {
         match part {
-        Part::Teams => format!("{:?}", basics.teams),
-        Part::Projects => format!("{:?}", basics.projects),
-        Part::Labels => format!("{:?}", basics.labels),
-        Part::Crew => format!("{:?}", basics.crew),
-        Part::Prefs => format!("{:?}", basics.prefs),
-        Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
-        Part::Brain => lines(
-            "SELECT format('%d %s %s %s', brain.id, brain.kind, brain.text, coalesce(crew.name, author))
-             FROM brain LEFT JOIN crew ON author = 'crew:' || crew.id
-             WHERE brain.trashed_at IS NULL ORDER BY brain.id",
-        ),
-        // A backup that is made is a file, and no event tells of it.
-        Part::Backups => lines("SELECT value FROM settings WHERE key LIKE 'backup.%' ORDER BY key"),
-        // Nothing is ever in it yet.
-        Part::Inbox => String::new(),
-    }
+            Part::Teams => format!("{:?}", basics.teams),
+            Part::Projects => format!("{:?}", basics.projects),
+            Part::Labels => format!("{:?}", basics.labels),
+            Part::Crew => format!("{:?}", basics.crew),
+            Part::Prefs => format!("{:?}", basics.prefs),
+            Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
+            // With the names that stand for its numbers.
+            Part::Brain => rows(
+                "SELECT brain.*, writer.name, checker.name FROM brain
+                 LEFT JOIN crew writer ON author = 'crew:' || writer.id
+                 LEFT JOIN crew checker ON checked_by = 'crew:' || checker.id
+                 WHERE brain.trashed_at IS NULL ORDER BY brain.id",
+            ),
+            // A backup that is made is a file, and no event tells of it.
+            Part::Backups => {
+                rows("SELECT value FROM settings WHERE key LIKE 'backup.%' ORDER BY key")
+            }
+            // Nothing is ever in it yet.
+            Part::Inbox => String::new(),
+        }
     };
     Part::ALL.map(|part| (part, shown(part))).into()
 }
