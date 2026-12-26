@@ -19,7 +19,9 @@ use std::time::{Duration, Instant};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use nonlinear_core::testing::{Bench, stands_alone};
-use nonlinear_core::{Clock, Found, Home, Kept, LastLog, Ms, Store, SystemClock, ToTell};
+use nonlinear_core::{
+    Clock, Found, Home, Kept, LastLog, Ms, Store, SystemClock, ToTell, what_remains,
+};
 use nonlinear_server::{Log, Settings, listen, serve_until};
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
@@ -1359,6 +1361,21 @@ fn every_start_after_a_hard_stop_goes_on() {
         };
         let which = format!("round {round}, a hard stop in {when}");
         let on = new.as_ref().unwrap_or(&place);
+        // By this the app knows that a database is gone, and then it doesn't start. So whatever
+        // else is there, the database has to be there before it.
+        let left = what_remains(&on.data);
+        let holds = |name| fs::metadata(on.data.join(name)).is_ok_and(|there| there.len() > 0);
+        let has_a_database = holds("nonlinear.db");
+        assert!(has_a_database || !left.is_something, "{which}: {left:?}");
+        // And that a database which has no number was never one of ours. SQLite takes back what is
+        // in a journal, and only then is it known what is there.
+        if new.is_some() && has_a_database && !holds("nonlinear.db-journal") {
+            let copy = TempDir::new().unwrap();
+            copy_folder(&on.data, &copy.path().join("data"));
+            let conn = Connection::open(copy.path().join("data/nonlinear.db")).unwrap();
+            let number = conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0));
+            assert!(number.unwrap() > 0, "{which}");
+        }
         let server = Running::begin(&on.top).listens(&on.top);
         let server = server.unwrap_or_else(|| panic!("{which}: the start is refused"));
         if new.is_none() {

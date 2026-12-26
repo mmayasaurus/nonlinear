@@ -51,6 +51,7 @@ mod prefs;
 mod projects;
 mod proof;
 mod relations;
+mod remains;
 mod replies;
 mod restore;
 mod rows;
@@ -73,7 +74,7 @@ pub use backup_keep::{OF_THE_MAC, no_longer_needed};
 pub use cant_use::{CantUse, Lacking, Odd};
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};
-pub use cut_off::{Found, LastLog};
+pub use cut_off::{Found, LastLog, from_when};
 pub use error::{CoreError, StandDownCode, given_back, without_path};
 pub use events::{Actor, Ctx};
 pub use home::Home;
@@ -91,6 +92,7 @@ pub use nonlinear_wire::{
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::Moved as MovedIssue;
+pub use remains::{Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};
 pub use to_tell::{Kept, ToTell};
