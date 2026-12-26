@@ -6,7 +6,7 @@
 mod common;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -966,12 +966,13 @@ async fn what_the_window_shows() {
 #[tokio::test]
 async fn what_the_window_asks_of_the_mac() {
     let (s, window, desk) = with_a_window();
-    let folder = s.folder("chosen");
-    desk.prepare(Answers {
-        folder: Some(folder.clone()),
-        at_login: true,
-        fails: None,
-    });
+    let chooses = |folder: &Path| {
+        desk.prepare(Answers {
+            folder: Some(folder.into()),
+            at_login: true,
+            fails: None,
+        });
+    };
     let id: String = ask(
         &s,
         &window,
@@ -990,6 +991,8 @@ async fn what_the_window_asks_of_the_mac() {
         (answer, desk.asked().pop().unwrap())
     };
 
+    let folder = s.folder("chosen");
+    chooses(&folder);
     let why = "Where to?".to_owned();
     let (answer, asked) = asks(WindowOp::PickFolder { why: why.clone() }).await;
     assert_eq!(answer, json!(folder));
@@ -997,6 +1000,9 @@ async fn what_the_window_asks_of_the_mac() {
 
     // Which version it is shows in what is in the copy.
     for (version, words) in [(None, "the second"), (Some(1), "the first")] {
+        // Each into a folder of its own, because nothing is written over.
+        let folder = s.folder(words);
+        chooses(&folder);
         let (answer, asked) = asks(WindowOp::SaveAs { id: 1, version }).await;
         assert_eq!(answer, json!(folder.join("a.txt")));
         assert!(matches!(asked, AskedOfMac::SaveAs { name, .. } if name == "a.txt"));
