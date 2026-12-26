@@ -283,8 +283,11 @@ test('a long text scrolls inside its dialog, and the buttons stay', async ({ pag
   // Tab reaches the text, and the keys scroll it.
   await keys(page, 'Tab')
   await expect(page.getByRole('group', { name: 'Remove these for good?' })).toBeFocused()
-  await keys(page, ...Array<string>(12).fill('PageDown'))
-  await expect(page.getByText('Line 40 of')).toBeInViewport()
+  // It glides, and a key that comes meanwhile counts for less. So no fixed number of them.
+  await expect(async () => {
+    await keys(page, 'PageDown')
+    await expect(page.getByText('Line 40 of')).toBeInViewport({ timeout: 100 })
+  }).toPass()
   await expect(button(page, 'Remove 5 things for good')).toBeInViewport({ ratio: 1 })
 })
 

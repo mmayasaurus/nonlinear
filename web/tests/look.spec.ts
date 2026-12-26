@@ -49,6 +49,7 @@ for (const { theme, mode } of palettes) {
     await expect(page.getByRole('tooltip')).toBeVisible()
     // It goes as soon as what the pointer is at can't be seen. So that stays in sight too.
     await expectNoBarriers(page, '.off-why, [data-off]:hover')
+    await expect(page.getByRole('tooltip')).toBeVisible()
     expect(said).toEqual([])
   })
 
