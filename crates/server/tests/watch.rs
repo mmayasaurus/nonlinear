@@ -747,12 +747,9 @@ fn work_in_the_folder_for_second_copies_counts() {
         let first = s.heard(&a);
         s.passes(MINUTE);
         s.store.back_up().unwrap();
-        let inside = fs::read_dir(&chosen).unwrap().map(|entry| entry.unwrap());
-        let own = inside.map(|entry| entry.path()).find(|path| {
-            let name = path.file_name().unwrap().to_string_lossy();
-            name.starts_with("nonlinear-backup-")
-        });
-        assert!(fs::read_dir(own.unwrap()).unwrap().count() > 0);
+        let own = s.store.own_folders().unwrap().remove(1);
+        assert_eq!(own.parent(), Some(chosen.as_path()));
+        assert!(fs::read_dir(own).unwrap().count() > 0);
         s.has_seen_all(&place, &tree);
         assert_eq!(s.heard(&a), first, "{chosen:?}");
         s.stop();

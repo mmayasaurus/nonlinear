@@ -159,15 +159,22 @@ impl Watches {
         self.keep(app.store.worktrees_to_watch()?)?;
         let quiet = app.store.limits().quiet.try_into().unwrap_or(0);
         let quiet = Duration::from_millis(quiet);
-        let watched = self.all.iter();
-        let watched = watched.filter(|(_, watch)| watch.sees_all(how, quiet));
-        let watched: Vec<PathBuf> = watched.map(|(worktree, _)| worktree.clone()).collect();
-        app.store.note_watched(&watched)?;
+        let (mut signs, mut watched) = (Vec::new(), Vec::new());
         for (worktree, watch) in &mut self.all {
-            if watch.has_a_sign(how) {
-                app.store.note_change_in(worktree)?;
-                watch.passed_it_on();
+            // The sign first: once there is one, nothing before it is unsure any more. Seen
+            // the other way round, it could count with the longer limit.
+            let sign = watch.has_a_sign(how);
+            if watch.sees_all(how, quiet) {
+                watched.push(worktree.clone());
             }
+            if sign {
+                signs.push((worktree, watch));
+            }
+        }
+        app.store.note_watched(&watched)?;
+        for (worktree, watch) in signs {
+            app.store.note_change_in(worktree)?;
+            watch.passed_it_on(how);
         }
         Ok(())
     }
@@ -371,10 +378,13 @@ impl Watch {
         state.sign && !state.stop
     }
 
-    fn passed_it_on(&mut self) {
+    fn passed_it_on(&mut self, how: &Watching) {
         self.shared.state().sign = false;
         self.passed_on = Some(Instant::now());
-        self.said = None;
+        // All is well again, so the next trouble is a new one.
+        if self.runs(how) {
+            self.said = None;
+        }
     }
 }
 

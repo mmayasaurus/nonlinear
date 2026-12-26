@@ -296,12 +296,15 @@ fn a_folder_is_only_watched_if_all_of_it_can_be_seen() {
 }
 
 /// An agent at work in a real worktree, watched by rounds that the test makes itself. What
-/// the system says can be put in between.
+/// the system says can be put in between. It says nothing by itself in a sandbox, so these
+/// tests need to run outside of one.
 struct Bench {
     watches: Watches,
     store: Arc<Store>,
     clock: Arc<TestClock>,
     session: String,
+    /// What was written down.
+    lines: Arc<Mutex<Vec<String>>>,
     tree: PathBuf,
     // Last, so that everything else lets go of it first.
     _dir: TempDir,
@@ -354,8 +357,10 @@ impl Bench {
             ..quick()
         };
         change(&mut watching);
+        let lines = Arc::<Mutex<Vec<String>>>::default();
+        let kept = Arc::clone(&lines);
         let settings = Settings {
-            log: Log::new(|_| ()),
+            log: Log::new(move |line| kept.lock().unwrap().push(line.into())),
             watching,
             ..Settings::default()
         };
@@ -365,6 +370,7 @@ impl Bench {
             store,
             clock,
             session,
+            lines,
             tree,
             _dir: dir,
         };
@@ -485,6 +491,14 @@ fn a_sign_from_just_before_the_watch_ended_still_counts() {
     b.rounds_until("the sign", |b| b.of("last_heard") == now);
     assert!(!b.is_watched());
     assert_eq!(b.limit(), QUIET_UNSEEN);
+    // Why it ended is said once all the same.
+    for _ in 0..5 {
+        assert!(b.watches.round());
+        thread::sleep(b.watches.app.settings.watching.look);
+    }
+    let lines = b.lines.lock().unwrap().clone();
+    let said = lines.iter().filter(|line| line.contains("isn't watched"));
+    assert_eq!(said.count(), 1, "{lines:?}");
     // After that it goes on as with any worktree that was away.
     fs::rename(b.tree.with_file_name("aside"), &b.tree).unwrap();
     b.rounds_until("the watch to begin", |b| b.is_watched());
