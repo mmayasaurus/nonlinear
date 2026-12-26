@@ -333,7 +333,7 @@ fn the_same_files_are_copied_only_once() {
     start(1);
     start(1);
     assert_eq!(names(&copies), ["1"]);
-    // Neither of these is as long as before and different at once.
+    // As long as the file it was made from, but not the same to the last byte.
     for (number, name) in [(2, LOG), (3, DATABASE)] {
         let copy = copies.join((number - 1).to_string()).join(name);
         let mut bytes = fs::read(&copy).unwrap();
