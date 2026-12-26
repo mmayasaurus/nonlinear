@@ -56,8 +56,7 @@ impl Kind {
 /// Who may change a field.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum May {
-    /// The owner, and an agent on an issue that it has, or that it filed and nobody
-    /// else has.
+    /// The owner, and an agent on an issue that it may change.
     Agents,
     /// Only the owner. An agent is told this: who can, and what it can do instead.
     Owner(&'static str),

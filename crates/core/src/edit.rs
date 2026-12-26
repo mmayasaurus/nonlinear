@@ -46,7 +46,7 @@ impl Store {
     /// the events that can be taken back: each says what was there and what is there now.
     ///
     /// The owner may change everything. An agent may change some fields of an issue that
-    /// it has, or that it filed and nobody else has.
+    /// it works on, or that it filed. `access.rs` says when.
     pub fn edit(&self, ctx: &Ctx, edits: &[Edit]) -> Result<Vec<i64>, CoreError> {
         self.write(ctx, "edit", &edits, |tx| {
             changed_at_once(edits.iter().map(|edit| edit.changes.len()).sum())?;
