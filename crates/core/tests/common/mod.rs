@@ -3,6 +3,7 @@
 //! what the store asks.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+pub mod asked;
 pub mod bin;
 pub mod edited;
 pub mod edits;
@@ -12,9 +13,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{
-    CopyKind, CoreError, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, What,
-};
+use nonlinear_core::{CopyKind, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, What};
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::types::Value;
@@ -446,13 +445,7 @@ impl World {
             Step::Edit(at, what, to) => {
                 let id = self.issue(*at);
                 if let Some(edit) = an_edit(&self.b, &id, *what, *to, &self.issue(*to)) {
-                    let first = store.edit(&owner, std::slice::from_ref(&edit));
-                    // Whoever hears how many would lose a label says yes to that.
-                    if let Err(CoreError::Changed { now, .. }) = first {
-                        let mut again = edit;
-                        again.changes[0].from = now;
-                        let _ = store.edit(&owner, &[again]);
-                    }
+                    edits::edit_and_say_yes(&self.b, edit);
                 }
             }
             Step::Place(at, status, after) => {
@@ -484,9 +477,7 @@ impl World {
             Step::Rename(who) => {
                 self.renamed += 1;
                 let name = format!("agent-{}", self.renamed);
-                store
-                    .rename_crew(&owner, self.agents[*who].id, &name)
-                    .unwrap();
+                let _ = store.rename_crew(&owner, self.agents[*who].id, &name);
             }
             Step::Pass(times) => {
                 for _ in 0..*times {

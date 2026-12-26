@@ -1,0 +1,752 @@
+//! Walks: many calls after each other, with the trash among them, taken back as a whole or
+//! with something else in between.
+//!
+//! Each run goes through a few worlds only, and through others each time. For more of them:
+//! `PROPTEST_CASES=500 cargo test -p nonlinear-core --test walk`
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use common::asked::{Asked, all, ask, asked, lines_after, undo};
+use common::edits::{
+    add, all_there_is, basics, change, difference, edit, edit_and_say_yes, new_project, row, status,
+};
+use common::{LABELS, Step, World, create, new_issue, newest_event, parts, step};
+use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::{
+    ChangedSince, CoreError, Edit, Field, HistoryLine, IssueRow, NewLabel, Part, Rows, TrashId,
+    TrashKind, What,
+};
+use proptest::prelude::*;
+use proptest::sample::{Index, select};
+use serde_json::{Value, json};
+
+/// What the owner can take back: all of `Asked`, and what else the window can do.
+#[derive(Debug, Clone)]
+enum Call {
+    Asked(Asked),
+    /// Several fields of one issue at once.
+    ManyFields(usize, usize),
+    /// A label by its number, on or off.
+    Label(usize, Index, bool),
+    Project(usize, Option<Index>),
+    /// A field of a label itself, and to what.
+    OfALabel(Index, usize, usize),
+    OfAProject(Index, usize, usize),
+    /// New words for a fact or a comment.
+    Words(TrashKind, Index),
+    Teams(usize, usize),
+    Trash(Vec<(TrashKind, Index)>),
+    PutBack(Vec<(TrashKind, Index)>),
+}
+
+fn call() -> impl Strategy<Value = Call> {
+    let at = || 0..12_usize;
+    let one = any::<Index>;
+    let things = || {
+        let kind = prop_oneof![
+            5 => Just(TrashKind::Issue),
+            2 => Just(TrashKind::Project),
+            3 => Just(TrashKind::Label),
+            2 => Just(TrashKind::Comment),
+            1 => Just(TrashKind::File),
+            2 => Just(TrashKind::Fact),
+            1 => Just(TrashKind::Team),
+            1 => Just(TrashKind::Crew),
+        ];
+        prop::collection::vec((kind, one()), 1..4)
+    };
+    prop_oneof![
+        16 => asked().prop_map(Call::Asked),
+        1 => (at(), at()).prop_map(|(at, to)| Call::ManyFields(at, to)),
+        2 => (at(), one(), any::<bool>()).prop_map(|(at, label, on)| Call::Label(at, label, on)),
+        1 => (at(), prop::option::weighted(0.8, one())).prop_map(|(at, to)| Call::Project(at, to)),
+        2 => (one(), 0..4_usize, at()).prop_map(|(which, field, to)| Call::OfALabel(which, field, to)),
+        1 => (one(), 0..5_usize, at()).prop_map(|(which, field, to)| Call::OfAProject(which, field, to)),
+        2 => (select(&[TrashKind::Fact, TrashKind::Comment][..]), one())
+            .prop_map(|(kind, which)| Call::Words(kind, which)),
+        1 => (0..3_usize, 0..4_usize).prop_map(|(who, teams)| Call::Teams(who, teams)),
+        4 => things().prop_map(Call::Trash),
+        2 => things().prop_map(Call::PutBack),
+    ]
+}
+
+/// Something that happens before a call or after it.
+#[derive(Debug, Clone)]
+enum Happens {
+    Step(Step),
+    Call(Call),
+}
+
+fn happens() -> impl Strategy<Value = Happens> {
+    prop_oneof![
+        step().prop_map(Happens::Step),
+        call().prop_map(Happens::Call),
+    ]
+}
+
+/// Texts from the database, each a single column.
+fn texts(b: &Bench, sql: &str) -> Vec<String> {
+    let read = b.store.read(|c| {
+        let mut statement = c.prepare(sql)?;
+        let found = statement.query_map([], |r| r.get(0))?;
+        Ok(found.collect::<Result<_, _>>()?)
+    });
+    read.unwrap()
+}
+
+/// The IDs of what is in the trash by itself, or of what isn't there.
+fn ids(b: &Bench, kind: TrashKind, in_the_trash: bool) -> Vec<String> {
+    let is = if in_the_trash {
+        "IS NOT NULL"
+    } else {
+        "IS NULL"
+    };
+    let table = match kind {
+        TrashKind::Issue => {
+            return texts(
+                b,
+                &format!(
+                    "SELECT prefix || '-' || number FROM issues JOIN teams ON teams.id = team_id
+                     WHERE issues.trashed_at {is} AND trashed_with IS NULL ORDER BY issues.id"
+                ),
+            );
+        }
+        TrashKind::Team => {
+            let sql = format!("SELECT prefix FROM teams WHERE trashed_at {is} ORDER BY id");
+            return texts(b, &sql);
+        }
+        TrashKind::Comment => "comments",
+        TrashKind::File => "attachments",
+        TrashKind::Project => "projects",
+        TrashKind::Label => "labels",
+        TrashKind::Fact => "brain",
+        TrashKind::Crew => "crew",
+    };
+    let sql = format!("SELECT CAST(id AS TEXT) FROM {table} WHERE trashed_at {is} ORDER BY id");
+    texts(b, &sql)
+}
+
+fn one_of<'a, T>(all: &'a [T], which: &Index) -> Option<&'a T> {
+    (!all.is_empty()).then(|| which.get(all))
+}
+
+struct Walk {
+    world: World,
+    /// How many words were made up. None is there twice.
+    words: usize,
+}
+
+impl Walk {
+    fn new() -> Walk {
+        let world = World::new();
+        let b = &world.b;
+        let second = b
+            .store
+            .add_project(&owner_ctx(), new_project("Second"))
+            .unwrap();
+        let mut theirs = new_project("Theirs");
+        theirs.team = "OTH".into();
+        let theirs = b.store.add_project(&owner_ctx(), theirs).unwrap();
+        for (at, project) in [None, Some(1), Some(second), Some(theirs)]
+            .iter()
+            .enumerate()
+        {
+            let words = format!("fact{at}x");
+            b.store
+                .learn(&owner_ctx(), "rule", &words, None, *project)
+                .unwrap();
+        }
+        for (team, group, name) in [
+            (None, None, "Everywhere"),
+            (None, Some("Mood"), "Good"),
+            (Some("OTH"), Some("mood"), "Bad"),
+            (Some("OTH"), Some("size"), "Huge"),
+        ] {
+            let label = NewLabel {
+                team: team.map(Into::into),
+                group: group.map(Into::into),
+                name: name.into(),
+                color: None,
+            };
+            b.store.add_label_to_team(&owner_ctx(), label).unwrap();
+        }
+        let mut walk = Walk { world, words: 0 };
+        for (team, project) in [("OTH", theirs), ("TST", second)] {
+            let mut new = new_issue("In a project");
+            new.team = Some(team.into());
+            new.project = Some(project);
+            new.labels = vec![LABELS[2].into()];
+            let id = create(&walk.world.b, new);
+            walk.world.issues.push(id);
+        }
+        walk
+    }
+
+    fn word(&mut self) -> String {
+        self.words += 1;
+        format!("word{}x", self.words)
+    }
+
+    fn happens(&mut self, happens: &Happens) {
+        match happens {
+            Happens::Step(step) => self.world.take(step),
+            Happens::Call(call) => self.call(call),
+        }
+    }
+
+    /// Asks for it, as somebody would who sees what is there. A refusal is fine too.
+    fn call(&mut self, call: &Call) {
+        let word = self.word();
+        let (b, owner) = (&self.world.b, owner_ctx());
+        let there = |at: usize| {
+            let id = self.world.issue(at);
+            b.store.view_issue(&id).ok().map(|_| row(b, &id))
+        };
+        let basics = basics(b);
+        let these = |things: &[(TrashKind, Index)], inside| -> Vec<TrashId> {
+            let one = |(kind, which): &(TrashKind, Index)| {
+                let id = one_of(&ids(b, *kind, inside), which)?.clone();
+                Some(TrashId { kind: *kind, id })
+            };
+            things.iter().filter_map(one).collect()
+        };
+        match call {
+            Call::Asked(asked) => ask(&mut self.world, asked),
+            Call::ManyFields(at, to) => {
+                let Some(row) = there(*at) else { return };
+                let kind = ["backlog", "todo", "review", "done"][to % 4];
+                let to_status = status(b, &row.team, kind);
+                let changes = vec![
+                    change(Field::Title, json!(row.title), json!(word)),
+                    change(Field::Status, json!(row.status), json!(to_status)),
+                    change(Field::Area, json!(row.area), json!("Somewhere")),
+                    change(Field::Owners, json!(null), add(json!(["owner"]))),
+                ];
+                let what = What::Issue(row.id);
+                let _ = b.store.edit(&owner, &[Edit { what, changes }]);
+            }
+            Call::Label(at, label, on) => {
+                let (Some(row), Some(label)) = (there(*at), one_of(&basics.labels, label)) else {
+                    return;
+                };
+                let (add, remove) = if *on {
+                    (vec![label.id], vec![])
+                } else {
+                    (vec![], row.labels.clone())
+                };
+                let to = json!({ "add": add, "remove": remove });
+                edit_and_say_yes(b, edit(What::Issue(row.id), Field::Labels, json!(null), to));
+            }
+            Call::Project(at, to) => {
+                let Some(row) = there(*at) else { return };
+                let to = to
+                    .as_ref()
+                    .and_then(|to| one_of(&basics.projects, to))
+                    .map(|to| to.id);
+                let edit = edit(
+                    What::Issue(row.id),
+                    Field::Project,
+                    json!(row.project),
+                    json!(to),
+                );
+                edit_and_say_yes(b, edit);
+            }
+            Call::OfALabel(which, field, to) => {
+                let Some(label) = one_of(&basics.labels, which) else {
+                    return;
+                };
+                let (field, from, to) = match field {
+                    0 => (Field::Name, json!(label.name), json!(word)),
+                    1 => {
+                        let groups = [None, Some("Size"), Some("mood"), Some("MOOD"), Some("New")];
+                        (Field::Group, json!(label.group), json!(groups[to % 5]))
+                    }
+                    2 => (
+                        Field::PickOne,
+                        json!(label.pick_one),
+                        json!(!label.pick_one),
+                    ),
+                    _ => {
+                        let color = ["plum", "leaf"][to % 2];
+                        (Field::Color, json!(label.color), json!(color))
+                    }
+                };
+                edit_and_say_yes(b, edit(What::Label(label.id), field, from, to));
+            }
+            Call::OfAProject(which, field, to) => {
+                let Some(project) = one_of(&basics.projects, which) else {
+                    return;
+                };
+                let somebody = basics.crew.get(*to).map(|crew| &crew.name);
+                let (field, from, to) = match field {
+                    0 => (Field::Name, json!(project.name), json!(word)),
+                    1 => {
+                        let state = ["planned", "started", "paused", "completed"][to % 4];
+                        (Field::State, json!(project.state), json!(state))
+                    }
+                    2 => (Field::Lead, json!(project.lead), json!(somebody)),
+                    3 => {
+                        let from = json!(project.orchestrator);
+                        (Field::Orchestrator, from, json!(somebody))
+                    }
+                    _ => {
+                        let label = basics.labels.get(*to).map(|label| label.id);
+                        let on = Vec::from_iter(label);
+                        (Field::Labels, json!(null), add(json!(on)))
+                    }
+                };
+                edit_and_say_yes(b, edit(What::Project(project.id), field, from, to));
+            }
+            Call::Words(kind, which) => {
+                let Some(id) = one_of(&ids(b, *kind, false), which).cloned() else {
+                    return;
+                };
+                let number = id.parse().unwrap();
+                let (what, field, column) = match kind {
+                    TrashKind::Fact => (What::Fact(number), Field::Text, "text FROM brain"),
+                    _ => (What::Comment(number), Field::Body, "body FROM comments"),
+                };
+                let now = &texts(b, &format!("SELECT {column} WHERE id = {id}"))[0];
+                edit_and_say_yes(b, edit(what, field, json!(now), json!(word)));
+            }
+            Call::Teams(who, to) => {
+                let id = self.world.agents[*who].id;
+                let Some(crew) = basics.crew.iter().find(|crew| crew.id == id) else {
+                    return;
+                };
+                let to = json!([&[][..], &["TST"], &["OTH"], &["OTH", "TST"]][*to]);
+                let from = json!(crew.teams);
+                edit_and_say_yes(b, edit(What::Crew(id), Field::Teams, from, to));
+            }
+            Call::Trash(things) => {
+                let _ = b.store.trash_all(&owner, &these(things, false));
+            }
+            Call::PutBack(things) => {
+                let _ = b.store.put_all_back(&owner, &these(things, true));
+            }
+        }
+    }
+}
+
+// ---- What holds after every call ----
+
+/// What a window shows, and up to which event.
+struct Shown {
+    rows: BTreeMap<String, IssueRow>,
+    parts: BTreeMap<Part, String>,
+    at: i64,
+}
+
+fn shown(b: &Bench) -> Shown {
+    let current = b.store.rows(Rows::Current { team: None }).unwrap();
+    let finished = Rows::Finished {
+        before: None,
+        limit: 1000,
+    };
+    let rows = current
+        .rows
+        .into_iter()
+        .chain(b.store.rows(finished).unwrap().rows);
+    let mut parts = parts(b);
+    // The numbers in it go by what is outside, and the window asks for it whenever it is
+    // opened. So only what is there counts.
+    let trashed = b.store.trashed().unwrap().items.into_iter();
+    let trashed: Vec<_> = trashed.map(|one| (one.kind, one.id, one.at)).collect();
+    parts.insert(Part::Trash, format!("{trashed:?}"));
+    Shown {
+        rows: rows.map(|row| (row.id.clone(), row)).collect(),
+        parts,
+        at: current.at,
+    }
+}
+
+/// Whoever follows the changes hears of each row and each part that looks different now.
+fn all_of_it_is_told(b: &Bench, was: &Shown, now: &Shown) {
+    let told = b.store.changes_since(was.at).unwrap();
+    for (part, text) in &now.parts {
+        assert!(
+            was.parts[part] == *text || told.parts.contains(part),
+            "nobody is told of {part:?}: {told:?}"
+        );
+    }
+    for id in was.rows.keys().chain(now.rows.keys()) {
+        assert!(
+            was.rows.get(id) == now.rows.get(id) || told.too_many || told.issues.contains(id),
+            "nobody is told of {id}: {told:?}"
+        );
+    }
+}
+
+/// What is in the trash shows nowhere else, and what isn't is there.
+fn the_trash_hides_what_is_in_it(walk: &Walk, shown: &Shown) {
+    let b = &walk.world.b;
+    let issues = "FROM issues i JOIN teams t ON t.id = i.team_id";
+    let hidden = texts(
+        b,
+        &format!(
+            "SELECT prefix || '-' || number {issues}
+             WHERE coalesce(i.trashed_at, t.trashed_at) IS NOT NULL"
+        ),
+    );
+    let names_one = |text: &str| hidden.iter().any(|id| text.contains(&format!("\"{id}\"")));
+    for (id, row) in &shown.rows {
+        assert!(!hidden.contains(id), "{id}");
+        let children = texts(
+            b,
+            &format!(
+                "SELECT prefix || '-' || number {issues}
+                 WHERE coalesce(i.trashed_at, t.trashed_at) IS NULL AND parent_id = {}",
+                common::row_number(b, id)
+            ),
+        );
+        assert_eq!(row.children.1 as usize, children.len(), "{id}");
+        let view = b.store.view_issue(id).unwrap();
+        let around = json!([row.parent, view.parent, view.links, view.blocked_by]);
+        assert!(!names_one(&around.to_string()), "{id}: {around}");
+    }
+    for ask in b.store.open_asks().unwrap() {
+        assert!(!ask.issue.is_some_and(|id| hidden.contains(&id)));
+    }
+    for agent in &walk.world.agents {
+        // Whoever is retired isn't there to ask.
+        for next in b.store.next(&agent.ctx(), None, 20).unwrap_or_default() {
+            assert!(!hidden.contains(&next.issue.id), "{}", next.issue.id);
+        }
+    }
+    let claimed = format!(
+        "SELECT prefix || '-' || number {issues} JOIN claims ON claims.issue_id = i.id
+         WHERE ended_at IS NULL AND coalesce(i.trashed_at, t.trashed_at) IS NOT NULL"
+    );
+    assert_eq!(texts(b, &claimed), [""; 0]);
+
+    // Every word that was made up is there once, and the search finds it if it shows.
+    let words = |is: &str| {
+        texts(
+            b,
+            &format!(
+                "SELECT title {issues}
+                 WHERE title LIKE 'word%' AND coalesce(i.trashed_at, t.trashed_at) {is}
+                 UNION SELECT body FROM comments c JOIN issues i ON i.id = issue_id
+                 JOIN teams t ON t.id = i.team_id
+                 WHERE body LIKE 'word%' AND coalesce(c.trashed_at, i.trashed_at, t.trashed_at) {is}
+                 UNION SELECT text FROM brain f LEFT JOIN projects p ON p.id = project_id
+                 LEFT JOIN teams t ON t.id = coalesce(f.team_id, p.team_id)
+                 WHERE coalesce(f.trashed_at, p.trashed_at, t.trashed_at) {is}"
+            ),
+        )
+    };
+    let (gone, there) = (words("IS NOT NULL"), words("IS NULL"));
+    for word in &gone {
+        assert_eq!(b.store.search(word, 5).unwrap(), [], "{word}");
+    }
+    for word in &there {
+        assert_ne!(b.store.search(word, 5).unwrap(), [], "{word}");
+    }
+    for id in shown.rows.keys().take(2) {
+        let Ok(brief) = b.store.brief(&walk.world.agents[0].ctx(), id, None) else {
+            continue;
+        };
+        for word in &gone {
+            assert!(!brief.contains(&**word), "{word} in the brief of {id}");
+        }
+    }
+    let alone: usize = TrashKind::ALL
+        .iter()
+        .filter(|kind| **kind != TrashKind::Crew)
+        .map(|kind| ids(b, *kind, true).len())
+        .sum();
+    assert_eq!(b.store.trashed().unwrap().items.len(), alone);
+}
+
+/// Each value by its table, its row and its column. A row without a number is a value itself.
+type Values = BTreeMap<[String; 3], Value>;
+
+/// Everything there is. What goes into the trash again went there then, so only whether it
+/// is there counts.
+fn values(b: &Bench) -> Values {
+    let mut found = Values::new();
+    for (table, rows) in all(b).as_object().unwrap() {
+        for row in rows.as_array().unwrap() {
+            let Some(id) = row.get("id") else {
+                found.insert([table.clone(), row.to_string(), String::new()], json!(true));
+                continue;
+            };
+            for (column, value) in row.as_object().unwrap() {
+                let key = [table.clone(), id.to_string(), column.clone()];
+                let value = match column.as_str() {
+                    "trashed_at" => json!(!value.is_null()),
+                    _ => value.clone(),
+                };
+                found.insert(key, value);
+            }
+        }
+    }
+    found
+}
+
+fn all_keys<'a>(of: &[&'a Values]) -> BTreeSet<&'a [String; 3]> {
+    of.iter().flat_map(|values| values.keys()).collect()
+}
+
+/// What is another than before. A label that was made on the way stays, and that is meant.
+/// Issues don't count once somebody was retired: what that crew member had doesn't come back.
+fn another(before: &Values, now: &Values, retired: bool) -> Vec<String> {
+    let mut found = Vec::new();
+    for key in all_keys(&[before, now]) {
+        let (was, is) = (before.get(key), now.get(key));
+        let new = key[0] == "labels" && was.is_none();
+        let of_the_retired = retired && ["issues", "issue_owners"].contains(&&*key[0]);
+        if was != is && !new && !of_the_retired {
+            found.push(format!("{key:?} {was:?} {is:?}"));
+        }
+    }
+    found
+}
+
+fn retires(lines: &[HistoryLine]) -> bool {
+    lines.iter().any(|line| line.what == "crew.retire")
+}
+
+/// Takes back what this event says, and holds what has to hold. Gives back the numbers of
+/// what it did, or why it can't be.
+fn goes_back(walk: &Walk, event: i64) -> Result<Vec<i64>, String> {
+    let b = &walk.world.b;
+    let was = shown(b);
+    let undone = match undo(b, event) {
+        Ok(undone) => undone,
+        Err(CoreError::Invalid(why) | CoreError::NotFound(why)) => return Err(why),
+        Err(other) => panic!("{other:?}"),
+    };
+    let now = shown(b);
+    all_of_it_is_told(b, &was, &now);
+    the_trash_hides_what_is_in_it(walk, &now);
+    assert_eq!(undone.over, []);
+    assert!(undone.message.ends_with('.'), "{}", undone.message);
+    Ok(undone.events)
+}
+
+// ---- With something else in between ----
+
+/// What a call that was taken back left otherwise than it should have. `was` is from before
+/// it, `mine` from after it, `theirs` from after what others did then, and `now` from the end.
+/// `asked` is what the owner was asked about.
+fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String> {
+    let lies_in_the_trash = |table: &str, id: &str| {
+        let of = [table, id, "trashed_at"].map(Into::into);
+        all[2].get(&of) == Some(&json!(true))
+    };
+    let over = |field| asked.iter().any(|one| one.field == Some(field));
+    let mut lost = Vec::new();
+    for key in all_keys(&all) {
+        let turned = |column: &str| {
+            let of = [key[0].clone(), key[1].clone(), column.into()];
+            all[2].get(&of) != all[3].get(&of)
+        };
+        // The same all the time.
+        let steady = |column: &str| {
+            let of = [key[0].clone(), key[1].clone(), column.into()];
+            all.iter().all(|values| values.get(&of) == all[0].get(&of))
+        };
+        let goes_by_others = match key.each_ref().map(String::as_str) {
+            // Places go by all the others in the same column, and what is found by all of this.
+            [_, _, "board_order"] | ["search", ..] => true,
+            // What somebody had who was retired doesn't come back.
+            ["issues" | "issue_owners", ..] if retired => true,
+            // And whoever is retired has nothing that is opened again.
+            ["issue_owners", ..] => {
+                let row: Value = serde_json::from_str(&key[1]).unwrap();
+                lies_in_the_trash("crew", &row["crew_id"].to_string())
+            }
+            // The owner saw all of the list, or that things would lose a label.
+            ["issue_labels" | "project_labels", ..] => {
+                [Field::Labels, Field::Group, Field::PickOne]
+                    .map(over)
+                    .contains(&true)
+            }
+            ["done_means", ..] => over(Field::DoneMeans),
+            ["crew_teams", ..] => over(Field::Teams),
+            // An issue that goes back to its team gets the project that it had there.
+            ["issues", _, "project_id"] => over(Field::Project),
+            [_, _, "finished_at"] => turned("status_id"),
+            // That belongs to the group, and a label has it for as long as it is in there. One in
+            // the trash goes by the others when it comes back.
+            ["labels", _, "pick_one"] => !steady("grp") || lies_in_the_trash("labels", &key[1]),
+            _ => false,
+        };
+        if goes_by_others {
+            continue;
+        }
+        let [was, mine, theirs, now] = all.map(|values| values.get(key));
+        let what = if was == mine {
+            (now != theirs).then_some("the call never touched it")
+        } else if mine == theirs {
+            // A label that was made on the way stays.
+            let new = key[0] == "labels" && was.is_none();
+            (now != was && !new).then_some("only the call did that")
+        } else {
+            (asked.is_empty() && now != theirs && theirs != was).then_some("nobody was asked")
+        };
+        if let Some(what) = what {
+            lost.push(format!(
+                "{what}: {key:?} {was:?} {mine:?} {theirs:?} {now:?}"
+            ));
+        }
+    }
+    lost
+}
+
+// ---- The walks ----
+
+/// A few worlds, or as many as proptest's own variable says.
+fn worlds(usual: u32) -> ProptestConfig {
+    let mut config = ProptestConfig {
+        // What fails is printed. No file is kept.
+        failure_persistence: None,
+        // Each try is a whole world, and that is what takes time.
+        max_shrink_iters: 200,
+        ..ProptestConfig::default()
+    };
+    if std::env::var_os("PROPTEST_CASES").is_none() {
+        config.cases = usual;
+    }
+    config
+}
+
+proptest! {
+    #![proptest_config(worlds(6))]
+
+    /// Up to eleven calls, all of them taken back, all of them done again, and all of them
+    /// taken back once more. Each time everything is as it was then.
+    #[test]
+    fn a_chain_of_calls_goes_back_and_there_again(
+        before in prop::collection::vec(happens(), 0..14),
+        calls in prop::collection::vec((call(), any::<Index>()), 2..12),
+    ) {
+        let mut walk = Walk::new();
+        for one in &before {
+            walk.happens(one);
+        }
+        let mut done = Vec::new();
+        let mut retired = false;
+        for (call, which) in &calls {
+            let (there, was) = (values(&walk.world.b), shown(&walk.world.b));
+            walk.call(call);
+            let b = &walk.world.b;
+            let now = shown(b);
+            all_of_it_is_told(b, &was, &now);
+            the_trash_hides_what_is_in_it(&walk, &now);
+            let lines = lines_after(b, was.at);
+            retired |= retires(&lines);
+            let can: Vec<&HistoryLine> = lines.iter().filter(|line| line.can_undo).collect();
+            if can.is_empty() {
+                prop_assert_eq!(another(&there, &values(b), false), [""; 0], "{:?}", lines);
+            } else {
+                done.push((which, which.get(&can).event, there, values(b)));
+            }
+        }
+        let b = &walk.world.b;
+        let mut undone = Vec::new();
+        for (which, event, there, _) in done.iter().rev() {
+            let events = match goes_back(&walk, *event) {
+                Ok(events) => events,
+                // A label that was made on the way stays. It can have the name by now that
+                // another one had before, and then that one can't have it again.
+                Err(why) if why.ends_with("\" is there already.") => return Ok(()),
+                Err(why) => panic!("{why}"),
+            };
+            prop_assert_eq!(another(there, &values(b), retired), [""; 0], "after {}", event);
+            undone.push(*which.get(&events));
+        }
+        let mut again = Vec::new();
+        for ((which, .., after), event) in done.iter().zip(undone.iter().rev()) {
+            let events = match goes_back(&walk, *event) {
+                Ok(events) => events,
+                // A label that was made on the way stays. It can have the name by now that
+                // another one had before, and then that one can't have it again.
+                Err(why) if why.ends_with("\" is there already.") => return Ok(()),
+                Err(why) => panic!("{why}"),
+            };
+            prop_assert_eq!(another(after, &values(b), retired), [""; 0], "after {}", event);
+            again.push(*which.get(&events));
+        }
+        // By the first line again, or by the newest one.
+        for ((which, first, there, _), newest) in done.iter().zip(&again).rev() {
+            let event = if which.index(2) == 0 { first } else { newest };
+            goes_back(&walk, *event).unwrap();
+            prop_assert_eq!(another(there, &values(b), retired), [""; 0], "after {}", event);
+        }
+    }
+
+    /// A call, a few others after it, and then the call is taken back. What only the call did
+    /// is as it was before, and what others did stays, unless the owner saw that it goes.
+    #[test]
+    fn what_others_did_in_between_is_never_lost_without_a_word(
+        before in prop::collection::vec(happens(), 0..10),
+        rounds in prop::collection::vec(
+            (call(), prop::collection::vec(happens(), 1..5), any::<Index>()),
+            1..7,
+        ),
+    ) {
+        let mut walk = Walk::new();
+        for one in &before {
+            walk.happens(one);
+        }
+        for (call, others, which) in &rounds {
+            let (was, at) = (values(&walk.world.b), newest_event(&walk.world.b));
+            walk.call(call);
+            let lines = lines_after(&walk.world.b, at);
+            let can: Vec<&HistoryLine> = lines.iter().filter(|line| line.can_undo).collect();
+            if can.is_empty() {
+                continue;
+            }
+            let mine = values(&walk.world.b);
+            for other in others {
+                walk.happens(other);
+            }
+            let b = &walk.world.b;
+            let (theirs, there, at) = (values(b), all_there_is(b), newest_event(b));
+            let event = which.get(&can).event;
+            let mut undone = undo(b, event);
+            let mut asked = Vec::new();
+            if undone.is_err() {
+                prop_assert_eq!(difference(&there, &all_there_is(b)), [""; 0]);
+                prop_assert_eq!(newest_event(b), at);
+            }
+            if let Err(CoreError::ChangedSince(over)) = &undone {
+                for one in over {
+                    prop_assert!(one.now != one.back, "{:?}", one);
+                    // Somebody did that, or it says what else would go.
+                    prop_assert!(one.by.is_some() || one.also.is_some(), "{:?}", one);
+                }
+                asked.clone_from(over);
+                undone = b.store.undo(&owner_ctx(), event, true);
+            }
+            let undone = match undone {
+                Ok(undone) => undone,
+                // It says why. What is in the trash doesn't change, for example.
+                Err(CoreError::Invalid(_) | CoreError::NotFound(_) | CoreError::Held { .. }) => {
+                    continue;
+                }
+                Err(other) => panic!("{other:?}"),
+            };
+            let now = values(b);
+            let lost = lost([&was, &mine, &theirs, &now], &asked, retires(&lines));
+            prop_assert_eq!(&lost, &[""; 0], "{:?} {:?}", lines, undone);
+            the_trash_hides_what_is_in_it(&walk, &shown(b));
+            // And there again.
+            if let Some(event) = undone.events.first() {
+                if let Err(why) = goes_back(&walk, *event) {
+                    // What somebody put in the trash in between can't be put on again, and
+                    // nobody who was retired gets an open issue back.
+                    let gone = [" in the trash", " isn't in the crew any more"];
+                    prop_assert!(gone.iter().any(|it| why.contains(it)), "{}", why);
+                    continue;
+                }
+                prop_assert_eq!(another(&theirs, &values(b), retires(&lines)), [""; 0], "{:?}", undone);
+            }
+        }
+    }
+}
