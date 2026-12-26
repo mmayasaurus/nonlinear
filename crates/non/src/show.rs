@@ -7,8 +7,8 @@
 use std::cmp::Reverse;
 
 use nonlinear_wire::{
-    AskView, AttachmentView, ClaimView, CommentView, FileView, Handoff, Hit, IssueView, NextItem,
-    NextKind, name_key, quoted, quoted_from,
+    AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, Handoff, Hit,
+    IssueView, NextItem, NextKind, name_key, quoted, quoted_from,
 };
 
 use crate::time::Times;
@@ -215,9 +215,10 @@ impl Show {
             ));
         }
         parts.extend(self.questions(issue));
-        if let Some(handoff) = issue.handoffs.first() {
+        let mut handoffs = issue.handoffs.iter().filter(|one| one.says_something());
+        if let Some(handoff) = handoffs.next() {
             let mut part = format!("## Last handoff\n{}", self.handoff(handoff, issue.outside));
-            if issue.handoffs.len() > 1 {
+            if handoffs.next().is_some() {
                 part.push_str(&format!(
                     "\nThere are older ones too: non brief {id} --part handoff"
                 ));
@@ -291,29 +292,17 @@ impl Show {
             lines.push(format!("It is owned by {}.", owners.join(", ")));
         }
         if !issue.touches.is_empty() {
-            lines.push(field(
-                "Files it changes",
-                &issue.touches.join("\n"),
-                outside,
-            ));
+            lines.push(field(FILES, &issue.touches.join("\n"), outside));
         }
         // It is made from the title.
-        lines.push(field(
-            "A git branch for it could be called",
-            &issue.branch_name,
-            outside,
-        ));
+        lines.push(field(BRANCH_NAME, &issue.branch_name, outside));
         lines.join("\n")
     }
 
     fn done_means(&self, issue: &IssueView) -> String {
-        let accepts = match issue.proof_level.as_str() {
-            "checks" => "Once every line is met, it is done, and nobody has to check it.",
-            "owner" => "Only the owner can accept the work.",
-            _ => "Another agent has to check the work before it is done.",
-        };
+        let who = issue.who_checks();
         if issue.done_means.is_empty() {
-            return format!("## Done means\nNo lines are written. {accepts}");
+            return format!("## Done means\nNo lines are written. {who}");
         }
         let met = issue
             .done_means
@@ -321,7 +310,7 @@ impl Show {
             .filter(|line| line.met_at.is_some())
             .count();
         let mut lines = vec![format!(
-            "## Done means\n{met} of {} met. {accepts}",
+            "## Done means\n{met} of {} met. {who}",
             issue.done_means.len()
         )];
         for (number, line) in (1..).zip(&issue.done_means) {
@@ -466,16 +455,16 @@ impl Show {
             line.push_str(" Nonlinear wrote it when the claim ended.");
         }
         let mut lines = vec![line];
-        let branch = handoff.branch.as_deref().unwrap_or_default();
+        let branch = handoff.branch_is();
         for (label, text) in [
             ("Tried", handoff.tried.as_str()),
             ("Works", &handoff.works),
             ("Next", &handoff.next),
-            ("Branch", branch),
+            (branch, handoff.branch.as_deref().unwrap_or_default()),
         ] {
             if !text.trim().is_empty() {
                 // An automatic branch is named after the title.
-                lines.push(field(label, text, outside && label == "Branch"));
+                lines.push(field(label, text, outside && label == branch));
             }
         }
         lines.join("\n")

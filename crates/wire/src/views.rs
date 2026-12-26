@@ -44,6 +44,9 @@ pub struct IssueView {
     pub touches: Vec<String>,
     /// The level that applies: `checks`, `agent` or `owner`.
     pub proof_level: String,
+    /// Nobody but the owner can accept the work, by that level or because the owner
+    /// does this team's checks.
+    pub owner_accepts: bool,
     pub outside: bool,
     pub comments: Vec<CommentView>,
     /// The one saved last, then up to four before it that say something, the

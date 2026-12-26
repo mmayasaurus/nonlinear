@@ -25,7 +25,7 @@ fn issue(with: Value) -> Value {
         "stuck_at": null, "stuck_by": null, "priority": 0, "estimate": null, "due_on": null,
         "project": null, "parent": null, "labels": [], "claim": null, "needs_owner": false,
         "owners": [], "blocked_by": [], "done_means": [], "attachments": [], "touches": [],
-        "proof_level": "agent", "outside": false, "comments": [], "handoffs": [], "asks": [],
+        "proof_level": "agent", "owner_accepts": false, "outside": false, "comments": [], "handoffs": [], "asks": [],
         "waiting": false, "branch_name": "tst-1-a-title", "links": [], "created_by": "owner",
         "created_at": NOW - DAY, "updated_at": NOW, "finished_at": null,
     });
@@ -200,7 +200,7 @@ Tried:
 > and that
 Next:
 > The rest
-Branch:
+A git branch for it could be called:
 > fix-it
 There are older ones too: non brief TST-1 --part handoff
 
@@ -237,6 +237,34 @@ fn an_issue_with_nothing_in_it_says_so() {
                     > tst-1-a-title\n\n## Done means\nNo lines are written. Another agent has to \
                     check the work before it is done.\n\n## Comments\nThere are none.";
     assert_eq!(view_of(issue(json!({}))), expected);
+    // Where the owner does the checks, no other agent can.
+    let owners = view_of(issue(json!({ "owner_accepts": true })));
+    assert!(owners.contains("No lines are written. Only the owner can accept the work.\n"));
+}
+
+#[test]
+fn a_handoff_that_nonlinear_wrote_is_shown_only_if_it_says_something() {
+    let handoff = |tried: &str, branch: Option<&str>, automatic: bool| {
+        json!({
+            "tried": tried, "works": "", "next": "", "branch": branch, "automatic": automatic,
+            "at": NOW, "by": "agent-b", "last_heard": null,
+        })
+    };
+    let view = |handoffs: Vec<Value>| view_of(issue(json!({ "handoffs": handoffs })));
+    let silent = || handoff(" ", Some("tst-1-a-title"), true);
+    assert!(!view(vec![silent()]).contains("handoff"));
+    // It doesn't hide an older one that does, nor does it count as one.
+    let shown = view(vec![silent(), handoff("A", None, true), silent()]);
+    assert!(shown.contains("## Last handoff\nLeft by \"agent-b\", 5:30 PM. Nonlinear wrote it"));
+    assert!(
+        shown.contains("Tried:\n> A") && !shown.contains("older ones"),
+        "{shown}"
+    );
+    let shown = view(vec![handoff("A", None, true), handoff("B", None, false)]);
+    assert!(shown.contains("There are older ones too: non brief TST-1 --part handoff"));
+    // A branch that somebody wrote down is there, and says something by itself.
+    let shown = view(vec![handoff("", Some("fix/lock"), false)]);
+    assert!(shown.contains("5:30 PM.\nBranch:\n> fix/lock"), "{shown}");
 }
 
 /// Where somebody's text can be. The rest are words that the server chooses from, IDs,

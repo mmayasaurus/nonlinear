@@ -248,6 +248,53 @@ fn every_change_says_what_is_so_now() {
 }
 
 #[test]
+fn a_handoff_that_says_nothing_isnt_spoken_of() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("One");
+    let shown = |words: &[&str]| {
+        let said = b.does(words);
+        b.does(&["unclaim", &id]);
+        said
+    };
+    a.does(&["claim", &id]);
+    // Nobody is promised something to read that isn't there.
+    assert_eq!(
+        a.does(&["unclaim", &id]),
+        "You let go of TST-1, and others can take it. What you wrote on it stays there. What you \
+         could do now: non next\n"
+    );
+    a.does(&["claim", &id]);
+    assert_eq!(
+        a.does(&["sign-off"]),
+        "You're off shift. If you still had issues, others can take them now. What you wrote on \
+         them stays there.\n"
+    );
+    assert_eq!(
+        shown(&["claim", &id]),
+        "TST-1 is yours. To read it: non brief TST-1\n"
+    );
+    assert!(!b.does(&["view", &id]).contains("handoff"));
+    assert!(
+        b.does(&["brief", &id])
+            .contains("\nNobody has left a handoff.\n")
+    );
+    // Once somebody said something, it is worth reading.
+    a.does(&["claim", &id]);
+    a.does(&["comment", &id, "The lock is taken twice"]);
+    a.does(&["unclaim", &id]);
+    let said = shown(&["claim", &id]);
+    assert!(said.contains("There is a handoff on it from "), "{said}");
+    let view = b.does(&["view", &id]);
+    let handoff = "\n## Last handoff\nLeft by \"agent-a\", ";
+    assert!(view.contains(handoff), "{view}");
+    assert!(
+        view.contains("Tried:\n> The lock is taken twice\n"),
+        "{view}"
+    );
+}
+
+#[test]
 fn a_question_says_nothing_of_who_has_the_issue() {
     let team = Team::new();
     let a = team.agent("agent-a");

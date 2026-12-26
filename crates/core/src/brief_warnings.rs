@@ -6,7 +6,6 @@ use rusqlite::params;
 use crate::brief::Entry;
 use crate::brief_parts::About;
 use crate::claims::{NEEDS_PROOF, holder, may_work_in};
-use crate::proof::agents_check;
 use crate::teams::finishes;
 use crate::{Actor, CoreError, Overlap};
 
@@ -44,7 +43,7 @@ pub(crate) fn warnings(about: &About, overlaps: &[Overlap]) -> Result<Vec<Entry>
     }
     if finishes(&view.status_kind) {
         warnings.push(format!("It is finished: {}.", view.status));
-    } else if owner_accepts(about)? {
+    } else if view.owner_accepts {
         warnings.push("Only the owner can accept this work.".into());
     }
     if view.waiting {
@@ -83,16 +82,6 @@ pub(crate) fn warnings(about: &About, overlaps: &[Overlap]) -> Result<Vec<Entry>
         .into_iter()
         .map(|warning| Entry::whole(format!("- {warning}")))
         .collect())
-}
-
-/// Whether nobody but the owner can accept the work. Where the owner does the
-/// team's checks, work that checks alone can pass is only the owner's once it
-/// waits for someone to look.
-fn owner_accepts(about: &About) -> Result<bool, CoreError> {
-    let view = about.view;
-    Ok(view.proof_level == "owner"
-        || (!agents_check(about.conn, about.issue.team)?
-            && (view.proof_level != "checks" || view.status_kind == NEEDS_PROOF)))
 }
 
 /// The IDs of the issues the reader has now.

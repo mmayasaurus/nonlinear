@@ -1200,7 +1200,15 @@ fn a_brief_has_every_part() {
     ] {
         assert!(issue.contains(wanted), "no {wanted} in {issue}");
     }
+    assert!(
+        issue.contains("\nFiles it changes:\n> src/menu\n"),
+        "{issue}"
+    );
+    let branch = "\nA git branch for it could be called:\n> tst-1-build-the-menu\n";
+    assert!(issue.contains(branch), "{issue}");
     let done = part(&text, "Done means");
+    let who = "Another agent has to check the work before it is done.\n\n1. Met.";
+    assert!(done.starts_with(who), "{done}");
     for wanted in [
         "It opens",
         "Met",
@@ -1224,7 +1232,13 @@ fn a_brief_has_every_part() {
     assert!(!decided.contains("hasn't confirmed"), "{decided}");
     assert!(part(&text, "Learned").contains("> The menu flickers."));
     let handoff = part(&text, "Last handoff");
-    for wanted in ["agent-a", "menu-work", "> A list", "> A grid", "> Close it"] {
+    for wanted in [
+        "agent-a",
+        "Branch:\n> menu-work",
+        "> A list",
+        "> A grid",
+        "> Close it",
+    ] {
         assert!(handoff.contains(wanted), "no {wanted} in {handoff}");
     }
     let related = part(&text, "Related");
@@ -1255,6 +1269,67 @@ fn an_empty_brief_still_has_every_heading() {
         let name = heading.trim_start_matches("## ");
         assert!(!part(&text, name).is_empty(), "{name} says nothing");
     }
+    assert_eq!(
+        part(&text, "Done means"),
+        "No \"done means\" lines are written. Another agent has to check the work before it is done."
+    );
+    assert_eq!(
+        part(&text, "Nearby"),
+        "No other agent is working nearby: nobody else in this team has claimed work with the same \
+         files, in the same area or in the same project."
+    );
+}
+
+#[test]
+fn a_brief_says_who_has_to_check_the_work() {
+    let b = Bench::new();
+    let id = b.issue("Bare");
+    let owner = "Only the owner can accept the work.";
+    let agent = "Another agent has to check the work before it is done.";
+    let checks = "Once every line is met, it is done, and nobody has to check it.";
+    // Whether agents check in this team decides too.
+    for (level, agents_check, who) in [
+        ("agent", 1, agent),
+        ("agent", 0, owner),
+        ("owner", 1, owner),
+        ("checks", 1, checks),
+        ("checks", 0, checks),
+    ] {
+        let team = format!("UPDATE teams SET agents_check = {agents_check};");
+        let issue = format!("UPDATE issues SET proof_level = '{level}'");
+        seed(&b, &(team + &issue));
+        let done = part(&brief(&b, &id), "Done means");
+        assert!(done.ends_with(who), "{level}, {agents_check}: {done}");
+        assert_eq!(view(&b, &id).who_checks(), who);
+    }
+}
+
+#[test]
+fn a_handoff_that_says_nothing_isnt_in_a_brief() {
+    let b = Bench::new();
+    let (a, _) = crew(&b);
+    let id = b.issue("Bare");
+    let leaves = |word: Option<&str>| {
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        if let Some(word) = word {
+            b.store.comment(&a.ctx(), &id, word).unwrap();
+        }
+        b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        part(&brief(&b, &id), "Last handoff")
+    };
+    assert_eq!(leaves(None), "Nobody has left a handoff.");
+    let said = leaves(Some("The lock is taken twice."));
+    assert!(
+        said.contains("Tried:\n> The lock is taken twice."),
+        "{said}"
+    );
+    // Its branch is only a name, and not one that is there.
+    let branch = "A git branch for it could be called:\n> tst-1-bare\n";
+    assert!(said.contains(branch), "{said}");
+    // A later one that says nothing doesn't come before it.
+    let after = leaves(None);
+    assert_eq!(after.matches("By \"agent-a\"").count(), 1, "{after}");
+    assert!(after.contains("> The lock is taken twice."), "{after}");
 }
 
 #[test]

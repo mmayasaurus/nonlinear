@@ -127,7 +127,7 @@ pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
             quoted_from(&overlap.files.join("\n"), overlap.outside)
         ));
     }
-    if let Some(handoff) = reply.handoffs.first() {
+    if let Some(handoff) = reply.handoffs.iter().find(|one| one.says_something()) {
         lines.push(format!(
             "There is a handoff on it from {}: non brief {id} --part handoff",
             show.at(handoff.at)

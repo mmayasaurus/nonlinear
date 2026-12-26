@@ -121,7 +121,7 @@ pub(crate) enum Command {
         #[arg(long)]
         anyway: bool,
     },
-    /// Let go of an issue. A handoff is kept for whoever takes it next
+    /// Let go of an issue. What you wrote on it stays for whoever takes it next
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non unclaim ABC-12 \"It needs a Mac with two screens\"")]
     Unclaim {

@@ -7,6 +7,7 @@ mod quote;
 mod server_file;
 mod text;
 mod views;
+mod words;
 
 pub use asked::{ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, ProofFile, Sign};
 pub use call::{
@@ -20,6 +21,7 @@ pub use views::{
     FileView, Handoff, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk, Outcome,
     Overlap, Role, Shift, Snapshot, VersionView,
 };
+pub use words::{BRANCH_NAME, FILES};
 
 /// UTC milliseconds.
 pub type Ms = i64;

@@ -259,8 +259,8 @@ impl Ready {
         match command {
             Command::SignOn { take_over } => self.sign_on(command, *take_over),
             Command::SignOff => self.change(command, Op::SignOff, |_, (): ()| {
-                "You're off shift. If you still had issues, they are free again, each with a \
-                 handoff."
+                "You're off shift. If you still had issues, others can take them now. What you \
+                 wrote on them stays there."
                     .into()
             }),
             Command::Whoami => self.look(command, Op::Whoami, whoami),
@@ -394,8 +394,8 @@ impl Ready {
                 };
                 self.change(command, op, |_, (): ()| {
                     format!(
-                        "You let go of {id}, and others can take it. Whoever does finds a \
-                         handoff. What you could do now: non next"
+                        "You let go of {id}, and others can take it. What you wrote on it stays \
+                         there. What you could do now: non next"
                     )
                 })
             }

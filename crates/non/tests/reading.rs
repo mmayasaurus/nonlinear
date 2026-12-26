@@ -168,6 +168,26 @@ fn what_nonlinear_tells_the_owner_comes_after_the_questions() {
 }
 
 #[test]
+fn one_thing_has_one_name_in_view_and_brief() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue_with(json!({
+        "title": "One", "touches": ["src/a.rs"], "done_means": ["It works"],
+    }));
+    let (view, brief) = (a.does(&["view", &id]), a.does(&["brief", &id]));
+    let branch = team.plain(a.ok(&["view", &id])["branch_name"].as_str().unwrap());
+    for shown in [&view, &brief] {
+        for line in [
+            "Files it changes:\n> src/a.rs\n",
+            &format!("A git branch for it could be called:\n> {branch}\n"),
+            "Another agent has to check the work before it is done.\n",
+        ] {
+            assert!(shown.contains(line), "{line} isn't in {shown}");
+        }
+    }
+}
+
+#[test]
 fn the_answer_that_a_notice_speaks_of_is_there() {
     let team = Team::new();
     let a = team.agent("agent-a");
