@@ -264,7 +264,7 @@ APP = "box-sizing: border-box; min-height: 100vh; display: flex; flex-wrap: wrap
 PROJ = [("Claims and status", "--prog"), ("Phone app", "--rev"), ("Look and feel", "--merg"), ("GitHub", "--done")]
 
 def sidebar(p, active, small=False, teams=""):
-    """`teams`: what is open under the team's name. The name is then a button."""
+    """`teams`: the menu that is open under the team's name."""
     row, gap, wide = ("28px", "14px", "224px") if small else ("32px", "20px", "236px")  # small: the 960 by 640 window
     def nav(key, icon, label, href, badge=""):
         on = key == active
@@ -278,10 +278,10 @@ def sidebar(p, active, small=False, teams=""):
     live = [("Merino", "Working"), ("Shetland", "Working"), ("Jacob", "Waiting on you"), ("Weld", "Stuck")]
     crew = "".join(f'<a href="Crew.dc.html" style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px">{p.av(n,20)}<span style="flex: 1">{n}</span><span style="font-size: 13px; color: var({ {"Working":"--mut","Waiting on you":"--ask","Stuck":"--stuck"}[s] }); {"" if s=="Working" else "font-weight: 600"}">{s}</span></a>' for n, s in live)
     lab = "margin: 0; padding: 0 10px 6px; font-size: 13px; font-weight: 500; color: var(--mut)"
-    team = '<span style="flex: 1; font-size: 16px; font-weight: 700">Nonlinear</span>'
-    if teams: team = f'<span style="position: relative; flex: 1; display: flex"><button aria-expanded="true" style="display: flex; align-items: center; gap: {"1px" if small else "4px"}; height: 30px; margin-left: {"-3px" if small else "-6px"}; padding: 0 {"2px 0 4px" if small else "5px 0 6px"}; border: 0; border-radius: 7px; background: var(--sel); font-size: 16px; font-weight: 700">Nonlinear<span style="display: flex; transform: rotate(90deg); color: var(--mut)">{p.ic("chevron", 13)}</span></button>{teams}</span>'
+    space, left, right = ("1px", "-2px", "2px") if small else ("4px", "-6px", "5px")
+    team = f'<span style="position: relative; flex: 1; display: flex"><button aria-haspopup="menu" aria-expanded="{"true" if teams else "false"}" style="display: flex; align-items: center; gap: {space}; height: 30px; margin-left: {left}; padding: 0 {right} 0 6px; border: 0; border-radius: 7px; background: {"var(--sel)" if teams else "none"}; font-size: 16px; font-weight: 700">Nonlinear<span style="display: flex; transform: rotate(90deg); color: var(--mut)">{p.ic("chevron", 13)}</span></button>{teams}</span>'
     return f"""<nav aria-label="Main" style="--ko: var(--side); flex: 1 1 {wide}; box-sizing: border-box; padding: 14px 10px; display: flex; flex-direction: column; gap: {gap}">
-<div style="display: flex; align-items: center; gap: {"4px" if teams and small else "8px"}; padding: 0 4px 0 10px">{MARK}{team}
+<div style="display: flex; align-items: center; gap: {"4px" if small else "8px"}; padding: 0 4px 0 10px">{MARK}{team}
 <button aria-label="Search" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--mut)">{p.ic("search")}</button>
 <button aria-label="New issue" style="width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); --ko: var(--panel)">{p.ic("write")}</button></div>
 <div style="display: flex; flex-direction: column; gap: 2px">
