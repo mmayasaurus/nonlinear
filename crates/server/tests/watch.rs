@@ -341,7 +341,12 @@ impl Drop for Running {
 fn a_saved_file_is_a_sign_of_life() {
     let place = Place::new();
     let s = Running::new(&place);
-    let (tree, other) = (place.worktree("one"), place.worktree("two"));
+    // One that belongs to a repository elsewhere, as agents mostly work.
+    let (tree, other) = (place.top.join("work/An é in it"), place.worktree("two"));
+    let to = tree.to_str().unwrap();
+    git(&other, &["worktree", "add", "-q", to, "-b", "one"]);
+    let tree = tree.canonicalize().unwrap();
+    assert!(tree.join(".git").is_file());
     let (a, z) = (s.at_work("agent-a", &tree), s.at_work("agent-b", &other));
     s.watches(&[&a, &z]);
     let quiet = s.heard(&z);
@@ -666,6 +671,30 @@ fn a_deleted_worktree_is_handled() {
     // Nobody else noticed anything.
     let z = s.at_work("agent-b", &moved);
     s.watches(&[&z]);
+    s.stop();
+}
+
+/// Each try ends at once and is told to the rounds. That must not set off the next one.
+#[test]
+fn a_worktree_that_is_gone_keeps_nobody_busy() {
+    let place = Place::new();
+    let look = Duration::from_millis(200);
+    let s = Running::start(&place, &Arc::default(), |watching| {
+        watching.look = look;
+        watching.git = place.top.join("no-such-git");
+    });
+    s.at_work("agent-a", &place.top.join("work/missing"));
+    s.at_work("agent-b", &place.worktree("one"));
+    until("both to be given up", || s.says("isn't watched") == 2);
+    let (looks, since) = (|| s.clock.looks.load(Ordering::SeqCst), Instant::now());
+    let before = looks();
+    // Time itself is what this is about.
+    thread::sleep(10 * look);
+    let (count, took) = (looks() - before, since.elapsed());
+    // Two rounds for each look at most, one of them because a try has ended, and none
+    // looks at the clock more than a few times.
+    let most = 10 * (took.as_millis() / look.as_millis() + 1);
+    assert!(count as u128 <= most, "{count} in {took:?}");
     s.stop();
 }
 

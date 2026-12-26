@@ -322,15 +322,16 @@ impl Watch {
         self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
-    /// One whose folder was missing can begin as soon as that is back. Anything else
-    /// takes a while, and trying costs something.
+    /// One whose folder was missing can begin soon after that is back. Anything else
+    /// takes a while, and trying costs something. But no try comes right after another:
+    /// one that fails sets off a round, and that would never end.
     fn can_begin_again(&self, how: &Watching) -> bool {
-        self.is_over()
-            && match self.ended {
-                None => true,
-                Some((_, Why::Gone)) => true,
-                Some((at, _)) => at.elapsed() >= how.between * 10,
-            }
+        let pause = |why| match why {
+            Why::Gone => how.look,
+            _ => how.look.max(how.between * 10),
+        };
+        let is_time = |(at, why): (Instant, Why)| at.elapsed() >= pause(why);
+        self.is_over() && self.ended.is_none_or(is_time)
     }
 
     /// Whether a change would be noticed now.
@@ -483,11 +484,13 @@ impl State {
 }
 
 /// Whether a file can be somebody's work, by its name alone. Neither what git keeps for
-/// itself is, nor what macOS leaves in folders that somebody looked into.
+/// itself is, nor what macOS leaves in folders that somebody looked into, nor what
+/// `non save` hasn't finished yet.
 fn can_count(path: &Path) -> bool {
     path.components().all(|part| {
         let name = part.as_os_str().as_bytes();
-        name != b".git" && name != b".DS_Store" && !name.starts_with(b"._")
+        let starts = |with: &[u8]| name.starts_with(with);
+        name != b".git" && name != b".DS_Store" && !starts(b"._") && !starts(b".non-save-")
     })
 }
 

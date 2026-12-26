@@ -1590,6 +1590,13 @@ fn the_reason_for_letting_go_of_a_check_is_kept_too() {
     let handoff = &view(&b, &id).handoffs[0];
     assert_eq!(handoff.next, "try it on an iPad");
     assert_eq!(handoff.reason.as_deref(), Some(of_the_check));
+    // Also a reason as long as one can be.
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    let longest = "x".repeat(100_000);
+    b.store.unclaim(&z.ctx(), &id, Some(&longest)).unwrap();
+    let reason = view(&b, &id).handoffs[0].reason.clone().unwrap();
+    assert!(reason.starts_with("Only the check") && reason.ends_with(&longest));
+    b.store.brief(&z.ctx(), &id, None).unwrap();
     // It isn't work on the issue, so the same agent may still check it.
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
     b.store.check(&z.ctx(), &id, true, "Good.").unwrap();

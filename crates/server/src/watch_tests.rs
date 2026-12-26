@@ -56,6 +56,7 @@ fn only_files_that_can_count_are_kept() {
         ".DS_Store",
         "src/.DS_Store",
         "src/._main.rs",
+        "src/.non-save-abc123",
         "target/debug/x",
         "target",
         "packages/one/dist/a/b/c",
@@ -191,12 +192,20 @@ fn a_disk_that_does_not_answer_is_no_watch() {
 
 #[test]
 fn why_a_watch_ended_is_said_once_and_decides_when_it_is_tried_again() {
-    let how = quick();
-    let soon = Watching {
-        between: Duration::ZERO,
+    // Neither pause is over while this runs, or both are.
+    let how = Watching {
+        look: Duration::from_secs(1000),
         ..quick()
     };
-    for (ends, says, at_once) in [
+    let soon = Watching {
+        look: Duration::ZERO,
+        ..quick()
+    };
+    let at_last = Watching {
+        between: Duration::ZERO,
+        ..soon.clone()
+    };
+    for (ends, says, soon_enough) in [
         (Ok(()), None, true),
         (Err(Why::Gone), Some(Why::Gone), true),
         (Err(Why::Git), Some(Why::Git), false),
@@ -210,8 +219,10 @@ fn why_a_watch_ended_is_said_once_and_decides_when_it_is_tried_again() {
         assert!(!watch.runs(&how));
         assert_eq!(watch.has_ended(), says);
         assert_eq!(watch.has_ended(), None);
-        assert_eq!(watch.can_begin_again(&how), at_once, "{ends:?}");
-        assert!(watch.can_begin_again(&soon));
+        // One that was told to stop has nothing to wait for.
+        assert_eq!(watch.can_begin_again(&how), says.is_none(), "{ends:?}");
+        assert_eq!(watch.can_begin_again(&soon), soon_enough, "{ends:?}");
+        assert!(watch.can_begin_again(&at_last));
         // The same again is nothing new.
         let (mut again, go_on) = watch_that(ends);
         again.said = watch.said;
