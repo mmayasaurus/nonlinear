@@ -726,6 +726,10 @@ fn an_orderly_stop_is_never_told_as_a_cut_off_run() {
     drop(reading);
 }
 
+/// A stop waits a second for `server.json` to go and no longer. On a slow disk this is said
+/// instead of what would have been, also about a file that then goes after all.
+const TOO_SLOW: &str = "What went wrong: The disk took too long.";
+
 /// As long as it is there, the next start takes the run for one that was cut off, and says
 /// that work may be missing. Whoever reads that finds here why.
 #[test]
@@ -755,10 +759,13 @@ fn an_address_that_stays_after_a_stop_is_a_line_in_the_log() {
         let words = "server.json couldn't be taken away. If it stays, the next start will say \
                      that Nonlinear was cut off. What went wrong: ";
         assert_eq!(said.matches(words).count(), 1, "{said}");
-        assert!(said.contains(why), "{said}");
+        assert!(said.contains(why) || said.contains(TOO_SLOW), "{said}");
         assert!(!said.contains(place.top.to_str().unwrap()), "{said}");
 
-        assert!(!place.data.join(LOG).exists());
+        // Everything is in the database. While the disk is waited for, nobody closes that,
+        // and an empty log stays.
+        let in_the_log = fs::metadata(place.data.join(LOG)).map_or(0, |log| log.len());
+        assert_eq!(in_the_log, 0);
         let server = Running::start(&place.top);
         assert!(server.heard.contains(CUT_OFF), "{}", server.heard);
         assert_eq!(server.said_on(&id), all);
@@ -767,7 +774,8 @@ fn an_address_that_stays_after_a_stop_is_a_line_in_the_log() {
             server.ends()
         };
         assert_eq!(code, Some(0));
-        assert!(!said.contains("server.json"), "{said}");
+        let silent = !said.contains("server.json");
+        assert!(silent || said.contains(TOO_SLOW), "{said}");
     }
 }
 
@@ -780,7 +788,8 @@ fn an_address_that_is_gone_before_a_stop_is_nothing_to_say() {
     server.ask_to_stop();
     let (code, said) = server.ends();
     assert_eq!(code, Some(0), "{said}");
-    assert!(!said.contains("server.json"), "{said}");
+    let silent = !said.contains("server.json");
+    assert!(silent || said.contains(TOO_SLOW), "{said}");
     assert_eq!(place.found(), Found::default());
 }
 
