@@ -41,7 +41,10 @@ Names, counts, times and sums are samples, and they don't always agree from one 
 - A cloud: the words go to that company. A Mac: they stay here. A face: it is one of the crew, and the line below shows its issue and pull request, live.
 - Which models there are, and what they are called, comes from each program itself. The names here are samples.
 - **Tuning** is the button in the line to write in, and in the picker. It opens what this one model has to set and nothing else: which steps of effort there are, whether there is a fast mode, comes from the program. It counts for this chat, from the next message on; "Use for new chats" makes it the usual for this model. While something works in a project, more is there: Ultracode for Claude, and the last two steps of effort for Codex (Ultra, which splits big jobs among helpers, and Persistent). In a chat that just talks they aren't shown, because they need tools.
-- **What costs money beyond a plan is never on by itself.** Claude's fast mode is paid from usage credits even while the plan has room, so it is off and says why. Codex's fast mode uses more of the plan, so it is an ordinary switch.
+- **Gemini** runs in Antigravity, which hands its settings to other programs in a form made for that (model, thinking level, mode). "Two models together" is Google's Orchestrator, which it lists as a model.
+- **Edits** ("Plans first", "Asks", "By itself") is there in a project only. "By itself" is a freer mode, so it is chosen in the part that the app draws itself, as every "Allow".
+- **A model of this Mac** has three places: the few settings that matter most in the menu; behind "Everything there is to set…" all that Splash takes with a message (`ChatFine`), each with plain words and its usual name; and what counts from its next start in its own settings (`ChatModelSet`). In both, a free line takes whatever else Splash knows, and it is checked first. What keeps it shut in can't be changed there or in the free line: this Mac only, no internet, Nonlinear's own key.
+- **What costs money beyond a plan is never on by itself.** Claude's fast mode is paid from usage credits even while the plan has room, so it is off and says why. Google's AI credits, which go on after a plan is used up, stay off too. Codex's fast mode uses more of the plan, so it is an ordinary switch.
 - When rooms come (stage 5), *Chats* is where you talk with one, *Rooms* where several do. So the one-to-one part of `Rooms` and `ChatWork` moves here.
 
 **In the drawings, but not in stage 1b:** Calendar and Table; Docs and Rooms; the pages Plan, Docs and Room of a project; what a card, a pull request or the strip says about checks and review comments on GitHub; "Second opinion", "Pause" and "Start with a brief"; `ChatWork`. The sidebar and the tabs show only what exists.
@@ -130,5 +133,5 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | **Chats** (after stage 1b) | |
 | Several beside each other; which model, just to talk or to work in a project; dark; small | `Chats`, `ChatNew`, `ChatNewWork`, `ChatsDark`, `ChatsSmall` |
 | Moving one; one that floats, and one that asks before it runs a command | `ChatMove`, `ChatFloat` |
-| Tuning a chat; what there is to set for Claude, for Codex and for a model of this Mac | `ChatTune`, `ChatTunes` |
+| Tuning a chat; what there is to set for Claude, Codex, Gemini and a model of this Mac; everything that Splash takes with a message, and when a model starts | `ChatTune`, `ChatTunes`, `ChatFine`, `ChatModelSet` |
 | A model of this Mac: while it starts, all of them, before a big one starts; the very first chat | `ChatStart`, `ChatModels`, `ChatBig`, `ChatFirst` |
