@@ -96,9 +96,9 @@ pub(crate) fn help() -> String {
          While it runs, Nonlinear knows that you are at work. When it ends, what you have\n\
          claimed stays yours for up to 30 minutes, and your next run here goes on with it.\n\
          If Nonlinear isn't running, the program starts all the same.\n\n\
-         A script that starts an agent again when it crashes: put `non run --` before the\n\
-         agent, inside the script, and not before the script. Otherwise the crash isn't\n\
-         noticed, and the next one is told that the last one is still at work.\n\n\
+         A script that starts an agent again when it crashes: inside the script, start the\n\
+         agent with `non run -- PROGRAM`, and not the script itself. Otherwise the crash\n\
+         isn't noticed, and the next one is told that the last one is still at work.\n\n\
          The program gets the terminal, or else nothing on standard input. With --stdin it\n\
          gets what comes there.\n\n\
          The exit code is the program's own. If it can't be started: 127 it isn't there,\n\
