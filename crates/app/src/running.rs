@@ -177,7 +177,7 @@ pub fn begin(
             }
             Ok(()) => {}
         }
-        // Last, and nobody waits for it except the next start.
+        // Last. Only the next start waits for this, and the end of the app.
         close_last(mine);
         drop(held);
     };
