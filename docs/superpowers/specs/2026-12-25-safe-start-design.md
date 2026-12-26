@@ -26,7 +26,10 @@ Only at a start, under the folder's lock, before the store opens the database. T
 
 **3. Keep a copy.** If the log has something in it: first the log, then the database, into `before-start/<number>/` in the data folder. The newest 20 are kept, counted in order, not by the clock. If a copy can't be made, the start goes on, and the owner is told that there is none.
 
-**4. Tell the owner.** After a cut-off run there is a notice: that Nonlinear was cut off, that the database is in order, and the name of the copy. A newer one takes its place. It stays until the owner closes it.
+**4. Tell the owner.** After a cut-off run there is one of two notices. Each stays until the owner closes it, and a newer one takes the place of an older one of its kind.
+
+- That Nonlinear was cut off the last time it ran, that the database is in order, and the name of the copy.
+- That the newest work may be missing, if the log was gone or empty. The other notice never takes its place, however often Nonlinear is cut off after that. This one does take the place of the other, which was about an earlier run.
 
 `before-start/` is no backup and isn't called one: a restore can't use it, because that would leave out the log.
 

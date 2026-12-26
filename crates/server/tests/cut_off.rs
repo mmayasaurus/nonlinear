@@ -526,8 +526,24 @@ fn a_cut_off_run_is_one_line_in_the_log_and_one_notice() {
         assert_eq!(heard.matches(words).count(), 1, "{words}: {heard}");
         assert!(!heard.contains(place.top.to_str().unwrap()), "{heard}");
         let mut asks = server.asks();
-        asks.retain(|ask| ask.starts_with(CUT_OFF));
+        asks.retain(|ask| ask.starts_with("Nonlinear was cut off"));
         assert_eq!(asks.len(), 1, "{words}: {asks:?}");
+        let missing = "Nonlinear was cut off, and the newest work may be missing.";
+        let is_missing = words.contains("may be missing");
+        assert_eq!(asks[0].starts_with(missing), is_missing, "{asks:?}");
+
+        // Another hard stop, and with that a copy. Whatever may be missing still is.
+        drop(server);
+        let server = Running::start(&place.top);
+        assert_eq!(server.heard.matches(CUT_OFF).count(), 1, "{words}");
+        let mut now = server.asks();
+        now.retain(|ask| ask.starts_with("Nonlinear was cut off"));
+        if is_missing {
+            assert_eq!(now.len(), 2, "{now:?}");
+            assert!(now.contains(&asks[0]), "{now:?}");
+        } else {
+            assert_eq!(now.len(), 1, "{words}: {now:?}");
+        }
     }
 }
 

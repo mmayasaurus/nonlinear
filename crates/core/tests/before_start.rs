@@ -450,10 +450,12 @@ fn the_owner_is_told_once_after_a_cut_off_run() {
         assert_eq!(asks.len(), 1, "{what}");
         assert_eq!((&asks[0].issue, &asks[0].crew), (&None, &None), "{what}");
         let said = &asks[0].question;
-        assert!(
-            said.starts_with("Nonlinear was cut off the last time it ran. "),
-            "{said}"
-        );
+        let begins = if what == "no log" {
+            MAY_BE_MISSING
+        } else {
+            CUT_OFF
+        };
+        assert!(said.starts_with(begins), "{said}");
         for part in words {
             assert!(said.contains(part), "{what}, {part}: {said}");
         }
@@ -481,20 +483,42 @@ fn the_owner_is_told_once_after_a_cut_off_run() {
     }
 }
 
-/// Only the last run counts, whatever was wrong the time before.
+/// What the owner is told starts with one of these, and nothing else does.
+const CUT_OFF: &str = "Nonlinear was cut off the last time it ran.";
+const MAY_BE_MISSING: &str = "Nonlinear was cut off, and the newest work may be missing.";
+
+/// The same folder after one more change and one more hard stop, once its next start has
+/// told the owner.
+fn told_again(folder: &Path, before: Before) -> (TempDir, PathBuf, Store, Vec<AskView>) {
+    let (dir, again) = stopped_hard(folder);
+    before(&again);
+    let (store, asks) = told(&again);
+    store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+    (dir, again, store, asks)
+}
+
+fn without_its_log(folder: &Path) {
+    fs::remove_file(folder.join(LOG)).unwrap();
+    let index = folder.join("nonlinear.db-shm");
+    if index.exists() {
+        fs::remove_file(index).unwrap();
+    }
+}
+
+/// Only the last run counts, as long as nothing is missing.
 #[test]
 fn a_newer_notice_takes_the_place_of_the_older() {
-    for (what, before, _) in FOUND {
+    for (what, before, _) in &FOUND[..2] {
         let (_dir, folder) = cut_off();
         before(&folder);
         let (store, first) = told(&folder);
         assert_eq!(first.len(), 1, "{what}");
         store.add_team(&owner_ctx(), "NEW", "Test").unwrap();
-        let (_dir, again) = stopped_hard(&folder);
-        if what == "no copy" {
-            fs::remove_file(again.join("before-start")).unwrap();
-        }
-        let (store, now) = told(&again);
+        let (_dir, _, store, now) = told_again(&folder, |again| {
+            if again.join("before-start").is_file() {
+                fs::remove_file(again.join("before-start")).unwrap();
+            }
+        });
         let CutOff::Kept(copy) = store.cut_off() else {
             panic!("{what}: {:?}", store.cut_off());
         };
@@ -502,6 +526,51 @@ fn a_newer_notice_takes_the_place_of_the_older() {
         assert!(now[0].question.contains(copy), "{what}: {now:?}");
         assert_ne!(now[0].id, first[0].id, "{what}");
     }
+}
+
+/// That there is a copy now says nothing about what was gone before. So this stays until
+/// the owner has read it, however often Nonlinear is cut off meanwhile.
+#[test]
+fn that_work_may_be_missing_is_told_until_the_owner_closes_it() {
+    let (_dir, folder) = cut_off();
+    // As long as a store is open, what it has saved is still in the log.
+    let (_store, first) = told(&folder);
+    assert!(first[0].question.starts_with(CUT_OFF), "{first:?}");
+
+    // What was said about the run before that is no longer about the last one.
+    let (_dir, folder, _store, missing) = told_again(&folder, without_its_log);
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert!(
+        missing[0].question.starts_with(MAY_BE_MISSING),
+        "{missing:?}"
+    );
+
+    let (_dir, folder, _store, asks) = told_again(&folder, |_| ());
+    let (_dir, folder, store, later) = told_again(&folder, |_| ());
+    for (asks, number) in [(&asks, 2), (&later, 3)] {
+        assert_eq!(asks.len(), 2, "{asks:?}");
+        assert!(asks.contains(&missing[0]), "{asks:?}");
+        let other = asks.iter().find(|ask| ask.id != missing[0].id).unwrap();
+        assert!(other.question.starts_with(CUT_OFF), "{asks:?}");
+        let copy = format!("before-start/{number} ");
+        assert!(other.question.contains(&copy), "{copy}: {asks:?}");
+    }
+
+    store
+        .answer(&owner_ctx(), missing[0].id, "I know.")
+        .unwrap();
+    store.tick().unwrap();
+    let (_dir, folder, store, asks) = told_again(&folder, |_| ());
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert!(asks[0].question.starts_with(CUT_OFF), "{asks:?}");
+
+    // And the next time it is a new one, even if it reads the same. The answer to the
+    // first is in the database itself by then.
+    store.fold_in_the_log().unwrap();
+    let (_dir, _, _store, asks) = told_again(&folder, without_its_log);
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert!(asks[0].question.starts_with(MAY_BE_MISSING), "{asks:?}");
+    assert_ne!(asks[0].id, missing[0].id);
 }
 
 /// Neither is written if nothing was cut off. A log that somebody who read kept from being
