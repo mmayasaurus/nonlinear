@@ -61,8 +61,8 @@ impl Store {
         &self.cut_off
     }
 
-    /// Tells the owner, if the run before this one was cut off. For once the start has
-    /// worked.
+    /// Tells the owner, if the run before this one was cut off. Only to be called after
+    /// the start has worked: the notice says that the database is in order.
     pub fn tell_cut_off(&self) -> Result<(), CoreError> {
         let Some(text) = text(&self.cut_off) else {
             return Ok(());
