@@ -14,18 +14,21 @@ fn here() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// Every Rust file of the app by its name, without comments. Not the tests: they name what is
+/// Every Rust file of the app by its path in `src`, without comments. By its path, or a second
+/// file of the same name in a folder would hide the first. Not the tests: they name what is
 /// forbidden.
 fn sources() -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
-    let mut folders = vec![here().join("src")];
+    let top = here().join("src");
+    let mut folders = vec![top.clone()];
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
-            let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+            let name = path.strip_prefix(&top).unwrap().to_str().unwrap();
             if path.is_dir() {
                 folders.push(path);
             } else if name.ends_with(".rs") && !name.ends_with("_tests.rs") {
+                let name = name.to_owned();
                 let text = fs::read_to_string(&path).unwrap();
                 let code = text
                     .lines()
@@ -174,6 +177,12 @@ fn what_could_carry_something_out_is_off() {
     assert_eq!(with("controller.addContentRuleList(&list)")["mac.rs"], 1);
     assert_eq!(with("in switch_off(&preferences)")["mac.rs"], 1);
     assert_eq!(with("_setEnabled: false")["mac.rs"], 1);
+    // The entrance that wry puts into every page, and windows that a page opens without a click.
+    let entrance = r#"controller.removeScriptMessageHandlerForName(&NSString::from_str("ipc"));"#;
+    let windows = "preferences.setJavaScriptCanOpenWindowsAutomatically(false);";
+    for line in [entrance, windows] {
+        assert_eq!(with(line), BTreeMap::from([("mac.rs".to_owned(), 1)]));
+    }
 }
 
 /// Whatever needs the Mac goes through the server, which looks at it first.
