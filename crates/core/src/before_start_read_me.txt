@@ -2,10 +2,13 @@ Copies of Nonlinear's database from before a start
 
 Take your time. Nothing gets worse if you wait, as long as Nonlinear is stopped.
 
-First look whether anything is missing in Nonlinear. If not, leave everything as
-it is. This is only for when somebody swapped nonlinear.db or nonlinear.db-wal
-in Nonlinear's data folder, moved one of them away, or put an old one back. The
-data folder is the one that this folder, before-start, is in.
+If Nonlinear doesn't start, do what it says. If it sends you here, go straight
+to WHAT TO DO.
+
+If it starts, first look whether anything is missing in it. If not, leave
+everything as it is. The rest is for when somebody swapped nonlinear.db or
+nonlinear.db-wal in Nonlinear's data folder, moved one of them away, or put an
+old one back. The data folder is the one that this folder, before-start, is in.
 
 "The right file" is the one that was taken out of the data folder then, or that
 has turned up again. If you still have both right files from the same moment,
@@ -14,9 +17,10 @@ at step 4.
 
 If it was written over, look into the folder "backups" in the data folder. Take
 nonlinear.db from the newest backup that was created before that, alone. (Don't
-go by its name: the time in there is UTC.) If it was nonlinear.db-wal that was
-written over, try nonlinear.db from the right folder in here too, alone. Take
-whichever has more.
+go by its name: the time in there is UTC.) Or take what is in the newest folder
+in here that was created before that, if it is newer. If it was nonlinear.db-wal
+that was written over, try nonlinear.db from the right folder in here too,
+alone. Take whichever has more.
 
 
 WHAT IS IN HERE
@@ -60,9 +64,9 @@ An old nonlinear.db-wal was put there, and before that there was none:
 
 WHAT TO DO
 
-This takes Nonlinear back to the moment of the swap. What was done since then
-won't be in it any more. If that is more than what you lost, leave everything as
-it is.
+This takes Nonlinear back to the moment that the files are from. What was done
+since then won't be in it any more. If Nonlinear starts, and that is more than
+what you lost, leave everything as it is.
 
 1. Stop Nonlinear: press Control-C in the Terminal window in which
    nonlinear-server runs. If you can't find it, restart the Mac.
