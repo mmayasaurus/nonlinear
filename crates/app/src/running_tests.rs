@@ -2,15 +2,16 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 use nonlinear_core::CoreError;
-use nonlinear_server::{Log, StandIn};
+use nonlinear_server::{Desk, Log, StandIn};
 use nonlinear_wire::ServerFile;
 use tempfile::TempDir;
 
-use super::{Begun, Data as Found, Running, at_work, begin, has_let_go, look};
+use super::{Begun, Data as Found, Hold, Running, at_work, begin, close_last, look};
 use crate::given::{Data, Given, PORT};
 use crate::quit::AtWork;
 
@@ -31,6 +32,7 @@ fn quiet() -> Log {
 struct Started {
     is_new: bool,
     running: Running,
+    hold: Hold,
     /// Gone without a word when the server is over and nobody was told that it ended by itself.
     ended: Receiver<String>,
 }
@@ -39,11 +41,14 @@ fn start(given: &Given) -> Started {
     let (tell, ended) = mpsc::channel();
     // A panic in here would be in the server's thread, where no test sees it.
     let by_itself = move |why: CoreError| tell.send(why.to_string()).unwrap();
-    let begun = begin(given, |_| Arc::new(StandIn::default()), quiet(), by_itself);
+    let hold = Hold::default();
+    let desk = |_: &Path| -> Arc<dyn Desk> { Arc::new(StandIn::default()) };
+    let begun = begin(given, &hold, desk, quiet(), by_itself);
     let Begun { running, is_new } = begun.unwrap();
     Started {
         is_new,
         running,
+        hold,
         ended,
     }
 }
@@ -53,7 +58,15 @@ impl Started {
         assert!(self.running.stop());
         let heard = self.ended.recv_timeout(LONG);
         assert_eq!(heard, Err(RecvTimeoutError::Disconnected));
+        assert!(self.hold.is_over(LONG));
     }
+}
+
+/// Why another one can't start.
+fn refused(given: &Given) -> String {
+    let desk = |_: &Path| -> Arc<dyn Desk> { Arc::new(StandIn::default()) };
+    let begun = begin(given, &Hold::default(), desk, quiet(), |_| ());
+    begun.err().unwrap().to_string()
 }
 
 /// Asks for the health as `non` does, and gives back whether this server answers.
@@ -86,8 +99,7 @@ fn it_runs_until_it_is_told_to_stop_and_then_lets_go_of_the_folder() {
     );
     assert!(begun.running.key.starts_with("nlw_"));
     // Nobody else gets the folder meanwhile.
-    let second = begin(&given, |_| Arc::new(StandIn::default()), quiet(), |_| ());
-    let refused = second.err().unwrap().to_string();
+    let refused = refused(&given);
     assert!(refused.contains("already open"), "{refused}");
     begun.stop();
     assert_eq!(is_found(&data), None);
@@ -117,8 +129,7 @@ fn a_port_that_was_named_is_the_only_one() {
     let port = taken.local_addr().unwrap().port();
     let dir = TempDir::new().unwrap();
     let given = given(&dir, Some(port));
-    let refused = begin(&given, |_| Arc::new(StandIn::default()), quiet(), |_| ());
-    let refused = refused.err().unwrap().to_string();
+    let refused = refused(&given);
     assert!(refused.contains(&port.to_string()), "{refused}");
 }
 
@@ -129,6 +140,7 @@ fn a_folder_that_cant_be_used_is_told_before_anything_runs() {
     let (tell, told) = mpsc::channel();
     let refused = begin(
         &given(&dir, Some(0)),
+        &Hold::default(),
         |_| Arc::new(StandIn::default()),
         quiet(),
         move |_| tell.send(()).unwrap(),
@@ -185,15 +197,10 @@ fn it_knows_who_would_be_left_alone() {
     let dir = TempDir::new().unwrap();
     let begun = start(&given(&dir, Some(0)));
     assert_eq!(at_work(&begun.running.store), AtWork::Agents(0));
-    // The app itself never holds on to the folder. Something that is just ending may, for a
-    // moment.
+    // Looking doesn't keep the folder.
     let store = begun.running.store.clone();
     begun.stop();
-    let since = Instant::now();
-    while store.upgrade().is_some() {
-        assert!(since.elapsed() < LONG);
-        std::thread::yield_now();
-    }
+    assert_eq!(at_work(&store), AtWork::Agents(0));
 }
 
 /// A round of the regular jobs waits for the disk, and the server is over before it.
@@ -201,23 +208,47 @@ fn it_knows_who_would_be_left_alone() {
 fn the_next_start_waits_until_the_last_one_has_let_go() {
     let dir = TempDir::new().unwrap();
     let given = given(&dir, Some(0));
-    let begun = start(&given);
-    let store = begun.running.store.clone();
-    let held = store.upgrade().unwrap();
-    begun.stop();
-    // The folder is still held, and whoever opened it now would hear that another copy has it.
-    assert!(!has_let_go(&store, Duration::from_millis(100)));
-    let second = begin(&given, |_| Arc::new(StandIn::default()), quiet(), |_| ());
-    let refused = second.err().unwrap().to_string();
+    let Started { running, hold, .. } = start(&given);
+    assert!(!hold.is_over(Duration::ZERO));
+    let round = running.store.upgrade().unwrap();
+    assert!(running.stop());
+    // Whoever opened it now would hear that another copy has it.
+    assert!(!hold.is_over(Duration::from_millis(100)));
+    let refused = refused(&given);
     assert!(refused.contains("already open"), "{refused}");
     let (say, said) = mpsc::channel();
-    let waiting = std::thread::spawn(move || say.send(has_let_go(&store, LONG)).unwrap());
+    let waiting = thread::spawn(move || say.send(hold.is_over(LONG)).unwrap());
     let early = said.recv_timeout(Duration::from_millis(200));
     assert_eq!(early, Err(RecvTimeoutError::Timeout));
-    drop(held);
+    drop(round);
     assert_eq!(said.recv_timeout(LONG), Ok(true));
     waiting.join().unwrap();
     start(&given).stop();
+}
+
+/// Says which thread closes it.
+struct Closed(Sender<ThreadId>);
+
+impl Drop for Closed {
+    fn drop(&mut self) {
+        self.0.send(thread::current().id()).unwrap();
+    }
+}
+
+/// Nobody has it any more while the last one is still closing it. So whoever says that it is
+/// closed has to have done that.
+#[test]
+fn whoever_waits_for_it_closes_it() {
+    let (tell, told) = mpsc::channel();
+    let mine = Arc::new(Closed(tell));
+    let other = Arc::clone(&mine);
+    let waiting = thread::spawn(move || close_last(mine));
+    thread::sleep(Duration::from_millis(50));
+    assert!(!waiting.is_finished());
+    drop(other);
+    let id = waiting.thread().id();
+    waiting.join().unwrap();
+    assert_eq!(told.try_recv(), Ok(id));
 }
 
 #[test]

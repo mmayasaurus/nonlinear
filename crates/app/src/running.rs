@@ -2,9 +2,9 @@
 
 use std::net::Ipv4Addr;
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
 use std::{fs, io, thread};
 
 use nonlinear_core::{CoreError, Store, SystemClock};
@@ -55,18 +55,50 @@ pub fn look(folder: &Path) -> Data {
     }
 }
 
-/// Waits until nobody has the store of a server that has ended. A round of its regular jobs can
-/// still be waiting for the disk, in a thread of its own, and it holds the folder as long as that.
-/// False if that takes longer than this.
-pub fn has_let_go(store: &Weak<Store>, within: Duration) -> bool {
-    let until = Instant::now() + within;
-    while store.strong_count() > 0 {
-        if Instant::now() >= until {
+/// What the last server holds of the data folder. That can go on after the server has ended: a
+/// round of its regular jobs may be waiting for the disk, in a thread of its own.
+#[derive(Default)]
+pub struct Hold {
+    /// Nothing is ever said here. The other end is gone when the store is closed.
+    last: Mutex<Option<Receiver<Never>>>,
+}
+
+pub enum Never {}
+
+impl Hold {
+    /// Waits until the folder is free. False if that takes longer than this.
+    pub fn is_over(&self, within: Duration) -> bool {
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        let still = |last: &Receiver<Never>| {
+            matches!(last.recv_timeout(within), Err(RecvTimeoutError::Timeout))
+        };
+        if last.as_ref().is_some_and(still) {
             return false;
         }
+        *last = None;
+        true
+    }
+
+    /// It lasts until what this gives back is dropped.
+    fn begin(&self) -> Sender<Never> {
+        let (held, last) = mpsc::channel();
+        *self.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(last);
+        held
+    }
+}
+
+/// Waits until this is the only one who has it, and closes it then.
+///
+/// How many still have it says too little: that is nobody already while the last one is still
+/// closing it. So whoever wants to know when it is closed has to be the last one.
+fn close_last<T>(mut mine: Arc<T>) {
+    loop {
+        mine = match Arc::try_unwrap(mine) {
+            Ok(only) => return drop(only),
+            Err(others) => others,
+        };
         thread::sleep(Duration::from_millis(20));
     }
-    true
 }
 
 /// A server that runs. Dropping this stops it, without waiting for it.
@@ -86,18 +118,19 @@ pub struct Begun {
     pub is_new: bool,
 }
 
-/// Starts the server, and comes back when it answers. `desk` is given what the server works with,
-/// before that is used. `ended` hears of it if the server ends by itself later on, and never if it was stopped.
+/// Starts the server, and comes back when it answers. `desk` is told the data folder. `ended`
+/// hears of it if the server ends by itself later on, and never if it was stopped.
 pub fn begin(
     given: &Given,
-    desk: impl FnOnce(&Arc<Store>) -> Arc<dyn Desk>,
+    hold: &Hold,
+    desk: impl FnOnce(&Path) -> Arc<dyn Desk>,
     log: Log,
     ended: impl FnOnce(CoreError) + Send + 'static,
 ) -> Result<Begun, CoreError> {
     let home = given.data.open()?;
     let is_new = !home.dir.join(DATABASE).exists();
     let store = Arc::new(Store::open(home, Arc::new(SystemClock))?);
-    let window = Window::new(desk(&store), given.data.kind())?;
+    let window = Window::new(desk(store.dir()), given.data.kind())?;
     let runtime = Runtime::new().map_err(failed)?;
     let listener = runtime.block_on(find_a_port(given.port))?;
     let port = listener.local_addr().map_err(failed)?.port();
@@ -117,6 +150,7 @@ pub fn begin(
         window: Some(window),
         ..Settings::default()
     };
+    let (mine, held) = (Arc::clone(&store), hold.begin());
     let work = move || {
         let (served, was_up) = runtime.block_on(async {
             let stopping = async {
@@ -142,6 +176,9 @@ pub fn begin(
             }
             Ok(()) => {}
         }
+        // Last, and nobody waits for it except the next start.
+        close_last(mine);
+        drop(held);
     };
     let name = thread::Builder::new().name("server".into());
     name.spawn(work).map_err(failed)?;
@@ -163,7 +200,8 @@ impl Running {
         }
     }
 
-    /// Stops the server and waits until it lets go of the folder. False if that took too long.
+    /// Stops the server and waits until it is over. False if that took too long. Something of it
+    /// may still hold the folder: see `Hold`.
     pub fn stop(self) -> bool {
         let _ = self.stop.send(());
         // If it has crashed, it is over too.

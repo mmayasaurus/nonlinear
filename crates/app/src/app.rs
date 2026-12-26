@@ -1,14 +1,14 @@
 //! The app: what is running, which windows belong to it, and what happens when.
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::{CoreError, Store};
+use nonlinear_core::CoreError;
 use nonlinear_server::{Desk, Log, quiet_crashes};
 use serde_json::json;
 use tauri::{AppHandle, CloseRequestApi, Manager, RunEvent, WebviewWindow, WindowEvent};
@@ -27,7 +27,7 @@ use crate::outside::Outside;
 use crate::outside::TheMac;
 use crate::problem::{Problem, WayOut};
 use crate::quit::{self, Answer, AtWork, Question};
-use crate::running::{self, Begun, Data, Running, TO_LET_GO};
+use crate::running::{self, Begun, Data, Hold, Running, TO_LET_GO};
 use crate::turn::Turn;
 use crate::windows::{self, Shows};
 
@@ -69,9 +69,7 @@ pub struct Nonlinear {
     /// Until a second start finds this one.
     turn: Mutex<Option<Turn>>,
     life: Mutex<Life>,
-    /// What the last server worked with. Something in it may still wait for the disk after the
-    /// server has ended, and the folder is held as long as that.
-    store: Mutex<Weak<Store>>,
+    hold: Hold,
     /// This app has seen data in its folder. If there is none later, it is gone, and nothing new
     /// may begin in its place.
     has_had_data: AtomicBool,
@@ -150,7 +148,7 @@ pub fn run() -> ExitCode {
                     let windows = Windows(app.clone());
                     move |many| windows.waiting(many)
                 },
-                move || me.store().upgrade(),
+                move || me.store(),
             );
             Ok(())
         })
@@ -187,7 +185,7 @@ impl Nonlinear {
             log,
             turn: Mutex::new(turn),
             life: Mutex::new(Life::new()),
-            store: Mutex::default(),
+            hold: Hold::default(),
             has_had_data: AtomicBool::new(false),
             count: AtomicU64::new(0),
             bar: OnceLock::new(),
@@ -211,8 +209,13 @@ impl Nonlinear {
         self.life.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn store(&self) -> MutexGuard<'_, Weak<Store>> {
-        self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    /// What the server works with while it runs.
+    #[cfg(feature = "trial")]
+    fn store(&self) -> Option<Arc<nonlinear_core::Store>> {
+        match &self.life().now {
+            Now::Running(running) => running.store.upgrade(),
+            _ => None,
+        }
     }
 
     // ---- Starting and ending ----
@@ -252,8 +255,7 @@ impl Nonlinear {
         let given = self.given.as_ref().map_err(Problem::at_the_start)?;
         // Else this one would find the folder held, and say that another copy has it. It comes
         // before anything that asks the disk, because the disk may be what is waited for.
-        let last = self.store().clone();
-        if !running::has_let_go(&last, TO_LET_GO) {
+        if !self.hold.is_over(TO_LET_GO) {
             return Err(Problem::still_finishing());
         }
         if let Some(folder) = given.data.folder() {
@@ -268,18 +270,17 @@ impl Nonlinear {
                 _ => {}
             }
         }
-        let desk = |store: &Arc<Store>| -> Arc<dyn Desk> {
-            *self.store() = Arc::downgrade(store);
+        let desk = |data: &Path| -> Arc<dyn Desk> {
             Arc::new(Mac {
                 outside: Arc::clone(&self.outside),
                 front: Arc::new(Windows(self.app.clone())),
                 everyday: given.data.is_everyday(),
-                data: store.dir().to_owned(),
+                data: data.to_owned(),
                 programs: Mutex::default(),
             })
         };
         let me = Arc::clone(self);
-        let begun = running::begin(given, desk, self.log.clone(), move |why| {
+        let begun = running::begin(given, &self.hold, desk, self.log.clone(), move |why| {
             me.ended(number, why);
         });
         let begun = begun.map_err(|why| self.with_folder(Problem::at_the_start(&why)))?;
