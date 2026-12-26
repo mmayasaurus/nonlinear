@@ -79,8 +79,9 @@ pub(crate) struct Session {
     seen: bool,
     /// Nobody signed on to it.
     pub by_itself: bool,
-    /// It began when a command that named no run took over. Its program may have hooks,
-    /// which name the run, and nothing else tells them that they are in the right place.
+    /// It began when a command that named no run took over, and no run has taken it on
+    /// since. Its program may have hooks, which name the run, and nothing else tells them
+    /// that they are in the right place.
     pub took_over: bool,
     /// It holds an issue.
     has_claim: bool,
@@ -975,7 +976,8 @@ pub(crate) fn resume(
              hooked = ?3 OR (?8 AND hooked), wrapped = ?4 OR (?8 AND wrapped),
              folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL, cleared_in = NULL,
              run_ended_at = NULL, program_run = iif(?8, program_run, NULL),
-             program_heard = iif(?8, program_heard, NULL)
+             program_heard = iif(?8, program_heard, NULL),
+             took_over = took_over AND ?2 IS NULL
          WHERE id = ?7",
         params![
             on.program,
@@ -1007,7 +1009,7 @@ pub(crate) fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<
     }
     tx.conn.execute(
         "UPDATE sessions SET external_id = coalesce(external_id, ?1), run_ended_at = NULL,
-             program_run = NULL, program_heard = NULL, run_before = NULL
+             program_run = NULL, program_heard = NULL, run_before = NULL, took_over = 0
          WHERE id = ?2",
         params![run, session.id],
     )?;

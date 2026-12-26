@@ -1424,6 +1424,71 @@ fn hooks_count_in_what_a_command_without_a_name_took_over() {
     assert_eq!(commands.session().unwrap(), Some(new));
 }
 
+/// The mark is for the hooks of whoever took over, and it goes once a run has taken the
+/// session on, with a hook or with a start. When that run has ended and somebody signs on
+/// here by hand, a hook of a run that nobody knows takes nothing, as with anybody else
+/// who signs on by hand.
+#[test]
+fn the_mark_of_a_take_over_goes_with_the_first_run() {
+    for by_a_start in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue("One");
+        let (program, commands, _, _) = at_work(&b, How::Nameless, &id);
+        b.pass(10 * MINUTE);
+        let new = commands.signs_on(false, true).unwrap();
+        commands.claims(&id);
+        let again = program.named("run-2");
+        let first = if by_a_start { START } else { Report::Working };
+        assert!(again.known(first), "a start: {by_a_start}");
+        b.pass(MINUTE);
+        assert!(again.known(Report::Ended), "a start: {by_a_start}");
+        b.pass(MINUTE);
+        assert_eq!(commands.signs_on(false, false).unwrap(), new);
+        let ghost = program.named("ghost");
+        for report in [Report::Working, Report::Stopping] {
+            let said = ghost.says(report).unwrap();
+            assert_eq!(
+                said,
+                Reported::default(),
+                "a start: {by_a_start}, {report:?}"
+            );
+        }
+        assert_eq!(commands.session().unwrap().as_ref(), Some(&new));
+        assert_eq!(holder(&b, &id), Some(new), "a start: {by_a_start}");
+    }
+}
+
+/// Whose hook the first one is, nothing says. If another run of such a program is at work
+/// in the same place, a second window or something that was started there before, its
+/// hook can come first. Then that one has the session. The agent that took over is not
+/// heard through its own hooks, only through what it types, and the other one's hooks
+/// keep its claim whatever that one works on. This is a known limit.
+#[test]
+fn the_first_hook_after_a_take_over_has_the_session_whoever_sent_it() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let (program, commands, _, _) = at_work(&b, How::Nameless, &id);
+    b.pass(10 * MINUTE);
+    let new = commands.signs_on(false, true).unwrap();
+    commands.claims(&id);
+    let (agent, window) = (program.named("run-2"), program.named("window"));
+    assert!(window.known(Report::Working));
+    for _ in 0..12 {
+        assert!(!agent.known(Report::Working));
+        b.pass(10 * MINUTE);
+        assert!(window.known(Report::Working));
+    }
+    assert_eq!(holder(&b, &id).as_ref(), Some(&new));
+    assert_eq!(commands.session().unwrap().as_ref(), Some(&new));
+    // When the window ends, the agent has as long as after any run that is over.
+    assert!(window.known(Report::Ended));
+    assert!(!agent.known(Report::Working));
+    b.pass(QUIET);
+    assert_eq!(holder(&b, &id), Some(new));
+    b.pass(MINUTE);
+    assert_eq!(holder(&b, &id), None);
+}
+
 #[test]
 fn a_handoff_is_asked_for_once_per_claim() {
     let b = Bench::new();

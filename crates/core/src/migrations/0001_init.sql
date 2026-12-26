@@ -68,7 +68,8 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
 -- run_ended_at: nobody works in it since then. It is open for its claims, until the next run.
 -- run_before: the run that was at work here until the start of another one took its place, by the name that its own
 -- hooks give. It gets the place back once nobody else is at work here any more.
--- took_over: it began when a command that named no run took over. Whoever typed that may have hooks, and they count.
+-- took_over: it began when a command that named no run took over, and no run has taken it on since. Whoever typed
+-- that may have hooks, and the first one that comes from there counts.
 CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,
