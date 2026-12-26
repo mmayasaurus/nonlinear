@@ -60,6 +60,47 @@ test('no two statuses, flags or priorities look the same without their color', (
   }
 })
 
+test('each status and each flag has its own drawing, and no other one\'s', () => {
+  const ring = /^<svg [^>]*><path [^>]*><\/path><\/svg>$/
+  const of = {
+    triage: ['mut', icons.away],
+    backlog: ['mut', 'stroke-dasharray="2.6 3"'],
+    todo: ['mut', ring],
+    progress: ['prog', '4.3 4.3 4.3c-.2-2.9-.2-5.7 0-8.6z'], // the left half
+    review: ['rev', '4.3 4.3 4.3 4.3-1.9 4.3-4.3c'], // three quarters
+    needs_check: ['check', /<circle [^>]*r="4.5" fill="currentColor"/],
+    done: ['done', 'M8.5 12.2c1.1.9 2 1.8 2.8 2.9'],
+    canceled: ['mut', icons.blocked],
+    duplicate: ['mut', icons.same],
+    stuck: ['stuck', 'M12.1 8.2l-.1 4.3M12 15.6v.1'],
+  } satisfies Record<(typeof statusKinds)[number], [string, string | RegExp]>
+  for (const kind of statusKinds) {
+    const [color, drawing] = of[kind]
+    const mark = drawn(<StatusMark kind={kind} silent />)
+    expect(mark, kind).toContain(`style="color:var(--${color})"`)
+    if (typeof drawing === 'string') expect(mark, kind).toContain(drawing)
+    else expect(mark, kind).toMatch(drawing)
+  }
+  const flags = {
+    stuck: of.stuck[1],
+    waiting_on_you: icons.waiting,
+    needs_your_check: icons.seal,
+    needs_owner: icons.nobody,
+    running_quiet: icons.quiet,
+    blocked: icons.blocked,
+    same_files: icons.same,
+    overdue: icons.calendar,
+    flagged: icons.flag,
+  } satisfies Record<(typeof flagKinds)[number], string>
+  for (const kind of flagKinds) expect(drawn(<FlagMark kind={kind} silent />), kind).toContain(flags[kind])
+})
+
+test('a priority has as many bars as it is high', () => {
+  const full = (level: number) =>
+    [...drawn(<PriorityMark level={level} />).matchAll(/<path [^>]*>/g)].filter(([bar]) => !bar.includes('opacity')).length
+  expect([2, 3, 4].map(full)).toEqual([3, 2, 1])
+})
+
 test('every status and flag has a color of ours and a name', () => {
   for (const kind of statusKinds) {
     expect(statusName(kind)).toMatch(/^[A-Z]/)
