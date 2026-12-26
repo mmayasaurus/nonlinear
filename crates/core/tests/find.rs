@@ -2691,3 +2691,40 @@ fn a_brief_names_the_labels() {
     );
     assert!(!of(&plain).contains("Labels"));
 }
+
+/// What only the owner owns is the owner's own to do. With an agent beside them it is
+/// work like any other.
+#[test]
+fn next_leaves_the_owners_own_issues_out() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let offered = || -> Vec<String> {
+        let items = b.store.next(&a.ctx(), None, 0).unwrap();
+        items.into_iter().map(|item| item.issue.id).collect()
+    };
+    let (theirs, both, nobodys) = (b.issue("Theirs"), b.issue("Both"), b.issue("Nobody's"));
+    seed(
+        &b,
+        &format!(
+            "INSERT INTO issue_owners(issue_id, crew_id) VALUES(1, NULL), (2, NULL), (2, {})",
+            a.id
+        ),
+    );
+    assert_eq!(offered(), [both.as_str(), nobodys.as_str()]);
+    // Nobody checks it for them either, unless they give it away.
+    seed(
+        &b,
+        "UPDATE issues SET status_id = (SELECT id FROM statuses WHERE kind = 'needs_check')
+         WHERE id = 1",
+    );
+    assert_eq!(offered(), [both.as_str(), nobodys.as_str()]);
+    seed(&b, "DELETE FROM issue_owners WHERE issue_id = 1");
+    assert!(offered().contains(&theirs));
+    // It can still be claimed by whoever is told to.
+    seed(
+        &b,
+        "INSERT INTO issue_owners(issue_id, crew_id) VALUES(3, NULL)",
+    );
+    assert_eq!(offered().len(), 2);
+    b.store.claim(&a.ctx(), &nobodys, false, &[]).unwrap();
+}
