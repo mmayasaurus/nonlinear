@@ -58,6 +58,11 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run licenses
+      # The types that the window shares with the server. Writing them anew has to change
+      # nothing.
+      - run: rustup toolchain install
+      - run: cargo test --package nonlinear-wire --features types --locked --lib
+      - run: git add --intent-to-add src/wire && git diff --exit-code src/wire
 
   e2e:
     # The window is a WebKit view on a Mac, so its tests run in WebKit on a Mac.
