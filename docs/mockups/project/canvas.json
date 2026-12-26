@@ -1780,6 +1780,16 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "IssueUntieParent.dc.html": {
+   "x": 5600,
+   "y": 41830,
+   "w": 960,
+   "h": 640,
+   "title": "What it belongs to is taken away, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "WaitingAsk.dc.html": {
    "x": 0,
    "y": 42960,
@@ -2464,6 +2474,7 @@
   "IssueTie.dc.html",
   "IssueTieFind.dc.html",
   "IssueUntie.dc.html",
+  "IssueUntieParent.dc.html",
   "WaitingAsk.dc.html",
   "WaitingCheck.dc.html",
   "WaitingBack.dc.html",

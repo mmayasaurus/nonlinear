@@ -86,11 +86,14 @@ def irow(p, n, st, when="Today", small=False, ticked=None, proj=""):
 def igroup(p, st, n, rows):
     return f'<section><h2 style="--ko: var(--well); margin: 0; display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 18px; background: var(--well); font-size: 14px; font-weight: 600">{p.st(st)}{STAT[st][0]}<span style="font-weight: 400; {MUT}">{n}</span></h2>{"".join(rows)}</section>'
 GROUPS = [("stuck", [21]), ("progress", [14, 15, 34]), ("review", [9, 12, 28]), ("merged", [6, 3]), ("todo", [17, 23, 19, 35, 36])]
-def listbody(p, small=False, ticked=None, only=None):
+ELSEWHERE = {18: "Phone app", 26: "Look and feel"}  # to do as well, in other projects
+def listbody(p, small=False, ticked=None, only=None, every=False):
+    """`every`: the issues of all projects, each with its own."""
     out = []
     for st, ns in GROUPS:
+        if every and st == "todo": ns = [*ELSEWHERE, *ns]
         ns = [n for n in ns if only is None or n in only]
-        if ns: out.append(igroup(p, st, len(ns), [irow(p, n, "progress" if st == "stuck" else st, "Yesterday" if n in (6, 9) else "Today", small, None if ticked is None else n in ticked) for n in ns]))
+        if ns: out.append(igroup(p, st, len(ns), [irow(p, n, "progress" if st == "stuck" else st, "Yesterday" if n in (6, 9) else "Today", small, None if ticked is None else n in ticked, ELSEWHERE.get(n, PROJ[0][0]) if every else "") for n in ns]))
     return f'<div style="flex: 1; min-height: 0; overflow: hidden">{"".join(out)}</div>'
 
 def FlagsList(small=False):

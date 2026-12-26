@@ -58,7 +58,7 @@ def AllMenu():
     p = Page()
     menu = f'<span role="menu" aria-label="All issues" style="{POP}; display: block; position: absolute; z-index: 2; right: 0; top: 38px; width: 190px">{menuline(p.ic("away", 17), "History")}{menuline(p.ic("trash", 17), "Trash", on=True)}</span>'
     more = f'<span style="position: relative"><button aria-label="More" aria-expanded="true" style="width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 7px; background: var(--sel); --ko: var(--sel)">{p.ic("more")}</button>{menu}</span>'
-    return page("All issues, with its menu", p, sidebar(p, "list") + main(top("All issues", "", f'<button style="{PRIM}">{p.ic("plus", 16)}New issue</button>{more}') + viewbar(p, "list") + listbody(p)))
+    return page("All issues, with its menu", p, sidebar(p, "list") + main(top("All issues", "", f'<button style="{PRIM}">{p.ic("plus", 16)}New issue</button>{more}') + viewbar(p, "list") + listbody(p, every=True)))
 
 # ------------------------------------------------ Drafts
 def Drafts():

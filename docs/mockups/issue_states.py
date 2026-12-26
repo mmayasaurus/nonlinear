@@ -3,8 +3,8 @@ and one that waits for your check. And two small things on every page: ticking a
 from kit import *
 from board import ISS
 from daily import CARET, dark, page, plain
-from issue import act, activity, add, crumb, day_, has, head, isrow, issue14, meansline, outside, prop, said, small_, top_, ul, value, well, whole
-from needs_you import field, pull
+from issue import PART, act, activity, add, crumb, day_, has, head, isrow, issue14, meansline, outside, prop, said, small_, top_, ul, value, well, whole
+from needs_you import OTHER, field, pull
 from screens import MUT, fchip
 from teams import dot
 from waiting import SAID6, body_, choice, lines6, note, only, shot, verdict
@@ -35,7 +35,7 @@ def IssueStuck(small=False):
     text = "Fetch every issue from Linear and file it here, with its comments, labels and people. Nothing in Linear is changed."
     h1 = f'<h1 style="margin: 0; font-size: {22 if small else 26}px; line-height: 1.2; font-weight: 700; text-wrap: balance">{ISS[21][2]}</h1>'
     means = [meansline(p, False, t, "Not shown yet") for t in ("Every issue in Linear is here, with its comments", "Running it twice adds nothing twice", "What couldn’t come over is listed")]
-    files = f'<div style="margin-top: 5px; display: flex; flex-wrap: wrap; gap: 9px">{fchip(p, "file", "import-log.txt", "Weld, 4 min ago")}{fchip(p, "film", "stops-after-page-1.mov", "Weld, 30 min ago")}</div>'
+    files = f'<div style="margin-top: 5px; display: flex; flex-wrap: wrap; gap: 9px">{fchip(p, "file", "import-log.txt", "Weld, 4 min ago")}{fchip(p, "film", "stops-after-page-1.mov", "Weld, 30 min ago")}{fchip(p, "table", "marker-test.csv", "Version 2, Weld, 11 min ago")}</div>'
     open_ = well('<p style="margin: 0"><strong>The import failed three times. Keep trying, or hand it over?</strong></p><p style="margin: 5px 0 0; color: var(--ask); font-weight: 600">Not answered yet</p>')
     happened = [day_("Yesterday"), small_(p, "Fred", "You filed it, and put your flag on it", "3:05 PM"), day_("Today"), small_(p, "Weld", "Weld claimed it", "1:47 PM"), said(p, "Weld", "Weld", "2:17 PM", "It fetched 25 issues and stopped. The film shows it."), small_(p, "Weld", "Weld said that it is stuck", "2:22 PM"), said(p, "Weld", "Weld asked you", "2:22 PM", open_)]
     left = [h1, asking(p, small), why(p), body_(text), f'<section>{head("Done means", "0 of 3 shown to work", add(p, "Add a line"))}{ul(means)}</section>',
@@ -54,7 +54,7 @@ def IssueCheck(small=False):
     files = f'<div style="margin-top: 7px; max-width: 720px; display: flex; gap: 12px">{shot(p, "undo-on-the-board.mov", True, h)}{shot(p, "both-values.png", False, h)}</div>'
     pr = f'<span style="width: 22px; display: flex; justify-content: center">{p.ic("pr", 18, "color: var(--mut)")}</span>'
     asked = well(f'<p style="margin: 0"><strong>OK to remove 3 finished worktrees?</strong></p><p style="margin: 5px 0 0; display: flex; align-items: center; gap: 8px">{p.av("Fred", 20)}<span>“Yes, remove them.”</span><span style="font-size: 13px; {MUT}">As Merino tells it</span></p>')
-    happened = [day_("Yesterday"), small_(p, "Merino", "Merino claimed it", "1:20 PM"), small_(p, "", f'<span style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px">Pull request 27 was merged{outside(p)}</span>', "4:05 PM", pr), small_(p, "Merino", "Merino finished it, and it needs your check", "4:32 PM"), day_("Today"), said(p, "Merino", "Merino passed on an answer of yours", "2:27 PM", asked)]
+    happened = [day_("Yesterday"), small_(p, "Merino", "Merino claimed it", "1:20 PM"), small_(p, "Merino", "Merino finished it, and it needs your check", "4:25 PM"), small_(p, "", f'<span style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px">Pull request 27 was merged{outside(p)}</span>', "4:32 PM", pr), day_("Today"), said(p, "Merino", "Merino passed on an answer of yours", "2:27 PM", asked)]
     left = [top_(p, small, 6, only(p), text, part=False), done, f'<section>{head("Done means", "3 of 3 shown to work", add(p, "Add a line"))}{ul(lines6(p))}</section>', f'<section style="flex: none">{head("Files", "", add(p, "Attach", "clip"))}{files}</section>', activity(p, happened)]
     card = has(p, small, p.av("Merino", 38 if small else 44), "Merino did this", "It waits for you<br>since yesterday", "Nobody has it now. If you send it back, it goes to To do with your words, for whoever takes it next.")
     right = [card, facts(p, small, ("Status", p.st("merged") + "Needs a check"), ("Priority", p.pri("high") + "High"), ("Owner", p.av("Merino", 20) + "Merino"), ("Labels", dot("--ask") + "I want to see it"), ("Due", "No day"), ("Type", "Feature"), ("Area", "History"), "project", ("Checked by", "You"), ("It changes", "undo.rs, history.rs"), spent("3 hr 5 min")), f'<section>{pull(p, 27, "Merged", [])}</section>']
@@ -77,23 +77,25 @@ def IssueTie(find=False):
         pop = f'<span role="menu" aria-label="How NON-14 belongs to another issue" style="{POP}; display: block; position: absolute; z-index: 2; right: -8px; top: 32px; width: 330px; white-space: normal">{inner}</span>'
     else:
         mark = lambda t: re.sub("([Cc]laim)", r'<span style="font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--acc)">\1</span>', t)
-        def line(n, on=False, there=False):
-            right = f'<span style="flex: none; font-size: 13px; {MUT}">Tied already</span>' if there else ""
-            return f'<button role="option" {"aria-disabled=\"true\"" if there else ""} style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: {"var(--sel); --ko: var(--sel)" if on else "none"}; text-align: left">{p.st(ISS[n][0], 17)}<span style="flex: none; width: 50px; font-size: 13px; {MUT}">NON-{n}</span><span style="flex: 1; min-width: 0; {MUT if there else ""}">{mark(ISS[n][2])}</span>{right}</button>'
+        def line(n, on=False, there=False, note=""):
+            st, t = (ISS[n][0], ISS[n][2]) if n in ISS else (PART[n], OTHER[n])
+            right = f'<span style="flex: none; font-size: 13px; {MUT}">{"Tied already" if there else note}</span>'
+            return f'<button role="option" {"aria-disabled=\"true\"" if there else ""} style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: {"var(--sel); --ko: var(--sel)" if on else "none"}; text-align: left">{p.st(st, 17)}<span style="flex: none; width: 50px; font-size: 13px; {MUT}">NON-{n}</span><span style="flex: 1; min-width: 0; {MUT if there else ""}">{mark(t)}</span>{right}</button>'
         back = f'<button aria-label="Back" style="width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; {MUT}"><span style="display: flex; transform: rotate(180deg)">{p.ic("chevron", 14)}</span></button>'
         typed = f'<div style="display: flex; align-items: center; gap: 9px; height: 36px; margin: 4px 0 5px; padding: 0 10px; border-bottom: 1px solid var(--line)">{p.ic("search", 16, "color: var(--mut)")}<span role="searchbox" aria-label="Number or words" style="flex: 1">claim{CARET}</span><span style="font-size: 13px; {MUT}">Number or words</span></div>'
-        inner = f'<h3 style="margin: 0; display: flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 600">{back}NON-14 has to do with…</h3>{typed}{line(17, True)}{line(20)}{line(29)}{line(30, there=True)}'
+        inner = f'<h3 style="margin: 0; display: flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 600">{back}NON-14 has to do with…</h3>{typed}{line(17, True)}{line(20)}{line(29)}{line(5, note="A sub-issue of it")}{line(7, note="A sub-issue of it")}{line(30, there=True)}'
         pop = f'<span role="dialog" aria-label="NON-14 has to do with" style="{POP}; display: block; position: absolute; z-index: 2; right: -8px; top: 32px; width: 470px; white-space: normal">{inner}</span>'
     return page("One issue, tying it to another one", p, issue14(p, tie=pop, start=1))
-def IssueUntie():
-    """The smallest window: a tie is taken away in its menu."""
+def IssueUntie(parent=False):
+    """The smallest window: a tie is taken away in its menu. `parent`: the issue that this one belongs to."""
     p = Page()
-    menu = f'<span style="position: absolute; z-index: 2; right: 0; top: 5px"><button aria-label="More" aria-expanded="true" style="width: 28px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: var(--sel); --ko: var(--sel)">{p.ic("more", 17)}</button><span role="menu" aria-label="NON-30" style="{POP}; display: block; position: absolute; right: 0; top: 30px; width: 190px">{menuline(p.ic("close", 16), "Take it away", on=True)}</span></span>'
-    return page("One issue, a tie is taken away", p, issue14(p, True, start=2, away=menu), True)
+    where = "position: relative; z-index: 2; margin: -3px 0" if parent else "position: absolute; z-index: 2; right: 0; top: 5px"
+    menu = f'<span style="{where}"><button aria-label="More" aria-expanded="true" style="width: 28px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: var(--sel); --ko: var(--sel)">{p.ic("more", 17)}</button><span role="menu" aria-label="NON-{2 if parent else 30}" style="{POP}; display: block; position: absolute; right: 0; top: 30px; width: 190px; font-size: 14px; color: var(--ink)">{menuline(p.ic("close", 16), "Take it away", on=True)}</span></span>'
+    return page("One issue, a tie is taken away", p, issue14(p, True, leave=menu) if parent else issue14(p, True, start=2, away=menu), True)
 
 # name: (title on the canvas, how it is drawn, small)
 E = [
  [("IssueStuck", "One issue, stuck, with an open question", IssueStuck, False), ("IssueCheck", "One issue that needs your check", IssueCheck, False), ("IssueStuckDark", "One issue, stuck, dark", dark("IssueStuck", "One issue, stuck, dark"), False), ("IssueCheckDark", "One issue that needs your check, dark", dark("IssueCheck", "One issue that needs your check, dark"), False),
   ("IssueStuckSmall", "One issue, stuck, smallest window", lambda: IssueStuck(True), True), ("IssueCheckSmall", "One issue that needs your check, smallest window", lambda: IssueCheck(True), True)],
- [("IssueTick", "Ticking a line yourself", IssueTick, False), ("IssueTie", "Tying it to another issue: how", IssueTie, False), ("IssueTieFind", "Tying it to another issue: which one", lambda: IssueTie(True), False), ("IssueUntie", "A tie is taken away, smallest window", IssueUntie, True)],
+ [("IssueTick", "Ticking a line yourself", IssueTick, False), ("IssueTie", "Tying it to another issue: how", IssueTie, False), ("IssueTieFind", "Tying it to another issue: which one", lambda: IssueTie(True), False), ("IssueUntie", "A tie is taken away, smallest window", IssueUntie, True), ("IssueUntieParent", "What it belongs to is taken away, smallest window", lambda: IssueUntie(True), True)],
 ]

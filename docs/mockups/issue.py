@@ -106,13 +106,14 @@ def has(p, small, face, who, how, foot, *acts):
     does = f'<div style="position: relative; margin: 12px 0 10px; display: flex; flex-wrap: wrap; gap: 7px">{"".join(acts)}</div>' if acts else '<div style="height: 10px"></div>'
     return f'<section style="padding: {12 if small else 14}px; border-radius: 9px; background: var(--well); --ko: var(--well)"><div style="display: flex; align-items: center; gap: {10 if small else 12}px">{face}<div style="min-width: 0; line-height: 1.35"><h2 style="margin: 0; font-size: 15px; font-weight: 700">{who}</h2><span style="font-size: 13px; {MUT}">{how}</span></div></div>{does}<p style="margin: 0; font-size: 13px; line-height: 1.45; {MUT}">{foot}</p></section>'
 def act(t, on=False): return f'<button {"aria-expanded=\"true\"" if on else ""} style="{SEC}; height: 30px; padding: 0 10px{"; background: var(--sel)" if on else ""}">{t}</button>'
-def top_(p, small, n, flags="", text=TEXT, field=False, part=True):
-    """Part of what, its title, why it needs a look, what it is about. `field`: while you write in the text. `part`: it belongs to another issue."""
+def top_(p, small, n, flags="", text=TEXT, field=False, part=True, more=""):
+    """What it belongs to, its title, why it needs a look, what it is about. `field`: while you write in the text. `part`: it belongs to another issue, and `more` is the menu of that."""
     size = 22 if small else 26
     body = f'<p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55">{text}</p>'
     if field:
         body = f'<div style="max-width: 720px; margin: -2px -15px 0; border: 1px solid var(--acc); border-radius: 9px; background: var(--card); --ko: var(--card)"><div role="textbox" aria-label="Description" style="padding: 10px 14px 12px; font-size: 15px; line-height: 1.55">{text}</div><div style="display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 14px; border-top: 1px solid var(--line); font-size: 13px"><span style="flex: 1; {MUT}">It is saved when you leave this field.</span>{plain(p, "clip", "Attach")}{plain(p, "text", "Preview")}</div></div>'
-    of = f'<a style="display: flex; align-items: center; gap: 7px; font-size: 13px; {MUT}">Part of {p.st("progress", 15)}<span style="text-decoration: underline">NON-2, {OTHER[2]}</span></a>' if part else ""
+    of = f'<a style="display: flex; align-items: center; gap: 7px; font-size: 13px; {MUT}">Belongs to {p.st("progress", 15)}<span style="text-decoration: underline">NON-2, {OTHER[2]}</span></a>' if part else ""
+    if more: of = f'<div style="display: flex; align-items: center; gap: 6px">{of}{more}</div>'
     return f'<section style="flex: none; display: flex; flex-direction: column; gap: 8px">{of}<h1 style="margin: 0; font-size: {size}px; line-height: 1.2; font-weight: 700; text-wrap: balance">{ISS[n][2]}</h1>{flags}{body}</section>'
 def means(p, small, line="", over=""):
     """`line`: what stands in place of the second line. `over`: what opens at the third one."""
@@ -142,9 +143,9 @@ def facts(p, small, over=""):
             q("Project", value(wave("--prog", 17) + "Claims and status") if not small else wide("Claims and status")), q("Checked by", wide("Another agent")), q("It changes", wide("claims.rs, store.rs")),
             q("Time spent", '<span style="font-weight: 500">29 min</span>')]
     return f'<dl style="margin: 0; display: flex; flex-direction: column; {"font-size: 13px" if small else ""}">{"".join(rows)}</dl>'
-def issue14(p, small=False, end=False, over="", menu="", text=TEXT, field=False, line="", giving="", ending="", own=False, has_files="", start=0, tick_="", tie="", away=""):
+def issue14(p, small=False, end=False, over="", menu="", text=TEXT, field=False, line="", giving="", ending="", own=False, has_files="", start=0, tick_="", tie="", away="", leave=""):
     """`start`: how many of its parts are out of sight above."""
-    left = [top_(p, small, 14, text=text, field=field), means(p, small, line, tick_), subs(p), ties(p, tie, away), has_files or files(p), activity(p, happened(p, own))][start:]
+    left = [top_(p, small, 14, text=text, field=field, more=leave), means(p, small, line, tick_), subs(p), ties(p, tie, away), has_files or files(p), activity(p, happened(p, own))][start:]
     right = [merino(p, small, ending, giving), facts(p, small, over), f'<section>{pull(p, 33, "Draft", [])}</section>']
     return sidebar(p, "board", small) + main(whole(p, crumb(p, 14, ISS[14][2] if end or start else "", menu), left, right, small, end))
 
