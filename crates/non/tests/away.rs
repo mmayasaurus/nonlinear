@@ -274,6 +274,21 @@ fn a_server_that_goes_away_between_claims_leaves_nothing_unsaid() {
 }
 
 #[test]
+fn nothing_is_asked_for_if_there_is_no_place_for_it() {
+    let dir = data_folder();
+    let fake = Fake::on(&dir.path().join("data"), |_| Answer::ok(json!(1)));
+    fs::write(dir.path().join("there"), "mine").unwrap();
+    let said = says(&dir, &["save", "1", "--to", "there"]);
+    let why = plain(1, &said);
+    assert!(
+        why.starts_with("There is something at the path below"),
+        "{why}"
+    );
+    assert!(fake.seen().is_empty());
+    assert_eq!(fs::read(dir.path().join("there")).unwrap(), b"mine");
+}
+
+#[test]
 fn an_answer_of_more_than_10_mb_is_shown_whole() {
     let dir = data_folder();
     let home = dir.path().join("data");

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-use super::{PATIENCE, place_in, worktree};
+use super::{PATIENCE, TooLate, place_in, worktree};
 
 const GIT: &str = "git";
 
@@ -48,7 +48,7 @@ fn the_folder_is_the_real_one() {
     let (dir, top, inside) = repository();
     let link = dir.path().join("link");
     symlink(&inside, &link).unwrap();
-    let place = place_in(&link, nothing, ENOUGH).unwrap();
+    let place = place_in(&link, nothing, ENOUGH).unwrap().place;
     assert_eq!(place.folder, inside);
     assert_eq!(place.worktree, Some(top));
     assert_eq!((place.program.as_str(), place.session), ("non", None));
@@ -62,10 +62,12 @@ fn the_program_says_what_it_is_and_which_run() {
         "NONLINEAR_SESSION" => Some("run-1".into()),
         _ => None,
     };
-    let place = place_in(dir.path(), set, ENOUGH).unwrap();
+    let place = place_in(dir.path(), set, ENOUGH).unwrap().place;
     assert_eq!(place.program, "a program");
     assert_eq!(place.session.as_deref(), Some("run-1"));
-    let place = place_in(dir.path(), |_| Some("".into()), ENOUGH).unwrap();
+    let place = place_in(dir.path(), |_| Some("".into()), ENOUGH)
+        .unwrap()
+        .place;
     assert_eq!((place.program.as_str(), place.session), ("non", None));
     let odd = |_: &str| Some(OsStr::from_bytes(b"\xff").to_owned());
     let why = place_in(dir.path(), odd, ENOUGH).unwrap_err();
@@ -83,12 +85,12 @@ fn a_folder_that_is_gone_is_said_in_words() {
 fn without_a_repository_or_without_git_there_is_no_worktree() {
     let dir = TempDir::new().unwrap();
     let no_git = dir.path().join("no git");
-    assert_eq!(worktree(OsStr::new(GIT), dir.path(), ENOUGH), None);
+    assert_eq!(worktree(OsStr::new(GIT), dir.path(), ENOUGH), Ok(None));
     let (_dir, top, _) = repository();
-    assert_eq!(worktree(no_git.as_os_str(), &top, ENOUGH), None);
+    assert_eq!(worktree(no_git.as_os_str(), &top, ENOUGH), Ok(None));
     // It says something and fails.
     let failing = instead_of_git(dir.path(), "echo /somewhere; exit 1");
-    assert_eq!(worktree(failing.as_os_str(), &top, ENOUGH), None);
+    assert_eq!(worktree(failing.as_os_str(), &top, ENOUGH), Ok(None));
 }
 
 #[test]
@@ -112,7 +114,7 @@ fn what_git_was_told_about_another_repository_doesnt_count() {
         .output()
         .unwrap();
     let said = String::from_utf8(me.stdout).unwrap();
-    assert!(said.contains("seen: Some(\"/\")"), "{said}");
+    assert!(said.contains("seen: Ok(Some(\"/\"))"), "{said}");
 }
 
 /// Only does something for the test above, which starts it with an environment of
@@ -135,7 +137,7 @@ fn nobody_waits_long_for_git() {
     ] {
         let slow = instead_of_git(dir.path(), script);
         let since = Instant::now();
-        assert_eq!(worktree(slow.as_os_str(), dir.path(), short), None);
+        assert_eq!(worktree(slow.as_os_str(), dir.path(), short), Err(TooLate));
         assert!(since.elapsed() < Duration::from_secs(15), "{script}");
     }
     assert_eq!(PATIENCE, Duration::from_secs(2));
@@ -146,5 +148,5 @@ fn a_line_break_in_the_name_of_a_folder_stays() {
     let dir = TempDir::new().unwrap();
     let odd = instead_of_git(dir.path(), r"printf '/one\ntwo\n\n'");
     let found = worktree(odd.as_os_str(), dir.path(), ENOUGH);
-    assert_eq!(found, Some("/one\ntwo\n".into()));
+    assert_eq!(found, Ok(Some("/one\ntwo\n".into())));
 }

@@ -19,8 +19,21 @@ const PATIENCE: Duration = Duration::from_secs(2);
 /// What git is told about another repository, such as while it runs a hook.
 const ELSEWHERE: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
 
+/// Where this is, as far as anybody could tell.
+#[derive(Debug)]
+pub(crate) struct Here {
+    pub place: Place,
+    /// There may be a worktree after all. Without it, a folder below its top looks
+    /// like another place.
+    pub git_was_late: bool,
+}
+
+/// Git didn't say anything in time.
+#[derive(Debug, PartialEq, Eq)]
+struct TooLate;
+
 /// This folder, and what the environment says about the program.
-pub(crate) fn here() -> Result<Place, String> {
+pub(crate) fn here() -> Result<Here, String> {
     let folder = env::current_dir().map_err(|_| gone())?;
     place_in(&folder, |name| env::var_os(name), PATIENCE)
 }
@@ -35,7 +48,7 @@ fn place_in(
     folder: &Path,
     variable: impl Fn(&str) -> Option<OsString>,
     patience: Duration,
-) -> Result<Place, String> {
+) -> Result<Here, String> {
     // Only what is set is said. A program that makes something up here, above all a
     // run, would share what another one has claimed.
     let said = |name: &str| match variable(name) {
@@ -57,33 +70,42 @@ fn place_in(
                 .into(),
         );
     }
-    let worktree = worktree(OsStr::new("git"), &folder, patience)
-        .filter(|worktree| worktree.to_str().is_some());
-    Ok(Place {
+    let found = worktree(OsStr::new("git"), &folder, patience);
+    let git_was_late = found.is_err();
+    let worktree = found.ok().flatten();
+    let place = Place {
         program,
         folder,
-        worktree,
+        worktree: worktree.filter(|worktree| worktree.to_str().is_some()),
         session,
+    };
+    Ok(Here {
+        place,
+        git_was_late,
     })
 }
 
 /// The top of the git worktree that a folder is in. Nothing if there is none, or
-/// git isn't there, or it doesn't say in time.
-fn worktree(git: &OsStr, folder: &Path, patience: Duration) -> Option<PathBuf> {
+/// git isn't there.
+fn worktree(git: &OsStr, folder: &Path, patience: Duration) -> Result<Option<PathBuf>, TooLate> {
     let until = Instant::now() + patience;
     let mut git = Command::new(git);
     for name in ELSEWHERE {
         git.env_remove(name);
     }
-    let mut git = git
+    let git = git
         .args(["rev-parse", "--show-toplevel"])
         .current_dir(folder)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut stdout = git.stdout.take()?;
+        .spawn();
+    let Ok(mut git) = git else {
+        return Ok(None);
+    };
+    let Some(mut stdout) = git.stdout.take() else {
+        return Ok(None);
+    };
     let (say, said) = mpsc::channel();
     thread::spawn(move || {
         let mut all = Vec::new();
@@ -91,25 +113,30 @@ fn worktree(git: &OsStr, folder: &Path, patience: Duration) -> Option<PathBuf> {
         let _ = say.send(read.map(|_| all));
     });
     let mut answer = || {
-        let said = said.recv_timeout(patience).ok()?.ok()?;
+        let said = said.recv_timeout(patience).map_err(|_| TooLate)?;
         // It has said everything, and ends at once unless something is wrong.
         loop {
-            match git.try_wait().ok()? {
-                Some(status) => return status.success().then_some(said),
-                None if Instant::now() >= until => return None,
-                None => thread::sleep(Duration::from_millis(1)),
+            match git.try_wait() {
+                Ok(Some(status)) => return Ok(said.ok().filter(|_| status.success())),
+                Ok(None) if Instant::now() >= until => return Err(TooLate),
+                Ok(None) => thread::sleep(Duration::from_millis(1)),
+                Err(_) => return Ok(None),
             }
         }
     };
-    let Some(mut path) = answer() else {
+    let answer = answer();
+    if answer.is_err() {
         // One that hangs isn't waited for. It may have ended by itself.
         let _ = git.kill();
-        return None;
-    };
-    if path.last() == Some(&b'\n') {
-        path.pop();
     }
-    (!path.is_empty()).then(|| OsString::from_vec(path).into())
+    let path = answer?.map(|mut path| {
+        if path.last() == Some(&b'\n') {
+            path.pop();
+        }
+        path
+    });
+    let path = path.filter(|path| !path.is_empty());
+    Ok(path.map(|path| OsString::from_vec(path).into()))
 }
 
 #[cfg(test)]

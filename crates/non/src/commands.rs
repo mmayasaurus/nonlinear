@@ -16,8 +16,9 @@ use crate::args::{self, Asks, Command, NotRead};
 use crate::client::{Client, ClientError, SignedIn, WAIT, home, shaped};
 use crate::identity::{self, Named, Source};
 use crate::output::{Printed, To, What, print};
+use crate::place::{self, Here};
 use crate::show::{Show, size};
-use crate::{input, place, save};
+use crate::{input, save};
 
 /// Exactly this is what agents know.
 const NOT_RUNNING: &str = "Nonlinear isn't running. Carry on with your work and try again later.";
@@ -306,6 +307,7 @@ struct Ready {
     show: Show,
     /// The agent's name as it was given, if the crew has it.
     name: Option<String>,
+    git_was_late: bool,
 }
 
 impl Ready {
@@ -316,7 +318,10 @@ impl Ready {
         json: bool,
     ) -> Result<Ready, Failed> {
         let home = home()?;
-        let place = place::here()?;
+        let Here {
+            place,
+            git_was_late,
+        } = place::here()?;
         let named = identity::find(agent, &place.folder).map_err(|why| why.to_string())?;
         let needs_somebody = changes(command) || is_about_me(command);
         if needs_somebody && named.is_none() {
@@ -355,16 +360,29 @@ impl Ready {
             place,
             show: Show::new(name.as_deref()),
             name,
+            git_was_late,
         })
     }
 
     // ---- Each command ----
 
     fn carry_out(&mut self, command: &Command) -> Result<Done, Failed> {
-        self.ask_for(command).map_err(|failed| Failed {
-            hint: failed.hint.clone().or_else(|| hint(&failed, command)),
-            ..failed
-        })
+        self.ask_for(command)
+            .map_err(|failed| self.hinted(failed, command))
+    }
+
+    /// A refusal, with the command that helps.
+    fn hinted(&self, mut failed: Failed, command: &Command) -> Failed {
+        let elsewhere = failed.stand_down.as_deref() == Some("name_in_use");
+        if elsewhere && self.git_was_late {
+            failed.hint = Some(format!(
+                "But {LATE} If it is the one of that folder, nothing is wrong: try again in a \
+                 moment. Don't take over, or you let go of what you have there."
+            ));
+        } else if failed.hint.is_none() {
+            failed.hint = hint(&failed, command);
+        }
+        failed
     }
 
     fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
@@ -441,7 +459,17 @@ impl Ready {
                  handoff."
                     .into()
             }),
-            Command::Whoami => self.look(command, Op::Whoami, whoami),
+            Command::Whoami => {
+                let late = self.git_was_late;
+                self.look(command, Op::Whoami, |show, me: Me| {
+                    let unsure = late && me.session.is_none();
+                    let mut text = whoami(show, me);
+                    if unsure {
+                        text.push_str(&format!("\nBut {LATE} To be sure, ask again."));
+                    }
+                    text
+                })
+            }
             Command::Next { area, limit } => {
                 let mut all = String::from("non next --limit 0");
                 with_option(&mut all, "--area", area.as_deref());
@@ -931,8 +959,7 @@ impl Ready {
                     notice = reply.notice.or(notice);
                 }
                 Err(error) => {
-                    let mut failed = failed(error, &command);
-                    failed.hint = hint(&failed, &command);
+                    let mut failed = self.hinted(failed(error, &command), &command);
                     if !ending.json {
                         ending.print(To::Errors, What::Text(&failed.text()));
                     }
@@ -975,6 +1002,9 @@ impl Ready {
 }
 
 // ---- Words ----
+
+const LATE: &str = "git took more than 2 seconds just now, so `non` can't tell which repository \
+                    this folder is in.";
 
 /// What an answer to a look holds.
 fn found<T: DeserializeOwned>(ok: &Value) -> Result<T, Failed> {

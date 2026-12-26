@@ -25,6 +25,8 @@ fn a_list_that_is_cut_names_the_command_for_all_of_it() {
         let title = format!("Number {number} -x of $HOME");
         team.issue_with(json!({ "title": title, "area": area }));
     }
+    // One that nobody asks for.
+    team.issue("Number 0");
     a.does(&["sign-on"]);
     for words in [
         &["list", "--team", "TST", "--area", area][..],
