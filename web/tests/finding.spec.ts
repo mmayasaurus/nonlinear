@@ -19,7 +19,7 @@ test('a list that the server fills: by number or words, and what was found is ma
   await expect(lines).toHaveCount(4)
   await expect(page.locator('.pop mark')).toHaveText(['Claim', 'claim', 'claim', 'claim'])
   await expect(page.locator('.pop mark').first()).toHaveCSS('text-decoration-line', 'underline')
-  // By its number too. The words of the line alone don't have that.
+  // By its number too. The line doesn't have that in its `text`, so nothing here could find it.
   await keys(page, 'Meta+a')
   await page.keyboard.type('29')
   await expect(lines).toHaveText([/End a claim with a handoff/])
@@ -36,6 +36,9 @@ test('a list that the server fills: by number or words, and what was found is ma
   await keys(page, 'ArrowDown', 'Enter')
   await expect(status(page)).toHaveText('Tied to TST-20')
   await expect(button(page, 'Add another')).toBeFocused()
+  // Also if the line still had words in it when it closed.
+  await keys(page, 'Enter')
+  await expect(lines).toHaveCount(5)
 })
 
 test('Tab leads from a list to the link below it', async ({ page }) => {

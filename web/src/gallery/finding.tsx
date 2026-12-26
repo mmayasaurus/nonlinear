@@ -70,7 +70,7 @@ export function Finding() {
             <MenuItem
               key={one.id}
               id={one.id}
-              text={`${one.id} ${one.title}`}
+              text={one.title}
               icon={<StatusMark kind={one.kind} silent />}
               right={'tied' in one ? 'Tied already' : undefined}
               isDisabled={'tied' in one}

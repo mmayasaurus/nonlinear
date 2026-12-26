@@ -49,9 +49,9 @@ function staying(all: readonly Shown[]) {
 export function toast(words: ToastWords): () => void {
   const id = ++last
   const passing = shown.filter(({ stays }) => !stays)
-  // There is always room for one that passes by, or nobody would see that something worked.
-  const room = Math.max(1, MOST - staying(shown).now.length)
-  // The oldest goes, but none that somebody is at.
+  // Those that pass by share what is left. The oldest goes, but none that somebody is at.
+  // The new one always comes, or nobody would see that something worked.
+  const room = MOST - staying(shown).now.length
   const goes = words.stays || passing.length < room ? undefined : passing.find(({ isHeld }) => !isHeld)
   set([...shown.filter((one) => one !== goes), { ...words, id, isHeld: false }])
   return () => {
