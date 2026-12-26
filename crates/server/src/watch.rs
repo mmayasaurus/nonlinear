@@ -90,6 +90,7 @@ impl Watching {
 enum Why {
     Gone,
     Home,
+    Own,
     Closed,
     Elsewhere,
     Git,
@@ -103,6 +104,7 @@ impl fmt::Display for Why {
         f.write_str(match self {
             Why::Gone => "it isn't there any more, or is no git worktree any more",
             Why::Home => "it is the home folder or one above it, which are never watched",
+            Why::Own => "Nonlinear itself writes to it all the time",
             Why::Closed => {
                 "Nonlinear isn't allowed to look into it. If it is in Documents, on the Desktop \
                  or in iCloud Drive, allow it in System Settings under Privacy & Security, Files \
@@ -391,7 +393,8 @@ struct State {
     /// Folders in which nothing counts, because git ignores them or because they are
     /// worktrees of their own. So a build costs next to nothing.
     apart: HashSet<PathBuf>,
-    /// Folders that Nonlinear itself writes to.
+    /// Folders that Nonlinear itself writes to. Those in the worktree don't count. One
+    /// around it says nothing about what changes in here.
     own: Vec<PathBuf>,
     /// There was real work that no round has passed on yet. Until then nothing more has
     /// to be known.
@@ -441,7 +444,10 @@ impl Shared {
             let known = state.sign
                 || folder
                 || !can_count(inside)
-                || state.own.iter().any(|own| path.starts_with(own))
+                || state
+                    .own
+                    .iter()
+                    .any(|own| own.starts_with(root) && path.starts_with(own))
                 || inside.ancestors().any(|above| state.apart.contains(above));
             if known || state.count >= IN_ALL {
                 continue;
@@ -499,6 +505,10 @@ impl State {
 /// waits for its disk happens in here.
 fn follow(root: &Path, how: &Watching, shared: &Arc<Shared>, news: &Notify) -> Result<(), Why> {
     let place = Placed::look_up(root, how.user.as_deref())?;
+    // There every sign of life would be the next change.
+    if shared.state().own.iter().any(|own| own == root) {
+        return Err(Why::Own);
+    }
     // Dropped at the end, which waits for the system's own thread.
     let _watcher = watch(root, shared)?;
     let git = Git {

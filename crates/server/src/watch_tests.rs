@@ -37,7 +37,7 @@ fn left(shared: &Shared, events: &[Event]) -> Vec<String> {
 #[test]
 fn only_files_that_can_count_are_kept() {
     let shared = Shared::default();
-    shared.leave_out(&["/a/tree/data".into()]);
+    shared.leave_out(&["/a".into(), "/a/tree/data".into()]);
     shared.state().apart.insert("target".into());
     shared.state().apart.insert("packages/one/dist".into());
     let mut kept = [
@@ -281,6 +281,7 @@ fn whatever_is_said_about_a_worktree_has_no_path_in_it() {
     for why in [
         Why::Gone,
         Why::Home,
+        Why::Own,
         Why::Closed,
         Why::Elsewhere,
         Why::Git,

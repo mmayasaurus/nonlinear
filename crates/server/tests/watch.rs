@@ -726,6 +726,61 @@ fn what_nonlinear_writes_itself_is_no_sign_of_life() {
     s.stop();
 }
 
+/// The owner may choose a folder for second copies that lies around the agents' work, or
+/// that is somebody's worktree. Only the copies in there are Nonlinear's own.
+#[test]
+fn work_in_the_folder_for_second_copies_counts() {
+    for chosen in ["work", "work/one"] {
+        let place = Place::new();
+        let s = Running::new(&place);
+        let tree = place.worktree("one");
+        let chosen = place.top.join(chosen);
+        let choose = s
+            .store
+            .set_second_backup_folder(&owner_ctx(), Some(&chosen));
+        choose.unwrap();
+        let a = s.at_work("agent-a", &tree);
+        s.watches(&[&a]);
+        fs::write(tree.join("src/main.rs"), "two").unwrap();
+        s.hears(&a);
+        s.has_seen_all(&place, &tree);
+        let first = s.heard(&a);
+        s.passes(MINUTE);
+        s.store.back_up().unwrap();
+        let inside = fs::read_dir(&chosen).unwrap().map(|entry| entry.unwrap());
+        let own = inside.map(|entry| entry.path()).find(|path| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            name.starts_with("nonlinear-backup-")
+        });
+        assert!(fs::read_dir(own.unwrap()).unwrap().count() > 0);
+        s.has_seen_all(&place, &tree);
+        assert_eq!(s.heard(&a), first, "{chosen:?}");
+        s.stop();
+    }
+}
+
+/// Such as with a data folder for trying things out that somebody also works in.
+#[test]
+fn work_in_the_data_folder_counts_but_not_what_nonlinear_does_there() {
+    let place = Place::new();
+    let s = Running::new(&place);
+    let (data, tree) = (place.top.join("data"), place.top.join("data/one"));
+    fs::rename(place.worktree("one"), &tree).unwrap();
+    let a = s.at_work("agent-a", &tree);
+    s.watches(&[&a]);
+    fs::write(tree.join("src/main.rs"), "two").unwrap();
+    s.hears(&a);
+    // In the data folder itself every sign of life is a change, and so on for ever.
+    git(&data, &["init", "-q"]);
+    let z = s.at_work("agent-b", &data);
+    until("the data folder to be refused", || {
+        s.says("isn't watched: Nonlinear itself writes to it all the time") == 1
+    });
+    assert!(!s.is_watched(&z));
+    assert_eq!(s.of("expires_at", &z), s.heard(&z) + QUIET_UNSEEN);
+    s.stop();
+}
+
 #[test]
 fn a_deleted_worktree_is_handled() {
     let place = Place::new();
