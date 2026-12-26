@@ -47,7 +47,8 @@ The design left these open, or the owner asked for them after it was written. Th
 - **Every edit says what it expects to find.** `from` and `to` for each field. If `from` isn't there any more, nothing is changed and both values come back. Undo is the same thing backward.
 - **Emptying the trash really removes the words,** out of the history too. The history keeps who did what and when, with the text blanked. Backups made earlier still hold it, and the window says until when.
 - **An inbox now, not in stage 2** *(asked for by the owner on 2026-12-25)*. "Waiting on you" is what needs an answer. "Inbox" is what happened, and what is new since the owner last looked stands at its top, under "While you were away". These two are the only places for news *(decided by the owner on 2026-12-26)*. Notices on the Mac and a number on the app's icon come with it. The phone's part stays in stage 2.
-- **Flags** *(asked for on 2026-12-25)*. Each card shows why it needs a look: stuck, waiting on you, needs your check, nobody has it, quiet, blocked, same files, overdue. The owner can also put a flag of their own on any issue.
+- **Flags** *(asked for on 2026-12-25)*. Each card shows why it needs a look: stuck, waiting on you, needs your check, needs somebody (in review, and nobody looks after it), quiet, blocked, same files, overdue. The owner can also put a flag of their own on any issue.
+- **Agents may change issues, within limits.** The approved drawings show it, with an Undo beside each change. An agent changes text, priority, labels and the like on an issue that it has, or that it filed and nobody else has. What counts as done, the type (it decides how much proof is needed), owners, order and status it never changes by hand, so it can't lower its own bar. *(ruled on 2026-12-26)*
 - **What an agent is working on, in one piece** *(asked for on 2026-12-26)*. A strip with the agent's issues and pull requests, live. In 1b it opens from the crew list, the sidebar and every portrait. Later every chat with an agent has it at its side, so it is built once, here. All agents work under the owner's GitHub account, so a pull request belongs to the agent that has, or last had, its issue, never to the name on GitHub.
 - **A page for the AI accounts** *(asked for on 2026-12-25)*. It shows which programs are on the Mac, whether each is signed in with a plan or runs on a paid key, and has a button that opens the program's own sign-in. Several accounts for one program are separate folders.
 - **A page "Usage and stats"** *(asked for on 2026-12-26)*. What is left on each AI plan and when it is full again, how many tokens went where, and what got done in Nonlinear. The three programs answer the first question themselves, without a sign-in being read, so it comes now and not in stage 5.
@@ -96,12 +97,12 @@ docs/notes/window-trial.md, docs/notes/stage-1b-results.md
 1 drawings ─────────────────────────────┐ (each screen waits for its own drawing only)
 2 tools and trial ─┬─ 7 app ────────────┤
 3 rows and changes ┤                     │
-4 editing ─ 5 undo, trash ───────────────┤
+4 editing ─ 4b, 5 undo, trash ───────────┤
 6 the window's door ┘                    ▼
 8 web foundations ──▶ 9  10  11  12  13  14  15  16  17  18  18b ──▶ 19 prove it ──▶ 20 first real use
 ```
 
-- At once from the start: 1, 2, 3. Then 4 and 6 beside each other, 5 after 4, and 7 and 8 after 2 and 6.
+- At once from the start: 1, 2, 3. Then 4 and 6 beside each other, 4b and 5 after 4, and 7 and 8 after 2 and 6.
 - **Tasks 9 to 18b can be built by up to four builders at a time.** 18b comes after 16, whose accounts it asks. Each owns its own folder under `web/src/screens/`. Shared pieces (`parts/`, `keys.ts`, `store/`) belong to Task 8; whoever needs a new one adds it in a pull request of its own, first.
 - Only one open task at a time may change `0001_init.sql`. The order is 3, 4, 5, 12, 18, 18b. From Task 20 on the file is closed.
 
@@ -238,7 +239,7 @@ impl Store {
 }
 ```
 
-All are owner only. `OwnerOp` gets one variant for each, with the same names.
+`edit` goes by one table that says for each `Field` who may change it. An agent may change `Title`, `Description`, `Area`, `Priority`, `Estimate`, `DueOn`, `Labels`, `Touches` and `Parent`, and relations, on an issue that it has claimed, or that it filed and nobody else has. Everything else is owner only. `OwnerOp` gets one variant for each call, with the same names, and `Op` gets `Edit`. If an agent rewrites the text of an outside issue, the mark "outside" stays.
 
 - [ ] **Step 1: Write the failing tests:**
 
@@ -256,15 +257,25 @@ the_last_status_of_a_needed_kind_cant_be_hidden()         // todo, progress, nee
 a_group_that_becomes_pick_one_leaves_one_label_each()     // the newest stays; says how many issues that touches first
 an_issue_in_another_team_answers_to_both_ids()            // view, claim, `Fixes` in GitHub, search; the old number is never given again
 a_parent_cant_be_its_own_child()                          // chains of 3
-agents_cant_edit()                                        // Forbidden for each op
+agents_change_only_what_they_may()                        // a table over all fields and kinds of issues: its own claim, filed by it, somebody else's, another team's, in the trash; the refusal says who can
+an_agents_new_text_on_an_outside_issue_stays_outside()
 ```
 
 - [ ] **Step 2: Run them.** Expected: they don't compile.
 - [ ] **Step 3: Implement.** `edit` compares every `from` inside the transaction, before it writes anything. For `Owners` and `Labels`, `from` and `to` are the differences, `{"add": [...], "remove": [...]}`, so two people don't undo each other. `find_issue` looks in `issue_aliases` when an ID isn't there.
 - [ ] **Step 4: Projects** get what Linear's have: a state (`planned`, `started`, `paused`, `completed`, `canceled`), a priority and labels (`project_labels`).
 - [ ] **Step 5: Finish four things that 1a left:** an answered or closed question without `answered_at` is skipped in `notice_for`; `brief` names labels; an attachment knows `outside`; `next` leaves out an issue whose only owner is the human owner.
-- [ ] **Step 6: Run the tests.** Expected: 14 passed, and those for Steps 4 and 5.
-- [ ] **Step 7: Commit.** `git commit -m "core: let the owner change issues, projects, teams, labels and crew"`
+- [ ] **Step 6: Run the tests.** Expected: 15 passed, and those for Steps 4 and 5.
+- [ ] **Step 7: Commit.** `git commit -m "core: change issues, projects, teams, labels and crew"`
+
+---
+
+### Task 4b: `non edit`
+
+**Files:** Modify: `crates/non/src/{args,commands,words}.rs`, `help.txt`. Test: `crates/non/tests/edit.rs`
+
+- [ ] **Step 1: Write the failing tests,** with the real server: `non edit TST-12 --priority high --label backend --no-label ui --due 2027-01-15 --description-file text.md` changes all of it in one step or nothing; a text needs `--seen N`, the number that `non view` shows, and is refused with the text that stands there now if somebody changed it since; a field that an agent may not change says who can and what to do instead; exit codes 0, 1 and 2 as everywhere; `--json`; twice the same changes nothing the second time.
+- [ ] **Step 2: Implement, run the tests, commit.** `git commit -m "non: let agents change the issues that they have"`
 
 ---
 
@@ -338,11 +349,11 @@ pub trait Desk: Send + Sync {
     fn tell(&self, notice: &MacNotice) -> Result<(), String>;
     fn badge(&self, waiting: u32);
     fn new_window(&self, address: &str) -> Result<(), String>;
-    fn sign_in(&self, program: AiProgram, account: Option<i64>) -> Result<(), String>;   // Terminal, with one of the fixed sign-in commands; no word of a call gets there
+    fn sign_in(&self, to: SignInTo, account: Option<i64>) -> Result<(), String>;   // Terminal, with one of the fixed sign-in commands; no word of a call gets there
     fn at_login(&self, on: Option<bool>) -> Result<bool, String>;
     fn quit(&self);
 }
-pub enum AiProgram { Claude, Codex, Antigravity }                   // `account`: the number of an `Account` of Task 16; None: the program's usual sign-in
+pub enum SignInTo { Claude, Codex, Antigravity, GitHub }            // GitHub: `gh auth login`. `account`: the number of an `Account` of Task 16; None: the program's usual sign-in
 pub struct Window { pub key: String, pub desk: Arc<dyn Desk>, pub copy: CopyKind }   // Settings gets `window: Option<Window>`
 pub enum CopyKind { Everyday, Test, Backup { of: Ms }, Practice { since: Ms } }
 pub enum WindowOp { Rows(Rows), Basics, History {..}, SetPref {..}, PickFolder {..}, SaveAs {..}, OpenLink {..}, … }  // Op::Window(WindowOp)
@@ -471,7 +482,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 **Files:** Create: `web/src/screens/issue/`. Test: `web/tests/issue.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** title and description are edited in place, saved on leaving the field, and never lost if the window closes meanwhile; two people edit the description: both texts are shown, and nothing is thrown away; "Done means" lines are added, moved, reworded and ticked, each with its proof; if both texts of a description are shown, there is a third way beside the two, "Put both in, and I'll tidy it up", and neither answer is picked by `Enter` alone; the panel changes each field, and an unknown one can't be typed; relations, sub-issues and parent; who has it, since when, how long ago heard, with "End claim" and "Give it to…"; handoffs, questions, comments and history in one timeline, newest last, text from outside marked; comments can be edited and trashed; "Copy as Markdown" gives the text of `non view`; time spent.
+- [ ] **Step 1: Write the failing tests:** title and description are edited in place, saved on leaving the field, and never lost if the window closes meanwhile; two people edit the description: both texts are shown, and nothing is thrown away: what was there is in the history, and what the owner wrote is kept as a draft if theirs isn't taken; "Done means" lines are added, moved, reworded and ticked, each with its proof; if both texts of a description are shown, there is a third way beside the two, "Put both in, and I'll tidy it up", and neither answer is picked by `Enter` alone; the panel changes each field, and an unknown one can't be typed; relations, sub-issues and parent; who has it, since when, how long ago heard, with "End claim" and "Give it to…"; handoffs, questions, comments and history in one timeline, newest last, text from outside marked; comments can be edited and trashed; "Copy as Markdown" gives the text of `non view`; time spent.
 - [ ] **Step 2: Implement** as drawn. "Second opinion" and "Pause" come in stages 5 and 6 and don't show.
 
 ### Task 11: New issue, search, and the keyboard
@@ -483,11 +494,11 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 ### Task 12: Waiting on you, inbox, flags, and notices on the Mac
 
-**Files:** Create: `crates/core/src/inbox.rs`, `web/src/screens/{waiting,inbox}/`. Modify: `asks.rs`, `claims.rs`, `proof.rs`, `0001_init.sql`. Test: `crates/core/tests/inbox.rs`, `web/tests/{waiting,inbox}.spec.ts`
+**Files:** Create: `crates/core/src/inbox.rs`, `web/src/screens/{waiting,inbox}/`. Modify: `asks.rs`, `claims.rs`, `proof.rs`, `notices.rs`, `0001_init.sql`. Test: `crates/core/tests/inbox.rs`, `web/tests/{waiting,inbox}.spec.ts`
 
-**Interfaces — Produces:** table `inbox(id INTEGER PRIMARY KEY AUTOINCREMENT, at, kind, issue_id, ask_id, event_id, read_at, done_at)`; `Store::inbox(filter, before, limit)`, `mark_read(ids | all)`; `enum InboxKind { Asked, Reported, Stuck, NeedsYourCheck, NobodyHasIt, FromNonlinear, SentBack, Finished, PullMerged }`.
+**Interfaces — Produces:** table `inbox(id INTEGER PRIMARY KEY AUTOINCREMENT, at, kind, issue_id, ask_id, event_id, read_at, done_at)`; `Store::inbox(filter, before, limit)`, `mark_read(ids | all)`; `enum InboxKind { Asked, Reported, Stuck, NeedsYourCheck, NeedsSomebody, FromNonlinear, SentBack, Finished, PullMerged }`.
 
-- [ ] **Step 1: Write the failing core tests:** each kind is written in the same change as what it is about; the owner's own changes write none; a question that is answered marks its line done; five of the same kind about one issue within ten minutes are one line with a count; which kinds make a notice on the Mac is a preference, on for `Asked`, `Stuck`, `NeedsYourCheck`, `FromNonlinear`.
+- [ ] **Step 1: Write the failing core tests:** each kind is written in the same change as what it is about; the owner's own changes write none; a question that is answered marks its line done; five of the same kind about one issue within ten minutes are one line with a count; which kinds make a notice on the Mac is a preference, on for `Asked`, `Stuck`, `NeedsYourCheck`, `FromNonlinear`; an agent is told at its next command, once, when the owner commented on an issue that it has, and when somebody else ended a claim of its, with what to do now.
 - [ ] **Step 2: Write the failing browser tests:** answer by choice, by own words, and by keyboard alone; the agent's pick is marked; "That's not what I said" reopens a reported answer; a notice that closed itself doesn't look like an answer of the owner's; a notice of Nonlinear itself has its advice and no answer field; "Needs your check" shows the proof with Accept and Send back; what needs an answer or a check stands under "Waiting on you" only and never in the Inbox too, so nothing counts twice; the Inbox has "May need a look" before "Went well"; the numbers in the sidebar, on the icon and in the menu bar are the same; what came since the last visit stands at the top of the Inbox, under "While you were away", and moves down once the owner has seen it.
 - [ ] **Step 3: Implement.** Tauri's plugin for notices puts a script into every page, can't tell whether the owner allowed notices, and uses an interface that Apple marks as outdated. The trial's app also has the Mac's own (`UNUserNotificationCenter`), about 70 lines. Which one is the owner's decision. A notice on the Mac has the kind and the issue's title. Several within 30 seconds are one. While the window is in front, a toast takes its place. The Mac's Focus decides about quiet hours.
 

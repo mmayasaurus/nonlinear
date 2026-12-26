@@ -309,7 +309,7 @@ A claim is an agent's temporary hold on an issue. Owners are a separate, lasting
 | The agent isn't allowed in that team | Refused, exit 2 |
 | Blocked by another issue | Refused with the blocker's name, exit 2. `--anyway` overrides, and the override is logged |
 | Files overlap with another live claim | Allowed, with a warning naming the issue and files |
-| 30 minutes with no sign of life | The claim ends. The issue returns to To do, keeping its branch, handoff and a note of who left. If a pull request is open, the status stays In review and the card says "Needs an owner" |
+| 30 minutes with no sign of life | The claim ends. The issue returns to To do, keeping its branch, handoff and a note of who left. If a pull request is open, the status stays In review and the card says "Needs somebody" |
 | The old agent comes back | Each claim has a number, and changes that need the claim must carry it. An old number is refused with exit 2 and told who has it now |
 | The agent finishes or lets go | It leaves a handoff. If it doesn't, Nonlinear writes one from the log |
 | The owner steps in | The owner can end or move any claim at any time |
@@ -371,6 +371,7 @@ Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check r
 | `brief ID` | Everything needed to start, in one page of text |
 | `claim ID…`, `unclaim ID [reason]` | See 2.6 |
 | `comment`, `handoff`, `attach`, `prove` | Adding to an issue |
+| `edit ID --priority high …` | Changes an issue's title, description, area, priority, estimate, due date, labels, files it will touch, parent and relations, on an issue that the agent has, or filed and nobody else has. Never what counts as done, the type, who owns it, or its status. The owner can take each change back (stage 1b) |
 | `check ID --pass "…"` or `--fail "…"` | Accepts or returns another agent's work, after claiming the check |
 | `ask ID "question" [--choice …] [--pick …] [--meanwhile …]` | Puts a question in Waiting on you |
 | `ask list`, `ask answered ID "answer"` | Lists open questions. Records an answer the owner gave in chat, marked "reported by" that agent |
@@ -380,7 +381,7 @@ Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check r
 
 - **Exit codes:** 0 worked, 1 error, 2 stand down. `--json` gives every answer in a form programs can read.
 - **`done`** follows 2.7. If somebody still has to check the work, the issue moves to "Needs a check", and the output says so. It exits 0, because the agent did its part.
-- **Every reply** ends with one line if something is waiting for that agent, such as an answered question. This works for every model, with or without hooks.
+- **Every reply** ends with one line if something is waiting for that agent, such as an answered question, a comment by the owner on an issue that it has, or a claim of its that somebody else ended. This works for every model, with or without hooks.
 - **If Nonlinear can't be reached**, `non` retries for 5 seconds and then exits 1 with: "Nonlinear isn't running. Carry on with your work and try again later."
 
 **Briefs** contain the issue and its "Done means" list, the project's working agreement, matching decisions and facts from the shared brain, the last handoff, related and blocking issues, who is working nearby, and any warnings. The target is under 1,500 words. When there is more, the brief lists what it left out and how to fetch it.
