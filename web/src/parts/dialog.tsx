@@ -1,0 +1,94 @@
+import type { ReactNode } from 'react'
+import { Dialog as Box, Heading } from 'react-aria-components/Dialog'
+import { Modal, ModalOverlay } from 'react-aria-components/Modal'
+import { IconButton } from './button.tsx'
+import './dialog.css'
+
+type DialogProps = {
+  children: ReactNode
+  isOpen: boolean
+  /** By Esc, a press beside it, or the button at the top right. */
+  onClose: () => void
+  /** In pixels. In a small window it is as wide as there is room. */
+  width?: number
+  /** The buttons at the bottom right, the main one last. */
+  actions?: ReactNode
+  /** At the bottom left, beside the buttons. */
+  note?: ReactNode
+  /** Puts a button to close it at the top right, and says what that does, such as
+      "Close, and keep the draft". Without other buttons there has to be one. */
+  close?: string
+  /** `alertdialog` for a question that comes by itself. */
+  role?: 'dialog' | 'alertdialog'
+  /** A press beside it doesn't close it: something would be lost, or left open. */
+  stays?: boolean
+} & (
+  | {
+      title: string
+      /** Below the title. */
+      sub?: ReactNode
+      label?: undefined
+    }
+  | {
+      /** For VoiceOver, if what is inside has a head of its own. */
+      label: string
+      title?: undefined
+      sub?: undefined
+    }
+)
+
+/** A small window over the whole screen. Nothing else can be used until it is closed. */
+export function Dialog({
+  children,
+  isOpen,
+  onClose,
+  width = 560,
+  title,
+  sub,
+  label,
+  actions,
+  note,
+  close,
+  role = 'dialog',
+  stays = false,
+}: DialogProps) {
+  return (
+    <ModalOverlay
+      className="veil"
+      isDismissable={!stays}
+      isOpen={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <Modal className="dialog-frame" style={{ width }}>
+        <Box
+          className={actions ? 'dialog dialog-with-foot' : 'dialog'}
+          role={role}
+          aria-label={label}
+        >
+          {title && (
+            <header className="dialog-head">
+              <Heading slot="title" className="dialog-title">
+                {title}
+              </Heading>
+              {sub && <div className="dialog-sub">{sub}</div>}
+            </header>
+          )}
+          {close && (
+            <div className="dialog-close">
+              <IconButton icon="close" label={close} onPress={onClose} />
+            </div>
+          )}
+          <div className={title ? 'dialog-body' : 'dialog-bare'}>{children}</div>
+          {actions && (
+            <footer className="dialog-foot">
+              <div className="dialog-note">{note}</div>
+              {actions}
+            </footer>
+          )}
+        </Box>
+      </Modal>
+    </ModalOverlay>
+  )
+}

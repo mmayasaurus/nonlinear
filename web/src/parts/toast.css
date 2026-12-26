@@ -1,0 +1,47 @@
+@layer parts {
+  .toasts {
+    position: fixed;
+    right: 24px;
+    bottom: 20px;
+    left: 24px;
+    /* Over every dialog and menu. */
+    z-index: 200000;
+    pointer-events: none;
+
+    > div {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+  }
+
+  .toast {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(620px, 100%);
+    min-height: 44px;
+    padding: 7px 8px 7px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: var(--shadow-bar);
+    pointer-events: auto;
+    animation: toast-comes 160ms ease-out;
+    --ko: var(--card);
+  }
+
+  .toast-words {
+    min-width: 0;
+    padding-right: 6px;
+    overflow-wrap: anywhere;
+  }
+}
+
+@keyframes toast-comes {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
