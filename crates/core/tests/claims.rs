@@ -2207,9 +2207,20 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
         // A request is a sign of life too, whatever comes of it.
         if let Step::Claim(agent, _) | Step::Unclaim(agent, _) | Step::Heard(agent, _) = step {
             let fresh = Silence::from(now, limits[*agent]);
-            shifts[*agent] = fresh;
+            // A file that changes never takes away what there was. After the clock was
+            // set back, that can be more than a whole limit from now.
+            let only_a_file = matches!(step, Step::Heard(_, Sign::FileChange));
+            let from_now = |old: Silence| Silence {
+                latest: if only_a_file {
+                    old.latest.max(fresh.latest)
+                } else {
+                    fresh.latest
+                },
+                ..fresh
+            };
+            shifts[*agent] = from_now(shifts[*agent]);
             for claim in kept.iter_mut().flatten().filter(|c| c.agent == *agent) {
-                claim.silence = fresh;
+                claim.silence = from_now(claim.silence);
             }
         }
         match step {
@@ -2335,6 +2346,28 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
         }
     }
     Ok(())
+}
+
+/// A course that the random ones found once in a few thousand. The clock is set back by
+/// half a minute, then a file changes. That gives 30 minutes from then, but takes nothing
+/// away from the 30 minutes that the agent had before, which end half a minute later.
+#[test]
+fn a_file_that_changes_after_the_clock_was_set_back_takes_nothing_away() {
+    let steps = [
+        Step::Correct(30),
+        Step::Heard(0, Sign::FileChange),
+        Step::Pass(61),
+        Step::Move(0, 0),
+    ];
+    check(&steps).unwrap();
+    // One tick later the agent is gone, and the owner is told so.
+    let steps = [
+        Step::Correct(30),
+        Step::Heard(0, Sign::FileChange),
+        Step::Pass(62),
+        Step::Move(0, 0),
+    ];
+    check(&steps).unwrap();
 }
 
 proptest! {
