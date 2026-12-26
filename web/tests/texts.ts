@@ -15,7 +15,7 @@ const kinds: Record<string, readonly string[]> = {
   'picks a form': ['\ufe0f', '\ufe0e', '\ufe00', '\u{e0100}'], tags: range(0xe0061, 26), accents: range(0x300, 60), keycap: ['\u20e3'],
   marks: ['\u200f', '\u200e', '\u061c'], 'soft hyphen': ['\u00ad'], 'stays together': ['\u00a0'], 'the same, narrow': ['\u202f'], mathematical: Array.from('𝐚𝐛𝕔𝖉𝒆'),
   'of nobody': range(0xe000, 60), 'not yet known': ['\u0378', '\u{1fffe}'], cuneiform: range(0x12000, 60), adlam: range(0x1e922, 30),
-  lao: Array.from('ກຂຄງຈຊຍດຕຖທນບປ'), spaces: [' ', '\t', '\u2003', '\u3000'], lines: ['\n'], hyphens: Array.from('-‐–—'), dots: Array.from('.,:;!?\'"'),
+  lao: Array.from('ກຂຄງຈຊຍດຕຖທນບປ'), spaces: [' ', '\t', '\u2003', '\u3000'], lines: ['\n'], hyphens: Array.from('-‐–\u2014'), dots: Array.from('.,:;!?\'"'),
   'line separators': ['\u2028', '\u2029'],
   brackets: Array.from('()[]{}<>'), signs: Array.from('*_~`|\\#=+&@/%^$'), stars: ['*'], backticks: ['`'], pipes: ['|'], ands: ['&'],
   'by number': ['&amp;', '&#x202E;', '&#1488;', '&rlm;'], quotes: ['> '], 'list lines': ['- ', '1. '], 'line ends': ['  \n', '\\\n'],
@@ -69,7 +69,7 @@ export function letters(size: number, length = 49_000): Record<string, string> {
     ['tamil', 'latin'], ['hebrew', 'arabic'], ['devanagari', 'latin'], ['bengali', 'tamil'], ['thai', 'latin'], ['latin', 'picks a form'],
     ['latin', 'tags'], ['jamo', 'accents'], ['arabic'], ['mongolian'], ['latin', 'accents'],
     ['vowel signs', 'bengali'], ['line separators', 'skin'], ['tibetan'], ['arabic', 'thai'], ['syriac', 'burmese'],
-    ['skin', 'stays together'], ['flags', 'stays together'],
+    ['vowel signs', 'dots'], ['skin', 'stays together'], ['flags', 'stays together'],
   ]
   return Object.fromEntries(
     pairs.map((pair) => [pair.join(' and '), text(any, pair.map((kind) => kinds[kind] ?? []), size, length)]),
@@ -87,8 +87,8 @@ export function* oddTexts(many: number) {
     const size = one([0, 0, 5, 12, 20, 21, 40, 60, 99, 100, 300])
     const isSame = any(3) === 0
     const many = any(6) === 0 ? 20 : 1
-    // No screen has a narrower column than 300. There a single text shows more.
-    const width = one(many > 1 ? [700, 300] : [700, 300, 100])
+    // No text in our drawings is narrower than 186. A single one shows more in 100.
+    const width = one(many > 1 ? [700, 300, 186] : [700, 300, 100])
     // The longest is not always the worst: it may be refused at a glance.
     const length = open === LONGER ? 60_000 : one([49_000, 49_000, 15_000, 5_000, 1_700])
     const texts = Array.from({ length: many }, (_, i) => {

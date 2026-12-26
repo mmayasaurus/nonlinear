@@ -59,17 +59,20 @@ test('how often the script changes, and how many letters are costly', () => {
   expect(changesIn('Something, 12 people – and their Größe. 漢字 👍')).toBe(0)
   expect(changesIn('שלום לכולם, 12.')).toBe(2)
   expect(changesIn('Say שלום to them')).toBe(2)
-  expect(changesIn('پرویز گفت: چگونه؟')).toBe(1)
+  expect(changesIn('پرویز گفت چگونه؟')).toBe(1)
+  // A dot between two letters too, but not a space.
+  expect(changesIn('ب.'.repeat(100))).toBe(200)
+  expect(changesIn('ب '.repeat(100))).toBe(1)
   expect(changesIn('אa'.repeat(100))).toBe(200)
   expect(changesIn('a\ufe0f'.repeat(100))).toBe(199)
   expect(changesIn('أب'.repeat(100))).toBe(1)
-  // Between two scripts that cost something, each change counts three times.
-  expect(changesIn('ᄀ\u0301'.repeat(100))).toBe(598)
-  expect(changesIn('ກก'.repeat(100))).toBe(598)
-  expect(changesIn('\u{12000}\u{1e922}'.repeat(100))).toBe(598)
+  // Between two scripts that cost something, each change counts six times.
+  expect(changesIn('ᄀ\u0301'.repeat(100))).toBe(1_195)
+  expect(changesIn('ກก'.repeat(100))).toBe(1_195)
+  expect(changesIn('\u{12000}\u{1e922}'.repeat(100))).toBe(1_195)
   // Scripts that stand close together in Unicode.
   for (const two of ['काক'.slice(1), '\u0c15\u0c95', '\u0780\u07ca', '\u1720\u1740', '\u{10280}\u{102a0}']) {
-    expect(changesIn(two.repeat(100)), two).toBe(598)
+    expect(changesIn(two.repeat(100)), two).toBe(1_195)
   }
   // And those that take up much room there.
   expect(changesIn('ሰላም ለሁሉም ገና ጀመርኩ')).toBe(1)

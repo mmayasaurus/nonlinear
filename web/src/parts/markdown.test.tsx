@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { Button } from './button.tsx'
 import { LinksProvider, TextLink, webAddress, whereTo } from './link.tsx'
 import { countHolders, Markdown, OUTSIDE } from './markdown.tsx'
+import { Words } from './long-words.tsx'
 import { renew } from './share.ts'
 
 const known = new Map([['TST-14', { title: 'Two agents can’t claim one issue', href: '/issue/TST-14' }]])
@@ -260,6 +261,8 @@ test('a hidden hyphen is no part of what is shown', () => {
     expect(html).toContain(shown)
     expect(html).not.toMatch(/\u00ad|shy|xAD/)
   }
+  // Also in a title that isn't in a `Markdown`.
+  expect(renderToStaticMarkup(<Words>{`Donau\u00addampf ${'ب\u00ad'.repeat(20)}`}</Words>)).toBe(`Donaudampf ${'ب'.repeat(20)}`)
 })
 
 test('a character that is written by its number turns nothing around either', () => {
@@ -444,11 +447,11 @@ test('what the browser needs to lay a text out counts too', () => {
   for (const [name, many, text] of [
     ['many lines', 8, '- a\n'.repeat(1_500)],
     ['very many letters', 11, 'some words '.repeat(4_500)],
-    ['letters both ways', 3, 'א a '.repeat(2_000)],
-    ['letters of a script that takes long', 2, 'مرحبا '.repeat(8_000)],
+    ['letters both ways', 5, 'א a '.repeat(2_000)],
+    ['letters of a script that takes long', 5, 'مرحبا '.repeat(8_000)],
     ['accents behind their letters', 4, 'e\u0301'.repeat(12_000)],
-    ['the title of a link', 2, `[a](https://a.com/ "${'مرحبا '.repeat(8_000)}")`],
-    ['the words of a picture', 2, `![${'مرحبا '.repeat(8_000)}](https://a.com/)`],
+    ['the title of a link', 5, `[a](https://a.com/ "${'مرحبا '.repeat(8_000)}")`],
+    ['the words of a picture', 5, `![${'مرحبا '.repeat(8_000)}](https://a.com/)`],
   ] as const) {
     renew()
     const drawn = together(Array.from({ length: 12 }, (_, i) => `${String(i)}\n\n${text}`))

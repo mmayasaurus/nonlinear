@@ -5,8 +5,12 @@ import { Fragment } from 'react'
 // line can take a hundredth of a second, and a text has many. So a long word gets places where
 // it may break, and nobody has to format a text in which the script changes all the time.
 
+/** Shows nothing, unless a word breaks there. WebKit takes seconds for many of them together
+    with others that show nothing, or in a table with places to break. So none is shown. */
+export const hiddenHyphen = /\u00ad/g
+
 /** Where in Unicode a script begins whose letters cost something, or a few signs of one kind. The
-    numbers are those of its `Blocks.txt`. */
+    numbers are those of its `Blocks.txt`, version 18. */
 const beginnings = [
   0x590, 0x600, 0x700, 0x750, 0x780, 0x7c0, 0x800, 0x840, 0x860, 0x870, 0x8a0, 0x900, 0x980, 0xa00, 0xa80, 0xb00, 0xb80, 0xc00,
   0xc80, 0xd00, 0xd80, 0xe00, 0xe80, 0xf00, 0x1000, 0x1100, 0x1200, 0x13a0, 0x1400, 0x1680, 0x16a0, 0x1700, 0x1720, 0x1740,
@@ -22,13 +26,11 @@ const scriptOf = (code: number) => scripts[code >> 4] ?? 0
 
 /** What the letter or sign at this place is to WebKit: 0 if it costs nothing in words of any
     length, as Latin, Greek, Cyrillic, Chinese, Japanese, Korean and most emoji. Otherwise a
-    number for its script. Nothing for what goes with any script. */
+    number for its script. Nothing for a space, or for a part of the letter before it. */
 function kindOf(text: string, at: number): number | undefined {
   const code = text.charCodeAt(at)
   const isIn = (from: number, to: number) => code >= from && code <= to
-  // Of the signs here only the space that holds two words together takes part.
-  if (code < 0x300) return isIn(0x30, 0x39) || isIn(0x41, 0x5a) || isIn(0x61, 0x7a) || code === 0xa0 || code >= 0xc0 ? 0 : undefined
-  if (isAccent(code) || isSecondHalf(code)) return undefined
+  if (code <= SPACE || isAccent(code) || isSecondHalf(code)) return undefined
   // These turn the direction, or are put on the sign before them.
   if (isIn(0x200e, 0x200f) || isIn(0x20d0, 0x20ff)) return SIGN
   if (code === 0xd83c && isPart(text.charCodeAt(at + 1))) return SIGN
@@ -43,6 +45,7 @@ function kindOf(text: string, at: number): number | undefined {
   return scriptOf(code)
 }
 
+const SPACE = 0x20
 const SIGN = 0x100
 const ACCENT = 0x101
 /** The second half of a letter of a flag, or of a color of skin. They cost nothing where they
@@ -58,7 +61,7 @@ const unspaced = new Set([0xe00, 0xe80, 0x1000, 0x1780].map(scriptOf))
 /** What a text costs to lay out: how many letters it has, how many of them are of a script for
     which WebKit takes long, how many accents stand by themselves behind their letter, and how
     often the script changes, which in most lines is never. From one that takes long to another
-    one it counts three times. */
+    one it counts six times. */
 export interface Slow {
   letters: number
   costly: number
@@ -79,7 +82,7 @@ export function slowIn(text: string): Slow {
     if (kind === undefined) continue
     if (kind > 0) costly++
     if (kind === last) continue
-    changes += last > 0 && kind > 0 ? 3 : 1
+    changes += last > 0 && kind > 0 ? 6 : 1
     last = kind
   }
   return { letters: text.length, costly, accents, changes }
@@ -135,7 +138,8 @@ function cut(text: string, places: readonly number[]): string[] {
 
 /** A text of which no word is too long for WebKit. */
 export function Words({ children }: { children: string }) {
-  return cut(children, placesToBreak(children)).map((piece, i) => (
+  const text = children.replace(hiddenHyphen, '')
+  return cut(text, placesToBreak(text)).map((piece, i) => (
     <Fragment key={i}>
       {i > 0 && <wbr />}
       {piece}

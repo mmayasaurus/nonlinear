@@ -10,6 +10,8 @@ import { letters, oddTexts } from './texts.ts'
 // says which ones took longest. What it finds goes into the rows below.
 
 const MOST = 1_000
+/** The side panel of an issue in the smallest window. In our drawings no text is narrower. */
+const NARROW = 186
 
 /** Shows these texts, and says for how long nothing else happened, in milliseconds. */
 const show = (page: Page, texts: string[], width = 700) =>
@@ -107,7 +109,7 @@ test('no text holds the window up, laid out and all', async ({ page }) => {
   // Letters that WebKit can't remember from the last word, in columns of any width.
   for (const width of [700, 300, 100]) {
     for (const size of [12, 20, 40, 99]) {
-      for (const length of [49_000, 4_900, 1_600]) {
+      for (const length of [49_000, 9_900, 1_600]) {
         for (const [name, text] of Object.entries(letters(size, length))) {
           await expectSoon(page, `${name}, ${String(length)}, words of ${String(size)}, ${String(width)} pixels`, [text], width)
         }
@@ -153,11 +155,11 @@ test('twenty texts together take no longer than one', async ({ page }) => {
     ['tibetan', 12, 49_000, '[a](https://a.com/ "', '")'],
     ['tibetan', 12, 49_000, '![', '](https://a.com/)'],
     ['flags and stays together', 60, 49_000, '', ''],
-    ['arabic and thai', 12, 4_900, '', ''],
+    ['arabic and thai', 12, 9_900, '', ''],
     ['arabic and thai', 12, 1_600, '', ''],
   ] as const) {
     const texts = Array.from({ length: 20 }, (_, i) => open + (letters(size + i, length)[name] ?? '') + close)
-    await expectSoon(page, `${open} ${name}, ${String(length)}, all different`, texts, 100)
+    await expectSoon(page, `${open} ${name}, ${String(length)}, all different`, texts, NARROW)
   }
 })
 
@@ -189,11 +191,19 @@ test('a text for which there was no time gets its format afterwards, without hol
 
 test('a page as people have it gets its format at once', async ({ page }) => {
   await openGallery(page, { only: 'texts' })
-  const comment = (i: number) =>
-    `Looked at **TST-${String(i)}**. The \`retry\` in [the client](https://example.com/${String(i)}) waits too long.\n\n- the first point\n- the second one\n\n${'Some more words about what happened, and why. '.repeat(8)}\n\n\`\`\`rust\nfn main() {}\n\`\`\`\n`
-  await show(page, Array.from({ length: 200 }, (_, i) => comment(i)))
-  expect(await written(page).count()).toBe(0)
-  await expect(page.getByRole('listitem')).toHaveCount(400)
+  const words = {
+    english: 'Some more words about what happened, and why. ',
+    arabic: 'نظرت إلى المهمة مرة أخرى وهي تتوقف بعد الخطوة الثالثة. ',
+    hindi: 'मैंने काम को फिर से देखा और वह तीसरे चरण के बाद रुक जाता है। ',
+    mixed: 'הסתכלתי שוב על build והיא נעצרת אחרי step השלישי. ',
+  }
+  const comment = (i: number, more: string) =>
+    `Looked at **TST-${String(i)}**. The \`retry\` in [the client](https://example.com/${String(i)}) waits too long.\n\n- the first point\n- the second one\n\n${more.repeat(8)}\n\n\`\`\`rust\nfn main() {}\n\`\`\`\n`
+  for (const [name, more] of Object.entries(words)) {
+    await show(page, Array.from({ length: 100 }, (_, i) => comment(i, more)))
+    expect(await written(page).count(), name).toBe(0)
+    await expect(page.getByRole('listitem'), name).toHaveCount(200)
+  }
 })
 
 test('the rest of a very long text comes when it is asked for', async ({ page }) => {

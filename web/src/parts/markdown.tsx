@@ -6,7 +6,7 @@ import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button } from './button.tsx'
 import { useLinks, webAddress } from './link.tsx'
-import { breakLongWords, slowIn, Words, type Slow } from './long-words.tsx'
+import { breakLongWords, hiddenHyphen, slowIn, Words, type Slow } from './long-words.tsx'
 import { left, SHARE, spend, waitForTurn } from './share.ts'
 import { TickBox } from './tick.tsx'
 import { showAll } from './whole-text.ts'
@@ -58,10 +58,6 @@ const turning = /[\u202a-\u202e\u2066-\u2069]/g
 /** Marks that only say which way what stands around them runs. */
 const marks = /[\u200e\u200f\u061c]/g
 const someMark = /[\u200e\u200f\u061c]/
-
-/** Shows nothing, unless a word breaks there. WebKit takes seconds for many of them together
-    with others that show nothing, or in a table. */
-const hiddenHyphen = /\u00ad/g
 
 /** The text without hidden hyphens, and without the characters that turn it around: then the
     letters stand in the order in which they were written, also in Arabic and Hebrew. The three
@@ -119,7 +115,7 @@ const MOST_OPENED = 5_000
 const endless = /(?:[!"')*,.:;?_~\]]|&[a-z]*;?){1000}/i
 const MOST_ADDRESSES = 1_000
 /** So often the script can change. */
-const MOST_CHANGES = 5_000
+const MOST_CHANGES = 10_000
 function isTooMuch(all: string): boolean {
   if (all.length > LONGEST) return true
   const text = outsideOfCode(all)
@@ -197,7 +193,7 @@ const givenUp = new Set<string>()
 /** About how long the browser takes to lay out so many pieces and letters, in milliseconds.
     Measured in WebKit, in a narrow column. */
 function layout({ letters, costly, accents, changes }: Slow, pieces = 0): number {
-  return pieces * 0.015 + letters * 0.001 + costly * 0.006 + accents * 0.01 + changes * 0.05
+  return pieces * 0.015 + letters * 0.001 + costly * 0.0015 + accents * 0.01 + changes * 0.025
 }
 
 /** The text with its format, or nothing if it can only be shown as it was written. The parser
