@@ -511,6 +511,26 @@ fn an_empty_log_that_somebody_goes_by_is_refused() {
     assert_eq!(server.add_team("ONE").0, 400, "ONE is gone");
 }
 
+/// It may just be about to go, and then nothing is wrong.
+#[test]
+fn a_start_waits_a_little_for_whoever_goes_by_the_old_log() {
+    for emptied in [false, true] {
+        let top = TempDir::new().unwrap();
+        let top = fs::canonicalize(top.path()).unwrap();
+        let other = stopped_beside(&top, true, &[LOG]);
+        if emptied {
+            fs::write(top.join("data").join(LOG), "").unwrap();
+        }
+        let server = Running::begin(&top);
+        // Long enough for the start to find it, and much less than the 5 seconds that it
+        // waits.
+        thread::sleep(Duration::from_secs(1));
+        drop(other);
+        let server = server.comes_up(&top);
+        assert_eq!(server.add_team("TST").0, 400, "{emptied}");
+    }
+}
+
 /// As when a backup is put in place by hand while another program still has the database
 /// open that was there. It holds no lock on the new one, but SQLite would share with it
 /// what it knows about the old log.
