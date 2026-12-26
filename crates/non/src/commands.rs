@@ -558,9 +558,10 @@ impl Ready {
                 self.change(command, op, |_, number: i64| {
                     format!(
                         "Question {number} waits for the owner. Don't wait for it: go on with \
-                         {id}, or take something else, which lets {id} go. Once there is an \
-                         answer, the last line of whatever `non` says will tell you.\nIf the \
-                         owner answers you in chat: non ask answered {number} ANSWER"
+                         what you can do. If you have {id} and claim something else meanwhile, \
+                         you let go of {id}. Once there is an answer, the last line of whatever \
+                         `non` says will tell you.\nIf the owner answers you in chat: non ask \
+                         answered {number} ANSWER"
                     )
                 })
             }
@@ -597,9 +598,9 @@ impl Ready {
         let here = quoted("", &here.to_string_lossy());
         self.change(command, op, |_, _: String| {
             format!(
-                "You're on shift as \"{name}\", here:\n{here}\nType `non` in this folder or below \
-                 it: from anywhere else you'd be taken for another run with your name. What you \
-                 could do now: non next"
+                "You're on shift as \"{name}\", here:\n{here}\nUse `non` in this folder or one \
+                 below it. From another folder it looks like a second agent with the same name, \
+                 which is refused. What you could do now: non next"
             )
         })
     }

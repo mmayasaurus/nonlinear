@@ -245,12 +245,26 @@ fn every_change_says_what_is_so_now() {
         assert!(said.starts_with(begins), "{words:?}: {said}");
         assert!(said.contains(leads_to), "{words:?}: {said}");
     }
-    let said = a.does(&["ask", "TST-1", "Which?"]);
-    let number = a.ok(&["view", "TST-1"])["asks"][0]["id"].to_string();
-    let begins = format!("Question {number} waits for the owner. Don't wait for it:");
-    assert!(said.starts_with(&begins), "{said}");
-    let answered = format!("non ask answered {number} ANSWER");
-    assert!(said.contains(&answered), "{said}");
+}
+
+#[test]
+fn a_question_says_nothing_of_who_has_the_issue() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    // Once by somebody who doesn't have it, and once by somebody who does.
+    for (at, question) in ["Which?", "And then?"].iter().enumerate() {
+        let said = a.does(&["ask", &id, question]);
+        let number = a.ok(&["view", &id])["asks"][at]["id"].to_string();
+        let expected = format!(
+            "Question {number} waits for the owner. Don't wait for it: go on with what you can \
+             do. If you have TST-1 and claim something else meanwhile, you let go of TST-1. Once \
+             there is an answer, the last line of whatever `non` says will tell you.\nIf the \
+             owner answers you in chat: non ask answered {number} ANSWER\n"
+        );
+        assert_eq!(said, expected);
+        a.does(&["claim", &id]);
+    }
 }
 
 #[test]
@@ -288,7 +302,11 @@ fn an_agent_is_in_one_place_at_a_time() {
         // The path belongs to the message, and stands on a line of its own.
         let path = format!("\n> {}\n", team.plain(a.folder.to_str().unwrap()));
         assert!(why.contains(&path), "{words:?}: {why}");
-        assert!(why.contains("--take-over"), "{words:?}: {why}");
+        // Whoever only follows it has to know what it costs.
+        let costs = "\nTaking over ends that other shift and lets go of every issue it has \
+                     claimed. To do so: non sign-on --take-over\n";
+        let known = words == ["sign-off"] || why.contains(costs);
+        assert!(known && why.contains("--take-over"), "{words:?}: {why}");
     }
     // Another run in the same place isn't answered either, not even if it looks.
     let runs = |run: &str| a.with("NONLINEAR_SESSION", run);
@@ -300,15 +318,13 @@ fn an_agent_is_in_one_place_at_a_time() {
     assert_eq!(value["error"]["stand_down"], "name_in_use");
 
     let said = elsewhere.does(&["sign-on", "--take-over"]);
-    assert!(
-        said.starts_with("You're on shift as \"agent-a\", here:\n> "),
-        "{said}"
+    let here = team.plain(elsewhere.folder.to_str().unwrap());
+    let expected = format!(
+        "You're on shift as \"agent-a\", here:\n> {here}\nUse `non` in this folder or one below \
+         it. From another folder it looks like a second agent with the same name, which is \
+         refused. What you could do now: non next\n"
     );
-    assert!(said.contains("elsewhere"), "{said}");
-    assert!(
-        said.contains("from anywhere else you'd be taken for another run"),
-        "{said}"
-    );
+    assert_eq!(said, expected);
 }
 
 #[test]

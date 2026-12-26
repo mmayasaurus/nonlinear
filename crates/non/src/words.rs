@@ -199,8 +199,9 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
     let others = "What else there is: non next";
     let hint = match (failed.stand_down.as_deref()?, command) {
         ("name_in_use", _) if failed.message.contains("--take-over") => return None,
-        ("name_in_use", _) => "To take over: non sign-on --take-over\nTo use another name of \
-                               yours: --agent NAME"
+        ("name_in_use", _) => "Taking over ends that other shift and lets go of every issue it \
+                               has claimed. To do so: non sign-on --take-over\nTo use another \
+                               name of yours: --agent NAME"
             .into(),
         ("blocked", Command::Claim { ids, .. }) => {
             let id = ids.first()?;
