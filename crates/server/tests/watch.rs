@@ -650,6 +650,41 @@ fn a_rule_that_goes_while_a_sign_waits_is_noticed_too() {
     s.stop();
 }
 
+/// Work in a submodule isn't seen. So the agent has as long as one that isn't watched,
+/// and what is seen of it still counts.
+#[test]
+fn an_agent_that_works_in_a_submodule_keeps_its_issue() {
+    let place = Place::new();
+    let s = Running::new(&place);
+    let (library, tree) = (place.worktree("library"), place.worktree("one"));
+    let mut add = vec!["-c", "protocol.file.allow=always", "submodule", "add", "-q"];
+    add.extend([library.to_str().unwrap(), "library"]);
+    git(&tree, &add);
+    let a = s.agent("agent-a", &tree);
+    let id = s.claims(&a);
+    s.hears_of_nothing_but(&tree.join("src/main.rs"), &a);
+    s.rounds();
+    assert!(!s.is_watched(&a));
+    assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET_UNSEEN);
+    for minute in 0..60 {
+        fs::write(tree.join("library/src/main.rs"), format!("{minute}")).unwrap();
+        s.passes(MINUTE);
+        s.store.tick().unwrap();
+    }
+    assert!(s.store.view_issue(&id).unwrap().claim.is_some());
+    // Without submodules everything is seen, and with the first one not any more.
+    let (there, aside) = (tree.join(".gitmodules"), place.top.join("aside"));
+    fs::rename(&there, &aside).unwrap();
+    s.watches(&[&a]);
+    s.hears_of_nothing_but(&tree.join("src/main.rs"), &a);
+    assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET);
+    fs::rename(&aside, &there).unwrap();
+    until("the longer limit", || !s.is_watched(&a));
+    assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET_UNSEEN);
+    assert_eq!(s.says("isn't watched"), 0);
+    s.stop();
+}
+
 /// Every sign of life is saved. If that counted as one, it would never end.
 #[test]
 fn what_nonlinear_writes_itself_is_no_sign_of_life() {

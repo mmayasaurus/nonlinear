@@ -30,6 +30,12 @@ pub(crate) struct Found {
     pub apart: Vec<PathBuf>,
 }
 
+/// Whether there are submodules in a worktree. Each of them is a repository of its own,
+/// so nothing in there counts.
+pub(crate) fn has_submodules(root: &Path) -> bool {
+    fs::symlink_metadata(root.join(".gitmodules")).is_ok()
+}
+
 /// Whose a file or folder is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Whose {

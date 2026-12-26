@@ -25,7 +25,7 @@ use tokio::sync::Notify;
 use crate::door::App;
 use crate::git::Git;
 use crate::jobs;
-use crate::work::{can_count, judge};
+use crate::work::{can_count, has_submodules, judge};
 
 /// How long is waited after the first of several changes. One save is often a few of
 /// them, and a build is thousands.
@@ -149,9 +149,9 @@ impl Watches {
     fn look(&mut self, app: &App) -> Result<(), CoreError> {
         let how = &app.settings.watching;
         self.keep(app.store.worktrees_to_watch()?)?;
-        let running = self.all.iter().filter(|(_, watch)| watch.runs(how));
-        let running: Vec<PathBuf> = running.map(|(worktree, _)| worktree.clone()).collect();
-        app.store.note_watched(&running)?;
+        let watched = self.all.iter().filter(|(_, watch)| watch.sees_all(how));
+        let watched: Vec<PathBuf> = watched.map(|(worktree, _)| worktree.clone()).collect();
+        app.store.note_watched(&watched)?;
         for (worktree, watch) in &mut self.all {
             if watch.has_a_sign(how) {
                 app.store.note_change_in(worktree)?;
@@ -329,6 +329,12 @@ impl Watch {
         self.is_over() && self.ended.is_none_or(is_time)
     }
 
+    /// Whether an agent that works here can't do so unseen. Only then has it the shorter
+    /// limit.
+    fn sees_all(&self, how: &Watching) -> bool {
+        self.runs(how) && !self.shared.state().submodules
+    }
+
     /// Whether a change would be noticed now.
     fn runs(&self, how: &Watching) -> bool {
         let state = self.shared.state();
@@ -370,6 +376,9 @@ struct State {
     stop: bool,
     /// When the thread last found everything in order.
     in_order: Option<Instant>,
+    /// It has submodules. What changes in those doesn't count, although it can be the
+    /// agent's work.
+    submodules: bool,
     /// Something happened to the worktree itself.
     look: bool,
     /// Files that have changed since git was last asked, by folder.
@@ -390,6 +399,12 @@ struct State {
 impl Shared {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn is_in_order(&self, submodules: bool) {
+        let mut state = self.state();
+        state.submodules = submodules;
+        state.in_order = Some(Instant::now());
     }
 
     fn leave_out(&self, own: &[PathBuf]) {
@@ -494,7 +509,7 @@ fn follow(root: &Path, how: &Watching, shared: &Arc<Shared>, news: &Notify) -> R
         return Err(Why::Git);
     }
     place.is_still_there()?;
-    shared.state().in_order = Some(Instant::now());
+    shared.is_in_order(has_submodules(root));
     news.notify_one();
 
     let mut not_before = Instant::now();
@@ -519,7 +534,7 @@ fn follow(root: &Path, how: &Watching, shared: &Arc<Shared>, news: &Notify) -> R
             }
             not_before = Instant::now() + how.look;
         }
-        shared.state().in_order = Some(Instant::now());
+        shared.is_in_order(has_submodules(root));
     }
     Ok(())
 }
