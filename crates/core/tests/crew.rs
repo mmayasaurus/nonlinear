@@ -574,7 +574,7 @@ fn a_second_run_in_the_same_place_is_refused() {
         detail,
         json!({
             "folder": place, "worktree": null, "last_heard": heard,
-            "same_place": true, "started_this": false,
+            "same_place": true, "started_this": false, "no_run": false, "issues": [],
         })
     );
     let kept: i64 = one(&b, "SELECT last_heard FROM sessions", []);

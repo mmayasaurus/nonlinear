@@ -189,13 +189,16 @@ impl Arrived {
     }
 }
 
+/// What a call gives back, and what else whoever asked has to hear with it.
+pub(crate) type Answered = (Value, Option<String>);
+
 /// Answers a call.
 pub(crate) async fn answer(
     app: &Arc<App>,
     caller: Caller,
     call: Arrived,
     link: Option<&Link>,
-) -> Result<Value, Refusal> {
+) -> Result<Answered, Refusal> {
     can_change(app, call.needs)?;
     let call = match (caller, &app.settings.window, call) {
         (
@@ -212,7 +215,8 @@ pub(crate) async fn answer(
                 session: None,
                 request_id: Some(request_id),
             };
-            return window::answer(app, window, op, ctx, link).await;
+            let answer = window::answer(app, window, op, ctx, link).await;
+            return answer.map(|ok| (ok, None));
         }
         (_, _, call) => call,
     };
@@ -244,7 +248,7 @@ fn work_on(
     caller: Caller,
     call: Arrived,
     visitor: Result<Option<Visitor>, Refusal>,
-) -> Result<Value, Refusal> {
+) -> Result<Answered, Refusal> {
     let Arrived { needs, op, .. } = call;
     let answer = || {
         // Again, because it may have waited.
@@ -283,7 +287,15 @@ fn work_on(
         if needs == Needs::Works && !repeated {
             asked.come_on_shift()?;
         }
-        asked.carry_out(op)
+        // Saying something on an issue needs no claim. So an agent that lost the issue
+        // would go on without ever hearing of it.
+        let said_on = match &op {
+            Op::Comment { id, .. } => Some(id.clone()),
+            _ => None,
+        };
+        let ok = asked.carry_out(op)?;
+        let lost = said_on.and_then(|id| app.store.lost_claim(&asked.ctx, &id).ok()?);
+        Ok((ok, lost))
     };
     answer().map_err(|refusal| {
         let broke = refusal.status == StatusCode::INTERNAL_SERVER_ERROR;

@@ -1,0 +1,310 @@
+//! What somebody reads who is kept out because another run has the name, or who lost an
+//! issue without a word, in the four courses where Nonlinear can't tell who is who. Each
+//! text has to be true in its course, whoever reads it has to be able to do what it says,
+//! and it has to say which issues taking over lets go of.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+
+use common::events::{Session, claude, codex};
+use common::{Agent, Team};
+use nonlinear_core::testing::owner_ctx;
+use serde_json::Value;
+
+/// What a hook prints for the agent to read, if anything.
+fn hook(agent: &Agent, session: Session, event: &Value) -> Option<String> {
+    let agent = agent.with("TMPDIR", agent.folder.to_str().unwrap());
+    let words = ["hook", "--program", session.program];
+    let said = agent.non_with(&words, Some(event.to_string().as_bytes()));
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{event}");
+    if said.out.is_empty() {
+        return None;
+    }
+    let answer: Value = serde_json::from_str(&said.out).unwrap();
+    let text = answer["hookSpecificOutput"]["additionalContext"].as_str();
+    Some(text.unwrap_or_else(|| panic!("{answer}")).to_owned())
+}
+
+fn agent<'a>(team: &'a Team, name: &str) -> Agent<'a> {
+    let agent = team.agent(name).with("PATH", "/usr/bin:/bin");
+    // A busy computer shouldn't decide what is read here.
+    agent.with("NON_TEST_LONGEST", "60")
+}
+
+/// The same agent as Claude Code types its commands: they name its run.
+fn as_claude<'a>(agent: &Agent<'a>, run: &str) -> Agent<'a> {
+    agent.with("CLAUDE_CODE_SESSION_ID", run)
+}
+
+/// Who has an issue, looked up without a command of anybody.
+fn who_has(agent: &Agent, id: &str) -> Value {
+    let issue = agent.team.server.store.view_issue(&agent.team.real(id));
+    let crew = issue
+        .unwrap()
+        .claim
+        .map(|claim| agent.team.plain(&claim.crew));
+    serde_json::to_value(crew).unwrap()
+}
+
+/// Moves what is noted about an agent's sessions and claims back in time, as if so many
+/// minutes had passed, and lets the clock's round see it.
+fn later(agent: &Agent, columns: &[&str], minutes: i64) {
+    let name = agent.team.real(agent.name.as_deref().unwrap());
+    let store = &agent.team.server.store;
+    let whose = format!("crew_id = (SELECT id FROM crew WHERE name = '{name}')");
+    let back = minutes * 60_000;
+    let mut sql = String::new();
+    for column in columns {
+        sql += &format!("UPDATE sessions SET {column} = {column} - {back} WHERE {whose};");
+    }
+    if columns.contains(&"expires_at") {
+        sql += &format!(
+            "UPDATE claims SET expires_at = expires_at - {back}
+             WHERE {whose} AND ended_at IS NULL;"
+        );
+    }
+    store
+        .write(&owner_ctx(), "seed", &sql, |tx| {
+            tx.conn.execute_batch(&sql)?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    store.tick().unwrap();
+}
+
+/// The folder as a refusal names it.
+fn place(agent: &Agent) -> String {
+    agent.team.plain(&format!("> {}", agent.folder.display()))
+}
+
+/// Who is there by a command that named no run, what that one has, and until when.
+fn by_hand_has(id: &str) -> String {
+    format!(
+        "\"agent-a\" is on shift in this same place, the folder below, by a command that didn't \
+         say which run it came from. That was a person or a script, or a program whose commands \
+         never say, like Codex. It has {id}, and was last heard from less than a minute ago. If \
+         another program is at work here, leave this as it is and do what you were asked to do. \
+         If that was done for you, end that shift, and claim again what you go on with. If \
+         nothing more is heard from it, it makes way by itself in 2 hours."
+    )
+}
+
+/// A person, or a script, claims an issue and then starts Claude Code for it. Nothing
+/// tells that command from an agent whose commands name no run, so Claude Code is kept
+/// out. What it reads says who is there, what that one has and until when, and that it
+/// may have been done for it. What it is told to type works.
+#[test]
+fn claude_code_reads_what_to_do_after_a_claim_by_hand() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let inside = as_claude(&a, "run-1");
+    let whole = format!(
+        "{}\n{}\nTo end that shift from here: non sign-on --take-over\nThat lets go of {id}. To \
+         go on with it, claim it again: non claim {id}",
+        by_hand_has(&id),
+        place(&a)
+    );
+    let start = claude("run-1").starts(&a.folder, "startup");
+    assert_eq!(hook(&inside, claude("run-1"), &start).unwrap(), whole);
+    assert_eq!(
+        inside.fails(2, &["comment", &id, "Hello"]),
+        whole.clone() + "\n"
+    );
+    // Its own sign-off is no way out, and nothing tells it to try.
+    assert_eq!(inside.fails(2, &["sign-off"]), whole.clone() + "\n");
+    let (code, json) = inside.json(&["claim", &id]);
+    let detail = &json["error"]["detail"];
+    assert_eq!((code, &detail["issues"]), (2, &serde_json::json!([id])));
+    assert_eq!(
+        (&detail["no_run"], &detail["same_place"]),
+        (&true.into(), &true.into())
+    );
+    // What it is told to type.
+    inside.does(&["sign-on", "--take-over"]);
+    assert_eq!(who_has(&a, &id), Value::Null);
+    inside.does(&["claim", &id]);
+    assert_eq!(who_has(&a, &id), "agent-a");
+    let context = hook(&inside, claude("run-1"), &start).unwrap();
+    assert!(context.contains("You're on shift there"), "{context}");
+}
+
+/// The same for whoever starts the program with `non run`. Its own command names no run
+/// either, so it can't take over, and is told what it can do: end that shift, start the
+/// program again, and let it claim.
+#[test]
+fn non_run_says_what_to_do_after_a_claim_by_hand() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("NON_TEST_BEFORE", "1");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let bin = a.folder.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    // A script of the test's own, which is only called like that program.
+    let (script, mark) = (bin.join("claude"), a.folder.join("started.txt"));
+    let text = format!("#!/bin/sh\nprintf started > '{}'\n", mark.display());
+    fs::write(&script, text).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let run = ["run", "--", script.to_str().unwrap(), "-p", "Work on it"];
+    let whole = format!(
+        "{}\n{}\nNothing was started.\nIf that was done for the program that you are starting, \
+         end that shift in that folder, which lets go of {id}: non sign-off\nThen start the \
+         program again, and let it claim.\n",
+        by_hand_has(&id),
+        place(&a)
+    );
+    assert_eq!(a.fails(2, &run), whole);
+    assert!(!mark.exists());
+    // What it is told to type.
+    a.does(&["sign-off"]);
+    assert_eq!(who_has(&a, &id), Value::Null);
+    assert_eq!(a.does(&run), "");
+    assert!(mark.exists());
+}
+
+/// One window of Claude Code sat idle for half an hour, a second one took its place and
+/// claimed something more. The first is used again and is kept out. What it reads is
+/// true of the second window, and says what taking over would let go of. Once the second
+/// has ended, the first has its place back with the next thing it does, and then the
+/// second reads the same about the first.
+#[test]
+fn an_idle_window_reads_who_has_its_place() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let (one, two) = (team.issue("One"), team.issue("Two"));
+    let (first, second) = (as_claude(&a, "run-1"), as_claude(&a, "run-2"));
+    let (run_1, run_2) = (claude("run-1"), claude("run-2"));
+    hook(&first, run_1, &run_1.starts(&a.folder, "startup"));
+    first.does(&["claim", &one]);
+    later(&a, &["program_heard"], 31);
+    let said = hook(&second, run_2, &run_2.starts(&a.folder, "startup")).unwrap();
+    assert!(said.contains(&format!("You have:\n{one}:")), "{said}");
+    second.does(&["claim", &two]);
+    let whole = format!(
+        "If another agent started you, leave this as it is and do what you were asked to do. \
+         \"agent-a\" is already working in this same place, the folder below, in another run, \
+         last heard from less than a minute ago. It has {one} and {two}. If nothing more is \
+         heard from it, it makes way by itself in 30 minutes. If it has stopped for good, sign \
+         on here again and take over. Or sign on under another name.\n{}\nTo use another name \
+         of yours: --agent NAME\nIf that is you, and your conversation was cleared or started \
+         again since, or if that other run has stopped for good, you can end it from here: non \
+         sign-on --take-over\nThat lets go of what it has: {one}, {two}. To go on with one of \
+         them, claim it again: non claim {one}",
+        place(&a)
+    );
+    assert_eq!(first.fails(2, &["view", &two]), whole.clone() + "\n");
+    hook(&second, run_2, &run_2.ends(&a.folder, "other"));
+    // Nothing tells the first that it has both issues now. That is a known limit.
+    assert_eq!(hook(&first, run_1, &run_1.used_a_tool(&a.folder)), None);
+    first.does(&["comment", &two, "Hello"]);
+    let again = hook(&second, run_2, &run_2.starts(&a.folder, "resume"));
+    assert_eq!(again.unwrap(), whole);
+    // What it is told to type.
+    second.does(&["sign-on", "--take-over"]);
+    assert_eq!(
+        (who_has(&a, &one), who_has(&a, &two)),
+        (Value::Null, Value::Null)
+    );
+    second.does(&["claim", &one]);
+    assert_eq!(who_has(&a, &one), "agent-a");
+}
+
+/// `non run` around a Claude Code whose hooks aren't set up, which starts a helper whose
+/// hooks are. The helper's start is the first that is heard from inside, so it has the
+/// place, and the agent itself is kept out. Nothing shows which of the two started the
+/// other, so what the agent reads says both before it says what to do.
+#[test]
+fn an_agent_inside_non_run_reads_that_it_can_be_either_way_round() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let a = a.with("TMPDIR", a.folder.to_str().unwrap());
+    let id = team.issue("One");
+    let start = claude("helper").starts(&a.folder, "startup").to_string();
+    fs::write(a.folder.join("start.json"), start).unwrap();
+    let non = env!("CARGO_BIN_EXE_non");
+    let script = team.real(&format!(
+        "export CLAUDE_CODE_SESSION_ID=run-1; '{non}' claim {id} > claimed.txt 2>&1; \
+         '{non}' hook --program claude < start.json > helper.txt 2>&1; \
+         '{non}' comment {id} Hello > kept-out.txt 2>&1; echo \"code $?\" >> kept-out.txt; \
+         '{non}' sign-on --take-over > over.txt 2>&1; echo \"code $?\" >> over.txt; \
+         '{non}' claim {id} > again.txt 2>&1"
+    ));
+    let said = a.non(&["run", "--", "/bin/sh", "-c", &script]);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    let read = |name: &str| team.plain(&fs::read_to_string(a.folder.join(name)).unwrap());
+    assert!(
+        read("helper.txt").contains("You have:"),
+        "{}",
+        read("helper.txt")
+    );
+    let whole = format!(
+        "\"agent-a\" is at work in the folder below, last heard from less than a minute ago, as \
+         another program in the same run of `non run` as you. It has {id}. How the two of you \
+         belong together can't be seen from here. If the other one started you, the issues are \
+         for it: do what you were asked to do, and tell whoever started you what came of it. \
+         If you started the other one, or you are the same agent after a crash or after your \
+         conversation was cleared, it has your place, and you can take over. A program that is \
+         to claim issues beside it needs a name of its own: non run --agent NAME -- COMMAND\n\
+         {}\nTo take over from here: non sign-on --take-over\nThat lets go of {id}. To go on \
+         with it, claim it again: non claim {id}\ncode 2\n",
+        place(&a)
+    );
+    assert_eq!(read("kept-out.txt"), whole);
+    // What it is told to type.
+    assert!(
+        read("over.txt").ends_with("code 0\n"),
+        "{}",
+        read("over.txt")
+    );
+    let again = read("again.txt");
+    assert_eq!(
+        again,
+        format!("{id} is yours. To read it: non brief {id}\n")
+    );
+}
+
+/// An agent whose commands name no run starts a helper that has hooks and isn't Claude
+/// Code. Nothing tells the helper from the agent, so the helper has the place, and its end
+/// is taken for the agent's. The agent works on, and half an hour later its claim is gone.
+/// Nobody was refused, so nothing said so. Its next comment does, and the reason names
+/// what may have happened.
+#[test]
+fn an_agent_that_lost_its_issue_to_a_helpers_end_reads_so() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let helper = codex("helper");
+    let said = hook(&a, helper, &helper.starts(&a.folder, "startup")).unwrap();
+    assert!(said.contains(&format!("You have:\n{id}:")), "{said}");
+    let on_it = format!("Your comment is on {id}. Everything on it: non comments {id}\n");
+    // As long as it has the issue, a comment says nothing more.
+    assert_eq!(a.does(&["comment", &id, "Hello"]), on_it);
+    hook(&a, helper, &helper.ends(&a.folder, "other"));
+    later(&a, &["expires_at"], 31);
+    assert_eq!(who_has(&a, &id), Value::Null);
+    let why = format!(
+        "Your claim on {id} ended less than a minute ago: the run that had it ended, and nobody \
+         went on there in time. That can have been a program that you started, which had your \
+         place. Nobody has it now. If you're still working on it, claim it again"
+    );
+    assert_eq!(
+        a.does(&["comment", &id, "More"]),
+        format!("{on_it}\n{why}.\n")
+    );
+    let refused = a.fails(2, &["done", &id, "It works"]);
+    let then = format!("{why} first.\nTo claim it: non claim {id}\nWhat else there is: non next\n");
+    assert_eq!(refused, then);
+    // What it is told to type. After that a comment says nothing more again.
+    a.does(&["claim", &id]);
+    assert_eq!(a.does(&["comment", &id, "Mine again"]), on_it);
+    // Somebody who never had it reads nothing about a claim.
+    let b = agent(&team, "agent-b");
+    let other = team.issue("Two");
+    let on_other = format!("Your comment is on {other}. Everything on it: non comments {other}\n");
+    assert_eq!(b.does(&["comment", &other, "Hello"]), on_other);
+}

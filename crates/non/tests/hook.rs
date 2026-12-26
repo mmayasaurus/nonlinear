@@ -681,15 +681,19 @@ fn claude_code_takes_nothing_from_an_agent_whose_commands_name_no_run() {
     a.does(&["claim", &id]);
     let helper = claude("helper");
     let said = context(hook(&a, helper, &helper.starts(&a.folder, "startup")));
-    let first = "If another agent started you, leave this as it is and do what you were asked \
-                 to do. \"agent-a\" is already working in this same place, the folder below, in \
-                 another run, last heard from less than a minute ago. ";
+    let first = "\"agent-a\" is on shift in this same place, the folder below, by a command \
+                 that didn't say which run it came from. ";
     assert!(said.starts_with(first), "{said}");
-    assert!(
-        said.contains(" it makes way by itself in 2 hours. "),
-        "{said}"
-    );
-    assert!(said.ends_with(": non sign-on --take-over"), "{said}");
+    for part in [
+        " It has TST-1, and was last heard from less than a minute ago. ",
+        " If another program is at work here, leave this as it is and do what you were asked \
+         to do. ",
+        " it makes way by itself in 2 hours.\n",
+        "\nTo end that shift from here: non sign-on --take-over\n",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    assert!(said.ends_with(": non claim TST-1"), "{said}");
     // Nor do its commands, which name its run, or what its hooks say later.
     let as_helper = a.with("CLAUDE_CODE_SESSION_ID", helper.name);
     let typed = as_helper.non(&["comment", &id, "Hello"]);
@@ -728,11 +732,14 @@ fn another_run_is_told_who_is_there_and_what_to_do() {
                      asked to do. \"agent-a\" is already working in this same place, the folder \
                      below, in another run, last heard from less than a minute ago. ";
         assert!(said.starts_with(first), "{said}");
-        assert!(
-            said.contains(" it makes way by itself in 30 minutes. "),
-            "{said}"
-        );
-        assert!(said.ends_with(": non sign-on --take-over"), "{said}");
+        for part in [
+            " It has TST-1. ",
+            " it makes way by itself in 30 minutes. ",
+            ": non sign-on --take-over\nThat lets go of TST-1. ",
+        ] {
+            assert!(said.contains(part), "{part}: {said}");
+        }
+        assert!(said.ends_with(": non claim TST-1"), "{said}");
         let path = format!("\n> {}\n", team.plain(a.folder.to_str().unwrap()));
         assert!(said.contains(&path), "{said}");
     }
@@ -792,14 +799,17 @@ fn inside_a_wrapper_only_its_own_program_counts() {
     for words in [&["unclaim", &id][..], &["sign-off"], &["done", &id, "Yes"]] {
         let said = types(inner, words);
         assert_eq!((said.code, said.out.as_str()), (Some(2), ""), "{words:?}");
-        assert!(said.err.contains("started inside that run"), "{said:?}");
+        // Which of the two started the other can't be seen, so it reads both.
         for case in [
-            "If you are this agent, started again after a crash, ",
-            "or if a program that you started has your place and is gone, ",
+            " as another program in the same run of `non run` as you. It has TST-1. ",
+            " If the other one started you, the issues are for it: ",
+            " If you started the other one, or you are the same agent after a crash or after \
+             your conversation was cleared, it has your place, and you can take over. ",
         ] {
-            assert!(said.err.contains(case), "{said:?}");
+            assert!(said.err.contains(case), "{case}: {said:?}");
         }
-        let last = "every issue it has claimed: non sign-on --take-over\n";
+        let last = "\nTo take over from here: non sign-on --take-over\nThat lets go of TST-1. To \
+                    go on with it, claim it again: non claim TST-1\n";
         assert!(said.err.ends_with(last), "{said:?}");
     }
     assert_ne!(who_has(&a, &id), Value::Null);

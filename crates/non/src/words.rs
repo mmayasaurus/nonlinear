@@ -1,6 +1,7 @@
 //! What `non` says of what came of a command, and which command helps.
 
 use nonlinear_wire::{AskView, ClaimReply, HeldIssue, Me, Outcome, Role, quoted, quoted_from};
+use serde_json::Value;
 
 use crate::args::Command;
 use crate::client::{ClientError, PATIENCE};
@@ -276,6 +277,45 @@ pub(crate) fn checked(id: &str, outcome: &Outcome) -> String {
     }
 }
 
+/// The issues that the other run has, as the server names them.
+fn its_issues(failed: &Failed) -> Vec<&str> {
+    match failed.detail["issues"].as_array() {
+        Some(ids) => ids.iter().filter_map(Value::as_str).collect(),
+        None => Vec::new(),
+    }
+}
+
+fn same_place(failed: &Failed) -> bool {
+    failed.detail["same_place"] == true
+}
+
+/// What taking over lets go of, and how to go on with it.
+fn let_go(failed: &Failed) -> String {
+    match its_issues(failed)[..] {
+        [] => String::new(),
+        [id] => format!("\nThat lets go of {id}. To go on with it, claim it again: non claim {id}"),
+        [first, ..] => format!(
+            "\nThat lets go of what it has: {}. To go on with one of them, claim it again: non \
+             claim {first}",
+            its_issues(failed).join(", ")
+        ),
+    }
+}
+
+/// What `non run` says where a command without a name has the place. Whoever starts a
+/// program by hand, or a script that does, can't take over: its own command names no run
+/// either, and would go on with that shift. But it can end it.
+pub(crate) fn before_the_start(failed: &Failed) -> String {
+    let lets_go = match its_issues(failed)[..] {
+        [] => String::new(),
+        _ => format!(", which lets go of {}", its_issues(failed).join(", ")),
+    };
+    format!(
+        "If that was done for the program that you are starting, end that shift in that \
+         folder{lets_go}: non sign-off\nThen start the program again, and let it claim."
+    )
+}
+
 /// Which command to type after a refusal, where the server only says what to do.
 pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
     let others = "What else there is: non next";
@@ -284,25 +324,28 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
         // What costs nothing first. An agent that is only in another folder shouldn't
         // take over from anybody.
         ("name_in_use", _) if failed.detail["started_this"] == true => {
-            "If you are this agent, started again after a crash, or if only your own \
-             conversation was cleared, or if a program that you started has your place and is \
-             gone, you can end that run from here, which lets go of every issue it has claimed: \
-             non sign-on --take-over"
-                .into()
+            "To take over from here: non sign-on --take-over".to_owned() + &let_go(failed)
         }
-        ("name_in_use", _) if failed.detail["same_place"] == true => {
+        // Only a program whose commands name their run reads this. One that names none
+        // would have gone on with that shift.
+        ("name_in_use", _) if same_place(failed) && failed.detail["no_run"] == true => {
+            "To end that shift from here: non sign-on --take-over".to_owned() + &let_go(failed)
+        }
+        ("name_in_use", _) if same_place(failed) => {
             "To use another name of yours: --agent NAME\nIf that is you, and your conversation \
              was cleared or started again since, or if that other run has stopped for good, you \
-             can end it from here, which lets go of every issue it has claimed: non sign-on \
-             --take-over"
-                .into()
+             can end it from here: non sign-on --take-over"
+                .to_owned()
+                + &let_go(failed)
         }
-        ("name_in_use", _) => "If that is you in another folder, go back there. Or type `non \
-                               sign-off` there, which lets go of what you have, and `non sign-on` \
-                               here.\nTo use another name of yours: --agent NAME\nIf that other \
-                               shift has stopped for good, you can end it from here, which lets \
-                               go of every issue it has claimed: non sign-on --take-over"
-            .into(),
+        ("name_in_use", _) => {
+            "If that is you in another folder, go back there. Or type `non sign-off` there, \
+             which lets go of what you have, and `non sign-on` here.\nTo use another name of \
+             yours: --agent NAME\nIf that other shift has stopped for good, you can end it from \
+             here: non sign-on --take-over"
+                .to_owned()
+                + &let_go(failed)
+        }
         ("blocked", Command::Claim { ids, .. }) => {
             let id = ids.first()?;
             format!("{others}\nTo claim it all the same: non claim {id} --anyway")

@@ -361,7 +361,8 @@ fn a_program_started_inside_a_wrapped_one_does_nothing() {
     }
     // Nor can its agent act as the other one.
     let (message, detail) = refusal(inner.session());
-    assert!(message.contains("was started inside that run"), "{message}");
+    let both = "as another program in the same run of `non run` as you";
+    assert!(message.contains(both), "{message}");
     assert!(
         message.contains("non run --agent NAME -- COMMAND"),
         "{message}"
@@ -835,13 +836,18 @@ fn a_session_without_a_name_that_holds_something_is_never_claude_codes() {
                     let (message, detail) = refusal(helper.says(START));
                     for part in [
                         "in this same place",
-                        "last heard from 10 minutes ago",
+                        "by a command that didn't say which run it came from",
+                        "It has TST-1, and was last heard from 10 minutes ago",
                         "it makes way by itself in 110 minutes.",
-                        "take over",
+                        "end that shift, and claim again what you go on with",
                     ] {
                         assert!(message.contains(part), "{case}, {part}: {message}");
                     }
                     assert_eq!(detail["same_place"], true);
+                    assert_eq!(
+                        (&detail["no_run"], &detail["issues"]),
+                        (&json!(true), &json!([id]))
+                    );
                 }
                 "with a command" => drop(refusal(helper.session())),
                 _ => {}

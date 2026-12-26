@@ -17,7 +17,7 @@ use crate::clock::{ago, how_long};
 use crate::crew_settings::{fits_account, fits_family, fits_portrait, fits_strengths};
 use crate::edit_events::Said;
 use crate::error::about_path;
-use crate::issues::no_hidden_words;
+use crate::issues::{issue_name, no_hidden_words};
 use crate::keys::{key_hash, new_key, same_hash};
 use crate::sizes::TEAMS;
 use crate::store::SYSTEM;
@@ -920,7 +920,8 @@ pub(crate) fn come_on_shift(
     }
     for session in in_the_way(tx, &sessions)? {
         if !on.take_over {
-            return Err(name_in_use(tx.now, tx.limits, &name, session, at));
+            let when = (tx.now, tx.limits);
+            return Err(name_in_use(tx.conn, when, &name, session, at));
         }
         end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
     }
@@ -1084,7 +1085,7 @@ fn another_run<T>(
     spot: &Spot,
 ) -> Result<T, CoreError> {
     let name = name_of(conn, crew)?;
-    Err(name_in_use(now, limits, &name, session, spot))
+    Err(name_in_use(conn, (now, limits), &name, session, spot))
 }
 
 /// Refuses to sign off from where the crew member has no session, while it has
@@ -1100,6 +1101,7 @@ fn still_on_shift<T>(tx: &Tx, crew: i64, session: &Session) -> Result<T, CoreErr
              --take-over` here first, and then sign off."
         ),
         Whose::Elsewhere,
+        &held_ids(tx.conn, &session.id)?,
     ))
 }
 
@@ -1118,7 +1120,41 @@ enum Whose {
     Around,
 }
 
-fn name_in_use(now: Ms, limits: Limits, name: &str, session: &Session, spot: &Spot) -> CoreError {
+/// The issues that a session has, by their IDs.
+fn held_ids(conn: &Connection, session: &str) -> Result<Vec<String>, CoreError> {
+    let held = claims::held_by(conn, session)?;
+    let ids = held.iter().map(|claim| issue_name(conn, claim.issue));
+    ids.collect()
+}
+
+/// IDs as a sentence names them. More than three would make it hard to read, and whoever
+/// asks with `--json` gets them all.
+fn listed(ids: &[String]) -> String {
+    match ids {
+        [] => "nothing".into(),
+        [one] => one.clone(),
+        [one, other] => format!("{one} and {other}"),
+        [one, other, last] => format!("{one}, {other} and {last}"),
+        [one, other, more @ ..] => format!("{one}, {other} and {} more", more.len()),
+    }
+}
+
+/// Refuses a request because another run has the name. Whoever reads this has to find in
+/// it who is there, what that one has, until when, and what they can do about it
+/// themselves. Taking over lets go of what the other one has, so it says which issues
+/// those are.
+fn name_in_use(
+    conn: &Connection,
+    (now, limits): (Ms, Limits),
+    name: &str,
+    session: &Session,
+    spot: &Spot,
+) -> CoreError {
+    let ids = match held_ids(conn, &session.id) {
+        Ok(ids) => ids,
+        Err(broken) => return broken,
+    };
+    let held = listed(&ids);
     let ago = ago(now - session.last_heard, limits.gap);
     let left = session.expires_at - now;
     let still = how_long(left);
@@ -1144,37 +1180,56 @@ fn name_in_use(now: Ms, limits: Limits, name: &str, session: &Session, spot: &Sp
     } else {
         ""
     };
+    let has = if ids.is_empty() {
+        String::new()
+    } else {
+        format!(" It has {held}.")
+    };
     let message = match whose {
         Whose::Elsewhere if session.run_ended_at.is_some() => format!(
-            "\"{name}\" isn't at work any more in the folder below, but still has issues there, \
-             last heard from {ago}. Go on there, or sign off there. If nobody does, they are free \
-             in {still}. Or sign on here again and take over, which lets go of them."
+            "\"{name}\" isn't at work any more in the folder below, but still has {held} there, \
+             last heard from {ago}. Go on there, or sign off there. If nobody does, that is free \
+             in {still}. Or sign on here again and take over, which lets go of it."
         ),
         Whose::Elsewhere => format!(
-            "\"{name}\" is already working in the folder below, last heard from {ago}. Carry on \
-             there, or sign that session off. {frees_itself} If it has stopped for good, sign on \
-             here again and take over. Or sign on under another name."
+            "\"{name}\" is already working in the folder below, last heard from {ago}.{has} \
+             Carry on there, or sign that session off. {frees_itself} If it has stopped for \
+             good, sign on here again and take over. Or sign on under another name."
+        ),
+        // Only a program whose commands always name their run is refused here. So whoever
+        // is there is somebody else, and what it did can have been meant for this one.
+        Whose::Here if session.external_id.is_none() => format!(
+            "\"{name}\" is on shift in this same place, the folder below, by a command that \
+             didn't say which run it came from. That was a person or a script, or a program \
+             whose commands never say, like Codex. It has {held}, and was last heard from \
+             {ago}. If another program is at work here, leave this as it is and do what you \
+             were asked to do. If that was done for you, end that shift, and claim again what \
+             you go on with. {frees_itself}{counts_too}"
         ),
         // It can also be a helper of the one that is there. Nobody can tell, but it can.
         Whose::Here => format!(
             "If another agent started you, leave this as it is and do what you were asked to do. \
              \"{name}\" is already working in this same place, the folder below, in another run, \
-             last heard from {ago}. Sign that session off first. {frees_itself}{counts_too} If it \
-             has stopped for good, sign on here again and take over. Or sign on under another \
-             name."
+             last heard from {ago}.{has} {frees_itself}{counts_too} If it has stopped for good, \
+             sign on here again and take over. Or sign on under another name."
         ),
+        // Which of the two started the other can't be seen. So it says both.
         Whose::Around => format!(
-            "\"{name}\" is at work in the folder below, last heard from {ago}, and this program \
-             was started inside that run. So the issues are for the other one. Do what you were \
-             asked to do, and tell whoever started you what came of it. A program that is to \
-             claim issues needs a name of its own: non run --agent NAME -- COMMAND"
+            "\"{name}\" is at work in the folder below, last heard from {ago}, as another \
+             program in the same run of `non run` as you.{has} How the two of you belong \
+             together can't be seen from here. If the other one started you, the issues are \
+             for it: do what you were asked to do, and tell whoever started you what came of \
+             it. If you started the other one, or you are the same agent after a crash or \
+             after your conversation was cleared, it has your place, and you can take over. A \
+             program that is to claim issues beside it needs a name of its own: non run \
+             --agent NAME -- COMMAND"
         ),
     };
-    in_use(session, &message, whose)
+    in_use(session, &message, whose, &ids)
 }
 
 /// A refusal because of a session, which is where the path below `message` says.
-fn in_use(session: &Session, message: &str, whose: Whose) -> CoreError {
+fn in_use(session: &Session, message: &str, whose: Whose, issues: &[String]) -> CoreError {
     let place = session.worktree.as_deref().unwrap_or(&session.folder);
     CoreError::StandDown {
         code: StandDownCode::NameInUse,
@@ -1186,6 +1241,10 @@ fn in_use(session: &Session, message: &str, whose: Whose) -> CoreError {
             // For the words about what to type: which of these it is.
             "same_place": whose != Whose::Elsewhere,
             "started_this": whose == Whose::Around,
+            // Nothing says which run the session is.
+            "no_run": session.external_id.is_none(),
+            // What taking over lets go of.
+            "issues": issues,
         }),
     }
 }

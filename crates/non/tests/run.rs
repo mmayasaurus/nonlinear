@@ -519,7 +519,9 @@ fn whoever_isnt_known_or_is_at_work_already_starts_nothing() {
     let why = a.fails(2, &touch);
     assert!(why.contains("in this same place"), "{why}");
     assert!(why.contains("\nNothing was started.\n"), "{why}");
-    assert!(why.ends_with(": non sign-on --take-over\n"), "{why}");
+    let last = ": non sign-on --take-over\nThat lets go of TST-1. To go on with it, claim it \
+                again: non claim TST-1\n";
+    assert!(why.ends_with(last), "{why}");
     assert!(!mark.exists());
     there.does(&["comment", &id, "Still mine"]);
     // What it was told to type works.

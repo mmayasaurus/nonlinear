@@ -23,7 +23,7 @@ use crate::hook::{longest, within};
 use crate::identity::{self, Named};
 use crate::output::{To, What, print};
 use crate::place::{self, CLAUDE_RUN, CODEX_RUN, CODEX_THREAD, PROGRAM, RUN};
-use crate::words::{NOT_RUNNING, SPELLING, WHO, failed, hint, nobody, unknown};
+use crate::words::{NOT_RUNNING, SPELLING, WHO, before_the_start, failed, hint, nobody, unknown};
 
 /// What a shell says of a program that isn't there, and of one that can't be started.
 const NOT_THERE: u8 = 127;
@@ -313,9 +313,13 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(), Trouble> {
             thread::sleep(PAUSE);
             continue;
         }
+        let nameless = ends_soon && refused.detail["no_run"] == true;
         let on = args::Command::SignOn { take_over: false };
         let mut failed = failed(error, &on);
-        failed.hint = hint(&failed, &on);
+        failed.hint = match nameless {
+            true => Some(before_the_start(&failed)),
+            false => hint(&failed, &on),
+        };
         failed.message.push_str("\nNothing was started.");
         return Err(Trouble::Stop(failed.into()));
     }

@@ -799,44 +799,108 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         });
     }
     // Nobody has it, so all of this crew member's claims on it have ended.
-    let ended: Option<(i64, Ms, Option<String>, bool)> = tx
-        .conn
+    match how_it_ended(tx.conn, (tx.now, tx.limits), issue, crew)? {
+        Some(ended) => Err(CoreError::StandDown {
+            code: StandDownCode::ClaimEnded,
+            message: format!("{}{}", ended.message, ended.to_go_on),
+            detail: ended.detail,
+        }),
+        None => Ok(()),
+    }
+}
+
+/// What became of the last claim that a crew member had on an issue which nobody has now.
+struct Ended {
+    /// When it ended and why, and what the issue needs now.
+    message: String,
+    /// What to do first to go on with it, if that can be done. It begins with a space.
+    to_go_on: &'static str,
+    /// It ended without the agent's doing.
+    lost: bool,
+    detail: Value,
+}
+
+fn how_it_ended(
+    conn: &Connection,
+    (now, limits): (Ms, Limits),
+    issue: i64,
+    crew: i64,
+) -> Result<Option<Ended>, CoreError> {
+    let ended: Option<(i64, Ms, Option<String>, bool, bool)> = conn
         .query_row(
-            "SELECT id, ended_at, end_reason, kind = 'check' FROM claims
-             WHERE issue_id = ?1 AND crew_id = ?2 ORDER BY id DESC LIMIT 1",
+            "SELECT claims.id, claims.ended_at, end_reason, kind = 'check',
+                 (SELECT run_ended_at IS NOT NULL FROM sessions WHERE id = session_id)
+             FROM claims WHERE issue_id = ?1 AND crew_id = ?2 ORDER BY claims.id DESC LIMIT 1",
             [issue, crew],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .optional()?;
-    let Some((claim, at, reason, checking)) = ended else {
-        return Ok(());
+    let Some((claim, at, reason, checking, after_a_run)) = ended else {
+        return Ok(None);
     };
-    let status = status_kind(tx.conn, issue)?;
-    // `done` ends a claim as finished, though the issue may only need a check,
-    // or be open again after a check that failed.
+    let status = status_kind(conn, issue)?;
     let happened = match reason.as_deref() {
+        // `done` ends a claim as finished, though the issue may only need a check,
+        // or be open again after a check that failed.
         Some("finished") if !finishes(&status) => "you said it was done, or it was finished",
+        // Whoever was last at work there said that it ended. That is the agent itself, or
+        // a program that it started and that had its place: nothing shows which.
+        Some("quiet") if after_a_run => {
+            "the run that had it ended, and nobody went on there in time. That can have been a \
+             program that you started, which had your place"
+        }
         reason => what_happened(reason),
     };
     let mut message = format!(
         "Your claim on {} ended {}: {happened}. Nobody has it now.",
-        issue_name(tx.conn, issue)?,
-        ago(tx.now - at, tx.limits.gap),
+        issue_name(conn, issue)?,
+        ago(now - at, limits.gap),
     );
     // By what the issue is now, whatever ended the claim.
+    let mut to_go_on = "";
     if status == NEEDS_CHECK {
         message.push_str(" It needs a check.");
         if checking {
-            message.push_str(" To go on checking it, claim it again first.");
+            to_go_on = " To go on checking it, claim it again first.";
         }
     } else if !finishes(&status) {
-        message.push_str(" If you're still working on it, claim it again first.");
+        to_go_on = " If you're still working on it, claim it again first.";
     }
-    Err(CoreError::StandDown {
-        code: StandDownCode::ClaimEnded,
+    let lost = matches!(
+        reason.as_deref(),
+        Some("quiet" | "lapsed" | "taken over" | "owner" | "new status" | "another team")
+    );
+    Ok(Some(Ended {
         message,
+        to_go_on,
+        lost,
         detail: json!({ "claim": claim, "reason": reason, "ended_at": at }),
-    })
+    }))
+}
+
+impl Store {
+    /// What an agent has to hear that says something on an issue which it had and lost:
+    /// when its claim ended and why. Saying something needs no claim, so nothing else
+    /// would tell it. Nothing if it has the issue, never had it, somebody else has it
+    /// now, or it let go of it itself.
+    pub fn lost_claim(&self, ctx: &Ctx, id: &str) -> Result<Option<String>, CoreError> {
+        let Actor::Crew(crew) = ctx.actor else {
+            return Ok(None);
+        };
+        let when = (self.now(), self.limits());
+        self.read(|conn| {
+            let issue = find_issue(conn, id)?.id;
+            if holder(conn, issue)?.is_some() {
+                return Ok(None);
+            }
+            let ended = how_it_ended(conn, when, issue, crew)?;
+            Ok(ended.filter(|ended| ended.lost).map(|ended| {
+                let to_go_on = ended.to_go_on.trim_end_matches(" first.");
+                let stop = if to_go_on.is_empty() { "" } else { "." };
+                format!("{}{to_go_on}{stop}", ended.message)
+            }))
+        })
+    }
 }
 
 // ---- Starting and ending ----
