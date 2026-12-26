@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { devices, expect, test, type Page } from '@playwright/test'
 import { openGallery } from './gallery.ts'
 import { letters, oddTexts } from './texts.ts'
 
@@ -38,16 +38,24 @@ const giveTitle = (page: Page, title: string) =>
     await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
   }, title)
 
-/** Something else on a busy computer can come in between once. The second time is on a new
-    page: on this one the text was given up already, and the browser knows its letters. With a
-    `title`, the issue TST-14 has that one. */
+/** Something else on a busy computer can come in between once. The second time is in a new
+    context: on this page the text was given up already. And the browser knows its letters, also
+    after the page is loaded anew: for a rare one it has looked for a font, and doesn't again.
+    With a `title`, the issue TST-14 has that one. */
 async function measure(page: Page, texts: string[], width?: number, title?: string) {
   if (title !== undefined) await giveTitle(page, title)
   const took = await show(page, texts, width)
   if (took < MOST) return took
-  await openGallery(page, { only: 'texts' })
-  if (title !== undefined) await giveTitle(page, title)
-  return show(page, texts, width)
+  const context = await page.context().browser()?.newContext(devices['Desktop Safari'])
+  if (!context) return took
+  try {
+    const again = await context.newPage()
+    await openGallery(again, { only: 'texts' })
+    if (title !== undefined) await giveTitle(again, title)
+    return await show(again, texts, width)
+  } finally {
+    await context.close()
+  }
 }
 
 async function expectSoon(page: Page, name: string, texts: string[], width?: number, title?: string) {
@@ -94,6 +102,9 @@ const rows: Record<string, string> = {
   'hidden hyphens in a table': `|a|b|c|d|e|f|\n|-|-|-|-|-|-|\n|${many('\u00ad')}|b|c|d|e|f|`,
   '4,000 lines of a list': '- a word\n'.repeat(3_990),
   '5,000 cells': `|${'some words|'.repeat(50)}\n|${'-|'.repeat(50)}\n${'b\n'.repeat(98)}`,
+  // For each of these that it hasn't seen, WebKit looks for a font.
+  'rare Chinese letters, each one different': Array.from({ length: 24_000 }, (_, i) => String.fromCodePoint(0x20000 + ((i * 7_919) % 42_000))).join(''),
+  'the same in sentences': Array.from({ length: 12_000 }, (_, i) => String.fromCodePoint(0x20000 + ((i * 7_919) % 42_000)) + (i % 20 ? '' : '。 ')).join(''),
   // Written once, and shown each time that it is used.
   'the title of a link, 10,000 letters, used 2,500 times': `${'[a] '.repeat(2_500)}\n\n[a]: https://b.example "${many('word ', 10_000)}"`,
   'the title of a link, 30,000 letters, used 4,000 times': `${'[a] '.repeat(4_000)}\n\n[a]: https://b.example "${many('word ', 30_000)}"`,
@@ -184,6 +195,8 @@ test('twenty texts together take no longer than one', async ({ page }) => {
   ] as const) {
     await expectSoon(page, name, Array.from({ length: 20 }, (_, i) => `${String(i)} ${text}`))
   }
+  const rare = (i: number) => Array.from({ length: 900 }, (_, j) => String.fromCodePoint(0x20000 + ((i * 7_919 + j * 104_729) % 42_000))).join('')
+  await expectSoon(page, 'sixty comments of rare Chinese, all different', Array.from({ length: 60 }, (_, i) => rare(i)))
   // Here the browser can't remember the letters of one text for the next one.
   for (const [name, size, length, open, close] of [
     ['arabic', 12, 49_000, '', ''],

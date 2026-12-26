@@ -90,6 +90,19 @@ test('how often the script changes, and how many letters are costly', () => {
   expect(slowIn(`${'ব'.repeat(10)} ${'ব'.repeat(10)}`).costly).toBe(20)
   expect(slowIn(`${'ব'.repeat(11)} ${'ব'.repeat(10)}`).costly).toBe(76)
   expect(slowIn('ก'.repeat(100)).costly).toBe(100)
+  // Rare Chinese costs nothing in a word. But for each of these letters that it hasn't seen,
+  // WebKit looks for a font, as long as it takes for 16 changes. A name or two in a sentence is
+  // next to nothing, however often they stand there.
+  const rare = Array.from({ length: 100 }, (_, i) => String.fromCodePoint(0x20000 + i * 419)).join('')
+  expect(changesIn(rare)).toBe(1_600)
+  expect(changesIn(`a${Array.from(rare).join('a')}`)).toBe(1_600)
+  expect(changesIn('𠮷'.repeat(100))).toBe(16)
+  expect(changesIn('代理 𠮷野家 在主分支中找不到该文件。𣘺𥔎 说：𠮷野家。'.repeat(6))).toBe(48)
+  expect(slowIn(rare).costly).toBe(0)
+  // A text that comes in several pieces counts each of them once.
+  const counted = new Set<number>()
+  expect(slowIn('𠮷野家', counted).changes + slowIn('𠮷田', counted).changes).toBe(16)
+  expect(placesToBreak(`代理𠮷野家在主分支中找不到该文件，因此停止了工作并请求帮助。问题解决后，它继续工作并准备好更改以供审查。`)).toEqual([])
   // Armenian and Georgian aren't in our font, so WebKit takes another one for them.
   expect(changesIn('aբ'.repeat(100))).toBe(199)
   expect(changesIn('გამარჯობა')).toBe(1)

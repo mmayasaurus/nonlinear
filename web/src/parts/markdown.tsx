@@ -229,6 +229,8 @@ interface Watch {
   shown: number
   pieces: number
   slow: Slow
+  /** The rare letters that were counted, each one once for the whole text. */
+  rare: Set<number>
 }
 
 /** A text can show what stands elsewhere, as often as it likes: the title of an issue, an address
@@ -244,6 +246,7 @@ const watchFor = (text: string, end: number): Watch => ({
   shown: 0,
   pieces: 0,
   slow: { letters: 0, costly: 0, accents: 0, changes: 0 },
+  rare: new Set(),
 })
 
 /** How much a text shows once it has its format, as `countAll` counts it. The tests hold what
@@ -605,7 +608,7 @@ function countAll(watch: Watch) {
       if (watch.shown > watch.most) throw new RangeError('This text shows much more than was written.')
       // To find out how wide a column has to be, a cell is laid out several times.
       const times = piece.tagName === 'td' || piece.tagName === 'th' ? 4 : next.times
-      const { letters, costly, accents, changes } = slowIn(words.join(' '))
+      const { letters, costly, accents, changes } = slowIn(words.join(' '), watch.rare)
       watch.slow.letters += letters
       watch.slow.costly += costly * times
       watch.slow.accents += accents * times

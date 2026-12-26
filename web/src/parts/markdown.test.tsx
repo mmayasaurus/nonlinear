@@ -442,6 +442,15 @@ test('a text that is too much is shown as it was written, and soon', () => {
     expect(words(html), name).toContain(escaped(text.slice(0, 100)))
     expect(took, `${name}: ${String(took)} ms`).toBeLessThan(1_000)
   }
+  // For each rare Chinese letter the browser looks for a font. So of those even less is shown.
+  for (const text of [
+    Array.from({ length: 24_000 }, (_, i) => String.fromCodePoint(0x20000 + i)).join(''),
+    Array.from({ length: 12_000 }, (_, i) => `a${String.fromCodePoint(0x20000 + i)} `).join(''),
+  ]) {
+    const shown = words(drawn(text))
+    expect(shown).toContain(text.slice(0, 40))
+    expect(shown.length).toBeLessThan(250)
+  }
   expect(words(drawn(million))).toContain('Show the other 980,000 characters')
   expect(words(drawn(million)).length).toBeLessThan(20_100)
   // Not even that much where the browser takes long for each letter.
@@ -822,6 +831,8 @@ test('a list that people really write is never too much', () => {
   expect(drawn(told).match(/role="link"/g)).toHaveLength(500)
   const lines = Array.from({ length: 2_500 }, (_, i) => `- [ ] step ${String(i)}`).join('\n')
   expect(drawn(lines)).not.toContain('markdown-written')
+  // A name with a rare letter in it, in every line. The browser looks for its font once.
+  expect(drawn('- 𠮷野家に行った\n'.repeat(900))).not.toContain('markdown-written')
   const often = `${'See [the guide][a]. '.repeat(300)}\n\n[a]: https://example.com/guide`
   expect(drawn(often).match(/role="link"/g)).toHaveLength(300)
 })

@@ -57,6 +57,11 @@ const isPart = (code: number) => (code >= 0xdde6 && code <= 0xddff) || (code >= 
 const isAccent = (code: number) => code >= 0x300 && code < 0x370
 /** Of a sign that has two, such as most emoji. */
 const isSecondHalf = (code: number) => code >= 0xdc00 && code < 0xe000
+/** The first half of a rare Chinese letter. In a word such a letter costs nothing. But for each
+    one that it hasn't seen yet, WebKit looks for a font, and that takes as long as so many
+    changes of script. */
+const isRare = (code: number) => code >= 0xd840 && code <= 0xd8bf
+const RARE = 16
 
 /** Thai, Lao, Burmese and Khmer: there are no spaces between the words. */
 const unspaced = new Set([0xe00, 0xe80, 0x1000, 0x1780].map(scriptOf))
@@ -65,7 +70,8 @@ const unspaced = new Set([0xe00, 0xe80, 0x1000, 0x1780].map(scriptOf))
     which WebKit takes long, how many accents stand by themselves behind their letter, and how
     often the script changes, which in most lines is never. What costs six times as much counts
     six times: a change between two scripts that take long, and a letter of one of them in a
-    word that may not fit into a narrow line. */
+    word that may not fit into a narrow line. A rare Chinese letter counts as changes too, once:
+    `rare` holds those that were counted, for a text that comes in several pieces. */
 export interface Slow {
   letters: number
   costly: number
@@ -73,7 +79,7 @@ export interface Slow {
   changes: number
 }
 
-export function slowIn(text: string): Slow {
+export function slowIn(text: string, rare = new Set<number>()): Slow {
   let changes = 0
   let costly = 0
   let accents = 0
@@ -87,6 +93,11 @@ export function slowIn(text: string): Slow {
     const code = text.charCodeAt(i)
     if (code <= SPACE) endWord()
     if (isAccent(code)) accents++
+    const letter = isRare(code) ? text.codePointAt(i) : undefined
+    if (letter !== undefined && !rare.has(letter)) {
+      rare.add(letter)
+      changes += RARE
+    }
     // Nobody puts one of our accents on a letter of a costly script.
     const kind = last > 0 && isAccent(code) ? ACCENT : kindOf(text, i)
     if (kind === undefined) continue
