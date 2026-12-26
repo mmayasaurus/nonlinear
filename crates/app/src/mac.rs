@@ -31,8 +31,9 @@ use tauri::WebviewWindow;
 use crate::quit::{Answer, Question};
 
 /// What a page may load: from the server, which is on this Mac, and from no other address. With
-/// `https` it is never the server. WebKit asks this list before it looks up a name or connects
-/// ahead of time, which it does without asking the page's policy or us.
+/// `https` it is never the server, and nothing of ours calls over a WebSocket. WebKit asks this
+/// list before it looks up a name or connects ahead of time, which it does without asking the
+/// page's policy or us.
 ///
 /// It compares the whole text of an address. So ours goes up to the slash behind the port: in
 /// `http://127.0.0.1:1@example.org/` everything before the `@` is a name and a password, and the
@@ -42,6 +43,7 @@ use crate::quit::{Answer, Question};
 /// switches below are for.
 const LIST: &str = r#"[
   { "trigger": { "url-filter": "^https?://" }, "action": { "type": "block" } },
+  { "trigger": { "url-filter": "^wss?://" }, "action": { "type": "block" } },
   { "trigger": { "url-filter": "^http://127\\.0\\.0\\.1:[0-9]+/" }, "action": { "type": "ignore-previous-rules" } }
 ]"#;
 

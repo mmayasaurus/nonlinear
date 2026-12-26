@@ -755,6 +755,43 @@ fn the_first_window_waits_for_the_list_and_not_for_ever() {
     }
 }
 
+/// The page's policy holds these first. So this asks from an address of ours that has none, to see
+/// what the list holds alone.
+#[test]
+fn the_list_alone_keeps_a_page_from_calling_over_a_web_socket() {
+    let mac = Mac::new();
+    for walls in ["none", "list"] {
+        let mut command = mac.command();
+        command.env("NONLINEAR_TRIAL_WALLS", walls);
+        let app = App::start(command);
+        let page = app.page();
+        let origin = app.js(&page, "location.origin");
+        let bare = format!("{}/v1/health", origin.as_str().unwrap());
+        app.send(json!({ "do": "navigate", "window": page, "url": bare }));
+        until("the address without a policy", || {
+            (app.js(&page, "location.href") == bare.as_str()).then_some(())
+        });
+        let all = ["ws", "wss"].map(|scheme| (scheme, Elsewhere::new()));
+        for (scheme, elsewhere) in &all {
+            let call = format!(
+                "new WebSocket('{scheme}://word.localhost:{}/'); 1",
+                elsewhere.port
+            );
+            app.js(&page, &call);
+        }
+        if walls == "none" {
+            for (scheme, elsewhere) in &all {
+                until(scheme, || (!elsewhere.heard().is_empty()).then_some(()));
+            }
+            continue;
+        }
+        thread::sleep(Duration::from_secs(5));
+        for (scheme, elsewhere) in &all {
+            assert_eq!(elsewhere.heard(), [""; 0], "{scheme}: {}", app.log());
+        }
+    }
+}
+
 /// The owner may work in that window all day.
 #[test]
 fn a_list_that_comes_late_reaches_the_window_that_is_there() {

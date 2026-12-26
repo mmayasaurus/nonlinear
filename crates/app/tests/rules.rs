@@ -171,6 +171,7 @@ fn what_could_carry_something_out_is_off() {
     assert!(sources()["mac.rs"].contains(list));
     let list = r#"const LIST: &str = r#"[
   { "trigger": { "url-filter": "^https?://" }, "action": { "type": "block" } },
+  { "trigger": { "url-filter": "^wss?://" }, "action": { "type": "block" } },
   { "trigger": { "url-filter": "^http://127\\.0\\.0\\.1:[0-9]+/" }, "action": { "type": "ignore-previous-rules" } }
 ]""#;
     assert!(sources()["mac.rs"].contains(list));
@@ -591,6 +592,7 @@ fn ci_runs_the_tries_about_what_a_page_can_reach() {
             "a_window_goes_to_no_other_address_whoever_wants_it",
             "no_frame_gets_the_key",
             "the_first_window_waits_for_the_list_and_not_for_ever",
+            "the_list_alone_keeps_a_page_from_calling_over_a_web_socket",
             "the_list_alone_keeps_a_page_from_connecting_ahead",
             "the_page_about_a_problem_can_call_nothing_either",
             "the_page_gets_the_key_once_for_each_load_and_it_works",
