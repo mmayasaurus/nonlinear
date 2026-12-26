@@ -143,9 +143,9 @@ impl Event {
             }
             "Stop" => said(Report::Stopping, true),
             "PostToolUse" | "PostToolUseFailure" => said(Report::Working, true),
-            // Somebody has typed something, or has put it in for something else. It shows
-            // that it runs, and nothing is answered: for the first, that would go in with
-            // what was typed.
+            // Somebody has typed something, a command is about to be started, or somebody
+            // has put it in for something else. It shows that it runs, and nothing is
+            // answered: that would go in with what was typed, or could stop the command.
             _ => said(Report::Working, false),
         }
     }
@@ -179,14 +179,20 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     let place = place::of_a_hook(&folder, program.name(), own).ok()?;
     let home = home().ok()?;
     let run = place.session.as_deref().unwrap_or_default();
-    let once = Once::new(&[&home.to_string_lossy(), &name, run, own]);
+    // What gets no answer is counted apart. Otherwise a sign before each command would
+    // leave none for after it, and the agent would never hear what there is to say.
+    let once = |heard: bool| {
+        let kind = if heard { "heard" } else { "not heard" };
+        Once::new(&[&home.to_string_lossy(), &name, run, own, kind])
+    };
     // Before anything is asked, so that a server that doesn't answer is waited for as
     // seldom.
-    if report == Report::Working && !once.is_due(EVERY) {
+    if report == Report::Working && !once(heard).is_due(EVERY) {
         return None;
     }
     if report == Report::Ended {
-        once.forget();
+        once(true).forget();
+        once(false).forget();
     }
     let mut client = Client::hurried(home, most);
     if client.sign_in(Some(&name), Duration::ZERO).ok()? != SignedIn::Crew {

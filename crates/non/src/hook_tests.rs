@@ -112,6 +112,10 @@ fn each_event_is_told_for_what_it_is() {
             event("UserPromptSubmit", json!({ "prompt": "Go on" })),
             Some((Report::Working, false)),
         ),
+        (
+            event("PreToolUse", json!({ "tool_name": "Bash" })),
+            Some((Report::Working, false)),
+        ),
         (json!({}), None),
         (json!({ "hook_event_name": 7 }), None),
     ] {

@@ -337,6 +337,7 @@ fn a_closed_server_never_slows_the_agent() {
     let session = claude("run-1");
     let all = [
         session.starts(&work, "startup"),
+        session.starts_a_command(&work),
         session.used_a_tool(&work),
         session.stops(&work, false),
         session.ends(&work, "other"),
@@ -802,25 +803,36 @@ fn a_program_that_another_one_starts_can_be_an_agent_of_its_own() {
     }
 }
 
-/// The first thing an agent does with it can be to start another program, and until
-/// then nothing would have been heard from it.
+/// Before a prompt and before a command. What an agent does with either can be to start
+/// another program, and until then nothing would have been heard from it.
 #[test]
-fn a_prompt_is_a_sign_of_life_and_gets_no_answer() {
+fn what_comes_before_is_a_sign_of_life_and_gets_no_answer() {
     for session in [claude("run-1"), codex("run-1")] {
-        let team = Team::new();
-        let a = agent(&team, "agent-a").with("NONLINEAR_SESSION", "wrapper-1");
-        starts(&a, session);
-        let id = team.issue("One");
-        a.with(CLAUDE, "run-1").does(&["claim", &id]);
-        let ask = a.with(CLAUDE, "run-1").ok(&["ask", &id, "Which?"]);
-        team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
-        let before: i64 = about(&a, "program_heard");
-        // Whatever is printed there goes to the agent as if it had been typed too.
-        assert_eq!(hook(&a, session, &session.is_told(&a.folder)), None);
-        assert!(about::<i64>(&a, "program_heard") > before);
-        // So what there is to say comes with the next tool.
-        let said = context(uses_a_tool(&a, session));
-        assert_eq!(said, "Answered: TST-1. Run `non view TST-1`.");
+        for event in [Session::is_told, Session::starts_a_command] {
+            let team = Team::new();
+            let a = agent(&team, "agent-a").with("NONLINEAR_SESSION", "wrapper-1");
+            starts(&a, session);
+            let id = team.issue("One");
+            a.with(CLAUDE, "run-1").does(&["claim", &id]);
+            let ask = a.with(CLAUDE, "run-1").ok(&["ask", &id, "Which?"]);
+            team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+            let before: i64 = about(&a, "program_heard");
+            let since = Instant::now();
+            // Whatever is printed there goes to the agent as if it had been typed too, or
+            // could stop the command.
+            let event = event(session, &a.folder);
+            assert_eq!(hook(&a, session, &event), None);
+            let first: i64 = about(&a, "program_heard");
+            assert!(first > before);
+            // It counts at most every 20 seconds too.
+            assert_eq!(hook(&a, session, &event), None);
+            let again: i64 = about(&a, "program_heard");
+            assert!(again == first || since.elapsed() >= Duration::from_secs(20));
+            // What there is to say comes with the next tool, however soon that is. An
+            // agent that types one command after the other would never hear it otherwise.
+            let said = context(hook(&a, session, &session.used_a_tool(&a.folder)));
+            assert_eq!(said, "Answered: TST-1. Run `non view TST-1`.");
+        }
     }
 }
 

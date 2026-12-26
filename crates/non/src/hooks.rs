@@ -73,11 +73,16 @@ impl Program {
                 { "type": "command", "command": self.command(non), "timeout": timeout },
             ] }])
         };
+        // A command can start another program, which would pass for the next agent here if
+        // nothing had been heard from this one for long. Both programs call this tool the
+        // same, whatever it is inside, and go on at once with one that runs beside them.
+        let mut before_a_command = run(5);
+        before_a_command[0]["matcher"] = json!("Bash");
+        before_a_command[0]["hooks"][0]["async"] = json!(true);
         let mut hooks = json!({
             "SessionStart": run(5),
-            // Before the first tool: that one can start another program, which would pass
-            // for the next agent here if nothing had been heard from this one for long.
             "UserPromptSubmit": run(5),
+            "PreToolUse": before_a_command,
             "PostToolUse": run(5),
             "Stop": run(5),
             "SessionEnd": run(3),
@@ -126,9 +131,10 @@ impl Program {
         let text = format!(
             "With this in its settings, {} tells Nonlinear by itself when an agent is at work. \
              Nothing was changed: put it in yourself.\n\n{where_to}\n\nIf there are \"hooks\" in \
-             it already, add these to them, and replace none. They run the `non` that shows this, \
-             where it is now. If you put it somewhere else, show this again. The program needs the \
-             variable NONLINEAR_HOME. Where nobody has said which agent works in a folder, the \
+             it already, add these to them, and replace none. The one at PreToolUse runs beside \
+             the agent's commands, so none of them waits for it. They run the `non` that shows \
+             this, where it is now. If you put it somewhere else, show this again. The program \
+             needs the variable NONLINEAR_HOME. Where nobody has said which agent works in a folder, the \
              hooks do nothing.\n\n{settings:#}",
             match self {
                 Program::Claude => "Claude Code",

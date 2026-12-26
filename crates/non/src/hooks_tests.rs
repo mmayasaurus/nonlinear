@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::Program;
 
@@ -38,8 +38,15 @@ fn commands(settings: &Value) -> Vec<(String, String, u64)> {
     let mut found = Vec::new();
     for (event, groups) in settings["hooks"].as_object().unwrap() {
         for group in groups.as_array().unwrap() {
-            // Without one it runs for every tool and every kind of start.
-            assert_eq!(group["matcher"], Value::Null);
+            // Before a tool only if that starts a command, which both call this. No
+            // command waits for it. Without a name it runs for every tool and every kind
+            // of start.
+            let (only, waits) = match event.as_str() {
+                "PreToolUse" => (json!("Bash"), json!(true)),
+                _ => (Value::Null, Value::Null),
+            };
+            assert_eq!(group["matcher"], only, "{event}");
+            assert_eq!(group["hooks"][0]["async"], waits, "{event}");
             for hook in group["hooks"].as_array().unwrap() {
                 assert_eq!(hook["type"], "command");
                 let command = hook["command"].as_str().unwrap().to_owned();
@@ -59,6 +66,7 @@ fn the_settings_run_the_hook_at_each_moment_that_matters() {
             &[
                 "PostToolUse",
                 "PostToolUseFailure",
+                "PreToolUse",
                 "SessionEnd",
                 "SessionStart",
                 "Stop",
@@ -70,6 +78,7 @@ fn the_settings_run_the_hook_at_each_moment_that_matters() {
             Program::Codex,
             &[
                 "PostToolUse",
+                "PreToolUse",
                 "SessionEnd",
                 "SessionStart",
                 "Stop",

@@ -73,6 +73,16 @@ impl Session<'_> {
         self.event(folder, "UserPromptSubmit", json!({ "prompt": "Go on" }))
     }
 
+    /// A command is about to be started.
+    pub fn starts_a_command(self, folder: &Path) -> Value {
+        let more = json!({
+            "tool_name": "Bash",
+            "tool_input": { "command": "ls", "description": "List files" },
+            "tool_use_id": "tool-1",
+        });
+        self.event(folder, "PreToolUse", more)
+    }
+
     pub fn used_a_tool(self, folder: &Path) -> Value {
         let more = json!({
             "tool_name": "Bash",
