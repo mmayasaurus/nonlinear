@@ -4,18 +4,20 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Button } from './button.tsx'
 import { LinksProvider, TextLink, webAddress, whereTo } from './link.tsx'
-import { countHolders, Markdown, OUTSIDE } from './markdown.tsx'
+import { allowed, countHolders, Markdown, OUTSIDE, shownBy } from './markdown.tsx'
 import { Found } from './found.tsx'
 import { Words } from './long-words.tsx'
 import { renew } from './share.ts'
 
 const known = new Map([['TST-14', { title: 'Two agents can’t claim one issue', href: '/issue/TST-14' }]])
 
-function drawn(text: string, outside = false) {
+type AnIssue = (id: string) => { title: string; href: string } | undefined
+
+function drawn(text: string, outside = false, issue: AnIssue = (id) => known.get(id)) {
   // As if nothing else had been drawn for a while.
   renew()
   return renderToStaticMarkup(
-    <LinksProvider openLink={() => undefined} issue={(id) => known.get(id)}>
+    <LinksProvider openLink={() => undefined} issue={issue}>
       <Markdown text={text} outside={outside} />
     </LinksProvider>,
   )
@@ -222,12 +224,12 @@ test('the title of an issue is read with the text that names it', () => {
   const title = 'مرحبا '.repeat(40)
   const issue = (id: string) => (id === 'TST-14' ? { title, href: '/issue/TST-14' } : undefined)
   renew()
-  const drawn = together(Array.from({ length: 12 }, (_, i) => `${String(i)}\n\n${'TST-14 '.repeat(200)}`), issue)
-  expect(drawn.filter((how) => how === 'formatted')).toHaveLength(5)
+  const drawn = together(Array.from({ length: 30 }, (_, i) => `${String(i)}\n\n${'TST-14 '.repeat(60)}`), issue)
+  expect(drawn.filter((how) => how === 'formatted')).toHaveLength(13)
   expect(drawn.at(-1)).toBe('as written')
   // Without a title to show they are next to nothing.
   renew()
-  expect(together(Array.from({ length: 12 }, (_, i) => `${String(i)}\n\n${'TST-15 '.repeat(200)}`), issue)).not.toContain('as written')
+  expect(together(Array.from({ length: 30 }, (_, i) => `${String(i)}\n\n${'TST-15 '.repeat(60)}`), issue)).not.toContain('as written')
 })
 
 test('an ID that is only one after the text was read stays as it was written', () => {
@@ -405,6 +407,11 @@ test('a text that is too much is shown as it was written, and soon', () => {
     'tables in lists': `- ${table(50, 30).replaceAll('\n', '\n  ')}\n`.repeat(4),
     'one long address, used very often': `${'[a] '.repeat(2_500)}\n\n[a]: ${'x'.repeat(20_000)}`,
     'the same as a picture': `${'![][a] '.repeat(2_500)}\n\n[a]: https://example.com/${'x'.repeat(20_000)}`,
+    // Its title is shown each time.
+    'one long title, used very often': `${'[the guide] '.repeat(2_500)}\n\n[the guide]: https://example.com "${'word '.repeat(2_000)}"`,
+    'the same, and longer': `${'[a] '.repeat(4_000)}\n\n[a]: https://example.com "${'word '.repeat(6_000)}"`,
+    'the same of a picture': `${'![a guide][a] '.repeat(2_500)}\n\n[a]: https://example.com/a.png "${'word '.repeat(2_000)}"`,
+    'a short text that shows a long one': `${'[the guide] '.repeat(150)}\n\n[the guide]: https://example.com "${'word '.repeat(200)}"`,
     'nested quotes and lists without a space between': '>-  '.repeat(4_000) + 'x',
     'nested footnotes': '- [^a]: '.repeat(4_000) + 'x',
     // No line is deep by itself. But it goes on where the one before it was.
@@ -445,8 +452,118 @@ test('a text that is too much is shown as it was written, and soon', () => {
   expect(words(drawn(`${'a'.repeat(19_000)}\n${'b'.repeat(40_000)}`))).toMatch(/aaa\nThis is only the beginning/)
 })
 
+test('the title of an issue counts each time that its ID is named', () => {
+  const titled = (title: string): AnIssue => (id) => (id === 'TST-14' ? { title, href: '/issue/TST-14' } : undefined)
+  const usual = 'Say who has it when a claim is refused'
+  const mixed = 'אก'.repeat(125)
+  for (const [name, text, title] of [
+    ['a title of 250 letters, 7,000 times', 'TST-14 '.repeat(7_000), 'word '.repeat(50)],
+    ['a title as people write it, 7,000 times', 'TST-14 '.repeat(7_000), usual],
+    ['a title in Hebrew, 7,000 times', 'TST-14 '.repeat(7_000), 'הסוכן לא מצא את הקובץ בענף הראשי, ולכן עצר את העבודה. '.repeat(4)],
+    ['a short text, and a title of 1,000 letters', 'TST-14 '.repeat(150), 'word '.repeat(200)],
+    ['a title that changes its script with each letter, 200 times', 'TST-14 '.repeat(200), mixed],
+    ['in a table', `|a|b|c|\n|-|-|-|\n${'|TST-14|TST-14|TST-14|\n'.repeat(800)}`, 'word '.repeat(50)],
+    ['in titles', `# ${'TST-14 '.repeat(41)}\n\n`.repeat(160), 'word '.repeat(50)],
+  ] as const) {
+    const began = performance.now()
+    const html = drawn(text, false, titled(title))
+    expect(html, name).toContain('class="markdown-written"')
+    expect(html, name).not.toContain(title.slice(0, 20))
+    expect(performance.now() - began, name).toBeLessThan(1_000)
+  }
+  // What people write keeps its format: a report that names an issue in every line.
+  const report = `- TST-14 is done, and it took long\n`.repeat(300)
+  expect(drawn(report, false, titled(usual)).split(usual)).toHaveLength(301)
+  expect(drawn('TST-14 '.repeat(15), false, titled('word '.repeat(200)))).not.toContain('markdown-written')
+  // A text that was given up is tried again when the title is another one.
+  const often = 'TST-14 '.repeat(151)
+  expect(drawn(often, false, titled('word '.repeat(200)))).toContain('markdown-written')
+  expect(drawn(often, false, titled(usual))).not.toContain('markdown-written')
+})
+
+/** What comes out of a text: the letters that are read and those in attributes, and how many
+    pieces they stand in. Our own drawings are no text. */
+function comesOut(html: string) {
+  const plain = html.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/&(?:amp|lt|gt|quot|#x27);/g, '.')
+  const pieces = plain.match(/<[a-z][^>]*>/g) ?? []
+  const inside = pieces.join('').match(/"[^"]*"/g) ?? []
+  const read = plain.replace(/<[^>]*>/g, '')
+  return { letters: read.length + inside.join('').length - 2 * inside.length, pieces: pieces.length }
+}
+
+/** How each thing that may be in a text is known in what is drawn. Whoever allows another one has
+    to say here how it is known, and to put it into a text below. */
+const knownBy: Record<string, RegExp> = {
+  a: /role="link"/, blockquote: /<blockquote/, br: /<br/, code: /<code/, data: /href="\/issue\//, del: /<del/, em: /<em/,
+  h1: /<h3 class="markdown-title markdown-title-1"/, h2: /<h4 class="markdown-title markdown-title-2"/,
+  h3: /<h5 class="markdown-title markdown-title-3"/, h4: /<h6[^>]*>four/, h5: /<h6[^>]*>five/, h6: /<h6[^>]*>six/,
+  hr: /<hr/, img: /class="markdown-picture"/, input: /Not done: /, li: /<li/, ol: /<ol/, p: /<p /, pre: /<pre/, section: /<section/,
+  strong: /<strong/, sup: /<sup/, table: /<table/, tbody: /<tbody/, td: /<td/, th: /<th/, thead: /<thead/, tr: /<tr/, ul: /<ul/, wbr: /<wbr/,
+}
+
+test('whatever a text refers to, what it shows was counted, and is not much more than was written', { timeout: 120_000 }, () => {
+  const any = numbers(53)
+  const one = <T,>(from: readonly T[]) => from[any(from.length)] as T
+  const long = (letters: number) => 'word '.repeat(letters / 5)
+  // Issues with titles of any length, as anybody outside can give them.
+  const issues = new Map(
+    [14, 300, 3_000, 30_000].map((letters, i) => [`TST-${String(i + 1)}`, { title: letters === 14 ? 'Say who has it' : long(letters), href: `/issue/TST-${String(i + 1)}` }]),
+  )
+  const issue: AnIssue = (id) => issues.get(id)
+  // Everything that shows what is written or known elsewhere, and what only looks like that.
+  const uses = [
+    '[a] ', '[x][a] ', '![x][a] ', '![][a] ', '[x y][a b] ', '[^f] ', 'TST-1 ', 'TST-2 ', 'TST-3 ', 'TST-4 ', '[TST-3][a] ', '| TST-2 | [a] ',
+    'https://b.example/c ', 'www.b.example ', 'a@b.example ', '<https://b.example/d> ', '[x](https://b.example/e "f") ', 'TST-9 ', '&amp; ', 'some words ',
+  ]
+  const between = ['', '\n\n', '\n- ', '\n- [ ] ', '\n> ', '\n# ', '\n1. ', '\n|a|b|c|\n|-|:-:|-|\n|']
+  const every =
+    '# one\n\n## two\n\n### three\n\n#### four\n\n##### five\n\n###### six\n\n- [ ] a\n\n1. b\n\n> c\n\n`d` *e* **f** ~~g~~ h\\\ni\n\n---\n\n' +
+    `\`\`\`js k\nl\n\`\`\`\n\n![m](https://b.example/n.png "o") ${'ب'.repeat(40)}\n\n|a|\n|-|\n|b|\n\n`
+  const written = (use: string, often: number, much: number, join = ' ') => {
+    const address = one(['https://b.example/', `https://b.example/${'x'.repeat(much)}`, `docs/${'x'.repeat(much)}`, '<אבג דהו>'])
+    const row = one(['', `${'a|'.repeat(one([3, 12, 50]))}\n${'-|'.repeat(50)}${'\na'.repeat(one([3, 100, 400]))}\n\n`])
+    return `${row}${every}${use.repeat(often)}${join}\n\n[a]: ${address} "${long(much)}"\n[a b]: ${address} '${long(much)}'\n\n[^f]: ${long(much)}`
+  }
+  const texts = [
+    // Each of them alone, often, with something long to show.
+    ...uses.map((use) => written(use, 300, 3_000)),
+    ...Array.from({ length: 220 }, () => {
+      const some = Array.from({ length: 1 + any(3) }, () => one(between) + one(uses).repeat(one([1, 30, 300, 3_000])))
+      return written(some.join(''), 1, one([0, 20, 300, 3_000, 30_000]))
+    }),
+  ]
+  const found = new Set<string>()
+  let grown = 0
+  let asWritten = 0
+  for (const text of texts) {
+    const html = drawn(text, false, issue)
+    if (html.includes('markdown-written')) {
+      asWritten++
+      continue
+    }
+    const name = `${String(text.length)} written, ${JSON.stringify(text.slice(text.indexOf('|b|') + 5, text.indexOf('|b|') + 90))}`
+    const shown = shownBy(text, issue)
+    const { letters, pieces } = comesOut(html)
+    // Four times what was written, and as much as a table of a few thousand empty cells.
+    expect(shown, name).toBeLessThanOrEqual(4 * text.length + 20_000)
+    // Each piece that is drawn has a few words and attributes of our own, and no more. And there
+    // are no more pieces than were counted.
+    expect(letters, name).toBeLessThanOrEqual(shown + 50 * pieces)
+    expect(pieces, name).toBeLessThanOrEqual(shown)
+    if (shown > 2 * text.length) grown++
+    for (const [thing, how] of Object.entries(knownBy)) if (how.test(html)) found.add(thing)
+  }
+  // Some of them did show more than was written, and some too much.
+  expect(grown).toBeGreaterThan(10)
+  expect(asWritten).toBeGreaterThan(40)
+  expect(texts.length - asWritten).toBeGreaterThan(40)
+  // Everything that may be in a text was in one of these.
+  expect(Object.keys(knownBy).sort()).toEqual([...allowed].sort())
+  expect([...found].sort()).toEqual([...allowed].sort())
+})
+
 /** Which of these texts, drawn together, get their format. */
-const together = (texts: readonly string[], issue: (id: string) => { title: string; href: string } | undefined = () => undefined) =>
+const together = (texts: readonly string[], issue: AnIssue = () => undefined) =>
   renderToStaticMarkup(
     <LinksProvider openLink={() => undefined} issue={issue}>
       {texts.map((text) => <Markdown key={text} text={text} />)}

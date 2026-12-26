@@ -5,7 +5,7 @@ import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button } from './button.tsx'
-import { useLinks, webAddress } from './link.tsx'
+import { useLinks, webAddress, type LinksAround } from './link.tsx'
 import { breakLongWords, hiddenHyphen, slowIn, Words, type Slow } from './long-words.tsx'
 import { left, SHARE, spend, waitForTurn } from './share.ts'
 import { TickBox } from './tick.tsx'
@@ -205,7 +205,7 @@ function format(text: string, isItsTurn: boolean, known: string): ReactNode | ty
   const most = isItsTurn ? SHARE : left()
   if (most <= 0) return LATER
   const began = performance.now()
-  const watch: Watch = { end: began + most, pieces: 0, slow: { letters: 0, costly: 0, accents: 0, changes: 0 } }
+  const watch = watchFor(text, began + most)
   try {
     if (isTooMuch(text)) throw new RangeError('This text is too much.')
     // It has no hooks and no state, so it can be called like any function. That way a text
@@ -222,11 +222,37 @@ function format(text: string, isItsTurn: boolean, known: string): ReactNode | ty
 
 class TimeIsUp extends Error {}
 
-/** How long the parser may take, and what it has made so far. */
+/** How long the parser may take, how much the text may show, and what it has made so far. */
 interface Watch {
   end: number
+  most: number
+  shown: number
   pieces: number
   slow: Slow
+}
+
+/** A text can show what stands elsewhere, as often as it likes: the title of an issue, an address
+    or a title that was written once, cells that nobody wrote. So what it shows may be this many
+    times what was written, and this much on top: a short text may have a table with empty cells,
+    and name a few issues. */
+const TIMES = 4
+const ON_TOP = 20_000
+
+const watchFor = (text: string, end: number): Watch => ({
+  end,
+  most: TIMES * text.length + ON_TOP,
+  shown: 0,
+  pieces: 0,
+  slow: { letters: 0, costly: 0, accents: 0, changes: 0 },
+})
+
+/** How much a text shows once it has its format, as `countAll` counts it. The tests hold what
+    is really drawn against this. */
+export function shownBy(written: string, issue?: LinksAround['issue']): number {
+  const text = clean(written)
+  const watch = watchFor(text, Infinity)
+  ReactMarkdown({ ...optionsFor(watch, issuesIn(knownOf(namedIn(text), issue))), children: text })
+  return watch.shown
 }
 
 // ---------- As it was written ----------
@@ -398,8 +424,14 @@ interface Issue {
     when anything else on the page is drawn anew. */
 function useKnown(text: string): string {
   const issue = useLinks()?.issue
-  // A text that is longer gets no format, so it shows no titles.
-  const named = useMemo(() => (text.length > LONGEST ? [] : [...new Set(text.match(issueId))]), [text])
+  const named = useMemo(() => namedIn(text), [text])
+  return knownOf(named, issue)
+}
+
+/** The IDs in a text. One that is longer gets no format, so it shows no titles. */
+const namedIn = (text: string) => (text.length > LONGEST ? [] : [...new Set(text.match(issueId))])
+
+function knownOf(named: readonly string[], issue: LinksAround['issue'] | undefined): string {
   const known = named.flatMap((id): [string, Issue][] => {
     const { title, href } = issue?.(id) ?? {}
     return title === undefined || href === undefined ? [] : [[id, { title, href }]]
@@ -438,8 +470,6 @@ function findIssues(issues: ReadonlyMap<string, Issue>) {
 /** Cells of all tables of one text together. In a row that is too short the missing ones
     are put in, so a few thousand characters can make millions of cells. */
 const MOST_CELLS = 5_000
-/** Letters of all addresses together. One that is written once can be used in every word. */
-const MOST_IN_ADDRESSES = 200_000
 
 /** A character by its number, as the parser has it. `null` is the end. */
 type Code = number | null
@@ -504,59 +534,85 @@ function sign(code: Code): string {
   return code !== null && code >= 0 ? String.fromCharCode(code) : ''
 }
 
-/** Stops a text that would become much more than it is, before it does. */
-function stopIfItGrows() {
+/** A look at the text before its pieces are made, at the two things that are work to make.
+    The cells of tables: a browser takes long for many of them, however little is in them. And
+    what a link takes from the place where its address was written: all of that is gone through
+    for each link. `countAll` would stop such a text too, but only after the work. */
+function stopBeforeItGrows({ most }: Watch) {
   return (tree: { children: unknown[] }) => {
     let cells = 0
     const used: string[] = []
-    const addresses = new Map<string, number>()
+    const written = new Map<string, number>()
     const open: unknown[] = [tree]
     for (let next = open.pop(); next; next = open.pop()) {
-      const { type, align, children = [], identifier = '', url = '' } = next as {
+      const { type, align, children = [], identifier = '', url = '', title } = next as {
         type?: string
         align?: unknown[]
         children?: unknown[]
         identifier?: string
         url?: string
+        title?: string | null
       }
       if (type === 'table') cells += (align?.length ?? 0) * children.length
-      if (type === 'definition') addresses.set(identifier, url.length)
-      if (type === 'linkReference' || type === 'imageReference') used.push(identifier)
       if (cells > MOST_CELLS) throw new RangeError('This text has too many cells.')
+      // Of two with the same name the first one counts.
+      if (type === 'definition' && !written.has(identifier)) written.set(identifier, url.length + (title?.length ?? 0))
+      if (type === 'linkReference' || type === 'imageReference') used.push(identifier)
       open.push(...children)
     }
-    const letters = used.reduce((sum, name) => sum + (addresses.get(name) ?? 0), 0)
-    if (letters > MOST_IN_ADDRESSES) throw new RangeError('This text has too much in its addresses.')
+    const taken = used.reduce((sum, name) => sum + (written.get(name) ?? 0), 0)
+    if (taken > most) throw new RangeError('This text shows much more than was written.')
   }
 }
 
-/** What of a piece of the text is on the screen: a title and the words of a picture too. */
-interface Shown {
+/** A piece of the text as it will be drawn. */
+interface Piece {
   tagName?: string
   value?: string
-  properties?: { alt?: string; title?: string }
+  properties?: Record<string, unknown>
+  children?: Piece[]
 }
 
-/** Stops a text whose parts lie too deep inside each other, or in which the script changes too
-    often: a letter can be written by its number. And counts what the browser has to lay out. */
-function stopIfTooDeep(watch: Watch) {
-  return (tree: { children: unknown[] }) => {
-    const open = tree.children.map((node) => ({ node, depth: 1, times: 1 }))
+/** What a piece brings along by itself: what it says, and all that stands in its attributes,
+    such as an address, a title or the words of a picture. */
+function wordsIn({ value, properties = {} }: Piece): string[] {
+  const words = value === undefined ? [] : [value]
+  for (const one of Object.values(properties)) {
+    if (typeof one === 'string') words.push(one)
+    if (Array.isArray(one)) words.push(one.join(' '))
+  }
+  return words
+}
+
+/** The one place where everything is counted that a text shows. It is the last look at the text
+    before it is drawn, when every piece is there with all its words, wherever they came from:
+    written at that place, written elsewhere, or known to the window. So nobody has to know in
+    how many ways a text can show something more often than it was written.
+
+    It stops a text that shows much more than was written, one whose parts lie too deep inside
+    each other, and one in which the script changes too often: a letter can be written by its
+    number. And it counts what the browser has to lay out. */
+function countAll(watch: Watch) {
+  return (tree: Piece) => {
+    const open = (tree.children ?? []).map((piece) => ({ piece, depth: 1, times: 1 }))
     for (let next = open.pop(); next; next = open.pop()) {
-      const { node, depth } = next
+      const { piece, depth } = next
+      const words = wordsIn(piece)
       watch.pieces++
-      const { tagName, value = '', properties: { alt = '', title = '' } = {} } = node as Shown
+      watch.shown++
+      for (const some of words) watch.shown += some.length
+      // Before anybody looks at the letters: a long title can be there thousands of times.
+      if (watch.shown > watch.most) throw new RangeError('This text shows much more than was written.')
       // To find out how wide a column has to be, a cell is laid out several times.
-      const times = tagName === 'td' || tagName === 'th' ? 4 : next.times
-      const { letters, costly, accents, changes } = slowIn(value + alt + title)
+      const times = piece.tagName === 'td' || piece.tagName === 'th' ? 4 : next.times
+      const { letters, costly, accents, changes } = slowIn(words.join(' '))
       watch.slow.letters += letters
       watch.slow.costly += costly * times
       watch.slow.accents += accents * times
       watch.slow.changes += changes * times
       if (watch.slow.changes > MOST_CHANGES) throw new RangeError('This text changes its script too often.')
       if (depth > DEEPEST) throw new RangeError('This text lies too deep inside itself.')
-      const { children = [] } = node as { children?: unknown[] }
-      for (const child of children) open.push({ node: child, depth: depth + 1, times })
+      for (const child of piece.children ?? []) open.push({ piece: child, depth: depth + 1, times })
     }
   }
 }
@@ -645,16 +701,20 @@ const components: Components = {
   ),
 }
 
+/** What a text may be made of. */
+export const allowed = [
+  'a', 'blockquote', 'br', 'code', 'data', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'hr', 'img', 'input', 'li', 'ol', 'p', 'pre', 'section', 'strong', 'sup', 'table', 'tbody',
+  'td', 'th', 'thead', 'tr', 'ul', 'wbr',
+]
+
 const optionsFor = (watch: Watch, issues: ReadonlyMap<string, Issue>): Options => ({
   // `readInTime` after `remarkGfm`: what comes later is asked first.
-  remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, stopIfItGrows, [findIssues, issues]],
-  rehypePlugins: [[stopIfTooDeep, watch], breakLongWords],
+  remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [findIssues, issues]],
+  // `countAll` after everything that puts words into the text. What follows only cuts them.
+  rehypePlugins: [[countAll, watch], breakLongWords],
   // `a` and `img` look at each address themselves. Nothing else that is allowed has one.
   urlTransform: (address) => address,
-  allowedElements: [
-    'a', 'blockquote', 'br', 'code', 'data', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-    'hr', 'img', 'input', 'li', 'ol', 'p', 'pre', 'section', 'strong', 'sup', 'table', 'tbody',
-    'td', 'th', 'thead', 'tr', 'ul', 'wbr',
-  ],
+  allowedElements: allowed,
   components,
 })
