@@ -25,17 +25,23 @@ Two sessions, with `--input-format stream-json`, so that several messages could 
 
 ## Codex: the command (0.172.0) and the app (0.180.0-alpha, inside ChatGPT.app)
 
+One session in the app, in a trusted worktree with approved hooks.
+
 | Question | Answer |
 |---|---|
-| `codex exec` in a folder that isn't trusted | **Seen:** no hook runs, the exit code is 0, and only standard error says why |
-| The app in a trusted folder whose hooks nobody has approved | **Seen:** no hook runs. The app's own list (`hooks/list` of `codex app-server`) shows them as `untrusted` |
-| Where hooks are approved | **Read:** in the app "Review hooks" at the text field, or Settings > Hooks; in the command `/hooks`. A changed hook has to be approved again |
+| Which events arrive | **Seen:** `SessionStart`, `PostToolUse` and `Stop`. For the session itself no `SessionEnd` came, though its chat was closed |
+| Is `cwd` the right worktree | **Seen:** yes, in all 7 events, and the hook also runs there |
+| Is there a `session_id` | **Seen:** in every event. The hook's own variables don't have it. The agent's commands have a variable `CODEX_SESSION_ID`, and in `codex exec` also `CODEX_THREAD_ID`; their values weren't compared |
+| Does the hook's text reach the agent | **Seen:** yes. From `SessionStart` and `PostToolUse` as `additionalContext`, from `Stop` as `decision: "block"` with a `reason` |
+| What the text at `Stop` does | **Seen:** one more turn, and the next `Stop` has `stop_hook_active: true` |
+| A second session that nobody started | **Seen:** one second after the last `Stop` a `SessionStart` with `source: "fork"` came in the same folder, with a new id and no `transcript_path`, and 5.5 seconds later its `SessionEnd`. The app made it by itself; what for isn't known |
+| A folder that isn't trusted | **Seen** with `codex exec`: no hook runs, the exit code is 0, and only standard error says why |
+| A trusted folder whose hooks nobody has approved | **Seen:** no hook runs, and nothing on the screen made the owner notice. The app's own list (`hooks/list` of `codex app-server`) shows them as `untrusted`, afterwards as `trusted` |
+| Where hooks are approved | **Seen:** in the app under Settings > Hooks. **Read:** also "Review hooks" at the text field; in the command `/hooks`. A changed hook has to be approved again |
 | Do trust and approval in the app count for the command too | **Seen:** only if both use the same settings folder (`CODEX_HOME`). On the Mac of this trial they were two, so a folder trusted in the app was unknown to the command |
-| Does a git worktree have hooks of its own | **Seen:** no. For a trusted worktree the app listed the hooks of the main checkout's `.codex` folder. **Read in the source:** the worktree needs a `.codex` folder as well, or the project's settings aren't looked at |
-| Is there a session id for the agent's commands | **Seen:** `CODEX_SESSION_ID` and `CODEX_THREAD_ID` |
-| Does the hook's text reach the agent | **Read:** at the start and after a tool as `additionalContext`; at the stop only as `decision: "block"` with a `reason` |
+| Does a git worktree have hooks of its own | **Seen:** no. For a trusted worktree the app listed and ran the hooks of the main checkout's `.codex` folder. **Read in the source:** the worktree needs a `.codex` folder as well, or the project's settings aren't looked at |
 
-**Not known yet:** what approved hooks do in Codex, and whether its session id stays after compacting and clearing.
+**Not known yet:** whether the session id stays after compacting and clearing in Codex, and approved hooks in `codex exec`.
 
 ## What follows for Nonlinear
 
@@ -43,4 +49,5 @@ Two sessions, with `--input-format stream-json`, so that several messages could 
 2. A crash leaves the old id standing. The same id coming back is the same run. Another one in that folder is a new run, and is told what the last one left.
 3. For Codex, the hooks belong in the owner's own file, `hooks.json` in `CODEX_HOME`, not in a project: one approval, and worktrees don't matter. If there are several such folders, each needs its own.
 4. A Codex hook that isn't approved says nothing at all. So Nonlinear has to look by itself whether hooks arrive, and say "Codex hasn't approved the hooks yet. Open Settings > Hooks."
-5. Until approved hooks have been seen at work in Codex, `non` and changed files are its only signs of life.
+5. A start with `source: "fork"` is not another agent and not the owner's doing. It signs nobody on, keeps no claim alive and ends nothing.
+6. Codex doesn't always say that a session has ended. So the end is never waited for; the time since the last sign decides, as it does after a crash.
