@@ -84,8 +84,8 @@ impl Default for Watching {
 
 impl Watching {
     /// How long a thread may say nothing before its disk counts as one that doesn't
-    /// answer. In between git may be asked by its rules, for as long as it may look for
-    /// files that it keeps and once more, and at last whether it answers at all.
+    /// answer. In between git may be asked by its rules, then again and again until
+    /// `looks_up` is over, and at last whether it answers at all.
     fn late(&self) -> Duration {
         self.look * 3 + self.patience * 3 + self.looks_up
     }
@@ -446,7 +446,7 @@ impl Shared {
     /// Takes in what the system says. It comes on the system's own thread, thousands of
     /// times during a build.
     fn note(&self, root: &Path, event: &Event) {
-        // Some were left out then, somewhere in the folder that it names.
+        // Then some were left out, and all that it names is the folder they were in.
         let missed = event.need_rescan();
         // Git knows no folders, only the files in them.
         let folder = matches!(
