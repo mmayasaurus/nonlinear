@@ -1,6 +1,6 @@
 """All the other screens."""
 from kit import *
-from board import ISS, chip, who, build as board_build
+from board import ISS, chip, file_link, link
 
 MUT = "color: var(--mut)"
 def H2(t, extra=""): return f'<h2 style="margin: 0; font-size: 15px; font-weight: 700; {extra}">{t}</h2>'
@@ -8,8 +8,9 @@ def top(title, sub="", right=""):
     s = f'<p style="margin: 0; {MUT}">{sub}</p>' if sub else ""
     return f'<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 56px; box-sizing: border-box; padding: 12px 18px; border-bottom: 1px solid var(--line)"><h1 style="margin: 0; font-size: 17px; font-weight: 700">{title}</h1>{s}<div style="margin-left: auto; display: flex; gap: 8px">{right}</div></header>'
 
-def fchip(p, ic, name, note, href="Files.dc.html"):
-    return f'<a href="{href}" style="--ko: var(--card); display: inline-flex; align-items: center; gap: 10px; padding: 8px 13px 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); line-height: 1.25">{p.ic(ic,22,"color: var(--acc)")}<span><span style="font-weight: 600">{name}</span><br><span style="font-size: 13px; {MUT}">{note}</span></span></a>'
+def fchip(p, ic, name, note, to=""):
+    """`to`: another drawing than the one of the file itself."""
+    return f'<a {link(to) or file_link(name)} style="--ko: var(--card); display: inline-flex; align-items: center; gap: 10px; padding: 8px 13px 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); line-height: 1.25">{p.ic(ic,22,"color: var(--acc)")}<span><span style="font-weight: 600">{name}</span><br><span style="font-size: 13px; {MUT}">{note}</span></span></a>'
 
 # ------------------------------------------------ All issues
 def List():
@@ -51,8 +52,8 @@ def List():
 W = 1440
 
 # ------------------------------------------------ One issue
-def Issue():
-    p = Page()
+def issue_inner(p):
+    """What the page of one issue shows, without the window around it."""
     def proof(done, t, note):
         box = p.st("done",20) if done else p.st("todo",20)
         return f'<li style="display: flex; gap: 11px; padding: 11px 0; border-bottom: 1px solid var(--line)">{box}<span style="flex: 1"><span style="font-weight: 600">{t}</span><br><span style="font-size: 13px; {MUT}">{note}</span></span></li>'
@@ -84,8 +85,12 @@ def Issue():
 <section style="display: flex; flex-direction: column; gap: 9px; padding-top: 18px; border-top: 1px solid var(--line)">{H2("Pull request 33")}
 {chip(p,"check","5 of 6 checks passed","--done",600)}{chip(p,"away","1 check still running")}{chip(p,"comment","1 review comment to answer","--prog",600)}
 <p style="margin: 0; font-size: 13px; {MUT}">Merges once every check passes and every comment is answered.</p></section></aside>"""
-    crumb = f'<header style="display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 18px; border-bottom: 1px solid var(--line)"><a href="Main.dc.html" style="{MUT}">Claims and status</a><span style="{MUT}; display: flex">{p.ic("chevron",14)}</span><span style="font-weight: 600">NON-14</span><button aria-label="More actions" style="margin-left: auto; width: 32px; height: 32px; display: grid; place-items: center; border: 0; background: none">{p.ic("more")}</button></header>'
-    return wrap("One issue", sidebar(p,"board") + main(crumb + f'<div style="flex: 1; display: flex; flex-wrap: wrap">{content}{side}</div>'), p, W, 900, APP)
+    crumb = f'<header style="display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 18px; border-bottom: 1px solid var(--line)"><a href="FlagsBoard.dc.html" style="{MUT}">Claims and status</a><span style="{MUT}; display: flex">{p.ic("chevron",14)}</span><span style="font-weight: 600">NON-14</span><button aria-label="More actions" style="margin-left: auto; width: 32px; height: 32px; display: grid; place-items: center; border: 0; background: none">{p.ic("more")}</button></header>'
+    return crumb + f'<div style="flex: 1; display: flex; flex-wrap: wrap">{content}{side}</div>'
+def Issue():
+    p = Page()
+    inner = issue_inner(p)
+    return wrap("One issue", sidebar(p,"board") + main(inner), p, W, 900, APP)
 
 # ------------------------------------------------ Waiting on you
 def Waiting():
@@ -126,7 +131,7 @@ def Rooms():
 <div><h2 style="{lab}">One to one</h2>{r(p.av("Merino",22),"Merino")}{r(p.av("Weld",22),"Weld")}{r('<span style="display: flex">' + p.av("Niddy",22) + p.av("Bobbin",22) + "</span>","Niddy and Bobbin")}</div>
 <button style="{SEC}; align-self: flex-start; margin-left: 10px">{p.ic("plus",16)}New room</button></section>"""
     kind = lambda n: "" if n == "Fred" else f'<span style="font-size: 13px; {MUT}">{AV[n][0]}</span>'
-    msgs = "".join(f'<li style="display: flex; gap: 13px">{p.av(n,36)}<div style="flex: 1; min-width: 0"><div style="display: flex; align-items: baseline; gap: 8px"><span style="font-weight: 700">{"You" if n=="Fred" else n}</span>{kind(n)}<span style="font-size: 13px; {MUT}">{t}</span></div><p style="margin: 2px 0 0; max-width: 64ch; font-size: 15px; line-height: 1.5">{m.replace("@@LOG@@","")}</p>{"<div style=\"margin-top: 8px\">" + fchip(p,"file","import-log.txt","Open or edit it here") + "</div>" if "@@LOG@@" in m else ""}</div></li>' for n, t, m in MSG)
+    msgs = "".join(f'<li style="display: flex; gap: 13px">{p.av(n,36)}<div style="flex: 1; min-width: 0"><div style="display: flex; align-items: baseline; gap: 8px"><span style="font-weight: 700">{"You" if n=="Fred" else n}</span>{kind(n)}<span style="font-size: 13px; {MUT}">{t}</span></div><p style="margin: 2px 0 0; max-width: 64ch; font-size: 15px; line-height: 1.5">{m.replace("@@LOG@@","")}</p>{"<div style=\"margin-top: 8px\">" + fchip(p,"file","import-log.txt","Open or edit it here","Files") + "</div>" if "@@LOG@@" in m else ""}</div></li>' for n, t, m in MSG)
     mid = f"""<section aria-label="Conversation" style="flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column">
 <ol style="flex: 1; list-style: none; margin: 0; padding: 22px 26px 16px; display: flex; flex-direction: column; gap: 19px">{msgs}
 <li style="display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 9px; background: var(--well); --ko: var(--well)">{p.ic("brain")}<span style="flex: 1"><span style="font-weight: 600">Niddy saved this to the shared brain:</span> Linear sends issues one page at a time. Use the marker, not a row count.</span><a href="Brain.dc.html" style="font-weight: 600; color: var(--acc)">Open</a></li></ol>
@@ -307,7 +312,7 @@ def Icons():
     def rowset(k, t): return f'<div style="display: grid; grid-template-columns: 96px repeat(20, minmax(0, 1fr)); align-items: center; padding: 15px 0; border-top: 1px solid var(--line)"><h2 style="margin: 0; font-size: 17px; font-weight: 700">{t}</h2>' + "".join(f'<svg width="30" height="30" viewBox="0 0 24 24" role="img" aria-label="{l}" style="justify-self: center"><use href="#{k}-{n}"></use></svg>' for n, l in names) + "</div>"
     lab = '<div style="display: grid; grid-template-columns: 96px repeat(20, minmax(0, 1fr)); padding: 0 0 10px"><span></span>' + "".join(f'<span style="text-align: center; font-size: 13px; line-height: 1.2; {MUT}">{l}</span>' for _, l in names) + "</div>"
     stats = "".join(f'<div style="display: flex; align-items: center; gap: 11px; font-size: 15px; font-weight: 500">{p.st(k,30)}{v[0]}</div>' for k, v in STAT.items())
-    por = "".join(f'<figure style="margin: 0; display: flex; flex-direction: column; gap: 9px; align-items: center">{p.av(n,112)}<figcaption style="text-align: center; line-height: 1.3"><span style="font-size: 16px; font-weight: 700">{n}</span><br><span style="font-size: 14px; {MUT}">{AV[n][0]}</span></figcaption></figure>' for n in AV if n != "Fred")
+    por = "".join(f'<figure style="margin: 0; display: flex; flex-direction: column; gap: 9px; align-items: center">{p.av(n,112)}<figcaption style="text-align: center; line-height: 1.3"><span style="font-size: 16px; font-weight: 700">{n}</span><br><span style="font-size: 14px; {MUT}">{AV[n][0]}</span></figcaption></figure>' for n in AV if n not in ("Fred", "Cormo"))
     body = f"""<section>{lab}{rowset("p","Pencil")}{rowset("s","Stamp")}{rowset("y","Yarn")}</section>
 <section style="--ko: var(--panel)"><h2 style="margin: 0 0 18px; font-size: 20px; font-weight: 700">Status marks fill up as work moves along</h2><div style="display: flex; flex-wrap: wrap; gap: 16px 38px">{stats}</div></section>
 <section><h2 style="margin: 0 0 18px; font-size: 20px; font-weight: 700">The crew: sheep are Claude, skeins are Codex, the spindle is Gemini, the bobbin is GLM</h2><div style="display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 12px">{por}</div></section>"""
