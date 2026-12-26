@@ -517,7 +517,7 @@ Each is a short throwaway test at the start of the stage that needs it. If it fa
 
 **Read only through a summary of the page, so confirm before relying on them:** environment variables in `.mcp.json`; Codex support for MCP servers over HTTP; GitHub's `reviewThreads` and `isResolved` fields; Codex hooks, their file and their fields; that `codex exec` uses the saved sign-in.
 
-**Found since, in official pages, on 2026-12-25:** Linear gives at most 250 records at once, allows 2,500 requests an hour, and takes a personal key for its files. Its terms (2.2 g) forbid using its service to build something that competes with it; what that means here is the owner's question to decide before 1c. `claude -p` always uses `ANTHROPIC_API_KEY` if it is set, and a switch that ignores the plan's sign-in (`--bare`) is announced to become its default, so stage 6 has to look at that first. Personal Google accounts moved from the Gemini program to Antigravity (`agy`) in June 2026, and Google allows other programs to start it.
+**Found since, in official pages, on 2026-12-25:** Linear gives at most 250 records at once, allows 2,500 requests an hour, and takes a personal key for its files. Its terms (2.2 g) forbid using its service to build something that competes with it. The owner decided on 2026-12-26 to go on; the plan for 1c has the reasons and the other way. `claude -p` always uses `ANTHROPIC_API_KEY` if it is set, and a switch that ignores the plan's sign-in (`--bare`) is announced to become its default, so stage 6 has to look at that first. Personal Google accounts moved from the Gemini program to Antigravity (`agy`) in June 2026, and Google allows other programs to start it.
 
 **Not found or not checked:**
 

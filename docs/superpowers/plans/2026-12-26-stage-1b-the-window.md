@@ -25,7 +25,7 @@ The constraints of the 1a plan hold, with these changes and additions:
 - **Status is never shown by color alone.** Every screen works with the keyboard alone and with VoiceOver.
 - **Every sentence on a screen** is plain English, says what happened and what to do next, and uses the same word for the same thing as `non` does.
 - **No sample names** from the drawings under `crates/` or `web/`. `scripts/check-names.sh` covers `web/` from Task 2 on.
-- **Features are built from Linear's public help pages and our own drawings,** never from Linear's own app, artwork or text. The owner was told about a clause in Linear's terms on 2026-12-26 (see the plan for 1c).
+- **Features are built from Linear's public help pages and our own drawings,** never from Linear's own app, artwork or text. The plan for 1c says why.
 - Pinned versions, read on 2026-12-25: tauri `2.13`, tauri-plugin-single-instance `2.5`, -autostart `2.7`, -dialog `2.9`, -notification `2.8`, -window-state `2.5`, -opener `2.7`, ts-rs `12.0`, rust-embed `8.14`; react and react-dom `19.3`, vite `8.4`, typescript `7.1`, @vitejs/plugin-react `6.4`, react-aria-components `1.23`, @tanstack/react-router `1.172`, zustand `5.1`, react-markdown `10.1`, remark-gfm `4.0`, pdfjs-dist `6.5`, vitest `5.1`, @playwright/test `1.66`, @axe-core/playwright `4.14`, eslint `10.17`. Read a library's current documentation before its first use.
 - Licences: whatever ships inside the app is MIT, Apache-2.0, BSD, ISC, Zlib or OFL-1.1. MPL-2.0 only for tests. A check in Task 2 enforces it for the web side too.
 

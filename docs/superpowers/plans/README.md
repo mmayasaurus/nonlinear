@@ -7,7 +7,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | [1a, the core and `non`](2026-12-24-stage-1a-core-and-non.md) | Tasks 1 to 12 merged, 13 in its last checks |
 | [A safe start](2026-12-25-safe-start.md), added on 2026-12-25 | being built |
 | [1b, the window](2026-12-26-stage-1b-the-window.md) | planned |
-| [1c, the practice copy](2026-12-26-stage-1c-the-practice-copy.md) | planned; waits for one decision of the owner |
+| [1c, the practice copy](2026-12-26-stage-1c-the-practice-copy.md) | planned |
 | [2, the phone](2026-12-26-stage-2-the-phone.md) | design and plan; goes live only after a security review and a separate yes |
 | [3, GitHub in full](2026-12-26-stage-3-github-in-full.md) | design and plan |
 | [4, make it yours](2026-12-26-stage-4-make-it-yours.md) | design and plan |

@@ -12,16 +12,11 @@
 
 **In plain words, for the owner:** you make a key in Linear that can only read, paste it into Nonlinear, and choose a team. Nonlinear copies everything into a separate practice board with its own colored bar. Your agents can look at it but can't touch it, and Linear itself is never changed. At the end you get a report: how many issues, comments and files are in Linear, how many arrived, and anything that is missing. Every practice run is a rehearsal for the day you really move.
 
-## Before this plan starts: a decision for the owner
+## Decided by the owner
 
-Linear's terms, section 2.2(g), read on 2026-12-26 at `linear.app/terms`, say that a customer won't "use or access the Service to build or support … products or services competitive to the Service". The same terms say that what you wrote in Linear is yours, and Linear's help pages say that its API is there to get at your data. Whether a private tracker with a public code repository counts as "competitive", and whether copying your own data out counts as "building" it, is a question of law. An agent can't answer that.
+Linear's terms, section 2.2(g), read on 2026-12-26 at `linear.app/terms`, say that a customer won't "use or access the Service to build or support … products or services competitive to the Service". The owner was shown this and decided on 2026-12-26 to go on: Nonlinear is a thing of its own, has much that Linear doesn't have, and isn't sold. No lawyer was asked, and the clause doesn't mention selling. Should Linear ever object, only this plan and the move of an existing project depend on it: its own export (a CSV file, by its page without comments, history and files) is the other way.
 
-- [ ] **(owner)** Choose one, before Task 1:
-  1. **Go on as planned.** Only the owner's own data is copied, with the owner's own key.
-  2. **Use Linear's own export instead** (a CSV file that Linear makes on request). It has the issues, but by Linear's page no comments, no history and no files. Task 3 then reads that file, and the report says what an export can't have.
-  3. **Ask first:** Linear, or a lawyer. The rest of Nonlinear doesn't wait for 1c, except for moving an existing project over (after stage 3).
-
-Until then nobody signs in to Linear for this project, and features are built from public help pages only.
+What keeps to that: only the owner's own data is copied, with the owner's own key, which can only read. Features are built from public help pages and our own drawings, never from Linear's app, artwork or text.
 
 ## Global Constraints
 
