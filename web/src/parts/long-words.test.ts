@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import { breakLongWords, placesToBreak, slowIn } from './long-words.tsx'
 
@@ -122,4 +123,11 @@ test('a word can go on from bold to slanted', () => {
     node.value ?? (node.tagName === 'wbr' ? '|' : (node.children?.map((one) => drawn(one as typeof node)).join('') ?? ''))
   expect(drawn(tree)).toBe(`a ${'x'.repeat(50)}|${'x'.repeat(50)}|${'x'.repeat(20)} b`)
   expect(bold.children).toHaveLength(3)
+})
+
+test('the license of Unicode is kept with its copyright, for the numbers from its Blocks.txt', () => {
+  const license = readFileSync(new URL('../../unicode/LICENSE.txt', import.meta.url), 'utf8')
+  expect(license).toContain('UNICODE LICENSE V3')
+  expect(license).toContain('Copyright © 1991-2026 Unicode, Inc.')
+  expect(readFileSync(new URL('./long-words.tsx', import.meta.url), 'utf8')).toMatch(/Blocks\.txt.*18\.0\.0[\s\S]{0,80}Unicode License v3/)
 })
