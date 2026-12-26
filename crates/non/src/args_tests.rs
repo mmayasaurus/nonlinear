@@ -108,12 +108,27 @@ fn a_word_that_could_be_an_option_is_never_guessed() {
             "--anyway",
             "--help",
             "-h",
+            "-help",
+            "--version",
+            "-V",
         ] {
             for text in [&[word][..], &["some", word], &[word, "some"]] {
                 let why = wrong(&[six, &["TST-1"], text].concat());
                 assert!(why.contains(word.split('=').next().unwrap()), "{why}");
                 assert!(why.contains("Nothing was done"), "{why}");
             }
+        }
+    }
+    // On its own it asks for the help, as elsewhere. Among other words it is one.
+    for six in SIX {
+        let why = wrong(&[six, &["TST-1", "help"]].concat());
+        let ask = format!("non {} --help", six.join(" "));
+        assert!(why.contains(&ask), "{why}");
+        assert!(why.contains("Nothing was done"), "{why}");
+        for words in [&["--", "help"][..], &["help", "me"], &["Help"]] {
+            let (_, text, _) = text_of(&[six, &["TST-1"], words].concat());
+            let expected = words.join(" ");
+            assert_eq!(text, expected.trim_start_matches("-- "));
         }
     }
     let why = wrong(&["stuck", "TST-1", "--clear", "now"]);
@@ -408,4 +423,60 @@ fn everything_that_can_be_given_says_what_it_is() {
     let mut found = Vec::new();
     silent(&Cli::command(), &mut found);
     assert!(found.is_empty(), "{found:?}");
+}
+
+/// The four that take options and a text without an ID before it, or with one, each
+/// up to its text.
+const FOUR: [(&[&str], &str); 4] = [
+    (&["create"], "--label"),
+    (&["ask", "TST-1"], "--pick"),
+    (&["learn", "--source", "x"], "--project"),
+    (&["prove", "TST-1"], "--line"),
+];
+
+#[test]
+fn an_option_is_never_guessed_in_the_middle_of_a_text() {
+    for (start, own) in FOUR {
+        for option in [
+            &[own, "7"][..],
+            &["--json"],
+            &["--agent=x"],
+            &["--agent", "x"],
+            &["--help"],
+        ] {
+            for (before, after) in [
+                (&["Fix", "the"][..], &["flag"][..]),
+                (&["Fix"], &["flag"]),
+                (&["Fix", "the"], &[]),
+                (&["Fix"], &["--", "flag"]),
+            ] {
+                let words = [start, before, option, after].concat();
+                let why = wrong(&words);
+                let name = option[0].split('=').next().unwrap();
+                assert!(why.starts_with(&format!("`{name}` ")), "{words:?}: {why}");
+                let ways = "Put the text in quotes, or put the options before it.";
+                assert!(
+                    why.contains("Nothing was done.") && why.ends_with(ways),
+                    "{why}"
+                );
+            }
+        }
+        // Before the text, around one word, and after `--` it is plain what is meant.
+        for words in [
+            &[own, "7", "Fix", "the", "flag"][..],
+            &[own, "7", "--", "Fix", "--json", "now"],
+            &["Fix the --json flag", own, "7"],
+            &["--json", "Fix it", own, "7"],
+            &["Fix", "a", "-", "b"],
+        ] {
+            reads(&[start, words].concat());
+        }
+    }
+    // JSON is asked for all the same, so that is how it is refused.
+    assert!(wants_json(&given(&[
+        "create", "Fix", "the", "--json", "flag"
+    ])));
+    // An option that nobody knows is no better.
+    let why = wrong(&["create", "Add", "a", "--dark-mode", "switch"]);
+    assert!(why.starts_with("`--dark-mode` "), "{why}");
 }

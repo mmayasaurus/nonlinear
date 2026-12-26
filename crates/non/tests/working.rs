@@ -440,7 +440,17 @@ fn an_issue_isnt_finished_by_asking_for_help() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     a.does(&["claim", &id]);
-    for word in ["--help", "-h", "--json", "--anyway", "--agent=agent-a"] {
+    for word in [
+        "--help",
+        "-h",
+        "-help",
+        "help",
+        "--version",
+        "-V",
+        "--json",
+        "--anyway",
+        "--agent=agent-a",
+    ] {
         let said = a.non(&["done", &id, word]);
         assert_eq!(said.code, Some(1), "{said:?}");
         assert!((said.out + &said.err).contains("Nothing was done"));
@@ -450,14 +460,46 @@ fn an_issue_isnt_finished_by_asking_for_help() {
 }
 
 #[test]
+fn no_text_is_kept_in_half() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    let ways = "Put the text in quotes, or put the options before it.\n";
+    for words in [
+        "ask TST-1 Should I use --pick or --reason here?",
+        "create Document the --label option",
+        "learn The --agent option is good --source x",
+        "prove TST-1 It works --line 1",
+    ] {
+        let words: Vec<&str> = words.split(' ').collect();
+        let why = a.fails(1, &words);
+        assert!(why.ends_with(ways), "{words:?}: {why}");
+    }
+    let (code, value) = a.json(&["create", "Fix", "the", "flag", "--anyway"]);
+    assert_eq!((code, &value["error"]["stand_down"]), (1, &Value::Null));
+    assert_eq!(a.ok(&["view", &id])["asks"], json!([]));
+    assert_eq!(
+        a.ok(&["list", "--team", "TST"]).as_array().unwrap().len(),
+        1
+    );
+    a.does(&[
+        "ask",
+        &id,
+        "Should I use --pick or --reason here?",
+        "--pick=--pick",
+    ]);
+    let ask = a.ok(&["view", &id])["asks"][0].clone();
+    assert_eq!(ask["question"], "Should I use --pick or --reason here?");
+}
+
+#[test]
 fn a_new_issue_gets_what_was_said_of_it() {
     let team = Team::new();
     let a = team.agent("agent-a");
     team.issue("The whole");
     let said = a.does(&[
         "create",
-        "A",
-        "part",
+        "A part",
         "--label",
         "big",
         "--label",

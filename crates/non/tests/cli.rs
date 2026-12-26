@@ -364,9 +364,7 @@ fn the_old_verbs_still_work() {
 
     let new = a.does(&[
         "create",
-        "A",
-        "bigger",
-        "button",
+        "A bigger button",
         "--desc",
         "Too small",
         "--type",

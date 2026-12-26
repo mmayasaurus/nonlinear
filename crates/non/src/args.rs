@@ -229,7 +229,8 @@ pub(crate) enum Command {
     },
     /// Show that an issue's work does what it should, with words, a file or both
     #[command(
-        after_help = "Example:\n  non prove ABC-12 \"The log shows no crash\" --line 1 \
+        after_help = BEFORE_TEXT.to_owned()
+            + "Example:\n  non prove ABC-12 \"The log shows no crash\" --line 1 \
                             --file 3"
     )]
     Prove {
@@ -264,7 +265,8 @@ pub(crate) enum Command {
         subcommand_negates_reqs = true,
         override_usage = "non ask [OPTIONS] <ID> <QUESTION>...\n       non ask list\n       \
                           non ask answered <ID-OR-NUMBER> [ANSWER]...",
-        after_help = "Example:\n  non ask ABC-12 \"Which sound?\" --choice Bell --choice Drum \
+        after_help = BEFORE_TEXT.to_owned()
+            + "Example:\n  non ask ABC-12 \"Which sound?\" --choice Bell --choice Drum \
                       --pick Bell"
     )]
     Ask {
@@ -291,7 +293,8 @@ pub(crate) enum Command {
     },
     /// File a new issue. One that seems to be there already is refused
     #[command(
-        after_help = "Example:\n  non create \"The microphone stays on after a call\" \
+        after_help = BEFORE_TEXT.to_owned()
+            + "Example:\n  non create \"The microphone stays on after a call\" \
                             --type bug --priority 2"
     )]
     Create {
@@ -333,7 +336,8 @@ pub(crate) enum Command {
         anyway: bool,
     },
     /// Add something you found out that other agents should know
-    #[command(after_help = "Example:\n  non learn \"The build needs Xcode 27\" --source ABC-12")]
+    #[command(after_help = BEFORE_TEXT.to_owned()
+        + "Example:\n  non learn \"The build needs Xcode 27\" --source ABC-12")]
     Learn {
         /// What is so
         #[arg(value_name = "FACT", required = true)]
@@ -380,6 +384,9 @@ pub(crate) struct Verdict {
 const AFTER_ID: &str = "Everything after the ID is text, so options go before it. A single - \
                         reads the text\nfrom standard input. After -- even a word such as --json \
                         is text.\n\n";
+
+/// What the help of the commands says that have options and a text of several words.
+const BEFORE_TEXT: &str = "If the text isn't in quotes, options go before it.\n\n";
 
 /// A command line that was read.
 #[derive(Debug)]
@@ -466,7 +473,22 @@ const TEXT_AFTER_ID: [&[&str]; 6] = [
 ];
 
 /// In such a text these alone could be meant either way.
-const NEVER_GUESSED: [&str; 5] = ["--json", "--agent", "--anyway", "--help", "-h"];
+const NEVER_GUESSED: [&str; 8] = [
+    "--json",
+    "--agent",
+    "--anyway",
+    "--help",
+    "-h",
+    "-help",
+    "--version",
+    "-V",
+];
+
+/// The commands that have options and a text of several words, and how many words
+/// come before that text. There an option goes before the text, unless the text is
+/// one word on the command line.
+const TEXT_WITH_OPTIONS: [(&str, usize); 4] =
+    [("create", 0), ("learn", 0), ("ask", 1), ("prove", 1)];
 
 fn walk(given: &[&str]) -> Result<Walked, Unclear> {
     let mut definition = Cli::command();
@@ -477,6 +499,8 @@ fn walk(given: &[&str]) -> Result<Walked, Unclear> {
     let mut plain: Vec<String> = Vec::new();
     let mut json = false;
     let mut dash_is_text = false;
+    // The first option after a word that isn't one, and how many of those there were.
+    let mut in_between: Option<(&str, usize)> = None;
     let mut words = given.iter().copied();
     while let Some(word) = words.next() {
         if word == "--" {
@@ -493,6 +517,12 @@ fn walk(given: &[&str]) -> Result<Walked, Unclear> {
         };
         if looks_like_one && !name.contains(char::is_whitespace) {
             json |= word == "--json";
+            if let [command] = path[..]
+                && let Some((_, before)) = TEXT_WITH_OPTIONS.iter().find(|(it, _)| *it == command)
+                && plain.len() > *before
+            {
+                in_between.get_or_insert((name, *before));
+            }
             match (takes_text(command, name), value) {
                 (Some(true), None) => {
                     let value = words.next();
@@ -548,6 +578,16 @@ fn walk(given: &[&str]) -> Result<Walked, Unclear> {
             break;
         }
     }
+    if let Some((name, before)) = in_between
+        && plain.len() > before + 1
+    {
+        let why = format!(
+            "`{name}` comes after the first word of a text that isn't in quotes, so it could be \
+             an option or a part of the text. Nothing was done. Put the text in quotes, or put \
+             the options before it."
+        );
+        return Err(Unclear { why, json });
+    }
     let mut words: Vec<String> = path.iter().map(|&name| name.to_owned()).collect();
     if path.is_empty() {
         // What isn't a command is looked at as one, and first, so that a slip is
@@ -585,6 +625,14 @@ fn after_id<'a>(path: &[&str], rest: &'a [&'a str]) -> Result<Text<'a>, String> 
             words,
             literal: true,
         });
+    }
+    if rest == ["help"] {
+        let command = path.join(" ");
+        return Err(format!(
+            "`help` is all that comes after the ID, where everything is text. Nothing was done, \
+             because you may have wanted the help. It is here: non {command} --help. As \
+             text it goes after `--`."
+        ));
     }
     let stuck = path == ["stuck"];
     if stuck && rest == ["--clear"] {
