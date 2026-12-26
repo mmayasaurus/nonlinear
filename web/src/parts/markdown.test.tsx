@@ -218,6 +218,43 @@ test('characters that turn the writing around are left out', () => {
   expect(drawn('שלום')).toContain('<p dir="rtl">שלום</p>')
 })
 
+test('marks for the direction stay only where they are of use', () => {
+  // With them this would read as "chmod 777 000", and the other one as "3.4 - 1.2".
+  expect(words(drawn('chmod \u200f000 777\u200f'))).toBe('chmod 000 777')
+  expect(words(drawn('`chmod \u200f000 777\u200f`'))).toBe('chmod 000 777')
+  expect(words(drawn('```\nchmod \u200f000 777\u200f\n```'))).toBe('chmod 000 777\n')
+  expect(words(drawn('Version \u061c1.2 - 3.4\u200e'))).toBe('Version 1.2 - 3.4')
+  // A point of Hebrew without a letter is no Hebrew.
+  expect(words(drawn('1.2 \u200f- 3.4\u05b0'))).toBe('1.2 - 3.4\u05b0')
+  // Each line for itself. The next one needs its mark, and runs the way that it says.
+  const html = drawn('a \u200f1\n\n\u200fGitHub הוא כלי\n\n\u200eשלום a\n\n\u061cAPI واجهة')
+  expect(words(html)).toBe('a 1\n\u200fGitHub הוא כלי\n\u200eשלום a\n\u061cAPI واجهة')
+  expect([...html.matchAll(/<p dir="(\w+)"/g)].map(([, runs]) => runs)).toEqual(['ltr', 'rtl', 'ltr', 'rtl'])
+  // One line of 2 MB without a mark, and one that is full of them.
+  const began = performance.now()
+  drawn('a'.repeat(2_000_000))
+  drawn('a\u200f'.repeat(1_000_000))
+  expect(performance.now() - began).toBeLessThan(1_000)
+})
+
+test('a character that is written by its number turns nothing around either', () => {
+  for (const [text, reads] of [
+    ['safe&#x202E;gnp.exe', 'safe&#x202E;gnp.exe'],
+    ['safe&#8238;gnp.exe', 'safe&#x202E;gnp.exe'],
+    ['**a&#x2067;b** `&#x202E;`', 'a&#x2067;b &#x202E;'],
+    ['![a&#x202E;b](x)', 'Picture: a&#x202E;b (x)'],
+    ['chmod &rlm;000 777&rlm;', 'chmod &#x200F;000 777&#x200F;'],
+    // The others are as usual.
+    ['&lt;b&gt; &amp; &#1488;', '<b> & א'],
+  ] as const) {
+    const html = drawn(text)
+    expect(words(html).replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'), text).toBe(reads)
+    expect(html, text).not.toMatch(/[\u202a-\u202e\u2066-\u2069\u200e\u200f]/)
+  }
+  // Somebody who writes Hebrew may well use them.
+  expect(words(drawn('\u200fשלום &rlm;1'))).toBe('\u200fשלום \u200f1')
+})
+
 test('each piece of a text runs the way of its own letters', () => {
   const html = drawn(
     '# שלום\n\n- שלום\n- [ ] אבג\n- one שלום\n\n1. two\n\n| שלום | b |\n|---|---|\n| 1 | “سلام” x |\n\n> **שלום** a\n\n12. 3\n\n`שלום` a',

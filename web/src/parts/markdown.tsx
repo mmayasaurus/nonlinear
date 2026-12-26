@@ -48,12 +48,43 @@ export function Markdown({ text: written, outside = false }: MarkdownProps) {
   )
 }
 
-/** The text without the characters that turn the direction of the writing around. They can
-    make a word read as another one. Without them the letters stand in the order in which
-    they were written, also in Arabic and Hebrew. The server calls them `Turns`. And without
-    the marks of a file at its start, because the parser leaves out one of those too. */
+const rightToLeft =
+  /(?=\p{L})[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}]/u
+
+/** Characters that turn the direction of the writing around. They can make a word read as
+    another one. The server calls them `Turns`. */
+const turning = /[\u202a-\u202e\u2066-\u2069]/g
+/** Marks that only say which way what stands around them runs. */
+const marks = /[\u200e\u200f\u061c]/g
+const someMark = /[\u200e\u200f\u061c]/
+
+/** The text without the characters that turn it around. Without them the letters stand in the
+    order in which they were written, also in Arabic and Hebrew. The three marks stay in lines
+    with such letters, which need them. In others they could only make 000 777 read as 777 000.
+    And without the marks of a file at its start, because the parser leaves out one of those. */
 function clean(text: string): string {
-  return text.replace(/[\u202a-\u202e\u2066-\u2069]/g, '').replace(/^\ufeff+/, '')
+  const straight = text.replace(turning, '').replace(/^\ufeff+/, '')
+  if (!someMark.test(straight)) return straight
+  return straight.replace(/[^\r\n]+/g, (line) => (rightToLeft.test(line) ? line : line.replace(marks, '')))
+}
+
+/** Such a character can also be written by its number: `&#x202E;`. The parser would make it
+    the character itself. So it is shown as agents read it. */
+function showNumbers() {
+  return (tree: { children: unknown[] }, file: { toString: () => string }) => {
+    // Those that `clean` left in are the writer's own.
+    const strange = someMark.test(file.toString()) ? turning : new RegExp(`${turning.source}|${marks.source}`, 'g')
+    const show = (words: string) => words.replace(strange, (one) => `&#x${one.charCodeAt(0).toString(16).toUpperCase()};`)
+    const open: unknown[] = [tree]
+    for (let next = open.pop(); next; next = open.pop()) {
+      const node = next as Record<string, unknown> & { children?: unknown[] }
+      for (const key of ['value', 'alt', 'title', 'label', 'lang', 'meta']) {
+        const words = node[key]
+        if (typeof words === 'string') node[key] = show(words)
+      }
+      open.push(...(node.children ?? []))
+    }
+  }
 }
 
 // ---------- Too much to format ----------
@@ -470,15 +501,12 @@ function stopIfTooDeep(watch: Watch) {
   }
 }
 
-const rightToLeft =
-  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}]/u
-
-/** Which way a piece of the text runs: that of its first letter. `dir="auto"` means the same,
-    but WebKit looks for that letter anew for everything that is put into the piece. If there
+/** Which way a piece of the text runs: that of its first letter, or of a mark before it.
+    `dir="auto"` means the same, but WebKit looks for that letter anew for everything that is put into the piece. If there
     are only numbers, that is the whole piece each time, and a long one takes seconds. */
 function runs(node: unknown): 'rtl' | 'ltr' {
-  const [letter = ''] = /\p{L}/u.exec(wordsOf(node)) ?? []
-  return rightToLeft.test(letter) ? 'rtl' : 'ltr'
+  const [first = ''] = /[\p{L}\u200e\u200f\u061c]/u.exec(wordsOf(node)) ?? []
+  return rightToLeft.test(first) || first === '\u200f' || first === '\u061c' ? 'rtl' : 'ltr'
 }
 
 // The titles of a text stand below those of the screen.
@@ -554,7 +582,7 @@ const components: Components = {
 
 const optionsFor = (watch: Watch): Options => ({
   // `readInTime` after `remarkGfm`: what comes later is asked first.
-  remarkPlugins: [remarkGfm, [readInTime, watch], stopIfItGrows, findIssues],
+  remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, stopIfItGrows, findIssues],
   rehypePlugins: [[stopIfTooDeep, watch], breakLongWords],
   // `a` and `img` look at each address themselves. Nothing else that is allowed has one.
   urlTransform: (address) => address,
