@@ -7,7 +7,8 @@ The approved look, and the scripts that draw it.
 - `daily.py`: the screens that stage 1b adds for every day: flags, New issue, menus, the bar for several issues, `⌘K`, both values.
 - `needs_you.py`: what needs you: Inbox, a notice on the Mac, My issues, the strip with an agent's work, the history of an issue, the trash, moving a card that an agent has, search, the list of shortcuts
 - `setup.py`: setting up: the first start, the team switcher
-- `accounts.py`: AI accounts, hooks, adding an agent
+- `accounts.py`: AI accounts, hooks, adding an agent, retiring one
+- `teams.py`: a team's settings, a project's settings, linking GitHub
 - `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas

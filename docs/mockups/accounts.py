@@ -80,14 +80,15 @@ def HooksAdd(small=False):
 FACES = list(FREE)
 def crewpage(p, small):
     return sidebar(p, "crew", small) + main(crewhead("crew", f'<button style="{PRIM}">{p.ic("plus", 16)}Add an agent</button>') + crewlist(p, small, ""))
-def AgentAdd(small=False):
-    """In the small window the name is taken."""
+def AgentAdd(small=False, paid=False):
+    """In the small window the name is taken. `paid`: the account has a paid key."""
     p = Page()
     faces = "".join(f'<button aria-label="{n}" aria-pressed="{"true" if n == FACES[0] else "false"}" style="padding: 3px; border: 2px solid {"var(--acc)" if n == FACES[0] else "transparent"}; border-radius: 16px; background: none; display: flex">{p.av(n, 46)}</button>' for n in FACES)
     lab = lambda t: f'<span style="display: block; margin-bottom: 6px; font-weight: 600">{t}</span>'
     name = box("name", "Name", "Cormo", typing=True)
     if small: name = box("name", "Name", "Merino", '<span style="font-weight: 600; color: var(--stuck)">Merino is in the crew already. Choose another name.</span>', typing=True).replace("1px solid var(--acc)", "1px solid var(--stuck)")
-    runs = f'<div>{lab("Runs on")}<button style="display: flex; align-items: center; gap: 9px; width: 100%; box-sizing: border-box; height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px"><span style="flex: 1; text-align: left">Claude, account 2</span>{DOWN(p, 15)}</button><p style="margin: 6px 0 0; font-size: 13px; {MUT}">Signed in with a plan</p></div>'
+    costs = "" if not paid else f'<p style="margin: 7px 0 0; font-size: 13px; line-height: 1.45"><span style="display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--stuck)">{p.ic("key", 17)}Runs on a paid key</span>Each request costs money.<br><a href="Accounts.dc.html" style="{LINK}">Sign in with your plan</a></p>'
+    runs = f'<div>{lab("Runs on")}<button style="display: flex; align-items: center; gap: 9px; width: 100%; box-sizing: border-box; height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px"><span style="flex: 1; text-align: left">{"Codex" if paid else "Claude, account 2"}</span>{DOWN(p, 15)}</button>{costs if paid else f"<p style=\"margin: 6px 0 0; font-size: 13px; {MUT}\">Signed in with a plan</p>"}</div>'
     good = box("good", "Good at", "Layouts and small drawings", "Helps you to choose who gets an issue. You can leave it empty.")
     teams = f'<div style="display: flex; align-items: center; justify-content: space-between">{lab("May work in").replace("margin-bottom: 6px; ", "")}{seg(p, "Every team", "Every team", "Only some")}</div>'
     gap = 15 if small else 20
@@ -103,10 +104,38 @@ def AgentSignOn():
     d = dialog("Cormo is in the crew", 560, head + body + footer("You find this again in the menu of Cormo, under “Show how to sign on”.", "Done", f'<button style="{PRIM}">Copy the text</button>'))
     return page("How an agent signs on", p, crewpage(p, False) + veil(d, 190))
 
+# ------------------------------------------------ Retiring an agent, and bringing it back
+def without_last(rows):
+    """The crew list without its last line, and that line."""
+    i, j = rows.rindex("<a href"), rows.rindex("</a>") + 4
+    return rows[:i], rows[i:j], rows[j:]
+def crewwith(p, small, on, change):
+    """The crew page. `change` gets the last line of the list and gives back what stands there."""
+    before, last, after = without_last(crewlist(p, small, on))
+    return sidebar(p, "crew", small) + main(crewhead("crew", f'<button style="{PRIM}">{p.ic("plus", 16)}Add an agent</button>') + before + change(last) + after)
+def AgentMenu():
+    p = Page()
+    menu = f'<div role="menu" aria-label="Romney" style="{POP}; position: absolute; z-index: 2; right: 12px; top: 48px; width: 236px">{menuline(p.ic("write", 17), "Change it")}{menuline(p.ic("send", 17), "Show how to sign on")}<div style="margin: 6px 3px; border-top: 1px solid var(--line)"></div>{menuline(p.ic("moon", 17), "Retire…", on=True)}</div>'
+    dots = f'<span role="button" tabindex="0" aria-label="More about Romney" aria-expanded="true" style="position: absolute; right: 12px; top: 14px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; background: var(--card); --ko: var(--card)">{p.ic("more", 18)}</span>'
+    return page("An agent’s menu", p, crewwith(p, False, "Romney", lambda r: f'<div style="position: relative">{r}{dots}{menu}</div>'))
+def AgentRetire(small=False):
+    """In the small window the agent still has something."""
+    p = Page()
+    who = "Merino" if small else "Romney"
+    has = (f'<p style="margin: 0 0 9px; line-height: 1.5"><strong>Merino is working on NON-14.</strong> It goes back to To do, with a note on how far Merino got.</p><p style="margin: 0 0 9px; line-height: 1.5">NON-35 loses its owner.</p>' if small else '<p style="margin: 0 0 9px; line-height: 1.5">Romney has nothing now, so nothing is left behind.</p>')
+    d = dialog(f"Retire {who}?", 480, f'<div style="padding: 22px 20px 12px; display: flex; gap: 16px">{p.av(who, 52)}<div style="flex: 1"><h2 style="margin: 0 0 7px; font-size: 19px; line-height: 1.3; font-weight: 700">Retire {who}?</h2>{has}<p style="margin: 0 0 9px; line-height: 1.5">It can’t sign on any more, from this moment on. Its name stays on everything that it did.</p></div></div>' + footer("You can bring it back at any time.", "Cancel", f'<button style="{PRIM}">Retire {who}</button>'))
+    return page("Retiring an agent", p, crewpage(p, small) + veil(d, 120 if small else 230), small)
+def AgentRetired():
+    p = Page()
+    def gone(_):
+        return f'<h2 style="margin: 24px 0 8px; padding: 12px 14px 0; border-top: 1px solid var(--line); font-size: 13px; font-weight: 500; {MUT}">Retired</h2><div style="display: flex; align-items: center; min-height: 58px; padding: 0 14px"><span style="display: flex; opacity: .55; filter: grayscale(1)">{p.av("Romney", 38)}</span><span style="flex: 1; padding-left: 12px; line-height: 1.35"><span style="font-size: 15px; font-weight: 700">Romney</span><br><span style="font-size: 13px; {MUT}">Retired just now. It finished 2 issues in the last 30 days.</span></span><button style="{SEC}">{p.ic("undo", 16)}Bring back</button></div>'
+    return page("An agent is retired", p, crewwith(p, False, "", gone))
+
 # name: (title on the canvas, how it is drawn, small)
 C = [
  [("Accounts", "AI accounts", Accounts, False), ("AccountsAsking", "AI accounts, while you sign in", lambda: Accounts(asking=True), False), ("AccountAdd", "Adding another account", AccountAdd, False),
   ("AccountsDark", "AI accounts, dark", dark("Accounts", "AI accounts, dark"), False), ("AccountsSmall", "AI accounts, smallest window", lambda: Accounts(True), True)],
  [("Hooks", "Hooks: no sign from Codex yet", Hooks, False), ("HooksAdd", "Adding hooks: what is added, and why", HooksAdd, False), ("HooksSmall", "Hooks, smallest window", lambda: Hooks(True), True), ("HooksAddSmall", "Adding hooks, smallest window", lambda: HooksAdd(True), True)],
- [("AgentAdd", "Adding an agent", AgentAdd, False), ("AgentSignOn", "An agent is added: how it signs on", AgentSignOn, False), ("AgentAddDark", "Adding an agent, dark", dark("AgentAdd", "Adding an agent, dark"), False), ("AgentAddSmall", "Adding an agent, smallest window: the name is taken", lambda: AgentAdd(True), True)],
+ [("AgentAdd", "Adding an agent", AgentAdd, False), ("AgentSignOn", "An agent is added: how it signs on", AgentSignOn, False), ("AgentAddDark", "Adding an agent, dark", dark("AgentAdd", "Adding an agent, dark"), False), ("AgentAddSmall", "Adding an agent, smallest window: the name is taken", lambda: AgentAdd(True), True), ("AgentAddPaid", "Adding an agent on an account with a paid key", lambda: AgentAdd(paid=True), False)],
+ [("AgentMenu", "An agent’s menu", AgentMenu, False), ("AgentRetire", "Retiring an agent", AgentRetire, False), ("AgentRetired", "A retired agent, and how to bring it back", AgentRetired, False), ("AgentRetireSmall", "Retiring an agent that still has something, smallest window", lambda: AgentRetire(True), True)],
 ]
