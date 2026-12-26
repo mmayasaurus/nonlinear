@@ -14,10 +14,19 @@ fn a_damaged_database_is_told_with_what_people_can_do() {
         });
         let what = format!("backup: {backup}, copy: {copy}, text: {explained}: {said}");
         // Stopping comes first for everybody, and then nobody does both of the rest.
-        let first = "Stop work now, so that nothing more is lost. Then stop Nonlinear. If somebody \
-                     replaced nonlinear.db and you still have the right one, put that in its \
-                     place, alone. Otherwise, ";
-        let (_, then) = said.split_once(first).expect(&what);
+        // Somebody with nothing to go back to may be looking at their work for the last time.
+        let look = if backup || copy {
+            ""
+        } else {
+            "Once you stop Nonlinear, it may not start again, so if you still see something in it \
+             that you need, copy that out first. "
+        };
+        let first = format!(
+            "Stop work now, so that nothing more is lost. {look}Then stop Nonlinear. If somebody \
+             replaced nonlinear.db and you still have the right one, put that in its place, \
+             alone. Otherwise, "
+        );
+        let (_, then) = said.split_once(&first).expect(&what);
         let otherwise = match (backup, copy) {
             (_, true) if explained => "in Nonlinear's data folder, take what was created last",
             (true, _) => "go back to the newest backup in the folder \"backups\" in Nonlinear's",

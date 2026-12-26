@@ -89,16 +89,23 @@ impl About {
 }
 
 /// The text of `DAMAGED`. Everybody stops Nonlinear first, and whoever still has the right
-/// file needs nothing else.
+/// file needs nothing else. While it runs it can often still show what isn't damaged, and
+/// whoever has nothing to go back to may be looking at that for the last time.
 pub(crate) fn damaged(there: ToGoBackTo) -> String {
     let place = if there.has_steps() {
         "in Nonlinear's data folder, "
     } else {
         ""
     };
+    let look = if there.backup || there.copy {
+        ""
+    } else {
+        "Once you stop Nonlinear, it may not start again, so if you still see something in it \
+         that you need, copy that out first. "
+    };
     let text = format!(
-        "{} Then stop Nonlinear. If somebody replaced nonlinear.db and you still have the right \
-         one, put that in its place, alone. Otherwise, {place}{}",
+        "{} {look}Then stop Nonlinear. If somebody replaced nonlinear.db and you still have the \
+         right one, put that in its place, alone. Otherwise, {place}{}",
         DAMAGED.text(),
         go_on_from(there)
     );
