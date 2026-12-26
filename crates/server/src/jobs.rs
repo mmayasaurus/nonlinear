@@ -180,6 +180,9 @@ pub(crate) fn tell_what_was_found(store: &Store, log: &Log) {
     if let Some(Err(why)) = &found.copy {
         write_down(store, log, "copying the database before this start", why);
     }
+    if let Some(why) = &found.no_text {
+        write_down(store, log, "writing the text beside the copies", why);
+    }
     if let Some(line) = line_about(found) {
         log.line(line);
     }

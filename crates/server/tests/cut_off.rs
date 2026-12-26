@@ -23,44 +23,9 @@ use rusqlite::config::DbConfig;
 use serde_json::json;
 use tempfile::TempDir;
 
-use running::{Content, INDEX, LOG, Running, content, copy_folder};
-
-const DATABASE: &str = "nonlinear.db";
-
-/// A folder for a program and its data folder, which isn't there yet.
-struct Place {
-    _dir: TempDir,
-    top: PathBuf,
-    data: PathBuf,
-}
+use running::{Content, DATABASE, INDEX, LOG, Place, Running, content, copy_folder};
 
 impl Place {
-    fn new() -> Place {
-        let dir = TempDir::new().unwrap();
-        // What is refused names the folder as it really is.
-        let top = fs::canonicalize(dir.path()).unwrap();
-        let data = top.join("data");
-        Place {
-            _dir: dir,
-            top,
-            data,
-        }
-    }
-
-    /// Moves a file of the data folder out of it, under a name that nothing has yet.
-    fn takes_away(&self, name: &str) -> PathBuf {
-        let mut number = 1;
-        let aside = loop {
-            let aside = self.top.join(format!("{name}-{number}"));
-            if !aside.exists() {
-                break aside;
-            }
-            number += 1;
-        };
-        fs::rename(self.data.join(name), &aside).unwrap();
-        aside
-    }
-
     /// What a start finds, tried on a copy so that this folder stays as it is.
     fn found(&self) -> Found {
         let copy = TempDir::new().unwrap();
@@ -95,15 +60,16 @@ impl Place {
     /// it is one of the database alone.
     fn copies(&self) -> BTreeMap<u32, [Vec<u8>; 2]> {
         let found = fs::read_dir(self.data.join("before-start"));
-        let copies = found.into_iter().flatten().map(|entry| {
+        let copies = found.into_iter().flatten().filter_map(|entry| {
             let copy = entry.unwrap();
-            let number = copy.file_name().to_str().unwrap().parse().unwrap();
+            // The text beside them isn't one.
+            let number = copy.file_name().to_str().unwrap().parse().ok()?;
             let read = |name: &str| fs::read(copy.path().join(name));
             let log = match read(LOG) {
                 Err(error) if error.kind() == ErrorKind::NotFound => vec![],
                 log => log.unwrap(),
             };
-            (number, [read(DATABASE).unwrap(), log])
+            Some((number, [read(DATABASE).unwrap(), log]))
         });
         copies.collect()
     }
@@ -256,6 +222,7 @@ fn without_the_index_too_it_goes_on_and_says_so() {
             cut_off: true,
             log: LastLog::Gone,
             copy: Some(Ok("before-start/1".into())),
+            no_text: None,
         };
         assert_eq!(place.found(), expected, "{looked_into}");
 
@@ -356,14 +323,6 @@ fn with_many_agents(to: &Path) {
     fs::copy(&database, to).unwrap();
 }
 
-/// Puts another file in the place of one of the data folder. Gives back where that is
-/// now.
-fn instead(place: &Place, name: &str, other: &Path) -> PathBuf {
-    let aside = place.takes_away(name);
-    fs::copy(other, place.data.join(name)).unwrap();
-    aside
-}
-
 /// SQLite takes whatever database stands beside the log for the one it belongs to, and
 /// puts the two together. If that damages it, the start is refused before anything is
 /// saved. If it doesn't, nothing is lost for good either.
@@ -424,7 +383,7 @@ fn a_wrong_pair_is_refused_before_anything_is_saved() {
             let which = format!("{what}, {newer} newer comments");
             let mixed = Place::new();
             copy_folder(&stopped.data, &mixed.data);
-            let right = instead(&mixed, DATABASE, database);
+            let right = mixed.puts_instead(DATABASE, database);
             // A start makes this again, but only once it has opened the database.
             mixed.takes_away("owner.key");
             let before = content(&mixed.data);
@@ -470,7 +429,7 @@ fn an_older_log_uses_up_nothing_for_good() {
         server.say(&id, &all[known + n], 700);
     }
     drop(server);
-    let right = instead(&place, LOG, &older);
+    let right = place.puts_instead(LOG, &older);
 
     let server = Running::start(&place.top);
     assert_eq!(server.said_on(&id), all[..known]);
@@ -553,6 +512,7 @@ fn a_start_after_a_hard_stop_keeps_both_files() {
         cut_off: true,
         log: LastLog::Whole,
         copy: Some(Ok("before-start/1".into())),
+        no_text: None,
     };
     assert_eq!(place.found(), expected);
     let first = both(&place.data);
@@ -592,7 +552,7 @@ fn the_newest_20_stay() {
     copy_folder(&place.data.join(LOG), &older);
     server.say(&id, "gone", 1);
     drop(server);
-    let right = instead(&place, LOG, &older);
+    let right = place.puts_instead(LOG, &older);
     let mix = both(&place.data);
     let server = Running::start(&place.top);
     assert!(!server.said_on(&id).contains(&"gone".to_string()));
@@ -864,6 +824,27 @@ fn a_copy_that_cant_be_made_is_a_line_in_the_log_with_the_reason() {
         let server = Running::start(&place.top);
         assert!(!server.heard.contains("failed"), "{}", server.heard);
     }
+}
+
+/// The notice points to it, so whoever doesn't find it has to find out why.
+#[test]
+fn a_text_that_cant_be_written_is_a_line_in_the_log() {
+    let place = Place::new();
+    let (server, _, _) = at_work(&place.top);
+    drop(server);
+    let copies = place.data.join("before-start");
+    fs::create_dir(&copies).unwrap();
+    // Folders can be made in there, but no files.
+    let mut chmod = Command::new("/bin/chmod");
+    let changed = chmod.args(["+a", "everyone deny add_file"]).arg(&copies);
+    assert!(changed.status().unwrap().success());
+
+    let server = Running::start(&place.top);
+    let heard = &server.heard;
+    let failed = "writing the text beside the copies failed: Permission denied";
+    assert_eq!(heard.matches(failed).count(), 1, "{heard}");
+    assert!(heard.contains("is in before-start/1"), "{heard}");
+    assert!(!heard.contains(place.top.to_str().unwrap()), "{heard}");
 }
 
 /// The start has worked by then, and the copy is there. Only the notice is missing.

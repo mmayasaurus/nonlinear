@@ -20,6 +20,8 @@ pub struct Found {
     /// folder, or why there is none. That is for a log, and the data folder's path can be
     /// in it. Nothing if there was nothing to keep.
     pub copy: Option<Result<String, String>>,
+    /// Why the text beside the copies isn't there, if it should be. Also for a log.
+    pub no_text: Option<String>,
 }
 
 /// What there was of the log of the run before.
@@ -55,63 +57,51 @@ const MAY_BE_MISSING: About = About {
 /// What to do about a copy that couldn't be made.
 const NEXT_TIME: &str = "So that a copy works the next time, check that the disk has free space, \
                          that you're allowed to change Nonlinear's data folder, and that \
-                         before-start in there is an ordinary folder with nothing of yours in it.";
+                         before-start in there is an ordinary folder.";
 
 /// What the owner is told, if anything, and which of the two that is.
+///
+/// Neither names a copy. The right one is from the first start after a file was swapped, and
+/// nobody here knows which that is: after one more cut-off run, the newest is another one.
+/// The text beside the copies says how to find it, and how to use it.
 fn notice(found: &Found) -> Option<(&'static About, String)> {
     if !found.cut_off {
         return None;
     }
-    let copy = found.copy.as_ref().and_then(|copy| copy.as_ref().ok());
-    let (about, more) = match (found.log, copy) {
-        (LastLog::None, _) => return None,
-        (LastLog::Whole, Some(copy)) => (
-            &LAST_TIME,
-            format!(
-                "The database is in order. nonlinear.db and its log nonlinear.db-wal, as they \
-                 were before this start, are in {copy} in Nonlinear's data folder. {} If one of \
-                 the two had been swapped, stop Nonlinear, and put the right one into a new \
-                 folder, together with the other one from that copy and a copy of the folder \
-                 \"files\". What is in {copy} isn't a backup, so it can't be restored as one.",
-                LAST_TIME.advice
-            ),
-        ),
-        (LastLog::Whole, None) => (
-            &LAST_TIME,
-            format!(
-                "The database is in order, but its files couldn't be copied before this start, \
-                 so there is no copy of them as they were. {} {NEXT_TIME}",
-                LAST_TIME.advice
-            ),
-        ),
-        (LastLog::NotWhole | LastLog::Gone, copy) => {
-            let log = if found.log == LastLog::Gone {
-                "its log nonlinear.db-wal was gone or empty"
-            } else {
-                "the end of its log nonlinear.db-wal was missing or couldn't be read"
-            };
-            let then = match copy {
-                Some(copy) => format!(
-                    "Stop Nonlinear, put the file into a new folder, together with nonlinear.db \
-                     from {copy} in Nonlinear's data folder and a copy of the folder \"files\", \
-                     and start Nonlinear there. What was done since then is only in the old \
-                     folder, so keep that too."
-                ),
-                None => format!(
-                    "Keep it anyway. The database as it was before that start couldn't be copied, \
-                     so there is none that the file fits for certain. {NEXT_TIME}"
-                ),
-            };
-            let advice = MAY_BE_MISSING.advice;
-            let more = format!(
-                "When it was started again, {log}. The database is in order. {advice} If the right \
-                 file turns up, don't put it back: the \
-                 database has changed since. {then}"
-            );
-            (&MAY_BE_MISSING, more)
-        }
+    let copied = matches!(found.copy, Some(Ok(_)));
+    let about = match found.log {
+        LastLog::None => return None,
+        LastLog::Whole => &LAST_TIME,
+        LastLog::NotWhole | LastLog::Gone => &MAY_BE_MISSING,
     };
-    Some((about, format!("{} {more}", about.what)))
+    let log = match found.log {
+        LastLog::NotWhole => "the end of its log nonlinear.db-wal was missing or couldn't be read",
+        _ => "its log nonlinear.db-wal was gone or empty",
+    };
+    let About { what, advice, .. } = about;
+    let text = match (found.log, copied) {
+        (LastLog::Whole, true) => format!(
+            "{what} The database is in order. {advice} If somebody did, the folder before-start \
+             in there has the database as it was before each such start, and READ ME.txt in it \
+             says how to use that."
+        ),
+        (LastLog::Whole, false) => format!(
+            "{what} The database is in order, but it couldn't be copied before it was used \
+             again. {advice} {NEXT_TIME} What is in it already is from earlier starts."
+        ),
+        (_, true) => format!(
+            "{what} When it was started again, {log}. The database is in order. {advice} If the \
+             right file turns up, don't put it back: the database has changed since. READ ME.txt \
+             in the folder before-start in Nonlinear's data folder says how to put it together \
+             with the database as it was before that start."
+        ),
+        (_, false) => format!(
+            "{what} When it was started again, {log}. The database is in order. {advice} If the \
+             right file turns up, don't put it back, but keep it: the database has changed \
+             since, and it couldn't be copied before that start. {NEXT_TIME}"
+        ),
+    };
+    Some((about, text))
 }
 
 impl Store {

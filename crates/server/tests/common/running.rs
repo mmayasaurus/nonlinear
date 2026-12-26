@@ -15,6 +15,7 @@ use tempfile::TempDir;
 use uuid::Uuid;
 
 pub const LONG: Duration = Duration::from_secs(60);
+pub const DATABASE: &str = "nonlinear.db";
 pub const LOG: &str = "nonlinear.db-wal";
 /// What SQLite keeps beside the database for everybody who has it open.
 pub const INDEX: &str = "nonlinear.db-shm";
@@ -147,6 +148,11 @@ impl Running {
 
     /// The same, or an error if it is stopped before all of the answer is there.
     pub fn try_to_ask(&self, op: Value) -> io::Result<(u16, Value)> {
+        self.ask_with(&self.key, op)
+    }
+
+    /// The same with somebody else's key.
+    pub fn ask_with(&self, key: &str, op: Value) -> io::Result<(u16, Value)> {
         let body = json!({
             "request_id": Uuid::new_v4(),
             "place": { "program": "test", "folder": "/" },
@@ -160,7 +166,7 @@ impl Running {
             "POST /v1/call HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\
              Authorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
             self.port,
-            self.key,
+            key,
             body.len()
         )?;
         let mut answer = String::new();
@@ -207,6 +213,49 @@ impl Running {
         let mut said = String::new();
         self.said.read_to_string(&mut said).unwrap();
         (code, said)
+    }
+}
+
+/// A folder for a program and its data folder, which isn't there yet.
+pub struct Place {
+    _dir: TempDir,
+    pub top: PathBuf,
+    pub data: PathBuf,
+}
+
+impl Place {
+    pub fn new() -> Place {
+        let dir = TempDir::new().unwrap();
+        // What is refused names the folder as it really is.
+        let top = fs::canonicalize(dir.path()).unwrap();
+        let data = top.join("data");
+        Place {
+            _dir: dir,
+            top,
+            data,
+        }
+    }
+
+    /// Moves a file of the data folder out of it, under a name that nothing has yet.
+    pub fn takes_away(&self, name: &str) -> PathBuf {
+        let mut number = 1;
+        let aside = loop {
+            let aside = self.top.join(format!("{name}-{number}"));
+            if !aside.exists() {
+                break aside;
+            }
+            number += 1;
+        };
+        fs::rename(self.data.join(name), &aside).unwrap();
+        aside
+    }
+
+    /// Puts another file in the place of one of the data folder. Gives back where that is
+    /// now.
+    pub fn puts_instead(&self, name: &str, other: &Path) -> PathBuf {
+        let aside = self.takes_away(name);
+        fs::copy(other, self.data.join(name)).unwrap();
+        aside
     }
 }
 

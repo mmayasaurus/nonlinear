@@ -153,6 +153,7 @@ fn kept(number: u64) -> Found {
         cut_off: true,
         log: LastLog::Whole,
         copy: Some(Ok(format!("before-start/{number}"))),
+        no_text: None,
     }
 }
 
@@ -200,7 +201,9 @@ fn only_the_newest_20_copies_stay() {
         let copy = copies.join(number.to_string());
         assert_eq!(names(&copy), [DATABASE, LOG]);
         assert!(both(&copy) == was, "{number}");
-        let mut numbers: Vec<u64> = names(&copies).iter().map(|n| n.parse().unwrap()).collect();
+        let found = names(&copies);
+        let mut numbers: Vec<u64> = found.iter().filter_map(|n| n.parse().ok()).collect();
+        assert_eq!(numbers.len() + 1, found.len(), "and the text: {found:?}");
         numbers.sort_unstable();
         let first = if number > 20 { number - 19 } else { 1 };
         assert_eq!(numbers, (first..=number).collect::<Vec<_>>());
@@ -338,7 +341,7 @@ fn a_half_made_copy_is_begun_anew() {
     fs::write(half.join(LOG), "half").unwrap();
     let was = both(&folder);
     assert_eq!(is_cut_off_again(&folder), kept(1));
-    assert_eq!(names(&folder.join("before-start")), ["1"]);
+    assert_eq!(names(&folder.join("before-start")), ["1", READ_ME]);
     assert!(both(&folder.join("before-start/1")) == was);
 }
 
@@ -361,7 +364,7 @@ fn what_a_mac_puts_beside_the_files_of_a_copy_goes_with_it() {
     let found = is_cut_off_again(&folder);
     assert_eq!(found, kept(21));
     let left = names(&copies);
-    assert_eq!(left.len(), 20, "{left:?}");
+    assert_eq!(left.len(), 20 + 1, "and the text: {left:?}");
     for gone in ["1", "partial"] {
         assert!(!left.contains(&gone.into()), "{left:?}");
     }
@@ -376,7 +379,7 @@ fn the_same_files_are_copied_only_once() {
     let start = |number| assert_eq!(*open(&folder).unwrap().found(), kept(number));
     start(1);
     start(1);
-    assert_eq!(names(&copies), ["1"]);
+    assert_eq!(names(&copies), ["1", READ_ME]);
     // As long as the file it was made from, but not the same to the last byte.
     for (number, name) in [(2, LOG), (3, DATABASE)] {
         let copy = copies.join((number - 1).to_string()).join(name);
@@ -447,6 +450,58 @@ fn a_copy_cant_be_restored_as_a_backup() {
     assert!(!dir.path().join("new").exists());
 }
 
+const READ_ME: &str = "READ ME.txt";
+
+/// It is the only place that says how to use the copies. Whoever has written something into
+/// it keeps that.
+#[test]
+fn a_text_beside_the_copies_says_how_to_use_them() {
+    let (_dir, folder) = cut_off();
+    let text = folder.join("before-start").join(READ_ME);
+    assert_eq!(is_cut_off_again(&folder), kept(1));
+    let said = fs::read_to_string(&text).unwrap();
+    assert!(
+        said.contains("The one from the FIRST start after"),
+        "{said}"
+    );
+    let mode = fs::metadata(&text).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+
+    fs::write(&text, "mine").unwrap();
+    assert_eq!(is_cut_off_again(&folder), kept(2));
+    assert_eq!(fs::read_to_string(&text).unwrap(), "mine");
+
+    // It comes back with the next copy, and also if the newest one is still right.
+    for _ in 0..2 {
+        fs::remove_file(&text).unwrap();
+        assert_eq!(*open(&folder).unwrap().found(), kept(3));
+        assert_eq!(fs::read_to_string(&text).unwrap(), said);
+    }
+    let left = names(&folder.join("before-start"));
+    assert_eq!(left, ["1", "2", "3", READ_ME]);
+}
+
+/// The copy is there all the same.
+#[test]
+fn a_text_that_cant_be_written_stops_nothing() {
+    let (_dir, folder) = cut_off();
+    let copies = folder.join("before-start");
+    fs::create_dir(&copies).unwrap();
+    // Folders can be made in there, but no files.
+    let change = |how: &str| {
+        let mut chmod = Command::new("/bin/chmod");
+        let changed = chmod.args([how, "everyone deny add_file"]).arg(&copies);
+        assert!(changed.status().unwrap().success());
+    };
+    change("+a");
+    let found = is_cut_off_again(&folder);
+    change("-a");
+    assert_eq!(found.copy, kept(1).copy);
+    let why = found.no_text.unwrap();
+    assert!(why.contains("Permission denied"), "{why}");
+    assert_eq!(names(&copies), ["1"]);
+}
+
 /// Others can't look into the copies, whatever the folder's rights were.
 #[test]
 fn the_copies_are_for_the_owner_alone() {
@@ -490,9 +545,9 @@ const FOUND: [(&str, Before, &[&str]); 4] = [
         |_| (),
         &[
             "The database is in order",
-            "before-start/1 in Nonlinear's data folder",
             "there is nothing to do",
-            "isn't a backup",
+            "the folder before-start",
+            "READ ME.txt",
         ],
     ),
     (
@@ -513,9 +568,8 @@ const FOUND: [(&str, Before, &[&str]); 4] = [
             "nonlinear.db-wal was gone or empty",
             "Look whether what was done last before that is there",
             "don't put it back",
-            "nonlinear.db from before-start/1 in Nonlinear's data folder",
-            "a new folder",
-            "a copy of the folder \"files\"",
+            "the folder before-start",
+            "READ ME.txt",
         ],
     ),
     (
@@ -551,6 +605,8 @@ fn the_owner_is_told_once_after_a_cut_off_run() {
             assert!(said.contains(part), "{what}, {part}: {said}");
         }
         assert!(!said.contains(folder.to_str().unwrap()), "{what}: {said}");
+        // Not by its number: after the next cut-off run that would be the wrong one.
+        assert!(!said.contains("before-start/"), "{what}: {said}");
         store.tell_cut_off().unwrap();
         assert_eq!(store.open_asks().unwrap(), asks, "{what}");
 
@@ -610,10 +666,12 @@ fn a_newer_notice_takes_the_place_of_the_older() {
                 fs::remove_file(again.join("before-start")).unwrap();
             }
         });
-        let copy = store.found().copy.clone().unwrap().unwrap();
+        assert!(store.found().copy.clone().unwrap().is_ok(), "{what}");
         assert_eq!(now.len(), 1, "{what}");
-        assert!(now[0].question.contains(&copy), "{what}: {now:?}");
-        assert_ne!(now[0].id, first[0].id, "{what}");
+        // Once there is a copy, it stays as it is: what it says is still so.
+        let the_same = *what == "a copy";
+        assert_eq!(now[0].id == first[0].id, the_same, "{what}: {now:?}");
+        assert!(now[0].question.contains(READ_ME), "{what}: {now:?}");
     }
 }
 
@@ -636,18 +694,11 @@ fn that_work_may_be_missing_is_told_until_the_owner_closes_it() {
 
     let (_dir, folder, _store, asks) = told_again(&folder, |_| ());
     let (_dir, folder, store, later) = told_again(&folder, |_| ());
-    // The second copy is of the database alone, from when the log was gone.
-    assert!(
-        missing[0].question.contains("before-start/2 "),
-        "{missing:?}"
-    );
-    for (asks, number) in [(&asks, 3), (&later, 4)] {
+    for asks in [&asks, &later] {
         assert_eq!(asks.len(), 2, "{asks:?}");
         assert!(asks.contains(&missing[0]), "{asks:?}");
         let other = asks.iter().find(|ask| ask.id != missing[0].id).unwrap();
         assert!(other.question.starts_with(CUT_OFF), "{asks:?}");
-        let copy = format!("before-start/{number} ");
-        assert!(other.question.contains(&copy), "{copy}: {asks:?}");
     }
 
     store

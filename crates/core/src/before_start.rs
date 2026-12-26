@@ -3,9 +3,9 @@
 
 use std::cmp::Reverse;
 use std::error::Error;
-use std::fs::{self, DirBuilder, File};
-use std::io::{self, ErrorKind, Read};
-use std::os::unix::fs::DirBuilderExt;
+use std::fs::{self, DirBuilder, File, Permissions};
+use std::io::{self, ErrorKind, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 use std::time::Duration;
 
@@ -30,6 +30,11 @@ const IN_DATABASE: usize = 96;
 /// its number. They aren't backups. A restore refuses one that has a log, because it would
 /// leave out what is in there.
 const COPIES: &str = "before-start";
+/// The text beside the copies, which says for people how to use them, and its name. It names
+/// steps and files, so whoever changes what a copy has or what a start does changes it too. A
+/// test follows it.
+const TEXT: &str = include_str!("before_start_read_me.txt");
+const TEXT_NAME: &str = "READ ME.txt";
 /// What a copy is called until it is whole.
 const UNFINISHED: &str = "partial";
 /// How many copies stay.
@@ -88,11 +93,14 @@ fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<Found, Core
     // No connection is open any more, because closing a file drops all the locks that a
     // program has on it (sqlite.org: howtocorrupt.html, 2.2).
     at(Step::LookedThrough);
+    // Without one, the start goes on all the same, and without the text too.
+    let copy = keep(home, at).map_err(|why| why.to_string());
+    let text = copy.as_ref().map_or(Ok(()), |_| explain(home));
     Ok(Found {
         cut_off: left.was_cut_off,
         log,
-        // Without one, the start goes on all the same.
-        copy: Some(keep(home, at).map_err(|why| why.to_string())),
+        copy: Some(copy),
+        no_text: text.err().map(|why| why.to_string()),
     })
 }
 
@@ -202,6 +210,26 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<String, Box<dyn Error>> {
         let _ = take_away_partial(&copies.join(old.to_string()));
     }
     Ok(format!("{COPIES}/{number}"))
+}
+
+/// Puts the text beside the copies, unless there is anything with that name: somebody may
+/// have written into it.
+fn explain(home: &Home) -> io::Result<()> {
+    let copies = home.dir.join(COPIES);
+    let text = copies.join(TEXT_NAME);
+    match fs::symlink_metadata(&text) {
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        there => return there.map(|_| ()),
+    }
+    // For the owner alone, and in its place only once it is whole.
+    let mut file = tempfile::Builder::new()
+        .prefix(".read-me-")
+        .permissions(Permissions::from_mode(0o600))
+        .tempfile_in(&copies)?;
+    file.write_all(TEXT.as_bytes())?;
+    file.as_file().sync_all()?;
+    file.persist(&text)?;
+    sync_folder(&copies)
 }
 
 /// Copies the log first. If another program closes the database in between, and with that
