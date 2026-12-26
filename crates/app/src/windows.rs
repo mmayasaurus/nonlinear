@@ -5,7 +5,7 @@ use nonlinear_server::Log;
 use serde_json::json;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::webview::{NewWindowResponse, PermissionResponse};
-use tauri::{AppHandle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalSize, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::address::Ours;
 use crate::mac;
@@ -17,6 +17,12 @@ const PROBLEM: &str = "problem.html";
 const LICENSES: &str = "licenses.html";
 /// As Tauri gives them.
 const OWN: &str = "tauri://localhost/";
+
+/// How big the page is, without the bar above it.
+const USUAL: LogicalSize<f64> = LogicalSize::new(1440.0, 900.0);
+const LEAST: LogicalSize<f64> = LogicalSize::new(960.0, 640.0);
+/// Room for that bar.
+const BAR: f64 = 40.0;
 
 /// What a window shows.
 pub enum Shows {
@@ -126,8 +132,8 @@ pub fn build(
 ) -> tauri::Result<WebviewWindow> {
     let window = WebviewWindowBuilder::new(app, label, shows.start())
         .title("Nonlinear")
-        .inner_size(1440.0, 900.0)
-        .min_inner_size(960.0, 640.0)
+        .inner_size(USUAL.width, USUAL.height)
+        .min_inner_size(LEAST.width, LEAST.height)
         .prevent_overflow()
         .visible(false)
         // All windows that share a store have 6 connections to us together, and each window
@@ -149,6 +155,24 @@ pub fn build(
         .build()?;
     mac::close_off(&window, log.clone())?;
     Ok(window)
+}
+
+/// Gives a window the usual size if it is smaller than one can be. The owner can't make it so, but
+/// the file that remembers its size may say anything, and without a size it would be in sight
+/// and nobody would see it.
+pub fn mend_its_size(window: &WebviewWindow) -> tauri::Result<()> {
+    let size: LogicalSize<f64> = window.inner_size()?.to_logical(window.scale_factor()?);
+    // Half a point can get lost on the way.
+    if size.width + 1.0 > LEAST.width && size.height + 1.0 > LEAST.height {
+        return Ok(());
+    }
+    let mut new = USUAL;
+    if let Some(screen) = window.current_monitor()?.or(window.primary_monitor()?) {
+        let room = screen.work_area().size.to_logical(screen.scale_factor());
+        new = LogicalSize::new(new.width.min(room.width), new.height.min(room.height - BAR));
+    }
+    window.set_size(new)?;
+    window.center()
 }
 
 #[cfg(test)]

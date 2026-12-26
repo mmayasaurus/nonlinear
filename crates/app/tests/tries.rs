@@ -1727,6 +1727,33 @@ fn a_window_comes_back_where_it_was_and_in_sight() {
     );
 }
 
+/// The file with the places is the owner's, and any program can write it.
+#[test]
+fn a_window_without_a_size_gets_the_usual_one() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    app.page();
+    app.tell(&json!({ "do": "quit" }));
+    app.ended();
+    let home = mac.dir.path().join("home");
+    let place = files_in(&home)
+        .into_iter()
+        .find(|file| file.ends_with(".window-state.json"))
+        .unwrap();
+    let mut kept: Value = serde_json::from_slice(&fs::read(&place).unwrap()).unwrap();
+    for window in kept.as_object_mut().unwrap().values_mut() {
+        assert!(window["width"].as_u64().unwrap() > 0, "{window}");
+        window["width"] = json!(0);
+        window["height"] = json!(0);
+    }
+    fs::write(&place, kept.to_string()).unwrap();
+    let app = mac.start();
+    let page = app.page();
+    let size = app.js(&page, "[innerWidth, innerHeight]");
+    let least = |at: usize| size[at].as_u64().unwrap();
+    assert!(least(0) >= 960 && least(1) >= 500, "{size}");
+}
+
 // ---- The first start of the everyday app, as far as a copy for tests can play it ----
 
 #[test]

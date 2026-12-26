@@ -674,6 +674,7 @@ fn page(running: &Running, address: &str) -> Option<Shows> {
 }
 
 fn into_sight(window: &WebviewWindow) -> tauri::Result<()> {
+    windows::mend_its_size(window)?;
     window.show()?;
     window.unminimize()?;
     window.set_focus()
