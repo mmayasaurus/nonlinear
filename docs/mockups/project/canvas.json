@@ -843,6 +843,134 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "Accounts.dc.html": {
+   "x": 0,
+   "y": 19670,
+   "w": 1440,
+   "h": 900,
+   "title": "AI accounts",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountsAsking.dc.html": {
+   "x": 1520,
+   "y": 19670,
+   "w": 1440,
+   "h": 900,
+   "title": "AI accounts, while you sign in",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountAdd.dc.html": {
+   "x": 3040,
+   "y": 19670,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding another account",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountsDark.dc.html": {
+   "x": 4560,
+   "y": 19670,
+   "w": 1440,
+   "h": 900,
+   "title": "AI accounts, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "AccountsSmall.dc.html": {
+   "x": 6080,
+   "y": 19670,
+   "w": 960,
+   "h": 640,
+   "title": "AI accounts, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Hooks.dc.html": {
+   "x": 0,
+   "y": 20800,
+   "w": 1440,
+   "h": 900,
+   "title": "Hooks: no sign from Codex yet",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "HooksAdd.dc.html": {
+   "x": 1520,
+   "y": 20800,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding hooks: what is added, and why",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "HooksSmall.dc.html": {
+   "x": 3040,
+   "y": 20800,
+   "w": 960,
+   "h": 640,
+   "title": "Hooks, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "HooksAddSmall.dc.html": {
+   "x": 4080,
+   "y": 20800,
+   "w": 960,
+   "h": 640,
+   "title": "Adding hooks, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentAdd.dc.html": {
+   "x": 0,
+   "y": 21930,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding an agent",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentSignOn.dc.html": {
+   "x": 1520,
+   "y": 21930,
+   "w": 1440,
+   "h": 900,
+   "title": "An agent is added: how it signs on",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentAddDark.dc.html": {
+   "x": 3040,
+   "y": 21930,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding an agent, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "AgentAddSmall.dc.html": {
+   "x": 4560,
+   "y": 21930,
+   "w": 960,
+   "h": 640,
+   "title": "Adding an agent, smallest window: the name is taken",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -929,7 +1057,20 @@
   "StartBackupDark.dc.html",
   "StartBackupSmall.dc.html",
   "TeamSwitch.dc.html",
-  "TeamSwitchSmall.dc.html"
+  "TeamSwitchSmall.dc.html",
+  "Accounts.dc.html",
+  "AccountsAsking.dc.html",
+  "AccountAdd.dc.html",
+  "AccountsDark.dc.html",
+  "AccountsSmall.dc.html",
+  "Hooks.dc.html",
+  "HooksAdd.dc.html",
+  "HooksSmall.dc.html",
+  "HooksAddSmall.dc.html",
+  "AgentAdd.dc.html",
+  "AgentSignOn.dc.html",
+  "AgentAddDark.dc.html",
+  "AgentAddSmall.dc.html"
  ],
  "notes": {},
  "designSystems": []

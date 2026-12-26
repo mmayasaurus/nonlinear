@@ -56,6 +56,7 @@ I = {
  "person": dict(body=["M12.100 11.300c-2.100-.1-3.500-1.600-3.400-3.700.1-2 1.600-3.400 3.600-3.300 2.100.1 3.400 1.600 3.300 3.700-.1 1.900-1.500 3.400-3.500 3.300z", "M5.600 19.700c.1-3.500 2.600-5.700 6.400-5.700s6.300 2.200 6.400 5.600c-4.300.5-8.500.5-12.800.1z"]),
  "inbox": dict(body=["M4.300 5.300c5.100-.4 10.300-.4 15.400 0 .4 4.600.4 9.200 0 13.700-5.100.4-10.300.4-15.400 0-.4-4.500-.4-9.100 0-13.700z"], det=["M4.600 13.300c1.500 0 2.900 0 4.300.1.3 1.700 1.400 2.600 3.100 2.600s2.800-.9 3.100-2.600c1.400-.1 2.800-.1 4.300-.1"]),
  "cloud": dict(body=["M7.300 18.600c-2.600 0-4.300-1.700-4.200-4 .1-2 1.500-3.500 3.500-3.700.3-3 2.500-5 5.500-4.900 2.600.1 4.600 1.700 5.200 4.200 2.200.2 3.700 1.900 3.700 4.200-.1 2.500-1.900 4.200-4.500 4.200-3.100.1-6.200.1-9.200 0z"]),
+ "key": dict(body=["M8.3 11.6c2.400-.1 4.200 1.600 4.200 4 0 2.300-1.800 4.100-4.200 4.100s-4.200-1.800-4.200-4.100c0-2.400 1.800-4.100 4.200-4z"], line=["M11.300 12.700c2.700-2.800 5.300-5.500 8-8.100", "M15.900 7.900l2.600 2.500"]),
  "close": dict(line=["M6.400 6.500c3.700 3.600 7.500 7.300 11.200 11.100", "M17.700 6.300c-3.800 3.700-7.500 7.500-11.300 11.300"]),
 }
 
@@ -128,6 +129,17 @@ AV = {
  "Fred": ("You", "#2E4A86", '<text x="16" y="21.500" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF" font-family="inherit">F</text>'),
 }
 
+# Faces nobody has yet. The two makers give as many as there are colors.
+FREE = {
+ "Gray sheep": ("Claude", "#D8C3A5", sheep("#A9AFB6", "#565D66", "#434951", "#F2F0EC", FR)),
+ "Cream sheep": ("Claude", "#8FA8A0", sheep("#EFE3CB", "#8A6A4F", "#6B4F3A", "#FBF4E6", FR2)),
+ "Black sheep": ("Claude", "#C9D3E3", sheep("#3B3A40", "#8C6F60", "#A98A78", "#241F1E", FR)),
+ "Rust sheep": ("Claude", "#CFE0D3", sheep("#A8603A", "#F0D9C2", "#F6E6D4", "#4A2C1C", FR2)),
+ "Blue skein": ("Codex", "#CFDBEE", skein("#3C62A8", "#1F3A6E")),
+ "Violet skein": ("Codex", "#E2D6EA", skein("#7E569E", "#4C2F66")),
+ "Green skein": ("Codex", "#DCE6C8", skein("#6E8F3A", "#41591D")),
+ "Orange skein": ("Codex", "#F6DFC6", skein("#D97B2B", "#8F4A12"))}
+
 # ---------- themes ----------
 KEYS = "side panel card well ink mut line sel acc onacc soft prog rev merg done stuck ask".split()
 T = {
@@ -194,12 +206,12 @@ class Page:
         return f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" role="img" aria-label="{n.capitalize()} priority" style="flex: none; color: var({c})"><use href="#pr-{n}"></use></svg>'
     def av(s, n, size=22):
         s._add(s.avs, n)
-        return f'<svg width="{size}" height="{size}" viewBox="0 0 32 32" role="img" aria-label="{n}" style="flex: none; border-radius: {round(size*.3)}px; background: {AV[n][1]}"><use href="#av-{n}"></use></svg>'
+        return f'<svg width="{size}" height="{size}" viewBox="0 0 32 32" role="img" aria-label="{n}" style="flex: none; border-radius: {round(size*.3)}px; background: {(AV.get(n) or FREE[n])[1]}"><use href="#av-{n.replace(" ", "-")}"></use></svg>'
     def defs(s, sets="psy"):
         o = [symbol(n, k) for n in s.icons for k in sets]
         o += [f'<symbol id="st-{n}" viewBox="0 0 24 24">{STAT[n][2]}</symbol>' for n in s.stats]
         o += [f'<symbol id="pr-{n}" viewBox="0 0 24 24">{PRI[n]}</symbol>' for n in s.pris]
-        o += [f'<symbol id="av-{n}" viewBox="0 0 32 32">{AV[n][2]}</symbol>' for n in s.avs]
+        o += [f'<symbol id="av-{n.replace(" ", "-")}" viewBox="0 0 32 32">{(AV.get(n) or FREE[n])[2]}</symbol>' for n in s.avs]
         return '<svg width="0" height="0" aria-hidden="true" style="position: absolute">' + "".join(o) + "</svg>"
 
 MARK = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; color: var(--acc)"><path d="M2.500 15.500c2.700-9.300 5.900-10.300 7.900-4.600 1.900 5.700 4.900 7.300 7.200 1.300.7-1.900 1.900-3.600 3.900-4.700" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg>'
