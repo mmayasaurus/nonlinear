@@ -131,7 +131,8 @@ fn another_program_that_closes_in_between_loses_nothing() {
                 assert!(!dir.path().join(LOG).exists(), "{when:?}");
             }
         });
-        assert_eq!(found.unwrap(), CutOff::Kept("before-start/1".into()));
+        let kept = CutOff::Kept("before-start/1".into());
+        assert_eq!(found.unwrap().cut_off, kept, "{when:?}");
         let kept = dir.path().join("before-start/1");
         assert_eq!(kept.join(LOG).exists(), has_a_log, "{when:?}");
         assert_eq!(teams(&kept.join(DATABASE)), 2, "{when:?}: the copy");
@@ -158,7 +159,10 @@ fn a_copy_that_fails_halfway_leaves_nothing() {
         }
     });
     may(0o600);
-    assert_eq!(found.unwrap(), CutOff::NotKept);
+    let found = found.unwrap();
+    assert_eq!(found.cut_off, CutOff::NotKept);
+    let why = found.not_copied.unwrap();
+    assert!(why.contains("Permission denied"), "{why}");
     let left = fs::read_dir(dir.path().join("before-start")).unwrap();
     assert_eq!(left.count(), 0);
 }

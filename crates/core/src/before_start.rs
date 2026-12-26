@@ -2,6 +2,7 @@
 //! with a log that has something in it.
 
 use std::cmp::Reverse;
+use std::error::Error;
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::DirBuilderExt;
@@ -43,6 +44,14 @@ enum Step {
     LogCopied,
 }
 
+/// What a look has found.
+#[derive(Debug, Default)]
+pub(crate) struct Found {
+    pub cut_off: CutOff,
+    /// Why there is no copy, if there should be one.
+    pub not_copied: Option<String>,
+}
+
 /// Looks at what the run before this one left, before the store has anything open.
 /// Refuses the start if going on could lose some of the newest work, or if the database is
 /// damaged, and leaves every file as it was then. If it goes on with a log that has
@@ -51,7 +60,7 @@ enum Step {
 /// turn up, it fits only the database as it is now.
 ///
 /// `newest` is the newest version that a database can have here.
-pub(crate) fn look(home: &Home, newest: usize) -> Result<CutOff, CoreError> {
+pub(crate) fn look(home: &Home, newest: usize) -> Result<Found, CoreError> {
     look_and(home, newest, &|_| ()).map_err(|error| {
         // SQLite can say so at any step, not only once it has looked through everything.
         if is_damaged(&error) {
@@ -63,28 +72,49 @@ pub(crate) fn look(home: &Home, newest: usize) -> Result<CutOff, CoreError> {
 }
 
 /// `look`, which says how far it has come.
-fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<CutOff, CoreError> {
+fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<Found, CoreError> {
     let database = home.database()?;
     let left = Left::by_the_last_run(home)?;
     if !left.has_a_database {
-        return Ok(CutOff::No);
+        return Ok(Found::default());
     }
-    if left.log.is_some_and(|size| size > 0) {
-        // Closed again before the files are copied. Closing a file drops all the locks
-        // that a program has on it (sqlite.org: howtocorrupt.html, 2.2).
+    let has_a_log = left.log.is_some_and(|size| size > 0);
+    if has_a_log {
         look_through(&beside_others(&database)?, home, newest)?;
-        at(Step::LookedThrough);
-        let copy = keep(home, at);
-        return Ok(match copy {
-            _ if !left.was_cut_off => CutOff::No,
-            Some(copy) => CutOff::Kept(copy),
-            None => CutOff::NotKept,
-        });
+    } else if !lacks_its_log(home, &database, &left, newest)? {
+        return Ok(Found::default());
     }
+    // No connection is open any more, because closing a file drops all the locks that a
+    // program has on it (sqlite.org: howtocorrupt.html, 2.2).
+    at(Step::LookedThrough);
+    let (copy, not_copied) = match keep(home, at) {
+        Ok(copy) => (Some(copy), None),
+        // The start goes on all the same.
+        Err(why) => (None, Some(why.to_string())),
+    };
+    let cut_off = match copy {
+        copy if !has_a_log => CutOff::LogGone(copy),
+        _ if !left.was_cut_off => CutOff::No,
+        Some(copy) => CutOff::Kept(copy),
+        None => CutOff::NotKept,
+    };
+    Ok(Found {
+        cut_off,
+        not_copied,
+    })
+}
 
-    // From here on the log is gone or empty. First comes what the index says, because
-    // whoever opens the database may begin that anew. The next start couldn't see any
-    // more then that something is missing.
+/// Whether the last run was cut off and its log is gone or empty, so that something may be
+/// missing. Refuses the start if something is, if another program may still go by the old
+/// log, or if the database isn't in order.
+fn lacks_its_log(
+    home: &Home,
+    database: &Path,
+    left: &Left,
+    newest: usize,
+) -> Result<bool, CoreError> {
+    // First comes what the index says, because whoever opens the database may begin that
+    // anew. The next start couldn't see any more then that something is missing.
     if left.lacks_some() {
         return Err(log_is_missing(home, left.log.is_some()));
     }
@@ -93,21 +123,17 @@ fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<CutOff, Cor
     let was_cut_off = left.was_cut_off && !left.has_a_journal;
     let must_be_alone = left.somebody_may_go_by_the_old_log();
     if !must_be_alone && !was_cut_off {
-        return Ok(CutOff::No);
+        return Ok(false);
     }
-    let conn = match alone(&database, left.log.is_some(), must_be_alone)? {
+    let conn = match alone(database, left.log.is_some(), must_be_alone)? {
         Some(conn) => conn,
         None if must_be_alone => return Err(somebody_has_it_open(home)),
-        None => beside_others(&database)?,
+        None => beside_others(database)?,
     };
-    if !was_cut_off {
-        return Ok(CutOff::No);
+    if was_cut_off {
+        look_through(&conn, home, newest)?;
     }
-    look_through(&conn, home, newest)?;
-    // Before the copy, as above.
-    drop(conn);
-    at(Step::LookedThrough);
-    Ok(CutOff::LogGone(keep(home, at)))
+    Ok(was_cut_off)
 }
 
 /// Refuses a newer version's database, and one in which SQLite finds anything that isn't
@@ -137,40 +163,45 @@ fn open(database: &Path) -> rusqlite::Result<Connection> {
 }
 
 /// Keeps a copy of the database as it is now, and of the log if that has something in it.
-/// Gives back its name in the data folder. Nothing if there can't be one, whatever the
-/// reason: the start goes on all the same, and what the owner can do about it is told in
-/// one go.
+/// Gives back its name in the data folder, or why there can't be one, for a log.
 ///
 /// Only for while this program has no connection to the database.
-fn keep(home: &Home, at: &dyn Fn(Step)) -> Option<String> {
+fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<String, Box<dyn Error>> {
     // Again, because it refuses links, and none of them is followed here either.
-    home.database().ok()?;
+    home.database()?;
     let copies = home.dir.join(COPIES);
-    make_folder(&home.dir, &copies).ok()?;
+    make_folder(&home.dir, &copies)?;
     // Its name is only safe from a power cut once the folder it is in is synced.
-    sync_folder(&home.dir).ok()?;
-    let (highest, mut numbers) = numbered(&copies).ok()?;
+    sync_folder(&home.dir)?;
+    let (highest, mut numbers) = numbered(&copies)?;
     if let Some(newest) = numbers.iter().max() {
         // A start that is refused later, as when its port is taken, leaves both files as
         // they were. If each try made another copy, they would use up the older ones.
         let copy = copies.join(newest.to_string());
         if same_in(&home.dir, &copy, LOG) && same_in(&home.dir, &copy, DATABASE) {
-            sync_folder(&copies).ok()?;
-            return Some(format!("{COPIES}/{newest}"));
+            sync_folder(&copies)?;
+            return Ok(format!("{COPIES}/{newest}"));
         }
     }
 
-    let number = highest.checked_add(1)?;
+    let number = highest
+        .checked_add(1)
+        .ok_or_else(|| format!("There is no higher number left for it in \"{COPIES}\""))?;
     let (partial, copy) = (copies.join(UNFINISHED), copies.join(number.to_string()));
     // What a start left that was cut off here. If anything else is in there it stays,
     // and then there is no room for a copy.
     let _ = take_away_partial(&partial);
-    DirBuilder::new().mode(0o700).create(&partial).ok()?;
+    match DirBuilder::new().mode(0o700).create(&partial) {
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            return Err(format!("\"{COPIES}/{UNFINISHED}\" is in the way").into());
+        }
+        created => created?,
+    }
     let made = copy_both(home, &partial, at).and_then(|()| rename_in(&copies, &partial, &copy));
-    if made.is_err() {
+    if let Err(error) = made {
         // It may be what fills the disk.
         let _ = take_away_partial(&partial);
-        return None;
+        return Err(error.into());
     }
     numbers.push(number);
     numbers.sort_unstable_by_key(|number| Reverse(*number));
@@ -178,7 +209,7 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Option<String> {
         // Nothing to do about a failure but to leave it.
         let _ = take_away_partial(&copies.join(old.to_string()));
     }
-    Some(format!("{COPIES}/{number}"))
+    Ok(format!("{COPIES}/{number}"))
 }
 
 /// Copies the log first. If another program closes the database in between, and with that

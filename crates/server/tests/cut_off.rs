@@ -6,8 +6,9 @@
 mod running;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
+use std::fs::{self, Permissions};
 use std::net::TcpListener;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -644,6 +645,51 @@ fn an_orderly_stop_is_never_told_as_a_cut_off_run() {
     // That log can be swapped like any other.
     assert_eq!(place.copies().len(), 1);
     drop(reading);
+}
+
+/// Whether it was cut off or not: a log that is there can be swapped, and somebody who looks
+/// for the copy then finds out why there is none.
+#[test]
+fn a_copy_that_cant_be_made_is_a_line_in_the_log_with_the_reason() {
+    for (cut_off, without_a_log) in [(false, false), (true, false), (true, true)] {
+        let place = Place::new();
+        let (server, id, _) = at_work(&place.top);
+        let mut other = Connection::open(place.data.join(DATABASE)).unwrap();
+        let reading = other.transaction().unwrap();
+        reading
+            .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+            .unwrap();
+        server.say(&id, "nobody who reads sees this", 1);
+        if cut_off {
+            drop(server);
+        } else {
+            server.stops();
+        }
+        drop(reading);
+        other
+            .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+            .unwrap();
+        drop(other);
+        if without_a_log {
+            place.takes_away(LOG);
+            place.takes_away(INDEX);
+        }
+        let copies = place.data.join("before-start");
+        fs::create_dir(&copies).unwrap();
+        fs::set_permissions(&copies, Permissions::from_mode(0o500)).unwrap();
+
+        let server = Running::start(&place.top);
+        let heard = &server.heard;
+        let failed = "copying the database before this start failed: Permission denied";
+        assert_eq!(heard.matches(failed).count(), 1, "{heard}");
+        assert!(!heard.contains(place.top.to_str().unwrap()), "{heard}");
+        assert_eq!(heard.matches(CUT_OFF).count(), usize::from(cut_off));
+        // The reason is gone, and so is the line.
+        fs::set_permissions(&copies, Permissions::from_mode(0o700)).unwrap();
+        drop(server);
+        let server = Running::start(&place.top);
+        assert!(!server.heard.contains("failed"), "{}", server.heard);
+    }
 }
 
 /// The start has worked by then, and the copy is there. Only the notice is missing.

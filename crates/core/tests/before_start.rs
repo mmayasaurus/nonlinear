@@ -269,27 +269,49 @@ fn a_link_named_before_start_is_never_followed() {
 #[test]
 fn a_copy_that_cant_be_made_doesnt_stop_the_start() {
     type InTheWay = fn(&Path);
-    let ways: [(&str, InTheWay); 4] = [
-        ("a file", |copies| fs::write(copies, "mine").unwrap()),
-        ("a folder that is closed", |copies| {
+    // What is in the way, and what is written down about it.
+    let ways: [(&str, &str, InTheWay); 4] = [
+        (
+            "a file",
+            "\"before-start\" in the folder below isn't a folder",
+            |copies| {
+                fs::write(copies, "mine").unwrap();
+            },
+        ),
+        ("a folder that is closed", "Permission denied", |copies| {
             fs::create_dir(copies).unwrap();
             fs::set_permissions(copies, Permissions::from_mode(0o500)).unwrap();
         }),
-        ("something else that isn't finished", |copies| {
-            fs::create_dir_all(copies.join("partial")).unwrap();
-            fs::write(copies.join("partial/mine"), "mine").unwrap();
-        }),
-        ("no number is left", |copies| {
+        (
+            "something else that isn't finished",
+            "\"before-start/partial\" is in the way",
+            |copies| {
+                fs::create_dir_all(copies.join("partial")).unwrap();
+                fs::write(copies.join("partial/mine"), "mine").unwrap();
+            },
+        ),
+        ("no number is left", "no higher number", |copies| {
             fs::create_dir_all(copies.join(u64::MAX.to_string())).unwrap();
         }),
     ];
-    for (what, in_the_way) in ways {
+    for ((what, why, in_the_way), was_cut_off) in ways.iter().flat_map(|w| [(w, true), (w, false)])
+    {
         let (_dir, folder) = cut_off();
+        if !was_cut_off {
+            fs::remove_file(folder.join("server.json")).unwrap();
+        }
         let copies = folder.join("before-start");
         in_the_way(&copies);
         let before = everything(&folder.join(".")).len();
         let store = open(&folder).unwrap();
-        assert_eq!(*store.cut_off(), CutOff::NotKept, "{what}");
+        let expected = if was_cut_off {
+            CutOff::NotKept
+        } else {
+            CutOff::No
+        };
+        assert_eq!(*store.cut_off(), expected, "{what}");
+        let said = store.not_copied().expect(what);
+        assert!(said.contains(why), "{what}: {said}");
         let teams: i64 = store
             .read(|conn| Ok(conn.query_row("SELECT count(*) FROM teams", [], |row| row.get(0))?))
             .unwrap();
@@ -380,7 +402,8 @@ fn without_a_cut_off_run_a_log_is_kept_and_nothing_is_said() {
     let (dir, folder) = cut_off();
     fs::rename(folder.join("server.json"), dir.path().join("server.json")).unwrap();
     let was = both(&folder);
-    assert_eq!(*open(&folder).unwrap().cut_off(), CutOff::No);
+    let store = open(&folder).unwrap();
+    assert_eq!((store.cut_off(), store.not_copied()), (&CutOff::No, None));
     assert!(both(&folder.join("before-start/1")) == was);
 }
 

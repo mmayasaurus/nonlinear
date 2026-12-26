@@ -174,8 +174,12 @@ fn tell(store: &Store, log: &Log, trouble: Trouble, there: bool) {
 }
 
 /// Writes down that the run before this one was cut off, if it was, and tells the owner.
-/// Whatever goes wrong with that, the server goes on.
+/// Whatever goes wrong with that, the server goes on. Why there is no copy is written down
+/// in any case: somebody may look for it later.
 pub(crate) fn tell_cut_off(store: &Store, log: &Log) {
+    if let Some(why) = store.not_copied() {
+        write_down(store, log, "copying the database before this start", &why);
+    }
     let found = match store.cut_off() {
         CutOff::No => return,
         CutOff::Kept(copy) => format!(

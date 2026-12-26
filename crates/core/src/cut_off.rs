@@ -11,9 +11,10 @@ use crate::store::SYSTEM;
 use crate::{CoreError, Store};
 
 /// Whether the run before this one was cut off, and what became of its files.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum CutOff {
     /// It wasn't, as far as anybody can tell.
+    #[default]
     No,
     /// Both files of the database, as they were before this start, are in a copy with
     /// this name in the data folder.
@@ -95,17 +96,23 @@ fn notice(found: &CutOff) -> Option<(&'static About, String)> {
 impl Store {
     /// What the start found about the run before this one.
     pub fn cut_off(&self) -> &CutOff {
-        &self.cut_off
+        &self.before.cut_off
+    }
+
+    /// Why there is no copy of the database's files as they were before this start, if there
+    /// should be one. For a log, and the data folder's path can be in it.
+    pub fn not_copied(&self) -> Option<&str> {
+        self.before.not_copied.as_deref()
     }
 
     /// Tells the owner, if the run before this one was cut off. Only to be called after
     /// the start has worked: the notice says that the database is in order.
     pub fn tell_cut_off(&self) -> Result<(), CoreError> {
-        let Some((about, text)) = notice(&self.cut_off) else {
+        let Some((about, text)) = notice(self.cut_off()) else {
             return Ok(());
         };
         self.write(&SYSTEM, "cut_off", &(), |tx| {
-            if matches!(self.cut_off, CutOff::LogGone(_)) {
+            if matches!(self.cut_off(), CutOff::LogGone(_)) {
                 // That was about a run before the last one.
                 told_otherwise(tx, &LAST_TIME)?;
             }

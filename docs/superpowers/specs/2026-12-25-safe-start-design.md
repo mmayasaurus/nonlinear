@@ -26,7 +26,7 @@ Only at a start, under the folder's lock, before the store opens the database. T
 
 **3. Keep a copy.** If the log has something in it: first the log, then the database, into `before-start/<number>/` in the data folder. If the start goes on although the last run was cut off and its log is gone or empty: the database alone. Should that log turn up later, it fits only the database as it was before this start, not the one that people went on with, and not a backup.
 
-The newest 20 are kept, whichever of the two they are, counted in order, not by the clock. If the newest copy is still the same as what is there, no other is made, so a start that is refused later, however often it is tried, uses up only one. If a copy can't be made, the start goes on, and the owner is told that there is none.
+The newest 20 are kept, whichever of the two they are, counted in order, not by the clock. If the newest copy is still the same as what is there, no other is made, so a start that is refused later, however often it is tried, uses up only one. If a copy can't be made, the start goes on, and the reason is a line in the server's log, without a path. After a cut-off run the owner is told too that there is none.
 
 **4. Tell the owner.** After a cut-off run there is one of two notices. Each stays until the owner closes it, and a newer one takes the place of an older one of its kind.
 
