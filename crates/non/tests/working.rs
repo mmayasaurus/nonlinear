@@ -1,0 +1,434 @@
+//! Taking issues, working on them and finishing them.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
+
+use common::{Team, last, run};
+use serde_json::{Value, json};
+
+#[test]
+fn a_claim_says_what_to_know_before_starting() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    for title in ["One", "Two", "Three"] {
+        team.issue_with(json!({ "title": title, "touches": ["src/a.rs"] }));
+    }
+    assert_eq!(
+        a.does(&["claim", "TST-1"]),
+        "TST-1 is yours. To read it: non brief TST-1\n"
+    );
+    a.does(&["handoff", "TST-2", "--next", "Go on"]);
+    let said = b.does(&["claim", "TST-2"]);
+    let mut lines = said.lines();
+    let mut next = || lines.next().unwrap_or_default();
+    assert_eq!(next(), "TST-2 is yours. To read it: non brief TST-2");
+    assert_eq!(
+        next(),
+        "Take care: TST-1 is being worked on at the moment, and it changes the same files:"
+    );
+    assert_eq!(next(), "> src/a.rs");
+    let handoff = next();
+    assert!(
+        handoff.starts_with("There is a handoff on it from ")
+            && handoff.ends_with(": non brief TST-2 --part handoff"),
+        "{said}"
+    );
+    assert_eq!(next(), "");
+
+    // Whoever waits for an answer and takes something else lets go of the first.
+    a.does(&["ask", "TST-1", "Which?"]);
+    let said = a.does(&["claim", "TST-3"]);
+    let expected =
+        "Not yours any more: TST-1. You wait for an answer there, and took another issue.";
+    assert_eq!(last(&said), expected);
+}
+
+#[test]
+fn several_claims_go_out_in_order_and_know_of_each_other() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    for title in ["One", "Two", "Three"] {
+        team.issue(title);
+    }
+    // With a question that waits on it, the first would be let go by the second, if
+    // the two weren't wanted together.
+    a.does(&["claim", "TST-1"]);
+    a.does(&["ask", "TST-1", "Which?"]);
+    let said = a.does(&["claim", "TST-2", "TST-1"]);
+    assert!(!said.contains("Not yours any more"), "{said}");
+    let firsts: Vec<&str> = said
+        .lines()
+        .filter(|line| line.contains(" yours"))
+        .collect();
+    assert!(firsts[0].starts_with("TST-2 is yours."), "{said}");
+    assert!(firsts[1].starts_with("TST-1 is already yours."), "{said}");
+    let mine = a.ok(&["mine"]);
+    assert_eq!(mine.as_array().unwrap().len(), 2, "{mine}");
+
+    // Only refused ones: still 2. A notice is told once, at the very end.
+    team.owner(json!({ "owner": { "answer": {
+        "ask": a.ok(&["view", "TST-1"])["asks"][0]["id"], "answer": "This",
+    } } }));
+    let said = b.non(&["claim", "TST-1", "TST-2"]);
+    assert_eq!((said.code, said.out.as_str()), (Some(2), ""));
+    let said = a.non(&["claim", "TST-99", "TST-1", "TST-98"]);
+    assert_eq!(said.code, Some(1));
+    assert_eq!(said.err.matches("Answered: TST-1.").count(), 1, "{said:?}");
+    assert!(last(&said.err).starts_with("Answered: TST-1."), "{said:?}");
+}
+
+#[test]
+fn a_blocked_issue_can_be_claimed_anyway() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let (first, second) = (team.issue("First"), team.issue("Second"));
+    let owner = nonlinear_core::testing::owner_ctx();
+    let store = &team.server.store;
+    store
+        .relate(&owner, &team.real(&first), "blocks", &team.real(&second))
+        .unwrap();
+    let why = a.fails(2, &["claim", &second]);
+    assert!(why.contains("TST-1"), "{why}");
+    let (_, again) = last(&why)
+        .split_once("To claim it all the same: ")
+        .unwrap_or_else(|| panic!("{why}"));
+    let said = a.types(again);
+    assert!(said.starts_with("TST-2 is yours."), "{said}");
+    assert!(
+        !store
+            .view_issue(&team.real(&second))
+            .unwrap()
+            .blocked_by
+            .is_empty()
+    );
+}
+
+#[test]
+fn done_says_whether_somebody_has_to_check_it() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    for title in ["Checked by an agent", "Sent back"] {
+        let id = team.issue(title);
+        a.does(&["claim", &id]);
+    }
+    let said = a.does(&["done", "TST-1", "Look at it"]);
+    assert!(
+        said.starts_with("Your part of TST-1 is done, and it isn't yours any more. It waits"),
+        "{said}"
+    );
+    assert!(said.contains("It waits until another agent checks it."));
+    a.does(&["done", "TST-2", "Look at it"]);
+    b.does(&["sign-on"]);
+    let next = b.does(&["next"]);
+    assert!(next.contains("Claiming it means checking it."), "{next}");
+
+    let said = b.does(&["claim", "TST-1"]);
+    assert!(said.starts_with("TST-1 is yours to check."), "{said}");
+    let view = b.does(&["view", "TST-1"]);
+    assert!(view.contains("You have it to check, since "), "{view}");
+    let said = b.does(&["check", "TST-1", "--pass", "I looked"]);
+    assert!(said.starts_with("TST-1 passed, and it is done."), "{said}");
+    assert!(b.does(&["view", "TST-1"]).starts_with("TST-1: Done."));
+
+    b.does(&["claim", "TST-2"]);
+    let said = b.does(&["check", "TST-2", "--fail", "It crashes"]);
+    let expected = "TST-2 didn't pass, so it is open again.";
+    assert!(said.starts_with(expected), "{said}");
+    assert!(a.does(&["view", "TST-2"]).contains("> It crashes"));
+    // Exactly one of the two.
+    for words in [
+        &["check", "TST-2"][..],
+        &["check", "TST-2", "--pass", "Yes", "--fail", "No"],
+    ] {
+        let why = b.fails(1, words);
+        assert!(why.ends_with("\nNothing was done.\n"), "{why}");
+    }
+}
+
+#[test]
+fn every_change_says_what_is_so_now() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue_with(json!({ "title": "One", "done_means": ["It works"] }));
+    a.does(&["claim", &id]);
+    fs::write(a.folder.join("log.txt"), "what is in it").unwrap();
+    for (words, begins, leads_to) in [
+        (
+            &["comment", "TST-1", "Hello"][..],
+            "Your comment is on TST-1.",
+            "non comments TST-1",
+        ),
+        (
+            &["stuck", "TST-1", "No key"],
+            "TST-1 is marked as stuck, with your reason.",
+            "non stuck TST-1 --clear",
+        ),
+        (
+            &["stuck", "TST-1", "--clear"],
+            "TST-1 isn't marked as stuck any more.",
+            "",
+        ),
+        (
+            &["prove", "TST-1", "I saw it"],
+            "Your proof is on TST-1.",
+            "non prove TST-1 TEXT --line NUMBER",
+        ),
+        (
+            &["prove", "TST-1", "I saw it", "--line", "1"],
+            "Line 1 of what \"done\" means for TST-1 is met now, with your proof.",
+            "non view TST-1",
+        ),
+        (
+            &["handoff", "TST-1", "--works", "All"],
+            "Your handoff is on TST-1.",
+            "non unclaim TST-1",
+        ),
+        (
+            &["resolve", "TST-1", "Like so"],
+            "It is written down on TST-1 how it was resolved. The issue is still open",
+            "non done TST-1 TEXT",
+        ),
+        (
+            &["learn", "It is so", "--source", "TST-1"],
+            "It is kept as fact ",
+            "non search",
+        ),
+        (
+            &["unclaim", "TST-1", "Not for me"],
+            "You let go of TST-1, and others can take it.",
+            "non next",
+        ),
+        (&["sign-off"], "You're off shift.", ""),
+    ] {
+        let said = a.does(words);
+        assert!(said.starts_with(begins), "{words:?}: {said}");
+        assert!(said.contains(leads_to), "{words:?}: {said}");
+    }
+    let said = a.does(&["ask", "TST-1", "Which?"]);
+    let number = a.ok(&["view", "TST-1"])["asks"][0]["id"].to_string();
+    let begins = format!("Question {number} waits for the owner. Don't wait for it:");
+    assert!(said.starts_with(&begins), "{said}");
+    let answered = format!("non ask answered {number} ANSWER");
+    assert!(said.contains(&answered), "{said}");
+}
+
+#[test]
+fn a_refusal_says_which_command_helps() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("One");
+    // The owner gave it to somebody else.
+    a.does(&["claim", &id]);
+    b.does(&["sign-on"]);
+    let crew = b.ok(&["whoami"])["crew"].clone();
+    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": crew } } }));
+    let why = a.fails(2, &["done", &id, "It works"]);
+    assert!(why.contains("non next"), "{why}");
+    a.does(&["sign-off"]);
+    let why = a.fails(1, &["next"]);
+    assert!(why.contains("Sign on first"), "{why}");
+    assert!(last(&why).ends_with("non sign-on"), "{why}");
+}
+
+#[test]
+fn an_agent_is_in_one_place_at_a_time() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["sign-on"]);
+    a.does(&["claim", &id]);
+    let elsewhere = a.at(&team.server.folder(&team.real("elsewhere TST")));
+    for words in [&["sign-on"][..], &["claim", &id], &["sign-off"]] {
+        let why = elsewhere.fails(2, words);
+        // The path belongs to the message, and stands on a line of its own.
+        let path = format!("\n> {}\n", team.plain(a.folder.to_str().unwrap()));
+        assert!(why.contains(&path), "{words:?}: {why}");
+        assert!(why.contains("--take-over"), "{words:?}: {why}");
+    }
+    // Another run in the same place isn't answered either, not even if it looks.
+    let runs = |run: &str| a.with("NONLINEAR_SESSION", run);
+    runs("run-1").does(&["whoami"]);
+    let why = runs("run-2").fails(2, &["whoami"]);
+    assert!(why.contains("in another run"), "{why}");
+    let (code, value) = runs("run-2").json(&["whoami"]);
+    assert_eq!(code, 2);
+    assert_eq!(value["error"]["stand_down"], "name_in_use");
+
+    let said = elsewhere.does(&["sign-on", "--take-over"]);
+    assert!(
+        said.starts_with("You're on shift as \"agent-a\", here:\n> "),
+        "{said}"
+    );
+    assert!(said.contains("elsewhere"), "{said}");
+}
+
+#[test]
+fn a_file_goes_there_and_back() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("With a file");
+    a.does(&["claim", &id]);
+    let content: Vec<u8> = (0..=255).cycle().take(300_000).collect();
+    fs::write(a.folder.join("a photo.png"), &content).unwrap();
+    let said = a.does(&["attach", &id, "a photo.png"]);
+    let number = a.ok(&["view", &id])["attachments"][0]["id"].to_string();
+    let expected = format!(
+        "The file is on TST-1 now, as file number {number}. It is called:\n> a photo.png\nTo show \
+         with it that the work does what it should: non prove TST-1 TEXT --file {number}\n"
+    );
+    assert_eq!(said, expected);
+    // The same name again is a new version of it.
+    fs::write(a.folder.join("other.png"), "newer").unwrap();
+    let said = a.does(&["attach", &id, "other.png", "--name", "a photo.png"]);
+    let expected = format!("as version 2 of file number {number}, which had this name before.");
+    assert!(said.contains(&expected), "{said}");
+    a.does(&[
+        "prove",
+        &id,
+        "As in it",
+        "--file",
+        &number,
+        "--version",
+        "1",
+    ]);
+
+    let said = b.does(&["save", &number, "--to", "copy.png", "--version", "1"]);
+    let expected =
+        format!("File number {number} of TST-1, version 1, 292 KB, is saved here:\n> copy.png\n");
+    assert!(said.starts_with(&expected), "{said}");
+    assert!(said.ends_with(" Version 2 is newer.\n"), "{said}");
+    let copy = b.folder.join("copy.png");
+    assert!(fs::read(&copy).unwrap() == content);
+    let mode = fs::metadata(&copy).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    // Nothing is ever written over, and nothing else is left there.
+    let why = b.fails(1, &["save", &number, "--to", "copy.png"]);
+    assert!(why.starts_with("There is something at the path below already"));
+    assert!(fs::read(&copy).unwrap() == content);
+    b.does(&["save", &number, "--to", "newest.png"]);
+    assert_eq!(fs::read(b.folder.join("newest.png")).unwrap(), b"newer");
+    assert_eq!(fs::read_dir(&b.folder).unwrap().count(), 2);
+    b.fails(1, &["save", "999999", "--to", "nothing"]);
+    assert_eq!(fs::read_dir(&b.folder).unwrap().count(), 2);
+}
+
+#[test]
+fn text_comes_from_standard_input_or_not_at_all() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    let with = |words: &[&str], input: &[u8]| {
+        let said = a.non_with(words, Some(input));
+        assert_eq!(said.code, Some(0), "{said:?}");
+        said.out
+    };
+    with(&["comment", &id, "-"], b"one\r\n");
+    with(&["comment", &id, "--", "-"], b"not this");
+    with(&["comment", &id, "a", "-", "b"], b"not this");
+    with(
+        &["handoff", &id, "--tried", "-", "--next", "Go on"],
+        b"- a\n- b\n",
+    );
+    let out = with(&["create", "Another", "--desc", "-"], b"line 1\n\nline 3");
+    assert!(out.starts_with("TST-2\n"));
+    let view = a.ok(&["view", &id]);
+    let bodies: Vec<&Value> = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|comment| &comment["body"])
+        .collect();
+    assert_eq!(bodies, ["one", "-", "a - b"]);
+    assert_eq!(view["handoffs"][0]["tried"], "- a\n- b");
+    assert_eq!(a.ok(&["view", "TST-2"])["description"], "line 1\n\nline 3");
+
+    // What can't be text is never sent.
+    let too_long = vec![b'x'; nonlinear_wire::MAX_CALL + 1];
+    for (input, why) in [
+        (&b"caf\xe9"[..], "isn't text in UTF-8"),
+        (&too_long, "more than"),
+    ] {
+        let said = a.non_with(&["comment", &id, "-"], Some(input));
+        assert_eq!((said.code, said.out.as_str()), (Some(1), ""));
+        assert!(said.err.contains(why), "{}", said.err);
+        assert!(said.err.contains("nothing was done"), "{}", said.err);
+    }
+    let said = a.non_with(
+        &["handoff", &id, "--tried", "-", "--next", "-"],
+        Some(b"twice"),
+    );
+    assert_eq!(said.code, Some(1), "{said:?}");
+    // And a word that isn't text neither.
+    let mut command = a.command(&["comment", &id]);
+    command.arg(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    let said = run(command, None);
+    assert_eq!(said.code, Some(1));
+    assert!(said.err.contains("it isn't UTF-8"), "{said:?}");
+    assert_eq!(a.ok(&["comments", &id]).as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn an_issue_isnt_finished_by_asking_for_help() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    for word in ["--help", "-h", "--json", "--anyway", "--agent=agent-a"] {
+        let said = a.non(&["done", &id, word]);
+        assert_eq!(said.code, Some(1), "{said:?}");
+        assert!((said.out + &said.err).contains("Nothing was done"));
+    }
+    assert_eq!(a.ok(&["view", &id])["status"], "In progress");
+    assert!(a.does(&["done", "--help"]).contains("Usage: non done"));
+}
+
+#[test]
+fn a_new_issue_gets_what_was_said_of_it() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    team.issue("The whole");
+    let said = a.does(&[
+        "create",
+        "A",
+        "part",
+        "--label",
+        "big",
+        "--label",
+        "Size › L",
+        "--platform",
+        "iPhone",
+        "--parent",
+        "TST-1",
+        "--done-means",
+        "It works",
+        "--done-means",
+        "It is quick",
+        "--touches",
+        "src/a.rs",
+        "--touches",
+        "src/b.rs",
+    ]);
+    // The ID alone comes first, for scripts.
+    assert_eq!(
+        said,
+        "TST-2\nIt is filed, and nobody has it yet. To take it: non claim TST-2\n"
+    );
+    let issue = a.ok(&["view", "TST-2"]);
+    let mut labels: Vec<&str> = issue["labels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|label| label.as_str().unwrap())
+        .collect();
+    labels.sort_unstable();
+    assert_eq!(labels, ["Platform › iPhone", "Size › L", "big"]);
+    assert_eq!(issue["parent"], "TST-1");
+    assert_eq!(issue["done_means"][1]["text"], "It is quick");
+    assert_eq!(issue["touches"], json!(["src/a.rs", "src/b.rs"]));
+    assert_eq!(issue["created_by"], "agent-a");
+    assert_eq!(issue["outside"], false);
+}
