@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_core::{CoreError, Ms, Snapshot, Store, Trouble};
+use nonlinear_core::{CoreError, CutOff, Ms, Snapshot, Store, Trouble};
 
 use crate::door::{App, without_folder};
 use crate::log::Log;
@@ -168,7 +168,32 @@ pub(crate) fn none_just_made(store: &Store) -> Result<(), CoreError> {
 /// Tells the owner about trouble, or that it is over. If that can't be saved
 /// either, the log has it.
 fn tell(store: &Store, log: &Log, trouble: Trouble, there: bool) {
-    match catch_unwind(AssertUnwindSafe(|| store.tell_trouble(trouble, there))) {
+    telling(store, log, || store.tell_trouble(trouble, there));
+}
+
+/// Writes down that the run before this one was cut off, if it was, and tells the owner.
+/// Whatever goes wrong with that, the server goes on.
+pub(crate) fn tell_cut_off(store: &Store, log: &Log) {
+    let found = match store.cut_off() {
+        CutOff::No => return,
+        CutOff::Kept(copy) => format!(
+            "The database is in order, and its files as they were before this start are in {copy}"
+        ),
+        CutOff::NotKept => "The database is in order, but there is no copy of its files as they \
+                            were before this start"
+            .into(),
+        CutOff::LogGone => {
+            "nonlinear.db-wal was gone or empty, so the newest work may be missing".into()
+        }
+    };
+    log.line(format!(
+        "Nonlinear was cut off the last time it ran. {found}"
+    ));
+    telling(store, log, || store.tell_cut_off());
+}
+
+fn telling(store: &Store, log: &Log, tell: impl FnOnce() -> Result<(), CoreError>) {
+    match catch_unwind(AssertUnwindSafe(tell)) {
         Ok(Ok(())) => {}
         Ok(Err(error)) => write_down(store, log, "telling the owner", &error),
         Err(_) => log.line("telling the owner crashed"),

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -24,6 +24,8 @@ pub const INDEX: &str = "nonlinear.db-shm";
 pub struct Running {
     pub child: Child,
     pub said: BufReader<std::process::ChildStderr>,
+    /// What it said until it took calls.
+    pub heard: String,
     port: u16,
     key: String,
 }
@@ -45,6 +47,7 @@ impl Running {
             .unwrap();
         Running {
             said: BufReader::new(child.stderr.take().unwrap()),
+            heard: String::new(),
             child,
             port: 0,
             key: String::new(),
@@ -61,20 +64,27 @@ impl Running {
     }
 
     /// The same, or nothing if it is refused.
-    pub fn comes_up_or_ends(mut self, top: &Path) -> Option<Running> {
-        let mut line = String::new();
-        while !line.contains("is listening on 127.0.0.1:") {
-            line.clear();
-            if self.said.read_line(&mut line).unwrap() == 0 {
-                return None;
-            }
-        }
+    pub fn comes_up_or_ends(self, top: &Path) -> Option<Running> {
+        let running = self.listens(top)?;
         // The first backup reads the database too, and takes long on a busy disk. As
         // long as it does, not all of the log may get into the database.
         let since = Instant::now();
         while !has_a_backup(&top.join("data/backups")) {
             assert!(since.elapsed() < LONG, "it makes no backup");
             thread::sleep(Duration::from_millis(5));
+        }
+        Some(running)
+    }
+
+    /// Only until it takes calls, while its first backup may still be on its way.
+    pub fn listens(mut self, top: &Path) -> Option<Running> {
+        let mut line = String::new();
+        while !line.contains("is listening on 127.0.0.1:") {
+            line.clear();
+            if self.said.read_line(&mut line).unwrap() == 0 {
+                return None;
+            }
+            self.heard.push_str(&line);
         }
         self.port = line.trim().rsplit(':').next().unwrap().parse().unwrap();
         self.key = fs::read_to_string(top.join("data/owner.key")).unwrap();
@@ -121,16 +131,30 @@ impl Running {
             .collect()
     }
 
+    /// What the owner is told or asked at the moment.
+    pub fn asks(&self) -> Vec<String> {
+        let (status, answer) = self.ask(json!("ask_list"));
+        assert_eq!(status, 200, "{answer}");
+        let asks = answer["ok"].as_array().unwrap().iter();
+        asks.map(|one| one["question"].as_str().unwrap().into())
+            .collect()
+    }
+
     /// Asks for something as the owner, and gives back the status and the answer.
     pub fn ask(&self, op: Value) -> (u16, Value) {
+        self.try_to_ask(op).unwrap()
+    }
+
+    /// The same, or an error if it is stopped before all of the answer is there.
+    pub fn try_to_ask(&self, op: Value) -> io::Result<(u16, Value)> {
         let body = json!({
             "request_id": Uuid::new_v4(),
             "place": { "program": "test", "folder": "/" },
             "op": op,
         })
         .to_string();
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        stream.set_read_timeout(Some(LONG)).unwrap();
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port))?;
+        stream.set_read_timeout(Some(LONG))?;
         write!(
             stream,
             "POST /v1/call HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\
@@ -138,13 +162,13 @@ impl Running {
             self.port,
             self.key,
             body.len()
-        )
-        .unwrap();
+        )?;
         let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        stream.read_to_string(&mut answer)?;
+        let cut_off = || io::Error::from(ErrorKind::UnexpectedEof);
+        let (head, body) = answer.split_once("\r\n\r\n").ok_or_else(cut_off)?;
         let status = head.split(' ').nth(1).unwrap().parse().unwrap();
-        (status, serde_json::from_str(body).unwrap())
+        Ok((status, serde_json::from_str(body)?))
     }
 
     /// Asks it to stop, and waits until everything it saved is in the database.
@@ -156,9 +180,18 @@ impl Running {
 
     /// Asks it to stop, as the system does.
     pub fn ask_to_stop(&self) {
+        self.signal("-TERM");
+    }
+
+    /// Stops it hard, while something else may still be waiting for it.
+    pub fn stop_hard(&self) {
+        self.signal("-KILL");
+    }
+
+    fn signal(&self, name: &str) {
         let pid = self.child.id().to_string();
         let mut signal = Command::new("/bin/kill");
-        assert!(signal.args(["-TERM", &pid]).status().unwrap().success());
+        assert!(signal.args([name, &pid]).status().unwrap().success());
     }
 
     /// Waits until it has stopped. Its exit code and its last words.

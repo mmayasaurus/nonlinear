@@ -14,6 +14,7 @@ use std::sync::Arc;
 use nonlinear_core::testing::{Bench, stands_alone};
 use nonlinear_core::{CutOff, Home, Store, SystemClock};
 use rusqlite::Connection;
+use rusqlite::config::DbConfig;
 use tempfile::TempDir;
 
 use running::{Content, INDEX, LOG, Running, content, copy_folder};
@@ -479,4 +480,92 @@ fn a_damaged_database_without_its_log_is_refused_and_stays_as_it_is() {
         let server = Running::start(&place.top);
         assert_eq!(server.said_on(&id), all, "{empty_log}");
     }
+}
+
+/// What the server's log says about a run that was cut off.
+const CUT_OFF: &str = "Nonlinear was cut off the last time it ran";
+
+#[test]
+fn a_cut_off_run_is_one_line_in_the_log_and_one_notice() {
+    type Before = fn(&Place);
+    let ways: [(Before, &str); 3] = [
+        (|_| (), "are in before-start/1"),
+        (
+            |place| fs::write(place.data.join("before-start"), "mine").unwrap(),
+            "there is no copy of its files",
+        ),
+        (
+            |place| {
+                place.takes_away(LOG);
+                place.takes_away(INDEX);
+            },
+            "the newest work may be missing",
+        ),
+    ];
+    for (before, words) in ways {
+        let place = Place::new();
+        let (server, _, _) = at_work(&place.top);
+        drop(server);
+        before(&place);
+        let server = Running::start(&place.top);
+        let heard = &server.heard;
+        assert_eq!(heard.matches(CUT_OFF).count(), 1, "{words}: {heard}");
+        assert_eq!(heard.matches(words).count(), 1, "{words}: {heard}");
+        assert!(!heard.contains(place.top.to_str().unwrap()), "{heard}");
+        let mut asks = server.asks();
+        asks.retain(|ask| ask.starts_with(CUT_OFF));
+        assert_eq!(asks.len(), 1, "{words}: {asks:?}");
+    }
+}
+
+/// Also if somebody who read kept the log from being emptied.
+#[test]
+fn an_orderly_stop_is_never_told_as_a_cut_off_run() {
+    let place = Place::new();
+    let (server, id, all) = at_work(&place.top);
+    let mut other = Connection::open(place.data.join(DATABASE)).unwrap();
+    let reading = other.transaction().unwrap();
+    reading
+        .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+        .unwrap();
+    server.say(&id, "nobody who reads sees this", 1);
+    server.stops();
+    assert!(fs::metadata(place.data.join(LOG)).unwrap().len() > 0);
+    assert_eq!(place.found(), CutOff::No);
+
+    let server = Running::start(&place.top);
+    assert!(!server.heard.contains(CUT_OFF), "{}", server.heard);
+    assert!(!server.asks().iter().any(|ask| ask.starts_with(CUT_OFF)));
+    assert_eq!(server.said_on(&id).len(), all.len() + 1);
+    // That log can be swapped like any other.
+    assert_eq!(place.copies().len(), 1);
+    drop(reading);
+}
+
+/// The start has worked by then, and the copy is there. Only the notice is missing.
+#[test]
+fn a_notice_that_cant_be_saved_stops_nothing() {
+    let place = Place::new();
+    let (server, id, all) = at_work(&place.top);
+    drop(server);
+    let other = Connection::open(place.data.join(DATABASE)).unwrap();
+    other
+        .execute_batch(
+            "CREATE TRIGGER no_notice BEFORE INSERT ON asks
+             WHEN NEW.question LIKE 'Nonlinear was cut off%'
+             BEGIN SELECT RAISE(ABORT, 'not this one'); END",
+        )
+        .unwrap();
+    other
+        .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+        .unwrap();
+    drop(other);
+
+    let server = Running::start(&place.top);
+    let heard = &server.heard;
+    assert!(heard.contains("are in before-start/1"), "{heard}");
+    let failed = "telling the owner failed: That change breaks one of the database's rules";
+    assert_eq!(heard.matches(failed).count(), 1, "{heard}");
+    assert_eq!(server.said_on(&id), all);
+    assert!(!server.asks().iter().any(|ask| ask.starts_with(CUT_OFF)));
 }

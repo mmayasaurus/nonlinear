@@ -5,10 +5,11 @@
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
 
 use nonlinear_core::testing::{Bench, owner_ctx, stands_alone};
-use nonlinear_core::{CoreError, CutOff, Home, Store, SystemClock, Tx};
+use nonlinear_core::{AskView, CoreError, CutOff, Home, Store, SystemClock, Tx};
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
 use serde_json::Value;
@@ -370,4 +371,137 @@ fn the_copies_are_for_the_owner_alone() {
             .mode();
         assert_eq!(mode & 0o777, 0o700, "{name}");
     }
+}
+
+/// The same folder as a hard stop leaves it, somewhere else. Copied by another program,
+/// because this one has the database open.
+fn stopped_hard(folder: &Path) -> (TempDir, PathBuf) {
+    let dir = TempDir::new().unwrap();
+    let copy = fs::canonicalize(dir.path()).unwrap().join("data");
+    let mut copying = Command::new("/bin/cp");
+    let copied = copying.arg("-R").args([folder, &copy]).status().unwrap();
+    assert!(copied.success());
+    fs::write(copy.join("server.json"), "{}").unwrap();
+    (dir, copy)
+}
+
+/// A start that goes on and has told the owner, and what the owner is told then.
+fn told(folder: &Path) -> (Store, Vec<AskView>) {
+    let store = open(folder).unwrap();
+    store.start_worked().unwrap();
+    store.tell_cut_off().unwrap();
+    let told = store.open_asks().unwrap();
+    (store, told)
+}
+
+type Before = fn(&Path);
+/// What can be found after a cut-off run, how that comes about, and what is said of it.
+const FOUND: [(&str, Before, &[&str]); 3] = [
+    (
+        "a copy",
+        |_| (),
+        &[
+            "The database is in order",
+            "before-start/1 in Nonlinear's data folder",
+            "there is nothing to do",
+            "isn't a backup",
+        ],
+    ),
+    (
+        "no copy",
+        |folder| fs::write(folder.join("before-start"), "mine").unwrap(),
+        &[
+            "The database is in order",
+            "couldn't be copied",
+            "free space",
+            "there is nothing to do",
+        ],
+    ),
+    (
+        "no log",
+        |folder| fs::rename(folder.join(LOG), folder.join("moved")).unwrap(),
+        &[
+            "The database is in order",
+            "nonlinear.db-wal was gone or empty",
+            "the newest work may be missing",
+        ],
+    ),
+];
+
+#[test]
+fn the_owner_is_told_once_after_a_cut_off_run() {
+    for (what, before, words) in FOUND {
+        let (_dir, folder) = cut_off();
+        before(&folder);
+        let (store, asks) = told(&folder);
+        assert_eq!(asks.len(), 1, "{what}");
+        assert_eq!((&asks[0].issue, &asks[0].crew), (&None, &None), "{what}");
+        let said = &asks[0].question;
+        assert!(
+            said.starts_with("Nonlinear was cut off the last time it ran. "),
+            "{said}"
+        );
+        for part in words {
+            assert!(said.contains(part), "{what}, {part}: {said}");
+        }
+        assert!(!said.contains(folder.to_str().unwrap()), "{what}: {said}");
+        store.tell_cut_off().unwrap();
+        assert_eq!(store.open_asks().unwrap(), asks, "{what}");
+
+        // The next time is another one, even if it reads the same.
+        store.answer(&owner_ctx(), asks[0].id, "I know.").unwrap();
+        store.tick().unwrap();
+        assert_eq!(store.open_asks().unwrap(), [], "{what}");
+        let (_dir, again) = stopped_hard(&folder);
+        if what == "no log" {
+            // Out of the way, and there is another one now.
+            fs::remove_file(again.join("moved")).unwrap();
+            before(&again);
+            fs::remove_file(again.join("nonlinear.db-shm")).unwrap();
+        }
+        let (_store, asks) = told(&again);
+        assert_eq!(
+            asks.len(),
+            1,
+            "{what}, after the owner has closed the first"
+        );
+    }
+}
+
+/// Only the last run counts, whatever was wrong the time before.
+#[test]
+fn a_newer_notice_takes_the_place_of_the_older() {
+    for (what, before, _) in FOUND {
+        let (_dir, folder) = cut_off();
+        before(&folder);
+        let (store, first) = told(&folder);
+        assert_eq!(first.len(), 1, "{what}");
+        store.add_team(&owner_ctx(), "NEW", "Test").unwrap();
+        let (_dir, again) = stopped_hard(&folder);
+        if what == "no copy" {
+            fs::remove_file(again.join("before-start")).unwrap();
+        }
+        let (store, now) = told(&again);
+        let CutOff::Kept(copy) = store.cut_off() else {
+            panic!("{what}: {:?}", store.cut_off());
+        };
+        assert_eq!(now.len(), 1, "{what}");
+        assert!(now[0].question.contains(copy), "{what}: {now:?}");
+        assert_ne!(now[0].id, first[0].id, "{what}");
+    }
+}
+
+/// Neither is written if nothing was cut off. A log that somebody who read kept from being
+/// emptied is no sign of that.
+#[test]
+fn nobody_is_told_of_an_orderly_stop() {
+    let (dir, folder) = cut_off();
+    fs::rename(folder.join("server.json"), dir.path().join("server.json")).unwrap();
+    let store = open(&folder).unwrap();
+    store.start_worked().unwrap();
+    let written = || store.with_writer(|conn| Ok(conn.total_changes())).unwrap();
+    let before = written();
+    store.tell_cut_off().unwrap();
+    assert_eq!(written(), before);
+    assert_eq!(store.open_asks().unwrap(), []);
 }

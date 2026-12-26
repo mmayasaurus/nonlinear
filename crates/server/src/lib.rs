@@ -35,6 +35,7 @@ pub use log::{Log, quiet_crashes};
 pub use program::run;
 
 use door::without_folder;
+use jobs::tell_cut_off;
 use listen::{Few, Link, Patience};
 
 /// How long is waited at the end until everything is in the database itself.
@@ -88,6 +89,7 @@ pub async fn serve_until(
             keyring::say_where(&app.store, &app.here)?;
             // Nothing else can refuse the start any more.
             app.store.start_worked()?;
+            tell_cut_off(&app.store, &app.settings.log);
             Ok(app)
         })
         .await?
