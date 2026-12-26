@@ -271,8 +271,8 @@ enum Trouble {
 }
 
 fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(), Trouble> {
-    let most = longest(LONGEST);
-    let until = Instant::now() + longest(BEFORE);
+    let most = longest(LONGEST, "NON_TEST_LONGEST");
+    let until = Instant::now() + longest(BEFORE, "NON_TEST_BEFORE");
     loop {
         let (mut client, name, place) = (
             Client::hurried(home.into(), most),

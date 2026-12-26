@@ -47,7 +47,8 @@ fn agent<'a>(team: &'a Team, name: &str) -> Agent<'a> {
     let agent = team
         .agent(name)
         .with("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
-    agent.with("NON_TEST_LONGEST", "60")
+    let agent = agent.with("NON_TEST_LONGEST", "60");
+    agent.with("NON_TEST_BEFORE", "60")
 }
 
 /// The command for `non run -- /bin/sh -c SCRIPT`.
@@ -365,6 +366,7 @@ fn whoever_isnt_known_or_is_at_work_already_starts_nothing() {
     // How long it waits for the other one to be over is what it is in earnest.
     let path = "/usr/bin:/bin";
     let a = team.agent("agent-a").with("PATH", path);
+    let a = a.with("NON_TEST_LONGEST", "60");
     let mark = a.folder.join("started");
     let touch = ["run", "--", "touch", mark.to_str().unwrap()];
     let nobody = team.nobody().with("PATH", path);
@@ -464,6 +466,7 @@ fn a_run_that_is_only_just_over_is_waited_for() {
     });
     command
         .env("NON_TEST_LONGEST", "60")
+        .env("NON_TEST_BEFORE", "60")
         .args(["run", "--", "/bin/sh", "-c", "exit 6"]);
     let said = run(command, None);
     assert_eq!((said.code, said.err.as_str()), (Some(6), ""), "{said:?}");

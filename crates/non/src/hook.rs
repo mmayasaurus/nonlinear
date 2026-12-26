@@ -49,15 +49,16 @@ pub(crate) fn run(given: &[OsString]) -> u8 {
     // A crash has nothing to say either.
     panic::set_hook(Box::new(|_| {}));
     let program = Program::given(given);
-    let most = longest(LONGEST);
+    let most = longest(LONGEST, "NON_TEST_LONGEST");
     within(most, move || work(program, most));
     0
 }
 
 /// How long something may take. On a busy computer a test could run out of time before
-/// it has seen what it looks for, so only the programs that tests run can be given more.
-pub(crate) fn longest(usual: Duration) -> Duration {
-    let given = || env::var("NON_TEST_LONGEST").ok()?.parse().ok();
+/// it has seen what it looks for, so only the programs that tests run can be given more,
+/// in this variable.
+pub(crate) fn longest(usual: Duration, name: &str) -> Duration {
+    let given = || env::var(name).ok()?.parse().ok();
     let more = cfg!(debug_assertions).then(given).flatten();
     more.map_or(usual, Duration::from_secs)
 }
