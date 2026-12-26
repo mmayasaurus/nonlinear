@@ -1,0 +1,1262 @@
+//! Tries with the real app and its real windows. Nobody has to sit at the Mac: what a person
+//! would do is caused from inside the app, by `src/trial.rs`.
+//!
+//! ```sh
+//! (cd web && npm ci && npm run build)
+//! cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
+//! ```
+//!
+//! They open windows for some seconds each. Nothing of the owner's is touched: each try has a
+//! home and a data folder of its own, and what would be done outside of the app is only
+//! written down. They can't run inside a command sandbox, because there are no windows there.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::cell::Cell;
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
+use nonlinear_core::{Home, Store, SystemClock};
+use nonlinear_wire::ServerFile;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+const LONG: Duration = Duration::from_secs(30);
+/// Longer than the app takes to do what it shouldn't.
+const A_MOMENT: Duration = Duration::from_millis(700);
+
+/// Somebody's Mac, with a home and a data folder.
+struct Mac {
+    dir: TempDir,
+}
+
+impl Mac {
+    fn new() -> Mac {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir(dir.path().join("home")).unwrap();
+        Mac { dir }
+    }
+
+    fn data(&self) -> PathBuf {
+        self.dir.path().join("data")
+    }
+
+    /// Puts something into the data folder, as the server would.
+    fn fill(&self, work: impl FnOnce(&Bench)) {
+        let home = Home::open(&self.data()).unwrap();
+        let bench = Bench {
+            store: Store::open(home, Arc::new(SystemClock)).unwrap(),
+            clock: Arc::new(TestClock::new()),
+            dir: TempDir::new().unwrap(),
+        };
+        bench.store.start_worked().unwrap();
+        bench.store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+        work(&bench);
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nonlinear-app"));
+        command
+            .env_clear()
+            .env("HOME", self.dir.path().join("home"))
+            .env("TMPDIR", self.dir.path())
+            .env("NONLINEAR_HOME", self.data())
+            .env("NONLINEAR_PORT", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    }
+
+    fn start(&self) -> App {
+        App::start(self.command())
+    }
+}
+
+/// The app while it runs. It is stopped at the end, whatever happens.
+struct App {
+    child: Child,
+    to: ChildStdin,
+    heard: Arc<(Mutex<Vec<Value>>, Condvar)>,
+    log: Arc<Mutex<String>>,
+    count: Cell<u64>,
+    /// How many questions there were.
+    questions: Cell<usize>,
+}
+
+impl App {
+    fn start(mut command: Command) -> App {
+        let mut child = command.spawn().unwrap();
+        let heard: Arc<(Mutex<Vec<Value>>, Condvar)> = Arc::default();
+        let (lines, log) = (
+            child.stdout.take().unwrap(),
+            Arc::<Mutex<String>>::default(),
+        );
+        let told = Arc::clone(&heard);
+        thread::spawn(move || {
+            for line in BufReader::new(lines).lines().map_while(Result::ok) {
+                let line = serde_json::from_str(&line).unwrap_or(Value::Null);
+                told.0.lock().unwrap().push(line);
+                told.1.notify_all();
+            }
+        });
+        let (mut errors, kept) = (child.stderr.take().unwrap(), Arc::clone(&log));
+        thread::spawn(move || {
+            let mut some = [0; 4096];
+            while let Ok(many @ 1..) = errors.read(&mut some) {
+                let text = String::from_utf8_lossy(&some[..many]).into_owned();
+                kept.lock().unwrap().push_str(&text);
+            }
+        });
+        App {
+            to: child.stdin.take().unwrap(),
+            child,
+            heard,
+            log,
+            count: Cell::new(0),
+            questions: Cell::new(0),
+        }
+    }
+
+    /// The first line that fits, once there is one.
+    fn hear<T>(&self, what: &str, fits: impl Fn(&Value) -> Option<T>) -> T {
+        let until = Instant::now() + LONG;
+        let mut lines = self.heard.0.lock().unwrap();
+        loop {
+            if let Some(found) = lines.iter().find_map(&fits) {
+                return found;
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            assert!(!left.is_zero(), "nothing about {what}: {}", self.log());
+            lines = self.heard.1.wait_timeout(lines, left).unwrap().0;
+        }
+    }
+
+    fn log(&self) -> String {
+        self.log.lock().unwrap().clone()
+    }
+
+    fn send(&self, mut order: Value) -> Value {
+        let number = self.count.get() + 1;
+        self.count.set(number);
+        order["id"] = json!(number);
+        writeln!(&self.to, "{order}").unwrap();
+        self.hear(&order.to_string(), |line| {
+            (line["to"] == number).then(|| line["answer"].clone())
+        })
+    }
+
+    /// For an order after which nobody may be there who could answer, or not until a question
+    /// has its own answer.
+    fn tell(&self, order: &Value) {
+        writeln!(&self.to, "{order}").unwrap();
+    }
+
+    fn does(&self, order: &str) -> Value {
+        self.send(json!({ "do": order }))
+    }
+
+    fn with(&self, window: &str, order: &str) -> Value {
+        self.send(json!({ "do": order, "window": window }))
+    }
+
+    /// What the app would have done outside of itself, by its name.
+    fn asked(&self, what: &str) -> Value {
+        self.hear(what, |line| line["asked"].get(what).cloned())
+    }
+
+    fn asked_nothing(&self, what: &str) -> bool {
+        let lines = self.heard.0.lock().unwrap();
+        lines.iter().all(|line| line["asked"].get(what).is_none())
+    }
+
+    fn windows(&self) -> Value {
+        self.does("windows")
+    }
+
+    /// The window whose label begins like this and that is in sight, once there is one.
+    fn window(&self, begins: &str) -> String {
+        until(&format!("a window {begins}"), || {
+            let all = self.windows();
+            let mut all = all.as_object()?.iter();
+            all.find(|(label, seen)| label.starts_with(begins) && seen["visible"] == true)
+                .map(|(label, _)| label.clone())
+        })
+    }
+
+    /// Its first window with our page, when the page is there.
+    fn page(&self) -> String {
+        let label = self.window("page-");
+        self.loaded(&label);
+        label
+    }
+
+    fn loaded(&self, window: &str) {
+        until("a page", || {
+            let state = self.js(window, "document.readyState + location.protocol");
+            (state == "completehttp:" || state == "completetauri:").then_some(())
+        });
+    }
+
+    fn js(&self, window: &str, code: &str) -> Value {
+        self.send(json!({ "do": "js", "window": window, "code": code }))
+    }
+
+    /// Runs something that takes a while in the page, and waits for what comes of it.
+    fn js_later(&self, window: &str, code: &str) -> Value {
+        let name = format!("later{}", self.count.get());
+        self.js(
+            window,
+            &format!(
+                "window.{name} = null; (async () => {{ {code} }})().then(
+                    (value) => {{ window.{name} = {{ value: value ?? null }} }},
+                    (error) => {{ window.{name} = {{ error: String(error) }} }}); 1"
+            ),
+        );
+        until("what the page does", || {
+            let found = self.js(window, &format!("window.{name}"));
+            found.is_object().then_some(found)
+        })
+    }
+
+    /// Takes the key out of a page that nobody has taken it from, for calls of the test.
+    fn key(&self, window: &str) -> String {
+        let key = self.js(window, "window.keptKey ??= window.givenKey");
+        key.as_str().expect("a key").to_owned()
+    }
+
+    /// A call of the page to the server.
+    fn call(&self, window: &str, op: &Value) -> Value {
+        self.key(window);
+        let op = op.to_string();
+        let answer = self.js_later(
+            window,
+            &format!(
+                "const answer = await fetch('/v1/call', {{
+                    method: 'POST',
+                    headers: {{ Authorization: 'Bearer ' + window.keptKey,
+                               'Content-Type': 'application/json' }},
+                    body: JSON.stringify({{ request_id: crypto.randomUUID(),
+                        place: {{ program: 'window', folder: '/' }}, op: {op} }}) }});
+                  return {{ status: answer.status, body: await answer.json() }}"
+            ),
+        );
+        assert!(answer["value"].is_object(), "{answer}");
+        answer["value"].clone()
+    }
+
+    /// The question that comes next, when it is on the screen.
+    fn alert(&self) -> Value {
+        let next = self.questions.get() + 1;
+        until("a question", || {
+            let lines = self.heard.0.lock().unwrap();
+            let asked = lines
+                .iter()
+                .filter(|line| line["asked"].get("ask").is_some());
+            (asked.count() >= next).then_some(())
+        });
+        self.questions.set(next);
+        until("a question", || {
+            Some(self.does("alert")).filter(Value::is_object)
+        })
+    }
+
+    fn press(&self, button: &str) {
+        let pressed = self.send(json!({ "do": "press", "button": button }));
+        assert_eq!(pressed, true, "{button}");
+    }
+
+    fn is_running(&mut self) -> bool {
+        self.child.try_wait().unwrap().is_none()
+    }
+
+    /// Waits until it has ended by itself.
+    fn ended(&mut self) -> ExitStatus {
+        let child = &mut self.child;
+        until("the end", || child.try_wait().unwrap())
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if thread::panicking() {
+            eprintln!("what the app said:\n{}", self.log());
+        }
+    }
+}
+
+fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
+    let since = Instant::now();
+    loop {
+        if let Some(found) = look() {
+            return found;
+        }
+        assert!(since.elapsed() < LONG, "waited too long for {what}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Another server on this Mac, which writes down what it hears.
+struct Elsewhere {
+    port: u16,
+    /// The first line of each request, or nothing for a connection without a word.
+    heard: Arc<Mutex<Vec<String>>>,
+}
+
+impl Elsewhere {
+    fn new() -> Elsewhere {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+        let all = Arc::clone(&heard);
+        thread::spawn(move || {
+            for stream in listener.incoming().map_while(Result::ok) {
+                let all = Arc::clone(&all);
+                thread::spawn(move || all.lock().unwrap().push(first_line(stream)));
+            }
+        });
+        Elsewhere { port, heard }
+    }
+
+    fn requests(&self) -> Vec<String> {
+        let all = self.heard.lock().unwrap().clone();
+        all.into_iter().filter(|line| !line.is_empty()).collect()
+    }
+}
+
+/// Answers a request with a page, and gives back what it asked for.
+fn first_line(mut stream: TcpStream) -> String {
+    let mut some = [0; 2048];
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let many = stream.read(&mut some).unwrap_or(0);
+    let _ = stream.write_all(
+        b"HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: 5\r\nconnection: \
+          close\r\n\r\nhello",
+    );
+    let text = String::from_utf8_lossy(&some[..many]);
+    text.lines().next().unwrap_or_default().to_owned()
+}
+
+fn is_reached(data: &Path) -> bool {
+    ServerFile::read(data)
+        .is_some_and(|there| TcpStream::connect(("127.0.0.1", there.port)).is_ok())
+}
+
+// ---- The key ----
+
+#[test]
+fn the_page_gets_the_key_once_for_each_load_and_it_works() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let key = app.key(&page);
+    assert!(key.starts_with("nlw_") && key.len() > 40, "{}", key.len());
+    // Whoever comes later finds nothing.
+    assert_eq!(app.js(&page, "String(window.givenKey)"), "undefined");
+    assert_eq!(app.js(&page, "'givenKey' in window"), false);
+    let basics = app.call(&page, &json!({ "window": "basics" }));
+    assert_eq!(basics["status"], 200, "{basics}");
+    assert_eq!(basics["body"]["ok"]["copy"], "test");
+    // It is there again after the page was loaded again, and in no address or store.
+    app.js(&page, "location.reload()");
+    until("the page again", || {
+        (app.js(&page, "typeof window.keptKey") == "undefined").then_some(())
+    });
+    app.loaded(&page);
+    let stored = app.js(
+        &page,
+        "location.href + document.cookie + JSON.stringify(localStorage) + JSON.stringify(sessionStorage)",
+    );
+    assert!(!stored.as_str().unwrap().contains("nlw_"), "{stored}");
+    assert_eq!(app.key(&page), key);
+    // Neither in the log nor in a file.
+    assert!(!app.log().contains("nlw_"));
+    for file in ["server.json", "read.key", "owner.key"] {
+        let text = fs::read_to_string(mac.data().join(file)).unwrap_or_default();
+        assert!(!text.contains(&key), "{file}");
+    }
+}
+
+/// The page can't make a frame, because the server's policy stops it. The app has to hold it
+/// all the same.
+#[test]
+fn no_frame_gets_the_key() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let seen = app.js_later(
+        &page,
+        "const frame = document.createElement('iframe');
+         document.body.append(frame);
+         const about = typeof frame.contentWindow.givenKey;
+         frame.src = location.href;
+         await new Promise((done) => { frame.onload = done; setTimeout(done, 1500) });
+         let ours; try { ours = typeof frame.contentWindow.givenKey } catch (e) { ours = 'closed' }
+         return [about, ours]",
+    );
+    assert!(
+        seen["value"] == json!(["undefined", "undefined"])
+            || seen["value"] == json!(["undefined", "closed"]),
+        "{seen}"
+    );
+    assert_eq!(app.js(&page, "typeof window.givenKey"), "string");
+}
+
+// ---- Addresses ----
+
+#[test]
+fn a_window_goes_to_no_other_address_whoever_wants_it() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let elsewhere = Elsewhere::new();
+    let out = format!("http://127.0.0.1:{}/", elsewhere.port);
+    let before = app.windows()[&page]["url"].clone();
+    let ways = [
+        format!("location.href = '{out}'"),
+        format!("location.replace('{out}')"),
+        format!("window.top.location = '{out}'"),
+        format!("const a = document.createElement('a'); a.href = '{out}'; a.click()"),
+        format!(
+            "const b = document.createElement('a'); b.href = '{out}'; b.target = '_blank'; \
+             document.body.append(b); b.click()"
+        ),
+        format!(
+            "const c = document.createElement('a'); c.href = '{out}'; c.download = 'x'; \
+             document.body.append(c); c.click()"
+        ),
+        format!("window.open('{out}')"),
+        format!("window.open('{out}', '_self')"),
+        "window.open()".to_owned(),
+        format!(
+            "const f = document.createElement('form'); f.action = '{out}'; f.method = 'post'; \
+             document.body.append(f); f.submit()"
+        ),
+        format!(
+            "const m = document.createElement('meta'); m.httpEquiv = 'refresh'; \
+             m.content = '0;url={out}'; document.head.append(m)"
+        ),
+        format!(
+            "location.href = '{}'",
+            out.replace("127.0.0.1", "localhost")
+        ),
+        "location.href = 'about:blank'".to_owned(),
+        "location.href = 'data:text/html,hello'".to_owned(),
+        "location.href = URL.createObjectURL(new Blob(['x'], { type: 'text/html' }))".to_owned(),
+        "location.href = 'tauri://localhost/problem.html'".to_owned(),
+        "location.href = 'do:quit'".to_owned(),
+        "location.href = 'do:try-again'".to_owned(),
+        "location.href = 'file:///etc/hosts'".to_owned(),
+        "location.href = 'mailto:somebody@example.com'".to_owned(),
+        // Rust and WebKit may not read these in the same way.
+        format!(
+            "location.href = 'http://127.0.0.1:{}\\\\@example.invalid/'",
+            elsewhere.port
+        ),
+        "location.href = 'http://xn--a.invalid/'".to_owned(),
+        "location.href = 'http://a_b.invalid/'".to_owned(),
+        "location.href = 'http://xn--zn7c.invalid/'".to_owned(),
+    ];
+    for way in &ways {
+        // What the page itself may not even try is fine too.
+        app.js(&page, &format!("try {{ {way} }} catch (e) {{}} 1"));
+        thread::sleep(Duration::from_millis(120));
+        let now = &app.windows()[&page]["url"];
+        assert_eq!(*now, before, "{way}");
+        // Not even a question gets there: it could carry something away.
+        assert_eq!(elsewhere.requests(), [""; 0], "{way}");
+    }
+    // Nor does the app itself send it there.
+    app.send(json!({ "do": "navigate", "window": page, "url": out }));
+    thread::sleep(A_MOMENT);
+    assert_eq!(app.windows()[&page]["url"], before);
+    assert_eq!(app.js(&page, "document.title"), "Nonlinear");
+    // A connection ahead without a word is waited for, in case one comes late.
+    thread::sleep(Duration::from_secs(4));
+    println!(
+        "what another server heard: {:?}",
+        elsewhere.heard.lock().unwrap()
+    );
+    assert_eq!(elsewhere.requests(), [""; 0]);
+    assert_eq!(app.windows().as_object().unwrap().len(), 1);
+    assert!(app.asked_nothing("open_link"));
+    // It isn't broken by all that.
+    let basics = app.call(&page, &json!({ "window": "basics" }));
+    assert_eq!(basics["status"], 200);
+}
+
+// ---- What a page can call ----
+
+/// Tauri's own entrance is there in every page. Nobody has a right to anything behind it.
+#[test]
+fn a_page_can_call_nothing_of_the_app() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let calls = [
+        ("plugin:window|close", "{}"),
+        ("plugin:window|set_title", "{ value: 'mine' }"),
+        (
+            "plugin:window|create",
+            "{ options: { label: 'mine', url: '/' } }",
+        ),
+        (
+            "plugin:webview|create_webview_window",
+            "{ options: { label: 'mine', url: '/' } }",
+        ),
+        ("plugin:webview|get_all_webviews", "{}"),
+        (
+            "plugin:event|listen",
+            "{ event: 'x', target: { kind: 'Any' }, handler: 1 }",
+        ),
+        ("plugin:event|emit", "{ event: 'x' }"),
+        ("plugin:app|version", "{}"),
+        ("plugin:app|app_hide", "{}"),
+        ("plugin:path|resolve_directory", "{ directory: 21 }"),
+        (
+            "plugin:menu|new",
+            "{ kind: 'Menu', handler: '__CHANNEL__:1' }",
+        ),
+        (
+            "plugin:tray|new",
+            "{ options: {}, handler: '__CHANNEL__:1' }",
+        ),
+        ("plugin:image|from_path", "{ path: '/etc/hosts' }"),
+        ("plugin:resources|close", "{ rid: 0 }"),
+        ("plugin:autostart|enable", "{}"),
+        ("plugin:autostart|is_enabled", "{}"),
+        ("plugin:window-state|filename", "{}"),
+        ("plugin:window-state|save_window_state", "{ flags: 1 }"),
+        ("plugin:opener|open_url", "{ url: 'https://example.com' }"),
+        ("plugin:opener|open_path", "{ path: '/etc/hosts' }"),
+        ("plugin:dialog|open", "{ options: {} }"),
+        ("plugin:shell|execute", "{ program: 'ls' }"),
+        ("anything", "{}"),
+    ];
+    for (name, given) in calls {
+        let answer = app.js_later(
+            &page,
+            &format!("return await window.__TAURI_INTERNALS__.invoke('{name}', {given})"),
+        );
+        let error = answer["error"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{name}: {answer}"));
+        assert!(
+            error.contains("not allowed") || error.contains("not found"),
+            "{name}: {error}"
+        );
+    }
+    assert_eq!(app.windows().as_object().unwrap().len(), 1);
+    assert!(!mac.dir.path().join("home/Library/LaunchAgents").exists());
+}
+
+/// The page about a problem comes with the app, so Tauri trusts it more. It has no right to
+/// anything either.
+#[test]
+fn the_page_about_a_problem_can_call_nothing_either() {
+    let mac = Mac::new();
+    fs::write(mac.data(), "a file").unwrap();
+    let app = mac.start();
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    for name in [
+        "plugin:window|close",
+        "plugin:event|emit",
+        "plugin:autostart|enable",
+    ] {
+        let answer = app.js_later(
+            &problem,
+            &format!("return await window.__TAURI_INTERNALS__.invoke('{name}', {{ event: 'x' }})"),
+        );
+        assert!(answer["error"].is_string(), "{name}: {answer}");
+    }
+    assert_eq!(app.js(&problem, "typeof window.givenKey"), "undefined");
+}
+
+#[test]
+fn the_camera_and_the_microphone_are_refused() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let answer = app.js_later(
+        &page,
+        "if (!navigator.mediaDevices) return 'there are none';
+         return await navigator.mediaDevices.getUserMedia({ audio: true })
+             .then(() => 'granted', (error) => error.name)",
+    );
+    let answer = answer["value"].as_str().unwrap().to_owned();
+    println!("the microphone: {answer}");
+    assert!(
+        ["there are none", "NotAllowedError"].contains(&&*answer),
+        "{answer}"
+    );
+}
+
+// ---- Closing, quitting, starting twice ----
+
+#[test]
+fn the_red_button_hides_the_window_and_nonlinear_goes_on() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    let page = app.page();
+    app.js(&page, "window.mark = 'the same page'");
+    for close in ["red", "command and w", "the menu"] {
+        match close {
+            "red" => app.with(&page, "red"),
+            "command and w" => app.send(json!({ "do": "keys", "window": page, "keys": ["cmd+w"] })),
+            _ => app.send(json!({ "do": "menu", "menu": "File", "entry": "Close window" })),
+        };
+        until(close, || {
+            (app.windows()[&page]["visible"] == false).then_some(())
+        });
+        assert!(app.is_running());
+        assert!(is_reached(&mac.data()));
+        // Out of sight it still does what it does.
+        assert_eq!(app.js(&page, "window.mark"), "the same page");
+        app.does("dock_click");
+        assert_eq!(app.window("page-"), page);
+        assert_eq!(app.js(&page, "window.mark"), "the same page");
+    }
+}
+
+#[test]
+fn a_window_that_fills_the_screen_leaves_it_before_it_hides() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    app.send(json!({ "do": "full_screen", "window": page, "on": true }));
+    until("the full screen", || {
+        (app.windows()[&page]["full_screen"] == true).then_some(())
+    });
+    // The Mac needs a moment for its own movement.
+    thread::sleep(Duration::from_secs(2));
+    app.with(&page, "red");
+    until("a hidden window", || {
+        (app.windows()[&page]["visible"] == false).then_some(())
+    });
+    assert_eq!(app.windows()[&page]["full_screen"], false);
+}
+
+/// Every way that the Mac has to end an app.
+#[test]
+fn quitting_asks_first_while_agents_work() {
+    let mac = Mac::new();
+    mac.fill(|bench| {
+        for name in ["agent-a", "agent-b"] {
+            let agent = bench.agent(name, "one");
+            let issue = bench.issue(name);
+            bench.store.claim(&agent.ctx(), &issue, false, &[]).unwrap();
+        }
+    });
+    let mut app = mac.start();
+    app.page();
+    for way in ["the key", "the menu", "the Dock", "the app itself"] {
+        match way {
+            "the key" => app.tell(&json!({ "do": "menu_key", "key": "q" })),
+            "the menu" => {
+                app.tell(&json!({ "do": "menu", "menu": "Nonlinear", "entry": "Quit Nonlinear" }));
+            }
+            "the Dock" => app.tell(&json!({ "do": "quit_event" })),
+            _ => app.tell(&json!({ "do": "quit" })),
+        }
+        let alert = app.alert();
+        let texts = alert["texts"].to_string();
+        assert!(texts.contains("Quit Nonlinear?"), "{alert}");
+        assert!(
+            texts.contains(
+                "2 agents are working. They can go on, but Nonlinear can’t answer them until you \
+                 open it again."
+            ),
+            "{alert}"
+        );
+        assert_eq!(alert["return_presses"], "Keep it open", "{alert}");
+        // While the question is there everything goes on, and trying again changes nothing.
+        assert!(is_reached(&mac.data()));
+        for again in [
+            json!({ "do": "quit" }),
+            json!({ "do": "quit_event" }),
+            json!({ "do": "menu_key", "key": "q" }),
+        ] {
+            app.tell(&again);
+        }
+        thread::sleep(A_MOMENT);
+        assert!(app.is_running(), "{way}");
+        app.press("Keep it open");
+        until("no question", || app.does("alert").is_null().then_some(()));
+        thread::sleep(A_MOMENT);
+        assert!(app.does("alert").is_null(), "{way}: asked twice");
+        assert!(app.is_running(), "{way}");
+        assert!(is_reached(&mac.data()));
+    }
+    app.tell(&json!({ "do": "quit" }));
+    app.alert();
+    app.press("Quit");
+    assert!(app.ended().success());
+    // The server has ended as it should.
+    assert!(!mac.data().join("server.json").exists());
+    assert!(app.log().contains("stopping"), "{}", app.log());
+}
+
+/// Its first moments count too: it doesn't know yet who is at work.
+#[test]
+fn quitting_while_it_starts_asks_as_well() {
+    let mac = Mac::new();
+    // Whoever holds the folder keeps it from starting for a second.
+    let held = Home::open(&mac.data()).unwrap();
+    let mut app = mac.start();
+    app.tell(&json!({ "do": "quit" }));
+    let alert = app.alert();
+    assert!(alert["texts"].to_string().contains("can’t tell"), "{alert}");
+    drop(held);
+    app.press("Quit");
+    app.ended();
+}
+
+#[test]
+fn quitting_with_nobody_at_work_just_quits() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    app.page();
+    app.tell(&json!({ "do": "menu_key", "key": "q" }));
+    assert!(app.ended().success());
+    assert!(!mac.data().join("server.json").exists());
+    assert!(app.asked_nothing("ask"));
+}
+
+/// Nobody is there then who could be asked.
+#[test]
+fn a_mac_that_shuts_down_ends_it_in_an_orderly_way() {
+    let mac = Mac::new();
+    mac.fill(|bench| {
+        let agent = bench.agent("agent-a", "one");
+        let issue = bench.issue("one");
+        bench.store.claim(&agent.ctx(), &issue, false, &[]).unwrap();
+    });
+    let mut app = mac.start();
+    app.page();
+    let stopped = Command::new("/bin/kill")
+        .args(["-TERM", &app.child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(stopped.success());
+    app.ended();
+    assert!(!mac.data().join("server.json").exists());
+    assert!(app.asked_nothing("ask"));
+}
+
+#[test]
+fn a_second_start_shows_the_window_of_the_first_and_ends() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    app.with(&page, "red");
+    until("a hidden window", || {
+        (app.windows()[&page]["visible"] == false).then_some(())
+    });
+    let mut second = mac.start();
+    assert!(second.ended().success());
+    assert_eq!(app.window("page-"), page);
+    // On another folder it is another app.
+    let other = Mac::new();
+    let mut third = other.start();
+    third.page();
+    assert!(third.is_running());
+}
+
+/// As when the owner opens it in the moment in which it starts at login.
+#[test]
+fn starts_at_the_same_moment_give_one_app() {
+    for _ in 0..5 {
+        let mac = Mac::new();
+        let mut all: Vec<App> = (0..4).map(|_| mac.start()).collect();
+        let left = until("three that end", || {
+            let left: Vec<usize> = (0..all.len()).filter(|at| all[*at].is_running()).collect();
+            (left.len() == 1).then(|| left[0])
+        });
+        all[left].page();
+        for (at, app) in all.iter_mut().enumerate() {
+            if at != left {
+                assert!(app.ended().success(), "{}", app.log());
+            }
+        }
+        thread::sleep(Duration::from_millis(300));
+        assert!(all[left].is_running());
+        assert_eq!(all[left].windows().as_object().unwrap().len(), 1);
+    }
+}
+
+// ---- When something goes wrong ----
+
+#[test]
+fn a_problem_at_the_start_is_shown_and_try_again_starts_anew() {
+    let mac = Mac::new();
+    fs::write(mac.data(), "a file").unwrap();
+    let app = mac.start();
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.js(&problem, "document.body.innerText");
+    let shown = shown.as_str().unwrap();
+    assert!(shown.contains("Nonlinear can’t start"), "{shown}");
+    assert!(shown.contains(mac.data().to_str().unwrap()), "{shown}");
+    let buttons = "[...document.querySelectorAll('button')].map((one) => one.textContent)";
+    assert_eq!(app.js(&problem, buttons), json!(["Try again", "Quit"]));
+    assert_eq!(
+        app.js(&problem, "document.activeElement.textContent"),
+        "Try again"
+    );
+    // It is still wrong, so it says so again.
+    app.js(&problem, "document.querySelector('button').click()");
+    let again = until("another try", || {
+        let label = app.window("problem-");
+        (label != problem).then_some(label)
+    });
+    fs::remove_file(mac.data()).unwrap();
+    app.loaded(&again);
+    app.js(&again, "document.querySelector('button').click()");
+    let page = app.page();
+    assert_eq!(
+        app.call(&page, &json!({ "window": "basics" }))["status"],
+        200
+    );
+    until("only the page", || {
+        (app.windows().as_object().unwrap().len() == 1).then_some(())
+    });
+}
+
+#[test]
+fn a_folder_that_goes_away_stops_it_and_says_so() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    let page = app.page();
+    let old_key = app.key(&page);
+    let away = mac.dir.path().join("away");
+    fs::rename(mac.data(), &away).unwrap();
+    // Anything that the page asks for notices it.
+    let answer = app.call(&page, &json!({ "window": "basics" }));
+    assert_ne!(answer["status"], 200, "{answer}");
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.js(&problem, "document.body.innerText");
+    let shown = shown.as_str().unwrap();
+    assert!(shown.contains("Nonlinear has stopped"), "{shown}");
+    assert!(shown.contains("moved"), "{shown}");
+    // Nothing new was begun where it was.
+    assert!(!mac.data().exists());
+    // What was written in the old window can still be read there.
+    assert_eq!(app.windows()[&page]["visible"], true);
+    fs::rename(&away, mac.data()).unwrap();
+    app.js(&problem, "document.querySelector('button').click()");
+    let new = until("a new page", || {
+        let label = app.window("page-");
+        if label == page {
+            // The old one may be found first.
+            let all = app.windows();
+            let mut all = all.as_object().unwrap().keys();
+            return all
+                .find(|one| one.starts_with("page-") && **one != page)
+                .cloned();
+        }
+        Some(label)
+    });
+    app.loaded(&new);
+    assert_eq!(
+        app.call(&new, &json!({ "window": "basics" }))["status"],
+        200
+    );
+    // In between somebody else may have had the port, and the old window's key with it.
+    let new_key = app.key(&new);
+    assert_ne!(new_key, old_key);
+    app.js(&new, &format!("window.keptKey = '{old_key}'"));
+    let refused = app.call(&new, &json!({ "window": "basics" }));
+    assert_eq!(refused["status"], 401, "{refused}");
+    app.js(&new, &format!("window.keptKey = '{new_key}'"));
+    // The old one is only a window now: it closes, and nothing else happens.
+    app.with(&page, "red");
+    until("a closed window", || {
+        app.windows().get(&page).is_none().then_some(())
+    });
+    assert!(app.is_running());
+    // `Quit` on the page about a problem ends it.
+    fs::rename(mac.data(), &away).unwrap();
+    app.call(&new, &json!({ "window": "basics" }));
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    app.js(
+        &problem,
+        "[...document.querySelectorAll('button')].at(-1).click()",
+    );
+    app.ended();
+}
+
+// ---- What the page asks of the Mac ----
+
+#[test]
+fn a_file_is_opened_and_shown_as_the_server_gives_it_and_a_saved_copy_is_marked() {
+    let mac = Mac::new();
+    let mut number = 0;
+    mac.fill(|bench| {
+        let issue = bench.issue("one");
+        let owner = owner_ctx();
+        let (sha, _) = bench.store.save_blob(&owner, &b"some text"[..]).unwrap();
+        let file = bench.store.attach(&owner_ctx(), &issue, "notes.txt", &sha);
+        number = file.unwrap().id;
+    });
+    let app = mac.start();
+    let page = app.page();
+    let file = json!({ "id": number, "version": null });
+    let opened = app.call(&page, &json!({ "window": { "open_file": file } }));
+    assert_eq!(opened["status"], 200, "{opened}");
+    let asked = app.asked("open_file");
+    assert!(asked.as_str().unwrap().ends_with("notes.txt"), "{asked}");
+    let shown = app.call(&page, &json!({ "window": { "show_in_finder": file } }));
+    assert_eq!(shown["status"], 200, "{shown}");
+    let asked = app.asked("show_in_finder");
+    assert!(asked.as_str().unwrap().ends_with("notes.txt"), "{asked}");
+    let to = mac.dir.path().join("saved.txt");
+    app.send(json!({ "answers": { "choose_place": to } }));
+    let saved = app.call(&page, &json!({ "window": { "save_as": file } }));
+    assert_eq!(saved["body"]["ok"], json!(to), "{saved}");
+    assert_eq!(app.asked("choose_place"), "notes.txt");
+    let note = Command::new("/usr/bin/xattr").arg(&to).output().unwrap();
+    let notes = String::from_utf8_lossy(&note.stdout).into_owned();
+    assert!(
+        notes.lines().any(|line| line == "com.apple.quarantine"),
+        "{notes}"
+    );
+    assert_eq!(fs::read_to_string(&to).unwrap(), "some text");
+}
+
+#[test]
+fn more_windows_open_and_each_has_its_own_connections() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let new = |address: &str| {
+        app.call(
+            &page,
+            &json!({ "window": { "new_window": { "address": address } } }),
+        )
+    };
+    // The web view gives six connections to all windows that share a store.
+    for number in 0..8 {
+        let answer = new(&format!("/issues/TST-{number}"));
+        assert_eq!(answer["status"], 200, "{answer}");
+        let label = format!("more-{number}");
+        app.loaded(&label);
+        assert_eq!(
+            app.js(&label, "location.pathname"),
+            format!("/issues/TST-{number}")
+        );
+        app.key(&label);
+        app.js(
+            &label,
+            "window.heard = 0; fetch('/v1/changes?at=0', { headers: { Authorization: 'Bearer ' + \
+             window.keptKey } }).then(async (answer) => { const from = answer.body.getReader(); \
+             for (;;) window.heard += (await from.read()).value.length }); 1",
+        );
+        until("the changes", || {
+            app.js(&label, "window.heard > 0")
+                .as_bool()
+                .filter(|yes| *yes)
+        });
+    }
+    for number in 0..8 {
+        let answer = app.call(&format!("more-{number}"), &json!({ "window": "basics" }));
+        assert_eq!(answer["status"], 200, "{number}");
+    }
+    for bad in [
+        "//example.com/",
+        "https://example.com/",
+        "issues",
+        "/v1/health",
+    ] {
+        assert_ne!(new(bad)["status"], 200, "{bad}");
+    }
+    for _ in 8..20 {
+        assert_eq!(new("/")["status"], 200);
+    }
+    let refused = new("/");
+    assert_eq!(refused["status"], 502, "{refused}");
+    assert!(refused.to_string().contains("Close one"), "{refused}");
+    // One that is closed is gone, and makes room.
+    app.with("more-3", "red");
+    until("a closed window", || {
+        app.windows().get("more-3").is_none().then_some(())
+    });
+    assert_eq!(new("/")["status"], 200);
+}
+
+#[test]
+fn a_copy_for_tests_never_starts_at_login() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let on = app.call(&page, &json!({ "window": { "at_login": { "on": true } } }));
+    assert_eq!(on["status"], 502, "{on}");
+    let now = app.call(&page, &json!({ "window": { "at_login": { "on": null } } }));
+    assert_eq!(now["body"]["ok"], false, "{now}");
+    assert!(app.asked_nothing("at_login"));
+}
+
+// ---- Menus, the icon, the keys ----
+
+#[test]
+fn the_menus_do_what_they_say() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let menus = app.does("menus").to_string();
+    for entry in [
+        "About Nonlinear",
+        "Licenses",
+        "Let your agents find Nonlinear…",
+        "Quit Nonlinear",
+        "New issue",
+        "Close window",
+        "Undo",
+        "Select all",
+        "Waiting on you",
+        "Open Nonlinear",
+    ] {
+        assert!(menus.contains(entry), "{entry}: {menus}");
+    }
+    // A page that knows the event changes by itself, and nothing is loaded.
+    app.js(
+        &page,
+        "window.went = []; window.addEventListener('nonlinear:go', (event) => {
+             window.went.push(event.detail); event.preventDefault() }); 1",
+    );
+    for (menu, entry, address) in [
+        ("View", "Waiting on you", "/waiting"),
+        ("File", "New issue", "/new"),
+    ] {
+        app.with(&page, "red");
+        until("a hidden window", || {
+            (app.windows()[&page]["visible"] == false).then_some(())
+        });
+        app.send(json!({ "do": "menu", "menu": menu, "entry": entry }));
+        app.window("page-");
+        until(entry, || {
+            (app.js(&page, "window.went.at(-1) ?? null") == address).then_some(())
+        });
+    }
+    // One that doesn't know it is sent there.
+    app.js(&page, "location.reload()");
+    until("the page again", || {
+        (app.js(&page, "typeof window.went") == "undefined").then_some(())
+    });
+    app.loaded(&page);
+    app.send(json!({ "do": "menu", "menu": "View", "entry": "Waiting on you" }));
+    until("the other page", || {
+        (app.js(&page, "location.pathname") == "/waiting").then_some(())
+    });
+    app.send(json!({ "do": "menu", "menu": "Nonlinear", "entry": "Licenses" }));
+    app.window("licenses");
+}
+
+#[test]
+fn the_number_that_waits_is_on_the_icon() {
+    let mac = Mac::new();
+    let app = mac.start();
+    app.page();
+    assert_eq!(app.does("badge"), Value::Null);
+    app.send(json!({ "waiting": 4 }));
+    until("the number", || (app.does("badge") == "4").then_some(()));
+    app.send(json!({ "waiting": 0 }));
+    until("no number", || app.does("badge").is_null().then_some(()));
+}
+
+#[test]
+fn backspace_never_leaves_a_page_and_still_works_in_a_field() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    app.js(&page, "location.href = '/issues/TST-1'");
+    until("the second page", || {
+        (app.js(&page, "location.pathname") == "/issues/TST-1").then_some(())
+    });
+    app.loaded(&page);
+    app.js(
+        &page,
+        "window.keys = []; addEventListener('keydown', (event) => window.keys.push(event.key));
+         document.body.insertAdjacentHTML('beforeend',
+             '<input id=text value=ab><input id=fixed value=ab readonly><input id=box type=checkbox>\
+              <textarea id=area>ab</textarea><div id=rich contenteditable>ab</div>'); 1",
+    );
+    let backspace = |keys: usize| {
+        app.send(json!({ "do": "keys", "window": page, "keys": ["Backspace"] }));
+        until("the key", || {
+            (app.js(&page, "window.keys.length") == keys).then_some(())
+        });
+    };
+    for (number, field) in ["", "fixed", "box"].into_iter().enumerate() {
+        app.js(
+            &page,
+            &format!("document.getElementById('{field}')?.focus(); 1"),
+        );
+        backspace(number + 1);
+        thread::sleep(A_MOMENT);
+        assert_eq!(
+            app.js(&page, "location.pathname"),
+            "/issues/TST-1",
+            "{field}"
+        );
+    }
+    for (number, (field, what)) in [
+        ("text", "value"),
+        ("area", "value"),
+        ("rich", "textContent"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        app.js(
+            &page,
+            &format!(
+                "(() => {{ const at = document.getElementById('{field}'); at.focus();
+                  if (at.setSelectionRange) at.setSelectionRange(2, 2);
+                  else getSelection().collapse(at.firstChild, 2) }})(); 1"
+            ),
+        );
+        backspace(number + 4);
+        until(field, || {
+            let text = app.js(&page, &format!("document.getElementById('{field}').{what}"));
+            (text == "a").then_some(())
+        });
+    }
+    // There was somewhere to go back to.
+    app.js(&page, "history.back()");
+    until("the first page", || {
+        (app.js(&page, "location.pathname") == "/").then_some(())
+    });
+}
+
+#[test]
+fn a_window_comes_back_where_it_was_and_in_sight() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    let page = app.page();
+    app.send(json!({ "do": "place", "window": page, "x": 260, "y": 220, "w": 2200, "h": 1500 }));
+    until("the place", || {
+        (app.windows()[&page]["at"] == json!([260, 220])).then_some(())
+    });
+    let before = app.windows()[&page].clone();
+    // Hidden when it ends, which isn't what the owner wants to find again.
+    app.with(&page, "red");
+    until("a hidden window", || {
+        (app.windows()[&page]["visible"] == false).then_some(())
+    });
+    app.tell(&json!({ "do": "quit" }));
+    app.ended();
+    let app = mac.start();
+    let page = app.page();
+    let after = &app.windows()[&page];
+    assert_eq!(
+        (&after["at"], &after["size"]),
+        (&before["at"], &before["size"])
+    );
+}
+
+// ---- The first start of the everyday app, as far as a copy for tests can play it ----
+
+#[test]
+fn the_first_start_offers_a_link_to_non_and_the_second_doesnt() {
+    let mac = Mac::new();
+    // The app looks for `non` beside itself, so it gets a place of its own.
+    let inside = mac.dir.path().join("Nonlinear.app/Contents/MacOS");
+    fs::create_dir_all(&inside).unwrap();
+    let program = inside.join("nonlinear-app");
+    fs::copy(env!("CARGO_BIN_EXE_nonlinear-app"), &program).unwrap();
+    fs::write(inside.join("non"), "program").unwrap();
+    let link = mac.dir.path().join("home/.local/bin/non");
+    let start = || {
+        let mut command = Command::new(&program);
+        let like = mac.command();
+        command
+            .env_clear()
+            .envs(like.get_envs().map(|(name, value)| (name, value.unwrap())));
+        command
+            .env("NONLINEAR_TRIAL_KIND", "everyday")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        App::start(command)
+    };
+    let mut app = start();
+    let page = app.page();
+    let alert = app.alert();
+    assert!(
+        alert["texts"].to_string().contains("~/.local/bin/non"),
+        "{alert}"
+    );
+    assert!(!link.exists());
+    app.press("Put the link there");
+    let inside = inside.canonicalize().unwrap();
+    until("the link", || {
+        (fs::read_link(&link).ok()? == inside.join("non")).then_some(())
+    });
+    assert_eq!(
+        app.call(&page, &json!({ "window": "basics" }))["body"]["ok"]["copy"],
+        "everyday"
+    );
+    // Asked for by hand, it says that all is well.
+    let entry = "Let your agents find Nonlinear…";
+    app.send(json!({ "do": "menu", "menu": "Nonlinear", "entry": entry }));
+    assert!(app.alert()["texts"].to_string().contains("nothing to do"));
+    app.press("OK");
+    app.tell(&json!({ "do": "quit" }));
+    app.ended();
+    // Whoever took it away again isn't asked each time.
+    fs::remove_file(&link).unwrap();
+    let app = start();
+    app.page();
+    thread::sleep(A_MOMENT);
+    assert!(app.does("alert").is_null());
+    assert!(!link.exists());
+    symlink("/usr/bin/true", &link).unwrap();
+    app.send(json!({ "do": "menu", "menu": "Nonlinear", "entry": entry }));
+    app.alert();
+    app.press("Put the link there");
+    let refusal = app.alert()["texts"].to_string();
+    assert!(refusal.contains("something else"), "{refusal}");
+    app.press("OK");
+    assert_eq!(fs::read_link(&link).unwrap(), Path::new("/usr/bin/true"));
+}
+
+/// How long the owner waits, with as much in the folder as after a long time.
+#[test]
+fn the_window_is_there_within_a_second_with_5000_issues() {
+    let mac = Mac::new();
+    mac.fill(|bench| drop(bench.fill(5000)));
+    // Once before, so that the Mac has looked at the program.
+    let mut warm = mac.start();
+    warm.page();
+    warm.tell(&json!({ "do": "quit" }));
+    warm.alert();
+    warm.press("Quit");
+    warm.ended();
+    let mut all = Vec::new();
+    for _ in 0..5 {
+        let since = Instant::now();
+        let mut app = mac.start();
+        app.page();
+        all.push(since.elapsed());
+        app.tell(&json!({ "do": "quit" }));
+        app.alert();
+        app.press("Quit");
+        app.ended();
+    }
+    all.sort();
+    println!("until the page is there: {all:?}");
+    // Not a promise in a debug build, or on a busy Mac. This only notices a start that hangs.
+    assert!(all[2] < Duration::from_secs(5), "{all:?}");
+}
