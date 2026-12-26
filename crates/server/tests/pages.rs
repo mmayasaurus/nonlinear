@@ -1,0 +1,216 @@
+//! The files of the window: what comes with them, and that nothing private is in them.
+//! With the feature `pages` these are the real ones, from `web/dist`.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::open::{Got, Open, holds, open};
+use nonlinear_core::testing::owner_ctx;
+use serde_json::json;
+
+const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' \
+    'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='; img-src 'self' blob: data:; \
+    media-src blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'none'; \
+    base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/// A file as a browser asks for it, without a key.
+fn get(s: &Open, address: &str) -> Got {
+    s.send(
+        &format!("GET {address}"),
+        &[("Sec-Fetch-Site", "none")],
+        b"",
+    )
+}
+
+/// The addresses under `/assets/` that the page names, if this program has the page.
+fn assets(page: &Got) -> Vec<String> {
+    let page = String::from_utf8_lossy(&page.body);
+    let quoted = page.split('"').filter(|part| part.starts_with("/assets/"));
+    let assets: Vec<String> = quoted.map(str::to_owned).collect();
+    assert_eq!(!assets.is_empty(), cfg!(feature = "pages"), "{page}");
+    assets
+}
+
+#[test]
+fn pages_say_what_they_may_load() {
+    let s = open();
+    let page = get(&s, "/");
+    let mut all = vec![("/".to_owned(), page.clone())];
+    all.extend(assets(&page).into_iter().map(|asset| {
+        let got = get(&s, &asset);
+        assert_eq!(got.status, 200, "{asset}");
+        (asset, got)
+    }));
+    for (address, got) in all {
+        for (name, value) in [
+            ("content-security-policy", POLICY),
+            ("x-content-type-options", "nosniff"),
+            ("referrer-policy", "no-referrer"),
+            ("cross-origin-resource-policy", "same-origin"),
+            ("cache-control", "no-store"),
+        ] {
+            assert_eq!(got.headers[name], value, "{address}");
+        }
+        let kind = &got.headers["content-type"];
+        let expected = match address.rsplit_once('.') {
+            Some((_, "js")) => "text/javascript; charset=utf-8",
+            Some((_, "css")) => "text/css; charset=utf-8",
+            Some(_) => continue,
+            None if cfg!(feature = "pages") => "text/html; charset=utf-8",
+            None => "text/plain; charset=utf-8",
+        };
+        assert_eq!(kind, expected, "{address}");
+    }
+}
+
+#[test]
+fn no_private_word_is_in_a_page() {
+    let s = open();
+    let id = s.issue("a title that matters");
+    let owner = owner_ctx();
+    s.store
+        .comment(&owner, &id, "a comment that matters")
+        .unwrap();
+    s.asks(&json!({ "set_pref": { "key": "a choice that matters", "value": 1 } }))
+        .ok();
+    let folder = s.store.dir().to_str().unwrap().to_owned();
+    let life = s.window(&json!("whoami")).json()["life"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let page = get(&s, "/");
+    let mut all = vec![
+        page.clone(),
+        get(&s, "/issues/TST-1"),
+        get(&s, "/issues/TST-9"),
+    ];
+    all.extend(assets(&page).iter().map(|asset| get(&s, asset)));
+    // It is the same page with and without a key.
+    all.push(s.page_sends("GET /", b""));
+    for got in &all {
+        for word in [
+            "that matters",
+            "TST",
+            "agent-a",
+            &s.key,
+            &s.owner_key(),
+            &s.crew_key(),
+            &life,
+            &folder,
+            env!("CARGO_MANIFEST_DIR"),
+        ] {
+            assert!(!holds(&got.body, word), "{word}");
+            assert!(!format!("{:?}", got.headers).contains(word), "{word}");
+        }
+    }
+    // Whether there is such an issue can't be seen either.
+    assert_eq!(all[1].body, all[2].body);
+    assert_eq!(all[0].body, *all[1].body);
+}
+
+#[test]
+fn every_screen_has_an_address_and_a_file_that_isnt_there_has_none() {
+    let s = open();
+    let page = get(&s, "/");
+    for address in [
+        "/issues/TST-1",
+        "/board/TST",
+        "/issues/TST-1/",
+        "/?team=TST",
+        "/search?words=a.b/../c",
+        "/a/%C3%A4%20b",
+        "/assets",
+        "/v2/call",
+    ] {
+        let got = get(&s, address);
+        assert_eq!(
+            (got.status, &got.body),
+            (page.status, &page.body),
+            "{address}"
+        );
+    }
+    for address in [
+        "/favicon.ico",
+        "/index.html",
+        "/a.b",
+        "/.",
+        "/..",
+        "/../../etc/passwd",
+        "/a/../b",
+        "/a/./b",
+        "/%2e%2e/%2E%2E/etc/passwd",
+        "/a%2fb",
+        "/a%5cb",
+        "/a%00b",
+        "/a%0d%0ab",
+        "/a%zz",
+        "/a%2",
+        "/a%",
+        "/a%252e",
+        "//example.com",
+        "/a//b",
+        "/\\example.com",
+        "/a;b",
+        "/assets/",
+        "/assets/nothing.js",
+        "/assets/../index.html",
+        "/assets/..%2findex.html",
+        "/assets/.vite/parts.json",
+        "/assets/./index.js",
+        "/assets//index.js",
+        "/assets/%69ndex.js",
+        "/.vite/parts.json",
+        "/Cargo.toml",
+        "/nonlinear.db",
+        "/owner.key",
+        "/server.json",
+    ] {
+        let got = get(&s, address);
+        let why = got.refused(404);
+        assert_eq!(
+            why,
+            "Nonlinear has no page at that address. Go back to the start, at the address \"/\".",
+            "{address}"
+        );
+    }
+    for line in [
+        "POST /",
+        "HEAD /",
+        "PUT /assets/index.js",
+        "DELETE /issues/TST-1",
+    ] {
+        let status = s.send(line, &[], b"").status;
+        assert!([404, 405].contains(&status), "{line}: {status}");
+    }
+}
+
+#[test]
+fn a_program_without_its_page_says_how_to_get_it() {
+    if cfg!(feature = "pages") {
+        return;
+    }
+    let got = get(&open(), "/");
+    assert_eq!(got.status, 503);
+    let words = String::from_utf8(got.body).unwrap();
+    assert!(words.contains("npm run build"), "{words}");
+    assert!(words.contains("--features pages"), "{words}");
+}
+
+#[cfg(feature = "pages")]
+#[test]
+fn the_page_is_what_was_built() {
+    use std::fs;
+    use std::path::Path;
+
+    let s = open();
+    let dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/dist");
+    let page = get(&s, "/");
+    assert_eq!(page.body, fs::read(dist.join("index.html")).unwrap());
+    let mut count = 0;
+    for (path, bytes) in common::open::files_in(&dist.join("assets")) {
+        let name = path.strip_prefix(&dist).unwrap().to_str().unwrap();
+        assert_eq!(get(&s, &format!("/{name}")).body, bytes, "{name}");
+        count += 1;
+    }
+    assert!(count > 0);
+}

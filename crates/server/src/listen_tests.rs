@@ -73,6 +73,47 @@ fn who_makes_way_and_who_does_not() {
     }
 }
 
+#[test]
+fn a_window_gives_up_only_the_connections_that_it_does_not_use() {
+    let ago = |ms| {
+        Instant::now()
+            .checked_sub(Duration::from_millis(ms))
+            .unwrap()
+    };
+    // How long ago something moved, whether a request of it is being answered, whether it
+    // is the window's, and whether it goes.
+    for (moved, answering, window, goes) in [
+        (1100, false, true, true),
+        (0, false, true, false),
+        (1100, true, true, false),
+        (1100, false, false, false),
+    ] {
+        let link = Link::default();
+        (link.facts().came, link.facts().moved) = (ago(2000), ago(moved));
+        link.has_good_key();
+        if window {
+            link.is_a_window();
+        }
+        let _answering = answering.then(|| link.answering());
+        let what = (moved, answering, window);
+        assert_eq!(link.facts().can_go(), goes, "{what:?}");
+        // Never before those that nobody knows.
+        assert!(!link.makes_way(), "{what:?}");
+        assert_eq!(link.is_spare(), goes, "{what:?}");
+        assert_eq!(link.facts().told, goes, "{what:?}");
+    }
+}
+
+#[test]
+fn only_the_request_that_said_so_takes_its_time() {
+    let link = Link::default();
+    let answering = link.answering();
+    link.takes_its_time();
+    assert!(link.facts().takes_its_time);
+    drop(answering);
+    assert!(!link.facts().takes_its_time);
+}
+
 /// How many bytes come in at once.
 async fn read(from: &mut Watched) -> io::Result<usize> {
     let mut bytes = [0; 10];
