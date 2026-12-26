@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, CoreError, Ctx, Ms, NewCrew, NewHandoff, QUIET, QUIET_UNSEEN, Report, Reported, Sign,
-    SignOn, Spot, StandDownCode, Start,
+    Actor, Change, CoreError, Ctx, Edit, Field, Ms, NewCrew, NewHandoff, QUIET, QUIET_UNSEEN,
+    Report, Reported, Sign, SignOn, Spot, StandDownCode, Start, What,
 };
 use nonlinear_wire::Place;
-use serde_json::Value;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 const MINUTE: Ms = 60_000;
@@ -1487,6 +1487,280 @@ fn the_first_hook_after_a_take_over_has_the_session_whoever_sent_it() {
     assert_eq!(holder(&b, &id), Some(new));
     b.pass(MINUTE);
     assert_eq!(holder(&b, &id), None);
+}
+
+// ---- What the owner changes ----
+
+/// A status of the first team that is of this kind.
+fn status(b: &Bench, kind: &str) -> i64 {
+    let sql = "SELECT id FROM statuses WHERE kind = ?1 ORDER BY team_id, position LIMIT 1";
+    b.store
+        .read(|c| Ok(c.query_row(sql, [kind], |r| r.get(0))?))
+        .unwrap()
+}
+
+fn edit(b: &Bench, what: What, field: Field, from: Value, to: Value) {
+    let changes = vec![Change { field, from, to }];
+    let edits = [Edit { what, changes }];
+    b.store.edit(&owner_ctx(), &edits).unwrap();
+}
+
+/// Takes an issue from the crew member that has it.
+type TakesAway = fn(&Bench, i64, &str);
+
+/// How the owner does that: dragged to where it is finished, given a status in which
+/// nobody works on it, or moved to a team where that one doesn't work.
+fn taken_away() -> [(&'static str, TakesAway); 3] {
+    [
+        ("dragged to where it is finished", |b, _, id| {
+            let (from, to) = (status(b, "progress"), status(b, "done"));
+            b.store.place(&owner_ctx(), id, from, to, None).unwrap();
+        }),
+        ("given another status", |b, _, id| {
+            let (from, to) = (status(b, "progress"), status(b, "todo"));
+            edit(
+                b,
+                What::Issue(id.into()),
+                Field::Status,
+                from.into(),
+                to.into(),
+            );
+        }),
+        ("moved to another team", |b, crew, id| {
+            edit(b, What::Crew(crew), Field::Teams, json!([]), json!(["TST"]));
+            let moved = b.store.move_to_team(&owner_ctx(), &[id.into()], "OTH");
+            moved.unwrap();
+        }),
+    ]
+}
+
+/// A bench with a second team.
+fn two_teams() -> Bench {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    b
+}
+
+/// How many issues anybody has.
+fn held(b: &Bench) -> i64 {
+    count(b, "SELECT count(*) FROM claims WHERE ended_at IS NULL")
+}
+
+/// All that is noted about a session.
+fn all_of(b: &Bench, session: &str) -> Vec<rusqlite::types::Value> {
+    b.store
+        .read(|c| {
+            let mut statement = c.prepare("SELECT * FROM sessions WHERE id = ?1")?;
+            let columns = statement.column_count();
+            let all = |r: &rusqlite::Row| (0..columns).map(|at| r.get(at)).collect();
+            Ok(statement.query_row([session], all)?)
+        })
+        .unwrap()
+}
+
+/// A run has ended and left an issue for the next one here. Once the owner has taken
+/// that issue, nothing is left to go on with, and the agent isn't on shift any more.
+#[test]
+fn what_the_owner_takes_from_a_run_that_has_ended_leaves_nobody_on_shift() {
+    for (how, takes_away) in taken_away() {
+        let b = two_teams();
+        let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+        let run = Run::plain(&b, crew, &here, "run-1");
+        assert!(run.known(START));
+        let id = b.issue("One");
+        run.claims(&id);
+        let session = holder(&b, &id).unwrap();
+        assert!(run.known(Report::Ended));
+        assert!(live(&b, &session), "{how}");
+        takes_away(&b, crew, &id);
+        assert_eq!(held(&b), 0, "{how}");
+        assert!(!live(&b, &session), "{how}");
+        // So it can start anywhere else at once, and is told of nothing.
+        let next = Run::plain(&b, crew, &folder(&b, "there"), "run-2");
+        let said = next.says(START).unwrap();
+        assert!(said.known && said.issues.is_empty(), "{how}");
+    }
+}
+
+/// A run that goes on is still there when the owner has taken what it had. It is asked
+/// for no handoff then, and its end leaves nobody on shift.
+#[test]
+fn a_run_that_goes_on_stays_when_the_owner_takes_its_issue() {
+    for (how, takes_away) in taken_away() {
+        let b = two_teams();
+        let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+        let run = Run::plain(&b, crew, &here, "run-1");
+        assert!(run.known(START));
+        let id = b.issue("One");
+        run.claims(&id);
+        let session = holder(&b, &id).unwrap();
+        b.pass(MINUTE);
+        takes_away(&b, crew, &id);
+        assert_eq!(held(&b), 0, "{how}");
+        assert!(live(&b, &session), "{how}");
+        assert_eq!(run.session().unwrap().as_ref(), Some(&session), "{how}");
+        let said = run.says(Report::Stopping).unwrap();
+        assert!(said.known && said.issues.is_empty(), "{how}");
+        assert!(run.known(Report::Ended), "{how}");
+        assert!(!live(&b, &session), "{how}");
+    }
+}
+
+/// An agent lost its place to a helper and waits to get it back. What the owner takes
+/// meanwhile is gone for both. The session was only there for the issue once the helper
+/// has ended, so it ends with it, and the agent begins anew with its next command.
+#[test]
+fn an_agent_that_waits_for_its_place_gets_nothing_that_the_owner_took() {
+    for (how, takes_away) in taken_away() {
+        for helper_has_ended in [false, true] {
+            let case = format!("{how}, the helper has ended: {helper_has_ended}");
+            let b = two_teams();
+            let id = b.issue("One");
+            let (program, commands, helper, session) = at_work(&b, How::Named, &id);
+            files_change(&b, &session, 30);
+            assert_eq!(ids(&helper.says(START).unwrap()), [id.as_str()], "{case}");
+            b.pass(MINUTE);
+            if helper_has_ended {
+                assert!(helper.known(Report::Ended), "{case}");
+            }
+            assert!(row::<bool>(&b, "run_before = 'run-1'", &session), "{case}");
+            takes_away(&b, program.crew, &id);
+            assert_eq!(held(&b), 0, "{case}");
+            assert_eq!(live(&b, &session), !helper_has_ended, "{case}");
+            if !helper_has_ended {
+                assert!(helper.known(Report::Ended), "{case}");
+                assert!(!live(&b, &session), "{case}");
+            }
+            b.pass(MINUTE);
+            assert!(!program.known(Report::Working), "{case}");
+            assert_eq!(commands.session().unwrap(), None, "{case}");
+            // Nobody is on shift under its name, here or anywhere else.
+            let elsewhere = Run::plain(&b, program.crew, &folder(&b, "there"), "run-9");
+            assert!(elsewhere.known(START), "{case}");
+        }
+    }
+}
+
+/// A session without a name that held something is closed to Claude Code. Once the owner
+/// has taken what it held, it holds nothing, and the rule for those applies: nothing can
+/// be lost there. One that began by itself has ended with its last claim, and one that
+/// was begun by hand is still there and is the run's from then on. The agent's own next
+/// command goes to the same session, as a command without a name does in any run.
+#[test]
+fn a_session_without_a_name_is_open_to_claude_code_once_the_owner_took_what_it_held() {
+    for (how, takes_away) in taken_away() {
+        for began_by_hand in [false, true] {
+            let case = format!("{how}, began by hand: {began_by_hand}");
+            let b = two_teams();
+            let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+            let worker = Run {
+                name: None,
+                ..Run::plain(&b, crew, &here, "")
+            };
+            let session = if began_by_hand {
+                worker.signs_on(false, false).unwrap()
+            } else {
+                let on = SignOn {
+                    program: "program".into(),
+                    folder: here.clone(),
+                    worktree: None,
+                    external_id: None,
+                    hooked: false,
+                    wrapped: false,
+                    take_over: false,
+                };
+                b.store.start_session_at(crew, on, &worker.spot()).unwrap()
+            };
+            let id = b.issue("One");
+            worker.claims(&id);
+            b.pass(10 * MINUTE);
+            let helper = Run::plain(&b, crew, &here, "helper").of_claude();
+            refusal(helper.says(START));
+            takes_away(&b, crew, &id);
+            assert_eq!(held(&b), 0, "{case}");
+            assert_eq!(live(&b, &session), began_by_hand, "{case}");
+            let said = helper.says(START).unwrap();
+            assert!(said.known && said.issues.is_empty(), "{case}");
+            let its = helper.session().unwrap().unwrap();
+            assert_eq!(its == session, began_by_hand, "{case}");
+            assert_eq!(worker.session().unwrap(), Some(its), "{case}");
+        }
+    }
+}
+
+/// An issue that goes to a team where its agent works too is the same work under another
+/// ID. Nothing that is noted about the session changes with it. So an agent that waits
+/// for its place gets it back, and whatever a run is told names the issue as it is called
+/// now.
+#[test]
+fn an_issue_that_goes_to_another_team_changes_nothing_about_its_run() {
+    for how in [How::Named, How::Nameless, How::InTheBackground] {
+        let case = format!("{how:?}");
+        let b = two_teams();
+        let id = b.issue("One");
+        let (program, commands, helper, session) = at_work(&b, how, &id);
+        files_change(&b, &session, 30);
+        assert!(helper.known(START), "{case}");
+        b.pass(MINUTE);
+        assert!(helper.known(Report::Ended), "{case}");
+        assert!(
+            row::<bool>(&b, "run_before IS NOT NULL", &session),
+            "{case}"
+        );
+        let before = all_of(&b, &session);
+        let moved = b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+        assert_eq!(moved.len(), 1, "{case}");
+        assert_eq!(all_of(&b, &session), before, "{case}");
+        assert_eq!(held(&b), 1, "{case}");
+        b.pass(MINUTE);
+        assert!(program.known(Report::Working), "{case}");
+        assert_eq!(commands.session().unwrap().as_ref(), Some(&session));
+        assert_eq!(ids(&program.says(Report::Stopping).unwrap()), ["OTH-1"]);
+        b.pass(MINUTE);
+        assert!(program.known(Report::Ended), "{case}");
+        let next = program.named("run-2");
+        assert_eq!(ids(&next.says(START).unwrap()), ["OTH-1"], "{case}");
+        assert_eq!(next.session().unwrap(), Some(session), "{case}");
+    }
+}
+
+/// Nor does it change what is noted only for a while: that a conversation was cleared a
+/// moment ago, and that a session was taken over by hand.
+#[test]
+fn an_issue_that_goes_to_another_team_leaves_the_marks_of_its_session() {
+    // Cleared, and the conversation goes on under another name.
+    let b = two_teams();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    assert!(run.known(START));
+    let id = b.issue("One");
+    run.claims(&id);
+    let session = holder(&b, &id).unwrap();
+    assert!(run.known(Report::Cleared));
+    let before = all_of(&b, &session);
+    assert!(row::<bool>(&b, "cleared_in IS NOT NULL", &session));
+    b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+    assert_eq!(all_of(&b, &session), before);
+    b.clock.advance(200);
+    let next = run.named("run-2");
+    assert_eq!(ids(&next.says(CLEAR_START).unwrap()), ["OTH-1"]);
+    assert_eq!(next.session().unwrap(), Some(session));
+
+    // Taken over by hand, and the hooks of whoever did that come afterwards.
+    let b = two_teams();
+    let id = b.issue("One");
+    let (program, commands, _, _) = at_work(&b, How::Nameless, &id);
+    b.pass(10 * MINUTE);
+    let new = commands.signs_on(false, true).unwrap();
+    commands.claims(&id);
+    let before = all_of(&b, &new);
+    assert!(row::<bool>(&b, "took_over", &new));
+    b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+    assert_eq!(all_of(&b, &new), before);
+    let again = program.named("run-2");
+    assert_eq!(ids(&again.says(Report::Stopping).unwrap()), ["OTH-1"]);
+    assert!(row::<bool>(&b, "NOT took_over", &new));
+    assert_eq!(commands.session().unwrap(), Some(new));
 }
 
 #[test]
