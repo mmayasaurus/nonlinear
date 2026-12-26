@@ -624,9 +624,34 @@ fn flag(flag: &str, file: &Path) {
 fn no_files_beside_the_copies(place: &Place) {
     let copies = place.data.join("before-start");
     fs::create_dir(&copies).unwrap();
+    no_new_files_in(&copies);
+}
+
+fn no_new_files_in(folder: &Path) {
     let mut chmod = Command::new("/bin/chmod");
-    let changed = chmod.args(["+a", "everyone deny add_file"]).arg(&copies);
+    let changed = chmod.args(["+a", "everyone deny add_file"]).arg(folder);
     assert!(changed.status().unwrap().success());
+}
+
+/// Each try would keep another copy if it had saved anything before it is refused, and use up
+/// the older ones. `keys.json` is written anew by every start, and first of all.
+#[test]
+fn a_start_that_can_write_no_files_is_refused_before_it_saves_anything() {
+    let place = Place::new();
+    let (server, id, all) = at_work(&place.top);
+    drop(server);
+    no_new_files_in(&place.data);
+    let before = both(&place.data);
+    for _ in 0..3 {
+        let (code, said) = Running::begin(&place.top).ends();
+        assert_eq!(code, Some(1), "{said}");
+        assert!(said.contains("can't save the file keys.json"), "{said}");
+        assert!(both(&place.data) == before, "{said}");
+        assert_eq!(place.copies().len(), 1, "{said}");
+    }
+    let mut chmod = Command::new("/bin/chmod");
+    assert!(chmod.arg("-N").arg(&place.data).status().unwrap().success());
+    assert_eq!(Running::start(&place.top).said_on(&id), all);
 }
 
 /// Then nothing was cut off, so it is only for whoever looks for it.

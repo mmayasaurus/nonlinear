@@ -95,7 +95,7 @@ If nobody knows when the file was swapped, whatever is older than the last chang
 - On a disk that doesn't keep exactly when a file was last changed, a copy can still be of two moments: if another program saves between the two, and the log is as long as before.
 - Whoever opens a copy with a database program changes it. It stays for good then, and doesn't count among the 20 any more. The text beside the copies says not to.
 - On a disk that can't clone files each copy takes as much room as the database.
-- If a key file is missing, a start makes new keys, and with that it changes the log. If it is refused after that, the next try keeps another copy. The same if `server.json` can't be written, because the sign of life is saved just before that.
+- If a key file is missing, a start makes new keys, and with that it changes the log. If it is refused after that, the next try keeps another copy. The same if `server.json` can't get its name because somebody has locked it or a folder is called that: the sign of life is saved just before. After 20 such tries the older copies are gone, also the one that fits a log that turns up later. Missing rights and a full disk don't do that. Every start writes `keys.json` anew first, and is refused there before it has saved anything.
 - Some ways of copying the whole data folder, such as `cp -R`, give all copies a new date. Then nobody can go by the dates any more, only by trying.
 - After 20 more cut-off runs a copy is gone. Whatever starts the server again by itself after a crash has to give up after a few tries.
 
