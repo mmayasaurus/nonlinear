@@ -11,3 +11,9 @@ docs/mockups/static/
 .DS_Store
 .env
 .env.*
+
+# The window's packages and what its tools make
+/web/node_modules/
+/web/dist/
+/web/test-results/
+/web/playwright-report/
