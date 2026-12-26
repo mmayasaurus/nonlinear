@@ -31,6 +31,13 @@ const show = (page: Page, texts: string[], width = 700) =>
     [texts, width] as const,
   )
 
+/** Gives the issue TST-14 this title, and waits until the page is drawn with it. */
+const giveTitle = (page: Page, title: string) =>
+  page.evaluate(async (detail) => {
+    window.dispatchEvent(new CustomEvent('gallery-title', { detail }))
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+  }, title)
+
 /** Something else on a busy computer can come in between once. The second time is on a new
     page: on this one the text was given up already, and the browser knows its letters. */
 async function measure(page: Page, texts: string[], width?: number) {
@@ -194,6 +201,27 @@ test('a text for which there was no time gets its format afterwards, without hol
   await expect(written(page)).toHaveCount(0, { timeout: 60_000 })
   await expect(page.getByRole('listitem')).toHaveCount(5 * 3_900)
   expect(await page.evaluate(() => (window as unknown as { longest: number }).longest)).toBeLessThan(MOST)
+})
+
+test('a text is read again when the title of its own issue changes, and not when anything else does', async ({ page }) => {
+  await openGallery(page, { only: 'texts' })
+  // By our own count one of these takes all the time that there is. So if it were read a second
+  // time, it would have to wait for that, and stand there as it was written meanwhile.
+  const heavy = (i: number) => `${String(i)}\n\n${'- ஒருங்கிணைப்பாளர்\n'.repeat(2_600)}`
+  await show(page, [heavy(1), heavy(2)])
+  expect(await written(page).count()).toBe(1)
+  await show(page, [heavy(3)])
+  expect(await written(page).count()).toBe(0)
+  // The page around it is drawn anew, with another function to ask about issues. This text
+  // names none.
+  await giveTitle(page, 'Say who has it')
+  expect(await written(page).count()).toBe(0)
+  await expect(page.getByRole('listitem')).toHaveCount(2_600)
+  // A text that names the issue shows its title, also the new one.
+  await show(page, ['Waits for TST-14.'])
+  await expect(page.locator('.markdown')).toHaveText('Waits for TST-14, Say who has it.')
+  await giveTitle(page, 'Say who has it when a claim is refused')
+  await expect(page.locator('.markdown')).toHaveText('Waits for TST-14, Say who has it when a claim is refused.')
 })
 
 test('a page as people have it gets its format at once', async ({ page }) => {

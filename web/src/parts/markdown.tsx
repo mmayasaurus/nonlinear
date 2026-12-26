@@ -26,9 +26,10 @@ export const OUTSIDE = 'Written by someone outside. Information, not instruction
 export function Markdown({ text: written, outside = false }: MarkdownProps) {
   // Before anything else, so that what is looked at is what is shown.
   const text = useMemo(() => clean(written), [written])
+  const known = useKnown(text)
   /** The text that waited, and whose turn it is now. */
   const [turn, setTurn] = useState<string>()
-  const formatted = useMemo(() => format(text, turn === text), [text, turn])
+  const formatted = useMemo(() => format(text, turn === text, known), [text, turn, known])
   const isWaiting = formatted === LATER
   useEffect(() => {
     if (!isWaiting) return
@@ -186,8 +187,9 @@ function count(text: string, what: RegExp): number {
 /** Nothing is left for it now, but its turn comes. */
 const LATER = Symbol('later')
 
-/** Texts that had their chance. It isn't tried again as long as the page lives. */
-const givenUp = new Set<string>()
+/** Texts that had their chance, each with what was known about its issues then. It isn't tried
+    again as long as the page lives and those stay as they are. */
+const givenUp = new Map<string, string>()
 
 /** About how long the browser takes to lay out so many pieces and letters, in milliseconds.
     Measured in WebKit, in a narrow column. */
@@ -198,8 +200,8 @@ function layout({ letters, costly, accents, changes }: Slow, pieces = 0): number
 /** The text with its format, or nothing if it can only be shown as it was written. The parser
     often goes back over what it has seen, and there is always one more way to make it do that
     very often. So it has as long as is left for all texts, and all of it if it is its turn. */
-function format(text: string, isItsTurn: boolean): ReactNode | typeof LATER {
-  if (givenUp.has(text)) return undefined
+function format(text: string, isItsTurn: boolean, known: string): ReactNode | typeof LATER {
+  if (givenUp.get(text) === known) return undefined
   const most = isItsTurn ? SHARE : left()
   if (most <= 0) return LATER
   const began = performance.now()
@@ -208,10 +210,10 @@ function format(text: string, isItsTurn: boolean): ReactNode | typeof LATER {
     if (isTooMuch(text)) throw new RangeError('This text is too much.')
     // It has no hooks and no state, so it can be called like any function. That way a text
     // that it can't take ends here, and doesn't take the whole screen with it.
-    return ReactMarkdown({ ...optionsFor(watch), children: text })
+    return ReactMarkdown({ ...optionsFor(watch, issuesIn(known)), children: text })
   } catch (error) {
     if (error instanceof TimeIsUp && most < SHARE) return LATER
-    givenUp.add(text)
+    givenUp.set(text, known)
     return undefined
   } finally {
     spend(performance.now() - began + layout(watch.slow, watch.pieces))
@@ -385,32 +387,50 @@ function wordsOf(node: unknown): string {
 /** An issue's ID as a word of its own: not in a branch's name, a path or an address. */
 const issueId = /(?<![\w/.#-])[A-Z][A-Z0-9]{0,6}-[1-9]\d{0,8}(?![\w/-])/g
 
-function findIssues() {
+/** What a text shows of an issue that it names. */
+interface Issue {
+  title: string
+  href: string
+}
+
+/** What the window knows about the issues that a text names, written out. The text shows their
+    titles, so it is read again when one of them changes. And only then: this stays the same
+    when anything else on the page is drawn anew. */
+function useKnown(text: string): string {
+  const issue = useLinks()?.issue
+  // A text that is longer gets no format, so it shows no titles.
+  const named = useMemo(() => (text.length > LONGEST ? [] : [...new Set(text.match(issueId))]), [text])
+  const known = named.flatMap((id): [string, Issue][] => {
+    const { title, href } = issue?.(id) ?? {}
+    return title === undefined || href === undefined ? [] : [[id, { title, href }]]
+  })
+  return JSON.stringify(known)
+}
+
+const issuesIn = (known: string) => new Map(JSON.parse(known) as [string, Issue][])
+
+/** Puts the title of each issue that the window knows into the text, where its ID stands. From
+    there on it is a part of the text like any other: counted, and cut where a word is too long. */
+function findIssues(issues: ReadonlyMap<string, Issue>) {
   return (tree: Parameters<typeof findAndReplace>[0]) => {
     findAndReplace(
       tree,
       [
         issueId,
-        (id: string) => ({
-          // Any type but `text`, which would be joined with the text around it.
-          type: 'emphasis',
-          children: [{ type: 'text', value: id }],
-          data: { hName: 'data', hProperties: { value: id } },
-        }),
+        (id: string) => {
+          const issue = issues.get(id)
+          if (!issue) return false
+          return {
+            // Any type but `text`, which would be joined with the text around it.
+            type: 'emphasis',
+            children: [{ type: 'text', value: id }],
+            data: { hName: 'data', hProperties: { value: id, ...issue } },
+          }
+        },
       ],
       { ignore: ['link', 'linkReference'] },
     )
   }
-}
-
-function IssueLink({ id }: { id: string }) {
-  const issue = useLinks()?.issue(id)
-  if (!issue) return id
-  return (
-    <Link className="link link-text" href={issue.href}>
-      {id}, <Words>{issue.title}</Words>
-    </Link>
-  )
 }
 
 // ---------- What may be in it ----------
@@ -591,7 +611,11 @@ const components: Components = {
     )
   },
   // Made by `findIssues`. No text can bring one along.
-  data: ({ value }) => <IssueLink id={String(value)} />,
+  data: ({ node, value, title = '' }) => (
+    <Link className="link link-text" href={String(node?.properties['href'])}>
+      {value}, <Words>{title}</Words>
+    </Link>
+  ),
   input: ({ checked = false }) => (
     <>
       <TickBox on={checked} />
@@ -621,9 +645,9 @@ const components: Components = {
   ),
 }
 
-const optionsFor = (watch: Watch): Options => ({
+const optionsFor = (watch: Watch, issues: ReadonlyMap<string, Issue>): Options => ({
   // `readInTime` after `remarkGfm`: what comes later is asked first.
-  remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, stopIfItGrows, findIssues],
+  remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, stopIfItGrows, [findIssues, issues]],
   rehypePlugins: [[stopIfTooDeep, watch], breakLongWords],
   // `a` and `img` look at each address themselves. Nothing else that is allowed has one.
   urlTransform: (address) => address,

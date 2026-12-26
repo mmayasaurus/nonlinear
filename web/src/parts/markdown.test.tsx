@@ -216,6 +216,29 @@ test('an issue\'s ID is a link with its title', () => {
   }
 })
 
+test('the title of an issue is read with the text that names it', () => {
+  // So what the browser needs to lay it out counts too. The parser itself takes no time here.
+  vi.spyOn(performance, 'now').mockReturnValue(9_000_000)
+  const title = 'مرحبا '.repeat(40)
+  const issue = (id: string) => (id === 'TST-14' ? { title, href: '/issue/TST-14' } : undefined)
+  renew()
+  const drawn = together(Array.from({ length: 12 }, (_, i) => `${String(i)}\n\n${'TST-14 '.repeat(200)}`), issue)
+  expect(drawn.filter((how) => how === 'formatted')).toHaveLength(5)
+  expect(drawn.at(-1)).toBe('as written')
+  // Without a title to show they are next to nothing.
+  renew()
+  expect(together(Array.from({ length: 12 }, (_, i) => `${String(i)}\n\n${'TST-15 '.repeat(200)}`), issue)).not.toContain('as written')
+})
+
+test('an ID that is only one after the text was read stays as it was written', () => {
+  // Which issues a text names is found before it is read, so that it is read again only when one
+  // of those changes.
+  for (const text of ['TST&#45;14', 'TST\\-14', '&#84;ST-14']) {
+    expect(words(drawn(text)), text).toBe('TST-14')
+    expect(addresses(drawn(text)), text).toEqual([])
+  }
+})
+
 test('footnotes put no names and no addresses of their own on the page', () => {
   const html = drawn('Said[^1].\n\n[^1]: By whom.')
   expect(words(html)).toContain('By whom.')
@@ -423,9 +446,12 @@ test('a text that is too much is shown as it was written, and soon', () => {
 })
 
 /** Which of these texts, drawn together, get their format. */
-const together = (texts: readonly string[]) =>
-  renderToStaticMarkup(<>{texts.map((text) => <Markdown key={text} text={text} />)}</>).split('<div class="markdown">').slice(1)
-    .map((one) => (one.includes('markdown-written') ? 'as written' : 'formatted'))
+const together = (texts: readonly string[], issue: (id: string) => { title: string; href: string } | undefined = () => undefined) =>
+  renderToStaticMarkup(
+    <LinksProvider openLink={() => undefined} issue={issue}>
+      {texts.map((text) => <Markdown key={text} text={text} />)}
+    </LinksProvider>,
+  ).split('<div class="markdown">').slice(1).map((one) => (one.includes('markdown-written') ? 'as written' : 'formatted'))
 
 test('a long word can break in what was found too', () => {
   const html = renderToStaticMarkup(<Found words="claim">{`A claim ${'ب'.repeat(40)}`}</Found>)
