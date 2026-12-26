@@ -297,7 +297,7 @@ def sidebar(p, active, small=False, teams="", bare=False):
         f'<a href="{"Main.dc.html" if n == PROJ[0][0] else "List.dc.html"}" style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if (n == active or n == PROJ[0][0] and active in ("board","brain","plan","docs")) else ""}">'
         f'<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; color: var({c})"><path d="M4.200 14.500c2.300-7.300 5-8 6.700-3.600 1.700 4.400 4.200 5.500 6.200.9.600-1.500 1.600-2.800 3.100-3.600" fill="none" stroke="currentColor" stroke-width="3.400" stroke-linecap="round"></path></svg><span>{n}</span></a>' for n, c in PROJ)
     live = [("Merino", "Working"), ("Shetland", "Working"), ("Jacob", "Waiting on you"), ("Weld", "Stuck")]
-    crew = "".join(f'<a href="Crew.dc.html" style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px">{p.av(n,20)}<span style="flex: 1">{n}</span><span style="font-size: 13px; color: var({ {"Working":"--mut","Waiting on you":"--ask","Stuck":"--stuck"}[s] }); {"" if s=="Working" else "font-weight: 600"}">{s}</span></a>' for n, s in live)
+    crew = "".join(f'<a href="CrewWork.dc.html" style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px">{p.av(n,20)}<span style="flex: 1">{n}</span><span style="font-size: 13px; color: var({ {"Working":"--mut","Waiting on you":"--ask","Stuck":"--stuck"}[s] }); {"" if s=="Working" else "font-weight: 600"}">{s}</span></a>' for n, s in live)
     lab = "margin: 0; padding: 0 10px 6px; font-size: 13px; font-weight: 500; color: var(--mut)"
     if bare:
         count, new = "", lambda n: ""
@@ -321,7 +321,7 @@ def sidebar(p, active, small=False, teams="", bare=False):
 <div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">On shift now</p>{crew}</div>
 <div style="margin-top: auto; display: flex; flex-direction: column; gap: 2px">
 {nav("usage","stats","Usage and stats","Usage.dc.html")}
-{nav("crew","crew","Crew and accounts","Crew.dc.html")}
+{nav("crew","crew","Crew and accounts","CrewWork.dc.html")}
 {nav("prefs","display","Preferences","Preferences.dc.html")}
 </div>
 </nav>"""
