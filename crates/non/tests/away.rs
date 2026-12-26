@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::fake::{Answer, Fake, Seen};
-use common::{NOT_RUNNING, Said, Team, non, run};
+use common::{NOT_RUNNING, Said, Server, Team, non, run};
 use nonlinear_wire::SERVER_FILE;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -165,6 +165,33 @@ fn what_the_server_says_is_final_and_comes_as_it_is() {
         assert_eq!(plain(1, &said), format!("{message}\n"));
         assert_eq!(fake.asked().len(), 1);
     }
+}
+
+#[test]
+fn a_server_that_is_stopping_does_nothing_more_and_says_so() {
+    let server = Arc::new(Server::start());
+    let team = Team::on(Arc::clone(&server));
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    team.issue("Two");
+    a.does(&["sign-on"]);
+    server.store.stop_saving();
+    const WHY: &str = "Nonlinear is stopping, so nothing was saved. Try again once it runs again.";
+    // An error like any other: nobody has to stand down, and nothing is unsure.
+    assert_eq!(a.fails(1, &["comment", &id, "Hello"]), format!("{WHY}\n"));
+    let (code, value) = a.json(&["claim", &id]);
+    assert_eq!(code, 1);
+    assert_eq!(value["error"]["stand_down"], Value::Null);
+    assert_eq!(value["error"]["message"], WHY);
+    let said = a.non(&["claim", &id, "TST-2"]);
+    assert_eq!((said.code, said.out.as_str()), (Some(1), ""));
+    assert_eq!(said.err, format!("{WHY}\n{WHY}\n"));
+    // Looking still works.
+    let issue = a.ok(&["view", &id]);
+    assert_eq!(
+        (&issue["claim"], &issue["comments"]),
+        (&Value::Null, &json!([]))
+    );
 }
 
 #[test]
