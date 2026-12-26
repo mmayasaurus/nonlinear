@@ -451,7 +451,9 @@ fn a_second_time_counts_from_when_that_file_was_taken_away() {
 fn a_log_that_was_lost_after_another_one_needs_its_own_folder() {
     let mut swapped = Swapped::new(What::LogGone, 0);
     let first = swapped.first_folder().unwrap();
-    let server = swapped.server.take().unwrap();
+    // By then there has been an orderly stop, so the second log begins after that.
+    swapped.server.take().unwrap().stops();
+    let server = Running::start(&swapped.place.top);
     server.say("TST-21", "weeks later", 10);
     server.say("TST-21", LAST, 10);
     drop(server);
