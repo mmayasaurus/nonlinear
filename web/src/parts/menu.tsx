@@ -113,7 +113,14 @@ export function SearchLine({ words }: { words: string }) {
   return (
     <SearchField className="pop-search" aria-label={words} autoFocus>
       <Icon name="search" size={16} />
-      <Input placeholder={words} />
+      <Input
+        placeholder={words}
+        onKeyDownCapture={(event) => {
+          // React Aria sends every key on to the list. There, outside of any field, Backspace
+          // means "one page back" to WebKit. The list has no use for it.
+          if (event.key === 'Backspace') event.stopPropagation()
+        }}
+      />
     </SearchField>
   )
 }
