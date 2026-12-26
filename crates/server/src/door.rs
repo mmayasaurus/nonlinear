@@ -187,8 +187,8 @@ impl App {
         Err(Refusal::moved(moved))
     }
 
-    /// Whether this is a backup that was opened to look into. Nothing in it changes, not
-    /// even by itself.
+    /// Whether this is a backup that was opened to look into, which is always a copy of it.
+    /// None of Nonlinear's data in it changes, not even by itself.
     pub(crate) fn is_only_looked_at(&self) -> bool {
         let window = self.settings.window.as_ref();
         window.is_some_and(|window| matches!(window.copy, CopyKind::Backup { .. }))

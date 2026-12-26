@@ -173,6 +173,9 @@ fn a_backup_that_is_looked_into_gets_no_keys() {
     let before = [
         ("read.key", reader.as_str()),
         ("keys.json", "not even JSON"),
+        // What a server that was stopped hard has left. Anywhere else the next start takes it
+        // away.
+        (".keys.json-aB3dE6", "half of the ke"),
     ];
     for (file, words) in before {
         fs::write(home.join(file), words).unwrap();

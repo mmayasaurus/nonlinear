@@ -56,8 +56,6 @@ impl KeyRing {
         log: &Log,
         window: Option<&Window>,
     ) -> Result<KeyRing, CoreError> {
-        let dir = store.dir();
-        take_away_unfinished(dir);
         if window.is_some_and(|window| !is_one_of_ours(&window.key, STARTS)) {
             return Err(CoreError::Internal(
                 "The window's key isn't one that Nonlinear has made, so it didn't start. This is \
@@ -77,6 +75,8 @@ impl KeyRing {
                 crew: Mutex::default(),
             });
         }
+        let dir = store.dir();
+        take_away_unfinished(dir);
         // For test copies only. Everywhere else the owner has the window, and one that
         // lies in the folder all the same opens nothing.
         let owner = match copy {
