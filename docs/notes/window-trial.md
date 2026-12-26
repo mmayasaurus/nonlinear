@@ -205,6 +205,24 @@ The prepared app and a script `trial` lie in the owner's trial folder, not in th
 | 5 | `./trial 5` | A red 3 on the Dock icon, and a 3 in the menu bar |
 | 6 | `./trial 6`, quit, then `./trial 6b` | A second build in the same place: does the Mac ask again for notices, start at login and the Keychain? At the end, the last two buttons take everything back |
 
+## Two crashes below Tauri, and two ways out of a page
+
+Found on 2026-12-26 in a review of the app, with the versions above and objc2-web-kit 0.3.2. **Nobody has told the authors of these crates yet.** Each point says what the app does about it.
+
+**A script in a page can end the whole app.** Each of these panics in a call from the Mac, and the process ends with signal 6.
+
+| What | Where | What the app does |
+|---|---|---|
+| `webkit.messageHandlers.ipc.postMessage(undefined)`, in any page and any frame | **Seen:** objc2-web-kit, `src/generated/WKScriptMessage.rs`, line 25. `body` is said to be always there, and WebKit gives nothing for `undefined`. wry asks for it for each message (`wry_web_view_delegate.rs`, line 45) | It takes the entrance `ipc` away from every window, so there is no `webkit` in any page |
+| `window.open()` in a window that is on no screen, which only a hidden one is | **Seen:** wry 0.58.2, `src/wkwebview/class/wry_web_view_ui_delegate.rs`, line 193: `current_window.screen().unwrap()`. It comes before the app is asked whether the new window may open | It sets `javaScriptCanOpenWindowsAutomatically` to no. With a click the crash is still there, and a hidden window gets none |
+
+**A script in a page can send something to another computer,** and neither our policy nor `on_navigation` is asked.
+
+| What | What the app does |
+|---|---|
+| WebRTC: a server of the page's choice gets a name and a password in the first packet. **Seen:** `webrtc 'block'` in the policy changed nothing | A script in all frames takes `RTCPeerConnection` away, and WebKit's switch `PeerConnectionEnabled` is off |
+| `preconnect`, `dns-prefetch`, and any link that a script clicks: WebKit connects ahead of time, and with `https` the name of the host stands in the first words. The name can be anything | WebKit's switches `LinkPreconnect`, `LinkPreconnectEarlyHintsEnabled` and `LinkDNSPrefetchEnabled` are off. **Apple documents none of these switches.** A try fails if a later macOS doesn't have them |
+
 ## Not tried
 
 Sleep of the Mac, log out and in, a real mouse and VoiceOver, a notice, the login item and the Keychain, the app in `/Applications`, a downloaded copy of the app, a JBIG2 picture and a protected PDF, `mailto:` and other addresses that open programs, and other versions of macOS. The page process was not stopped with Tauri's own handler in place.
