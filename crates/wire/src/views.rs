@@ -221,13 +221,26 @@ pub struct AskView {
     pub reopened_at: Option<Ms>,
 }
 
-/// What an agent hasn't heard about its questions.
+/// What an agent hasn't heard: what became of its questions, and which of its issues have
+/// another ID now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Notice {
     /// One line for the agent.
     pub line: String,
     /// The questions the line is about.
     pub asks: Vec<NoticeAsk>,
+    /// The issues that it is about because they went to another team.
+    #[serde(default)]
+    pub moves: Vec<NoticeMove>,
+}
+
+/// An issue that an agent has and that went to another team.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoticeMove {
+    /// The claim's number.
+    pub claim: i64,
+    /// The event of the last move that is told about.
+    pub event: i64,
 }
 
 /// One question in a notice.

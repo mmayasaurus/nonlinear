@@ -631,6 +631,7 @@ fn a_notice_is_about_100_questions_and_the_rest_comes_next() {
     let too_many = Notice {
         line: first.line.clone(),
         asks: (1..=101).map(about).collect(),
+        moves: Vec::new(),
     };
     refused(&b, "100 questions", || b.store.told(a.id, &too_many));
 

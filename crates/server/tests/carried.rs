@@ -768,6 +768,7 @@ async fn a_question_and_its_answers() {
     let nothing = Notice {
         line: String::new(),
         asks: Vec::new(),
+        moves: Vec::new(),
     };
     for (notice, still_due) in [(nothing, true), (notice, false)] {
         let () = ask(&s, &a, Op::Told { notice }).await;

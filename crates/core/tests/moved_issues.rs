@@ -321,7 +321,38 @@ fn a_claim_goes_along_if_its_agent_may_work_there() {
         (kept.status_kind.as_str(), kept.handoffs.len()),
         ("progress", 0)
     );
-    // It hears of the new number with what it asks for next, by the old one too.
+    // It hears of the new number once, with the answer to whatever it asks for next. By
+    // the old one it can go on.
+    let due = || b.store.notice_for(both.id).unwrap();
+    let notice = due().unwrap();
+    assert_eq!(notice.line, "TST-1 is OTH-1 now.");
+    assert_eq!(
+        b.store.notice_for(one.id).unwrap(),
+        None,
+        "it lost that one"
+    );
+    // Somebody else's mark is none.
+    b.store.told(one.id, &notice).unwrap();
+    assert_eq!(due().unwrap(), notice);
+    b.store.told(both.id, &notice).unwrap();
+    assert_eq!(due(), None);
+    let ask = b.store.ask(&both.ctx(), question(&ids[0])).unwrap();
+    b.store.answer(&owner_ctx(), ask, "Yes.").unwrap();
+    let back = moved(&b, "OTH-1", "TST");
+    let both_at_once = due().unwrap();
+    assert_eq!(
+        both_at_once.line,
+        format!("OTH-1 is {back} now. Answered: {back}. Run `non view {back}`.")
+    );
+    // There and back again before it heard of it: nothing is another than it knows.
+    assert_eq!(moved(&b, &back, "OTH"), "OTH-1");
+    assert_eq!(due().unwrap().moves, []);
+    b.store.told(both.id, &due().unwrap()).unwrap();
+    // Whoever hears it late knows it by the ID that they heard.
+    b.store.told(both.id, &both_at_once).unwrap();
+    assert_eq!(due().unwrap().line, format!("{back} is OTH-1 now."));
+    b.store.told(both.id, &due().unwrap()).unwrap();
+    assert_eq!(due(), None);
     b.store
         .comment(&both.ctx(), &ids[0], "Still at it.")
         .unwrap();

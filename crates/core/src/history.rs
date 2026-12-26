@@ -166,7 +166,7 @@ fn words(
             return Ok((question, outside));
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
-        "ask.told" | "crew.key" => crew()?,
+        "ask.told" | "claim.told" | "crew.key" => crew()?,
         "brain.add" | "brain.trash" => number("brain")
             .map(|id| one(conn, "SELECT text FROM brain WHERE id = ?1", id))
             .transpose()?

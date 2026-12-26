@@ -8,7 +8,7 @@ use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{Actor, Ctx, Field, NewLabel, What};
 use serde_json::{Value, json};
 
-use super::edits::{add, change_it, drag, new_project, set, status};
+use super::edits::{add, basics, change_it, drag, new_project, set, status};
 use super::{create, new_issue, question, row_id, seed};
 
 /// Who did it, which kind of event it is, and what can be read of it before and after.
@@ -420,6 +420,15 @@ pub fn an_issue_goes_to_another_team(b: &Bench, [one, other]: [&Ctx; 2], says: S
             drop(b.store.move_to_team(&owner_ctx(), &ids, "OTH").unwrap());
         },
         &[("owner", "issue.team", &id, "OTH-1")],
+    );
+    let whose = basics(b).crew.into_iter().find(|one| one.id == crew);
+    let whose = whose.unwrap().name;
+    says(
+        &|| {
+            let notice = b.store.notice_for(crew).unwrap().unwrap();
+            b.store.told(crew, &notice).unwrap();
+        },
+        &[("system", "claim.told", "", &whose)],
     );
     let ask = b.store.open_asks().unwrap()[0].id;
     b.store.answer(&owner_ctx(), ask, "Yes.").unwrap();
