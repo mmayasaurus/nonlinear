@@ -791,6 +791,7 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
         json!({
             "id": crew[0], "name": "agent-b", "family": "one", "portrait": "cat",
             "strengths": "Tests", "account": "work", "teams": ["OTH", "TST"],
+            "teams_in_trash": ["BIN"],
         })
     );
 }

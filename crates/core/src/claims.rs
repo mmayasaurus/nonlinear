@@ -22,7 +22,10 @@ use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
 use crate::teams::{Status, finishes, move_to};
 use crate::views::{blockers, branch_name, handoffs};
-use crate::{Actor, ClaimReply, CoreError, Ctx, Limits, Ms, Sign, StandDownCode, Store, Tx};
+use crate::{
+    Actor, ClaimReply, CoreError, Ctx, HeldIssue, Limits, Ms, Sign, StandDownCode, Store,
+    TrashKind, Tx,
+};
 
 /// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
 /// `ended_at`, each with the column that says which session a row is about.
@@ -79,6 +82,8 @@ pub(crate) enum Ending {
     NewStatus,
     /// The issue went to another team, and the agent doesn't work there.
     AnotherTeam,
+    /// The agent isn't in the crew any more.
+    Retired,
 }
 
 impl Ending {
@@ -97,6 +102,7 @@ impl Ending {
             Ending::Checked => "checked",
             Ending::NewStatus => "new status",
             Ending::AnotherTeam => "another team",
+            Ending::Retired => "retired",
         }
     }
 }
@@ -115,6 +121,7 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("checked") => "the check got its verdict",
         Some("new status") => "the issue was given another status",
         Some("another team") => "the issue went to another team",
+        Some("retired") => "the owner retired you",
         _ => "it was ended",
     }
 }
@@ -656,6 +663,43 @@ pub(crate) fn holder(conn: &Connection, issue: i64) -> Result<Option<Held>, Core
     Ok(live_where(conn, "claims.issue_id = ?1", issue)?.pop())
 }
 
+/// The issues that somebody has and that are to go into the trash: this one, or those of a
+/// project or a team. For a crew member those that it has.
+pub(crate) fn holding(
+    conn: &Connection,
+    kind: TrashKind,
+    id: i64,
+) -> Result<Vec<HeldIssue>, CoreError> {
+    let which = match kind {
+        TrashKind::Issue => "i.id = ?1",
+        TrashKind::Project => "i.project_id = ?1",
+        TrashKind::Team => "i.team_id = ?1",
+        TrashKind::Crew => "claims.crew_id = ?1",
+        // Nobody works on these.
+        TrashKind::Comment | TrashKind::File | TrashKind::Label | TrashKind::Fact => {
+            return Ok(Vec::new());
+        }
+    };
+    let mut statement = conn.prepare(&format!(
+        "SELECT t.prefix || '-' || i.number, i.title, crew.name, claims.kind = 'check'
+         FROM claims JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
+         JOIN crew ON crew.id = claims.crew_id
+         WHERE claims.ended_at IS NULL AND i.trashed_at IS NULL AND {which}
+         ORDER BY t.prefix, i.number"
+    ))?;
+    let held = statement
+        .query_map([id], |r| {
+            Ok(HeldIssue {
+                issue: r.get(0)?,
+                title: r.get(1)?,
+                crew: r.get(2)?,
+                checks: r.get(3)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(held)
+}
+
 /// The live claims of a session.
 pub(crate) fn held_by(conn: &Connection, session: &str) -> Result<Vec<Held>, CoreError> {
     live_where(conn, "claims.session_id = ?1", session)
@@ -777,7 +821,9 @@ pub(crate) fn end(
     ending: Ending,
     words: Option<&str>,
 ) -> Result<(), CoreError> {
-    end_with(tx, claim, ending, words, None)
+    // Whoever takes over has to know that nobody can be asked.
+    let note = (ending == Ending::Retired).then_some("The owner retired its agent.");
+    end_with(tx, claim, ending, words, note)
 }
 
 /// Ends a claim. Nothing else does. `note` is what Nonlinear says about it in the
@@ -876,7 +922,7 @@ fn said_last(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
         let body = body?;
         // Proof that is only a file has no words to quote.
         if !body.trim().is_empty() {
-            said.push(cut(body));
+            said.push(quote_of(body));
         }
         if said.len() == TRIED_COMMENTS {
             break;
@@ -910,7 +956,7 @@ fn default_branch(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
 }
 
 /// A comment as an automatic handoff quotes it.
-fn cut(body: String) -> String {
+pub(crate) fn quote_of(body: String) -> String {
     match body.char_indices().nth(TRIED_LENGTH) {
         Some((end, _)) => format!("{}…", &body[..end]),
         None => body,

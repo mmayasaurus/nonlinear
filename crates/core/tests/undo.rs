@@ -137,7 +137,8 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 
     let missed: Vec<String> = all_kinds()
         .into_iter()
-        .filter(|kind| can_go_back(kind) && !seen.contains(kind))
+        .filter(|kind| can_go_back(kind) && !OF_THE_TRASH.contains(&**kind))
+        .filter(|kind| !seen.contains(kind))
         .collect();
     assert_eq!(missed, [""; 0]);
     let more = seen.iter().filter(|kind| !can_go_back(kind));
@@ -156,22 +157,30 @@ const GO_BACK: &str = "brain.check_again_on brain.checked_by brain.text comment.
     project.starts_on project.state status.hidden status.position status.rename
     team.agents_check team.name team.proof_rules team.repos";
 
+/// Those of the trash go back too. `trash.rs` holds how.
+const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back brain.trash
+    comment.put_back comment.trash crew.bring_back crew.retire issue.put_back issue.trash
+    label.put_back label.trash project.put_back project.trash team.put_back team.trash";
+
 /// And every kind that can't, or only goes along with another one.
 const STAY: &str = "ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
-    backup.not_copied backup.second_folder board.renumber brain.add brain.trash check.fail
+    backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key handoff.add issue.create label.create pref.set project.add proof.add
     requests.forget session.continue session.end session.lapse session.run session.start
-    session.take_over session.watch status.add team.add";
+    session.take_over session.watch status.add team.add trash.empty trash.finished";
 
 fn can_go_back(kind: &str) -> bool {
-    GO_BACK.split_whitespace().any(|one| one == kind)
+    let mut all = [GO_BACK, OF_THE_TRASH]
+        .into_iter()
+        .flat_map(str::split_whitespace);
+    all.any(|one| one == kind)
 }
 
 /// Whoever adds a kind of event or a call has to say whether it can be taken back.
 #[test]
 fn every_kind_and_every_call_is_thought_of() {
-    let known: BTreeSet<String> = [GO_BACK, STAY]
+    let known: BTreeSet<String> = [GO_BACK, OF_THE_TRASH, STAY]
         .iter()
         .flat_map(|kinds| kinds.split_whitespace())
         .map(Into::into)

@@ -3,12 +3,15 @@
 --
 -- AUTOINCREMENT is on the tables whose numbers stand in other places too, such as the history. Without it SQLite gives
 -- the number of the newest row out again once that row is gone. It keeps the highest ones in sqlite_sequence.
+--
+-- trashed_at: since when it is in the trash. emptied_at: when it was removed from there for good. Then only the row is
+-- left, without a word in it, so that its number still means it and nothing else.
 CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE prefs(key TEXT PRIMARY KEY, value TEXT NOT NULL,  -- what the owner chose in the window, as JSON
   updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE teams(id INTEGER PRIMARY KEY, prefix TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
   next_number INTEGER NOT NULL DEFAULT 1, proof_rules TEXT NOT NULL, agents_check INTEGER NOT NULL DEFAULT 1,
-  repos TEXT NOT NULL DEFAULT '[]', trashed_at INTEGER) STRICT;
+  repos TEXT NOT NULL DEFAULT '[]', trashed_at INTEGER, emptied_at INTEGER) STRICT;
 CREATE TABLE statuses(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK(kind IN ('triage','backlog','todo','progress','review','needs_check','done','canceled','duplicate')),
   position INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, UNIQUE(team_id, name)) STRICT;
@@ -22,7 +25,7 @@ CREATE TABLE projects(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCE
   goal TEXT NOT NULL DEFAULT '', color TEXT, lead_crew_id INTEGER REFERENCES crew, starts_on TEXT, due_on TEXT,
   health TEXT, agreement TEXT NOT NULL DEFAULT '',
   state TEXT NOT NULL DEFAULT 'planned' CHECK(state IN ('planned','started','paused','completed','canceled')),
-  priority INTEGER NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 4), trashed_at INTEGER) STRICT;
+  priority INTEGER NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 4), trashed_at INTEGER, emptied_at INTEGER) STRICT;
 CREATE TABLE project_roles(project_id INTEGER NOT NULL REFERENCES projects, role TEXT NOT NULL CHECK(role IN ('orchestrator')),
   crew_id INTEGER NOT NULL REFERENCES crew, shown_name TEXT, PRIMARY KEY(project_id, role)) STRICT;
 CREATE TABLE issues(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NULL REFERENCES teams, number INTEGER NOT NULL,
@@ -33,7 +36,9 @@ CREATE TABLE issues(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NU
   estimate REAL, due_on TEXT, project_id INTEGER REFERENCES projects, parent_id INTEGER REFERENCES issues,
   proof_level TEXT CHECK(proof_level IN ('checks','agent','owner')), touches TEXT NOT NULL DEFAULT '[]',
   outside INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-  finished_at INTEGER, trashed_at INTEGER, UNIQUE(team_id, number)) STRICT;
+  finished_at INTEGER, trashed_at INTEGER, emptied_at INTEGER,
+  trashed_with INTEGER REFERENCES projects,                   -- the project that it went into the trash with
+  UNIQUE(team_id, number)) STRICT;
 CREATE TABLE issue_aliases(old TEXT PRIMARY KEY,              -- an ID that an issue had in another team, such as ABC-12
   issue_id INTEGER NOT NULL REFERENCES issues) STRICT;
 CREATE TABLE done_means(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, position INTEGER NOT NULL,
@@ -50,7 +55,7 @@ CREATE TABLE issue_owners(issue_id INTEGER NOT NULL REFERENCES issues, crew_id I
   UNIQUE(issue_id, crew_id)) STRICT;                          -- crew_id NULL means the owner
 CREATE UNIQUE INDEX one_owner_row ON issue_owners(issue_id) WHERE crew_id IS NULL;  -- UNIQUE lets NULLs repeat
 CREATE TABLE labels(id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams, grp TEXT, pick_one INTEGER NOT NULL DEFAULT 0,
-  name TEXT NOT NULL, color TEXT, trashed_at INTEGER) STRICT;
+  name TEXT NOT NULL, color TEXT, trashed_at INTEGER, emptied_at INTEGER) STRICT;
 CREATE TABLE issue_labels(id INTEGER PRIMARY KEY,              -- the order they were put on in
   issue_id INTEGER NOT NULL REFERENCES issues, label_id INTEGER NOT NULL REFERENCES labels,
   UNIQUE(issue_id, label_id)) STRICT;
@@ -79,7 +84,7 @@ CREATE INDEX live_sessions_by_crew ON sessions(crew_id) WHERE ended_at IS NULL;
 CREATE INDEX claims_by_issue ON claims(issue_id);             -- how an agent's last claim on an issue ended
 CREATE TABLE comments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'comment' CHECK(kind IN ('comment','resolution','proof')), body TEXT NOT NULL,
-  outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER,
+  outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER, emptied_at INTEGER,
   attachment_id INTEGER REFERENCES attachments, attachment_version INTEGER,
   CHECK((attachment_id IS NULL) = (attachment_version IS NULL)),
   FOREIGN KEY(attachment_id, attachment_version) REFERENCES attachment_versions(attachment_id, version)) STRICT;
@@ -102,9 +107,10 @@ CREATE INDEX asks_open ON asks(closed_at) WHERE closed_at IS NULL;  -- what list
 CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every reply looks up
 CREATE TABLE brain(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER REFERENCES teams, project_id INTEGER REFERENCES projects,
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
-  at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT, last_used_at INTEGER, trashed_at INTEGER) STRICT;
+  at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT, last_used_at INTEGER, trashed_at INTEGER,
+  emptied_at INTEGER) STRICT;
 CREATE TABLE attachments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, name TEXT NOT NULL,
-  outside INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER) STRICT;  -- outside: somebody outside added it
+  outside INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER, emptied_at INTEGER) STRICT;  -- outside: somebody outside added it
 CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they were saved in, whatever the clock said
   attachment_id INTEGER NOT NULL REFERENCES attachments, version INTEGER NOT NULL,
   sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE(attachment_id, version)) STRICT;
@@ -133,6 +139,9 @@ CREATE INDEX answers_by_issue ON events(issue_id) WHERE kind IN ('ask.answer', '
 CREATE INDEX moves_by_issue ON events(issue_id) WHERE kind = 'issue.team';  -- what every reply looks up for an agent's issues
 CREATE INDEX taken_back ON events(undoes) WHERE undoes IS NOT NULL;  -- whether a step was taken back
 CREATE INDEX clock_gaps ON events(kind) WHERE kind = 'clock.gap';  -- what time spent leaves out
+CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'comment.trash', 'issue.trash',
+  'label.trash', 'project.trash', 'team.trash');              -- who put each thing in the trash
+CREATE INDEX issues_by_project ON issues(project_id) WHERE project_id IS NOT NULL;  -- what goes into the trash with one
 CREATE INDEX renumberings ON events(kind) WHERE kind = 'board.renumber';  -- from when on a place in the history is only a number
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, actor TEXT NOT NULL, input_hash BLOB NOT NULL,
   reply TEXT NOT NULL, at INTEGER NOT NULL) STRICT;

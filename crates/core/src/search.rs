@@ -78,6 +78,14 @@ fn change_row(
     Ok(())
 }
 
+/// Takes the row of something out, for good. What the index knows of its words goes only
+/// once that is built anew.
+pub(crate) fn take_out(conn: &Connection, kind: &str, ref_id: i64) -> Result<(), CoreError> {
+    let row = Of::kind(kind).row(ref_id);
+    conn.execute("DELETE FROM search WHERE rowid = ?1", [row])?;
+    Ok(())
+}
+
 /// What an issue is found by, apart from its title.
 pub(crate) fn issue_body(description: &str, lines: &[&str]) -> String {
     [&[description][..], lines].concat().join("\n")

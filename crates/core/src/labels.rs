@@ -92,7 +92,7 @@ impl Swap<'_> {
 
 /// The labels that an issue or project has, those in the trash too, in the order in
 /// which they were put on.
-fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
+pub(crate) fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
     let (table, column, id) = on.stored();
     let mut statement = conn.prepare(&format!(
         "SELECT labels.id, labels.grp, labels.name, labels.trashed_at IS NULL, labels.team_id IS NULL

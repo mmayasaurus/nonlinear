@@ -13,10 +13,10 @@ use serde_json::{Value, json};
 use crate::edit::nobody_knows;
 use crate::edit_events::Said;
 use crate::edit_forms::{GroupSeen, object};
-use crate::edit_rules::Rule;
+use crate::edit_rules::{Kind, Rule};
 use crate::issues::touch;
 use crate::label_names::{OWNER_CHECKS, clean_label, in_group, own_look};
-use crate::labels::{On, note_swap, take_off};
+use crate::labels::{Labels, On, note_swap, take_off, worn};
 use crate::projects::clean_color;
 use crate::teams::team_id;
 use crate::things::Thing;
@@ -323,6 +323,68 @@ fn lose(tx: &Tx, losing: Losing) -> Result<(), CoreError> {
         }
     }
     Ok(())
+}
+
+// ---- Out of the trash ----
+
+/// Fits a label that is about to come out of the trash to what is there by now: how its
+/// group is written, and whether that allows one label at most. Of several of the group an
+/// issue or a project keeps the one that it got last.
+pub(crate) fn comes_back(tx: &Tx, id: i64) -> Result<(), CoreError> {
+    let sql = "SELECT team_id, grp, name, pick_one FROM labels WHERE id = ?1";
+    let (team, group, name, own): (Option<i64>, Option<String>, String, bool) =
+        tx.conn.query_row(sql, [id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?;
+    let known = Known::read(tx.conn, team)?;
+    let written = in_group(group.as_deref(), &name);
+    if known.refuse_same(group.as_deref(), &name, None).is_err() {
+        return Err(CoreError::Invalid(format!(
+            "There is another label \"{written}\" by now, so this one can't come back. Give that \
+             one another name first."
+        )));
+    }
+    let Some(group) = group else {
+        return Ok(());
+    };
+    let label = Thing {
+        kind: Kind::Label,
+        id,
+        team,
+        name: format!("the label \"{written}\""),
+        issue: None,
+    };
+    let (as_written, pick_one) = known.group(&group, Some(id), Some(own));
+    if pick_one {
+        lose(tx, losing(tx.conn, &label, &group, true)?)?;
+    }
+    if (&as_written, pick_one) == (&group, own) {
+        return Ok(());
+    }
+    label.store(tx, "grp", &json!(as_written))?;
+    label.store(tx, "pick_one", &json!(pick_one))?;
+    label
+        .said()
+        .field(Field::Group, json!(group), json!(as_written))
+        .field(Field::PickOne, json!(own), json!(pick_one))
+        .save(tx, "label.group")
+}
+
+/// Holds for issues and projects of a team that have just come out of the trash what holds
+/// for all others: one label at most of a group that allows no more. It is the one that they
+/// got last.
+pub(crate) fn one_of_each_group(tx: &Tx, team: i64, these: &[On]) -> Result<(), CoreError> {
+    let labels = Labels::of_team(tx.conn, team)?;
+    let mut losing = Losing::new();
+    for on in these {
+        let worn = worn(tx.conn, *on)?;
+        let shown: Vec<i64> = worn.iter().filter(|w| w.shows).map(|w| w.id).collect();
+        let (_, go) = labels.with_room_for(&shown);
+        if !go.is_empty() {
+            losing.insert(*on, go);
+        }
+    }
+    lose(tx, losing)
 }
 
 // ---- Changing it ----

@@ -108,6 +108,18 @@ impl Thing {
             CoreError::NotFound(format!("There is no {} number {id}.", kind.word()))
         })?;
         let name = named(&name);
+        if trashed && !matches!(kind, Kind::Crew | Kind::Status) {
+            let sql = format!(
+                "SELECT emptied_at IS NOT NULL FROM {} WHERE id = ?1",
+                kind.in_events().1
+            );
+            if conn.query_row(&sql, [id], |r| r.get(0))? {
+                return Err(CoreError::NotFound(format!(
+                    "{} number {id} was removed for good.",
+                    begin(kind.word())
+                )));
+            }
+        }
         if trashed {
             return Err(CoreError::NotFound(match kind {
                 Kind::Crew => format!("{name} isn't in the crew any more."),

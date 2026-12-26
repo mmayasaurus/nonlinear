@@ -22,7 +22,8 @@ use crate::moved_issues::{Moving, move_back};
 use crate::relations::tie_again;
 use crate::store::{Call, newest_event};
 use crate::things::{Thing, begin};
-use crate::undo_rules::{Way, verdict_on};
+use crate::trash::turn_around;
+use crate::undo_rules::{Way, events_of_step, verdict_on};
 use crate::views::shown;
 use crate::{
     Actor, Change, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, MovedIssue, Ms, Store, Tx,
@@ -100,8 +101,13 @@ fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
             Way::Untie => tie_again(tx, &event.after, false)?,
             Way::Tie => tie_again(tx, &event.before, true)?,
             Way::Team => said.moving(move_back(tx, &event)?),
-            // Whoever had it doesn't have it again.
-            Way::None => said.ended(&event),
+            Way::PutBack | Way::Trash => {
+                let back = *way == Way::PutBack;
+                said.also.push(turn_around(tx, &event, back)?);
+            }
+            // Whoever had it doesn't have it again. For who was retired that is said already.
+            Way::None if !verdict.is_of_the_trash() => said.ended(&event),
+            Way::None => {}
             Way::Never => {}
         }
         if let (Way::Untie | Way::Tie, side) = (way, [&event.before, &event.after]) {
@@ -116,7 +122,7 @@ fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
         return Err(CoreError::ChangedSince(over));
     }
     let had = said.had_it(tx.conn)?;
-    let events = made_after(tx.conn, at)?;
+    let events = events_of_step(tx.conn, at)?;
     let message = match events.as_slice() {
         [] => "It is as it was before already, so nothing changed.".into(),
         _ => said.message(tx.conn, &had, &over)?,
@@ -132,20 +138,6 @@ fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
             .map(|moving| moving.moved.clone())
             .collect(),
     })
-}
-
-/// The events of this change that aren't only there because of another one.
-fn made_after(conn: &Connection, at: i64) -> Result<Vec<i64>, CoreError> {
-    let Some(first) = one_number(conn, "SELECT min(id) FROM events WHERE id > ?1", at)? else {
-        return Ok(Vec::new());
-    };
-    let made = crate::undo_rules::Verdict::of(conn, first)?.ways;
-    let made = made.into_iter().filter(|(_, way)| *way != Way::None);
-    Ok(made.map(|(id, _)| id).collect())
-}
-
-fn one_number(conn: &Connection, sql: &str, of: i64) -> Result<Option<i64>, CoreError> {
-    Ok(conn.query_row(sql, [of], |r| r.get(0))?)
 }
 
 // ---- The way back ----
@@ -295,7 +287,7 @@ struct Told {
     /// What was edited, and which field the event was about.
     edited: Vec<(What, Field)>,
     /// What is so again, or isn't any more.
-    ties: Vec<String>,
+    also: Vec<String>,
     moved: Vec<Moving>,
     /// Whose claims had ended, by the numbers of the issue and of the crew member.
     ended: Vec<(i64, i64)>,
@@ -317,8 +309,8 @@ impl Told {
             let so = if again { "again" } else { "no longer" };
             let tie = format!("It is {so} so that {tie}.");
             // It stands on both issues.
-            if !self.ties.contains(&tie) {
-                self.ties.push(tie);
+            if !self.also.contains(&tie) {
+                self.also.push(tie);
             }
         }
     }
@@ -413,7 +405,7 @@ impl Told {
                 });
             }
         }
-        said.extend(self.ties.iter().cloned());
+        said.extend(self.also.iter().cloned());
         for moving in &self.moved {
             let MovedIssue { from, to, .. } = &moving.moved;
             said.push(format!("{from} is {to} again."));

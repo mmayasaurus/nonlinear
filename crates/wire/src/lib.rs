@@ -8,6 +8,7 @@ mod quote;
 mod rows;
 mod server_file;
 mod text;
+mod trash;
 mod undone;
 mod views;
 mod window;
@@ -25,6 +26,10 @@ pub use rows::{
 };
 pub use server_file::{CHALLENGE_HEADER, FolderId, Health, NoServer, SERVER_FILE, ServerFile, hex};
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
+pub use trash::{
+    BeforeTrash, Emptied, GoneFile, HeldIssue, Holds, RetiredView, Trash, TrashId, TrashItem,
+    TrashKind,
+};
 pub use undone::{ChangedSince, HadIt, Undone};
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,

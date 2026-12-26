@@ -5,10 +5,11 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use rusqlite::{Connection, OptionalExtension, Params, params};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::edit_events::name_of as name_of_field;
 use crate::edit_rules::field_of;
+use crate::emptying::removed_words;
 use crate::error::given_back;
 use crate::history_fields::{comment_is_outside, field_words};
 use crate::issues::{OUTSIDE, find_issue};
@@ -41,7 +42,7 @@ impl Store {
         self.read(|conn| {
             let before = before.unwrap_or(i64::MAX);
             let columns = "SELECT events.id, at, actor, kind, before, after,
-                               coalesce(outside, 0), prefix || '-' || number, step
+                               coalesce(outside, 0), prefix || '-' || number, step, issue_id
                            FROM events
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
@@ -81,8 +82,14 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         let side = |stored: String| serde_json::from_str(&stored).unwrap_or(Value::Null);
         let (before, after) = (side(row.get(4)?), side(row.get(5)?));
         let issue_is_outside: bool = row.get(6)?;
-        let (before, was_outside) = words(conn, &what, &before, issue_is_outside)?;
-        let (after, is_outside) = words(conn, &what, &after, issue_is_outside)?;
+        let of_the_trash = trashed_words(conn, &what, &before, row.get(9)?, issue_is_outside)?;
+        let [(before, was_outside), (after, is_outside)] = match of_the_trash {
+            Some(sides) => sides,
+            None => [
+                words(conn, &what, &before, issue_is_outside)?,
+                words(conn, &what, &after, issue_is_outside)?,
+            ],
+        };
         lines.push(HistoryLine {
             event,
             at: row.get(1)?,
@@ -99,6 +106,52 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         });
     }
     Ok(lines)
+}
+
+/// What went into the trash stands before that, and what came back after it. Nothing if the
+/// event is about something else.
+fn trashed_words(
+    conn: &Connection,
+    kind: &str,
+    before: &Value,
+    issue: Option<i64>,
+    issue_is_outside: bool,
+) -> Result<Option<[Said; 2]>, CoreError> {
+    let (of, is_back) = match kind.split_once('.') {
+        Some((of, "trash" | "retire")) => (of, false),
+        Some((of, "put_back" | "bring_back")) => (of, true),
+        _ => return Ok(None),
+    };
+    let id = before[of].as_i64();
+    let named = |sql| Ok::<_, CoreError>(id.map(|id| one(conn, sql, id)).transpose()?.flatten());
+    let said = match of {
+        "issue" => {
+            let sql = "SELECT title FROM issues WHERE id = ?1 AND emptied_at IS NULL";
+            let title = issue.map(|id| one(conn, sql, id)).transpose()?.flatten();
+            let outside = title.is_some() && Text::Own.is_outside(issue_is_outside);
+            (title, outside)
+        }
+        // Nobody reads what a comment says while it is in the trash.
+        "comment" => comment(conn, id)?,
+        "attachment" => match id.map(|id| file(conn, id)).transpose()?.flatten() {
+            Some(file) => (Some(file.name), file.outside),
+            None => (None, false),
+        },
+        "label" => (label_names(conn, &json!([id]))?, false),
+        "brain" => (named("SELECT text FROM brain WHERE id = ?1")?, false),
+        "project" => (named("SELECT name FROM projects WHERE id = ?1")?, false),
+        "team" => (
+            named("SELECT name || ' (' || prefix || ')' FROM teams WHERE id = ?1")?,
+            false,
+        ),
+        "crew" => (id.map(|id| name_of(conn, id)).transpose()?, false),
+        _ => return Ok(None),
+    };
+    let nothing = (None, false);
+    Ok(Some(match is_back {
+        true => [nothing, said],
+        false => [said, nothing],
+    }))
 }
 
 /// What one side of an event of a kind says, if a person can read anything in it.
@@ -183,7 +236,7 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "ask.told" | "claim.told" | "crew.key" => crew()?,
-        "brain.add" | "brain.trash" => number("brain")
+        "brain.add" => number("brain")
             .map(|id| one(conn, "SELECT text FROM brain WHERE id = ?1", id))
             .transpose()?
             .flatten(),
@@ -192,6 +245,7 @@ fn words(
             .map(|(program, folder)| format!("{program} in {folder}")),
         "backup.second_folder" => text("folder"),
         "pref.set" => text("pref"),
+        "trash.empty" => removed_words(side),
         // The rest has only numbers in it.
         _ => None,
     };
@@ -250,6 +304,7 @@ fn ending(reason: &str, said: Option<String>) -> String {
         "checked" => "The check was over",
         "new status" => "It was given another status",
         "another team" => "The issue went to another team",
+        "retired" => "The owner retired its agent",
         other => other,
     };
     match said {

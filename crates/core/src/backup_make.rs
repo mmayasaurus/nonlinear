@@ -14,7 +14,7 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::backup_files::copy_files;
 use crate::backup_keep::{PARTIAL, name_of, take_away_partial, take_away_unfinished};
-use crate::files::{look, remove_unfinished, write_failed};
+use crate::files::{StoredFile, files_in_use, look, remove_unfinished, write_failed};
 use crate::store::rename_in;
 use crate::{CoreError, Ms, Snapshot};
 
@@ -168,15 +168,6 @@ pub(crate) struct Checked {
     pub version: i64,
 }
 
-/// One version of an attachment, as a database has it.
-pub(crate) struct StoredFile {
-    /// The attachment's number.
-    pub attachment: i64,
-    pub name: String,
-    pub sha: String,
-    pub size: u64,
-}
-
 impl Checked {
     /// Nothing if it can't be read, or anything about it is wrong.
     pub(crate) fn open(db: &Path) -> Option<Checked> {
@@ -199,22 +190,7 @@ impl Checked {
 
     /// Every version of every attachment, in the trash or not.
     pub(crate) fn files(&self) -> rusqlite::Result<Vec<StoredFile>> {
-        self.conn
-            .prepare(
-                "SELECT a.id, a.name, v.sha, v.size
-                 FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id
-                 ORDER BY a.id, v.version",
-            )?
-            .query_map([], |row| {
-                Ok(StoredFile {
-                    attachment: row.get(0)?,
-                    name: row.get(1)?,
-                    sha: row.get(2)?,
-                    // No file has a size below nothing, so this fits none.
-                    size: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(u64::MAX),
-                })
-            })?
-            .collect()
+        files_in_use(&self.conn)
     }
 }
 

@@ -117,6 +117,23 @@ pub(crate) fn shown_id(id: &str) -> Option<String> {
 /// Looks an issue up by its ID, in any capitals, also by one that it had in another
 /// team. One in the trash isn't given.
 pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError> {
+    let (found, shows) = known_issue(conn, id)?;
+    if shows {
+        return Ok(found);
+    }
+    let sql = "SELECT emptied_at IS NOT NULL FROM issues WHERE id = ?1";
+    let removed: bool = conn.query_row(sql, [found.id], |r| r.get(0))?;
+    let what = if removed {
+        "was removed for good"
+    } else {
+        "is in the trash"
+    };
+    Err(CoreError::NotFound(format!("{} {what}.", found.name)))
+}
+
+/// The same with those in the trash and those that were removed from there. Says whether it
+/// shows.
+pub(crate) fn known_issue(conn: &Connection, id: &str) -> Result<(Found, bool), CoreError> {
     at_most(NAME, id, "An issue's ID", "An ID looks like ABC-12.")?;
     let (prefix, number) = halves(id).ok_or_else(|| {
         CoreError::Invalid(format!(
@@ -141,18 +158,26 @@ pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError
     let Some((issue, team, trashed)) = found else {
         // One that it had in another team means the same issue, by its ID of today.
         return match once_called(conn, &name)? {
-            Some(issue) => find_issue(conn, &issue_name(conn, issue)?),
+            Some(issue) => known_issue(conn, &issue_name(conn, issue)?),
             None => Err(unknown(&number.to_string())),
         };
     };
-    if trashed {
-        return Err(CoreError::NotFound(format!("{name} is in the trash.")));
-    }
-    Ok(Found {
+    let found = Found {
         id: issue,
         team,
         name,
-    })
+    };
+    Ok((found, !trashed))
+}
+
+/// Whether an issue isn't in the trash, by its number in the database.
+pub(crate) fn is_there(conn: &Connection, issue: i64) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT issues.trashed_at IS NULL AND teams.trashed_at IS NULL
+         FROM issues JOIN teams ON teams.id = team_id WHERE issues.id = ?1",
+        [issue],
+        |r| r.get(0),
+    )?)
 }
 
 /// Whether two IDs mean the same issue.

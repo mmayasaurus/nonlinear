@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::issues::quoted;
 use crate::things::begin;
-use crate::{ChangedSince, Field};
+use crate::{ChangedSince, Field, HeldIssue};
 
 /// Why an agent has to stand down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +65,13 @@ pub enum CoreError {
     /// What somebody wants to take back has changed again since then, so nothing was saved.
     #[error("{}", since_words(.0))]
     ChangedSince(Vec<ChangedSince>),
+    /// Somebody works on something that is to go into the trash, or in it.
+    #[error("{message}")]
+    Held {
+        message: String,
+        /// All of them.
+        held: Vec<HeldIssue>,
+    },
     #[error("{0}")]
     Internal(String),
     /// The server is at its last step. See `Store::stop_saving`.

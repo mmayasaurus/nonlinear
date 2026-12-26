@@ -2,9 +2,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_wire::{
-    Call, CopyKind, ErrorBody, Flag, FolderId, Health, HistoryLine, IssueRow, NextKind, Op,
-    Outcome, OwnerOp, Part, Reply, Rows, ServerFile, Sign,
+    BeforeTrash, Call, CopyKind, Emptied, ErrorBody, Flag, FolderId, GoneFile, Health, HistoryLine,
+    IssueRow, NextKind, Op, Outcome, OwnerOp, Part, Reply, Rows, ServerFile, Sign, Trash, TrashId,
+    TrashKind, Undone,
 };
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, from_value, json, to_value};
 
 fn call(op: Value) -> Value {
@@ -226,7 +229,7 @@ fn rows_and_what_they_come_with_look_like_this() {
 
     let line = json!({
         "event": 9, "at": 1, "by": "agent-a", "issue": "TST-1", "what": "issue.status",
-        "before": "To do", "after": null, "can_undo": false, "outside": true,
+        "before": "To do", "after": null, "can_undo": false, "undone": true, "outside": true,
     });
     let read: HistoryLine = from_value(line.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), line);
@@ -244,7 +247,68 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert_eq!(
         to_value(Part::ALL).unwrap(),
         json!([
-            "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs"
+            "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs",
+            "trash"
         ])
+    );
+}
+
+#[test]
+fn the_trash_and_an_undo_look_like_this() {
+    fn same<T: Serialize + DeserializeOwned>(all: Value) {
+        for one in all.as_array().unwrap() {
+            let read: T = from_value(one.clone()).unwrap();
+            assert_eq!(&to_value(&read).unwrap(), one);
+        }
+    }
+    assert_eq!(
+        to_value(TrashKind::ALL).unwrap(),
+        json!([
+            "issue", "comment", "file", "project", "label", "fact", "crew", "team"
+        ])
+    );
+    let holds = json!({
+        "open_issues": 1, "finished_issues": 2, "projects": 3, "labels": 4, "files": 5,
+        "versions": 6, "comments": 7, "facts": 8,
+    });
+    same::<Trash>(json!([
+        { "items": [], "in_backups_until": null, "unfinished": false },
+        {
+            "items": [{
+                "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1,
+                "holds": holds, "on": "TST-1", "author": "agent-a", "fact": null,
+                "project": null, "outside": true,
+            }],
+            "in_backups_until": 5, "unfinished": true,
+        },
+    ]));
+    same::<BeforeTrash>(json!([{
+        "kind": "team", "id": "TST", "title": "Test", "holds": holds,
+        "held": [{ "issue": "TST-1", "title": "An issue", "crew": "agent-a", "checks": false }],
+        "nowhere": ["agent-b"],
+    }]));
+    same::<Emptied>(json!([{ "removed": 3, "finished": true }]));
+    let unknown = json!({ "kind": "issue", "id": "TST-1", "and": "more" });
+    assert!(from_value::<TrashId>(unknown).is_err());
+
+    same::<Undone>(json!([{
+        "events": [7, 8],
+        "message": "TST-1 is back in In progress.",
+        "over": [{
+            "what": "TST-1", "field": "status", "called": "status", "now": "Done",
+            "back": "In progress", "by": "agent-a", "at": 1, "also": null,
+        }],
+        "had": [{ "issue": "TST-1", "status": "In progress", "crew": "agent-a" }],
+        "moved": [{ "from": "OTH-1", "to": "TST-1", "left_project": null, "left_labels": [],
+                    "hidden_status": null }],
+    }]));
+    let file = |removed| GoneFile { id: 3, removed };
+    assert_eq!(
+        file(false).to_string(),
+        "It came with file number 3, which is in the trash now."
+    );
+    assert_eq!(
+        file(true).to_string(),
+        "It came with file number 3, which was removed for good."
     );
 }

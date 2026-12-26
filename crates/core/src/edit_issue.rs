@@ -9,8 +9,8 @@ use crate::edit_events::Said;
 use crate::edit_forms::{Diff, flag, flag_value, lines, object, status, texts};
 use crate::edit_rules::Rule;
 use crate::issues::{
-    clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description, issue_name,
-    proof_level, same_issue, touch,
+    clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description, is_there,
+    issue_name, proof_level, same_issue, touch,
 };
 use crate::labels::{Labels, On, shown_now};
 use crate::lines::{as_seen as lines_as_seen, as_wanted as lines_as_wanted, lines_now, set_lines};
@@ -42,8 +42,9 @@ pub(crate) fn now(conn: &Connection, issue: &Thing, field: Field) -> Result<Valu
             |r| Ok(status_value(r.get(0)?, r.get(1)?)),
         )?,
         Field::Parent => match column("parent_id")?.as_i64() {
-            Some(parent) => json!(issue_name(conn, parent)?),
-            None => Value::Null,
+            // One in the trash doesn't show, and is there again once it comes back.
+            Some(parent) if is_there(conn, parent)? => json!(issue_name(conn, parent)?),
+            _ => Value::Null,
         },
         Field::Touches => serde_json::from_str(column("touches")?.as_str().unwrap_or("[]"))?,
         Field::Owners => {

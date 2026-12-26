@@ -14,8 +14,8 @@ use crate::issues::{area_key, find_issue, proof_level};
 use crate::proof::HAD_THE_WORK;
 use crate::teams::{finishes, open_condition, team_id};
 use crate::{
-    Actor, AttachmentView, ClaimView, CommentView, CoreError, Ctx, DoneMeans, FileView, Handoff,
-    IssueView, Link, ListFilter, Ms, Store, VersionView,
+    Actor, AttachmentView, ClaimView, CommentView, CoreError, Ctx, DoneMeans, FileView, GoneFile,
+    Handoff, IssueView, Link, ListFilter, Ms, Store, VersionView,
 };
 
 const BRANCH_LIMIT: usize = 60;
@@ -125,8 +125,8 @@ pub(crate) fn issue_view(
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
-         LEFT JOIN issues p ON p.id = i.parent_id
-         LEFT JOIN teams pt ON pt.id = p.team_id
+         LEFT JOIN issues p ON p.id = i.parent_id AND p.trashed_at IS NULL
+         LEFT JOIN teams pt ON pt.id = p.team_id AND pt.trashed_at IS NULL
          WHERE i.id = ?1",
         [issue],
         |r| {
@@ -477,10 +477,12 @@ fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError
              attachments.id, attachments.name, done_means.attachment_version,
              (SELECT max(version) FROM attachment_versions
                  WHERE attachment_id = attachments.id),
-             {}, done_means.id
+             {}, done_means.id, gone.id, gone.emptied_at IS NOT NULL
          FROM done_means
          LEFT JOIN attachments
            ON attachments.id = done_means.attachment_id AND attachments.trashed_at IS NULL
+         LEFT JOIN attachments gone
+           ON gone.id = done_means.attachment_id AND gone.trashed_at IS NOT NULL
          WHERE done_means.issue_id = ?1
          ORDER BY done_means.position, done_means.id",
         file_is_outside("attachments")
@@ -494,6 +496,7 @@ fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError
                 proof: r.get(2)?,
                 by: r.get(3)?,
                 attachment: attached(r, 4)?,
+                gone_file: gone_file(r, 10)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -519,16 +522,31 @@ fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
         .transpose()
 }
 
+/// The file in the two columns from `at`, its number and whether it was removed for good, if
+/// there is one that can't be looked at any more.
+fn gone_file(row: &Row, at: usize) -> rusqlite::Result<Option<GoneFile>> {
+    let id: Option<i64> = row.get(at)?;
+    id.map(|id| {
+        Ok(GoneFile {
+            id,
+            removed: row.get(at + 1)?,
+        })
+    })
+    .transpose()
+}
+
 fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT comments.author, comments.kind, comments.body, comments.outside, comments.at,
              attachments.id, attachments.name, comments.attachment_version,
              (SELECT max(version) FROM attachment_versions
                  WHERE attachment_id = attachments.id),
-             {}, comments.id
+             {}, comments.id, gone.id, gone.emptied_at IS NOT NULL
          FROM comments
          LEFT JOIN attachments
            ON attachments.id = comments.attachment_id AND attachments.trashed_at IS NULL
+         LEFT JOIN attachments gone
+           ON gone.id = comments.attachment_id AND gone.trashed_at IS NOT NULL
          WHERE comments.issue_id = ?1 AND comments.trashed_at IS NULL
          ORDER BY comments.at, comments.id",
         file_is_outside("attachments")
@@ -543,6 +561,7 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
                 outside: r.get(3)?,
                 at: r.get(4)?,
                 attachment: attached(r, 5)?,
+                gone_file: gone_file(r, 11)?,
             })
         })?
         .collect::<Result<_, _>>()?;

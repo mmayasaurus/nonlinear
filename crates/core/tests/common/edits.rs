@@ -350,6 +350,8 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("labels", &[], "id"),
         ("relations", &[], "from_id, to_id, kind"),
         ("comments", &[], "id"),
+        ("attachments", &[], "id"),
+        ("attachment_versions", &[], "id"),
         ("brain", &[], "id"),
         ("search", &[], "rowid"),
     ] {

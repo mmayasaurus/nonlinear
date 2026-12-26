@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::claims::{self, Ending, awake_until, refresh};
 use crate::clock::ago;
-use crate::crew_settings::{fits_account, fits_family, fits_portrait, fits_strengths};
+use crate::crew_settings::{fits_account, fits_family, fits_portrait, fits_strengths, teams};
 use crate::edit_events::Said;
 use crate::error::about_path;
 use crate::issues::no_hidden_words;
@@ -208,6 +208,7 @@ impl Store {
             name: None,
             family: None,
             teams: Vec::new(),
+            teams_in_trash: Vec::new(),
             session: None,
         };
         let id = match ctx.actor {
@@ -220,14 +221,6 @@ impl Store {
                 conn.query_row("SELECT name, family FROM crew WHERE id = ?1", [id], |r| {
                     Ok((r.get(0)?, r.get(1)?))
                 })?;
-            let mut statement = conn.prepare(
-                "SELECT teams.prefix FROM crew_teams JOIN teams ON teams.id = crew_teams.team_id
-                 WHERE crew_teams.crew_id = ?1 AND teams.trashed_at IS NULL
-                 ORDER BY teams.prefix",
-            )?;
-            let teams = statement
-                .query_map([id], |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
             let session = conn
                 .query_row(
                     "SELECT id, program, folder, worktree, started_at FROM sessions
@@ -249,7 +242,8 @@ impl Store {
                 crew: Some(id),
                 name: Some(name),
                 family: Some(family),
-                teams,
+                teams: teams(conn, id, false)?,
+                teams_in_trash: teams(conn, id, true)?,
                 session,
             })
         })
@@ -557,8 +551,8 @@ pub(crate) fn set_name(tx: &Tx, id: i64, name: &str) -> Result<(), CoreError> {
         .save(tx, "crew.rename")
 }
 
-/// The form names are compared in, refused if someone else has it. Crew in the
-/// trash keep their names.
+/// The form names are compared in, refused if someone else has it. Those who are
+/// retired keep their names.
 fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<String, CoreError> {
     let key = name_key(name);
     let holder: Option<(i64, String, bool)> = conn
@@ -571,11 +565,7 @@ fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<Stri
     match holder {
         Some((id, held, trashed)) if Some(id) != own => {
             let mut message = format!("The name \"{name}\" is already used by \"{held}\"");
-            message.push_str(if trashed {
-                ", who is in the trash."
-            } else {
-                "."
-            });
+            message.push_str(if trashed { ", who is retired." } else { "." });
             // Unless capitals play no part in why they are the same.
             if as_seen(&held) != as_seen(name) {
                 message.push_str(" Capital letters don't make a name different.");
@@ -860,6 +850,19 @@ pub(crate) fn end_with_last_claim(tx: &Tx, id: &str) -> Result<(), CoreError> {
     )?;
     if over && claims::held_by(tx.conn, id)?.is_empty() {
         end(tx, id, "session.end", Ending::SignedOff)?;
+    }
+    Ok(())
+}
+
+/// Ends all sessions of somebody who is retired.
+pub(crate) fn end_all(tx: &Tx, crew: i64) -> Result<(), CoreError> {
+    let sql = "SELECT id FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL";
+    let mut statement = tx.conn.prepare(sql)?;
+    let sessions = statement
+        .query_map([crew], |r| r.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    for session in sessions {
+        end(tx, &session, "session.end", Ending::Retired)?;
     }
     Ok(())
 }

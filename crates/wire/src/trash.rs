@@ -1,0 +1,168 @@
+//! The trash: what is in it, what goes along, and what stands in the way.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::Ms;
+
+/// What can go into the trash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrashKind {
+    Issue,
+    Comment,
+    File,
+    /// Its issues go along.
+    Project,
+    Label,
+    /// An entry of the shared brain.
+    Fact,
+    /// It is retired then. It never stands in the list of the trash and can't be removed for
+    /// good, because its name stays on everything that it did.
+    Crew,
+    /// Everything in it goes along.
+    Team,
+}
+
+impl TrashKind {
+    pub const ALL: [TrashKind; 8] = [
+        TrashKind::Issue,
+        TrashKind::Comment,
+        TrashKind::File,
+        TrashKind::Project,
+        TrashKind::Label,
+        TrashKind::Fact,
+        TrashKind::Crew,
+        TrashKind::Team,
+    ];
+}
+
+/// One thing that is in the trash, or that is to go there: an issue by its ID, a team by its
+/// prefix, anything else by its number.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrashId {
+    pub kind: TrashKind,
+    pub id: String,
+}
+
+/// How many things of each kind go along with something, or have a label.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Holds {
+    pub open_issues: u32,
+    pub finished_issues: u32,
+    pub projects: u32,
+    pub labels: u32,
+    pub files: u32,
+    /// Of one file. For everything else it is 0.
+    pub versions: u32,
+    pub comments: u32,
+    /// Decisions, rules and what agents learned.
+    pub facts: u32,
+}
+
+/// Something in the trash. What only went along with it isn't a row of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrashItem {
+    pub kind: TrashKind,
+    pub id: String,
+    /// An issue's title, a name, or how a text begins.
+    pub title: String,
+    /// Who put it there, as in `HistoryLine::by`, and when.
+    pub by: String,
+    pub at: Ms,
+    pub holds: Holds,
+    /// The ID of the issue that a comment or a file is on.
+    pub on: Option<String>,
+    /// Who wrote a comment or a fact.
+    pub author: Option<String>,
+    /// What kind of fact it is: `decision`, `learned` or `rule`.
+    pub fact: Option<String>,
+    /// The name of a fact's project. Without one it is in the shared brain of all of them.
+    pub project: Option<String>,
+    /// The title may be from somebody outside.
+    pub outside: bool,
+}
+
+/// The trash, the newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Trash {
+    pub items: Vec<TrashItem>,
+    /// Until when some backup that is there now still has what is removed for good today.
+    /// `null` if there is no backup. No event tells that this is another day by now.
+    ///
+    /// That goes for words. The contents of files stay in a backup folder for as long as
+    /// the folder is there.
+    pub in_backups_until: Option<Ms>,
+    /// Something was removed for good, and traces of it can still be in Nonlinear's files,
+    /// because something else was reading them. It is tried again by itself.
+    pub unfinished: bool,
+}
+
+/// What somebody should know before something goes into the trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BeforeTrash {
+    pub kind: TrashKind,
+    pub id: String,
+    pub title: String,
+    /// What goes along, or for a label who has it.
+    pub holds: Holds,
+    /// Who works there. For a crew member these are the issues that go back to "To do".
+    /// Anywhere else they stand in the way: it can't go to the trash while there are some.
+    pub held: Vec<HeldIssue>,
+    /// The names of agents that could work nowhere any more, because they are limited to
+    /// this team, or to it and others that are in the trash.
+    pub nowhere: Vec<String>,
+}
+
+/// An issue that somebody works on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldIssue {
+    pub issue: String,
+    pub title: String,
+    /// The name of the crew member who has it.
+    pub crew: String,
+    /// It checks the work of somebody else.
+    pub checks: bool,
+}
+
+/// What became of emptying the trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Emptied {
+    /// How many of the things that were chosen are gone.
+    pub removed: u32,
+    /// Nothing of them is left in Nonlinear's files. If not, see `Trash::unfinished`.
+    pub finished: bool,
+}
+
+/// Somebody who isn't in the crew any more.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetiredView {
+    pub id: i64,
+    pub name: String,
+    pub family: String,
+    pub portrait: Option<String>,
+    pub since: Ms,
+    /// How many issues it finished in the last 30 days.
+    pub finished: u32,
+}
+
+/// A file that a proof or a comment came with and that isn't there to look at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoneFile {
+    pub id: i64,
+    /// It was removed for good. If not, it is in the trash.
+    pub removed: bool,
+}
+
+/// What stands where the file would.
+impl fmt::Display for GoneFile {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let now = match self.removed {
+            false => "is in the trash now",
+            true => "was removed for good",
+        };
+        write!(f, "It came with file number {}, which {now}.", self.id)
+    }
+}

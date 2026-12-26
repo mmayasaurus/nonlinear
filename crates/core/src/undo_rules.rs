@@ -20,10 +20,20 @@ pub(crate) enum Way {
     Tie,
     /// An issue goes back to its team.
     Team,
+    /// Something comes out of the trash.
+    PutBack,
+    /// Or goes there again.
+    Trash,
     /// Nothing has to be done: it only came with what is taken back.
     None,
     /// There is none.
     Never,
+}
+
+impl Way {
+    fn is_of_the_trash(self) -> bool {
+        matches!(self, Way::PutBack | Way::Trash)
+    }
 }
 
 /// The calls whose changes can be taken back, and for all others why they can't.
@@ -32,10 +42,12 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
     ("place", Ok(())),
+    ("put_back", Ok(())),
     ("relate", Ok(())),
     ("rename_crew", Ok(())),
     ("set_status", Ok(())),
     ("stuck", Ok(())),
+    ("trash", Ok(())),
     ("undo", Ok(())),
     ("unrelate", Ok(())),
     // ---- An agent went on from there ----
@@ -124,6 +136,11 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("create_issue", Err(NEW)),
     ("learn", Err(NEW)),
     ("resolve", Err(NEW)),
+    // ---- What is gone ----
+    (
+        "empty_trash",
+        Err("What was removed for good can't be taken back."),
+    ),
     // ---- Settings ----
     ("set_pref", Err(SETTING)),
     ("set_second_backup_folder", Err(SETTING)),
@@ -131,6 +148,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("backup.failed", Err(OWN)),
     ("backup.made", Err(OWN)),
     ("backup.told", Err(OWN)),
+    ("finish_emptying", Err(OWN)),
     ("forget_old_replies", Err(OWN)),
     ("note_watched", Err(OWN)),
     ("replace_keys", Err(OWN)),
@@ -163,11 +181,25 @@ fn way(kind: &str) -> Way {
         "issue.relate" => Way::Untie,
         "issue.unrelate" => Way::Tie,
         "issue.team" => Way::Team,
+        "attachment.trash" | "brain.trash" | "comment.trash" | "crew.retire" | "issue.trash"
+        | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
+        "attachment.put_back"
+        | "brain.put_back"
+        | "comment.put_back"
+        | "crew.bring_back"
+        | "issue.put_back"
+        | "label.put_back"
+        | "project.put_back"
+        | "team.put_back" => Way::Trash,
         // The claim that a drag ended, and what its session did then. A label that was made
         // on the way stays, and a column that was numbered anew has the same order.
         "board.renumber" | "claim.end" | "label.create" | "session.end" => Way::None,
         _ => Way::Never,
     }
+}
+
+fn is_of_the_trash(ways: &[(i64, Way)]) -> bool {
+    ways.iter().any(|(_, way)| way.is_of_the_trash())
 }
 
 /// What can be done about the events of one call.
@@ -190,11 +222,17 @@ impl Verdict {
         self.refused.or_else(came_along)
     }
 
+    /// Whether something went into the trash or came back.
+    pub(crate) fn is_of_the_trash(&self) -> bool {
+        is_of_the_trash(&self.ways)
+    }
+
     /// About all events that have this step.
     pub(crate) fn of(conn: &Connection, step: i64) -> Result<Verdict, CoreError> {
         // They were all made in one change, so they stand one after the other.
         let mut statement = conn.prepare(
-            "SELECT id, kind, op, step IS ?1, before = ?2 FROM events WHERE id >= ?1 ORDER BY id",
+            "SELECT id, kind, op, step IS ?1, before = ?2, iif(json_valid(before), before -> 'with' IS NOT NULL, 0)
+             FROM events WHERE id >= ?1 ORDER BY id",
         )?;
         let mut rows = statement.query((step, GONE))?;
         let mut ways = Vec::new();
@@ -205,7 +243,8 @@ impl Verdict {
             }
             let (kind, op): (String, Option<String>) = (row.get(1)?, row.get(2)?);
             let call = CALLS.iter().find(|(name, _)| op.as_deref() == Some(*name));
-            let way = way(&kind);
+            let along = row.get::<_, bool>(5)?;
+            let way = if along { Way::None } else { way(&kind) };
             refused = refused.or(if row.get(4)? {
                 Some(REMOVED)
             } else {
@@ -218,6 +257,11 @@ impl Verdict {
             });
             ways.push((row.get(0)?, way));
         }
+        // What goes into the trash or comes back takes along all that happened with it.
+        if is_of_the_trash(&ways) {
+            let others = ways.iter_mut().filter(|(_, way)| !way.is_of_the_trash());
+            others.for_each(|(_, way)| *way = Way::None);
+        }
         let undone = refused.is_none() && is_undone(conn, step)?;
         Ok(Verdict {
             ways,
@@ -225,6 +269,19 @@ impl Verdict {
             refused: refused.or(undone.then_some(UNDONE)),
         })
     }
+}
+
+/// The events after this one that can be taken back, for whoever has just made them in one
+/// call. Whoever takes back one of them takes back all of them.
+pub(crate) fn events_of_step(conn: &Connection, after: i64) -> Result<Vec<i64>, CoreError> {
+    let sql = "SELECT min(id) FROM events WHERE id > ?1";
+    let first: Option<i64> = conn.query_row(sql, [after], |r| r.get(0))?;
+    let Some(first) = first else {
+        return Ok(Vec::new());
+    };
+    let made = Verdict::of(conn, first)?.ways;
+    let made = made.into_iter().filter(|(_, way)| *way != Way::None);
+    Ok(made.map(|(id, _)| id).collect())
 }
 
 /// The step of an event. Nothing if there is no such event, and nothing in that if nobody

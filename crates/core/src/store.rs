@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::backup::Running;
 use crate::changes::News;
 use crate::error::{about_path, disk_words, name_folder, while_reading};
+use crate::undo_rules::GONE;
 use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Moved, Ms, claims, files};
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -250,6 +251,39 @@ impl Store {
 
     pub fn limits(&self) -> Limits {
         self.limits
+    }
+
+    /// Whether SQLite writes over what is taken out of the database, and doesn't only forget
+    /// where it was.
+    pub(crate) fn overwrite_what_goes(&self, on: bool) -> Result<(), CoreError> {
+        lock(&self.writer)
+            .pragma_update(None, "secure_delete", on)
+            .map_err(|e| name_folder(e.into(), &self.home.dir))
+    }
+
+    /// For what has to happen while nobody can change anything, and changes nothing in the
+    /// database itself.
+    pub(crate) fn while_nobody_writes<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        f(&*self.to_save()?).map_err(|e| name_folder(e, &self.home.dir))
+    }
+
+    /// Writes the whole database anew, so that nothing is left in it of what was taken out.
+    /// That goes into the log first, as every save does. Nobody can save meanwhile.
+    ///
+    /// SQLite changes nothing of what is in it (sqlite.org: lang_vacuum.html), so no history
+    /// is needed.
+    pub(crate) fn write_anew(&self) -> Result<(), CoreError> {
+        let run = || {
+            let writer = self.to_save()?;
+            self.may_commit.store(true, Ordering::SeqCst);
+            let done = writer.execute_batch("VACUUM");
+            self.may_commit.store(false, Ordering::SeqCst);
+            Ok(done?)
+        };
+        run().map_err(|e| name_folder(e, &self.home.dir))
     }
 
     /// Another connection that can only read, for work that would keep the
@@ -510,6 +544,11 @@ fn earlier_reply(conn: &Connection, ctx: &Ctx, asked: &Asked) -> Result<Option<S
         .optional()?;
     match found {
         None => Ok(None),
+        Some((true, reply)) if reply == GONE => Err(CoreError::Invalid(
+            "That was done already, and it isn't done again. What was said about it then was \
+             removed when the trash was emptied, so look at what is there now."
+                .into(),
+        )),
         Some((true, reply)) => Ok(Some(reply)),
         Some(_) => Err(CoreError::Invalid(
             "That request id was already used for a different request.".into(),

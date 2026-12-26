@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{ClaimView, Ms};
+use crate::{ClaimView, Ms, RetiredView};
 
 /// As much of an issue as a list or a card shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -124,10 +124,12 @@ pub enum Part {
     Inbox,
     Backups,
     Prefs,
+    /// What is in it. On how many issues a label in it is can change without this.
+    Trash,
 }
 
 impl Part {
-    pub const ALL: [Part; 9] = [
+    pub const ALL: [Part; 10] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -137,6 +139,7 @@ impl Part {
         Part::Inbox,
         Part::Backups,
         Part::Prefs,
+        Part::Trash,
     ];
 }
 
@@ -165,6 +168,8 @@ pub struct Basics {
     pub labels: Vec<LabelView>,
     /// By name.
     pub crew: Vec<CrewView>,
+    /// Those who aren't in the crew any more, whoever retired last first.
+    pub retired: Vec<RetiredView>,
     pub prefs: BTreeMap<String, Value>,
     pub copy: CopyKind,
     /// The last event that is in here.
@@ -265,8 +270,11 @@ pub struct CrewView {
     pub portrait: Option<String>,
     pub strengths: String,
     pub account: Option<String>,
-    /// The prefixes of the teams it works in. None at all means every team.
+    /// The prefixes of the teams it works in. None at all means every team, unless there
+    /// are some in the trash.
     pub teams: Vec<String>,
+    /// Those of its teams that are in the trash. If it has no others, it can work nowhere.
+    pub teams_in_trash: Vec<String>,
 }
 
 /// One event, as a person reads it.

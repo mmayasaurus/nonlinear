@@ -12,7 +12,8 @@ use std::thread;
 use std::time::Duration;
 
 use common::edited::{
-    an_issue_goes_to_another_team, issues_are_edited, projects_are_edited, the_rest_is_edited,
+    all_goes_into_the_trash, an_issue_goes_to_another_team, issues_are_edited, projects_are_edited,
+    the_rest_is_edited,
 };
 use common::kinds::all_kinds;
 use common::{
@@ -331,7 +332,13 @@ fn changes_name_each_issue_once() {
         b.store.rename_crew(&owner_ctx(), z.id, "agent-z").unwrap();
     });
     let (names, _) = only(&[&theirs, &nobodys]);
-    let parts = vec![Part::Projects, Part::Crew, Part::Brain, Part::Asks];
+    let parts = vec![
+        Part::Projects,
+        Part::Crew,
+        Part::Brain,
+        Part::Asks,
+        Part::Trash,
+    ];
     assert_eq!(renamed, (names, parts));
 
     // One in the trash is named too, or nobody would take it off their list.
@@ -921,6 +928,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     projects_are_edited(b, &mut says);
     the_rest_is_edited(b, id(0), &mut says);
     an_issue_goes_to_another_team(b, [&ctx(0), &ctx(1)], &mut says);
+    all_goes_into_the_trash(b, &ctx(0), &mut says);
 
     // What the owner chose, and what Nonlinear does by itself.
     let elsewhere = TempDir::new().unwrap();

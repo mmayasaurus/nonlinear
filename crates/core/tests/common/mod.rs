@@ -82,6 +82,14 @@ pub fn row_id(b: &Bench, id: &str) -> i64 {
         .unwrap()
 }
 
+/// The number that an issue has in the database, also if it is in the trash.
+pub fn row_number(b: &Bench, id: &str) -> i64 {
+    let sql = "SELECT issues.id FROM issues JOIN teams ON teams.id = team_id
+               WHERE prefix || '-' || number = ?1";
+    let read = b.store.read(|c| Ok(c.query_row(sql, [id], |r| r.get(0))?));
+    read.unwrap()
+}
+
 /// The number of the newest event.
 pub fn newest_event(b: &Bench) -> i64 {
     b.store
@@ -111,7 +119,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Teams => format!("{:?}", basics.teams),
             Part::Projects => format!("{:?}", basics.projects),
             Part::Labels => format!("{:?}", basics.labels),
-            Part::Crew => format!("{:?}", basics.crew),
+            Part::Crew => format!("{:?} {:?}", basics.crew, basics.retired),
             Part::Prefs => format!("{:?}", basics.prefs),
             Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
             // With the names that stand for its numbers.
@@ -127,6 +135,11 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             }
             // Nothing is ever in it yet.
             Part::Inbox => String::new(),
+            // Until when backups have it goes by files too.
+            Part::Trash => {
+                let trash = b.store.trashed().unwrap();
+                format!("{:?} {}", trash.items, trash.unfinished)
+            }
         }
     };
     Part::ALL.map(|part| (part, shown(part))).into()

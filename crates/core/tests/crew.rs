@@ -1247,7 +1247,7 @@ fn a_taken_name_says_who_has_it() {
     }
     assert!(refusal("AG\u{cb}NT-A").contains("Capital letters"));
     trash(&b, id);
-    assert!(refusal("Ag\u{eb}nt-a").contains("trash"));
+    assert!(refusal("Ag\u{eb}nt-a").contains("retired"));
 }
 
 #[test]

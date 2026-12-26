@@ -106,6 +106,13 @@ enum Others {
     ToCheck,
     /// Those in the column of a status, by the status's number.
     Column,
+    /// Those that show something of this one: its parent, those below it and those that it
+    /// blocks.
+    Around,
+    /// Those that have a label, by the label's number.
+    Wearing,
+    /// All of a team, by the team's number.
+    OfTeam,
 }
 
 /// What an event of this kind changes for whoever shows it. Its own issue, if it has
@@ -124,7 +131,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "issue.touches" => (&[], Others::AtWork),
         "board.renumber" => (&[], Others::Column),
         // A question says which issue it is about.
-        "issue.team" => (&[Part::Asks], Others::Naming),
+        "issue.team" => (&[Part::Asks, Part::Trash], Others::Naming),
         "status.add" | "status.hidden" | "status.position" | "status.rename" | "team.add"
         | "team.name" | "team.repos" => (&[Part::Teams], Others::None),
         // Whether the owner has to accept what is done goes by these.
@@ -153,14 +160,19 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         // The name is also on what they lead, wrote and asked.
         "crew.rename" => (
-            &[Part::Projects, Part::Crew, Part::Brain, Part::Asks],
+            &[
+                Part::Projects,
+                Part::Crew,
+                Part::Brain,
+                Part::Asks,
+                Part::Trash,
+            ],
             Others::Named,
         ),
-        "brain.add"
-        | "brain.check_again_on"
-        | "brain.checked_by"
-        | "brain.text"
-        | "brain.trash" => (&[Part::Brain], Others::None),
+        "brain.add" | "brain.check_again_on" | "brain.checked_by" | "brain.text" => {
+            (&[Part::Brain], Others::None)
+        }
+        "brain.put_back" | "brain.trash" => (&[Part::Brain, Part::Trash], Others::None),
         "ask.answer" | "ask.new" | "ask.over" | "ask.reopen" | "ask.report" | "ask.told" => {
             (&[Part::Asks], Others::None)
         }
@@ -168,6 +180,24 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "pref.set" => (&[Part::Prefs], Others::None),
         // Nothing of these is shown.
         "claim.told" | "clock.gap" | "requests.forget" | "session.watch" => (&[], Others::None),
+        // The questions on it don't show without it either.
+        "issue.put_back" | "issue.trash" => (&[Part::Trash, Part::Asks], Others::Around),
+        "attachment.put_back"
+        | "attachment.trash"
+        | "comment.put_back"
+        | "comment.trash"
+        | "trash.empty"
+        | "trash.finished" => (&[Part::Trash], Others::None),
+        "label.put_back" | "label.trash" => (
+            &[Part::Trash, Part::Labels, Part::Projects],
+            Others::Wearing,
+        ),
+        "project.put_back" | "project.trash" => {
+            (&[Part::Trash, Part::Projects, Part::Brain], Others::None)
+        }
+        // Whoever is limited to it can work nowhere.
+        "team.put_back" | "team.trash" => (&Part::ALL, Others::OfTeam),
+        "crew.bring_back" | "crew.retire" => (&[Part::Crew], Others::None),
         _ => return None,
     })
 }
@@ -182,6 +212,10 @@ const SINCE: &str = "
             WHEN 'issue.parent' THEN after ->> 'parent'
             WHEN 'team.agents_check' THEN after ->> 'team'
             WHEN 'team.proof_rules' THEN after ->> 'team'
+            WHEN 'team.trash' THEN after ->> 'team'
+            WHEN 'team.put_back' THEN after ->> 'team'
+            WHEN 'label.trash' THEN after ->> 'label'
+            WHEN 'label.put_back' THEN after ->> 'label'
             ELSE issue_id
         END,
         iif(kind = 'issue.parent', before ->> 'parent', NULL),
@@ -295,6 +329,24 @@ impl Others {
                  CROSS JOIN statuses
                      ON statuses.team_id = these.value AND statuses.kind = 'needs_check'
                  CROSS JOIN issues ON issues.status_id = statuses.id"
+            }
+            Others::Around => {
+                "SELECT issues.parent_id FROM json_each(?1) these
+                 CROSS JOIN issues ON issues.id = these.value WHERE issues.parent_id IS NOT NULL
+                 UNION
+                 SELECT issues.id FROM json_each(?1) these
+                 CROSS JOIN issues ON issues.parent_id = these.value
+                 UNION
+                 SELECT relations.to_id FROM json_each(?1) these
+                 CROSS JOIN relations
+                     ON relations.from_id = these.value AND relations.kind = 'blocks'"
+            }
+            Others::Wearing => {
+                "SELECT issue_id FROM issue_labels
+                 WHERE label_id IN (SELECT value FROM json_each(?1))"
+            }
+            Others::OfTeam => {
+                "SELECT id FROM issues WHERE team_id IN (SELECT value FROM json_each(?1))"
             }
             Others::Column => {
                 "SELECT issues.id FROM json_each(?1) these

@@ -1,0 +1,749 @@
+//! Removing things from the trash for good.
+//!
+//! It has two parts. First one change takes every word of what was chosen out of the
+//! database, and notes which files have to go. From then on nobody finds anything of it.
+//! After that the traces go, outside of any change: the files, and what SQLite leaves behind
+//! in pages that it doesn't use any more. If that is cut off, the note is still there, and
+//! `finish_emptying` goes on with it.
+//!
+//! What SQLite leaves behind (sqlite.org: pragma.html, "secure_delete", fts5.html, 6.13, and
+//! lang_vacuum.html): with `secure_delete` a row that goes is overwritten, but not everything
+//! that was ever moved within a page. Only writing the whole database anew leaves none of it.
+//! The index for searching keeps the words of rows that went until it is built anew. And
+//! until the log is emptied, all of it is in there as well.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+use std::time::{Duration, SystemTime};
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::backup_files::without_name;
+use crate::claims::quote_of;
+use crate::edit_events::Said;
+use crate::files::{files_in_use, kept_at, kept_files, write_failed};
+use crate::sizes::changed_at_once;
+use crate::store::{SYSTEM, sync_folder};
+use crate::things::begin;
+use crate::trash::{Binned, in_events, may_use_it, table, word};
+use crate::undo_rules::GONE;
+use crate::{CoreError, Ctx, Emptied, Field, Store, TrashId, TrashKind, Tx, search};
+
+/// Where the note is that something has to be finished.
+const SETTING: &str = "emptying";
+
+/// How long a file is kept that was sent and never attached.
+const UNATTACHED: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// What a notice says in the place of a file's name.
+const REMOVED_FILE: &str = "a file that was removed for good";
+
+/// What is still to be done.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+struct Unfinished {
+    /// Counted up by each emptying, so that one of them never clears the note of another.
+    round: u64,
+    /// By their hashes, the files that nothing needs any more, each as it was found then.
+    files: BTreeMap<String, Found>,
+}
+
+/// Which file it was. If the same content is sent again, that is another one, and somebody
+/// may be about to attach it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Found {
+    number: u64,
+    changed: (i64, i64),
+}
+
+impl Found {
+    fn at(path: &Path) -> Option<Found> {
+        let it = fs::symlink_metadata(path).ok()?;
+        Some(Found {
+            number: it.ino(),
+            changed: (it.mtime(), it.mtime_nsec()),
+        })
+    }
+}
+
+impl Unfinished {
+    fn of(conn: &Connection) -> Result<Option<Unfinished>, CoreError> {
+        let sql = "SELECT value FROM settings WHERE key = ?1";
+        let value: Option<String> = conn.query_row(sql, [SETTING], |r| r.get(0)).optional()?;
+        // If it can't be read, everything but the files still can be finished.
+        Ok(value.map(|value| serde_json::from_str(&value).unwrap_or_default()))
+    }
+
+    fn save(&self, tx: &Tx) -> Result<(), CoreError> {
+        tx.conn.execute(
+            "INSERT INTO settings(key, value) VALUES(?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![SETTING, serde_json::to_string(self)?],
+        )?;
+        Ok(())
+    }
+}
+
+/// Whether something was removed whose traces can still be there.
+pub(crate) fn is_unfinished(conn: &Connection) -> Result<bool, CoreError> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM settings WHERE key = ?1)";
+    Ok(conn.query_row(sql, [SETTING], |r| r.get(0))?)
+}
+
+impl Store {
+    /// Removes exactly these things from the trash for good, with what went along with them.
+    /// All of them or none. Their numbers stay taken, and the history still says who did
+    /// what and when. Owner only.
+    ///
+    /// Something that is on one of them and in the trash by itself has to be chosen too, or
+    /// it could never come back: the refusal names it.
+    pub fn empty_trash(&self, ctx: &Ctx, these: &[TrashId]) -> Result<Emptied, CoreError> {
+        may_use_it(ctx)?;
+        changed_at_once(these.len())?;
+        // Before the first row is touched. It costs time with every change, so it goes off
+        // again once all is done.
+        self.overwrite_what_goes(true)?;
+        let removed = self.write(ctx, "empty_trash", &these, |tx| {
+            let mut chosen = Vec::new();
+            for one in these {
+                let one = Binned::find(tx.conn, one)?.inside()?;
+                can_be_removed(tx.conn, &one)?;
+                if !chosen
+                    .iter()
+                    .any(|other: &Binned| (other.kind, other.id) == (one.kind, one.id))
+                {
+                    chosen.push(one);
+                }
+            }
+            if chosen.is_empty() {
+                return Ok(0);
+            }
+            empty(tx, self.dir(), &chosen)?;
+            Ok(u32::try_from(chosen.len()).unwrap_or(u32::MAX))
+        })?;
+        // What was chosen is gone, whatever comes of the traces. They are tried again.
+        let finished = self.finish_emptying().unwrap_or(false);
+        Ok(Emptied { removed, finished })
+    }
+
+    /// Finishes what emptying the trash began, if there is something to finish. Whoever runs
+    /// the store calls this once it is open, and again from time to time: it was cut off, or
+    /// something else was reading the database. Most of the time there is nothing to do.
+    ///
+    /// Not where a backup is only looked at, because that stays as it is.
+    ///
+    /// Says whether nothing is left of it.
+    pub fn finish_emptying(&self) -> Result<bool, CoreError> {
+        let Some(todo) = self.read(Unfinished::of)? else {
+            return Ok(true);
+        };
+        // Not in a folder that somebody has just put in the place of this one.
+        if !self.is_in_place() {
+            return Ok(false);
+        }
+        self.overwrite_what_goes(true)?;
+        self.take_files_away(&todo)?;
+        // Before the long part: as long as somebody reads the log, nothing can leave it.
+        if self.fold_in_the_log()? {
+            return Ok(false);
+        }
+        self.write_anew()?;
+        if self.fold_in_the_log()? {
+            return Ok(false);
+        }
+        let finished = self.write(&SYSTEM, "finish_emptying", &(), |tx| {
+            // Somebody may have emptied more of it meanwhile, and finishes that.
+            if Unfinished::of(tx.conn)?.as_ref() != Some(&todo) {
+                return Ok(false);
+            }
+            tx.conn
+                .execute("DELETE FROM settings WHERE key = ?1", [SETTING])?;
+            let files = todo.files.len();
+            tx.event(
+                "trash.finished",
+                None,
+                Value::Null,
+                json!({ "files": files }),
+            )?;
+            Ok(true)
+        })?;
+        if finished {
+            self.overwrite_what_goes(false)?;
+        }
+        Ok(finished)
+    }
+
+    /// Takes away the files that nothing needs any more: those of what was removed, and those
+    /// that were sent a day ago or longer and never attached. Nobody can attach one meanwhile.
+    fn take_files_away(&self, todo: &Unfinished) -> Result<(), CoreError> {
+        self.while_nobody_writes(|conn| {
+            let used: BTreeSet<String> = files_in_use(conn)?.into_iter().map(|f| f.sha).collect();
+            let mut folders = BTreeSet::new();
+            for (sha, path) in kept_files(self.dir()) {
+                if used.contains(&sha) {
+                    continue;
+                }
+                let removed = todo.files.get(&sha);
+                let its = removed.is_some_and(|then| Found::at(&path).as_ref() == Some(then));
+                if its || is_old(&path) {
+                    fs::remove_file(&path).map_err(|error| write_failed(self.dir(), error))?;
+                    folders.extend(path.parent().map(Path::to_owned));
+                }
+            }
+            // Or a power cut could bring one back.
+            for folder in folders {
+                sync_folder(&folder).map_err(|error| write_failed(self.dir(), error))?;
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Whether a file was last sent a day ago or longer. By the computer's own clock, as the
+/// disk has it. One from the future is left alone.
+fn is_old(path: &Path) -> bool {
+    let changed = fs::symlink_metadata(path).and_then(|found| found.modified());
+    let age = changed
+        .ok()
+        .and_then(|at| SystemTime::now().duration_since(at).ok());
+    age.is_some_and(|age| age >= UNATTACHED)
+}
+
+// ---- What goes ----
+
+/// Refuses what isn't in the trash by itself, and everybody who did something here.
+fn can_be_removed(conn: &Connection, one: &Binned) -> Result<(), CoreError> {
+    if one.kind == TrashKind::Crew {
+        return Err(CoreError::Invalid(format!(
+            "{} is retired, and nobody who did something here is ever removed. Its name stays \
+             on all of it.",
+            one.name
+        )));
+    }
+    if let Some(project) = one.went_with() {
+        let project = Binned::numbered(conn, TrashKind::Project, project)?;
+        return Err(CoreError::Invalid(format!(
+            "{} went to the trash with {}. Choose that one, and all of it goes.",
+            one.name, project.name
+        )));
+    }
+    Ok(())
+}
+
+/// The numbers of everything that goes, of each kind.
+#[derive(Debug, Default)]
+struct Going(BTreeMap<TrashKind, BTreeSet<i64>>);
+
+impl Going {
+    /// What was chosen, and everything that is on it or in it.
+    fn from(conn: &Connection, chosen: &[Binned]) -> Result<Going, CoreError> {
+        let mut going = Going::default();
+        for one in chosen {
+            going.0.entry(one.kind).or_default().insert(one.id);
+        }
+        // From the largest to the smallest, so that each brings along what it has.
+        for (kind, sql) in [
+            (
+                TrashKind::Project,
+                "SELECT id FROM projects WHERE team_id IN (SELECT value FROM json_each(:teams))",
+            ),
+            (
+                TrashKind::Label,
+                "SELECT id FROM labels WHERE team_id IN (SELECT value FROM json_each(:teams))",
+            ),
+            (
+                TrashKind::Issue,
+                "SELECT id FROM issues WHERE team_id IN (SELECT value FROM json_each(:teams))
+                     OR trashed_with IN (SELECT value FROM json_each(:projects))",
+            ),
+            (
+                TrashKind::Fact,
+                "SELECT id FROM brain WHERE team_id IN (SELECT value FROM json_each(:teams))
+                     OR project_id IN (SELECT value FROM json_each(:projects))",
+            ),
+            (
+                TrashKind::File,
+                "SELECT id FROM attachments
+                 WHERE issue_id IN (SELECT value FROM json_each(:issues))",
+            ),
+            (
+                TrashKind::Comment,
+                "SELECT id FROM comments WHERE issue_id IN (SELECT value FROM json_each(:issues))",
+            ),
+        ] {
+            let mut statement = conn.prepare(&format!(
+                "SELECT it.id FROM ({sql}) it JOIN {} there ON there.id = it.id
+                 WHERE there.emptied_at IS NULL",
+                table(kind)
+            ))?;
+            for (name, of) in [
+                (":teams", TrashKind::Team),
+                (":projects", TrashKind::Project),
+                (":issues", TrashKind::Issue),
+            ] {
+                if let Some(at) = statement.parameter_index(name)? {
+                    statement.raw_bind_parameter(at, going.list(of))?;
+                }
+            }
+            let mut found = Vec::new();
+            let mut rows = statement.raw_query();
+            while let Some(row) = rows.next()? {
+                found.push(row.get::<_, i64>(0)?);
+            }
+            going.0.entry(kind).or_default().extend(found);
+        }
+        Ok(going)
+    }
+
+    fn of(&self, kind: TrashKind) -> impl Iterator<Item = i64> {
+        self.0.get(&kind).into_iter().flatten().copied()
+    }
+
+    /// Their numbers as a query takes them.
+    fn list(&self, kind: TrashKind) -> String {
+        json!(self.of(kind).collect::<Vec<_>>()).to_string()
+    }
+
+    /// Refuses it if something would go along that is in the trash by itself and that nobody
+    /// chose.
+    fn all_chosen(&self, conn: &Connection, chosen: &[Binned]) -> Result<(), CoreError> {
+        let mut missing = Vec::new();
+        for (kind, ids) in &self.0 {
+            for id in ids {
+                let one = Binned::numbered(conn, *kind, *id)?;
+                let is_chosen = chosen.iter().any(|c| (c.kind, c.id) == (one.kind, one.id));
+                if !is_chosen && one.is_there_by_itself() {
+                    missing.push(match one.issue {
+                        Some(issue) => {
+                            let issue = Binned::numbered(conn, TrashKind::Issue, issue)?;
+                            format!("{} on {}", one.name, issue.name)
+                        }
+                        None => one.name,
+                    });
+                }
+            }
+        }
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let (it, them) = match missing.len() {
+            1 => ("It is", "it"),
+            _ => ("They are", "them"),
+        };
+        Err(CoreError::Invalid(format!(
+            "Nothing was removed, because something else would go along that wasn't chosen: {}. \
+             {it} in the trash too. Choose {them} as well, or put {them} back first.",
+            missing.join(", ")
+        )))
+    }
+}
+
+/// Takes everything out of the database that says something about these.
+fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
+    let going = Going::from(tx.conn, chosen)?;
+    going.all_chosen(tx.conn, chosen)?;
+    // From here on the index overwrites what goes.
+    tx.conn.execute(
+        "INSERT INTO search(search, rank) VALUES('secure-delete', 1)",
+        [],
+    )?;
+    let mut todo = Unfinished::of(tx.conn)?.unwrap_or_default();
+    todo.round += 1;
+
+    copies_of_comments(tx, &going)?;
+    names_in_notices(tx, &going)?;
+    todo.files.extend(its_files(tx.conn, dir, &going)?);
+    stay_without_their_project(tx, &going)?;
+    for (kind, sql) in BLANK {
+        let list = going.list(*kind);
+        let values: &[(&str, &dyn rusqlite::ToSql)] = &[(":these", &list), (":now", &tx.now)];
+        let mut statement = tx.conn.prepare(sql)?;
+        // Not each of them has the time in it.
+        let used = values
+            .iter()
+            .filter(|(name, _)| sql.contains(name))
+            .copied()
+            .collect::<Vec<_>>();
+        statement.execute(used.as_slice())?;
+    }
+    for (kind, of) in [
+        (TrashKind::Issue, "issue"),
+        (TrashKind::Comment, "comment"),
+        (TrashKind::Fact, "learned"),
+    ] {
+        for id in going.of(kind) {
+            search::take_out(tx.conn, of, id)?;
+        }
+    }
+    // The words of rows that are gone stay in the index until it is built anew.
+    tx.conn
+        .execute("INSERT INTO search(search) VALUES('rebuild')", [])?;
+    blank_the_history(tx, &going)?;
+    blank_the_replies(tx.conn)?;
+    todo.save(tx)?;
+
+    let ids = chosen.iter().map(|one| match one.kind {
+        TrashKind::Issue | TrashKind::Team => json!({ "kind": one.kind, "id": one.name }),
+        _ => json!({ "kind": one.kind, "id": one.id }),
+    });
+    let ids: Value = ids.collect();
+    tx.event("trash.empty", None, Value::Null, json!({ "these": ids }))
+}
+
+/// What becomes of each row. `:these` are the numbers of the things of one kind.
+///
+/// The row stays, with its number, who made it and when. A test goes through every column of
+/// the database that has text in it, so nobody can add one and forget it here.
+const BLANK: &[(TrashKind, &str)] = &[
+    (
+        TrashKind::Issue,
+        "UPDATE issues SET parent_id = NULL
+         WHERE parent_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "UPDATE issues SET title = '', description = '', type = NULL, area = NULL,
+             stuck_reason = NULL, stuck_at = NULL, stuck_by = NULL, estimate = NULL,
+             due_on = NULL, project_id = NULL, parent_id = NULL, touches = '[]', emptied_at = :now,
+             trashed_at = coalesce(trashed_at, :now), trashed_with = NULL
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM done_means WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM relations WHERE from_id IN (SELECT value FROM json_each(:these))
+             OR to_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM issue_owners WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM issue_labels WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "UPDATE handoffs SET tried = '', works = '', next = '', branch = NULL, reason = NULL
+         WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "UPDATE asks SET question = '', choices = '[]', pick = NULL, reason = NULL,
+             meanwhile = NULL, answer = iif(answer IS NULL, NULL, ''),
+             told_at = coalesce(told_at, :now), closed_at = coalesce(closed_at, :now)
+         WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Comment,
+        "UPDATE comments SET body = '', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::File,
+        "UPDATE attachments SET name = '', emptied_at = :now,
+             trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        // What is in a file can be told from its hash by whoever has the same one.
+        TrashKind::File,
+        "UPDATE attachment_versions SET sha = '', size = 0
+         WHERE attachment_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "UPDATE projects SET name = '', goal = '', color = NULL, starts_on = NULL, due_on = NULL,
+             health = NULL, agreement = '', emptied_at = :now,
+             trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "UPDATE project_roles SET shown_name = NULL
+         WHERE project_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "DELETE FROM project_labels WHERE project_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Label,
+        "UPDATE labels SET name = '', grp = NULL, color = NULL, pick_one = 0, emptied_at = :now,
+             trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Label,
+        "DELETE FROM issue_labels WHERE label_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Label,
+        "DELETE FROM project_labels WHERE label_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Fact,
+        "UPDATE brain SET text = '', source = NULL, check_again_on = NULL, emptied_at = :now,
+             trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        // Which agents are limited to it stays, or they could work in every team.
+        TrashKind::Team,
+        "UPDATE teams SET name = '', repos = '[]', proof_rules = '{}', emptied_at = :now,
+             trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        // No two statuses of a team have the same name.
+        TrashKind::Team,
+        "UPDATE statuses SET name = id WHERE team_id IN (SELECT value FROM json_each(:these))",
+    ),
+];
+
+// ---- Where its words are besides its own row ----
+
+/// A handoff that Nonlinear wrote by itself quotes what the agent said last, and one of a
+/// check that failed says the same as the comment does. These copies go with the comment.
+fn copies_of_comments(tx: &Tx, going: &Going) -> Result<(), CoreError> {
+    for comment in going.of(TrashKind::Comment) {
+        // Also what it said before somebody changed it.
+        let mut statement = tx.conn.prepare(
+            "SELECT issue_id, body FROM comments WHERE id = ?1
+             UNION
+             SELECT events.issue_id, value FROM comments
+             JOIN events ON events.issue_id = comments.issue_id AND events.kind = 'comment.body'
+                 AND after ->> 'comment' = comments.id
+             JOIN json_each(json_array(before ->> '$.fields.body', after ->> '$.fields.body'))
+             WHERE comments.id = ?1 AND value IS NOT NULL",
+        )?;
+        let said = statement
+            .query_map([comment], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<(i64, String)>, _>>()?;
+        let Some((issue, _)) = said.first().cloned() else {
+            continue;
+        };
+        let mut statement = tx.conn.prepare(
+            "SELECT id, tried, works, next, coalesce(reason, '') FROM handoffs WHERE issue_id = ?1",
+        )?;
+        let handoffs = statement
+            .query_map([issue], |r| {
+                Ok((r.get(0)?, [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]))
+            })?
+            .collect::<Result<Vec<(i64, [String; 4])>, _>>()?;
+        for (id, parts) in handoffs {
+            let left = parts.each_ref().map(|part| {
+                said.iter()
+                    .filter(|(_, body)| !body.trim().is_empty())
+                    .fold(part.clone(), |left, (_, body)| without(&left, body))
+            });
+            if left != parts {
+                let [tried, works, next, reason] = left;
+                tx.conn.execute(
+                    "UPDATE handoffs SET tried = ?1, works = ?2, next = ?3,
+                         reason = iif(reason IS NULL OR ?4 = '', NULL, ?4) WHERE id = ?5",
+                    params![tried, works, next, reason, id],
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A text without the lines that say what a comment says, whole or as a handoff quotes it.
+fn without(text: &str, comment: &str) -> String {
+    let mut left = text.to_owned();
+    for said in [comment.to_owned(), quote_of(comment.to_owned())] {
+        let mut from = 0;
+        while let Some(at) = left[from..].find(&said).map(|at| from + at) {
+            let end = at + said.len();
+            let begins = at == 0 || left[..at].ends_with('\n');
+            let ends = end == left.len() || left[end..].starts_with('\n');
+            if begins && ends {
+                // With one of the two line breaks around it.
+                let end = (end + 1).min(left.len());
+                left.replace_range(at..end, "");
+                from = at;
+            } else {
+                from = at + left[at..].chars().next().map_or(1, char::len_utf8);
+            }
+        }
+    }
+    left.trim_end_matches('\n').to_owned()
+}
+
+/// A notice about backups can name files, also one that is over.
+fn names_in_notices(tx: &Tx, going: &Going) -> Result<(), CoreError> {
+    let mut names = Vec::new();
+    for file in going.of(TrashKind::File) {
+        let sql = "SELECT name FROM attachments WHERE id = ?1";
+        names.push(tx.conn.query_row(sql, [file], |r| r.get::<_, String>(0))?);
+    }
+    if names.is_empty() {
+        return Ok(());
+    }
+    let mut statement = tx
+        .conn
+        .prepare("SELECT id, question FROM asks WHERE issue_id IS NULL AND crew_id IS NULL")?;
+    let notices = statement
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<Vec<(i64, String)>, _>>()?;
+    for (ask, question) in notices {
+        let left = names.iter().fold(question.clone(), |left, name| {
+            without_name(&left, name, REMOVED_FILE)
+        });
+        if left != question {
+            tx.conn.execute(
+                "UPDATE asks SET question = ?1 WHERE id = ?2",
+                params![left, ask],
+            )?;
+            blank(
+                tx.conn,
+                "issue_id IS NULL AND kind = 'ask.new' AND after ->> 'ask' = ?2",
+                ask,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The files that nothing needs any more once these are gone.
+fn its_files(
+    conn: &Connection,
+    dir: &Path,
+    going: &Going,
+) -> Result<BTreeMap<String, Found>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT DISTINCT sha FROM attachment_versions
+         WHERE attachment_id IN (SELECT value FROM json_each(?1))
+             AND sha NOT IN (SELECT sha FROM attachment_versions
+                 WHERE attachment_id NOT IN (SELECT value FROM json_each(?1)))",
+    )?;
+    let hashes = statement
+        .query_map([going.list(TrashKind::File)], |r| r.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    let found = hashes.into_iter().filter_map(|sha| {
+        let found = Found::at(&kept_at(dir, &sha)?)?;
+        Some((sha, found))
+    });
+    Ok(found.collect())
+}
+
+/// An issue that was in the trash before its project is there by itself. It stays, and is in
+/// no project any more.
+fn stay_without_their_project(tx: &Tx, going: &Going) -> Result<(), CoreError> {
+    let mut statement = tx.conn.prepare(
+        "SELECT id, project_id FROM issues
+         WHERE project_id IN (SELECT value FROM json_each(?1))
+             AND id NOT IN (SELECT value FROM json_each(?2)) ORDER BY id",
+    )?;
+    let lists = [going.list(TrashKind::Project), going.list(TrashKind::Issue)];
+    let stay = statement
+        .query_map(lists, |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<Vec<(i64, i64)>, _>>()?;
+    for (issue, project) in stay {
+        tx.conn
+            .execute("UPDATE issues SET project_id = NULL WHERE id = ?1", [issue])?;
+        Said::of_issue(issue)
+            .field(Field::Project, json!(project), Value::Null)
+            .save(tx, "issue.project")?;
+    }
+    Ok(())
+}
+
+// ---- The history and the saved replies ----
+
+/// Takes the words out of the events that a condition holds for. Who, what and when stays,
+/// and the database refuses every other change.
+fn blank(conn: &Connection, condition: &str, of: impl rusqlite::ToSql) -> Result<(), CoreError> {
+    let sql =
+        format!("UPDATE events SET before = ?1, after = ?1 WHERE {condition} AND before <> ?1");
+    conn.execute(&sql, params![GONE, of])?;
+    Ok(())
+}
+
+fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
+    let conn = tx.conn;
+    for issue in going.of(TrashKind::Issue) {
+        blank(conn, "issue_id = ?2", issue)?;
+    }
+    let of_issue = |table: &str| format!("issue_id = (SELECT issue_id FROM {table} WHERE id = ?2)");
+    // Only what is about the thing itself. What else names it by its number belongs to
+    // something that is still there.
+    let either = |name: &str| format!("coalesce(after ->> '{name}', before ->> '{name}') = ?2");
+    for (kind, kinds) in [
+        (
+            TrashKind::Comment,
+            "(kind LIKE 'comment.%' OR kind LIKE 'check.%' OR kind = 'proof.add')",
+        ),
+        (TrashKind::File, "kind LIKE 'attachment.%'"),
+    ] {
+        let condition = format!(
+            "{} AND {kinds} AND {}",
+            of_issue(table(kind)),
+            either(in_events(kind))
+        );
+        for id in going.of(kind) {
+            blank(conn, &condition, id)?;
+        }
+    }
+    // These are on no issue, so all the others are gone through once for all of a kind.
+    for kind in [
+        TrashKind::Project,
+        TrashKind::Label,
+        TrashKind::Fact,
+        TrashKind::Team,
+    ] {
+        if going.of(kind).next().is_none() {
+            continue;
+        }
+        let name = in_events(kind);
+        let condition = format!(
+            "kind LIKE '{name}.%' AND coalesce(after ->> '{name}', before ->> '{name}')
+                 IN (SELECT value FROM json_each(?2))"
+        );
+        blank(conn, &condition, going.list(kind))?;
+    }
+    if going.of(TrashKind::Team).next().is_some() {
+        blank(
+            conn,
+            "kind LIKE 'status.%' AND coalesce(after ->> 'status', before ->> 'status') IN
+                 (SELECT id FROM statuses WHERE team_id IN (SELECT value FROM json_each(?2)))",
+            going.list(TrashKind::Team),
+        )?;
+    }
+    Ok(())
+}
+
+/// Saved replies are only copies, for a request that is repeated. Nobody can tell which of
+/// them has something of this in it, so all go that have any words. Whoever repeats such a
+/// request hears that it was done, and it isn't done again.
+fn blank_the_replies(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute(
+        "UPDATE requests SET reply = ?1 WHERE reply <> ?1 AND json_type(reply) IN ('object', 'array')
+             AND EXISTS(SELECT 1 FROM json_tree(reply) WHERE type = 'text')",
+        [GONE],
+    )?;
+    Ok(())
+}
+
+/// The history's words for what was removed.
+pub(crate) fn removed_words(side: &Value) -> Option<String> {
+    let these = side["these"].as_array()?;
+    let one = |one: &Value| -> Option<String> {
+        let kind: TrashKind = serde_json::from_value(one["kind"].clone()).ok()?;
+        Some(match kind {
+            TrashKind::Issue => one["id"].as_str()?.to_owned(),
+            TrashKind::Team => one["id"].as_str().map(begin)?,
+            _ => format!("{} number {}", begin(word(kind)), one["id"].as_i64()?),
+        })
+    };
+    let words: Vec<String> = these.iter().filter_map(one).collect();
+    (!words.is_empty()).then(|| words.join(", "))
+}

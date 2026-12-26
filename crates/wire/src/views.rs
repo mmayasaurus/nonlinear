@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Ms;
+use crate::{GoneFile, Ms};
 
 /// Everything about one issue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -132,6 +132,9 @@ pub struct DoneMeans {
     pub by: Option<String>,
     /// The file that proves it, unless that is in the trash.
     pub attachment: Option<AttachmentView>,
+    /// That file, if it is.
+    #[serde(default)]
+    pub gone_file: Option<GoneFile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,6 +148,9 @@ pub struct CommentView {
     pub at: Ms,
     /// The file that came with it, unless that is in the trash.
     pub attachment: Option<AttachmentView>,
+    /// That file, if it is.
+    #[serde(default)]
+    pub gone_file: Option<GoneFile>,
 }
 
 /// A file as what mentions it shows it.
@@ -350,8 +356,11 @@ pub struct Me {
     pub name: Option<String>,
     pub family: Option<String>,
     /// The prefixes of the teams a crew member works in. None at all means every
-    /// team.
+    /// team, unless there are some in the trash.
     pub teams: Vec<String>,
+    /// Those of its teams that are in the trash. If it has no others, it can work nowhere.
+    #[serde(default)]
+    pub teams_in_trash: Vec<String>,
     /// The session that the request comes from.
     pub session: Option<Shift>,
 }

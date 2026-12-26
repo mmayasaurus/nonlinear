@@ -355,19 +355,20 @@ fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
     }
     let prefix = prefix.to_ascii_uppercase();
     let name = readable_name(name)?;
-    let holder: Option<bool> = tx
+    let holder: Option<(bool, bool)> = tx
         .conn
         .query_row(
-            "SELECT trashed_at IS NOT NULL FROM teams WHERE prefix = ?1",
+            "SELECT trashed_at IS NOT NULL, emptied_at IS NOT NULL FROM teams WHERE prefix = ?1",
             [&prefix],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    if let Some(trashed) = holder {
-        let place = if trashed {
-            ", which is in the trash"
-        } else {
-            ""
+    if let Some(holder) = holder {
+        let place = match holder {
+            // The history still has the IDs of its issues.
+            (_, true) => ", which was removed for good",
+            (true, _) => ", which is in the trash",
+            _ => "",
         };
         return Err(CoreError::Invalid(format!(
             "The prefix \"{prefix}\" is already used by a team{place}."

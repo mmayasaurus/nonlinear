@@ -463,6 +463,55 @@ pub(crate) fn remove_unfinished(dir: &Path) -> bool {
     removed
 }
 
+/// Every file that is kept in a folder's files: its hash, and where it is. What can't be
+/// looked into is left out, and whatever isn't named by a hash is nobody's here.
+pub(crate) fn kept_files(dir: &Path) -> Vec<(String, PathBuf)> {
+    let entries = |folder: &Path| fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut kept = Vec::new();
+    for folder in entries(&dir.join("files")) {
+        // Says what the entry itself is, so no link is followed.
+        if !folder.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        for file in entries(&folder.path()) {
+            let sha = file.file_name().to_str().unwrap_or_default().to_owned();
+            if kept_at(dir, &sha).is_some_and(|path| path == file.path()) {
+                kept.push((sha, file.path()));
+            }
+        }
+    }
+    kept
+}
+
+/// One version of an attachment, as a database has it.
+pub(crate) struct StoredFile {
+    /// The attachment's number.
+    pub attachment: i64,
+    pub name: String,
+    pub sha: String,
+    pub size: u64,
+}
+
+/// Every version of every attachment, in the trash or not. Nothing else in the database
+/// needs a file, so whatever isn't in here can go, and a backup needs exactly these.
+pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile>> {
+    conn.prepare(
+        "SELECT a.id, a.name, v.sha, v.size
+         FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id
+         WHERE a.emptied_at IS NULL ORDER BY a.id, v.version",
+    )?
+    .query_map([], |row| {
+        Ok(StoredFile {
+            attachment: row.get(0)?,
+            name: row.get(1)?,
+            sha: row.get(2)?,
+            // No file has a size below nothing, so this fits none.
+            size: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(u64::MAX),
+        })
+    })?
+    .collect()
+}
+
 /// The name a file gets: the last part of what was given, so that it can never
 /// say where to put anything.
 fn file_name(given: &str) -> Result<String, CoreError> {

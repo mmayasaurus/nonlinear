@@ -25,6 +25,7 @@ mod edit_events;
 mod edit_forms;
 mod edit_issue;
 mod edit_rules;
+mod emptying;
 mod error;
 mod events;
 mod files;
@@ -49,6 +50,7 @@ mod proof;
 mod relations;
 mod replies;
 mod restore;
+mod retired;
 mod rows;
 mod search;
 mod sizes;
@@ -61,6 +63,8 @@ mod teams;
 pub mod testing;
 mod texts;
 mod things;
+mod trash;
+mod trash_list;
 mod troubles;
 mod undo;
 mod undo_rules;
@@ -77,12 +81,14 @@ pub use keys::{key_hash, new_key, random_bytes, same_hash};
 // read them without this library.
 pub use moved::Moved;
 pub use nonlinear_wire::{
-    AskView, Attached, AttachedFile, AttachmentView, Basics, Change, ChangedSince, Changes,
-    ClaimReply, ClaimView, CommentView, CopyKind, CrewView, DoneMeans, Edit, Field, FileView, Flag,
-    HadIt, Handoff, HistoryLine, Hit, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE,
-    Me, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind,
-    Notice, NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Role, Rows,
-    RowsPage, Shift, Sign, Snapshot, StatusView, TeamView, Undone, VersionView, What,
+    AskView, Attached, AttachedFile, AttachmentView, Basics, BeforeTrash, Change, ChangedSince,
+    Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewView, DoneMeans, Edit, Emptied,
+    Field, FileView, Flag, GoneFile, HadIt, Handoff, HeldIssue, HistoryLine, Hit, Holds, IssueRow,
+    IssueView, LabelView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk, NewCrew, NewHandoff,
+    NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, NoticeAsk, NoticeMove, Outcome,
+    Overlap, Part, ProjectView, ProofFile, RetiredView, Role, Rows, RowsPage, Shift, Sign,
+    Snapshot, StatusView, TeamView, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView,
+    What,
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::Moved as MovedIssue;
