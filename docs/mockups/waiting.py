@@ -61,12 +61,12 @@ def WaitingAsk():
 
 # ------------------------------------------------ A check
 def shot(p, name, film=False, high=150):
-    """A small picture of a file: here it is the board."""
+    """A small picture of a file: here it is the board. A film has none, because the Mac's own player shows it."""
     bar = lambda w, c="--line": f'<span style="display: block; width: {w}; height: 5px; border-radius: 3px; background: var({c})"></span>'
     card_ = lambda c: f'<span style="display: flex; flex-direction: column; gap: 5px; padding: 7px; border-radius: 4px; background: var(--card)">{bar("82%", "--mut")}{bar("55%")}{bar("24%", c)}</span>'
     cols = "".join(f'<span style="flex: 1; display: flex; flex-direction: column; gap: 5px; padding: 5px; border-radius: 5px; background: var(--sel)">{"".join(card_(c) for c in cs)}</span>' for cs in (["--prog", "--rev"], ["--rev"], ["--done", "--prog"]))
-    play = f'<span style="position: absolute; inset: 0; display: grid; place-items: center"><span style="width: 42px; height: 42px; display: grid; place-items: center; border-radius: 21px; background: var(--acc); color: var(--onacc)">{p.ic("start", 22)}</span></span>' if film else ""
-    return f'<a href="FilePicture.dc.html" style="flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); --ko: var(--card)"><span style="position: relative; display: flex; gap: 6px; height: {high}px; box-sizing: border-box; padding: 13px 14px 0; background: var(--well)">{cols}{play}</span><span style="display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--line); font-weight: 600">{p.ic("film" if film else "proof", 18, "color: var(--acc)")}{name}</span></a>'
+    if film: cols = f'<span style="flex: 1; margin-top: -13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; font-size: 13px; {MUT}">{p.ic("film", 30, "color: var(--acc)")}Opens in the Mac’s own player</span>'
+    return f'<a href="{"FileFilm" if film else "FilePicture"}.dc.html" style="flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); --ko: var(--card)"><span style="position: relative; display: flex; gap: 6px; height: {high}px; box-sizing: border-box; padding: 13px 14px 0; background: var(--well)">{cols}</span><span style="display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--line); font-weight: 600">{p.ic("film" if film else "proof", 18, "color: var(--acc)")}{name}</span></a>'
 def verdict(p, small, back=False):
     """What you can say about it. `back`: it goes back, and you say what is missing."""
     if back:
@@ -76,7 +76,7 @@ def verdict(p, small, back=False):
     return f'<div style="display: flex; align-items: center; gap: 8px">{box}<button style="{SEC}; height: 36px">{p.ic("undo", 16)}Send back…</button><button style="{PRIM}; height: 36px">{p.ic("check", 16)}Accept</button></div>'
 def WaitingCheck(small=False, back=False):
     p = Page()
-    lines = [meansline(p, True, "Every change in the history has an Undo", f'Shown by Merino, yesterday, with {FILE("undo-on-the-board.mov")}'), meansline(p, True, "An undo can be undone", "Shown by Merino, yesterday: “40 changes, each one back and forth.”"),
+    lines = [meansline(p, True, "Every change in the history has an Undo", f'Shown by Merino, yesterday, with {FILE("undo-on-the-board.mov", "FileFilm")}'), meansline(p, True, "An undo can be undone", "Shown by Merino, yesterday: “40 changes, each one back and forth.”"),
              meansline(p, True, "If it has changed since, both values are shown", f'Shown by Merino, yesterday, with {FILE("both-values.png")}')]
     why = f'<p style="margin: 0; display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--merg); font-weight: 600">{p.ic("seal", 17)}Only you can accept it: it has the label “I want to see it”</p>'
     said = body_("“Every change in the history has an Undo now. Claims and answers don’t, because an agent went on from there.”")

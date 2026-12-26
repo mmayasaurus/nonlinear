@@ -1779,6 +1779,144 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "FilePicture.dc.html": {
+   "x": 0,
+   "y": 42960,
+   "w": 1440,
+   "h": 900,
+   "title": "A picture, with its versions",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FilePdf.dc.html": {
+   "x": 1520,
+   "y": 42960,
+   "w": 1440,
+   "h": 900,
+   "title": "A PDF",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FileText.dc.html": {
+   "x": 3040,
+   "y": 42960,
+   "w": 1440,
+   "h": 900,
+   "title": "Text, and an older version",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FilePictureDark.dc.html": {
+   "x": 4560,
+   "y": 42960,
+   "w": 1440,
+   "h": 900,
+   "title": "A picture, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "FilePictureSmall.dc.html": {
+   "x": 6080,
+   "y": 42960,
+   "w": 960,
+   "h": 640,
+   "title": "A picture, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FileHtml.dc.html": {
+   "x": 0,
+   "y": 44090,
+   "w": 1440,
+   "h": 900,
+   "title": "A web page is shown as text, and an SVG too",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FileFilm.dc.html": {
+   "x": 1520,
+   "y": 44090,
+   "w": 1440,
+   "h": 900,
+   "title": "A film opens in the Mac\u2019s own player",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FileOther.dc.html": {
+   "x": 3040,
+   "y": 44090,
+   "w": 1440,
+   "h": 900,
+   "title": "A file that can\u2019t be shown",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FileLong.dc.html": {
+   "x": 4560,
+   "y": 44090,
+   "w": 960,
+   "h": 640,
+   "title": "A very long text, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FilesDrop.dc.html": {
+   "x": 0,
+   "y": 45220,
+   "w": 1440,
+   "h": 900,
+   "title": "Dropping files on an issue",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FilesSending.dc.html": {
+   "x": 1520,
+   "y": 45220,
+   "w": 1440,
+   "h": 900,
+   "title": "Files on their way, and one that is too big",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FileTrashed.dc.html": {
+   "x": 3040,
+   "y": 45220,
+   "w": 1440,
+   "h": 900,
+   "title": "A proof that is in the trash",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FilesSendingDark.dc.html": {
+   "x": 4560,
+   "y": 45220,
+   "w": 1440,
+   "h": 900,
+   "title": "Files on their way, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "FilesSendingSmall.dc.html": {
+   "x": 6080,
+   "y": 45220,
+   "w": 960,
+   "h": 640,
+   "title": "Files on their way, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -1960,7 +2098,21 @@
   "WaitingNotice.dc.html",
   "WaitingNoticeDark.dc.html",
   "WaitingSaidSmall.dc.html",
-  "WaitingNoticeSmall.dc.html"
+  "WaitingNoticeSmall.dc.html",
+  "FilePicture.dc.html",
+  "FilePdf.dc.html",
+  "FileText.dc.html",
+  "FilePictureDark.dc.html",
+  "FilePictureSmall.dc.html",
+  "FileHtml.dc.html",
+  "FileFilm.dc.html",
+  "FileOther.dc.html",
+  "FileLong.dc.html",
+  "FilesDrop.dc.html",
+  "FilesSending.dc.html",
+  "FileTrashed.dc.html",
+  "FilesSendingDark.dc.html",
+  "FilesSendingSmall.dc.html"
  ],
  "notes": {},
  "designSystems": []

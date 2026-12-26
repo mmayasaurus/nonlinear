@@ -13,6 +13,7 @@ The approved look, and the scripts that draw it.
 - `rest.py`: preferences, backups, looking inside one, the bars of the copies, empty screens, Nonlinear stopped, the menu in the Mac's menu bar
 - `issue.py`: the page of an issue: reading it, changing it where it stands, its menu, who has it, an issue that nobody has
 - `waiting.py`: Waiting on you: a question, a check, an answer that was passed on, a notice of Nonlinear itself
+- `files.py`: the files of an issue: a picture, a PDF, text, a film, what is only shown as text or not at all, adding several, a proof that is in the trash
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
 - `python3 build.py` redraws `project/` and says whether every color can be read. The new screens are on the canvas page "New in 1b", one row for each, with dark and the smallest window (960 by 640) at the right. `node static.mjs` then writes plain pages to `static/` that open in any browser
@@ -35,7 +36,7 @@ Names, counts, times and sums are samples, and they don't always agree from one 
 | Waiting on you | `WaitingAsk`, `WaitingCheck`, `WaitingSaid`, `WaitingNotice` | `Waiting`, which has questions only |
 | How the app looks | `PreferencesLook` | `Appearance`, the whole page of stage 4 |
 
-`Files` is the editor of stage 7.
+`Files` is the editor of stage 7; `FilePicture` and the drawings beside it are what stage 1b has.
 
 ## What is drawn for stage 1b
 
@@ -87,3 +88,7 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | **Waiting on you** | |
 | A question; a check with its proof; sending it back | `WaitingAsk`, `WaitingCheck`, `WaitingBack`, `WaitingCheckDark`, `WaitingCheckSmall` |
 | An answer that an agent passed on; a notice of Nonlinear itself | `WaitingSaid`, `WaitingNotice`, `WaitingNoticeDark`, `WaitingSaidSmall`, `WaitingNoticeSmall` |
+| **Files** | |
+| A picture with its versions; a PDF; text, and an older version | `FilePicture`, `FilePdf`, `FileText`, `FilePictureDark`, `FilePictureSmall` |
+| A web page or an SVG, shown as text; a film; a kind that can't be shown; small: a very long text | `FileHtml`, `FileFilm`, `FileOther`, `FileLong` |
+| Dropping several; on their way, one too big; a proof that is in the trash | `FilesDrop`, `FilesSending`, `FileTrashed`, `FilesSendingDark`, `FilesSendingSmall` |

@@ -31,7 +31,7 @@ def isrow(p, n, lead="", who=""):
 def ul(rows, more=""): return f'<ul style="list-style: none; margin: 3px 0 0; padding: 0{more}">{"".join(rows)}</ul>'
 def meansline(p, done, t, note, over=""):
     return f'<li style="position: relative; display: flex; gap: 11px; padding: 7px 0 8px; border-top: 1px solid var(--line); line-height: 1.4"><span style="display: flex; padding-top: 1px">{p.st("done" if done else "todo", 20)}</span><span style="flex: 1; min-width: 0"><span style="font-weight: 600">{t}</span><br><span style="font-size: 13px; {MUT}">{note}</span></span>{over}</li>'
-FILE = lambda t: f'<a href="FilePicture.dc.html" style="text-decoration: underline">{t}</a>'
+FILE = lambda t, at="FilePicture": f'<a href="{at}.dc.html" style="text-decoration: underline">{t}</a>'
 
 # ------------------------------------------------ What happened, the newest at the end
 def small_(p, who, t, when, lead=""):
@@ -50,7 +50,7 @@ def happened(p, menu=False):
     asked = well(f'<p style="margin: 0"><strong>May a refused agent see who has the issue?</strong></p><p style="margin: 5px 0 0; display: flex; align-items: center; gap: 8px">{p.av("Fred", 20)}<span>Yes, always by name.</span><span style="font-size: 13px; {MUT}">You, 12:58 PM</span></p>')
     dots = f'<button aria-label="More about your comment" {"aria-expanded=\"true\"" if menu else ""} style="width: 28px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px; background: {"var(--sel); --ko: var(--sel)" if menu else "none"}; {MUT}">{p.ic("more", 17)}</button>'
     if menu: dots = f'<span style="position: relative; display: flex">{dots}<span role="menu" aria-label="Your comment" style="{POP}; position: absolute; z-index: 2; right: 0; bottom: 29px; width: 190px">{menuline(p.ic("write", 17), "Edit it", on=True)}{menuline(p.ic("trash", 17), "Put it in the trash")}</span></span>'
-    film = f'<div style="margin-top: 7px">{fchip(p, "film", "app-closes-mid-claim.mov", "2.4 MB", "FilePicture.dc.html")}</div>'
+    film = f'<div style="margin-top: 7px">{fchip(p, "film", "app-closes-mid-claim.mov", "2.4 MB", "FileFilm.dc.html")}</div>'
     pr = f'<span style="width: 22px; display: flex; justify-content: center">{p.ic("pr", 18, "color: var(--mut)")}</span>'
     return [day_("Yesterday"), small_(p, "Fred", "You filed it", "4:10 PM"),
             day_("Today"), small_(p, "Distaff", "Distaff claimed it", "12:48 PM"), said(p, "Distaff", "Distaff asked you", "12:51 PM", asked),
@@ -88,15 +88,15 @@ def top_(p, small, n, flags="", text=TEXT, field=False):
     return f'<section style="flex: none; display: flex; flex-direction: column; gap: 8px"><a href="IssuePage.dc.html" style="display: flex; align-items: center; gap: 7px; font-size: 13px; {MUT}">Part of {p.st("progress", 15)}<span style="text-decoration: underline">NON-2, {OTHER[2]}</span></a><h1 style="margin: 0; font-size: {size}px; line-height: 1.2; font-weight: 700; text-wrap: balance">{ISS[n][2]}</h1>{flags}{body}</section>'
 def means(p, small, line=""):
     """`line`: what stands in place of the second line."""
-    rows = [meansline(p, True, "The second agent is refused, with the owner’s name", f'Shown by Merino, 9 min ago, with {FILE("claim-test.csv")}'),
-            line or meansline(p, True, "A claim is saved even if the app closes mid-way", f'Shown by Merino, 6 min ago, with {FILE("app-closes-mid-claim.mov")}'),
+    rows = [meansline(p, True, "The second agent is refused, with the owner’s name", f'Shown by Merino, 9 min ago, with {FILE("claim-test.csv", "FileText")}'),
+            line or meansline(p, True, "A claim is saved even if the app closes mid-way", f'Shown by Merino, 6 min ago, with {FILE("app-closes-mid-claim.mov", "FileFilm")}'),
             meansline(p, False, "200 claims at once give exactly one owner each", "Not shown yet")]
     return f'<section>{head("Done means", "2 of 3 shown to work" if small else "2 of 3 shown to work. Then another agent checks it.", add(p, "Add a line"))}{ul(rows)}</section>'
 def subs(p): return f'<section>{head("Sub-issues", "1 of 2 done", add(p, "Add a sub-issue"))}{ul([isrow(p, 5, who="Merino"), isrow(p, 7)])}</section>'
 def ties(p): return f'<section>{head("Other issues", "", add(p, "Add another"))}{ul([isrow(p, 35, "Blocks"), isrow(p, 30, "Related to")])}</section>'
 def files(p):
-    f = lambda *a: fchip(p, *a, "FilePicture.dc.html")
-    return f'<section>{head("Files", "", add(p, "Attach", "clip"))}<div style="margin-top: 5px; display: flex; flex-wrap: wrap; gap: 9px">{f("table", "claim-test.csv", "Version 2, Merino, 9 min ago")}{f("film", "app-closes-mid-claim.mov", "Merino, 6 min ago")}{f("proof", "who-has-it.png", "You, 1 hr ago")}</div></section>'
+    f = lambda ic, name, note: fchip(p, ic, name, note, {"table": "FileText", "film": "FileFilm"}.get(ic, "FilePicture") + ".dc.html")
+    return f'<section>{head("Files", "", add(p, "Attach", "clip"))}<div style="margin-top: 5px; display: flex; flex-wrap: wrap; gap: 9px">{f("table", "claim-test.csv", "Version 2, Merino, 9 min ago")}{f("film", "app-closes-mid-claim.mov", "Merino, 6 min ago")}{f("proof", "who-has-it.png", "Version 2, You, 1 hr ago")}</div></section>'
 def merino(p, small, end="", give=""):
     face = p.av("Merino", 38 if small else 44)
     acts = [act("End claim", bool(end)), act("Give it to…", bool(give)), end or give]
@@ -111,10 +111,11 @@ def facts(p, small, over=""):
             q("Project", value(wave("--prog", 17) + "Claims and status") if not small else wide("Claims and status")), q("Checked by", wide("Another agent")), q("It changes", wide("claims.rs, store.rs")),
             q("Time spent", '<span style="font-weight: 500">29 min</span>')]
     return f'<dl style="margin: 0; display: flex; flex-direction: column; {"font-size: 13px" if small else ""}">{"".join(rows)}</dl>'
-def issue14(p, small=False, end=False, over="", menu="", text=TEXT, field=False, line="", giving="", ending="", own=False):
-    left = [top_(p, small, 14, text=text, field=field), means(p, small, line), subs(p), ties(p), files(p), activity(p, happened(p, own))]
+def issue14(p, small=False, end=False, over="", menu="", text=TEXT, field=False, line="", giving="", ending="", own=False, has_files="", start=0):
+    """`start`: how many of its parts are out of sight above."""
+    left = [top_(p, small, 14, text=text, field=field), means(p, small, line), subs(p), ties(p), has_files or files(p), activity(p, happened(p, own))][start:]
     right = [merino(p, small, ending, giving), facts(p, small, over), f'<section>{pull(p, 33, "Draft", [])}</section>']
-    return sidebar(p, "board", small) + main(whole(p, crumb(p, 14, ISS[14][2] if end else "", menu), left, right, small, end))
+    return sidebar(p, "board", small) + main(whole(p, crumb(p, 14, ISS[14][2] if end or start else "", menu), left, right, small, end))
 
 def IssuePage(small=False, end=False):
     p = Page()
@@ -168,7 +169,7 @@ def IssueFree(give=False, small=False):
     text = "If an agent says nothing for 30 minutes, its claim ends and the issue is free again. What it wrote down stays with the issue, so that the next one doesn’t start from nothing."
     quiet = lambda t: f'<p style="margin: 2px 0 0; line-height: 1.5; {MUT}">{t}</p>'
     left = [top_(p, small, 17, flags, text), f'<section>{head("Done means", "", add(p, "Add a line"))}{quiet("Nothing is written yet. Say what has to be so for it to be done. Whoever does it then shows that each line works.")}</section>',
-            f'<section>{head("Files", "", add(p, "Attach", "clip"))}{quiet("None yet. You can drop files anywhere on this page.")}</section>',
+            f'<section>{head("Files", "", add(p, "Attach", "clip"))}{quiet("None yet. Drop or paste them anywhere on this page.")}</section>',
             f'<section style="display: flex; gap: 14px; margin-left: -8px">{add(p, "Add a sub-issue")}{add(p, "Tie it to another issue")}</section>',
             activity(p, [day_("Yesterday"), small_(p, "Fred", "You filed it", "3:20 PM"), day_("Today"), small_(p, "Fred", "You put your flag on it", "9:10 AM"), said(p, "Shetland", "Shetland", "11:32 AM", "The 30 minutes stand in one place in the code now, so this should be a small change.")])]
     face = f'<span style="width: 44px; height: 44px; display: grid; place-items: center; border-radius: 13px; background: var(--panel); --ko: var(--panel)">{p.ic("nobody", 26, MUT)}</span>'
