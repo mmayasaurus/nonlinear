@@ -6,6 +6,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# With the first one, `build.rs` takes every build for an app: see below.
+unset MACOSX_DEPLOYMENT_TARGET TAURI_CONFIG
 
 # refuses <words that the compiler has to say> <options...>
 refuses() {

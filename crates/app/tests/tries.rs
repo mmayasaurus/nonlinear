@@ -800,9 +800,13 @@ fn a_page_opens_no_window_by_itself() {
     // Until then what the driver does counts as a click.
     app.js(
         &page,
-        "window.tries = 0
-         setTimeout(() => setInterval(() => { window.tries++; window.open('/issues/TST-1') }, \
-             100), 3000)
+        "const frame = document.createElement('iframe'); document.body.append(frame)
+         window.tries = 0
+         setTimeout(() => setInterval(() => {
+             // One time the page itself, one time an empty frame in it.
+             const who = window.tries++ % 2 ? frame.contentWindow : window
+             who.open('/issues/TST-1')
+         }, 100), 3000)
          1",
     );
     app.with(&page, "red");

@@ -245,11 +245,8 @@ fn nothing_lies_in_the_folder_that_nobody_expects() {
 fn what_runs_before_the_build_is_this_and_no_more() {
     let text = fs::read_to_string(here().join("build.rs")).unwrap();
     assert_eq!(text, BUILD, "Look at each new line, then put it here too.");
-    // The other file only looks what is there.
-    let looks = fs::read_to_string(here().join("whole.rs")).unwrap();
-    for other in ["tauri_build", "println", "env::", "write", "include"] {
-        assert!(!looks.contains(other), "{other}");
-    }
+    let text = fs::read_to_string(here().join("whole.rs")).unwrap();
+    assert_eq!(text, WHOLE, "Look at each new line, then put it here too.");
 }
 
 /// A web inspector, for one, would be in every app with one more word here.
@@ -557,5 +554,39 @@ fn what_is_missing() -> Option<&'static str> {
     let settings = env::var_os("MACOSX_DEPLOYMENT_TARGET")
         .map(|_| env::var("TAURI_CONFIG").unwrap_or_default());
     whole::missing(Path::new("."), &target, settings.as_deref())
+}
+"#;
+
+/// And what it asks.
+const WHOLE: &str = r#"//! What has to be inside before the app that the owner uses may be built. `build.rs` asks this,
+//! and `tests/whole.rs` tries it out.
+
+use std::fs;
+use std::path::Path;
+
+/// The words of everybody whose work is inside.
+pub const LICENSES: &str = "pages/licenses.html";
+/// The page of the window.
+pub const PAGE: &str = "../../web/dist/index.html";
+/// The command for agents, without the name of the computer that it is for.
+pub const NON: &str = "binaries/non";
+
+/// Says what is missing, if anything is. `app` is the folder of this crate, and `target` the kind
+/// of computer. `settings` are those that Tauri's own program adds while it makes an app, and
+/// nothing if a mere program is built.
+pub fn missing(app: &Path, target: &str, settings: Option<&str>) -> Option<&'static str> {
+    let licenses = fs::read_to_string(app.join(LICENSES)).unwrap_or_default();
+    if !licenses.contains("<details") {
+        return Some("The licenses of what is inside are missing.");
+    }
+    if !app.join(PAGE).is_file() {
+        return Some("The page of the window is missing.");
+    }
+    let has_non =
+        fs::metadata(app.join(format!("{NON}-{target}"))).is_ok_and(|file| file.len() > 0);
+    if !has_non || settings.is_some_and(|settings| !settings.contains(NON)) {
+        return Some("The command `non` is missing.");
+    }
+    None
 }
 "#;
