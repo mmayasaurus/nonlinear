@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{Home, Store, SystemClock};
@@ -410,4 +410,48 @@ impl Agent<'_> {
 /// The last line of a text.
 pub fn last(text: &str) -> &str {
     text.lines().last().unwrap_or_default()
+}
+
+/// The same command once more.
+pub fn again(command: &Command) -> Command {
+    let mut again = Command::new(command.get_program());
+    again.env_clear().args(command.get_args());
+    for (name, value) in command.get_envs() {
+        if let Some(value) = value {
+            again.env(name, value);
+        }
+    }
+    again
+        .current_dir(command.get_current_dir().unwrap())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    again
+}
+
+/// How long it takes to start `non` at all, which on a busy computer can be a while.
+pub fn to_start() -> Duration {
+    let nowhere = Path::new("/");
+    let mut command = non(nowhere, nowhere);
+    command.arg("--version");
+    let since = Instant::now();
+    run(command, None);
+    since.elapsed()
+}
+
+/// Holds that something takes no longer than this, beside starting `non`. A busy computer can hold up any program
+/// for a while, so it is tried again then. One that waits by itself does so each time.
+pub fn in_time(most: Duration, what: &str, mut once: impl FnMut()) {
+    let mut tried = Vec::new();
+    while tried.len() < 5 {
+        let most = most + 2 * to_start();
+        let since = Instant::now();
+        once();
+        let took = since.elapsed();
+        if took < most {
+            return;
+        }
+        tried.push((took, most));
+    }
+    panic!("{what} took longer than it may: {tried:?}");
 }

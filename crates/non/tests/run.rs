@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 
 use common::events::claude;
 use common::fake::{Answer, Fake, Seen};
-use common::{Agent, Said, Team, non, run};
+use common::{Agent, Said, Team, again, in_time, non, run};
 use nix::sys::signal::{Signal, kill, killpg};
-use nix::unistd::Pid;
+use nix::unistd::{Pid, getsid};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -456,15 +456,8 @@ fn stand_in() -> (TempDir, Command) {
 
 #[test]
 fn a_server_that_is_closed_keeps_nobody_from_working() {
-    let (dir, mut command) = stand_in();
+    let (_dir, mut command) = stand_in();
     command.args(["run", "--", "/bin/sh", "-c", "echo out; exit 7"]);
-    let since = Instant::now();
-    let said = run(command, None);
-    assert!(
-        since.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        since.elapsed()
-    );
     let words = "Nonlinear isn't running. Carry on with your work and try again later.\nThe \
                  program starts all the same.\n";
     let whole = Said {
@@ -472,20 +465,17 @@ fn a_server_that_is_closed_keeps_nobody_from_working() {
         out: "out\n".into(),
         err: words.into(),
     };
-    assert_eq!(said, whole);
+    in_time(Duration::from_secs(3), "with nobody there", || {
+        assert_eq!(run(again(&command), None), whole);
+    });
     // The same with one that takes every question and never answers.
     let (silent, mut command) = stand_in();
     let _fake = Fake::on(&silent.path().join("home"), |_| Answer::Silence);
     command.args(["run", "--", "/bin/sh", "-c", "exit 8"]);
-    let since = Instant::now();
-    let said = run(command, None);
-    assert!(
-        since.elapsed() < Duration::from_secs(8),
-        "{:?}",
-        since.elapsed()
-    );
-    assert_eq!((said.code, said.err.as_str()), (Some(8), words));
-    drop(dir);
+    in_time(Duration::from_secs(5), "with one that is silent", || {
+        let said = run(again(&command), None);
+        assert_eq!((said.code, said.err.as_str()), (Some(8), words));
+    });
 }
 
 #[test]
@@ -514,6 +504,50 @@ fn a_run_that_is_only_just_over_is_waited_for() {
     assert_eq!(asked.iter().filter(|seen| signs_on(seen)).count(), 3);
 }
 
+/// The same command in a shell that does something first.
+fn in_a_shell(before: &str, real: &Command) -> Command {
+    let mut shell = Command::new("/bin/sh");
+    shell.env_clear();
+    for (name, value) in real.get_envs() {
+        if let Some(value) = value {
+            shell.env(name, value);
+        }
+    }
+    shell
+        .args(["-c", &format!(r#"{before}; exec "$0" "$@""#)])
+        .arg(real.get_program())
+        .args(real.get_args())
+        .current_dir(real.get_current_dir().unwrap())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    shell
+}
+
+#[test]
+fn a_companion_holds_on_to_nothing_that_was_open() {
+    let (dir, mut command) = stand_in();
+    let stop = dir.path().join("stop");
+    // The program lets go of a third handle and goes on, for a minute at most.
+    let text = format!(
+        r#"exec 3>&-; exec perl -e 'alarm 60; select(undef, undef, undef, 0.02) until -e "{}"'"#,
+        stop.display()
+    );
+    command.args(["run", "--", "/bin/sh", "-c", &text]);
+    let shell = in_a_shell("exec 3>&1 >/dev/null", &command)
+        .stderr(Stdio::null())
+        .spawn();
+    let mut running = Running(shell.unwrap());
+    // Whoever reads there gets to the end of it once nobody has it any more.
+    let mut all = Vec::new();
+    let mut third = running.0.stdout.take().unwrap();
+    third.read_to_end(&mut all).unwrap();
+    assert!(all.is_empty());
+    assert!(running.0.try_wait().unwrap().is_none(), "it has ended");
+    fs::write(&stop, "").unwrap();
+    assert!(running.0.wait().unwrap().success());
+}
+
 /// Starts the companion of a process by hand, so that it says something more often.
 fn follows(mut command: Command, pid: u32, follow: &Value) -> Child {
     let mut child = command
@@ -536,6 +570,20 @@ fn follows(mut command: Command, pid: u32, follow: &Value) -> Child {
 }
 
 #[test]
+fn a_companion_says_that_it_is_ready_only_once_it_follows_somebody() {
+    // Or nobody would ever hear of the end of a program that was very quick.
+    let mut over = Command::new("/usr/bin/true").spawn().unwrap();
+    let pid = over.id().to_string();
+    over.wait().unwrap();
+    let (dir, mut command) = stand_in();
+    let place = json!({ "program": "true", "folder": dir.path(), "session": "run-1" });
+    let follow = json!({ "name": "agent-a", "place": place, "signed_on": true, "every": 1000 });
+    command.args(["_follow", &pid]);
+    let said = run(command, Some(follow.to_string().as_bytes()));
+    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+}
+
+#[test]
 fn a_sign_goes_out_for_as_long_as_the_program_runs() {
     let (dir, command) = stand_in();
     let (home, work) = (dir.path().join("home"), dir.path().join("work"));
@@ -546,6 +594,9 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
         "name": "agent-a", "place": place, "signed_on": false, "every": 20,
     });
     let mut companion = Running(follows(command, program.0.id(), &follow));
+    // It has no terminal, and so can't keep one open or be asked about there.
+    let its = Pid::from_raw(companion.0.id().try_into().unwrap());
+    assert_eq!(getsid(Some(its)).unwrap(), its);
     thread::sleep(Duration::from_millis(100));
     let fake = Fake::on(&home, |_| {
         Answer::ok(json!({ "known": true, "issues": [] }))
@@ -578,21 +629,8 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
 fn without_its_companion_the_program_runs_and_nobody_is_told_that_it_does() {
     let team = Team::new();
     let a = agent(&team, "agent-a");
-    let real = script(&a, &[], "exit 7");
-    let mut shell = Command::new("/bin/sh");
-    for (name, value) in real.get_envs() {
-        if let Some(value) = value {
-            shell.env(name, value);
-        }
-    }
     // No new process can be started, and a shell needs none to become another program.
-    shell
-        .args(["-c", r#"ulimit -u 1; exec "$0" "$@""#])
-        .arg(real.get_program())
-        .args(real.get_args())
-        .current_dir(&a.folder)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    let shell = in_a_shell("ulimit -u 1", &script(&a, &[], "exit 7"));
     let said = run(shell, None);
     assert_eq!(said.code, Some(7), "{said:?}");
     let first = "Nonlinear won't notice when this program ends";

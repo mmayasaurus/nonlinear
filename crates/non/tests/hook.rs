@@ -6,6 +6,7 @@ mod common;
 use std::fs;
 use std::io::Write;
 use std::net::TcpListener;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -14,10 +15,13 @@ use std::time::{Duration, Instant};
 
 use common::events::{Session, claude, codex};
 use common::fake::{Answer, Fake, write_server_file};
-use common::{Agent, Said, Server, Team, non, run};
+use common::{Agent, Said, Server, Team, again, in_time, non, run};
 use nonlinear_wire::{OUTSIDE, ServerFile, hex};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+
+/// How long a hook may take.
+const LONGEST: Duration = Duration::from_secs(2);
 
 /// An agent that has a folder of its own for temporary files. Many tests ask the same
 /// server at once, so its hooks may take longer than in earnest.
@@ -200,53 +204,9 @@ fn stand_in() -> (TempDir, Command) {
     (dir, command)
 }
 
-/// The same command once more.
-fn again(command: &Command) -> Command {
-    let mut again = Command::new(command.get_program());
-    again.env_clear().args(command.get_args());
-    for (name, value) in command.get_envs() {
-        if let Some(value) = value {
-            again.env(name, value);
-        }
-    }
-    again
-        .current_dir(command.get_current_dir().unwrap())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    again
-}
-
-/// How long it takes to start `non` at all, which on a busy computer can be a while.
-fn to_start() -> Duration {
-    let nowhere = Path::new("/");
-    let mut command = non(nowhere, nowhere);
-    command.arg("--version");
-    let since = Instant::now();
-    run(command, None);
-    since.elapsed()
-}
-
-/// Holds that something takes less than 2 seconds. A busy computer can hold up any program
-/// for a while, so it is tried again then. One that waits by itself does so each time.
-fn in_time(what: &str, mut once: impl FnMut()) {
-    let mut tried = Vec::new();
-    while tried.len() < 5 {
-        let most = Duration::from_secs(2) + 2 * to_start();
-        let since = Instant::now();
-        once();
-        let took = since.elapsed();
-        if took < most {
-            return;
-        }
-        tried.push((took, most));
-    }
-    panic!("{what} took longer than it may: {tried:?}");
-}
-
 /// Runs a hook where something is wrong, and holds that nobody notices.
 fn unnoticed(command: Command, input: Option<&[u8]>, what: &str) {
-    in_time(what, || {
+    in_time(LONGEST, what, || {
         let said = run(again(&command), input);
         let got = (said.code, said.out.as_str(), said.err.as_str());
         assert_eq!(got, (Some(0), "", ""), "{what}");
@@ -475,7 +435,7 @@ fn rubbish_input_is_harmless() {
 #[test]
 fn an_input_that_never_ends_isnt_waited_for() {
     let (_dir, command) = stand_in();
-    in_time("one that never ends", || {
+    in_time(LONGEST, "one that never ends", || {
         let mut child = again(&command).stdin(Stdio::piped()).spawn().unwrap();
         let mut open = child.stdin.take().unwrap();
         open.write_all(b"{").unwrap();
@@ -894,6 +854,49 @@ fn a_server_that_comes_back_hears_from_the_agent_again() {
     let said = run(again(&hook), Some(stop.as_bytes()));
     assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
     assert!(said.out.contains("You're stopping"), "{said:?}");
+}
+
+#[test]
+fn what_is_shown_for_the_settings_runs_this_non_and_no_other() {
+    let (dir, _) = stand_in();
+    let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+    let fake = Fake::on(&home, |_| {
+        Answer::ok(json!({ "known": true, "issues": [] }))
+    });
+    // A folder that a shell would take apart.
+    let odd = dir.path().join("it's $HOME; \"here\"");
+    fs::create_dir_all(&odd).unwrap();
+    let this = odd.join("non");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_non"), &this).unwrap();
+    // One that a repository has brought along, in a PATH that begins with it.
+    let other = work.join("non");
+    fs::write(&other, "#!/bin/sh\necho another").unwrap();
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o700)).unwrap();
+    for name in ["claude", "codex"] {
+        let mut show = Command::new(&this);
+        show.args(["hooks", "show", "--program", name, "--json"]);
+        let said: Value = serde_json::from_slice(&show.output().unwrap().stdout).unwrap();
+        let start = &said["ok"]["settings"]["hooks"]["SessionStart"][0]["hooks"][0];
+        let mut shell = Command::new("/bin/sh");
+        shell
+            .args(["-c", start["command"].as_str().unwrap()])
+            .env_clear()
+            .env("PATH", ".:/usr/bin:/bin")
+            .env("NONLINEAR_HOME", &home)
+            .env("NONLINEAR_AGENT", "agent-a")
+            .env("TMPDIR", dir.path())
+            .current_dir(&work)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let session = Session {
+            program: name,
+            name: "run-1",
+        };
+        let event = session.starts(&work, "startup").to_string();
+        let said = run(shell, Some(event.as_bytes()));
+        assert!(said.out.contains("tracked in Nonlinear"), "{said:?}");
+    }
+    assert_eq!(fake.asked().len(), 2);
 }
 
 #[test]

@@ -483,8 +483,10 @@ fn what_was_read_is_told_only_once_it_was_printed() {
 
         // Nobody read it, so it has to come again.
         let fake = Fake::on(&home, answer(false));
-        let mut child = typed(&dir, &[options, &["list"]].concat()).spawn().unwrap();
-        drop(child.stdout.take());
+        let (reads, writes) = std::io::pipe().unwrap();
+        drop(reads);
+        let mut command = typed(&dir, &[options, &["list"]].concat());
+        let mut child = command.stdout(writes).spawn().unwrap();
         let mut said = String::new();
         let mut errors = child.stderr.take().unwrap();
         errors.read_to_string(&mut said).unwrap();
