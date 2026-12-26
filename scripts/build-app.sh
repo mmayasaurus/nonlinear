@@ -31,16 +31,19 @@ if [ "$(uname -sm)" != "Darwin arm64" ]; then
   echo "The app is only for a Mac with an Apple chip." >&2
   exit 2
 fi
-# need <what> <version> <what it says>
+# need <what> <version> <what it says> <options to install it with...>
 need() {
-  if [ "$3" != "$2" ]; then
-    echo "This needs $1 $2. Run: cargo install $1@$2 --locked" >&2
+  local what="$1" version="$2" says="$3"
+  shift 3
+  if [ "$says" != "$version" ]; then
+    echo "This needs $what $version. Run: cargo install $what@$version --locked$*" >&2
     exit 2
   fi
 }
 version() { "$@" --version 2>/dev/null | awk '{ print $NF }' || true; }
 need tauri-cli "$tauri_cli" "$(version cargo tauri)"
-need cargo-about "$cargo_about" "$(version cargo about)"
+# Its program is only made with this feature. Without it, nothing is installed and nothing fails.
+need cargo-about "$cargo_about" "$(version cargo about)" " --features cli"
 
 # With these, Tauri would sign with an account and send the app to Apple.
 unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH \

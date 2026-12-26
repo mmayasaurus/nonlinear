@@ -39,8 +39,19 @@ jobs:
           node-version-file: web/.node-version
           package-manager-cache: false
       - run: rustup toolchain install
-      # The versions that the script asks for.
-      - run: cargo install tauri-cli@2.13.1 cargo-about@0.9.3 --locked
+      # The versions that the script asks for, as it says to install them. They take minutes to
+      # build, so they are kept until a version changes.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: tools
+        with:
+          path: |
+            ~/.cargo/bin/cargo-tauri
+            ~/.cargo/bin/cargo-about
+          key: ${{ runner.os }}-${{ runner.arch }}-tauri-cli-2.13.1-cargo-about-0.9.3
+      - if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install tauri-cli@2.13.1 --locked
+          cargo install cargo-about@0.9.3 --locked --features cli
       # Fails if anything inside has no text of its license.
       - run: scripts/build-app.sh
       - run: scripts/test-app-builds.sh

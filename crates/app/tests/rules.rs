@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -306,6 +307,40 @@ fn the_driver_for_tries_is_in_no_app_that_anybody_uses() {
                 );
             }
         }
+    }
+}
+
+/// What the script says to install when a tool is missing is what CI installs, word for word.
+/// Without `cli`, `cargo install cargo-about` ends well and installs nothing.
+#[test]
+fn ci_installs_the_tools_that_the_script_asks_for() {
+    let folder = tempfile::tempdir().unwrap();
+    let cargo = folder.path().join("cargo");
+    let ci = fs::read_to_string(here().join("../../.github/workflows/ci.yml")).unwrap();
+    // A cargo that has the first tool, or none.
+    for (has, install) in [
+        ("", "cargo install tauri-cli@2.13.1 --locked"),
+        (
+            "tauri-cli 2.13.1",
+            "cargo install cargo-about@0.9.3 --locked --features cli",
+        ),
+    ] {
+        let answer = format!("#!/bin/sh\n[ \"$1\" = tauri ] && echo '{has}'\n");
+        fs::write(&cargo, answer).unwrap();
+        fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
+        let output = Command::new(here().join("../../scripts/build-app.sh"))
+            .env("PATH", format!("{}:/usr/bin:/bin", folder.path().display()))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.code(), Some(2), "{said}");
+        assert!(said.ends_with(&format!(" Run: {install}\n")), "{said}");
+        assert!(ci.contains(&format!("          {install}\n")), "{install}");
+        // Else the cache would go on giving out the old one.
+        let (_, tool) = install.split_once("install ").unwrap();
+        let tool = tool.split(' ').next().unwrap().replace('@', "-");
+        let key = ci.lines().find(|line| line.trim().starts_with("key: "));
+        assert!(key.is_some_and(|key| key.contains(&tool)), "{key:?}");
     }
 }
 
