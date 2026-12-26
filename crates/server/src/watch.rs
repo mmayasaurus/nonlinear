@@ -168,7 +168,9 @@ impl Watches {
             // The sign first: once there is one, nothing before it is unsure any more. Seen
             // the other way round, it could count with the longer limit.
             let sign = watch.has_a_sign(how);
-            if watch.sees_all(how, quiet) {
+            // In its first round one never counts, however quickly it was there: what happened
+            // before it began was seen by nobody, and the database may still say otherwise.
+            if !watch.is_new && watch.sees_all(how, quiet) {
                 watched.push(worktree.clone());
             }
             if sign {
@@ -179,6 +181,10 @@ impl Watches {
         for (worktree, watch) in signs {
             app.store.note_change_in(worktree)?;
             watch.passed_it_on(how);
+        }
+        // Only now is the longer limit noted for what they didn't see.
+        for watch in self.all.values_mut() {
+            watch.is_new = false;
         }
         Ok(())
     }
@@ -277,6 +283,8 @@ struct Watch {
     /// What was last written down about this worktree.
     said: Option<Why>,
     passed_on: Option<Instant>,
+    /// No round has noted yet that nobody saw what happened before it began.
+    is_new: bool,
 }
 
 impl Watch {
@@ -303,6 +311,7 @@ impl Watch {
             begun: Instant::now(),
             said,
             passed_on: None,
+            is_new: true,
         }
     }
 
