@@ -19,8 +19,8 @@ tile, and so a good deal smaller. From an asset catalog it takes them as they ar
 
 It needs tauri-cli, which draws the pictures (see build-app.sh for the version), and Apple's
 iconutil and actool. The second one comes with Xcode. Inside a command sandbox iconutil says only
-that it failed, so run this outside of one. Assets.car has the time in it, so it is another file
-each time.
+that it failed, so run this outside of one. From the same drawing, with the same tools, every file
+comes out the same.
 
 The shape is 824 wide on a canvas of 1024. A Mac before macOS 26 shows the picture as it is, so
 the margin has to be in it, and Apple's own icons have that one. At 16 the drawing uses a
@@ -129,16 +129,25 @@ def main():
     colors = dict(zip(kit.KEYS, kit.T[THEME].split()))
     # On the sheet each drawing gets names of its own inside. A file has them for itself.
     icon.own = lambda inner: inner
-    own = {"icon": 512, "icon-32": 32, "icon-16": 16}
-    for name, size in own.items():
-        (ICONS / f"{name}.svg").write_text(file(plain(icon.tool(size), colors), f"tool({size})"))
     edge = 1024 * (BAR - SIGN) / SIGN / 2
     box = f"{-edge:.3f} {-edge:.3f} {1024 + 2 * edge:.3f} {1024 + 2 * edge:.3f}"
     sign = plain(icon.sign("c"), colors)
     # The thread's round end is a little longer than the needle is wide, and would stand on its
     # other side as a speck. So the thread is seen only as far as the needle's middle, as in the
-    # icon.
-    sign = sign.replace('d="M0 0H1024V1024H0Z" fill="white"', 'd="M0 0H730V1024H0Z" fill="white"')
+    # icon. This looks for the words of the drawing: if they change, nobody may get the speck
+    # without a word.
+    all_of_it, a_part = (f'd="M0 0H{wide}V1024H0Z" fill="white"' for wide in (1024, 730))
+    if (found := sign.count(all_of_it)) != 1:
+        sys.exit(
+            f'sign("c") in {drawings / "icon.py"} has {all_of_it} {found} times, and this script needs it'
+            " exactly once, to cut the thread at the needle's middle. Look at the drawing, and"
+            " then change this script. Nothing was written."
+        )
+    sign = sign.replace(all_of_it, a_part)
+
+    own = {"icon": 512, "icon-32": 32, "icon-16": 16}
+    for name, size in own.items():
+        (ICONS / f"{name}.svg").write_text(file(plain(icon.tool(size), colors), f"tool({size})"))
     (ICONS / "menu-bar.svg").write_text(file(sign, 'sign("c")', box))
 
     with tempfile.TemporaryDirectory() as folder:
