@@ -10,8 +10,8 @@ SW, SH = 960, 640  # the smallest window
 SAYS = {
  21: [("stuck", "Stuck"), ("overdue", "Overdue by 2 days"), ("yours", "Flagged by you")],
  15: [("waiting", "Waiting on you")],
- 33: [("same", "Same files as NON-34")],
- 34: [("quiet", "Quiet for 2 hr"), ("same", "Same files as NON-33")],
+ 28: [("same", "Same files as NON-34")],
+ 34: [("quiet", "Quiet for 2 hr"), ("same", "Same files as NON-28")],
  9: [("nobody", "Nobody has it")],
  6: [("check", "Needs your check")],
  17: [("yours", "Flagged by you")],
@@ -21,7 +21,7 @@ SAYS = {
  36: [("blocked", "Blocked by NON-35")],
 }
 # Who has what, and for how long. "working" only where no flag says otherwise.
-HAS = {14: ("Merino", "working,", "12 min"), 15: ("Jacob", "has it,", "8 min"), 21: ("Weld", "has it,", "25 min"), 33: ("Bobbin", "working,", "6 min"), 34: ("Niddy", "has it,", "3 hr"), 12: ("Shetland", "working,", "40 min"), 3: ("Madder", "", "checking it")}
+HAS = {14: ("Merino", "working,", "12 min"), 15: ("Jacob", "has it,", "8 min"), 21: ("Weld", "has it,", "25 min"), 28: ("Madder", "working,", "6 min"), 34: ("Niddy", "has it,", "3 hr"), 12: ("Shetland", "working,", "40 min"), 3: ("Bobbin", "", "checking it")}
 
 # ------------------------------------------------ Flags
 def why21(p):
@@ -39,7 +39,7 @@ def fcard(p, n, small=False, opened=False):
         rows.append(who(p, name, long if small else f"{does} {long}".strip()))
     if n == 12: rows.append(chip(p, "pr", "Pull request 31"))
     if says:
-        lines = "".join(f'<span style="display: flex; align-items: center; justify-content: space-between; gap: 6px">{flag(p, k, t)}{moreflags(len(says) - 2, opened) if i == 1 and len(says) > 2 else ""}</span>' for i, (k, t) in enumerate(says[:2]))
+        lines = "".join(f'<span style="display: flex; align-items: center; justify-content: space-between; gap: {2 if small else 6}px">{flag(p, k, t)}{moreflags(len(says) - 2, opened, small) if i == 1 and len(says) > 2 else ""}</span>' for i, (k, t) in enumerate(says[:2]))
         rows.append(f'<span style="display: flex; flex-direction: column; gap: 5px">{lines}</span>')
     h = card(p, n, rows)
     if says and says[0][0] == "stuck": h = h.replace("border: 1px solid var(--line)", "border: 1px solid var(--stuck)", 1)
@@ -53,7 +53,7 @@ def boardbody(p, small=False, opened=False):
     def c(st, ns):
         h = col(p, st, len(ns), [fcard(p, x, small, opened and x == 21) for x in ns])
         return h if opened else h.replace("min-width: 0;", "min-width: 0; overflow: hidden;", 1)  # each column scrolls by itself
-    cols = [c("todo", [17, 23, 19, 36, 35] if small else [17, 23, 19, 35, 36]), c("progress", [21, 15, 34, 14] if small else [14, 15, 34, 21]), c("review", [9, 12, 33])]
+    cols = [c("todo", [17, 23, 19, 36, 35] if small else [17, 23, 19, 35, 36]), c("progress", [21, 15, 34, 14] if small else [14, 15, 34, 21]), c("review", [9, 12, 28])]
     cols.append(strip(p, "merged", 2) if small else c("merged", [6, 3]))
     cols.append(strip(p, "done", 8))
     return f'<div style="flex: 1; min-height: 0; display: flex; align-items: stretch; gap: {6 if small else 10}px; padding: 0 {10 if small else 18}px {10 if small else 18}px">{"".join(cols)}</div>'
@@ -82,7 +82,7 @@ def irow(p, n, st, when="Today", small=False, ticked=None):
 {"" if ticked is None else tick(p, ticked)}{p.pri(pr)}<span style="width: 58px; font-size: 13px; {MUT}">NON-{n}</span>{p.st(st)}<span style="flex: 1 1 200px; min-width: 0; font-weight: 500">{title}</span><span style="display: flex; align-items: center; gap: 14px">{marks}</span>{who_}</a>"""
 def igroup(p, st, n, rows):
     return f'<section><h2 style="--ko: var(--well); margin: 0; display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 18px; background: var(--well); font-size: 14px; font-weight: 600">{p.st(st)}{STAT[st][0]}<span style="font-weight: 400; {MUT}">{n}</span></h2>{"".join(rows)}</section>'
-GROUPS = [("stuck", [21]), ("progress", [14, 15, 34]), ("review", [9, 12, 33]), ("merged", [6, 3]), ("todo", [17, 23, 19, 35, 36])]
+GROUPS = [("stuck", [21]), ("progress", [14, 15, 34]), ("review", [9, 12, 28]), ("merged", [6, 3]), ("todo", [17, 23, 19, 35, 36])]
 def listbody(p, small=False, ticked=None, only=None):
     out = []
     for st, ns in GROUPS:
@@ -137,17 +137,17 @@ CHOSEN = ("stuck", "waiting", "check")
 def filtermenu(p):
     ch = f'<span style="display: flex; {MUT}">{p.ic("chevron",14)}</span>'
     m = lambda ic: p.ic(ic, 16)
-    kinds = [(m("flag"), "Flag"), (p.st("todo",16), "Status"), (m("crew"), "Who has it"), (p.pri("high",15), "Priority"), (m("tag"), "Label"), (m("calendar"), "Due"), (m("person"), "Owner"), (m("shape"), "Type"), (m("folder"), "Area")]
+    kinds = [(m("flag"), "Flag"), (p.st("todo",16), "Status"), (m("crew"), "Who has it"), (p.pri("high",16), "Priority"), (m("tag"), "Label"), (m("calendar"), "Due"), (m("person"), "Owner"), (m("shape"), "Type"), (m("folder"), "Area")]
     lines = "".join(menuline(ic, t, ch, on=t == "Flag") for ic, t in kinds)
     count = {k: sum(any(f == k for f, _ in v) for v in SAYS.values()) for k in FLAGS}
     flags_ = "".join(menuline(tick(p, k in CHOSEN) + flagmark(p, k, 17), FLAGS[k][2], f'<span style="font-size: 13px; {MUT}">{count[k]}</span>', on=k == "check") for k in FLAGS)
     none = menuline(tick(p, False) + '<span style="width: 17px"></span>', "No flag", f'<span style="font-size: 13px; {MUT}">{sum(1 for _, ns in GROUPS for n in ns if n not in SAYS)}</span>')
-    sub_ = f'''<div role="dialog" aria-label="Flag" style="{POP}; position: absolute; top: -1px; right: calc(100% + 6px); width: 256px"><div style="display: flex; align-items: center; justify-content: space-between; padding: 3px 4px 8px 9px"><span style="font-weight: 700">Flag</span>{seg(p,"is","is","is not")}</div>{flags_}<div style="margin: 5px 9px; border-top: 1px solid var(--line)"></div>{none}</div>'''
+    sub_ = f'''<div role="dialog" aria-label="Flag" style="{POP}; position: absolute; top: -1px; right: calc(100% + 6px); width: 246px"><div style="display: flex; align-items: center; justify-content: space-between; padding: 3px 4px 8px 9px"><span style="font-weight: 700">Flag</span>{seg(p,"is","is","is not")}</div>{flags_}<div style="margin: 5px 9px; border-top: 1px solid var(--line)"></div>{none}</div>'''
     find = f'''<div style="display: flex; align-items: center; gap: 10px; height: 34px; margin-bottom: 5px; padding: 0 9px; border-bottom: 1px solid var(--line); {MUT}">{p.ic("search",16)}<span>Filter by</span></div>'''
     return f'''<div role="menu" aria-label="Filter" style="{POP}; position: absolute; z-index: 2; top: 36px; right: 0; width: 208px">{find}{lines}{sub_}</div>'''
 def filterbar(p, small, found, of):
     def c(ic, kind, does, what): return f'<span style="--ko: var(--card); display: inline-flex; align-items: center; height: 30px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 7px; background: var(--card)"><button style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 3px 0 9px; border: 0; background: none; font-size: 13px; white-space: nowrap">{ic}<span><span style="{MUT}">{kind} {does}</span> <span style="font-weight: 600">{what}</span></span></button><button aria-label="Take this filter off" style="width: 26px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; background: none; {MUT}">{p.ic("close",13)}</button></span>'
-    return f'''<div style="display: flex; align-items: center; gap: 8px; padding: 0 18px 11px">{c(p.ic("flag",15),"Flag","is","one of 3" if small else "Stuck, Waiting on you or Needs your check")}{c(p.pri("high",14),"Priority","is","Urgent or High")}<button style="height: 30px; padding: 0 6px; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--acc)">Show all</button><span style="margin-left: auto; font-size: 13px; {MUT}">{found} of {of} issues</span></div>'''
+    return f'''<div style="display: flex; align-items: center; gap: 8px; padding: 0 18px 11px">{c(p.ic("flag",15),"Flag","is","one of 3" if small else "Stuck, Waiting on you or Needs your check")}{c(p.pri("high",14),"Priority","is not","Low")}<button style="height: 30px; padding: 0 6px; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--acc)">Show all</button><span style="margin-left: auto; font-size: 13px; {MUT}">{found} of {of} issues</span></div>'''
 def Filter(small=False):
     p = Page()
     of = sum(len(ns) for _, ns in GROUPS)
@@ -174,6 +174,22 @@ def Display(small=False):
     if small: return page("Display", p, sidebar(p, "board", True) + main(projhead(p, "issues", True) + viewbar(p, "list", menu) + listbody(p, True)), True)
     return page("Display", p, boardmain(p, menu=menu))
 
+# ------------------------------------------------ Several issues at once
+PICKED = (14, 17, 23)
+def severalbar(p, small, asking=False):
+    key = lambda k: "" if small else kbd(k)
+    b = lambda ic, t, k="", on=False, over="": f'<span style="position: relative"><button {"aria-expanded=\"true\"" if on else ""} style="--ko: var(--{"sel" if on else "card"}); display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 {8 if small else 10}px; border: 0; border-radius: 7px; background: {"var(--sel)" if on else "none"}; font-weight: 600; white-space: nowrap">{ic}{t}{k}</button>{over}</span>'
+    m = lambda ic: p.ic(ic, 16)
+    rule = '<span style="width: 1px; height: 22px; margin: 0 4px; background: var(--line)"></span>'
+    ask = f'''<div role="alertdialog" aria-label="Put 3 issues in the trash?" style="{POP}; position: absolute; right: -44px; bottom: calc(100% + 16px); width: 348px; padding: 16px 18px"><h3 style="margin: 0; font-size: 16px; font-weight: 700">Put 3 issues in the trash?</h3>
+<p style="margin: 9px 0 0; display: flex; gap: 10px; line-height: 1.45">{p.av("Merino",22)}<span><strong>Merino has NON-14.</strong> Its claim ends, and Merino is told at its next step.</span></p><p style="margin: 8px 0 14px; {MUT}">You can take them out of the trash again.</p><div style="display: flex; gap: 8px"><button style="{PRIM}">Put in the trash</button><button style="{SEC}">Keep them</button></div></div>''' if asking else ""
+    note = f'<p style="margin: 0; display: flex; align-items: center; gap: 8px; padding: 9px 14px 8px; border-bottom: 1px solid var(--line); font-size: 13px">{p.av("Merino",20)}<span><strong>Merino has NON-14.</strong> <span style="{MUT}">You’re asked before its claim ends.</span></span></p>' if not asking else ""
+    return f'''<div style="position: absolute; left: 0; right: 0; bottom: 18px; display: flex; justify-content: center"><div role="toolbar" aria-label="3 issues selected" style="--ko: var(--card); border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 12px 34px rgba(10, 14, 20, .22)">{note}<div style="display: flex; align-items: center; gap: 1px; padding: 6px"><span style="padding: 0 {6 if small else 10}px 0 9px; font-weight: 700; white-space: nowrap">3 selected</span>{rule}{b(p.st("progress",16),"Status",key("S"))}{b(p.pri("high",15),"Priority",key("P"))}{b(m("tag"),"Label",key("L"))}{b(wave("--mut",16),"Project")}{b(m("person"),"Owner",key("A"))}{rule}{b(m("trash"),"Trash",on=asking,over=ask)}<button aria-label="Select none" style="display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 8px; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close",15)}{key("Esc")}</button></div></div></div>'''
+def Several(small=False):
+    p = Page()
+    over = f'<div style="flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column">{listbody(p, small, ticked=PICKED)}{severalbar(p, small, asking=small)}</div>'
+    return page("Several issues at once", p, sidebar(p, "board", small) + main(projhead(p, "issues", small) + viewbar(p, "list") + over), small)
+
 # ------------------------------------------------ What the canvas shows
 def dark(name, title):
     """The same screen in Fleece dark."""
@@ -188,5 +204,6 @@ A = [
   ("NewIssueDark", "New issue, dark", dark("NewIssue", "New issue, dark"), False), ("NewIssueSmall", "New issue, smallest window", lambda: NewIssue(True), True)],
  [("Filter", "Filter, with Flag open", Filter, False), ("FilterDark", "Filter, dark", dark("Filter", "Filter, dark"), False), ("FilterSmall", "Filter, smallest window", lambda: Filter(True), True)],
  [("Display", "Display", Display, False), ("DisplaySmall", "Display, with Group by open, smallest window", lambda: Display(True), True)],
+ [("Several", "Several issues at once", Several, False), ("SeveralDark", "Several issues at once, dark", dark("Several", "Several issues at once, dark"), False), ("SeveralSmall", "Several issues at once, with the question before the trash, smallest window", lambda: Several(True), True)],
 ]
 ALL = {n: f for r in A for n, _, f, _ in r}

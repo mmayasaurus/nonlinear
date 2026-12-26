@@ -13,6 +13,7 @@ ISS = {
  35: ("todo", "high", "Compare both sides and list anything missing"),
  36: ("todo", "medium", "Review the whole import"),
  12: ("review", "medium", "Drag a card between columns"),
+ 28: ("review", "medium", "Work without the internet, catch up later"),
  9: ("review", "low", "Draw the pencil icon set"),
  6: ("merged", "high", "Undo anything an agent did"),
  3: ("merged", "urgent", "Copy the database off the Mac every night"),

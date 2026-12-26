@@ -353,9 +353,9 @@ def flag(p, key, text="", tinted=False):
     """A flag's mark and its word. On a tinted ground only the mark has the color."""
     _, c, name = FLAGS[key]
     return f'<span style="display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: {500 if c == "--mut" else 600}; white-space: nowrap; color: var({"--ink" if tinted and c != "--mut" else c})">{flagmark(p, key)}{text or name}</span>'
-def moreflags(n, on=False):
+def moreflags(n, on=False, tight=False):
     look = "border: 1px solid var(--ink); color: var(--ink)" if on else "border: 1px solid var(--line); color: var(--mut)"
-    return f'<span role="button" tabindex="0" aria-label="{n} more, show all" style="box-sizing: border-box; height: 20px; padding: 0 6px; {look}; border-radius: 6px; font-size: 13px; font-weight: 600; line-height: 18px">+{n}</span>'
+    return f'<span role="button" tabindex="0" aria-label="{n} more, show all" style="box-sizing: border-box; height: 20px; padding: 0 {3 if tight else 6}px; {look}; border-radius: 6px; font-size: 13px; font-weight: 600; line-height: 18px">+{n}</span>'
 
 POP = "--ko: var(--card); box-sizing: border-box; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); box-shadow: 0 10px 28px rgba(10, 14, 20, .16)"
 def menuline(lead, t, right="", on=False, extra=""):
