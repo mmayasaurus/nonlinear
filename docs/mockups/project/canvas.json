@@ -1022,8 +1022,18 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "TeamStatuses.dc.html": {
+  "TeamGeneral.dc.html": {
    "x": 0,
+   "y": 24190,
+   "w": 1440,
+   "h": 900,
+   "title": "A team\u2019s name",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "TeamStatuses.dc.html": {
+   "x": 1520,
    "y": 24190,
    "w": 1440,
    "h": 900,
@@ -1032,8 +1042,18 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "StatusAdd.dc.html": {
+   "x": 3040,
+   "y": 24190,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding a status",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "TeamLabels.dc.html": {
-   "x": 1520,
+   "x": 4560,
    "y": 24190,
    "w": 1440,
    "h": 900,
@@ -1042,8 +1062,18 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "LabelJoin.dc.html": {
+   "x": 6080,
+   "y": 24190,
+   "w": 1440,
+   "h": 900,
+   "title": "Joining two labels",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "TeamProof.dc.html": {
-   "x": 3040,
+   "x": 7600,
    "y": 24190,
    "w": 1440,
    "h": 900,
@@ -1053,7 +1083,7 @@
    "is_interactive": true
   },
   "TeamLabelsDark.dc.html": {
-   "x": 4560,
+   "x": 9120,
    "y": 24190,
    "w": 1440,
    "h": 900,
@@ -1062,7 +1092,7 @@
    "expand": "fill"
   },
   "TeamStatusesSmall.dc.html": {
-   "x": 6080,
+   "x": 10640,
    "y": 24190,
    "w": 960,
    "h": 640,
@@ -1072,7 +1102,7 @@
    "is_interactive": true
   },
   "TeamProofSmall.dc.html": {
-   "x": 7120,
+   "x": 11680,
    "y": 24190,
    "w": 960,
    "h": 640,
@@ -1081,8 +1111,18 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "ProjectSettings.dc.html": {
+  "ProjectMenu.dc.html": {
    "x": 0,
+   "y": 25320,
+   "w": 1440,
+   "h": 900,
+   "title": "The menu at a project\u2019s name",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ProjectSettings.dc.html": {
+   "x": 1520,
    "y": 25320,
    "w": 1440,
    "h": 900,
@@ -1092,7 +1132,7 @@
    "is_interactive": true
   },
   "ProjectTrash.dc.html": {
-   "x": 1520,
+   "x": 3040,
    "y": 25320,
    "w": 1440,
    "h": 900,
@@ -1102,7 +1142,7 @@
    "is_interactive": true
   },
   "ProjectSettingsDark.dc.html": {
-   "x": 3040,
+   "x": 4560,
    "y": 25320,
    "w": 1440,
    "h": 900,
@@ -1111,7 +1151,7 @@
    "expand": "fill"
   },
   "ProjectSettingsSmall.dc.html": {
-   "x": 4560,
+   "x": 6080,
    "y": 25320,
    "w": 960,
    "h": 640,
@@ -1257,6 +1297,134 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "Preferences.dc.html": {
+   "x": 0,
+   "y": 30300,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PreferencesLook.dc.html": {
+   "x": 1520,
+   "y": 30300,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences: how it looks",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PreferencesLookDark.dc.html": {
+   "x": 3040,
+   "y": 30300,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences: how it looks, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "PreferencesSmall.dc.html": {
+   "x": 4560,
+   "y": 30300,
+   "w": 960,
+   "h": 640,
+   "title": "Preferences, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Backups.dc.html": {
+   "x": 0,
+   "y": 31430,
+   "w": 1440,
+   "h": 900,
+   "title": "Backups",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BackupsTrouble.dc.html": {
+   "x": 1520,
+   "y": 31430,
+   "w": 1440,
+   "h": 900,
+   "title": "Backups: the last one didn\u2019t work",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LookInside.dc.html": {
+   "x": 3040,
+   "y": 31430,
+   "w": 1440,
+   "h": 900,
+   "title": "Looking inside a backup",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GoBack.dc.html": {
+   "x": 4560,
+   "y": 31430,
+   "w": 1440,
+   "h": 900,
+   "title": "Going back to a backup",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LookInsideDark.dc.html": {
+   "x": 6080,
+   "y": 31430,
+   "w": 1440,
+   "h": 900,
+   "title": "Looking inside a backup, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "BackupsSmall.dc.html": {
+   "x": 7600,
+   "y": 31430,
+   "w": 960,
+   "h": 640,
+   "title": "Backups, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LookInsideSmall.dc.html": {
+   "x": 8640,
+   "y": 31430,
+   "w": 960,
+   "h": 640,
+   "title": "Looking inside a backup, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BarTest.dc.html": {
+   "x": 0,
+   "y": 32560,
+   "w": 1440,
+   "h": 900,
+   "title": "The bar of a test copy",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BarPractice.dc.html": {
+   "x": 1520,
+   "y": 32560,
+   "w": 1440,
+   "h": 900,
+   "title": "The bar of the practice copy",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -1362,12 +1530,16 @@
   "AgentRetire.dc.html",
   "AgentRetired.dc.html",
   "AgentRetireSmall.dc.html",
+  "TeamGeneral.dc.html",
   "TeamStatuses.dc.html",
+  "StatusAdd.dc.html",
   "TeamLabels.dc.html",
+  "LabelJoin.dc.html",
   "TeamProof.dc.html",
   "TeamLabelsDark.dc.html",
   "TeamStatusesSmall.dc.html",
   "TeamProofSmall.dc.html",
+  "ProjectMenu.dc.html",
   "ProjectSettings.dc.html",
   "ProjectTrash.dc.html",
   "ProjectSettingsDark.dc.html",
@@ -1385,7 +1557,20 @@
   "UsageSmallDown.dc.html",
   "UsageWork.dc.html",
   "UsageWorkDark.dc.html",
-  "UsageWorkSmall.dc.html"
+  "UsageWorkSmall.dc.html",
+  "Preferences.dc.html",
+  "PreferencesLook.dc.html",
+  "PreferencesLookDark.dc.html",
+  "PreferencesSmall.dc.html",
+  "Backups.dc.html",
+  "BackupsTrouble.dc.html",
+  "LookInside.dc.html",
+  "GoBack.dc.html",
+  "LookInsideDark.dc.html",
+  "BackupsSmall.dc.html",
+  "LookInsideSmall.dc.html",
+  "BarTest.dc.html",
+  "BarPractice.dc.html"
  ],
  "notes": {},
  "designSystems": []

@@ -338,14 +338,16 @@ def pagehead(title, on, tabs, right=""):
 def crewhead(tab, right=""):
     return pagehead("Crew and accounts", tab, [("crew", "Crew", "CrewWork.dc.html"), ("accounts", "AI accounts", "Accounts.dc.html"), ("hooks", "Hooks", "Hooks.dc.html")], right)
 
-def projhead(p, tab, small=False):
+def projhead(p, tab, small=False, menu=""):
+    """`menu`: what is open under the project's name. The name is then a button."""
     lead = p.av("Distaff",24)
     def tb(k, label, href):
         on = k == tab
         return f'<a href="{href}" {"aria-current=\"page\"" if on else ""} style="display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if on else "color: var(--mut); font-weight: 500"}">{label}</a>'
+    name = "Claims and status" if not menu else f'<span style="position: relative; display: block"><button aria-haspopup="menu" aria-expanded="true" style="display: flex; align-items: center; gap: 4px; height: 30px; margin: 0 -5px 0 -7px; padding: 0 5px 0 7px; border: 0; border-radius: 7px; background: var(--sel); font-size: 17px; font-weight: 700">Claims and status<span style="display: flex; transform: rotate(90deg); color: var(--mut)">{p.ic("chevron", 13)}</span></button>{menu}</span>'
     faces = "" if small else f'<div style="display: flex; gap: 4px">{lead}{p.av("Merino",24)}{p.av("Jacob",24)}{p.av("Weld",24)}{p.av("Shetland",24)}</div>'
     return f"""<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 12px 18px; border-bottom: 1px solid var(--line)">
-<h1 style="margin: 0; font-size: 17px; font-weight: 700">Claims and status</h1>
+<h1 style="margin: 0; font-size: 17px; font-weight: 700">{name}</h1>
 <div style="display: flex; gap: 2px">{tb("issues","Issues","Main.dc.html")}{tb("plan","Plan","Plan.dc.html")}{tb("brain","Shared brain","Brain.dc.html")}{tb("docs","Docs","Docs.dc.html")}{tb("room","Room","Rooms.dc.html")}</div>
 <div style="margin-left: auto; display: flex; align-items: center; gap: 12px">{faces}
 <button style="{PRIM}">{p.ic("plus",16)}New issue</button></div></header>"""

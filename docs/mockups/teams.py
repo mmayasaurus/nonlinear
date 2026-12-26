@@ -1,14 +1,14 @@
 """Group C of stage 1b, setting up: a team's settings, a project's settings, linking GitHub."""
 from kit import *
 from accounts import QUIET, because, footer, line, says, settings, title
-from daily import CARET, DOWN, dark, page, pick, seg, switch
+from daily import CARET, DOWN, boardbody, dark, page, pick, seg, switch
 from screens import MUT
 
 GRIP = '<svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true" style="flex: none; color: var(--mut); opacity: .7"><g fill="currentColor">' + "".join(f'<circle cx="{x}" cy="{y}" r="1.3"></circle>' for x in (2, 8) for y in (3, 8, 13)) + "</g></svg>"
 def dot(c): return f'<span aria-hidden="true" style="flex: none; width: 11px; height: 11px; border-radius: 6px; background: var({c})"></span>'
 def more(p, on=False): return f'<button aria-label="More" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: {"var(--sel); --ko: var(--sel)" if on else "none"}; {MUT}">{p.ic("more", 18)}</button>'
 def teampage(p, tab, body, small=False):
-    tabs = [("general", "General", "TeamStatuses.dc.html"), ("statuses", "Statuses", "TeamStatuses.dc.html"), ("labels", "Labels", "TeamLabels.dc.html"), ("proof", "Proof", "TeamProof.dc.html"), ("github", "GitHub", "TeamGitHub.dc.html")]
+    tabs = [("general", "General", "TeamGeneral.dc.html"), ("statuses", "Statuses", "TeamStatuses.dc.html"), ("labels", "Labels", "TeamLabels.dc.html"), ("proof", "Proof", "TeamProof.dc.html"), ("github", "GitHub", "TeamGitHub.dc.html")]
     return sidebar(p, "team", small) + main(pagehead("Settings of Nonlinear", tab, tabs) + body)
 def row(inner, high=46, first=False, extra=""):
     return f'<li style="position: relative; display: flex; align-items: center; gap: 12px; min-height: {high}px; box-sizing: border-box; padding: 0 14px{"" if first else "; border-top: 1px solid var(--line)"}; {extra}">{inner}</li>'
@@ -17,8 +17,7 @@ def adding(p, *names):
     return f'<li style="display: flex; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line)">{"".join(f"<button style=\"{QUIET}; gap: 7px; color: var(--ink)\">{p.ic("plus", 16)}{n}</button>" for n in names)}</li>'
 
 # ------------------------------------------------ Statuses
-def TeamStatuses(small=False):
-    p = Page()
+def statuspage(p, small=False):
     m = lambda ic: p.ic(ic, 18, "color: var(--mut)")
     # mark, name, what it means, issues, how it is shown: True, False, or None if it can't be hidden
     rows = [(m("away"), "Triage", "New, and you haven’t looked yet", 0, False), (p.st("backlog"), "Backlog", "Not now, maybe later", 2, True), (p.st("todo"), "To do", "Ready for somebody to claim", 6, None),
@@ -30,24 +29,29 @@ def TeamStatuses(small=False):
         return row(f'{GRIP}{mark}<span style="flex: none; width: 128px">{called}</span><span style="flex: 1; min-width: 0; {MUT}">{means}</span><span style="width: 66px; font-size: 13px; text-align: right; {MUT}">{f"{n} issues" if n else ""}</span><span style="flex: none; width: 112px; display: flex; justify-content: flex-end">{right}</span>', 42 if small else 47, i == 0)
     body = settings("An issue moves through these from top to bottom. Give them any name and any order you like: what happens in each one stays the same.", [one(i, *r) for i, r in enumerate(rows)] + [adding(p, "Add a status")],
         "To do, In progress, Needs a check and Done are always shown. Without them an issue would have nowhere to go.", small)
-    return page("A team’s statuses", p, teampage(p, "statuses", body, small), small)
+    return teampage(p, "statuses", body, small)
+def TeamStatuses(small=False):
+    p = Page()
+    return page("A team’s statuses", p, statuspage(p, small), small)
 
 # ------------------------------------------------ Labels
 # group, only one of these, [(name, color, issues)]
 LABELS = [("Area", True, [("Database", "--rev", 9), ("Screens", "--merg", 14), ("Import", "--prog", 7)]), ("Size", True, [("Small", "--done", 12), ("Big", "--stuck", 5)]), ("In no group", None, [("I want to see it", "--ask", 4), ("Good to start with", "--done", 3), ("Old idea", "--mut", 11)])]
-def TeamLabels():
-    p = Page()
+def labelpage(p, opened=False):
     out = []
     for g, one, labels in LABELS:
         only = "" if one is None else switch(one, "Only one of these on an issue").replace("font-weight: 500", "font-weight: 400; font-size: 13px")
         out.append(row(f'<span style="flex: 1; font-size: 13px; font-weight: 600; {MUT}">{g}</span>{only}{more(p) if one is not None else ""}', 38, not out, "background: var(--well); --ko: var(--well)"))
         for t, c, n in labels:
-            here = t == "Old idea"
+            here = opened and t == "Old idea"
             note = f'<span style="font-size: 13px; {MUT}">Only you can say that such an issue is done</span>' if t == "I want to see it" else ""
             menu = f'<div role="menu" aria-label="Old idea" style="{POP}; position: absolute; z-index: 2; right: 12px; bottom: calc(100% + 2px); width: 248px">{menuline(p.ic("write", 17), "Change its name")}{menuline(p.ic("brush", 17), "Change its color")}{menuline(p.ic("folder", 17), "Move it to a group", p.ic("chevron", 14, MUT))}{menuline(p.ic("same", 17), "Join it with another label…", on=True)}<div style="margin: 6px 3px; border-top: 1px solid var(--line)"></div>{menuline(p.ic("trash", 17), "Put it in the trash")}</div>' if here else ""
             out.append(row(f'{dot(c)}<span style="font-weight: 600">{t}</span><span style="flex: 1">{note}</span><a href="List.dc.html" style="font-size: 13px; {MUT}">{n} issues</a>{more(p, here)}{menu}', 42))
     body = settings("Labels sort your issues any way you like. In a group you can allow only one label on each issue.", out + [adding(p, "Add a label", "Add a group")], "Joining two labels keeps every issue: those of the first get the second.", False).replace("background: var(--card); --ko: var(--card); overflow: hidden", "background: var(--card); --ko: var(--card)")
-    return page("A team’s labels", p, teampage(p, "labels", body))
+    return teampage(p, "labels", body)
+def TeamLabels():
+    p = Page()
+    return page("A team’s labels", p, labelpage(p, True))
 
 # ------------------------------------------------ How much proof
 def TeamProof(small=False):
@@ -123,10 +127,38 @@ def ProjectTrash():
     d = dialog("Put Look and feel in the trash?", 500, title("Put Look and feel in the trash?", "This goes with it:") + f'<div style="padding: 0 20px 18px">{inside}<p style="margin: 14px 0 0; line-height: 1.5">Nobody is working on it now. You can put all of it back at any time, until you empty the trash.</p></div>' + footer("", "Cancel", f'<button style="{PRIM}">Put it in the trash</button>'))
     return page("Putting a project in the trash", p, projectpage(p) + veil(d, 200))
 
+# ------------------------------------------------ The small ones
+def TeamGeneral():
+    p = Page()
+    pre = f'<span style="display: inline-block; padding: 5px 11px; border-radius: 7px; background: var(--well); font-weight: 700">NON</span>'
+    lines = [form("Name", write("Nonlinear", "300px"), False, first=True), form("Its issues begin with", pre, False, "This can’t be changed: issues, branches and pull requests already have these letters in their names."),
+             form("Trash", f'<button style="{SEC}">{p.ic("trash", 16)}Put this team in the trash…</button>', False, "Its projects, issues and files go with it. You can put it back.")]
+    return page("A team’s name", p, teampage(p, "general", f'<div style="flex: 1; display: flex; justify-content: center; padding: 26px 40px 0"><div style="width: 780px; max-width: 100%">{"".join(lines)}</div></div>'))
+def choose(lead, t, note, on, first=False):
+    """One of several, on one line."""
+    ring = f'<span role="radio" aria-checked="{"true" if on else "false"}" style="flex: none; box-sizing: border-box; width: 16px; height: 16px; border: {"5px solid var(--acc)" if on else "1.5px solid var(--mut)"}; border-radius: 8px"></span>'
+    return f'<li style="display: flex; align-items: center; gap: 11px; min-height: 36px; padding: 0 13px{"" if first else "; border-top: 1px solid var(--line)"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}">{ring}{lead}<span style="font-weight: 600">{t}</span><span style="flex: 1; font-size: 13px; text-align: right; {MUT}">{note}</span></li>'
+def options(rows): return f'<ul style="list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden">{"".join(rows)}</ul>'
+def StatusAdd():
+    p = Page()
+    kinds = [(p.st("backlog"), "Someday", "Not now, maybe later"), (p.st("todo"), "To do", "Ready for somebody to claim"), (p.st("progress"), "In progress", "Somebody has claimed it"), (p.st("review"), "In review", "Its pull request is open"), (p.st("merged"), "Needs a check", "Somebody has to look at it"), (p.st("done"), "Done", "Finished and checked"), (p.ic("blocked", 18, "color: var(--mut)"), "Canceled", "It won’t be done")]
+    name = f'<label for="status" style="display: block; margin-bottom: 6px; font-weight: 600">Name</label><div id="status" style="box-sizing: border-box; height: 40px; padding: 9px 13px; border: 1px solid var(--acc); border-radius: 8px; font-size: 15px; line-height: 20px">Trying it out{CARET}</div>'
+    d = dialog("Add a status", 500, title("Add a status") + f'<div style="padding: 14px 20px 18px">{name}<p style="margin: 16px 0 6px; font-weight: 600">It works like</p>{options(choose(*x, x[1] == "In review", i == 0) for i, x in enumerate(kinds))}</div>' + footer("It gets the same mark, and stands right after it.", "Cancel", f'<button style="{PRIM}">Add it</button>'))
+    return page("Adding a status", p, statuspage(p) + veil(d, 130))
+def LabelJoin():
+    p = Page()
+    others = [(dot(c), t, f"{n} issues") for _, _, ls in LABELS for t, c, n in ls if t != "Old idea"]
+    d = dialog("Join Old idea with another label", 480, title("Join Old idea with another label", "All 11 issues of Old idea get the other label. Then Old idea is gone.") + f'<div style="padding: 14px 20px 18px">{options(choose(*x, x[1] == "Good to start with", i == 0) for i, x in enumerate(others))}<p style="margin: 14px 0 0; line-height: 1.5">13 issues will then have <strong>Good to start with</strong>, because one has both already.</p></div>' + footer("You can undo this.", "Cancel", f'<button style="{PRIM}">Join them</button>'))
+    return page("Joining two labels", p, labelpage(p) + veil(d, 130))
+def ProjectMenu():
+    p = Page()
+    menu = f'<div role="menu" aria-label="Claims and status" style="{POP}; position: absolute; z-index: 4; top: 36px; left: -7px; width: 250px; font-size: 14px; line-height: 1.4">{menuline(p.ic("display", 17), "Settings of this project", on=True)}{menuline(p.ic("brain", 17), "How to work here")}<div style="margin: 6px 3px; border-top: 1px solid var(--line)"></div>{menuline(p.ic("trash", 17), "Put it in the trash…")}</div>'
+    return page("The menu at a project’s name", p, sidebar(p, "board") + main(projhead(p, "issues", menu=menu) + viewbar(p, "board") + boardbody(p)))
+
 # name: (title on the canvas, how it is drawn, small)
 C = [
- [("TeamStatuses", "A team’s statuses", TeamStatuses, False), ("TeamLabels", "A team’s labels", TeamLabels, False), ("TeamProof", "How much proof a team wants", TeamProof, False), ("TeamLabelsDark", "A team’s labels, dark", dark("TeamLabels", "A team’s labels, dark"), False),
+ [("TeamGeneral", "A team’s name", TeamGeneral, False), ("TeamStatuses", "A team’s statuses", TeamStatuses, False), ("StatusAdd", "Adding a status", StatusAdd, False), ("TeamLabels", "A team’s labels", TeamLabels, False), ("LabelJoin", "Joining two labels", LabelJoin, False), ("TeamProof", "How much proof a team wants", TeamProof, False), ("TeamLabelsDark", "A team’s labels, dark", dark("TeamLabels", "A team’s labels, dark"), False),
   ("TeamStatusesSmall", "A team’s statuses, smallest window", lambda: TeamStatuses(True), True), ("TeamProofSmall", "How much proof, smallest window", lambda: TeamProof(True), True)],
- [("ProjectSettings", "A project’s settings", ProjectSettings, False), ("ProjectTrash", "Putting a project in the trash", ProjectTrash, False), ("ProjectSettingsDark", "A project’s settings, dark", dark("ProjectSettings", "A project’s settings, dark"), False), ("ProjectSettingsSmall", "A project’s settings, smallest window", lambda: ProjectSettings(True), True)],
+ [("ProjectMenu", "The menu at a project’s name", ProjectMenu, False), ("ProjectSettings", "A project’s settings", ProjectSettings, False), ("ProjectTrash", "Putting a project in the trash", ProjectTrash, False), ("ProjectSettingsDark", "A project’s settings, dark", dark("ProjectSettings", "A project’s settings, dark"), False), ("ProjectSettingsSmall", "A project’s settings, smallest window", lambda: ProjectSettings(True), True)],
  [("TeamGitHub", "GitHub: the repositories of a team", TeamGitHub, False), ("GitHubAdd", "GitHub: choosing repositories", GitHubAdd, False), ("GitHubSignIn", "GitHub: not signed in", GitHubSignIn, False), ("GitHubMissing", "GitHub: its program is missing, smallest window", GitHubMissing, True)],
 ]
