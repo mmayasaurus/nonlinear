@@ -152,6 +152,17 @@ test('words that name another page of the same host don\'t hide which one it is'
     // Who signs in there says nothing about where it is, so it isn't shown.
     ['[example.com/a](https://github.com@example.com/b)', 'example.com/a (https://example.com/b)'],
     [`[example.com/a](https://example.com/${'b'.repeat(200)})`, `example.com/a (https://example.com/${'b'.repeat(80)}…)`],
+    // Anything can stand right before the host, and behind it.
+    ['[→github.com/owner/repo](https://github.com/other/repo)', '→github.com/owner/repo (https://github.com/other/repo)'],
+    ['[repo:github.com/owner/repo](https://github.com/other/repo)', 'repo:github.com/owner/repo (https://github.com/other/repo)'],
+    ['[github.com:443/a](https://github.com/b)', 'github.com:443/a (https://github.com/b)'],
+    ['[\u200bgithub.com/a](https://github.com/b)', '\u200bgithub.com/a (https://github.com/b)'],
+    ['[a.github.com/github.com/a](https://github.com/b)', 'a.github.com/github.com/a (https://github.com/b)'],
+    ['[github.community/github.com/a](https://github.com/b)', 'github.community/github.com/a (https://github.com/b)'],
+    // Another host that begins like this one, and the right page behind something.
+    ['[github.community/a](https://github.com/b)', 'github.community/a (github.com)'],
+    ['[→github.com/a](https://github.com/a)', '→github.com/a (github.com)'],
+    ['[repo:https://github.com/a](https://github.com/a)', 'repo:https://github.com/a (github.com)'],
   ] as const) {
     expect(words(drawn(text)), text).toBe(reads)
   }

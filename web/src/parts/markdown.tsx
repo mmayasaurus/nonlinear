@@ -277,6 +277,7 @@ function AsWritten({ text }: { text: string }) {
 
 /** In characters. No address that is meant to be read is longer. */
 const LONGEST_ADDRESS = 100
+const LONGEST_WORD = 2_000
 
 /** What the words read as, if they are an address: the host, letter by letter, and what
     follows it. */
@@ -299,16 +300,28 @@ const around = /^[("'“‘<]+|(?<![)"'”’>,.;:!?])[)"'”’>,.;:!?]+$/g
     the words name another page of that host, then the whole address. */
 function leadsTo(words: string, url: URL): string | undefined {
   if (isSame(words, url)) return undefined
-  const named = words.split(/\s+/).map((word) => word.replace(around, ''))
-    .filter((word) => asAddress(word).host === url.host)
-  if (named.some((word) => asAddress(word).rest.length > 1 && !isSame(word, url))) {
-    const page = new URL(url)
-    // The name to sign in with stands before the host, and can look like one.
-    page.username = ''
-    page.password = ''
-    return shortAddress(page.href)
-  }
+  const page = new URL(url)
+  // The name to sign in with stands before the host, and can look like one.
+  page.username = ''
+  page.password = ''
+  if (words.split(/\s+/).some((word) => namesAnother(word.replace(around, ''), page))) return shortAddress(page.href)
   return asAddress(words).host === url.host ? undefined : shortHost(url)
+}
+
+/** Whether a word names a page of the same host that isn't this one. Anything can stand before
+    the host: `→github.com/owner`, or a sign that nobody sees. */
+function namesAnother(word: string, page: URL): boolean {
+  const { host } = page
+  // Nobody reads that, so it says the address.
+  if (word.length > LONGEST_WORD) return word.toLowerCase().includes(host)
+  for (let at = word.toLowerCase().indexOf(host); at >= 0; at = word.toLowerCase().indexOf(host, at + 1)) {
+    const rest = word.slice(at + host.length)
+    // `github.community` is another host, and not a page of this one.
+    const isAnotherHost = /^[\p{L}\p{N}.-]/u.test(rest)
+    const from = /(?:https?:\/\/)?$/i.exec(word.slice(0, at))?.index ?? at
+    if (rest.length > 1 && !isAnotherHost && !isSame(word.slice(from), page)) return true
+  }
+  return false
 }
 
 /** The end of a host says whose it is, so the end stays. */
