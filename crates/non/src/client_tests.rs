@@ -214,7 +214,10 @@ fn nobody_is_followed_to_another_address() {
             Answer::With(status, to.clone(), Vec::new())
         });
         let refused = client(home.path()).call(&place(), view(), LONG);
-        assert!(matches!(refused, Err(ClientError::Words(_))), "{refused:?}");
+        assert!(
+            matches!(refused, Err(ClientError::Unclear(_))),
+            "{refused:?}"
+        );
     }
     assert!(elsewhere.seen().is_empty());
 }
@@ -406,4 +409,83 @@ fn a_file_that_isnt_given_says_why() {
     };
     assert_eq!(body.message, "It is gone.");
     assert_eq!(fake.asked().len(), 1);
+}
+
+/// Fails in some way after the first call got lost.
+fn after_a_loss(mut then: impl FnMut(&Path) -> Answer + Send + 'static) -> ClientError {
+    let home = home();
+    let at = home.path().to_owned();
+    let mut lost = false;
+    let fake = Fake::on(home.path(), move |_| {
+        let answer = then(&at);
+        if std::mem::replace(&mut lost, true) {
+            answer
+        } else {
+            Answer::HangUp
+        }
+    });
+    let failed = client(home.path())
+        .call(&place(), view(), LONG)
+        .unwrap_err();
+    assert!(!fake.asked().is_empty());
+    failed
+}
+
+fn no(stand_down: Value) -> Answer {
+    let body = json!({ "stand_down": stand_down, "message": "No.", "detail": 0, "notice": null });
+    Answer::Json(503, body)
+}
+
+#[test]
+fn an_error_after_a_lost_answer_says_that_it_was_sent_before() {
+    // Without a loss none of these says so.
+    let home = home();
+    let _fake = Fake::on(home.path(), |_| no(Value::Null));
+    let refused = client(home.path())
+        .call(&place(), view(), LONG)
+        .unwrap_err();
+    assert!(matches!(refused, ClientError::Refused(_)), "{refused:?}");
+
+    let refused = after_a_loss(|_| no(Value::Null));
+    assert!(
+        matches!(&refused, ClientError::Later(why) if matches!(**why, ClientError::Refused(_)))
+    );
+    let unclear = after_a_loss(|home| {
+        let _ = fs::hard_link(home.join("nonlinear.lock"), home.join("copy"));
+        Answer::HangUp
+    });
+    assert!(matches!(&unclear, ClientError::Later(why) if matches!(**why, ClientError::Words(_))));
+    let no_key = after_a_loss(|home| {
+        let _ = fs::remove_file(home.join("keys.json"));
+        Answer::HangUp
+    });
+    assert!(matches!(&no_key, ClientError::Later(why) if matches!(**why, ClientError::Words(_))));
+    for unsure in [&refused, &unclear, &no_key] {
+        assert!(unsure.is_unsure(), "{unsure:?}");
+    }
+    // The server looks for its first answer before it makes anybody stand down, so
+    // it is known that nothing was done.
+    let stand_down = after_a_loss(|_| no(json!("claimed")));
+    assert!(
+        matches!(stand_down, ClientError::Refused(_)),
+        "{stand_down:?}"
+    );
+    assert!(!stand_down.is_unsure());
+}
+
+#[test]
+fn an_answer_that_cant_be_read_doesnt_say_what_was_done() {
+    let home = home();
+    for (status, body) in [(200, "what?"), (400, "<html>"), (200, "{}")] {
+        let _fake = Fake::on(home.path(), move |_| {
+            Answer::With(status, "X: y".into(), body.into())
+        });
+        let unclear = client(home.path())
+            .call(&place(), view(), LONG)
+            .unwrap_err();
+        assert!(matches!(unclear, ClientError::Unclear(_)), "{unclear:?}");
+        assert!(unclear.is_unsure());
+    }
+    assert!(!ClientError::NotRunning.is_unsure());
+    assert!(!ClientError::Words(String::new()).is_unsure());
 }

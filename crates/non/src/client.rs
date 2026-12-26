@@ -60,10 +60,38 @@ pub(crate) enum ClientError {
     },
     /// It was sent, and there is no answer in all this time.
     Late,
-    /// What else can go wrong on this side, in words.
+    /// What else can go wrong before anything is sent, in words.
     Words(String),
+    /// It was sent, and what came back doesn't say what was done. In words too.
+    Unclear(String),
+    /// It was sent, that answer got lost, and this came of a later try.
+    Later(Box<ClientError>),
     /// The server said no.
     Refused(Box<ErrorBody>),
+}
+
+impl ClientError {
+    /// Whether what was asked for may have been done.
+    pub(crate) fn is_unsure(&self) -> bool {
+        matches!(
+            self,
+            ClientError::Lost { .. }
+                | ClientError::Late
+                | ClientError::Unclear(_)
+                | ClientError::Later(_)
+        )
+    }
+
+    /// The same, of a try that came after another one was sent and its answer lost.
+    fn after_a_loss(self) -> ClientError {
+        match self {
+            // The server looks whether it has answered this request before it makes
+            // anybody stand down. So it hasn't, and nothing was done.
+            ClientError::Refused(body) if body.stand_down.is_some() => ClientError::Refused(body),
+            unsure if unsure.is_unsure() => unsure,
+            error => ClientError::Later(Box::new(error)),
+        }
+    }
 }
 
 /// A server that has shown who it is, and the key that it gets.
@@ -192,7 +220,7 @@ impl Client {
         wait: Duration,
     ) -> Result<Reply, ClientError> {
         let place = header(place)?;
-        self.again(wait, |agent, open, patience| {
+        let sent = self.again(wait, |agent, open, patience| {
             let mut file = Sending::open(path)?;
             let answer = agent
                 .put(open.at("/v1/blobs"))
@@ -212,6 +240,11 @@ impl Client {
                 Some(why) => Err(about(path, why)),
                 None => reply(answer),
             }
+        });
+        // However often it was sent, it isn't on any issue yet.
+        sent.map_err(|error| match error {
+            ClientError::Later(error) => *error,
+            error => error,
         })
     }
 
@@ -261,11 +294,13 @@ impl Client {
         let (agent, patience) = (self.agent.clone(), self.patience);
         let mut until = Instant::now() + wait;
         let mut sent = false;
+        let told = |error: ClientError, sent| if sent { error.after_a_loss() } else { error };
         loop {
-            let running = match self.open(until)? {
+            let running = match self.open(until).map_err(|error| told(error, sent))? {
                 None => false,
                 Some(open) => {
-                    if let Some(done) = go(&agent, open, patience)? {
+                    let done = go(&agent, open, patience);
+                    if let Some(done) = done.map_err(|error| told(error, sent))? {
                         return Ok(done);
                     }
                     self.open = None;
@@ -385,7 +420,7 @@ fn reply(answer: Result<Response<Body>, Error>) -> Result<Option<Reply>, ClientE
         Ok(read) => read,
         Err(Error::Timeout(_)) => return Err(ClientError::Late),
         Err(Error::BodyExceedsLimit(_)) => {
-            return Err(ClientError::Words(
+            return Err(ClientError::Unclear(
                 "The answer is longer than 1 GB, and that is more than `non` reads. Ask for \
                  less, for example with a smaller --limit."
                     .into(),
@@ -393,7 +428,7 @@ fn reply(answer: Result<Response<Body>, Error>) -> Result<Option<Reply>, ClientE
         }
         Err(Error::Io(_) | Error::ConnectionFailed | Error::Protocol(_)) => return Ok(None),
         Err(error) => {
-            return Err(ClientError::Words(format!(
+            return Err(ClientError::Unclear(format!(
                 "`non` can't talk to Nonlinear. Details: {error}"
             )));
         }
@@ -409,9 +444,9 @@ fn parsed<T: DeserializeOwned>(text: &[u8]) -> Result<T, ClientError> {
 }
 
 fn unreadable() -> ClientError {
-    ClientError::Words(
-        "Nonlinear gave an answer that `non` can't read, so it isn't known what was done. The two \
-         may be of different versions. Ask the owner to look at that."
+    ClientError::Unclear(
+        "Nonlinear gave an answer that `non` can't read. The two may be of different versions. \
+         Ask the owner to look at that."
             .into(),
     )
 }

@@ -303,6 +303,61 @@ fn a_server_that_goes_away_between_claims_leaves_nothing_unsaid() {
 }
 
 #[test]
+fn no_later_error_hides_that_a_change_may_have_been_done() {
+    const UNSURE: &str = "It was sent before that, though, and no answer came. It isn't known \
+                          whether that was done. Look before you repeat it: non view TST-1\n";
+    const STOPPING: &str =
+        "Nonlinear is stopping, so nothing was saved. Try again once it runs again.";
+    type Then = fn(&Path) -> Answer;
+    let after: [(Then, &str); 3] = [
+        (
+            |home| {
+                let _ = fs::hard_link(home.join("nonlinear.lock"), home.join("copy"));
+                Answer::HangUp
+            },
+            "is in another folder too",
+        ),
+        (
+            |home| {
+                let _ = fs::remove_file(home.join("keys.json"));
+                Answer::HangUp
+            },
+            "keys.json",
+        ),
+        (|_| Answer::Json(503, refusal(STOPPING)), STOPPING),
+    ];
+    for (then, words) in after {
+        let lost_then = |words: &[&str]| {
+            let dir = data_folder();
+            let home = dir.path().join("data");
+            let (at, mut lost) = (home.clone(), false);
+            let _fake = Fake::on(&home, move |_| {
+                let answer = then(&at);
+                if std::mem::replace(&mut lost, true) {
+                    answer
+                } else {
+                    Answer::HangUp
+                }
+            });
+            says(&dir, words)
+        };
+        let said = lost_then(&["comment", "TST-1", "Hello"]);
+        let why = plain(1, &said);
+        assert!(why.contains(words) && why.ends_with(UNSURE), "{why}");
+        // Whoever only looks has nothing to look after.
+        let said = lost_then(&["view", "TST-1"]);
+        assert!(!plain(1, &said).contains("isn't known"), "{said:?}");
+        // Among several claims it is that one.
+        let said = lost_then(&["claim", "TST-1", "TST-2"]);
+        let last = said.err.lines().last().unwrap();
+        assert!(
+            last.starts_with("It isn't known whether you got TST-1."),
+            "{said:?}"
+        );
+    }
+}
+
+#[test]
 fn a_claim_that_may_have_worked_is_never_called_none() {
     // The first answer is lost, once with the server and once without it, and once
     // that of the last one.

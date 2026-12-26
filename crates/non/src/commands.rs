@@ -940,8 +940,8 @@ impl Ready {
         let (mut results, mut notice) = (Vec::new(), None);
         let (mut stand_down, mut failures) = (false, false);
         let mut taken: Vec<&str> = Vec::new();
-        // The one that it went out for, if nobody can tell what came of it.
-        let mut unsure = None;
+        // Those that it went out for, and nobody can tell what came of it.
+        let mut unsure: Vec<&str> = Vec::new();
         let mut untried: Vec<&str> = Vec::new();
         let mut left = ids.iter();
         for id in left.by_ref() {
@@ -952,11 +952,16 @@ impl Ready {
                 with: ids.iter().filter(|other| *other != id).cloned().collect(),
             };
             let reply = self.client.call(&self.place, op, WAIT);
-            let gone = !matches!(reply, Ok(_) | Err(ClientError::Refused(_)));
-            if matches!(reply, Err(ClientError::NotRunning)) {
-                untried.push(id);
-            } else if gone {
-                unsure = Some(id.as_str());
+            // Whoever refuses is there, so the next one is worth a try.
+            let gone = match &reply {
+                Ok(_) | Err(ClientError::Refused(_)) => false,
+                Err(ClientError::Later(why)) => !matches!(**why, ClientError::Refused(_)),
+                Err(_) => true,
+            };
+            match &reply {
+                Err(error) if error.is_unsure() => unsure.push(id),
+                Err(_) if gone => untried.push(id),
+                _ => {}
             }
             match reply {
                 Ok(reply) => {
@@ -992,8 +997,9 @@ impl Ready {
             results.push(json!({ "id": id, "error": why.json() }));
             untried.push(id);
         }
-        if !ending.json && (unsure.is_some() || !untried.is_empty()) {
-            let text = summed_up(&taken, unsure, &untried);
+        let answered = unsure.is_empty() && untried.is_empty();
+        if !ending.json && !answered {
+            let text = summed_up(&taken, &unsure, &untried);
             ending.print(To::Errors, What::Text(&text));
         }
         if ending.json {
@@ -1124,16 +1130,17 @@ fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
 }
 
 /// What became of several claims, if it wasn't an answer that ended them.
-fn summed_up(taken: &[&str], unsure: Option<&str>, untried: &[&str]) -> String {
+fn summed_up(taken: &[&str], unsure: &[&str], untried: &[&str]) -> String {
     let mut said = Vec::new();
     match (taken, unsure) {
         // Only if that is known.
-        ([], None) => said.push("You got none of them.".into()),
-        ([], Some(_)) => {}
+        ([], []) => said.push("You got none of them.".into()),
+        ([], _) => {}
         (taken, _) => said.push(format!("You got {}.", taken.join(", "))),
     }
-    if let Some(id) = unsure {
-        said.push(format!("It isn't known whether you got {id}."));
+    if !unsure.is_empty() {
+        let unsure = unsure.join(", ");
+        said.push(format!("It isn't known whether you got {unsure}."));
     }
     if !untried.is_empty() {
         said.push(format!("These weren't tried: {}.", untried.join(", ")));
@@ -1245,6 +1252,18 @@ fn failed(error: ClientError, command: &Command) -> Failed {
             Failed::new(format!("{what}\n{then}"))
         }
         ClientError::Words(why) => Failed::new(why),
+        ClientError::Unclear(why) if changes => Failed::new(format!("{why}\n{}", unsure())),
+        ClientError::Unclear(why) => Failed::new(why),
+        ClientError::Later(error) => {
+            let mut failed = failed(*error, command);
+            if changes {
+                failed.message.push_str(&format!(
+                    "\nIt was sent before that, though, and no answer came. {}",
+                    unsure()
+                ));
+            }
+            failed
+        }
         ClientError::Refused(body) => {
             let mut hint = None;
             if body.stand_down.is_none() && body.message.contains("Sign on first") {
