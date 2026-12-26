@@ -11,17 +11,18 @@ use std::net::TcpStream;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use common::{Lines, one};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, SignOn, Store,
+    Actor, Clock, CoreError, Ctx, Found, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, SignOn, Store,
+    SystemClock,
 };
-use nonlinear_server::{Settings, Watches, Watching, listen, serve_until};
+use nonlinear_server::{Log, Settings, Watches, Watching, listen, serve_until};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -31,6 +32,8 @@ use uuid::Uuid;
 /// Long enough for any computer, and never waited for when all is well.
 const LONG: Duration = Duration::from_secs(60);
 const MINUTE: Ms = 60_000;
+/// Enough for many rounds, where a test needs to see that there are none.
+const A_WHILE: Duration = Duration::from_millis(500);
 
 /// Waits until something is so.
 fn until(what: &str, so: impl Fn() -> bool) {
@@ -56,12 +59,21 @@ impl Clock for Counting {
     }
 }
 
+impl Counting {
+    /// For a data folder that the real program was at work in.
+    fn as_now() -> Arc<Counting> {
+        let clock = Arc::<Counting>::default();
+        clock.clock.advance(SystemClock.now() - clock.clock.now());
+        clock
+    }
+}
+
 /// Where everything of a test is. The server gets a git that writes down what it is
 /// asked, and that knows nothing of how git is set up on this computer.
 struct Place {
     top: PathBuf,
     // Last, so that everything else lets go of it first.
-    _dir: TempDir,
+    dir: TempDir,
 }
 
 impl Place {
@@ -71,9 +83,23 @@ impl Place {
         for folder in ["home", "work", "asked"] {
             fs::create_dir(top.join(folder)).unwrap();
         }
-        let place = Place { top, _dir: dir };
+        let place = Place { top, dir };
         place.writes_down_what_git_is_asked();
         place
+    }
+
+    /// The data folder and all the rest are inside this worktree.
+    fn in_a_worktree() -> (Place, PathBuf) {
+        let mut place = Place::new();
+        let tree = place.worktree("one");
+        let around = place.top.clone();
+        place.top = tree.clone();
+        for name in ["home", "asked", "git"] {
+            fs::rename(around.join(name), tree.join(name)).unwrap();
+        }
+        place.writes_down_what_git_is_asked();
+        fs::write(tree.join(".gitignore"), "/asked/\n*.log\n").unwrap();
+        (place, tree)
     }
 
     fn writes_down_what_git_is_asked(&self) {
@@ -189,6 +215,14 @@ fn ctx(crew: i64, session: Option<&str>) -> Ctx {
 impl Running {
     /// On the data folder of this place, new or as another server left it.
     fn start(place: &Place, clock: &Arc<Counting>, change: impl FnOnce(&mut Watching)) -> Running {
+        Running::start_with(place, clock, |settings| change(&mut settings.watching))
+    }
+
+    fn start_with(
+        place: &Place,
+        clock: &Arc<Counting>,
+        change: impl FnOnce(&mut Settings),
+    ) -> Running {
         let home = Home::open(&place.top.join("data")).unwrap();
         let store = Arc::new(Store::open(home, clock.clone()).unwrap());
         if one::<i64>(&store, "SELECT count(*) FROM teams") == 0 {
@@ -207,7 +241,7 @@ impl Running {
             },
             ..Settings::default()
         };
-        change(&mut settings.watching);
+        change(&mut settings);
         let (stop, stopped) = oneshot::channel();
         let served = {
             let store = Arc::clone(&store);
@@ -218,6 +252,10 @@ impl Running {
                     let stop = async { drop(stopped.await) };
                     serve_until(store, listener, settings, stop).await
                 });
+                if served.is_err() {
+                    // Whatever such a start has begun all the same gets time to go on.
+                    thread::sleep(A_WHILE);
+                }
                 runtime.shutdown_background();
                 served
             })
@@ -696,16 +734,8 @@ fn an_agent_that_works_in_a_submodule_keeps_its_issue() {
 /// Every sign of life is saved. If that counted as one, it would never end.
 #[test]
 fn what_nonlinear_writes_itself_is_no_sign_of_life() {
-    let mut place = Place::new();
-    let tree = place.worktree("one");
-    // The data folder and the one for backups are inside the agent's worktree.
-    let around = place.top.clone();
-    place.top = tree.clone();
-    for name in ["home", "asked", "git"] {
-        fs::rename(around.join(name), tree.join(name)).unwrap();
-    }
-    place.writes_down_what_git_is_asked();
-    fs::write(tree.join(".gitignore"), "/asked/\n*.log\n").unwrap();
+    // The folder for backups is in there too.
+    let (place, tree) = Place::in_a_worktree();
     let s = Running::start(&place, &Arc::default(), |watching| watching.user = None);
     let second = tree.join("second");
     fs::create_dir(&second).unwrap();
@@ -1412,4 +1442,170 @@ fn too_many_worktrees_leave_room_for_everything_else() {
     let said = place.log("no room").remove(0);
     let all = "worktrees of agents. This Mac lets Nonlinear have 256 files open";
     assert!(said.ends_with(all), "{said}");
+}
+
+// ---- After a crash, with the log of the database gone ----
+
+/// What the watches have noted.
+const NOTED: &str = "SELECT count(*) FROM events WHERE kind = 'session.watch'";
+
+impl Place {
+    /// Nonlinear crashes while an agent is at work in this worktree, and then the log of its
+    /// database is lost. The agent is in the database, and that its files are watched. An
+    /// issue was only in the log.
+    fn loses_its_log(&self, tree: &Path) {
+        // Around everything, because a worktree around the home folder isn't watched.
+        let user = self.dir.path().canonicalize().unwrap();
+        let program = self.program("", |command| {
+            command.env("HOME", user);
+        });
+        program.at_work(self, &[tree.to_owned()]);
+        until("the watch to begin", || {
+            self.number("SELECT sum(watched) FROM sessions") == 1
+        });
+        let data = self.top.join("data");
+        let database = Connection::open(data.join("nonlinear.db")).unwrap();
+        database.busy_timeout(LONG).unwrap();
+        let held_up = database.query_row("PRAGMA wal_checkpoint(FULL)", [], |row| row.get(0));
+        assert_eq!(held_up, Ok(0));
+        drop(database);
+        let new = json!({ "create": { "issue": { "title": "lost" }, "anyway": true } });
+        let key = self.secret("owner.key");
+        program.call(key.as_str().unwrap(), &self.top, &new);
+        drop(program);
+        for name in ["nonlinear.db-wal", "nonlinear.db-shm"] {
+            fs::rename(data.join(name), self.top.join(name)).unwrap();
+        }
+    }
+}
+
+/// Does something when the start says in its log that work may be missing. It has opened the
+/// database by then, and tells the owner right after that.
+fn before_the_owner_is_told(what: impl Fn() + Send + Sync + 'static) -> Log {
+    Log::new(move |line| {
+        if line.contains("was gone or empty, so the newest work may be missing") {
+            what();
+        }
+    })
+}
+
+/// The first round has something to note at once, because the worktree is gone. The owner
+/// comes first.
+#[test]
+fn nothing_is_watched_before_the_owner_was_told_what_may_be_missing() {
+    let place = Place::new();
+    let tree = place.worktree("one");
+    place.loses_its_log(&tree);
+    fs::rename(&tree, place.top.join("work/moved")).unwrap();
+    let noted = place.number(NOTED);
+    let s = Running::start_with(&place, &Counting::as_now(), |settings| {
+        settings.log = before_the_owner_is_told(|| thread::sleep(A_WHILE));
+    });
+    until("the first round", || place.number(NOTED) > noted);
+    let newest = |kind: &str| {
+        let sql = format!("SELECT max(id) FROM events WHERE kind = '{kind}'");
+        one::<i64>(&s.store, &sql)
+    };
+    let about = "SELECT count(*) FROM asks WHERE question LIKE '%newest work may be missing%'";
+    assert_eq!(place.number(about), 1);
+    assert!(newest("ask.new") < newest("session.watch"));
+    s.stop();
+}
+
+/// It may be another database than the one that belongs there.
+#[test]
+fn a_start_that_is_refused_watches_nothing() {
+    let place = Place::new();
+    let tree = place.worktree("one");
+    place.loses_its_log(&tree);
+    fs::rename(&tree, place.top.join("work/moved")).unwrap();
+    let noted = place.number(NOTED);
+    // Nothing later than this can refuse it.
+    let address = place.top.join("data/server.json");
+    fs::rename(&address, place.top.join("server.json")).unwrap();
+    fs::create_dir(&address).unwrap();
+    let mut s = Running::start(&place, &Counting::as_now(), |_| ());
+    let refused = s.served.take().unwrap().join().unwrap().unwrap_err();
+    assert!(refused.to_string().contains("server.json"), "{refused}");
+    assert_eq!(place.number(NOTED), noted);
+    assert_eq!(place.number("SELECT sum(watched) FROM sessions"), 1);
+}
+
+/// What has to be told is written down in the data folder until the database has it. Here
+/// that is only once the files are watched, because somebody reads.
+#[test]
+fn what_a_start_keeps_and_takes_away_is_no_sign_of_life() {
+    let (place, tree) = Place::in_a_worktree();
+    place.loses_its_log(&tree);
+    let reading = Arc::new(Mutex::new(None));
+    let s = Running::start_with(&place, &Counting::as_now(), |settings| {
+        let (reading, data) = (Arc::clone(&reading), place.top.join("data"));
+        settings.log = before_the_owner_is_told(move || {
+            let other = Connection::open(data.join("nonlinear.db")).unwrap();
+            let begin = "BEGIN; SELECT count(*) FROM teams;";
+            other.execute_batch(begin).unwrap();
+            *reading.lock().unwrap() = Some(other);
+        });
+        settings.every = Duration::from_millis(50);
+        settings.watching.user = None;
+    });
+    let a = Agent {
+        crew: one(&s.store, "SELECT crew_id FROM sessions"),
+        session: one(&s.store, "SELECT id FROM sessions"),
+    };
+    s.hears_of_nothing_but(&tree.join("src/main.rs"), &a);
+    s.has_seen_all(&place, &tree);
+    let before = s.heard(&a);
+    s.passes(MINUTE);
+    let note = place.top.join("data/before-start/to-tell.json");
+    assert!(note.exists());
+    drop(reading.lock().unwrap().take());
+    until("the note to go", || !note.exists());
+    s.has_seen_all(&place, &tree);
+    assert_eq!(s.heard(&a), before);
+    let asked = place.asked();
+    assert!(
+        !asked.iter().any(|name| name.contains("data/")),
+        "{asked:?}"
+    );
+    s.stop();
+}
+
+/// It can be in the middle of everything when the server stops. If it noted something once
+/// the log is in the database, that would be in a new log, and the next start would find one
+/// although Nonlinear stopped in order.
+#[test]
+fn a_round_that_goes_on_after_the_server_notes_nothing() {
+    let place = Place::new();
+    let (clock, tree) = (Arc::default(), place.worktree("one"));
+    let (stands, stood) = mpsc::channel();
+    let (goes_on, may_go_on) = mpsc::channel::<()>();
+    let may_go_on = Mutex::new(may_go_on);
+    let s = Running::start_with(&place, &clock, |settings| {
+        settings.log = Log::new(move |line| {
+            // A round says this before it notes it.
+            if line.contains("isn't watched") {
+                stands.send(()).unwrap();
+                let _ = may_go_on.lock().unwrap().recv();
+            }
+        });
+    });
+    let a = s.at_work("agent-a", &tree);
+    s.watches(&[&a]);
+    fs::rename(&tree, place.top.join("work/moved")).unwrap();
+    stood.recv_timeout(LONG).unwrap();
+    let store = Arc::clone(&s.store);
+    s.stop();
+    drop(goes_on);
+    until("the round to end", || Arc::strong_count(&store) == 1);
+    let log = fs::metadata(place.top.join("data/nonlinear.db-wal"));
+    assert_eq!(log.map_or(0, |log| log.len()), 0);
+    assert_eq!(one::<i64>(&store, "SELECT watched FROM sessions"), 1);
+    drop(store);
+
+    // The next one finds nothing to say, and notes it.
+    let s = Running::start(&place, &clock, |_| ());
+    assert_eq!(*s.store.found(), Found::default());
+    until("the truth to be noted", || !s.is_watched(&a));
+    s.stop();
 }

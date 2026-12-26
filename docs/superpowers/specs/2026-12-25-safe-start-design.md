@@ -42,11 +42,13 @@ The newest 20 are kept, whichever of the two they are, counted in order, not by 
 
 If telling fails, because another program is in the middle of saving or the disk is full, that is one line in the server's log, and the regular jobs try again until it has worked once. That work may be missing is still written down if they never get there, and the next start tells it.
 
+Everything else begins only after that: calls are answered, the regular jobs run and the files where agents work are watched once the start has worked and the owner was told. A start that is refused begins none of it. If telling fails, they begin all the same. What was found is written down, and an agent whose files nobody watches could lose its issue. When Nonlinear stops, nothing is saved any more once the log is put into the database, not even by a round that is still in the middle of something. So a round can't begin a new log, which the next start would find.
+
 Both point to `before-start/READ ME.txt` if it is there. The first one also when this start couldn't make a copy: the ones from earlier starts are explained there too. The second one doesn't then. Every copy that is there is older than the log that is gone, so none of them fits it, and the notice says so. It only points there for a file from one of the earlier times. Neither names a copy by its number: after one more cut-off run the newest one is the wrong one, and what it gives back looks fine and lacks something.
 
 The server's log has a line with what was found and the name of the copy, also after an orderly stop. Then it is the only word about it: if somebody was reading while Nonlinear stopped, or if it was cut off in the middle of stopping, a log stays, and there is a copy of it like of any other, but no notice.
 
-`before-start/` is no backup and isn't called one. A restore refuses a copy that has a log, because it would leave that out. It would take one of the database alone: that is sound, and the owner has been told what may be missing in it.
+`before-start/` is no backup and isn't called one. A restore refuses a copy that has a log, because it would leave that out. It would take one of the database alone: that is sound, and the owner has been told what may be missing in it. Like everything in the data folder, what Nonlinear does there is no sign that an agent is at work, also if the data folder is inside the agent's worktree.
 
 ## How something is had back
 
