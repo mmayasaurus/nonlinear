@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, ProofFile, Report, Sign, Snapshot,
+    WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -205,6 +206,7 @@ pub enum Op {
         notice: Notice,
     },
     Owner(OwnerOp),
+    Window(WindowOp),
 }
 
 /// What only the owner may ask for.
@@ -268,12 +270,19 @@ pub struct Saved {
     pub size: u64,
 }
 
-/// The answer to a call that worked.
+/// The answer to a call that worked. On `GET /v1/changes?at=N` each message is one too,
+/// with `Changes` in `ok`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Reply {
     pub ok: Value,
     /// What the agent hasn't heard yet about its questions.
     pub notice: Option<Notice>,
+    /// Only for the window: a random word that the server makes at each start. The number
+    /// of an event counts only as long as this stays the same. After going back to a
+    /// backup, the same number can be another event. So a page that sees another `life`
+    /// than before has to load everything anew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub life: Option<String>,
 }
 
 /// The answer to one that didn't.
@@ -285,4 +294,7 @@ pub struct ErrorBody {
     pub message: String,
     pub detail: Value,
     pub notice: Option<Notice>,
+    /// As in `Reply`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub life: Option<String>,
 }

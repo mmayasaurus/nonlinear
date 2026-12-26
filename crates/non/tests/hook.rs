@@ -16,7 +16,8 @@ use std::time::{Duration, Instant};
 use common::events::{Session, claude, codex};
 use common::fake::{Answer, Fake, write_server_file};
 use common::{Agent, Said, Server, Team, again, in_time, non, run};
-use nonlinear_wire::{OUTSIDE, ServerFile, hex};
+use nonlinear_server::{StandIn, Window};
+use nonlinear_wire::{CopyKind, OUTSIDE, ServerFile, hex};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -905,6 +906,57 @@ fn a_server_that_comes_back_hears_from_the_agent_again() {
     let said = run(again(&hook), Some(stop.as_bytes()));
     assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
     assert!(said.out.contains("You're stopping"), "{said:?}");
+}
+
+/// Somebody has opened a backup to look into it, and an agent's program finds that one.
+#[test]
+fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
+    let server = Arc::new(Server::start());
+    let (hook, start, events, mark) = {
+        let team = Team::on(Arc::clone(&server));
+        let a = agent(&team, "agent-a");
+        let session = claude("run-1");
+        starts(&a, session);
+        a.ok(&["claim", &team.issue("One")]);
+        let hook = a.command(&["hook", "--program", "claude"]);
+        let mark = a.folder.join("started");
+        let start = a.command(&["run", "--", "/usr/bin/touch", mark.to_str().unwrap()]);
+        let events = [
+            session.starts(&a.folder, "startup"),
+            session.starts_a_command(&a.folder),
+            session.used_a_tool(&a.folder),
+            session.stops(&a.folder, false),
+            session.ends(&a.folder, "clear"),
+            session.ends(&a.folder, "other"),
+            claude("run-2").starts(&a.folder, "startup"),
+        ];
+        (hook, start, events, mark)
+    };
+    let dir = Arc::into_inner(server).unwrap().stop();
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Backup { of: 1 });
+    let server = Server::with(dir, Some(window.unwrap()));
+    let about = || -> String {
+        let all = "SELECT (SELECT max(id) FROM events) || (SELECT json_group_array(json_array(
+                       id, folder, external_id, hooked, wrapped, last_heard, expires_at, ended_at,
+                       run_ended_at, program_heard, cleared_at, away)) FROM sessions)";
+        let read = server
+            .store
+            .read(|c| Ok(c.query_row(all, [], |r| r.get(0))?));
+        read.unwrap()
+    };
+    let before = about();
+    for event in &events {
+        let said = run(again(&hook), Some(event.to_string().as_bytes()));
+        let got = (said.code, said.out.as_str(), said.err.as_str());
+        assert_eq!(got, (Some(0), "", ""), "{event}");
+    }
+    let said = run(again(&start), None);
+    let only = "This is a backup that was opened to look into";
+    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+    assert!(said.err.starts_with(only), "{said:?}");
+    assert!(said.err.ends_with("\nNothing was started.\n"), "{said:?}");
+    assert!(!mark.exists());
+    assert_eq!(about(), before);
 }
 
 #[test]

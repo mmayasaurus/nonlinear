@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{Home, Store, SystemClock};
-use nonlinear_server::{Log, Settings, listen, serve_until};
+use nonlinear_server::{Log, Settings, Window, listen, serve_until};
 use nonlinear_wire::{SERVER_FILE, ServerFile, name_key};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -44,6 +44,11 @@ impl Server {
 
     /// On a folder that a server may have run on before.
     pub fn on(dir: TempDir) -> Server {
+        Server::with(dir, None)
+    }
+
+    /// The same, with Nonlinear's window or without.
+    pub fn with(dir: TempDir, window: Option<Window>) -> Server {
         // So that no test ever looks for an agent's name further up.
         fs::write(dir.path().join(".fleet-agent"), "").unwrap();
         let home = dir.path().canonicalize().unwrap().join("data");
@@ -54,6 +59,7 @@ impl Server {
         let (served, listener) = (Arc::clone(&store), runtime.block_on(listen(0)).unwrap());
         let settings = Settings {
             log: Log::new(|_| ()),
+            window,
             ..Settings::default()
         };
         let serving = runtime.spawn(async move {
@@ -80,6 +86,14 @@ impl Server {
 
     pub fn stop(mut self) -> TempDir {
         self.halt();
+        // A round that waits for the disk can still be at work, and until it ends no other
+        // server can have the folder.
+        let since = Instant::now();
+        while Arc::strong_count(&self.store) > 1 {
+            let waited = since.elapsed();
+            assert!(waited < Duration::from_secs(60), "somebody holds the store");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         // It has nothing in it by now but what the test needs.
         std::mem::replace(&mut self.dir, TempDir::new().unwrap())
     }

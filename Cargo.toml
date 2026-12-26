@@ -33,9 +33,12 @@ ureq = { version = "3.6", default-features = false }
 notify = "9.0"
 # To hear from the system when another program ends.
 nix = { version = "0.31", default-features = false, features = ["event", "signal"] }
-# Comes with tempfile. Says how many files a program may have open, and what disk a
-# folder is on.
+# Comes with tempfile. Marks a file as downloaded, and says how many files a program may
+# have open, and what disk a folder is on.
 rustix = { version = "1.1", features = ["fs", "process"] }
+# The window's files, inside the program. In a debug build too, so that both hand out the
+# same, and neither ever looks for one on the disk.
+rust-embed = { version = "8.14", features = ["debug-embed"] }
 serde = "1"
 serde_json = "1"
 thiserror = "2"
