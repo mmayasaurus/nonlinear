@@ -1,0 +1,90 @@
+/* The fonts. Each one has the name of its job, and no other file names a font.
+
+   --font-app     everything, unless something below says otherwise
+   --font-head    headings
+   --font-side    the sidebar and menus
+   --font-list    lists of issues, and cards
+   --font-docs    docs and messages
+   --font-button  buttons
+   --font-code    code and files
+
+   A browser gets a file only once a letter is drawn with it. */
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('../../fonts/atkinson/AtkinsonHyperlegibleNext.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('../../fonts/inter/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Lexend';
+  src: url('../../fonts/lexend/Lexend.ttf') format('truetype');
+  font-weight: 100 900;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Nunito';
+  src: url('../../fonts/nunito/Nunito.ttf') format('truetype');
+  font-weight: 200 1000;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Literata';
+  src: url('../../fonts/literata/Literata.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Shantell Sans';
+  src: url('../../fonts/shantell-sans/ShantellSans.woff2') format('woff2');
+  font-weight: 300 800;
+  font-display: block;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../../fonts/jetbrains-mono/JetBrainsMono.ttf') format('truetype');
+  font-weight: 100 800;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible Mono';
+  src: url('../../fonts/atkinson-mono/AtkinsonHyperlegibleMono.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: block;
+}
+
+[data-theme],
+[data-font] {
+  --font-app: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+  --font-head: var(--font-app);
+  --font-side: var(--font-app);
+  --font-list: var(--font-app);
+  --font-docs: var(--font-app);
+  --font-button: var(--font-app);
+  --font-code: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+[data-font='inter'] {
+  --font-app: 'Inter', system-ui, sans-serif;
+}
+[data-font='lexend'] {
+  --font-app: 'Lexend', system-ui, sans-serif;
+}
+[data-font='nunito'] {
+  --font-app: 'Nunito', system-ui, sans-serif;
+}
+[data-font='literata'] {
+  --font-app: 'Literata', ui-serif, serif;
+}
+[data-font='shantell-sans'] {
+  --font-app: 'Shantell Sans', system-ui, sans-serif;
+}
+[data-font='mac'] {
+  --font-app: system-ui, sans-serif;
+}
