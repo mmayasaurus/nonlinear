@@ -328,7 +328,7 @@ def viewbar(p, on, menu=("", "")):
 WINDOW = "box-sizing: border-box; position: relative; height: 100vh; overflow: hidden; display: flex"  # the window itself: what lies over it is cut at its edges
 def kbd(*keys):
     """Keys to press, each on a cap of its own."""
-    return '<span style="flex: none; display: inline-flex; gap: 3px">' + "".join(f'<kbd style="box-sizing: border-box; min-width: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 5px; font: inherit; font-size: 13px; font-weight: 500; line-height: 18px; text-align: center; color: var(--mut)">{k}</kbd>' for k in keys) + "</span>"
+    return '<span style="flex: none; display: inline-flex; gap: 3px">' + "".join(f'<kbd style="box-sizing: border-box; min-width: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--card); font: inherit; font-size: 13px; font-weight: 500; line-height: 18px; text-align: center; color: var(--mut)">{k}</kbd>' for k in keys) + "</span>"
 def wave(c, size=16):
     """A project's mark."""
     return f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; color: var({c})"><path d="M4.2 14.5c2.3-7.3 5-8 6.7-3.6 1.7 4.4 4.2 5.5 6.2.9.6-1.5 1.6-2.8 3.1-3.6" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"></path></svg>'

@@ -2,7 +2,7 @@
 several issues at once, the command menu, and the question about both values."""
 from kit import *
 from board import ISS, card, chip, col, who
-from screens import H2, MUT, W, theme as in_theme
+from screens import MUT, W, issue_inner, theme as in_theme
 
 SW, SH = 960, 640  # the smallest window
 
@@ -190,6 +190,61 @@ def Several(small=False):
     over = f'<div style="flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column">{listbody(p, small, ticked=PICKED)}{severalbar(p, small, asking=small)}</div>'
     return page("Several issues at once", p, sidebar(p, "board", small) + main(projhead(p, "issues", small) + viewbar(p, "list") + over), small)
 
+def issuepage(p):
+    """The approved page of an issue, as what lies under a small window."""
+    return issue_inner(p).replace("height: 48px;", "flex: none; height: 48px;", 1)
+
+# ------------------------------------------------ The command menu
+def command(p, small, find=False):
+    """Nothing typed: everything that this screen can do. `find`: something typed."""
+    def line(lead, t, keys=(), on=False, right=""):
+        return menuline(f'<span style="width: 20px; display: flex; justify-content: center">{lead}</span>', t, kbd(*keys) if keys else right, on)
+    def group(t, lines): return f'<section style="padding: 0 6px 6px"><h3 style="margin: 0; padding: 8px 9px 5px; font-size: 13px; font-weight: 500; {MUT}">{t}</h3>{"".join(lines)}</section>'
+    m = lambda ic: p.ic(ic, 17)
+    if find:
+        hit = '<span style="font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--acc)">Linear</span>'
+        issue = lambda n, t, a, k, word, on=False: line(p.st("progress",17), f'<span style="display: inline-block; width: 57px; font-size: 13px; {MUT}">NON-{n}</span>{t}', on=on, right=f'{flag(p, k, word, on)}{p.av(a,20)}')
+        what = f'<span style="flex: 1">linear{CARET}</span>'
+        groups = group("Issues", [issue(21, f"Bring issues over from {hit}", "Weld", "stuck", "Stuck", True), issue(34, f"Match {hit}’s labels and people to ours", "Niddy", "quiet", "Quiet for 2 hr")])
+        groups += group("Not there?", [line(m("search"), "Search everything for “linear”", right=f'<span style="font-size: 13px; {MUT}">Comments, files, shared brain</span>'), line(m("write"), "New issue called “linear”")])
+    else:
+        what = f'<span style="flex: 1; {MUT}">{CARET}<span style="margin-left: 2px">Find an issue, or say what to do</span></span>'
+        groups = group(f'<span style="display: flex; align-items: center; gap: 7px">{p.st("progress",15)}<span>NON-14, Two agents can’t claim the same issue</span></span>', [
+          line(p.st("progress",17), "Change the status", "S", True), line(p.pri("high",16), "Change the priority", "P"), line(m("tag"), "Add a label", "L"), line(m("person"), "Change the owner", "A"),
+          line(p.av("Merino",18), "End Merino’s claim"), line(m("flag"), "Put your flag on it"), line(m("docs"), "Copy as Markdown"), line(m("trash"), "Put it in the trash")])
+        groups += group("Anywhere", [line(m("write"), "New issue", "C"), line(m("search"), "Search everything", "/"), line(m("undo"), "Undo the last change", "⌘Z")])
+        if not small: groups += group("Go to", [line(m("waiting"), "Waiting on you", "GW"), line(m("mine"), "My issues", "GM"), line(m("board"), "Board", "GB")])
+    bar = f'<span aria-hidden="true" style="position: absolute; top: 6px; right: 3px; width: 5px; height: {"72%" if small else "88%"}; border-radius: 3px; background: var(--line)"></span>' if not find else ""
+    foot = lambda k, t: f'<span style="display: inline-flex; align-items: center; gap: 7px">{kbd(*k)}{t}</span>'
+    return veil(dialog("Command menu", 620, f'''<div style="display: flex; align-items: center; gap: 11px; height: 54px; padding: 0 14px 0 17px; border-bottom: 1px solid var(--line); font-size: 17px">{p.ic("search",19,"color: var(--mut)")}{what}{kbd("Esc")}</div>
+<div style="position: relative">{groups}{bar}</div>
+<div style="display: flex; gap: 20px; padding: 9px 15px; border-top: 1px solid var(--line); font-size: 13px; {MUT}">{foot("↑↓","Choose")}{foot(["Enter"],"Do it")}<span style="margin-left: auto">{foot("?","All shortcuts")}</span></div>'''), 34 if small else 104)
+def Command(small=False, find=False):
+    p = Page()
+    under = boardmain(p, small) if find else sidebar(p, "board", small) + main(issuepage(p))
+    return page("The command menu", p, under + command(p, small, find), small)
+
+# ------------------------------------------------ Both values
+def Both(small=False):
+    """A long text that two changed at the same time."""
+    p = Page()
+    new = lambda t: f'<mark style="background: var(--soft); color: inherit; text-decoration: underline; text-decoration-color: var(--acc); text-decoration-thickness: 2px; text-underline-offset: 3px">{t}</mark>'
+    same = "Today an agent checks who owns an issue, then takes it. If two do that at the same moment, both think they won. Make it one step: the first agent gets the issue and the second is told who has it. "
+    def side(a, t, when, text, press):
+        return f'''<section style="flex: 1; min-width: 0; box-sizing: border-box; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 11px"><h3 style="margin: 0; display: flex; align-items: center; gap: 11px; font-size: 15px; line-height: 1.3; font-weight: 700">{p.av(a,32)}<span>{t}<br><span style="font-size: 13px; font-weight: 400; {MUT}">{when}</span></span></h3><p style="margin: 0; flex: 1; font-size: 15px; line-height: 1.55">{text}</p><button style="{SEC}; justify-content: center; height: 36px">{press}</button></section>'''
+    d = dialog("Merino changed the description while you were writing", 860, f'''<div style="padding: 22px 24px 18px"><h2 style="margin: 0; font-size: 20px; line-height: 1.25; font-weight: 700">Merino changed the description while you were writing</h2><p style="margin: 6px 0 17px; {MUT}">Both are safe. Pick the one that stays, and the other one is kept in the history. What differs is underlined.</p>
+<div style="display: flex; gap: 14px">{side("Merino","There now","Merino, 1 minute ago", same + new("The database decides who was first, so it also holds when the app closes halfway."), "Keep what’s there")}{side("Fred","Yours","Not saved yet", same + new("Also tell the second one what else is free, so that it doesn’t stand still."), "Use mine")}</div>
+<div style="margin-top: 13px; display: flex; justify-content: center">{plain(p,"write","Put both in, and I’ll tidy it up")}</div></div>''')
+    return page("Both values, a long text", p, sidebar(p, "board", small) + main(issuepage(p)) + veil(d, 60 if small else 170), small)
+def BothShort():
+    """One short value: each answer is a button."""
+    p = Page()
+    under = issuepage(p).replace(p.pri("urgent") + "Urgent", p.pri("high") + "High")
+    def answer(ic, t, d): return f'<button style="display: flex; align-items: center; gap: 14px; width: 100%; box-sizing: border-box; padding: 13px 16px; text-align: left; border: 1px solid var(--line); border-radius: 9px; background: none">{ic}<span><span style="font-size: 15px; font-weight: 700">{t}</span><br><span style="{MUT}">{d}</span></span></button>'
+    d = dialog("Merino changed the priority just before you", 460, f'''<div style="padding: 22px 24px 24px"><h2 style="margin: 0; font-size: 20px; line-height: 1.25; font-weight: 700">Merino changed the priority just before you</h2><p style="margin: 6px 0 16px; {MUT}">It was Urgent when you opened the menu.</p>
+<div style="display: flex; flex-direction: column; gap: 9px">{answer(p.pri("high",20),"Keep High","Merino set it 1 minute ago.")}{answer(p.pri("medium",20),"Change it to Medium","That’s what you picked just now.")}</div></div>''')
+    return page("Both values, a short one", p, sidebar(p, "board") + main(under) + veil(d, 210))
+
 # ------------------------------------------------ What the canvas shows
 def dark(name, title):
     """The same screen in Fleece dark."""
@@ -205,5 +260,9 @@ A = [
  [("Filter", "Filter, with Flag open", Filter, False), ("FilterDark", "Filter, dark", dark("Filter", "Filter, dark"), False), ("FilterSmall", "Filter, smallest window", lambda: Filter(True), True)],
  [("Display", "Display", Display, False), ("DisplaySmall", "Display, with Group by open, smallest window", lambda: Display(True), True)],
  [("Several", "Several issues at once", Several, False), ("SeveralDark", "Several issues at once, dark", dark("Several", "Several issues at once, dark"), False), ("SeveralSmall", "Several issues at once, with the question before the trash, smallest window", lambda: Several(True), True)],
+ [("Command", "The command menu, on an issue", Command, False), ("CommandFind", "The command menu, with something typed", lambda: Command(find=True), False),
+  ("CommandDark", "The command menu, dark", dark("Command", "The command menu, dark"), False), ("CommandSmall", "The command menu, smallest window", lambda: Command(True), True)],
+ [("Both", "Both values, a long text", Both, False), ("BothShort", "Both values, a short one", BothShort, False),
+  ("BothDark", "Both values, dark", dark("Both", "Both values, dark"), False), ("BothSmall", "Both values, smallest window", lambda: Both(True), True)],
 ]
 ALL = {n: f for r in A for n, _, f, _ in r}

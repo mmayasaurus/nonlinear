@@ -51,8 +51,8 @@ def List():
 W = 1440
 
 # ------------------------------------------------ One issue
-def Issue():
-    p = Page()
+def issue_inner(p):
+    """What the page of one issue shows, without the window around it."""
     def proof(done, t, note):
         box = p.st("done",20) if done else p.st("todo",20)
         return f'<li style="display: flex; gap: 11px; padding: 11px 0; border-bottom: 1px solid var(--line)">{box}<span style="flex: 1"><span style="font-weight: 600">{t}</span><br><span style="font-size: 13px; {MUT}">{note}</span></span></li>'
@@ -85,7 +85,11 @@ def Issue():
 {chip(p,"check","5 of 6 checks passed","--done",600)}{chip(p,"away","1 check still running")}{chip(p,"comment","1 review comment to answer","--prog",600)}
 <p style="margin: 0; font-size: 13px; {MUT}">Merges once every check passes and every comment is answered.</p></section></aside>"""
     crumb = f'<header style="display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 18px; border-bottom: 1px solid var(--line)"><a href="Main.dc.html" style="{MUT}">Claims and status</a><span style="{MUT}; display: flex">{p.ic("chevron",14)}</span><span style="font-weight: 600">NON-14</span><button aria-label="More actions" style="margin-left: auto; width: 32px; height: 32px; display: grid; place-items: center; border: 0; background: none">{p.ic("more")}</button></header>'
-    return wrap("One issue", sidebar(p,"board") + main(crumb + f'<div style="flex: 1; display: flex; flex-wrap: wrap">{content}{side}</div>'), p, W, 900, APP)
+    return crumb + f'<div style="flex: 1; display: flex; flex-wrap: wrap">{content}{side}</div>'
+def Issue():
+    p = Page()
+    inner = issue_inner(p)
+    return wrap("One issue", sidebar(p,"board") + main(inner), p, W, 900, APP)
 
 # ------------------------------------------------ Waiting on you
 def Waiting():

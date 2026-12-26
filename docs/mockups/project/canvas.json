@@ -439,6 +439,84 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "Command.dc.html": {
+   "x": 0,
+   "y": 5650,
+   "w": 1440,
+   "h": 900,
+   "title": "The command menu, on an issue",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CommandFind.dc.html": {
+   "x": 1520,
+   "y": 5650,
+   "w": 1440,
+   "h": 900,
+   "title": "The command menu, with something typed",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CommandDark.dc.html": {
+   "x": 3040,
+   "y": 5650,
+   "w": 1440,
+   "h": 900,
+   "title": "The command menu, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "CommandSmall.dc.html": {
+   "x": 4560,
+   "y": 5650,
+   "w": 960,
+   "h": 640,
+   "title": "The command menu, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Both.dc.html": {
+   "x": 0,
+   "y": 6780,
+   "w": 1440,
+   "h": 900,
+   "title": "Both values, a long text",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BothShort.dc.html": {
+   "x": 1520,
+   "y": 6780,
+   "w": 1440,
+   "h": 900,
+   "title": "Both values, a short one",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BothDark.dc.html": {
+   "x": 3040,
+   "y": 6780,
+   "w": 1440,
+   "h": 900,
+   "title": "Both values, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "BothSmall.dc.html": {
+   "x": 4560,
+   "y": 6780,
+   "w": 960,
+   "h": 640,
+   "title": "Both values, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -484,7 +562,15 @@
   "DisplaySmall.dc.html",
   "Several.dc.html",
   "SeveralDark.dc.html",
-  "SeveralSmall.dc.html"
+  "SeveralSmall.dc.html",
+  "Command.dc.html",
+  "CommandFind.dc.html",
+  "CommandDark.dc.html",
+  "CommandSmall.dc.html",
+  "Both.dc.html",
+  "BothShort.dc.html",
+  "BothDark.dc.html",
+  "BothSmall.dc.html"
  ],
  "notes": {},
  "designSystems": []
