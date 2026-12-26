@@ -1,0 +1,190 @@
+@layer parts {
+  .link {
+    border-radius: 3px;
+    color: var(--acc);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    cursor: pointer;
+
+    &[data-hovered] {
+      text-decoration-thickness: 2px;
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+
+  .markdown {
+    display: flow-root;
+    min-width: 0;
+    font-family: var(--font-docs);
+    font-size: 15px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    /* Whatever way a text runs, what stands beside it keeps its own. */
+    unicode-bidi: isolate;
+
+    p,
+    ul,
+    ol,
+    pre,
+    blockquote,
+    .markdown-table {
+      margin-block: 0 10px;
+    }
+    > :last-child,
+    li > :last-child,
+    blockquote > :last-child {
+      margin-bottom: 0;
+    }
+
+    ul,
+    ol {
+      padding-inline-start: 22px;
+    }
+    ul {
+      list-style: disc;
+    }
+    ol {
+      list-style: decimal;
+    }
+    li + li {
+      margin-top: 3px;
+    }
+    li > :is(ul, ol) {
+      margin-block: 3px 0;
+    }
+    li::marker {
+      color: var(--mut);
+    }
+    .contains-task-list {
+      padding-inline-start: 0;
+    }
+    .task-list-item {
+      list-style: none;
+
+      .contains-task-list {
+        padding-inline-start: 25px;
+      }
+      .tick-box {
+        display: inline-grid;
+        margin-inline-end: 9px;
+        vertical-align: -3px;
+      }
+    }
+
+    code {
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: var(--well);
+      font-size: 0.88em;
+    }
+    pre {
+      padding: 10px 13px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--well);
+      line-height: 1.6;
+      white-space: pre-wrap;
+
+      code {
+        padding: 0;
+        background: none;
+        font-size: 13px;
+      }
+    }
+
+    blockquote {
+      padding-inline-start: 13px;
+      border-inline-start: 3px solid var(--line);
+      color: var(--mut);
+    }
+
+    hr {
+      margin: 16px 0;
+      border: 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .markdown-table {
+      max-width: 100%;
+      overflow-x: auto;
+      border-radius: 4px;
+    }
+    table {
+      border-collapse: collapse;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    th,
+    td {
+      min-width: 60px;
+      padding: 6px 12px 6px 0;
+      border-bottom: 1px solid var(--line);
+      text-align: start;
+      vertical-align: top;
+      overflow-wrap: break-word;
+    }
+
+    section {
+      margin-top: 16px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+      font-size: 13px;
+    }
+  }
+
+  .markdown-title {
+    margin-block: 18px 6px;
+    line-height: 1.3;
+    text-wrap: balance;
+
+    &:first-child {
+      margin-top: 0;
+    }
+  }
+  .markdown-title-1 {
+    font-size: 19px;
+  }
+  .markdown-title-2 {
+    font-size: 17px;
+  }
+  .markdown-title-3 {
+    font-size: 15px;
+  }
+
+  .markdown-host {
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .markdown-picture .mark {
+    margin-inline-end: 5px;
+    vertical-align: -2px;
+  }
+
+  .markdown-written {
+    white-space: pre-wrap;
+  }
+
+  .markdown-more {
+    margin-top: 10px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .outside {
+    padding: 10px 14px 12px;
+    border-radius: 9px;
+    border: 1px dashed var(--mut);
+  }
+
+  .outside-says {
+    margin-bottom: 8px;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 600;
+  }
+}
