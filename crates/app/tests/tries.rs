@@ -378,15 +378,20 @@ impl Drop for App {
     }
 }
 
-fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
+/// Nothing if it takes longer than this.
+fn within<T>(long: Duration, mut look: impl FnMut() -> Option<T>) -> Option<T> {
     let since = Instant::now();
     loop {
-        if let Some(found) = look() {
+        let found = look();
+        if found.is_some() || since.elapsed() > long {
             return found;
         }
-        assert!(since.elapsed() < *LONG, "waited too long for {what}");
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+fn until<T>(what: &str, look: impl FnMut() -> Option<T>) -> T {
+    within(*LONG, look).unwrap_or_else(|| panic!("waited too long for {what}"))
 }
 
 /// How many files in /tmp belong to the app with this name. The plugin writes it in its own way.
@@ -1148,6 +1153,31 @@ fn a_mac_that_shuts_down_ends_it_in_an_orderly_way() {
         assert!(!mac.data().join("nonlinear.db-wal").exists(), "{name}");
         assert!(app.asked_nothing("ask"), "{name}");
     }
+}
+
+/// Everybody on this Mac may put something into /tmp. A pipe there would hold up whoever opens it.
+#[test]
+fn a_pipe_in_the_place_of_the_turn_holds_nobody_up() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    app.page();
+    let name = app.does("identifier").as_str().unwrap().to_owned();
+    let pipe = PathBuf::from(format!("/tmp/{name}.starting"));
+    let put_it_there = || {
+        until("no turn", || (!pipe.exists()).then_some(()));
+        let made = Command::new("/usr/bin/mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+    };
+    // It is there when the app ends, and when the next one starts.
+    put_it_there();
+    let since = Instant::now();
+    assert!(app.shut_down());
+    let ended = within(*LONG / 4, || app.child.try_wait().unwrap());
+    let again = mac.start();
+    let comes = ended.is_some() && catch_unwind(AssertUnwindSafe(|| again.page())).is_ok();
+    drop(again);
+    fs::remove_file(&pipe).unwrap();
+    assert!(comes, "{:?}", since.elapsed());
 }
 
 /// The owner quits, and changes their mind while the old one is still putting its things away.
