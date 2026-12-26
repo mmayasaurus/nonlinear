@@ -1206,6 +1206,13 @@ fn what_was_told_is_forgotten_only_once_the_database_has_it() {
     assert!(asks[0].question.contains("the second time"), "{asks:?}");
 
     drop(reading);
+    // The notice is in the database that was opened. Another one that was put there in its
+    // place doesn't have it.
+    fs::rename(folder.join(DATABASE), folder.join("aside")).unwrap();
+    fs::write(folder.join(DATABASE), "").unwrap();
+    store.forget_what_was_told().unwrap();
+    assert!(folder.join(TO_TELL).exists());
+    fs::rename(folder.join("aside"), folder.join(DATABASE)).unwrap();
     store.forget_what_was_told().unwrap();
     assert!(!folder.join(TO_TELL).exists());
     let (_dir, lost) = stopped_hard(&folder);

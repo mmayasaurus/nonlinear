@@ -110,3 +110,7 @@ pub(crate) fn forget(home: &Home, note: &Path) -> io::Result<()> {
     fs::remove_file(note)?;
     sync_folder(&home.dir.join(COPIES))
 }
+
+#[cfg(test)]
+#[path = "to_tell_tests.rs"]
+mod to_tell_tests;
