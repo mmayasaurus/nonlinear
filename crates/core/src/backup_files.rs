@@ -14,7 +14,7 @@ use crate::backup_notices::{NOT_COPIED, over, raise, works_again};
 use crate::brief::shown_safely;
 use crate::files::{copy_kept, is_kept, is_whole};
 use crate::issues::quoted_from;
-use crate::views::Text;
+use crate::views::file_is_outside;
 use crate::{CoreError, Ms, Store, Tx};
 
 const HOUR: Ms = 60 * 60_000;
@@ -94,22 +94,23 @@ impl Lacking {
     /// The names of those to tell of, each with the issue it is on, and whether it is
     /// from outside.
     fn names(&self, conn: &Connection) -> Result<Vec<(String, bool)>, CoreError> {
-        let mut found = conn.prepare(
-            "SELECT DISTINCT a.id, a.name, t.prefix || '-' || i.number, coalesce(i.outside, 0)
+        let mut found = conn.prepare(&format!(
+            "SELECT DISTINCT a.id, a.name, t.prefix || '-' || i.number, {}
              FROM json_each(?1) lacking
              JOIN attachment_versions v ON v.sha = lacking.value
              JOIN attachments a ON a.id = v.attachment_id
              LEFT JOIN issues i ON i.id = a.issue_id
              LEFT JOIN teams t ON t.id = i.team_id
              ORDER BY a.id",
-        )?;
+            file_is_outside("a")
+        ))?;
         let rows = found.query_map([serde_json::to_string(&self.told)?], |r| {
             let name: String = r.get(1)?;
             let named = match r.get::<_, Option<String>>(2)? {
                 Some(issue) => format!("{name} ({issue})"),
                 None => name,
             };
-            Ok((named, Text::FileName.is_outside(r.get(3)?)))
+            Ok((named, r.get(3)?))
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }

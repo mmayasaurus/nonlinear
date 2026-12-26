@@ -6,9 +6,11 @@ use std::path::Path;
 use rusqlite::ErrorCode;
 use serde_json::Value;
 
+use crate::Field;
 use crate::backup_keep::{BACKUPS, snapshots_in};
 use crate::before_start::{has_a_copy, is_explained};
 use crate::issues::quoted;
+use crate::things::begin;
 
 /// Why an agent has to stand down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,11 +53,58 @@ pub enum CoreError {
     Invalid(String),
     #[error("{0}")]
     Forbidden(String),
+    /// Somebody changed it since the asker looked, so nothing was saved.
+    #[error("{}", changed_words(what, *field, now))]
+    Changed {
+        /// An issue's ID, or what the thing is and its name.
+        what: String,
+        field: Field,
+        /// What is there now, as `from` takes it, apart from three: labels and owners are
+        /// a list of all that are there, a finished status has `finished_at` beside it,
+        /// and a flag has `flagged_at`.
+        now: Value,
+    },
     #[error("{0}")]
     Internal(String),
     /// The server is at its last step. See `Store::stop_saving`.
     #[error("Nonlinear is stopping, so nothing was saved. Try again once it runs again.")]
     Stopping,
+}
+
+fn changed_words(what: &str, field: Field, now: &Value) -> String {
+    // A change to a group of labels that would take some of them off. Somebody has to
+    // know how many before they say yes.
+    let losing = |of: &str| now[of].as_u64().unwrap_or(0);
+    let several = |count: u64, one: &str| match count {
+        1 => format!("1 {one}"),
+        _ => format!("{count} {one}s"),
+    };
+    let (issues, projects) = (losing("issues"), losing("projects"));
+    if issues + projects > 0 {
+        let count = match (issues, projects) {
+            (issues, 0) => several(issues, "issue"),
+            (0, projects) => several(projects, "project"),
+            _ => format!(
+                "{} and {}",
+                several(issues, "issue"),
+                several(projects, "project")
+            ),
+        };
+        let have = if issues + projects == 1 {
+            "has"
+        } else {
+            "have"
+        };
+        return format!(
+            "{count} {have} several labels of that group, and would keep only the one that was \
+             put on last. So nothing was saved yet. Say that you know it, then try again."
+        );
+    }
+    format!(
+        "{} has another {} by now, so nothing was saved. Look at what is there now, then decide.",
+        begin(what),
+        field.called()
+    )
 }
 
 /// Every message about a failed change has this in it.

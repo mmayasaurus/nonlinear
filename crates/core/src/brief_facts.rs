@@ -7,6 +7,7 @@ use crate::brief::{Entry, Share};
 use crate::brief_parts::{About, field, who};
 use crate::duplicates::telling;
 use crate::issues::{breaks_line, quoted};
+use crate::moved_issues::old_ids;
 use crate::search::{any_of, words};
 use crate::views::shown;
 use crate::{Actor, CoreError, Ms};
@@ -75,7 +76,7 @@ pub(crate) fn decided(about: &About) -> Result<Vec<Entry>, CoreError> {
     }
     entries.extend(answered_without_words(about)?);
     // Those from here are in already, so they don't count against the limit.
-    for fact in matched(about, "decision", Some(&about.view.id))? {
+    for fact in matched(about, "decision", Some(&its_ids(about)?))? {
         let text = entry(about, "decision", &fact)?;
         entries.push(Entry::shared(Share::Decision, text));
     }
@@ -87,13 +88,22 @@ pub(crate) fn decided(about: &About) -> Result<Vec<Entry>, CoreError> {
 fn from_here(about: &About) -> Result<Vec<Fact>, CoreError> {
     let mut statement = about.conn.prepare(
         "SELECT text, source, author, at FROM brain
-         WHERE kind = 'decision' AND source = ?1 AND trashed_at IS NULL
+         WHERE kind = 'decision' AND source IN (SELECT value FROM json_each(?1))
+           AND trashed_at IS NULL
          ORDER BY id DESC",
     )?;
     let facts = statement
-        .query_map([&about.view.id], fact)?
+        .query_map([its_ids(about)?], fact)?
         .collect::<Result<_, _>>()?;
     Ok(facts)
+}
+
+/// Every ID that this issue has had, as a list in JSON: a decision keeps the one of its
+/// day.
+fn its_ids(about: &About) -> Result<String, CoreError> {
+    let mut ids = old_ids(about.conn, about.issue.id)?;
+    ids.push(about.view.id.clone());
+    Ok(serde_json::to_string(&ids)?)
 }
 
 /// Questions on this issue that an agent reported as answered in chat without
@@ -139,7 +149,8 @@ fn fact(r: &Row) -> rusqlite::Result<Fact> {
 }
 
 /// The facts of a kind that share a word with the issue's title or area, the
-/// best first, as many as are shown. `except` leaves out those from one source.
+/// best first, as many as are shown. `except` leaves out those from some sources, which
+/// it lists in JSON.
 fn matched(about: &About, kind: &str, except: Option<&str>) -> Result<Vec<Fact>, CoreError> {
     let area = about.view.area.as_deref().unwrap_or_default();
     let mine = words(&format!("{} {area}", about.view.title));
@@ -149,7 +160,8 @@ fn matched(about: &About, kind: &str, except: Option<&str>) -> Result<Vec<Fact>,
     let mut statement = about.conn.prepare(&format!(
         "SELECT b.text, b.source, b.author, b.at FROM search
          JOIN brain b ON search.kind = b.kind AND b.id = search.ref
-         WHERE search MATCH ?4 AND {APPLIES} AND (?5 IS NULL OR b.source IS NOT ?5)
+         WHERE search MATCH ?4 AND {APPLIES} AND (?5 IS NULL OR b.source IS NULL
+             OR b.source NOT IN (SELECT value FROM json_each(?5)))
          ORDER BY bm25(search), b.id DESC
          LIMIT ?6"
     ))?;

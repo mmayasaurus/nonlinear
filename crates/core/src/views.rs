@@ -121,7 +121,7 @@ pub(crate) fn issue_view(
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
-             i.updated_at, i.finished_at, i.stuck_by, t.agents_check
+             i.updated_at, i.finished_at, i.stuck_by, t.agents_check, i.proof_level
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -162,6 +162,7 @@ pub(crate) fn issue_view(
                 attachments: Vec::new(),
                 touches: Vec::new(),
                 proof_level: String::new(),
+                own_proof_level: r.get(23)?,
                 owner_accepts: false,
                 comments: Vec::new(),
                 handoffs: Vec::new(),
@@ -331,8 +332,6 @@ fn handoff_row(r: &Row) -> rusqlite::Result<(i64, Handoff)> {
 pub(crate) enum Text {
     /// What the issue itself says, from its title to its lines.
     Own,
-    /// The name of a file. It may have come with the issue, and nobody noted that.
-    FileName,
     /// The name of a branch, which is made from the title.
     Branch,
     /// What was written about the work on the issue.
@@ -344,10 +343,20 @@ impl Text {
     /// wasn't. Whoever shows any of these goes by this.
     pub(crate) fn is_outside(self, issue_is_outside: bool) -> bool {
         match self {
-            Text::Own | Text::FileName | Text::Branch => issue_is_outside,
+            Text::Own | Text::Branch => issue_is_outside,
             Text::Note => false,
         }
     }
+}
+
+/// SQL that holds if the name of a file counts as written by somebody outside: they added
+/// it, or it is on an issue of theirs, where it may have come along. `table` is what
+/// `attachments` is called there.
+pub(crate) fn file_is_outside(table: &str) -> String {
+    format!(
+        "({table}.outside OR EXISTS(
+             SELECT 1 FROM issues theirs WHERE theirs.id = {table}.issue_id AND theirs.outside))"
+    )
 }
 
 /// The owner first, then crew by name.
@@ -429,14 +438,15 @@ fn links(conn: &Connection, issue: i64) -> Result<Vec<Link>, CoreError> {
 fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError> {
     // The authors' names come along, matched as `shown` does it, so that a
     // long history isn't a query for each version.
-    let mut statement = conn.prepare(
-        "SELECT a.id, a.name, v.version, v.sha, v.size, coalesce(c.name, v.author), v.at
+    let mut statement = conn.prepare(&format!(
+        "SELECT a.id, a.name, v.version, v.sha, v.size, coalesce(c.name, v.author), v.at, {}
          FROM attachments a
          JOIN attachment_versions v ON v.attachment_id = a.id
          LEFT JOIN crew c ON substr(v.author, 1, 5) = 'crew:' AND c.id = substr(v.author, 6)
          WHERE a.issue_id = ?1 AND a.trashed_at IS NULL
          ORDER BY a.id, v.version DESC",
-    )?;
+        file_is_outside("a")
+    ))?;
     let mut rows = statement.query([issue])?;
     let mut files: Vec<FileView> = Vec::new();
     while let Some(row) = rows.next()? {
@@ -453,6 +463,7 @@ fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError
             None => files.push(FileView {
                 id,
                 name: row.get(1)?,
+                outside: row.get(7)?,
                 versions: vec![version],
             }),
         }
@@ -461,20 +472,23 @@ fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError
 }
 
 fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError> {
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare(&format!(
         "SELECT done_means.text, done_means.met_at, done_means.proof, done_means.author,
              attachments.id, attachments.name, done_means.attachment_version,
              (SELECT max(version) FROM attachment_versions
-                 WHERE attachment_id = attachments.id)
+                 WHERE attachment_id = attachments.id),
+             {}, done_means.id
          FROM done_means
          LEFT JOIN attachments
            ON attachments.id = done_means.attachment_id AND attachments.trashed_at IS NULL
          WHERE done_means.issue_id = ?1
          ORDER BY done_means.position, done_means.id",
-    )?;
+        file_is_outside("attachments")
+    ))?;
     let mut lines: Vec<DoneMeans> = statement
         .query_map([issue], |r| {
             Ok(DoneMeans {
+                id: r.get(9)?,
                 text: r.get(0)?,
                 met_at: r.get(1)?,
                 proof: r.get(2)?,
@@ -489,8 +503,8 @@ fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError
     Ok(lines)
 }
 
-/// The file in the four columns from `at`, its id, name, the version meant and
-/// its newest, if there is one.
+/// The file in the five columns from `at`, its id, name, the version meant, its newest
+/// and whether its name is from outside, if there is one.
 fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
     row.get::<_, Option<i64>>(at)?
         .map(|id| {
@@ -499,26 +513,30 @@ fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
                 name: row.get(at + 1)?,
                 version: row.get(at + 2)?,
                 newest: row.get(at + 3)?,
+                outside: row.get(at + 4)?,
             })
         })
         .transpose()
 }
 
 fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError> {
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare(&format!(
         "SELECT comments.author, comments.kind, comments.body, comments.outside, comments.at,
              attachments.id, attachments.name, comments.attachment_version,
              (SELECT max(version) FROM attachment_versions
-                 WHERE attachment_id = attachments.id)
+                 WHERE attachment_id = attachments.id),
+             {}, comments.id
          FROM comments
          LEFT JOIN attachments
            ON attachments.id = comments.attachment_id AND attachments.trashed_at IS NULL
          WHERE comments.issue_id = ?1 AND comments.trashed_at IS NULL
          ORDER BY comments.at, comments.id",
-    )?;
+        file_is_outside("attachments")
+    ))?;
     let mut comments: Vec<CommentView> = statement
         .query_map([issue], |r| {
             Ok(CommentView {
+                id: r.get(10)?,
                 author: r.get(0)?,
                 kind: r.get(1)?,
                 body: r.get(2)?,

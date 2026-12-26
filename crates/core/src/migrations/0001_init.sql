@@ -20,7 +20,9 @@ CREATE TABLE crew_keys(id INTEGER PRIMARY KEY, crew_id INTEGER NOT NULL REFERENC
   created_at INTEGER NOT NULL, revoked_at INTEGER) STRICT;
 CREATE TABLE projects(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
   goal TEXT NOT NULL DEFAULT '', color TEXT, lead_crew_id INTEGER REFERENCES crew, starts_on TEXT, due_on TEXT,
-  health TEXT, agreement TEXT NOT NULL DEFAULT '', trashed_at INTEGER) STRICT;
+  health TEXT, agreement TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'planned' CHECK(state IN ('planned','started','paused','completed','canceled')),
+  priority INTEGER NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 4), trashed_at INTEGER) STRICT;
 CREATE TABLE project_roles(project_id INTEGER NOT NULL REFERENCES projects, role TEXT NOT NULL CHECK(role IN ('orchestrator')),
   crew_id INTEGER NOT NULL REFERENCES crew, shown_name TEXT, PRIMARY KEY(project_id, role)) STRICT;
 CREATE TABLE issues(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NULL REFERENCES teams, number INTEGER NOT NULL,
@@ -34,7 +36,7 @@ CREATE TABLE issues(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NU
   finished_at INTEGER, trashed_at INTEGER, UNIQUE(team_id, number)) STRICT;
 CREATE TABLE issue_aliases(old TEXT PRIMARY KEY,              -- an ID that an issue had in another team, such as ABC-12
   issue_id INTEGER NOT NULL REFERENCES issues) STRICT;
-CREATE TABLE done_means(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, position INTEGER NOT NULL,
+CREATE TABLE done_means(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, position INTEGER NOT NULL,
   text TEXT NOT NULL, met_at INTEGER, proof TEXT, attachment_id INTEGER REFERENCES attachments,
   attachment_version INTEGER,                                 -- the one that was looked at
   author TEXT,                                                -- who proved it
@@ -49,8 +51,12 @@ CREATE TABLE issue_owners(issue_id INTEGER NOT NULL REFERENCES issues, crew_id I
 CREATE UNIQUE INDEX one_owner_row ON issue_owners(issue_id) WHERE crew_id IS NULL;  -- UNIQUE lets NULLs repeat
 CREATE TABLE labels(id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams, grp TEXT, pick_one INTEGER NOT NULL DEFAULT 0,
   name TEXT NOT NULL, color TEXT, trashed_at INTEGER) STRICT;
-CREATE TABLE issue_labels(issue_id INTEGER NOT NULL REFERENCES issues, label_id INTEGER NOT NULL REFERENCES labels,
-  PRIMARY KEY(issue_id, label_id)) STRICT;
+CREATE TABLE issue_labels(id INTEGER PRIMARY KEY,              -- the order they were put on in
+  issue_id INTEGER NOT NULL REFERENCES issues, label_id INTEGER NOT NULL REFERENCES labels,
+  UNIQUE(issue_id, label_id)) STRICT;
+CREATE TABLE project_labels(id INTEGER PRIMARY KEY,            -- as in issue_labels
+  project_id INTEGER NOT NULL REFERENCES projects, label_id INTEGER NOT NULL REFERENCES labels,
+  UNIQUE(project_id, label_id)) STRICT;
 CREATE TABLE relations(from_id INTEGER NOT NULL REFERENCES issues, to_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('blocks','related','duplicate')), PRIMARY KEY(from_id, to_id, kind)) STRICT;
 CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES crew, program TEXT NOT NULL,
@@ -63,7 +69,8 @@ CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT N
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,
   last_moved INTEGER NOT NULL, expires_at INTEGER NOT NULL, handoff_asked_at INTEGER, ended_at INTEGER, end_reason TEXT,
   -- Where the history and the comments stood when it started and ended, for what goes by order and not by the clock.
-  after_event INTEGER NOT NULL DEFAULT 0, after_comment INTEGER NOT NULL DEFAULT 0, ended_event INTEGER) STRICT;
+  after_event INTEGER NOT NULL DEFAULT 0, after_comment INTEGER NOT NULL DEFAULT 0, ended_event INTEGER,
+  told_event INTEGER) STRICT;                                 -- the last move to another team that its agent has heard of
 CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
 -- What every write, tick and sign looks up. Without what has ended, it stays quick as that piles up.
 CREATE INDEX live_claims_by_session ON claims(session_id) WHERE ended_at IS NULL;
@@ -96,7 +103,8 @@ CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every 
 CREATE TABLE brain(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER REFERENCES teams, project_id INTEGER REFERENCES projects,
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
   at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT, last_used_at INTEGER, trashed_at INTEGER) STRICT;
-CREATE TABLE attachments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, name TEXT NOT NULL, trashed_at INTEGER) STRICT;
+CREATE TABLE attachments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, name TEXT NOT NULL,
+  outside INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER) STRICT;  -- outside: somebody outside added it
 CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they were saved in, whatever the clock said
   attachment_id INTEGER NOT NULL REFERENCES attachments, version INTEGER NOT NULL,
   sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE(attachment_id, version)) STRICT;
@@ -113,7 +121,9 @@ CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FR
 CREATE INDEX events_by_issue ON events(issue_id) WHERE issue_id IS NOT NULL;  -- the history of one issue
 -- When a question on an issue was last answered, which `next` looks up.
 CREATE INDEX answers_by_issue ON events(issue_id) WHERE kind IN ('ask.answer', 'ask.report');
+CREATE INDEX moves_by_issue ON events(issue_id) WHERE kind = 'issue.team';  -- what every reply looks up for an agent's issues
 CREATE INDEX clock_gaps ON events(kind) WHERE kind = 'clock.gap';  -- what time spent leaves out
+CREATE INDEX renumberings ON events(kind) WHERE kind = 'board.renumber';  -- from when on a place in the history is only a number
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, actor TEXT NOT NULL, input_hash BLOB NOT NULL,
   reply TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
 CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize = 'porter unicode61');

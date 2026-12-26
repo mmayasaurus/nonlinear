@@ -1,0 +1,612 @@
+//! Moving issues to another team: what comes along, what stays behind, and that the old
+//! ID goes on meaning the same issue.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::edits::{
+    agent_in, all_there_is, basics, change_it, edit, events_after, id_of, invalid, left,
+    new_project, nothing_changes, row, set, status,
+};
+use common::{create, new_issue, newest_event, question, row_id, seed};
+use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::{
+    CoreError, Field, Flag, IssueView, ListFilter, MovedIssue, NewLabel, Part, Rows, StandDownCode,
+    What,
+};
+use serde_json::json;
+
+/// A bench with a second team.
+fn two_teams() -> Bench {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    b
+}
+
+fn move_to(b: &Bench, ids: &[&str], team: &str) -> Result<Vec<MovedIssue>, CoreError> {
+    let ids: Vec<String> = ids.iter().map(|id| (*id).into()).collect();
+    b.store.move_to_team(&owner_ctx(), &ids, team)
+}
+
+/// Moves one and gives back its new ID.
+fn moved(b: &Bench, id: &str, team: &str) -> String {
+    let [moved] = &move_to(b, &[id], team).unwrap()[..] else {
+        panic!("one was moved")
+    };
+    moved.to.clone()
+}
+
+fn view(b: &Bench, id: &str) -> IssueView {
+    b.store.view_issue(id).unwrap()
+}
+
+#[test]
+fn an_issue_in_another_team_answers_to_both_ids() {
+    let b = two_teams();
+    let a = b.agent("agent-a", "one");
+    b.issue("The first");
+    let theirs = create(&b, {
+        let mut new = new_issue("Theirs");
+        new.team = Some("OTH".into());
+        new
+    });
+    let id = b.issue("Elephants");
+    let mut below = new_issue("Below it");
+    below.parent = Some(id.clone());
+    let below = create(&b, below);
+    b.store
+        .relate(&owner_ctx(), &id, "blocks", "TST-1")
+        .unwrap();
+    let decision = {
+        let ask = b.store.ask(&a.ctx(), question(&id)).unwrap();
+        b.store.answer(&owner_ctx(), ask, "Giraffes.").unwrap();
+        "Giraffes."
+    };
+    let at = newest_event(&b);
+    let done = move_to(&b, &[" tst-2 "], "oth").unwrap();
+    assert_eq!(
+        serde_json::to_value(&done).unwrap(),
+        json!([{ "from": "TST-2", "to": "OTH-2", "left_project": null, "left_labels": [],
+                 "hidden_status": null }])
+    );
+    let (old, new) = (id.as_str(), "OTH-2");
+    assert_eq!(theirs, "OTH-1");
+
+    // Whatever takes an ID takes both, and says the one of today.
+    for id in [old, new, "tst-2"] {
+        assert_eq!(view(&b, id).id, new, "{id}");
+        let found = b.store.search(id, 0).unwrap();
+        assert_eq!(
+            (found[0].id.as_str(), found[0].title.as_str()),
+            (new, "Elephants"),
+            "{id}"
+        );
+        let page = b.store.rows(Rows::These(vec![id.into()])).unwrap();
+        assert_eq!(
+            (page.rows[0].id.as_str(), page.gone.len()),
+            (new, 0),
+            "{id}"
+        );
+        assert_eq!(
+            b.store.history(Some(id), None, 1).unwrap()[0]
+                .issue
+                .as_deref(),
+            Some(new)
+        );
+        b.store.comment(&owner_ctx(), id, "Hm.").unwrap();
+        let brief = b.store.brief(&a.ctx(), id, None).unwrap();
+        assert!(brief.contains(decision), "{id}: {brief}");
+    }
+    assert_eq!(view(&b, new).comments.len(), 3);
+    b.store.claim(&a.ctx(), old, false, &[]).unwrap();
+    b.store.done(&a.ctx(), old, "Did it.").unwrap();
+    assert_eq!(view(&b, new).status_kind, "needs_check");
+    // Where others name it, too.
+    assert_eq!(row(&b, &below).parent.as_deref(), Some(new));
+    let blocked = Flag::Blocked {
+        by: vec![new.into()],
+    };
+    assert!(row(&b, "TST-1").flags.contains(&blocked));
+
+    // A window that has the old one has to take it off, and those that name it.
+    let changes = b.store.changes_since(at).unwrap();
+    for id in [old, new, "TST-1", &below] {
+        assert!(
+            changes.issues.iter().any(|changed| changed == id),
+            "{id}: {changes:?}"
+        );
+    }
+    assert!(changes.parts.contains(&Part::Asks));
+
+    // Nobody else ever gets the old number, in whatever way one is given.
+    assert_eq!(b.issue("The next"), "TST-4");
+    let again = moved(&b, &theirs, "TST");
+    assert_eq!(again, "TST-5");
+    assert_eq!(view(&b, old).title, "Elephants");
+    // It gets its own old one, so that it doesn't collect them.
+    assert_eq!(moved(&b, new, "TST"), old);
+    assert_eq!(
+        (view(&b, new).id, view(&b, old).id),
+        (old.into(), old.into())
+    );
+    assert_eq!(moved(&b, old, "OTH"), new);
+    assert_eq!(view(&b, old).id, new);
+
+    // One in the trash is in the trash under both.
+    seed(
+        &b,
+        "seed",
+        "UPDATE issues SET trashed_at = 1 WHERE title = 'Elephants'",
+    );
+    for id in [old, new] {
+        let error = b.store.view_issue(id).unwrap_err().to_string();
+        assert_eq!(error, "OTH-2 is in the trash.");
+    }
+}
+
+#[test]
+fn what_stays_behind_in_a_move_is_named() {
+    let b = two_teams();
+    let label = |team: Option<&str>, group: Option<&str>, name: &str| {
+        let new = NewLabel {
+            team: team.map(Into::into),
+            group: group.map(Into::into),
+            name: name.into(),
+            color: None,
+        };
+        b.store.add_label_to_team(&owner_ctx(), new).unwrap()
+    };
+    let everywhere = label(None, None, "Everywhere");
+    let red = label(Some("TST"), None, "Red");
+    let big = label(Some("TST"), Some("Size"), "Big");
+    let old = label(Some("TST"), None, "Old");
+    label(Some("OTH"), None, "Old");
+    // Written in other capitals it is still like it.
+    let their_red = label(Some("OTH"), None, "RED");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("A project"))
+        .unwrap();
+    let id = b.issue("An issue");
+    for label in [red, big, everywhere, old] {
+        set(
+            &b,
+            &id,
+            Field::Labels,
+            json!(null),
+            json!({ "add": [label] }),
+        )
+        .unwrap();
+    }
+    set(&b, &id, Field::Project, json!(null), json!(project)).unwrap();
+    // What doesn't show was not there for anybody to miss.
+    seed(
+        &b,
+        "seed",
+        &format!("UPDATE labels SET trashed_at = 1 WHERE id = {old}"),
+    );
+    let plain = b.issue("Another issue");
+    let whole = view(&b, &id);
+    b.pass(60_000);
+
+    let (done, events) = left(&b, || move_to(&b, &[&id, &plain], "OTH").unwrap());
+    assert_eq!(
+        serde_json::to_value(done).unwrap(),
+        json!([
+            { "from": "TST-1", "to": "OTH-1", "left_project": "A project",
+              "left_labels": ["Size › Big"], "hidden_status": null },
+            { "from": "TST-2", "to": "OTH-2", "left_project": null, "left_labels": [],
+              "hidden_status": null },
+        ])
+    );
+    let now = row(&b, "OTH-1");
+    assert_eq!((now.team.as_str(), now.project), ("OTH", None));
+    assert_eq!(now.labels, [everywhere, their_red]);
+    assert_eq!(
+        (now.status, now.status_kind.as_str()),
+        (status(&b, "OTH", "todo"), "todo")
+    );
+    // The history has all of it, so that it can be put back.
+    let [event, _] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(event.kind, "issue.team");
+    assert_eq!(event.before["issue"], "TST-1");
+    assert_eq!(event.before["project"], json!(project));
+    assert_eq!(event.before["labels"], json!([red, big, everywhere, old]));
+    assert_eq!(event.before["status"], json!(status(&b, "TST", "todo")));
+    assert_eq!(event.after["labels"], json!([their_red, everywhere]));
+    // Everything else came along.
+    let then = view(&b, "OTH-1");
+    assert_eq!(
+        (then.title, then.created_at),
+        (whole.title, whole.created_at)
+    );
+    assert_eq!(then.updated_at, whole.updated_at + 60_000);
+    let line = &b.store.history(Some("OTH-1"), None, 1).unwrap()[0];
+    assert_eq!(
+        (line.before.as_deref(), line.after.as_deref()),
+        (Some("TST-1"), Some("OTH-1"))
+    );
+
+    // Of a group with one label at most it keeps the one that was put on last.
+    let small = label(Some("OTH"), Some("Size"), "Small");
+    label(Some("OTH"), Some("size"), "big");
+    let id = b.issue("Two of one group");
+    let theirs = label(Some("TST"), Some("Size"), "Small");
+    let any = |to: bool| {
+        change_it(&b, What::Label(big), Field::PickOne, json!(!to), json!(to)).unwrap();
+    };
+    any(false);
+    for label in [big, theirs] {
+        set(
+            &b,
+            &id,
+            Field::Labels,
+            json!(null),
+            json!({ "add": [label] }),
+        )
+        .unwrap();
+    }
+    let done = move_to(&b, &[&id], "OTH").unwrap();
+    assert_eq!(row(&b, &done[0].to).labels, [small]);
+    assert_eq!(done[0].left_labels, ["Size › Big"]);
+}
+
+/// A status is matched by its kind, and the issue goes to the top there.
+#[test]
+fn a_moved_issue_has_a_status_of_the_same_kind() {
+    let b = two_teams();
+    let mut names = Vec::new();
+    for status in basics(&b).teams[0].statuses.clone() {
+        let name = format!("Their {}", status.name);
+        change_it(
+            &b,
+            What::Status(status.id),
+            Field::Name,
+            json!(status.name),
+            json!(name),
+        )
+        .unwrap();
+        names.push((status.kind, status.id, status.hidden));
+    }
+    assert_eq!(names.len(), 9);
+    for (kind, theirs, hidden) in names {
+        let id = b.issue("An issue");
+        if hidden {
+            let there = format!(
+                "UPDATE issues SET status_id = (SELECT id FROM statuses WHERE kind = '{kind}'
+                     AND team_id = issues.team_id) WHERE id = {}",
+                row_id(&b, &id)
+            );
+            seed(&b, "seed", &there);
+        } else {
+            b.store.set_status(&owner_ctx(), &id, &kind).unwrap();
+        }
+        let before = row(&b, &id);
+        let first = moved(&b, &id, "OTH");
+        let after = row(&b, &first);
+        assert_eq!(
+            (after.status, after.status_kind.as_str()),
+            (theirs, kind.as_str())
+        );
+        assert_eq!(after.finished_at, before.finished_at, "{kind}");
+        let second = b.issue("Another issue");
+        b.store
+            .set_status(&owner_ctx(), &second, "backlog")
+            .unwrap();
+        if kind == "backlog" {
+            let second = moved(&b, &second, "OTH");
+            assert!(row(&b, &second).order < after.order);
+        }
+    }
+}
+
+/// Whoever may work in the new team keeps it, and for anybody else it is over.
+#[test]
+fn a_claim_goes_along_if_its_agent_may_work_there() {
+    let b = two_teams();
+    let both = agent_in(&b, "agent-a", &["TST", "OTH"]);
+    let one = agent_in(&b, "agent-b", &["TST"]);
+    let ids = [b.issue("Goes along"), b.issue("Stays behind")];
+    b.store.claim(&both.ctx(), &ids[0], false, &[]).unwrap();
+    b.store.claim(&one.ctx(), &ids[1], false, &[]).unwrap();
+    b.store
+        .comment(&one.ctx(), &ids[1], "I tried this.")
+        .unwrap();
+    let at = newest_event(&b);
+    move_to(&b, &[&ids[0], &ids[1]], "OTH").unwrap();
+
+    let kept = view(&b, "OTH-1");
+    assert_eq!(kept.claim.unwrap().crew, "agent-a");
+    assert_eq!(
+        (kept.status_kind.as_str(), kept.handoffs.len()),
+        ("progress", 0)
+    );
+    // It hears of the new number once, with the answer to whatever it asks for next. By
+    // the old one it can go on.
+    let due = || b.store.notice_for(both.id).unwrap();
+    let notice = due().unwrap();
+    assert_eq!(notice.line, "TST-1 is OTH-1 now.");
+    assert_eq!(
+        b.store.notice_for(one.id).unwrap(),
+        None,
+        "it lost that one"
+    );
+    // Somebody else's mark is none.
+    b.store.told(one.id, &notice).unwrap();
+    assert_eq!(due().unwrap(), notice);
+    b.store.told(both.id, &notice).unwrap();
+    assert_eq!(due(), None);
+    let ask = b.store.ask(&both.ctx(), question(&ids[0])).unwrap();
+    b.store.answer(&owner_ctx(), ask, "Yes.").unwrap();
+    let back = moved(&b, "OTH-1", "TST");
+    let both_at_once = due().unwrap();
+    assert_eq!(
+        both_at_once.line,
+        format!("OTH-1 is {back} now. Answered: {back}. Run `non view {back}`.")
+    );
+    // There and back again before it heard of it: nothing is another than it knows.
+    assert_eq!(moved(&b, &back, "OTH"), "OTH-1");
+    assert_eq!(due().unwrap().moves, []);
+    b.store.told(both.id, &due().unwrap()).unwrap();
+    // Whoever hears it late knows it by the ID that they heard.
+    b.store.told(both.id, &both_at_once).unwrap();
+    assert_eq!(due().unwrap().line, format!("{back} is OTH-1 now."));
+    b.store.told(both.id, &due().unwrap()).unwrap();
+    assert_eq!(due(), None);
+    b.store
+        .comment(&both.ctx(), &ids[0], "Still at it.")
+        .unwrap();
+    let mine = ListFilter {
+        mine: true,
+        ..ListFilter::default()
+    };
+    let mine = b.store.list_issues(&both.ctx(), mine).unwrap();
+    assert_eq!(mine[0].id, "OTH-1");
+
+    let ended = view(&b, "OTH-2");
+    assert_eq!((ended.claim, ended.status_kind.as_str()), (None, "todo"));
+    let handoff = &ended.handoffs[0];
+    assert_eq!(
+        handoff.reason.as_deref(),
+        Some("The owner moved it to the team OTH, where it is OTH-2 now.")
+    );
+    assert_eq!(handoff.tried, "I tried this.");
+    let refused = b.store.comment(&one.ctx(), &ids[1], "Hm.").map(drop);
+    // A comment is always fine. Going on isn't.
+    refused.unwrap();
+    let Err(CoreError::StandDown { code, message, .. }) =
+        b.store.done(&one.ctx(), &ids[1], "Did it.")
+    else {
+        panic!("it isn't its own any more")
+    };
+    assert_eq!(code, StandDownCode::WrongTeam);
+    assert!(
+        message.contains("You don't work in the team OTH") && message.contains("OTH-2"),
+        "{message}"
+    );
+    let words: Vec<String> = events_after(&b, at)
+        .iter()
+        .filter(|event| event.kind == "claim.end")
+        .map(|event| id_of(&b, event.issue.unwrap()))
+        .collect();
+    assert_eq!(words, ["OTH-2"]);
+    let lines = b.store.history(Some("OTH-2"), None, 10).unwrap();
+    let line = lines.iter().find(|line| line.what == "claim.end").unwrap();
+    assert_eq!(
+        line.after.as_deref(),
+        Some("The issue went to another team")
+    );
+}
+
+/// The branch is the one that the agent made when it began.
+#[test]
+fn a_handoff_names_the_branch_of_the_id_and_title_from_when_it_began() {
+    let b = two_teams();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("Count the sheep");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    set(
+        &b,
+        &id,
+        Field::Title,
+        json!("Count the sheep"),
+        json!("Count the goats"),
+    )
+    .unwrap();
+    let id = moved(&b, &id, "OTH");
+    set(
+        &b,
+        &id,
+        Field::Title,
+        json!("Count the goats"),
+        json!("Count the cows"),
+    )
+    .unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    assert_eq!(
+        view(&b, &id).handoffs[0].branch.as_deref(),
+        Some("tst-1-count-the-sheep")
+    );
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    assert_eq!(
+        view(&b, &id).handoffs[0].branch.as_deref(),
+        Some("oth-1-count-the-cows")
+    );
+}
+
+/// A claim that names its other issues by old IDs lets go of none of them.
+/// Whoever saw an issue under its old ID saw that issue.
+#[test]
+fn an_edit_goes_by_the_issue_and_not_by_its_id() {
+    let b = two_teams();
+    let (parent, id) = (b.issue("Parent"), b.issue("Child"));
+    set(&b, &id, Field::Parent, json!(null), json!(parent)).unwrap();
+    let new = moved(&b, &parent, "OTH");
+    let title = |id: &str| {
+        let what = What::Issue(id.into());
+        edit(what, Field::Title, json!("Parent"), json!("Two"))
+    };
+    // Named by both of its IDs it is named twice.
+    let twice = b.store.edit(&owner_ctx(), &[title(&parent), title(&new)]);
+    assert_eq!(
+        invalid(twice),
+        "This asks twice for OTH-1 to have another title. Say once what it should be."
+    );
+    set(&b, &id, Field::Parent, json!(parent), json!(null)).unwrap();
+    assert_eq!(row(&b, &id).parent, None);
+}
+
+/// A window takes off what it is told of and then asks for it. So once is enough, also
+/// for one that went away and is back.
+#[test]
+fn an_issue_that_is_back_is_told_once() {
+    let b = two_teams();
+    let id = b.issue("There and back");
+    let at = newest_event(&b);
+    let away = moved(&b, &id, "OTH");
+    assert_eq!(moved(&b, &away, "TST"), id);
+    let mut told = b.store.changes_since(at).unwrap().issues;
+    told.sort();
+    assert_eq!(told, [away, id]);
+}
+
+/// Whoever takes an issue after it moved knows it by the ID of today.
+#[test]
+fn an_agent_hears_only_of_moves_since_it_has_the_issue() {
+    let b = two_teams();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("An issue");
+    let new = moved(&b, &id, "OTH");
+    b.store.claim(&a.ctx(), &new, false, &[]).unwrap();
+    assert_eq!(b.store.notice_for(a.id).unwrap(), None);
+}
+
+/// The first status of its kind that shows there. If the team hides all of them, nobody
+/// sees the issue on its board, so the answer says so.
+#[test]
+fn an_issue_that_nobody_sees_there_is_named() {
+    let b = two_teams();
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    let review = status(&b, "TST", "review");
+    for id in [&one, &two] {
+        let todo = status(&b, "TST", "todo");
+        set(&b, id, Field::Status, json!(todo), json!(review)).unwrap();
+    }
+    b.store
+        .add_status(&owner_ctx(), "OTH", "Looking", "review")
+        .unwrap();
+    let theirs = basics(&b).teams[0].statuses.clone();
+    let of_kind: Vec<_> = theirs.iter().filter(|one| one.kind == "review").collect();
+    let hide = |at: usize| {
+        let what = What::Status(of_kind[at].id);
+        change_it(&b, what, Field::Hidden, json!(false), json!(true)).unwrap();
+    };
+    assert_eq!(of_kind.len(), 2);
+    hide(0);
+    let done = move_to(&b, &[&one], "OTH").unwrap();
+    assert_eq!(
+        (row(&b, "OTH-1").status, &done[0].hidden_status),
+        (of_kind[1].id, &None)
+    );
+    hide(1);
+    let done = move_to(&b, &[&two], "OTH").unwrap();
+    assert_eq!(done[0].hidden_status.as_ref(), Some(&of_kind[0].name));
+}
+
+/// Its level comes along, and that says that only the owner accepts the work. Without the
+/// label nobody would see why.
+#[test]
+fn the_label_for_the_owners_own_look_comes_along() {
+    let b = two_teams();
+    let id = b.issue("An issue");
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    let done = move_to(&b, &[&id], "OTH").unwrap();
+    assert_eq!(done[0].left_labels, [""; 0]);
+    let there = view(&b, "OTH-1");
+    assert_eq!(there.labels, ["I want to see it"]);
+    assert_eq!(there.proof_level, "owner");
+}
+
+/// A check can't go on either where its agent doesn't work.
+#[test]
+fn a_check_ends_when_the_issue_goes_where_its_agent_doesnt_work() {
+    let b = two_teams();
+    let (a, z) = (b.agent("agent-a", "one"), agent_in(&b, "agent-b", &["TST"]));
+    let id = b.issue("An issue");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Did it.").unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(view(&b, &id).claim.unwrap().crew, "agent-b");
+    let new = moved(&b, &id, "OTH");
+    let there = view(&b, &new);
+    assert_eq!(
+        (there.claim, there.status_kind.as_str()),
+        (None, "needs_check")
+    );
+    assert_eq!(
+        there.handoffs[0].reason.as_deref(),
+        Some("The owner moved it to the team OTH, where it is OTH-1 now.")
+    );
+}
+
+#[test]
+fn an_old_id_beside_a_claim_counts() {
+    let b = two_teams();
+    let a = b.agent("agent-a", "one");
+    let waits = b.issue("Waits for an answer");
+    b.store.claim(&a.ctx(), &waits, false, &[]).unwrap();
+    b.store.ask(&a.ctx(), question(&waits)).unwrap();
+    let new = moved(&b, &waits, "OTH");
+    let other = b.issue("Another issue");
+    let reply = b
+        .store
+        .claim(&a.ctx(), &other, false, std::slice::from_ref(&waits))
+        .unwrap();
+    assert_eq!(reply.let_go, [""; 0]);
+    assert!(view(&b, &new).claim.is_some());
+}
+
+#[test]
+fn all_of_them_move_or_none() {
+    let b = two_teams();
+    let a = b.agent("agent-a", "one");
+    let ids = [b.issue("One"), b.issue("Two"), b.issue("Three")];
+    seed(
+        &b,
+        "seed",
+        "UPDATE issues SET trashed_at = 1 WHERE title = 'Three'",
+    );
+    let all = ids.to_vec();
+    let refused = |ids: &[String], team: &str| {
+        nothing_changes(&b, &owner_ctx(), |ctx| b.store.move_to_team(ctx, ids, team)).to_string()
+    };
+    assert_eq!(refused(&all, "OTH"), "TST-3 is in the trash.");
+    assert_eq!(
+        refused(&all[..2], "NO"),
+        "There is no team with the prefix \"NO\"."
+    );
+    let mut with_a_slip = all[..2].to_vec();
+    with_a_slip.push("TST-99".into());
+    assert_eq!(refused(&with_a_slip, "OTH"), "There is no issue TST-99.");
+    let error = nothing_changes(&b, &a.ctx(), |ctx| {
+        b.store.move_to_team(ctx, &all[..2], "OTH")
+    });
+    assert!(matches!(error, CoreError::Forbidden(_)), "{error:?}");
+    let many = vec!["TST-1".to_owned(); 1001];
+    let many = b.store.move_to_team(&owner_ctx(), &many, "OTH");
+    assert!(invalid(many).starts_with("At most 1,000 things can be changed at once."));
+
+    // One that is there already stays as it is, and one that is named twice moves once.
+    let there = moved(&b, &ids[0], "OTH");
+    let before = all_there_is(&b);
+    assert_eq!(move_to(&b, &[&there, &ids[0]], "OTH").unwrap(), []);
+    assert_eq!(before, all_there_is(&b));
+    let done = move_to(&b, &[&ids[1], &ids[1], &there], "OTH").unwrap();
+    assert_eq!(done.len(), 1);
+    assert_eq!(done[0].to, "OTH-2");
+}

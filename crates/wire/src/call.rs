@@ -11,7 +11,8 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, ProofFile, Sign, Snapshot, WindowOp,
+    Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
+    ProofFile, Sign, Snapshot, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -162,7 +163,8 @@ pub enum Op {
         issue: String,
         answer: Option<String>,
     },
-    /// If `why` is `null`, the issue isn't stuck any more.
+    /// If `why` is `null`, the issue isn't stuck any more. While it waits for a check, an
+    /// agent can take off or replace only what it said itself.
     Stuck {
         id: String,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -173,6 +175,25 @@ pub enum Op {
         issue: NewIssue,
         #[serde(default)]
         anyway: bool,
+    },
+    /// All of these changes or none. An agent may change some fields of an issue that it
+    /// works on, or that it filed and nobody else has, as long as that one neither waits
+    /// for a check nor is finished. Answers the numbers of the events that can be taken
+    /// back.
+    Edit(Vec<Edit>),
+    /// `from` blocks `to`, is `related` to it or is a `duplicate` of it. An agent may say
+    /// so if it may change one of the two. What is blocked, or is the duplicate, has to be
+    /// in a team where it works.
+    Relate {
+        from: String,
+        kind: String,
+        to: String,
+    },
+    /// Takes that back. Also fine if it wasn't so.
+    Unrelate {
+        from: String,
+        kind: String,
+        to: String,
     },
     Resolve {
         id: String,
@@ -211,6 +232,34 @@ pub enum OwnerOp {
     AddTeam {
         prefix: String,
         name: String,
+    },
+    /// Answers the project's number.
+    AddProject(NewProject),
+    /// A status of a kind, right after the others of that kind. Answers its number.
+    AddStatus {
+        /// The team's prefix.
+        team: String,
+        name: String,
+        kind: String,
+    },
+    /// Answers the label's number.
+    AddLabelToTeam(NewLabel),
+    /// Puts an issue into the column of a status, right below the issue `after`, or at
+    /// the top if that is `null`. `from` is the status in which the window showed it. In
+    /// another one it stays where it is, and the refusal says where. Answers what
+    /// `Op::Edit` does.
+    Place {
+        id: String,
+        from: i64,
+        status: i64,
+        #[serde(deserialize_with = "Option::deserialize")]
+        after: Option<String>,
+    },
+    /// Moves issues to the team with this prefix. Each gets a new number there, and its
+    /// old ID still finds it. Answers a list of `Moved`.
+    MoveToTeam {
+        ids: Vec<String>,
+        team: String,
     },
     /// Answers the crew member's number. Its key is only ever in the file.
     AddCrew(NewCrew),

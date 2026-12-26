@@ -27,6 +27,7 @@ CHATS = {
  "weld": ("crew", "Weld", "GPT-6.3-Astra", "Codex"),
  "letter": ("cloud", "Thank-you letter", "Sonnet 5.6", "Claude, account 2"),
 }
+FIVE = tuple(CHATS)  # the tabs in most drawings; `chat_states.py` adds more chats
 def mark(p, key, size=18):
     """An agent's face, a cloud for a model on an account, a Mac for one that runs here."""
     kind, name, *_ = CHATS[key]
@@ -42,15 +43,15 @@ def tab(p, key, shown, state="", now=False, lifted=False):
     look = "background: var(--card); --ko: var(--card); box-shadow: 0 0 0 1px var(--line); font-weight: 600" if shown else MUT
     if now: look = "background: var(--card); --ko: var(--card); box-shadow: 0 0 0 1.5px var(--acc); font-weight: 600"
     if lifted: look = f"border: 1.5px dashed var(--line); box-sizing: border-box; {MUT}"
-    return f'<div role="tab" aria-selected="{"true" if shown else "false"}" tabindex="0" style="flex: 0 {0 if len(name) < 9 else 1} auto; min-width: 0; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 4px 0 9px; border-radius: 8px; {look}">{mark(p, key, 16)}<span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink)">{name}</span>{says_}<button aria-label="Close {name}" style="flex: none; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 5px; background: none; {MUT}">{p.ic("close", 12)}</button></div>'
-def tabs(p, shown, now, lifted="", small=False, states=None):
+    return f'<div role="tab" aria-selected="{"true" if shown else "false"}"{" aria-current=\"true\"" if now else ""} tabindex="{0 if now else -1}" style="flex: 0 {0 if len(name) < 9 else 1} auto; min-width: 0; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 4px 0 9px; border-radius: 8px; {look}">{mark(p, key, 16)}<span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink)">{name}</span>{says_}<button aria-label="Close {name}" style="flex: none; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 5px; background: none; {MUT}">{p.ic("close", 12)}</button></div>'
+def tabs(p, shown, now, lifted="", small=False, states=None, keys=FIVE):
     states = states or {"wool": "writes", "weld": "asks"}
-    row = "".join(tab(p, k, k in shown, states.get(k, ""), k == now, k == lifted) for k in (("merino", "wool", "weld") if small else CHATS))
+    row = "".join(tab(p, k, k in shown, states.get(k, ""), k == now, k == lifted) for k in (("merino", "wool", "weld") if small else keys))
     if small: row += f'<button aria-label="2 more chats" title="2 more chats" style="flex: none; height: 32px; padding: 0 9px; border: 0; border-radius: 8px; background: none; font-weight: 600; {MUT}">+2</button>'
     new = f'<button style="{PRIM}; flex: none">{p.ic("plus", 16)}New chat</button>'
     how = f'<button aria-label="Arrange" title="Arrange" aria-haspopup="menu" style="{SEC}; flex: none; padding: 0 9px">{grid_("beside")}{DOWN(p, 12)}</button>'
     every = f'<button aria-label="All chats" title="All chats" style="{SEC}; flex: none; padding: 0 9px">{p.ic("search", 16)}</button>'
-    return f'<header style="--ko: var(--side); flex: none; display: flex; align-items: center; gap: 10px; min-height: 52px; box-sizing: border-box; padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--side)"><h1 {HIDDEN}>Chats</h1><div role="tablist" aria-label="Open chats" style="flex: 1; min-width: 0; display: flex; gap: 6px">{row}</div>{every}{how}{new}</header>'
+    return f'<header style="--ko: var(--side); flex: none; display: flex; align-items: center; gap: 10px; min-height: 52px; box-sizing: border-box; padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--side)"><h1 {HIDDEN}>Chats</h1><div role="tablist" aria-label="Open chats" aria-multiselectable="true" style="flex: 1; min-width: 0; display: flex; gap: 6px">{row}</div>{every}{how}{new}</header>'
 
 # ------------------------------------------------ One chat
 def said(p, who, text, key="", more=""):
@@ -66,23 +67,23 @@ def has(p, n, pr, says_, c="--mut"):
     return f'<div style="flex: none; display: flex; align-items: center; gap: 9px; min-height: 36px; box-sizing: border-box; padding: 5px 14px; border-bottom: 1px solid var(--line); {SMALL}">{p.st("stuck" if c == "--stuck" else "progress", 16)}<a {issue_link(n)} style="flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600">NON-{n} <span style="font-weight: 500">{ISS[n][2]}</span></a>' + (f'<span style="flex: none; display: flex; align-items: center; gap: 5px; margin-left: auto; font-weight: 600">{p.ic("pr", 15, "color: var(--rev)")}{pr}<span style="font-weight: 500; {MUT}">{says_}</span></span>' if pr else "") + '</div>'
 def tuned(p, key, on=False, small=False):
     """How the model is set for this chat. A press opens what this model has to set, and nothing else."""
-    t = {"merino": "High", "second": "Medium, Fast", "wool": "Imaginative", "weld": "High", "letter": "Low"}[key]
+    t = {"merino": "High", "second": "Medium, Fast", "wool": "Imaginative", "weld": "High", "letter": "Low"}.get(key, "Medium")
     return f'<button aria-haspopup="dialog" aria-expanded="{"true" if on else "false"}" aria-label="Tuning: {t}" title="Tuning" style="flex: none; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: {"var(--sel); --ko: var(--sel)" if on else "none"}; {SMALL}; font-weight: 500; {"" if on else MUT}">{p.ic("display", 15)}{"" if small else t}</button>'
-def write_(p, hint, foot, writing=False, text="", small=False, tune="", menu=""):
+def write_(p, hint, foot, writing=False, text="", small=False, tune="", menu="", above="", off=False):
     go = (f'<button aria-label="Stop" title="Stop" style="flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--card)"><span style="width: 11px; height: 11px; border-radius: 2px; background: var(--ink)"></span></button>' if writing else
-          f'<button aria-label="Send" title="Send" style="--ko: var(--acc); flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: var(--acc); color: var(--onacc)">{p.ic("send", 16)}</button>')
+          f'<button aria-label="Send" title="Send"{" aria-disabled=\"true\"" if off else ""} style="{"opacity: .42; " if off else ""}--ko: var(--acc); flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: var(--acc); color: var(--onacc)">{p.ic("send", 16)}</button>')
     inside = f'<span style="flex: 1; min-width: 0">{text}{CARET}</span>' if text else f'<span style="flex: 1; min-width: 0; {MUT}">{hint}</span>'
-    return f'<div style="position: relative; flex: none; padding: 0 14px {10 if small else 12}px">{menu}<div role="textbox" aria-label="{hint}" style="--ko: var(--card); display: flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 5px 5px 5px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--card)">{inside}{tune}<button aria-label="Add a file" title="Add a file" style="flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; background: none; {MUT}">{p.ic("clip", 16)}</button>{go}</div><p style="margin: 6px 2px 0; {SMALL}; {MUT}">{foot}</p></div>'
+    return f'<div style="position: relative; flex: none; padding: 0 14px {10 if small else 12}px">{menu}{above}<div role="textbox" aria-label="{hint}" style="--ko: var(--card); display: flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 5px 5px 5px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--card)">{inside}{tune}<button aria-label="Add a file" title="Add a file" style="flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; background: none; {MUT}">{p.ic("clip", 16)}</button>{go}</div><p style="margin: 6px 2px 0; {SMALL}; {MUT}">{foot}</p></div>'
 def where(p, key, small=False):
     """Which model, and where it runs. A press changes it."""
     kind, _, model, on = CHATS[key]
     place = "" if small else f'<span style="{MUT}">{on}</span>'
     return f'<button aria-haspopup="menu" title="Another model" style="display: flex; align-items: center; gap: 4px; min-width: 0; height: 28px; padding: 0 6px; border: 0; border-radius: 7px; background: none; {SMALL}; white-space: nowrap"><span style="font-weight: 600">{model}</span>{place}{DOWN(p, 11)}</button>'
-def chat(p, key, items, foot, line_="", now=False, writing=False, hint="", text="", menu="", floats=False, small=False, bottom=True, tuning=""):
+def chat(p, key, items, foot, line_="", now=False, writing=False, hint="", text="", menu="", floats=False, small=False, bottom=True, tuning="", above="", off=False):
     kind, name, *_ = CHATS[key]
     head = f'<div style="position: relative; flex: none; display: flex; align-items: center; gap: 8px; min-height: 42px; box-sizing: border-box; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--line); cursor: grab">{mark(p, key, 17)}<h2 style="flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700">{name}</h2>{where(p, key, small)}<span style="flex: 1"></span>{gridtool("beside", "Put it back beside the others") if floats else "" if small else gridtool("fill", "Fill the page")}{tool(p, "more", "More", bool(menu))}{tool(p, "close", "Put away, it stays in the tabs")}{menu}</div>'
     ring = "; border-radius: 11px" if floats else "; box-shadow: inset 0 2px 0 var(--acc)" if now else ""
-    return f'<section aria-label="Chat: {name}" style="--ko: var(--panel); flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel){ring}">{head}{line_}<ol style="flex: 1; min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 16px 18px 14px; display: flex; flex-direction: column; justify-content: {"flex-end" if bottom else "flex-start"}; gap: 13px">{"".join(items)}</ol>{write_(p, hint or f"Write to {name if kind == "crew" else CHATS[key][2]}", foot, writing, text, small, tuned(p, key, bool(tuning), small), tuning)}</section>'
+    return f'<section aria-label="Chat: {name}" style="--ko: var(--panel); flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel){ring}">{head}{line_}<ol style="flex: 1; min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 16px 18px 14px; display: flex; flex-direction: column; justify-content: {"flex-end" if bottom else "flex-start"}; gap: 13px">{"".join(items)}</ol>{write_(p, hint or f"Write to {name if kind == "crew" else CHATS[key][2]}", foot, writing, text, small, tuned(p, key, bool(tuning), small), tuning, above, off)}</section>'
 def edge(down=False, held=False, at=50):
     """The line between two chats. It can be dragged, and moved with the arrow keys."""
     size = "height: 9px; width: 100%; cursor: row-resize" if down else "width: 9px; height: 100%; cursor: col-resize"
@@ -126,7 +127,7 @@ def Chats(small=False):
 def model(p, name, note="", on=False, c="--mut", kind="cloud", button=""):
     m = p.ic(kind, 17, "color: var(--acc)" if kind == "mac" else MUT)
     look = "background: var(--sel); --ko: var(--sel)" if on else "background: none"
-    return f'<div role="option" aria-selected="{"true" if on else "false"}" style="display: flex; align-items: center; gap: 10px; min-height: 34px; box-sizing: border-box; padding: 3px 10px; border-radius: 7px; {look}">{m}<span style="flex: 1; min-width: 0; font-weight: {600 if on else 500}">{name}</span><span style="{SMALL}; color: var({c}); font-weight: {400 if c == "--mut" else 600}">{note}</span>{button}</div>'
+    return f'<div role="option"{" id=\"model-now\"" if on else ""} aria-selected="{"true" if on else "false"}" style="display: flex; align-items: center; gap: 10px; min-height: 34px; box-sizing: border-box; padding: 3px 10px; border-radius: 7px; {look}">{m}<span style="flex: 1; min-width: 0; font-weight: {600 if on else 500}">{name}</span><span style="{SMALL}; color: var({c}); font-weight: {400 if c == "--mut" else 600}">{note}</span>{button}</div>'
 def group(p, name, right, *rows):
     return f'<div role="group" aria-label="{name}"><div style="display: flex; align-items: center; min-height: 28px; padding: 0 10px; {SMALL}; {MUT}"><span style="flex: 1; font-weight: 600">{name}</span>{right}</div>{"".join(rows)}</div>'
 def ring(on): return f'<span aria-hidden="true" style="flex: none; box-sizing: border-box; width: 17px; height: 17px; margin-top: 1px; border-radius: 9px; border: {"5px solid var(--acc)" if on else "1.5px solid var(--mut)"}"></span>'
@@ -141,8 +142,8 @@ def newchat(p, work=False, small=False):
              group(p, "Codex", "<span>12% of the week used</span>", model(p, "GPT-6.3-Astra"), model(p, "GPT-6.2-Sol")), here,
              group(p, "Gemini, in Antigravity", f'<span style="color: var(--prog); font-weight: 600">Not signed in</span><button style="{LINK}; margin-left: 9px">Sign in…</button>')]
     if small: lists = [lists[0], here]
-    find = f'<div style="display: flex; align-items: center; gap: 11px; min-height: 52px; box-sizing: border-box; padding: 0 18px; border-bottom: 1px solid var(--line); font-size: 16px">{p.ic("search", 18, MUT)}<span style="flex: 1">{CARET}<span style="{MUT}">Which model?</span></span>{kbd("esc")}</div>'
-    left = f'<div role="listbox" aria-label="Models" style="flex: 1; min-width: 0; padding: 9px 10px 12px; display: flex; flex-direction: column; gap: 9px">{"".join(lists)}</div>'
+    find = f'<div style="display: flex; align-items: center; gap: 11px; min-height: 52px; box-sizing: border-box; padding: 0 18px; border-bottom: 1px solid var(--line); font-size: 16px">{p.ic("search", 18, MUT)}<span role="combobox" aria-label="Which model?" aria-expanded="true" aria-controls="models" aria-activedescendant="model-now" tabindex="0" style="flex: 1">{CARET}<span style="{MUT}">Which model?</span></span>{kbd("esc")}</div>'
+    left = f'<div role="listbox" id="models" aria-label="Models" style="flex: 1; min-width: 0; padding: 9px 10px 12px; display: flex; flex-direction: column; gap: 9px">{"".join(lists)}</div>'
     project = f'<span style="display: block; margin-top: 9px"><span style="{SMALL}; font-weight: 600">Project</span>{picked(p, "Claims and status", wave("--prog", 15))}</span><span style="display: block; margin-top: 9px"><span style="{SMALL}; font-weight: 600">Looks after it</span>{picked(p, f'Merino <span style="{MUT}">Claude</span>', p.av("Merino", 20))}</span>'
     talk = purpose(not work, "Just talk", "It answers. It can’t open files or run anything.")
     job = purpose(work, "Work in a project", "It reads and changes files there, and asks before it runs something." if not work else "A model of this Mac never works alone. Merino gives it its work and checks it.", project if work else "")
