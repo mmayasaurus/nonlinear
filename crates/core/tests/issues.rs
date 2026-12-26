@@ -11,7 +11,7 @@ use nonlinear_core::{
 };
 use rusqlite::Params;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn new_issue(title: &str) -> NewIssue {
     NewIssue {
@@ -1425,31 +1425,39 @@ fn history_says_what_changed() {
             (None, json!(null), made(bug, "Bug")),
         ]
     );
+    // What came on and what came off, each side as the way there.
+    let labels = |add: Value, remove: Value| json!({ "fields": { "labels": { "add": add, "remove": remove } } });
     assert_eq!(
         history(&b, "issue.label"),
         [
             (
                 Some(first),
-                json!({ "labels": [] }),
-                json!({ "labels": [feature] })
+                labels(json!([]), json!([feature])),
+                labels(json!([feature]), json!([]))
             ),
             (
                 Some(first),
-                json!({ "labels": [feature] }),
-                json!({ "labels": [bug] })
+                labels(json!([feature]), json!([bug])),
+                labels(json!([bug]), json!([feature]))
             ),
         ]
     );
 
     b.store.set_status(&owner_ctx(), &one, "done").unwrap();
-    assert_eq!(
-        history(&b, "issue.status"),
-        [(
-            Some(first),
-            json!({ "status": "To do", "kind": "todo" }),
-            json!({ "status": "Done", "kind": "done" })
-        )]
-    );
+    let moved = history(&b, "issue.status");
+    let [(issue, before, after)] = moved.as_slice() else {
+        panic!("{moved:?}");
+    };
+    assert_eq!(*issue, Some(first));
+    for (side, status, kind) in [(before, "To do", "todo"), (after, "Done", "done")] {
+        assert_eq!(
+            (&side["status"], &side["kind"]),
+            (&json!(status), &json!(kind))
+        );
+        // For whoever takes it back: which one, and where in its column.
+        assert!(side["fields"]["status"].is_number() || side["fields"]["status"].is_object());
+        assert!(side["fields"]["order"].is_number());
+    }
 
     b.store.relate(&owner_ctx(), &one, "blocks", &two).unwrap();
     let related = json!({ "from": "TST-1", "kind": "blocks", "to": "TST-2" });
@@ -1481,8 +1489,12 @@ fn history_keeps_the_level_of_proof_from_before() {
         history(&b, "issue.label"),
         [(
             Some(row(&b, 1)),
-            json!({ "labels": [], "proof_level": null }),
-            json!({ "labels": [label], "proof_level": "owner" })
+            json!({ "fields": {
+                "labels": { "add": [], "remove": [label] }, "proof_level": null
+            } }),
+            json!({ "fields": {
+                "labels": { "add": [label], "remove": [] }, "proof_level": "owner"
+            } })
         )]
     );
 }
