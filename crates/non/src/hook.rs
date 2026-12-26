@@ -33,6 +33,10 @@ pub(crate) const NAME: &str = "hook";
 /// notice was heard. Then it ends where it stands.
 const LONGEST: Duration = Duration::from_millis(1500);
 
+/// The folder in which Claude Code was started, in the environment of its hooks. It stays
+/// the same wherever the agent goes.
+const CLAUDE_STARTED_IN: &str = "CLAUDE_PROJECT_DIR";
+
 /// How often it is said that an agent uses tools.
 const EVERY: Duration = Duration::from_secs(20);
 
@@ -156,10 +160,9 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     let event = Event::read(io::stdin().lock());
     let (event, program) = (event?, program?);
     let Said { report, heard } = event.said()?;
-    let folder = event.folder()?;
     // Most sessions on a Mac are none of an agent of ours, and nobody is asked about
     // them.
-    let name = identity::find(None, &folder).ok()??.name;
+    let (name, folder) = whose(event.folder()?, program)?;
     // Without a name it could be any run here.
     let own = event.session_id.as_str();
     let own = own.filter(|own| !own.trim().is_empty())?;
@@ -209,6 +212,23 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
         client.told(&place, &notice);
     }
     Some(())
+}
+
+/// The name of the agent, and the folder that says it. An agent can go to a folder
+/// without a name in the middle of its work, or to one that is nobody's. Claude Code
+/// says where it was started, and that is where the agent is at work then. A name in the
+/// folder itself goes before that.
+fn whose(folder: PathBuf, program: Program) -> Option<(String, PathBuf)> {
+    if let Some(named) = identity::find(None, &folder).ok()? {
+        return Some((named.name, folder));
+    }
+    // Codex has no such variable, and one that Claude Code has started may have got it.
+    let started_in = env::var_os(CLAUDE_STARTED_IN).filter(|_| program == Program::Claude);
+    let started_in = PathBuf::from(started_in?);
+    if !started_in.is_absolute() {
+        return None;
+    }
+    Some((identity::find(None, &started_in).ok()??.name, started_in))
 }
 
 /// What an agent has to know when it starts and can't go on shift: who is there, and

@@ -157,6 +157,20 @@ fn a_folder_with_no_identity_prints_nothing() {
     ] {
         assert_eq!(asks("", event), quiet);
     }
+    // Nor if it was started in one without a name. And where Claude Code was started says
+    // nothing about a Codex that it has started.
+    let named = dir.path().join("named");
+    fs::create_dir_all(&named).unwrap();
+    fs::write(named.join(".fleet-agent"), "agent-a").unwrap();
+    for (program, started_in) in [("claude", &folder), ("codex", &named)] {
+        let mut command = non(&home, &folder);
+        command
+            .env("TMPDIR", dir.path())
+            .env("CLAUDE_PROJECT_DIR", started_in);
+        command.args(["hook", "--program", program]);
+        let start = session.starts(&folder, "startup").to_string();
+        assert_eq!(run(command, Some(start.as_bytes())), quiet);
+    }
     // Nobody was asked anything, not even how it is.
     assert!(fake.seen().is_empty());
     // Nor is there a word about a name that the crew doesn't have.
@@ -237,6 +251,60 @@ fn unnoticed(command: Command, input: Option<&[u8]>, what: &str) {
         let got = (said.code, said.out.as_str(), said.err.as_str());
         assert_eq!(got, (Some(0), "", ""), "{what}");
     });
+}
+
+/// The hooks of an agent whose name only a file in its folder says, once it is in
+/// another folder. Its program still knows where it was started.
+fn away<'a>(a: &Agent<'a>, to: &Path) -> Agent<'a> {
+    let name = a.team.real(a.name.as_deref().unwrap());
+    fs::write(a.folder.join(".fleet-agent"), name).unwrap();
+    let mut hooks = a.with("CLAUDE_PROJECT_DIR", a.folder.to_str().unwrap());
+    hooks.name = None;
+    hooks.at(to)
+}
+
+#[test]
+fn an_agent_in_a_folder_without_a_name_is_still_heard() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let elsewhere = team.server.folder(&team.real("no name for TST"));
+    let hooks = away(&a, &elsewhere);
+    let (first, next, last) = (claude("run-1"), claude("run-2"), claude("run-3"));
+    starts(&a, first);
+    a.does(&["claim", &id]);
+    let before: i64 = about(&a, "last_heard");
+    assert_eq!(uses_a_tool(&hooks, first), None);
+    assert!(about::<i64>(&a, "last_heard") > before);
+    let said = context(hook(&hooks, first, &first.stops(&elsewhere, false)));
+    assert!(said.contains("non handoff TST-1"), "{said}");
+    // It is cleared there, and is still at work where it was started.
+    assert_eq!(hook(&hooks, first, &first.ends(&elsewhere, "clear")), None);
+    let said = context(hook(&hooks, next, &next.starts(&elsewhere, "clear")));
+    assert!(said.contains("You have:\nTST-1:\n"), "{said}");
+    let folder: String = about(&a, "json_quote(folder)");
+    assert_eq!(Path::new(&folder), a.folder);
+    let said = types(&a, &[(CLAUDE, "run-2")], &["comment", &id, "Hello"]);
+    assert_eq!(said.code, Some(0), "{said:?}");
+    // It ends there, and the next one isn't kept out.
+    assert_eq!(hook(&hooks, next, &next.ends(&elsewhere, "other")), None);
+    assert!(starts(&a, last).contains("You have:\nTST-1:\n"));
+}
+
+#[test]
+fn a_name_in_the_folder_goes_before_the_one_where_the_program_was_started() {
+    let team = Team::new();
+    let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+    let session = claude("run-1");
+    starts(&a, session);
+    away(&b, &b.folder);
+    let hooks = away(&a, &b.folder);
+    let before: i64 = about(&a, "last_heard");
+    assert_eq!(uses_a_tool(&hooks, session), None);
+    assert_eq!(about::<i64>(&a, "last_heard"), before);
+    // It is the other agent that starts there.
+    let other = claude("run-2");
+    assert!(starts(&hooks, other).contains("on shift there as \"agent-b\""));
 }
 
 #[test]
