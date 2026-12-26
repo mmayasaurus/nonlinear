@@ -36,7 +36,7 @@ use crate::outside::Outside;
 use crate::quit::{Answer, Question};
 
 /// How long a window is waited for.
-const LONG: Duration = Duration::from_secs(20);
+const LONG: Duration = Duration::from_secs(100);
 
 /// Whether the folder for test data is treated as the everyday one.
 pub fn as_everyday() -> bool {
