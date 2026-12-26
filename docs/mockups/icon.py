@@ -155,6 +155,8 @@ ALL = [("a", mark, "A. The line, white on blue", "The mark of the sidebar as it 
        ("b", yarn, "B. The line as a strand of yarn", "The same line, twisted of threads. It comes in at one edge and goes out at the other, because the work goes on. In the colors of the theme Black Sheep."),
        ("c", tool, "C. Needle and thread", "Together they are an N. The thread is the work, and the needle is what takes it further. Light, because most icons beside it aren’t.")]
 def AppIcon():
+    global IDS
+    IDS = itertools.count(1)  # the same ids each time, whatever was drawn before
     p = Page()
     cap = lambda t: f'<span style="font-size: 13px; {MUT}">{t}</span>'
     def one(which, draw, name, why):
