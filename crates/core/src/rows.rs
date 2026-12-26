@@ -1,0 +1,454 @@
+//! Small rows for lists, and what the rows go by. A row says the same as
+//! `IssueView` does, only less of it.
+//!
+//! So five rules stand here a second time, for many issues at once: what blocks an
+//! issue, who has it, who owns it, whether a question about it is open, and which of
+//! its children are finished. For one issue they are in `views.rs` and `asks.rs`. To
+//! ask those once for each row would be too slow. The test
+//! `a_row_says_the_same_as_the_whole_issue` holds the two together.
+
+use std::collections::HashMap;
+
+use nonlinear_wire::name_key;
+use rusqlite::types::FromSql;
+use rusqlite::{Connection, Params, Row, named_params};
+
+use crate::claims::{NEEDS_CHECK, quiet_before};
+use crate::issues::{find_issue, level_of};
+use crate::overlaps::same_files_now;
+use crate::prefs::all_prefs;
+use crate::sizes::at_once;
+use crate::store::newest_event;
+use crate::teams::{finishes, open_condition, team_id};
+use crate::views::{needs_owner, owner_accepts};
+use crate::{
+    Basics, ClaimView, CopyKind, CoreError, CrewView, Flag, IssueRow, LabelView, Ms, ProjectView,
+    Rows, RowsPage, StatusView, Store, TeamView,
+};
+
+/// How long a finished issue stays among the current ones.
+const LINGERS: Ms = 14 * 24 * 60 * 60_000;
+
+impl Store {
+    /// The rows of these issues, as they all were at one moment.
+    pub fn rows(&self, which: Rows) -> Result<RowsPage, CoreError> {
+        match &which {
+            Rows::These(ids) => at_once(ids.len(), "issues")?,
+            Rows::Finished { limit, .. } => at_once(*limit as usize, "issues")?,
+            Rows::Current { .. } => {}
+        }
+        self.read(|conn| {
+            let quiet_before = quiet_before(conn, self.now(), self.limits())?;
+            let mut gone = Vec::new();
+            let rows = match which {
+                Rows::Current { team } => {
+                    let team = team.map(|prefix| team_id(conn, &prefix)).transpose()?;
+                    let open = open_condition("s.kind");
+                    // The first half is for the index: an open issue has no such time.
+                    let current = format!(
+                        "(i.finished_at IS NULL OR i.finished_at >= :since)
+                         AND ({open} OR i.finished_at >= :since)
+                         AND (:team IS NULL OR i.team_id = :team)"
+                    );
+                    let since = self.now() - LINGERS;
+                    let values = named_params! { ":since": since, ":team": team };
+                    rows_where(conn, &current, values, quiet_before)?
+                }
+                Rows::These(ids) => {
+                    let mut found = Vec::new();
+                    for id in ids {
+                        match find_issue(conn, &id) {
+                            Ok(issue) => found.push(issue.id),
+                            // In the trash, or nothing that an issue was ever called.
+                            Err(CoreError::NotFound(_) | CoreError::Invalid(_)) => {
+                                if !gone.contains(&id) {
+                                    gone.push(id);
+                                }
+                            }
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    let these = serde_json::to_string(&found)?;
+                    let values = named_params! { ":these": these };
+                    let listed = "i.id IN (SELECT value FROM json_each(:these))";
+                    rows_where(conn, listed, values, quiet_before)?
+                }
+                Rows::Finished { before, limit } => {
+                    let values = named_params! {
+                        ":before": before.unwrap_or(Ms::MAX), ":limit": limit
+                    };
+                    // All that were finished in the same moment as the last one, too.
+                    let last = "i.finished_at < :before AND i.finished_at >= (
+                        SELECT min(finished_at) FROM (
+                            SELECT f.finished_at FROM issues f JOIN teams ft ON ft.id = f.team_id
+                            WHERE f.finished_at < :before
+                              AND f.trashed_at IS NULL AND ft.trashed_at IS NULL
+                            ORDER BY f.finished_at DESC LIMIT :limit))";
+                    rows_where(conn, last, values, quiet_before)?
+                }
+            };
+            let at = newest_event(conn)?;
+            Ok(RowsPage { rows, gone, at })
+        })
+    }
+
+    /// What the rows go by, and what the owner chose, as it all was at one moment.
+    /// `copy` is what whoever opened the store knows of it.
+    pub fn basics(&self, copy: CopyKind) -> Result<Basics, CoreError> {
+        self.read(|conn| {
+            Ok(Basics {
+                teams: teams(conn)?,
+                projects: projects(conn)?,
+                labels: labels(conn)?,
+                crew: crew(conn)?,
+                prefs: all_prefs(conn)?,
+                copy,
+                at: newest_event(conn)?,
+            })
+        })
+    }
+}
+
+// ---- Rows ----
+
+/// A row on its way, with what only its flags need.
+struct Made {
+    /// The issue's number in the database.
+    id: i64,
+    row: IssueRow,
+    stuck: bool,
+    waiting: bool,
+    flagged: bool,
+    owner_accepts: bool,
+}
+
+/// The rows of the issues `i` that fit a condition, by team and then by number. The
+/// trash is left out.
+///
+/// What hangs on them is looked up once for all of them, not once for each.
+fn rows_where(
+    conn: &Connection,
+    condition: &str,
+    values: impl Params,
+    quiet_before: Ms,
+) -> Result<Vec<IssueRow>, CoreError> {
+    let child = "FROM issues c JOIN statuses cs ON cs.id = c.status_id
+                 JOIN teams ct ON ct.id = c.team_id
+                 WHERE c.parent_id = i.id AND c.trashed_at IS NULL AND ct.trashed_at IS NULL";
+    let open_child = open_condition("cs.kind");
+    let mut statement = conn.prepare(&format!(
+        "SELECT i.id, t.prefix, i.number, i.title, i.status_id, s.kind, i.priority, i.type, i.area,
+             i.project_id, pt.prefix || '-' || p.number, i.due_on, i.board_order, i.outside,
+             i.created_at, i.updated_at, i.finished_at, i.stuck_reason IS NOT NULL,
+             i.flagged_at IS NOT NULL, i.proof_level, t.proof_rules, t.agents_check,
+             EXISTS(SELECT 1 FROM asks WHERE issue_id = i.id AND closed_at IS NULL),
+             (SELECT count(met_at) FROM done_means WHERE issue_id = i.id),
+             (SELECT count(*) FROM done_means WHERE issue_id = i.id),
+             (SELECT count(*) {child} AND NOT ({open_child})),
+             (SELECT count(*) {child}),
+             (SELECT count(*) FROM attachments WHERE issue_id = i.id AND trashed_at IS NULL),
+             (SELECT count(*) FROM comments WHERE issue_id = i.id AND trashed_at IS NULL)
+         FROM issues i
+         JOIN teams t ON t.id = i.team_id
+         JOIN statuses s ON s.id = i.status_id
+         LEFT JOIN issues p ON p.id = i.parent_id
+         LEFT JOIN teams pt ON pt.id = p.team_id
+         WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND {condition}
+         ORDER BY t.prefix, i.number"
+    ))?;
+    let mut found = Vec::new();
+    let mut rows = statement.query(values)?;
+    while let Some(row) = rows.next()? {
+        found.push(made(row)?);
+    }
+    let these: Vec<i64> = found.iter().map(|one| one.id).collect();
+    let these = serde_json::to_string(&these)?;
+    let mut labels = labels_of(conn, &these)?;
+    let mut owners = owners_of(conn, &these)?;
+    let mut blockers = blockers_of(conn, &these)?;
+    let mut claims = live_claims(conn, quiet_before)?;
+    let mut same_files = same_files_now(conn)?;
+    let finished = found.into_iter().map(|mut one| {
+        let id = one.id;
+        one.row.labels = labels.remove(&id).unwrap_or_default();
+        one.row.owners = owners.remove(&id).unwrap_or_default();
+        one.row.claim = claims.remove(&id);
+        let by = blockers.remove(&id).unwrap_or_default();
+        let with = same_files.remove(&id).unwrap_or_default();
+        one.row.flags = flags(&one, by, with);
+        one.row
+    });
+    Ok(finished.collect())
+}
+
+/// What stands in the columns that `rows_where` asks for.
+fn made(r: &Row) -> Result<Made, CoreError> {
+    let team: String = r.get(1)?;
+    let status_kind: String = r.get(5)?;
+    let kind: Option<String> = r.get(7)?;
+    // It takes reading the team's rules, and only matters there.
+    let owner_accepts = status_kind == NEEDS_CHECK && {
+        let level = level_of(r.get(19)?, &r.get::<_, String>(20)?, kind.as_deref())?;
+        owner_accepts(&level, r.get(21)?, &status_kind)
+    };
+    let row = IssueRow {
+        id: format!("{team}-{}", r.get::<_, i64>(2)?),
+        team,
+        title: r.get(3)?,
+        status: r.get(4)?,
+        status_kind,
+        priority: r.get(6)?,
+        kind,
+        area: r.get(8)?,
+        project: r.get(9)?,
+        parent: r.get(10)?,
+        labels: Vec::new(),
+        owners: Vec::new(),
+        claim: None,
+        flags: Vec::new(),
+        done_means: (r.get(23)?, r.get(24)?),
+        children: (r.get(25)?, r.get(26)?),
+        files: r.get(27)?,
+        comments: r.get(28)?,
+        due_on: r.get(11)?,
+        order: r.get(12)?,
+        outside: r.get(13)?,
+        created_at: r.get(14)?,
+        updated_at: r.get(15)?,
+        finished_at: r.get(16)?,
+    };
+    Ok(Made {
+        id: r.get(0)?,
+        row,
+        stuck: r.get(17)?,
+        flagged: r.get(18)?,
+        waiting: r.get(22)?,
+        owner_accepts,
+    })
+}
+
+/// Why an issue needs a look, in the order of the enum. `by` blocks it, and `with`
+/// touches the same files.
+fn flags(one: &Made, by: Vec<String>, with: Vec<String>) -> Vec<Flag> {
+    let IssueRow {
+        status_kind, claim, ..
+    } = &one.row;
+    if finishes(status_kind) {
+        return Vec::new();
+    }
+    let quiet = claim.as_ref().is_some_and(|claim| claim.running_quiet);
+    let flags = [
+        (one.stuck, Flag::Stuck),
+        (one.waiting, Flag::WaitingOnYou),
+        // Set only for one that needs a check.
+        (one.owner_accepts && claim.is_none(), Flag::NeedsYourCheck),
+        (needs_owner(status_kind, claim.as_ref()), Flag::NeedsOwner),
+        (quiet, Flag::RunningQuiet),
+        (!by.is_empty(), Flag::Blocked { by }),
+        (!with.is_empty(), Flag::SameFiles { with }),
+        (one.flagged, Flag::Flagged),
+    ];
+    let there = flags.into_iter().filter(|(there, _)| *there);
+    there.map(|(_, flag)| flag).collect()
+}
+
+// ---- What hangs on several issues, by the issue's number ----
+//
+// `these` is a list of such numbers as JSON. It always comes first, so that only
+// what belongs to them is read.
+
+type Hangs<T> = HashMap<i64, Vec<T>>;
+
+/// Puts what a query gives, an issue's number and something of it, with each issue,
+/// in the order it came.
+fn gather<T: FromSql>(
+    conn: &Connection,
+    sql: &str,
+    values: impl Params,
+) -> Result<Hangs<T>, CoreError> {
+    let mut statement = conn.prepare(sql)?;
+    let mut rows = statement.query(values)?;
+    let mut found = Hangs::new();
+    while let Some(row) = rows.next()? {
+        found.entry(row.get(0)?).or_default().push(row.get(1)?);
+    }
+    Ok(found)
+}
+
+fn labels_of(conn: &Connection, these: &str) -> Result<Hangs<i64>, CoreError> {
+    let sql = "SELECT il.issue_id, il.label_id FROM json_each(?1) these
+               CROSS JOIN issue_labels il ON il.issue_id = these.value
+               JOIN labels l ON l.id = il.label_id
+               WHERE l.trashed_at IS NULL
+               ORDER BY il.label_id";
+    gather(conn, sql, [these])
+}
+
+/// The owner first, then crew by name.
+fn owners_of(conn: &Connection, these: &str) -> Result<Hangs<String>, CoreError> {
+    let sql = "SELECT o.issue_id, coalesce(c.name, 'owner') FROM json_each(?1) these
+               CROSS JOIN issue_owners o ON o.issue_id = these.value
+               LEFT JOIN crew c ON c.id = o.crew_id
+               ORDER BY o.crew_id IS NOT NULL, c.name_key";
+    gather(conn, sql, [these])
+}
+
+/// The open issues that block each.
+fn blockers_of(conn: &Connection, these: &str) -> Result<Hangs<String>, CoreError> {
+    let open = open_condition("s.kind");
+    let sql = format!(
+        "SELECT r.to_id, t.prefix || '-' || i.number FROM json_each(?1) these
+         CROSS JOIN relations r ON r.to_id = these.value AND r.kind = 'blocks'
+         JOIN issues i ON i.id = r.from_id
+         JOIN teams t ON t.id = i.team_id
+         JOIN statuses s ON s.id = i.status_id
+         WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND {open}
+         ORDER BY t.prefix, i.number"
+    );
+    gather(conn, &sql, [these])
+}
+
+/// Every claim that hasn't ended. There are never many: an agent holds each.
+fn live_claims(conn: &Connection, quiet_before: Ms) -> Result<HashMap<i64, ClaimView>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT claims.issue_id, crew.name, claims.kind, claims.started_at, claims.last_heard,
+             claims.last_moved < ?1
+         FROM claims JOIN crew ON crew.id = claims.crew_id
+         WHERE claims.ended_at IS NULL",
+    )?;
+    let claims = statement
+        .query_map([quiet_before], |r| {
+            let claim = ClaimView {
+                crew: r.get(1)?,
+                kind: r.get(2)?,
+                since: r.get(3)?,
+                last_heard: r.get(4)?,
+                running_quiet: r.get(5)?,
+            };
+            Ok((r.get(0)?, claim))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(claims)
+}
+
+// ---- Basics ----
+
+fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
+    let mut statement =
+        conn.prepare("SELECT team_id, id, name, kind, hidden FROM statuses ORDER BY position, id")?;
+    let mut rows = statement.query([])?;
+    let mut statuses: Hangs<StatusView> = Hangs::new();
+    while let Some(r) = rows.next()? {
+        statuses.entry(r.get(0)?).or_default().push(StatusView {
+            id: r.get(1)?,
+            name: r.get(2)?,
+            kind: r.get(3)?,
+            hidden: r.get(4)?,
+        });
+    }
+    let mut statement = conn.prepare(
+        "SELECT id, prefix, name, proof_rules, agents_check, repos FROM teams
+         WHERE trashed_at IS NULL ORDER BY prefix",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut teams = Vec::new();
+    while let Some(r) = rows.next()? {
+        let id = r.get(0)?;
+        teams.push(TeamView {
+            id,
+            prefix: r.get(1)?,
+            name: r.get(2)?,
+            statuses: statuses.remove(&id).unwrap_or_default(),
+            proof_rules: serde_json::from_str(&r.get::<_, String>(3)?)?,
+            agents_check: r.get(4)?,
+            repos: serde_json::from_str(&r.get::<_, String>(5)?)?,
+        });
+    }
+    Ok(teams)
+}
+
+/// By team, then by name.
+fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT projects.id, teams.prefix, projects.name, goal, color, lead.name, starts_on, due_on,
+             health, agreement, boss.name, shown_name
+         FROM projects
+         JOIN teams ON teams.id = projects.team_id
+         LEFT JOIN crew lead ON lead.id = lead_crew_id
+         LEFT JOIN project_roles ON project_id = projects.id AND role = 'orchestrator'
+         LEFT JOIN crew boss ON boss.id = project_roles.crew_id
+         WHERE projects.trashed_at IS NULL AND teams.trashed_at IS NULL",
+    )?;
+    let mut projects: Vec<ProjectView> = statement
+        .query_map([], |r| {
+            Ok(ProjectView {
+                id: r.get(0)?,
+                team: r.get(1)?,
+                name: r.get(2)?,
+                goal: r.get(3)?,
+                color: r.get(4)?,
+                lead: r.get(5)?,
+                starts_on: r.get(6)?,
+                due_on: r.get(7)?,
+                health: r.get(8)?,
+                agreement: r.get(9)?,
+                orchestrator: r.get(10)?,
+                shown_name: r.get(11)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    projects.sort_by_cached_key(|one| (one.team.clone(), name_key(&one.name), one.id));
+    Ok(projects)
+}
+
+/// Those for every team first, then by team, group and name. The ones without a
+/// group come before the groups.
+fn labels(conn: &Connection) -> Result<Vec<LabelView>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT labels.id, teams.prefix, grp, pick_one, labels.name, color
+         FROM labels LEFT JOIN teams ON teams.id = labels.team_id
+         WHERE labels.trashed_at IS NULL AND teams.trashed_at IS NULL",
+    )?;
+    let mut labels: Vec<LabelView> = statement
+        .query_map([], |r| {
+            Ok(LabelView {
+                id: r.get(0)?,
+                team: r.get(1)?,
+                group: r.get(2)?,
+                pick_one: r.get(3)?,
+                name: r.get(4)?,
+                color: r.get(5)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    labels.sort_by_cached_key(|one| {
+        let group = one.group.as_deref().map(name_key);
+        (one.team.clone(), group, name_key(&one.name), one.id)
+    });
+    Ok(labels)
+}
+
+fn crew(conn: &Connection) -> Result<Vec<CrewView>, CoreError> {
+    let sql = "SELECT crew_id, prefix FROM crew_teams JOIN teams ON teams.id = team_id
+               WHERE trashed_at IS NULL ORDER BY prefix";
+    let mut teams: Hangs<String> = gather(conn, sql, [])?;
+    let mut statement = conn.prepare(
+        "SELECT id, name, family, portrait, strengths, account_label FROM crew
+         WHERE trashed_at IS NULL ORDER BY name_key",
+    )?;
+    let crew = statement
+        .query_map([], |r| {
+            let id = r.get(0)?;
+            Ok(CrewView {
+                id,
+                name: r.get(1)?,
+                family: r.get(2)?,
+                portrait: r.get(3)?,
+                strengths: r.get(4)?,
+                account: r.get(5)?,
+                teams: teams.remove(&id).unwrap_or_default(),
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(crew)
+}
