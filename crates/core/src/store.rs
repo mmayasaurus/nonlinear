@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::config::DbConfig;
 use rusqlite::{
-    Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
 };
 use rusqlite_migration::{M, Migrations};
 use serde::Serialize;
@@ -20,9 +20,11 @@ use sha2::{Digest, Sha256};
 use crate::backup::Running;
 use crate::changes::News;
 use crate::error::{about_path, disk_words, name_folder, while_reading};
-use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Moved, Ms, claims, files};
+use crate::{
+    Actor, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims, files,
+};
 
-const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
+pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 
 /// How many can look at the same time.
 const LOOKS: usize = 4;
@@ -55,7 +57,11 @@ pub struct Store {
     stopping: AtomicBool,
     pub(crate) running: Running,
     pub(crate) news: News,
-    home: Home,
+    /// What the start found before it opened the database.
+    pub(crate) found: Found,
+    /// The owner has been told of that.
+    pub(crate) told: AtomicBool,
+    pub(crate) home: Home,
     clock: Arc<dyn Clock>,
     limits: Limits,
 }
@@ -108,7 +114,13 @@ impl Store {
         migrations: &[M],
     ) -> Result<Store, CoreError> {
         let may_commit = Arc::new(AtomicBool::new(false));
+        // Looked for only once, even if the rest is tried again. By then the first try
+        // may have added to the log, and it would no longer be as it was found.
+        let mut found = None;
         let open = || {
+            if found.is_none() {
+                found = Some(before_start::look(&home, migrations.len(), clock.now())?);
+            }
             let mut writer = open_database(&home, migrations)?;
             let allowed = Arc::clone(&may_commit);
             // Returning true turns the commit into a rollback.
@@ -130,6 +142,8 @@ impl Store {
             stopping: AtomicBool::new(false),
             running: Running::default(),
             news: News::since(newest),
+            found: found.unwrap_or_default(),
+            told: AtomicBool::new(false),
             home,
             clock,
             limits,
@@ -233,6 +247,23 @@ impl Store {
             Ok(in_use)
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
+    }
+
+    /// Puts what is in the log into the database as far as that goes without waiting for
+    /// anybody, and syncs it if that is all (sqlite3.h: SQLITE_CHECKPOINT_PASSIVE). Gives
+    /// back whether it is. Somebody who reads can keep some of it out.
+    pub(crate) fn fold_in_at_once(&self) -> Result<bool, CoreError> {
+        // The log stays with the database that was opened, as above.
+        if !self.home.has_its_database() {
+            return Ok(false);
+        }
+        // Below zero, SQLite couldn't even begin.
+        Ok(
+            lock(&self.writer).query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |r| {
+                let (in_log, in_database): (i64, i64) = (r.get(1)?, r.get(2)?);
+                Ok(in_log >= 0 && in_log == in_database)
+            })?,
+        )
     }
 
     pub fn limits(&self) -> Limits {
@@ -566,21 +597,13 @@ pub(crate) fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
 /// or not even the one that the log belongs to, and then the newest work would be gone
 /// for good.
 fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
-    nobody_goes_by_a_lost_log(home)?;
     let mut conn = Connection::open(home.database()?)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     fold_in_by_itself(&conn, false)?;
 
     // Look before writing anything: a newer database is left exactly as it is.
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    let version = usize::try_from(version).unwrap_or(0);
-    if version > migrations.len() {
-        return Err(CoreError::Invalid(about_path(
-            "The data in the folder below was saved by a newer version of Nonlinear. \
-             Update Nonlinear to open it.",
-            &home.dir,
-        )));
-    }
+    let version = known_version(&conn, home, migrations.len())?;
+    before_start::goes_by_its_own_log(&conn, home)?;
 
     // This comes first, so the copy below is written safely.
     write_safely(&conn)?;
@@ -604,51 +627,37 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     // SQLite makes the log only when it first reads or writes with one. From here
     // on it is there, and `Home` can note which file it is.
     conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
+    // Again, because a backup has had no log until now.
+    before_start::goes_by_its_own_log(&conn, home)?;
     Ok(conn)
 }
 
+/// The version of the database, which is refused if it is newer than the newest that is
+/// known here.
+pub(crate) fn known_version(
+    conn: &Connection,
+    home: &Home,
+    newest: usize,
+) -> Result<usize, CoreError> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let version = usize::try_from(version).unwrap_or(0);
+    if version > newest {
+        return Err(CoreError::Invalid(about_path(
+            "The data in the folder below was saved by a newer version of Nonlinear. \
+             Update Nonlinear to open it.",
+            &home.dir,
+        )));
+    }
+    Ok(version)
+}
+
 /// Says whether SQLite may put what is in the log into the database without being asked.
-fn fold_in_by_itself(conn: &Connection, may: bool) -> rusqlite::Result<()> {
+pub(crate) fn fold_in_by_itself(conn: &Connection, may: bool) -> rusqlite::Result<()> {
     let from = if may { LONG_LOG } else { 0 };
     conn.pragma_update(None, "wal_autocheckpoint", from)?;
     // Closing comes second, so that it still leaves the log alone if the first fails.
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, !may)?;
     Ok(())
-}
-
-/// Refuses a database whose log is gone while another program still has it open.
-/// SQLite would go by what it knows about the old log then, and write a new one on from
-/// where that ended. Without its beginning nobody can read it, so everything in it
-/// would be gone at the next start.
-///
-/// Whoever has a database with a log open holds a shared lock on it all the time. One
-/// that wants it for itself needs the exclusive lock, and gets that before it opens
-/// the log (sqlite.org: walformat.html, 2.3.1, and wal.html, 8). So a folder that is
-/// refused stays as it is. Opening it as usual would make a new, empty log first, and
-/// the next start couldn't see any more that something is wrong.
-fn nobody_goes_by_a_lost_log(home: &Home) -> Result<(), CoreError> {
-    let database = home.database()?;
-    if !home.lost_its_log()? {
-        return Ok(());
-    }
-    let alone = Connection::open_with_flags(
-        database,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    // The other one may just be about to go.
-    alone.busy_timeout(BUSY_TIMEOUT)?;
-    alone.pragma_update_and_check(None, "locking_mode", "EXCLUSIVE", |_| Ok(()))?;
-    match alone.query_row("PRAGMA schema_version", [], |_| Ok(())) {
-        Err(error) if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
-            Err(CoreError::Invalid(about_path(
-                "Another program still has the database in the folder below open, but its log \
-                 nonlinear.db-wal is gone. What is saved now could be lost, so Nonlinear doesn't \
-                 start. Close that program, then start Nonlinear again.",
-                &home.dir,
-            )))
-        }
-        looked => Ok(looked?),
-    }
 }
 
 /// Waits for the disk itself, so that a power cut can't undo what was saved.

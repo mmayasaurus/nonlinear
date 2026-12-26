@@ -38,7 +38,7 @@ These come from how your fleet works today:
 ## 1.3 What it must not become
 
 - **A copy of the old dashboard.** You called its layout "kind of a mess". None of its screens come over.
-- **A place that forces you out of the Claude app.** Your coding sessions can stay there, and Nonlinear shows what they do. From stage 11 on you can also work entirely inside Nonlinear *(changed at your wish on 2026-12-26; before, it had no terminals)*. It has no voice. It has one real chat, with your orchestrator, and rooms where agents and you leave each other messages.
+- **A place that forces you out of the Claude app.** Your coding sessions can stay there, and Nonlinear shows what they do. From stage 11 on you can also work entirely inside Nonlinear *(changed at your wish on 2026-12-26; before, it had no terminals)*. It has no voice. It has chats of its own with every model you have *(added at your wish on 2026-12-26, stage 12)*, one with your orchestrator, and rooms where agents and you leave each other messages.
 - **Something that costs money.** Everything runs on plans you already pay for or on free ones that stop, instead of billing you, when they run out.
 - **Tied to today's names.** "Distaff", "Merino", "Weld" and the others are only sample names in the drawings. You name the orchestrator and every agent yourself, and each project can use different ones.
 - **Something that makes agents wait.** If Nonlinear is closed or broken, agents keep working and are told so plainly.
@@ -76,12 +76,13 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | 9. All the rest of Linear, and its best add-ons | In six parts; see 2.13 and the full list in `docs/linear-parity.md` |
 | 10. Cloud agents | A safe way in for agents that don't run on your Mac |
 | 11. The workbench | A coding environment of our own inside Nonlinear: files, editor, terminal, the running app, agents at work beside each other, and the room next to it. In four parts; the first, watching agents work, can come right after stage 3 |
+| 12. Chats | Talk with any model you have, on your AI accounts or on this Mac: pick one, and it starts. Several beside each other, to move, to resize, and in tabs. **Its first part comes right after the window (1b)**, before the practice copy has to be done; later the same chats work in your projects |
 
 ## 1.6 Limits you should know about
 
 1. **Your orchestrator's chat lives in Nonlinear, not in the Claude app.** The same goes for the helpers it starts. Sessions you open in the Claude app can still claim issues and use everything here, but Nonlinear can't open one there for you.
 2. **Nonlinear can wake only the agents it started.** A session you opened in the Claude app gets its messages the next time it does something. If it has finished and gone quiet, it waits for you.
-3. **A usage reset for Claude is pressed in the Claude app,** on the web or on the phone. Nonlinear can tell you that one would help. Codex has a way for other programs to use one (seen in the interface description that Codex 0.172.0 prints of itself, not tried), so there Nonlinear can offer the button, with a question each time (stage 11c).
+3. **A usage reset for Claude is pressed in the Claude app,** on the web or on the phone. Nonlinear can tell you that one would help. Codex has a way for other programs to use one (seen in the interface description that Codex 0.172.0 prints of itself, not tried), so there Nonlinear can offer the button, with a question each time (stage 12b).
 4. **Agents that run in the cloud can't join until stage 10.** A project that uses them should stay on Linear until then, or stop using cloud agents for that project.
 5. **While your Mac sleeps, nothing gets worked on.** Your phone shows the last update, with the time, and holds your answers until the Mac wakes.
 6. **Agents on your Mac could cheat if they tried.** They all run as you, so one could read another's key. The keys stop mix-ups. They don't stop a hostile program.
@@ -153,6 +154,8 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | A canvas to sketch on with agents, talking as you go and marking spots | Stage 8. The first part can follow right after stage 1; talking beside it needs stages 5 and 6 |
 | A coding environment of our own, next to the rooms | Stage 11, in four parts |
 | Signing in with your AI accounts instead of paid keys | Throughout. The page that shows them, and what is left on each plan: stage 1 |
+| Chats with every model, online or on this Mac, several on the screen, to move and resize, with tabs | Stage 12, first part, right after 1b |
+| Those chats working in a project, with the hooks; a model of this Mac only under an agent's supervision | Stage 12, second part |
 | Notices and flags in the app | Stage 1. On the phone: stage 2 |
 | Public GitHub repo, pull requests as we build, a license | Before stage 1 starts |
 | Looks like Linear, just better | Throughout |
@@ -401,7 +404,7 @@ Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check r
 
 - An hourly snapshot using SQLite's own live-copy feature, plus new attachments. Keep 24 hourly, 30 daily and 12 monthly.
 - A second copy goes to a folder the owner picks at setup, meant to be off the Mac, such as iCloud Drive. Until one is picked, the app shows a reminder. Never put the live database in a synced folder.
-- Each snapshot is opened and checked before it counts. A failed or late backup shows up in Waiting on you.
+- Each snapshot is opened and checked before it counts. Then it gets its name, and counts from then on, whatever happens to the files in the data folder after that. A failed or late backup shows up in Waiting on you.
 - "Look inside a backup" opens a snapshot as a read-only test copy. Restoring first saves the current state.
 
 ## 2.11 Look and feel
@@ -470,7 +473,7 @@ Board, list, issue page, create and edit, projects, labels, relations, sub-issue
 
 **Switching for real** is a separate act, per team, available after stage 3: choose a quiet moment, pause new claims, copy one last time into the real database, turn current claims into Nonlinear claims with a fresh 30 minutes, bring over open questions, point the old command at `non`, and resume. The practice copy is archived. Linear is left as it was. Going back means pointing the command at Linear again; work done since the switch is exported as a list.
 
-## 2.13 Stages 2 to 10, in outline
+## 2.13 Stages 2 to 12, in outline
 
 **2. Phone.** The same web app, sized for a phone and pinned to the home screen. **This opens a door to the internet, so it gets its own security review and a separate yes from the owner before it goes live.** Its address is public, but shows nothing without a paired phone. Each phone gets its own key, which can be cancelled. The key that unscrambles the data must pass only between the Mac and the phone. A short typed code can't carry a key safely, so the plan is for the pinned app to scan a picture on the Mac's screen. That needs a trial (2.14). Actions from the phone are owner-level, so the online copy only carries them; the Mac checks each one before doing it. The online copy holds open work, recent history and questions, not everything. The last-seen data is also kept on the phone. Changes made without internet are sent when the app is next open and connected; iPhone support for sending in the background isn't confirmed, so don't promise it. Comments and answers always go in. For a field that changed on the Mac in the meantime, show both and ask. The inbox and the Mac's notices already come in stage 1; the phone gets the same ones here, with quiet hours. They pass through Apple's push service, so they carry a name and a kind of event, never issue text. The top part of the Inbox, under the heading "While you were away", sums up what happened since the last visit. It is not a place of its own: there are two places for news, "Waiting on you" for what needs an answer and "Inbox" for what happened (decided by the owner on 2026-12-26). If the free allowance runs out, the phone says so and says when it resets.
 
@@ -498,14 +501,37 @@ Board, list, issue page, create and edit, projects, labels, relations, sub-issue
 - *9e. Connections:* public API, webhooks, tools for other AI apps, importers and exports, a browser button, an editor extension, and links to other services. Services are connected in the order the owner uses them. One the owner has no account with can be built, but not tested, and must say so.
 - *9f. People and security:* members, roles, guests, private teams and sub-teams, sign-in methods including single sign-on, automatic account setup, the audit log. These matter if others run their own copy.
 
+**10. Cloud agents.** A way in for agents that aren't on the Mac, through the online copy, limited to crew-level actions. It gets its own security review and a separate yes from the owner. It can move earlier if a project needs it.
+
 **11. The workbench.** *(Asked for on 2026-12-26: "we should just freaking build our own completely into Nonlinear".)* Every issue has a screen for its code: the files of its worktree, what changed, an editor, a terminal, the running app, the agents' conversations and the room. The owner marks lines and writes a note, and the agent answers there, as on the canvas. It gets its own security review, because a terminal in the window means that whoever gets the window's key gets the Mac.
 
 - *11a. Watching.* The files and changes of a worktree, live, whichever program the agent runs in, the Claude app too. Notes on lines reach the agent through `non`. Needs stages 1 and 3.
 - *11b. Working by hand.* Editing with nothing lost when an agent writes to the same file, a terminal, search, running and testing, the running app beside it. Takes over the code editing of stage 7.
-- *11c. Agents inside.* Conversations with Claude, Codex, Antigravity and GLM, several beside each other, each with its own account, with questions and permissions answered in place. Through the companies' own programs only. Needs stage 5 and the runner of 6a, and takes over the "workbench" of 6b.
+- *11c. Agents inside.* Since 2026-12-26 the conversations themselves are the chats of 12b, on the page "Chats". One thing is left for 11c, because it needs 11a: a chat opens beside the code of its issue, and an issue pressed in a chat opens its code there. Together with 12b it takes the place of the "workbench" of 6b.
 - *11d. Knowing the code.* Errors, "go to where this is made" and completion from language servers, and reviewing changes. Needs 11a and 11b, not 11c. Takes over most of 9c.
 
-**10. Cloud agents.** A way in for agents that aren't on the Mac, through the online copy, limited to crew-level actions. It gets its own security review and a separate yes from the owner. It can move earlier if a project needs it.
+**12. Chats.** *(Asked for on 2026-12-26: "a built-in interface for easily starting/loading chats with local models via splash", "integrated in with all of the hooks", "definitely not without oversight from a Claude agent"; then "have the model picker work with online models too", "a chat UI wrapper for terminal that starts up whichever model I choose", "multiple chats on the screen at once", "resize and move them around", "tabs for the chats to bring them up". Decided the same day: the chat first, right after the main screens, so after 1b. It doesn't wait for 1c. The owner has approved the drawings of the chats.)*
+
+One page, "Chats". "New chat" opens one list of all models: those on the owner's AI accounts, with how much of each plan is used, and those on this Mac. Enter starts the one that was used last. Chats stand beside each other; each can be moved by its head or its tab, made bigger or smaller, float over the others, or get a window of its own. The page looks the same the next time. Dockview does this part (MIT, no dependencies of its own; moving by keyboard is in its paid edition only, so Nonlinear brings its own commands for that). Chats are kept, searched and backed up; one can be named, moved to the trash, turned into an issue, or its question asked of another model too.
+
+**Tuning** *(asked for the same day: "effort levels and whatever else is available for each provider")*. Each chat has a button for it. It shows what the chosen model has, as its own program says it, so a new step or switch needs no change here:
+
+| Where | What can be set | What it uses |
+|---|---|---|
+| Claude | Effort, from low to max, as far as the model has it; in a project also Ultracode, which splits big jobs among several helpers (`code.claude.com/docs/en/model-config`, `/workflows`) | More of the plan |
+| Claude, fast mode | **Off.** On a plan it is paid from usage credits only, even while the plan has room (`code.claude.com/docs/en/fast-mode`) | **Money.** It would need a yes of the owner's own |
+| Codex | Effort (each model lists its steps; in a project also "ultra", which hands out parts by itself, and "persistent"), Fast, short or long answers. Ultrafast only if the account has it, and never beyond the plan, because then it takes credits (`developers.openai.com/codex/speed`) | More of the plan |
+| Gemini, in Antigravity | Thinking level, as far as the model has it; two models together (Google's Orchestrator: one plans and checks, a quicker one does the work); in a project its mode. Antigravity hands model, thinking level and mode to other programs by the way that is used here (`antigravity.google/docs/ide/extensions/acp`). Whether the two models can be picked that way too has to be tried | More of the plan. **AI credits, which go on when the plan is used up, stay off** (`useG1Credits`): they are money |
+| On this Mac | *With each message:* everything that Splash takes: thinking and its longest length, temperature, top-p, top-k, min-p, the three penalties against repeating, the longest answer, a seed, stop words. *When the model starts:* how much it keeps in mind, how much memory it may take, when it sleeps, pictures, the helper model, a LoRA, how exactly a chat is held in memory, what stays ready on the disk. A free line takes what else there is, checked first. Never to be changed: this Mac only, no internet, Nonlinear's own key | Time and memory |
+
+Every chat can also have instructions of its own. What is set counts for that chat from the next message on; a press makes it the usual for that model. **What costs money beyond a plan is never on by itself.**
+
+- *12a. Just talk.* After 1b. The model answers and can't open files or run anything, whichever it is. So nothing can happen that somebody would have to look after, and there are no hooks in it yet.
+  - *On an account:* the company's own program, signed in with the owner's plan, never a paid key, by the ways in the plan of stage 11 ("The ways into each program"). Claude Code can be started without any of its tools (`--tools ""`), and a mode that ignores a project's settings (`--restricted`). For Codex and Antigravity the way to a chat without tools has to be tried first. A program where that can't be made sure is only offered for the second part.
+  - *On this Mac:* [Splash](https://github.com/incoai/splash), a free program (Apache 2.0) that runs a model on an Apple chip, in the forms that OpenAI's and Anthropic's programs speak. Nonlinear doesn't ship it. It uses the one that is installed, and says how to get it if there is none. "On this Mac", beside the AI accounts, lists the models with their setup: the model file, the helper model that makes it faster, how much text it keeps in mind, text only or pictures too. A setup that the owner has already can be taken over. One model at a time. Splash doesn't say how far it is while it loads, so the page says how long it took the last time. Before a big one starts, the page says how much of the Mac it takes and who is working right now, because builds and tests share that memory. Unused, it goes to sleep and gives the memory back. Nothing leaves the Mac: it is started without the internet, on 127.0.0.1 only, with a key of its own, and the window talks to it only through Nonlinear's server.
+- *12b. Work in a project.* The same chats, now with files, commands, the hooks, `non`, and the strip with the agent's issues and pull requests. This is what stage 11 called 11c (its Tasks 15 to 18, all but the code beside the chat), moved here, with everything that is said there: the runner of 6a, which is built here first and which 6a then uses; every start of a program and every "Allow" in the pane that the app draws itself; the attack by a fresh agent; and a separate yes from the owner.
+  - **A model of this Mac never works alone.** It runs inside Claude Code or Codex, which Splash connects to it, so the hooks and `non` are the same as for everybody else. The owner picks who looks after it, an agent on another model. It takes only what that agent or the owner gives it. It works in a worktree of its own, without the internet unless the owner allows it. It can't merge, can't check anybody's work and can't write into the shared brain by itself. What it finishes always goes to "Needs a check", and the agent that looks after it checks it. Nonlinear holds these rules, not the model: a small model makes more mistakes, and one whose refusals were taken out doesn't stop at anything by itself, also not at an instruction that somebody hid in a file.
+- *To try first:* talking with each program without its tools, and that each counts toward the plan; Dockview in the Mac's own web view, by keyboard and with a screen reader; on a quiet Mac, whether the hooks and `non run` work with Splash in between (by reading its code they do), how much memory is left for builds beside a loaded model, and how well such a model uses `non` at all. If that last one is poor, the models of this Mac only talk.
 
 ## 2.14 Try these before relying on them
 
@@ -518,7 +544,7 @@ Each is a short throwaway test at the start of the stage that needs it. If it fa
 | The pinned iPhone app keeps its key and data for weeks | 2 | Pair again with one code |
 | Notifications reach the pinned app from its online address | 2 | Badge and list when opened |
 | The pinned app can scan a pairing picture with the camera and keep the key | 2 | Paste a long code sent from the Mac |
-| A usage reset also counts for `claude -p`. Anthropic's page says that it does for Claude Code, and that the limits are shared across the account; only the button is in the Claude app, on the web and on the phone. Try it once with a real reset | 6 and 11c | Tell the owner before building the chat; offer Codex, or a session in the Claude app that reads messages through `non` |
+| A usage reset also counts for `claude -p`. Anthropic's page says that it does for Claude Code, and that the limits are shared across the account; only the button is in the Claude app, on the web and on the phone. Try it once with a real reset | 12b and 6 | Tell the owner before building the chat; offer Codex, or a session in the Claude app that reads messages through `non` |
 | A full crew's normal day stays well under Cloudflare's free limits | 2 | Send bundles less often |
 | The runner can start, follow, continue and stop a Claude, a Codex, a Google (Antigravity, `agy`, since June 2026) and a GLM program, and each counts toward the owner's plan and not a paid key | 1a for Claude and Codex; 6 for the rest | Leave out that program and offer briefs to paste |
 | BlockNote pages convert to Markdown and back without losing anything | 7 | Limit the kinds of block |

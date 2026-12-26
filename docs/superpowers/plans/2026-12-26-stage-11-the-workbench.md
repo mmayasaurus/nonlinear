@@ -357,6 +357,8 @@ nothing_typed_or_printed_is_written_anywhere()   // marker word: database, logs,
 
 # 11c: agents inside
 
+**Moved on 2026-12-26:** Tasks 15 to 18 are built in stage 12 ("Chats", second part), because the owner wants the chats early. They stay written down here until that stage has its own plan. **What stays in stage 11** is one point of Task 17, "Pressing an issue opens its Code tab beside the conversation": it needs 11a. Until then a press opens the page of the issue. "11c" in the tables above means 12b, except for that point.
+
 These tasks are written against today's pages of the providers. Before each: check the table "What other stages have to settle", and read the provider's page again.
 
 ### Task 15: One way to talk, and Claude

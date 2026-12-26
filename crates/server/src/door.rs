@@ -3,6 +3,7 @@
 
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
@@ -114,6 +115,9 @@ pub struct App {
     pub(crate) moved: Arc<Notify>,
     /// Told when a watch has something to say.
     pub(crate) news: Arc<Notify>,
+    /// The note about what the owner has been told couldn't be taken away, and the log says
+    /// why.
+    pub(crate) couldnt_forget: AtomicBool,
     /// What `server.json` says about this server.
     pub(crate) here: ServerFile,
     /// Says to every page what changed.
@@ -163,6 +167,7 @@ impl App {
             at_work: Arc::default(),
             moved: Arc::default(),
             news: Arc::default(),
+            couldnt_forget: AtomicBool::default(),
             here,
             live,
             busy: Busy::default(),

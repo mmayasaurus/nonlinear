@@ -285,8 +285,8 @@ body{{margin:0}}
 APP = "box-sizing: border-box; min-height: 100vh; display: flex; flex-wrap: wrap"
 PROJ = [("Claims and status", "--prog"), ("Phone app", "--rev"), ("Look and feel", "--merg"), ("GitHub", "--done")]
 
-def sidebar(p, active, small=False, teams="", bare=False):
-    """`teams`: the menu that is open under the team's name. `bare`: the first day, with nothing in it yet."""
+def sidebar(p, active, small=False, teams="", bare=False, chats=None):
+    """`teams`: the menu that is open under the team's name. `bare`: the first day, with nothing in it yet. `chats`: the line Chats, and how many of them ask something."""
     row, gap, wide = ("26px", "14px", "224px") if small else ("32px", "20px", "236px")  # small: the 960 by 640 window
     def nav(key, icon, label, href, badge=""):
         on = key == active
@@ -316,7 +316,7 @@ def sidebar(p, active, small=False, teams="", bare=False):
 {nav("my","person","My issues","MyIssues.dc.html")}
 {nav("list","mine","All issues","FlagsList.dc.html")}
 {nav("alldocs","docs","Docs","AllDocs.dc.html")}
-{nav("rooms","rooms","Rooms","Rooms.dc.html",new("5"))}
+{nav("chats","comment","Chats","Chats.dc.html",new(chats) if chats else "") if chats is not None else nav("rooms","rooms","Rooms","Rooms.dc.html",new("5"))}
 </div>
 <div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">Projects</p>{projs}</div>
 <div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">On shift now</p>{crew}</div>
