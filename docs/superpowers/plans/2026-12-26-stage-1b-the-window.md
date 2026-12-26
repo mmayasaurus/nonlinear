@@ -125,13 +125,13 @@ docs/notes/window-trial.md, docs/notes/stage-1b-results.md
 
 - [ ] **Step 1: Move to the newest stable Rust** (1.101.0 on 2026-12-26). Tauri 2.13.1 asks for 1.95. Run every check; fix what the new clippy finds in a commit of its own.
 - [ ] **Step 2: Set up `web/`** with `npm`, exact versions, a lock file, and the scripts `check` (types and eslint), `test` (vitest), `build`, `e2e`.
-- [ ] **Step 3: Checks on GitHub:** a job `web` (`npm ci`, `check`, `test`, `build`, and a licence check over `package-lock.json` with the list from Global Constraints), and a job `e2e` on `macos-latest` that builds `nonlinear-server` and runs Playwright's WebKit. Give every job `timeout-minutes`, and cargo `--locked`.
+- [ ] **Step 3: Checks on GitHub:** a job `web` (`npm ci`, `check`, `test`, `build`, and a licence check over `web/package-lock.json` with the list from Global Constraints: what ships must be on it, tools for building and testing are listed by name; it reads forms such as `(MIT AND Zlib)` and the old field `licenses`), and a job `e2e` on `macos-latest` that builds `nonlinear-server` and runs Playwright's WebKit. Give every job `timeout-minutes`, and cargo `--locked`.
 - [ ] **Step 4: The trial.** A throwaway Tauri app that shows a page from a throwaway server on `127.0.0.1`. Write down for each: what happens, and what we do if it doesn't work.
 
 | Question (the documentation doesn't say) | If it doesn't work |
 |---|---|
 | Does the script that `initialization_script` adds run before the page's own, in the main frame only, and again after a reload? | Hand the key over with a one-time address |
-| Can a page in a sandboxed frame read the key, or call any Tauri command? | Show no frames at all; files as text only |
+| Can a page in a sandboxed frame read the key, call any Tauri command, or send its own frame to another address in spite of `frame-src`? | Show no frames at all; files as text only |
 | Red button, `⌘W`, `⌘Q`, and a click on the Dock icon: which events arrive? | Our own menu, with our own handlers |
 | Two windows, each with the key; one closed; the page's `EventSource` or a streamed `fetch` for an hour, and over a sleep of the Mac | Ask every second instead |
 | Does the WebView show a PDF by itself? And with PDF.js (legacy build) under our Content-Security-Policy? | "Open in Preview" |
@@ -215,7 +215,8 @@ signs_of_life_are_no_change()                      // 1,000 `heard` calls: no `t
 
 ```rust
 pub struct Change { pub field: Field, pub from: Value, pub to: Value }
-pub enum What { Issues(Vec<String>), Project(i64), Team(String), Status(i64), Label(i64), Crew(i64), Fact(i64), Comment(i64) }
+pub struct Edit { pub what: What, pub changes: Vec<Change> }
+pub enum What { Issue(String), Project(i64), Team(String), Status(i64), Label(i64), Crew(i64), Fact(i64), Comment(i64) }
 pub enum Field {
   Title, Description, Type, Area, Status, Priority, Estimate, DueOn, Project, Parent, ProofLevel, Touches,   // issues
   Owners, Labels, DoneMeans, Order, Flagged, NotStuck,
@@ -225,7 +226,7 @@ pub enum Field {
 CoreError::Changed { what: String, field: Field, now: Value }        // HTTP 409; stand_down is None
 
 impl Store {
-    pub fn edit(&self, ctx: &Ctx, what: &What, changes: &[Change]) -> Result<Vec<i64>, CoreError>;   // the events' numbers
+    pub fn edit(&self, ctx: &Ctx, edits: &[Edit]) -> Result<Vec<i64>, CoreError>;   // all or none, one undo; the events' numbers
     pub fn add_project(&self, ctx: &Ctx, new: NewProject) -> Result<i64, CoreError>;
     pub fn add_status(&self, ctx: &Ctx, team: &str, name: &str, kind: &str) -> Result<i64, CoreError>;
     pub fn add_label_to_team(&self, ctx: &Ctx, new: NewLabel) -> Result<i64, CoreError>;
@@ -241,7 +242,7 @@ All are owner only. `OwnerOp` gets one variant for each, with the same names.
 
 ```rust
 an_edit_that_finds_something_else_changes_nothing()       // CoreError::Changed with the value that is there
-several_issues_change_together_or_not_at_all()            // 50 issues, the 31st has moved on: none changed, and it is named
+several_issues_change_together_or_not_at_all()            // 50 issues, each with its own `from`; the 31st has moved on: none changed, and it is named
 each_field_has_one_event_with_both_values()               // table over all fields; before and after are what `undo` needs
 owners_and_labels_are_sets()                              // two people adding different labels at once: both stay
 done_means_lines_keep_their_proof_when_moved_or_reworded()  // a reworded line that was met asks: "still met?"
@@ -308,7 +309,7 @@ numbers_are_never_used_again()                       // the newest comment, issu
 ```
 
 - [ ] **Step 2: Run them.** Expected: they don't compile.
-- [ ] **Step 3: Implement.** The trigger on `events` allows an update only if every column but `before` and `after` stays the same and both become exactly `{"removed":true}`. Emptying blanks the rows in one change, then takes the files away (a list of them is kept in `settings` until that is done), then `PRAGMA secure_delete` is on for that connection and the search table is optimized. Files that were sent but never attached go too, once they are a day old. Look up in SQLite's documentation what `secure_delete` and FTS5 leave behind, and test it with the marker word.
+- [ ] **Step 3: Implement.** The trigger on `events` allows an update only if every column but `before` and `after` stays the same and both become exactly `{"removed":true}`. Emptying blanks the rows in one change, then takes the files away (a list of them is kept in `settings` until that is done), then `PRAGMA secure_delete` is on for that connection and the search table is optimized. Files that were sent but never attached go too, once they are a day old. Which files are in use is answered by one function, `files_in_use`, and the backups ask the same one, because later stages keep files in more places (pictures of a canvas, fonts). Look up in SQLite's documentation what `secure_delete` and FTS5 leave behind, and test it with the marker word.
 - [ ] **Step 4: Run the tests.** Expected: 7 and 9 passed.
 - [ ] **Step 5: Commit.** `git commit -m "core: add undo, the trash and a way to empty it"`
 
@@ -394,10 +395,11 @@ a_copy_that_can_only_be_looked_at_changes_nothing()      // every changing Op an
 // store
 call<T>(op: Op): Promise<T>                      // throws Refused { message, detail, changed? }
 useRows(filter: Filter): IssueRow[]              // stays current by itself
-edit(what: What, changes: Change[]): Promise<void>   // shows the new value at once, takes it back if refused
+edit(edits: Edit[]): Promise<void>               // shows the new values at once, takes them back if refused
 useBasics(): Basics;  usePref<T>(key: string, fallback: T): [T, (v: T) => void]
 // theme: every color and font by its job
 --side --panel --card --well --ink --mut --line --sel --acc --onacc --soft --prog --rev --check --done --stuck --ask
+--ko (what lies behind an icon or a mark)
 --font-app --font-head --font-side --font-list --font-docs --font-button --font-code
 // parts
 Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, Field, Picker, Toast, Empty, Markdown, BothValues
@@ -407,7 +409,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 - [ ] **Step 2: Themes.** Bring the eight palettes over from `T` in `docs/mockups/kit.py` (`merg` becomes `check`). A test holds 4.5 to 1 for the pairs in `check_contrast()`. Light, dark, or as the Mac is.
 - [ ] **Step 3: Fonts.** The files come from each font's own release, unchanged, with its licence and a checksum: Atkinson Hyperlegible Next (the default), Inter, Lexend, Nunito, Literata, Shantell Sans, JetBrains Mono and Atkinson Hyperlegible Mono. In 1b only `--font-app` can be chosen; the others follow it.
 - [ ] **Step 4: Icons, marks and portraits** from `kit.py`, as components, the pencil set. Portraits are named for what they show.
-- [ ] **Step 5: The store,** test first:
+- [ ] **Step 5: The store,** test first. Everything that goes to the server or comes from it goes through one object, `interface Carrier { call, changes, file }`, and a lint rule forbids `fetch` anywhere else. The phone gets another carrier in stage 2, and every screen stays as it is.
 
 ```ts
 "a change by an agent shows without a reload"
@@ -431,9 +433,9 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 ### Task 9: List and board
 
-**Files:** Create: `web/src/screens/issues/`. Test: `web/tests/issues.spec.ts`, `web/src/screens/issues/arrange.test.ts`
+**Files:** Create: `web/src/screens/issues/`, `crates/wire/src/view.rs` (`Filter` and `View`, so that `non` can use saved views in stage 4). Test: `web/tests/issues.spec.ts`, `web/src/screens/issues/arrange.test.ts`
 
-**Interfaces — Produces:** `arrange(rows, view: View): Group[]`, a pure function; `View = { filter: Filter, groupBy, sortBy, show: string[], finished: "none" | "2 weeks" | "all", layout: "list" | "board" }`, kept as the preference `view.<place>` and in the address.
+**Interfaces — Produces:** `arrange(rows, view: View, today): Group[]`, a pure function (`today` is given to it, or "overdue" would make it look at the clock); `View = { filter: Filter, groupBy, sortBy, show: string[], finished: "none" | "2 weeks" | "all", layout: "list" | "board" }`, kept as the preference `view.<place>` and in the address.
 
 - [ ] **Step 1: Write the failing tests for `arrange`:** every filter by itself and two together (status, who has it, owner, priority, label, project, area, type, due, flag, "is not", "has none"); grouping by status, who has it, project, priority, label group, area, parent; sorting by hand, priority, updated, created, due, title; Stuck as a group of its own at the top and a column of its own; the same rows always give the same order.
 - [ ] **Step 2: Write the failing browser tests:**
@@ -461,7 +463,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 **Files:** Create: `web/src/screens/{new,find,command}/`, `crates/core/src/drafts.rs`. Test: `web/tests/{new,find,command}.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** likely duplicates show while the title is typed, and one press opens them; a draft survives closing the window, the app and a crash, and there can be several; `⌘Enter` creates, with "Create another"; the last team and project are remembered; search finds by number, word, comment, fact and file name, with the place where it was found; `⌘K` offers everything that the current screen can do, and finds issues; every shortcut in `keys.ts` works, none is used twice, `?` shows them all, and none fires while someone types.
+- [ ] **Step 1: Write the failing tests:** likely duplicates show while the title is typed, and one press opens them; a draft survives closing the window, the app and a crash, and there can be several; `⌘Enter` creates, with "Create another"; the last team and project are remembered; search finds by number, word, comment, fact and file name, with the place where it was found; `⌘K` offers everything that the current screen can do, and finds issues; every shortcut in `keys.ts` works, none is used twice in the same area (a list, an issue, later the canvas and the editor), `?` shows them all, and none fires while someone types.
 - [ ] **Step 2: Implement.** Shortcuts are the ones that trackers share: `C` new, `/` search, `J` `K` and arrows, `Enter`, `Esc`, `X`, `S` status, `P` priority, `L` label, `A` who, `⌘Z` undo, `G` then a letter to go somewhere. Drafts are in the database (`prefs`, key `draft.<uuid>`), so they are in the backups too.
 
 ### Task 12: Waiting on you, inbox, flags, and notices on the Mac

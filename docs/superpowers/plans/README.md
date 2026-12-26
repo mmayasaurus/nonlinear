@@ -26,7 +26,7 @@ then       1b: 4 ▸ 5   ·   6   ·   7   ·   8
            ─────────────── the foundations are there ───────────────
 lane A     1b screens, up to four at a time: 9 to 18
 lane B     1c, after 1b's 3, 4, 14 and 17
-lane C     the canvas, first part, after 1b's 6, 8 and 14
+lane C     the canvas, first part, after 1b's 3 to 6, 8, 14 and 18 (its tables come after 1b's)
            ─── 1b's 19 and 20: proven, and in real use ───
 lane D     3, GitHub in full
 lane E     4, make it yours
