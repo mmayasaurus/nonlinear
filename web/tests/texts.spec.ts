@@ -39,16 +39,19 @@ const giveTitle = (page: Page, title: string) =>
   }, title)
 
 /** Something else on a busy computer can come in between once. The second time is on a new
-    page: on this one the text was given up already, and the browser knows its letters. */
-async function measure(page: Page, texts: string[], width?: number) {
+    page: on this one the text was given up already, and the browser knows its letters. With a
+    `title`, the issue TST-14 has that one. */
+async function measure(page: Page, texts: string[], width?: number, title?: string) {
+  if (title !== undefined) await giveTitle(page, title)
   const took = await show(page, texts, width)
   if (took < MOST) return took
   await openGallery(page, { only: 'texts' })
+  if (title !== undefined) await giveTitle(page, title)
   return show(page, texts, width)
 }
 
-async function expectSoon(page: Page, name: string, texts: string[], width?: number) {
-  expect(await measure(page, texts, width), name).toBeLessThan(MOST)
+async function expectSoon(page: Page, name: string, texts: string[], width?: number, title?: string) {
+  expect(await measure(page, texts, width, title), name).toBeLessThan(MOST)
 }
 
 const written = (page: Page) => page.locator('.markdown-written')
@@ -91,6 +94,26 @@ const rows: Record<string, string> = {
   'hidden hyphens in a table': `|a|b|c|d|e|f|\n|-|-|-|-|-|-|\n|${many('\u00ad')}|b|c|d|e|f|`,
   '4,000 lines of a list': '- a word\n'.repeat(3_990),
   '5,000 cells': `|${'some words|'.repeat(50)}\n|${'-|'.repeat(50)}\n${'b\n'.repeat(98)}`,
+  // Written once, and shown each time that it is used.
+  'the title of a link, 10,000 letters, used 2,500 times': `${'[a] '.repeat(2_500)}\n\n[a]: https://b.example "${many('word ', 10_000)}"`,
+  'the title of a link, 30,000 letters, used 4,000 times': `${'[a] '.repeat(4_000)}\n\n[a]: https://b.example "${many('word ', 30_000)}"`,
+  'the title of a link, used as often as it may be': `${'[a guide] '.repeat(600)}\n\n[a guide]: https://b.example "${many('word ', 60)}"`,
+}
+
+/** The title of an issue is shown wherever its ID stands, and anybody can have written it. */
+const hebrew = many('הסוכן לא מצא את הקובץ README.md בענף main, ולכן עצר את העבודה וביקש עזרה. ', 220)
+const titled: Record<string, readonly [text: string, title: string]> = {
+  'an issue with a title of 250 letters, 7,000 times': [many('TST-14 '), many('word ', 250)],
+  'an issue with a title as people write it, as often as it may be': [many('TST-14 '), 'Say who has it'],
+  'an issue with a Hebrew title, 7,000 times': [many('TST-14 '), hebrew],
+  'the same 1,000 times': [many('TST-14 ', 7_000), hebrew],
+  'the same as often as it may be': ['TST-14 '.repeat(100), hebrew],
+  'an issue with a title in two scripts, 1,000 times': [many('TST-14 ', 7_000), letters(0, 250)['arabic and thai'] ?? ''],
+  'the same 200 times': [many('TST-14 ', 1_400), letters(0, 250)['arabic and thai'] ?? ''],
+  'the same 12 times': [many('TST-14 ', 84), letters(0, 250)['arabic and thai'] ?? ''],
+  'the same in words of 12': [many('TST-14 ', 1_400), letters(12, 250)['hebrew and arabic'] ?? ''],
+  'an issue with a Tamil title in a table': [`|a|b|c|\n|-|-|-|\n${'|TST-14|TST-14|TST-14|\n'.repeat(60)}`, many('ஒருங்கிணைப்பாளர்களிடமிருந்து பெற்றுக்கொள்ளலாம் ', 120)],
+  'issues in titles': [`# ${'TST-14 '.repeat(41)}\n\n`.repeat(160), many('word ', 250)],
 }
 
 test('no text holds the window up, laid out and all', async ({ page }) => {
@@ -126,6 +149,10 @@ test('no text holds the window up, laid out and all', async ({ page }) => {
       }
     }
   }
+  // Last, because from here on the page knows an issue.
+  for (const [name, [text, title]] of Object.entries(titled)) {
+    for (const width of [700, NARROW]) await expectSoon(page, `${name}, ${String(width)} pixels`, [text], width, title)
+  }
 })
 
 test('no text of many odd ones holds the window up', async ({ page }) => {
@@ -134,8 +161,8 @@ test('no text of many odd ones holds the window up', async ({ page }) => {
   await openGallery(page, { only: 'texts' })
   const took: [number, string][] = []
   let formatted = 0
-  for (const { name, texts, width } of oddTexts(most)) {
-    took.push([await measure(page, texts, width), name])
+  for (const { name, texts, width, title } of oddTexts(most)) {
+    took.push([await measure(page, texts, width, title ?? 'Say who has it'), name])
     if ((await written(page).count()) === 0) formatted++
   }
   // Not all of them are refused at a glance, or this would say little.
