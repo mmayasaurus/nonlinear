@@ -8,30 +8,50 @@ use std::path::Path;
 
 use nonlinear_wire::Place;
 
+use crate::hooks::Program;
+
 /// The name that `non run` gave the run, and what it calls the program.
 pub(crate) const RUN: &str = "NONLINEAR_SESSION";
 pub(crate) const PROGRAM: &str = "NONLINEAR_PROGRAM";
 
 /// Claude Code's own name for the run, in the environment of every command that its
-/// agent runs. It is the one that its hooks give too, and changes with it. Codex has
-/// such a variable as well. Whether it is the same as in the hooks isn't known, and
-/// if it weren't, an agent would be refused as another run. So it isn't used.
+/// agent runs. It is the one that its hooks give too, and changes with it.
 pub(crate) const CLAUDE_RUN: &str = "CLAUDE_CODE_SESSION_ID";
+
+/// The same of Codex, whose older versions have only the second. By its source it is the
+/// one that its hooks give. Nobody has seen that yet, and if it weren't, an agent would
+/// be refused as another run. So alone it isn't used.
+pub(crate) const CODEX_RUN: &str = "CODEX_SESSION_ID";
+pub(crate) const CODEX_THREAD: &str = "CODEX_THREAD_ID";
 
 /// This folder, and what the environment says about the program.
 pub(crate) fn here() -> Result<Place, String> {
     let folder = env::current_dir().map_err(|_| gone())?;
-    place_in(&folder, |name| env::var_os(name))
+    place_in(&folder, |name| env::var_os(name), false)
 }
 
 /// The same as a hook of an agent's program says it: which folder, which program, and
 /// the program's own name for the run.
 pub(crate) fn of_a_hook(folder: &Path, program: &str, own: &str) -> Result<Place, String> {
-    place_in(folder, |name| match name {
+    hook_in(folder, program, own, |name| env::var_os(name))
+}
+
+fn hook_in(
+    folder: &Path,
+    program: &str,
+    own: &str,
+    variable: impl Fn(&str) -> Option<OsString>,
+) -> Result<Place, String> {
+    // What another program has set that this one was started by stays as it is.
+    let is_codex = program == Program::Codex.name();
+    let variable = |name: &str| match name {
         PROGRAM => Some(program.into()),
-        CLAUDE_RUN => Some(own.into()),
-        name => env::var_os(name),
-    })
+        CODEX_RUN if is_codex => Some(own.into()),
+        CODEX_THREAD if is_codex => None,
+        CLAUDE_RUN if !is_codex => Some(own.into()),
+        name => variable(name),
+    };
+    place_in(folder, variable, true)
 }
 
 fn gone() -> String {
@@ -40,7 +60,11 @@ fn gone() -> String {
         .into()
 }
 
-fn place_in(folder: &Path, variable: impl Fn(&str) -> Option<OsString>) -> Result<Place, String> {
+fn place_in(
+    folder: &Path,
+    variable: impl Fn(&str) -> Option<OsString>,
+    in_a_hook: bool,
+) -> Result<Place, String> {
     // Only what is set is said. A program that makes something up here, above all a
     // run, would share what another one has claimed.
     let said = |name: &str| match variable(name) {
@@ -52,8 +76,17 @@ fn place_in(folder: &Path, variable: impl Fn(&str) -> Option<OsString>) -> Resul
         }),
         _ => Ok(None),
     };
-    let (named, own) = (said(RUN)?, said(CLAUDE_RUN)?);
-    let unnamed = if own.is_some() { "claude" } else { "non" };
+    let (named, claude) = (said(RUN)?, said(CLAUDE_RUN)?);
+    let codex = said(CODEX_RUN)?.or(said(CODEX_THREAD)?);
+    let unnamed = if claude.is_some() { "claude" } else { "non" };
+    let own = match (claude, codex) {
+        // One of them has started the other and handed its name on. Which one it was can't
+        // be seen. Both together are neither the name of the one around nor that of
+        // another program in it, and the hooks of this one say the same.
+        (Some(claude), Some(codex)) => Some(format!("{claude}+{codex}")),
+        (None, codex) => codex.filter(|_| in_a_hook),
+        (claude, None) => claude,
+    };
     let program = said(PROGRAM)?.unwrap_or_else(|| unnamed.into());
     // Inside a run that has a name already, the program's own tells it from one that
     // was started in it.

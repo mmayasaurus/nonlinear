@@ -696,6 +696,75 @@ fn inside_a_wrapper_only_its_own_program_counts() {
     assert_eq!(types(own, &["comment", &id, "Hello"]).code, Some(0));
 }
 
+/// A command as an agent types it whose program, or one around that, has set these.
+fn types(agent: &Agent, set: &[(&str, &str)], words: &[&str]) -> Said {
+    let there = set
+        .iter()
+        .fold(agent.at(&agent.folder), |agent, (name, value)| {
+            agent.with(name, value)
+        });
+    there.non(words)
+}
+
+const CLAUDE: &str = "CLAUDE_CODE_SESSION_ID";
+const CODEX: &str = "CODEX_SESSION_ID";
+
+#[test]
+fn a_program_that_an_agent_starts_cant_let_go_of_its_claims() {
+    for wrapped in [false, true] {
+        for (own, set) in [
+            // Codex hands on what it was started with, and Claude Code does too.
+            (claude("c-1"), &[(CLAUDE, "c-1"), (CODEX, "x-2")][..]),
+            (codex("x-1"), &[(CODEX, "x-1"), (CLAUDE, "c-2")]),
+        ] {
+            let team = Team::new();
+            let a = agent(&team, "agent-a");
+            let a = match wrapped {
+                true => a.with("NONLINEAR_SESSION", "wrapper-1"),
+                false => a,
+            };
+            let id = team.issue("One");
+            assert!(starts(&a, own).starts_with(HERE));
+            let mine = |words: &[&str]| types(&a, &set[..1], words);
+            assert_eq!(mine(&["claim", &id]).code, Some(0));
+            for words in [
+                &["comment", &id, "Hello"][..],
+                &["unclaim", &id],
+                &["sign-off"],
+                &["done", &id, "Yes"],
+            ] {
+                let said = types(&a, set, words);
+                assert_eq!(said.code, Some(2), "{own:?}, {words:?}: {said:?}");
+            }
+            assert_ne!(who_has(&a, &id), Value::Null);
+            assert_eq!(mine(&["comment", &id, "Hello"]).code, Some(0));
+        }
+    }
+}
+
+#[test]
+fn a_program_that_another_one_starts_can_be_an_agent_of_its_own() {
+    // One agent starts another one in a folder of its own, under a name of its own.
+    for (own, set) in [
+        (claude("c-2"), [(CODEX, "x-1"), (CLAUDE, "c-2")]),
+        (codex("x-2"), [(CLAUDE, "c-1"), (CODEX, "x-2")]),
+    ] {
+        let team = Team::new();
+        let a = agent(&team, "agent-a");
+        let id = team.issue("One");
+        // What the other one has set is there for its hooks too.
+        let hooks = a.with(set[0].0, set[0].1);
+        assert!(starts(&hooks, own).starts_with(HERE));
+        for words in [&["claim", &id][..], &["comment", &id, "Hello"]] {
+            let said = types(&a, &set, words);
+            assert_eq!(said.code, Some(0), "{own:?}, {words:?}: {said:?}");
+        }
+        // Each program has another form for this.
+        let said = hook(&hooks, own, &own.stops(&a.folder, false)).unwrap();
+        assert!(said.to_string().contains("non handoff TST-1"), "{said}");
+    }
+}
+
 #[test]
 fn a_helper_in_the_program_keeps_it_going_and_hears_nothing() {
     let team = Team::new();

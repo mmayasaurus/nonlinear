@@ -22,7 +22,7 @@ use crate::follow::Follow;
 use crate::hook::{longest, within};
 use crate::identity::{self, Named};
 use crate::output::{To, What, print};
-use crate::place::{self, CLAUDE_RUN, PROGRAM, RUN};
+use crate::place::{self, CLAUDE_RUN, CODEX_RUN, CODEX_THREAD, PROGRAM, RUN};
 use crate::words::{NOT_RUNNING, SPELLING, WHO, failed, hint, nobody, unknown};
 
 /// What a shell says of a program that isn't there, and of one that can't be started.
@@ -244,8 +244,10 @@ impl Run<'_> {
             .env("NONLINEAR_HOME", absolute(&home).unwrap_or(home))
             .env(RUN, run)
             .env(PROGRAM, &place.program)
-            // That is the name of the run around this one.
-            .env_remove(CLAUDE_RUN);
+            // Those are names of the run around this one.
+            .env_remove(CLAUDE_RUN)
+            .env_remove(CODEX_RUN)
+            .env_remove(CODEX_THREAD);
         for name in taken().filter(|name| !self.keep_env.iter().any(|kept| kept == name)) {
             command.env_remove(name);
         }

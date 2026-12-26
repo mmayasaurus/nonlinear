@@ -198,9 +198,10 @@ fn the_program_knows_who_it_is_and_which_run() {
     // Started by a run that is somebody else's.
     let inside = a
         .with("NONLINEAR_SESSION", "around-1")
-        .with("CLAUDE_CODE_SESSION_ID", "around-2");
-    let show =
-        r#"echo "$NONLINEAR_AGENT|$NONLINEAR_PROGRAM|$CLAUDE_CODE_SESSION_ID|$NONLINEAR_SESSION""#;
+        .with("CLAUDE_CODE_SESSION_ID", "around-2")
+        .with("CODEX_SESSION_ID", "around-3")
+        .with("CODEX_THREAD_ID", "around-4");
+    let show = r#"echo "$NONLINEAR_AGENT|$NONLINEAR_PROGRAM|$CLAUDE_CODE_SESSION_ID$CODEX_SESSION_ID$CODEX_THREAD_ID|$NONLINEAR_SESSION""#;
     let mut runs = Vec::new();
     for (options, name) in [(&[][..], "agent-a"), (&["--agent", "agent-b"], "agent-b")] {
         let said = says(&inside, options, show);
