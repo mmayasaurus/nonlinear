@@ -1,9 +1,9 @@
 """Group B of stage 1b, what needs you: Inbox and a notice on the Mac, My issues,
-the strip with an agent's work, the history of an issue, the trash, and the question
-when a card is moved that an agent has."""
+the strip with an agent's work, the history of an issue, the trash, the question
+when a card is moved that an agent has, search, the list of shortcuts."""
 from kit import *
 from board import ISS, chip, col
-from daily import CARET, SAYS, answer, dark, fcard, irow, page, seg, strip
+from daily import CARET, SAYS, answer, boardbody, dark, fcard, irow, page, seg, strip
 from screens import H2, MUT, W, top
 
 HIDDEN = 'style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)"'
@@ -255,6 +255,43 @@ def Held(small=False):
     board = f'<div style="flex: 1; min-height: 0; display: flex; align-items: stretch; gap: {6 if small else 10}px; padding: 0 {pad}px {pad}px">{cols}</div>'
     return page("Moving a card that an agent has", p, sidebar(p, "board", small) + main(projhead(p, "issues", small) + viewbar(p, "board") + board), small)
 
+# ------------------------------------------------ Search
+def Search(small=False):
+    p = Page()
+    hit = lambda t: t.replace("[", '<span style="font-weight: 700; color: var(--ink); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--acc)">').replace("]", "</span>")
+    m = lambda ic: p.ic(ic, 18, "color: var(--mut)")
+    def row(lead, t, found, who, when, extra=""):
+        face = f'{p.av(who, 20)}{"" if small else who}' if who else ""
+        return f'<li><a href="Issue.dc.html" style="display: flex; align-items: center; gap: 13px; min-height: {53 if small else 58}px; box-sizing: border-box; padding: {5 if small else 8}px 18px; border-bottom: 1px solid var(--line)"><span style="align-self: flex-start; display: flex; padding-top: 2px">{lead}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-weight: 600">{hit(t)}</span><br><span style="font-size: 13px; {MUT}">{hit(found)}</span></span>{extra}<span style="display: flex; align-items: center; {"justify-content: flex-end; " if small else ""}gap: 7px; width: {20 if small else 98}px; font-size: 13px">{face}</span><span style="width: 66px; text-align: right; font-size: 13px; {MUT}">{when}</span></a></li>'
+    def group(t, rows): return f'<section><h2 style="margin: 0; display: flex; align-items: center; gap: 9px; height: {31 if small else 34}px; padding: 0 18px; background: var(--well); font-size: 14px; font-weight: 600">{t}<span style="font-weight: 400; {MUT}">{len(rows)}</span></h2><ul style="list-style: none; margin: 0; padding: 0">{"".join(rows)}</ul></section>'
+    issues = [row(p.st("progress"), "NON-21, Bring issues over from Linear", "Description: …ask for the next page with the [marker] from the last reply…", "Weld", "2:22 PM", flag(p, "stuck")),
+              row(p.st("todo"), "NON-35, Compare both sides and list anything missing", "Done means: every [marker] is followed to the last page", "", "Today"),
+              row(p.st("done"), "NON-32, Save a full copy of Linear first", "How it was resolved: …kept the [marker] of each page, so that it can go on…", "Shetland", "1:20 PM")]
+    comments = [row(m("comment"), "Weld on NON-21", "I was counting rows. Trying the [marker] now.", "Weld", "2:43 PM"), row(m("comment"), "Niddy on NON-21", "Are you asking for the next page with the [marker] from the last reply?", "Niddy", "2:42 PM")]
+    files = [row(m("file"), "import-plan.md", "File on NON-21: Ask for the next page with the [marker] from the last reply.", "Weld", "2:36 PM")]
+    brain = [row(m("brain"), "Linear sends issues one page at a time. Use the [marker], not a row count.", "Learned by Niddy, used by Weld", "Niddy", "2:46 PM")]
+    tab = lambda t, n, on=False: f'<button aria-pressed="{"true" if on else "false"}" style="height: 30px; padding: 0 11px; border: 0; border-radius: 7px; white-space: nowrap; {"background: var(--sel); font-weight: 600" if on else "background: none; font-weight: 500; " + MUT}">{t} <span style="font-weight: 400">{n}</span></button>'
+    bar = f'<header style="flex: none; display: flex; align-items: center; gap: 12px; height: 56px; box-sizing: border-box; padding: 0 14px 0 18px; border-bottom: 1px solid var(--line); font-size: 17px">{p.ic("search", 19, "color: var(--mut)")}<h1 style="margin: 0; flex: 1; font-size: 17px; font-weight: 500">marker{CARET}</h1>{kbd("Esc")}</header>'
+    tabs = f'<div style="display: flex; align-items: center; gap: 2px; padding: 10px 14px">{tab("Everything", 7, True)}{tab("Issues", 3)}{tab("Comments", 2)}{tab("Files", 1)}{tab("Shared brain", 1)}</div>'
+    body = f'<div style="flex: 1; min-height: 0; overflow: hidden">{group("Issues", issues)}{group("Comments", comments)}{group("Files", files)}{group("Shared brain", brain)}</div>'
+    return page("Search", p, sidebar(p, "search", small) + main(bar + tabs + body), small)
+
+# ------------------------------------------------ The list of shortcuts
+KEYLIST = [
+ [("Anywhere", [("Do something, or find an issue", ["⌘", "K"]), ("New issue", ["C"]), ("Search everything", ["/"]), ("Undo the last change", ["⌘", "Z"]), ("Show this list", ["?"]), ("Close, or go back", ["Esc"])]),
+  ("Go to: press G, then", [("Waiting on you", ["W"]), ("Inbox", ["I"]), ("My issues", ["M"]), ("All issues", ["A"]), ("Crew and accounts", ["C"])])],
+ [("In a list and on the board", [("Up and down", ["K", "J"]), ("Open it", ["Enter"]), ("Select it", ["X"]), ("Select all", ["⌘", "A"]), ("Pick a card up, and put it down", ["Space"]), ("Move the card", ["←", "↑", "↓", "→"])]),
+  ("On an issue, or on those you selected", [("Status", ["S"]), ("Priority", ["P"]), ("Label", ["L"]), ("Owner", ["A"]), ("Send, or create", ["⌘", "Enter"])])],
+]
+def Shortcuts(small=False):
+    p = Page()
+    line = lambda t, keys: f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: {29 if small else 32}px"><dt>{t}</dt><dd style="margin: 0; display: flex">{kbd(*keys)}</dd></div>'
+    group = lambda t, rows: f'<section><h3 style="margin: 0 0 5px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 700">{t}</h3><dl style="margin: 0">{"".join(line(*r) for r in rows)}</dl></section>'
+    cols = "".join(f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: {16 if small else 22}px">{"".join(group(*g) for g in c)}</div>' for c in KEYLIST)
+    close = f'<button aria-label="Close" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close", 16)}</button>'
+    d = dialog("Shortcuts", 760, f'<div style="padding: {"15px 24px 20px" if small else "20px 26px 26px"}"><div style="display: flex; align-items: center; margin-right: -8px"><h2 style="margin: 0; font-size: 20px; font-weight: 700">Shortcuts</h2><span style="flex: 1; padding-left: 13px; {MUT}">They do nothing while you type.</span>{close}</div><div style="margin-top: {12 if small else 18}px; display: flex; gap: 36px">{cols}</div></div>')
+    return page("Shortcuts", p, sidebar(p, "board", small) + main(projhead(p, "issues", small) + viewbar(p, "board") + boardbody(p, small)) + veil(d, 28 if small else 150), small)
+
 # name: (title on the canvas, how it is drawn, small)
 B = [
  [("Inbox", "Inbox, with what happened while you were away", Inbox, False), ("InboxDark", "Inbox, dark", dark("Inbox", "Inbox, dark"), False), ("InboxSmall", "Inbox, smallest window", lambda: Inbox(True), True), ("Notice", "A notice on the Mac", Notice, True)],
@@ -264,4 +301,6 @@ B = [
  [("History", "The history of an issue, with Undo", History, False), ("HistoryChanged", "Undo, when it has changed since", lambda: History(state="changed"), False), ("HistorySmall", "The history after an undo, smallest window", lambda: History(True, "undone"), True)],
  [("Trash", "The trash", Trash, False), ("TrashEmpty", "Emptying the trash", TrashEmpty, False), ("TrashEmptyDark", "Emptying the trash, dark", dark("TrashEmpty", "Emptying the trash, dark"), False), ("TrashEmptySmall", "Emptying the trash, nothing typed yet, smallest window", lambda: TrashEmpty(True), True)],
  [("Held", "Moving a card that an agent has", Held, False), ("HeldSmall", "Moving a card that an agent has, smallest window", lambda: Held(True), True)],
+ [("Search", "Search", Search, False), ("SearchSmall", "Search, smallest window", lambda: Search(True), True)],
+ [("Shortcuts", "The list of shortcuts", Shortcuts, False), ("ShortcutsSmall", "The list of shortcuts, smallest window", lambda: Shortcuts(True), True)],
 ]
