@@ -13,7 +13,11 @@ Read these before you change anything. The project owner is "the owner".
   with exactly this message:
   `Nonlinear isn't running. Carry on with your work and try again later.`
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
-  owner empties the trash (that arrives in stage 1b).
+  owner empties the trash (that arrives in stage 1b). The program takes away
+  only copies that it made itself: old backups, and those in `before-start/`
+  beyond the newest 20.
+- **Never refuse a folder that nobody changed,** whatever moment the last run
+  was stopped at. `crates/core/src/before_start.rs` decides that.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. One exception: "last heard from" times are not events,
@@ -44,5 +48,12 @@ scripts/check-names.sh
 scripts/check-private.sh
 ```
 
-The last one skips itself, and says so, on a computer with no private word list.
-If a list is set up but can't be read, it fails.
+After a change to how a start or a stop works, also stop the real program hard
+many times, at other moments than usual:
+
+```sh
+HARD_STOPS=500 CHANCE=2 cargo test -p nonlinear-server --test cut_off every_start
+```
+
+`scripts/check-private.sh` skips itself, and says so, on a computer with no
+private word list. If a list is set up but can't be read, it fails.

@@ -9,7 +9,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use nonlinear_core::testing::{Bench, owner_ctx, stands_alone};
-use nonlinear_core::{AskView, CoreError, CutOff, Home, Store, SystemClock, Tx};
+use nonlinear_core::{AskView, CoreError, CutOff, Home, Store, SystemClock, Tx, restore_into};
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
 use serde_json::Value;
@@ -357,6 +357,17 @@ fn without_a_cut_off_run_a_log_is_kept_and_nothing_is_said() {
     let was = both(&folder);
     assert_eq!(*open(&folder).unwrap().cut_off(), CutOff::No);
     assert!(both(&folder.join("before-start/1")) == was);
+}
+
+/// Without its log it would be older than it seems.
+#[test]
+fn a_copy_cant_be_restored_as_a_backup() {
+    let (dir, folder) = cut_off();
+    is_cut_off_again(&folder);
+    let why = restore_into(&folder.join("before-start/1"), &dir.path().join("new"));
+    let why = why.unwrap_err().to_string();
+    assert!(why.contains("Choose another backup"), "{why}");
+    assert!(!dir.path().join("new").exists());
 }
 
 /// Others can't look into the copies, whatever the folder's rights were.

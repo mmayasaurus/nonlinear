@@ -35,9 +35,9 @@ fn text(found: &CutOff) -> Option<String> {
         CutOff::Kept(copy) => format!(
             "The database is in order. nonlinear.db and its log nonlinear.db-wal, as they were \
              before this start, are in {copy} in Nonlinear's data folder. {advice} If one of the \
-             two had been swapped, stop Nonlinear, and put the right one into a new folder \
-             together with the other one from that copy. The copy isn't a backup, so it can't be \
-             restored as one."
+             two had been swapped, stop Nonlinear, and put the right one into a new folder, \
+             together with the other one from that copy and a copy of the folder \"files\". What \
+             is in {copy} isn't a backup, so it can't be restored as one."
         ),
         CutOff::NotKept => format!(
             "The database is in order, but its files couldn't be copied before this start, so \

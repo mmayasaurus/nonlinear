@@ -26,7 +26,7 @@ const IN_LOG: usize = 16;
 const IN_DATABASE: usize = 96;
 
 /// Where the copies are in the data folder, each in a folder of its own that is named by
-/// its number. They aren't backups: a restore would leave out the log.
+/// its number. They aren't backups. A restore refuses them, because of the log.
 const COPIES: &str = "before-start";
 /// What a copy is called until it is whole.
 const UNFINISHED: &str = "partial";
