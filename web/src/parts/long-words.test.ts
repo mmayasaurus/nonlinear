@@ -63,17 +63,21 @@ test('how often the script changes, and how many letters are costly', () => {
   expect(changesIn('אa'.repeat(100))).toBe(200)
   expect(changesIn('a\ufe0f'.repeat(100))).toBe(199)
   expect(changesIn('أب'.repeat(100))).toBe(1)
-  expect(changesIn('ᄀ\u0301'.repeat(100))).toBe(200)
-  expect(changesIn('ກก'.repeat(100))).toBe(200)
-  expect(changesIn('\u{12000}\u{1e922}'.repeat(100))).toBe(200)
+  // Between two scripts that cost something, each change counts three times.
+  expect(changesIn('ᄀ\u0301'.repeat(100))).toBe(598)
+  expect(changesIn('ກก'.repeat(100))).toBe(598)
+  expect(changesIn('\u{12000}\u{1e922}'.repeat(100))).toBe(598)
   // Scripts that stand close together in Unicode.
   for (const two of ['काক'.slice(1), '\u0c15\u0c95', '\u0780\u07ca', '\u1720\u1740', '\u{10280}\u{102a0}']) {
-    expect(changesIn(two.repeat(100)), two).toBe(200)
+    expect(changesIn(two.repeat(100)), two).toBe(598)
   }
   // And those that take up much room there.
   expect(changesIn('ሰላም ለሁሉም ገና ጀመርኩ')).toBe(1)
   expect(changesIn('\u1112\u1161\u11ab\u1100\u1173\u11af')).toBe(1)
-  expect(changesIn('\u2028\u{1f3fb}'.repeat(100))).toBe(200)
+  // The color of a skin and the letters of a flag, where they don't belong.
+  expect(changesIn('\u2028\u{1f3fb}'.repeat(100))).toBe(199)
+  expect(changesIn('\u{1f3fb}\u00a0'.repeat(100))).toBe(200)
+  expect(changesIn('a🇦🇹'.repeat(100))).toBe(199)
   expect(slowIn('Something, 12 people – and their Größe. 漢字 👍').costly).toBe(0)
   expect(slowIn('Say שלום to them ❤\ufe0f').costly).toBe(5)
   expect(slowIn('Something ❤\ufe0f').letters).toBe(12)

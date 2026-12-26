@@ -26,10 +26,12 @@ const scriptOf = (code: number) => scripts[code >> 4] ?? 0
 function kindOf(text: string, at: number): number | undefined {
   const code = text.charCodeAt(at)
   const isIn = (from: number, to: number) => code >= from && code <= to
-  if (code < 0x300) return isIn(0x30, 0x39) || isIn(0x41, 0x5a) || isIn(0x61, 0x7a) || code >= 0xc0 ? 0 : undefined
+  // Of the signs here only the space that holds two words together takes part.
+  if (code < 0x300) return isIn(0x30, 0x39) || isIn(0x41, 0x5a) || isIn(0x61, 0x7a) || code === 0xa0 || code >= 0xc0 ? 0 : undefined
   if (isAccent(code) || isSecondHalf(code)) return undefined
-  // These turn the direction, end a line, or are put on the sign before them.
-  if (isIn(0x200e, 0x200f) || isIn(0x2028, 0x2029) || isIn(0x20d0, 0x20ff)) return SIGN
+  // These turn the direction, or are put on the sign before them.
+  if (isIn(0x200e, 0x200f) || isIn(0x20d0, 0x20ff)) return SIGN
+  if (code === 0xd83c && isPart(text.charCodeAt(at + 1))) return SIGN
   const isCheap =
     code < 0x590 || isIn(0x10a0, 0x10ff) || isIn(0x1e00, 0x2bff) || isIn(0x2e80, 0xa4cf) || isIn(0xac00, 0xd7af) ||
     isIn(0xf900, 0xfaff) || isIn(0xfe10, 0xfe6f) || isIn(0xff00, 0xffef) ||
@@ -43,6 +45,9 @@ function kindOf(text: string, at: number): number | undefined {
 
 const SIGN = 0x100
 const ACCENT = 0x101
+/** The second half of a letter of a flag, or of a color of skin. They cost nothing where they
+    belong, but much next to anything else. */
+const isPart = (code: number) => (code >= 0xdde6 && code <= 0xddff) || (code >= 0xdffb && code <= 0xdfff)
 const isAccent = (code: number) => code >= 0x300 && code < 0x370
 /** Of a sign that has two, such as most emoji. */
 const isSecondHalf = (code: number) => code >= 0xdc00 && code < 0xe000
@@ -52,7 +57,8 @@ const unspaced = new Set([0xe00, 0xe80, 0x1000, 0x1780].map(scriptOf))
 
 /** What a text costs to lay out: how many letters it has, how many of them are of a script for
     which WebKit takes long, how many accents stand by themselves behind their letter, and how
-    often the script changes, which in most lines is never. */
+    often the script changes, which in most lines is never. From one that takes long to another
+    one it counts three times. */
 export interface Slow {
   letters: number
   costly: number
@@ -73,7 +79,7 @@ export function slowIn(text: string): Slow {
     if (kind === undefined) continue
     if (kind > 0) costly++
     if (kind === last) continue
-    changes++
+    changes += last > 0 && kind > 0 ? 3 : 1
     last = kind
   }
   return { letters: text.length, costly, accents, changes }

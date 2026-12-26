@@ -248,6 +248,20 @@ test('marks for the direction stay only where they are of use', () => {
   expect(performance.now() - began).toBeLessThan(1_000)
 })
 
+test('a hidden hyphen is no part of what is shown', () => {
+  // WebKit takes seconds for many of them, next to signs that show nothing or in a table.
+  for (const [text, shown] of [
+    ['Donau\u00addampf\u00adschiff', 'Donaudampfschiff'],
+    ['Donau&shy;dampf&#173;schiff', 'Donaudampfschiff'],
+    ['`a\u00adb` ![c\u00add](x "e&shy;f")', 'ab Picture: cd (x) “ef”'],
+    ['a\u00adb '.repeat(20_000), 'ab ab'],
+  ] as const) {
+    const html = words(drawn(text))
+    expect(html).toContain(shown)
+    expect(html).not.toMatch(/\u00ad|shy|xAD/)
+  }
+})
+
 test('a character that is written by its number turns nothing around either', () => {
   for (const [text, reads] of [
     ['safe&#x202E;gnp.exe', 'safe&#x202E;gnp.exe'],
@@ -432,7 +446,7 @@ test('what the browser needs to lay a text out counts too', () => {
     ['very many letters', 11, 'some words '.repeat(4_500)],
     ['letters both ways', 3, 'א a '.repeat(2_000)],
     ['letters of a script that takes long', 2, 'مرحبا '.repeat(8_000)],
-    ['accents behind their letters', 6, 'e\u0301'.repeat(12_000)],
+    ['accents behind their letters', 4, 'e\u0301'.repeat(12_000)],
     ['the title of a link', 2, `[a](https://a.com/ "${'مرحبا '.repeat(8_000)}")`],
     ['the words of a picture', 2, `![${'مرحبا '.repeat(8_000)}](https://a.com/)`],
   ] as const) {

@@ -61,16 +61,18 @@ function text(any: (below: number) => number, from: readonly (readonly string[])
   return all
 }
 
-/** For each of a few pairs of scripts, words in which they change with each letter. */
-export function letters(size: number): Record<string, string> {
+/** For each of a few pairs of scripts, words in which they change with each letter. In a long
+    text most of these change too often to get a format. A short one can be just below that. */
+export function letters(size: number, length = 49_000): Record<string, string> {
   const any = numbers(size)
   const pairs = [
     ['tamil', 'latin'], ['hebrew', 'arabic'], ['devanagari', 'latin'], ['bengali', 'tamil'], ['thai', 'latin'], ['latin', 'picks a form'],
     ['latin', 'tags'], ['jamo', 'accents'], ['arabic'], ['mongolian'], ['latin', 'accents'],
-    ['vowel signs', 'bengali'], ['line separators', 'skin'], ['tibetan'],
+    ['vowel signs', 'bengali'], ['line separators', 'skin'], ['tibetan'], ['arabic', 'thai'], ['syriac', 'burmese'],
+    ['skin', 'stays together'], ['flags', 'stays together'],
   ]
   return Object.fromEntries(
-    pairs.map((pair) => [pair.join(' and '), text(any, pair.map((kind) => kinds[kind] ?? []), size, 49_000)]),
+    pairs.map((pair) => [pair.join(' and '), text(any, pair.map((kind) => kinds[kind] ?? []), size, length)]),
   )
 }
 
@@ -83,15 +85,18 @@ export function* oddTexts(many: number) {
     const [open, close] = one(places)
     const from = Array.from({ length: 1 + any(3) }, () => one(Object.keys(kinds)))
     const size = one([0, 0, 5, 12, 20, 21, 40, 60, 99, 100, 300])
-    const width = one([700, 300, 100])
     const isSame = any(3) === 0
     const many = any(6) === 0 ? 20 : 1
+    // No screen has a narrower column than 300. There a single text shows more.
+    const width = one(many > 1 ? [700, 300] : [700, 300, 100])
+    // The longest is not always the worst: it may be refused at a glance.
+    const length = open === LONGER ? 60_000 : one([49_000, 49_000, 15_000, 5_000, 1_700])
     const texts = Array.from({ length: many }, (_, i) => {
-      const inside = text(any, from.map((kind) => kinds[kind] ?? []), size, open === LONGER ? 60_000 : 49_000, isSame)
+      const inside = text(any, from.map((kind) => kinds[kind] ?? []), size, length, isSame)
       return open + inside + (many > 1 ? ` ${String(i)}` : '') + close
     })
     const signs = `${from.join(' and ')}${isSame ? ', always the same' : ''}`
-    const name = `${String(many)} of ${JSON.stringify(open)}, ${signs}, words of ${String(size)}, ${String(width)} pixels`
+    const name = `${String(many)} of ${String(length)}, ${JSON.stringify(open)}, ${signs}, words of ${String(size)}, ${String(width)} pixels`
     yield { name, texts, width }
   }
 }

@@ -59,23 +59,29 @@ const turning = /[\u202a-\u202e\u2066-\u2069]/g
 const marks = /[\u200e\u200f\u061c]/g
 const someMark = /[\u200e\u200f\u061c]/
 
-/** The text without the characters that turn it around. Without them the letters stand in the
-    order in which they were written, also in Arabic and Hebrew. The three marks stay in lines
-    with such letters, which need them. In others they could only make 000 777 read as 777 000.
-    And without the marks of a file at its start, because the parser leaves out one of those. */
+/** Shows nothing, unless a word breaks there. WebKit takes seconds for many of them together
+    with others that show nothing, or in a table. */
+const hiddenHyphen = /\u00ad/g
+
+/** The text without hidden hyphens, and without the characters that turn it around: then the
+    letters stand in the order in which they were written, also in Arabic and Hebrew. The three
+    marks stay in lines with such letters, which need them. In others they could only make
+    000 777 read as 777 000. And without the marks of a file at its start, because the parser
+    leaves out one of those. */
 function clean(text: string): string {
-  const straight = text.replace(turning, '').replace(/^\ufeff+/, '')
+  const straight = text.replace(turning, '').replace(hiddenHyphen, '').replace(/^\ufeff+/, '')
   if (!someMark.test(straight)) return straight
   return straight.replace(/[^\r\n]+/g, (line) => (rightToLeft.test(line) ? line : line.replace(marks, '')))
 }
 
 /** Such a character can also be written by its number: `&#x202E;`. The parser would make it
-    the character itself. So it is shown as agents read it. */
+    the character itself. So it is shown as agents read it, but for a hidden hyphen. */
 function showNumbers() {
   return (tree: { children: unknown[] }, file: { toString: () => string }) => {
     // Those that `clean` left in are the writer's own.
     const strange = someMark.test(file.toString()) ? turning : new RegExp(`${turning.source}|${marks.source}`, 'g')
-    const show = (words: string) => words.replace(strange, (one) => `&#x${one.charCodeAt(0).toString(16).toUpperCase()};`)
+    const numberOf = (sign: string) => `&#x${sign.charCodeAt(0).toString(16).toUpperCase()};`
+    const show = (words: string) => words.replace(hiddenHyphen, '').replace(strange, numberOf)
     const open: unknown[] = [tree]
     for (let next = open.pop(); next; next = open.pop()) {
       const node = next as Record<string, unknown> & { children?: unknown[] }
@@ -191,7 +197,7 @@ const givenUp = new Set<string>()
 /** About how long the browser takes to lay out so many pieces and letters, in milliseconds.
     Measured in WebKit, in a narrow column. */
 function layout({ letters, costly, accents, changes }: Slow, pieces = 0): number {
-  return pieces * 0.015 + letters * 0.001 + costly * 0.006 + accents * 0.005 + changes * 0.05
+  return pieces * 0.015 + letters * 0.001 + costly * 0.006 + accents * 0.01 + changes * 0.05
 }
 
 /** The text with its format, or nothing if it can only be shown as it was written. The parser

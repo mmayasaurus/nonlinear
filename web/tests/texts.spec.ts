@@ -31,13 +31,15 @@ const show = (page: Page, texts: string[], width = 700) =>
 
 /** Something else on a busy computer can come in between once. The second time is on a new
     page: on this one the text was given up already, and the browser knows its letters. */
-async function expectSoon(page: Page, name: string, texts: string[], width?: number) {
+async function measure(page: Page, texts: string[], width?: number) {
   const took = await show(page, texts, width)
   if (took < MOST) return took
   await openGallery(page, { only: 'texts' })
-  const again = await show(page, texts, width)
-  expect(again, name).toBeLessThan(MOST)
-  return again
+  return show(page, texts, width)
+}
+
+async function expectSoon(page: Page, name: string, texts: string[], width?: number) {
+  expect(await measure(page, texts, width), name).toBeLessThan(MOST)
 }
 
 const written = (page: Page) => page.locator('.markdown-written')
@@ -76,7 +78,8 @@ const rows: Record<string, string> = {
   'one sentence of Thai and dots in the title of a link': `[a](https://a.com/ "${many('ก.')}")`,
   'one sentence of Thai, as written': many('ก_ข', 60_000),
   'one long line': 'a'.repeat(1_000_000),
-  'soft hyphens in a table': `|a|b|c|d|e|f|\n|-|-|-|-|-|-|\n|${many('\u00ad')}|b|c|d|e|f|`,
+  'hidden hyphens and signs that show nothing': many(`${'\ufe0f\u00ad'.repeat(10)} `),
+  'hidden hyphens in a table': `|a|b|c|d|e|f|\n|-|-|-|-|-|-|\n|${many('\u00ad')}|b|c|d|e|f|`,
   '4,000 lines of a list': '- a word\n'.repeat(3_990),
   '5,000 cells': `|${'some words|'.repeat(50)}\n|${'-|'.repeat(50)}\n${'b\n'.repeat(98)}`,
 }
@@ -104,8 +107,10 @@ test('no text holds the window up, laid out and all', async ({ page }) => {
   // Letters that WebKit can't remember from the last word, in columns of any width.
   for (const width of [700, 300, 100]) {
     for (const size of [12, 20, 40, 99]) {
-      for (const [name, text] of Object.entries(letters(size))) {
-        await expectSoon(page, `${name}, words of ${String(size)}, ${String(width)} pixels`, [text], width)
+      for (const length of [49_000, 4_900, 1_600]) {
+        for (const [name, text] of Object.entries(letters(size, length))) {
+          await expectSoon(page, `${name}, ${String(length)}, words of ${String(size)}, ${String(width)} pixels`, [text], width)
+        }
       }
     }
   }
@@ -118,15 +123,14 @@ test('no text of many odd ones holds the window up', async ({ page }) => {
   const took: [number, string][] = []
   let formatted = 0
   for (const { name, texts, width } of oddTexts(most)) {
-    took.push([await expectSoon(page, name, texts, width), name])
+    took.push([await measure(page, texts, width), name])
     if ((await written(page).count()) === 0) formatted++
   }
   // Not all of them are refused at a glance, or this would say little.
   expect(formatted).toBeGreaterThan(most / 5)
-  if (process.env['TEXTS'] !== undefined) {
-    took.sort(([one], [other]) => other - one)
-    process.stdout.write(took.slice(0, 40).map(([ms, name]) => `${String(ms).padStart(6)} ms  ${name}\n`).join(''))
-  }
+  const slowest = took.sort(([one], [other]) => other - one).map(([ms, name]) => `${String(ms).padStart(6)} ms  ${name}`)
+  if (process.env['TEXTS'] !== undefined) process.stdout.write(`${slowest.slice(0, 40).join('\n')}\n`)
+  expect(slowest.slice(0, took.filter(([ms]) => ms >= MOST).length)).toEqual([])
 })
 
 test('twenty texts together take no longer than one', async ({ page }) => {
@@ -142,15 +146,18 @@ test('twenty texts together take no longer than one', async ({ page }) => {
     await expectSoon(page, name, Array.from({ length: 20 }, (_, i) => `${String(i)} ${text}`))
   }
   // Here the browser can't remember the letters of one text for the next one.
-  for (const [name, open, close] of [
-    ['arabic', '', ''],
-    ['tamil and latin', '', ''],
-    ['latin and accents', '', ''],
-    ['tibetan', '[a](https://a.com/ "', '")'],
-    ['tibetan', '![', '](https://a.com/)'],
+  for (const [name, size, length, open, close] of [
+    ['arabic', 12, 49_000, '', ''],
+    ['tamil and latin', 12, 49_000, '', ''],
+    ['latin and accents', 12, 49_000, '', ''],
+    ['tibetan', 12, 49_000, '[a](https://a.com/ "', '")'],
+    ['tibetan', 12, 49_000, '![', '](https://a.com/)'],
+    ['skin and stays together', 60, 49_000, '', ''],
+    ['arabic and thai', 12, 4_900, '', ''],
+    ['arabic and thai', 12, 1_600, '', ''],
   ] as const) {
-    const texts = Array.from({ length: 20 }, (_, i) => open + (letters(12 + i)[name] ?? '') + close)
-    await expectSoon(page, `${open} ${name}, all different`, texts, 100)
+    const texts = Array.from({ length: 20 }, (_, i) => open + (letters(size + i, length)[name] ?? '') + close)
+    await expectSoon(page, `${open} ${name}, ${String(length)}, all different`, texts, 100)
   }
 })
 
