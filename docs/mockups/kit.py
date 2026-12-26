@@ -53,6 +53,7 @@ I = {
  "same": dict(line=["M9.200 6.500c3.100 0 5.500 2.400 5.500 5.500s-2.400 5.500-5.500 5.400c-3.100 0-5.400-2.400-5.400-5.400 0-3.100 2.300-5.500 5.400-5.500z", "M14.800 6.500c3.100 0 5.400 2.400 5.400 5.500 0 3-2.300 5.400-5.400 5.400s-5.500-2.300-5.500-5.400 2.400-5.500 5.500-5.500z"]),
  "trash": dict(body=["M6.600 7.400c.2 4.100.5 8.100 1 12.100 2.900.3 5.900.3 8.800 0 .5-4 .8-8 1-12.100-3.600.2-7.200.2-10.800 0z"], det=["M10.300 11l.2 5.200", "M13.800 11l-.2 5.200"], line=["M4.800 7.200c4.800.3 9.600.3 14.400 0", "M9.500 6.900c.1-1.700.9-2.600 2.500-2.600s2.400.9 2.500 2.600"]),
  "tag": dict(body=["M4.700 5c2.500-.3 4.900-.3 7.300-.1l7.700 7.700c-2.100 2.500-4.400 4.800-6.900 7L5 11.900c-.3-2.300-.4-4.600-.3-6.900z"], det=["M8.700 8.800l.1.1"]),
+ "person": dict(body=["M12.100 11.300c-2.100-.1-3.500-1.600-3.400-3.700.1-2 1.600-3.400 3.600-3.300 2.100.1 3.400 1.600 3.300 3.700-.1 1.900-1.500 3.400-3.500 3.300z", "M5.600 19.700c.1-3.500 2.600-5.700 6.400-5.700s6.300 2.200 6.400 5.600c-4.300.5-8.500.5-12.800.1z"]),
  "close": dict(line=["M6.400 6.500c3.700 3.600 7.500 7.300 11.200 11.100", "M17.700 6.300c-3.800 3.700-7.500 7.500-11.300 11.300"]),
 }
 
@@ -325,10 +326,9 @@ def viewbar(p, on, menu=("", "")):
 
 # ---------- what the screens of stage 1b share ----------
 WINDOW = "box-sizing: border-box; position: relative; height: 100vh; overflow: hidden; display: flex"  # the window itself: what lies over it is cut at its edges
-def kbd(*keys, on="--mut"):
+def kbd(*keys):
     """Keys to press, each on a cap of its own."""
-    line = "currentColor" if on == "--onacc" else "var(--line)"
-    return '<span style="flex: none; display: inline-flex; gap: 3px">' + "".join(f'<kbd style="box-sizing: border-box; min-width: 20px; padding: 0 5px; border: 1px solid {line}; border-radius: 5px; font: inherit; font-size: 13px; font-weight: 500; line-height: 18px; text-align: center; color: var({on})">{k}</kbd>' for k in keys) + "</span>"
+    return '<span style="flex: none; display: inline-flex; gap: 3px">' + "".join(f'<kbd style="box-sizing: border-box; min-width: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 5px; font: inherit; font-size: 13px; font-weight: 500; line-height: 18px; text-align: center; color: var(--mut)">{k}</kbd>' for k in keys) + "</span>"
 def wave(c, size=16):
     """A project's mark."""
     return f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; color: var({c})"><path d="M4.2 14.5c2.3-7.3 5-8 6.7-3.6 1.7 4.4 4.2 5.5 6.2.9.6-1.5 1.6-2.8 3.1-3.6" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"></path></svg>'

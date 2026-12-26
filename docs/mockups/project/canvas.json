@@ -322,6 +322,94 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "NewIssue.dc.html": {
+   "x": 0,
+   "y": 1130,
+   "w": 1440,
+   "h": 900,
+   "title": "New issue, with one that looks the same",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "NewIssueNext.dc.html": {
+   "x": 1520,
+   "y": 1130,
+   "w": 1440,
+   "h": 900,
+   "title": "New issue, after the first of several",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "NewIssueDark.dc.html": {
+   "x": 3040,
+   "y": 1130,
+   "w": 1440,
+   "h": 900,
+   "title": "New issue, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "NewIssueSmall.dc.html": {
+   "x": 4560,
+   "y": 1130,
+   "w": 960,
+   "h": 640,
+   "title": "New issue, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Filter.dc.html": {
+   "x": 0,
+   "y": 2260,
+   "w": 1440,
+   "h": 900,
+   "title": "Filter, with Flag open",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FilterDark.dc.html": {
+   "x": 1520,
+   "y": 2260,
+   "w": 1440,
+   "h": 900,
+   "title": "Filter, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "FilterSmall.dc.html": {
+   "x": 3040,
+   "y": 2260,
+   "w": 960,
+   "h": 640,
+   "title": "Filter, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Display.dc.html": {
+   "x": 0,
+   "y": 3390,
+   "w": 1440,
+   "h": 900,
+   "title": "Display",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "DisplaySmall.dc.html": {
+   "x": 1520,
+   "y": 3390,
+   "w": 960,
+   "h": 640,
+   "title": "Display, with Group by open, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -355,7 +443,16 @@
   "FlagsList.dc.html",
   "FlagsBoardDark.dc.html",
   "FlagsBoardSmall.dc.html",
-  "FlagsListSmall.dc.html"
+  "FlagsListSmall.dc.html",
+  "NewIssue.dc.html",
+  "NewIssueNext.dc.html",
+  "NewIssueDark.dc.html",
+  "NewIssueSmall.dc.html",
+  "Filter.dc.html",
+  "FilterDark.dc.html",
+  "FilterSmall.dc.html",
+  "Display.dc.html",
+  "DisplaySmall.dc.html"
  ],
  "notes": {},
  "designSystems": []

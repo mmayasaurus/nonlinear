@@ -94,6 +94,86 @@ def FlagsList(small=False):
     p = Page()
     return page("Flags in a list", p, sidebar(p, "board", small) + main(projhead(p, "issues", small) + viewbar(p, "list") + listbody(p, small)), small)
 
+# ------------------------------------------------ New issue
+CARET = '<span aria-hidden="true" style="display: inline-block; width: 2px; height: 1.1em; margin-left: 1px; vertical-align: -.18em; background: var(--acc)"></span>'
+def pick(lead, t, on=True):
+    """A property to choose. Muted until something is chosen."""
+    return f'<button style="display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: none; font-size: 13px; font-weight: {600 if on else 500}; white-space: nowrap; color: var({"--ink" if on else "--mut"})">{lead}{t}</button>'
+def plain(p, ic, t): return f'<button style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 9px; border: 0; border-radius: 7px; background: none; color: var(--mut); font-weight: 500; white-space: nowrap">{p.ic(ic,16)}{t}</button>'
+def switch(on, t):
+    look = "background: var(--acc); border-color: var(--acc)" if on else "background: none; border-color: var(--mut)"
+    knob = "margin-left: 13px; background: var(--onacc)" if on else "margin-left: 2px; background: var(--mut)"
+    return f'<button role="switch" aria-checked="{"true" if on else "false"}" style="display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px; border: 0; background: none; font-weight: 500; white-space: nowrap"><span style="box-sizing: border-box; width: 30px; height: 18px; border: 1.5px solid; border-radius: 9px; display: flex; align-items: center; {look}"><span style="width: 11px; height: 11px; border-radius: 6px; {knob}"></span></span>{t}</button>'
+
+def newdialog(p, small, again):
+    """`again`: the one before was filed, and "Create another" is on."""
+    x = 20
+    icon = lambda ic, l: f'<button aria-label="{l}" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic(ic,16)}</button>'
+    top_ = f'''<div style="display: flex; align-items: center; padding: 12px 12px 0 {x}px"><h2 style="margin: 0; font-size: 14px; font-weight: 500; {MUT}">New issue in</h2><button style="display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-left: 1px; padding: 0 5px; border: 0; border-radius: 7px; background: none; font-weight: 600">Nonlinear<span style="display: flex; transform: rotate(90deg); {MUT}">{p.ic("chevron",13)}</span></button><span style="margin-left: auto; padding-right: 4px; font-size: 13px; {MUT}">{"" if again else "Draft saved"}</span>{icon("close","Close, and keep the draft")}</div>'''
+    filed = f'''<p role="status" style="margin: 10px {x}px 0; display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-radius: 9px; background: var(--well); --ko: var(--well)">{p.st("done")}<span style="flex: 1"><strong>NON-37 is filed,</strong> and nobody has it yet.</span><a href="Issue.dc.html" style="font-weight: 600; color: var(--acc)">Open it</a></p>'''
+    same = f'''<div role="status" style="margin: 0 {x}px 13px; padding: 10px 13px 11px; border-radius: 9px; background: var(--soft); --ko: var(--soft)"><p style="margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 600">{p.ic("same",18,"color: var(--acc)")}This looks like it is filed already</p>
+<a href="Issue.dc.html" style="--ko: var(--card); margin: 8px 0; display: flex; align-items: center; gap: 10px; min-height: 38px; box-sizing: border-box; padding: 5px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--card)">{p.st("review")}<span style="font-size: 13px; {MUT}">NON-12</span><span style="flex: 1; min-width: 0; font-weight: 600">{ISS[12][2]}</span><span style="display: flex; align-items: center; gap: 7px; padding-right: 8px; font-size: 13px; {MUT}">{p.av("Shetland",20)}Shetland has it</span><span style="font-weight: 600; color: var(--acc)">Open it</span></a>
+<p style="margin: 0; font-size: 13px; {MUT}">If yours is different work, just carry on.</p></div>'''
+    title = f'<span style="color: var(--mut)">{CARET}<span style="margin-left: 2px">What needs doing?</span></span>' if again else f"Drag a card between columns with the keyboard{CARET}"
+    text = f'<span style="{MUT}">Say more, if it helps</span>' if again else "Dragging needs a mouse. Let me pick a card up with the space bar and move it with the arrow keys."
+    line = lambda t: f'<li style="display: flex; align-items: center; gap: 9px; min-height: 28px">{p.st("todo",16)}<span>{t}</span></li>'
+    means = "" if again else line("A card moves with the keys alone") + line("VoiceOver says where the card is now")
+    done = f'''<div style="padding: 0 {x}px"><h3 style="margin: 0; font-size: 14px; font-weight: 700">Done means</h3><ul style="list-style: none; margin: 3px 0 0; padding: 0">{means}<li><button style="display: flex; align-items: center; gap: 9px; min-height: 28px; padding: 0; border: 0; background: none; {MUT}">{p.ic("plus",16)}{"Add what has to be so for it to be done" if again else "Add a line"}</button></li></ul></div>'''
+    m = lambda ic: p.ic(ic, 15)
+    props = f'''<div style="display: flex; flex-wrap: wrap; gap: 7px; padding: 15px {x}px 16px">{pick(wave(PROJ[0][1],15),"Claims and status")}{pick(p.st("todo",15),"To do")}{pick(p.pri("medium",14),"Medium")}{pick(m("tag"),"Label",False)}{pick(m("person"),"Owner",False)}{pick(m("calendar"),"Due",False)}{pick(m("more"),"More",False)}</div>'''
+    foot = f'''<div style="display: flex; align-items: center; gap: 4px; padding: 11px {x - 6}px 11px {x - 9}px; border-top: 1px solid var(--line)">{plain(p,"clip","Attach")}{plain(p,"text","Preview")}<span style="margin-left: auto; padding-right: 8px">{switch(again,"Create another")}</span><button style="{PRIM}">Create issue<span style="padding-left: 3px; font-size: 13px; font-weight: 500">⌘ Enter</span></button></div>'''
+    body = f'''<div style="padding: 9px {x}px {5 if again else 11}px; font-size: 21px; line-height: 1.25; font-weight: 700">{title}</div>{"" if again else same}<div style="padding: 0 {x}px {30 if again else 18}px; font-size: 15px; line-height: 1.5">{text}</div>'''
+    return veil(dialog("New issue", 720, top_ + (filed if again else "") + body + done + props + foot), 34 if small else 116)
+
+def NewIssue(small=False, again=False):
+    p = Page()
+    return page("New issue", p, boardmain(p, small) + newdialog(p, small, again), small)
+
+# ------------------------------------------------ Filter and Display
+DOWN = lambda p, size=13: f'<span style="display: flex; transform: rotate(90deg); {MUT}">{p.ic("chevron", size)}</span>'
+def seg(p, on, *names):
+    return '<span style="display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--well)">' + "".join(f'<button aria-pressed="{"true" if n == on else "false"}" style="height: 26px; padding: 0 11px; border: 0; border-radius: 6px; font-size: 13px; {"background: var(--card); box-shadow: 0 0 0 1px var(--line); font-weight: 600" if n == on else "background: none; " + MUT}">{n}</button>' for n in names) + "</span>"
+CHOSEN = ("stuck", "waiting", "check")
+def filtermenu(p):
+    ch = f'<span style="display: flex; {MUT}">{p.ic("chevron",14)}</span>'
+    m = lambda ic: p.ic(ic, 16)
+    kinds = [(m("flag"), "Flag"), (p.st("todo",16), "Status"), (m("crew"), "Who has it"), (p.pri("high",15), "Priority"), (m("tag"), "Label"), (m("calendar"), "Due"), (m("person"), "Owner"), (m("shape"), "Type"), (m("folder"), "Area")]
+    lines = "".join(menuline(ic, t, ch, on=t == "Flag") for ic, t in kinds)
+    count = {k: sum(any(f == k for f, _ in v) for v in SAYS.values()) for k in FLAGS}
+    flags_ = "".join(menuline(tick(p, k in CHOSEN) + flagmark(p, k, 17), FLAGS[k][2], f'<span style="font-size: 13px; {MUT}">{count[k]}</span>', on=k == "check") for k in FLAGS)
+    none = menuline(tick(p, False) + '<span style="width: 17px"></span>', "No flag", f'<span style="font-size: 13px; {MUT}">{sum(1 for _, ns in GROUPS for n in ns if n not in SAYS)}</span>')
+    sub_ = f'''<div role="dialog" aria-label="Flag" style="{POP}; position: absolute; top: -1px; right: calc(100% + 6px); width: 256px"><div style="display: flex; align-items: center; justify-content: space-between; padding: 3px 4px 8px 9px"><span style="font-weight: 700">Flag</span>{seg(p,"is","is","is not")}</div>{flags_}<div style="margin: 5px 9px; border-top: 1px solid var(--line)"></div>{none}</div>'''
+    find = f'''<div style="display: flex; align-items: center; gap: 10px; height: 34px; margin-bottom: 5px; padding: 0 9px; border-bottom: 1px solid var(--line); {MUT}">{p.ic("search",16)}<span>Filter by</span></div>'''
+    return f'''<div role="menu" aria-label="Filter" style="{POP}; position: absolute; z-index: 2; top: 36px; right: 0; width: 208px">{find}{lines}{sub_}</div>'''
+def filterbar(p, small, found, of):
+    def c(ic, kind, does, what): return f'<span style="--ko: var(--card); display: inline-flex; align-items: center; height: 30px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 7px; background: var(--card)"><button style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 3px 0 9px; border: 0; background: none; font-size: 13px; white-space: nowrap">{ic}<span><span style="{MUT}">{kind} {does}</span> <span style="font-weight: 600">{what}</span></span></button><button aria-label="Take this filter off" style="width: 26px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; background: none; {MUT}">{p.ic("close",13)}</button></span>'
+    return f'''<div style="display: flex; align-items: center; gap: 8px; padding: 0 18px 11px">{c(p.ic("flag",15),"Flag","is","one of 3" if small else "Stuck, Waiting on you or Needs your check")}{c(p.pri("high",14),"Priority","is","Urgent or High")}<button style="height: 30px; padding: 0 6px; border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--acc)">Show all</button><span style="margin-left: auto; font-size: 13px; {MUT}">{found} of {of} issues</span></div>'''
+def Filter(small=False):
+    p = Page()
+    of = sum(len(ns) for _, ns in GROUPS)
+    return page("Filter", p, sidebar(p, "board", small) + main(projhead(p, "issues", small) + viewbar(p, "list", ("filter", filtermenu(p))) + filterbar(p, small, 3, of) + listbody(p, small, only=(21, 15, 6))), small)
+
+def displaymenu(p, small):
+    """`small` shows the list with "Group by" opened."""
+    def choose(t, v, on=False, inner=""):
+        look = "background: var(--sel); border-color: var(--sel)" if on else "background: none; border-color: var(--line)"
+        return f'<div style="position: relative; display: flex; align-items: center; justify-content: space-between; min-height: 38px"><span style="{MUT}">{t}</span><button style="display: inline-flex; align-items: center; gap: 7px; height: 30px; box-sizing: border-box; padding: 0 8px 0 11px; border: 1px solid; border-radius: 7px; font-weight: 600; {look}">{v}{DOWN(p)}</button>{inner}</div>'
+    def show(t, on):
+        look = "border: 1px solid var(--soft); background: var(--soft); font-weight: 600" if on else f"border: 1px solid var(--line); background: none; {MUT}"
+        return f'<button aria-pressed="{"true" if on else "false"}" style="display: inline-flex; align-items: center; gap: 5px; height: 28px; box-sizing: border-box; padding: 0 {10 if not on else 11}px 0 {10 if not on else 8}px; border-radius: 7px; font-size: 13px; {look}">{p.ic("check",14,"color: var(--acc)") if on else ""}{t}</button>'
+    group = "".join(menuline("", t, p.ic("check",16,"color: var(--acc)") if t == "Status" else "", on=t == "Status") for t in ["Status", "Who has it", "Priority", "Label", "Area", "The issue it is a part of", "Nothing"])
+    opened = f'<div role="menu" aria-label="Group by" style="{POP}; position: absolute; z-index: 1; top: 0; right: calc(100% + 21px); width: 214px">{group}</div>' if small else ""
+    on = [("Number", 1), ("Priority", 1), ("Who has it", 1), ("Labels", 0), ("Due", 0), ("Done means", 0), ("Files", 0), ("Comments", 0)]
+    return f'''<div role="dialog" aria-label="Display" style="{POP}; position: absolute; z-index: 2; top: 36px; right: 0; width: 312px; padding: 8px 14px 12px">
+{choose("Group by","Status",small,opened)}{choose("Sort by","By hand")}{choose("Finished issues","Last 2 weeks")}
+<div style="margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line)"><p style="margin: 0 0 8px; {MUT}">Show on each {"row" if small else "card"}</p><div style="display: flex; flex-wrap: wrap; gap: 6px">{"".join(show(t, o) for t, o in on)}</div><p style="margin: 10px 0 0; font-size: 13px; {MUT}">Flags always show.</p></div>
+<div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; font-size: 13px"><span style="{MUT}">Kept for this project</span><button style="padding: 0; border: 0; background: none; font-weight: 600; color: var(--acc)">Back to the usual</button></div></div>'''
+def Display(small=False):
+    p = Page()
+    menu = ("display", displaymenu(p, small))
+    if small: return page("Display", p, sidebar(p, "board", True) + main(projhead(p, "issues", True) + viewbar(p, "list", menu) + listbody(p, True)), True)
+    return page("Display", p, boardmain(p, menu=menu))
+
 # ------------------------------------------------ What the canvas shows
 def dark(name, title):
     """The same screen in Fleece dark."""
@@ -104,5 +184,9 @@ A = [
  [("FlagsBoard", "Flags on the board", FlagsBoard, False), ("FlagsList", "Flags in a list", FlagsList, False),
   ("FlagsBoardDark", "Flags on the board, dark", dark("FlagsBoard", "Flags on the board, dark"), False),
   ("FlagsBoardSmall", "Flags on the board, smallest window", lambda: FlagsBoard(True), True), ("FlagsListSmall", "Flags in a list, smallest window", lambda: FlagsList(True), True)],
+ [("NewIssue", "New issue, with one that looks the same", NewIssue, False), ("NewIssueNext", "New issue, after the first of several", lambda: NewIssue(again=True), False),
+  ("NewIssueDark", "New issue, dark", dark("NewIssue", "New issue, dark"), False), ("NewIssueSmall", "New issue, smallest window", lambda: NewIssue(True), True)],
+ [("Filter", "Filter, with Flag open", Filter, False), ("FilterDark", "Filter, dark", dark("Filter", "Filter, dark"), False), ("FilterSmall", "Filter, smallest window", lambda: Filter(True), True)],
+ [("Display", "Display", Display, False), ("DisplaySmall", "Display, with Group by open, smallest window", lambda: Display(True), True)],
 ]
 ALL = {n: f for r in A for n, _, f, _ in r}
