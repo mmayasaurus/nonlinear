@@ -187,7 +187,7 @@ impl Pause {
     /// Half a minute after the first time, then twice as long each time, up to an hour.
     fn is_over(&self, now: Ms) -> bool {
         let doubled = self.failed.saturating_sub(1).min(7);
-        is_due(self.last, now, (MINUTE / 2 << doubled).min(HOUR))
+        is_due(self.last, now, ((MINUTE / 2) << doubled).min(HOUR))
     }
 }
 

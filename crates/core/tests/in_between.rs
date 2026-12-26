@@ -106,7 +106,9 @@ fn an_issue_that_is_named_by_its_old_id_and_its_new_one_goes_once() {
     let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let old = b.issue("Moves");
-    let moved = b.store.move_to_team(&owner_ctx(), &[old.clone()], "OTH");
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), slice::from_ref(&old), "OTH");
     let new = moved.unwrap().issues.remove(0).to;
     let before = all_there_is(&b);
     let both = these(&[(TrashKind::Issue, &old), (TrashKind::Issue, &new)]);
@@ -355,7 +357,8 @@ fn one_label_in_the_trash() -> (Bench, String, [i64; 2]) {
 #[test]
 fn a_label_in_the_trash_is_in_nobodys_way() {
     let nothing = json!({ "add": [], "remove": [] });
-    let ways: [&dyn Fn(&Bench, &str, i64); 4] = [
+    type Way<'a> = &'a dyn Fn(&Bench, &str, i64);
+    let ways: [Way; 4] = [
         &|b, id, slow| {
             set(b, id, Field::Labels, nothing.clone(), add(json!([slow]))).unwrap();
         },
@@ -437,7 +440,8 @@ type Began = (i64, String, String, Agent, bool);
 /// somebody went on from there.
 #[test]
 fn a_claim_that_began_since_only_ends_once_the_owner_knows() {
-    let ways: [(&str, &dyn Fn(&Bench) -> Began); 5] = [
+    type Way<'a> = &'a dyn Fn(&Bench) -> Began;
+    let ways: [(&str, Way); 5] = [
         ("a drag", &|b| {
             let (id, a) = (b.issue("One"), b.agent("agent-a", "one"));
             let event = dragged(b, &id, "progress");
@@ -468,7 +472,9 @@ fn a_claim_that_began_since_only_ends_once_the_owner_knows() {
             b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
             let (id, a) = (b.issue("One"), agent_in(b, "agent-a", &["OTH"]));
             dragged(b, &id, "progress");
-            let moved = b.store.move_to_team(&owner_ctx(), &[id.clone()], "OTH");
+            let moved = b
+                .store
+                .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH");
             let (event, there) = (newest_event(b), moved.unwrap().issues.remove(0).to);
             b.store.claim(&a.ctx(), &there, false, &[]).unwrap();
             (event, there, id, a, false)
