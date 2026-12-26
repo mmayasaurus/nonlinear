@@ -1315,7 +1315,17 @@ fn nothing_is_called_changed_that_nobody_has_changed() {
          there now, then decide."
     );
 
-    // If something else was changed too, that is all that is counted.
+    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    assert_eq!(
+        undone.message,
+        "Took back the change to the group of the label \"Size › Small\". Where there was more \
+         than one label of that group, only the one that was put on last is still on."
+    );
+    assert_eq!(row(&b, &id).labels, [big]);
+    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    assert_eq!(row(&b, &id).labels.len(), 2);
+
+    // If somebody has changed it too, it says so.
     group("Mood", "Look");
     let (_, words) = asked(&b, event);
     assert!(

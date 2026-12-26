@@ -15,7 +15,7 @@ use crate::claims::holder;
 use crate::edit::{Purpose, Since, edit_in, now};
 use crate::edit_events::name_of;
 use crate::edit_rules::{Kind, changed_by};
-use crate::error::{given_back, losing_words};
+use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
 use crate::issues::issue_name;
@@ -467,7 +467,8 @@ impl Told {
             ));
         }
         // Who had an issue is said already.
-        for one in over.iter().filter(|one| !is_a_claim(one)) {
+        let written_over = |one: &&ChangedSince| !is_a_claim(one) && !nobody_changed(one);
+        for one in over.iter().filter(written_over) {
             let was = one.now.as_deref().map(|now| {
                 let end = if now.ends_with(['.', '!', '?', '…']) {
                     ""
@@ -486,6 +487,16 @@ impl Told {
                     one.called
                 ),
             });
+        }
+        let of_a_group = |one: &ChangedSince| {
+            one.also.is_some() && matches!(one.field, Some(Field::Group | Field::PickOne))
+        };
+        if over.iter().any(of_a_group) {
+            said.push(
+                "Where there was more than one label of that group, only the one that was put on \
+                 last is still on."
+                    .into(),
+            );
         }
         Ok(said.join(" "))
     }

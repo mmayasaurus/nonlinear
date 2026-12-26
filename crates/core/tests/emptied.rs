@@ -605,14 +605,16 @@ fn a_file_that_couldnt_be_attached_goes_a_day_later() {
             .unwrap_err();
     };
     send("One");
-    b.clock.advance(DAY / 2);
     send("Two");
+    b.clock.advance(DAY / 2);
     // Sent once more, it has a new day.
+    send("Two");
+    send("Three");
     let again = b.issue("Another");
     b.clock.advance(DAY / 2);
-    assert_eq!(files(b.dir.path()), ["One", "Two"]);
+    assert_eq!(files(b.dir.path()), ["One", "Three", "Two"]);
     b.store.forget_unattached().unwrap();
-    assert_eq!(files(b.dir.path()), ["Two"]);
+    assert_eq!(files(b.dir.path()), ["Three", "Two"]);
     attach(&b, &owner_ctx(), &again, "b.csv", b"Two");
     b.clock.advance(DAY);
     b.store.forget_unattached().unwrap();
