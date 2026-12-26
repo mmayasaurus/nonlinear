@@ -380,6 +380,10 @@ fn the_name_that_the_mac_knows_the_app_by_stays() {
     assert_eq!(config("tauri.conf.json")["identifier"], NAME);
     let script = fs::read_to_string(here().join("../../scripts/build-app.sh")).unwrap();
     assert!(script.contains(&format!("\"identifier\":\"{NAME}.trial-app\"")));
+    // A link that led into an app of this name was ours.
+    let app = config("tauri.conf.json")["productName"].clone();
+    let inside = format!("\"{}.app/Contents/MacOS/non\"", app.as_str().unwrap());
+    assert_eq!(with(&inside), BTreeMap::from([("link.rs".to_owned(), 1)]));
 }
 
 /// A size that is missing is made from another one, and at 16 and 32 pixels that is a blur.

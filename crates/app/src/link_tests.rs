@@ -1,10 +1,11 @@
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::io::ErrorKind;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-use super::{Link, SHOWN, look, make};
+use super::{Link, SHOWN, exchange, look, make};
 
 /// Somebody's home, and an app somewhere else with `non` in it.
 struct Mac {
@@ -74,12 +75,14 @@ fn a_link_is_made_where_it_is_said_and_nothing_else_changes() {
 #[test]
 fn whatever_is_there_already_stays() {
     type Put = fn(&Mac);
-    let puts: [Put; 4] = [
+    let puts: [Put; 5] = [
         |mac| fs::write(mac.at(), "mine").unwrap(),
         |mac| fs::create_dir(mac.at()).unwrap(),
         |mac| symlink("/usr/bin/true", mac.at()).unwrap(),
         // It leads nowhere now, and it isn't one of ours.
         |mac| symlink(mac.home().join("bin/non"), mac.at()).unwrap(),
+        // Nor is this one: another app of the owner's, on a disk that isn't there now.
+        |mac| symlink("/Volumes/away/Other.app/Contents/MacOS/non", mac.at()).unwrap(),
     ];
     for (number, put) in puts.into_iter().enumerate() {
         let mac = Mac::new();
@@ -111,6 +114,37 @@ fn a_link_of_ours_to_an_app_that_moved_is_put_right() {
     assert_eq!(look(&mac.home(), &mac.non()), Link::Stale);
     make(&mac.home(), &mac.non()).unwrap();
     assert_eq!(leads_to(&mac.at()), mac.non());
+}
+
+/// Between looking and making, somebody can put something else there. It comes back, and nothing
+/// of ours stays beside it.
+#[test]
+fn what_came_there_in_between_isnt_lost() {
+    let mac = Mac::new();
+    let bin = mac.home().join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    let old = mac.dir.path().join("Gone/Nonlinear.app/Contents/MacOS/non");
+    type Put = fn(&Mac);
+    let puts: [Put; 2] = [
+        |mac| fs::write(mac.at(), "mine").unwrap(),
+        |mac| symlink("/usr/bin/true", mac.at()).unwrap(),
+    ];
+    let count = || fs::read_dir(&bin).unwrap().count();
+    let which = || fs::symlink_metadata(mac.at()).unwrap().ino();
+    for (number, put) in puts.into_iter().enumerate() {
+        put(&mac);
+        let before = which();
+        let refused = exchange(&old, &mac.non(), &mac.at()).unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::AlreadyExists, "{number}");
+        assert_eq!((which(), count()), (before, 1), "{number}");
+        fs::rename(mac.at(), mac.dir.path().join(format!("{number}"))).unwrap();
+    }
+    // Nothing is there any more, so there is nothing to change places with.
+    exchange(&old, &mac.non(), &mac.at()).unwrap_err();
+    assert_eq!(count(), 0);
+    symlink(&old, mac.at()).unwrap();
+    exchange(&old, &mac.non(), &mac.at()).unwrap();
+    assert_eq!((leads_to(&mac.at()), count()), (mac.non(), 1));
 }
 
 #[test]
