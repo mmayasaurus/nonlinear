@@ -458,10 +458,11 @@ impl World {
                     .into_iter()
                     .flatten()
                 {
-                    // Half of them go on under the ID that they had.
+                    // Half of them go on under the ID that they had. That can be one from
+                    // before the last move, so this goes by the place in the list.
                     if at % 2 == 0 {
-                        let place = self.issues.iter().position(|id| *id == moved.from);
-                        self.issues[place.unwrap()] = moved.to;
+                        let place = at % self.issues.len();
+                        self.issues[place] = moved.to;
                     }
                 }
             }

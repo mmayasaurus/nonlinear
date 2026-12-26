@@ -14,7 +14,7 @@ use common::edited::{
     an_issue_goes_to_another_team, issues_are_edited, projects_are_edited, the_rest_is_edited,
 };
 use common::{
-    DAY, World, create, led_by, new_issue, newest_event, parts, question, row_id, seed, step,
+    DAY, Step, World, create, led_by, new_issue, newest_event, parts, question, row_id, seed, step,
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
@@ -1425,6 +1425,24 @@ fn catch_up(
     let page = b.store.rows(Rows::These(changes.issues))?;
     held_now.extend(held(page.rows));
     Ok(changes.at)
+}
+
+/// The random walks go by this world, so it must not lose an issue on its own. This one
+/// went on under its old ID, and then goes back.
+#[test]
+fn the_world_of_the_tests_follows_an_issue_from_team_to_team() {
+    let mut world = World::new();
+    world.take(&Step::MoveToTeam(1, false));
+    assert_eq!(world.issues[1], "TST-2", "an odd one keeps its old ID");
+    // With a fifth issue, the sixth place is the second issue again.
+    world.issues.push(world.b.issue("The fifth"));
+    world.take(&Step::MoveToTeam(6, true));
+    assert_eq!(world.issues[1], "TST-2");
+    world.take(&Step::MoveToTeam(6, false));
+    assert_eq!(
+        world.issues[1], "OTH-1",
+        "an even one goes on under the new one"
+    );
 }
 
 proptest! {
