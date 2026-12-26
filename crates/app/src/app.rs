@@ -1,14 +1,14 @@
 //! The app: what is running, which windows belong to it, and what happens when.
 
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::CoreError;
+use nonlinear_core::{CoreError, Store};
 use nonlinear_server::{Desk, Log, quiet_crashes};
 use serde_json::json;
 use tauri::{AppHandle, CloseRequestApi, Manager, RunEvent, WebviewWindow, WindowEvent};
@@ -27,7 +27,7 @@ use crate::outside::Outside;
 use crate::outside::TheMac;
 use crate::problem::{Problem, WayOut};
 use crate::quit::{self, Answer, AtWork, Question};
-use crate::running::{self, Begun, Data, Running};
+use crate::running::{self, Begun, Data, Running, TO_LET_GO};
 use crate::turn::Turn;
 use crate::windows::{self, Shows};
 
@@ -67,6 +67,9 @@ pub struct Nonlinear {
     outside: Arc<dyn Outside>,
     log: Log,
     life: Mutex<Life>,
+    /// What the last server worked with. Something in it may still wait for the disk after the
+    /// server has ended, and the folder is held as long as that.
+    store: Mutex<Weak<Store>>,
     /// This app has seen data in its folder. If there is none later, it is gone, and nothing new
     /// may begin in its place.
     has_had_data: AtomicBool,
@@ -139,10 +142,15 @@ pub fn run() -> ExitCode {
             let me = Nonlinear::set_up(app, given, Arc::clone(&outside) as _, setup_log)?;
             me.start(turn, !at_login);
             #[cfg(feature = "trial")]
-            crate::trial::listen(app, outside, {
-                let windows = Windows(app.clone());
-                move |many| windows.waiting(many)
-            });
+            crate::trial::listen(
+                app,
+                outside,
+                {
+                    let windows = Windows(app.clone());
+                    move |many| windows.waiting(many)
+                },
+                move || me.store().upgrade(),
+            );
             Ok(())
         })
         .build(context);
@@ -176,6 +184,7 @@ impl Nonlinear {
             outside,
             log,
             life: Mutex::new(Life::new()),
+            store: Mutex::default(),
             has_had_data: AtomicBool::new(false),
             count: AtomicU64::new(0),
             bar: OnceLock::new(),
@@ -199,6 +208,10 @@ impl Nonlinear {
         self.life.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn store(&self) -> MutexGuard<'_, Weak<Store>> {
+        self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     // ---- Starting and ending ----
 
     /// Starts the server, if it doesn't run. The first window follows when it answers. It is made
@@ -214,7 +227,7 @@ impl Nonlinear {
             let is_new = begun.as_ref().is_ok_and(|begun| begun.is_new);
             let begun = begun
                 .map(|begun| begun.running)
-                .map_err(|problem| me.whole(problem));
+                .map_err(|problem| me.named(problem));
             let in_sight = me.life().began(begun);
             // A folder without any data is always shown: if there was some before, the owner has
             // to see that it is gone.
@@ -229,23 +242,31 @@ impl Nonlinear {
 
     fn begin(self: &Arc<Self>, number: u64) -> Result<Begun, Problem> {
         let given = self.given.as_ref().map_err(Problem::at_the_start)?;
+        // Else this one would find the folder held, and say that another copy has it. It comes
+        // before anything that asks the disk, because the disk may be what is waited for.
+        let last = self.store().clone();
+        if !running::has_let_go(&last, TO_LET_GO) {
+            return Err(Problem::still_finishing());
+        }
         if let Some(folder) = given.data.folder() {
             match running::look(&folder) {
                 Data::There => self.has_had_data.store(true, Ordering::Relaxed),
                 found @ (Data::NoDatabase | Data::NoFolder)
                     if self.has_had_data.load(Ordering::Relaxed) =>
                 {
-                    return Err(Problem::gone(&folder, found == Data::NoDatabase));
+                    let gone = Problem::gone(&folder, found == Data::NoDatabase);
+                    return Err(self.with_folder(gone));
                 }
                 _ => {}
             }
         }
-        let desk = |data: &Path| -> Arc<dyn Desk> {
+        let desk = |store: &Arc<Store>| -> Arc<dyn Desk> {
+            *self.store() = Arc::downgrade(store);
             Arc::new(Mac {
                 outside: Arc::clone(&self.outside),
                 front: Arc::new(Windows(self.app.clone())),
                 everyday: given.data.is_everyday(),
-                data: data.to_owned(),
+                data: store.dir().to_owned(),
                 programs: Mutex::default(),
             })
         };
@@ -253,14 +274,14 @@ impl Nonlinear {
         let begun = running::begin(given, desk, self.log.clone(), move |why| {
             me.ended(number, why);
         });
-        let begun = begun.map_err(|why| Problem::at_the_start(&why))?;
+        let begun = begun.map_err(|why| self.with_folder(Problem::at_the_start(&why)))?;
         self.has_had_data.store(true, Ordering::Relaxed);
         Ok(begun)
     }
 
     /// The server ended by itself.
     fn ended(&self, number: u64, why: CoreError) {
-        let problem = self.whole(Problem::while_it_ran(&why));
+        let problem = self.named(self.with_folder(Problem::while_it_ran(&why)));
         if self.life().ended(number, problem) {
             self.show();
         }
@@ -585,12 +606,16 @@ impl Nonlinear {
         }
     }
 
-    /// With everything that the page about it shows.
-    fn whole(&self, problem: Problem) -> Problem {
-        let problem = match self.folder() {
+    /// With a button for the data folder, if it is there. This asks the disk.
+    fn with_folder(&self, problem: Problem) -> Problem {
+        match self.folder() {
             Some(_) => problem.with_its_folder(),
             None => problem,
-        };
+        }
+    }
+
+    /// Says which Nonlinear it is about.
+    fn named(&self, problem: Problem) -> Problem {
         if self.is_everyday() {
             problem
         } else {

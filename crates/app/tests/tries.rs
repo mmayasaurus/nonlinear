@@ -1349,6 +1349,50 @@ fn a_folder_that_goes_away_stops_it_and_says_so() {
     app.ended();
 }
 
+/// The server is over, and something in it still waits for the disk and holds the folder. That is
+/// no other copy of Nonlinear.
+#[test]
+fn trying_again_waits_for_what_the_old_server_still_does() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let hold = |on: bool| app.send(json!({ "hold_the_store": on }));
+    let press = |window: &str| app.js(window, "document.querySelector('button').click()");
+    assert_eq!(hold(true), true);
+    let away = mac.dir.path().join("away");
+    fs::rename(mac.data(), &away).unwrap();
+    app.call(&page, &json!({ "window": "basics" }));
+    let first = app.window("problem-");
+    app.loaded(&first);
+    fs::rename(&away, mac.data()).unwrap();
+    press(&first);
+    let second = until("another problem", || {
+        Some(app.window("problem-")).filter(|label| *label != first)
+    });
+    app.loaded(&second);
+    let shown = app.js(&second, "document.body.innerText");
+    let shown = shown.as_str().unwrap();
+    assert!(!shown.contains("already open"), "{shown}");
+    assert!(shown.contains("still finishing something"), "{shown}");
+    let buttons = "[...document.querySelectorAll('button')].map((one) => one.textContent)";
+    assert_eq!(app.js(&second, buttons), json!(["Try again", "Quit"]));
+    // It lets go while the owner tries again, so nobody has to press twice.
+    press(&second);
+    thread::sleep(A_MOMENT);
+    assert_eq!(app.windows().as_object().unwrap().len(), 2);
+    hold(false);
+    let new = until("a new page", || {
+        let all = app.windows();
+        let mut labels = all.as_object()?.keys();
+        labels
+            .find(|label| label.starts_with("page-") && **label != page)
+            .cloned()
+    });
+    app.loaded(&new);
+    let basics = app.call(&new, &json!({ "window": "basics" }));
+    assert_eq!(basics["status"], 200, "{basics}");
+}
+
 /// A disk that sleeps, or one in the network. The owner doesn't wait for it.
 #[test]
 fn a_disk_that_takes_long_holds_nobody_up() {

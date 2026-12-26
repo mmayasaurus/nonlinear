@@ -10,7 +10,7 @@ use nonlinear_server::{Log, StandIn};
 use nonlinear_wire::ServerFile;
 use tempfile::TempDir;
 
-use super::{Begun, Data as Found, Running, at_work, begin, look};
+use super::{Begun, Data as Found, Running, at_work, begin, has_let_go, look};
 use crate::given::{Data, Given, PORT};
 use crate::quit::AtWork;
 
@@ -194,6 +194,30 @@ fn it_knows_who_would_be_left_alone() {
         assert!(since.elapsed() < LONG);
         std::thread::yield_now();
     }
+}
+
+/// A round of the regular jobs waits for the disk, and the server is over before it.
+#[test]
+fn the_next_start_waits_until_the_last_one_has_let_go() {
+    let dir = TempDir::new().unwrap();
+    let given = given(&dir, Some(0));
+    let begun = start(&given);
+    let store = begun.running.store.clone();
+    let held = store.upgrade().unwrap();
+    begun.stop();
+    // The folder is still held, and whoever opened it now would hear that another copy has it.
+    assert!(!has_let_go(&store, Duration::from_millis(100)));
+    let second = begin(&given, |_| Arc::new(StandIn::default()), quiet(), |_| ());
+    let refused = second.err().unwrap().to_string();
+    assert!(refused.contains("already open"), "{refused}");
+    let (say, said) = mpsc::channel();
+    let waiting = std::thread::spawn(move || say.send(has_let_go(&store, LONG)).unwrap());
+    let early = said.recv_timeout(Duration::from_millis(200));
+    assert_eq!(early, Err(RecvTimeoutError::Timeout));
+    drop(held);
+    assert_eq!(said.recv_timeout(LONG), Ok(true));
+    waiting.join().unwrap();
+    start(&given).stop();
 }
 
 #[test]

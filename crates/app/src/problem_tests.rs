@@ -55,7 +55,9 @@ fn a_problem_says_what_happened_and_has_a_way_out() {
     let gone = Problem::gone(Path::new("/where/it/was"), false);
     assert!(gone.words.contains("/where/it/was"), "{}", gone.words);
     let no_database = Problem::gone(Path::new("/where/it/was"), true);
-    for problem in [stopped, start, gone, no_database] {
+    let finishing = Problem::still_finishing();
+    assert!(!finishing.words.contains("already open"));
+    for problem in [stopped, start, gone, no_database, finishing] {
         assert_eq!(problem.ways_out[0], WayOut::TryAgain);
         assert!(problem.ways_out.contains(&WayOut::Quit));
         assert!(problem.small.contains("agents"));

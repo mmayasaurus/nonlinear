@@ -4,7 +4,7 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{fs, io, thread};
 
 use nonlinear_core::{CoreError, Store, SystemClock};
@@ -21,6 +21,8 @@ use crate::quit::AtWork;
 /// How long the end is waited for. The server itself gives up after 5 seconds for what still
 /// runs, and 10 for the database, so this is only for a disk that doesn't answer at all.
 const TO_THE_END: Duration = Duration::from_secs(20);
+/// How long the next start waits until nothing of the last one holds the folder any more.
+pub const TO_LET_GO: Duration = Duration::from_secs(5);
 /// How long the owner waits at most until they are asked whether they want to quit.
 const TO_LOOK: Duration = Duration::from_secs(2);
 
@@ -53,6 +55,20 @@ pub fn look(folder: &Path) -> Data {
     }
 }
 
+/// Waits until nobody has the store of a server that has ended. A round of its regular jobs can
+/// still be waiting for the disk, in a thread of its own, and it holds the folder as long as that.
+/// False if that takes longer than this.
+pub fn has_let_go(store: &Weak<Store>, within: Duration) -> bool {
+    let until = Instant::now() + within;
+    while store.strong_count() > 0 {
+        if Instant::now() >= until {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    true
+}
+
 /// A server that runs. Dropping this stops it, without waiting for it.
 pub struct Running {
     pub ours: Ours,
@@ -70,18 +86,18 @@ pub struct Begun {
     pub is_new: bool,
 }
 
-/// Starts the server, and comes back when it answers. `desk` is told the data folder. `ended`
-/// hears of it if the server ends by itself later on, and never if it was stopped.
+/// Starts the server, and comes back when it answers. `desk` is given what the server works with,
+/// before that is used. `ended` hears of it if the server ends by itself later on, and never if it was stopped.
 pub fn begin(
     given: &Given,
-    desk: impl FnOnce(&Path) -> Arc<dyn Desk>,
+    desk: impl FnOnce(&Arc<Store>) -> Arc<dyn Desk>,
     log: Log,
     ended: impl FnOnce(CoreError) + Send + 'static,
 ) -> Result<Begun, CoreError> {
     let home = given.data.open()?;
     let is_new = !home.dir.join(DATABASE).exists();
     let store = Arc::new(Store::open(home, Arc::new(SystemClock))?);
-    let window = Window::new(desk(store.dir()), given.data.kind())?;
+    let window = Window::new(desk(&store), given.data.kind())?;
     let runtime = Runtime::new().map_err(failed)?;
     let listener = runtime.block_on(find_a_port(given.port))?;
     let port = listener.local_addr().map_err(failed)?.port();

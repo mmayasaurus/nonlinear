@@ -16,6 +16,7 @@ use std::thread;
 use std::time::Duration;
 
 use block2::RcBlock;
+use nonlinear_core::Store;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, Imp, Sel};
 use objc2::{AnyThread, MainThreadMarker, Message, msg_send, sel};
@@ -131,10 +132,17 @@ impl Outside for Told {
 
 // ---- Orders ----
 
-/// Listens to standard input until it ends. Then the app goes on without a driver.
-pub fn listen(app: &AppHandle, told: Arc<Told>, waiting: impl Fn(u32) + Send + 'static) {
+/// Listens to standard input until it ends. Then the app goes on without a driver. `store` gives
+/// what the server works with, as long as anybody has it.
+pub fn listen(
+    app: &AppHandle,
+    told: Arc<Told>,
+    waiting: impl Fn(u32) + Send + 'static,
+    store: impl Fn() -> Option<Arc<Store>> + Send + 'static,
+) {
     let app = app.clone();
     thread::spawn(move || {
+        let mut held = None;
         for line in io::stdin().lock().lines() {
             let Ok(order) = line
                 .map_err(drop)
@@ -148,6 +156,13 @@ pub fn listen(app: &AppHandle, told: Arc<Told>, waiting: impl Fn(u32) + Send + '
             } else if let Some(many) = order["waiting"].as_u64() {
                 waiting(many.try_into().unwrap_or(u32::MAX));
                 json!(true)
+            } else if let Some(hold) = order["hold_the_store"].as_bool() {
+                // As a job does that waits for the disk while the server ends.
+                drop(held.take());
+                if hold {
+                    held = store();
+                }
+                json!(held.is_some())
             } else {
                 obey(&app, &order)
             };

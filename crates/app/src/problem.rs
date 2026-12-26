@@ -57,6 +57,19 @@ impl Problem {
         }
     }
 
+    /// The server has ended, and something in it still waits for the disk. This doesn't ask the
+    /// disk for anything.
+    pub fn still_finishing() -> Problem {
+        Problem {
+            title: "Nonlinear isn’t ready yet",
+            words: "It is still finishing something from before, and waits for the disk. If your \
+                    issues are on another disk, check that it is connected. Then try again."
+                .into(),
+            ways_out: vec![WayOut::TryAgain, WayOut::Quit],
+            small: WITHOUT_IT.into(),
+        }
+    }
+
     /// There was data in this folder while the app ran, and it is gone. Nothing was opened, or an
     /// empty Nonlinear would have begun in its place.
     pub fn gone(folder: &Path, is_folder_there: bool) -> Problem {
