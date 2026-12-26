@@ -1520,7 +1520,7 @@ fn a_start_that_is_refused_watches_nothing() {
     place.loses_its_log(&tree);
     fs::rename(&tree, place.top.join("work/moved")).unwrap();
     let noted = place.number(NOTED);
-    // Nothing later than this can refuse it.
+    // The last file that a start writes before it has worked.
     let address = place.top.join("data/server.json");
     fs::rename(&address, place.top.join("server.json")).unwrap();
     fs::create_dir(&address).unwrap();
