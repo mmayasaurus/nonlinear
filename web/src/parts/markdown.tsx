@@ -125,11 +125,32 @@ function withoutTurns(text: string): string {
 
 // ---------- Links ----------
 
+/** No host has more than 253 letters, and working one out that has takes long. */
+const tooLongHost = /^\s*https?:[/\\]*[^/\\?#]{300}/i
+
 /** An address on the internet, in the form in which it is really used, or nothing. */
 export function webAddress(address: string): URL | undefined {
-  if (!URL.canParse(address)) return undefined
+  if (tooLongHost.test(address) || !URL.canParse(address)) return undefined
   const url = new URL(address)
   return url.protocol === 'https:' || url.protocol === 'http:' ? url : undefined
+}
+
+/** In characters. No address that is meant to be read is longer. */
+const LONGEST_ADDRESS = 100
+
+/** Whether the words are this address, or its host. What only occurs in them, or looks like
+    it, doesn't count: `github.com` may lead to `hub.com`. */
+function isRead(words: string, { host }: URL): boolean {
+  return /^(?:https?:\/\/)?([^/?#]*)/i.exec(words)?.[1]?.toLowerCase() === host
+}
+
+/** The end of a host says whose it is, so the end stays. */
+function shortHost({ host }: URL): string {
+  return host.length > LONGEST_ADDRESS ? `…${host.slice(-LONGEST_ADDRESS)}` : host
+}
+
+function shortAddress(address: string): string {
+  return address.length > LONGEST_ADDRESS ? `${address.slice(0, LONGEST_ADDRESS)}…` : address
 }
 
 /** A link says where it leads, whatever its words say. It has no `href`, so nothing can
@@ -139,9 +160,8 @@ function OutLink({ to, children, words }: { to: string; children: ReactNode; wor
   const url = webAddress(to)
   if (!url || !around) {
     // The words may only make sense with the address: `[the plan](docs/plan.md)`.
-    return words === to || to === '' ? children : <>{children} <span className="markdown-host">({to})</span></>
+    return words === to || to === '' ? children : <>{children} <span className="markdown-host">({shortAddress(to)})</span></>
   }
-  const says = words.includes(url.host)
   return (
     <Link
       className="link"
@@ -150,7 +170,7 @@ function OutLink({ to, children, words }: { to: string; children: ReactNode; wor
       }}
     >
       {children}
-      {!says && <span className="markdown-host"> ({url.host})</span>}
+      {!isRead(words, url) && <span className="markdown-host"> ({shortHost(url)})</span>}
     </Link>
   )
 }
@@ -195,6 +215,28 @@ function IssueLink({ id }: { id: string }) {
 }
 
 // ---------- What may be in it ----------
+
+/** Cells of all tables of one text together. In a row that is too short the missing ones
+    are put in, so a few thousand characters can make millions of cells. */
+const MOST_CELLS = 5_000
+
+/** Stops a text with too many cells, before they are made. */
+function stopIfTooManyCells() {
+  return (tree: { children: unknown[] }) => {
+    let cells = 0
+    const open: unknown[] = [tree]
+    for (let next = open.pop(); next; next = open.pop()) {
+      const { type, align, children = [] } = next as {
+        type?: string
+        align?: unknown[]
+        children?: unknown[]
+      }
+      if (type !== 'table') open.push(...children)
+      else cells += (align?.length ?? 0) * children.length
+      if (cells > MOST_CELLS) throw new RangeError('This text has too many cells.')
+    }
+  }
+}
 
 /** Stops a text whose parts lie too deep inside each other. */
 function stopIfTooDeep() {
@@ -261,7 +303,7 @@ const components: Components = {
 }
 
 const options: Options = {
-  remarkPlugins: [remarkGfm, findIssues],
+  remarkPlugins: [remarkGfm, stopIfTooManyCells, findIssues],
   rehypePlugins: [stopIfTooDeep],
   // `a` and `img` look at each address themselves. Nothing else that is allowed has one.
   urlTransform: (address) => address,

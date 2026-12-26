@@ -86,7 +86,39 @@ test('a link says where it leads, whatever its words say', () => {
   // Letters that only look like those of another address.
   expect(words(drawn('[x](https://gіthub.com)'))).toBe('x (xn--gthub-n2e.com)')
   // If the words say it already, they are enough.
-  expect(words(drawn('https://example.com/x'))).toBe('https://example.com/x')
+  for (const enough of [
+    'https://example.com/x', 'https://example.com', 'https://example.com?a=1', 'HTTPS://EXAMPLE.COM/x',
+    'www.example.com/a', '[example.com](https://example.com/x)', '[https://example.com/a](https://example.com/b)',
+  ]) {
+    expect(words(drawn(enough)), enough).not.toContain('(')
+  }
+})
+
+test('words that look like another address don\'t hide where a link leads', () => {
+  for (const [text, reads] of [
+    // The host is a part of the words, and still they say another one.
+    ['[github.com](https://hub.com/login)', 'github.com (hub.com)'],
+    ['[example.com.org](https://example.com)', 'example.com.org (example.com)'],
+    ['[example.com](https://example.com:8443)', 'example.com (example.com:8443)'],
+    [
+      '[https://github.com/login?next=example.com](https://example.com/x)',
+      'https://github.com/login?next=example.com (example.com)',
+    ],
+    ['[Sign in at example.com](https://example.com)', 'Sign in at example.com (example.com)'],
+    // What stands before the @ is a name to sign in with.
+    ['https://github.com@example.com/login', 'https://github.com@example.com/login (example.com)'],
+    // It is this very address, but nobody can see that.
+    ['https://gіthub.com/x', 'https://gіthub.com/x (xn--gthub-n2e.com)'],
+    ['[http://example.com](https://example.com)', 'http://example.com'],
+  ] as const) {
+    expect(words(drawn(text)), text).toBe(reads)
+  }
+})
+
+test('an address that is very long is cut, and the end of a host stays', () => {
+  const host = `github.com.${'a'.repeat(60)}.${'b'.repeat(60)}.example.com`
+  expect(words(drawn(`[x](https://${host}/y)`))).toBe(`x (…${host.slice(-100)})`)
+  expect(words(drawn(`[x](${'docs/'.repeat(50)}plan.md)`))).toBe(`x (${'docs/'.repeat(20)}…)`)
 })
 
 test('a link can\'t look like anything but a link', () => {
@@ -143,6 +175,21 @@ test('text from outside says so, in the words that agents read', () => {
   expect(readFileSync(server, 'utf8')).toContain(`OUTSIDE: &str = "${OUTSIDE}"`)
 })
 
+/** Only its head has all of its cells. */
+const table = (columns: number, rows: number) =>
+  `${'a|'.repeat(columns)}\n${'-|'.repeat(columns)}${'\na'.repeat(rows - 1)}`
+
+test('one long address that is used very often takes no time', () => {
+  const text = `[a]: ${'x'.repeat(20_000)}\n\n${'[a] '.repeat(2_500)}`
+  const web = text.replace('x', 'https://x')
+  for (const [name, one] of Object.entries({ 'a path': text, 'a host': web })) {
+    const began = performance.now()
+    const html = drawn(one)
+    expect(performance.now() - began, name).toBeLessThan(1_000)
+    expect(html.length, name).toBeLessThan(2_000_000)
+  }
+})
+
 test('a text that is too much is shown as it was written, and soon', () => {
   const million = 'a'.repeat(1_000_000)
   const deep = 10_000
@@ -160,6 +207,12 @@ test('a text that is too much is shown as it was written, and soon', () => {
     'brackets': '['.repeat(40_000),
     'open links': '[a]('.repeat(10_000),
     'a table': `|${'a|'.repeat(20_000)}\n|${'-|'.repeat(20_000)}`,
+    // A row that is too short is filled up with empty cells.
+    'a table of 240 by 480 cells': table(240, 480),
+    'a table of 700 by 1,000 cells': table(700, 1_000),
+    'a table of 5,000 by 8,000 cells': table(5_000, 8_000),
+    'many tables': `${table(50, 30)}\n\n`.repeat(4),
+    'tables in lists': `- ${table(50, 30).replaceAll('\n', '\n  ')}\n`.repeat(4),
   })) {
     const began = performance.now()
     const html = drawn(text)
@@ -176,14 +229,18 @@ test('a text that is too much is shown as it was written, and soon', () => {
 test('a list that people really write is never too much', () => {
   const list = Array.from({ length: 12 }, (_, i) => `${'  '.repeat(i)}- level ${String(i)}`).join('\n')
   expect(drawn(list)).not.toContain('markdown-written')
-  const table = `| Name | What it does |\n|---|---|\n${'| `name` | It does **this**, see [here](https://example.com/a) |\n'.repeat(60)}`
-  expect(drawn(table)).not.toContain('markdown-written')
+  const names = `| Name | What it does |\n|---|---|\n${'| `name` | It does **this**, see [here](https://example.com/a) |\n'.repeat(60)}`
+  expect(drawn(names)).not.toContain('markdown-written')
+  expect(drawn(table(12, 400))).not.toContain('markdown-written')
 })
 
 test('an address of the web is one that a browser would open as such', () => {
   expect(webAddress('HTTPS://Example.com/A')?.href).toBe('https://example.com/A')
   expect(webAddress(' https://example.com')?.host).toBe('example.com')
-  for (const no of ['', 'example.com', 'https://', 'javascript://example.com/%0Aalert(1)']) {
+  expect(webAddress(`https://example.com/${'a'.repeat(5_000)}`)?.host).toBe('example.com')
+  for (const no of [
+    '', 'example.com', 'https://', 'javascript://example.com/%0Aalert(1)', `https://${'a'.repeat(300)}`,
+  ]) {
     expect(webAddress(no), no).toBeUndefined()
   }
 })
