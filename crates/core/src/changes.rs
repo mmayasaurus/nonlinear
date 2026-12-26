@@ -106,8 +106,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "label.create" => (&[Part::Labels], Others::None),
         "crew.add" | "crew.key" | "session.continue" | "session.end" | "session.lapse"
         | "session.run" | "session.start" | "session.take_over" => (&[Part::Crew], Others::None),
-        // The name is also on what they wrote and asked.
-        "crew.rename" => (&[Part::Crew, Part::Brain, Part::Asks], Others::Named),
+        // The name is also on what they lead, wrote and asked.
+        "crew.rename" => (
+            &[Part::Projects, Part::Crew, Part::Brain, Part::Asks],
+            Others::Named,
+        ),
         "brain.add" | "brain.trash" => (&[Part::Brain], Others::None),
         "ask.answer" | "ask.new" | "ask.over" | "ask.reopen" | "ask.report" | "ask.told" => {
             (&[Part::Asks], Others::None)

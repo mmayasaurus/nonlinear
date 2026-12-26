@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use common::{DAY, World, create, new_issue, newest_event, question, row_id, seed, step};
+use common::{
+    DAY, World, create, led_by, new_issue, newest_event, parts, question, row_id, seed, step,
+};
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow, NewCrew, NewHandoff, Part,
@@ -324,7 +326,8 @@ fn changes_name_each_issue_once() {
         b.store.rename_crew(&owner_ctx(), z.id, "agent-z").unwrap();
     });
     let (names, _) = only(&[&theirs, &nobodys]);
-    assert_eq!(renamed, (names, vec![Part::Crew, Part::Brain, Part::Asks]));
+    let parts = vec![Part::Projects, Part::Crew, Part::Brain, Part::Asks];
+    assert_eq!(renamed, (names, parts));
 
     // One in the trash is named too, or nobody would take it off their list.
     let gone = after(&b, || {
@@ -541,15 +544,39 @@ fn told(by: &str, what: &str, before: &str, after: &str) -> Line {
 /// For a change whose answer doesn't matter.
 fn done<T>(_: T) {}
 
-/// Everything that can happen, once each, by the calls that do it. What each leaves
-/// has names in it and no numbers of the database.
+/// What each change leaves has names in it and no numbers of the database.
 #[test]
 fn the_history_says_what_a_person_can_read() {
     let b = Bench::quick();
+    everything_happens(&b, &|change| said(&b, change));
+}
+
+/// Or a window would show the old one until it is started again.
+#[test]
+fn whatever_part_looks_different_is_told() {
+    let b = Bench::quick();
+    everything_happens(&b, &|change| {
+        let (before, at) = (parts(&b), newest_event(&b));
+        let lines = said(&b, change);
+        let told = since(&b, at).parts;
+        for (part, now) in parts(&b) {
+            let same = before[&part] == now;
+            assert!(same || told.contains(&part), "{part:?} after {lines:?}");
+        }
+        lines
+    });
+}
+
+/// Everything that can happen, at least once each, by the calls that do it. `each` lets
+/// one thing happen and gives back what it left in the history.
+///
+/// Whatever something changes has to be there by the time it happens, or nobody would
+/// see that it looks different.
+fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     let owner = owner_ctx;
     let mut seen = BTreeSet::new();
     let mut says = |change: &dyn Fn(), wanted: &[(&str, &str, &str, &str)]| {
-        let lines = said(&b, change);
+        let lines = each(change);
         seen.extend(lines.iter().map(|line| line.1.clone()));
         let wanted = wanted
             .iter()
@@ -730,6 +757,24 @@ fn the_history_says_what_a_person_can_read() {
     );
     let ask = || done(b.store.ask(&ctx(0), question(two)).unwrap());
     says(&ask, &[("agent-a", "ask.new", "", "Which one?")]);
+    says(
+        &|| {
+            done(
+                b.store
+                    .learn(&ctx(0), "learned", "It rains.", None, None)
+                    .unwrap(),
+            )
+        },
+        &[("agent-a", "brain.add", "", "It rains.")],
+    );
+    // By now the name stands wherever one can.
+    led_by(b, id(0));
+    for (old, new) in [("agent-a", "agent-z"), ("agent-z", "agent-a")] {
+        says(
+            &|| b.store.rename_crew(&owner(), id(0), new).unwrap(),
+            &[("owner", "crew.rename", old, new)],
+        );
+    }
     let which = "This one.\n\nThe question was:\n> Which one?";
     says(
         &|| done(b.store.report_answer(&ctx(1), two, Some("x")).unwrap_err()),
@@ -865,7 +910,7 @@ fn the_history_says_what_a_person_can_read() {
         &[("owner", "pref.set", "", "theme")],
     );
     let choose = |folder| b.store.set_second_backup_folder(&owner(), folder);
-    let chosen = said(&b, || choose(Some(elsewhere.path())).unwrap());
+    let chosen = each(&|| choose(Some(elsewhere.path())).unwrap());
     let new = chosen[0].3.clone().unwrap();
     assert!(new.contains("/nonlinear-backup-"), "{new}");
     says(
@@ -874,7 +919,7 @@ fn the_history_says_what_a_person_can_read() {
     );
     says(
         &|| b.store.tell_trouble(Trouble::OldReplies, true).unwrap(),
-        &[("system", "ask.new", "", &notice_text(&b))],
+        &[("system", "ask.new", "", &notice_text(b))],
     );
     b.store.answer(&owner(), 2, "I know.").unwrap();
     says(
@@ -900,7 +945,7 @@ fn the_history_says_what_a_person_can_read() {
         .sha
         .clone();
     fs::remove_file(b.dir.path().join("files").join(&sha[..2]).join(&sha)).unwrap();
-    let lost = said(&b, || done(b.store.back_up().unwrap()));
+    let lost = each(&|| done(b.store.back_up().unwrap()));
     assert!(
         lost.contains(&told("system", "backup.not_copied", "", "")),
         "{lost:?}"
@@ -1117,10 +1162,17 @@ fn held(rows: Vec<IssueRow>) -> Held {
     still.collect()
 }
 
-/// Does what a window does: asks what changed, then for those rows.
-fn catch_up(b: &Bench, held_now: &mut Held, at: i64) -> Result<i64, CoreError> {
+/// Does what a window does: asks what changed, then for those rows and parts.
+fn catch_up(
+    b: &Bench,
+    held_now: &mut Held,
+    parts_now: &mut BTreeMap<Part, String>,
+    at: i64,
+) -> Result<i64, CoreError> {
     let changes = b.store.changes_since(at)?;
     assert!(!changes.too_many);
+    let told = parts(b).into_iter();
+    parts_now.extend(told.filter(|(part, _)| changes.parts.contains(part)));
     let page = b.store.rows(Rows::These(changes.issues))?;
     for gone in page.gone {
         held_now.remove(&gone);
@@ -1142,13 +1194,16 @@ proptest! {
     ) {
         let mut world = World::new();
         let page = world.b.store.rows(Rows::Current { team: None }).unwrap();
-        let (mut mine, mut at) = (held(page.rows), page.at);
+        let (mut mine, mut my_parts, mut at) = (held(page.rows), parts(&world.b), page.at);
         for step in &steps {
             world.take(step);
-            at = catch_up(&world.b, &mut mine, at).unwrap();
+            at = catch_up(&world.b, &mut mine, &mut my_parts, at).unwrap();
             let page = world.b.store.rows(Rows::Current { team: None }).unwrap();
             prop_assert_eq!(at, page.at);
             prop_assert_eq!(&mine, &held(page.rows), "after {:?}", step);
+            for (part, now) in parts(&world.b) {
+                prop_assert_eq!(&my_parts[&part], &now, "{:?} after {:?}", part, step);
+            }
         }
     }
 }

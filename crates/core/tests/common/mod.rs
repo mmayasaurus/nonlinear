@@ -3,10 +3,11 @@
 //! what the store asks.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{Ctx, GAP, NewAsk, NewIssue};
+use nonlinear_core::{CopyKind, Ctx, GAP, NewAsk, NewIssue, Part};
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::json;
@@ -78,6 +79,50 @@ pub fn newest_event(b: &Bench) -> i64 {
     b.store
         .read(|c| Ok(c.query_row("SELECT max(id) FROM events", [], |r| r.get(0))?))
         .unwrap()
+}
+
+/// What a window shows of each part. All of it, so that whatever is another than
+/// before is seen.
+pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
+    let basics = b.store.basics(CopyKind::Test).unwrap();
+    // For what no call gives yet.
+    let lines = |sql: &str| {
+        let read = b.store.read(|c| {
+            let mut statement = c.prepare(sql)?;
+            let lines = statement.query_map([], |r| r.get(0))?;
+            Ok(lines.collect::<Result<Vec<String>, _>>()?)
+        });
+        read.unwrap().join("\n")
+    };
+    let shown = |part| {
+        match part {
+        Part::Teams => format!("{:?}", basics.teams),
+        Part::Projects => format!("{:?}", basics.projects),
+        Part::Labels => format!("{:?}", basics.labels),
+        Part::Crew => format!("{:?}", basics.crew),
+        Part::Prefs => format!("{:?}", basics.prefs),
+        Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
+        Part::Brain => lines(
+            "SELECT format('%d %s %s %s', brain.id, brain.kind, brain.text, coalesce(crew.name, author))
+             FROM brain LEFT JOIN crew ON author = 'crew:' || crew.id
+             WHERE brain.trashed_at IS NULL ORDER BY brain.id",
+        ),
+        // A backup that is made is a file, and no event tells of it.
+        Part::Backups => lines("SELECT value FROM settings WHERE key LIKE 'backup.%' ORDER BY key"),
+        // Nothing is ever in it yet.
+        Part::Inbox => String::new(),
+    }
+    };
+    Part::ALL.map(|part| (part, shown(part))).into()
+}
+
+/// A project that a crew member leads, by hand and by its role. No call makes one yet.
+pub fn led_by(b: &Bench, crew: i64) {
+    let project = format!(
+        "INSERT INTO projects(id, team_id, name, lead_crew_id) VALUES(1, 1, 'A project', {crew});
+         INSERT INTO project_roles(project_id, role, crew_id) VALUES(1, 'orchestrator', {crew})"
+    );
+    seed(b, "seed", &project);
 }
 
 // ---- What can happen ----
@@ -251,9 +296,9 @@ impl World {
             let (from, to) = (&issues[from], &issues[to]);
             b.store.relate(&owner_ctx(), from, "blocks", to).unwrap();
         }
+        led_by(&b, agents[0].id);
         let owned = format!(
-            "INSERT INTO projects(id, team_id, name) VALUES(1, 1, 'A project');
-             INSERT INTO issue_owners(issue_id, crew_id)
+            "INSERT INTO issue_owners(issue_id, crew_id)
              VALUES(1, {b}), (1, NULL), (1, {a}), (2, {b})",
             a = agents[0].id,
             b = agents[1].id
