@@ -21,8 +21,7 @@ interface HangingProps {
     It gives back the two properties to pass on. */
 export function useHanging({ on, isOpen: given, onOpenChange, isOff = false }: HangingProps) {
   const [own, setOwn] = useState(false)
-  const wants = given ?? own
-  const isOpen = wants && !isOff
+  const isOpen = given ?? own
   const change = (now: boolean) => {
     setOwn(now)
     onOpenChange?.(now)
@@ -66,11 +65,10 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff = false }: H
     }
   }, [isOpen])
 
-  // So that it doesn't open by itself when it can be used again.
-  const isHeldBack = wants && isOff
+  const mustClose = isOpen && isOff
   useEffect(() => {
-    if (isHeldBack) close()
-  }, [isHeldBack])
+    if (mustClose) close()
+  }, [mustClose])
 
   return { isOpen, onOpenChange: change }
 }
