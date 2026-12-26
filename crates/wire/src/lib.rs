@@ -27,8 +27,8 @@ pub use rows::{
 pub use server_file::{CHALLENGE_HEADER, FolderId, Health, NoServer, SERVER_FILE, ServerFile, hex};
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
 pub use trash::{
-    BeforeTrash, DecisionStays, Emptied, GoneFile, HeldIssue, Holds, RetiredView, Trash, TrashId,
-    TrashItem, TrashKind,
+    BeforeTrash, DecisionStays, Emptied, GoneFile, HeldIssue, Holds, RetiredView, ShownInTrash,
+    Trash, TrashId, TrashItem, TrashKind,
 };
 pub use undone::{ChangedSince, HadIt, Undone};
 pub use views::{

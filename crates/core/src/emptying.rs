@@ -36,7 +36,9 @@ use crate::things::begin;
 use crate::trash::{Binned, in_events, may_use_it, table, word};
 use crate::undo_rules::GONE;
 use crate::views::branch_name;
-use crate::{CoreError, Ctx, Emptied, Field, Ms, Store, TrashId, TrashKind, Tx, search};
+use crate::{
+    CoreError, Ctx, Emptied, Field, Ms, ShownInTrash, Store, TrashId, TrashKind, Tx, search,
+};
 
 /// Where the note is that something has to be finished.
 const SETTING: &str = "emptying";
@@ -104,18 +106,23 @@ impl Store {
     /// what and when. Owner only.
     ///
     /// Something that is on one of them and in the trash by itself has to be chosen too, or
-    /// it could never come back: the refusal names it.
-    pub fn empty_trash(&self, ctx: &Ctx, these: &[TrashId]) -> Result<Emptied, CoreError> {
+    /// it could never come back: the refusal names it. And each has to be there since it was
+    /// shown. Otherwise somebody has had it back meanwhile, and there can be more on it now.
+    pub fn empty_trash(&self, ctx: &Ctx, these: &[ShownInTrash]) -> Result<Emptied, CoreError> {
         may_use_it(ctx)?;
         changed_at_once(these.len())?;
         // Before the first row is touched. It costs time with every change, so it goes off
         // again once all is done.
         self.overwrite_what_goes(true)?;
         let removed = self.write(ctx, "empty_trash", &these, |tx| {
-            let mut chosen = Vec::new();
-            for one in these {
-                let one = Binned::find(tx.conn, one)?.inside()?;
+            let (mut chosen, mut came_again) = (Vec::new(), Vec::new());
+            for ShownInTrash { kind, id, at } in these {
+                let (kind, id) = (*kind, id.clone());
+                let one = Binned::find(tx.conn, &TrashId { kind, id })?.inside()?;
                 can_be_removed(tx.conn, &one)?;
+                if one.since != Some(*at) {
+                    came_again.push(one.name.clone());
+                }
                 if !chosen
                     .iter()
                     .any(|other: &Binned| (other.kind, other.id) == (one.kind, one.id))
@@ -125,6 +132,14 @@ impl Store {
             }
             if chosen.is_empty() {
                 return Ok(0);
+            }
+            if !came_again.is_empty() {
+                return Err(CoreError::Invalid(format!(
+                    "Nothing was removed, because there can be more on something by now than you \
+                     have seen: {}. Since you looked, somebody put that back, and it went to the \
+                     trash again. Look at the trash again, then choose what goes.",
+                    came_again.join(", ")
+                )));
             }
             empty(tx, self.dir(), &chosen)?;
             Ok(u32::try_from(chosen.len()).unwrap_or(u32::MAX))

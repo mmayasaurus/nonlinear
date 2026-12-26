@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::testing::{Bench, owner_ctx, shown};
 use nonlinear_core::{Actor, Ctx, Field, NewLabel, TrashId, TrashKind, What};
 use serde_json::{Value, json};
 
@@ -580,7 +580,14 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
     store.trash_all(&owner(), &these).unwrap();
     let names = format!("File number {file}, Label number {label}, The team BIN");
     says(
-        &|| assert!(store.empty_trash(&owner(), &these).unwrap().finished),
+        &|| {
+            assert!(
+                store
+                    .empty_trash(&owner(), &shown(store, &these))
+                    .unwrap()
+                    .finished
+            )
+        },
         &[
             ("owner", "trash.empty", "", &names),
             ("system", "trash.finished", "", ""),

@@ -6,12 +6,141 @@ mod common;
 
 use std::fs;
 
-use common::bin::{empty, trash};
-use common::edits::{agent_in, change_it, events_after, new_project, row, set, status};
+use common::bin::{empty, put_back, these, trash};
+use common::edits::{
+    agent_in, change_it, edit, events_after, new_project, nothing_changes, row, set, status,
+};
 use common::{create, new_issue, newest_event, question, row_number};
-use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{Ctx, DecisionStays, DoneMeans, Field, NewHandoff, SignOn, TrashKind, What};
+use nonlinear_core::testing::{Agent, Bench, owner_ctx, shown};
+use nonlinear_core::{
+    CoreError, Ctx, DecisionStays, DoneMeans, Field, NewHandoff, NewLabel, SignOn, TrashKind, What,
+};
 use serde_json::{Value, json};
+
+/// Somebody confirms a list that is older than what is in the trash now.
+#[test]
+fn what_went_there_again_since_it_was_shown_is_looked_at_again() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let ids = ["One", "Two", "Three"].map(|title| b.issue(title));
+    ids.iter().for_each(|id| trash(&b, TrashKind::Issue, id));
+    let all = ids
+        .each_ref()
+        .map(|id| (TrashKind::Issue, id as &dyn ToString));
+    let seen = shown(&b.store, &these(&all));
+    for id in &ids[..2] {
+        put_back(&b, TrashKind::Issue, id);
+        b.clock.advance(1000);
+        b.store.claim(&a.ctx(), id, false, &[]).unwrap();
+        b.store.comment(&a.ctx(), id, "An hour of work.").unwrap();
+        b.store.unclaim(&a.ctx(), id, None).unwrap();
+        trash(&b, TrashKind::Issue, id);
+    }
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.empty_trash(ctx, &seen));
+    assert_eq!(
+        e.to_string(),
+        "Nothing was removed, because there can be more on something by now than you have seen: \
+         TST-1, TST-2. Since you looked, somebody put that back, and it went to the trash again. \
+         Look at the trash again, then choose what goes."
+    );
+    // The one that was there all the time, and what the list says now.
+    b.store.empty_trash(&owner_ctx(), &seen[2..]).unwrap();
+    empty(&b, &all[..2]);
+}
+
+/// So the time at which it went there says all: whoever has seen it since then has seen all
+/// that is on it.
+#[test]
+fn nothing_comes_to_what_is_in_the_trash() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let project = b.store.add_project(&owner_ctx(), new_project("P")).unwrap();
+    let (id, other) = (b.issue("One"), b.issue("Other"));
+    let a = b.agent("agent-a", "one");
+    let limited = agent_in(&b, "agent-t", &["TST"]);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let ask = asks(&b, &a, &id, "Which one?");
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"1"[..]).unwrap();
+    let own = owner_ctx;
+    let to_a_project = |ctx: &Ctx| {
+        let mut new = new_issue("Another one");
+        new.project = Some(project);
+        let into = edit(
+            What::Issue(other.clone()),
+            Field::Project,
+            json!(null),
+            json!(project),
+        );
+        [
+            b.store
+                .learn(ctx, "rule", "Be kind.", None, Some(project))
+                .err(),
+            b.store.create_issue(ctx, new, true).err(),
+            b.store.edit(ctx, &[into]).err(),
+        ]
+    };
+    let to_an_issue = |ctx: &Ctx| {
+        let mut new = new_issue("Below it");
+        new.parent = Some(id.clone());
+        [
+            b.store.comment(ctx, &id, "More.").err(),
+            b.store.attach(ctx, &id, "a.csv", &sha).err(),
+            b.store.answer(ctx, ask, "Blue").err(),
+            b.store
+                .report_answer(&a.ctx(), &ask.to_string(), Some("Blue"))
+                .err(),
+            b.store.resolve(ctx, &id, "So.").err(),
+            b.store.stuck(ctx, &id, Some("Why")).err(),
+            b.store.add_label(ctx, &id, "Red").err(),
+            b.store.create_issue(ctx, new, true).err(),
+            b.store.done(ctx, &id, "Done.").err(),
+            b.store.set_status(ctx, &id, "done").err(),
+        ]
+    };
+    let to_a_team = |ctx: &Ctx| {
+        let label = NewLabel {
+            team: Some("TST".into()),
+            group: None,
+            name: "Red".into(),
+            color: None,
+        };
+        [
+            b.store
+                .create_issue(ctx, new_issue("Another one"), true)
+                .err(),
+            b.store.add_project(ctx, new_project("Q")).err(),
+            b.store.add_label_to_team(ctx, label).err(),
+            b.store.add_status(ctx, "TST", "Soon", "todo").err(),
+            // This agent works nowhere else, so what it learns would be the team's.
+            b.store
+                .learn(&limited.ctx(), "learned", "It is slow.", None, None)
+                .err(),
+        ]
+    };
+    let refused = |what: &[Option<CoreError>]| {
+        for (at, one) in what.iter().enumerate() {
+            assert!(one.is_some(), "number {at} went");
+        }
+    };
+    trash(&b, TrashKind::Issue, &id);
+    refused(&to_an_issue(&own()));
+    trash(&b, TrashKind::Project, project);
+    refused(&to_a_project(&own()));
+    put_back(&b, TrashKind::Issue, &id);
+    trash(&b, TrashKind::Team, "TST");
+    refused(&to_an_issue(&own()));
+    refused(&to_a_project(&own()));
+    refused(&to_a_team(&own()));
+    let learned = b
+        .store
+        .learn(&limited.ctx(), "learned", "It is slow.", None, None);
+    assert_eq!(
+        learned.unwrap_err().to_string(),
+        "The team that you work in is in the trash, so nothing can be saved for it. Ask the owner \
+         where you should work."
+    );
+}
 
 /// The same words again and again, as agents write them.
 const SAID: &str = "It works.";

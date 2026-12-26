@@ -13,7 +13,8 @@ use uuid::Uuid;
 
 use crate::edit::{Purpose, edit_in};
 use crate::{
-    Actor, Clock, CoreError, Ctx, Edit, Home, Ms, NewCrew, NewIssue, SignOn, Spot, Store, Tx,
+    Actor, Clock, CoreError, Ctx, Edit, Home, Ms, NewCrew, NewIssue, ShownInTrash, SignOn, Spot,
+    Store, TrashId, Tx,
 };
 
 /// A clock that moves only when told to.
@@ -372,6 +373,22 @@ impl Agent {
     pub fn ctx(&self) -> Ctx {
         request(Actor::Crew(self.id), Some(self.session.clone()))
     }
+}
+
+/// These things in the trash as the list shows them now, for removing them for good. One that
+/// isn't there has no time.
+pub fn shown(store: &Store, these: &[TrashId]) -> Vec<ShownInTrash> {
+    let items = store.trashed().expect("the trash").items;
+    let one = |one: &TrashId| {
+        let mut there = items.iter().filter(|item| item.kind == one.kind);
+        let there = there.find(|item| item.id == one.id);
+        ShownInTrash {
+            kind: one.kind,
+            id: one.id.clone(),
+            at: there.map_or(0, |item| item.at),
+        }
+    };
+    these.iter().map(one).collect()
 }
 
 /// The owner, with a request id of its own.

@@ -19,7 +19,8 @@ use nonlinear_wire::{
     ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
     HistoryLine, Hit, IssueView, ListFilter, Me, Moved, NewAsk, NewCrew, NewHandoff, NewIssue,
     NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProofFile, Role,
-    Rows, RowsPage, Saved, Sign, SignInTo, Trash, TrashId, TrashKind, Undone, What, WindowOp,
+    Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo, Trash, TrashId, TrashItem, TrashKind,
+    Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -1110,7 +1111,16 @@ async fn what_goes_away() {
     let events: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::PutBack(these(&[one])))).await;
     assert_eq!(events.len(), 1);
     assert_eq!(there().await, [two]);
-    let emptied: Emptied = ask(&s, &window, Op::Owner(OwnerOp::EmptyTrash(these(&[two])))).await;
+    // Exactly as the list has it.
+    let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
+    let shown = |at| {
+        let TrashItem { kind, id, .. } = trash.items[0].clone();
+        Op::Owner(OwnerOp::EmptyTrash(vec![ShownInTrash { kind, id, at }]))
+    };
+    let at = trash.items[0].at;
+    let another_time = serde_json::to_value(shown(at - 1)).unwrap();
+    assert_eq!(s.call(&window, another_time).await.status, 400);
+    let emptied: Emptied = ask(&s, &window, shown(at)).await;
     assert!(emptied.finished);
     assert_eq!(emptied.removed, 1);
     assert_eq!(there().await, [""; 0]);

@@ -3,8 +3,8 @@
 
 use nonlinear_wire::{
     BeforeTrash, Call, CopyKind, Emptied, ErrorBody, Flag, FolderId, GoneFile, Health, HistoryLine,
-    IssueRow, NextKind, Op, Outcome, OwnerOp, Part, Reply, Rows, ServerFile, Sign, Trash, TrashId,
-    TrashKind, Undone,
+    IssueRow, NextKind, Op, Outcome, OwnerOp, Part, Reply, Rows, ServerFile, ShownInTrash, Sign,
+    Trash, TrashId, TrashKind, Undone,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -90,7 +90,7 @@ fn what_the_server_does_not_know_is_never_ignored() {
         json!({ "owner": { "add_project": { "team": "TST", "name": "x", "due": "x" } } }),
         json!({ "owner": { "undo": { "event": 5, "force": true } } }),
         json!({ "owner": { "trash": [{ "kind": "issue", "id": "TST-1", "anyway": true }] } }),
-        json!({ "owner": { "empty_trash": [{ "kind": "everything", "id": "" }] } }),
+        json!({ "owner": { "empty_trash": [{ "kind": "everything", "id": "", "at": 1 }] } }),
     ] {
         let error = from_value::<Call>(call(op.clone())).unwrap_err();
         // For that reason, and not because something is missing.
@@ -301,6 +301,10 @@ fn the_trash_and_an_undo_look_like_this() {
     same::<Emptied>(json!([{ "removed": 3, "finished": true }]));
     let unknown = json!({ "kind": "issue", "id": "TST-1", "and": "more" });
     assert!(from_value::<TrashId>(unknown).is_err());
+    same::<ShownInTrash>(json!([{ "kind": "file", "id": "4", "at": 5 }]));
+    // Whoever doesn't say what they saw removes nothing.
+    let unseen = json!({ "kind": "file", "id": "4" });
+    assert!(from_value::<ShownInTrash>(unseen).is_err());
 
     same::<Undone>(json!([{
         "events": [7, 8],

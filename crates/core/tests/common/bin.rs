@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
+use nonlinear_core::testing::{Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{CoreError, Ctx, HeldIssue, Home, Store, TrashId, TrashItem, TrashKind, What};
 use rusqlite::Connection;
 
@@ -33,7 +33,10 @@ pub fn these(all: &[(TrashKind, &dyn ToString)]) -> Vec<TrashId> {
 }
 
 pub fn empty(b: &Bench, all: &[(TrashKind, &dyn ToString)]) {
-    let emptied = b.store.empty_trash(&owner_ctx(), &these(all)).unwrap();
+    let emptied = b
+        .store
+        .empty_trash(&owner_ctx(), &shown(&b.store, &these(all)))
+        .unwrap();
     assert_eq!(emptied.removed as usize, all.len());
     assert!(emptied.finished, "traces are left");
 }

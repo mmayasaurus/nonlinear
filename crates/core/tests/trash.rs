@@ -23,7 +23,7 @@ use common::edits::{
     row, set, status,
 };
 use common::{DAY, create, new_issue, newest_event, question, seed};
-use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
+use nonlinear_core::testing::{Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{
     Actor, AskView, BeforeTrash, CoreError, Ctx, Field, GoneFile, HeldIssue, Holds, Home,
     ListFilter, NewHandoff, NewLabel, Outcome, ProofFile, Rows, Store, TrashId, TrashItem,
@@ -769,7 +769,7 @@ fn only_the_owner_uses_the_trash() {
         let calls: [Call; 3] = [
             &|ctx| b.store.trash(ctx, TrashKind::Comment, &own),
             &|ctx| b.store.put_back(ctx, TrashKind::Comment, &own),
-            &|ctx| b.store.empty_trash(ctx, &one).map(drop),
+            &|ctx| b.store.empty_trash(ctx, &shown(&b.store, &one)).map(drop),
         ];
         for call in calls {
             let e = nothing_changes(&b, &ctx, call);
@@ -884,9 +884,10 @@ fn a_retired_crew_member_signs_nobody_on() {
          don't make a name different."
     );
     // Nobody can remove it for good.
-    let e = b
-        .store
-        .empty_trash(&owner_ctx(), &these(&[(TrashKind::Crew, &a.id)]));
+    let e = b.store.empty_trash(
+        &owner_ctx(),
+        &shown(&b.store, &these(&[(TrashKind::Crew, &a.id)])),
+    );
     assert_eq!(
         invalid(e),
         "\"agent-a\" is retired, and nobody who did something here is ever removed. Its name \
@@ -1021,7 +1022,9 @@ fn only_what_was_listed_is_emptied() {
     assert_eq!((nothing.removed, left(&b).len()), (0, 4));
     // One of them isn't in the trash, so none goes.
     let wrong = these(&[(TrashKind::Issue, &ids[0]), (TrashKind::Issue, &ids[2])]);
-    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.empty_trash(ctx, &wrong));
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| {
+        b.store.empty_trash(ctx, &shown(&b.store, &wrong))
+    });
     assert_eq!(
         e.to_string(),
         "TST-3 isn't in the trash, so nothing changed."
@@ -1058,7 +1061,10 @@ fn what_would_go_along_has_to_be_chosen_too() {
     trash(&b, TrashKind::Issue, &id);
     let try_it = |all: &[(TrashKind, &dyn ToString)]| {
         let all = these(all);
-        nothing_changes(&b, &owner_ctx(), |ctx| b.store.empty_trash(ctx, &all)).to_string()
+        nothing_changes(&b, &owner_ctx(), |ctx| {
+            b.store.empty_trash(ctx, &shown(&b.store, &all))
+        })
+        .to_string()
     };
     assert_eq!(
         try_it(&[(TrashKind::Issue, &id)]),
@@ -1335,7 +1341,10 @@ fn an_emptied_text_is_nowhere_in_the_folder() {
     b.store.trash_all(&owner_ctx(), &chosen).unwrap();
     let there = b.store.search(WORD, 10).unwrap();
     assert_eq!(there, []);
-    let emptied = b.store.empty_trash(&owner_ctx(), &chosen).unwrap();
+    let emptied = b
+        .store
+        .empty_trash(&owner_ctx(), &shown(&b.store, &chosen))
+        .unwrap();
     assert!(emptied.finished);
     assert_eq!(traces(b.dir.path()), []);
     // While it is open, and after it was closed and opened again.
@@ -1743,7 +1752,10 @@ fn a_file_that_was_sent_again_meanwhile_stays() {
         .query_row("SELECT count(*) FROM events", [], |r| r.get(0))
         .unwrap();
     let all = these(&[(TrashKind::File, &file)]);
-    let emptied = b.store.empty_trash(&owner_ctx(), &all).unwrap();
+    let emptied = b
+        .store
+        .empty_trash(&owner_ctx(), &shown(&b.store, &all))
+        .unwrap();
     // Somebody else still reads what was there before.
     assert_eq!((emptied.removed, emptied.finished), (1, false));
     assert!(b.store.trashed().unwrap().unfinished);
@@ -1787,7 +1799,9 @@ fn numbers_are_never_used_again() {
         all.extend(these(&[(*kind, &id)]));
     }
     b.store.trash_all(&owner_ctx(), &all).unwrap();
-    b.store.empty_trash(&owner_ctx(), &all).unwrap();
+    b.store
+        .empty_trash(&owner_ctx(), &shown(&b.store, &all))
+        .unwrap();
     let (next, more) = newest(&b);
     assert_eq!((&*issue, &*next), ("TST-2", "TST-3"));
     for ((kind, old), new) in kinds.iter().zip(numbers).zip(more) {
@@ -1838,7 +1852,12 @@ fn an_emptying_that_waits_is_told_from_the_next_one() {
     let notes = ids.map(|id| {
         trash(&b, TrashKind::Issue, &id);
         let one = these(&[(TrashKind::Issue, &id)]);
-        assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+        assert!(
+            !b.store
+                .empty_trash(&owner_ctx(), &shown(&b.store, &one))
+                .unwrap()
+                .finished
+        );
         let note = |conn: &Connection| {
             let sql = "SELECT value FROM settings WHERE key = 'emptying'";
             Ok(conn.query_row(sql, [], |r| r.get::<_, String>(0))?)
@@ -1861,7 +1880,10 @@ fn an_emptying_that_waits_is_told_from_the_next_one() {
     assert!(!b.store.trashed().unwrap().unfinished);
     assert_eq!(overwrites(), 0);
     let unknown = these(&[(TrashKind::Comment, &7)]);
-    not_found(b.store.empty_trash(&owner_ctx(), &unknown));
+    not_found(
+        b.store
+            .empty_trash(&owner_ctx(), &shown(&b.store, &unknown)),
+    );
     assert_eq!(overwrites(), 0);
     b.store.empty_trash(&owner_ctx(), &[]).unwrap();
     assert_eq!(overwrites(), 0);
@@ -1902,7 +1924,12 @@ fn the_new_database_is_built_in_a_file_and_nothing_else_is() {
     // Also if it fails, here at its very last step.
     let reader = reads_on(&b);
     let two = these(&[(TrashKind::Issue, &ids[1])]);
-    assert!(!b.store.empty_trash(&owner_ctx(), &two).unwrap().finished);
+    assert!(
+        !b.store
+            .empty_trash(&owner_ctx(), &shown(&b.store, &two))
+            .unwrap()
+            .finished
+    );
     drop(reader);
     b.store
         .with_writer(|c| Ok(c.commit_hook(Some(|| true))?))
@@ -1922,7 +1949,12 @@ fn in_a_folder_that_was_put_in_the_place_of_this_one_no_file_goes() {
     trash(&b, TrashKind::Issue, &id);
     let reader = reads_on(&b);
     let one = these(&[(TrashKind::Issue, &id)]);
-    assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    assert!(
+        !b.store
+            .empty_trash(&owner_ctx(), &shown(&b.store, &one))
+            .unwrap()
+            .finished
+    );
     drop(reader);
     let apart = TempDir::new_in(b.dir.path().parent().unwrap()).unwrap();
     let away = apart.path().join("away");
@@ -1983,7 +2015,12 @@ fn the_trash_says_how_many_other_copies_still_have_it() {
     // Emptying takes none of them away, and says no other number.
     store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
     let one = these(&[(TrashKind::Issue, &id)]);
-    assert!(store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    assert!(
+        store
+            .empty_trash(&owner_ctx(), &shown(&store, &one))
+            .unwrap()
+            .finished
+    );
     assert_eq!(copies(&store), 5);
     let start = dir.path().join("before-start");
     assert!(!traces(dir.path()).is_empty());
@@ -2012,7 +2049,9 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
         let chosen: Vec<TrashId> = serde_json::from_slice(&chosen).unwrap();
         // Where the other one waits for it.
         eprintln!("ready");
-        store.empty_trash(&owner_ctx(), &chosen).unwrap();
+        store
+            .empty_trash(&owner_ctx(), &shown(&store, &chosen))
+            .unwrap();
         eprintln!("done");
         return;
     }

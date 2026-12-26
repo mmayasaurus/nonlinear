@@ -47,6 +47,17 @@ pub struct TrashId {
     pub id: String,
 }
 
+/// One thing in the trash as the list showed it, for removing it for good. If it was put back
+/// and went there again since then, there can be more on it than anybody has seen.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShownInTrash {
+    pub kind: TrashKind,
+    pub id: String,
+    /// `TrashItem::at`
+    pub at: Ms,
+}
+
 /// How many things of each kind go along with something, or have a label.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Holds {

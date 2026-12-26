@@ -19,8 +19,8 @@ use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_p
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
     AiProgram, Change, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue,
-    NewLabel, NewProject, Notice, Op, OwnerOp, Sign, SignInTo, TrashId, TrashKind, What, WindowOp,
-    name_key,
+    NewLabel, NewProject, Notice, Op, OwnerOp, ShownInTrash, Sign, SignInTo, TrashId, TrashKind,
+    What, WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -237,7 +237,11 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::Trash(vec![issue(), learned()]),
         OwnerOp::PutBack(vec![issue()]),
-        OwnerOp::EmptyTrash(vec![learned()]),
+        OwnerOp::EmptyTrash(vec![ShownInTrash {
+            kind: TrashKind::Fact,
+            id: "1".into(),
+            at: 1,
+        }]),
     ]
 }
 
@@ -613,7 +617,16 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         };
         assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
     }
-    for op in owner_ops() {
+    for mut op in owner_ops() {
+        if let OwnerOp::EmptyTrash(these) = &mut op {
+            // Since when it is there, the list says.
+            let items = s.store.trashed().unwrap().items;
+            these[0].at = items
+                .iter()
+                .find(|item| item.kind == these[0].kind)
+                .unwrap()
+                .at;
+        }
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
             // Nobody has it, and it is done already.

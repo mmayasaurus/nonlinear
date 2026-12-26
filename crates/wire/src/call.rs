@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
-    ProofFile, Sign, Snapshot, TrashId, WindowOp,
+    ProofFile, ShownInTrash, Sign, Snapshot, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -297,8 +297,9 @@ pub enum OwnerOp {
     /// Puts all of these back where they were, or none. A crew member that comes back gets a
     /// new key. Answers what `Trash` does.
     PutBack(Vec<TrashId>),
-    /// Removes exactly these from the trash for good. Answers `Emptied`.
-    EmptyTrash(Vec<TrashId>),
+    /// Removes exactly these from the trash for good, or none if one of them went there again
+    /// since it was shown. Answers `Emptied`.
+    EmptyTrash(Vec<ShownInTrash>),
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
         #[serde(deserialize_with = "Option::deserialize")]

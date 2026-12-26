@@ -11,8 +11,9 @@ use std::sync::Arc;
 
 use common::open::{Open, open};
 use common::{Agent, Server};
+use nonlinear_core::testing::shown;
 use nonlinear_server::{AskedOfMac, Jobs};
-use nonlinear_wire::name_key;
+use nonlinear_wire::{TrashId, name_key};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -138,10 +139,17 @@ fn copy_of(s: &Open, how: &str, id: i64) -> PathBuf {
 }
 
 fn of_the_owner(s: &Open, op: &str, these: &[(&str, String)]) -> Value {
-    let these: Vec<Value> = these
+    let these: Vec<TrashId> = these
         .iter()
-        .map(|(kind, id)| json!({ "kind": kind, "id": id }))
+        .map(|(kind, id)| TrashId {
+            kind: serde_json::from_value(json!(kind)).unwrap(),
+            id: id.clone(),
+        })
         .collect();
+    let these = match op {
+        "empty_trash" => json!(shown(&s.store, &these)),
+        _ => json!(these),
+    };
     s.window(&json!({ "owner": { op: these } })).ok()
 }
 
@@ -227,9 +235,12 @@ async fn the_jobs_finish_an_emptying_that_was_held_up() {
     assert_eq!(title, WORD);
 
     let these = json!([{ "kind": "issue", "id": id }]);
-    let op = |op: &str| json!({ "owner": { op: these } });
-    s.call(&s.owner(), op("trash")).await.ok();
-    let emptied = s.call(&s.owner(), op("empty_trash")).await.ok();
+    s.call(&s.owner(), json!({ "owner": { "trash": these } }))
+        .await
+        .ok();
+    let these = serde_json::from_value::<Vec<TrashId>>(these).unwrap();
+    let these = json!({ "owner": { "empty_trash": shown(&s.store, &these) } });
+    let emptied = s.call(&s.owner(), these).await.ok();
     assert_eq!(emptied, json!({ "removed": 1, "finished": false }));
     let trash = || s.store.trashed().unwrap();
     assert_eq!((trash().items.len(), trash().unfinished), (0, true));
