@@ -28,14 +28,14 @@ test('what people write every day looks like it', () => {
     '# Plan\n\nSome **bold**, *slanted* and `code`.\n\n- one\n- two\n\n1. first\n\n> said\n\n```\nlet a = 1\n```\n\n~~gone~~\n\n| a | b |\n|---|--:|\n| 1 | 2 |',
   )
   for (const piece of [
-    '<strong>bold</strong>', '<em>slanted</em>', '<code>code</code>', '<li dir="auto">one</li>', '<ol>',
-    '<blockquote>', '<pre><code>let a = 1\n</code></pre>', '<del>gone</del>', '<td dir="auto">1</td>',
-    '<td style="text-align:right" dir="auto">2</td>',
+    '<strong>bold</strong>', '<em>slanted</em>', '<code>code</code>', '<li dir="ltr">one</li>', '<ol>',
+    '<blockquote>', '<pre><code>let a = 1\n</code></pre>', '<del>gone</del>', '<td dir="ltr">1</td>',
+    '<td style="text-align:right" dir="ltr">2</td>',
   ]) {
     expect(html).toContain(piece)
   }
   // The titles stand below those of the screen.
-  expect(html).toContain('<h3 class="markdown-title markdown-title-1" dir="auto">Plan</h3>')
+  expect(html).toContain('<h3 class="markdown-title markdown-title-1" dir="ltr">Plan</h3>')
   expect(html).not.toMatch(/<h[12]/)
 })
 
@@ -68,7 +68,7 @@ test('HTML that never ends takes no time, and changes nothing around it', () => 
   // From each of these a browser would look for the end through the whole rest of the text.
   expect(drawn('#//<!--a'.repeat(6_000))).not.toContain('markdown-written')
   expect(drawn('<?php\n\n**bold**')).toContain('<strong>bold</strong>')
-  expect(drawn('<!--\n\n- one')).toContain('<li dir="auto">one</li>')
+  expect(drawn('<!--\n\n- one')).toContain('<li dir="ltr">one</li>')
 })
 
 test('only addresses of the web become links, and none can take the window there', () => {
@@ -209,16 +209,21 @@ test('characters that turn the writing around are left out', () => {
   expect(words(turned)).toBe('safegnp.exe a x')
   expect(words(drawn('\u202E'.repeat(60_000) + 'x'))).toBe('x')
   // Arabic and Hebrew need none of them.
-  expect(drawn('שלום')).toContain('<p dir="auto">שלום</p>')
+  expect(drawn('שלום')).toContain('<p dir="rtl">שלום</p>')
 })
 
 test('each piece of a text runs the way of its own letters', () => {
-  const html = drawn('# שלום\n\n- שלום\n- [ ] שלום\n\n1. one\n\n| שלום | b |\n|---|---|\n| 1 | שלום |\n\n> שלום')
-  for (const piece of ['<h3 ', '<li ', '<th ', '<td ', '<p ']) {
-    const all = html.split(piece).slice(1)
-    expect(all.length, piece).toBeGreaterThan(0)
-    for (const one of all) expect(one.slice(0, one.indexOf('>')), piece).toContain('dir="auto"')
+  const html = drawn(
+    '# שלום\n\n- שלום\n- [ ] אבג\n- one שלום\n\n1. two\n\n| שלום | b |\n|---|---|\n| 1 | “سلام” x |\n\n> **שלום** a\n\n12. 3\n\n`שלום` a',
+  )
+  for (const [piece, runs] of Object.entries({
+    '<h3 ': ['rtl'], '<li ': ['rtl', 'rtl', 'ltr', 'ltr', 'ltr'], '<th ': ['rtl', 'ltr'], '<td ': ['ltr', 'rtl'], '<p ': ['rtl', 'rtl'],
+  })) {
+    const all = html.split(piece).slice(1).map((one) => /\bdir="(\w+)"/.exec(one.slice(0, one.indexOf('>')))?.[1])
+    expect(all, piece).toEqual(runs)
   }
+  // WebKit would look for the first letter again for each piece that it puts in.
+  expect(html).not.toContain('auto')
 })
 
 test('text from outside says so, in the words that agents read', () => {
@@ -298,7 +303,7 @@ test('a text for which the parser takes long is given up in time', () => {
     'addresses that are none': '_www.aaaaaaaaaaaaaaaaaaaa'.repeat(1_900),
     'the same after digits': `[${'1http'.repeat(9_900)}`,
     'comments that never end': '#//<!--a'.repeat(6_000),
-    'code that is only numbers': '1. 1. `'.repeat(7_100),
+    'code that is only numbers': '1. 1. 1. `'.repeat(3_900),
   })) {
     const began = performance.now()
     drawn(text)
@@ -337,9 +342,9 @@ test('a text is never taken for less deep than it is', () => {
 
 test('looking at the clock changes nothing in a text', () => {
   // Code begins and ends with the same number of backticks, and not in the middle of them.
-  expect(drawn('``a`')).toContain('<p dir="auto">``a`</p>')
+  expect(drawn('``a`')).toContain('<p dir="ltr">``a`</p>')
   expect(drawn('``a` b``')).toContain('<code>a` b</code>')
-  expect(drawn('```a``')).toContain('<p dir="auto">```a``</p>')
+  expect(drawn('```a``')).toContain('<p dir="ltr">```a``</p>')
   expect(words(drawn('1a@example.com, b2http://example.com and awww.example.com'))).toContain('and awww.example.com')
 })
 

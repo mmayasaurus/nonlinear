@@ -376,12 +376,23 @@ function stopIfTooDeep() {
   }
 }
 
+const rightToLeft =
+  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}]/u
+
+/** Which way a piece of the text runs: that of its first letter. `dir="auto"` means the same,
+    but WebKit looks for that letter anew for everything that is put into the piece. If there
+    are only numbers, that is the whole piece each time, and a long one takes seconds. */
+function runs(node: unknown): 'rtl' | 'ltr' {
+  const [letter = ''] = /\p{L}/u.exec(wordsOf(node)) ?? []
+  return rightToLeft.test(letter) ? 'rtl' : 'ltr'
+}
+
 // The titles of a text stand below those of the screen.
 const title = (level: 'h3' | 'h4' | 'h5' | 'h6', size: number) =>
-  function Title({ children }: { children?: ReactNode }) {
+  function Title({ node, children }: { node?: unknown; children?: ReactNode }) {
     const Tag = level
     return (
-      <Tag className={`markdown-title markdown-title-${String(size)}`} dir="auto">
+      <Tag className={`markdown-title markdown-title-${String(size)}`} dir={runs(node)}>
         {children}
       </Tag>
     )
@@ -422,22 +433,22 @@ const components: Components = {
       <span className="unseen">{checked ? 'Done: ' : 'Not done: '}</span>
     </>
   ),
-  li: ({ className, children }) => (
-    <li className={className} dir="auto">
+  li: ({ node, className, children }) => (
+    <li className={className} dir={runs(node)}>
       {children}
     </li>
   ),
-  th: ({ style, children }) => (
-    <th style={style} dir="auto">
+  th: ({ node, style, children }) => (
+    <th style={style} dir={runs(node)}>
       {children}
     </th>
   ),
-  td: ({ style, children }) => (
-    <td style={style} dir="auto">
+  td: ({ node, style, children }) => (
+    <td style={style} dir={runs(node)}>
       {children}
     </td>
   ),
-  p: ({ children }) => <p dir="auto">{children}</p>,
+  p: ({ node, children }) => <p dir={runs(node)}>{children}</p>,
   table: ({ children }) => (
     <div className="markdown-table" role="group" aria-label="Table" tabIndex={0}>
       <table>{children}</table>
