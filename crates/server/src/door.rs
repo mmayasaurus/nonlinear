@@ -187,6 +187,26 @@ impl App {
         window.is_some_and(|window| matches!(window.copy, CopyKind::Backup { .. }))
     }
 
+    /// Takes away the copies of attachments that nobody has touched, and writes down how
+    /// many things stay. In a folder that isn't the one that was opened, it touches nothing.
+    pub(crate) fn clear_copies(&self, until: Option<Instant>) {
+        if !self.store.is_in_place() {
+            return;
+        }
+        let stay = self.copies.clear(&self.store, until);
+        if stay > 0 {
+            let things = if stay == 1 {
+                "thing stays"
+            } else {
+                "things stay"
+            };
+            self.settings.log.line(format!(
+                "{stay} {things} in the folder \"copies\", because Nonlinear only takes away what \
+                 is still as it put it there"
+            ));
+        }
+    }
+
     /// Whose key a request brought.
     async fn whose(self: &Arc<Self>, headers: &HeaderMap, from: Source) -> Result<Caller, Refusal> {
         let key = auth::key(headers)?.to_owned();

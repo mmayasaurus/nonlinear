@@ -2,7 +2,8 @@
 //! never gets there by itself: it asks the server, which looks at what it asks for first.
 
 use std::collections::BTreeSet;
-use std::fs;
+use std::fs::File;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -10,6 +11,7 @@ use axum::http::StatusCode;
 use nonlinear_wire::SignInTo;
 use serde::Serialize;
 
+use crate::downloaded::mark_as_downloaded;
 use crate::refusal::Refusal;
 
 /// The Mac, as far as Nonlinear uses it.
@@ -25,19 +27,20 @@ pub trait Desk: Send + Sync {
     /// begins with this name. Gives back where it is, or None if they didn't save it.
     ///
     /// Only what is in the file may be copied, and none of its permissions. Somebody else
-    /// may have made it, so the copy has to be marked as downloaded.
+    /// may have made it, so the copy has to be marked with `mark_as_downloaded`. If that
+    /// fails, the copy has to go again, and it wasn't saved.
     fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String>;
 
     /// Opens an address in the owner's browser. It begins with `http://` or `https://`.
     fn open_link(&self, url: &str) -> Result<(), String>;
 
     /// Opens a file in the program that the Mac chooses. It is a copy that can't be
-    /// changed, and surely a picture, a PDF, plain text, a sound or a video.
+    /// changed, and surely a picture, a PDF, plain text, a sound or a video. It is marked as
+    /// downloaded already.
     fn open_file(&self, path: &Path) -> Result<(), String>;
 
     /// Shows a file in the Finder, and doesn't open it. It is a copy, and it can be of any
-    /// kind. So it has to be marked as downloaded first, as by a browser: then the Mac asks
-    /// before it runs something.
+    /// kind. It is marked as downloaded already, so the Mac asks before it runs something.
     fn show_in_finder(&self, path: &Path) -> Result<(), String>;
 
     /// Shows a notice of the Mac's.
@@ -203,7 +206,10 @@ impl Desk for StandIn {
             return Ok(None);
         };
         let to = folder.join(name);
-        let copied = fs::read(from).and_then(|bytes| fs::write(&to, bytes));
+        let copied = File::create(&to).and_then(|mut copy| {
+            io::copy(&mut File::open(from)?, &mut copy)?;
+            mark_as_downloaded(&copy)
+        });
         copied.map_err(|error| format!("The copy couldn't be saved. Details: {error}"))?;
         Ok(Some(to))
     }

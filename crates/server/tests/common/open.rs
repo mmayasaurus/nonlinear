@@ -356,7 +356,9 @@ impl Open {
 
     /// Stops it and gives back its folder, with nothing holding on to that any more.
     pub fn leave(mut self) -> TempDir {
-        self.stop();
+        if self.served.is_some() {
+            self.stop();
+        }
         std::mem::replace(&mut self.dir, TempDir::new().unwrap())
     }
 }

@@ -31,6 +31,8 @@ clap = { version = "4.6", default-features = false, features = [
 # Only ever talks to this Mac, so without TLS.
 ureq = { version = "3.6", default-features = false }
 notify = "9.0"
+# Only to mark a file as downloaded. It comes with tempfile.
+rustix = { version = "1.1", features = ["fs"] }
 # The window's files, inside the program. In a debug build too, so that both hand out the
 # same, and neither ever looks for one on the disk.
 rust-embed = { version = "8.14", features = ["debug-embed"] }

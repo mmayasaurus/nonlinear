@@ -664,6 +664,7 @@ dependencies = [
  "nonlinear-wire",
  "rusqlite",
  "rust-embed",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

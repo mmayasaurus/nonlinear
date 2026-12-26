@@ -7,6 +7,7 @@ mod call;
 mod copies;
 mod desk;
 mod door;
+mod downloaded;
 mod jobs;
 mod keyring;
 mod kinds;
@@ -24,7 +25,7 @@ use std::fs;
 use std::future::{Future, IntoFuture};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nonlinear_core::{CoreError, Moved, Store};
 use nonlinear_wire::ServerFile;
@@ -36,6 +37,7 @@ use tokio::time::{MissedTickBehavior, interval, timeout};
 
 pub use desk::{Answers, AskedOfMac, Desk, MacNotice, StandIn};
 pub use door::{App, Settings};
+pub use downloaded::mark_as_downloaded;
 pub use jobs::{Folder, Jobs};
 pub use listen::listen;
 pub use log::{Log, quiet_crashes};
@@ -47,6 +49,9 @@ use listen::{Few, Link, Patience};
 
 /// How long is waited at the end until everything is in the database itself.
 const FOLDING: Duration = Duration::from_secs(10);
+/// How long it may take at the end to look at the copies of attachments. The next start goes
+/// on with those.
+const CLEARING: Duration = Duration::from_secs(2);
 /// For the log, if only the database's own log was gone.
 const SAVED: &str = "nonlinear.db-wal was moved or replaced, and everything is saved in \
                      nonlinear.db itself now. Don't put the old one back";
@@ -96,6 +101,8 @@ pub async fn serve_until(
             keyring::say_where(&app.store, &app.here)?;
             // Nothing else can refuse the start any more.
             app.store.start_worked()?;
+            // After a hard end there can be some from before.
+            app.clear_copies(None);
             Ok(app)
         })
         .await?
@@ -120,7 +127,7 @@ pub async fn serve_until(
         let _ = finishing.await;
     });
     let mut serving = task::spawn(serving.into_future());
-    let mut working = task::spawn(work(app, every));
+    let mut working = task::spawn(work(Arc::clone(&app), every));
 
     let ended = tokio::select! {
         () = stop => Ended::Asked,
@@ -154,6 +161,13 @@ pub async fn serve_until(
     if timeout(grace, finished).await.is_err() {
         log.line("stopped without waiting any longer for what was still running");
     }
+    let until = Instant::now() + CLEARING;
+    let clearing = away(move || {
+        app.clear_copies(Some(until));
+        Ok(())
+    });
+    // As above, for a disk that doesn't answer.
+    let _ = timeout(2 * CLEARING, clearing).await;
     // Last, when nothing more is saved. If the log of the database was taken away,
     // everything in it would be lost otherwise. If it wasn't, the next start goes
     // on with it, so nothing is lost by giving up.

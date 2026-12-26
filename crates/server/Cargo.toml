@@ -20,8 +20,10 @@ futures-util = { workspace = true }
 http-body-util = { workspace = true }
 jiff = { workspace = true }
 rust-embed = { workspace = true, optional = true }
+rustix = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 ureq = { workspace = true }
@@ -31,5 +33,4 @@ uuid = { workspace = true, features = ["v4"] }
 # For the test bench.
 nonlinear-core = { path = "../core", features = ["testing"] }
 rusqlite = { workspace = true }
-sha2 = { workspace = true }
 tower = { workspace = true }

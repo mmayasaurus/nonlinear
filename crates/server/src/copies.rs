@@ -1,20 +1,40 @@
 //! Copies of attachments, for other programs. Nonlinear keeps a file under its hash, and
 //! nobody else may ever write there. So another program gets a copy with the file's own
 //! name, which can only be read.
+//!
+//! They are in the data folder, and not in the Mac's temporary folder: agents that may write
+//! nearly nowhere may often write there, and could put a program in the place of a picture.
+//!
+//! The owner finds them in the Finder, and may unpack one, write into it or put something
+//! beside it. That is their work. So nothing in there is ever taken away but a copy that is
+//! still exactly as it was made, and a folder with nothing in it.
 
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, File, Permissions};
-use std::io::{self, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use axum::http::StatusCode;
 use nonlinear_core::Store;
-use tempfile::TempDir;
+use nonlinear_wire::hex;
+use sha2::{Digest, Sha256};
 
+use crate::downloaded::mark_as_downloaded;
 use crate::kinds::{START, opens_as};
 use crate::refusal::Refusal;
+
+/// Where they are in the data folder.
+const FOLDER: &str = "copies";
+/// How the name of a copy's folder begins until the copy is whole.
+const UNFINISHED: &str = "unfinished-";
+/// The permissions of a copy. One that has others was unlocked, and may be open in an
+/// editor.
+const ONLY_READ: u32 = 0o400;
+/// How much of a file is held at once while it is read.
+const PIECE: usize = 64 * 1024;
 
 /// What the copy is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,27 +45,20 @@ pub(crate) enum For {
     Showing,
 }
 
-/// A folder of its own for the copies of this run. It goes when the server does.
+/// The copies in a data folder, with the marks of those that are known to be as they were
+/// made.
+///
+/// Each copy has a folder of its own, because names repeat. That folder's name is a hash of
+/// what was put in: the copy's name, and what is in it. So whether a copy is as it was made
+/// can be told from the disk alone, also after the server was ended the hard way.
 #[derive(Default)]
-pub(crate) struct Copies(Mutex<Made>);
+pub(crate) struct Copies(Mutex<Known>);
 
-#[derive(Default)]
-struct Made {
-    folder: Option<TempDir>,
-    /// The copy of each file under each name, so that opening one again and again doesn't
-    /// fill the disk.
-    all: BTreeMap<(String, String), Copy>,
-    /// How many folders there are in it. Each copy has one, because names repeat.
-    count: u64,
-}
+type Known = BTreeMap<PathBuf, Marks>;
 
-struct Copy {
-    path: PathBuf,
-    /// What the file system said about it when it was whole.
-    marks: Marks,
-}
-
-type Marks = (u64, u64, i64, i64);
+/// What the file system says about a copy. As long as all of it is the same, so is what is
+/// in it: the last two say when anything about it changed, and nobody can set those.
+type Marks = [i64; 6];
 
 impl Copies {
     /// Makes a copy of an attachment, or finds the one that is there and still the same.
@@ -66,60 +79,191 @@ impl Copies {
                 format!("{}.{ending}", plain_name(before))
             }
         };
+        let top = store.dir().join(FOLDER);
         // Held while it is copied. Only a page waits for this, and only for the Mac.
-        let mut made = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let key = (file.sha, name);
-        if let Some(copy) = made.all.get(&key)
-            && marks(&copy.path).is_some_and(|marks| marks == copy.marks)
-        {
-            return Ok(copy.path.clone());
-        }
-        // One that somebody has changed stays as it is: that is their work now.
-        let copy = made.copy(&kept, &key.1).map_err(|_| {
+        find_or_make(&mut self.known(), &top, &kept, &file.sha, &name).map_err(|_| {
             Refusal::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "Nonlinear couldn't make a copy of that file. Look whether the disk is full, then \
-                 try again.",
+                "Nonlinear couldn't make a copy of that file in the folder \"copies\" in its data \
+                 folder. Look whether the disk is full, and whether \"copies\" is an ordinary \
+                 folder. Then try again.",
             )
-        })?;
-        let path = copy.path.clone();
-        made.all.insert(key, copy);
-        Ok(path)
+        })
     }
-}
 
-impl Made {
-    fn copy(&mut self, from: &Path, name: &str) -> io::Result<Copy> {
-        let top = match &self.folder {
-            // The Mac clears its temporary folder now and then.
-            Some(folder) if folder.path().is_dir() => folder.path().to_owned(),
-            _ => {
-                let new = tempfile::Builder::new().prefix("nonlinear-").tempdir()?;
-                self.folder.insert(new).path().to_owned()
+    /// Takes away every copy that is still as it was made, and then its folder if nothing
+    /// else is in it. Gives back how many things stay. Whatever there is no time for stays
+    /// until the next start.
+    pub(crate) fn clear(&self, store: &Store, until: Option<Instant>) -> usize {
+        let top = store.dir().join(FOLDER);
+        // A link could lead to a folder of somebody else's.
+        if !is_folder(&top) {
+            return 0;
+        }
+        let mut known = self.known();
+        let mut stay = 0;
+        for entry in fs::read_dir(&top).into_iter().flatten().flatten() {
+            let (folder, name) = (entry.path(), entry.file_name());
+            let name = name.to_string_lossy();
+            let in_time = until.is_none_or(|until| Instant::now() < until);
+            if in_time && is_named_by_us(&name) && is_folder(&folder) {
+                for copy in files_in(&folder) {
+                    // One that isn't whole was never given to anybody.
+                    if name.starts_with(UNFINISHED) || is_as_made(&mut known, &copy, &name) {
+                        let _ = fs::remove_file(copy);
+                    }
+                }
+                // Only an empty one goes.
+                let _ = fs::remove_dir(&folder);
             }
-        };
-        self.count += 1;
-        let folder = top.join(self.count.to_string());
-        DirBuilder::new().mode(0o700).create(&folder)?;
-        let path = folder.join(name);
-        // Only what is in it: what else belongs to a file could say how to open it.
-        let mut to = File::options()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)?;
-        io::copy(&mut File::open(from)?, &mut to)?;
-        to.flush()?;
-        to.set_permissions(Permissions::from_mode(0o400))?;
-        let marks = marks(&path).ok_or(io::ErrorKind::NotFound)?;
-        Ok(Copy { path, marks })
+            stay += usize::from(!is_free(&folder).unwrap_or(false));
+        }
+        let _ = fs::remove_dir(&top);
+        stay
+    }
+
+    fn known(&self) -> MutexGuard<'_, Known> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
+fn find_or_make(
+    known: &mut Known,
+    top: &Path,
+    kept: &Path,
+    sha: &str,
+    name: &str,
+) -> io::Result<PathBuf> {
+    if !is_folder(top) {
+        // Fails if anything else is there, also a link.
+        DirBuilder::new().mode(0o700).create(top)?;
+    }
+    let first = folder_name(sha, name);
+    let mut number = 1;
+    loop {
+        let folder = match number {
+            1 => first.clone(),
+            more => format!("{first}-{more}"),
+        };
+        let path = top.join(&folder).join(name);
+        if is_free(&top.join(&folder))? {
+            make(top, kept, &path)?;
+            known.extend(marks(&path).map(|marks| (path.clone(), marks)));
+            return Ok(path);
+        }
+        // One that somebody has changed stays as it is: that is their work now.
+        if is_as_made(known, &path, &folder) {
+            return Ok(path);
+        }
+        number += 1;
+    }
+}
+
+/// Makes a copy, which gets its place only when it is whole and marked. Until then its
+/// folder removes itself.
+fn make(top: &Path, kept: &Path, path: &Path) -> io::Result<()> {
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(ErrorKind::InvalidInput.into());
+    };
+    let unfinished = tempfile::Builder::new()
+        .prefix(UNFINISHED)
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir_in(top)?;
+    // Only what is in the file: what else belongs to it could say how to open it.
+    let mut to = File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(unfinished.path().join(name))?;
+    io::copy(&mut File::open(kept)?, &mut to)?;
+    to.flush()?;
+    mark_as_downloaded(&to)?;
+    to.set_permissions(Permissions::from_mode(ONLY_READ))?;
+    fs::rename(unfinished.path(), folder)?;
+    // It has moved, so nothing is left there that could remove itself.
+    let _ = unfinished.keep();
+    Ok(())
+}
+
+/// Whether a copy still has the name, the permissions and everything in it that it was made
+/// with. `folder` is the name of its folder.
+fn is_as_made(known: &mut Known, path: &Path, folder: &str) -> bool {
+    let Some(now) = marks(path) else {
+        return false;
+    };
+    if known.get(path) == Some(&now) {
+        return true;
+    }
+    let name = path.file_name().and_then(|name| name.to_str());
+    let made = folder.split('-').next();
+    let same = name.is_some_and(|name| {
+        hash_of(path).is_ok_and(|sha| made == Some(folder_name(&sha, name).as_str()))
+    });
+    if same {
+        known.insert(path.to_owned(), now);
+    }
+    same
+}
+
+/// The marks of a file that has the permissions of a copy.
 fn marks(path: &Path) -> Option<Marks> {
     let found = fs::symlink_metadata(path).ok()?;
-    let changed = (found.mtime(), found.mtime_nsec());
-    Some((found.ino(), found.len(), changed.0, changed.1))
+    let locked = found.is_file() && found.permissions().mode() & 0o777 == ONLY_READ;
+    locked.then(|| {
+        [
+            found.ino().cast_signed(),
+            found.len().cast_signed(),
+            found.mtime(),
+            found.mtime_nsec(),
+            found.ctime(),
+            found.ctime_nsec(),
+        ]
+    })
+}
+
+/// What a copy's folder is called. A second one of the same has a number behind that.
+fn folder_name(sha: &str, name: &str) -> String {
+    hex(&Sha256::digest(format!("{sha}/{name}"))[..16])
+}
+
+/// Whether a folder has a name that only a copy's folder gets.
+fn is_named_by_us(folder: &str) -> bool {
+    let hash = folder.split('-').next().unwrap_or_default();
+    let is_hash = hash.len() == 32 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+    is_hash || folder.starts_with(UNFINISHED)
+}
+
+fn hash_of(path: &Path) -> io::Result<String> {
+    let (mut file, mut hash) = (File::open(path)?, Sha256::new());
+    let mut piece = vec![0; PIECE];
+    loop {
+        match file.read(&mut piece)? {
+            0 => return Ok(hex(&hash.finalize())),
+            some => hash.update(&piece[..some]),
+        }
+    }
+}
+
+/// Whether this is a folder itself, and not a link to one.
+fn is_folder(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|found| found.is_dir())
+}
+
+/// Whether nothing at all is there.
+fn is_free(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
+/// The files right in a folder, without links and without what is further down.
+fn files_in(folder: &Path) -> impl Iterator<Item = PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .map(|entry| entry.path())
 }
 
 /// How the name of the copy has to end so that the Mac opens it as what it is.
