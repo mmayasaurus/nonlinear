@@ -7,13 +7,12 @@
 //! find everything in order.
 
 use std::error::Error;
-use std::fs::{self, Metadata};
+use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::before_start::{COPIES, put_beside_the_copies};
+use crate::before_start::{COPIES, beside_the_copies, put_beside_the_copies};
 use crate::files::make_folder;
 use crate::store::sync_folder;
 use crate::{Home, LastLog};
@@ -86,20 +85,9 @@ pub(crate) fn together(
 /// What an earlier start has left to be told. A file that can't be read says at least that
 /// there is something.
 pub(crate) fn left_to_tell(home: &Home) -> Option<ToTell> {
-    let read = fs::read(is_there(home)?).ok();
+    let read = fs::read(beside_the_copies(home, NAME)?).ok();
     let read = read.and_then(|text| serde_json::from_slice(&text).ok());
     Some(read.unwrap_or(ToTell::just_found(LastLog::None)))
-}
-
-/// Where the file is, if it is there. No link is followed, and anything else with that name
-/// isn't from here.
-fn is_there(home: &Home) -> Option<PathBuf> {
-    let is = |path: &Path, kind: fn(&Metadata) -> bool| {
-        fs::symlink_metadata(path).is_ok_and(|found| kind(&found))
-    };
-    let copies = home.dir.join(COPIES);
-    let note = copies.join(NAME);
-    (is(&copies, Metadata::is_dir) && is(&note, Metadata::is_file)).then_some(note)
 }
 
 /// Writes it down, over what is there. Whatever goes wrong is for a log.
@@ -113,7 +101,7 @@ pub(crate) fn note(home: &Home, what: &ToTell) -> Result<(), Box<dyn Error>> {
 
 /// Takes it away once the owner has been told.
 pub(crate) fn forget(home: &Home) -> io::Result<()> {
-    let Some(note) = is_there(home) else {
+    let Some(note) = beside_the_copies(home, NAME) else {
         return Ok(());
     };
     fs::remove_file(note)?;

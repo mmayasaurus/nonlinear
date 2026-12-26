@@ -41,7 +41,7 @@ The newest 20 are kept, whichever of the two they are, counted in order, not by 
 
 If telling fails, because another program is in the middle of saving or the disk is full, that is one line in the server's log, and the regular jobs try again until it has worked once. That work may be missing is still written down if they never get there, and the next start tells it.
 
-Both point to `before-start/READ ME.txt`. Neither names a copy by its number: after one more cut-off run the newest one is the wrong one, and what it gives back looks fine and lacks something.
+Both point to `before-start/READ ME.txt` if it is there, also when this start couldn't make a copy: the ones from earlier starts are explained there too. Neither names a copy by its number: after one more cut-off run the newest one is the wrong one, and what it gives back looks fine and lacks something.
 
 The server's log has a line with what was found and the name of the copy, also after an orderly stop. Then it is the only word about it: if somebody was reading while Nonlinear stopped, or if it was cut off in the middle of stopping, a log stays, and there is a copy of it like of any other, but no notice.
 

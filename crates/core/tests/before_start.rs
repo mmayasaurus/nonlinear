@@ -494,15 +494,9 @@ fn a_text_that_cant_be_written_stops_nothing() {
     let (_dir, folder) = cut_off();
     let copies = folder.join("before-start");
     fs::create_dir(&copies).unwrap();
-    // Folders can be made in there, but no files.
-    let change = |how: &str| {
-        let mut chmod = Command::new("/bin/chmod");
-        let changed = chmod.args([how, "everyone deny add_file"]).arg(&copies);
-        assert!(changed.status().unwrap().success());
-    };
-    change("+a");
+    no_new_files(&copies, "+a");
     let found = is_cut_off_again(&folder);
-    change("-a");
+    no_new_files(&copies, "-a");
     assert_eq!(found.copy, kept(1).copy);
     let why = found.no_text.unwrap();
     assert!(why.contains("Permission denied"), "{why}");
@@ -639,6 +633,55 @@ fn the_owner_is_told_once_after_a_cut_off_run() {
             "{what}, after the owner has closed the first"
         );
     }
+}
+
+/// Whether there is a copy or not, whoever needs one of the others has to know how. But a
+/// notice never points to what isn't there.
+#[test]
+fn a_notice_points_to_the_text_if_that_is_there() {
+    for (has_a_log, has_a_copy, has_the_text) in (0..8).map(|n| (n & 1 > 0, n & 2 > 0, n & 4 > 0)) {
+        let what = format!("log: {has_a_log}, copy: {has_a_copy}, text: {has_the_text}");
+        let (_dir, folder) = cut_off();
+        if !has_a_log {
+            without_its_log(&folder);
+        }
+        let copies = folder.join("before-start");
+        fs::create_dir(&copies).unwrap();
+        if has_the_text {
+            fs::write(copies.join(READ_ME), "how to use them").unwrap();
+        }
+        if !has_a_copy {
+            fs::create_dir(copies.join("partial")).unwrap();
+            fs::write(copies.join("partial/mine"), "").unwrap();
+        } else if !has_the_text {
+            no_new_files(&copies, "+a");
+        }
+        let store = open(&folder).unwrap();
+        store.start_worked().unwrap();
+        store.tell_cut_off().unwrap();
+        let asks = store.open_asks().unwrap();
+        assert_eq!(asks.len(), 1, "{what}: {asks:?}");
+        let said = &asks[0].question;
+        assert_eq!(said.starts_with(CUT_OFF), has_a_log, "{what}: {said}");
+        assert_eq!(said.contains(READ_ME), has_the_text, "{what}: {said}");
+        assert_eq!(
+            !said.contains("couldn't be copied"),
+            has_a_copy,
+            "{what}: {said}"
+        );
+        assert!(said.contains("before-start in"), "{what}: {said}");
+        assert!(
+            said.ends_with('.') && !said.contains(".."),
+            "{what}: {said}"
+        );
+    }
+}
+
+/// Folders can be made in there then, but no files.
+fn no_new_files(folder: &Path, how: &str) {
+    let mut chmod = Command::new("/bin/chmod");
+    let changed = chmod.args([how, "everyone deny add_file"]).arg(folder);
+    assert!(changed.status().unwrap().success());
 }
 
 /// What the owner is told starts with one of these, and nothing else does.
@@ -894,8 +937,17 @@ fn what_was_written_down_and_cant_be_read_is_told_too() {
         fs::write(folder.join(TO_TELL), what).unwrap();
         fs::set_permissions(folder.join(TO_TELL), Permissions::from_mode(mode)).unwrap();
         fs::remove_file(folder.join("server.json")).unwrap();
+        // With nothing else to look at, there is no new copy either.
+        let has_a_log = mode != 0o000 && !what.is_empty();
+        if !has_a_log {
+            without_its_log(&folder);
+        }
         let (_store, asks) = told(&folder);
         assert_eq!(asks.len(), 1, "{what}: {asks:?}");
+        let unknown = asks[0]
+            .question
+            .contains("If there is a copy from before that start");
+        assert_eq!(unknown, !has_a_log, "{what}: {asks:?}");
         let said = &asks[0].question;
         assert!(said.starts_with(MAY_BE_MISSING), "{what}: {said}");
         assert!(said.contains("something was wrong with its log"), "{said}");

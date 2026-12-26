@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::asks::add_notice;
 use crate::backup_notices::{About, over, raise, told_anew, told_otherwise};
+use crate::before_start::is_explained;
 use crate::store::SYSTEM;
 use crate::to_tell::{Kept, ToTell, forget};
 use crate::{CoreError, Store};
@@ -95,19 +96,26 @@ fn notice(found: &Found) -> Option<&'static About> {
     }
 }
 
-/// That Nonlinear was cut off the last time it ran.
-fn last_time(found: &Found) -> String {
+/// That Nonlinear was cut off the last time it ran. `explained` says whether the text beside
+/// the copies is there.
+fn last_time(found: &Found, explained: bool) -> String {
     let About { what, advice, .. } = LAST_TIME;
+    let what = format!("{what} The database is in order");
     if matches!(found.copy, Some(Ok(_))) {
+        let how = if explained {
+            ", and READ ME.txt in it says how to use that"
+        } else {
+            ""
+        };
         format!(
-            "{what} The database is in order. {advice} If somebody did, the folder before-start \
-             in there has the database as it was before each start like this one, and READ ME.txt \
-             in it says how to use that."
+            "{what}. {advice} If somebody did, the folder before-start in there has the database \
+             as it was before each start like this one{how}."
         )
     } else {
+        let earlier = earlier(explained);
         format!(
-            "{what} The database is in order, but it couldn't be copied before it was used \
-             again. {advice} {NEXT_TIME} What is in it already is from earlier starts."
+            "{what}, but it couldn't be copied before it was used again. {advice} {NEXT_TIME} \
+             {earlier}"
         )
     }
 }
@@ -118,7 +126,7 @@ fn last_time(found: &Found) -> String {
 /// Neither names a copy. The right one is from the first start after a file was swapped, and
 /// nobody here knows which that is: after one more cut-off run, the newest is another one.
 /// The text beside the copies says how to find it, and how to use it.
-fn may_be_missing(told: &ToTell, times: u32) -> String {
+fn may_be_missing(told: &ToTell, times: u32, explained: bool) -> String {
     let About { what, advice, .. } = MAY_BE_MISSING;
     let again = again(times);
     let log = match told.log {
@@ -130,24 +138,43 @@ fn may_be_missing(told: &ToTell, times: u32) -> String {
         }
         _ => "something was wrong with its log nonlinear.db-wal",
     };
-    let before = format!(
-        "{what}{again} When it was started again, {log}. The database is in order. {advice} If \
-         the right file turns up, don't put it back"
-    );
-    match told.copy {
-        Kept::As(_) => format!(
-            "{before}: the database has changed since. READ ME.txt in the folder before-start in \
-             Nonlinear's data folder says how to put it together with the database as it was \
-             before that start."
-        ),
+    let then = match told.copy {
+        Kept::As(_) if explained => ": the database has changed since. READ ME.txt in the folder \
+             before-start in Nonlinear's data folder says how to put it together with the \
+             database as it was before that start."
+            .into(),
+        Kept::As(_) => ", but keep it: the database has changed since. The folder before-start in \
+             Nonlinear's data folder has the database as it was before that start."
+            .into(),
         Kept::No => format!(
-            "{before}, but keep it: the database has changed since, and it couldn't be copied \
-             before that start. {NEXT_TIME}"
+            ", but keep it: the database has changed since, and it couldn't be copied before that \
+             start. {NEXT_TIME} {}",
+            earlier(explained)
         ),
-        Kept::Unknown => format!(
-            "{before}, but keep it: the database has changed since. If there is a copy from \
-             before that start, it is in the folder before-start in Nonlinear's data folder."
-        ),
+        Kept::Unknown => {
+            let how = if explained {
+                ", and READ ME.txt in there says how to use it"
+            } else {
+                ""
+            };
+            format!(
+                ", but keep it: the database has changed since. If there is a copy from before \
+                 that start, it is in the folder before-start in Nonlinear's data folder{how}."
+            )
+        }
+    };
+    format!(
+        "{what}{again} When it was started again, {log}. The database is in order. {advice} If \
+         the right file turns up, don't put it back{then}"
+    )
+}
+
+/// What to do with the copies from other starts.
+fn earlier(explained: bool) -> &'static str {
+    if explained {
+        "What is in it already is from earlier starts, and READ ME.txt in there says how to use it."
+    } else {
+        "What is in it already is from earlier starts."
     }
 }
 
@@ -201,17 +228,18 @@ impl Store {
         let Some(about) = notice(&self.found) else {
             return Ok(());
         };
+        let explained = is_explained(&self.home);
         self.write(&SYSTEM, "cut_off", &(), |tx| {
             over(tx, about)?;
             let Some(missing) = &self.found.to_tell else {
-                return raise(tx, about, &last_time(&self.found));
+                return raise(tx, about, &last_time(&self.found, explained));
             };
             // That was about a run before the last one.
             told_otherwise(tx, &LAST_TIME)?;
             let before = told_anew(tx, about)?;
             let before = before.iter().map(|text| times_in(text));
             let times = before.fold(missing.times, u32::saturating_add);
-            add_notice(tx, &may_be_missing(missing, times))
+            add_notice(tx, &may_be_missing(missing, times, explained))
         })?;
         self.told.store(true, Ordering::SeqCst);
         Ok(())

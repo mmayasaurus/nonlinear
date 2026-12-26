@@ -3,10 +3,10 @@
 
 use std::cmp::Reverse;
 use std::error::Error;
-use std::fs::{self, DirBuilder, File, Permissions};
+use std::fs::{self, DirBuilder, File, Metadata, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{Connection, ErrorCode, OpenFlags};
@@ -255,6 +255,22 @@ fn explain(home: &Home) -> io::Result<()> {
         there => return there.map(|_| ()),
     }
     put_beside_the_copies(&copies, TEXT_NAME, TEXT.as_bytes())
+}
+
+/// Whether the text is there, so that a notice can point to it.
+pub(crate) fn is_explained(home: &Home) -> bool {
+    beside_the_copies(home, TEXT_NAME).is_some()
+}
+
+/// Where a file beside the copies is, if it is there. No link is followed, and anything else
+/// with its name isn't from here.
+pub(crate) fn beside_the_copies(home: &Home, name: &str) -> Option<PathBuf> {
+    let is = |path: &Path, kind: fn(&Metadata) -> bool| {
+        fs::symlink_metadata(path).is_ok_and(|found| kind(&found))
+    };
+    let copies = home.dir.join(COPIES);
+    let file = copies.join(name);
+    (is(&copies, Metadata::is_dir) && is(&file, Metadata::is_file)).then_some(file)
 }
 
 /// Writes a file for the owner alone. It has its name only once it is whole.
