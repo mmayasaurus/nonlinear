@@ -179,20 +179,28 @@ fn a_question_that_git_refuses_is_told_from_a_git_that_is_silent() {
 fn a_git_that_says_all_and_never_ends_is_not_waited_for() {
     let b = Bench::new();
     let pid = b.dir.path().join("pid");
-    let lines = format!(
-        "echo $$ > '{}'\ncat > /dev/null\nexec >&-\nexec sleep 30",
-        pid.display()
-    );
-    let program = b.script("closes", &lines);
-    // Even on a busy computer it has come to its sleep by then.
-    let patience = Duration::from_secs(5);
-    let since = Instant::now();
-    let asked = b.ask(&program, By::Rules, patience, &["x"], &[]);
-    assert_eq!(asked, Err(NoAnswer::Silent));
-    assert!(since.elapsed() >= patience);
+    // It writes its number down once it has closed its output. On a very busy computer it
+    // can be ended before that. Then nothing was shown, and it gets longer.
+    let number = [5, 20, 60].into_iter().find_map(|seconds| {
+        let lines = format!(
+            "cat > /dev/null\nexec >&-\necho $$ > '{}'\nexec sleep {}",
+            pid.display(),
+            seconds + 30
+        );
+        let program = b.script("closes", &lines);
+        let patience = Duration::from_secs(seconds);
+        let since = Instant::now();
+        let asked = b.ask(&program, By::Rules, patience, &["x"], &[]);
+        assert_eq!(asked, Err(NoAnswer::Silent));
+        assert!(since.elapsed() >= patience);
+        let number = fs::read_to_string(&pid).unwrap_or_default();
+        number.ends_with('\n').then_some(number)
+    });
+    let number = number.expect("it never came to close its output");
     // It isn't left behind either.
-    let pid = fs::read_to_string(pid).unwrap();
-    let there = Command::new("/bin/kill").args(["-0", pid.trim()]).output();
+    let there = Command::new("/bin/kill")
+        .args(["-0", number.trim()])
+        .output();
     assert!(!there.unwrap().status.success());
 }
 
