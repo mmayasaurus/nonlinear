@@ -483,21 +483,21 @@ pub(crate) fn awake_until(conn: &Connection, now: Ms, limits: Limits) -> Result<
     })
 }
 
-/// How long a session may stay quiet. The one place that decides it. Where the end of
-/// the run was heard, it isn't that something could have gone unseen. Files that are
-/// watched show nothing of an agent that has gone somewhere else.
+/// Whether something would show that a session's agent is there, for a query on sessions.
+/// The one place that decides it. Where the end of the run was heard, it isn't that
+/// something could have gone unseen. Files that are watched show nothing of an agent that
+/// has gone somewhere else.
+pub(crate) const SEEN: &str =
+    "hooked OR wrapped OR (watched AND NOT away) OR run_ended_at IS NOT NULL";
+
+/// How long a session may stay quiet.
 pub(crate) fn limit_of(tx: &Tx, session: &str) -> Result<Ms, CoreError> {
-    let seen: bool = tx.conn.query_row(
-        "SELECT hooked OR wrapped OR (watched AND NOT away) OR run_ended_at IS NOT NULL
-         FROM sessions WHERE id = ?1",
+    let seen = tx.conn.query_row(
+        &format!("SELECT {SEEN} FROM sessions WHERE id = ?1"),
         [session],
         |r| r.get(0),
     )?;
-    Ok(if seen {
-        tx.limits.quiet
-    } else {
-        tx.limits.unseen
-    })
+    Ok(tx.limits.of(seen))
 }
 
 /// Notes a sign of life for a session that hasn't ended and for its live

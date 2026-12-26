@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::claims::{self, Ending, awake_until, refresh};
-use crate::clock::ago;
+use crate::clock::{ago, how_long};
 use crate::error::about_path;
 use crate::issues::no_hidden_words;
 use crate::keys::{key_hash, new_key, same_hash};
@@ -68,6 +68,10 @@ pub(crate) struct Session {
     pub wrapped: bool,
     last_heard: Ms,
     expires_at: Ms,
+    /// A file that changes where it is counts as a sign of life of it.
+    watched: bool,
+    /// Something would show that its agent is there, so it has the shorter limit.
+    seen: bool,
     /// Nobody signed on to it.
     pub by_itself: bool,
 }
@@ -730,11 +734,12 @@ pub(crate) fn not_text(path: &Path) -> CoreError {
 }
 
 pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError> {
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare(&format!(
         "SELECT id, folder, worktree, external_id, last_heard, expires_at, by_itself,
-             program_run, cleared_at, run_ended_at, program_heard, wrapped
+             program_run, cleared_at, run_ended_at, program_heard, wrapped, watched, {}
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
-    )?;
+        claims::SEEN
+    ))?;
     let sessions = statement
         .query_map([crew], |r| {
             Ok(Session {
@@ -750,6 +755,8 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
                 run_ended_at: r.get(9)?,
                 program_heard: r.get(10)?,
                 wrapped: r.get(11)?,
+                watched: r.get(12)?,
+                seen: r.get(13)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -999,10 +1006,20 @@ enum Whose {
 
 fn name_in_use(now: Ms, limits: Limits, name: &str, session: &Session, spot: &Spot) -> CoreError {
     let ago = ago(now - session.last_heard, limits.gap);
-    let minutes = (session.expires_at - now).max(1).saturating_add(59_999) / 60_000;
-    let s = if minutes == 1 { "" } else { "s" };
-    let frees_itself =
-        format!("If nothing more is heard from it, it makes way by itself in {minutes} minute{s}.");
+    let left = session.expires_at - now;
+    let still = how_long(left);
+    let frees_itself = if session.watched {
+        // Not the time that is left: whatever changes there, it starts again. What was
+        // noted as watched just now has the longer limit until then.
+        let limit = limits.of(session.seen && left <= limits.quiet);
+        format!(
+            "It makes way by itself once nothing has been heard from it, and nothing has changed \
+             in that folder, for {}.",
+            how_long(limit)
+        )
+    } else {
+        format!("If nothing more is heard from it, it makes way by itself in {still}.")
+    };
     let whose = if session.is_around(spot) {
         Whose::Around
     } else if session.is_at(spot) {
@@ -1010,11 +1027,16 @@ fn name_in_use(now: Ms, limits: Limits, name: &str, session: &Session, spot: &Sp
     } else {
         Whose::Elsewhere
     };
+    let counts_too = if session.watched {
+        " What you change there counts too."
+    } else {
+        ""
+    };
     let message = match whose {
         Whose::Elsewhere if session.run_ended_at.is_some() => format!(
             "\"{name}\" isn't at work any more in the folder below, but still has issues there, \
              last heard from {ago}. Go on there, or sign off there. If nobody does, they are free \
-             in {minutes} minute{s}. Or sign on here again and take over, which lets go of them."
+             in {still}. Or sign on here again and take over, which lets go of them."
         ),
         Whose::Elsewhere => format!(
             "\"{name}\" is already working in the folder below, last heard from {ago}. Carry on \
@@ -1025,8 +1047,9 @@ fn name_in_use(now: Ms, limits: Limits, name: &str, session: &Session, spot: &Sp
         Whose::Here => format!(
             "If another agent started you, leave this as it is and do what you were asked to do. \
              \"{name}\" is already working in this same place, the folder below, in another run, \
-             last heard from {ago}. Sign that session off first. {frees_itself} If it has stopped \
-             for good, sign on here again and take over. Or sign on under another name."
+             last heard from {ago}. Sign that session off first. {frees_itself}{counts_too} If it \
+             has stopped for good, sign on here again and take over. Or sign on under another \
+             name."
         ),
         Whose::Around => format!(
             "\"{name}\" is at work in the folder below, last heard from {ago}, and this program \

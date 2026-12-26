@@ -877,7 +877,14 @@ fn an_agent_that_goes_on_in_another_worktree_is_watched_there() {
     assert!(!watched(b, &goes.agent));
     assert_eq!(goes.has(), QUIET_UNSEEN);
     assert_eq!(to_watch(b), [tree.as_path()]);
-    // It is a change, and noted once.
+    // It is a change that the history tells of, and only once.
+    let newest = |what: &str| -> String {
+        let sql = format!("SELECT {what} FROM events ORDER BY id DESC LIMIT 1");
+        one(b, &sql, [])
+    };
+    assert_eq!(newest("kind"), "session.continue");
+    assert_eq!(newest("after ->> 'worktree'"), path(&tree));
+    assert_eq!(newest("actor"), format!("crew:{}", goes.agent.crew));
     let events = goes.events();
     goes.types_in(&tree, Some(&tree));
     assert_eq!(goes.events(), events);
@@ -919,6 +926,19 @@ fn a_command_from_a_folder_without_git_leaves_the_watch_and_gives_more_time() {
     assert!(goes.holds());
     // Back in the worktree it is as before.
     goes.types_in(&tree, Some(&tree));
+    assert_eq!(goes.has(), QUIET);
+    // Or it signs on there again.
+    goes.types_in(&plain, None);
+    let on = SignOn {
+        program: "test".into(),
+        folder: tree.clone(),
+        worktree: Some(tree),
+        external_id: Some("run-1".into()),
+        hooked: false,
+        wrapped: false,
+        take_over: false,
+    };
+    b.store.sign_on(&ctx(goes.agent.crew, None), on).unwrap();
     assert_eq!(goes.has(), QUIET);
     // Or the watch stops while it is away.
     goes.types_in(&plain, None);
@@ -970,4 +990,83 @@ fn an_agent_that_comes_to_another_one_has_the_longer_limit() {
         .asked_from(&goes.agent.session, &spot.unwrap())
         .unwrap();
     assert_eq!(goes.events(), events);
+}
+
+// ---- What another run is told ----
+
+/// What another run of this agent is told when it wants to sign on there.
+fn told(b: &Bench, crew: i64, tree: &Path) -> String {
+    let on = SignOn {
+        program: "test".into(),
+        folder: tree.into(),
+        worktree: Some(tree.into()),
+        external_id: Some("run-2".into()),
+        hooked: false,
+        wrapped: false,
+        take_over: false,
+    };
+    match b.store.sign_on(&ctx(crew, None), on) {
+        Err(CoreError::StandDown { message, .. }) => message,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+/// Files keep a claim, whoever changes them. So "in 30 minutes" would be wrong for
+/// whoever is told that and goes on to work there.
+#[test]
+fn another_run_is_told_that_files_count() {
+    for hooks in [false, true] {
+        let b = bench();
+        let tree = folder(&b, "tree");
+        let agent = match hooks {
+            true => with_hooks(&b, "agent-a", &tree),
+            false => signed_on(&b, "agent-a", &tree, Some(&tree), |on| {
+                on.external_id = Some("run-1".into());
+            }),
+        };
+        // It has claimed nothing yet, so nothing is watched.
+        let limit = if hooks { "30 minutes" } else { "2 hours" };
+        let no_files =
+            format!("If nothing more is heard from it, it makes way by itself in {limit}.");
+        let said = told(&b, agent.crew, &tree);
+        assert!(said.contains(&no_files), "{said}");
+
+        let (id, _) = claim(&b, &agent);
+        b.store.note_watched(&to_watch(&b)).unwrap();
+        let once = |limit: &str| {
+            format!(
+                "It makes way by itself once nothing has been heard from it, and nothing has \
+                 changed in that folder, for {limit}."
+            )
+        };
+        let here = |limit: &str| format!("{} What you change there counts too. If", once(limit));
+        b.pass(4 * MINUTE);
+        let said = told(&b, agent.crew, &tree);
+        assert!(said.contains(&here(limit)), "{said}");
+
+        // With hooks it has crashed by now. Without them it may be at work, or not.
+        files_change(&b, &tree, 90);
+        b.pass(29 * MINUTE);
+        let said = told(&b, agent.crew, &tree);
+        assert!(said.contains(&here("30 minutes")), "{said}");
+        assert!(!said.contains(" in 1 minute"), "{said}");
+        let said = told(&b, agent.crew, &folder(&b, "other"));
+        assert!(
+            said.contains(&format!("{} If", once("30 minutes"))),
+            "{said}"
+        );
+        assert!(held(&b, &id));
+        b.pass(MINUTE + 1);
+        assert!(!held(&b, &id), "and that is so");
+    }
+}
+
+#[test]
+fn another_run_is_told_of_two_hours_while_the_agent_is_somewhere_else() {
+    let goes = Goes::from("tree", |_| ());
+    let tree = folder(&goes.b, "tree");
+    goes.types_in(&folder(&goes.b, "plain"), None);
+    goes.b.pass(QUIET_UNSEEN - MINUTE);
+    let said = told(&goes.b, goes.agent.crew, &tree);
+    assert!(said.contains("in that folder, for 2 hours. What"), "{said}");
 }

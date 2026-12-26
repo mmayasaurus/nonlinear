@@ -29,15 +29,32 @@ pub(crate) fn ago(ms: Ms, gap: Ms) -> String {
     if ms < -gap {
         return "at an unknown time (the clock was changed)".into();
     }
-    let minutes = ms.max(0) / 60_000;
-    let (count, unit) = match minutes {
-        0 => return "less than a minute ago".into(),
-        1..60 => (minutes, "minute"),
-        60..1440 => (minutes / 60, "hour"),
-        _ => (minutes / 1440, "day"),
-    };
+    format!("{} ago", span(ms.max(0).unsigned_abs()))
+}
+
+/// A length of time in the largest unit that fits.
+pub(crate) fn span(ms: u64) -> String {
+    let minutes = ms / 60_000;
+    match minutes {
+        0 => "less than a minute".into(),
+        1..60 => counted(minutes, "minute"),
+        60..1440 => counted(minutes / 60, "hour"),
+        _ => counted(minutes / 1440, "day"),
+    }
+}
+
+/// How long something still takes, or may take. Rather a little too long than too short.
+pub(crate) fn how_long(ms: Ms) -> String {
+    let minutes = ms.max(1).unsigned_abs().div_ceil(60_000);
+    match minutes % 60 {
+        0 => counted(minutes / 60, "hour"),
+        _ => counted(minutes, "minute"),
+    }
+}
+
+fn counted(count: u64, unit: &str) -> String {
     let s = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{s} ago")
+    format!("{count} {unit}{s}")
 }
 
 /// How long a claim lasts with no sign of life, when the agent has hooks, a
@@ -53,6 +70,14 @@ pub struct Limits {
     pub quiet: Ms,
     pub unseen: Ms,
     pub gap: Ms,
+}
+
+impl Limits {
+    /// How long a session may stay quiet, if something would show that its agent is there
+    /// or if nothing would.
+    pub(crate) fn of(self, seen: bool) -> Ms {
+        if seen { self.quiet } else { self.unseen }
+    }
 }
 
 impl Default for Limits {
