@@ -31,6 +31,8 @@ fn says(words: &str) {
 enum What {
     /// An older `nonlinear.db` was put in its place after a hard stop.
     Database,
+    /// The same, and there couldn't be a copy.
+    DatabaseWithoutACopy,
     /// The same after an orderly stop.
     DatabaseInOrder,
     /// An older `nonlinear.db-wal` was put in its place after a hard stop.
@@ -55,6 +57,8 @@ enum From {
     Folder(u32),
     /// The newest one in `backups` from before the file was swapped.
     Backup,
+    /// What was moved out of the data folder first.
+    MovedOut,
 }
 
 /// A data folder in which that happened. Nonlinear was started since then, people worked,
@@ -178,6 +182,11 @@ impl Swapped {
         let swap = |name| (name, place.puts_instead(name, &old.join(name)));
         let right = match what {
             What::Database | What::DatabaseInOrder => vec![swap(DATABASE)],
+            What::DatabaseWithoutACopy => {
+                place.takes_away("before-start");
+                fs::write(place.data.join("before-start"), "mine").unwrap();
+                vec![swap(DATABASE)]
+            }
             What::Log => vec![swap(LOG)],
             What::BothSwapped => vec![swap(DATABASE), swap(LOG)],
             What::LogInOrder => {
@@ -288,6 +297,7 @@ impl Swapped {
                 Some(From::Right) => self.right[name].clone(),
                 Some(From::Folder(number)) => copies.join(number.to_string()).join(name),
                 Some(From::Backup) => self.newest_backup().join(name),
+                Some(From::MovedOut) => self.moved[0].join(name),
                 None => continue,
             };
             if from.exists() {
@@ -351,7 +361,8 @@ impl Swapped {
 fn whoever_does_what_the_text_says_has_everything_back() {
     says("If you still have both right files from the same moment, you don't need any of the");
     says("Copy those two at step 4.");
-    says("But if Nonlinear had already run between the swap and the date of the folder: the");
+    says("First look whether anything is missing in Nonlinear. If not, leave everything as it is.");
+    says("or if Nonlinear had already run between the swap and the date of the folder: the");
     let all = [
         What::BothMovedOut,
         What::BothSwapped,
@@ -372,7 +383,9 @@ fn whoever_does_what_the_text_says_has_everything_back() {
             // What stands before all the rest.
             What::BothMovedOut | What::BothSwapped => (From::Right, Some(From::Right)),
             // Alone if Nonlinear had already run in between.
-            What::Database | What::DatabaseInOrder => (From::Right, folder),
+            What::Database | What::DatabaseInOrder | What::DatabaseWithoutACopy => {
+                (From::Right, folder)
+            }
             What::Log | What::LogGone => (folder.unwrap(), Some(From::Right)),
             What::LogInOrder => (folder.unwrap(), None),
         };
@@ -403,6 +416,98 @@ fn whoever_does_what_the_text_says_has_everything_back() {
             assert_eq!(status, 200, "{what:?}: {answer}");
         }
     }
+}
+
+/// Everything that is there since the swap goes away with it. So whoever sees that this was
+/// more than what they lost can have it back.
+#[test]
+fn whoever_undoes_it_has_everything_since_then_again() {
+    says("This takes Nonlinear back to the moment of the swap.");
+    says("What was done since then won't be in it any more.");
+    says("If that is more than what you lost, leave everything as it is.");
+    says("Keep what you moved out, each time.");
+    says("To undo this, do the same steps with the files that you moved out first.");
+    for what in [What::LogGone, What::LogInOrder] {
+        let mut swapped = Swapped::new(what, 1);
+        // Cut off, so some of the newest work is only in the log that is moved out.
+        drop(swapped.server.take());
+        let since = rows(&swapped.place.data);
+        assert!(since.iter().any(|row| row.contains(SINCE)), "{what:?}");
+        let folder = From::Folder(swapped.first_folder().unwrap());
+        let log = swapped.right.contains_key(LOG).then_some(From::Right);
+        // Once more, as with another folder. What was moved out first is still the right one.
+        for _ in 0..2 {
+            assert!(swapped.does_as_told(folder, log), "{what:?}");
+            let now = swapped.place.data.join(DATABASE);
+            assert!(now.exists(), "{what:?}");
+        }
+        assert_eq!(swapped.missing(), [] as [&str; 0], "{what:?}");
+        assert!(!since.is_subset(&rows(&swapped.place.data)), "{what:?}");
+
+        assert!(swapped.does_as_told(From::MovedOut, Some(From::MovedOut)));
+        swapped.server.take().unwrap().stops();
+        assert!(since.is_subset(&rows(&swapped.place.data)), "{what:?}");
+    }
+}
+
+/// A start without a log makes no folder. So after a backup was put in by hand while Nonlinear
+/// was stopped in order, there are only folders from before that.
+#[test]
+fn without_a_folder_from_after_the_swap_the_database_goes_back_alone() {
+    says("But if there is no folder from after the swap, or if");
+    let place = Place::new();
+    let mut server = Running::start(&place.top);
+    server.is_quiet();
+    let id = server.add_issue();
+    let before = SystemTime::now();
+    server.say(&id, "in the older folder", 10);
+    drop(server);
+    let server = Running::start(&place.top);
+    server.say(&id, LAST, 10);
+    server.stops();
+    let was = rows(&place.data);
+    let mut swapped = Swapped {
+        place,
+        server: None,
+        before: was,
+        first: [before; 2],
+        right: BTreeMap::new(),
+        key: String::new(),
+        moved: Vec::new(),
+    };
+    let backup = swapped.newest_backup().join(DATABASE);
+    let right = swapped.place.puts_instead(DATABASE, &backup);
+    swapped.first = [SystemTime::now(); 2];
+    swapped.right = BTreeMap::from([(DATABASE, right)]);
+    for team in ["NEW", "NEWER"] {
+        let server = Running::start(&swapped.place.top);
+        assert_eq!(server.add_team(team).0, 200);
+        server.stops();
+    }
+    assert_eq!(swapped.first_folder(), None);
+    let (older, _) = swapped.folders().pop_last().unwrap();
+
+    let starts = swapped.does_as_told(From::Right, Some(From::Folder(older)));
+    assert!(!starts || !swapped.missing().is_empty());
+    assert!(swapped.does_as_told(From::Right, None));
+    assert_eq!(swapped.missing(), [] as [&str; 0]);
+}
+
+/// Then the log was used up, and nothing has what was only in there. The right file alone has
+/// everything from before that run.
+#[test]
+fn without_a_copy_the_notice_says_what_to_do_with_the_right_database() {
+    let mut swapped = Swapped::new(What::DatabaseWithoutACopy, 1);
+    let asks = swapped.server.as_ref().unwrap().asks();
+    let words = "If somebody swapped nonlinear.db, something is missing, and the right one turns \
+                 up, stop Nonlinear, move nonlinear.db, nonlinear.db-wal and nonlinear.db-shm out \
+                 of the data folder, keep them, and put the right nonlinear.db there alone.";
+    assert!(asks.iter().any(|ask| ask.contains(words)), "{asks:?}");
+    assert!(swapped.does_as_told(From::Right, None));
+    let missing = swapped.missing();
+    assert!(!missing.iter().any(|row| row.contains("AGENT-B")));
+    let now = rows(&swapped.place.data);
+    assert!(!now.iter().any(|row| row.contains(SINCE)));
 }
 
 /// It was put right once, with the text. The folder from back then is still there, and it is
@@ -476,7 +581,10 @@ fn a_log_that_was_lost_after_another_one_needs_its_own_folder() {
 #[test]
 fn if_the_log_was_written_over_the_folder_has_more_than_a_backup() {
     says("Take nonlinear.db from the newest backup that was created before that, alone.");
-    says("If it was nonlinear.db-wal that was written over, first try nonlinear.db from the right");
+    says(
+        "If it was nonlinear.db-wal that was written over, try nonlinear.db from the right folder \
+         in here too, alone. Take whichever has more.",
+    );
     let mut swapped = Swapped::new(What::Log, 1);
     let folder = swapped.first_folder().unwrap();
     assert!(swapped.does_as_told(From::Folder(folder), None));
@@ -485,6 +593,9 @@ fn if_the_log_was_written_over_the_folder_has_more_than_a_backup() {
     assert!(!missing.iter().any(|row| row.contains("AGENT-B")));
     assert!(swapped.does_as_told(From::Backup, None));
     assert!(swapped.missing().len() > missing.len());
+    // So they go back to the first one.
+    assert!(swapped.does_as_told(From::Folder(folder), None));
+    assert_eq!(swapped.missing(), missing);
 }
 
 /// The row about `nonlinear.db` says to take the log from the folder. If Nonlinear stopped
