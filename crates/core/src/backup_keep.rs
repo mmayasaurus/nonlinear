@@ -36,7 +36,7 @@ const UNFINISHED: [&str; 4] = [
 /// What the Mac itself puts in a folder: how it is shown, and what some disks
 /// can't keep in the file it belongs to. None of it is anyone's work. A backup has no log
 /// and nothing that says who made it, but a copy from before a start does.
-const OF_THE_MAC: [&str; 5] = [
+pub const OF_THE_MAC: [&str; 5] = [
     ".DS_Store",
     "._nonlinear.db",
     "._nonlinear.db-wal",

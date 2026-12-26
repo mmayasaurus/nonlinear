@@ -16,13 +16,14 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use common::{Lines, one};
+use common::{Lines, one, wait_for_the_last_hold};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Found, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, SignOn, Store,
     SystemClock,
 };
-use nonlinear_server::{Log, Settings, Watches, Watching, listen, serve_until};
+use nonlinear_server::{Log, Settings, StandIn, Watches, Watching, Window, listen, serve_until};
+use nonlinear_wire::CopyKind;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -218,6 +219,13 @@ impl Running {
         Running::start_with(place, clock, |settings| change(&mut settings.watching))
     }
 
+    /// The same, as the app does it with this kind of copy.
+    fn in_a_window(place: &Place, clock: &Arc<Counting>, copy: CopyKind) -> Running {
+        Running::start_with(place, clock, |settings| {
+            settings.window = Some(Window::new(Arc::new(StandIn::default()), copy).unwrap());
+        })
+    }
+
     fn start_with(
         place: &Place,
         clock: &Arc<Counting>,
@@ -322,6 +330,12 @@ impl Running {
         self.of("watched", agent) == 1
     }
 
+    /// How often it was noted that files are watched, or no longer.
+    fn turns(&self) -> i64 {
+        let sql = "SELECT count(*) FROM events WHERE kind = 'session.watch'";
+        one(&self.store, sql)
+    }
+
     fn heard(&self, agent: &Agent) -> i64 {
         self.of("last_heard", agent)
     }
@@ -380,11 +394,18 @@ impl Running {
         lines.iter().filter(|line| line.contains(words)).count()
     }
 
-    fn stop(mut self) {
+    /// Stops it, with nothing holding on to its folder any more.
+    fn stop(self) {
+        wait_for_the_last_hold(&self.stop_serving());
+    }
+
+    /// Stops it, and gives back its store. A round can still be at work.
+    fn stop_serving(mut self) -> Arc<Store> {
         drop(self.stop.take());
         let served = self.served.take().unwrap();
         until("the server to stop", || served.is_finished());
         served.join().unwrap().unwrap();
+        Arc::clone(&self.store)
     }
 }
 
@@ -1233,6 +1254,48 @@ fn after_a_restart_only_what_is_watched_again_counts() {
 
 // ---- The real program ----
 
+#[test]
+fn a_backup_that_is_looked_into_watches_nothing() {
+    let place = Place::new();
+    let tree = place.worktree("one");
+    let clock = Arc::default();
+    let s = Running::start(&place, &clock, |_| ());
+    let a = s.at_work("agent-a", &tree);
+    s.watches(&[&a]);
+    let turns = s.turns();
+    s.stop();
+
+    let questions = place.questions();
+    for (copy, watches) in [
+        (CopyKind::Backup { of: 1 }, false),
+        // The same folder as another kind of copy, so that it is the kind that decides.
+        (CopyKind::Test, true),
+    ] {
+        let s = Running::in_a_window(&place, &clock, copy);
+        until("it to listen", || s.says(" is listening on ") == 1);
+        let before = ["watched", "last_heard", "expires_at"].map(|what| s.of(what, &a));
+        if watches {
+            // The database still says that it is watched, as the first server had noted it. A
+            // file that is written before this one's own watch has begun is told to nobody. So
+            // wait until this one has noted the longer limit for that, and then its own watch.
+            until("this server's own watch", || s.turns() == turns + 2);
+            assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET_UNSEEN);
+            s.watches(&[&a]);
+            fs::write(tree.join("src/main.rs"), "three").unwrap();
+            s.hears(&a);
+        } else {
+            s.passes(MINUTE);
+            fs::write(tree.join("src/main.rs"), "two").unwrap();
+            // Time for many rounds, if there were any.
+            thread::sleep(Duration::from_secs(1));
+            let now = ["watched", "last_heard", "expires_at"].map(|what| s.of(what, &a));
+            assert_eq!(now, before);
+            assert_eq!(place.questions(), questions);
+        }
+        s.stop();
+    }
+}
+
 /// The real program, with its own clock and its usual settings.
 struct Program {
     child: Child,
@@ -1594,10 +1657,9 @@ fn a_round_that_goes_on_after_the_server_notes_nothing() {
     s.watches(&[&a]);
     fs::rename(&tree, place.top.join("work/moved")).unwrap();
     stood.recv_timeout(LONG).unwrap();
-    let store = Arc::clone(&s.store);
-    s.stop();
+    let store = s.stop_serving();
     drop(goes_on);
-    until("the round to end", || Arc::strong_count(&store) == 1);
+    wait_for_the_last_hold(&store);
     let log = fs::metadata(place.top.join("data/nonlinear.db-wal"));
     assert_eq!(log.map_or(0, |log| log.len()), 0);
     assert_eq!(one::<i64>(&store, "SELECT watched FROM sessions"), 1);

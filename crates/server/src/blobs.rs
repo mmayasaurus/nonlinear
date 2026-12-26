@@ -22,7 +22,7 @@ use tokio::task;
 use tokio::time::timeout;
 
 use crate::auth::{Caller, only};
-use crate::call::{Needs, allowed, visit, visitor};
+use crate::call::{Needs, visit, visitor};
 use crate::door::{App, Good, blocking, length};
 use crate::refusal::Refusal;
 
@@ -39,7 +39,6 @@ pub(crate) async fn save(
     body: &mut Body,
 ) -> Result<Good, Refusal> {
     seen_at(app, caller, Needs::Works, headers).await?;
-    allowed(caller, Needs::Works)?;
     let max = app.settings.max_file;
     if length(headers).is_some_and(|length| length > max) {
         return Err(too_large(max));
@@ -160,7 +159,6 @@ pub(crate) async fn fetch(
     sha: &str,
 ) -> Result<Good, Refusal> {
     seen_at(app, caller, Needs::Looks, headers).await?;
-    allowed(caller, Needs::Looks)?;
     let (store, sha) = (Arc::clone(&app.store), sha.to_owned());
     let (file, size) = blocking(move || open(&store.blob_path(&sha)?)).await??;
     let pieces = stream::try_unfold(file, |mut file| async move {
