@@ -201,15 +201,17 @@ pub fn issues_are_edited(b: &Bench, [one, other]: [&Ctx; 2], says: Says) {
     let ties = format!("{id} blocks {above}");
     let both = ("owner", "issue.relate", "", &*ties);
     says(
-        &|| b.store.relate(&owner_ctx(), &id, "blocks", &above).unwrap(),
+        &|| drop(b.store.relate(&owner_ctx(), &id, "blocks", &above).unwrap()),
         &[both, both],
     );
     let both = ("owner", "issue.unrelate", &*ties, "");
     says(
         &|| {
-            b.store
-                .unrelate(&owner_ctx(), &id, "blocks", &above)
-                .unwrap()
+            drop(
+                b.store
+                    .unrelate(&owner_ctx(), &id, "blocks", &above)
+                    .unwrap(),
+            )
         },
         &[both, both],
     );

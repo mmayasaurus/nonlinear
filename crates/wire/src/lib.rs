@@ -18,7 +18,7 @@ pub use asked::{ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, ProofFile, Si
 pub use call::{
     BackedUp, Call, ErrorBody, MAX_CALL, MAX_FILE, Op, OwnerOp, PLACE_HEADER, Place, Reply, Saved,
 };
-pub use edit::{Change, Edit, Field, Moved, NewLabel, NewProject, What};
+pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, Flag, HistoryLine, IssueRow, LabelView, Part, ProjectView,

@@ -6,10 +6,10 @@ mod common;
 
 use std::slice;
 
-use common::bin::{attach, empty, put_back, these, trash};
+use common::bin::{attach, empty, put_back, these, trash, trashed};
 use common::edits::{
-    add, agent_in, all_there_is, basics, change, column, difference, drag, invalid, kinds, left,
-    new_project, nothing_changes, remove, row, set, status,
+    add, agent_in, all_there_is, basics, change, change_it, column, difference, drag, edit,
+    invalid, kinds, left, new_project, nothing_changes, remove, row, set, status,
 };
 use common::{create, new_issue, newest_event};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -28,7 +28,7 @@ fn one_of_each() -> (Bench, Vec<TrashId>) {
     let project = b.store.add_project(&owner(), new).unwrap();
     let mut new = new_issue("The issue");
     (new.team, new.project) = (Some("OTH".into()), Some(project));
-    new.labels = vec!["For every team".into()];
+    new.labels = vec!["Another label".into()];
     let issue = create(&b, new);
     let comment = b.store.comment(&owner(), &issue, "The comment").unwrap();
     let file = attach(&b, &owner(), &issue, "file.csv", b"1");
@@ -106,7 +106,7 @@ fn an_issue_that_is_named_by_its_old_id_and_its_new_one_goes_once() {
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let old = b.issue("Moves");
     let moved = b.store.move_to_team(&owner_ctx(), &[old.clone()], "OTH");
-    let new = moved.unwrap().remove(0).to;
+    let new = moved.unwrap().issues.remove(0).to;
     let before = all_there_is(&b);
     let both = these(&[(TrashKind::Issue, &old), (TrashKind::Issue, &new)]);
     let events = b.store.trash_all(&owner_ctx(), &both).unwrap();
@@ -384,7 +384,7 @@ fn a_claim_that_began_since_only_ends_once_the_owner_knows() {
             let (id, a) = (b.issue("One"), agent_in(b, "agent-a", &["OTH"]));
             dragged(b, &id, "progress");
             let moved = b.store.move_to_team(&owner_ctx(), &[id.clone()], "OTH");
-            let (event, there) = (newest_event(b), moved.unwrap().remove(0).to);
+            let (event, there) = (newest_event(b), moved.unwrap().issues.remove(0).to);
             b.store.claim(&a.ctx(), &there, false, &[]).unwrap();
             (event, there, id, a, false)
         }),
@@ -551,9 +551,14 @@ fn a_place_in_a_column_is_only_spoken_of_when_that_is_all() {
     let event = *drag(&b, &one, todo, None).unwrap().last().unwrap();
     drag(&b, &one, todo, Some(&three)).unwrap();
     let (changed, _) = asked(&b, event);
-    let said = |one: &ChangedSince| (one.now.clone().unwrap(), one.back.clone().unwrap());
-    let all: Vec<_> = changed.iter().map(said).collect();
-    assert_eq!(all, [("below TST-3".into(), "below TST-2".into())]);
+    let all_said = |changed: &[ChangedSince]| -> Vec<(String, String)> {
+        let said = |one: &ChangedSince| (one.now.clone().unwrap(), one.back.clone().unwrap());
+        changed.iter().map(said).collect()
+    };
+    assert_eq!(
+        all_said(&changed),
+        [("below TST-3".into(), "below TST-2".into())]
+    );
     let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
     assert!(
         undone.message.ends_with("It was: below TST-3."),
@@ -562,11 +567,19 @@ fn a_place_in_a_column_is_only_spoken_of_when_that_is_all() {
     );
     assert_eq!(column(&b, todo), [&*three, &*two, &*one]);
     // Below one in the trash is below nothing that anybody sees.
-    let event = *drag(&b, &two, todo, None).unwrap().last().unwrap();
-    drag(&b, &two, todo, Some(&three)).unwrap();
+    let event = *drag(&b, &one, todo, None).unwrap().last().unwrap();
+    drag(&b, &one, todo, Some(&three)).unwrap();
     trash(&b, TrashKind::Issue, &three);
     let (changed, _) = asked(&b, event);
-    assert_eq!(changed[0].now.as_deref(), Some("at the top"));
+    assert_eq!(
+        all_said(&changed),
+        [("at the top".into(), "below TST-2".into())]
+    );
+
+    // It is at the top of another column, and would only be put there once more.
+    let event = *drag(&b, &one, todo, None).unwrap().last().unwrap();
+    dragged(&b, &one, "backlog");
+    b.store.undo(&owner_ctx(), event, false).unwrap();
 }
 
 // ---- Opened again ----
@@ -602,7 +615,7 @@ fn an_issue_that_is_opened_again_belongs_to_nobody_who_is_retired() {
         set(&b, &id, Field::Owners, json!(null), both).unwrap();
         if way == "a move is taken back" {
             let moved = b.store.move_to_team(&owner_ctx(), &[id], "OTH");
-            id = moved.unwrap().remove(0).to;
+            id = moved.unwrap().issues.remove(0).to;
         }
         let team = &id[..3];
         let done = drag(&b, &id, status(&b, team, "done"), None).unwrap();
@@ -653,4 +666,222 @@ fn nobody_who_is_retired_gets_an_open_issue_back() {
     dragged(&b, &id, "done");
     undo(&owner_ctx()).unwrap();
     assert_eq!(row(&b, &id).owners, ["agent-a"]);
+}
+
+// ---- What is said of what is in the trash ----
+
+#[test]
+fn a_team_in_the_trash_is_said_to_be_there() {
+    let b = Bench::quick();
+    let team = || What::Team("TST".into());
+    let events = change_it(&b, team(), Field::Name, json!("Test"), json!("Tests")).unwrap();
+    trash(&b, TrashKind::Team, "TST");
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, events[0], true));
+    assert_eq!(e.to_string(), "The team TST is in the trash.");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    let e = change_it(&b, team(), Field::Name, json!("Tests"), json!("Test")).unwrap_err();
+    assert_eq!(e.to_string(), "The team TST was removed for good.");
+}
+
+/// That couldn't be taken back, because an edit refuses it.
+#[test]
+fn whoever_is_retired_keeps_the_name() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    trash(&b, TrashKind::Crew, a.id);
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| {
+        b.store.rename_crew(ctx, a.id, "agent-z")
+    });
+    assert_eq!(e.to_string(), "\"agent-a\" isn't in the crew any more.");
+}
+
+/// The history says that there was another text, and not which, as the comment itself does.
+#[test]
+fn what_a_comment_said_isnt_read_while_it_is_in_the_trash() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let comment = b
+        .store
+        .comment(&owner_ctx(), &id, "The first words")
+        .unwrap();
+    let (first, second) = (json!("The first words"), json!("The second ones"));
+    change_it(&b, What::Comment(comment), Field::Body, first, second).unwrap();
+    let lines = || {
+        let lines = b.store.history(None, None, 100).unwrap();
+        let of_it = lines.into_iter().filter(|line| line.what == "comment.body");
+        of_it
+            .map(|line| (line.before, line.after))
+            .collect::<Vec<_>>()
+    };
+    let words = |text: &str| Some(text.to_owned());
+    let there = [(words("The first words"), words("The second ones"))];
+    assert_eq!(lines(), there);
+    trash(&b, TrashKind::Comment, comment);
+    assert_eq!(lines(), [(None, None)]);
+    put_back(&b, TrashKind::Comment, comment);
+    assert_eq!(lines(), there);
+}
+
+/// Nobody could find those of a team in the trash.
+#[test]
+fn a_label_counts_only_what_shows() {
+    let (b, all) = one_of_each();
+    let new = NewLabel {
+        team: None,
+        group: None,
+        name: "For every team".into(),
+        color: None,
+    };
+    let label = b.store.add_label_to_team(&owner_ctx(), new).unwrap();
+    let project = What::Project(all[1].id.parse().unwrap());
+    for what in [project, What::Issue(all[2].id.clone())] {
+        change_it(&b, what, Field::Labels, json!(null), add(json!([label]))).unwrap();
+    }
+    let holds = || {
+        let holds = b.store.before_trash(TrashKind::Label, &label.to_string());
+        let holds = holds.unwrap().holds;
+        (holds.open_issues, holds.projects)
+    };
+    assert_eq!(holds(), (1, 1));
+    trash(&b, TrashKind::Team, "OTH");
+    assert_eq!(holds(), (0, 0));
+    trash(&b, TrashKind::Label, label);
+    let there = trashed(&b)
+        .into_iter()
+        .find(|one| one.kind == TrashKind::Label);
+    let there = there.unwrap().holds;
+    assert_eq!((there.open_issues, there.projects), (0, 0));
+}
+
+/// The rule of a group stands on its labels, also on one that goes into the trash.
+#[test]
+fn a_group_allows_what_it_did_after_a_label_was_in_the_trash() {
+    let b = Bench::quick();
+    let new = |team: Option<&str>, name: &str| {
+        let new = NewLabel {
+            team: team.map(Into::into),
+            group: Some("Mood".into()),
+            name: name.into(),
+            color: None,
+        };
+        b.store.add_label_to_team(&owner_ctx(), new).unwrap()
+    };
+    let (bad, good) = (new(Some("TST"), "Bad"), new(None, "Good"));
+    let what = What::Label(good);
+    let several = change_it(&b, what, Field::PickOne, json!(true), json!(false)).unwrap();
+    let before = all_there_is(&b);
+    trash(&b, TrashKind::Label, bad);
+    b.store.undo(&owner_ctx(), newest_event(&b), false).unwrap();
+    same(&before, &b, "back");
+    // Nobody has changed anything since, so nothing is asked.
+    b.store.undo(&owner_ctx(), several[0], false).unwrap();
+}
+
+// ---- What a change answers with ----
+
+/// Whoever wants to take back what they have just done needs a number for that. So every call
+/// that can be taken back gives one, and none when nothing has changed.
+#[test]
+fn whatever_can_be_taken_back_answers_with_its_events() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let a = b.agent("agent-a", "one");
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    let (todo, review) = (status(&b, "TST", "todo"), status(&b, "TST", "review"));
+    let owner = owner_ctx;
+    let store = &b.store;
+    let title = [edit(
+        What::Issue(one.clone()),
+        Field::Title,
+        json!("One"),
+        json!("1"),
+    )];
+    let this = these(&[(TrashKind::Issue, &two)]);
+    let calls: [(&str, &dyn Fn() -> Vec<i64>); 9] = [
+        ("edit", &|| store.edit(&owner(), &title).unwrap()),
+        ("place", &|| {
+            store.place(&owner(), &one, todo, review, None).unwrap()
+        }),
+        ("relate", &|| {
+            store.relate(&owner(), &one, "blocks", &two).unwrap()
+        }),
+        ("stuck", &|| {
+            store.stuck(&owner(), &one, Some("Hm.")).unwrap()
+        }),
+        ("rename_crew", &|| {
+            store.rename_crew(&owner(), a.id, "agent-b").unwrap()
+        }),
+        ("trash", &|| store.trash_all(&owner(), &this).unwrap()),
+        ("put_back", &|| {
+            store.trash_all(&owner(), &this).unwrap();
+            store.put_all_back(&owner(), &this).unwrap()
+        }),
+        ("move_to_team", &|| {
+            let moved = store
+                .move_to_team(&owner(), std::slice::from_ref(&one), "OTH")
+                .unwrap();
+            assert_eq!(moved.issues[0].to, "OTH-1");
+            moved.events
+        }),
+        ("unrelate", &|| {
+            store.relate(&owner(), &one, "related", &two).unwrap();
+            store.unrelate(&owner(), &two, "related", &one).unwrap()
+        }),
+    ];
+    for (name, call) in calls {
+        let before = all_there_is(&b);
+        let events = call();
+        assert!(!events.is_empty(), "{name}");
+        // Each of them stands for all of it, as the history says too.
+        let lines = store.history(None, None, 1000).unwrap();
+        let steps: Vec<_> = lines
+            .iter()
+            .filter(|line| events.contains(&line.event))
+            .map(|line| (line.step, line.can_undo))
+            .collect();
+        assert_eq!(steps.len(), events.len(), "{name}");
+        assert!(
+            steps.iter().all(|step| *step == steps[0] && step.1),
+            "{name}: {steps:?}"
+        );
+        assert!(steps[0].0.is_some_and(|step| step <= events[0]), "{name}");
+        let undone = store
+            .undo(&owner(), *events.last().unwrap(), false)
+            .unwrap();
+        // A number that an issue had in a team is never given to another one.
+        if !["put_back", "unrelate", "move_to_team"].contains(&name) {
+            same(&before, &b, name);
+        }
+        assert!(!undone.events.is_empty(), "{name}");
+        if name == "put_back" {
+            put_back(&b, TrashKind::Issue, &two);
+        }
+    }
+    // Nothing changes, and there is nothing to take back.
+    assert_eq!(
+        store.unrelate(&owner(), &one, "blocks", &two).unwrap(),
+        [0; 0]
+    );
+    assert_eq!(store.stuck(&owner(), &one, None).unwrap(), [0; 0]);
+    assert_eq!(
+        store.rename_crew(&owner(), a.id, "agent-a").unwrap(),
+        [0; 0]
+    );
+    let there = store
+        .move_to_team(&owner(), std::slice::from_ref(&one), "TST")
+        .unwrap();
+    assert_eq!((there.events, there.issues), (vec![], vec![]));
+}
+
+/// What nobody asked for has no step.
+#[test]
+fn a_line_that_nobody_asked_for_belongs_to_no_call() {
+    let b = Bench::quick();
+    let (a, id) = (b.agent("agent-a", "one"), b.issue("One"));
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.pass(24 * 60 * 60_000);
+    b.store.tick().unwrap();
+    let lines = b.store.history(Some(&id), None, 100).unwrap();
+    let ended = lines.iter().find(|line| line.what == "claim.end").unwrap();
+    assert_eq!(ended.step, None);
 }

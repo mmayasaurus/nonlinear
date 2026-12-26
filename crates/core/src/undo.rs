@@ -245,15 +245,17 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
     })
 }
 
-/// An issue that is in another column by now isn't where it was put either. That goes without
-/// saying.
+/// Leaves out the places that say nothing. An issue that has another status by now isn't where
+/// it was put either. And one can stand in another column just as it will stand there then.
 fn without_places(over: &mut Vec<ChangedSince>) {
     let moved: Vec<String> = over
         .iter()
         .filter(|one| one.field == Some(Field::Status))
         .map(|one| one.what.clone())
         .collect();
-    over.retain(|one| one.field != Some(Field::Order) || !moved.contains(&one.what));
+    over.retain(|one| {
+        one.field != Some(Field::Order) || (one.now != one.back && !moved.contains(&one.what))
+    });
 }
 
 /// A value as an edit takes it, in words.

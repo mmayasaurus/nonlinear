@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::access::may_change;
 use crate::board::place_in_words;
-use crate::edit_events::{can_be_taken_back, name_of};
+use crate::edit_events::name_of;
 use crate::edit_forms::{Side, fits};
 use crate::edit_rules::{Kind, May, Rule, rule_for};
 use crate::label_settings::Comes;
@@ -22,6 +22,7 @@ use crate::people::person_or_nobody;
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
 use crate::things::{Thing, same};
+use crate::undo_rules::events_of_step;
 use crate::{Actor, Change, CoreError, Ctx, Edit, Field, Store, Tx};
 use crate::{
     crew_settings, edit_forms, edit_issue, label_settings, projects, team_settings, texts,
@@ -72,7 +73,7 @@ impl Store {
             changed_at_once(edits.iter().map(|edit| edit.changes.len().max(1)).sum())?;
             let since = newest_event(tx.conn)?;
             edit_in(tx, edits, Purpose::Change)?;
-            can_be_taken_back(tx.conn, since)
+            events_of_step(tx.conn, since)
         })
     }
 }

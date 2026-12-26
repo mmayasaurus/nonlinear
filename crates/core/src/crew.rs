@@ -20,11 +20,13 @@ use crate::error::about_path;
 use crate::issues::no_hidden_words;
 use crate::keys::{key_hash, new_key, same_hash};
 use crate::sizes::TEAMS;
-use crate::store::SYSTEM;
+use crate::store::{SYSTEM, newest_event};
 use crate::teams::team_id;
+use crate::things::Thing;
+use crate::undo_rules::events_of_step;
 use crate::{
     Actor, CoreError, Ctx, Field, Limits, Me, Ms, NewCrew, Role, Shift, Sign, StandDownCode, Store,
-    Tx,
+    Tx, What,
 };
 
 const KEY_PREFIX: &str = "nlc_";
@@ -146,12 +148,16 @@ impl Store {
         Ok((id, key))
     }
 
-    pub fn rename_crew(&self, ctx: &Ctx, id: i64, name: &str) -> Result<(), CoreError> {
+    pub fn rename_crew(&self, ctx: &Ctx, id: i64, name: &str) -> Result<Vec<i64>, CoreError> {
         owner(ctx)?;
         let asked = name;
         let name = clean_name(name)?;
         self.write(ctx, "rename_crew", &(id, asked), |tx| {
-            set_name(tx, id, &name)
+            // As an edit does, so that it can be taken back.
+            Thing::find(tx.conn, &What::Crew(id))?;
+            let since = newest_event(tx.conn)?;
+            set_name(tx, id, &name)?;
+            events_of_step(tx.conn, since)
         })
     }
 

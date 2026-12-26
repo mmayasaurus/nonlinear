@@ -157,7 +157,7 @@ impl KeyRing {
         ctx: &Ctx,
         id: i64,
         name: &str,
-    ) -> Result<(), CoreError> {
+    ) -> Result<Vec<i64>, CoreError> {
         const DONE: &str = "The agent has its new name, but it couldn't be saved in keys.json.";
         self.change(store, DONE, |_| store.rename_crew(ctx, id, name))
     }

@@ -11,11 +11,12 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use common::bin::{empty, trash};
+use common::bin::{empty, put_back, trash};
 use common::edited::{
     all_goes_into_the_trash, an_issue_goes_to_another_team, issues_are_edited, projects_are_edited,
     the_rest_is_edited,
 };
+use common::edits::basics;
 use common::kinds::all_kinds;
 use common::{
     DAY, Step, World, create, led_by, new_issue, newest_event, parts, question, row_id, seed, step,
@@ -489,6 +490,32 @@ fn whoever_missed_that_the_trash_was_emptied_loads_everything() {
     assert!(!since(&b, newest_event(&b)).too_many);
 }
 
+/// The list of those who are retired says how much each of them finished.
+#[test]
+fn what_a_retired_one_finished_is_told_anew() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let mut new = new_issue("Theirs");
+    new.kind = Some("docs".into());
+    let id = create(&b, new);
+    claim(&b, &a, &id);
+    b.store.done(&a.ctx(), &id, "It works.").unwrap();
+    let other = b.issue("Nobody's");
+    trash(&b, TrashKind::Crew, a.id);
+    let finished = || basics(&b).retired[0].finished;
+    let told = |change: &dyn Fn()| after(&b, change).1.contains(&Part::Crew);
+    assert_eq!(finished(), 1);
+    assert!(told(&|| trash(&b, TrashKind::Issue, &id)));
+    assert_eq!(finished(), 0);
+    assert!(told(&|| put_back(&b, TrashKind::Issue, &id)));
+    assert_eq!(finished(), 1);
+    let open = || b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+    assert!(told(&open));
+    assert_eq!(finished(), 0);
+    // Nothing of theirs is another one then.
+    assert!(!told(&|| trash(&b, TrashKind::Issue, &other)));
+}
+
 /// A new kind that nobody thought of here would make every window load everything
 /// anew each time.
 #[test]
@@ -618,7 +645,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     says(&|| add("agent-a"), &[("owner", "crew.add", "", "agent-a")]);
     says(&|| add("agent-x"), &[("owner", "crew.add", "", "agent-x")]);
     says(
-        &|| b.store.rename_crew(&owner(), id(1), "agent-b").unwrap(),
+        &|| done(b.store.rename_crew(&owner(), id(1), "agent-b").unwrap()),
         &[("owner", "crew.rename", "agent-x", "agent-b")],
     );
     says(
@@ -733,12 +760,12 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     ] {
         let both = ("owner", "issue.relate", "", words);
         says(
-            &|| b.store.relate(&owner(), one, kind, two).unwrap(),
+            &|| done(b.store.relate(&owner(), one, kind, two).unwrap()),
             &[both, both],
         );
     }
     says(
-        &|| b.store.stuck(&owner(), one, Some("No idea.")).unwrap(),
+        &|| done(b.store.stuck(&owner(), one, Some("No idea.")).unwrap()),
         &[("owner", "issue.stuck", "", "No idea.")],
     );
     says(
@@ -753,7 +780,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         ],
     );
     says(
-        &|| b.store.stuck(&owner(), one, None).unwrap(),
+        &|| done(b.store.stuck(&owner(), one, None).unwrap()),
         &[("owner", "issue.stuck", "No idea.", "")],
     );
     let long = "word ".repeat(100);
@@ -814,7 +841,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     led_by(b, id(0));
     for (old, new) in [("agent-a", "agent-z"), ("agent-z", "agent-a")] {
         says(
-            &|| b.store.rename_crew(&owner(), id(0), new).unwrap(),
+            &|| done(b.store.rename_crew(&owner(), id(0), new).unwrap()),
             &[("owner", "crew.rename", old, new)],
         );
     }

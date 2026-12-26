@@ -129,12 +129,15 @@ fn every_kind_of_edit_goes_back_and_there_again() {
     an_issue_goes_to_another_team(&b, [&one, &other], &mut says);
     let (first, second) = (b.issue("One"), b.issue("Two"));
     let relate = || b.store.relate(&owner_ctx(), &first, "blocks", &second);
-    says(&|| relate().unwrap(), &[]);
+    says(&|| drop(relate().unwrap()), &[]);
     let unrelate = || b.store.unrelate(&owner_ctx(), &first, "blocks", &second);
-    says(&|| unrelate().unwrap(), &[]);
-    says(&|| b.store.stuck(&one, &first, Some("No.")).unwrap(), &[]);
+    says(&|| drop(unrelate().unwrap()), &[]);
+    says(
+        &|| drop(b.store.stuck(&one, &first, Some("No.")).unwrap()),
+        &[],
+    );
     let rename = || b.store.rename_crew(&owner_ctx(), agents[1].id, "agent-x");
-    says(&|| rename().unwrap(), &[]);
+    says(&|| drop(rename().unwrap()), &[]);
 
     let missed: Vec<String> = all_kinds()
         .into_iter()

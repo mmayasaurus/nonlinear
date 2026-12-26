@@ -161,7 +161,7 @@ pub enum Op {
         answer: Option<String>,
     },
     /// If `why` is `null`, the issue isn't stuck any more. While it waits for a check, an
-    /// agent can take off or replace only what it said itself.
+    /// agent can take off or replace only what it said itself. Answers what `Edit` does.
     Stuck {
         id: String,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -180,13 +180,13 @@ pub enum Op {
     Edit(Vec<Edit>),
     /// `from` blocks `to`, is `related` to it or is a `duplicate` of it. An agent may say
     /// so if it may change one of the two. What is blocked, or is the duplicate, has to be
-    /// in a team where it works.
+    /// in a team where it works. Answers what `Edit` does.
     Relate {
         from: String,
         kind: String,
         to: String,
     },
-    /// Takes that back. Also fine if it wasn't so.
+    /// Takes that back. Also fine if it wasn't so. Answers what `Edit` does.
     Unrelate {
         from: String,
         kind: String,
@@ -252,13 +252,14 @@ pub enum OwnerOp {
         after: Option<String>,
     },
     /// Moves issues to the team with this prefix. Each gets a new number there, and its
-    /// old ID still finds it. Answers a list of `Moved`.
+    /// old ID still finds it. Answers `MovedToTeam`.
     MoveToTeam {
         ids: Vec<String>,
         team: String,
     },
     /// Answers the crew member's number. Its key is only ever in the file.
     AddCrew(NewCrew),
+    /// Answers what `Op::Edit` does. Refused for somebody who is retired.
     RenameCrew {
         id: i64,
         name: String,

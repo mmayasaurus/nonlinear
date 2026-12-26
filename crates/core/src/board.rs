@@ -5,11 +5,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::claims;
-use crate::edit_events::{Said, can_be_taken_back};
+use crate::edit_events::Said;
 use crate::issues::{find_issue, issue_name};
 use crate::proof;
 use crate::store::{SYSTEM, newest_event};
 use crate::teams::{Status, Way, put_in, status_to_choose};
+use crate::undo_rules::events_of_step;
 use crate::{Actor, CoreError, Ctx, Field, Store, Tx};
 
 impl Store {
@@ -72,7 +73,7 @@ impl Store {
                 };
                 by_hand(tx, issue.id, &to, way)?;
             }
-            can_be_taken_back(tx.conn, since)
+            events_of_step(tx.conn, since)
         })
     }
 }

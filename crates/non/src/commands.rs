@@ -432,7 +432,7 @@ impl Ready {
                     id: id.clone(),
                     why: (!clear).then(|| why.join(" ")),
                 };
-                self.change(command, op, |_, (): ()| {
+                self.change(command, op, |_, _: Vec<i64>| {
                     if *clear {
                         return format!("{id} isn't marked as stuck any more.");
                     }

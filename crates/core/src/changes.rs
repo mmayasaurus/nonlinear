@@ -264,6 +264,9 @@ impl Store {
                 // Whoever has it under that one has to take it off.
                 old_ids.extend(row.get::<_, Option<String>>(4)?);
             }
+            if finished_by_the_retired(conn, &issues)? {
+                parts.insert(Part::Crew);
+            }
             // Before anything more is looked up for them.
             if issues.len() <= NAMED {
                 for (which, by) in others {
@@ -372,6 +375,18 @@ impl Others {
         }
         numbers(conn, sql, &by)
     }
+}
+
+/// Whether somebody who is retired finished one of these. Next to their names stands how many
+/// that are.
+fn finished_by_the_retired(conn: &Connection, issues: &BTreeSet<i64>) -> Result<bool, CoreError> {
+    let sql = "SELECT 1 FROM json_each(?1) these
+               CROSS JOIN claims ON claims.issue_id = these.value
+                   AND claims.kind = 'work' AND claims.end_reason = 'finished'
+               JOIN crew ON crew.id = claims.crew_id AND crew.trashed_at IS NOT NULL";
+    Ok(conn
+        .prepare(sql)?
+        .exists([serde_json::to_string(issues)?])?)
 }
 
 /// The numbers that a query gives for a list of numbers.

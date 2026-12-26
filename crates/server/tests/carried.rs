@@ -17,10 +17,10 @@ use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
     ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
-    HistoryLine, Hit, IssueView, ListFilter, Me, Moved, NewAsk, NewCrew, NewHandoff, NewIssue,
-    NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProofFile, Role,
-    Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo, Trash, TrashId, TrashItem, TrashKind,
-    Undone, What, WindowOp,
+    HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew, NewHandoff,
+    NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
+    ProofFile, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo, Trash, TrashId,
+    TrashItem, TrashKind, Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -581,7 +581,7 @@ async fn what_is_said_on_an_issue() {
         id: id.clone(),
         why: why.map(Into::into),
     };
-    let () = ask(&s, &a, stuck(Some("No ladder"))).await;
+    let _: Vec<i64> = ask(&s, &a, stuck(Some("No ladder"))).await;
     let issue = view(&s, &id).await;
     assert_eq!(issue.stuck.as_deref(), Some("No ladder"));
     let said: Vec<_> = issue
@@ -598,7 +598,7 @@ async fn what_is_said_on_an_issue() {
     assert_eq!(left.works, "The socket");
     assert_eq!(left.next, "The wire");
     assert_eq!(left.branch.as_deref(), Some("lamp"));
-    let () = ask(&s, &a, stuck(None)).await;
+    let _: Vec<i64> = ask(&s, &a, stuck(None)).await;
     assert_eq!(view(&s, &id).await.stuck, None);
 }
 
@@ -868,11 +868,26 @@ async fn how_issues_are_tied() {
     let (one, two) = (s.issue("One").await, s.issue("Two").await);
     let tie = |from: &String, to: &String| (from.clone(), "blocks".to_owned(), to.clone());
     let (from, kind, to) = tie(&one, &two);
-    let () = ask(&s, &s.owner(), Op::Relate { from, kind, to }).await;
+    let tied: Vec<i64> = ask(&s, &s.owner(), Op::Relate { from, kind, to }).await;
     assert_eq!(view(&s, &two).await.blocked_by, [one.as_str()]);
     let (from, kind, to) = tie(&one, &two);
-    let () = ask(&s, &s.owner(), Op::Unrelate { from, kind, to }).await;
+    let freed: Vec<i64> = ask(&s, &s.owner(), Op::Unrelate { from, kind, to }).await;
     assert_eq!(view(&s, &two).await.blocked_by, [""; 0]);
+    // The numbers are what `Undo` takes.
+    take_back(&s, &freed).await;
+    assert_eq!(view(&s, &two).await.blocked_by, [one.as_str()]);
+    take_back(&s, &tied).await;
+    assert_eq!(view(&s, &two).await.blocked_by, [""; 0]);
+}
+
+/// Takes back a call by what it answered.
+async fn take_back(s: &Server, events: &[i64]) {
+    let undo = OwnerOp::Undo {
+        event: events[0],
+        anyway: false,
+    };
+    let undone: Undone = owner(s, undo).await;
+    assert_eq!(undone.events.len(), events.len());
 }
 
 #[tokio::test]
@@ -965,15 +980,23 @@ async fn issues_for_another_team() {
         ids: ids.clone(),
         team: "OTH".into(),
     };
-    let moved: Vec<Moved> = owner(&s, to).await;
-    let went = moved.iter().map(|one| (one.from.as_str(), one.to.as_str()));
+    let moved: MovedToTeam = owner(&s, to).await;
+    let went = moved
+        .issues
+        .iter()
+        .map(|one| (one.from.as_str(), one.to.as_str()));
     let went: Vec<_> = went.collect();
     assert_eq!(went, [(&*ids[0], "OTH-1"), (&*ids[1], "OTH-2")]);
     assert_eq!(
-        (&moved[0].left_project, moved[0].left_labels.len()),
+        (
+            &moved.issues[0].left_project,
+            moved.issues[0].left_labels.len()
+        ),
         (&None, 0)
     );
     assert_eq!(view(&s, &ids[1]).await.id, "OTH-2");
+    take_back(&s, &moved.events).await;
+    assert_eq!(view(&s, &ids[1]).await.id, ids[1]);
 }
 
 #[tokio::test]
@@ -1007,7 +1030,9 @@ async fn who_works_here() {
         id: number,
         name: "agent-c".into(),
     };
-    let () = owner(&s, rename).await;
+    let renamed: Vec<i64> = owner(&s, rename.clone()).await;
+    take_back(&s, &renamed).await;
+    let _: Vec<i64> = owner(&s, rename).await;
     let names: String = s.one("SELECT group_concat(name) FROM (SELECT name FROM crew ORDER BY id)");
     assert_eq!(names, "agent-c,agent-b");
     let key = s.key_of("agent-c");

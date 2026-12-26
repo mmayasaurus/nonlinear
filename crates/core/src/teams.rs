@@ -91,13 +91,20 @@ pub(crate) fn team_id(conn: &Connection, prefix: &str) -> Result<i64, CoreError>
         "A team's prefix",
         "It is what an issue's ID begins with.",
     )?;
-    conn.query_row(
-        "SELECT id FROM teams WHERE prefix = ?1 AND trashed_at IS NULL",
-        [prefix],
-        |r| r.get(0),
-    )
-    .optional()?
-    .ok_or_else(|| CoreError::NotFound(format!("There is no team with the prefix \"{prefix}\".")))
+    let found: Option<(i64, String, bool, bool)> = conn
+        .query_row(
+            "SELECT id, prefix, trashed_at IS NOT NULL, emptied_at IS NOT NULL FROM teams
+             WHERE prefix = ?1",
+            [prefix],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    Err(CoreError::NotFound(match found {
+        Some((id, _, false, _)) => return Ok(id),
+        Some((_, prefix, true, false)) => format!("The team {prefix} is in the trash."),
+        Some((_, prefix, ..)) => format!("The team {prefix} was removed for good."),
+        None => format!("There is no team with the prefix \"{prefix}\"."),
+    }))
 }
 
 /// The one team that whoever asks can work in. With several nobody can tell

@@ -99,7 +99,7 @@ pub use nonlinear_wire::{
     Undone, VersionView, What,
 };
 // `Moved` is what became of the data folder.
-pub use nonlinear_wire::Moved as MovedIssue;
+pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};
 pub use to_tell::{Kept, ToTell};

@@ -235,6 +235,16 @@ pub struct NewLabel {
     pub color: Option<String>,
 }
 
+/// What came of moving issues to another team.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MovedToTeam {
+    /// The numbers of the events that can be taken back. Whoever takes back one of them takes
+    /// back all of them.
+    pub events: Vec<i64>,
+    /// Without those that were there already.
+    pub issues: Vec<Moved>,
+}
+
 /// An issue that was moved to another team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Moved {

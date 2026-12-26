@@ -268,7 +268,8 @@ fn holds(
         (Some(issues), _) => issues,
         (None, TrashKind::Label) => {
             "i.id IN (SELECT issue_id FROM issue_labels WHERE label_id = ?1)
-                 AND i.trashed_at IS NULL"
+                 AND i.trashed_at IS NULL
+                 AND (SELECT trashed_at FROM teams WHERE teams.id = i.team_id) IS NULL"
         }
         (None, TrashKind::File) => {
             let sql = "SELECT count(*) FROM attachment_versions WHERE attachment_id = ?1";
@@ -299,7 +300,9 @@ fn holds(
         ],
         TrashKind::Label => [
             "(SELECT count(*) FROM project_labels JOIN projects ON projects.id = project_id
-                 WHERE label_id = ?1 AND trashed_at IS NULL)"
+                 LEFT JOIN teams ON teams.id = projects.team_id
+                 WHERE label_id = ?1 AND projects.trashed_at IS NULL
+                     AND teams.trashed_at IS NULL)"
                 .into(),
             none(),
             none(),

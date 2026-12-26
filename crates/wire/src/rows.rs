@@ -282,6 +282,9 @@ pub struct CrewView {
 pub struct HistoryLine {
     /// The event's number.
     pub event: i64,
+    /// The number of the first event of the same call. All that one call did has the same, and
+    /// goes back as a whole. `null` if nobody asked for it.
+    pub step: Option<i64>,
     pub at: Ms,
     /// `owner`, `system` or a crew member's name of today.
     pub by: String,

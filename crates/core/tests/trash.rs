@@ -872,11 +872,11 @@ fn what_an_agent_asked_for_before_it_was_retired_isnt_done_after() {
             b.store.resolve(ctx, &its, "Done.").map(|_| ()),
             b.store.prove(ctx, &its, None, "It works.", None),
             b.store.handoff(ctx, &its, handoff()),
-            b.store.stuck(ctx, &its, Some("Hm.")),
+            b.store.stuck(ctx, &its, Some("Hm.")).map(|_| ()),
             b.store
                 .create_issue(ctx, new_issue("One"), true)
                 .map(|_| ()),
-            b.store.relate(ctx, &id, "blocks", &its),
+            b.store.relate(ctx, &id, "blocks", &its).map(|_| ()),
             b.store.save_blob(ctx, &b"Sent late"[..]).map(|_| ()),
             b.store.sign_off(ctx),
         ];

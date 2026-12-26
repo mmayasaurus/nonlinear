@@ -13,21 +13,24 @@ use crate::label_names::in_group;
 use crate::labels::{Labels, On, Worn, put_on, take_off, those_that_show};
 use crate::retired::owned_by_somebody_here;
 use crate::sizes::changed_at_once;
+use crate::store::newest_event;
 use crate::teams::{finishes, first_status, status_numbered, team_id};
 use crate::things::Thing;
 use crate::undo::{Event, value_words};
-use crate::{Actor, ChangedSince, CoreError, Ctx, Field, MovedIssue, Store, Tx, What};
+use crate::undo_rules::events_of_step;
+use crate::{Actor, ChangedSince, CoreError, Ctx, Field, MovedIssue, MovedToTeam, Store, Tx, What};
 
 impl Store {
     /// Moves issues to the team with this prefix, all of them or none, and says what each
     /// is called there and what stayed behind. One that is there already stays as it is
-    /// and isn't in the answer. Owner only.
+    /// and isn't in the answer. That also has the numbers of the events that can be taken
+    /// back. Owner only.
     pub fn move_to_team(
         &self,
         ctx: &Ctx,
         ids: &[String],
         team: &str,
-    ) -> Result<Vec<MovedIssue>, CoreError> {
+    ) -> Result<MovedToTeam, CoreError> {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
@@ -38,6 +41,7 @@ impl Store {
         }
         changed_at_once(ids.len())?;
         self.write(ctx, "move_to_team", &(ids, team), |tx| {
+            let since = newest_event(tx.conn)?;
             let team = team_id(tx.conn, team)?;
             let mut moved = Vec::new();
             for id in ids {
@@ -47,7 +51,10 @@ impl Store {
                     moved.push(move_one(tx, &issue, team)?);
                 }
             }
-            Ok(moved)
+            Ok(MovedToTeam {
+                events: events_of_step(tx.conn, since)?,
+                issues: moved,
+            })
         })
     }
 }

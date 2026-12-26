@@ -17,8 +17,10 @@ use crate::claims::{
 use crate::edit_events::Said;
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
 use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
+use crate::store::newest_event;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
 use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
+use crate::undo_rules::events_of_step;
 use crate::views::shown;
 use crate::{
     Actor, CoreError, Ctx, Field, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
@@ -237,10 +239,11 @@ impl Store {
 
     /// Marks an issue as stuck and says why, or with `None` takes the mark away.
     /// Its status and its claim stay.
-    pub fn stuck(&self, ctx: &Ctx, id: &str, why: Option<&str>) -> Result<(), CoreError> {
+    pub fn stuck(&self, ctx: &Ctx, id: &str, why: Option<&str>) -> Result<Vec<i64>, CoreError> {
         let fits = at_most_if_any(LONG, why, "A reason", SHORTER);
         self.write(ctx, "stuck", &(id, why), |tx| {
             fits?;
+            let since = newest_event(tx.conn)?;
             let issue = open_to_act(tx, id)?;
             if why.is_some_and(|why| why.trim().is_empty()) {
                 return Err(CoreError::Invalid("Say why it is stuck.".into()));
@@ -253,7 +256,8 @@ impl Store {
                     by: tx.ctx.actor.author()?,
                 })
             });
-            set_stuck(tx, issue.id, stuck.transpose()?)
+            set_stuck(tx, issue.id, stuck.transpose()?)?;
+            events_of_step(tx.conn, since)
         })
     }
 

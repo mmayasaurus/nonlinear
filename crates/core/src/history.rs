@@ -92,6 +92,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         };
         lines.push(HistoryLine {
             event,
+            step,
             at: row.get(1)?,
             by: shown(conn, row.get(2)?)?,
             issue: row.get(7)?,
@@ -169,6 +170,10 @@ fn words(
         let outside = said.is_some() && text.is_outside(issue_is_outside);
         Ok((said, outside))
     };
+    // Nobody reads what a comment said either while it is in the trash.
+    if kind == "comment.body" && !shows(conn, number("comment"))? {
+        return Ok((None, false));
+    }
     if let Some(field) = field_of(kind) {
         let said = field_words(conn, field, &side["fields"][name_of_field(field)])?;
         return match kind {
@@ -328,6 +333,12 @@ fn comment(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
     };
     let (said, name_is_outside) = with_file(conn, Some(body), file)?;
     Ok((said, outside || name_is_outside))
+}
+
+/// Whether a comment isn't in the trash.
+fn shows(conn: &Connection, id: Option<i64>) -> Result<bool, CoreError> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM comments WHERE id = ?1 AND trashed_at IS NULL)";
+    Ok(conn.query_row(sql, [id], |r| r.get(0))?)
 }
 
 /// The proof of a line, if the line is met with it.

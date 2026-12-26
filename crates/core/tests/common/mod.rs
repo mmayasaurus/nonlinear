@@ -471,7 +471,7 @@ impl World {
                 for moved in store
                     .move_to_team(&owner, &[self.issue(*at)], team)
                     .into_iter()
-                    .flatten()
+                    .flat_map(|moved| moved.issues)
                 {
                     // Half of them go on under the ID that they had. That can be one from
                     // before the last move, so this goes by the place in the list.
