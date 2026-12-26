@@ -271,6 +271,8 @@ test.describe('with a clock of our own', () => {
     await expect(button(page, 'Undo that')).toBeFocused()
     await keys(page, 'Enter')
     await expect(toasts).toHaveText('It is back.')
+    // The toast is gone, and the focus is back where it was before.
+    await expect(button(page, 'With something to press')).toBeFocused()
 
     await page.locator('.toast').hover()
     await page.clock.runFor(60_000)
@@ -285,6 +287,7 @@ test.describe('with a clock of our own', () => {
     await page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: 'Close' }).focus()
     await keys(page, 'Escape')
     await expect(toasts).toHaveText('')
+    await expect(button(page, 'One that stays')).toBeFocused()
   })
 
   test('four toasts at once leave three, and what stays is never pushed out', async ({ page }) => {

@@ -77,6 +77,8 @@ export function Toasts() {
 function Toast({ id, text, icon, action, stays = false }: Shown) {
   const [held, setHeld] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  /** What had the focus before something in here got it. */
+  const before = useRef<HTMLElement>(null)
   useEffect(() => {
     // The time starts anew when nobody holds it any more.
     if (stays || held) return
@@ -85,6 +87,10 @@ function Toast({ id, text, icon, action, stays = false }: Shown) {
       clearTimeout(timer)
     }
   }, [id, stays, held, action])
+  const leave = () => {
+    if (box.current?.contains(document.activeElement)) before.current?.focus()
+    close(id)
+  }
   return (
     <div
       ref={box}
@@ -96,7 +102,8 @@ function Toast({ id, text, icon, action, stays = false }: Shown) {
       onPointerLeave={() => {
         setHeld(box.current?.contains(document.activeElement) ?? false)
       }}
-      onFocus={() => {
+      onFocus={({ relatedTarget: from }) => {
+        if (from instanceof HTMLElement && !box.current?.contains(from)) before.current = from
         setHeld(true)
       }}
       onBlur={() => {
@@ -105,7 +112,7 @@ function Toast({ id, text, icon, action, stays = false }: Shown) {
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return
         event.stopPropagation()
-        close(id)
+        leave()
       }}
     >
       <Lead icon={icon ?? <StatusMark kind="done" silent />} size={18} />
@@ -115,7 +122,7 @@ function Toast({ id, text, icon, action, stays = false }: Shown) {
           size="small"
           icon={action.icon}
           onPress={() => {
-            close(id)
+            leave()
             action.onPress()
           }}
         >
@@ -128,9 +135,7 @@ function Toast({ id, text, icon, action, stays = false }: Shown) {
           label="Close"
           size={28}
           iconSize={14}
-          onPress={() => {
-            close(id)
-          }}
+          onPress={leave}
         />
       )}
     </div>
