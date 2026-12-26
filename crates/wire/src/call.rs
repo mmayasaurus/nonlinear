@@ -172,12 +172,14 @@ pub enum Op {
         #[serde(default)]
         anyway: bool,
     },
-    /// All of these changes or none. An agent may change some fields of an issue that
-    /// it has, or that it filed and nobody else has. Answers the numbers of the events
-    /// that can be taken back.
+    /// All of these changes or none. An agent may change some fields of an issue that it
+    /// works on, or that it filed and nobody else has, as long as that one neither waits
+    /// for a check nor is finished. Answers the numbers of the events that can be taken
+    /// back.
     Edit(Vec<Edit>),
-    /// `from` blocks `to`, is `related` to it or is a `duplicate` of it. Who may say so
-    /// goes by either of the two.
+    /// `from` blocks `to`, is `related` to it or is a `duplicate` of it. An agent may say
+    /// so if it may change one of the two. What is blocked, or is the duplicate, has to be
+    /// in a team where it works.
     Relate {
         from: String,
         kind: String,

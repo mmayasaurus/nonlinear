@@ -436,10 +436,35 @@ fn an_answered_question_is_the_last_line() {
     assert_eq!(a.json(&["areas"]).1["notice"], Value::Null);
 }
 
+/// The owner moved the issue while the agent works on it. The old ID still works, so
+/// nothing else would tell the agent.
+#[test]
+fn an_issue_with_another_id_is_the_last_line() {
+    let team = Team::on(Arc::new(Server::start()));
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("It goes to another team");
+    a.does(&["claim", &id]);
+    team.owner(json!({ "owner": { "add_team": { "prefix": "OTH", "name": "Other" } } }));
+    // Where it may work too, so it goes on.
+    let both = json!({ "field": "teams", "from": ["TST"], "to": ["TST", "OTH"] });
+    let who = json!({ "crew": a.ok(&["whoami"])["crew"] });
+    team.owner(json!({ "edit": [{ "what": who, "changes": [both] }] }));
+    team.owner(json!({ "owner": { "move_to_team": { "ids": [id], "team": "OTH" } } }));
+    const LINE: &str = "TST-1 is OTH-1 now.";
+    assert!(!b.does(&["areas"]).contains(LINE));
+    let out = a.does(&["comment", &id, "Half of it is done."]);
+    assert_eq!(last(&out), LINE);
+    stops(&a);
+    a.does(&["comment", "OTH-1", "The other half is done."]);
+}
+
 /// A notice that was read doesn't come again. The word that it was read has a second
 /// to arrive, which can be too short on a Mac with a lot to do. Then it comes once more.
 fn stops(agent: &common::Agent) {
-    let again = |_: &i32| agent.does(&["whoami"]).contains("Answered");
+    let again = |_: &i32| {
+        let out = agent.does(&["whoami"]);
+        out.contains("Answered") || out.contains(" now.")
+    };
     let more = (0..10).take_while(again).count();
     assert!(more < 10, "it comes each time");
 }
