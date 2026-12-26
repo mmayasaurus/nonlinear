@@ -104,6 +104,10 @@ pub(crate) fn as_seen(
         Field::Order if let Purpose::TakeBack { event, .. } = purpose => {
             stands_there(conn, issue.id, event, from.as_f64().unwrap_or_default())
         }
+        // One that went into the trash since doesn't show, and nobody has changed the parent.
+        Field::Parent if let Purpose::TakeBack { event, .. } = purpose => {
+            Ok(is_below_it_still(conn, issue.id, event)? || there(to)?)
+        }
         // Two who change different ones don't undo each other.
         Field::Owners => Ok(true),
         Field::Labels => labels(tx, issue)?.as_seen(change),
@@ -256,10 +260,16 @@ fn set_parent(
     purpose: Purpose,
 ) -> Result<(), CoreError> {
     let shows = now(tx.conn, issue, Field::Parent)?;
+    // There may be one in the trash. Whoever says that there should be none doesn't see it, so
+    // they only mean that one if it is what they take back.
+    let means_it = match purpose {
+        _ if !shows.is_null() => true,
+        Purpose::TakeBack { event, .. } => is_below_it_still(tx.conn, issue.id, event)?,
+        Purpose::Change => false,
+    };
     let parent = match (to, purpose) {
         (Some(id), _) => Some(find_issue(tx.conn, id)?.id),
-        // There may be one in the trash. Whoever says that there should be none doesn't see it.
-        (None, _) if shows.is_null() => return Ok(()),
+        (None, _) if !means_it => return Ok(()),
         (None, Purpose::TakeBack { event, .. }) => hidden_parent(tx.conn, event)?,
         (None, Purpose::Change) => None,
     };
@@ -278,6 +288,16 @@ fn set_parent(
         .note("parent", before, after)
         .field(Field::Parent, shows, now(tx.conn, issue, Field::Parent)?)
         .save(tx, rule.event)
+}
+
+/// Whether an issue still has the parent that an event left it with, also if that is in the
+/// trash by now or was removed for good.
+fn is_below_it_still(conn: &Connection, issue: i64, event: i64) -> Result<bool, CoreError> {
+    let sql = "SELECT parent_id IS after ->> 'parent' OR parent_id IS NULL AND EXISTS(
+                   SELECT 1 FROM issues gone
+                   WHERE gone.id = after ->> 'parent' AND gone.emptied_at IS NOT NULL)
+               FROM issues, events WHERE issues.id = ?1 AND events.id = ?2";
+    Ok(conn.query_row(sql, [issue, event], |r| r.get(0))?)
 }
 
 /// The parent that an issue had before an event and that was in the trash by then. It isn't in

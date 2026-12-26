@@ -212,7 +212,10 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     let over = changed_there(conn, &issue, then, since)?;
 
     let (number, id) = number_in(tx, &issue, team)?;
-    end_in_another_team(tx, &issue, team, &id)?;
+    // Whoever had it before it was moved had it in that team.
+    if !had_since_before(conn, issue.id, event.id)? {
+        end_in_another_team(tx, &issue, team, &id)?;
+    }
     end_by_a_move(tx, issue.id, &status)?;
     if finishes(&status_kind(conn, issue.id)?) && !finishes(&status.kind) {
         owned_by_somebody_here(tx, issue.id)?;
@@ -247,6 +250,13 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         },
         over,
     })
+}
+
+/// Whether somebody has an issue who had it when this event happened.
+fn had_since_before(conn: &Connection, issue: i64, event: i64) -> Result<bool, CoreError> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM claims
+                   WHERE issue_id = ?1 AND ended_at IS NULL AND after_event < ?2)";
+    Ok(conn.query_row(sql, [issue, event], |r| r.get(0))?)
 }
 
 fn numbers(list: &Value) -> Vec<i64> {

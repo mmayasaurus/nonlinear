@@ -233,6 +233,55 @@ fn a_parent_in_the_trash_is_there_again_when_another_one_goes_back() {
     assert_eq!(row(&b, &id).parent.as_deref(), Some(&*above));
 }
 
+/// The parent that an issue got went into the trash since. Nobody has changed anything about
+/// the issue, so nothing is asked, and it isn't below that one when it comes back.
+#[test]
+fn a_parent_that_went_into_the_trash_since_is_taken_off_too() {
+    let b = Bench::quick();
+    let [above, other, id] = ["Above", "Another one", "Below"].map(|title| b.issue(title));
+    let parent = |from: Value, to: Value| set(&b, &id, Field::Parent, from, to).unwrap()[0];
+    let undo = |event: i64| {
+        let undone = b.store.undo(&owner_ctx(), event, false).unwrap();
+        assert_eq!(undone.over, []);
+        undone.events[0]
+    };
+    for first in [json!(null), json!(other)] {
+        let before = all_there_is(&b);
+        let first_one = parent(first.clone(), json!(above));
+        let there = all_there_is(&b);
+        trash(&b, TrashKind::Issue, &above);
+        let undone = undo(first_one);
+        put_back(&b, TrashKind::Issue, &above);
+        same(&before, &b, "it was never below it");
+        trash(&b, TrashKind::Issue, &above);
+        undo(undone);
+        put_back(&b, TrashKind::Issue, &above);
+        same(&there, &b, "there again");
+        undo(first_one);
+        if first.is_null() {
+            parent(json!(null), json!(other));
+        }
+    }
+
+    // One that somebody else has given it since goes only once the owner knows.
+    let none = parent(json!(other), json!(null));
+    parent(json!(null), json!(above));
+    trash(&b, TrashKind::Issue, &above);
+    let (over, _) = asked(&b, none);
+    assert_eq!(over.len(), 1);
+    assert_eq!(
+        (over[0].field, over[0].by.as_deref()),
+        (Some(Field::Parent), Some("owner"))
+    );
+    assert_eq!(
+        (over[0].now.as_deref(), over[0].back.as_deref()),
+        (None, Some(&*other))
+    );
+    b.store.undo(&owner_ctx(), none, true).unwrap();
+    put_back(&b, TrashKind::Issue, &above);
+    assert_eq!(row(&b, &id).parent, Some(other));
+}
+
 /// Whoever says that there should be none sees none, so they don't mean this one.
 #[test]
 fn no_parent_where_none_shows_changes_nothing() {
@@ -1155,4 +1204,32 @@ fn a_move_that_goes_back_finishes_an_issue_or_opens_it() {
         "{}",
         undone.message
     );
+}
+
+/// An agent can still work on something in a team that it isn't in any more. A move there and
+/// back leaves it that.
+#[test]
+fn a_claim_from_before_a_move_stays_when_the_move_goes_back() {
+    let b = two_teams();
+    let a = agent_in(&b, "agent-a", &["TST"]);
+    let id = b.issue("An issue");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let what = What::Crew(a.id);
+    change_it(&b, what, Field::Teams, json!(["TST"]), json!(["OTH"])).unwrap();
+    let before = all_there_is(&b);
+    let event = moved(&b, &id);
+    let undone = b.store.undo(&owner_ctx(), event, false).unwrap();
+    assert_eq!((undone.over, undone.had), (vec![], vec![]));
+    let mut now = all_there_is(&b);
+    // A number is never given out twice.
+    now["teams"] = before["teams"].clone();
+    assert_eq!(difference(&before, &now), [""; 0]);
+    assert!(row(&b, &id).claim.is_some());
+
+    // One that began there ends, once the owner has seen it.
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let event = moved(&b, &id);
+    b.store.claim(&a.ctx(), "OTH-1", false, &[]).unwrap();
+    let (over, _) = asked(&b, event);
+    assert!(over.iter().any(|one| one.called == "claim"), "{over:?}");
 }
