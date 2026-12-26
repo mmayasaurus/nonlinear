@@ -140,7 +140,8 @@ impl Known {
     }
 
     /// How a group is written, and whether it allows one label at most, for a label that
-    /// comes into it. One that begins with it allows what `begins` says, and otherwise one.
+    /// comes into it. One that begins with it allows what `begins` says, and otherwise one,
+    /// whatever another team has under that name.
     /// One for every team doesn't decide for a team that has such a group already: it
     /// allows as many as that one.
     fn group(&self, group: &str, own: Option<i64>, begins: Option<bool>) -> (String, bool) {
@@ -152,6 +153,9 @@ impl Known {
         if let Some(first) = in_reach.first() {
             let pick_one = in_reach.iter().any(|label| label.pick_one);
             return (first.group.clone().unwrap_or_default(), pick_one);
+        }
+        if self.team.is_some() {
+            return (group.into(), begins.unwrap_or(true));
         }
         // Only for one that is for every team: each team's own group with that name.
         let mut teams: BTreeMap<Option<i64>, bool> = BTreeMap::new();

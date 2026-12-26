@@ -8,7 +8,7 @@ use common::edits::{
     Event, add, all_there_is, change, change_it, changed, column, difference, drag, edit,
     events_after, kinds, left, remove, row, set, status, take_back,
 };
-use common::{EDITS, LABELS, Step, World, an_edit, create, new_issue, newest_event, step};
+use common::{EDITS, LABELS, Step, World, an_edit, create, new_issue, newest_event, seed, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{CoreError, Edit, Field, NewLabel, What};
 use proptest::prelude::*;
@@ -193,6 +193,18 @@ fn the_last_label_of_a_group_brings_the_groups_setting_back() {
     let here = b.store.add_label_to_team(&owner_ctx(), new).unwrap();
     let set = |field, from, to| change_it(&b, What::Label(here), field, from, to).unwrap();
     set(Field::PickOne, json!(true), json!(false));
+    there_and_back(&b, || {
+        set(Field::Group, json!("Where"), json!(null));
+    });
+
+    // Also if another team has a group of that name, written in another way.
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    seed(
+        &b,
+        "seed",
+        "INSERT INTO labels(team_id, grp, pick_one, name)
+         SELECT id, 'WHERE', 1, 'There' FROM teams WHERE prefix = 'OTH'",
+    );
     there_and_back(&b, || {
         set(Field::Group, json!("Where"), json!(null));
     });

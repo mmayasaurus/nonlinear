@@ -11,7 +11,9 @@ use common::edits::{
 };
 use common::{create, new_issue, newest_event, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{Actor, CoreError, Ctx, Edit, Field, LabelView, NewLabel, StatusView, What};
+use nonlinear_core::{
+    Actor, Change, CoreError, Ctx, Edit, Field, LabelView, NewLabel, StatusView, What,
+};
 use serde_json::{Value, json};
 
 fn statuses(b: &Bench) -> Vec<StatusView> {
@@ -896,6 +898,61 @@ fn a_group_for_every_team_decides_for_the_groups_of_each() {
         let labels = basics(&b).labels;
         let label = labels.into_iter().find(|label| label.id == id).unwrap();
         assert_eq!(label.pick_one, pick_one, "{group}");
+    }
+}
+
+/// Two teams can each have a group of the same name. What one of them set for it, and how
+/// it is written there, is nothing to the other.
+#[test]
+fn a_group_that_begins_in_a_team_takes_nothing_from_another_team() {
+    let ways: [fn(&Bench, Option<bool>) -> i64; 2] = [
+        |b, _| {
+            let new = new_label(Some("TST"), Some("kind"), "Bug");
+            b.store.add_label_to_team(&owner_ctx(), new).unwrap()
+        },
+        |b, begins| {
+            let new = new_label(Some("TST"), None, "Bug");
+            let id = b.store.add_label_to_team(&owner_ctx(), new).unwrap();
+            let mut edit = edit(What::Label(id), Field::Group, json!(null), json!("kind"));
+            edit.changes.extend(begins.map(|begins| Change {
+                field: Field::PickOne,
+                from: json!(false),
+                to: json!(begins),
+            }));
+            let ask = || b.store.edit(&owner_ctx(), std::slice::from_ref(&edit));
+            ask().unwrap();
+            assert_eq!(ask().unwrap(), [0; 0], "it is as asked");
+            id
+        },
+    ];
+    for (theirs, way, begins) in [
+        (false, ways[0], None),
+        (true, ways[0], None),
+        (false, ways[1], None),
+        (true, ways[1], None),
+        (false, ways[1], Some(true)),
+        (true, ways[1], Some(false)),
+    ] {
+        let b = Bench::quick();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        let new = new_label(Some("OTH"), Some("Kind"), "Theirs");
+        let other = b.store.add_label_to_team(&owner_ctx(), new).unwrap();
+        if !theirs {
+            let what = What::Label(other);
+            change_it(&b, what, Field::PickOne, json!(true), json!(false)).unwrap();
+        }
+        way(&b, begins);
+        let is = |name: &str| {
+            let label = label_of(&b, name);
+            (label.group.unwrap(), label.pick_one)
+        };
+        let own = begins.unwrap_or(true);
+        assert_eq!(is("Bug"), ("kind".into(), own), "{theirs} {begins:?}");
+        // The next one goes by its own team.
+        let new = new_label(Some("TST"), Some("KIND"), "Chore");
+        b.store.add_label_to_team(&owner_ctx(), new).unwrap();
+        assert_eq!(is("Chore"), ("kind".into(), own));
+        assert_eq!(is("Theirs"), ("Kind".into(), theirs));
     }
 }
 
