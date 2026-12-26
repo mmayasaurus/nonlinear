@@ -10,10 +10,10 @@ use crate::edit::Purpose;
 use crate::edit_events::Said;
 use crate::edit_forms::{Diff, object};
 use crate::issues::{Found, issue_name};
-use crate::label_names::{Label, LabelKey, OWNER_CHECKS, label_key, parse_label};
+use crate::label_names::{Label, LabelKey, OWNER_CHECKS, in_group, label_key, parse_label};
 use crate::sizes::LABELS;
 use crate::things::{Thing, begin};
-use crate::{Actor, Change, CoreError, Field, Tx, What};
+use crate::{Actor, Change, CoreError, Field, Tx, What, given_back};
 
 /// The labels that a team's issues can have, and those that one issue or project has.
 /// Read once for however many labels it is given.
@@ -22,6 +22,8 @@ pub(crate) struct Labels {
     pub known: HashMap<LabelKey, i64>,
     /// How each of them is written, by its number. Two of them can be written the same.
     keys: HashMap<i64, LabelKey>,
+    /// Those that are in the trash, by their numbers, as a person reads them.
+    in_the_trash: HashMap<i64, String>,
     /// By the form it is compared in.
     groups: HashMap<String, Group>,
     /// The highest number that a label has. None is ever deleted, so each number up to this
@@ -127,6 +129,17 @@ fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
     Ok(worn)
 }
 
+/// Why a label can't be put on by its number.
+fn cant_be_put_on(label: &Value, in_the_trash: &HashMap<i64, String>) -> CoreError {
+    match label.as_i64().and_then(|id| in_the_trash.get(&id)) {
+        Some(name) => CoreError::Invalid(format!(
+            "The label \"{}\" is in the trash. Put it back first.",
+            given_back(name)
+        )),
+        None => no_such_number(label),
+    }
+}
+
 fn no_such_number(label: &Value) -> CoreError {
     CoreError::Invalid(format!(
         "The labels name number {label}, and this team has no such label."
@@ -203,15 +216,20 @@ impl Labels {
             ..Labels::default()
         };
         let mut statement = conn.prepare(
-            "SELECT id, grp, name, pick_one FROM labels
-             WHERE (team_id = ?1 OR team_id IS NULL) AND trashed_at IS NULL
+            "SELECT id, grp, name, pick_one, trashed_at IS NOT NULL FROM labels
+             WHERE (team_id = ?1 OR team_id IS NULL) AND emptied_at IS NULL
              ORDER BY team_id IS NULL, id",
         )?;
         let mut rows = statement.query([team])?;
         while let Some(row) = rows.next()? {
             let (id, group, name): (i64, Option<String>, String) =
                 (row.get(0)?, row.get(1)?, row.get(2)?);
-            let pick_one: bool = row.get(3)?;
+            let (pick_one, in_the_trash): (bool, bool) = (row.get(3)?, row.get(4)?);
+            if in_the_trash {
+                let name = in_group(group.as_deref(), &name);
+                labels.in_the_trash.insert(id, name);
+                continue;
+            }
             let key = label_key(group.as_deref(), &name);
             labels.keys.insert(id, key.clone());
             if let (Some(name), Some(key)) = (group, &key.0) {
@@ -257,7 +275,8 @@ impl Labels {
                     let known = label
                         .as_i64()
                         .and_then(|id| Some((id, self.keys.get(&id)?)));
-                    let (id, key) = known.ok_or_else(|| no_such_number(label))?;
+                    let (id, key) =
+                        known.ok_or_else(|| cant_be_put_on(label, &self.in_the_trash))?;
                     Wanted {
                         id: Some(id),
                         key: key.clone(),
@@ -303,7 +322,9 @@ impl Labels {
                 continue;
             }
             if self.one_at_most(&one.key) {
-                stay.retain(|worn| worn.key.0 != one.key.0);
+                // One in the trash is in nobody's way. Nobody sees it, so they would lose it
+                // without a word.
+                stay.retain(|worn| !worn.shows || worn.key.0 != one.key.0);
                 on.retain(|other| other.key.0 != one.key.0);
             }
             on.push(one);

@@ -672,7 +672,7 @@ fn nothing_loses_a_label_because_something_came_back() {
     assert_eq!(
         refused(TrashKind::Label, &big),
         "There is another label \"Size › Big\" by now, so this one can't come back. Give that \
-         one another name first."
+         one another name first, or put it into the trash."
     );
 }
 
@@ -2129,7 +2129,9 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
         child.wait().unwrap();
         (copy, took)
     };
-    let (_, whole) = run(None);
+    // The shortest of a few, because one that had to wait for something would let most of the
+    // stops come too late. And more than that, because several run at once below.
+    let whole = (0..3).map(|_| run(None).1).min().unwrap() * 3 / 2;
     let [nothing, half, all] = [(); 3].map(|()| AtomicUsize::new(0));
     let next = AtomicUsize::new(0);
     thread::scope(|scope| {

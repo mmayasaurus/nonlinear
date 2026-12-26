@@ -5,7 +5,9 @@
 mod common;
 
 use common::bin::{attach, empty, put_back, these, trash};
-use common::edits::{all_there_is, difference, invalid, new_project, nothing_changes, row, set};
+use common::edits::{
+    add, all_there_is, difference, invalid, new_project, nothing_changes, row, set,
+};
 use common::{create, new_issue, newest_event};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{Field, NewLabel, TrashId, TrashKind};
@@ -227,4 +229,77 @@ fn a_parent_that_comes_back_makes_no_circle() {
     let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, events[0], true));
     let words = "That would make a circle: TST-1 is below TST-3.";
     assert_eq!(e.to_string(), words);
+}
+
+// ---- A label in the trash ----
+
+/// An issue with "Kind › Bug", which is in the trash, and one with "Kind › Slow". The numbers
+/// of the two labels.
+fn one_label_in_the_trash() -> (Bench, String, [i64; 2]) {
+    let b = Bench::quick();
+    let (id, other) = (b.issue("Has a bug"), b.issue("Is slow"));
+    b.store.add_label(&owner_ctx(), &id, "Kind › Bug").unwrap();
+    b.store
+        .add_label(&owner_ctx(), &other, "Kind › Slow")
+        .unwrap();
+    let labels = [&id, &other].map(|id| row(&b, id).labels[0]);
+    trash(&b, TrashKind::Label, labels[0]);
+    assert_eq!(row(&b, &id).labels, [0; 0]);
+    (b, id, labels)
+}
+
+/// Whoever puts another one of its group on sees no label there, says so, and is never
+/// refused for one that they can't see. That one stays on, whatever way the other comes.
+#[test]
+fn a_label_in_the_trash_is_in_nobodys_way() {
+    let nothing = json!({ "add": [], "remove": [] });
+    let ways: [&dyn Fn(&Bench, &str, i64); 4] = [
+        &|b, id, slow| {
+            set(b, id, Field::Labels, nothing.clone(), add(json!([slow]))).unwrap();
+        },
+        &|b, id, slow| {
+            let off = json!({ "add": [], "remove": [slow] });
+            set(b, id, Field::Labels, off, add(json!([slow]))).unwrap();
+        },
+        &|b, id, slow| {
+            set(b, id, Field::Labels, json!(null), add(json!([slow]))).unwrap();
+        },
+        &|b, id, _| {
+            b.store.add_label(&owner_ctx(), id, "kind › slow").unwrap();
+        },
+    ];
+    for (n, way) in ways.iter().enumerate() {
+        let (b, id, [bug, slow]) = one_label_in_the_trash();
+        let before = all_there_is(&b);
+        way(&b, &id, slow);
+        assert_eq!(row(&b, &id).labels, [slow], "way {n}");
+        let event = newest_event(&b);
+
+        // Both would show, and the group allows one.
+        let e = b
+            .store
+            .put_back(&owner_ctx(), TrashKind::Label, &bug.to_string());
+        let words = invalid(e);
+        assert!(words.contains("allows only one"), "way {n}: {words}");
+
+        b.store.undo(&owner_ctx(), event, false).unwrap();
+        same(&before, &b, &format!("way {n}"));
+        put_back(&b, TrashKind::Label, bug);
+        assert_eq!(row(&b, &id).labels, [bug], "way {n}");
+    }
+}
+
+/// Its number says nothing to a person.
+#[test]
+fn a_label_that_cant_be_put_on_because_it_is_in_the_trash_is_named() {
+    let (b, id, [bug, slow]) = one_label_in_the_trash();
+    put_back(&b, TrashKind::Label, bug);
+    set(&b, &id, Field::Labels, json!(null), add(json!([slow]))).unwrap();
+    let event = newest_event(&b);
+    trash(&b, TrashKind::Label, bug);
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, event, true));
+    let words = "The label \"Kind › Bug\" is in the trash. Put it back first.";
+    assert_eq!(e.to_string(), words);
+    let on = add(json!([bug]));
+    assert_eq!(invalid(set(&b, &id, Field::Labels, json!(null), on)), words);
 }

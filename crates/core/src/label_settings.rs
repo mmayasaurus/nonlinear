@@ -428,7 +428,7 @@ pub(crate) fn comes_back(tx: &Tx, id: i64) -> Result<(), CoreError> {
     if known.refuse_same(group.as_deref(), &name, None).is_err() {
         return Err(CoreError::Invalid(format!(
             "There is another label \"{written}\" by now, so this one can't come back. Give that \
-             one another name first."
+             one another name first, or put it into the trash."
         )));
     }
     let Some(group) = group else {
