@@ -1,7 +1,7 @@
 # Nonlinear: design
 
 Date: 2026-12-24
-Status: **approved by the owner on 2026-12-24**, then changed the same day at the owner's request (see 1.7). **The changed parts are waiting for a second look:** how the phone connects, how the orchestrator's chat runs, and stage 9. None of them affects stage 1a. Nothing has been built. Tested once by a reviewer who had not seen the conversation; their eight questions are answered in the text.
+Status: **approved by the owner on 2026-12-24**, then changed the same day at the owner's request (see 1.7). **The changed parts are waiting for a second look:** how the phone connects, how the orchestrator's chat runs, and stage 9. None of them affects stage 1a. On 2026-12-26 the owner's wishes of the night before were added; they are marked with that date. When this was written, nothing had been built. Tested once by a reviewer who had not seen the conversation; their eight questions are answered in the text.
 
 **How to read this.** Part 1 is for the owner, in plain English. Part 2 is for whoever builds it. The shared foundations and stage 1 are detailed enough to plan from. Stages 2 to 10 are outlines, and each one gets its own short design before anyone plans it.
 
@@ -19,7 +19,7 @@ This file will be public once the repository exists, so it names no private proj
 
 ## 1.1 What this is
 
-Nonlinear is your own issue tracker for work done by you and a crew of AI agents. It looks and feels like Linear, runs on your Mac, and opens on your iPhone from the home screen.
+Nonlinear is an issue tracker and workspace for agentic AI work: yours, and that of your crew of AI agents. It looks and feels like Linear, runs on your Mac, and opens on your iPhone from the home screen.
 
 Linear is built for teams of people. You are one person directing many agents from several companies. So the parts Linear treats as extras are the center here: who has what, whether they are still alive, whether the work is proven, and what is waiting on you.
 
@@ -38,7 +38,7 @@ These come from how your fleet works today:
 ## 1.3 What it must not become
 
 - **A copy of the old dashboard.** You called its layout "kind of a mess". None of its screens come over.
-- **A replacement for the Claude app.** Your coding sessions can stay there. Nonlinear has no terminals and no voice. It has one real chat, with your orchestrator, and rooms where agents and you leave each other messages.
+- **A place that forces you out of the Claude app.** Your coding sessions can stay there, and Nonlinear shows what they do. From stage 11 on you can also work entirely inside Nonlinear *(changed at your wish on 2026-12-26; before, it had no terminals)*. It has no voice. It has one real chat, with your orchestrator, and rooms where agents and you leave each other messages.
 - **Something that costs money.** Everything runs on plans you already pay for or on free ones that stop, instead of billing you, when they run out.
 - **Tied to today's names.** "Distaff", "Merino", "Weld" and the others are only sample names in the drawings. You name the orchestrator and every agent yourself, and each project can use different ones.
 - **Something that makes agents wait.** If Nonlinear is closed or broken, agents keep working and are told so plainly.
@@ -56,7 +56,7 @@ One app runs on your Mac all the time, with a small icon in the menu bar. Closin
 **What it costs: nothing extra.**
 
 - **The phone.** Cloudflare's free plan allows 100,000 requests a day. If you ever passed that, the phone copy would stop updating until the next day. On the free plan it stops and doesn't bill, and your Mac would carry on. Before stage 2, check that the Cloudflare account we use really is on the free plan.
-- **The chat and the agents.** They count toward your normal Claude and Codex plan limits, not a separate bill. Anthropic's help pages say so. What I couldn't find out is whether perks from the Claude app, such as usage resets, also apply to work started this way. That matters, because it's why you left Paseo, so it gets tested before stage 6 is built. If your Claude account has "usage credits" turned on, Claude can charge for work past your limit, so keep that off. Nonlinear also stops starting agents when a limit is close.
+- **The chat and the agents.** They count toward your normal Claude and Codex plan limits, not a separate bill. Anthropic's help pages say so. Usage resets matter to you, because they are why you left Paseo. Anthropic's page now says that a reset also counts for Claude Code; only its button is in the Claude app. That gets tried once before stage 6 is built. If your Claude account has "usage credits" turned on, Claude can charge for work past your limit, so keep that off. Nonlinear also stops starting agents when a limit is close.
 - **Tailscale** isn't needed. It's an app, not a device, and it is free for personal use. But its free plan is only for non-commercial use, and it works only while your Mac is awake. The online copy has neither problem.
 
 ## 1.5 The order
@@ -65,22 +65,23 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 
 | Stage | What you get |
 |---|---|
-| 1. A board agents can trust | Issues, projects, board and list, safe claims, briefs, simple attachments, Waiting on you, shared brain, all four themes in light and dark, backups, and a practice copy of your Linear data |
-| 2. Your phone | The app on your home screen, answering from anywhere even while your Mac sleeps, notifications, "While you were away" |
+| 1. A board agents can trust | Issues, projects, board and list, safe claims, briefs, simple attachments, Waiting on you, an inbox with notices on your Mac, flags, your AI accounts, usage and stats, shared brain, all four themes in light and dark, backups, and a practice copy of your Linear data |
+| 2. Your phone | The app on your home screen, answering from anywhere even while your Mac sleeps, notifications, and what happened while you were away at the top of the Inbox |
 | 3. GitHub in full | Checks, review comments and "ready to merge" on each card, proof before Done, worktree cleanup. **After this stage, an existing project can move over for real** |
 | 4. Make it yours | Appearance page: your own colors, a font for each part of the app, three icon sets. Calendar, table, timeline and dependency map. Saved views and your own fields. Quick-add from anywhere on your Mac |
-| 5. Rooms and crew | Group rooms, one-to-one messages, who is on shift, accounts and usage |
+| 5. Rooms and crew | Group rooms, one-to-one messages, who is on shift, resting and pausing |
 | 6. The orchestrator | First the chat window. Then goals: it writes a plan, you approve it, and it runs other agents |
 | 7. Files and docs | Open and edit files in the app, wiki pages for each project |
-| 8. Mockups | Drawing and trying out screens inside the app |
+| 8. The canvas | Sketching screens together with your agents: draw, talk, mark a spot and write what you think of it. Its first part needs only stage 1 and can come early |
 | 9. All the rest of Linear, and its best add-ons | In six parts; see 2.13 and the full list in `docs/linear-parity.md` |
 | 10. Cloud agents | A safe way in for agents that don't run on your Mac |
+| 11. The workbench | A coding environment of our own inside Nonlinear: files, editor, terminal, the running app, agents at work beside each other, and the room next to it. In four parts; the first, watching agents work, can come right after stage 3 |
 
 ## 1.6 Limits you should know about
 
 1. **Your orchestrator's chat lives in Nonlinear, not in the Claude app.** The same goes for the helpers it starts. Sessions you open in the Claude app can still claim issues and use everything here, but Nonlinear can't open one there for you.
 2. **Nonlinear can wake only the agents it started.** A session you opened in the Claude app gets its messages the next time it does something. If it has finished and gone quiet, it waits for you.
-3. **Usage resets stay in the Claude and Codex apps.** Nonlinear can tell you a reset would help. It can't press the button.
+3. **A usage reset for Claude is pressed in the Claude app,** on the web or on the phone. Nonlinear can tell you that one would help. Codex has a way for other programs to use one (seen in the interface description that Codex 0.172.0 prints of itself, not tried), so there Nonlinear can offer the button, with a question each time (stage 11c).
 4. **Agents that run in the cloud can't join until stage 10.** A project that uses them should stay on Linear until then, or stop using cloud agents for that project.
 5. **While your Mac sleeps, nothing gets worked on.** Your phone shows the last update, with the time, and holds your answers until the Mac wakes.
 6. **Agents on your Mac could cheat if they tried.** They all run as you, so one could read another's key. The keys stop mix-ups. They don't stop a hostile program.
@@ -97,6 +98,14 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 6. **No agent names are built in.** Each project chooses its own.
 
 **Defaults you gave the go-ahead for:** Rust with Tauri (the kit that turns a web screen into a Mac app); private to you at first; the MIT license; a public repository at `mmayasaurus/nonlinear`.
+
+**What you asked for on 2026-12-25, late in the evening:**
+
+1. **Your accounts, not paid keys.** Nonlinear starts the programs that Anthropic, OpenAI and Google make, and those use your own sign-in and your own plan. A page shows which of them are on your Mac and signed in, and a button opens the program's own sign-in. Nonlinear can't offer a sign-in form of its own: Anthropic forbids other apps to do that, and then your sign-in would pass through Nonlinear, which it never should.
+2. **Notices and flags inside the app.** The inbox moves from stage 2 to stage 1. Every card shows why it needs a look, and you can put your own flag on any issue.
+3. **A canvas to sketch on with your agents,** with feedback by talking and by marking spots. That is stage 8, made bigger, and it can come early.
+4. **A coding environment, built completely into Nonlinear** *(2026-12-26)*. Not Paseo and not VS Code in a tab: our own, next to the rooms. It uses free building blocks for single pieces, such as the text field of the editor, as the window does too. That is stage 11.
+5. **Every chat with an agent shows what that agent is working on** *(2026-12-26)*: its issues and its pull requests, live, so that you can follow along.
 
 **My calls, worth a glance:**
 
@@ -141,6 +150,10 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | Open, view and edit files in the app | Stage 7 |
 | Pages and project wikis, like Notion | Stage 7 |
 | Mockups made in the app | Stage 8 |
+| A canvas to sketch on with agents, talking as you go and marking spots | Stage 8. The first part can follow right after stage 1; talking beside it needs stages 5 and 6 |
+| A coding environment of our own, next to the rooms | Stage 11, in four parts |
+| Signing in with your AI accounts instead of paid keys | Throughout. The page that shows them, and what is left on each plan: stage 1 |
+| Notices and flags in the app | Stage 1. On the phone: stage 2 |
 | Public GitHub repo, pull requests as we build, a license | Before stage 1 starts |
 | Looks like Linear, just better | Throughout |
 
@@ -165,7 +178,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 
 You approved the first mockups: Board, All issues, Issue, Waiting on you, Rooms, Shared brain, Plan, Files, Crew, the phone screens and one version of each theme. These came afterward, and you haven't given a verdict on them: Docs home, the wiki page, the Mockup screen, the missing light or dark half of each theme, the Appearance page with your own colors and fonts, and the orchestrator's chat on the Plan screen.
 
-Not drawn yet: Calendar, Table, Timeline, the dependency map, "While you were away", the team switcher, creating an issue, Settings, pairing the phone, and everything in stage 9. Each gets drawn for you before it is built.
+Not drawn yet: Calendar, Table, Timeline, the dependency map, the Inbox, the team switcher, creating an issue, Settings, pairing the phone, and everything in stage 9. Each gets drawn for you before it is built.
 
 ---
 
@@ -212,7 +225,7 @@ This request replaces an earlier decision by the owner, from November, to stop w
 | Existing issue command used by the fleet | Keep its verbs and exit codes; new implementation | Agents and scripts already depend on them. Exit code 2 means "stand down" |
 | Old dispatcher that started other models' workers | **Not used** *(owner's decision: it is defunct)*. Borrow its notes on starting each program and the traps it hit | Nonlinear needs only a small starter: run a program, follow its output, continue it, stop it. Any borrowed code is copied in, read, tested and credited |
 | Its message system | **Rebuild** inside Nonlinear, keeping its rules *(owner's decision)* | Messages must share the database, history and phone access with issues |
-| Its account and usage files | **Not used** *(owner's decision)* | Nonlinear reads usage itself in stage 5 |
+| Its account and usage files | **Not used** *(owner's decision)* | Nonlinear reads usage itself in stage 1b |
 | Old dashboard's phone access | Borrow its way of pairing a phone and storing keys only as hashes | It relied on Tailscale. If any code is copied, its MIT notice, and that of the project it was forked from, must come along |
 | Old dashboard's screens | Not used | Owner's decision |
 | Paseo | Ideas only | The owner no longer uses it |
@@ -255,7 +268,7 @@ One SQLite database plus a folder of attachments named by their contents, in `~/
 
 **Rules**
 
-- Every change happens in one transaction that updates the records **and** adds a row to `events`: who, which session, what, before, after, when. `events` is never edited. The one exception is "last heard from" times, which would bury the real history. History, undo, "While you were away", time spent, live updates and phone sync all read from it.
+- Every change happens in one transaction that updates the records **and** adds a row to `events`: who, which session, what, before, after, when. `events` is never edited. Two things are saved without an event, because they would bury the real history: "last heard from" times, and readings of usage (how much of an AI plan is used, and tokens by day). Nobody decides them, so there is nothing to undo. History, undo, "While you were away", time spent, live updates and phone sync all read from it.
 - Changes that must not collide start with `BEGIN IMMEDIATE`. SQLite allows only one writer at a time, so the second waits, then sees the first one's result.
 - Every request that changes something carries its own unique ID. Repeating a request returns the first answer and does nothing new.
 - Nothing is deleted. `trashed_at` hides it. Only the owner can empty the trash, from a list that names each item.
@@ -274,14 +287,14 @@ One SQLite database plus a folder of attachments named by their contents, in `~/
 | `crew`, `crew_keys`, `sessions` | Name, portrait, model family, strengths, account label, teams it may work in; hashed keys; who is running where. Fresh installs have none |
 | `project_roles` | Which crew member is the orchestrator for a project, and any name used only there |
 | `labels`, `label_groups`, `relations` | Groups can be "pick one". Relations: blocks, related, duplicate |
-| `comments`, `handoffs` | Handoffs have four parts: tried, works, next, branch |
+| `comments`, `handoffs` | Handoffs have four parts: tried, works, next, branch; and, if an agent said so, why it let go |
 | `asks` | Question, choices, the agent's pick and reason, what it is doing meanwhile, answer |
 | `brain` | Kind (decision, learned, rule), text, source, author, checked by, check again by |
 | `attachments`, `blobs` | Versions of a file share one attachment |
 | `pull_requests` | Repository, number, branch, state, checks, open review threads, linked issues |
 | `events`, `requests`, `devices`, `settings` | Log, repeated-request answers, paired phones, preferences |
 
-**Statuses.** The defaults are Triage (off by default), Backlog, To do, In progress, In review, Needs a check, Done, Canceled, Duplicate. A team can rename them, and add or hide them. Each belongs to a fixed kind, and the rules use the kind, never the name. **Stuck** is a flag on top of a status, with its own mark and its own board column.
+**Statuses.** The defaults are Triage (off by default), Backlog, To do, In progress, In review, Needs a check, Done, Canceled, Duplicate. A team can rename them, and add or hide them. Each belongs to a fixed kind, and the rules use the kind, never the name. **Stuck** is a flag on top of a status, with its own mark: on the board a stuck issue stays in its column with a red edge, in a list the stuck ones come first (the owner chose this from the drawing on 2026-12-26).
 
 ## 2.6 Claims
 
@@ -312,7 +325,7 @@ An agent must never lose an issue just because it is busy. If Nonlinear has none
 **Time that doesn't count:**
 
 - While the Mac sleeps, or Nonlinear isn't running, no clock runs. On return, every live claim gets a fresh 30 minutes.
-- If an account is known to have hit its usage limit, its agents show as "Resting" and their claims hold until 30 minutes after the reset. If the reset time isn't known, the normal rule applies. This arrives with usage readings in stage 5.
+- If an account is known to have hit its usage limit, its agents show as "Resting" and their claims hold until 30 minutes after the reset. If the reset time isn't known, the normal rule applies. This arrives in stage 5 and goes by the usage readings that stage 1b brings.
 
 **Asking a question doesn't hold a claim.** The issue shows "Waiting on you", and the agent chooses:
 
@@ -376,11 +389,11 @@ Stage 1 has the lists, attached proof and these rules. Stage 3 adds real check r
 
 ## 2.9 Safety
 
-- The server on the Mac accepts connections from the Mac itself only. From stage 2, the phone never connects to it. The Mac collects the phone's changes from the online copy and checks each one's key, age and unique ID, so a copied message can't be replayed. Every request needs a key: the window's, a paired phone's or a crew member's. It checks the `Host` and `Origin` headers, so a website open in a browser can't talk to it.
+- The server on the Mac accepts connections from the Mac itself only. From stage 2, the phone never connects to it. The Mac collects the phone's changes from the online copy and checks each one's key, its number in the row and its unique ID, so a copied message can't be used twice. What the owner wrote more than 30 days ago waits for a second yes. Every request needs a key: the window's, a paired phone's or a crew member's. It checks the `Host` and `Origin` headers, so a website open in a browser can't talk to it.
 - Three levels: **owner** (window, paired phone), **crew**, **read only**. Accepting proof at owner level, emptying the trash, changing settings, adding crew and pairing devices are owner only. No `non` command offers them.
 - **Answers told to an agent in chat.** The owner often answers in the Claude app, so an agent may pass that answer on. It is stored as "Reported by" that agent, never as the owner's own answer. The owner sees it in Waiting on you with a "That's not what I said" button that reopens the question. A reported answer can never accept proof, delete anything or change permissions. *(My call.)*
 - Who sent something is recorded by the server from the key. A message can't claim to be from the owner.
-- Attachments are never run. HTML and SVG open as text or in a sealed frame with no access to the app.
+- Attachments are never run. HTML and SVG open as text or in a sealed frame with no access to the app. Two later stages make an exception, each with its own trial, its own attack and a separate yes from the owner: "Try it" runs a screen from the canvas in a window without any key (stage 8), and the workbench runs the project itself (stage 11b).
 - Logs never contain keys or message bodies.
 
 ## 2.10 Backups
@@ -424,7 +437,9 @@ Everything in 2.5 to 2.10 that doesn't need a screen: database, events, claims, 
 
 ### 1b. The window
 
-Board, list, issue page, create and edit, projects, labels, relations, sub-issues, owners, filters, grouping and sorting, search, `⌘K`, Waiting on you, shared brain, attachments (add, view images, PDF and text, download), trash, undo for one change, four themes in light and dark, crew setup, backup setup.
+Board, list, issue page, create and edit, projects, labels, relations, sub-issues, owners, filters, grouping and sorting, search, `⌘K`, Waiting on you, an inbox with notices on the Mac, flags *(both asked for on 2026-12-25)*, shared brain, attachments (add, view images, PDF and text, download), trash, undo for one change, four themes in light and dark, crew setup, the AI accounts *(asked for on 2026-12-25)*, backup setup.
+
+**The AI accounts.** The app asks each program itself whether it is signed in, for example with `claude auth status`, and shows the answer: with a plan, with a paid key, or not. It never sees the sign-in. "Sign in…" starts the program's own sign-in. A second account for the same program gets a folder of its own, outside the data folder and the backups. Each crew member runs on one account.
 
 **Undo** adds a new change that reverses the old one. If that field has changed since, the app shows both values and asks.
 
@@ -456,13 +471,13 @@ Board, list, issue page, create and edit, projects, labels, relations, sub-issue
 
 ## 2.13 Stages 2 to 10, in outline
 
-**2. Phone.** The same web app, sized for a phone and pinned to the home screen. **This opens a door to the internet, so it gets its own security review and a separate yes from the owner before it goes live.** Its address is public, but shows nothing without a paired phone. Each phone gets its own key, which can be cancelled. The key that unscrambles the data must pass only between the Mac and the phone. A short typed code can't carry a key safely, so the plan is for the pinned app to scan a picture on the Mac's screen. That needs a trial (2.14). Actions from the phone are owner-level, so the online copy only carries them; the Mac checks each one before doing it. The online copy holds open work, recent history and questions, not everything. The last-seen data is also kept on the phone. Changes made without internet are sent when the app is next open and connected; iPhone support for sending in the background isn't confirmed, so don't promise it. Comments and answers always go in. For a field that changed on the Mac in the meantime, show both and ask. Notifications cover new questions, stuck work and failed backups, with quiet hours. They pass through Apple's push service, so they carry a name and a kind of event, never issue text. "While you were away" summarizes events since the last visit. If the free allowance runs out, the phone says so and says when it resets.
+**2. Phone.** The same web app, sized for a phone and pinned to the home screen. **This opens a door to the internet, so it gets its own security review and a separate yes from the owner before it goes live.** Its address is public, but shows nothing without a paired phone. Each phone gets its own key, which can be cancelled. The key that unscrambles the data must pass only between the Mac and the phone. A short typed code can't carry a key safely, so the plan is for the pinned app to scan a picture on the Mac's screen. That needs a trial (2.14). Actions from the phone are owner-level, so the online copy only carries them; the Mac checks each one before doing it. The online copy holds open work, recent history and questions, not everything. The last-seen data is also kept on the phone. Changes made without internet are sent when the app is next open and connected; iPhone support for sending in the background isn't confirmed, so don't promise it. Comments and answers always go in. For a field that changed on the Mac in the meantime, show both and ask. The inbox and the Mac's notices already come in stage 1; the phone gets the same ones here, with quiet hours. They pass through Apple's push service, so they carry a name and a kind of event, never issue text. The top part of the Inbox, under the heading "While you were away", sums up what happened since the last visit. It is not a place of its own: there are two places for news, "Waiting on you" for what needs an answer and "Inbox" for what happened (decided by the owner on 2026-12-26). If the free allowance runs out, the phone says so and says when it resets.
 
 **3. GitHub in full.** Checks, unresolved review threads and merge conflicts on the card. "Clean, ready to merge" means checks pass, no unresolved threads, no requested changes and no conflicts. Agents merge; Nonlinear reports. Conditional requests that come back unchanged don't count against GitHub's limit of 5,000 an hour. File-overlap warnings use the files a pull request really changes. Worktree cleanup lists finished ones and removes only those that are merged with nothing uncommitted, after a yes. From the add-ons: starting an issue can create its branch and worktree, and one command opens its pull request.
 
 **4. Make it yours.** The Appearance page as drawn, including the readability check and "Fix it for me". Added font files are stored with the app's data and served to the phone, and they never enter the repository. Calendar, table, timeline, dependency map, saved views, own fields. From the add-ons: a menu bar list of what's waiting, and a shortcut that adds an issue from anywhere on the Mac.
 
-**5. Rooms and crew.** A room for everyone, one per project, one per issue when needed, and one-to-one messages. An @mention is delivered at that agent's next action, through hooks or the last line of a `non` reply. Everything else waits until the agent looks, which keeps usage low. Agents post when they need help, can answer a question, or have news that affects others. Messages between agents are information, not orders. Messages can become issues, decisions or facts. Crew page: who is on shift, on which account, how much usage is left. "Pause new claims" and undo for everything one agent did since a chosen time.
+**5. Rooms and crew.** *Wherever the owner talks with one agent (one-to-one here, the chat in 6a, beside the canvas, in the workbench), the same strip shows what that agent has: the issues it has claimed or owns, each with its status and flags, and their pull requests with checks and open comments. It is live, and a press opens the issue or the pull request. (Asked for on 2026-12-26.) It is made in stage 1 for the crew page.* A room for everyone, one per project, one per issue when needed, and one-to-one messages. An @mention is delivered at that agent's next action, through hooks or the last line of a `non` reply. Everything else waits until the agent looks, which keeps usage low. Agents post when they need help, can answer a question, or have news that affects others. Messages between agents are information, not orders. Messages can become issues, decisions or facts. Crew page: who is on shift, on which account, how much usage is left. "Pause new claims" and undo for everything one agent did since a chosen time.
 
 **6. The orchestrator.** Every project can have one. The owner picks its name, portrait and model. It runs through the agent runner, so it needs no other app open.
 
@@ -471,7 +486,7 @@ Board, list, issue page, create and edit, projects, labels, relations, sub-issue
 
 **7. Files and docs.** Editing for text, Markdown, tables and code, with versions and restore. Folders the owner adds can be browsed. Editing a repository file makes a branch and a pull request. From the phone, repository files are view-only. From the add-ons: two-way sync with a folder of Markdown notes, which also covers Obsidian. Wiki pages use blocks, a slash menu, nesting, links to issues, an owner, and a "checked until" date. Agents read and write pages as Markdown. The hard part, to be settled in that stage's design, is the owner and an agent editing one page at once with nothing lost. Pages always export as Markdown.
 
-**8. Mockups.** Freehand drawing with Excalidraw, and working screens written by agents and shown in a sealed frame. Versions side by side, comments pinned to a spot, "Pick this one", "Turn into issues".
+**8. The canvas.** *(Asked for on 2026-12-25: sketching mockups together with agents, with feedback "both via regular talking and also by tagging directly onto the canvas and writing notes about specific areas".)* Freehand drawing with Excalidraw, and working screens written by agents. On the canvas a screen lies as a picture with a map of its parts, made where no script can run, so the owner can draw over it and a note stays on its button when the screen changes. Its scripts run only in "Try it", a window of its own without any key, which needs a trial and a separate yes. The owner marks a spot, an area or a part of a screen and writes a note on it. The agent sees the note with a picture of just that area, answers in its thread, and changes the canvas while the owner watches. Versions side by side, "Pick this one", "Turn into issues". An agent can wait for the next note with `non wait` and then answers within seconds, also when Nonlinear didn't start it. The first part works with any agent that uses `non` and needs only stage 1. Talking right beside the canvas needs the messages of stage 5 and the chat of stage 6a.
 
 **9. All the rest of Linear, and its best add-ons.** `docs/linear-parity.md` lists every documented feature with its stage. Before building each part, read Linear's page for each feature in it, because most entries were listed from page titles. Each part gets its own design.
 
@@ -481,6 +496,13 @@ Board, list, issue page, create and edit, projects, labels, relations, sub-issue
 - *9d. Customers and requests:* customer requests, request forms, issues by email, public roadmap, client portal.
 - *9e. Connections:* public API, webhooks, tools for other AI apps, importers and exports, a browser button, an editor extension, and links to other services. Services are connected in the order the owner uses them. One the owner has no account with can be built, but not tested, and must say so.
 - *9f. People and security:* members, roles, guests, private teams and sub-teams, sign-in methods including single sign-on, automatic account setup, the audit log. These matter if others run their own copy.
+
+**11. The workbench.** *(Asked for on 2026-12-26: "we should just freaking build our own completely into Nonlinear".)* Every issue has a screen for its code: the files of its worktree, what changed, an editor, a terminal, the running app, the agents' conversations and the room. The owner marks lines and writes a note, and the agent answers there, as on the canvas. It gets its own security review, because a terminal in the window means that whoever gets the window's key gets the Mac.
+
+- *11a. Watching.* The files and changes of a worktree, live, whichever program the agent runs in, the Claude app too. Notes on lines reach the agent through `non`. Needs stages 1 and 3.
+- *11b. Working by hand.* Editing with nothing lost when an agent writes to the same file, a terminal, search, running and testing, the running app beside it. Takes over the code editing of stage 7.
+- *11c. Agents inside.* Conversations with Claude, Codex, Antigravity and GLM, several beside each other, each with its own account, with questions and permissions answered in place. Through the companies' own programs only. Needs stage 5 and the runner of 6a, and takes over the "workbench" of 6b.
+- *11d. Knowing the code.* Errors, "go to where this is made" and completion from language servers, and reviewing changes. Needs 11a and 11b, not 11c. Takes over most of 9c.
 
 **10. Cloud agents.** A way in for agents that aren't on the Mac, through the online copy, limited to crew-level actions. It gets its own security review and a separate yes from the owner. It can move earlier if a project needs it.
 
@@ -495,9 +517,9 @@ Each is a short throwaway test at the start of the stage that needs it. If it fa
 | The pinned iPhone app keeps its key and data for weeks | 2 | Pair again with one code |
 | Notifications reach the pinned app from its online address | 2 | Badge and list when opened |
 | The pinned app can scan a pairing picture with the camera and keep the key | 2 | Paste a long code sent from the Mac |
-| A usage reset and other Claude app perks also apply to `claude -p` | 6 | Tell the owner before building the chat; offer Codex, or a session in the Claude app that reads messages through `non` |
+| A usage reset also counts for `claude -p`. Anthropic's page says that it does for Claude Code, and that the limits are shared across the account; only the button is in the Claude app, on the web and on the phone. Try it once with a real reset | 6 and 11c | Tell the owner before building the chat; offer Codex, or a session in the Claude app that reads messages through `non` |
 | A full crew's normal day stays well under Cloudflare's free limits | 2 | Send bundles less often |
-| The runner can start, follow, continue and stop a Claude, a Codex, a Gemini and a GLM program, and each counts toward the owner's plan and not a paid key | 1a for Claude and Codex; 6 for the rest | Leave out that program and offer briefs to paste |
+| The runner can start, follow, continue and stop a Claude, a Codex, a Google (Antigravity, `agy`, since June 2026) and a GLM program, and each counts toward the owner's plan and not a paid key | 1a for Claude and Codex; 6 for the rest | Leave out that program and offer briefs to paste |
 | BlockNote pages convert to Markdown and back without losing anything | 7 | Limit the kinds of block |
 
 ## 2.15 Checked, and not checked
@@ -506,16 +528,16 @@ Each is a short throwaway test at the start of the stage that needs it. If it fa
 
 **Read only through a summary of the page, so confirm before relying on them:** environment variables in `.mcp.json`; Codex support for MCP servers over HTTP; GitHub's `reviewThreads` and `isResolved` fields; Codex hooks, their file and their fields; that `codex exec` uses the saved sign-in.
 
+**Found since, in official pages, on 2026-12-25:** Linear gives at most 250 records at once, allows 2,500 requests an hour, and takes a personal key for its files. Its terms (2.2 g) forbid using its service to build something that competes with it. The owner decided on 2026-12-26 to go on; the plan for 1c has the reasons and the other way. `claude -p` always uses `ANTHROPIC_API_KEY` if it is set, and a switch that ignores the plan's sign-in (`--bare`) is announced to become its default, so stage 6 has to look at that first. Until then nothing can be spent by it unnoticed: `non run` takes paid keys out of the environment, so such a run would fail and not cost anything, and every real run looks at the first line's `apiKeySource`, which has to be `none`. Personal Google accounts moved from the Gemini program to Antigravity (`agy`) in June 2026, and Google allows other programs to start it.
+
 **Not found or not checked:**
 
-- Linear's largest page size, and whether a personal key can download attached files.
 - Whether `gh` passes through the headers needed for conditional requests.
 - iPhone support for background sending.
 - Whether `claude -p` can spend paid usage credits after the plan's limit, if the owner has them turned on. The app must assume it can.
 - What most of Linear's documented features do in detail. They were listed from page titles.
 - Whether Gemini's command-line program supports MCP. `non` works regardless.
 - Which Rust libraries to use for SQLite, web push and the Keychain, and which code editor to use in stage 7. Any choice needs a license that fits an MIT project.
-- Whether usage resets and other Claude app perks apply to `claude -p`.
 - Whether Cloudflare's free plan asks for a card, and which plan each of the owner's accounts is on.
 - What it takes to give strangers a ready-to-open Mac download. Until then, the app is built on the owner's Mac.
 - A trademark check on the name.
