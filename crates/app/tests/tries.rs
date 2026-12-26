@@ -1101,7 +1101,39 @@ fn a_window_that_fills_the_screen_leaves_it_before_it_hides() {
     until("a hidden window", || {
         (app.windows()[&page]["visible"] == false).then_some(())
     });
-    assert_eq!(app.windows()[&page]["full_screen"], false);
+    // One that is hidden before it has left comes back by itself when the movement is over.
+    thread::sleep(Duration::from_secs(2));
+    let now = &app.windows()[&page];
+    assert_eq!(
+        (&now["visible"], &now["full_screen"]),
+        (&json!(false), &json!(false))
+    );
+}
+
+/// Leaving the full screen takes a moment, and the window hides after that. Whoever brings it back
+/// meanwhile wants to see it.
+#[test]
+fn a_window_that_is_wanted_again_meanwhile_doesnt_hide() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let full = || app.windows()[&page]["full_screen"].clone();
+    for way in ["the menu", "the Dock"] {
+        app.send(json!({ "do": "full_screen", "window": page, "on": true }));
+        until("the full screen", || (full() == true).then_some(()));
+        // The Mac needs a moment for its own movement.
+        thread::sleep(Duration::from_secs(2));
+        app.with(&page, "red");
+        if way == "the menu" {
+            app.tell(&json!({ "do": "menu", "menu": "Window", "entry": "Open Nonlinear" }));
+        } else {
+            app.does("dock_click");
+        }
+        until("no full screen", || (full() == false).then_some(()));
+        // The movement is over long before that.
+        thread::sleep(Duration::from_secs(3));
+        assert_eq!(app.windows()[&page]["visible"], true, "{way}");
+    }
 }
 
 /// Every way that the Mac has to end an app.

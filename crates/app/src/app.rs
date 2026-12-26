@@ -1,5 +1,6 @@
 //! The app: what is running, which windows belong to it, and what happens when.
 
+use std::collections::BTreeSet;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -49,8 +50,6 @@ const MOST: usize = 20;
 const A_WINDOW: Duration = Duration::from_secs(10);
 /// How long the first window waits for the list of what a page may load. It takes a moment.
 const A_LIST: Duration = Duration::from_secs(5);
-/// How long the Mac takes at most to bring a window back from the full screen.
-const OUT_OF_FULL_SCREEN: Duration = Duration::from_secs(3);
 
 /// Where our page shows these. The page may take over by itself: see `go`.
 const WAITING_ON_YOU: &str = "/waiting";
@@ -80,6 +79,8 @@ pub struct Nonlinear {
     /// For the labels of windows.
     count: AtomicU64,
     bar: OnceLock<Bar>,
+    /// The labels of windows that leave the full screen and hide after that.
+    about_to_hide: Mutex<BTreeSet<String>>,
 }
 
 /// Runs the app until it is quit.
@@ -194,6 +195,7 @@ impl Nonlinear {
             has_had_data: AtomicBool::new(false),
             count: AtomicU64::new(0),
             bar: OnceLock::new(),
+            about_to_hide: Mutex::default(),
         });
         app.manage(Arc::clone(&me));
         let looked = Arc::clone(&me);
@@ -449,11 +451,28 @@ impl Nonlinear {
         });
     }
 
-    /// Whether the owner could see any window of ours.
+    /// Whether the owner could see any window of ours, and will still see it in a moment.
     fn is_in_sight(&self) -> bool {
-        self.app.webview_windows().values().any(|window| {
-            window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
+        let going = self.about_to_hide().clone();
+        self.app.webview_windows().iter().any(|(label, window)| {
+            window.is_visible().unwrap_or(false)
+                && !window.is_minimized().unwrap_or(false)
+                && !going.contains(label)
         })
+    }
+
+    fn about_to_hide(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        let windows = self.about_to_hide.lock();
+        windows.unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whoever wants to see a window that is about to hide keeps it.
+    fn bring_into_sight(&self, window: &WebviewWindow) -> tauri::Result<()> {
+        self.about_to_hide().remove(window.label());
+        windows::mend_its_size(window)?;
+        window.show()?;
+        window.unminimize()?;
+        window.set_focus()
     }
 
     /// The window that is there as long as Nonlinear is, made if it isn't. One that is there
@@ -494,7 +513,7 @@ impl Nonlinear {
             (None, None) => return Ok(()),
         };
         if in_sight {
-            into_sight(&window)?;
+            self.bring_into_sight(&window)?;
         }
         Ok(())
     }
@@ -524,7 +543,7 @@ impl Nonlinear {
         }
         let label = format!("{MORE}{}", self.count.fetch_add(1, Ordering::Relaxed));
         windows::build(&self.app, &label, shows, &self.log)
-            .and_then(|window| into_sight(&window))
+            .and_then(|window| self.bring_into_sight(&window))
             .map_err(|error| format!("The window couldn't be opened. Try again. Details: {error}"))
     }
 
@@ -544,7 +563,7 @@ impl Nonlinear {
             Some(window) => Ok(window),
             None => windows::build(&self.app, LICENSES, Shows::Licenses, &self.log),
         };
-        if let Err(error) = window.and_then(|window| into_sight(&window)) {
+        if let Err(error) = window.and_then(|window| self.bring_into_sight(&window)) {
             self.log
                 .line(format!("the licenses couldn't be shown: {error}"));
         }
@@ -592,19 +611,21 @@ impl Nonlinear {
     }
 
     /// Hides a window. One that fills the screen leaves it first, or a black screen would stay.
+    /// That takes a moment, and whoever brings the window into sight meanwhile wins.
     fn hide(self: &Arc<Self>, window: WebviewWindow) {
         if !window.is_fullscreen().unwrap_or(false) {
             let _ = window.hide();
             return;
         }
-        let _ = window.set_fullscreen(false);
-        thread::spawn(move || {
-            let until = Instant::now() + OUT_OF_FULL_SCREEN;
-            while window.is_fullscreen().unwrap_or(false) && Instant::now() < until {
-                thread::sleep(Duration::from_millis(50));
+        self.about_to_hide().insert(window.label().to_owned());
+        let me = Arc::clone(self);
+        let leaving = window.clone();
+        let _ = mac::once_out_of_full_screen(&window, move || {
+            if me.about_to_hide().remove(leaving.label()) {
+                let _ = leaving.hide();
             }
-            let _ = window.hide();
         });
+        let _ = window.set_fullscreen(false);
     }
 
     // ---- What happens ----
@@ -797,13 +818,6 @@ fn page(running: &Running, address: &str) -> Option<Shows> {
         key: running.key.clone(),
         url: running.ours.page(address)?,
     })
-}
-
-fn into_sight(window: &WebviewWindow) -> tauri::Result<()> {
-    windows::mend_its_size(window)?;
-    window.show()?;
-    window.unminimize()?;
-    window.set_focus()
 }
 
 /// `non` inside this app.

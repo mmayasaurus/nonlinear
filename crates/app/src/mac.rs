@@ -14,15 +14,19 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::rc::Rc;
 
 use block2::RcBlock;
 use nonlinear_server::Log;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Imp, NSObjectProtocol, Sel};
+use objc2::runtime::{AnyClass, AnyObject, Imp, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{ClassType, MainThreadMarker, msg_send, sel};
-use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSApplication};
+use objc2_app_kit::{
+    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSApplication,
+    NSWindowDidExitFullScreenNotification,
+};
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
-use objc2_foundation::{NSArray, NSError, NSObject, NSString, NSURL};
+use objc2_foundation::{NSArray, NSError, NSNotificationCenter, NSObject, NSString, NSURL};
 use objc2_web_kit::{
     WKContentRuleList, WKContentRuleListStore, WKPreferences, WKUserContentController, WKWebView,
 };
@@ -168,6 +172,38 @@ fn give_the_list(controller: &WKUserContentController) {
         // SAFETY: this is WebKit's own method, and the list is one that WebKit made.
         unsafe { controller.addContentRuleList(&list) };
     }
+}
+
+/// Does this once, when the window has left the full screen. Only on the main thread.
+///
+/// Tauri says that a window has left as soon as it is asked to. The Mac moves it for about half a
+/// second more, and shows it at the end, even if it was hidden meanwhile.
+pub fn once_out_of_full_screen(
+    window: &WebviewWindow,
+    work: impl Fn() + 'static,
+) -> tauri::Result<()> {
+    let window = window.ns_window()?.cast::<AnyObject>();
+    let listener = Rc::new(Cell::new(None));
+    let itself = Rc::clone(&listener);
+    let block = RcBlock::new(move |_| {
+        if let Some(listener) = itself.take() {
+            let listener: Retained<ProtocolObject<dyn NSObjectProtocol>> = listener;
+            // SAFETY: this is what the center gave for this block.
+            unsafe { NSNotificationCenter::defaultCenter().removeObserver(listener.as_ref()) };
+        }
+        work();
+    });
+    // SAFETY: the window is there, and is only compared. AppKit says this on the main thread, and
+    // without a queue the block runs right there.
+    listener.set(Some(unsafe {
+        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(NSWindowDidExitFullScreenNotification),
+            window.as_ref(),
+            None,
+            &block,
+        )
+    }));
+    Ok(())
 }
 
 /// Always, except in a try that wants to see what another wall holds alone.
