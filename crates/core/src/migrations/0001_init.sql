@@ -1,6 +1,11 @@
 -- Nothing has been released yet, so this file is still changed in place. A test database made by an older version
 -- won't work: start a new one. From the first release on, this file never changes: add a new numbered file instead.
+--
+-- AUTOINCREMENT is on the tables whose numbers stand in other places too, such as the history. Without it SQLite gives
+-- the number of the newest row out again once that row is gone. It keeps the highest ones in sqlite_sequence.
 CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+CREATE TABLE prefs(key TEXT PRIMARY KEY, value TEXT NOT NULL,  -- what the owner chose in the window, as JSON
+  updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE teams(id INTEGER PRIMARY KEY, prefix TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
   next_number INTEGER NOT NULL DEFAULT 1, proof_rules TEXT NOT NULL, agents_check INTEGER NOT NULL DEFAULT 1,
   repos TEXT NOT NULL DEFAULT '[]', trashed_at INTEGER) STRICT;
@@ -18,13 +23,17 @@ CREATE TABLE projects(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCE
   health TEXT, agreement TEXT NOT NULL DEFAULT '', trashed_at INTEGER) STRICT;
 CREATE TABLE project_roles(project_id INTEGER NOT NULL REFERENCES projects, role TEXT NOT NULL CHECK(role IN ('orchestrator')),
   crew_id INTEGER NOT NULL REFERENCES crew, shown_name TEXT, PRIMARY KEY(project_id, role)) STRICT;
-CREATE TABLE issues(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, number INTEGER NOT NULL,
+CREATE TABLE issues(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NULL REFERENCES teams, number INTEGER NOT NULL,
   title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', type TEXT, area TEXT, status_id INTEGER NOT NULL REFERENCES statuses,
+  board_order REAL NOT NULL,                                  -- its place in its status's column, the lowest at the top
+  flagged_at INTEGER,                                         -- when the owner put a flag on it
   stuck_reason TEXT, stuck_at INTEGER, stuck_by TEXT, priority INTEGER NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 4),
   estimate REAL, due_on TEXT, project_id INTEGER REFERENCES projects, parent_id INTEGER REFERENCES issues,
   proof_level TEXT CHECK(proof_level IN ('checks','agent','owner')), touches TEXT NOT NULL DEFAULT '[]',
   outside INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   finished_at INTEGER, trashed_at INTEGER, UNIQUE(team_id, number)) STRICT;
+CREATE TABLE issue_aliases(old TEXT PRIMARY KEY,              -- an ID that an issue had in another team, such as ABC-12
+  issue_id INTEGER NOT NULL REFERENCES issues) STRICT;
 CREATE TABLE done_means(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, position INTEGER NOT NULL,
   text TEXT NOT NULL, met_at INTEGER, proof TEXT, attachment_id INTEGER REFERENCES attachments,
   attachment_version INTEGER,                                 -- the one that was looked at
@@ -33,6 +42,8 @@ CREATE TABLE done_means(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERE
   FOREIGN KEY(attachment_id, attachment_version) REFERENCES attachment_versions(attachment_id, version)) STRICT;
 -- An issue's children, looked up for every issue that is read.
 CREATE INDEX issues_by_parent ON issues(parent_id) WHERE parent_id IS NOT NULL;
+CREATE INDEX issues_by_column ON issues(status_id, board_order);  -- where the top of a column is
+CREATE INDEX issues_by_finish ON issues(finished_at);         -- the open ones, and those finished last
 CREATE TABLE issue_owners(issue_id INTEGER NOT NULL REFERENCES issues, crew_id INTEGER REFERENCES crew,
   UNIQUE(issue_id, crew_id)) STRICT;                          -- crew_id NULL means the owner
 CREATE UNIQUE INDEX one_owner_row ON issue_owners(issue_id) WHERE crew_id IS NULL;  -- UNIQUE lets NULLs repeat
@@ -47,7 +58,7 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
   watched INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL, last_moved INTEGER NOT NULL,
   expires_at INTEGER NOT NULL, ended_at INTEGER,
   by_itself INTEGER NOT NULL DEFAULT 0) STRICT;               -- nobody signed on, so it ends with its last claim
-CREATE TABLE claims(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues,
+CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,
   last_moved INTEGER NOT NULL, expires_at INTEGER NOT NULL, handoff_asked_at INTEGER, ended_at INTEGER, end_reason TEXT,
@@ -59,33 +70,33 @@ CREATE INDEX live_claims_by_session ON claims(session_id) WHERE ended_at IS NULL
 CREATE INDEX live_claims_by_expiry ON claims(expires_at) WHERE ended_at IS NULL;
 CREATE INDEX live_sessions_by_crew ON sessions(crew_id) WHERE ended_at IS NULL;
 CREATE INDEX claims_by_issue ON claims(issue_id);             -- how an agent's last claim on an issue ended
-CREATE TABLE comments(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,
+CREATE TABLE comments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'comment' CHECK(kind IN ('comment','resolution','proof')), body TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER,
   attachment_id INTEGER REFERENCES attachments, attachment_version INTEGER,
   CHECK((attachment_id IS NULL) = (attachment_version IS NULL)),
   FOREIGN KEY(attachment_id, attachment_version) REFERENCES attachment_versions(attachment_id, version)) STRICT;
 -- What is looked up once for every issue in a list.
-CREATE INDEX comments_by_issue ON comments(issue_id);
+CREATE INDEX comments_by_issue ON comments(issue_id, trashed_at);  -- both, so that they are counted without being read
 CREATE INDEX done_means_by_issue ON done_means(issue_id);
 CREATE INDEX relations_by_to ON relations(to_id);
-CREATE TABLE handoffs(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, claim_id INTEGER REFERENCES claims,
+CREATE TABLE handoffs(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, claim_id INTEGER REFERENCES claims,
   tried TEXT NOT NULL DEFAULT '', works TEXT NOT NULL DEFAULT '', next TEXT NOT NULL DEFAULT '', branch TEXT,
   reason TEXT,                                                -- why the agent let go, if it said so
   automatic INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
   author TEXT NOT NULL) STRICT;                               -- written as a comment's author is
 CREATE INDEX handoffs_by_issue ON handoffs(issue_id);         -- also looked up for every issue in a list
-CREATE TABLE asks(id INTEGER PRIMARY KEY, issue_id INTEGER REFERENCES issues, crew_id INTEGER REFERENCES crew,
+CREATE TABLE asks(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, crew_id INTEGER REFERENCES crew,
   question TEXT NOT NULL, choices TEXT NOT NULL DEFAULT '[]', pick TEXT, reason TEXT, meanwhile TEXT, asked_at INTEGER NOT NULL,
   answer TEXT, answered_at INTEGER, reported_by INTEGER REFERENCES crew, told_at INTEGER, closed_at INTEGER,
   decision_id INTEGER REFERENCES brain, reopened_at INTEGER) STRICT;
 CREATE INDEX asks_by_issue ON asks(issue_id);                 -- also looked up for every issue in a list
 CREATE INDEX asks_open ON asks(closed_at) WHERE closed_at IS NULL;  -- what lists the open ones
 CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every reply looks up
-CREATE TABLE brain(id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams, project_id INTEGER REFERENCES projects,
+CREATE TABLE brain(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER REFERENCES teams, project_id INTEGER REFERENCES projects,
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
   at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT, last_used_at INTEGER, trashed_at INTEGER) STRICT;
-CREATE TABLE attachments(id INTEGER PRIMARY KEY, issue_id INTEGER REFERENCES issues, name TEXT NOT NULL, trashed_at INTEGER) STRICT;
+CREATE TABLE attachments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, name TEXT NOT NULL, trashed_at INTEGER) STRICT;
 CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they were saved in, whatever the clock said
   attachment_id INTEGER NOT NULL REFERENCES attachments, version INTEGER NOT NULL,
   sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE(attachment_id, version)) STRICT;
@@ -99,6 +110,7 @@ CREATE TRIGGER events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT
 -- With no id given, NEW.id is undefined here (-1 in practice), which the CHECK keeps out of the table.
 CREATE TRIGGER events_no_replace BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FROM events WHERE id = NEW.id)
   BEGIN SELECT RAISE(ABORT, 'history can not be changed'); END;
+CREATE INDEX events_by_issue ON events(issue_id) WHERE issue_id IS NOT NULL;  -- the history of one issue
 -- When a question on an issue was last answered, which `next` looks up.
 CREATE INDEX answers_by_issue ON events(issue_id) WHERE kind IN ('ask.answer', 'ask.report');
 CREATE INDEX clock_gaps ON events(kind) WHERE kind = 'clock.gap';  -- what time spent leaves out

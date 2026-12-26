@@ -13,7 +13,7 @@ use crate::clock::ago;
 use crate::files::plain_size;
 use crate::issues::{Found, OUTSIDE, quoted_from};
 use crate::overlaps::overlaps;
-use crate::views::shown;
+use crate::views::{Text, shown};
 use crate::{Actor, CoreError, Ctx, IssueView, Ms, Overlap};
 
 /// How many agents nearby are shown.
@@ -128,9 +128,13 @@ pub(crate) fn who(name: &str) -> String {
 }
 
 impl About<'_> {
+    fn is_outside(&self, text: Text) -> bool {
+        text.is_outside(self.view.outside)
+    }
+
     fn issue_itself(&self) -> Result<String, CoreError> {
         let view = self.view;
-        let outside = view.outside;
+        let outside = self.is_outside(Text::Own);
         let mut lines = vec![format!("ID: {}", view.id)];
         // Without this, an agent's description reads like the owner's.
         lines.push(format!(
@@ -138,7 +142,7 @@ impl About<'_> {
             who(&view.created_by),
             self.ago(view.created_at)
         ));
-        if outside {
+        if view.outside {
             // The owner may have filed it, but didn't write it.
             lines.push(OUTSIDE.into());
         }
@@ -172,8 +176,8 @@ impl About<'_> {
         if !view.owners.is_empty() {
             lines.push(field("Owners", &view.owners.join("\n"), false));
         }
-        // The branch is named after the title.
-        lines.push(field(BRANCH_NAME, &view.branch_name, outside));
+        let branch_is_outside = self.is_outside(Text::Branch);
+        lines.push(field(BRANCH_NAME, &view.branch_name, branch_is_outside));
         if !view.touches.is_empty() {
             lines.push(field(FILES, &view.touches.join("\n"), outside));
         }
@@ -226,7 +230,7 @@ impl About<'_> {
                     plain_size(newest.size),
                     who(&newest.author)
                 );
-                Some(field(&label, &file.name, view.outside))
+                Some(field(&label, &file.name, self.is_outside(Text::FileName)))
             })
             .collect();
         let more = view.attachments.len().saturating_sub(latest.len());
@@ -281,9 +285,10 @@ impl About<'_> {
                     (None, _) => "Not met.".into(),
                 };
                 let label = format!("{number}. {met} It says");
-                let mut entry = field(&label, &line.text, self.view.outside);
+                let mut entry = field(&label, &line.text, self.is_outside(Text::Own));
                 if let Some(proof) = &line.proof {
-                    entry = format!("{entry}\n{}", field("Proof", proof, false));
+                    let outside = self.is_outside(Text::Note);
+                    entry = format!("{entry}\n{}", field("Proof", proof, outside));
                 }
                 if let Some(file) = &line.attachment {
                     let newer = if file.newest > file.version {
@@ -296,7 +301,7 @@ impl About<'_> {
                         "File number {}, version {}{added}{newer}. Its name",
                         file.id, file.version
                     );
-                    let name = field(&label, &file.name, self.view.outside);
+                    let name = field(&label, &file.name, self.is_outside(Text::FileName));
                     entry = format!("{entry}\n{name}");
                 }
                 entry
@@ -317,19 +322,19 @@ impl About<'_> {
             if handoff.automatic {
                 entry.push_str(" Nonlinear wrote this when the claim ended.");
             }
-            let branch = handoff.branch_is();
+            let reason = handoff.reason.as_deref().unwrap_or_default();
+            let branch = handoff.branch.as_deref().unwrap_or_default();
             let said = [
-                (LET_GO, handoff.reason.as_deref().unwrap_or_default()),
-                (branch, handoff.branch.as_deref().unwrap_or_default()),
-                ("Tried", &handoff.tried),
-                ("Works", &handoff.works),
-                ("Next", &handoff.next),
+                (LET_GO, reason, Text::Note),
+                (handoff.branch_is(), branch, Text::Branch),
+                ("Tried", &handoff.tried, Text::Note),
+                ("Works", &handoff.works, Text::Note),
+                ("Next", &handoff.next, Text::Note),
             ];
-            for (label, text) in said {
-                if !text.trim().is_empty() {
-                    // An automatic branch is named after the title.
-                    let outside = label == branch && self.view.outside;
-                    entry = format!("{entry}\n{}", field(label, text, outside));
+            for (label, said, text) in said {
+                if !said.trim().is_empty() {
+                    let outside = self.is_outside(text);
+                    entry = format!("{entry}\n{}", field(label, said, outside));
                 }
             }
             entries.push(if place < HANDOFFS_WHOLE {

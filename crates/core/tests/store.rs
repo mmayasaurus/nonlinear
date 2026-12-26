@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, GAP, Home, Limits, NewCrew, QUIET, QUIET_UNSEEN, Sign,
-    StandDownCode, Store, SystemClock, Trouble, Tx,
+    StandDownCode, Store, SystemClock, Trouble, Tx, restore_into,
 };
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
@@ -1139,8 +1139,9 @@ fn add_team_issues_and_crew(b: &Bench) {
         b,
         "INSERT INTO teams(id, prefix, name, proof_rules) VALUES(1, 'TST', 'Test', '{}');
          INSERT INTO statuses(id, team_id, name, kind, position) VALUES(1, 1, 'Todo', 'todo', 0);
-         INSERT INTO issues(id, team_id, number, title, status_id, created_by, created_at, updated_at)
-           VALUES(1, 1, 1, 'one', 1, 'owner', 0, 0), (2, 1, 2, 'two', 1, 'owner', 0, 0);
+         INSERT INTO issues(id, team_id, number, title, status_id, board_order, created_by, created_at,
+             updated_at)
+           VALUES(1, 1, 1, 'one', 1, 0, 'owner', 0, 0), (2, 1, 2, 'two', 1, -1, 'owner', 0, 0);
          INSERT INTO crew(id, name, name_key, family)
            VALUES(1, 'agent-a', 'agent-a', 'test'), (2, 'agent-b', 'agent-b', 'test');",
     )
@@ -1213,6 +1214,95 @@ fn an_issue_lists_the_owner_once() {
     add(1, "2").unwrap();
     add(2, "NULL").unwrap();
     assert_eq!(count(&b, "issue_owners"), 4);
+}
+
+/// What adds a row to each table whose numbers other places keep: the history, a link,
+/// something an agent has written down.
+const NUMBERED: [(&str, &str); 7] = [
+    (
+        "issues",
+        "INSERT INTO issues(team_id, number, title, status_id, board_order, created_by, created_at,
+             updated_at)
+         SELECT 1, max(number) + 1, 'more', 1, 0, 'owner', 0, 0 FROM issues",
+    ),
+    (
+        "comments",
+        "INSERT INTO comments(issue_id, author, body, at) VALUES(1, 'owner', 'more', 0)",
+    ),
+    (
+        "handoffs",
+        "INSERT INTO handoffs(issue_id, author, at) VALUES(1, 'owner', 0)",
+    ),
+    (
+        "attachments",
+        "INSERT INTO attachments(issue_id, name) VALUES(1, 'more.png')",
+    ),
+    (
+        "asks",
+        "INSERT INTO asks(question, asked_at) VALUES('More?', 0)",
+    ),
+    (
+        "brain",
+        "INSERT INTO brain(kind, text, author, at) VALUES('learned', 'more', 'owner', 0)",
+    ),
+    (
+        "claims",
+        "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
+             last_moved, expires_at, ended_at)
+         VALUES(1, 'work', 1, 'a session', 0, 0, 0, 0, 0)",
+    ),
+];
+
+/// The highest number in a table.
+fn newest(b: &Bench, table: &str) -> i64 {
+    b.store
+        .read(|c| Ok(c.query_row(&format!("SELECT max(id) FROM {table}"), [], |r| r.get(0))?))
+        .unwrap()
+}
+
+/// Takes the newest row of a table away for good, as emptying the trash will.
+fn take_away_newest(b: &Bench, table: &str) {
+    run(
+        b,
+        &format!("DELETE FROM {table} WHERE id = (SELECT max(id) FROM {table})"),
+    )
+    .unwrap();
+}
+
+/// Otherwise what the history says of the one that is gone would be said of the new one.
+#[test]
+fn a_number_is_never_used_twice() {
+    let b = Bench::empty();
+    add_team_issues_and_crew(&b);
+    run(
+        &b,
+        "INSERT INTO sessions(id, crew_id, program, folder, started_at, last_heard, last_moved,
+             expires_at, ended_at)
+         VALUES('a session', 1, 'test', '/', 0, 0, 0, 0, 0)",
+    )
+    .unwrap();
+    let mut gone = Vec::new();
+    for (table, add) in NUMBERED {
+        run(&b, add).unwrap();
+        gone.push(newest(&b, table));
+        take_away_newest(&b, table);
+    }
+    // Not in a copy either, which is made row by row.
+    let dir = TempDir::new().unwrap();
+    let new = dir.path().join("restored");
+    restore_into(&b.store.back_up().unwrap().dir, &new).unwrap();
+    let copy = Bench {
+        store: open(&new).unwrap(),
+        clock: b.clock.clone(),
+        dir,
+    };
+    for b in [&b, &copy] {
+        for ((table, add), gone) in NUMBERED.iter().zip(&gone) {
+            run(b, add).unwrap();
+            // The backup asked something itself, so not always the very next one.
+            assert!(newest(b, table) > *gone, "{table}");
+        }
+    }
 }
 
 #[test]

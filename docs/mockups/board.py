@@ -13,10 +13,31 @@ ISS = {
  35: ("todo", "high", "Compare both sides and list anything missing"),
  36: ("todo", "medium", "Review the whole import"),
  12: ("review", "medium", "Drag a card between columns"),
+ 28: ("review", "medium", "Work without the internet, catch up later"),
+ 18: ("todo", "high", "Answer a question from the lock screen"),
+ 26: ("todo", "medium", "A calendar that shows due dates and night shifts"),
+ 20: ("merged", "medium", "Say why a claim ended"),
+ 22: ("done", "low", "Draw a mark for each priority"),
+ 24: ("done", "medium", "Keep a draft when the window closes"),
+ 29: ("done", "high", "End a claim with a handoff"),
+ 30: ("done", "medium", "Keep a claim while files change"),
+ 32: ("done", "high", "Save a full copy of Linear first"),
+ 37: ("todo", "medium", "Drag a card between columns with the keyboard"),
  9: ("review", "low", "Draw the pencil icon set"),
  6: ("merged", "high", "Undo anything an agent did"),
  3: ("merged", "urgent", "Copy the database off the Mac every night"),
 }
+
+def link(drawing):
+    """The address of a drawing. Without one it stays an <a> that leads nowhere, and looks the same."""
+    return f'href="{drawing}.dc.html"' if drawing else ""
+def issue_link(n):
+    """To the drawing of this issue. Most have none."""
+    return link({14: "IssuePage", 21: "IssueStuck", 6: "IssueCheck", 17: "IssueFree"}.get(n))
+def file_link(name):
+    """To the drawing of this file. Many have none."""
+    return link({"claim-test.csv": "FileText", "app-closes-mid-claim.mov": "FileFilm", "who-has-it.png": "FilePicture", "How claims work.pdf": "FilePdf", "claims-report.html": "FileHtml", "old-board.zip": "FileOther",
+                 "import-log.txt": "FileLong", "stops-after-page-1.mov": "FilmOdd", "whole-morning.mov": "FilmBig", "idea-for-the-inbox.m4a": "FileSound"}.get(name))
 
 def chip(p, ic, text, color="--mut", weight=500):
     return f'<span style="display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: {weight}; color: var({color})">{p.ic(ic,15)}{text}</span>'
@@ -28,7 +49,7 @@ def card(p, n, rows, hot=False):
     st, pr, title = ISS[n]
     body = "".join(rows)
     ring = "border: 1px solid var(--acc)" if hot else "border: 1px solid var(--line)"
-    return f"""<a href="Issue.dc.html" style="--ko: var(--card); display: flex; flex-direction: column; gap: 9px; padding: 11px 12px 12px; {ring}; border-radius: 8px; background: var(--card)">
+    return f"""<a {issue_link(n)} style="--ko: var(--card); display: flex; flex-direction: column; gap: 9px; padding: 11px 12px 12px; {ring}; border-radius: 8px; background: var(--card)">
 <span style="display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--mut)">NON-{n}{p.pri(pr)}</span>
 <span style="font-size: 15px; font-weight: 600; line-height: 1.3; text-wrap: pretty">{title}</span>{body}</a>"""
 

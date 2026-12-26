@@ -11,7 +11,7 @@ use nonlinear_wire::Place;
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use crate::{Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, NewIssue, SignOn, Spot, Store};
+use crate::{Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, NewIssue, SignOn, Spot, Store, Tx};
 
 /// A clock that moves only when told to.
 pub struct TestClock(AtomicI64);
@@ -65,6 +65,38 @@ impl Bench {
         let store = Store::open(home, clock.clone()).expect("the store opens");
         store.start_worked().expect("the start works");
         Bench { store, clock, dir }
+    }
+
+    /// The same as `new`, but nothing waits for the disk. For tests that save a lot.
+    pub fn quick() -> Bench {
+        let bench = Bench::empty();
+        bench
+            .store
+            .with_writer(|c| {
+                c.pragma_update(None, "synchronous", "OFF")?;
+                Ok(c.pragma_update(None, "fullfsync", false)?)
+            })
+            .expect("the settings");
+        bench
+            .store
+            .add_team(&owner_ctx(), "TST", "Test")
+            .expect("a team");
+        bench
+    }
+
+    /// Fills team `TST`, which has to be empty, as a long time of work would: with
+    /// this many issues that are open or were finished in the last two weeks, a fifth
+    /// as many older ones, and what hangs on them. Ten agents hold one in 25.
+    ///
+    /// It goes around every rule, or it would take minutes. So nothing of it is found
+    /// by searching, and no history says how it came about in full.
+    pub fn fill(&self, issues: i64) -> Vec<Agent> {
+        let agents = ('a'..='j').map(|letter| self.agent(&format!("agent-{letter}"), "one"));
+        let agents: Vec<Agent> = agents.collect();
+        self.store
+            .write(&owner_ctx(), "fill", &issues, |tx| fill(tx, issues))
+            .expect("the bench is filled");
+        agents
     }
 
     /// A feature in team `TST`, created by the owner. Gives back its ID. Tests
@@ -140,6 +172,141 @@ impl Bench {
     pub fn sleep(&self, ms: Ms) {
         self.clock.advance(ms);
     }
+}
+
+/// Each table as one statement, in which `i` counts from 0.
+fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
+    const WORDS: &str = "Some words that somebody wrote about this. ";
+    let (now, all) = (tx.now, issues + issues / 5);
+    let (description, comment) = (WORDS.repeat(50), WORDS.repeat(10));
+    let team = "(SELECT id FROM teams WHERE prefix = 'TST')";
+    let crew = "(SELECT min(id) FROM crew) + i % 10";
+    let rows: [(i64, &str, String); 15] = [
+        (
+            12,
+            "labels(id, team_id, grp, pick_one, name)",
+            format!("i + 1, {team}, iif(i < 4, 'Group', NULL), i < 4, 'label ' || i"),
+        ),
+        (
+            3,
+            "projects(id, team_id, name)",
+            format!("i + 1, {team}, 'project ' || i"),
+        ),
+        (
+            all,
+            "issues(id, team_id, number, title, description, type, area, status_id, board_order,
+                 priority, project_id, parent_id, touches, due_on, stuck_reason, created_by,
+                 created_at, updated_at, finished_at)",
+            format!(
+                "i + 1, {team}, i + 1, 'An issue with the number ' || (i + 1), '{description}',
+                 'feature', 'area ' || (i % 20),
+                 (SELECT id FROM statuses WHERE team_id = {team} AND kind = CASE
+                     WHEN i >= {issues} OR i % 10 = 0 THEN 'done' WHEN i % 10 < 3 THEN 'backlog'
+                     WHEN i % 10 < 5 THEN 'todo' WHEN i % 10 < 7 THEN 'progress'
+                     WHEN i % 10 = 7 THEN 'review' WHEN i % 10 = 8 THEN 'needs_check'
+                     ELSE 'canceled' END),
+                 -i, i % 5, iif(i % 4 = 0, NULL, i % 4), iif(i % 10 = 3, i - 1, NULL),
+                 json_array('src/part-' || (i % 97) || '/a.rs', 'docs/' || i || '.md'),
+                 iif(i % 8 = 0, '2023-12-24', NULL), iif(i % 40 = 6, 'No idea.', NULL), 'owner',
+                 {now} - i * 60000, {now} - i * 1000,
+                 CASE WHEN i >= {issues} THEN {now} - 20 * 86400000 - i * 60000
+                      WHEN i % 10 IN (0, 9) THEN {now} - i % 13 * 86400000 END"
+            ),
+        ),
+        (
+            all * 3,
+            "issue_labels(issue_id, label_id)",
+            "i / 3 + 1, (i / 3 + i % 3 * 4) % 12 + 1".into(),
+        ),
+        (
+            all * 3,
+            "done_means(issue_id, position, text, met_at)",
+            format!("i / 3 + 1, i % 3, 'This works.', iif(i % 3 = 0, {now}, NULL)"),
+        ),
+        (
+            all / 2,
+            "issue_owners(issue_id, crew_id)",
+            format!("i * 2 + 1, iif(i % 3 = 0, NULL, {crew})"),
+        ),
+        (
+            all / 7,
+            "relations(from_id, to_id, kind)",
+            "i * 7 + 1, i * 7 + 2, 'blocks'".into(),
+        ),
+        (
+            all / 10,
+            "asks(issue_id, crew_id, question, asked_at, answer, answered_at, closed_at)",
+            format!(
+                "i * 10 + 4, {crew}, 'Which one?', {now}, iif(i % 2, 'This one.', NULL),
+                 iif(i % 2, {now}, NULL), iif(i % 2, {now}, NULL)"
+            ),
+        ),
+        (
+            all / 3,
+            "attachments(id, issue_id, name)",
+            "i + 1, i * 3 + 1, 'picture.png'".into(),
+        ),
+        (
+            all / 3,
+            "attachment_versions(attachment_id, version, sha, size, author, at)",
+            format!("i + 1, 1, printf('%064x', i), 1000, 'owner', {now}"),
+        ),
+        (
+            all * 4,
+            "comments(id, issue_id, author, body, at)",
+            format!("i + 1, i / 4 + 1, 'owner', '{comment}', {now}"),
+        ),
+        (
+            all * 2,
+            "claims(issue_id, kind, crew_id, session_id, started_at, last_heard, last_moved,
+                 expires_at, ended_at, end_reason)",
+            format!(
+                "i / 2 + 1, 'work', {crew}, (SELECT id FROM sessions WHERE crew_id = {crew}),
+                 {now} - 2, {now} - 1, {now} - 1, {now}, {now} - 1, 'unclaimed'"
+            ),
+        ),
+        // One issue in progress and one that needs a check, in every 50.
+        (
+            issues / 25,
+            "claims(issue_id, kind, crew_id, session_id, started_at, last_heard, last_moved,
+                 expires_at)",
+            format!(
+                "i / 2 * 50 + iif(i % 2, 9, 6), iif(i % 2, 'check', 'work'), {crew},
+                 (SELECT id FROM sessions WHERE crew_id = {crew}), {now}, {now}, {now},
+                 {now} + 1800000"
+            ),
+        ),
+        (
+            all * 4,
+            "events(at, actor, kind, issue_id, before, after)",
+            format!(
+                "{now}, 'owner', 'comment.add', i / 4 + 1, 'null', json_object('comment', i + 1)"
+            ),
+        ),
+        (
+            all * 5,
+            "events(at, actor, kind, issue_id, before, after)",
+            format!(
+                "{now}, 'owner', 'issue.status', i / 5 + 1,
+                 '{{\"status\":\"Backlog\",\"kind\":\"backlog\"}}',
+                 '{{\"status\":\"To do\",\"kind\":\"todo\"}}'"
+            ),
+        ),
+    ];
+    for (count, table, values) in rows {
+        tx.conn.execute(
+            &format!(
+                "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < {count})
+                 INSERT INTO {table} SELECT {values} FROM n"
+            ),
+            [],
+        )?;
+    }
+    tx.conn.execute(
+        "UPDATE teams SET next_number = ?1 WHERE prefix = 'TST'",
+        [all + 1],
+    )?;
+    Ok(())
 }
 
 /// The server looks a folder up on its own first, where nobody waits for it. In
