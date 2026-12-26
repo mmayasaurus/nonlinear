@@ -239,7 +239,7 @@ impl Store {
     pub fn place(&self, ctx: &Ctx, id: &str, status: i64, after: Option<&str>) -> Result<Vec<i64>, CoreError>;  // a drag
     pub fn move_to_team(&self, ctx: &Ctx, ids: &[String], team: &str) -> Result<Vec<Moved>, CoreError>;   // all or none
 }
-pub struct Moved { pub from: String, pub to: String, pub left_out: Vec<String> }   // the project and the labels that stayed behind, by name
+pub struct Moved { pub from: String, pub to: String, pub left_project: Option<String>, pub left_labels: Vec<String> }   // what stayed behind, by name; two fields, because the window says "its project" and "its labels"
 ```
 
 `edit` goes by one table that says for each `Field` who may change it. An agent may change `Title`, `Description`, `Area`, `Priority`, `Estimate`, `DueOn`, `Labels`, `Touches` and `Parent`, and relations, on an issue that it has claimed, or that it filed and nobody else has. Everything else is owner only. `OwnerOp` gets one variant for each call, with the same names, and `Op` gets `Edit`. If an agent rewrites the text of an outside issue, the mark "outside" stays.
