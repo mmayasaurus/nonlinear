@@ -1,0 +1,366 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use nonlinear_wire::{Notice, NoticeAsk, Op, Place};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use super::{Client, ClientError, SignedIn};
+use fake::{Answer, Fake, Seen};
+
+#[path = "../tests/common/fake.rs"]
+mod fake;
+
+const SHORT: Duration = Duration::from_millis(600);
+const LONG: Duration = Duration::from_secs(5);
+
+/// A data folder with keys in it, as a server leaves it.
+fn home() -> TempDir {
+    let dir = TempDir::new().unwrap();
+    let keys = json!({ "AGENT-A": "key-of-a", "AGENT-B": "key-of-b" });
+    fs::write(dir.path().join("keys.json"), keys.to_string()).unwrap();
+    fs::write(dir.path().join("read.key"), "key-to-read\n").unwrap();
+    dir
+}
+
+fn place() -> Place {
+    Place {
+        program: "non".into(),
+        folder: "/work/é".into(),
+        worktree: None,
+        session: None,
+    }
+}
+
+fn view() -> Op {
+    Op::View { id: "TST-1".into() }
+}
+
+fn client(home: &Path) -> Client {
+    let mut client = Client::new(home.into());
+    let signed_in = client.sign_in(Some("Agent-A"), LONG).unwrap();
+    assert_eq!(signed_in, SignedIn::Crew);
+    client
+}
+
+fn calls(seen: &[Seen]) -> Vec<Value> {
+    seen.iter().map(Seen::json).collect()
+}
+
+#[test]
+fn a_call_has_a_key_a_place_and_an_id_of_its_own() {
+    let home = home();
+    let fake = Fake::on(home.path(), |_| Answer::ok(json!(7)));
+    let mut client = client(home.path());
+    for _ in 0..2 {
+        assert_eq!(client.call(&place(), view(), LONG).unwrap().ok, 7);
+    }
+    let asked = fake.asked();
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[0].line, "POST /v1/call");
+    assert_eq!(asked[0].header("authorization"), Some("Bearer key-of-a"));
+    let host = format!("127.0.0.1:{}", fake.port);
+    assert_eq!(asked[0].header("host"), Some(host.as_str()));
+    let calls = calls(&asked);
+    assert_eq!(calls[0]["op"], json!({ "view": { "id": "TST-1" } }));
+    assert_eq!(calls[0]["place"]["folder"], "/work/é");
+    assert_ne!(calls[0]["request_id"], calls[1]["request_id"]);
+    // Who it is has to be shown once, and no key goes along.
+    let health: Vec<Seen> = fake.seen().into_iter().filter(Seen::is_health).collect();
+    assert_eq!(health.len(), 1);
+    assert_eq!(health[0].header("authorization"), None);
+}
+
+#[test]
+fn whoever_the_crew_doesnt_have_only_reads() {
+    let home = home();
+    let fake = Fake::on(home.path(), |_| Answer::ok(json!(1)));
+    for (name, signed_in, key) in [
+        (None, SignedIn::Nobody, "key-to-read"),
+        (Some("agent-x"), SignedIn::Unknown, "key-to-read"),
+        // As names are compared everywhere else.
+        (Some(" agent-B\u{200b}"), SignedIn::Crew, "key-of-b"),
+    ] {
+        let mut client = Client::new(home.path().into());
+        assert_eq!(client.sign_in(name, LONG).unwrap(), signed_in, "{name:?}");
+        client.call(&place(), view(), LONG).unwrap();
+        let asked = fake.asked();
+        let bearer = format!("Bearer {key}");
+        let last = asked.last().unwrap();
+        assert_eq!(last.header("authorization"), Some(bearer.as_str()));
+    }
+}
+
+#[test]
+fn keys_that_cant_be_read_are_said_in_words() {
+    let home = home();
+    let _fake = Fake::on(home.path(), |_| Answer::ok(json!(1)));
+    let refused = |name: Option<&str>, file: &str| {
+        let mut client = Client::new(home.path().into());
+        let Err(ClientError::Words(why)) = client.sign_in(name, LONG) else {
+            panic!("there is no {file}");
+        };
+        assert!(why.contains(file), "{why}");
+        assert!(!why.contains("key-of"), "{why}");
+    };
+    fs::write(home.path().join("keys.json"), r#"{"AGENT-A": "key-of-a""#).unwrap();
+    refused(Some("agent-a"), "keys.json");
+    fs::remove_file(home.path().join("read.key")).unwrap();
+    refused(None, "read.key");
+}
+
+#[test]
+fn no_key_goes_to_somebody_who_isnt_the_server() {
+    let home = home();
+    for answer in [
+        json!({ "name": "nonlinear", "version": "0.1.0", "pid": 1 }),
+        json!({ "name": "nonlinear", "version": "0.1.0", "pid": 1, "proof": "00".repeat(32) }),
+    ] {
+        let fake = Fake::without_proof(home.path(), move |_| Answer::Json(200, answer.clone()));
+        let mut client = Client::new(home.path().into());
+        let refused = client.sign_in(Some("agent-a"), SHORT);
+        assert!(
+            matches!(refused, Err(ClientError::NotRunning)),
+            "{refused:?}"
+        );
+        let seen = fake.seen();
+        assert!(seen.len() > 1 && seen.iter().all(Seen::is_health));
+        assert!(
+            seen.iter()
+                .all(|seen| seen.header("authorization").is_none())
+        );
+    }
+}
+
+#[test]
+fn a_call_whose_answer_is_lost_is_sent_again_as_the_same_one() {
+    let home = home();
+    // Before a word, in the middle of the head, and in the middle of the body.
+    for lost in [
+        &b""[..],
+        b"HTTP/1.1 200 OK\r\nContent-Le",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 30\r\n\r\n{\"ok\":",
+    ] {
+        let mut left = 2;
+        let fake = Fake::on(home.path(), move |_| {
+            left -= 1;
+            if left < 0 {
+                Answer::ok(json!("there"))
+            } else {
+                Answer::Bytes(lost.into())
+            }
+        });
+        let mut client = client(home.path());
+        let since = Instant::now();
+        assert_eq!(client.call(&place(), view(), LONG).unwrap().ok, "there");
+        // With a pause before each new try.
+        assert!(since.elapsed() >= Duration::from_millis(500));
+        let calls = calls(&fake.asked());
+        assert_eq!(calls.len(), 3);
+        assert_eq!(calls[0], calls[1]);
+        assert_eq!(calls[0], calls[2]);
+        // Another server could be there by now, so it is asked who it is first.
+        let order: Vec<bool> = fake.seen().iter().map(Seen::is_health).collect();
+        assert_eq!(order, [true, false, true, false, true, false]);
+    }
+}
+
+#[test]
+fn after_a_break_the_key_is_looked_up_again() {
+    let home = home();
+    let keys = home.path().join("keys.json");
+    let mut first = true;
+    let fake = Fake::on(home.path(), move |_| {
+        if std::mem::take(&mut first) {
+            // As when another server has started and made new ones.
+            fs::write(&keys, r#"{"AGENT-A":"new-key"}"#).unwrap();
+            return Answer::HangUp;
+        }
+        Answer::ok(json!(1))
+    });
+    client(home.path()).call(&place(), view(), LONG).unwrap();
+    let asked = fake.asked();
+    assert_eq!(asked[0].header("authorization"), Some("Bearer key-of-a"));
+    assert_eq!(asked[1].header("authorization"), Some("Bearer new-key"));
+}
+
+#[test]
+fn an_answer_with_a_status_is_final() {
+    let home = home();
+    for status in [400, 401, 409, 500, 503] {
+        let fake = Fake::on(home.path(), move |_| {
+            let body = json!({ "stand_down": null, "message": "No.", "detail": 1, "notice": null });
+            Answer::Json(status, body)
+        });
+        let refused = client(home.path()).call(&place(), view(), LONG);
+        let Err(ClientError::Refused(body)) = refused else {
+            panic!("{status}: {refused:?}");
+        };
+        assert_eq!((body.message.as_str(), body.detail), ("No.", json!(1)));
+        assert_eq!(fake.asked().len(), 1, "{status}");
+    }
+}
+
+#[test]
+fn nobody_is_followed_to_another_address() {
+    let home = home();
+    let other = TempDir::new().unwrap();
+    let elsewhere = Fake::on(other.path(), |_| Answer::ok(json!(1)));
+    let to = format!("Location: http://127.0.0.1:{}/v1/call", elsewhere.port);
+    for status in [301, 302, 307, 308] {
+        let to = to.clone();
+        let _fake = Fake::on(home.path(), move |_| {
+            Answer::With(status, to.clone(), Vec::new())
+        });
+        let refused = client(home.path()).call(&place(), view(), LONG);
+        assert!(matches!(refused, Err(ClientError::Words(_))), "{refused:?}");
+    }
+    assert!(elsewhere.seen().is_empty());
+}
+
+#[test]
+fn an_answer_that_never_comes_is_waited_for_once() {
+    let home = home();
+    let fake = Fake::on(home.path(), |_| Answer::Silence);
+    let mut client = client(home.path());
+    assert_eq!(client.patience, Duration::from_secs(60));
+    client.patience = SHORT;
+    let since = Instant::now();
+    let late = client.call(&place(), view(), LONG);
+    assert!(matches!(late, Err(ClientError::Late)), "{late:?}");
+    assert!(since.elapsed() < Duration::from_secs(3));
+    assert_eq!(fake.asked().len(), 1);
+}
+
+#[test]
+fn without_a_server_it_gives_up_in_time() {
+    let home = home();
+    let gives_up = |what: &str| {
+        let since = Instant::now();
+        let mut client = Client::new(home.path().into());
+        let none = client.sign_in(Some("agent-a"), SHORT);
+        assert!(
+            matches!(none, Err(ClientError::NotRunning)),
+            "{what}: {none:?}"
+        );
+        let took = since.elapsed();
+        assert!(
+            took >= SHORT - Duration::from_millis(250),
+            "{what}: {took:?}"
+        );
+        assert!(
+            took < SHORT + Duration::from_millis(900),
+            "{what}: {took:?}"
+        );
+    };
+    gives_up("no server.json");
+    let _silent = Fake::without_proof(home.path(), |_| Answer::Silence);
+    gives_up("somebody who says nothing");
+    let mut gone = _silent.file.clone();
+    gone.port = 1;
+    fake::write_server_file(home.path(), &gone);
+    gives_up("nobody at that port");
+}
+
+#[test]
+fn a_server_that_goes_away_says_whether_a_call_was_on_its_way() {
+    let home = home();
+    let path: PathBuf = home.path().join("server.json");
+    let _fake = Fake::on(home.path(), move |_| {
+        let _ = fs::remove_file(&path);
+        Answer::HangUp
+    });
+    let mut one = client(home.path());
+    let lost = one.call(&place(), view(), SHORT);
+    let expected = matches!(lost, Err(ClientError::Lost { running: false }));
+    assert!(expected, "{lost:?}");
+    // It never went out again.
+    let none = one.call(&place(), view(), SHORT);
+    assert!(matches!(none, Err(ClientError::NotRunning)), "{none:?}");
+
+    // The server is there each time, and each time the connection breaks.
+    let _fake = Fake::on(home.path(), |_| Answer::HangUp);
+    let lost = client(home.path()).call(&place(), view(), SHORT);
+    let expected = matches!(lost, Err(ClientError::Lost { running: true }));
+    assert!(expected, "{lost:?}");
+}
+
+#[test]
+fn a_long_answer_is_read_to_its_end() {
+    let home = home();
+    let long = "é".repeat(6 * 1024 * 1024);
+    let sent = long.clone();
+    let _fake = Fake::on(home.path(), move |_| Answer::ok(json!(sent)));
+    let reply = client(home.path()).call(&place(), view(), LONG).unwrap();
+    assert!(reply.ok == json!(long));
+}
+
+#[test]
+fn what_was_told_is_said_once_and_briefly() {
+    let home = home();
+    let notice = Notice {
+        line: "Answered: TST-1.".into(),
+        asks: vec![NoticeAsk {
+            ask: 1,
+            changed_at: 2,
+        }],
+    };
+    for (answer, limit) in [(false, 900), (true, 1900)] {
+        let fake = Fake::on(home.path(), move |_| {
+            if answer {
+                Answer::Silence
+            } else {
+                Answer::HangUp
+            }
+        });
+        let client = client(home.path());
+        let since = Instant::now();
+        client.told(&place(), &notice);
+        assert!(since.elapsed() < Duration::from_millis(limit));
+        let calls = calls(&fake.asked());
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0]["op"]["told"]["notice"]["asks"][0]["ask"], 1);
+    }
+}
+
+#[test]
+fn a_file_is_sent_whole_with_its_place() {
+    let home = home();
+    let fake = Fake::on(home.path(), |seen| {
+        Answer::ok(json!({ "sha": "00", "size": seen.body.len() }))
+    });
+    let mut client = client(home.path());
+    let path = home.path().join("a file");
+    for content in [&b"what is in it"[..], b"", &[7; 300_000]] {
+        fs::write(&path, content).unwrap();
+        let reply = client.send_file(&place(), &path, LONG).unwrap();
+        assert_eq!(reply.ok["size"], content.len());
+        let asked = fake.asked();
+        let last = asked.last().unwrap();
+        assert_eq!(last.line, "PUT /v1/blobs");
+        assert!(last.body == content);
+        assert_eq!(last.header("authorization"), Some("Bearer key-of-a"));
+        let place = last.header("nonlinear-place").unwrap();
+        assert!(
+            place.is_ascii() && place.contains(r"/work/\u00e9"),
+            "{place}"
+        );
+    }
+}
+
+#[test]
+fn what_isnt_a_file_isnt_sent() {
+    let home = home();
+    let fake = Fake::on(home.path(), |_| Answer::ok(json!(1)));
+    let mut client = client(home.path());
+    for path in [home.path().join("nothing"), home.path().into()] {
+        let refused = client.send_file(&place(), &path, LONG);
+        let Err(ClientError::Words(why)) = refused else {
+            panic!("{refused:?}");
+        };
+        let last = why.lines().last().unwrap();
+        assert_eq!(last, format!("> {}", path.display()));
+    }
+    assert!(fake.asked().is_empty());
+}

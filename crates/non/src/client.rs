@@ -1,0 +1,516 @@
+//! Talking to the server: finding it, being sure that it is the right one, and
+//! asking again when a connection breaks.
+
+use std::collections::BTreeMap;
+use std::env;
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use nonlinear_wire::{
+    CHALLENGE_HEADER, Call, ErrorBody, NoServer, Notice, Op, PLACE_HEADER, Place, Reply,
+    ServerFile, name_key, quoted,
+};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use ureq::http::Response;
+use ureq::{Agent, Body, Error, SendBody};
+use uuid::Uuid;
+
+use crate::output::ascii;
+
+/// How long is waited for a server that isn't there.
+pub(crate) const WAIT: Duration = Duration::from_secs(5);
+/// Between two tries.
+const PAUSE: Duration = Duration::from_millis(250);
+/// How long an answer may take, and how long a file may stand still.
+const PATIENCE: Duration = Duration::from_secs(60);
+/// How long the word that a notice was read may take. Nobody waits for more.
+const BRIEFLY: Duration = Duration::from_secs(1);
+
+/// The longest answer. Comments can hold megabytes each, and there is no limit to
+/// how many an issue has.
+const LONGEST: u64 = 1024 * 1024 * 1024;
+
+const CREW: &str = "keys.json";
+const READ: &str = "read.key";
+
+/// Whose key goes along.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SignedIn {
+    /// Nobody was named, so this can only look.
+    Nobody,
+    Crew,
+    /// The crew has nobody by that name, so this can only look too.
+    Unknown,
+}
+
+/// Why there is no answer.
+#[derive(Debug)]
+pub(crate) enum ClientError {
+    /// There is no server, and nothing was sent.
+    NotRunning,
+    /// It was sent, and the connection broke before there was an answer, so it may
+    /// or may not have been done.
+    Lost {
+        /// The server is there all the same.
+        running: bool,
+    },
+    /// It was sent, and there is no answer in all this time.
+    Late,
+    /// What else can go wrong on this side, in words.
+    Words(String),
+    /// The server said no.
+    Refused(Box<ErrorBody>),
+}
+
+/// A server that has shown who it is, and the key that it gets.
+struct Open {
+    port: u16,
+    key: String,
+    signed_in: SignedIn,
+}
+
+impl Open {
+    fn at(&self, path: &str) -> String {
+        address(self.port, path)
+    }
+
+    fn bearer(&self) -> String {
+        format!("Bearer {}", self.key)
+    }
+}
+
+/// Not `localhost`, which can mean another address where something else listens.
+fn address(port: u16, path: &str) -> String {
+    format!("http://127.0.0.1:{port}{path}")
+}
+
+pub(crate) struct Client {
+    home: PathBuf,
+    agent: Agent,
+    patience: Duration,
+    /// The name in the form that names are compared in.
+    name: Option<String>,
+    open: Option<Open>,
+}
+
+/// The data folder. There is no usual one yet: that is the app's.
+pub(crate) fn home() -> Result<PathBuf, String> {
+    match env::var_os("NONLINEAR_HOME") {
+        Some(home) if !home.is_empty() => Ok(home.into()),
+        _ => Err(
+            "NONLINEAR_HOME isn't set, so `non` doesn't know which Nonlinear to talk to. Set it \
+             to the data folder that the server was started with. If you don't know which that \
+             is, ask the owner."
+                .into(),
+        ),
+    }
+}
+
+impl Client {
+    pub(crate) fn new(home: PathBuf) -> Client {
+        let agent = Agent::config_builder()
+            // The key is for this Mac. No proxy gets to see it, whatever the
+            // environment says, and it is never sent on to another address.
+            .proxy(None)
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .build()
+            .into();
+        Client {
+            home,
+            agent,
+            patience: PATIENCE,
+            name: None,
+            open: None,
+        }
+    }
+
+    /// Finds the server and the key of whoever this is. `wait` is how long to wait
+    /// for a server that isn't there.
+    pub(crate) fn sign_in(
+        &mut self,
+        name: Option<&str>,
+        wait: Duration,
+    ) -> Result<SignedIn, ClientError> {
+        self.name = name.map(name_key);
+        self.open = None;
+        self.again(wait, |_, open, _| Ok(Some(open.signed_in)))
+    }
+
+    /// Asks for something. If the connection breaks before there is an answer, it is
+    /// sent again as the same request, which never does it twice.
+    pub(crate) fn call(
+        &mut self,
+        place: &Place,
+        op: Op,
+        wait: Duration,
+    ) -> Result<Reply, ClientError> {
+        let call = written(place, op)?;
+        self.again(wait, |agent, open, patience| {
+            let answer = agent
+                .post(open.at("/v1/call"))
+                .config()
+                .timeout_global(Some(patience))
+                .build()
+                .header("Authorization", open.bearer())
+                .header("Content-Type", "application/json")
+                .send(&call[..]);
+            reply(answer)
+        })
+    }
+
+    /// Says that a notice was read. It is tried once and briefly, and whatever comes
+    /// of it stays here: the notice only comes again.
+    pub(crate) fn told(&self, place: &Place, notice: &Notice) {
+        let op = Op::Told {
+            notice: notice.clone(),
+        };
+        let (Some(open), Ok(call)) = (&self.open, written(place, op)) else {
+            return;
+        };
+        let _ = self
+            .agent
+            .post(open.at("/v1/call"))
+            .config()
+            .timeout_global(Some(BRIEFLY))
+            .build()
+            .header("Authorization", open.bearer())
+            .header("Content-Type", "application/json")
+            .send(&call[..]);
+    }
+
+    /// Sends what is in a file, for as long as it moves. The server keeps it by what
+    /// it holds, so sending it again changes nothing.
+    pub(crate) fn send_file(
+        &mut self,
+        place: &Place,
+        path: &Path,
+        wait: Duration,
+    ) -> Result<Reply, ClientError> {
+        let place = header(place)?;
+        self.again(wait, |agent, open, patience| {
+            let mut file = Sending::open(path)?;
+            let answer = agent
+                .put(open.at("/v1/blobs"))
+                .config()
+                .timeout_per_read(Some(patience))
+                .timeout_per_write(Some(patience))
+                .timeout_await_100(Some(patience))
+                .build()
+                .header("Authorization", open.bearer())
+                .header("Content-Type", "application/octet-stream")
+                .header("Content-Length", file.left)
+                // A server that doesn't take it says so before all of it was sent.
+                .header("Expect", "100-continue")
+                .header(PLACE_HEADER, &place)
+                .send(SendBody::from_reader(&mut file));
+            match file.trouble {
+                Some(why) => Err(about(path, why)),
+                None => reply(answer),
+            }
+        })
+    }
+
+    /// Fetches a kept file by its hash and gives it to `keep`, from the start each
+    /// time that the connection breaks. `keep` gives back nothing if it couldn't read
+    /// to the end, and words if anything else went wrong.
+    pub(crate) fn fetch<T>(
+        &mut self,
+        place: &Place,
+        sha: &str,
+        wait: Duration,
+        mut keep: impl FnMut(&mut dyn Read) -> Result<Option<T>, String>,
+    ) -> Result<T, ClientError> {
+        let place = header(place)?;
+        self.again(wait, |agent, open, patience| {
+            let answer = agent
+                .get(open.at(&format!("/v1/blobs/{sha}")))
+                .config()
+                .timeout_per_read(Some(patience))
+                .timeout_per_write(Some(patience))
+                .build()
+                .header("Authorization", open.bearer())
+                .header(PLACE_HEADER, &place)
+                .call();
+            match answer {
+                Ok(answer) if answer.status() == 200 => {
+                    keep(&mut answer.into_body().into_reader()).map_err(ClientError::Words)
+                }
+                // It says why in the same way as to a call.
+                other => reply(other).and_then(|_| Err(unreadable())),
+            }
+        })
+    }
+
+    /// Does something with a server that has shown who it is. When there is none, or
+    /// the connection breaks, which `go` says by giving back nothing, it starts over:
+    /// another server may be there by then.
+    fn again<T>(
+        &mut self,
+        wait: Duration,
+        mut go: impl FnMut(&Agent, &Open, Duration) -> Result<Option<T>, ClientError>,
+    ) -> Result<T, ClientError> {
+        // A clone is the same agent, with the same connections.
+        let (agent, patience) = (self.agent.clone(), self.patience);
+        let mut until = Instant::now() + wait;
+        let mut sent = false;
+        loop {
+            let running = match self.open(until)? {
+                None => false,
+                Some(open) => {
+                    if let Some(done) = go(&agent, open, patience)? {
+                        return Ok(done);
+                    }
+                    self.open = None;
+                    // The first try may have taken long, and a server that was there
+                    // gets the whole time to come back. But only once.
+                    if !sent {
+                        until = Instant::now() + wait;
+                    }
+                    sent = true;
+                    true
+                }
+            };
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(match sent {
+                    true => ClientError::Lost { running },
+                    false => ClientError::NotRunning,
+                });
+            }
+            thread::sleep(PAUSE.min(left));
+        }
+    }
+
+    /// The server, if one can be found right now. One that has shown who it is stays
+    /// known until a connection to it breaks.
+    fn open(&mut self, until: Instant) -> Result<Option<&Open>, ClientError> {
+        if self.open.is_none() {
+            let ask = |port, challenge: &str| {
+                let left = until.saturating_duration_since(Instant::now());
+                self.agent
+                    .get(address(port, "/v1/health"))
+                    .config()
+                    // The last try comes when the time is up.
+                    .timeout_global(Some(left.max(PAUSE)))
+                    .build()
+                    .header(CHALLENGE_HEADER, challenge)
+                    .call()
+                    .ok()?
+                    .body_mut()
+                    .read_to_string()
+                    .ok()
+            };
+            let there = match ServerFile::find(&self.home, ask) {
+                Ok(there) => there,
+                Err(NoServer::NotRunning) => return Ok(None),
+                Err(NoServer::Unclear(why)) => return Err(ClientError::Words(why)),
+            };
+            // Only now, and each time: another server may have made new ones.
+            let (key, signed_in) = self.key()?;
+            self.open = Some(Open {
+                port: there.port,
+                key,
+                signed_in,
+            });
+        }
+        Ok(self.open.as_ref())
+    }
+
+    /// The key to use, and whose it is.
+    fn key(&self) -> Result<(String, SignedIn), ClientError> {
+        let read = |file: &str| {
+            let path = self.home.join(file);
+            // A link could lead to somebody else's.
+            let there = path.symlink_metadata().is_ok_and(|found| found.is_file());
+            there.then(|| fs::read_to_string(path).ok()).flatten()
+        };
+        let unreadable = |file: &str| {
+            ClientError::Words(format!(
+                "The file {file} in Nonlinear's data folder can't be read, so there is no key to \
+                 use. Ask the owner to stop Nonlinear and start it again: it makes a new one."
+            ))
+        };
+        let mut signed_in = SignedIn::Nobody;
+        if let Some(name) = &self.name {
+            let keys: Option<BTreeMap<String, String>> =
+                read(CREW).and_then(|text| serde_json::from_str(&text).ok());
+            let mut keys = keys.ok_or_else(|| unreadable(CREW))?;
+            if let Some(key) = keys.remove(name) {
+                return Ok((key, SignedIn::Crew));
+            }
+            signed_in = SignedIn::Unknown;
+        }
+        let key = read(READ).ok_or_else(|| unreadable(READ))?;
+        Ok((key.trim_end().into(), signed_in))
+    }
+}
+
+/// A new request as it goes out, however often that is.
+fn written(place: &Place, op: Op) -> Result<Vec<u8>, ClientError> {
+    let call = Call {
+        request_id: Uuid::new_v4(),
+        place: place.clone(),
+        op,
+    };
+    serde_json::to_vec(&call).map_err(|error| {
+        ClientError::Words(format!(
+            "`non` can't write that down as a request, so nothing was sent. Details: {error}"
+        ))
+    })
+}
+
+fn header(place: &Place) -> Result<String, ClientError> {
+    ascii(place).map_err(|error| {
+        ClientError::Words(format!(
+            "`non` can't write down where you are, so nothing was sent. Details: {error}"
+        ))
+    })
+}
+
+/// Reads an answer to its end. Nothing if the connection broke before that.
+fn reply(answer: Result<Response<Body>, Error>) -> Result<Option<Reply>, ClientError> {
+    let read = answer.and_then(|mut answer| {
+        let text = answer.body_mut().with_config().limit(LONGEST).read_to_vec();
+        Ok((answer.status(), text?))
+    });
+    let (status, text) = match read {
+        Ok(read) => read,
+        Err(Error::Timeout(_)) => return Err(ClientError::Late),
+        Err(Error::BodyExceedsLimit(_)) => {
+            return Err(ClientError::Words(
+                "The answer is longer than 1 GB, and that is more than `non` reads. Ask for \
+                 less, for example with a smaller --limit."
+                    .into(),
+            ));
+        }
+        Err(Error::Io(_) | Error::ConnectionFailed | Error::Protocol(_)) => return Ok(None),
+        Err(error) => {
+            return Err(ClientError::Words(format!(
+                "`non` can't talk to Nonlinear. Details: {error}"
+            )));
+        }
+    };
+    if status == 200 {
+        return parsed(&text).map(Some);
+    }
+    Err(ClientError::Refused(Box::new(parsed(&text)?)))
+}
+
+fn parsed<T: DeserializeOwned>(text: &[u8]) -> Result<T, ClientError> {
+    serde_json::from_slice(text).map_err(|_| unreadable())
+}
+
+fn unreadable() -> ClientError {
+    ClientError::Words(
+        "Nonlinear gave an answer that `non` can't read, so it isn't known what was done. The two \
+         may be of different versions. Ask the owner to look at that."
+            .into(),
+    )
+}
+
+/// Words about a file of the agent's. Its path goes below them.
+fn about(path: &Path, why: &str) -> ClientError {
+    let path = quoted("", &path.to_string_lossy());
+    ClientError::Words(format!("{why}\n{path}"))
+}
+
+/// A file on its way: as much of it as there was when it was opened.
+struct Sending {
+    file: File,
+    left: u64,
+    /// Why it can't be read to its end. That isn't the connection's fault.
+    trouble: Option<&'static str>,
+}
+
+impl Sending {
+    fn open(path: &Path) -> Result<Sending, ClientError> {
+        // Before it is opened: a pipe would keep that waiting.
+        match path.metadata() {
+            Ok(found) if found.is_file() => {}
+            Ok(found) if found.is_dir() => {
+                return Err(about(
+                    path,
+                    "The path below is a folder, and only a file can be attached. Nothing was \
+                     sent. Pack the folder into one file first, or attach what matters in it.",
+                ));
+            }
+            Ok(_) => {
+                return Err(about(
+                    path,
+                    "What is at the path below isn't an ordinary file, so nothing was sent.",
+                ));
+            }
+            Err(_) => {
+                return Err(about(
+                    path,
+                    "There is no file at the path below, or it can't be looked at. Nothing was \
+                     sent.",
+                ));
+            }
+        }
+        let open = || {
+            let file = File::open(path)?;
+            let left = file.metadata()?.len();
+            io::Result::Ok(Sending {
+                file,
+                left,
+                trouble: None,
+            })
+        };
+        open().map_err(|_| {
+            about(
+                path,
+                "The file below can't be opened, so nothing was sent. Check that you're allowed \
+                 to read it.",
+            )
+        })
+    }
+}
+
+impl Read for Sending {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        let most = usize::try_from(self.left).map_or(into.len(), |left| left.min(into.len()));
+        if most == 0 {
+            return Ok(0);
+        }
+        let read = loop {
+            match self.file.read(&mut into[..most]) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                read => break read,
+            }
+        };
+        let read = match read {
+            Ok(0) => {
+                self.trouble = Some(
+                    "The file below got shorter while it was being sent, so nothing was attached. \
+                     Try again when nothing changes it any more.",
+                );
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            Err(error) => {
+                self.trouble = Some(
+                    "The file below couldn't be read to its end, so nothing was attached. Try \
+                     again.",
+                );
+                return Err(error);
+            }
+            Ok(read) => read,
+        };
+        self.left -= read as u64;
+        Ok(read)
+    }
+}
+
+/// What an answer holds, in the shape that the command expects.
+pub(crate) fn shaped<T: DeserializeOwned>(value: &Value) -> Option<T> {
+    T::deserialize(value).ok()
+}
+
+#[cfg(test)]
+#[path = "client_tests.rs"]
+mod client_tests;
