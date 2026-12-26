@@ -5,7 +5,7 @@
 mod common;
 
 use common::edits::{
-    Event, add, all_there_is, change, change_it, changed, column, difference, drag, edit,
+    Event, add, all_there_is, basics, change, change_it, changed, column, difference, drag, edit,
     events_after, kinds, left, remove, row, set, status, take_back,
 };
 use common::{EDITS, LABELS, Step, World, an_edit, create, new_issue, newest_event, seed, step};
@@ -236,6 +236,73 @@ fn the_last_label_of_a_group_brings_the_groups_setting_back() {
     });
 }
 
+/// A team has its own setting for a group, beside the one of a label for every team. The
+/// team's last label there takes it along and brings it back, whatever holds because of the
+/// other one.
+#[test]
+fn a_teams_own_setting_comes_back_beside_the_one_for_every_team() {
+    let b = Bench::quick();
+    let new = |team: Option<&str>, group: &str, name: &str| {
+        let label = NewLabel {
+            team: team.map(Into::into),
+            group: Some(group.into()),
+            name: name.into(),
+            color: None,
+        };
+        b.store.add_label_to_team(&owner_ctx(), label).unwrap()
+    };
+    let set = |label, field, from, to| {
+        change_it(&b, What::Label(label), field, from, to).unwrap();
+    };
+    let allows_one = |label, from: bool, to: bool| {
+        set(label, Field::PickOne, json!(from), json!(to));
+    };
+    let all = new(None, "Kind", "For all");
+    let ours = new(Some("TST"), "Kind", "Ours");
+    new(Some("TST"), "Size", "Big");
+    let leaves = || set(ours, Field::Group, json!("Kind"), json!("Size"));
+    // Several for every team, and one at most in this one.
+    allows_one(all, true, false);
+    there_and_back(&b, leaves);
+    // The other way round.
+    allows_one(ours, true, false);
+    allows_one(all, false, true);
+    there_and_back(&b, leaves);
+
+    // Somebody has given an issue both since. It would lose one, so that is asked about.
+    let ((), events) = left(&b, leaves);
+    let id = b.issue("An issue");
+    for label in [all, ours] {
+        change_it(
+            &b,
+            issue(&id),
+            Field::Labels,
+            json!(null),
+            add(json!([label])),
+        )
+        .unwrap();
+    }
+    let refused = changed(take_back(&b, &events));
+    let now = json!({ "group": "Size", "issues": 1, "projects": 0 });
+    assert_eq!((refused.1, refused.2), (Field::Group, now));
+    let off = remove(json!([all]));
+    change_it(&b, issue(&id), Field::Labels, json!(null), off).unwrap();
+    take_back(&b, &events).unwrap();
+
+    // What was set since for those that stayed isn't taken back with it.
+    let stayed = new(Some("TST"), "Kind", "Stayed");
+    allows_one(all, true, false);
+    for (then, since) in [(true, false), (false, true)] {
+        let ((), events) = left(&b, leaves);
+        allows_one(stayed, then, since);
+        take_back(&b, &events).unwrap();
+        let labels = basics(&b).labels;
+        let is = |id| labels.iter().find(|label| label.id == id).unwrap();
+        assert_eq!(is(ours).group.as_deref(), Some("Kind"));
+        assert_eq!((is(ours).pick_one, is(stayed).pick_one), (since, since));
+    }
+}
+
 /// Nobody works on what is in the backlog. So the claim that somebody made since ends, as
 /// if the card was dragged there.
 #[test]
@@ -464,13 +531,29 @@ fn a_place_goes_back_only_in_its_own_column() {
 enum Asked {
     /// Several edits at once, each as in `Step::Edit`.
     Edits(Vec<(usize, usize, usize)>),
+    /// Another group for one of `MOVABLE`, or none.
+    Group(usize, usize),
+    /// Other teams for an agent.
+    Teams(usize, usize),
     One(Step),
 }
+
+/// Labels that no step puts on by their names. One that has another group by then would be
+/// made anew, and what is made stays.
+const MOVABLE: [(Option<&str>, &str); 3] = [
+    (None, "For all"),
+    (None, "For all too"),
+    (Some("TST"), "Ours"),
+];
+const GROUPS: [Option<&str>; 4] = [None, Some("Size"), Some("size"), Some("Kind")];
+const TEAMS: [&[&str]; 4] = [&[], &["TST"], &["OTH"], &["OTH", "TST"]];
 
 fn asked() -> impl Strategy<Value = Asked> {
     let issue = || 0..12_usize;
     prop_oneof![
         6 => prop::collection::vec((issue(), 0..EDITS, issue()), 1..5).prop_map(Asked::Edits),
+        2 => (0..MOVABLE.len(), 0..GROUPS.len()).prop_map(|(label, to)| Asked::Group(label, to)),
+        1 => (0..3_usize, 0..TEAMS.len()).prop_map(|(who, to)| Asked::Teams(who, to)),
         2 => (issue(), 0..18_usize, prop::option::of(issue()))
             .prop_map(|(at, status, after)| Asked::One(Step::Place(at, status, after))),
         1 => (issue(), 0..9_usize).prop_map(|(at, kind)| Asked::One(Step::Status(at, kind))),
@@ -480,15 +563,29 @@ fn asked() -> impl Strategy<Value = Asked> {
 
 /// Asks for it, as somebody would who sees what is there. A refusal is fine too.
 fn ask(world: &mut World, asked: &Asked) {
-    let edits = match asked {
-        Asked::One(step) => return world.take(step),
-        Asked::Edits(edits) => edits,
-    };
     let b = &world.b;
-    let edits = edits
-        .iter()
-        .filter_map(|(at, what, to)| an_edit(b, &world.issue(*at), *what, *to, &world.issue(*to)));
-    let mut edits: Vec<Edit> = edits.collect();
+    let there = basics(b);
+    let mut edits: Vec<Edit> = match asked {
+        Asked::One(step) => return world.take(step),
+        Asked::Edits(edits) => {
+            let issue = |at: usize| world.issue(at);
+            let edits = edits.iter();
+            edits
+                .filter_map(|(at, what, to)| an_edit(b, &issue(*at), *what, *to, &issue(*to)))
+                .collect()
+        }
+        Asked::Group(label, to) => {
+            let mut labels = there.labels.iter();
+            let label = labels.find(|one| one.name == MOVABLE[*label].1).unwrap();
+            let (from, to) = (json!(label.group), json!(GROUPS[*to]));
+            vec![edit(What::Label(label.id), Field::Group, from, to)]
+        }
+        Asked::Teams(who, to) => {
+            let crew = &there.crew[*who];
+            let (from, to) = (json!(crew.teams), json!(TEAMS[*to]));
+            vec![edit(What::Crew(crew.id), Field::Teams, from, to)]
+        }
+    };
     let first = b.store.edit(&owner_ctx(), &edits);
     // Whoever hears how many would lose a label says yes to that.
     if let Err(CoreError::Changed { field, now, .. }) = first {
@@ -498,6 +595,22 @@ fn ask(world: &mut World, asked: &Asked) {
         }
         let _ = b.store.edit(&owner_ctx(), &edits);
     }
+}
+
+/// The issues with several labels of a group that allows one at most in their team.
+fn with_too_many(b: &Bench) -> Vec<(i64, String)> {
+    let sql = "SELECT issues.id, lower(one.grp) AS written FROM issue_labels
+                   JOIN labels one ON one.id = label_id JOIN issues ON issues.id = issue_id
+               WHERE EXISTS(SELECT 1 FROM labels WHERE pick_one AND lower(grp) = lower(one.grp)
+                                AND (team_id IS NULL OR team_id = issues.team_id))
+               GROUP BY issues.id, written HAVING count(*) > 1";
+    b.store
+        .read(|c| {
+            let mut statement = c.prepare(sql)?;
+            let found = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(found.collect::<Result<_, _>>()?)
+        })
+        .unwrap()
 }
 
 proptest! {
@@ -522,6 +635,28 @@ proptest! {
         for (label, id) in LABELS.iter().flat_map(|label| [(label, "TST-1"), (label, &theirs)]) {
             world.b.store.add_label(&owner_ctx(), id, label).unwrap();
         }
+        for (team, name) in MOVABLE {
+            let label = NewLabel {
+                team: team.map(Into::into),
+                group: None,
+                name: name.into(),
+                color: None,
+            };
+            world.b.store.add_label_to_team(&owner_ctx(), label).unwrap();
+            for id in ["TST-1", "TST-3", &theirs] {
+                if team.is_none() || id.starts_with("TST") {
+                    world.b.store.add_label(&owner_ctx(), id, name).unwrap();
+                }
+            }
+        }
+        // And an agent whose only team is in the trash.
+        world.b.store.add_team(&owner_ctx(), "BIN", "Gone").unwrap();
+        let limit = format!(
+            "INSERT INTO crew_teams(crew_id, team_id) SELECT {}, id FROM teams WHERE prefix = 'BIN';
+             UPDATE teams SET trashed_at = 5 WHERE prefix = 'BIN'",
+            world.agents[2].id
+        );
+        seed(&world.b, "seed", &limit);
         for (before, asked) in &steps {
             for step in before {
                 world.take(step);
@@ -531,6 +666,7 @@ proptest! {
             ask(&mut world, asked);
             let events = events_after(&world.b, at);
             let after = all_there_is(&world.b);
+            prop_assert_eq!(with_too_many(&world.b), [], "{:?}", events);
             let ((), undone) = left(&world.b, || take_back(&world.b, &events).unwrap());
             prop_assert_eq!(difference(&there, &all_there_is(&world.b)), [""; 0], "{:?}", events);
             take_back(&world.b, &undone).unwrap();

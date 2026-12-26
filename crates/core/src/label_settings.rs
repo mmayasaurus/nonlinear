@@ -40,7 +40,7 @@ impl Store {
             let team = team.map(|prefix| team_id(tx.conn, prefix)).transpose()?;
             let labels = Known::read(tx.conn, team)?;
             labels.refuse_same(group, name, None)?;
-            let group = group.map(|group| labels.group(group, None, None));
+            let group = group.map(|group| labels.group(group, None, Comes::With(None)));
             let (group, pick_one) = group.unzip();
             tx.conn.execute(
                 "INSERT INTO labels(team_id, grp, pick_one, name, color)
@@ -71,6 +71,32 @@ impl Label {
     fn is_in(&self, group: &str) -> bool {
         let own = self.group.as_deref();
         own.is_some_and(|own| name_key(own) == name_key(group))
+    }
+}
+
+/// How a label comes into a group.
+#[derive(Clone, Copy)]
+pub(crate) enum Comes {
+    /// With what the same edit says that the group allows, if it says so. That counts if
+    /// the group begins with this label.
+    With(Option<bool>),
+    /// Back to where it was. This is the setting that it had itself, and what the others
+    /// there allowed, if there were any. If they still do, all is as it was. If not,
+    /// somebody has set that since, and then it goes by them.
+    Back { itself: bool, others: Option<bool> },
+}
+
+impl Comes {
+    /// Back to the group that it left with this event.
+    pub(crate) fn back(conn: &Connection, event: i64) -> Result<Comes, CoreError> {
+        let sql = "SELECT before ->> 'itself', before ->> 'others' FROM events WHERE id = ?1";
+        let back = conn.query_row(sql, [event], |r| {
+            Ok(Comes::Back {
+                itself: r.get(0)?,
+                others: r.get(1)?,
+            })
+        })?;
+        Ok(back)
     }
 }
 
@@ -139,29 +165,49 @@ impl Known {
         }
     }
 
-    /// How a group is written, and whether it allows one label at most, for a label that
-    /// comes into it. One that begins with it allows what `begins` says, and otherwise one,
-    /// whatever another team has under that name.
-    /// One for every team doesn't decide for a team that has such a group already: it
-    /// allows as many as that one.
-    fn group(&self, group: &str, own: Option<i64>, begins: Option<bool>) -> (String, bool) {
+    /// The other labels of a group that decide what one that comes into it allows. Those of
+    /// one team don't decide for a label that is for every team.
+    fn beside(&self, group: &str, own: Option<i64>) -> Vec<&Label> {
         let others = |label: &&Label| Some(label.id) != own && label.is_in(group);
-        let in_reach: Vec<&Label> = match self.team {
+        match self.team {
             Some(_) => self.meet().filter(others).collect(),
             None => self.own().filter(others).collect(),
-        };
-        if let Some(first) = in_reach.first() {
-            let pick_one = in_reach.iter().any(|label| label.pick_one);
+        }
+    }
+
+    /// Whether these others allow one label at most. Nothing if there are none.
+    fn others_allow_one(&self, group: &str, own: i64) -> Option<bool> {
+        let others = self.beside(group, Some(own));
+        (!others.is_empty()).then(|| others.iter().any(|label| label.pick_one))
+    }
+
+    /// How a group is written, and whether it allows one label at most, for a label that
+    /// comes into it. One that begins with it allows what the label comes with, and
+    /// otherwise one, whatever another team has under that name.
+    /// One for every team doesn't decide for a team that has such a group already: it
+    /// allows as many as that one.
+    fn group(&self, group: &str, own: Option<i64>, comes: Comes) -> (String, bool) {
+        let beside = self.beside(group, own);
+        if let Some(first) = beside.first() {
+            let allows_one = beside.iter().any(|label| label.pick_one);
+            let pick_one = match comes {
+                Comes::Back { itself, others } if others == Some(allows_one) => itself,
+                _ => allows_one,
+            };
             return (first.group.clone().unwrap_or_default(), pick_one);
         }
         // Alone in it, and only written in another way: then it allows what it did.
         let itself = self.all.iter().find(|label| Some(label.id) == own);
         let itself = itself.filter(|label| label.is_in(group));
-        let begins = itself.map(|label| label.pick_one).or(begins);
+        let begins = itself.map(|label| label.pick_one).or(match comes {
+            Comes::With(pick_one) => pick_one,
+            Comes::Back { itself, .. } => Some(itself),
+        });
         if self.team.is_some() {
             return (group.into(), begins.unwrap_or(true));
         }
         // Only for one that is for every team: each team's own group with that name.
+        let others = |label: &&Label| Some(label.id) != own && label.is_in(group);
         let mut teams: BTreeMap<Option<i64>, bool> = BTreeMap::new();
         for label in self.all.iter().filter(others) {
             *teams.entry(label.team).or_default() |= label.pick_one;
@@ -210,7 +256,7 @@ pub(crate) fn not_as_seen(
     tx: &Tx,
     label: &Thing,
     change: &Change,
-    begins: Option<bool>,
+    comes: Comes,
 ) -> Result<Option<Value>, CoreError> {
     let Change { field, from, to } = change;
     let now = now(tx.conn, label, *field)?;
@@ -218,7 +264,7 @@ pub(crate) fn not_as_seen(
         (Field::Group, Some(group)) => {
             // It is spelled as the others in that group spell it.
             let known = Known::read(tx.conn, label.team)?;
-            json!(known.group(group.trim(), Some(label.id), None).0)
+            json!(known.group(group.trim(), Some(label.id), comes).0)
         }
         _ => to.clone(),
     };
@@ -236,7 +282,7 @@ pub(crate) fn not_as_seen(
         Field::Group => match to.as_str() {
             Some(group) => {
                 let known = Known::read(tx.conn, label.team)?;
-                let (_, pick_one) = known.group(group, Some(label.id), begins);
+                let (_, pick_one) = known.group(group, Some(label.id), comes);
                 losing(tx.conn, label, group, Because::Joins { pick_one })?
             }
             None => Losing::new(),
@@ -362,14 +408,13 @@ fn lose(tx: &Tx, losing: Losing) -> Result<(), CoreError> {
 
 // ---- Changing it ----
 
-/// Makes one change to a label. `begins` is what the same edit says about its group, which
-/// counts if the group begins with this label.
+/// Makes one change to a label.
 pub(crate) fn set(
     tx: &Tx,
     label: &Thing,
     rule: &Rule,
     change: &Change,
-    begins: Option<bool>,
+    comes: Comes,
 ) -> Result<(), CoreError> {
     let Change { field, to, .. } = change;
     let to_text = to.as_str();
@@ -387,7 +432,7 @@ pub(crate) fn set(
             label.set_column(tx, rule.event, *field, "name", json!(name))?;
             Ok(())
         }
-        Field::Group => set_group(tx, label, rule, to_text, begins),
+        Field::Group => set_group(tx, label, rule, to_text, comes),
         Field::PickOne => set_pick_one(tx, label, rule, *to == json!(true)),
         _ => Err(nobody_knows(label, *field)),
     }
@@ -417,7 +462,7 @@ fn set_group(
     label: &Thing,
     rule: &Rule,
     to: Option<&str>,
-    begins: Option<bool>,
+    comes: Comes,
 ) -> Result<(), CoreError> {
     let before = [
         now(tx.conn, label, Field::Group)?,
@@ -430,24 +475,33 @@ fn set_group(
     let known = Known::read(tx.conn, label.team)?;
     known.refuse_same(group, name, Some(label.id))?;
     let (group, pick_one) = group
-        .map(|group| known.group(group, Some(label.id), begins))
+        .map(|group| known.group(group, Some(label.id), comes))
         .unzip();
     let pick_one = pick_one.unwrap_or(false);
-    let after = [json!(group), json!(pick_one)];
-    if before[0] == after[0] {
+    let [old_group, held] = before;
+    if old_group == json!(group) {
         return Ok(());
     }
     if let Some(group) = &group {
         let because = Because::Joins { pick_one };
         lose(tx, losing(tx.conn, label, group, because)?)?;
     }
-    label.store(tx, "grp", &after[0])?;
-    label.store(tx, "pick_one", &after[1])?;
-    let ([group, pick_one], [new_group, new_pick_one]) = (before, after);
+    label.store(tx, "grp", &json!(group))?;
+    label.store(tx, "pick_one", &json!(pick_one))?;
+    let mut itself = known.all.iter().filter(|one| one.id == label.id);
+    let itself = itself.any(|one| one.pick_one);
+    let others = |group: Option<&str>| known.others_allow_one(group?, label.id);
     label
         .said()
-        .field(Field::Group, group, new_group)
-        .field(Field::PickOne, pick_one, new_pick_one)
+        // What holds is what any of them says. To come back it takes both.
+        .note("itself", json!(itself), json!(pick_one))
+        .note(
+            "others",
+            json!(others(old_group.as_str())),
+            json!(others(group.as_deref())),
+        )
+        .field(Field::Group, old_group.clone(), json!(group))
+        .field(Field::PickOne, held, now(tx.conn, label, Field::PickOne)?)
         .save(tx, rule.event)
 }
 
