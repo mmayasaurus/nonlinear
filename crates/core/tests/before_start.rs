@@ -566,6 +566,7 @@ const FOUND: [(&str, Before, &[&str]); 4] = [
         &[
             "The database is in order",
             "nonlinear.db-wal was gone or empty",
+            "also said if another program has opened the database since Nonlinear was cut off",
             "Look whether what was done last before that is there",
             "don't put it back",
             "the folder before-start",
@@ -581,6 +582,7 @@ const FOUND: [(&str, Before, &[&str]); 4] = [
         &[
             "The database is in order",
             "nonlinear.db-wal was gone or empty",
+            "also said if another program has opened the database since Nonlinear was cut off",
             "Look whether what was done last before that is there",
             "don't put it back",
             "couldn't be copied",

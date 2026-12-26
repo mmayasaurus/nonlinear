@@ -76,7 +76,11 @@ fn notice(found: &Found) -> Option<(&'static About, String)> {
     };
     let log = match found.log {
         LastLog::NotWhole => "the end of its log nonlinear.db-wal was missing or couldn't be read",
-        _ => "its log nonlinear.db-wal was gone or empty",
+        // The last program that closes the database puts all of the log into it.
+        _ => {
+            "its log nonlinear.db-wal was gone or empty. This is also said if another program has \
+             opened the database since Nonlinear was cut off"
+        }
     };
     let About { what, advice, .. } = about;
     let text = match (found.log, copied) {

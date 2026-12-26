@@ -61,7 +61,7 @@ One place says it for people: `before-start/READ ME.txt`. It is written together
 
 - A database that already had a fault, even one that a usual start doesn't notice, is refused after a hard stop. Backups refuse it too, and tell the owner.
 - After a power cut the numbers in `nonlinear.db-shm` can be old. A start may be refused then that needn't be. The words name the way out. The same after a program that used SQLite's exclusive locking.
-- If both `nonlinear.db-wal` and `nonlinear.db-shm` were taken away, or somebody looked into the database after the log was, nothing says how much is missing. The start goes on, keeps the database as it was, and the owner is told that the newest work may be missing.
+- If both `nonlinear.db-wal` and `nonlinear.db-shm` were taken away, or somebody looked into the database after the log was, nothing says how much is missing, or whether anything is: another program that opened the database after a hard stop, and closed it, leaves the same. The notice says so too. The start goes on, keeps the database as it was, and the owner is told that the newest work may be missing.
 - An older log that is put back after an orderly stop is taken for one that belongs there. Newer work can be missing then, and only the server's log says that there was a log. The database as it was is in the copy.
 - If the right file was written over instead of moved, there is nothing to put together with the copy.
 - On a disk that can't clone files each copy takes as much room as the database.
