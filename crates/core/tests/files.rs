@@ -12,10 +12,10 @@ use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
+use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
-    Actor, Attached, CoreError, Ctx, FileView, Home, IssueView, MAX_FILE, NewCrew, NewIssue,
-    ProofFile, Store,
+    Actor, Attached, AttachedFile, CoreError, Ctx, FileView, Home, IssueView, MAX_FILE, NewCrew,
+    NewIssue, ProofFile, Store,
 };
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -61,7 +61,7 @@ fn file(id: i64, version: Option<u32>) -> Option<ProofFile> {
 
 fn with_lines(b: &Bench) -> String {
     let new = NewIssue {
-        team: "TST".into(),
+        team: Some("TST".into()),
         title: "With lines".into(),
         description: String::new(),
         kind: Some("feature".into()),
@@ -168,7 +168,7 @@ fn bench() -> (Bench, String) {
 
 fn outside_issue(b: &Bench) -> String {
     let new = NewIssue {
-        team: "TST".into(),
+        team: Some("TST".into()),
         title: "From a stranger".into(),
         description: String::new(),
         kind: Some("feature".into()),
@@ -500,13 +500,11 @@ fn nothing_is_saved_through_a_link() {
         assert!(message.contains("is a link"), "{linked}: {message}");
         // So that nobody makes an empty folder and takes the files for lost.
         assert!(
-            message.contains("Move the folder it points to back here"),
+            message.contains("Move the folder it points to back there"),
             "{message}"
         );
-        assert!(
-            message.lines().any(|line| line.ends_with(linked)),
-            "{linked}: {message}"
-        );
+        assert!(message.contains(&format!("\"{linked}\" in")), "{message}");
+        stands_alone(&message, b.store.dir().to_str().unwrap());
         assert_eq!(fs::read_dir(other.path()).unwrap().count(), 0, "{linked}");
     }
 }
@@ -895,10 +893,10 @@ fn any_agent_may_attach_without_a_claim_and_has_not_worked_on_it() {
     b.store
         .attach(&checker.ctx(), &id, "shot.png", &sha)
         .unwrap();
-    b.store.claim(&worker.ctx(), &id, false).unwrap();
+    b.store.claim(&worker.ctx(), &id, false, &[]).unwrap();
     b.store.done(&worker.ctx(), &id, "Built it.").unwrap();
     assert_eq!(
-        b.store.claim(&checker.ctx(), &id, false).unwrap().kind,
+        b.store.claim(&checker.ctx(), &id, false, &[]).unwrap().kind,
         "check"
     );
 }
@@ -1295,6 +1293,48 @@ fn an_issue_shows_its_files_oldest_first_without_the_trash() {
     assert_eq!(files(&b, &id)[1].versions.len(), 1);
 }
 
+#[test]
+fn a_file_is_found_by_its_number_alone() {
+    let (b, id) = bench();
+    attach(&b, &id, "a.txt", "other");
+    let number = attach(&b, &id, "z.txt", "one");
+    attach(&b, &id, "z.txt", "three");
+    let found = |version| b.store.attached_file(number, version);
+    let first = AttachedFile {
+        issue: id.clone(),
+        name: "z.txt".into(),
+        version: 1,
+        newest: 2,
+        size: 3,
+        sha: save(&b, "one"),
+    };
+    assert_eq!(found(Some(1)).unwrap(), first);
+    let second = AttachedFile {
+        version: 2,
+        size: 5,
+        sha: save(&b, "three"),
+        ..first
+    };
+    assert_eq!(found(Some(2)).unwrap(), second);
+    assert_eq!(found(None).unwrap(), second);
+    let message = not_found(found(Some(3)));
+    assert!(message.contains("newest is version 2"), "{message}");
+    not_found(b.store.attached_file(number + 1, None));
+
+    // As with looking at an issue, what is in the trash isn't shown.
+    for sql in [
+        "UPDATE attachments SET trashed_at = {}",
+        "UPDATE issues SET trashed_at = {}",
+        "UPDATE teams SET trashed_at = {}",
+    ] {
+        seed(&b, &sql.replace("{}", "1"));
+        let message = not_found(found(Some(1)));
+        assert!(message.contains("in the trash"), "{message}");
+        seed(&b, &sql.replace("{}", "NULL"));
+        found(Some(1)).unwrap();
+    }
+}
+
 fn brief(b: &Bench, id: &str) -> String {
     b.store.brief(&owner_ctx(), id, Some("issue")).unwrap()
 }
@@ -1334,7 +1374,7 @@ fn a_name_on_an_outside_issue_is_marked_as_outside_text() {
     assert!(text.contains(&wanted), "{text}");
     // Also where the file proves a line.
     let worker = b.agent("agent-a", "family-x");
-    b.store.claim(&worker.ctx(), &id, false).unwrap();
+    b.store.claim(&worker.ctx(), &id, false, &[]).unwrap();
     b.store
         .prove(&worker.ctx(), &id, Some(1), "", file(number, Some(1)))
         .unwrap();
@@ -1457,7 +1497,7 @@ fn hidden_words_are_refused_in_names_and_titles() {
     let sha = save(&b, "abc");
     let title = |title: String| {
         let new = NewIssue {
-            team: "TST".into(),
+            team: Some("TST".into()),
             title,
             description: String::new(),
             kind: None,
@@ -1660,7 +1700,7 @@ fn words_spelled_in_selectors_and_joiners_are_refused() {
     let sha = save(&b, "abc");
     let title = |title: String| {
         let new = NewIssue {
-            team: "TST".into(),
+            team: Some("TST".into()),
             title,
             description: String::new(),
             kind: None,
@@ -1781,7 +1821,7 @@ fn a_joiner_before_a_letter_that_isnt_ascii_stays() {
     b.store.attach(&owner_ctx(), &id, &joined, &sha).unwrap();
     assert_eq!(names(&b, &id), std::slice::from_ref(&joined));
     let new = NewIssue {
-        team: "TST".into(),
+        team: Some("TST".into()),
         title: joined.clone(),
         description: joined.clone(),
         kind: None,

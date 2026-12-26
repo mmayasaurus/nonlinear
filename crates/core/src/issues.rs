@@ -1,51 +1,25 @@
-//! Issues, their labels, comments and relations.
+//! Issues, their comments and relations. Their labels are in `labels.rs`.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::Path;
 
+use nonlinear_wire::{Hidden, hidden_in, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::claims;
-use crate::crew::{is_hidden, name_key};
 use crate::duplicates::refuse_copy;
+use crate::labels::{Label, Labels, parse_label, parse_labels, worn};
+use crate::overlaps::plain;
 use crate::proof;
 use crate::search;
-use crate::teams::{move_to, not_hidden, starting_status, team_id};
-use crate::{Actor, CoreError, Ctx, Store, Tx};
+use crate::sizes::{ATTACH, DONE_MEANS, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any};
+use crate::teams::{move_to, not_hidden, only_team, starting_status, team_id};
+use crate::{Actor, CoreError, Ctx, NewIssue, Store, Tx};
 
 const TITLE_LIMIT: usize = 500;
 
-/// The label that means the owner checks the work in person.
-const OWNER_CHECKS: &str = "I want to see it";
-
 const RELATIONS: [&str; 3] = ["blocks", "related", "duplicate"];
-
-/// An issue to create.
-#[derive(Debug, Clone, Serialize)]
-pub struct NewIssue {
-    /// The team's prefix.
-    pub team: String,
-    pub title: String,
-    pub description: String,
-    pub kind: Option<String>,
-    pub area: Option<String>,
-    /// 1 is urgent, then 2, 3 and 4. 0 is none.
-    pub priority: u8,
-    pub project: Option<i64>,
-    /// The parent issue's ID.
-    pub parent: Option<String>,
-    /// Each written as `Name` or `Group › Name`.
-    pub labels: Vec<String>,
-    pub done_means: Vec<String>,
-    pub touches: Vec<String>,
-    /// The text came from outside the owner and the crew. Labels and areas show
-    /// up away from the issue, where nothing marks them, so such an issue can
-    /// only be created with labels its team already has, and with an area that
-    /// another of the team's issues is in, one neither from outside nor in the
-    /// trash. The area is stored as the oldest such issue spells it.
-    pub outside: bool,
-}
 
 /// An issue that was looked up by its ID.
 pub(crate) struct Found {
@@ -53,32 +27,6 @@ pub(crate) struct Found {
     pub team: i64,
     /// The ID as it is shown, such as `ABC-12`.
     pub name: String,
-}
-
-/// A label as someone wrote it.
-struct Label<'a> {
-    group: Option<&'a str>,
-    name: &'a str,
-}
-
-/// A label that a team's issues can have.
-struct Known {
-    id: i64,
-    group: Option<String>,
-    name: String,
-    pick_one: bool,
-}
-
-impl Known {
-    /// Whether it is in this group, given in the form names are compared in.
-    fn in_group(&self, group: &Option<String>) -> bool {
-        self.group.as_deref().map(name_key) == *group
-    }
-
-    /// Whether this is the label someone wrote.
-    fn is(&self, label: &Label) -> bool {
-        self.in_group(&label.group.map(name_key)) && name_key(&self.name) == name_key(label.name)
-    }
 }
 
 impl Store {
@@ -90,8 +38,10 @@ impl Store {
         new: NewIssue,
         anyway: bool,
     ) -> Result<String, CoreError> {
+        // Before the change, which makes everyone else wait.
+        let given = Given::read(&new);
         self.write(ctx, "create_issue", &(&new, anyway), |tx| {
-            insert_issue(tx, &new, anyway)
+            insert_issue(tx, &new, given?, anyway)
         })
     }
 
@@ -112,7 +62,10 @@ impl Store {
     pub fn add_label(&self, ctx: &Ctx, id: &str, label: &str) -> Result<(), CoreError> {
         self.write(ctx, "add_label", &(id, label), |tx| {
             let issue = find_issue(tx.conn, id)?;
-            if put_label(tx, &issue, &parse_label(label)?)? {
+            let label = parse_label(label)?;
+            let mut labels = Labels::of_team(tx.conn, issue.team)?;
+            labels.worn = worn(tx.conn, issue.id)?;
+            if labels.put(tx, &issue, &label)? {
                 touch(tx, issue.id)?;
             }
             Ok(())
@@ -145,10 +98,10 @@ impl Store {
     }
 }
 
-/// Looks an issue up by its ID, in any capitals. One in the trash isn't given.
-pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError> {
-    let (prefix, number) = id
-        .trim()
+/// The two halves of an issue's ID: the team's prefix in capitals, and the
+/// number as it was written.
+fn halves(id: &str) -> Option<(String, &str)> {
+    id.trim()
         .rsplit_once('-')
         .filter(|(prefix, number)| {
             prefix.starts_with(|c: char| c.is_ascii_alphabetic())
@@ -156,13 +109,26 @@ pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError
                 && !number.is_empty()
                 && number.chars().all(|c| c.is_ascii_digit())
         })
-        .ok_or_else(|| {
-            CoreError::Invalid(format!(
-                "\"{id}\" isn't an issue ID. An ID is the team's letters, a dash and a number, \
-                 like ABC-12."
-            ))
-        })?;
-    let prefix = prefix.to_ascii_uppercase();
+        .map(|(prefix, number)| (prefix.to_ascii_uppercase(), number))
+}
+
+/// An ID as an issue would show it, however it was written. Nothing if it isn't
+/// one that an issue can have.
+pub(crate) fn shown_id(id: &str) -> Option<String> {
+    let (prefix, number) = halves(id)?;
+    let number: i64 = number.parse().ok()?;
+    Some(format!("{prefix}-{number}"))
+}
+
+/// Looks an issue up by its ID, in any capitals. One in the trash isn't given.
+pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError> {
+    at_most(NAME, id, "An issue's ID", "An ID looks like ABC-12.")?;
+    let (prefix, number) = halves(id).ok_or_else(|| {
+        CoreError::Invalid(format!(
+            "\"{id}\" isn't an issue ID. An ID is the team's letters, a dash and a number, \
+             like ABC-12."
+        ))
+    })?;
     let unknown = |shown: &str| CoreError::NotFound(format!("There is no issue {prefix}-{shown}."));
     // A number too big to hold is one that no issue has.
     let number: i64 = number.parse().map_err(|_| unknown(number))?;
@@ -258,47 +224,80 @@ pub(crate) fn optional(text: Option<&str>) -> Option<&str> {
     text.map(str::trim).filter(|text| !text.is_empty())
 }
 
-/// Each line trimmed, in the order given.
-fn lines<'a>(given: &'a [String], empty: &str) -> Result<Vec<&'a str>, CoreError> {
-    given
-        .iter()
-        .map(|line| optional(Some(line)).ok_or_else(|| CoreError::Invalid(empty.into())))
-        .collect()
+/// What a new issue is given, after every check that needs no database.
+struct Given<'a> {
+    title: &'a str,
+    kind: Option<String>,
+    area: Option<String>,
+    labels: Vec<Label<'a>>,
+    done_means: Vec<&'a str>,
+    touches: Vec<&'a str>,
 }
 
-fn insert_issue(tx: &Tx, new: &NewIssue, anyway: bool) -> Result<String, CoreError> {
-    let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
-    let team = team_id(tx.conn, &new.team)?;
-    let title = new.title.trim();
-    // Nothing to read, whether or not there are characters in it.
-    if name_key(title).is_empty() {
-        return refuse("A title can't be empty.");
+impl Given<'_> {
+    fn read(new: &NewIssue) -> Result<Given<'_>, CoreError> {
+        let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
+        let title = new.title.trim();
+        at_most(
+            TITLE_LIMIT,
+            title,
+            "A title",
+            "Put the rest in the description.",
+        )?;
+        // Nothing to read, whether or not there are characters in it.
+        if name_key(title).is_empty() {
+            return refuse("A title can't be empty.");
+        }
+        one_line(title, "A title")?;
+        at_most(WHOLE, &new.description, "A description", ATTACH)?;
+        if new.priority > 4 {
+            return refuse("A priority is 0 to 4: 1 is urgent, 4 is low and 0 is none.");
+        }
+        at_most_if_any(NAME, new.kind.as_deref(), "A type", SHORTER)?;
+        // An area that shows as nothing is no area.
+        let area = area_key(new.area.as_deref())?.and(optional(new.area.as_deref()));
+        Ok(Given {
+            title,
+            kind: optional(new.kind.as_deref()).map(str::to_lowercase),
+            area: area.map(str::to_owned),
+            labels: parse_labels(&new.labels)?,
+            done_means: DONE_MEANS.read(&new.done_means, |line| line)?,
+            touches: TOUCHES.read(&new.touches, |path| plain(Path::new(path)))?,
+        })
     }
-    if title.chars().count() > TITLE_LIMIT {
-        return refuse("A title can be 500 characters at most.");
-    }
-    one_line(title, "A title")?;
-    if new.priority > 4 {
-        return refuse("A priority is 0 to 4: 1 is urgent, 4 is low and 0 is none.");
-    }
-    let done_means = lines(&new.done_means, "A \"done means\" line can't be empty.")?;
-    let touches = lines(&new.touches, "A file that is touched can't be empty.")?;
-    let labels = new
-        .labels
-        .iter()
-        .map(|label| parse_label(label))
-        .collect::<Result<Vec<_>, _>>()?;
-    // An area that shows as nothing is no area.
-    let mut area = optional(new.area.as_deref())
-        .filter(|area| !name_key(area).is_empty())
-        .map(str::to_owned);
+}
+
+/// An area in the form names are compared in, or none if it shows as nothing.
+pub(crate) fn area_key(area: Option<&str>) -> Result<Option<String>, CoreError> {
+    at_most_if_any(NAME, area, "An area", SHORTER)?;
+    Ok(area.map(name_key).filter(|area| !area.is_empty()))
+}
+
+fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<String, CoreError> {
+    let Given {
+        title,
+        kind,
+        mut area,
+        labels,
+        done_means,
+        touches,
+    } = given;
+    let team = match &new.team {
+        Some(prefix) => team_id(tx.conn, prefix)?,
+        None => only_team(tx)?,
+    };
+    let mut team_labels = if labels.is_empty() {
+        Labels::default()
+    } else {
+        Labels::of_team(tx.conn, team)?
+    };
     if new.outside {
-        let known = known_labels(tx.conn, team)?;
-        for (written, label) in new.labels.iter().zip(&labels) {
-            if !known.iter().any(|known| known.is(label)) {
+        for label in &labels {
+            if !team_labels.known.contains_key(&label.key) {
                 return Err(CoreError::Invalid(format!(
                     "This issue holds text from outside, so it can only have labels the team \
-                     already has. The team has no label \"{written}\"."
+                     already has. The team has no label \"{}\".",
+                    label.written
                 )));
             }
         }
@@ -352,7 +351,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue, anyway: bool) -> Result<String, CoreErr
             number,
             title,
             new.description,
-            optional(new.kind.as_deref()).map(str::to_lowercase),
+            kind,
             area,
             starting_status(tx.conn, team)?,
             new.priority,
@@ -386,7 +385,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue, anyway: bool) -> Result<String, CoreErr
         json!({ "issue": issue.name, "title": title }),
     )?;
     for label in &labels {
-        put_label(tx, &issue, label)?;
+        team_labels.put(tx, &issue, label)?;
     }
     Ok(issue.name)
 }
@@ -401,6 +400,7 @@ pub(crate) fn add_comment(
     // The attachment's number and the version of it.
     file: Option<(i64, u32)>,
 ) -> Result<i64, CoreError> {
+    at_most(WHOLE, body, "One text", ATTACH)?;
     // `outside`, which stays unset, is about who wrote this text, not what it is on.
     tx.conn.execute(
         "INSERT INTO comments(issue_id, author, kind, body, at, attachment_id,
@@ -435,115 +435,6 @@ pub(crate) fn touch(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         params![tx.now, issue],
     )?;
     Ok(())
-}
-
-fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
-    let (group, name) = match written.split_once('›') {
-        Some((group, name)) => (Some(group.trim()), name.trim()),
-        None => (None, written.trim()),
-    };
-    // A part that shows as nothing is as good as missing.
-    let blank = |part: &str| name_key(part).is_empty();
-    if blank(name)
-        || group.is_some_and(blank)
-        || name.contains('›')
-        || written.chars().any(breaks_line)
-    {
-        return Err(CoreError::Invalid(format!(
-            "\"{written}\" isn't a label. Write it on one line, as Name or as Group › Name."
-        )));
-    }
-    Ok(Label { group, name })
-}
-
-/// Why a character can't be taken for what it looks like.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Hidden {
-    /// A control character, tabs and line breaks among them.
-    Control,
-    /// One that changes which way the text around it reads.
-    Turns,
-    /// An invisible tag character outside a flag. Tags mirror the letters,
-    /// digits and signs of plain English, so they can spell words that only a
-    /// program reads.
-    Tag,
-    /// A variation selector or a joiner where no emoji or name needs one. In a
-    /// row they can spell words too.
-    Unseen,
-}
-
-/// The flags that are written with tags: England, Scotland and Wales.
-const TAGGED_FLAGS: [&str; 3] = ["gbeng", "gbsct", "gbwls"];
-
-/// Each character of a text, and why it is hidden if it is. The one place that
-/// decides this, both for what is refused and for what a brief shows as
-/// unreadable.
-pub(crate) fn hidden_in(text: &str) -> Vec<(char, Option<Hidden>)> {
-    let mut marked: Vec<(char, Option<Hidden>)> = text
-        .chars()
-        .map(|c| {
-            let why = match c {
-                '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => Some(Hidden::Turns),
-                '\u{e0000}'..='\u{e007f}' => Some(Hidden::Tag),
-                _ => c.is_control().then_some(Hidden::Control),
-            };
-            (c, why)
-        })
-        .collect();
-    let han = |c| {
-        matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
-            | '\u{20000}'..='\u{3ffff}')
-    };
-    let selector = |c| {
-        matches!(c, '\u{180b}'..='\u{180d}' | '\u{180f}' | '\u{fe00}'..='\u{fe0f}'
-            | '\u{e0100}'..='\u{e01ef}')
-    };
-    let joiner = |c| matches!(c, '\u{200c}' | '\u{200d}');
-    for at in 1..=marked.len() {
-        let (c, before) = (marked[at - 1].0, at.checked_sub(2).map(|i| marked[i].0));
-        // A selector of the second set picks a form of a Chinese or Japanese
-        // character, and means nothing anywhere else.
-        let astray = matches!(c, '\u{e0100}'..='\u{e01ef}') && !before.is_some_and(han);
-        let after_another =
-            selector(c) && before.is_some_and(selector) || joiner(c) && before.is_some_and(joiner);
-        // After a plain character none of them means anything, so one after
-        // each letter could spell words too. Only a keycap begins that way.
-        let after_plain = (selector(c) || joiner(c))
-            && before.is_some_and(|before| {
-                before.is_ascii() && !(c == '\u{fe0f}' && matches!(before, '0'..='9' | '#' | '*'))
-            });
-        // Persian joins its endings to words such as "PDF", so a joiner right
-        // before a letter of that kind is meant.
-        let joins = joiner(c)
-            && marked.get(at).is_some_and(|&(next, _)| {
-                next.is_alphabetic() && !next.is_ascii() && !is_hidden(next)
-            });
-        if astray || after_another || (after_plain && !joins) {
-            marked[at - 1].1 = Some(Hidden::Unseen);
-        }
-    }
-    for start in 0..marked.len() {
-        if marked[start].0 != '\u{1f3f4}' {
-            continue;
-        }
-        // A flag is the black flag, its code in tags, and the tag that ends it.
-        // Any other code could be a word.
-        for code in TAGGED_FLAGS {
-            // Each letter's tag is 0xE0000 further on.
-            let spelled = code
-                .chars()
-                .filter_map(|c| char::from_u32(0xe0000 + u32::from(c)))
-                .chain(['\u{e007f}']);
-            let end = start + 1 + code.len() + 1;
-            let tags = marked.get(start + 1..end);
-            if tags.is_some_and(|tags| tags.iter().map(|(c, _)| *c).eq(spelled)) {
-                for (_, why) in &mut marked[start + 1..end] {
-                    *why = None;
-                }
-            }
-        }
-    }
-    marked
 }
 
 /// Refuses the characters that can carry words nobody sees. `what` starts the
@@ -596,113 +487,6 @@ fn inside_spelling(conn: &Connection, team: i64, area: &str) -> Result<Option<St
         }
     }
     Ok(None)
-}
-
-/// The team's own labels and those for every team, leaving out the trash. The
-/// team's own come first.
-fn known_labels(conn: &Connection, team: i64) -> Result<Vec<Known>, CoreError> {
-    let mut statement = conn.prepare(
-        "SELECT id, grp, name, pick_one FROM labels
-         WHERE (team_id = ?1 OR team_id IS NULL) AND trashed_at IS NULL
-         ORDER BY team_id IS NULL, id",
-    )?;
-    let known = statement
-        .query_map([team], |r| {
-            Ok(Known {
-                id: r.get(0)?,
-                group: r.get(1)?,
-                name: r.get(2)?,
-                pick_one: r.get(3)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    Ok(known)
-}
-
-/// Puts a label on an issue. In a pick-one group, this takes away the issue's
-/// other labels of that group. Says whether anything changed.
-fn put_label(tx: &Tx, issue: &Found, label: &Label) -> Result<bool, CoreError> {
-    let group = label.group.map(name_key);
-    let name = name_key(label.name);
-    // Compared here because SQLite only ignores capitals in plain English
-    // letters.
-    let known = known_labels(tx.conn, issue.team)?;
-    let members: Vec<&Known> = known
-        .iter()
-        .filter(|known| group.is_some() && known.in_group(&group))
-        .collect();
-    // Decided for the group as a whole: one label with the flag is enough. A new
-    // group is pick-one.
-    let pick_one =
-        group.is_some() && (members.is_empty() || members.iter().any(|known| known.pick_one));
-
-    let id = match known.iter().find(|known| known.is(label)) {
-        Some(found) => found.id,
-        None => {
-            // A group that exists keeps the way it was first written.
-            let grp = members
-                .first()
-                .and_then(|known| known.group.as_deref())
-                .or(label.group);
-            tx.conn.execute(
-                "INSERT INTO labels(team_id, grp, pick_one, name) VALUES(?1, ?2, ?3, ?4)",
-                params![issue.team, grp, pick_one, label.name],
-            )?;
-            let id = tx.conn.last_insert_rowid();
-            tx.event(
-                "label.create",
-                None,
-                Value::Null,
-                json!({ "label": id, "team": issue.team, "group": grp, "name": label.name }),
-            )?;
-            id
-        }
-    };
-
-    let mut statement = tx.conn.prepare(
-        "SELECT labels.id, labels.grp FROM issue_labels
-         JOIN labels ON labels.id = issue_labels.label_id
-         WHERE issue_labels.issue_id = ?1",
-    )?;
-    let worn: Vec<(i64, Option<String>)> = statement
-        .query_map([issue.id], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
-    if worn.iter().any(|(worn, _)| *worn == id) {
-        return Ok(false);
-    }
-    let replaced: Vec<i64> = worn
-        .iter()
-        .filter(|(_, grp)| pick_one && grp.as_deref().map(name_key) == group)
-        .map(|(worn, _)| *worn)
-        .collect();
-    for old in &replaced {
-        tx.conn.execute(
-            "DELETE FROM issue_labels WHERE issue_id = ?1 AND label_id = ?2",
-            [issue.id, *old],
-        )?;
-    }
-    tx.conn.execute(
-        "INSERT INTO issue_labels(issue_id, label_id) VALUES(?1, ?2)",
-        [issue.id, id],
-    )?;
-    let mut before = json!({ "labels": replaced });
-    let mut after = json!({ "labels": [id] });
-    if group.is_none() && name == name_key(OWNER_CHECKS) {
-        // The issue's own level, which is nothing while it follows the rules.
-        let own: Option<String> = tx.conn.query_row(
-            "SELECT proof_level FROM issues WHERE id = ?1",
-            [issue.id],
-            |r| r.get(0),
-        )?;
-        tx.conn.execute(
-            "UPDATE issues SET proof_level = 'owner' WHERE id = ?1",
-            [issue.id],
-        )?;
-        before["proof_level"] = json!(own);
-        after["proof_level"] = json!("owner");
-    }
-    tx.event("issue.label", Some(issue.id), before, after)?;
-    Ok(true)
 }
 
 fn insert_relation(tx: &Tx, from: &str, kind: &str, to: &str) -> Result<(), CoreError> {

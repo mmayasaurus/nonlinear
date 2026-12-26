@@ -1,0 +1,345 @@
+//! What is read back.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::Ms;
+
+/// Everything about one issue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssueView {
+    /// Such as `ABC-12`.
+    pub id: String,
+    /// The team's prefix.
+    pub team: String,
+    pub title: String,
+    pub description: String,
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub area: Option<String>,
+    pub status: String,
+    pub status_kind: String,
+    /// Why it is stuck.
+    pub stuck: Option<String>,
+    pub stuck_at: Option<Ms>,
+    /// Who said why.
+    pub stuck_by: Option<String>,
+    pub priority: u8,
+    pub estimate: Option<f64>,
+    pub due_on: Option<String>,
+    pub project: Option<i64>,
+    /// The parent issue's ID.
+    pub parent: Option<String>,
+    pub labels: Vec<String>,
+    pub claim: Option<ClaimView>,
+    /// It is in review and nobody has it.
+    pub needs_owner: bool,
+    pub owners: Vec<String>,
+    /// The open issues that block this one.
+    pub blocked_by: Vec<String>,
+    pub done_means: Vec<DoneMeans>,
+    /// Oldest first, leaving out the trash.
+    pub attachments: Vec<FileView>,
+    pub touches: Vec<String>,
+    /// The level that applies: `checks`, `agent` or `owner`.
+    pub proof_level: String,
+    pub outside: bool,
+    pub comments: Vec<CommentView>,
+    /// The one saved last, then up to four before it that say something, the
+    /// newest first.
+    pub handoffs: Vec<Handoff>,
+    /// Every question asked about it, answered or not, oldest first.
+    pub asks: Vec<AskView>,
+    /// One of them is open.
+    pub waiting: bool,
+    pub branch_name: String,
+    /// Every other issue this one is tied to, finished ones too.
+    pub links: Vec<Link>,
+    pub created_by: String,
+    pub created_at: Ms,
+    pub updated_at: Ms,
+    pub finished_at: Option<Ms>,
+}
+
+/// Another issue that this one is tied to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    /// `parent`, `child`, `blocked_by`, `blocks`, `related`, `duplicate_of` or
+    /// `duplicated_by`.
+    pub kind: String,
+    /// The other issue's ID.
+    pub issue: String,
+    pub title: String,
+    pub status: String,
+    pub open: bool,
+    pub outside: bool,
+}
+
+/// Who has an issue at the moment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimView {
+    pub crew: String,
+    pub kind: String,
+    pub since: Ms,
+    pub last_heard: Ms,
+    /// Its program may be running, but nothing else has moved for a long time.
+    pub running_quiet: bool,
+}
+
+/// Another issue that touches some of the same files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Overlap {
+    pub issue: String,
+    pub files: Vec<String>,
+}
+
+/// What the last one on an issue left for the next.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Handoff {
+    pub tried: String,
+    pub works: String,
+    pub next: String,
+    pub branch: Option<String>,
+    pub automatic: bool,
+    pub at: Ms,
+    /// Who left it. An automatic one is the agent's whose claim ended.
+    pub by: String,
+    /// When whoever had the claim was last heard from, if it came with one.
+    pub last_heard: Option<Ms>,
+}
+
+/// One line of what "done" means for an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DoneMeans {
+    pub text: String,
+    pub met_at: Option<Ms>,
+    pub proof: Option<String>,
+    /// Who proved it.
+    pub by: Option<String>,
+    /// The file that proves it, unless that is in the trash.
+    pub attachment: Option<AttachmentView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentView {
+    pub author: String,
+    pub kind: String,
+    pub body: String,
+    /// Written by someone other than the owner or the crew.
+    pub outside: bool,
+    pub at: Ms,
+    /// The file that came with it, unless that is in the trash.
+    pub attachment: Option<AttachmentView>,
+}
+
+/// A file as what mentions it shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentView {
+    pub id: i64,
+    pub name: String,
+    /// The version that was meant.
+    pub version: u32,
+    /// The attachment's newest version by now.
+    pub newest: u32,
+}
+
+/// One version of an attachment, for whoever only knows the attachment's number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachedFile {
+    /// The ID of the issue that it is on.
+    pub issue: String,
+    pub name: String,
+    pub version: u32,
+    /// The attachment's newest version by now.
+    pub newest: u32,
+    pub size: u64,
+    /// What `GET /v1/blobs/{sha}` takes.
+    pub sha: String,
+}
+
+/// An attachment of an issue, with everything it has held.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileView {
+    pub id: i64,
+    pub name: String,
+    /// Newest first.
+    pub versions: Vec<VersionView>,
+}
+
+/// One version of an attachment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionView {
+    pub version: u32,
+    /// What `blob_path` takes.
+    pub sha: String,
+    pub size: u64,
+    pub author: String,
+    pub at: Ms,
+}
+
+/// A question as it is read back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskView {
+    pub id: i64,
+    /// The issue's ID. One of Nonlinear's own notices has none.
+    pub issue: Option<String>,
+    /// Who asked.
+    pub crew: Option<String>,
+    pub question: String,
+    pub choices: Vec<String>,
+    pub pick: Option<String>,
+    /// Why the agent would choose that.
+    pub reason: Option<String>,
+    /// What the agent is doing while it waits.
+    pub meanwhile: Option<String>,
+    pub asked_at: Ms,
+    /// Empty while the question is open.
+    pub answer: Option<String>,
+    pub answered_at: Option<Ms>,
+    /// The agent that passed the answer on. Empty for the owner's own.
+    pub reported_by: Option<String>,
+    /// When the owner last rejected a reported answer to it.
+    pub reopened_at: Option<Ms>,
+}
+
+/// What an agent hasn't heard about its questions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Notice {
+    /// One line for the agent.
+    pub line: String,
+    /// The questions the line is about.
+    pub asks: Vec<NoticeAsk>,
+}
+
+/// One question in a notice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoticeAsk {
+    /// The question's number.
+    pub ask: i64,
+    /// When it was answered or reopened, which is the change told about.
+    pub changed_at: Ms,
+}
+
+/// What an agent gets back for a claim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimReply {
+    /// The claim's number.
+    pub claim: i64,
+    /// `work`, or `check` for an issue that waits for proof.
+    pub kind: String,
+    /// It had the issue before it asked.
+    pub already_yours: bool,
+    pub overlaps: Vec<Overlap>,
+    /// As the issue shows them: the one saved last comes first.
+    pub handoffs: Vec<Handoff>,
+    /// The IDs of the issues it had and has now let go, because it has its own
+    /// open question on each and has taken this one instead.
+    pub let_go: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NextItem {
+    pub why: NextKind,
+    pub issue: IssueView,
+    /// As a claim would report them. None for a check, which changes no files.
+    pub overlaps: Vec<Overlap>,
+}
+
+/// Why an issue is offered, in the order they come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NextKind {
+    /// A question on it was answered and nobody has had it since.
+    Answered,
+    /// Somebody's work waits to be checked.
+    Check,
+    Work,
+}
+
+/// Where an issue went when somebody said it was done, or checked it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// It is finished.
+    Done,
+    /// It isn't yet. The level says who it waits for: `agent` or `owner`.
+    NeedsProof { level: String },
+    /// Its check failed, and it is back in To do.
+    SentBack,
+}
+
+/// What attaching made of a file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attached {
+    /// The attachment's number.
+    pub id: i64,
+    /// The version that holds the content.
+    pub version: u32,
+    /// The name as it is stored, which is how it was first spelled.
+    pub name: String,
+}
+
+/// Something that was found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hit {
+    /// `issue`, `comment`, `decision`, `learned` or `rule`.
+    pub kind: String,
+    /// The issue's ID, also for a comment. The row's number for the others.
+    pub id: String,
+    /// The issue's title, or the start of the fact.
+    pub title: String,
+    pub snippet: String,
+    /// Some of what it shows was written by someone outside.
+    pub outside: bool,
+    /// Who wrote it: the issue, the comment or the fact.
+    pub by: String,
+    /// A decision that an agent passed on, which the owner hasn't confirmed.
+    pub reported: bool,
+}
+
+/// A copy of the database that was checked when it was made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Snapshot {
+    /// When it was made, to the second, as its name says.
+    pub at: Ms,
+    /// The folder it is in.
+    pub dir: PathBuf,
+    /// The size of its database. Attachments aren't counted: all snapshots in a
+    /// backup folder share them.
+    pub bytes: u64,
+}
+
+/// Who is asking, as the server knows them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Me {
+    pub role: Role,
+    /// A crew member's number, its name and its model family.
+    pub crew: Option<i64>,
+    pub name: Option<String>,
+    pub family: Option<String>,
+    /// The prefixes of the teams a crew member works in. None at all means every
+    /// team.
+    pub teams: Vec<String>,
+    /// The session that the request comes from.
+    pub session: Option<Shift>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Owner,
+    Crew,
+    /// May look, and change nothing.
+    ReadOnly,
+}
+
+/// A session: one run of an agent program in one place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shift {
+    pub id: String,
+    pub program: String,
+    pub folder: PathBuf,
+    pub worktree: Option<PathBuf>,
+    pub since: Ms,
+}

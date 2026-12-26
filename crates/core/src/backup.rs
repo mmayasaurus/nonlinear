@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 
-use serde::{Deserialize, Serialize};
+use rusqlite::Connection;
 
 use crate::backup_files::{Lacking, tell_of_files};
 use crate::backup_keep::{no_longer_needed, snapshots_in, take_away_emptied, take_away_old};
@@ -18,22 +18,10 @@ use crate::backup_notices::{
     told_otherwise, works_again,
 };
 use crate::backup_second::{Choice, is_there, kept_choice};
-use crate::error::{damaged, is_damaged};
+use crate::error::{about_path, damaged, is_damaged};
 use crate::files::{copy_kept, make_folder};
 use crate::store::{SYSTEM, copy_database};
-use crate::{CoreError, Ms, Store, Tx};
-
-/// A copy of the database that was checked when it was made.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Snapshot {
-    /// When it was made, to the second, as its name says.
-    pub at: Ms,
-    /// The folder it is in.
-    pub dir: PathBuf,
-    /// The size of its database. Attachments aren't counted: all snapshots in a
-    /// backup folder share them.
-    pub bytes: u64,
-}
+use crate::{CoreError, Moved, Ms, Snapshot, Store, Tx};
 
 /// A second copy may take this long before the owner is told that its folder
 /// can't be reached. A first copy to a slow disk does take hours.
@@ -142,6 +130,12 @@ impl Store {
         snapshots_in(&self.backups())
     }
 
+    /// Whether there is a backup already. Nobody may be told that there are
+    /// earlier ones without asking this.
+    pub fn has_a_backup(&self) -> bool {
+        self.snapshots().is_ok_and(|all| !all.is_empty())
+    }
+
     pub(crate) fn backups(&self) -> PathBuf {
         self.dir().join("backups")
     }
@@ -168,6 +162,8 @@ impl Store {
         let made = match self.first_copy(now, written) {
             Ok(made) => made,
             Err(error) => {
+                // Whatever went wrong, it was no fault of the disk then.
+                self.still_in_place()?;
                 // If this can't be saved either, the first error says more.
                 let _ = self.tell_failed(is_damaged(&error));
                 return Err(error);
@@ -206,6 +202,10 @@ impl Store {
         } else {
             Second::Busy(top.clone())
         };
+        // The same here: it was no fault of the second folder.
+        if matches!(second, Second::Failed(_)) && !self.may_go_on()? {
+            return Ok(());
+        }
         if let Some(place) = &place {
             // Before it is told, or another backup could say that it's late after
             // this one has said how it went.
@@ -216,7 +216,46 @@ impl Store {
         self.tell(first, number, now, Some(&choice), second)
     }
 
+    /// Refuses once the data folder isn't the one that was opened any more. What
+    /// is made in it goes by its path, and that leads into another one then, which
+    /// has backups of its own.
+    fn still_in_place(&self) -> Result<(), CoreError> {
+        self.moved()
+            .map_or(Ok(()), |moved| Err(self.doesnt_count(moved)))
+    }
+
+    /// Whether anything more is done once a backup has its name. If only the log is gone,
+    /// it counts, because all that was saved before is in it. The next one does the rest.
+    fn may_go_on(&self) -> Result<bool, CoreError> {
+        match self.moved() {
+            None => Ok(true),
+            Some(Moved::Log) => Ok(false),
+            Some(Moved::Folder) => Err(self.doesnt_count(Moved::Folder)),
+        }
+    }
+
+    fn doesnt_count(&self, moved: Moved) -> CoreError {
+        let said = match moved {
+            Moved::Folder => {
+                "The data folder below, or the database in it, was moved or replaced during the \
+                 backup, so this backup doesn't count. Put back what was there, start Nonlinear \
+                 again, then back up again."
+                    .into()
+            }
+            Moved::Log => format!(
+                "The file nonlinear.db-wal in the data folder below, where the newest work is \
+                 kept, was moved or replaced during the backup, so this backup doesn't count. The \
+                 server {}. {}",
+                Moved::Log.then(),
+                Moved::Log.advice()
+            ),
+        };
+        CoreError::Internal(about_path(&said, self.dir()))
+    }
+
     fn first_copy(&self, now: Ms, written: &dyn Fn(&Path)) -> Result<Made, CoreError> {
+        // Before anything is opened by its path.
+        self.still_in_place()?;
         // Neither of the store's own connections, or everyone would wait.
         let conn = self.own_reader()?;
         // First of all. A copy of a damaged database has only what could still be
@@ -225,18 +264,39 @@ impl Store {
         if !is_sound(&conn)? {
             return Err(damaged());
         }
+        let made = self.copy_checked(&conn, now, written)?;
+        self.clear_own(now, &made.snapshot.dir)?;
+        Ok(made)
+    }
+
+    /// Copies the database that `conn` has open, once that is known to be sound.
+    fn copy_checked(
+        &self,
+        conn: &Connection,
+        now: Ms,
+        written: &dyn Fn(&Path),
+    ) -> Result<Made, CoreError> {
+        // Checking a large one takes long.
+        self.still_in_place()?;
         let top = self.backups();
         make_folder(self.dir(), &top)?;
         let order = Order {
             top: &top,
             now,
             fetch: &|sha| copy_kept(self.dir(), &top, sha),
-            doubted: &Lacking::of(&conn)?.all(),
+            doubted: &Lacking::of(conn)?.all(),
             version: conn.query_row("PRAGMA user_version", [], |row| row.get(0))?,
+            may_count: &|| self.still_in_place(),
         };
-        let made = make(&order, |db| copy_database(&conn, db, &top), written)?;
-        clear_old(&top, now, &made.snapshot.dir);
-        Ok(made)
+        make(&order, |db| copy_database(conn, db, &top), written)
+    }
+
+    /// Clears the old ones among the first copies, now that `made` counts.
+    fn clear_own(&self, now: Ms, made: &Path) -> Result<(), CoreError> {
+        if self.may_go_on()? {
+            clear_old(&self.backups(), now, made);
+        }
+        Ok(())
     }
 
     /// Copies the snapshot that was just checked to the second folder.
@@ -251,6 +311,8 @@ impl Store {
             // The first copy just looked in vain for the ones it lacks.
             fetch: &|sha| Ok(!first.missing.contains(sha) && self.fetch_for_second(top, sha)?),
             doubted: &self.read(Lacking::of).unwrap_or_default().all(),
+            // What it is copied from goes by its path in the data folder.
+            may_count: &|| self.still_in_place(),
         };
         let from = first.snapshot.dir.join(DATABASE);
         match make(&order, |db| copy_file(&from, db, top), written) {
@@ -272,11 +334,11 @@ impl Store {
     /// Tells the owner that there is no new backup, and what to do about it.
     fn tell_failed(&self, database_damaged: bool) -> Result<(), CoreError> {
         // Before the change, because it looks at the disk.
-        let earlier = self.snapshots().is_ok_and(|all| !all.is_empty());
+        let earlier = self.has_a_backup();
         let (about, other, text) = if database_damaged {
             (&DAMAGED, &FAILED, notices::damaged(earlier))
         } else {
-            (&FAILED, &DAMAGED, notices::failed(earlier))
+            (&FAILED, &DAMAGED, FAILED.with_earlier(earlier))
         };
         self.write(&SYSTEM, "backup.failed", &(), |tx| {
             told_otherwise(tx, other)?;

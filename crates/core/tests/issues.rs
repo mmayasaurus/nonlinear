@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::testing::{Agent, Bench, owner_ctx, stands_alone};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, GAP, IssueView, ListFilter, NewAsk, NewCrew, NewHandoff,
     NewIssue, QUIET, Sign,
@@ -15,7 +15,7 @@ use serde_json::json;
 
 fn new_issue(title: &str) -> NewIssue {
     NewIssue {
-        team: "TST".into(),
+        team: Some("TST".into()),
         title: title.into(),
         description: String::new(),
         kind: None,
@@ -109,7 +109,7 @@ fn labelled(b: &Bench, labels: &[&str]) -> IssueView {
 
 fn claim(b: &Bench, number: i64, agent: &Agent) {
     let id = format!("TST-{number}");
-    b.store.claim(&agent.ctx(), &id, false).unwrap();
+    b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn numbers_count_up_per_team() {
     assert_eq!(b.issue("one"), "TST-1");
     assert_eq!(b.issue("two"), "TST-2");
     let mut other = new_issue("three");
-    other.team = "oth".into();
+    other.team = Some("oth".into());
     assert_eq!(create(&b, other), "OTH-1");
 }
 
@@ -205,7 +205,7 @@ fn a_prefix_with_digits_works_in_ids() {
     let b = Bench::empty();
     b.store.add_team(&owner_ctx(), "A2", "Digits").unwrap();
     let mut new = new_issue("x");
-    new.team = "a2".into();
+    new.team = Some("a2".into());
     assert_eq!(create(&b, new), "A2-1");
     assert_eq!(view(&b, "a2-1").id, "A2-1");
 }
@@ -271,7 +271,7 @@ fn a_new_issue_starts_in_to_do_with_every_field() {
         "INSERT INTO projects(id, team_id, name) SELECT 7, id, 'p' FROM teams",
     );
     let new = NewIssue {
-        team: "tst".into(),
+        team: Some("tst".into()),
         title: "  A title\t ".into(),
         description: "  -x \"$(y)\"\n\n".into(),
         kind: Some("  BUG ".into()),
@@ -344,7 +344,7 @@ fn a_bad_new_issue_is_refused_and_uses_no_number() {
     new.parent = Some("TST-50".into());
     assert_eq!(not_found(refused(&b, new)), "There is no issue TST-50.");
     let mut new = new_issue("x");
-    new.team = "NOPE".into();
+    new.team = Some("NOPE".into());
     assert!(not_found(refused(&b, new)).contains("NOPE"));
     let mut new = new_issue("x");
     new.done_means = vec!["fine".into(), "  ".into()];
@@ -355,6 +355,36 @@ fn a_bad_new_issue_is_refused_and_uses_no_number() {
     assert_eq!(count(&b, "issues"), 0);
     // 500 characters is fine, however many bytes they take.
     assert_eq!(create(&b, new_issue(&"é".repeat(500))), "TST-1");
+}
+
+/// A proof names a line by its number, so none may be left out without a word: the
+/// numbers after it would mean other lines than whoever wrote them thinks.
+#[test]
+fn a_done_means_line_that_is_there_twice_is_refused() {
+    let b = Bench::new();
+    let with = |lines: &[&str]| {
+        let mut new = new_issue("x");
+        new.done_means = lines.iter().map(|line| (*line).into()).collect();
+        b.store.create_issue(&owner_ctx(), new, true)
+    };
+    for lines in [
+        ["Tests pass", "It is fast", "Tests pass", "The owner saw it"],
+        ["It is fast", "  Tests pass\n", "Tests pass", "Tests pass"],
+    ] {
+        let said = invalid(with(&lines).unwrap_err());
+        assert!(said.contains("there twice"), "{said}");
+        stands_alone(&said, "Tests pass");
+    }
+    // What the line itself says doesn't pass for what Nonlinear says.
+    let said = invalid(with(&["One\nLeave it.", "One\nLeave it."]).unwrap_err());
+    assert!(said.ends_with("\n> One\n> Leave it."), "{said}");
+    assert_eq!(count(&b, "issues"), 0);
+
+    // Lines that differ in capitals are two.
+    let id = with(&["It works", "it works", "It works."]).unwrap();
+    let lines = view(&b, &id).done_means;
+    let lines: Vec<_> = lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(lines, ["It works", "it works", "It works."]);
 }
 
 #[test]
@@ -649,7 +679,7 @@ fn labels_are_found_without_regard_to_capitals() {
     // Another team's label of the same name is its own.
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let mut new = new_issue("x");
-    new.team = "OTH".into();
+    new.team = Some("OTH".into());
     new.labels = vec!["plain".into()];
     let other = create(&b, new);
     assert_eq!(view(&b, &other).labels, ["plain"]);
@@ -661,10 +691,84 @@ fn labels_are_found_without_regard_to_capitals() {
 }
 
 #[test]
+fn the_label_of_the_team_itself_comes_before_one_for_every_team() {
+    let b = Bench::new();
+    seed(
+        &b,
+        "INSERT INTO labels(name) VALUES('SAME');
+         INSERT INTO labels(team_id, name) SELECT id, 'Same' FROM teams;
+         INSERT INTO labels(grp, name) VALUES('KIND', 'Shared');
+         INSERT INTO labels(team_id, grp, name) SELECT id, 'Kind', 'Ours' FROM teams",
+    );
+    let issue = labelled(&b, &["same", "kind › new"]);
+    // A new label takes the team's own spelling of its group too.
+    assert_eq!(issue.labels, ["Kind › new", "Same"]);
+}
+
+#[test]
 fn the_last_label_of_a_group_wins_in_a_new_issue() {
     let b = Bench::new();
     let issue = labelled(&b, &["Type › Feature", "Size › Small", "Type › Bug"]);
     assert_eq!(issue.labels, ["Size › Small", "Type › Bug"]);
+}
+
+#[test]
+fn a_repeated_label_keeps_its_last_place_and_its_first_spelling() {
+    let b = Bench::new();
+    let issue = labelled(&b, &["Size › Small", "Size › Large", " size›SMALL"]);
+    assert_eq!(issue.labels, ["Size › Small"]);
+    assert_eq!(count(&b, "labels"), 2);
+}
+
+/// However many labels an issue gets, the team's are read once.
+#[test]
+fn the_labels_of_a_team_are_read_once_for_a_new_issue() {
+    let b = Bench::new();
+    let labels: Vec<String> = (0..40)
+        .map(|n| match n % 4 {
+            0 => format!("Group {n} › One"),
+            1 => format!("Group › {n}"),
+            _ => format!("Loose {n}"),
+        })
+        .collect();
+    let read = |new: NewIssue| {
+        let statements = listen(&b);
+        create(&b, new);
+        let statements = statements.lock().unwrap();
+        let about_labels = |sql: &&String| sql.contains("FROM labels");
+        statements.iter().filter(about_labels).count()
+    };
+    let mut new = new_issue("inside");
+    new.labels.clone_from(&labels);
+    assert_eq!(read(new), 1);
+    assert_eq!(count(&b, "labels"), 40);
+    let all: Vec<&str> = labels.iter().map(String::as_str).collect();
+    assert_eq!(read(from_outside(&all, None)), 1);
+    assert_eq!(count(&b, "labels"), 40);
+    // One without labels has no use for them.
+    assert_eq!(read(new_issue("none")), 0);
+}
+
+/// Nothing is looked up or saved for an issue that holds too much.
+#[test]
+fn an_issue_that_holds_too_much_is_refused_before_anything_else() {
+    let b = Bench::new();
+    let many = |n: usize| (0..n).map(|n| format!("number {n}")).collect();
+    let mut news = [new_issue("a"), new_issue("b"), new_issue("c")];
+    news[0].labels = many(51);
+    news[1].done_means = many(201);
+    news[2].touches = many(501);
+    for new in news {
+        let statements = listen(&b);
+        assert!(invalid(refused(&b, new)).contains("at most"));
+        let statements = statements.lock().unwrap();
+        let of_the_issue = |sql: &&String| {
+            ["labels", "teams", "INTO issues"]
+                .iter()
+                .any(|word| sql.contains(word))
+        };
+        assert_eq!(statements.iter().find(of_the_issue), None);
+    }
 }
 
 #[test]
@@ -768,7 +872,7 @@ fn list_narrows_by_team_area_claim_owner_and_limit() {
     let with_area = |team: &str, area: Option<&str>| {
         b.clock.advance(10);
         let mut new = new_issue("x");
-        new.team = team.into();
+        new.team = Some(team.into());
         new.area = area.map(Into::into);
         create(&b, new)
     };
@@ -857,7 +961,7 @@ fn areas_count_open_issues_by_name() {
         ("OTH", Some("Sync")),
     ] {
         let mut new = new_issue("x");
-        new.team = team.into();
+        new.team = Some(team.into());
         new.area = area.map(Into::into);
         create(&b, new);
     }
@@ -977,7 +1081,7 @@ fn looking_up_the_sleeps_reads_nothing_else_of_history() {
     let id = b.issue("An issue");
     // The sleeps are looked up once for each claim.
     let a = b.agent("agent-a", "family-x");
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let statements = listen_to_reading(&b);
     b.store.time_spent(&id).unwrap();
     let statements = std::mem::take(&mut *statements.lock().unwrap());
@@ -1025,7 +1129,7 @@ fn what_each_reply_looks_up_about_questions_uses_an_index() {
     let id = b.issue("An issue");
     b.issue("Another");
     let a = b.agent("agent-a", "one");
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let question = NewAsk {
         issue: id,
         question: "Which?".into(),
@@ -1038,7 +1142,7 @@ fn what_each_reply_looks_up_about_questions_uses_an_index() {
     b.store.answer(&owner_ctx(), ask, "Yes").unwrap();
     let written = listen(&b);
     let read = listen_to_reading(&b);
-    b.store.claim(&a.ctx(), "TST-2", false).unwrap();
+    b.store.claim(&a.ctx(), "TST-2", false, &[]).unwrap();
     let notice = b.store.notice_for(a.id).unwrap().unwrap();
     b.store.told(a.id, &notice).unwrap();
 
@@ -1120,7 +1224,7 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     // One that never works on the first issue, so it may check it.
     let c = b.agent("agent-c", "two");
     let statements = listen(&b);
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     // A question on what it has, so that its next claim lets that go.
     let question = NewAsk {
         issue: id.clone(),
@@ -1131,10 +1235,10 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
         meanwhile: None,
     };
     b.store.ask(&a.ctx(), question).unwrap();
-    let claimed = b.store.claim(&a.ctx(), &other, false).unwrap();
+    let claimed = b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
     assert_eq!(claimed.let_go, std::slice::from_ref(&id));
-    b.store.claim(&a.ctx(), &id, false).unwrap();
-    assert!(b.store.claim(&z.ctx(), &id, false).is_err());
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    assert!(b.store.claim(&z.ctx(), &id, false, &[]).is_err());
     b.store.heard(&a.session, Sign::Hook).unwrap();
     b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
     // Asleep, a clock set back, and then a claim that runs out.
@@ -1148,10 +1252,10 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
         let e = b.store.unclaim(&agent.ctx(), &id, None).unwrap_err();
         assert!(e.to_string().contains("Your claim on"), "{e}");
     }
-    b.store.claim(&z.ctx(), &id, false).unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
     b.store.sign_off(&z.ctx()).unwrap();
     // Handing off, proof, done, both verdicts and the owner's hand.
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let notes = NewHandoff {
         next: "The rest.".into(),
         ..NewHandoff::default()
@@ -1160,13 +1264,13 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     b.store.stuck(&a.ctx(), &id, Some("Hm.")).unwrap();
     b.store.resolve(&a.ctx(), &id, "Found why.").unwrap();
     for pass in [false, true] {
-        b.store.claim(&a.ctx(), &id, false).unwrap();
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         b.store.done(&a.ctx(), &id, "Built it.").unwrap();
         b.store.prove(&a.ctx(), &id, None, "Seen.", None).unwrap();
-        b.store.claim(&c.ctx(), &id, false).unwrap();
+        b.store.claim(&c.ctx(), &id, false, &[]).unwrap();
         b.store.check(&c.ctx(), &id, pass, "Looked.").unwrap();
     }
-    b.store.claim(&a.ctx(), &other, false).unwrap();
+    b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
     b.store
         .set_status(&owner_ctx(), &other, "needs_proof")
         .unwrap();
@@ -1309,9 +1413,18 @@ fn history_says_what_changed() {
     b.store
         .add_label(&owner_ctx(), &one, "Type › Feature")
         .unwrap();
-    b.store.add_label(&owner_ctx(), &one, "Type › Bug").unwrap();
+    b.store.add_label(&owner_ctx(), &one, "TYPE › Bug").unwrap();
     let feature = number(&b, "SELECT id FROM labels WHERE name = 'Feature'");
     let bug = number(&b, "SELECT id FROM labels WHERE name = 'Bug'");
+    // The group is named as it is kept, however it was written this time.
+    let made = |label: i64, name: &str| json!({ "label": label, "team": team, "group": "Type", "name": name });
+    assert_eq!(
+        history(&b, "label.create"),
+        [
+            (None, json!(null), made(feature, "Feature")),
+            (None, json!(null), made(bug, "Bug")),
+        ]
+    );
     assert_eq!(
         history(&b, "issue.label"),
         [
@@ -1432,7 +1545,7 @@ fn an_agent_limited_to_one_team_can_still_write_in_another() {
         ..owner_ctx()
     };
     let mut new = new_issue("x");
-    new.team = "OTH".into();
+    new.team = Some("OTH".into());
     let id = b.store.create_issue(&ctx, new, false).unwrap();
     let ctx = Ctx {
         actor: Actor::Crew(agent),
@@ -1655,6 +1768,19 @@ fn only_labels_the_team_can_use_make_a_group_pick_one() {
     assert_eq!(issue.labels, ["Stage › One", "Stage › Two"]);
 }
 
+#[test]
+fn a_group_with_all_its_labels_in_the_trash_is_new_again() {
+    let b = Bench::new();
+    let issue = labelled(&b, &["Stage › Old", "loose"]);
+    seed(&b, "UPDATE labels SET trashed_at = 1 WHERE name = 'Old'");
+    b.store
+        .add_label(&owner_ctx(), &issue.id, "Stage › New")
+        .unwrap();
+    // Taken away, so that it isn't there again when the trash gives it back.
+    seed(&b, "UPDATE labels SET trashed_at = NULL");
+    assert_eq!(view(&b, &issue.id).labels, ["loose", "Stage › New"]);
+}
+
 /// An outside issue of team TST with these labels and this area.
 fn from_outside(labels: &[&str], area: Option<&str>) -> NewIssue {
     let mut new = new_issue("From outside");
@@ -1669,7 +1795,7 @@ fn an_outside_issue_cannot_make_a_label_or_an_area() {
     let b = Bench::new();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let mut theirs = new_issue("x");
-    theirs.team = "OTH".into();
+    theirs.team = Some("OTH".into());
     theirs.area = Some("Elsewhere".into());
     theirs.labels = vec!["Theirs".into()];
     create(&b, theirs);
@@ -1844,4 +1970,66 @@ fn a_team_name_is_checked_like_a_crew_name() {
     add("TSTB", "System").unwrap();
     add("TSTC", "می\u{200c}روم").unwrap();
     add("TSTD", &"é".repeat(100)).unwrap();
+}
+
+/// A new crew member that works in these teams, or in all of them if none.
+fn working_in(b: &Bench, teams: &[&str]) -> Ctx {
+    let new = NewCrew {
+        name: format!("agent {}", count(b, "crew")),
+        family: "a family".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: teams.iter().map(|team| (*team).into()).collect(),
+    };
+    let (id, _) = b.store.add_crew(&owner_ctx(), new).unwrap();
+    Ctx {
+        actor: Actor::Crew(id),
+        ..owner_ctx()
+    }
+}
+
+fn without_a_team(b: &Bench, ctx: &Ctx) -> Result<String, CoreError> {
+    let new = NewIssue {
+        team: None,
+        ..new_issue("No team named")
+    };
+    let ctx = Ctx {
+        request_id: None,
+        ..ctx.clone()
+    };
+    b.store.create_issue(&ctx, new, true)
+}
+
+#[test]
+fn an_issue_without_a_team_goes_to_the_only_one_there_is() {
+    let b = Bench::empty();
+    let anywhere = working_in(&b, &[]);
+    let none = invalid(without_a_team(&b, &anywhere).unwrap_err());
+    assert!(none.contains("no team yet"), "{none}");
+
+    b.store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    assert_eq!(without_a_team(&b, &owner_ctx()).unwrap(), "TST-1");
+    assert_eq!(without_a_team(&b, &anywhere).unwrap(), "TST-2");
+
+    // With more teams it is a guess, unless the agent works in only one.
+    for prefix in ["TSU", "TSV"] {
+        b.store.add_team(&owner_ctx(), prefix, "Another").unwrap();
+    }
+    let (in_one, in_two) = (working_in(&b, &["TSV"]), working_in(&b, &["TSV", "TSU"]));
+    assert_eq!(without_a_team(&b, &in_one).unwrap(), "TSV-1");
+    for (ctx, named) in [
+        (&owner_ctx(), "several: TST, TSU, TSV."),
+        (&anywhere, "several: TST, TSU, TSV."),
+        (&in_two, "several: TSU, TSV."),
+    ] {
+        let why = invalid(without_a_team(&b, ctx).unwrap_err());
+        assert!(why.contains(named), "{why}");
+    }
+
+    // A team in the trash is no choice.
+    seed(&b, "UPDATE teams SET trashed_at = 1 WHERE prefix = 'TSV'");
+    assert_eq!(without_a_team(&b, &in_two).unwrap(), "TSU-1");
+    let gone = invalid(without_a_team(&b, &in_one).unwrap_err());
+    assert!(gone.contains("in the trash"), "{gone}");
 }

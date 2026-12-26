@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
+use nonlinear_wire::name_key;
 use rusqlite::{Connection, params};
 use serde_json::json;
 
-use crate::crew::name_key;
 use crate::issues::quoted_from;
 use crate::search::{any_of_every, words};
 use crate::{CoreError, Ms, StandDownCode};

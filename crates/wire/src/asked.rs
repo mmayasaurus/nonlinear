@@ -1,0 +1,124 @@
+//! What a request can carry. A field that isn't known is refused, never ignored:
+//! it could be the one that matters. What may be left out means none, or no.
+
+use serde::{Deserialize, Serialize};
+
+/// Which open issues to list.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListFilter {
+    /// A team's prefix.
+    pub team: Option<String>,
+    pub area: Option<String>,
+    /// Only those the caller has claimed or owns.
+    #[serde(default)]
+    pub mine: bool,
+    #[serde(default)]
+    pub unclaimed: bool,
+    /// 0 means no limit.
+    pub limit: usize,
+}
+
+/// An issue to create.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewIssue {
+    /// The team's prefix. Without one, the only team that whoever asks can work
+    /// in, and refused if there are several.
+    pub team: Option<String>,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    pub kind: Option<String>,
+    pub area: Option<String>,
+    /// 1 is urgent, then 2, 3 and 4. 0 is none.
+    #[serde(default)]
+    pub priority: u8,
+    pub project: Option<i64>,
+    /// The parent issue's ID.
+    pub parent: Option<String>,
+    /// Each written as `Name` or `Group › Name`.
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub done_means: Vec<String>,
+    #[serde(default)]
+    pub touches: Vec<String>,
+    /// The text came from outside the owner and the crew. Labels and areas show
+    /// up away from the issue, where nothing marks them, so such an issue can
+    /// only be created with labels its team already has, and with an area that
+    /// another of the team's issues is in, one neither from outside nor in the
+    /// trash. The area is stored as the oldest such issue spells it.
+    #[serde(default)]
+    pub outside: bool,
+}
+
+/// A question to ask.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewAsk {
+    /// The issue's ID.
+    pub issue: String,
+    pub question: String,
+    #[serde(default)]
+    pub choices: Vec<String>,
+    /// What the agent would choose. One of the choices, if there are any.
+    pub pick: Option<String>,
+    pub reason: Option<String>,
+    /// What the agent is doing while it waits.
+    pub meanwhile: Option<String>,
+}
+
+/// What an agent leaves for whoever has the issue next.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewHandoff {
+    #[serde(default)]
+    pub tried: String,
+    #[serde(default)]
+    pub works: String,
+    #[serde(default)]
+    pub next: String,
+    pub branch: Option<String>,
+}
+
+/// An attachment given as proof.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProofFile {
+    /// The attachment's number.
+    pub id: i64,
+    /// The version that was looked at. Without one it is the newest, if the
+    /// caller added that.
+    pub version: Option<u32>,
+}
+
+/// A crew member to add.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewCrew {
+    pub name: String,
+    pub family: String,
+    /// The name of a picture, not the picture itself.
+    pub portrait: Option<String>,
+    #[serde(default)]
+    pub strengths: String,
+    pub account_label: Option<String>,
+    /// Team prefixes. None at all means every team.
+    #[serde(default)]
+    pub teams: Vec<String>,
+}
+
+/// What shows that an agent is still there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sign {
+    /// It ran a command or called a tool.
+    Command,
+    /// Its program reported something through a hook.
+    Hook,
+    /// A file changed where it works.
+    FileChange,
+    /// Its program is still running, which says nothing about progress.
+    Running,
+}

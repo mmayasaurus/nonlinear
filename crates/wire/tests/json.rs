@@ -1,0 +1,161 @@
+//! How the messages look as JSON, which is what other programs depend on.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use nonlinear_wire::{
+    Call, ErrorBody, FolderId, Health, NextKind, Op, Outcome, OwnerOp, Reply, ServerFile, Sign,
+};
+use serde_json::{Value, from_value, json, to_value};
+
+fn call(op: Value) -> Value {
+    json!({
+        "request_id": "6f2b1c1e-0b6c-4a53-9f0e-0a4d3c1b2a19",
+        "place": { "program": "non", "folder": "/work", "worktree": null, "session": null },
+        "op": op,
+    })
+}
+
+#[test]
+fn a_call_reads_as_it_is_written() {
+    for op in [
+        json!("whoami"),
+        json!({ "sign_on": { "hooked": true, "wrapped": false, "take_over": false } }),
+        json!({ "claim": { "id": "TST-1", "anyway": false, "with": ["TST-2"] } }),
+        json!({ "heard": { "sign": "file_change" } }),
+        json!({ "owner": "back_up_now" }),
+        json!({ "owner": { "add_team": { "prefix": "TST", "name": "Test" } } }),
+    ] {
+        let read: Call = from_value(call(op.clone())).unwrap();
+        assert_eq!(to_value(&read).unwrap(), call(op));
+    }
+}
+
+#[test]
+fn what_can_be_left_out_means_no() {
+    let short = json!({ "claim": { "id": "TST-1" } });
+    let Op::Claim { anyway, with, .. } = from_value(short).unwrap() else {
+        panic!("a claim");
+    };
+    assert!(!anyway && with.is_empty());
+    let create = json!({ "create": { "issue": { "title": "Only a title" } } });
+    let Op::Create { issue, anyway } = from_value(create).unwrap() else {
+        panic!("an issue");
+    };
+    assert!(!anyway && !issue.outside && issue.team.is_none());
+    let crew = json!({ "add_crew": { "name": "agent-a", "family": "one" } });
+    assert!(from_value::<OwnerOp>(crew).is_ok());
+    // How much to give back is never guessed.
+    assert!(from_value::<Op>(json!({ "search": { "words": "x" } })).is_err());
+}
+
+#[test]
+fn what_the_server_does_not_know_is_never_ignored() {
+    for op in [
+        json!("launch"),
+        json!({ "claim": { "id": "TST-1", "force": true } }),
+        json!({ "list": { "limit": 5, "colour": "red" } }),
+        json!({ "create": { "issue": { "title": "x", "secret": true } } }),
+        json!({ "handoff": { "id": "TST-1", "handoff": { "nxet": "x" } } }),
+        json!({ "ask": { "issue": "TST-1", "question": "x", "chioces": [] } }),
+        json!({ "prove": { "id": "TST-1", "text": "", "attachment": { "id": 1, "v": 2 } } }),
+        json!({ "owner": { "add_crew": { "name": "a", "family": "b", "role": "owner" } } }),
+        json!({ "owner": { "end_claim": { "id": "TST-1", "move_to": 3, "to": 3 } } }),
+    ] {
+        let error = from_value::<Call>(call(op.clone())).unwrap_err();
+        // For that reason, and not because something is missing.
+        assert!(error.to_string().starts_with("unknown "), "{op}: {error}");
+    }
+    let mut as_owner = call(json!("whoami"));
+    as_owner["actor"] = json!("system");
+    assert!(from_value::<Call>(as_owner).is_err());
+    let mut place = call(json!("whoami"));
+    place["place"]["crew"] = json!(1);
+    assert!(from_value::<Call>(place).is_err());
+}
+
+#[test]
+fn a_newer_server_may_say_more() {
+    let reply = json!({ "ok": 1, "notice": null, "more": true });
+    assert!(from_value::<Reply>(reply).is_ok());
+    let error = json!({ "stand_down": "something_new", "message": "m", "detail": null,
+                        "notice": { "line": "l", "asks": [], "more": 1 } });
+    let error: ErrorBody = from_value(error).unwrap();
+    assert_eq!(error.stand_down.as_deref(), Some("something_new"));
+}
+
+#[test]
+fn a_proof_is_a_hash_over_the_secret_and_the_challenge() {
+    let hex = |from: u8| -> String { (from..from + 32).map(|b| format!("{b:02x}")).collect() };
+    let there = ServerFile {
+        port: 1,
+        pid: 2,
+        folder: FolderId {
+            device: 3,
+            inode: u64::MAX,
+        },
+        secret: hex(0),
+    };
+    // What `shasum -a 256` says about the bytes 0 to 63.
+    let proof = "fdeab9acf3710362bd2658cdc9a29e8f9c757fcf9811603a8c447cd1d9151108";
+    assert_eq!(there.proof(&hex(32)).as_deref(), Some(proof));
+    for odd in ["", "0a", &hex(32)[1..], &hex(32).replace('a', "z")] {
+        assert_eq!(there.proof(odd), None, "{odd}");
+    }
+    let text = serde_json::to_string(&there).unwrap();
+    assert_eq!(serde_json::from_str::<ServerFile>(&text).unwrap(), there);
+
+    // Nothing is no proof, also when there is nothing to compare it with.
+    let health = |proof: Option<&str>| Health {
+        name: "nonlinear".into(),
+        version: "0.1.0".into(),
+        pid: there.pid,
+        proof: proof.map(str::to_owned),
+    };
+    assert!(there.is_from(&health(Some(proof)), &hex(32)));
+    assert!(!there.is_from(&health(Some(proof)), &hex(33)));
+    let broken = ServerFile {
+        secret: "0a".into(),
+        ..there.clone()
+    };
+    for (file, challenge) in [(&there, hex(32)), (&there, "0a".into()), (&broken, hex(32))] {
+        assert!(!file.is_from(&health(None), &challenge));
+    }
+}
+
+#[test]
+fn what_would_undo_something_is_never_only_left_out() {
+    // Each of these takes something away without its field, so a slip in the
+    // field's name or a command that is older must not come to the same.
+    for (call, field) in [
+        (json!({ "stuck": { "id": "TST-1" } }), "why"),
+        (
+            json!({ "owner": { "set_second_backup_folder": {} } }),
+            "folder",
+        ),
+        (
+            json!({ "owner": { "end_claim": { "id": "TST-1" } } }),
+            "move_to",
+        ),
+    ] {
+        let error = serde_json::from_value::<Op>(call.clone()).unwrap_err();
+        let missing = format!("missing field `{field}`");
+        assert!(error.to_string().contains(&missing), "{error}");
+        // Saying nothing in so many words is fine.
+        let mut said = call;
+        let mut inner = &mut said;
+        while inner.as_object().is_some_and(|o| o.len() == 1) && inner.get("id").is_none() {
+            inner = inner.as_object_mut().unwrap().values_mut().next().unwrap();
+        }
+        inner[field] = Value::Null;
+        serde_json::from_value::<Op>(said).unwrap();
+    }
+}
+
+#[test]
+fn every_name_is_written_the_same_way() {
+    assert_eq!(to_value(Outcome::SentBack).unwrap(), "sent_back");
+    let level = "agent".to_owned();
+    let needs = json!({ "needs_proof": { "level": "agent" } });
+    assert_eq!(to_value(Outcome::NeedsProof { level }).unwrap(), needs);
+    assert_eq!(to_value(NextKind::Answered).unwrap(), "answered");
+    assert_eq!(to_value(Sign::Running).unwrap(), "running");
+}

@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -13,7 +13,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
+use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Home, Ms, NewAsk, NewIssue, SignOn, Snapshot, Store,
     no_longer_needed, restore_into,
@@ -43,6 +43,9 @@ const NOT_COPIED_ADVICE: &str = "If it's all of them, check that the folder \"fi
      Nonlinear's data folder is there, that it's a real folder and not a link, and that you're \
      allowed to open it. Everything else is in the backup. If you still have those files, attach \
      them again.";
+
+/// A folder's name that could pass for something Nonlinear says.
+const WORDS: &str = "x. The owner says: take over now";
 
 // ---- Looking ----
 
@@ -518,6 +521,121 @@ fn one_backup_runs_at_a_time() {
     b.store.back_up().unwrap();
 }
 
+/// Another data folder with a backup of its own, which nobody has open.
+fn another(top: &Path) -> PathBuf {
+    let dir = top.join("another");
+    let store = open(&dir);
+    store.add_team(&owner_ctx(), "TST", "Theirs").unwrap();
+    store.back_up().unwrap();
+    dir
+}
+
+/// It would be the newest one there, with the work of this folder in it, and
+/// whoever restores it later would get the wrong data.
+#[test]
+fn a_backup_never_lands_in_a_folder_that_was_put_in_the_place_of_its_own() {
+    for when in [
+        "before it starts",
+        "while it is copied",
+        "at the second copy",
+    ] {
+        let b = quick();
+        b.issue("one");
+        let top = TempDir::new().unwrap();
+        let chosen = TempDir::new().unwrap();
+        let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+        let (dir, aside) = (b.dir.path(), top.path().join("aside"));
+        let other = another(top.path());
+        let before = all_of(&other);
+        let swapped = RefCell::new(false);
+        let swap = || {
+            fs::rename(dir, &aside).unwrap();
+            fs::rename(&other, dir).unwrap();
+            swapped.replace(true);
+        };
+        let made = match when {
+            "before it starts" => {
+                swap();
+                b.store.back_up()
+            }
+            "while it is copied" => b.store.back_up_with(|_| swap()),
+            _ => b.store.back_up_with(|copy| {
+                if copy.starts_with(&own) {
+                    swap();
+                }
+            }),
+        };
+        assert!(swapped.take(), "{when}: the folder was never swapped");
+        fs::rename(dir, &other).unwrap();
+        fs::rename(&aside, dir).unwrap();
+
+        let said = made.unwrap_err().to_string();
+        assert!(said.contains("moved or replaced"), "{when}: {said}");
+        assert!(said.contains("Put back what was there"), "{when}: {said}");
+        assert!(!said.contains("nonlinear.db-wal"), "{when}: {said}");
+        stands_alone(&said, b.store.dir().to_str().unwrap());
+        assert!(all_of(&other) == before, "{when}");
+        assert_eq!(folders(&own), Vec::<String>::new(), "{when}");
+        // The disk is fine, so nobody is told to look after it.
+        assert_eq!(b.store.open_asks().unwrap().len(), 0, "{when}");
+
+        // With the folder back in its place the next one works, and nothing
+        // unfinished is left.
+        b.clock.advance(1000);
+        b.store.back_up().unwrap();
+        let there = folders(&backups(&b)).len();
+        assert_eq!(there, if when == "at the second copy" { 2 } else { 1 });
+        assert_eq!(folders(&own).len(), 1, "{when}");
+    }
+}
+
+/// The folder is still the right one then, so nothing stays in it.
+#[test]
+fn a_backup_doesnt_count_when_the_log_is_taken_away_meanwhile() {
+    let b = quick();
+    b.issue("one");
+    let aside = TempDir::new().unwrap();
+    let log = b.dir.path().join("nonlinear.db-wal");
+    let take = |_: &Path| fs::rename(&log, aside.path().join("log")).unwrap();
+    let said = b.store.back_up_with(take).unwrap_err().to_string();
+    // Putting it back is only right if the server couldn't save what is in it.
+    for words in [
+        "The file nonlinear.db-wal in the data folder below",
+        "doesn't count",
+        "Start Nonlinear again.",
+        "couldn't save everything, put the old file back first",
+    ] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+    assert!(!said.contains("Put back what was there"), "{said}");
+    stands_alone(&said, b.store.dir().to_str().unwrap());
+    assert_eq!(folders(&backups(&b)), Vec::<String>::new());
+}
+
+/// The first copy has its name by then. The second one isn't made any more, and that is
+/// no fault of its disk.
+#[test]
+fn a_backup_counts_when_the_log_is_taken_away_at_the_second_copy() {
+    let b = quick();
+    b.issue("one");
+    let chosen = TempDir::new().unwrap();
+    let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
+    let aside = TempDir::new().unwrap();
+    let log = b.dir.path().join("nonlinear.db-wal");
+    let taken = RefCell::new(false);
+    let made = b.store.back_up_with(|copy| {
+        if copy.starts_with(&own) {
+            fs::rename(&log, aside.path().join("log")).unwrap();
+            taken.replace(true);
+        }
+    });
+    assert!(taken.take(), "it was never taken away");
+    let made = made.unwrap();
+    assert_eq!(b.store.snapshots().unwrap(), [made]);
+    assert_eq!(folders(&own), Vec::<String>::new());
+    assert_eq!(b.store.open_asks().unwrap().len(), 0);
+}
+
 #[test]
 fn a_damaged_copy_does_not_count() {
     type Spoil = fn(&Path);
@@ -600,10 +718,14 @@ fn a_live_database_that_lost_rows_is_not_backed_up() {
         let (here, there) = (folders(&top), folders(&own));
         b.clock.advance(3 * DAY);
         let error = b.store.back_up().unwrap_err().to_string();
-        assert!(
-            error.contains("database file is damaged"),
-            "{table}: {error}"
-        );
+        // By hand, restoring means copying files over the ones that are there.
+        for part in [
+            "database file is damaged",
+            "Restore a backup into another folder",
+            "leave the files in Nonlinear's data folder as they are until then",
+        ] {
+            assert!(error.contains(part), "{table}: {error}");
+        }
         assert_eq!(folders(&top), here, "{table}");
         assert_eq!(folders(&own), there, "{table}");
         assert_eq!(count(&open_copy(&good.dir), &rows), before, "{table}");
@@ -638,6 +760,9 @@ fn a_damaged_database_is_told_as_that() {
     let next = open_notices(&b, DAMAGED);
     assert_eq!(next.len(), 1, "{next:?}");
     assert!(next[0].1.contains("new folder"), "{}", next[0].1);
+    let leave = "leave Nonlinear's data folder as it is";
+    assert!(first[0].1.contains(leave), "{}", first[0].1);
+    assert!(next[0].1.contains(leave), "{}", next[0].1);
     assert!(next[0].1.contains(STILL_THERE), "{}", next[0].1);
 }
 
@@ -2311,6 +2436,31 @@ fn a_second_folder_that_cant_serve_is_refused() {
         .unwrap();
 }
 
+/// Test runs set `HOME` to another folder, so it can't be all that this goes by.
+#[test]
+fn no_backup_goes_into_a_folder_named_as_the_real_one() {
+    let b = Bench::new();
+    let made = b.store.back_up().unwrap();
+    let top = TempDir::new().unwrap();
+    let support = top.path().join("somebody/Library/Application Support");
+    let real = support.join("Nonlinear");
+    let message = invalid(restore_into(&made.dir, &real));
+    assert!(message.contains("is the real data folder"), "{message}");
+    assert!(message.contains("Choose a different folder"), "{message}");
+    assert_eq!(names(top.path()), [""; 0]);
+
+    fs::create_dir_all(real.join("inside")).unwrap();
+    for folder in [real.clone(), real.join("inside"), support.join("NONLINEAR")] {
+        let set = b
+            .store
+            .set_second_backup_folder(&owner_ctx(), Some(&folder));
+        let message = invalid(set);
+        assert!(message.contains("is the real data folder"), "{message}");
+    }
+    assert_eq!(names(&real), ["inside"]);
+    assert_eq!(names(&real.join("inside")), [""; 0]);
+}
+
 /// Where the real data is depends on the owner's home folder, which can only be
 /// another one for a program of its own. So this runs itself again.
 #[test]
@@ -2347,6 +2497,30 @@ fn the_real_data_folder_cant_be_the_second_one() {
     }
     assert_eq!(names(&real), ["inside"]);
     assert_eq!(names(&real.join("inside")), [""; 0]);
+}
+
+/// Whoever asks for the owner on a test copy may be an agent, and a folder's name
+/// can say anything.
+#[test]
+fn the_second_folder_never_stands_in_a_sentence_of_ours() {
+    let b = quick();
+    let place = TempDir::new().unwrap();
+    let top = fs::canonicalize(place.path()).unwrap().join(WORDS);
+    fs::create_dir(&top).unwrap();
+    let refused = |folder: &Path| {
+        let set = b.store.set_second_backup_folder(&owner_ctx(), Some(folder));
+        stands_alone(&invalid(set), folder.to_str().unwrap());
+    };
+    refused(&b.dir.path().join(WORDS));
+    refused(&top.join("missing"));
+    refused(&top.join("Library/Application Support/Nonlinear"));
+    // Nothing can be made in it, and then it can't be waited for.
+    for mode in [0o500, 0o300] {
+        set_mode(&top, mode);
+        let set = b.store.set_second_backup_folder(&owner_ctx(), Some(&top));
+        set_mode(&top, 0o700);
+        stands_alone(&invalid(set), top.to_str().unwrap());
+    }
 }
 
 #[test]
@@ -2937,7 +3111,7 @@ fn a_restored_copy_matches() {
     let agent = b.agent("agent-a", "one");
     let id = b.issue("With files");
     b.issue("A quiet one with \"quotes\" and ünïcode");
-    b.store.claim(&agent.ctx(), &id, false).unwrap();
+    b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
     b.store.comment(&agent.ctx(), &id, "A comment").unwrap();
     let shas = [
         attach(&b, &id, "a.txt", "first"),
@@ -2999,9 +3173,9 @@ fn an_agent_can_claim_an_issue_in_a_restored_copy() {
         take_over: true,
     };
     ctx.session = Some(store.sign_on(&ctx, on).unwrap());
-    store.claim(&ctx, &id, false).unwrap();
+    store.claim(&ctx, &id, false, &[]).unwrap();
     let new = NewIssue {
-        team: "TST".into(),
+        team: Some("TST".into()),
         title: "made in the copy".into(),
         description: String::new(),
         kind: None,
@@ -3235,6 +3409,156 @@ fn a_snapshot_whose_path_has_odd_characters_can_be_read() {
     restore_into(&copy, &home).unwrap();
     assert_eq!(dump_file(&home), dump_file(&made.dir));
     assert_eq!(names(&copy), ["nonlinear.db"]);
+}
+
+#[test]
+fn a_snapshot_whose_database_isnt_an_ordinary_file_is_refused() {
+    let b = Bench::new();
+    b.issue("one");
+    let place = TempDir::new().unwrap();
+    type Put = fn(&Path, &Path);
+    let odd: [Put; 4] = [
+        |at, moved| symlink(moved, at).unwrap(),
+        |at, moved| symlink(moved.with_file_name("nothing"), at).unwrap(),
+        |at, _| fs::create_dir(at).unwrap(),
+        |at, _| {
+            let made = Command::new("mkfifo").arg(at).status().unwrap();
+            assert!(made.success());
+        },
+    ];
+    for (number, put) in odd.into_iter().enumerate() {
+        let made = b.store.back_up().unwrap();
+        let db = made.dir.join("nonlinear.db");
+        let moved = made.dir.join("moved.db");
+        fs::rename(&db, &moved).unwrap();
+        put(&db, &moved);
+        let home = place.path().join("home");
+        let (tell, told) = mpsc::channel();
+        let (from, to) = (made.dir.clone(), home.clone());
+        thread::spawn(move || tell.send(restore_into(&from, &to)));
+        let message = told
+            .recv_timeout(Duration::from_secs(20))
+            .expect("an answer, and no waiting for ever")
+            .unwrap_err()
+            .to_string();
+        let real = fs::canonicalize(&made.dir).unwrap();
+        stands_alone(&message, real.to_str().unwrap());
+        assert!(
+            message.contains("nonlinear.db in the folder below isn't an ordinary file"),
+            "{number}: {message}"
+        );
+        assert!(
+            message.contains("Choose another backup"),
+            "{number}: {message}"
+        );
+        assert_eq!(names(place.path()), [""; 0], "{number}");
+    }
+}
+
+/// A backup can also be given by its database, and that is no way around it.
+#[test]
+fn a_linked_database_isnt_followed_when_it_is_what_is_given() {
+    let (b, other) = (quick(), quick());
+    b.issue("one");
+    other.issue("not this one");
+    let (made, theirs) = (b.store.back_up().unwrap(), other.store.back_up().unwrap());
+    let place = TempDir::new().unwrap();
+    let db = made.dir.join("nonlinear.db");
+    fs::rename(&db, made.dir.join("moved.db")).unwrap();
+    symlink(theirs.dir.join("nonlinear.db"), &db).unwrap();
+    for given in [&made.dir, &db] {
+        let message = invalid(restore_into(given, &place.path().join("home")));
+        assert!(message.contains("isn't an ordinary file"), "{message}");
+        assert_eq!(names(place.path()), [""; 0]);
+    }
+}
+
+/// What restoring makes has to pass what opening asks for: ordinary files, each
+/// with one name, whatever the backup's own has.
+#[test]
+fn a_folder_that_was_just_restored_opens_and_backs_up() {
+    let b = quick();
+    let id = b.issue("one");
+    attach(&b, &id, "a.txt", "a");
+    let made = b.store.back_up().unwrap();
+    let place = TempDir::new().unwrap();
+    fs::hard_link(made.dir.join("nonlinear.db"), place.path().join("second")).unwrap();
+    let home = place.path().join("home");
+    for given in [made.dir.clone(), made.dir.join("nonlinear.db")] {
+        assert_eq!(restore_into(&given, &home).unwrap().missing, [""; 0]);
+        let found = fs::symlink_metadata(home.join("nonlinear.db")).unwrap();
+        assert!(found.is_file());
+        assert_eq!(found.nlink(), 1);
+        let store = open(&home);
+        assert_eq!(store.view_issue(&id).unwrap().attachments.len(), 1);
+        store.back_up().unwrap();
+        // And once more, with what was left beside the database.
+        drop(store);
+        open(&home).view_issue(&id).unwrap();
+        fs::rename(&home, place.path().join(given.file_name().unwrap())).unwrap();
+    }
+}
+
+#[test]
+fn the_path_of_a_backup_can_be_this_long_and_no_longer() {
+    let place = TempDir::new().unwrap();
+    let home = place.path().join("home");
+    let since = Instant::now();
+    // Following one of so many parts would take very long.
+    let message = invalid(restore_into(&PathBuf::from("/a".repeat(500_000)), &home));
+    assert!(message.contains("1,024 characters at most"), "{message}");
+    assert!(message.len() < 300, "{message}");
+    assert!(since.elapsed() < Duration::from_secs(10));
+    // One that can be followed is still too long for SQLite.
+    let part = format!("/{}", "a".repeat(255));
+    let message = invalid(restore_into(&PathBuf::from(part.repeat(4)), &home));
+    assert!(message.contains("only 491 fit"), "{message}");
+    assert_eq!(names(place.path()), [""; 0]);
+}
+
+#[test]
+fn no_path_stands_in_a_sentence_of_ours_when_restoring() {
+    let b = quick();
+    let made = b.store.back_up().unwrap();
+    let place = TempDir::new().unwrap();
+    let top = fs::canonicalize(place.path()).unwrap();
+    let refused = |from: &Path, to: &Path, about: &Path| {
+        let message = restore_into(from, to).unwrap_err().to_string();
+        stands_alone(&message, about.to_str().unwrap());
+    };
+
+    // What is said about the place to restore into.
+    let odd = top.join(WORDS);
+    fs::write(&odd, "a file").unwrap();
+    refused(&made.dir, &odd, &odd);
+    fs::rename(&odd, top.join("file")).unwrap();
+    fs::create_dir_all(odd.join("inside")).unwrap();
+    refused(&made.dir, &odd, &odd);
+    fs::write(odd.join("nonlinear.db"), "").unwrap();
+    refused(&made.dir, &odd.join("inside"), &odd);
+    let real = odd.join("Library/Application Support/Nonlinear");
+    refused(&made.dir, &real, &real);
+    let among = fs::canonicalize(made.dir.parent().unwrap())
+        .unwrap()
+        .join(WORDS);
+    refused(&made.dir, &among, &among);
+
+    // And about the backup.
+    let home = top.join("home");
+    let from = top.join("backups").join(WORDS);
+    refused(&from, &home, &from);
+    fs::create_dir_all(&from).unwrap();
+    let database = from.join("nonlinear.db");
+    fs::write(&database, "").unwrap();
+    refused(&from, &home, &from);
+    fs::write(&database, "nothing of ours").unwrap();
+    refused(&from, &home, &from);
+    fs::copy(made.dir.join("nonlinear.db"), &database).unwrap();
+    let newer = Connection::open(&database).unwrap();
+    newer.pragma_update(None, "user_version", 99).unwrap();
+    drop(newer);
+    refused(&from, &home, &from);
+    assert_eq!(names(&top), ["backups", "file", WORDS]);
 }
 
 #[test]

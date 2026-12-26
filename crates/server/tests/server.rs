@@ -1,0 +1,2409 @@
+//! Who gets in, what they may do, and what is written down about it.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, Permissions};
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use axum::body::Body;
+use axum::http::Method;
+use common::{Agent, Answer, PORT, Server, request};
+use nonlinear_core::testing::{TestClock, owner_ctx};
+use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
+use nonlinear_server::{Jobs, listen};
+use nonlinear_wire::{
+    ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, Op, OwnerOp, Sign, name_key,
+};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::sync::Barrier;
+use uuid::Uuid;
+
+const MINUTE: Ms = 60_000;
+
+fn mode(path: &std::path::Path) -> u32 {
+    fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+// ---- The plan's twelve ----
+
+#[tokio::test]
+async fn no_key_is_refused() {
+    let s = Server::new();
+    for (method, path) in [
+        (Method::POST, "/v1/call"),
+        (Method::PUT, "/v1/blobs"),
+        (Method::GET, "/v1/blobs/00"),
+        (Method::GET, "/"),
+        (Method::GET, "/v1/health/"),
+    ] {
+        let answer = s
+            .raw(request(method, path, None).body(Body::empty()).unwrap())
+            .await;
+        assert_eq!(answer.status(), 401, "{path}");
+        assert_eq!(answer.headers()["www-authenticate"], "Bearer");
+    }
+    // Anyone may ask whether it runs, and hears nothing else.
+    let health = request(Method::GET, "/v1/health", None);
+    let health = s.send(health.body(Body::empty()).unwrap()).await;
+    assert_eq!(health.status, 200);
+    let expected = json!({
+        "name": "nonlinear",
+        "version": env!("CARGO_PKG_VERSION"),
+        "pid": std::process::id(),
+    });
+    assert_eq!(health.body, expected);
+}
+
+#[tokio::test]
+async fn a_revoked_key_is_refused() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    s.call(&a, json!("whoami")).await.ok();
+    s.store.issue_keys(&[1]).unwrap();
+    let why = s.call(&a, json!("whoami")).await.refused(401);
+    assert!(why.contains("keys.json"), "{why}");
+}
+
+#[tokio::test]
+async fn another_website_is_refused() {
+    let s = Server::new();
+    let key = s.owner().key;
+    for origin in [
+        "https://example.com",
+        "null",
+        "",
+        "http://127.0.0.1:4321",
+        "http://localhost:4321",
+    ] {
+        for (method, path) in [
+            (Method::POST, "/v1/call"),
+            (Method::GET, "/v1/health"),
+            (Method::OPTIONS, "/v1/call"),
+        ] {
+            let asked = request(method, path, Some(&key)).header("origin", origin);
+            let answer = s.raw(asked.body(Body::empty()).unwrap()).await;
+            assert_eq!(answer.status(), 403, "{origin} {path}");
+            // Nothing that would let a browser show the page any of it.
+            let headers = answer.headers();
+            assert!(!headers.keys().any(|h| h.as_str().contains("allow")));
+        }
+    }
+}
+
+#[tokio::test]
+async fn whatever_a_browser_sends_is_refused() {
+    let s = Server::new();
+    let key = s.owner().key;
+    for path in ["/v1/health", "/v1/call", "/v1/blobs", "/v1/blobs/00", "/"] {
+        // A page that shows a picture from here says no origin, only this. So
+        // does an address that somebody typed.
+        for site in ["cross-site", "same-origin", "none", ""] {
+            let asked = request(Method::GET, path, Some(&key)).header("sec-fetch-site", site);
+            let answer = s.send(asked.body(Body::empty()).unwrap()).await;
+            let why = answer.refused(403);
+            assert!(why.contains("web pages"), "{path} {site}: {why}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_borrowed_name_is_refused() {
+    let s = Server::new();
+    let key = s.owner().key;
+    let ask = async |path: &str, hosts: &[&str]| {
+        let mut asked = axum::http::Request::builder()
+            .uri(path)
+            .header("authorization", format!("Bearer {key}"));
+        for host in hosts {
+            asked = asked.header("host", *host);
+        }
+        s.raw(asked.body(Body::empty()).unwrap()).await.status()
+    };
+    for ours in ["127.0.0.1:4321", "localhost:4321", "LOCALHOST:4321"] {
+        assert_eq!(ask("/v1/health", &[ours]).await, 200, "{ours}");
+    }
+    for theirs in [
+        "evil.example",
+        "evil.example:4321",
+        "127.0.0.1",
+        "127.0.0.1:80",
+        "127.0.0.1:04321",
+        "localhost.evil.example:4321",
+        "[::1]:4321",
+        "",
+    ] {
+        assert_eq!(ask("/v1/health", &[theirs]).await, 403, "{theirs}");
+    }
+    assert_eq!(ask("/v1/health", &[]).await, 403);
+    let twice = ["127.0.0.1:4321", "evil.example"];
+    assert_eq!(ask("/v1/health", &twice).await, 403);
+    // A whole address in the first line counts as much as the header.
+    let whole = "http://evil.example/v1/health";
+    assert_eq!(ask(whole, &["127.0.0.1:4321"]).await, 403);
+}
+
+/// How the door refuses the key that may only look.
+const LOOKS: &str = "This key can only look, not change anything.";
+
+fn owner_ops() -> Vec<OwnerOp> {
+    let crew = NewCrew {
+        name: "agent-x".into(),
+        family: "x".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: Vec::new(),
+    };
+    let id = || "TST-1".to_owned();
+    vec![
+        OwnerOp::AddTeam {
+            prefix: "TSU".into(),
+            name: "Another".into(),
+        },
+        OwnerOp::AddCrew(crew),
+        OwnerOp::RenameCrew {
+            id: 1,
+            name: "agent-y".into(),
+        },
+        OwnerOp::Answer {
+            ask: 1,
+            answer: "Yes.".into(),
+        },
+        OwnerOp::RejectReport { ask: 1 },
+        OwnerOp::EndClaim {
+            id: id(),
+            move_to: None,
+        },
+        OwnerOp::MarkDone {
+            id: id(),
+            text: "Done.".into(),
+        },
+        OwnerOp::SetSecondBackupFolder { folder: None },
+        OwnerOp::BackUpNow,
+    ]
+}
+
+/// The place of each of the owner's calls in the list above. A new one doesn't
+/// compile here until it has one.
+fn owner_place(op: &OwnerOp) -> usize {
+    match op {
+        OwnerOp::AddTeam { .. } => 0,
+        OwnerOp::AddCrew(_) => 1,
+        OwnerOp::RenameCrew { .. } => 2,
+        OwnerOp::Answer { .. } => 3,
+        OwnerOp::RejectReport { .. } => 4,
+        OwnerOp::EndClaim { .. } => 5,
+        OwnerOp::MarkDone { .. } => 6,
+        OwnerOp::SetSecondBackupFolder { .. } => 7,
+        OwnerOp::BackUpNow => 8,
+    }
+}
+
+#[tokio::test]
+async fn an_agent_cannot_use_owner_ops() {
+    let s = Server::new();
+    s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let before: i64 = s.one("SELECT count(*) FROM events");
+    for (at, op) in owner_ops().into_iter().enumerate() {
+        assert_eq!(owner_place(&op), at);
+        let op = serde_json::to_value(Op::Owner(op)).unwrap();
+        // The door says so itself. The core would too, for most of them.
+        for (who, words) in [(&a, "Only the owner can do that."), (&s.reader(), LOOKS)] {
+            let why = s.call(who, op.clone()).await.refused(403);
+            assert!(why.starts_with(words), "{op}: {why}");
+        }
+    }
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM events"), before);
+    assert_eq!(s.sessions(), 0);
+}
+
+/// Every call that isn't the owner's, and whether it only looks.
+fn agent_ops() -> Vec<(Op, bool)> {
+    let id = || "TST-1".to_owned();
+    let text = || "Some words.".to_owned();
+    let notice = Notice {
+        line: String::new(),
+        asks: Vec::new(),
+    };
+    let ask = NewAsk {
+        issue: id(),
+        question: text(),
+        choices: Vec::new(),
+        pick: None,
+        reason: None,
+        meanwhile: None,
+    };
+    let issue = NewIssue {
+        team: None,
+        title: "Another one".into(),
+        description: String::new(),
+        kind: None,
+        area: None,
+        priority: 0,
+        project: None,
+        parent: None,
+        labels: Vec::new(),
+        done_means: Vec::new(),
+        touches: Vec::new(),
+        outside: false,
+    };
+    let handoff = NewHandoff {
+        tried: text(),
+        ..NewHandoff::default()
+    };
+    vec![
+        (Op::Whoami, true),
+        (
+            Op::Next {
+                area: None,
+                limit: 5,
+            },
+            true,
+        ),
+        (Op::List(ListFilter::default()), true),
+        (Op::Areas { team: None }, true),
+        (Op::Mine, true),
+        (Op::View { id: id() }, true),
+        (Op::Comments { id: id() }, true),
+        (
+            Op::Search {
+                words: "one".into(),
+                limit: 5,
+            },
+            true,
+        ),
+        (
+            Op::Brief {
+                id: id(),
+                part: None,
+            },
+            true,
+        ),
+        (Op::AskList, true),
+        (
+            Op::SignOn {
+                hooked: false,
+                wrapped: false,
+                take_over: false,
+            },
+            false,
+        ),
+        (
+            Op::Claim {
+                id: id(),
+                anyway: false,
+                with: Vec::new(),
+            },
+            false,
+        ),
+        (
+            Op::Heard {
+                sign: Sign::Command,
+            },
+            false,
+        ),
+        (Op::Told { notice }, false),
+        (
+            Op::Comment {
+                id: id(),
+                body: text(),
+            },
+            false,
+        ),
+        (Op::Handoff { id: id(), handoff }, false),
+        (
+            Op::Attach {
+                issue: id(),
+                name: "a.txt".into(),
+                sha: "0".repeat(64),
+            },
+            false,
+        ),
+        (
+            Op::Prove {
+                id: id(),
+                line: None,
+                text: text(),
+                attachment: None,
+            },
+            false,
+        ),
+        (Op::Ask(ask), false),
+        (
+            Op::AskAnswered {
+                issue: id(),
+                answer: Some(text()),
+            },
+            false,
+        ),
+        (
+            Op::Stuck {
+                id: id(),
+                why: Some(text()),
+            },
+            false,
+        ),
+        (
+            Op::Create {
+                issue,
+                anyway: true,
+            },
+            false,
+        ),
+        (
+            Op::Resolve {
+                id: id(),
+                text: text(),
+            },
+            false,
+        ),
+        (
+            Op::Learn {
+                kind: "learned".into(),
+                text: text(),
+                source: None,
+                project: None,
+            },
+            false,
+        ),
+        (
+            Op::Done {
+                id: id(),
+                text: text(),
+            },
+            false,
+        ),
+        (
+            Op::Check {
+                id: id(),
+                pass: true,
+                text: text(),
+            },
+            false,
+        ),
+        (
+            Op::Unclaim {
+                id: id(),
+                reason: None,
+            },
+            false,
+        ),
+        (Op::SignOff, false),
+        (
+            Op::File {
+                id: 1,
+                version: None,
+            },
+            true,
+        ),
+    ]
+}
+
+/// The place of each call in the list above. A new one doesn't compile here
+/// until it has one.
+fn agent_place(op: &Op) -> usize {
+    match op {
+        Op::Whoami => 0,
+        Op::Next { .. } => 1,
+        Op::List(_) => 2,
+        Op::Areas { .. } => 3,
+        Op::Mine => 4,
+        Op::View { .. } => 5,
+        Op::Comments { .. } => 6,
+        Op::Search { .. } => 7,
+        Op::Brief { .. } => 8,
+        Op::AskList => 9,
+        Op::SignOn { .. } => 10,
+        Op::Claim { .. } => 11,
+        Op::Heard { .. } => 12,
+        Op::Told { .. } => 13,
+        Op::Comment { .. } => 14,
+        Op::Handoff { .. } => 15,
+        Op::Attach { .. } => 16,
+        Op::Prove { .. } => 17,
+        Op::Ask(_) => 18,
+        Op::AskAnswered { .. } => 19,
+        Op::Stuck { .. } => 20,
+        Op::Create { .. } => 21,
+        Op::Resolve { .. } => 22,
+        Op::Learn { .. } => 23,
+        Op::Done { .. } => 24,
+        Op::Check { .. } => 25,
+        Op::Unclaim { .. } => 26,
+        Op::SignOff => 27,
+        Op::File { .. } => 28,
+        Op::Owner(_) => usize::MAX,
+    }
+}
+
+/// Makes the issue that these calls are about, with a file on it.
+async fn with_a_file(s: &Server) {
+    let id = s.issue("one").await;
+    let (sha, _) = s.store.save_blob(&owner_ctx(), &b"a file"[..]).unwrap();
+    s.store.attach(&owner_ctx(), &id, "b.txt", &sha).unwrap();
+}
+
+#[tokio::test]
+async fn the_read_only_key_can_read_but_not_change() {
+    let s = Server::new();
+    with_a_file(&s).await;
+    let reader = s.reader();
+    let before: i64 = s.one("SELECT count(*) FROM events");
+    for (at, (op, looks)) in agent_ops().into_iter().enumerate() {
+        assert_eq!(agent_place(&op), at);
+        let answer = s.call(&reader, serde_json::to_value(&op).unwrap()).await;
+        match (&op, looks) {
+            // It isn't on shift, so there is nothing to offer it.
+            (Op::Next { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
+            (_, true) => assert_eq!(answer.status, 200, "{op:?}: {}", answer.body),
+            (_, false) => {
+                let why = answer.refused(403);
+                assert!(why.starts_with(LOOKS), "{op:?}: {why}");
+            }
+        }
+    }
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM events"), before);
+}
+
+#[tokio::test]
+async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
+    let s = Server::new();
+    with_a_file(&s).await;
+    let a = s.agent("agent-a").await;
+    for (op, _) in agent_ops() {
+        let answer = s.call(&a, serde_json::to_value(&op).unwrap()).await;
+        let expected = match op {
+            // Nothing to offer before the agent is on shift.
+            Op::Next { .. } => 400,
+            // Nothing is kept under that hash, its own work is no work to check,
+            // and it has let go of the issue by saying that it's done.
+            Op::Attach { .. } => 404,
+            Op::Check { .. } => 409,
+            Op::Unclaim { .. } => 409,
+            _ => 200,
+        };
+        assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
+    }
+    let others: i64 = s.one(
+        "SELECT count(*) FROM events WHERE actor NOT IN ('owner', 'crew:1')
+         AND kind NOT LIKE 'issue.%'",
+    );
+    assert_eq!(others, 0);
+}
+
+#[tokio::test]
+async fn the_owner_may_do_what_agents_do_and_its_own() {
+    let s = Server::new();
+    with_a_file(&s).await;
+    s.agent("agent-a").await;
+    let owner = s.owner();
+    for (op, _) in agent_ops() {
+        let answer = s.call(&owner, serde_json::to_value(&op).unwrap()).await;
+        let expected = match op {
+            // What only makes sense for an agent, the core says so.
+            Op::SignOn { .. }
+            | Op::SignOff
+            | Op::Heard { .. }
+            | Op::Told { .. }
+            | Op::Claim { .. }
+            | Op::Unclaim { .. }
+            | Op::Ask(_)
+            | Op::AskAnswered { .. } => 403,
+            Op::Next { .. } | Op::Check { .. } => 400,
+            Op::Attach { .. } => 404,
+            _ => 200,
+        };
+        assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
+    }
+    for op in owner_ops() {
+        let expected = match op {
+            OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } => 404,
+            // Nobody has it, and it is done already.
+            OwnerOp::EndClaim { .. } | OwnerOp::MarkDone { .. } => 400,
+            _ => 200,
+        };
+        let named = format!("{op:?}");
+        let op = serde_json::to_value(Op::Owner(op)).unwrap();
+        let answer = s.call(&owner, op).await;
+        assert_eq!(answer.status, expected, "{named}: {}", answer.body);
+    }
+    assert_eq!(s.sessions(), 0);
+}
+
+#[tokio::test]
+async fn stand_down_is_409_with_its_code() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    let answer = s.call(&b, json!({ "claim": { "id": id } })).await;
+    assert_eq!(answer.stand_down(), Some("claimed"));
+    assert_eq!(answer.body["detail"]["crew"], "agent-a");
+    let why = answer.refused(409);
+    assert!(why.contains("agent-a"), "{why}");
+
+    // Other kinds have a status of their own, and no code.
+    for (op, status) in [
+        (json!({ "view": { "id": "TST-99" } }), 404),
+        (json!({ "view": { "id": "nonsense" } }), 400),
+    ] {
+        let answer = s.call(&b, op).await;
+        assert_eq!(answer.stand_down(), None);
+        answer.refused(status);
+    }
+}
+
+#[tokio::test]
+async fn the_first_changing_command_starts_a_session() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    // Looking never does.
+    for op in [
+        json!("whoami"),
+        json!("mine"),
+        json!({ "view": { "id": id } }),
+    ] {
+        s.call(&a, op).await.ok();
+    }
+    assert_eq!(s.sessions(), 0);
+
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    let session: String = s.one("SELECT id FROM sessions");
+    let seen: bool = s.one("SELECT hooked OR wrapped FROM sessions");
+    assert!(!seen);
+    let program: String = s.one("SELECT program FROM sessions");
+    assert_eq!(program, "test");
+
+    let comment = json!({ "comment": { "id": id, "body": "Started." } });
+    s.call(&a, comment).await.ok();
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
+    let me = s.call(&a, json!("whoami")).await.ok();
+    assert_eq!(me["name"], "agent-a");
+    assert_eq!(me["session"]["id"], session);
+}
+
+#[tokio::test]
+async fn an_agent_that_only_said_something_can_go_on_anywhere() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    s.call(&a.run("run-1"), comment.clone()).await.ok();
+    // Its program was closed, and the next one starts.
+    let next = a.at(&s.folder("there"));
+    for who in [a.run("run-2"), next.clone(), next.run("run-3")] {
+        let me = s.call(&who, json!("whoami")).await.ok();
+        assert_eq!(me["name"], "agent-a");
+        s.call(&who, comment.clone()).await.ok();
+        assert_eq!(s.sessions(), 1);
+    }
+    // One that holds an issue keeps the others out.
+    s.call(&next.run("run-3"), json!({ "claim": { "id": id } }))
+        .await
+        .ok();
+    for who in [a.clone(), next.run("run-4")] {
+        let answer = s.call(&who, comment.clone()).await;
+        assert_eq!(answer.stand_down(), Some("name_in_use"));
+    }
+}
+
+/// An agent with one question on TST-1, which the owner has answered.
+async fn answered() -> (Server, Agent) {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let ask = json!({ "ask": { "issue": id, "question": "Which one?" } });
+    let ask = s.call(&a, ask).await.ok();
+    let answer = json!({ "owner": { "answer": { "ask": ask, "answer": "That one." } } });
+    s.call(&s.owner(), answer).await.ok();
+    (s, a)
+}
+
+#[tokio::test]
+async fn the_notice_comes_once() {
+    let (s, a) = answered().await;
+    let line = "Answered: TST-1. Run `non view TST-1`.";
+    // Until the agent has really got to see it. Refusals carry it as well.
+    let first = s.call(&a, json!("whoami")).await;
+    assert_eq!(first.notice(), Some(line));
+    for op in [
+        json!({ "view": { "id": "TST-9" } }),
+        json!({ "owner": "back_up_now" }),
+        json!("launch"),
+    ] {
+        let refused = s.call(&a, op).await;
+        assert_ne!(refused.status, 200);
+        assert_eq!(refused.notice(), Some(line));
+    }
+    let nowhere = request(Method::GET, "/v1/nowhere", Some(&a.key));
+    let nowhere = s.send(nowhere.body(Body::empty()).unwrap()).await;
+    assert_eq!((nowhere.status, nowhere.notice()), (404, Some(line)));
+
+    let told = json!({ "told": { "notice": first.body["notice"] } });
+    let told = s.call(&a, told).await;
+    assert_eq!((told.status, told.notice()), (200, None));
+    assert_eq!(s.call(&a, json!("whoami")).await.notice(), None);
+    // Nobody else hears any of it.
+    let b = s.agent("agent-b").await;
+    for who in [&b, &s.owner(), &s.reader()] {
+        assert_eq!(s.call(who, json!("whoami")).await.notice(), None);
+    }
+}
+
+#[tokio::test]
+async fn hearing_a_notice_for_somebody_else_does_nothing() {
+    let (s, a) = answered().await;
+    let b = s.agent("agent-b").await;
+    let notice = s.call(&a, json!("whoami")).await.body["notice"].clone();
+    s.call(&b, json!({ "told": { "notice": notice } }))
+        .await
+        .ok();
+    assert!(s.call(&a, json!("whoami")).await.notice().is_some());
+    // Nor does another run get to say so for one that has an issue.
+    let claim = json!({ "claim": { "id": "TST-1" } });
+    s.call(&a.run("run-1"), claim).await.ok();
+    let other = a.run("run-2");
+    s.call(&other, json!({ "told": { "notice": notice } }))
+        .await
+        .refused(409);
+    assert!(s.call(&a, json!("whoami")).await.notice().is_some());
+}
+
+/// Every text in a value is replaced with a made-up word, each another one.
+fn made_up(value: &mut Value, words: &mut Vec<String>) {
+    match value {
+        Value::String(text) => {
+            let word = format!("madeup{}word", words.len());
+            text.clone_from(&word);
+            words.push(word);
+        }
+        Value::Array(all) => all.iter_mut().for_each(|one| made_up(one, words)),
+        Value::Object(all) => all.values_mut().for_each(|one| made_up(one, words)),
+        _ => {}
+    }
+}
+
+#[tokio::test]
+async fn no_key_or_message_text_in_the_logs() {
+    let s = Server::new();
+    s.issue("a title that matters").await;
+    let a = s.agent("agent-a").await;
+    let mut words = vec![
+        "a title that matters".to_owned(),
+        "agent-a".to_owned(),
+        "TST-1".to_owned(),
+        "Some words".to_owned(),
+        s.dir.path().to_str().unwrap().to_owned(),
+        s.store.dir().to_str().unwrap().to_owned(),
+        a.folder.to_str().unwrap().to_owned(),
+    ];
+    let agent_ops = || agent_ops().into_iter().map(|(op, _)| op);
+    let calls = s.lines.all().len();
+    let mut sent = 0;
+    for (who, ops) in [
+        (&a, agent_ops().collect::<Vec<_>>()),
+        (
+            &s.owner(),
+            agent_ops()
+                .chain(owner_ops().into_iter().map(Op::Owner))
+                .collect(),
+        ),
+        (&s.reader(), agent_ops().collect()),
+    ] {
+        for op in ops {
+            // Once as it works, and once with rubbish in every text.
+            let op = serde_json::to_value(&op).unwrap();
+            let mut rubbish = op.clone();
+            if op.is_object() {
+                made_up(&mut rubbish, &mut words);
+            }
+            for op in [op, rubbish] {
+                s.call(who, op).await;
+                sent += 1;
+            }
+        }
+    }
+    // What can't be read, isn't there, or doesn't get in.
+    let mut odd = a.clone();
+    odd.run = Some("madeuprun".into());
+    s.call(&odd, json!("madeupcall")).await;
+    s.call(&odd, json!({ "madeupcall": "madeuptext" })).await;
+    // Folders that aren't there, aren't folders, or can't be.
+    let file = s.dir.path().join("madeupfile");
+    fs::write(&file, "x").unwrap();
+    let long = format!("/{}", "madeup".repeat(1000));
+    for folder in [
+        "/madeupfolder/inside".as_ref(),
+        "madeupfolder".as_ref(),
+        "/madeupfolder/../other".as_ref(),
+        "/madeup\0folder".as_ref(),
+        long.as_ref(),
+        file.join("inside").as_path(),
+        file.as_path(),
+    ] {
+        for place in [
+            a.at(folder),
+            Agent {
+                worktree: Some(folder.into()),
+                ..a.clone()
+            },
+        ] {
+            let comment = json!({ "comment": { "id": "TST-1", "body": "madeuptext" } });
+            let status = s.call(&place, comment).await.status;
+            // The log quotes what a 500 says.
+            assert!(status < 500, "{status} for {folder:?}");
+            sent += 1;
+        }
+    }
+    s.post(&a.key, b"madeupjunk".to_vec()).await.refused(400);
+    s.post("madeupkey", b"{}".to_vec()).await.refused(401);
+    let nowhere = request(Method::GET, "/madeuppath?madeupquery", Some(&a.key));
+    s.send(nowhere.body(Body::empty()).unwrap()).await;
+    sent += 5;
+    words.push("madeup".into());
+    words.extend(s.keys().into_values());
+    words.extend([s.owner().key, s.reader().key, a.key.clone()]);
+
+    let lines = s.lines.all();
+    // One line for each call, and one for each backup.
+    let made = lines[calls..]
+        .iter()
+        .filter(|l| l.ends_with(" backup made"));
+    assert_eq!(lines.len() - calls, sent + made.count());
+    for line in &lines {
+        for word in &words {
+            assert!(!line.contains(word.as_str()), "{word} in {line}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_line_says_who_what_how_it_went_and_how_long() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    s.call(&a, json!({ "view": { "id": "TST-1" } })).await;
+    let line = s.lines.last();
+    let parts: Vec<&str> = line.split(' ').collect();
+    assert!(parts[0].parse::<jiff::Timestamp>().is_ok(), "{line}");
+    assert_eq!(parts[1..5], ["crew", "1", "view", "404"], "{line}");
+    assert!(parts[5].parse::<u64>().is_ok(), "{line}");
+    assert_eq!(parts[6..], ["ms"], "{line}");
+
+    for (who, says) in [
+        (s.owner(), " owner whoami 200 "),
+        (s.reader(), " read only whoami 200 "),
+    ] {
+        s.call(&who, json!("whoami")).await;
+        assert!(s.lines.last().contains(says), "{}", s.lines.last());
+    }
+    s.post("nothing", Vec::new()).await;
+    assert!(s.lines.last().contains(" nobody call 401 "));
+    let nowhere = request(Method::GET, "/keys.json", None);
+    s.raw(nowhere.body(Body::empty()).unwrap()).await;
+    assert!(s.lines.last().contains(" nobody unknown address 401 "));
+}
+
+#[tokio::test]
+async fn only_a_refused_health_check_is_worth_a_line() {
+    let s = Server::new();
+    let ask = async |method: Method, origin: Option<&str>| {
+        let mut asks = request(method, "/v1/health", None);
+        if let Some(origin) = origin {
+            asks = asks.header("origin", origin);
+        }
+        let before = s.lines.all().len();
+        let response = s.raw(asks.body(Body::empty()).unwrap()).await;
+        let lines = s.lines.all().split_off(before);
+        (response.status().as_u16(), lines)
+    };
+    assert_eq!(ask(Method::GET, None).await, (200, Vec::new()));
+    for (method, origin, status) in [
+        (Method::GET, Some("https://example.com"), 403),
+        (Method::POST, None, 405),
+    ] {
+        let (got, lines) = ask(method, origin).await;
+        assert_eq!(got, status);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let says = format!(" nobody health {status} ");
+        assert!(lines[0].contains(&says), "{lines:?}");
+    }
+}
+
+#[tokio::test]
+async fn it_listens_on_this_mac_only() {
+    let listener = listen(0).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    assert_eq!(address.ip().to_string(), "127.0.0.1");
+    // One that is taken is left to whoever has it.
+    let error = listen(address.port()).await.unwrap_err().to_string();
+    assert!(error.contains("already in use"), "{error}");
+    assert!(error.contains("NONLINEAR_PORT"), "{error}");
+}
+
+#[tokio::test]
+async fn a_restored_copy_gives_agents_new_keys() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let made = s
+        .call(&s.owner(), json!({ "owner": "back_up_now" }))
+        .await
+        .ok();
+    let snapshot = made["made"]["dir"].as_str().unwrap().to_owned();
+    let new = TempDir::new().unwrap();
+    let home = new.path().join("restored");
+    restore_into(snapshot.as_ref(), &home).unwrap();
+    // A backup holds no keys, not even an old one.
+    let keys = [&a.key, &b.key, &s.owner().key, &s.reader().key];
+    for file in fs::read_dir(&home).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        assert!(!name.contains("key") && name != "server.json", "{name}");
+    }
+    let database = fs::read(home.join("nonlinear.db")).unwrap();
+    for key in keys {
+        let key = key.as_bytes();
+        assert!(!database.windows(key.len()).any(|there| there == key));
+    }
+
+    let clock = Arc::new(TestClock::new());
+    let store = Arc::new(Store::open(Home::open(&home).unwrap(), clock.clone()).unwrap());
+    let settings = nonlinear_server::Settings {
+        log: s.lines.log(),
+        ..Default::default()
+    };
+    let app = nonlinear_server::App::new(Arc::clone(&store), PORT, settings);
+    let app = Arc::new(app.unwrap());
+    let restored = Server {
+        router: Arc::clone(&app).router(),
+        app,
+        store,
+        clock,
+        lines: s.lines.clone(),
+        dir: new,
+    };
+    for old in [&a, &b] {
+        restored.call(old, json!("whoami")).await.refused(401);
+    }
+    assert_eq!(restored.keys().len(), 2);
+    let a = Agent {
+        key: restored.key_of("agent-a"),
+        ..a
+    };
+    restored
+        .call(&a, json!({ "claim": { "id": id } }))
+        .await
+        .ok();
+    let live: i64 = restored.one("SELECT count(*) FROM crew_keys WHERE revoked_at IS NULL");
+    assert_eq!(live, 2);
+}
+
+// ---- Keys ----
+
+#[tokio::test]
+async fn a_key_is_only_taken_from_its_one_place() {
+    let s = Server::new();
+    let key = s.owner().key;
+    let ask = async |uri: &str, headers: &[(&str, String)]| {
+        let mut asked = request(Method::POST, uri, None);
+        for (name, value) in headers {
+            asked = asked.header(*name, value.as_str());
+        }
+        s.raw(asked.body(Body::empty()).unwrap()).await.status()
+    };
+    // Past the door an empty body is a call that can't be read.
+    let good = ("authorization", format!("Bearer {key}"));
+    assert_eq!(ask("/v1/call", std::slice::from_ref(&good)).await, 400);
+    let small = ("authorization", format!("bearer {key}"));
+    assert_eq!(ask("/v1/call", &[small]).await, 400);
+    for (uri, headers) in [
+        (
+            format!("/v1/call?key={key}&authorization=Bearer%20{key}"),
+            vec![],
+        ),
+        ("/v1/call".into(), vec![("authorization", key.clone())]),
+        (
+            "/v1/call".into(),
+            vec![("authorization", format!("Basic {key}"))],
+        ),
+        (
+            "/v1/call".into(),
+            vec![("authorization", format!("Bearer  {key}"))],
+        ),
+        (
+            "/v1/call".into(),
+            vec![("authorization", format!("Bearer {key} "))],
+        ),
+        ("/v1/call".into(), vec![("authorization", "Bearer ".into())]),
+        ("/v1/call".into(), vec![("authorization", "Bearer".into())]),
+        ("/v1/call".into(), vec![("x-api-key", key.clone())]),
+        (
+            "/v1/call".into(),
+            vec![("cookie", format!("authorization=Bearer {key}"))],
+        ),
+        ("/v1/call".into(), vec![good.clone(), good.clone()]),
+        (
+            "/v1/call".into(),
+            vec![("authorization", format!("Bearer {}", key.to_uppercase()))],
+        ),
+        (
+            "/v1/call".into(),
+            vec![("authorization", format!("Bearer {}", &key[..key.len() - 1]))],
+        ),
+    ] {
+        assert_eq!(ask(&uri, &headers).await, 401, "{uri} {headers:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_files_with_keys_are_for_the_owners_account_alone() {
+    let dir = TempDir::new().unwrap();
+    let clock = Arc::new(TestClock::new());
+    let s = Server::on(dir, clock.clone(), clock, |_| ());
+    let a = s.agent("agent-a").await;
+    let files = ["owner.key", "read.key", "keys.json"];
+    for file in files {
+        assert_eq!(mode(&s.file(file)), 0o600, "{file}");
+    }
+    // What was open to others is closed, and the keys stay.
+    let before: Vec<String> = files.map(|file| s.read(file)).into();
+    for file in files {
+        fs::set_permissions(s.file(file), Permissions::from_mode(0o644)).unwrap();
+    }
+    let s = s.again();
+    for (file, before) in files.iter().zip(before) {
+        assert_eq!(mode(&s.file(file)), 0o600, "{file}");
+        assert_eq!(s.read(file), before, "{file}");
+    }
+    s.call(&a, json!("whoami")).await.ok();
+    // Nothing half-written is left beside them.
+    for entry in fs::read_dir(s.store.dir()).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        assert!(!name.starts_with('.'), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn nobody_ever_reads_half_a_key_file() {
+    let s = Server::new();
+    s.agent("agent-a").await;
+    let path = s.file("keys.json");
+    let over = Arc::new(AtomicBool::new(false));
+    let reading = {
+        let over = Arc::clone(&over);
+        std::thread::spawn(move || {
+            let mut read = 0;
+            while !over.load(Ordering::SeqCst) {
+                let text = fs::read_to_string(&path).unwrap();
+                let keys: BTreeMap<String, String> = serde_json::from_str(&text).unwrap();
+                assert_eq!(keys.len(), 1);
+                read += 1;
+            }
+            read
+        })
+    };
+    for turn in 0..30 {
+        let rename = json!({ "rename_crew": { "id": 1, "name": format!("agent {turn}") } });
+        s.call(&s.owner(), json!({ "owner": rename })).await.ok();
+    }
+    over.store(true, Ordering::SeqCst);
+    assert!(reading.join().unwrap() > 0);
+}
+
+#[tokio::test]
+async fn the_key_file_keeps_in_step_with_the_crew() {
+    let s = Server::new();
+    let new = json!({ "owner": { "add_crew": { "name": "agent-é", "family": "one" } } });
+    let (request, owner) = (Uuid::new_v4(), s.owner());
+    let added = s.repeat(&owner, request, new.clone()).await;
+    // The answer has the number and nothing of the key.
+    assert_eq!(added.clone().ok(), 1);
+    assert_eq!(added.body, json!({ "ok": 1, "notice": null }));
+    let first = s.key_of("agent-é");
+    let agent = |key: &str| Agent {
+        key: key.into(),
+        ..s.owner()
+    };
+    s.call(&agent(&first), json!("whoami")).await.ok();
+
+    // Repeating it replaces the key, and the file has the one that works.
+    s.repeat(&owner, request, new).await.ok();
+    let second = s.key_of("AGENT-É");
+    assert_ne!(first, second);
+    s.call(&agent(&first), json!("whoami")).await.refused(401);
+    s.call(&agent(&second), json!("whoami")).await.ok();
+
+    // A new name has the same key, and the old name none.
+    let rename = json!({ "owner": { "rename_crew": { "id": 1, "name": "agent-b" } } });
+    s.call(&owner, rename).await.ok();
+    let expected = BTreeMap::from([(name_key("agent-b"), second.clone())]);
+    assert_eq!(s.keys(), expected);
+    // One that is refused changes nothing.
+    let refused = json!({ "owner": { "rename_crew": { "id": 1, "name": "owner" } } });
+    s.call(&owner, refused).await.refused(400);
+    assert_eq!(s.keys(), expected);
+    s.call(&agent(&second), json!("whoami")).await.ok();
+}
+
+/// A name in the file never leads to the key of somebody else.
+async fn every_key_is_its_owners(s: &Server) {
+    for (name, key) in s.keys() {
+        let agent = Agent { key, ..s.owner() };
+        let me = s.call(&agent, json!("whoami")).await.ok();
+        let known = name_key(me["name"].as_str().unwrap());
+        let taken: bool = s.one(&format!(
+            "SELECT EXISTS(SELECT 1 FROM crew WHERE name_key = '{name}')"
+        ));
+        assert!(known == name || !taken, "{name} leads to {known}");
+    }
+}
+
+fn told_about_keys(s: &Server) -> usize {
+    let asks = s.store.open_asks().unwrap();
+    let about = asks
+        .iter()
+        .filter(|ask| ask.question.contains("agents' keys"));
+    about.count()
+}
+
+#[tokio::test]
+async fn a_key_file_that_cannot_be_saved_is_owed_and_tried_again() {
+    let s = Server::new();
+    s.agent("agent-a").await;
+    s.agent("agent-b").await;
+    let (a, b) = (s.key_of("agent-a"), s.key_of("agent-b"));
+    let owner = s.owner();
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    let data = s.store.dir().to_owned();
+    let close = |mode: u32| {
+        fs::set_permissions(&data, Permissions::from_mode(mode)).unwrap();
+    };
+    let rename = |id: i64, name: &str| {
+        s.call(
+            &owner,
+            json!({ "owner": { "rename_crew": { "id": id, "name": name } } }),
+        )
+    };
+    let add = |name: &str| {
+        s.call(
+            &owner,
+            json!({ "owner": { "add_crew": { "name": name, "family": "f" } } }),
+        )
+    };
+
+    close(0o500);
+    let why = rename(1, "agent-c").await.refused(500);
+    assert!(why.contains("has its new name"), "{why}");
+    assert!(why.contains("every 30 seconds"), "{why}");
+    // The next ones would make it worse: this name still leads to the first key.
+    for refused in [rename(2, "agent-a").await, add("agent-d").await] {
+        let why = refused.refused(500);
+        assert!(why.starts_with("Nothing was done"), "{why}");
+        every_key_is_its_owners(&s).await;
+    }
+    let names: String = s.one("SELECT group_concat(name) FROM crew");
+    assert_eq!(names, "agent-c,agent-b");
+    // The owner is told, once, for as long as it lasts.
+    for _ in 0..3 {
+        jobs.round();
+        assert_eq!(told_about_keys(&s), 1);
+    }
+    assert!(!s.lines.all().iter().any(|line| line.contains("agent-")));
+    close(0o700);
+    jobs.round();
+    assert_eq!(told_about_keys(&s), 0);
+    let expected = BTreeMap::from([
+        (name_key("agent-b"), b.clone()),
+        (name_key("agent-c"), a.clone()),
+    ]);
+    assert_eq!(s.keys(), expected);
+    // Nothing is owed any more, so nothing is written.
+    fs::write(s.file("keys.json"), "{}").unwrap();
+    jobs.round();
+    assert_eq!(s.read("keys.json"), "{}");
+
+    rename(2, "agent-a").await.ok();
+    close(0o500);
+    let why = add("agent-d").await.refused(500);
+    assert!(why.starts_with("The agent was added"), "{why}");
+    let id: i64 = s.one("SELECT id FROM crew WHERE name = 'agent-d'");
+    assert_eq!(id, 3);
+    close(0o700);
+    // It doesn't take a round: whatever comes next saves what is owed first.
+    let refused = rename(3, "owner").await;
+    refused.refused(400);
+    let keys = s.keys();
+    assert_eq!(keys.len(), 3);
+    assert_eq!((&keys["AGENT-A"], &keys["AGENT-C"]), (&b, &a));
+    every_key_is_its_owners(&s).await;
+    add("agent-e").await.ok();
+    assert_eq!(s.keys().len(), 4);
+    every_key_is_its_owners(&s).await;
+}
+
+#[tokio::test]
+async fn half_written_key_files_go_at_the_start_and_nothing_else_does() {
+    let s = Server::new();
+    s.agent("agent-a").await;
+    let ours = [
+        ".owner.key-aB3xYz",
+        ".read.key-000000",
+        ".keys.json-ABCDEF",
+        ".server.json-zzzzzz",
+    ];
+    let others = [
+        ".keys.json-aB3xY",
+        ".keys.json-aB3xYzz",
+        ".keys.json-aB3xY_",
+        ".keys.json-aB3x\u{e9}",
+        ".keys.jsonaB3xYz",
+        "keys.json-aB3xYz",
+        ".notes.txt-aB3xYz",
+        ".keys.json-aB3xYz.txt",
+    ];
+    for name in ours.iter().chain(&others) {
+        fs::write(s.file(name), "half").unwrap();
+    }
+    // Only a file can be one, whatever it is called.
+    fs::create_dir(s.file(".owner.key-folder")).unwrap();
+    symlink("elsewhere", s.file(".read.key-a1ink0")).unwrap();
+    let s = s.again();
+    for name in ours {
+        assert!(!s.file(name).exists(), "{name}");
+    }
+    for name in others
+        .iter()
+        .chain(&[".owner.key-folder", ".read.key-a1ink0"])
+    {
+        assert!(fs::symlink_metadata(s.file(name)).is_ok(), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn at_the_start_everyone_gets_a_key_that_works() {
+    let s = Server::new();
+    let (a, _, c) = (
+        s.agent("agent-a").await,
+        s.agent("agent-b").await,
+        s.agent("agent-c").await,
+    );
+    let gone = s.key_of("agent-b");
+    // agent-a's is as from before the newest one, agent-b's is missing and
+    // agent-c's is somebody else's.
+    let mut keys = s.keys();
+    let old = keys[&name_key("agent-a")].clone();
+    s.store.issue_keys(&[1]).unwrap();
+    keys.remove(&name_key("agent-b"));
+    keys.insert(name_key("agent-c"), old.clone());
+    fs::write(s.file("keys.json"), serde_json::to_vec(&keys).unwrap()).unwrap();
+    let mut s = s.again();
+    for old in [&a.key, &gone, &c.key] {
+        let old = Agent {
+            key: old.clone(),
+            ..a.clone()
+        };
+        s.call(&old, json!("whoami")).await.refused(401);
+    }
+    for swapped in [false, true] {
+        if swapped {
+            // Two that work, each under the other's name.
+            let mut keys = s.keys();
+            let (one, two) = (s.key_of("agent-a"), s.key_of("agent-b"));
+            keys.insert(name_key("agent-a"), two);
+            keys.insert(name_key("agent-b"), one);
+            fs::write(s.file("keys.json"), serde_json::to_vec(&keys).unwrap()).unwrap();
+            s = s.again();
+        }
+        for name in ["agent-a", "agent-b", "agent-c"] {
+            let who = Agent {
+                key: s.key_of(name),
+                ..a.clone()
+            };
+            let me = s.call(&who, json!("whoami")).await.ok();
+            assert_eq!(me["name"], name);
+        }
+    }
+
+    // The next start changes nothing, and forgets who isn't in the crew.
+    let before = s.keys();
+    let trash = "UPDATE crew SET trashed_at = 1 WHERE id = 2";
+    let s = {
+        s.store
+            .write(&nonlinear_core::testing::owner_ctx(), "trash", &(), |tx| {
+                tx.conn.execute(trash, [])?;
+                tx.event("crew.trash", None, Value::Null, Value::Null)
+            })
+            .unwrap();
+        s.again()
+    };
+    let mut expected = before;
+    expected.remove(&name_key("agent-b"));
+    assert_eq!(s.keys(), expected);
+}
+
+#[tokio::test]
+async fn a_key_file_that_cannot_be_read_is_set_aside() {
+    let broken = "{ \"agent-a\": \"nlc_half";
+    for turn in 1..=2 {
+        let s = Server::new();
+        let a = s.agent("agent-a").await;
+        if turn == 2 {
+            // One that was set aside before is never written over.
+            fs::write(s.file("keys.json.set-aside"), "the first").unwrap();
+        }
+        fs::write(s.file("keys.json"), broken).unwrap();
+        fs::write(s.file("owner.key"), "guess me").unwrap();
+        fs::write(s.file("read.key"), "").unwrap();
+        let s = s.again();
+        let aside = match turn {
+            1 => "keys.json.set-aside",
+            _ => "keys.json.set-aside-2",
+        };
+        assert_eq!(s.read(aside), broken);
+        assert_eq!(mode(&s.file(aside)), 0o600);
+        if turn == 2 {
+            assert_eq!(s.read("keys.json.set-aside"), "the first");
+        }
+        s.call(&a, json!("whoami")).await.refused(401);
+        let new = Agent {
+            key: s.key_of("agent-a"),
+            ..a
+        };
+        s.call(&new, json!("whoami")).await.ok();
+        // A key that Nonlinear didn't make is nobody's.
+        for weak in ["guess me", ""] {
+            s.post(weak, Vec::new()).await.refused(401);
+        }
+        assert_eq!(s.read("owner.key.set-aside"), "guess me");
+        for whole in [s.owner(), s.reader()] {
+            assert_eq!(whole.key.len(), "nlo_".len() + 43);
+            s.call(&whole, json!("whoami")).await.ok();
+        }
+        assert!(s.lines.all()[0].contains("keys"), "{:?}", s.lines.all());
+    }
+}
+
+#[tokio::test]
+async fn a_link_in_the_place_of_a_key_file_is_not_followed() {
+    let s = Server::new();
+    s.agent("agent-a").await;
+    let elsewhere = s.dir.path().join("elsewhere");
+    let keys = s.read("keys.json");
+    fs::write(&elsewhere, &keys).unwrap();
+    fs::rename(s.file("keys.json"), s.file("moved away")).unwrap();
+    symlink(&elsewhere, s.file("keys.json")).unwrap();
+    let s = s.again();
+    assert!(fs::symlink_metadata(s.file("keys.json")).unwrap().is_file());
+    assert_ne!(s.read("keys.json"), keys);
+    assert_eq!(fs::read_to_string(&elsewhere).unwrap(), keys);
+}
+
+// ---- Calls that make no sense ----
+
+#[tokio::test]
+async fn what_the_server_cannot_read_is_refused_in_plain_words() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let whole = json!({ "request_id": Uuid::new_v4(), "place": a.place(), "op": "whoami" });
+    let change = |change: fn(&mut Value)| {
+        let mut call = whole.clone();
+        change(&mut call);
+        serde_json::to_vec(&call).unwrap()
+    };
+    for body in [
+        Vec::new(),
+        b"{".to_vec(),
+        b"\xff\xfe".to_vec(),
+        b"[]".to_vec(),
+        "[".repeat(100_000).into_bytes(),
+        change(|call| call["op"] = json!("launch")),
+        change(|call| call["op"] = json!({ "claim": { "id": "TST-1", "force": true } })),
+        change(|call| call["op"] = json!({ "claim": {} })),
+        change(|call| call["request_id"] = json!("1")),
+        change(|call| call["actor"] = json!("system")),
+        change(|call| call["place"]["actor"] = json!("owner")),
+    ] {
+        let why = s.post(&a.key, body).await.refused(400);
+        assert!(why.contains("may be older than the command"), "{why}");
+        assert!(why.contains("start `nonlinear-server` again"), "{why}");
+    }
+    // Places that say nothing or too much.
+    for body in [
+        change(|call| call["place"]["session"] = json!("")),
+        change(|call| call["place"]["session"] = json!("a\nb")),
+        change(|call| call["place"]["session"] = json!("x".repeat(201))),
+        change(|call| call["place"]["program"] = json!(" ")),
+        change(|call| call["place"]["folder"] = json!("relative")),
+    ] {
+        s.post(&a.key, body).await.refused(400);
+    }
+    // The other addresses, and the other ways to ask for these.
+    for (method, path, status) in [
+        (Method::GET, "/v1/call", 405),
+        (Method::DELETE, "/v1/blobs/00", 405),
+        (Method::POST, "/v1/health", 405),
+        (Method::GET, "/v1/call/", 404),
+        (Method::GET, "/keys.json", 404),
+        (Method::GET, "/v1/blobs/../../keys.json", 400),
+        (Method::GET, "/v1/blobs/%2e%2e%2fkeys.json", 400),
+    ] {
+        let asked = request(method, path, Some(&a.key));
+        s.send(asked.body(Body::empty()).unwrap())
+            .await
+            .refused(status);
+    }
+}
+
+#[tokio::test]
+async fn a_place_has_to_be_readable() {
+    let s = Server::new();
+    let (a, owner) = (s.agent("agent-a").await, s.owner());
+    let ask = async |who: &Agent, field: &str, text: &str| {
+        let mut place = a.place();
+        place[field] = json!(text);
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": "whoami" });
+        s.post(&who.key, serde_json::to_vec(&call).unwrap()).await
+    };
+    let here = a.folder.to_str().unwrap();
+    for (field, limit) in [
+        ("program", 200),
+        ("session", 200),
+        ("folder", 1024),
+        ("worktree", 1024),
+    ] {
+        for who in [&a, &owner] {
+            for odd in [
+                "\n",
+                "\r",
+                "\t",
+                "\u{0}",
+                "\u{85}",
+                "\u{2028}",
+                "\u{2029}",
+                "\u{202e}",
+                "\u{200b}",
+                "\u{e0041}",
+                "a\u{fe0f}",
+            ] {
+                let why = ask(who, field, &format!("{here}/x{odd}y"))
+                    .await
+                    .refused(400);
+                assert!(why.contains(&format!("\"{field}\"")), "{odd:?}: {why}");
+                assert!(!why.contains(here), "{why}");
+            }
+            for long in ["", " ", &"/a".repeat(limit / 2 + 1)] {
+                let why = ask(who, field, long).await.refused(400);
+                assert!(why.contains(&limit.to_string()), "{why}");
+            }
+        }
+        // What only looks unusual is fine.
+        let answer = ask(
+            &a,
+            field,
+            &format!("{here}/\u{fc}ber \u{1f469}\u{200d}\u{1f4bb}"),
+        )
+        .await;
+        assert_eq!(answer.status, 200, "{field}: {}", answer.body);
+    }
+}
+
+#[tokio::test]
+async fn a_call_that_is_too_long_is_refused() {
+    let s = Server::with(|settings| settings.max_call = 2000);
+    let a = s.agent("agent-a").await;
+    let id = s.issue("one").await;
+    let mut call = json!({
+        "request_id": Uuid::new_v4(),
+        "place": a.place(),
+        "op": { "comment": { "id": id, "body": "" } },
+    });
+    let room = 2000 - serde_json::to_vec(&call).unwrap().len();
+    for (more, fits) in [(0, true), (1, false)] {
+        call["request_id"] = json!(Uuid::new_v4());
+        call["op"]["comment"]["body"] = json!("x".repeat(room + more));
+        let body = serde_json::to_vec(&call).unwrap();
+        let said =
+            request(Method::POST, "/v1/call", Some(&a.key)).header("content-length", body.len());
+        for asked in [said, request(Method::POST, "/v1/call", Some(&a.key))] {
+            let answer = s.send(asked.body(Body::from(body.clone())).unwrap()).await;
+            if fits {
+                answer.ok();
+            } else {
+                let why = answer.refused(413);
+                assert!(why.contains("too long"), "{why}");
+            }
+        }
+    }
+}
+
+// ---- Sessions ----
+
+#[tokio::test]
+async fn an_agent_on_shift_elsewhere_is_told_so() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    let there = a.at(&s.folder("there"));
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    let answer = s.call(&there, comment).await;
+    assert_eq!(answer.stand_down(), Some("name_in_use"));
+    // Looking works from anywhere, and is no sign from here.
+    s.clock.advance(MINUTE);
+    let heard = "SELECT last_heard FROM sessions";
+    let before: Ms = s.one(heard);
+    s.call(&there, json!({ "view": { "id": id } })).await.ok();
+    assert_eq!(s.one::<Ms>(heard), before);
+    assert_eq!(s.sessions(), 1);
+}
+
+#[tokio::test]
+async fn a_worktree_is_one_place_whatever_folder_of_it_an_agent_is_in() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let within = |worktree: &str, folder: &str| Agent {
+        folder: s.folder(&format!("{worktree}/{folder}")),
+        worktree: Some(s.folder(worktree)),
+        ..a.clone()
+    };
+    let claim = json!({ "claim": { "id": id } });
+    s.call(&within("tree-1", "src"), claim).await.ok();
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    let elsewhere_in_it = within("tree-1", "docs");
+    let me = s.call(&elsewhere_in_it, json!("whoami")).await.ok();
+    assert_ne!(me["session"], Value::Null);
+    let heard = json!({ "heard": { "sign": "hook" } });
+    s.call(&elsewhere_in_it, heard).await.ok();
+    s.call(&elsewhere_in_it, comment.clone()).await.ok();
+    assert_eq!(s.sessions(), 1);
+    let answer = s.call(&within("tree-2", "src"), comment).await;
+    assert_eq!(answer.stand_down(), Some("name_in_use"));
+}
+
+#[tokio::test]
+async fn an_agent_that_changes_its_folder_is_not_refused_against_itself() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await.run("run-1");
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    let there = Agent {
+        folder: s.folder("tree/src"),
+        worktree: Some(s.folder("tree")),
+        ..a.clone()
+    };
+    let heard = "SELECT last_heard FROM claims";
+    for op in [
+        json!({ "view": { "id": id } }),
+        json!({ "comment": { "id": id, "body": "From over there." } }),
+        json!({ "heard": { "sign": "hook" } }),
+    ] {
+        s.clock.advance(MINUTE);
+        let before: Ms = s.one(heard);
+        s.call(&there, op).await.ok();
+        assert_eq!(s.one::<Ms>(heard), before + MINUTE);
+    }
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
+    // Without git and without a run, a folder in there is still the same place.
+    let b = s.agent("agent-b").await;
+    let other = s.issue("two").await;
+    s.call(&b, json!({ "claim": { "id": other } })).await.ok();
+    let inside = b.at(&b.folder.join("src"));
+    let comment = json!({ "comment": { "id": other, "body": "From in there." } });
+    s.call(&inside, comment).await.ok();
+    assert_eq!(s.sessions(), 2);
+
+    // It is where it signed on last.
+    s.call(&there, json!({ "sign_on": {} })).await.ok();
+    let me = s.call(&there, json!("whoami")).await.ok();
+    assert_eq!(me["session"]["worktree"], json!(there.worktree));
+    assert_eq!(s.sessions(), 2);
+}
+
+#[tokio::test]
+async fn another_run_never_counts_as_the_first() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    // The session didn't know its run yet, and takes the first that says so.
+    let first = a.run("run-1");
+    s.call(&first, json!("whoami")).await.ok();
+    s.clock.advance(MINUTE);
+    let before: Ms = s.one("SELECT last_heard FROM sessions");
+    let second = a.run("run-2");
+    for op in [
+        json!("whoami"),
+        json!({ "done": { "id": id, "text": "Not mine to say." } }),
+        json!("sign_off"),
+        json!({ "heard": { "sign": "hook" } }),
+    ] {
+        let answer = s.call(&second, op).await;
+        assert_eq!(answer.stand_down(), Some("name_in_use"));
+    }
+    assert_eq!(s.one::<Ms>("SELECT last_heard FROM sessions"), before);
+    // It can take over, and then the first is the other one.
+    let take = json!({ "sign_on": { "take_over": true } });
+    s.call(&second, take).await.ok();
+    let answer = s.call(&first, json!("whoami")).await;
+    assert_eq!(answer.stand_down(), Some("name_in_use"));
+}
+
+#[tokio::test]
+async fn every_call_is_a_sign_of_life_whatever_comes_of_it() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let b = s.agent("agent-b").await;
+    s.call(&b, json!({ "claim": { "id": id } })).await.ok();
+    s.call(&a, json!("sign_on")).await.refused(400);
+    s.call(&a, json!({ "sign_on": {} })).await.ok();
+    let heard = "SELECT last_heard FROM sessions WHERE crew_id = 1";
+    for op in [
+        json!({ "view": { "id": id } }),
+        json!({ "view": { "id": "TST-99" } }),
+        json!({ "claim": { "id": id } }),
+        json!({ "owner": "back_up_now" }),
+        // One that a newer command might send.
+        json!({ "launch": { "at": "once" } }),
+    ] {
+        s.clock.advance(MINUTE);
+        let now = s.store.now();
+        s.call(&a, op.clone()).await;
+        assert_eq!(s.one::<Ms>(heard), now, "{op}");
+    }
+    // A repeated request changes nothing, but somebody sent it.
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    let request = Uuid::new_v4();
+    let first = s.repeat(&a, request, comment.clone()).await.ok();
+    s.clock.advance(MINUTE);
+    let now = s.store.now();
+    assert_eq!(s.repeat(&a, request, comment).await.ok(), first);
+    assert_eq!(s.one::<Ms>(heard), now);
+}
+
+#[tokio::test]
+async fn a_program_that_only_runs_does_not_look_busy() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let wrapped = json!({ "sign_on": { "wrapped": true } });
+    s.call(&a, wrapped).await.ok();
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    let moved: Ms = s.one("SELECT last_moved FROM claims");
+    s.clock.advance(MINUTE);
+    let now = s.store.now();
+    let running = json!({ "heard": { "sign": "running" } });
+    s.call(&a, running).await.ok();
+    assert_eq!(s.one::<Ms>("SELECT last_heard FROM claims"), now);
+    assert_eq!(s.one::<Ms>("SELECT last_moved FROM claims"), moved);
+    let hook = json!({ "heard": { "sign": "hook" } });
+    s.call(&a, hook.clone()).await.ok();
+    assert_eq!(s.one::<Ms>("SELECT last_moved FROM claims"), now);
+    // With no session there is nothing to keep going, and none starts.
+    s.call(&a, json!("sign_off")).await.ok();
+    s.call(&a, hook).await.refused(400);
+    assert_eq!(s.sessions(), 0);
+
+    // Noting which run it is counts as no more than the sign it came with.
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    let moved: Ms = s.one("SELECT last_moved FROM sessions WHERE ended_at IS NULL");
+    s.clock.advance(MINUTE);
+    let running = json!({ "heard": { "sign": "running" } });
+    s.call(&a.run("run-1"), running).await.ok();
+    let run: String = s.one("SELECT external_id FROM sessions WHERE ended_at IS NULL");
+    assert_eq!(run, "run-1");
+    let now_moved: Ms = s.one("SELECT last_moved FROM sessions WHERE ended_at IS NULL");
+    assert_eq!(now_moved, moved);
+}
+
+#[tokio::test]
+async fn a_sign_of_life_that_was_not_noted_is_not_a_yes() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let hook = json!({ "heard": { "sign": "hook" } });
+    // Its claim runs out in this very call, and the session goes with it.
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    s.pass(119 * MINUTE);
+    s.clock.advance(2 * MINUTE - 1);
+    let why = s.call(&a, hook.clone()).await.refused(400);
+    assert!(why.contains("Sign on first"), "{why}");
+    assert_eq!(s.sessions(), 0);
+
+    s.call(&a, json!({ "sign_on": {} })).await.ok();
+    s.call(&a, hook.clone()).await.ok();
+    s.store
+        .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
+        .unwrap();
+    s.call(&a, hook).await.refused(500);
+}
+
+#[tokio::test]
+async fn signing_off_is_fine_however_often() {
+    let s = Server::new();
+    let (one, two) = (s.issue("one").await, s.issue("two").await);
+    let a = s.agent("agent-a").await;
+    let claim = |id: &str| json!({ "claim": { "id": id } });
+    // One that never signed on, whose last issue ended its session.
+    s.call(&a, claim(&one)).await.ok();
+    let done = json!({ "done": { "id": one, "text": "It works." } });
+    s.call(&a, done).await.ok();
+    s.call(&a, json!("sign_off")).await.ok();
+
+    s.call(&a, json!({ "sign_on": {} })).await.ok();
+    let request = Uuid::new_v4();
+    let first = s.repeat(&a, request, json!("sign_off")).await.ok();
+    assert_eq!(s.repeat(&a, request, json!("sign_off")).await.ok(), first);
+    // By then it may have started again, here or as another run. That one stays.
+    for next in [a.clone(), a.run("run-2")] {
+        let take = json!({ "sign_on": { "take_over": true } });
+        s.call(&next, take).await.ok();
+        s.call(&next, claim(&two)).await.ok();
+        let again = s.repeat(&a.run("run-1"), request, json!("sign_off")).await;
+        assert_eq!(again.ok(), first);
+        assert_eq!(s.sessions(), 1);
+    }
+}
+
+#[tokio::test]
+async fn signing_off_from_elsewhere_is_no_yes_while_the_agent_is_on_shift() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await.run("run-1");
+    let nameless = Agent {
+        run: None,
+        ..a.clone()
+    };
+    let elsewhere = s.folder("elsewhere");
+    let live = "SELECT count(*) FROM claims WHERE ended_at IS NULL";
+    let request = Uuid::new_v4();
+    // Whether it signed on, or only holds something.
+    for signs_on in [true, false] {
+        if signs_on {
+            s.call(&a, json!({ "sign_on": {} })).await.ok();
+        }
+        s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+        for from in [
+            nameless.at(&elsewhere),
+            a.run("run-2").at(&elsewhere),
+            nameless.at(&a.folder.join("inside")),
+            a.run("run-2"),
+        ] {
+            // The same request each time: one that was refused isn't answered.
+            let answer = s.repeat(&from, request, json!("sign_off")).await;
+            assert_eq!(answer.stand_down(), Some("name_in_use"));
+            let why = answer.refused(409);
+            assert!(why.contains(a.folder.to_str().unwrap()), "{why}");
+            assert_eq!((s.sessions(), s.one::<i64>(live)), (1, 1));
+        }
+        // The same run is the same session from anywhere.
+        s.call(&a.at(&elsewhere), json!("sign_off")).await.ok();
+        assert_eq!((s.sessions(), s.one::<i64>(live)), (0, 0));
+    }
+    // One that only said something is ended, and then it is a yes for good.
+    for from in [nameless.at(&elsewhere), a.run("run-2")] {
+        let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+        s.call(&a, comment).await.ok();
+        assert_eq!(s.sessions(), 1);
+        let request = Uuid::new_v4();
+        let first = s.repeat(&from, request, json!("sign_off")).await.ok();
+        assert_eq!(s.sessions(), 0);
+        s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+        let again = s.repeat(&from, request, json!("sign_off")).await.ok();
+        assert_eq!((again, s.sessions()), (first, 1));
+        s.call(&a, json!("sign_off")).await.ok();
+    }
+}
+
+#[tokio::test]
+async fn a_repeated_call_gets_its_first_answer_whoever_is_on_shift_by_then() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    let request = Uuid::new_v4();
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    let first = a.run("run-1");
+    let number = s.repeat(&first, request, comment.clone()).await.ok();
+    let take = json!({ "sign_on": { "take_over": true } });
+    s.call(&a.run("run-2"), take).await.ok();
+    let again = s.repeat(&first, request, comment.clone()).await.ok();
+    assert_eq!(again, number);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM comments"), 1);
+    // A new one is still refused.
+    let answer = s.call(&first, comment).await;
+    assert_eq!(answer.stand_down(), Some("name_in_use"));
+}
+
+#[tokio::test]
+async fn only_signing_on_again_needs_a_folder_that_can_be_looked_at() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let above = s.folder("above");
+    let a = s.agent("agent-a").await.at(&above.join("inside"));
+    let (one, two) = (Uuid::new_v4(), Uuid::new_v4());
+    let sign_on = json!({ "sign_on": {} });
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    s.repeat(&a, one, sign_on.clone()).await.ok();
+    let number = s.repeat(&a, two, comment.clone()).await.ok();
+    fs::set_permissions(&above, Permissions::from_mode(0o000)).unwrap();
+    let on = s.repeat(&a, one, sign_on).await;
+    let said = s.repeat(&a, two, comment).await;
+    fs::set_permissions(&above, Permissions::from_mode(0o700)).unwrap();
+    let why = on.refused(400);
+    assert!(why.contains("can't look at the folder"), "{why}");
+    assert_eq!(said.ok(), number);
+}
+
+#[tokio::test]
+async fn a_session_that_nobody_signed_on_to_ends_with_its_last_claim() {
+    let s = Server::new();
+    let (one, two) = (s.issue("one").await, s.issue("two").await);
+    let a = s.agent("agent-a").await;
+    let claim = |id: &str| json!({ "claim": { "id": id } });
+    let done = |id: &str| json!({ "done": { "id": id, "text": "It works." } });
+    s.call(&a, claim(&one)).await.ok();
+    s.call(&a, claim(&two)).await.ok();
+    s.call(&a, done(&one)).await.ok();
+    assert_eq!(s.sessions(), 1);
+    // The answer gets lost, so the command sends it again.
+    let request = Uuid::new_v4();
+    let first = s.repeat(&a, request, done(&two)).await.ok();
+    assert_eq!(first, json!({ "needs_proof": { "level": "agent" } }));
+    assert_eq!(s.sessions(), 0);
+    assert_eq!(s.repeat(&a, request, done(&two)).await.ok(), first);
+    // Which is no reason to start another one, and hearing a notice isn't either.
+    let notice = json!({ "line": "", "asks": [] });
+    s.call(&a, json!({ "told": { "notice": notice } }))
+        .await
+        .ok();
+    assert_eq!(s.sessions(), 0);
+
+    // So it can go on somewhere else at once.
+    let there = a.at(&s.folder("there"));
+    let three = s.issue("three").await;
+    s.call(&there, json!({ "sign_on": {} })).await.ok();
+    s.call(&there, claim(&three)).await.ok();
+    s.call(&there, done(&three)).await.ok();
+    assert_eq!(s.sessions(), 1);
+}
+
+#[tokio::test]
+async fn an_agent_that_was_quiet_for_too_long_can_go_on() {
+    let s = Server::new();
+    let (one, two) = (s.issue("one").await, s.issue("two").await);
+    let a = s.agent("agent-a").await;
+    s.call(&a, json!({ "claim": { "id": one } })).await.ok();
+    // Time runs out, and nothing has noticed yet when it comes back.
+    s.pass(119 * MINUTE);
+    s.clock.advance(2 * MINUTE - 1);
+    let reply = s.call(&a, json!({ "claim": { "id": two } })).await.ok();
+    assert_eq!(reply["already_yours"], false);
+    let late = json!({ "done": { "id": one, "text": "Late." } });
+    let answer = s.call(&a, late).await;
+    assert_eq!(answer.stand_down(), Some("claim_ended"));
+}
+
+#[tokio::test]
+async fn signing_on_again_starts_again_if_that_session_has_ended() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    let on = json!({ "sign_on": { "take_over": true } });
+    let request = Uuid::new_v4();
+    let first = s.repeat(&a, request, on.clone()).await.ok();
+    // While it is open, the same request gives back the same one.
+    assert_eq!(s.repeat(&a, request, on.clone()).await.ok(), first);
+    s.call(&a, json!("sign_off")).await.ok();
+    let second = s.repeat(&a, request, on.clone()).await.ok();
+    assert_ne!(second, first);
+    let open: String = s.one("SELECT id FROM sessions WHERE ended_at IS NULL");
+    assert_eq!(second, open);
+
+    // It never takes over from whoever came after the first answer.
+    let other = a.run("run-2").at(&s.folder("there"));
+    let theirs = s.call(&other, on.clone()).await.ok();
+    let answer = s.repeat(&a, request, on).await;
+    assert_eq!(answer.stand_down(), Some("name_in_use"));
+    let open: String = s.one("SELECT id FROM sessions WHERE ended_at IS NULL");
+    assert_eq!(theirs, open);
+}
+
+#[tokio::test]
+async fn first_calls_at_once_start_one_session() {
+    let s = Arc::new(Server::new());
+    let a = s.agent("agent-a").await;
+    let mut ids = Vec::new();
+    for turn in 0..8 {
+        ids.push(s.issue(&format!("issue {turn}")).await);
+    }
+    let calls = ids.into_iter().map(|id| {
+        let (s, a) = (Arc::clone(&s), a.clone());
+        tokio::spawn(async move { s.call(&a, json!({ "claim": { "id": id } })).await.ok() })
+    });
+    for call in calls.collect::<Vec<_>>() {
+        call.await.unwrap();
+    }
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
+    let held = s.call(&a, json!("mine")).await.ok();
+    assert_eq!(held.as_array().unwrap().len(), 8);
+}
+
+/// Two calls at the same moment, from threads of their own.
+async fn at_once(s: &Arc<Server>, calls: [(Agent, Value); 2]) -> [Answer; 2] {
+    let start = Arc::new(Barrier::new(2));
+    let [one, two] = calls.map(|(who, op)| {
+        let (s, start) = (Arc::clone(s), Arc::clone(&start));
+        tokio::spawn(async move {
+            start.wait().await;
+            s.call(&who, op).await
+        })
+    });
+    [one.await.unwrap(), two.await.unwrap()]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_lets_go_of_one_thing_and_takes_another_at_once() {
+    let s = Arc::new(Server::new());
+    let a = s.agent("agent-a").await;
+    let claim = |id: &str| json!({ "claim": { "id": id } });
+    let mut mine = s.issue("issue 0").await;
+    s.call(&a, claim(&mine)).await.ok();
+    for turn in 1..=100 {
+        // It never signed on, so its session ends with the last claim.
+        let next = s.issue(&format!("issue {turn}")).await;
+        let over = match turn % 2 {
+            0 => json!({ "unclaim": { "id": mine } }),
+            _ => json!({ "done": { "id": mine, "text": "It works." } }),
+        };
+        let calls = [(a.clone(), over), (a.clone(), claim(&next))];
+        for answer in at_once(&s, calls).await {
+            answer.ok();
+        }
+        let held = s.call(&a, json!("mine")).await.ok();
+        let held: Vec<_> = held.as_array().unwrap().iter().map(|i| &i["id"]).collect();
+        assert_eq!(held, [&json!(next)], "turn {turn}");
+        mine = next;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn of_two_runs_that_claim_at_once_one_stands_down() {
+    let s = Arc::new(Server::new());
+    let (one, two) = (s.issue("one").await, s.issue("two").await);
+    let a = s.agent("agent-a").await;
+    let runs = [("run-1", &one), ("run-2", &two)];
+    let calls = runs.map(|(run, id)| (a.run(run), json!({ "claim": { "id": id } })));
+    for turn in 1..=150 {
+        let answers = at_once(&s, calls.clone()).await;
+        let mut got: Vec<_> = answers.iter().map(|a| (a.status, a.stand_down())).collect();
+        got.sort();
+        let want = [(200, None), (409, Some("name_in_use"))];
+        assert_eq!(got, want, "turn {turn}: {answers:?}");
+        let first = answers.iter().position(|a| a.status == 200).unwrap();
+        let (who, op) = &calls[first];
+        let id = &op["claim"]["id"];
+        s.call(who, json!({ "unclaim": { "id": id } })).await.ok();
+        assert_eq!(s.sessions(), 0, "turn {turn}");
+    }
+}
+
+// ---- What the calls carry ----
+
+#[tokio::test]
+async fn a_backup_can_be_asked_for_once_a_minute() {
+    let s = Server::new();
+    let (owner, now) = (s.owner(), json!({ "owner": "back_up_now" }));
+    // One from a clock that once ran ahead says nothing about now.
+    s.clock.advance(60_000 * MINUTE);
+    s.store.back_up().unwrap();
+    s.clock.advance(-60_000 * MINUTE);
+    let first = s.call(&owner, now.clone()).await.ok();
+    assert!(first["made"]["bytes"].is_u64(), "{first}");
+    let before = s.store.snapshots().unwrap();
+    for wait in [0, 30_000, 29_000] {
+        s.clock.advance(wait);
+        assert_eq!(
+            s.call(&owner, now.clone()).await.refused(400),
+            "A backup was made less than a minute ago. Wait a moment, then try again."
+        );
+    }
+    assert_eq!(s.store.snapshots().unwrap(), before);
+    s.clock.advance(1000);
+    let second = s.call(&owner, now).await.ok();
+    assert_ne!(second["made"]["dir"], first["made"]["dir"]);
+}
+
+#[tokio::test]
+async fn mine_is_whatever_team_it_is_in() {
+    let s = Server::new();
+    let team = json!({ "owner": { "add_team": { "prefix": "TSU", "name": "Another" } } });
+    s.call(&s.owner(), team).await.ok();
+    let a = s.agent("agent-a").await;
+    let mut expected = BTreeSet::new();
+    for team in ["TST", "TSU"] {
+        let issue = json!({ "team": team, "title": format!("In {team}") });
+        let new = json!({ "create": { "issue": issue } });
+        let id = s.call(&a, new).await.ok();
+        s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+        expected.insert(id.as_str().unwrap().to_owned());
+    }
+    let mine = s.call(&a, json!("mine")).await.ok();
+    let ids = mine.as_array().unwrap().iter().map(|issue| &issue["id"]);
+    let ids: BTreeSet<String> = ids.map(|id| id.as_str().unwrap().into()).collect();
+    assert_eq!(ids, expected);
+    // Without a team it would be a guess here.
+    let new = json!({ "create": { "issue": { "title": "Where?" } } });
+    let why = s.call(&a, new).await.refused(400);
+    assert!(why.contains("TST, TSU"), "{why}");
+}
+
+#[tokio::test]
+async fn issues_of_one_command_are_claimed_together() {
+    let s = Server::new();
+    let (one, two) = (s.issue("one").await, s.issue("two").await);
+    let a = s.agent("agent-a").await;
+    s.call(&a, json!({ "claim": { "id": one } })).await.ok();
+    let ask = json!({ "ask": { "issue": one, "question": "Which one?" } });
+    s.call(&a, ask).await.ok();
+    let claim = |with: &[&String]| json!({ "claim": { "id": two, "with": with } });
+    let reply = s.call(&a, claim(&[&one])).await.ok();
+    assert_eq!(reply["let_go"], json!([]));
+    s.call(&a, json!({ "unclaim": { "id": two } })).await.ok();
+    let reply = s.call(&a, claim(&[])).await.ok();
+    assert_eq!(reply["let_go"], json!([one]));
+}
+
+#[tokio::test]
+async fn a_check_says_what_came_of_it() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let done = json!({ "done": { "id": id, "text": "It works." } });
+    let check = |pass: bool| json!({ "check": { "id": id, "pass": pass, "text": "I looked." } });
+    for (pass, outcome) in [(false, "sent_back"), (true, "done")] {
+        s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+        let waits = s.call(&a, done.clone()).await.ok();
+        assert_eq!(waits, json!({ "needs_proof": { "level": "agent" } }));
+        let claimed = s.call(&b, json!({ "claim": { "id": id } })).await.ok();
+        assert_eq!(claimed["kind"], "check");
+        assert_eq!(s.call(&b, check(pass)).await.ok(), outcome);
+    }
+}
+
+// ---- Trouble inside ----
+
+/// A clock that can be told to crash whoever looks at it.
+struct Trap {
+    clock: Arc<TestClock>,
+    set: AtomicBool,
+}
+
+impl Clock for Trap {
+    fn now(&self) -> Ms {
+        assert!(!self.set.load(Ordering::SeqCst), "a secret in a crash");
+        self.clock.now()
+    }
+}
+
+#[tokio::test]
+async fn a_call_that_crashes_is_a_500_and_the_server_carries_on() {
+    let clock = Arc::new(TestClock::new());
+    let trap = Arc::new(Trap {
+        clock: Arc::clone(&clock),
+        set: AtomicBool::new(false),
+    });
+    let s = Server::on(TempDir::new().unwrap(), clock, trap.clone(), |_| ());
+    let id = s.issue("one").await;
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    for _ in 0..3 {
+        trap.set.store(true, Ordering::SeqCst);
+        let why = s.call(&s.owner(), comment.clone()).await.refused(500);
+        assert!(why.contains("Something went wrong inside"), "{why}");
+        assert!(!why.contains("secret"), "{why}");
+        // It says which call that was.
+        let line = s.lines.last();
+        assert!(line.contains(" owner comment 500 "), "{line}");
+        assert!(!s.lines.last().contains("secret"));
+        trap.set.store(false, Ordering::SeqCst);
+        s.call(&s.owner(), comment.clone()).await.ok();
+    }
+}
+
+/// A clock that does something the next time somebody looks at it.
+#[derive(Default)]
+struct Meanwhile {
+    clock: TestClock,
+    then: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl Clock for Meanwhile {
+    fn now(&self) -> Ms {
+        let then = self.then.lock().unwrap().take();
+        if let Some(then) = then {
+            then();
+        }
+        self.clock.now()
+    }
+}
+
+/// Moves this data folder away, and puts another one in its place, which has
+/// keys too.
+fn replace(data: &Path, moved: &Path) {
+    fs::rename(data, moved).unwrap();
+    fs::create_dir(data).unwrap();
+    fs::copy(moved.join("nonlinear.lock"), data.join("nonlinear.lock")).unwrap();
+    fs::write(data.join("keys.json"), "{\"OTHER\": \"theirs\"}").unwrap();
+}
+
+/// What is in a folder, with the text of each file.
+fn all_in(folder: &Path) -> BTreeMap<PathBuf, String> {
+    let entries = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path());
+    entries
+        .map(|path| (path.clone(), fs::read_to_string(path).unwrap_or_default()))
+        .collect()
+}
+
+#[tokio::test]
+async fn nothing_is_done_once_another_folder_is_in_its_place() {
+    let s = Server::new();
+    let (a, owner) = (s.agent("agent-a").await, s.owner());
+    let data = s.store.dir().to_owned();
+    let changes = "SELECT count(*) FROM events";
+    let before: i64 = s.one(changes);
+    let elsewhere = TempDir::new().unwrap();
+    replace(&data, &elsewhere.path().join("moved"));
+    let theirs = all_in(&data);
+    let new = json!({ "owner": { "add_crew": { "name": "agent-b", "family": "b" } } });
+    for (who, op) in [
+        (&owner, new),
+        (&a, json!({ "sign_on": {} })),
+        (&a, json!("whoami")),
+    ] {
+        let why = s.call(who, op).await.refused(503);
+        assert!(why.contains("was moved or replaced"), "{why}");
+        assert!(why.contains("nothing was done"), "{why}");
+    }
+    let one = format!("/v1/blobs/{}", "0".repeat(64));
+    for (method, path) in [(Method::PUT, "/v1/blobs"), (Method::GET, &one)] {
+        let place = a.place().to_string();
+        let asked = request(method, path, Some(&a.key)).header("nonlinear-place", place);
+        let asked = asked.body(Body::from("a file")).unwrap();
+        s.send(asked).await.refused(503);
+    }
+    assert_eq!(all_in(&data), theirs);
+    assert_eq!(s.one::<i64>(changes), before);
+}
+
+#[tokio::test]
+async fn a_key_never_goes_into_a_folder_that_was_put_there_meanwhile() {
+    for op in [
+        json!({ "add_crew": { "name": "agent-b", "family": "b" } }),
+        json!({ "rename_crew": { "id": 1, "name": "agent-c" } }),
+    ] {
+        let clock = Arc::new(Meanwhile::default());
+        let dir = TempDir::new().unwrap();
+        let s = Server::on(dir, Arc::default(), clock.clone(), |_| ());
+        s.agent("agent-a").await;
+        let owner = s.owner();
+        // It is there when the call begins, and another one before it ends.
+        let elsewhere = TempDir::new().unwrap();
+        let (data, moved) = (s.store.dir().to_owned(), elsewhere.path().join("moved"));
+        *clock.then.lock().unwrap() = Some(Box::new(move || replace(&data, &moved)));
+        let why = s.call(&owner, json!({ "owner": op })).await.refused(503);
+        assert!(why.contains("was moved or replaced"), "{why}");
+        assert!(why.contains("Put back what was there"), "{why}");
+        assert!(!why.contains("nothing was done"), "{why}");
+        assert_eq!(s.read("keys.json"), "{\"OTHER\": \"theirs\"}");
+    }
+}
+
+/// A server that can't start saves nothing itself, so a log that went away between
+/// opening and starting has to come back.
+#[test]
+fn a_start_whose_files_go_away_says_which_and_what_to_do() {
+    for (file, words) in [
+        ("nonlinear.db", "Set NONLINEAR_HOME to where it is now"),
+        (
+            "nonlinear.db-wal",
+            "nonlinear.db-wal in it was moved. Put it back",
+        ),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let data = dir.path().join("data");
+        let home = Home::open(&data).unwrap();
+        let store = Arc::new(Store::open(home, Arc::new(TestClock::new())).unwrap());
+        fs::rename(data.join(file), dir.path().join("aside")).unwrap();
+        let Err(e) = nonlinear_server::App::new(store, PORT, Default::default()) else {
+            panic!("it starts without {file}")
+        };
+        let said = e.to_string();
+        assert!(said.contains(words), "{file}: {said}");
+        assert!(said.contains("then start Nonlinear again"), "{said}");
+        assert!(!said.contains(dir.path().to_str().unwrap()), "{said}");
+    }
+}
+
+/// The key is kept in the crew, so none is lost, and the words are those for the
+/// log alone.
+#[tokio::test]
+async fn a_key_that_cant_be_saved_without_the_log_is_told_as_that() {
+    let clock = Arc::new(Meanwhile::default());
+    let dir = TempDir::new().unwrap();
+    let s = Server::on(dir, Arc::default(), clock.clone(), |_| ());
+    let elsewhere = TempDir::new().unwrap();
+    let (log, gone) = (
+        s.store.dir().join("nonlinear.db-wal"),
+        elsewhere.path().join("log"),
+    );
+    *clock.then.lock().unwrap() = Some(Box::new(move || fs::rename(log, gone).unwrap()));
+    let op = json!({ "add_crew": { "name": "agent-b", "family": "b" } });
+    let why = s
+        .call(&s.owner(), json!({ "owner": op }))
+        .await
+        .refused(503);
+    assert!(why.contains("The file nonlinear.db-wal"), "{why}");
+    assert!(why.contains("put the old file back first"), "{why}");
+    assert!(!why.contains("Put back what was there"), "{why}");
+    assert!(!why.contains("nothing was done"), "{why}");
+    assert!(
+        why.contains("every key that is missing when it starts"),
+        "{why}"
+    );
+}
+
+#[tokio::test]
+async fn an_agent_can_look_when_nothing_can_be_saved() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    s.call(&a, json!({ "sign_on": {} })).await.ok();
+    s.store
+        .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
+        .unwrap();
+    // Neither the sign of life nor which run it is can be noted.
+    for op in [
+        json!({ "view": { "id": id } }),
+        json!({ "next": { "limit": 0 } }),
+    ] {
+        s.call(&a.run("run-1"), op).await.ok();
+    }
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    for who in [&a, &a.run("run-1")] {
+        s.call(who, comment.clone()).await.refused(500);
+    }
+}
+
+/// Calls that run on past the time that a stop waits for them.
+#[tokio::test]
+async fn a_call_that_comes_after_the_last_step_hears_that_it_stops() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    s.call(&a, json!({ "sign_on": {} })).await.ok();
+    s.store.stop_saving();
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    let team = json!({ "owner": { "add_team": { "prefix": "NEW", "name": "New" } } });
+    for (who, op) in [
+        (&a, &comment),
+        (&a.run("run-1"), &comment),
+        (&s.owner(), &team),
+    ] {
+        let why = s.call(who, op.clone()).await.refused(503);
+        assert!(why.contains("Nonlinear is stopping"), "{why}");
+    }
+    for who in [&a, &a.run("run-1")] {
+        let view = s.call(who, json!({ "view": { "id": id } })).await.ok();
+        assert_eq!(view["comments"], json!([]));
+    }
+}
+
+#[tokio::test]
+async fn a_change_waits_until_its_run_can_be_noted() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    let sent = |method: Method, path: String, key: &str, place: &Value| {
+        request(method, &path, Some(key))
+            .header("nonlinear-place", place.to_string())
+            .body(Body::from("hello"))
+            .unwrap()
+    };
+    let saved = s
+        .send(sent(Method::PUT, "/v1/blobs".into(), &a.key, &a.place()))
+        .await;
+    let sha = saved.ok()["sha"].as_str().unwrap().to_owned();
+
+    // Everything else can be saved, so nothing but this check stops a change.
+    let change = |sql: &'static str| {
+        s.store
+            .write(&nonlinear_core::testing::owner_ctx(), "break", &(), |tx| {
+                tx.conn.execute_batch(sql)?;
+                tx.event("break", None, Value::Null, Value::Null)
+            })
+            .unwrap();
+    };
+    change(
+        "CREATE TRIGGER no_run BEFORE UPDATE OF external_id ON sessions
+         BEGIN SELECT RAISE(FAIL, 'broken'); END",
+    );
+    s.clock.advance(MINUTE);
+    let run = a.run("run-1");
+    let heard = "SELECT last_heard FROM sessions";
+    let before: Ms = s.one(heard);
+    for op in [
+        json!({ "comment": { "id": id, "body": "Whose is this?" } }),
+        json!({ "unclaim": { "id": id } }),
+        json!({ "heard": { "sign": "hook" } }),
+        json!("sign_off"),
+    ] {
+        s.call(&run, op).await.refused(500);
+    }
+    let put = sent(Method::PUT, "/v1/blobs".into(), &run.key, &run.place());
+    s.send(put).await.refused(500);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM comments"), 0);
+
+    // Looking goes on in the session, and is no sign of life for it.
+    let me = s.call(&run, json!("whoami")).await.ok();
+    assert_ne!(me["session"], Value::Null);
+    let get = sent(
+        Method::GET,
+        format!("/v1/blobs/{sha}"),
+        &run.key,
+        &run.place(),
+    );
+    assert_eq!(s.raw(get).await.status(), 200);
+    assert_eq!(s.one::<Ms>(heard), before);
+    assert_eq!(s.sessions(), 1);
+
+    change("DROP TRIGGER no_run");
+    let comment = json!({ "comment": { "id": id, "body": "It is mine." } });
+    s.call(&run, comment).await.ok();
+}
+
+#[tokio::test]
+async fn a_call_that_cannot_be_read_is_not_given_back() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let whole = |op: Value| json!({ "request_id": Uuid::new_v4(), "place": a.place(), "op": op });
+    for long in ["ø".repeat(300), "ø".repeat(100_000)] {
+        let mut odd = whole(json!("whoami"));
+        odd[&long] = json!(1);
+        for call in [
+            whole(json!(long)),
+            whole(json!({ &long: {} })),
+            whole(json!({ "heard": { "sign": long } })),
+            whole(json!({ "view": { "id": "TST-1", &long: 1 } })),
+            odd,
+        ] {
+            let answer = s.post(&a.key, serde_json::to_vec(&call).unwrap()).await;
+            let why = answer.body["detail"]["why"].as_str().unwrap().to_owned();
+            assert_eq!(why.chars().count(), 300, "{why}");
+            // It begins with what is wrong, and says that it goes on.
+            assert!(why.starts_with("unknown ") && why.ends_with('…'), "{why}");
+            assert!(!answer.refused(400).contains('ø'));
+        }
+    }
+    let half = &serde_json::to_vec(&whole(json!("whoami"))).unwrap()[..20];
+    let why = s.post(&a.key, half.to_vec()).await.body["detail"]["why"].clone();
+    assert!(why.as_str().unwrap().ends_with("column 20"), "{why}");
+}
+
+/// However long the path of the data folder is.
+#[tokio::test]
+async fn a_data_folder_with_a_long_name_stays_out_of_the_log() {
+    let top = TempDir::new().unwrap();
+    let top = top.path().canonicalize().unwrap();
+    for length in [298, 299, 300, 301, 400] {
+        let missing = length - top.to_str().unwrap().len();
+        // One name can have 255 characters at most.
+        let above = top.join("q".repeat(missing / 2 - 1));
+        fs::create_dir_all(&above).unwrap();
+        let last = "q".repeat(length - above.to_str().unwrap().len() - 1);
+        let mut named = tempfile::Builder::new();
+        let named = named.prefix(&last).rand_bytes(0).tempdir_in(&above);
+        let clock = Arc::new(TestClock::new());
+        let s = Server::on(named.unwrap(), clock.clone(), clock, |_| ());
+        assert_eq!(s.store.dir().to_str().unwrap().len(), length);
+        let owner = s.owner().at(Path::new("/"));
+        let new = json!({ "create": { "issue": { "title": "one" } } });
+        let id = s.call(&owner, new).await.ok();
+        s.store
+            .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
+            .unwrap();
+        let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+        let why = s.call(&owner, comment).await.refused(500);
+        assert!(why.contains("qqq"), "{why}");
+        let line = s.lines.last();
+        assert!(line.contains("(the data folder)"), "{length}: {line}");
+        assert!(!line.contains("qq"), "{length}: {line}");
+        // The same where something in it is named.
+        let file = s.store.dir().join("nonlinear.db");
+        let named = format!("Look at it.\n> {}", given_back(file.to_str().unwrap()));
+        let named = without_path(&named, s.store.dir(), "(here)");
+        assert!(named.starts_with("Look at it.\n> (here)"), "{named}");
+        assert!(!named.contains("qq"), "{length}: {named}");
+    }
+}
+
+#[tokio::test]
+async fn trouble_with_the_disk_is_written_down_without_the_folder() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let owner = s.owner();
+    s.store
+        .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
+        .unwrap();
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    let why = s.call(&owner, comment).await.refused(500);
+    let folder = s.store.dir().to_str().unwrap();
+    assert!(why.contains(folder), "{why}");
+    let line = s.lines.last();
+    assert!(line.contains("can't write to the folder"), "{line}");
+    assert!(line.contains("(the data folder)"), "{line}");
+    assert!(!line.contains(folder), "{line}");
+}
+
+#[tokio::test]
+async fn a_data_folder_with_a_line_break_in_its_name_stays_out_of_the_log() {
+    for odd in [
+        "two\nparts",
+        "two\rparts",
+        "two\r\nparts",
+        "two\u{85}parts",
+        "two\u{2028}parts",
+    ] {
+        let dir = tempfile::Builder::new().prefix(odd).tempdir().unwrap();
+        let clock = Arc::new(TestClock::new());
+        let s = Server::on(dir, clock.clone(), clock, |_| ());
+        // Nobody works in there, and yet every message about the disk names it.
+        let owner = s.owner().at(Path::new("/"));
+        let new = json!({ "create": { "issue": { "title": "one" } } });
+        let id = s.call(&owner, new).await.ok();
+        s.store
+            .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", true)?))
+            .unwrap();
+        let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+        s.call(&owner, comment).await.refused(500);
+        let line = s.lines.last();
+        assert!(line.contains(" owner comment 500 "), "{line:?}");
+        assert!(line.contains("(the data folder)"), "{line:?}");
+        for left in ["two", "parts", "\n", "\r", "\u{85}", "\u{2028}"] {
+            assert!(!line.contains(left), "{left:?} in {line:?}");
+        }
+        // SQLite names its file as it is.
+        let file = s.store.dir().join("nonlinear.db");
+        let said = format!("unable to open database file: {}", file.display());
+        let said = without_path(&said, s.store.dir(), "(here)");
+        assert_eq!(said, "unable to open database file: (here)/nonlinear.db");
+    }
+}

@@ -4,15 +4,17 @@
 use std::collections::BTreeSet;
 use std::fs::{self, DirBuilder};
 use std::os::unix::fs::DirBuilderExt;
-use std::path::Path;
+use std::path::{self, Path};
 
 use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
 use crate::backup_make::{Checked, DATABASE, StoredFile, copy_file, new_file, random_ending};
 use crate::backup_second::is_own;
+use crate::error::about_path;
 use crate::files::{cant_look, copy_kept, kept_at, look, write_failed};
 use crate::home::{is_inside, outside, real_data_folder, resolve};
+use crate::sizes::{DATA_FOLDER, ONE_BACKUP, PATH, at_most, leaves_room};
 use crate::store::{newest_version, sync_folder};
 
 /// What restoring couldn't bring back.
@@ -45,11 +47,29 @@ fn restore(
     real: &Path,
     copied: &dyn Fn(&Path),
 ) -> Result<Restored, CoreError> {
-    let target = outside(new_home, real, "Choose a different folder.")?;
+    let target = outside(new_home, real, DATA_FOLDER, "Choose a different folder.")?;
+    let instead = "Give the folder of one backup.";
+    at_most(
+        PATH,
+        &snapshot.to_string_lossy(),
+        "The path of a backup",
+        instead,
+    )?;
+    // Given itself, a linked database would be followed before anybody looks.
+    if snapshot.ends_with(DATABASE) && snapshot.is_symlink() {
+        // Given by its name alone, it is in the folder where this runs.
+        let given = path::absolute(snapshot).unwrap_or_default();
+        return Err(not_ordinary(given.parent().unwrap_or(snapshot)));
+    }
     let mut snapshot = resolve(snapshot).map_err(|_| cant_look(snapshot))?;
     if snapshot.ends_with(DATABASE) && snapshot.is_file() {
         snapshot.pop();
     }
+    leaves_room(
+        ONE_BACKUP,
+        &snapshot,
+        "Move the folder with all the backups to a shorter path, then restore from there.",
+    )?;
     let (Some(top), Some(above)) = (snapshot.parent(), target.parent()) else {
         return Err(CoreError::Invalid(
             "The whole disk can't be a backup or a place to restore one. Choose a folder on it."
@@ -80,10 +100,10 @@ fn restore(
         copy_file(&db, &new, above)?;
         copied(&build);
         if Checked::open(&new).is_none_or(|new| new.version != copy.version) {
-            return Err(CoreError::Internal(format!(
+            return Err(CoreError::Internal(about_path(
                 "The restored copy didn't pass its check, so nothing was restored. The backup \
-                 itself is fine. Check that the disk holding {} works, then try again.",
-                above.display()
+                 itself is fine. Check that the disk with the folder below works, then try again.",
+                above,
             )));
         }
         let missing = copy_files(&files, top, &build)?;
@@ -107,36 +127,36 @@ fn restore(
 /// is Nonlinear's already.
 fn can_take_it(target: &Path, top: &Path) -> Result<(), CoreError> {
     if is_inside(target, top) {
-        return Err(CoreError::Invalid(format!(
-            "{} is among the backups, and restoring there could spoil them. Choose a folder \
-             somewhere else.",
-            target.display()
+        return Err(CoreError::Invalid(about_path(
+            "The folder below is among the backups, and restoring there could spoil them. Choose \
+             a folder somewhere else.",
+            target,
         )));
     }
     let has_data = |folder: &Path| fs::symlink_metadata(folder.join(DATABASE)).is_ok();
     let taken = |folder: &&Path| is_own(folder) || (*folder != target && has_data(folder));
     if let Some(folder) = target.ancestors().find(taken) {
-        return Err(CoreError::Invalid(format!(
-            "{} has Nonlinear's data or backups in it, and what is restored would get mixed up \
-             with them. Choose a folder somewhere else.",
-            folder.display()
+        return Err(CoreError::Invalid(about_path(
+            "The folder below has Nonlinear's data or backups in it, and what is restored would \
+             get mixed up with them. Choose a folder somewhere else.",
+            folder,
         )));
     }
     let Some(found) = look(target, target)? else {
         return Ok(());
     };
     if !found.is_dir() {
-        return Err(CoreError::Invalid(format!(
-            "{} isn't a folder. Choose a new folder, or an empty one.",
-            target.display()
+        return Err(CoreError::Invalid(about_path(
+            "What is below isn't a folder. Choose a new folder, or an empty one.",
+            target,
         )));
     }
     let mut inside = fs::read_dir(target).map_err(|_| cant_look(target))?;
     if inside.next().is_some() {
-        return Err(CoreError::Invalid(format!(
-            "The folder {} isn't empty, so nothing was restored. Choose a new folder, or an \
+        return Err(CoreError::Invalid(about_path(
+            "The folder below isn't empty, so nothing was restored. Choose a new folder, or an \
              empty one. Files whose names start with a dot count too, though they aren't shown.",
-            target.display()
+            target,
         )));
     }
     Ok(())
@@ -144,36 +164,50 @@ fn can_take_it(target: &Path, top: &Path) -> Result<(), CoreError> {
 
 /// The snapshot's database, if it can be restored.
 fn checked(db: &Path, snapshot: &Path) -> Result<Checked, CoreError> {
-    if !look(snapshot, db)?.is_some_and(|found| found.is_file()) {
-        return Err(CoreError::NotFound(format!(
-            "There's no backup in {}. Give the folder of one backup, whose name is the time it \
-             was made.",
-            snapshot.display()
+    let Some(found) = look(snapshot, db)? else {
+        return Err(CoreError::NotFound(about_path(
+            "There's no backup in the folder below. Give the folder of one backup, whose name is \
+             the time it was made.",
+            snapshot,
         )));
+    };
+    // No link is followed, and a pipe could wait for ever. A second name does no
+    // harm here: it is only read.
+    if !found.is_file() {
+        return Err(not_ordinary(snapshot));
     }
     let copy = Checked::open(db).ok_or_else(|| damaged(snapshot))?;
     if copy.version < 1 {
-        return Err(CoreError::Invalid(format!(
-            "The database in {} isn't one of Nonlinear's, so nothing was restored. Choose \
-             another backup.",
-            snapshot.display()
+        return Err(CoreError::Invalid(about_path(
+            "The database in the folder below isn't one of Nonlinear's, so nothing was restored. \
+             Choose another backup.",
+            snapshot,
         )));
     }
     if copy.version > newest_version() {
-        return Err(CoreError::Invalid(format!(
-            "The backup in {} was made by a newer version of Nonlinear. Update Nonlinear, then \
-             restore it.",
-            snapshot.display()
+        return Err(CoreError::Invalid(about_path(
+            "The backup in the folder below was made by a newer version of Nonlinear. Update \
+             Nonlinear, then restore it.",
+            snapshot,
         )));
     }
     Ok(copy)
 }
 
+/// The file is named in the sentence, because the end of a long path is cut.
+fn not_ordinary(snapshot: &Path) -> CoreError {
+    CoreError::Invalid(about_path(
+        "The database nonlinear.db in the folder below isn't an ordinary file, so nothing was \
+         restored. Choose another backup, or put the backup's own database in its place.",
+        snapshot,
+    ))
+}
+
 fn damaged(snapshot: &Path) -> CoreError {
-    CoreError::Invalid(format!(
-        "The backup in {} is damaged or can't be read, so nothing was restored. Choose another \
-         backup.",
-        snapshot.display()
+    CoreError::Invalid(about_path(
+        "The backup in the folder below is damaged or can't be read, so nothing was restored. \
+         Choose another backup.",
+        snapshot,
     ))
 }
 

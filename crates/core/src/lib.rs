@@ -21,36 +21,41 @@ mod events;
 mod files;
 mod home;
 mod issues;
+mod keys;
+mod labels;
+mod moved;
 mod next;
 mod notices;
 mod overlaps;
 mod proof;
+mod replies;
 mod restore;
 mod search;
+mod sizes;
+mod snippets;
 mod store;
 mod teams;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod troubles;
 mod views;
 
-pub use asks::{AskView, NewAsk};
-pub use backup::Snapshot;
 pub use backup_keep::no_longer_needed;
-pub use claims::{ClaimReply, Sign};
-pub use clock::{Clock, GAP, Limits, Ms, QUIET, QUIET_UNSEEN, SystemClock};
-pub use crew::{NewCrew, SignOn};
-pub use error::{CoreError, StandDownCode};
+pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
+pub use crew::{SignOn, Spot};
+pub use error::{CoreError, StandDownCode, given_back, without_path};
 pub use events::{Actor, Ctx};
-pub use files::{Attached, MAX_FILE};
 pub use home::Home;
-pub use issues::NewIssue;
-pub use next::{NextItem, NextKind};
-pub use notices::{Notice, NoticeAsk};
-pub use proof::{NewHandoff, Outcome, ProofFile};
-pub use restore::{Restored, restore_into};
-pub use search::Hit;
-pub use store::{Store, Tx};
-pub use views::{
-    AttachmentView, ClaimView, CommentView, DoneMeans, FileView, Handoff, IssueView, Link,
-    ListFilter, Overlap, VersionView,
+pub use keys::{key_hash, new_key, random_bytes, same_hash};
+// The shapes that `non` and the server exchange are in `wire`, so that `non` can
+// read them without this library.
+pub use moved::Moved;
+pub use nonlinear_wire::{
+    AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
+    FileView, Handoff, Hit, IssueView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap, ProofFile, Role,
+    Shift, Sign, Snapshot, VersionView,
 };
+pub use restore::{Restored, restore_into};
+pub use store::{Store, Tx};
+pub use troubles::Trouble;

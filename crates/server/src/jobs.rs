@@ -1,0 +1,223 @@
+//! What the server does regularly, whoever asks for what: the housekeeping, the
+//! backups, saving keys that couldn't be saved, and clearing away old replies.
+//! Each job stands alone. One that fails or crashes is written down, told to the
+//! owner once, and tried again.
+
+use std::fmt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::Duration;
+
+use nonlinear_core::{CoreError, Ms, Snapshot, Store, Trouble};
+
+use crate::door::{App, without_folder};
+use crate::log::Log;
+
+/// How long a call that asks for a backup waits for it.
+pub(crate) const WAIT_FOR_BACKUP: Duration = Duration::from_secs(25);
+
+const MINUTE: Ms = 60_000;
+const HOUR: Ms = 60 * MINUTE;
+const LATE: Ms = 3 * HOUR;
+const DAY: Ms = 24 * HOUR;
+
+/// The regular jobs, and what they remember between rounds.
+pub struct Jobs {
+    app: Arc<App>,
+    last_round: Option<Ms>,
+    /// The time of the newest backup that is known of, and how long the Mac has
+    /// been awake since then with this server running.
+    newest: Option<Ms>,
+    awake: Ms,
+    last_backup: Option<Ms>,
+    last_clearing: Option<Ms>,
+    backup: Option<Receiver<Result<Snapshot, CoreError>>>,
+}
+
+/// Whether the data folder is still the one that was opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Folder {
+    InPlace,
+    Moved,
+}
+
+impl Jobs {
+    pub fn new(app: Arc<App>) -> Jobs {
+        Jobs {
+            app,
+            last_round: None,
+            newest: None,
+            awake: 0,
+            last_backup: None,
+            last_clearing: None,
+            backup: None,
+        }
+    }
+
+    /// Does whatever is due. Nothing at all once the data folder was moved: half
+    /// of it would go to one place and half to another.
+    pub fn round(&mut self) -> Folder {
+        if !self.app.store.is_in_place() {
+            return Folder::Moved;
+        }
+        self.job("housekeeping", Trouble::Housekeeping, |app| {
+            app.store.tick()
+        });
+        self.job("saving the agents' keys", Trouble::AgentKeys, |app| {
+            app.keys.save_what_is_owed(&app.store)
+        });
+        let now = match catch_unwind(AssertUnwindSafe(|| self.app.store.now())) {
+            Ok(now) => now,
+            Err(_) => return Folder::InPlace,
+        };
+        self.look_at_the_backups(now);
+        if is_due(self.last_clearing, now, DAY) {
+            self.last_clearing = Some(now);
+            self.job("clearing old replies", Trouble::OldReplies, |app| {
+                app.store.forget_old_replies()
+            });
+        }
+        self.last_round = Some(now);
+        Folder::InPlace
+    }
+
+    /// The backup that was started last, for whoever wants to wait for it.
+    pub fn last_backup(&mut self) -> Option<Receiver<Result<Snapshot, CoreError>>> {
+        self.backup.take()
+    }
+
+    /// Starts a backup if one is due, and says so if there hasn't been one for
+    /// too long, whatever holds it up.
+    fn look_at_the_backups(&mut self, now: Ms) {
+        let (store, log) = (&self.app.store, &self.app.settings.log);
+        // Time asleep doesn't count, and neither does a clock that was set.
+        let passed = self.last_round.map_or(0, |last| now - last);
+        if (0..=store.limits().gap).contains(&passed) {
+            self.awake += passed;
+        }
+        // A list that can't be read says nothing, so what was known still counts.
+        // The next backup finds out why.
+        let list = store.snapshots();
+        if let Ok(snapshots) = &list {
+            let newest = newest(snapshots, now);
+            if newest > self.newest {
+                self.awake = 0;
+            }
+            self.newest = newest;
+        }
+        let long_ago = is_due(self.newest, now, LATE);
+        if self.awake >= LATE && long_ago {
+            tell(store, log, Trouble::LateBackup, true);
+        } else if list.is_ok() && !long_ago {
+            tell(store, log, Trouble::LateBackup, false);
+        }
+        // Anything else leaves what the owner was told. A server that has just
+        // started doesn't know how long the Mac has been awake without a backup.
+
+        if is_due(self.newest, now, HOUR) && is_due(self.last_backup, now, HOUR) {
+            self.last_backup = Some(now);
+            self.backup = Some(back_up(store, log));
+        }
+    }
+
+    fn job(&self, name: &str, trouble: Trouble, work: impl FnOnce(&App) -> Result<(), CoreError>) {
+        let (store, log) = (&self.app.store, &self.app.settings.log);
+        let failed = match catch_unwind(AssertUnwindSafe(|| work(&self.app))) {
+            Ok(Ok(())) => false,
+            // It has begun just before the end. The next start does it.
+            Ok(Err(CoreError::Stopping)) => return,
+            Ok(Err(error)) => {
+                write_down(store, log, name, &error);
+                true
+            }
+            Err(_) => {
+                log.line(format!("{name} crashed"));
+                true
+            }
+        };
+        tell(store, log, trouble, failed);
+    }
+}
+
+/// Whether something that was last done then is due again. A time that is still
+/// ahead comes from a clock that was set back.
+fn is_due(last: Option<Ms>, now: Ms, every: Ms) -> bool {
+    last.is_none_or(|last| now < last || now - last >= every)
+}
+
+/// When the newest backup was made. One from a clock that once ran ahead says
+/// nothing about now.
+fn newest(snapshots: &[Snapshot], now: Ms) -> Option<Ms> {
+    let made = snapshots.iter().map(|snapshot| snapshot.at);
+    made.filter(|at| *at <= now).max()
+}
+
+/// Refuses to make another backup right after one. Each is a whole copy of the
+/// database that stays for two days, so a loop that asks would fill the disk.
+pub(crate) fn none_just_made(store: &Store) -> Result<(), CoreError> {
+    let snapshots = store.snapshots()?;
+    let now = store.now();
+    if newest(&snapshots, now).is_some_and(|at| now - at < MINUTE) {
+        return Err(CoreError::Invalid(
+            "A backup was made less than a minute ago. Wait a moment, then try again.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Tells the owner about trouble, or that it is over. If that can't be saved
+/// either, the log has it.
+fn tell(store: &Store, log: &Log, trouble: Trouble, there: bool) {
+    match catch_unwind(AssertUnwindSafe(|| store.tell_trouble(trouble, there))) {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => write_down(store, log, "telling the owner", &error),
+        Err(_) => log.line("telling the owner crashed"),
+    }
+}
+
+fn write_down(store: &Store, log: &Log, name: &str, error: &dyn fmt::Display) {
+    let why = without_folder(store, &error.to_string());
+    log.line(format!("{name} failed: {why}"));
+}
+
+/// Makes a backup in a thread of its own. Nothing has to wait for it: a second
+/// disk that never answers can keep it there for good. What comes of it can be
+/// had from what this gives back.
+pub(crate) fn back_up(store: &Arc<Store>, log: &Log) -> Receiver<Result<Snapshot, CoreError>> {
+    let (done, made) = mpsc::channel();
+    let work = {
+        let (store, log, done) = (Arc::clone(store), log.clone(), done.clone());
+        move || {
+            let made = catch_unwind(AssertUnwindSafe(|| store.back_up()));
+            let crashed = made.is_err();
+            let made = made.unwrap_or_else(|_| {
+                let mut said =
+                    String::from("The backup stopped because of a mistake in Nonlinear.");
+                if store.has_a_backup() {
+                    said.push_str(" Your earlier backups are still there.");
+                }
+                Err(CoreError::Internal(said))
+            });
+            match &made {
+                Ok(_) => log.line("backup made"),
+                // It has told the owner itself, unless it crashed.
+                Err(error) => write_down(&store, &log, "backup", error),
+            }
+            if crashed || made.is_ok() {
+                tell(&store, &log, Trouble::Backup, crashed);
+            }
+            // Often nobody waits for it.
+            let _ = done.send(made);
+        }
+    };
+    if let Err(error) = thread::Builder::new().name("backup".into()).spawn(work) {
+        write_down(store, log, "backup", &error);
+        tell(store, log, Trouble::Backup, true);
+        let _ = done.send(Err(CoreError::Internal(
+            "The computer couldn't start a backup. Try again in a moment.".into(),
+        )));
+    }
+    made
+}

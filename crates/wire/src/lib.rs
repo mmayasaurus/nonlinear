@@ -1,1 +1,23 @@
-//! The messages between `non` and the server.
+//! The messages between `non` and the server: shapes, with no rules in them. Only
+//! what both sides have to do in the same way is here too.
+
+mod asked;
+mod call;
+mod server_file;
+mod text;
+mod views;
+
+pub use asked::{ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, ProofFile, Sign};
+pub use call::{
+    BackedUp, Call, ErrorBody, MAX_CALL, MAX_FILE, Op, OwnerOp, PLACE_HEADER, Place, Reply, Saved,
+};
+pub use server_file::{CHALLENGE_HEADER, FolderId, Health, ServerFile, hex};
+pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
+pub use views::{
+    AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
+    FileView, Handoff, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk, Outcome,
+    Overlap, Role, Shift, Snapshot, VersionView,
+};
+
+/// UTC milliseconds.
+pub type Ms = i64;

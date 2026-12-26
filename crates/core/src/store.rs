@@ -4,12 +4,13 @@ use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use rusqlite::config::DbConfig;
 use rusqlite::{
-    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+    Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
 };
 use rusqlite_migration::{M, Migrations};
 use serde::Serialize;
@@ -17,10 +18,17 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
 use crate::backup::Running;
-use crate::error::{disk_words, name_folder, while_reading};
-use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Ms, claims, files};
+use crate::error::{about_path, disk_words, name_folder, while_reading};
+use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Moved, Ms, claims, files};
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
+
+/// How many can look at the same time.
+const LOOKS: usize = 4;
+
+/// How many pages the log holds when SQLite puts it into the database by itself after a
+/// save. This is SQLite's usual number (sqlite.org: c3ref/wal_autocheckpoint.html).
+const LONG_LOG: i64 = 1000;
 
 /// The upgrades, in order. The database's version is how many it has had.
 const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
@@ -33,13 +41,17 @@ pub(crate) const SYSTEM: Ctx = Ctx {
 };
 
 pub struct Store {
-    // Closed in this order: the reader, the writer, then the folder's lock.
-    /// Opened read-only, so looking can't change anything.
-    reader: Mutex<Connection>,
+    // Closed in this order: the readers, the writer, then the folder's lock.
+    readers: Readers,
+    /// For checking keys, which comes before every request. So no look keeps
+    /// others from getting in.
+    key_reader: Mutex<Connection>,
     writer: Mutex<Connection>,
     /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
     may_commit: Arc<AtomicBool>,
+    /// Nothing is saved any more. Looked at by whoever has just got the writer.
+    stopping: AtomicBool,
     pub(crate) running: Running,
     home: Home,
     clock: Arc<dyn Clock>,
@@ -74,6 +86,7 @@ impl<'a> Tx<'a> {
 }
 
 impl Store {
+    /// Whoever opens it calls `start_worked` once everything else has worked too.
     pub fn open(home: Home, clock: Arc<dyn Clock>) -> Result<Store, CoreError> {
         Store::open_with_limits(home, clock, Limits::default())
     }
@@ -87,7 +100,7 @@ impl Store {
     }
 
     fn open_with(
-        home: Home,
+        mut home: Home,
         clock: Arc<dyn Clock>,
         limits: Limits,
         migrations: &[M],
@@ -98,15 +111,19 @@ impl Store {
             let allowed = Arc::clone(&may_commit);
             // Returning true turns the commit into a rollback.
             writer.commit_hook(Some(move || !allowed.load(Ordering::SeqCst)))?;
-            let reader = open_reader(&home)?;
-            Ok((writer, reader))
+            let readers = Readers::open(&home)?;
+            let key_reader = open_reader(&home)?;
+            Ok((writer, readers, key_reader))
         };
-        let (writer, reader) =
+        let (writer, readers, key_reader) =
             files::opened_after_clearing(&home.dir, open).map_err(|e| name_folder(e, &home.dir))?;
+        home.database_is_open()?;
         Ok(Store {
-            reader: Mutex::new(reader),
+            readers,
+            key_reader: Mutex::new(key_reader),
             writer: Mutex::new(writer),
             may_commit,
+            stopping: AtomicBool::new(false),
             running: Running::default(),
             home,
             clock,
@@ -114,9 +131,103 @@ impl Store {
         })
     }
 
+    /// For whoever opened the store, once the whole start has worked and nothing can
+    /// refuse it any more. SQLite puts what is in the log into the database by itself
+    /// from then on: after a save, if the log is long, and when the store is closed.
+    ///
+    /// Not before, because what refuses the start may be that this isn't the database
+    /// that the log belongs to. If nobody ever calls this, everything stays in the log,
+    /// and the next start goes on with it.
+    pub fn start_worked(&self) -> Result<(), CoreError> {
+        fold_in_by_itself(&lock(&self.writer), true)
+            .map_err(|e| name_folder(e.into(), &self.home.dir))
+    }
+
     /// The data folder.
-    pub(crate) fn dir(&self) -> &Path {
+    pub fn dir(&self) -> &Path {
         &self.home.dir
+    }
+
+    /// Whether the data folder is still where it was when it was opened, and the
+    /// database in it and its log still the same files.
+    pub fn is_in_place(&self) -> bool {
+        self.moved().is_none()
+    }
+
+    /// Which of them isn't, if one isn't.
+    pub fn moved(&self) -> Option<Moved> {
+        self.home.moved()
+    }
+
+    /// From here on nothing is saved any more. For whoever is about to stop, before
+    /// `fold_in_the_log`: what is saved after that could be in nothing but a log that is
+    /// gone, and whoever asked for it would have been told yes.
+    ///
+    /// A save that is under way gets through first, so this waits for it. Those that wait
+    /// for their turn are refused, as all that come later.
+    pub fn stop_saving(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        drop(lock(&self.writer));
+    }
+
+    /// The writer, for a change.
+    fn to_save(&self) -> Result<MutexGuard<'_, Connection>, CoreError> {
+        let writer = lock(&self.writer);
+        if self.stopping.load(Ordering::SeqCst) {
+            return Err(CoreError::Stopping);
+        }
+        Ok(writer)
+    }
+
+    /// Puts what is only in the log so far into the database, for whoever is about
+    /// to stop. What was saved is there then, even if the log was taken away
+    /// meanwhile: SQLite still has that file open.
+    ///
+    /// Once all of it is there, the log is emptied. An old one that is put back
+    /// later would undo newer work otherwise, or damage the database.
+    ///
+    /// Not if the database isn't the one that was opened. The log keeps everything
+    /// until that is put back.
+    ///
+    /// Gives back whether something else was using the database meanwhile. If that kept
+    /// some of it out, that is an error, whose words say so too.
+    pub fn fold_in_the_log(&self) -> Result<bool, CoreError> {
+        if !self.home.has_its_database() {
+            return Ok(false);
+        }
+        let run = || {
+            let mut writer = lock(&self.writer);
+            // By the clock. SQLite only adds up the pauses that it asks for, and a Mac that
+            // saves energy makes each of them more than twice as long. The server gives up
+            // before that, and couldn't say who is in the way.
+            let since = Instant::now();
+            writer.busy_handler(Some(move |_| {
+                thread::sleep(Duration::from_millis(20));
+                since.elapsed() < BUSY_TIMEOUT
+            }))?;
+            let folded = writer.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                let (held_up, in_log, in_database): (bool, i64, i64) =
+                    (r.get(0)?, r.get(1)?, r.get(2)?);
+                // Somebody who reads what is newest only keeps the log from
+                // being emptied. Below zero, SQLite couldn't even begin.
+                let all_there = !held_up || (in_log >= 0 && in_log == in_database);
+                Ok((held_up, all_there))
+            });
+            // However it ended: the time above is used up then, and whoever saves next
+            // wouldn't wait at all.
+            writer.busy_timeout(BUSY_TIMEOUT)?;
+            let (in_use, all_there) = folded?;
+            if !all_there {
+                return Err(CoreError::Internal(about_path(
+                    "Some of the newest changes are still only in nonlinear.db-wal, because \
+                     something else was still using the database in the folder below. If that was \
+                     another program, close it before Nonlinear is started again.",
+                    &self.home.dir,
+                )));
+            }
+            Ok(in_use)
+        };
+        run().map_err(|e| name_folder(e, &self.home.dir))
     }
 
     pub fn limits(&self) -> Limits {
@@ -131,35 +242,46 @@ impl Store {
         Ok(conn)
     }
 
-    pub(crate) fn now(&self) -> Ms {
+    /// What the store's clock says.
+    pub fn now(&self) -> Ms {
         self.clock.now()
     }
 
     /// For looking only: changes go through `write`. Everything `f` asks sees
-    /// the data as it was at one moment.
+    /// the data as it was at one moment, whatever is saved meanwhile. A few can
+    /// look at the same time, so nothing may count on being the only one.
     ///
-    /// Don't call `read` or `write` from inside `f`: a second `read` would wait
-    /// for itself for ever. Inside a change, look through `tx.conn`.
+    /// Don't call `read` or `write` from inside `f`: with enough others doing the
+    /// same, a second `read` would wait for itself for ever. Inside a change,
+    /// look through `tx.conn`.
     pub fn read<T>(
         &self,
         f: impl FnOnce(&Connection) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let run = || {
-            let mut reader = lock(&self.reader);
-            // Never committed: dropping it just lets go of that moment.
-            let moment = reader.transaction_with_behavior(TransactionBehavior::Deferred)?;
-            f(&moment)
-        };
-        run().map_err(|e| while_reading(e, &self.home.dir))
+        self.readers
+            .with(|reader| at_one_moment(reader, f))
+            .map_err(|e| while_reading(e, &self.home.dir))
     }
 
-    /// The connection `read` uses, for tests that watch what it is asked.
+    /// The same for checking a key. Never for anything that may take long.
+    pub(crate) fn read_keys<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        at_one_moment(&mut lock(&self.key_reader), f).map_err(|e| while_reading(e, &self.home.dir))
+    }
+
+    /// The connection that the next `read` uses, for tests that watch what it is
+    /// asked. Nobody else can `read` meanwhile.
     #[cfg(feature = "testing")]
     pub fn with_reader<T>(
         &self,
         f: impl FnOnce(&mut Connection) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        f(&mut lock(&self.reader)).map_err(|e| while_reading(e, &self.home.dir))
+        let next = self.readers.take();
+        let _others: Vec<Taken> = (1..LOOKS).map(|_| self.readers.take()).collect();
+        let result = f(&mut lock(next.connection()));
+        result.map_err(|e| while_reading(e, &self.home.dir))
     }
 
     /// The connection `write` uses, for tests that need to meddle with it. What
@@ -211,7 +333,7 @@ impl Store {
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
         let run = || {
-            let mut conn = lock(&self.writer);
+            let mut conn = self.to_save()?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits);
             housekeeping(&tx)?;
@@ -236,7 +358,7 @@ impl Store {
         asked: &Asked,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let mut conn = lock(&self.writer);
+        let mut conn = self.to_save()?;
         // Dropping either of these without committing, as a crash does, rolls back.
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(reply) = earlier_reply(&outer, ctx, asked)? {
@@ -267,6 +389,73 @@ impl Store {
             }
         }
     }
+}
+
+/// The connections that look, all of them opened read-only, so looking can't
+/// change anything. Each one is lent to one look at a time.
+struct Readers {
+    all: Vec<Mutex<Connection>>,
+    /// The numbers of those that nobody has, the one that is lent next at the end.
+    free: Mutex<Vec<usize>>,
+    one_is_free: Condvar,
+}
+
+impl Readers {
+    fn open(home: &Home) -> Result<Readers, CoreError> {
+        let open = || open_reader(home).map(Mutex::new);
+        let all: Vec<_> = (0..LOOKS).map(|_| open()).collect::<Result<_, _>>()?;
+        Ok(Readers {
+            free: Mutex::new((0..all.len()).collect()),
+            all,
+            one_is_free: Condvar::new(),
+        })
+    }
+
+    /// Waits for the first one that is free, if none is.
+    fn take(&self) -> Taken<'_> {
+        let mut free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            if let Some(number) = free.pop() {
+                return Taken { of: self, number };
+            }
+            let woken = self.one_is_free.wait(free);
+            free = woken.unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut Connection) -> T) -> T {
+        let taken = self.take();
+        f(&mut lock(taken.connection()))
+    }
+}
+
+/// One that is lent, given back when this goes, also after a crash.
+struct Taken<'a> {
+    of: &'a Readers,
+    number: usize,
+}
+
+impl Taken<'_> {
+    fn connection(&self) -> &Mutex<Connection> {
+        &self.of.all[self.number]
+    }
+}
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        let mut free = self.of.free.lock().unwrap_or_else(PoisonError::into_inner);
+        free.push(self.number);
+        self.of.one_is_free.notify_one();
+    }
+}
+
+fn at_one_moment<T>(
+    reader: &mut Connection,
+    f: impl FnOnce(&Connection) -> Result<T, CoreError>,
+) -> Result<T, CoreError> {
+    // Never committed: dropping it just lets go of that moment.
+    let moment = reader.transaction_with_behavior(TransactionBehavior::Deferred)?;
+    f(&moment)
 }
 
 fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
@@ -355,25 +544,29 @@ fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
     })
 }
 
+/// The connection that writes. Neither a save nor closing it puts anything from the log
+/// into the database, until `Store::start_worked` allows it.
+///
+/// Otherwise either of them could fold a leftover log into the database, and closing
+/// takes it away then. If the start is refused, that may be a newer version's database,
+/// or not even the one that the log belongs to, and then the newest work would be gone
+/// for good.
 fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
-    let mut conn = Connection::open(home.dir.join("nonlinear.db"))?;
+    nobody_goes_by_a_lost_log(home)?;
+    let mut conn = Connection::open(home.database()?)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
-    // Closing would fold a leftover log into the database, which would change a
-    // newer one that is about to be refused.
-    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    fold_in_by_itself(&conn, false)?;
 
     // Look before writing anything: a newer database is left exactly as it is.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let version = usize::try_from(version).unwrap_or(0);
     if version > migrations.len() {
-        return Err(CoreError::Invalid(format!(
-            "The data in {} was saved by a newer version of Nonlinear. \
+        return Err(CoreError::Invalid(about_path(
+            "The data in the folder below was saved by a newer version of Nonlinear. \
              Update Nonlinear to open it.",
-            home.dir.display()
+            &home.dir,
         )));
     }
-
-    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
 
     // This comes first, so the copy below is written safely.
     write_safely(&conn)?;
@@ -385,15 +578,63 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     let journal: String =
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
     if !journal.eq_ignore_ascii_case("wal") {
-        return Err(CoreError::Internal(format!(
-            "The disk holding {} can't keep the database safe. Choose a folder on this computer.",
-            home.dir.display()
+        return Err(CoreError::Internal(about_path(
+            "The disk with the folder below can't keep the database safe. Choose a folder on this \
+             computer.",
+            &home.dir,
         )));
     }
     conn.pragma_update(None, "foreign_keys", true)?;
     // Without this, INSERT OR REPLACE could overwrite history without firing its guard.
     conn.pragma_update(None, "recursive_triggers", true)?;
+    // SQLite makes the log only when it first reads or writes with one. From here
+    // on it is there, and `Home` can note which file it is.
+    conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
     Ok(conn)
+}
+
+/// Says whether SQLite may put what is in the log into the database without being asked.
+fn fold_in_by_itself(conn: &Connection, may: bool) -> rusqlite::Result<()> {
+    let from = if may { LONG_LOG } else { 0 };
+    conn.pragma_update(None, "wal_autocheckpoint", from)?;
+    // Closing comes second, so that it still leaves the log alone if the first fails.
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, !may)?;
+    Ok(())
+}
+
+/// Refuses a database whose log is gone while another program still has it open.
+/// SQLite would go by what it knows about the old log then, and write a new one on from
+/// where that ended. Without its beginning nobody can read it, so everything in it
+/// would be gone at the next start.
+///
+/// Whoever has a database with a log open holds a shared lock on it all the time. One
+/// that wants it for itself needs the exclusive lock, and gets that before it opens
+/// the log (sqlite.org: walformat.html, 2.3.1, and wal.html, 8). So a folder that is
+/// refused stays as it is. Opening it as usual would make a new, empty log first, and
+/// the next start couldn't see any more that something is wrong.
+fn nobody_goes_by_a_lost_log(home: &Home) -> Result<(), CoreError> {
+    let database = home.database()?;
+    if !home.lost_its_log()? {
+        return Ok(());
+    }
+    let alone = Connection::open_with_flags(
+        database,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    // The other one may just be about to go.
+    alone.busy_timeout(BUSY_TIMEOUT)?;
+    alone.pragma_update_and_check(None, "locking_mode", "EXCLUSIVE", |_| Ok(()))?;
+    match alone.query_row("PRAGMA schema_version", [], |_| Ok(())) {
+        Err(error) if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
+            Err(CoreError::Invalid(about_path(
+                "Another program still has the database in the folder below open, but its log \
+                 nonlinear.db-wal is gone. What is saved now could be lost, so Nonlinear doesn't \
+                 start. Close that program, then start Nonlinear again.",
+                &home.dir,
+            )))
+        }
+        looked => Ok(looked?),
+    }
 }
 
 /// Waits for the disk itself, so that a power cut can't undo what was saved.
@@ -402,10 +643,11 @@ fn write_safely(conn: &Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "fullfsync", true)
 }
 
-/// A second connection for `read`. Opened after the upgrade and the switch to WAL.
+/// Another connection, which can only look. Opened after the upgrade and the
+/// switch to WAL.
 fn open_reader(home: &Home) -> Result<Connection, CoreError> {
     let conn = Connection::open_with_flags(
-        home.dir.join("nonlinear.db"),
+        home.database()?,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
@@ -438,9 +680,9 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
 /// doesn't exist yet or is empty. It is on the disk when this returns.
 pub(crate) fn copy_database(conn: &Connection, to: &Path, dir: &Path) -> Result<(), CoreError> {
     let Some(name) = to.to_str() else {
-        return Err(CoreError::Internal(format!(
-            "The folder {} has a name Nonlinear can't use. Choose another.",
-            dir.display()
+        return Err(CoreError::Internal(about_path(
+            "The folder below has a name Nonlinear can't use. Choose another.",
+            dir,
         )));
     };
     conn.execute("VACUUM INTO ?1", [name])

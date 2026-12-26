@@ -34,7 +34,7 @@ fn an_issue_nobody_has_had_is_free_to_all() {
 #[test]
 fn the_holder_passes_and_everyone_else_is_told_who_has_it() {
     let (b, id, a, z) = bench();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     ask(&b, &a.ctx()).unwrap();
     let (code, message) = code(ask(&b, &z.ctx()));
     assert_eq!(code, StandDownCode::Claimed);
@@ -44,7 +44,7 @@ fn the_holder_passes_and_everyone_else_is_told_who_has_it() {
 #[test]
 fn the_owner_and_the_system_always_pass() {
     let (b, id, a, _) = bench();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     ask(&b, &owner_ctx()).unwrap();
     let system = Ctx {
         actor: Actor::System,
@@ -56,21 +56,21 @@ fn the_owner_and_the_system_always_pass() {
 #[test]
 fn an_agent_whose_claim_ended_has_to_claim_again() {
     let (b, id, a, z) = bench();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.pass(QUIET + 60_000);
     let (ended, message) = code(ask(&b, &a.ctx()));
     assert_eq!(ended, StandDownCode::ClaimEnded);
     assert!(message.contains("claim it again"), "{message}");
     // Someone who never had it may still go ahead.
     ask(&b, &z.ctx()).unwrap();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     ask(&b, &a.ctx()).unwrap();
 }
 
 #[test]
 fn an_old_session_cannot_change_what_a_newer_one_has() {
     let (b, id, a, _) = bench();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let on = SignOn {
         program: "test".into(),
         folder: b.dir.path().join("elsewhere"),
@@ -89,7 +89,7 @@ fn an_old_session_cannot_change_what_a_newer_one_has() {
     for ctx in [a.ctx(), newer.ctx()] {
         assert_eq!(code(ask(&b, &ctx)).0, StandDownCode::ClaimEnded);
     }
-    b.store.claim(&newer.ctx(), &id, false).unwrap();
+    b.store.claim(&newer.ctx(), &id, false, &[]).unwrap();
     ask(&b, &newer.ctx()).unwrap();
     let (old, message) = code(ask(&b, &a.ctx()));
     assert_eq!(old, StandDownCode::ClaimEnded);
@@ -99,7 +99,7 @@ fn an_old_session_cannot_change_what_a_newer_one_has() {
 #[test]
 fn a_holder_that_names_no_session_is_told_to_sign_on_again() {
     let (b, id, a, _) = bench();
-    b.store.claim(&a.ctx(), &id, false).unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let nameless = Ctx {
         session: None,
         ..a.ctx()

@@ -1,12 +1,13 @@
 //! The shared brain: decisions, things learned and rules.
 
+use nonlinear_wire::name_key;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::claims::{may_work_in, wrong_team_for_a_fact};
-use crate::crew::name_key;
 use crate::issues::optional;
 use crate::search;
+use crate::sizes::{LINE, LONG, NAME, SHORTER, at_most, at_most_if_any};
 use crate::{Actor, CoreError, Ctx, Store, Tx};
 
 const KINDS: [&str; 3] = ["learned", "decision", "rule"];
@@ -37,10 +38,11 @@ impl Store {
         project: Option<i64>,
     ) -> Result<i64, CoreError> {
         // Checked here because a repeated request never reaches the change.
+        let choose = format!("Choose one of: {}.", KINDS.join(", "));
+        at_most(NAME, kind, "A kind of fact", &choose)?;
         if !KINDS.contains(&kind) {
             return Err(CoreError::Invalid(format!(
-                "There is no kind of fact called \"{kind}\". Choose one of: {}.",
-                KINDS.join(", ")
+                "There is no kind of fact called \"{kind}\". {choose}"
             )));
         }
         if matches!(ctx.actor, Actor::Crew(_)) && kind != "learned" {
@@ -51,6 +53,8 @@ impl Store {
             ));
         }
         self.write(ctx, "learn", &(kind, text, source, project), |tx| {
+            at_most(LONG, text, "A fact", SHORTER)?;
+            at_most_if_any(LINE, source, "A source", SHORTER)?;
             // Nothing to read, whether or not there are characters in it.
             let key = name_key(text);
             if key.is_empty() {

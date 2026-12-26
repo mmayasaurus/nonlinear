@@ -3,38 +3,21 @@
 
 use std::collections::HashSet;
 
+use nonlinear_wire::{is_invisible, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize};
 use unicode_normalization::char::is_combining_mark;
 
-use crate::crew::{is_invisible, name_key};
 use crate::issues::{breaks_line, find_issue};
+use crate::sizes::{LINE, at_most};
+use crate::snippets::snippet;
 use crate::views::shown;
-use crate::{CoreError, Store};
+use crate::{CoreError, Hit, Store};
 
 /// How much of a fact stands as its title, and of a description as a snippet.
 const TITLE_SHOWN: usize = 80;
-const SNIPPET_SHOWN: usize = 160;
+pub(crate) const SNIPPET_SHOWN: usize = 160;
 /// How many different words are looked for: more would keep the database busy.
 const WORDS_LOOKED_FOR: usize = 32;
-
-/// Something that was found.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Hit {
-    /// `issue`, `comment`, `decision`, `learned` or `rule`.
-    pub kind: String,
-    /// The issue's ID, also for a comment. The row's number for the others.
-    pub id: String,
-    /// The issue's title, or the start of the fact.
-    pub title: String,
-    pub snippet: String,
-    /// Some of what it shows was written by someone outside.
-    pub outside: bool,
-    /// Who wrote it: the issue, the comment or the fact.
-    pub by: String,
-    /// A decision that an agent passed on, which the owner hasn't confirmed.
-    pub reported: bool,
-}
 
 /// Adds the row that search looks through for one of `ref_id`'s table. It is
 /// written in the same change as that row. Nothing takes it away again: what is
@@ -83,31 +66,51 @@ fn different(words: impl Iterator<Item = String>) -> impl Iterator<Item = String
     words.filter(move |word| seen.insert(name_key(word)))
 }
 
-/// The words as quoted strings with `between` them, if there are any.
-fn query_of(words: impl Iterator<Item = String>, between: &str) -> Option<String> {
+/// Quoted pieces with `between` them.
+pub(crate) fn query_of(terms: &[String], between: &str) -> String {
+    terms.join(between)
+}
+
+/// A query that any one of these words satisfies, if there are any.
+fn any(words: impl Iterator<Item = String>) -> Option<String> {
     let terms: Vec<String> = words.map(|word| quoted_term(&word)).collect();
-    (!terms.is_empty()).then(|| terms.join(between))
+    (!terms.is_empty()).then(|| query_of(&terms, " OR "))
 }
 
 /// A query that any one of the first words satisfies, if there is one.
 pub(crate) fn any_of(words: &[String]) -> Option<String> {
-    let first = different(words.iter().cloned()).take(WORDS_LOOKED_FOR);
-    query_of(first, " OR ")
+    any(different(words.iter().cloned()).take(WORDS_LOOKED_FOR))
 }
 
 /// The same, for every one of the words. Only for a short text such as a title.
 pub(crate) fn any_of_every(words: &[String]) -> Option<String> {
-    query_of(different(words.iter().cloned()), " OR ")
+    any(different(words.iter().cloned()))
 }
 
-/// A query for what someone typed, where every piece has to match.
-fn all_typed(typed: &str) -> Option<String> {
+/// The pieces of what someone typed, each quoted. Every one of them has to match.
+/// A piece such as `a-b` counts as the words it is cut into, and one that there
+/// isn't room for is looked for by its first words.
+fn all_typed(typed: &str) -> Vec<String> {
     let pieces = typed
         .split_whitespace()
         // A NUL would end the query in the middle.
         .map(|piece| visible(&piece.replace('\0', "")))
         .filter(|piece| piece.chars().any(char::is_alphanumeric));
-    query_of(different(pieces).take(WORDS_LOOKED_FOR), " ")
+    let mut room = WORDS_LOOKED_FOR;
+    let mut fitting = Vec::new();
+    for piece in different(pieces) {
+        if room == 0 {
+            break;
+        }
+        let inside = words(&piece);
+        if inside.len() > room {
+            fitting.push(quoted_term(&inside[..room].join(" ")));
+            break;
+        }
+        room -= inside.len();
+        fitting.push(quoted_term(&piece));
+    }
+    fitting
 }
 
 impl Store {
@@ -115,17 +118,19 @@ impl Store {
     /// first and then the newest. An issue's ID finds that issue first. 0 means
     /// no limit.
     pub fn search(&self, words: &str, limit: usize) -> Result<Vec<Hit>, CoreError> {
+        at_most(LINE, words, "A search", "Look for fewer words.")?;
         self.read(|conn| {
             let mut hits: Vec<Hit> = by_id(conn, words)?.into_iter().collect();
             let named = hits.first().map(|hit| hit.id.clone());
-            let Some(query) = all_typed(words) else {
+            let typed = all_typed(words);
+            if typed.is_empty() {
                 return Ok(hits);
-            };
+            }
             let limit = if limit == 0 { usize::MAX } else { limit };
             // The trash is decided here, by the real tables. A title counts five
             // times as much as the rest.
             let mut statement = conn.prepare(
-                "SELECT search.kind, search.ref, snippet(search, -1, '', '', '…', 24),
+                "SELECT search.kind, search.ref, search.rowid,
                      t.prefix || '-' || i.number, i.title, i.outside OR ifnull(c.outside, 0),
                      b.text, coalesce(c.author, b.author, i.created_by),
                      ifnull(b.kind = 'decision' AND b.author <> 'owner', 0)
@@ -146,12 +151,13 @@ impl Store {
                  ORDER BY bm25(search, 1.0, 1.0, 5.0, 1.0),
                      coalesce(c.at, i.created_at, b.at) DESC, search.rowid DESC",
             )?;
-            let mut rows = statement.query([query])?;
+            let mut rows = statement.query([query_of(&typed, " ")])?;
+            // The snippets only once it is known which hits are left.
+            let mut found = Vec::new();
             while hits.len() < limit
                 && let Some(row) = rows.next()?
             {
                 let kind: String = row.get(0)?;
-                let snippet = one_line(&row.get::<_, String>(2)?);
                 let issue: Option<String> = row.get(3)?;
                 let hit = match issue {
                     Some(id) => Hit {
@@ -161,7 +167,7 @@ impl Store {
                         reported: row.get(8)?,
                         kind,
                         id,
-                        snippet,
+                        snippet: String::new(),
                     },
                     None => Hit {
                         id: row.get::<_, i64>(1)?.to_string(),
@@ -170,14 +176,18 @@ impl Store {
                         by: row.get(7)?,
                         reported: row.get(8)?,
                         kind,
-                        snippet,
+                        snippet: String::new(),
                     },
                 };
                 // The issue that was asked for by name is there already.
                 if hit.kind == "issue" && Some(&hit.id) == named.as_ref() {
                     continue;
                 }
+                found.push((hits.len(), row.get(2)?));
                 hits.push(hit);
+            }
+            for (at, row) in found {
+                hits[at].snippet = snippet(conn, row, &typed)?;
             }
             for hit in &mut hits {
                 hit.by = shown(conn, std::mem::take(&mut hit.by))?;
@@ -215,7 +225,7 @@ fn by_id(conn: &Connection, typed: &str) -> Result<Option<Hit>, CoreError> {
         .optional()?)
 }
 
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -229,7 +239,7 @@ fn title_of(text: &str) -> String {
 }
 
 /// Text cut between words to this many characters, with `…` if it was cut.
-fn cut(text: &str, limit: usize) -> String {
+pub(crate) fn cut(text: &str, limit: usize) -> String {
     let Some((end, next)) = text.char_indices().nth(limit) else {
         return text.to_owned();
     };

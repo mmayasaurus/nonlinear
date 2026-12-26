@@ -4,22 +4,33 @@
 //! A sign of life refreshes a session and its live claims together. Time the
 //! computer was asleep never counts against either.
 
-use rusqlite::{Connection, OptionalExtension, ToSql, params};
-use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+use rusqlite::{Connection, OptionalExtension, ToSql, named_params, params};
 use serde_json::{Value, json};
 
 use crate::asks::waits;
 use crate::clock::ago;
-use crate::issues::{Found, find_issue, issue_name, optional};
+use crate::crew;
+use crate::issues::{Found, find_issue, issue_name, optional, shown_id};
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
+use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::teams::{finishes, move_to};
 use crate::views::{blockers, branch_name, handoffs};
-use crate::{Actor, CoreError, Ctx, Handoff, Limits, Ms, Overlap, StandDownCode, Store, Tx};
+use crate::{Actor, ClaimReply, CoreError, Ctx, Limits, Ms, Sign, StandDownCode, Store, Tx};
 
 /// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
 /// `ended_at`, each with the column that says which session a row is about.
 const TIMED: [(&str, &str); 2] = [("sessions", "id"), ("claims", "session_id")];
+
+/// Which sessions count as being on shift, for whoever wants to give work to
+/// their agent or waits for it. One that started by itself and holds no claim
+/// doesn't: its agent only said something, and may have been closed since.
+pub(crate) const ON_SHIFT: &str = "sessions.ended_at IS NULL AND sessions.expires_at >= :now
+     AND (NOT sessions.by_itself OR EXISTS(
+         SELECT 1 FROM claims
+         WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL))";
 
 /// The kind of status in which finished work waits to be checked.
 pub(crate) const NEEDS_PROOF: &str = "needs_proof";
@@ -27,36 +38,6 @@ pub(crate) const NEEDS_PROOF: &str = "needs_proof";
 /// How many of its comments an automatic handoff quotes, and how much of each.
 const TRIED_COMMENTS: usize = 5;
 const TRIED_LENGTH: usize = 300;
-
-/// What shows that an agent is still there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Sign {
-    /// It ran a command or called a tool.
-    Command,
-    /// Its program reported something through a hook.
-    Hook,
-    /// A file changed where it works.
-    FileChange,
-    /// Its program is still running, which says nothing about progress.
-    Running,
-}
-
-/// What an agent gets back for a claim.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClaimReply {
-    /// The claim's number.
-    pub claim: i64,
-    /// `work`, or `check` for an issue that waits for proof.
-    pub kind: String,
-    /// It had the issue before it asked.
-    pub already_yours: bool,
-    pub overlaps: Vec<Overlap>,
-    /// As the issue shows them: the one saved last comes first.
-    pub handoffs: Vec<Handoff>,
-    /// The IDs of the issues it had and has now let go, because it has its own
-    /// open question on each and has taken this one instead.
-    pub let_go: Vec<String>,
-}
 
 /// Why a claim ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,15 +117,25 @@ pub(crate) struct Held {
 
 impl Store {
     /// Takes an issue for the agent that asks. `anyway` takes one that is
-    /// blocked, and nothing else that would be refused.
-    pub fn claim(&self, ctx: &Ctx, id: &str, anyway: bool) -> Result<ClaimReply, CoreError> {
+    /// blocked, and nothing else that would be refused. `with` names the other
+    /// issues of the same command: none of them is let go because a question
+    /// waits there. What isn't an issue's ID is ignored in it.
+    pub fn claim(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        anyway: bool,
+        with: &[String],
+    ) -> Result<ClaimReply, CoreError> {
         // Checked here because a repeated request never reaches the change.
         let crew = crew_member(
             ctx,
             "Claims are how agents hold an issue while they work on it, so you don't need one. \
              Set the issue's status or its owners instead.",
         )?;
-        self.write(ctx, "claim", &(id, anyway), |tx| {
+        let others = others(with);
+        self.write(ctx, "claim", &(id, anyway, with), |tx| {
+            let others = others?;
             let session = own_session(tx.conn, tx.ctx)?.ok_or_else(|| {
                 CoreError::Invalid(
                     "You can only claim an issue while you're on shift. \
@@ -203,7 +194,7 @@ impl Store {
             }
             let claim = start(tx, issue.id, session, waits_for_proof)?;
             // Before the reply, so that what is let go isn't named as overlapping.
-            let let_go = let_go_waiting(tx, crew, issue.id)?;
+            let let_go = let_go_waiting(tx, crew, issue.id, &others)?;
             reply(claim, waits_for_proof, false, let_go)
         })
     }
@@ -215,7 +206,9 @@ impl Store {
             "Only the agent that has an issue can let it go. \
              As the owner, you can end its claim or move it to someone else.",
         )?;
+        let fits = at_most_if_any(LONG, reason, "A reason", SHORTER);
         self.write(ctx, "unclaim", &(id, reason), |tx| {
+            fits?;
             let issue = find_issue(tx.conn, id)?;
             free_or_mine(tx, issue.id)?;
             let claim = holder(tx.conn, issue.id)?.ok_or_else(|| {
@@ -263,10 +256,11 @@ impl Store {
         })
     }
 
-    /// Notes a sign of life from a session, which adds nothing to the history.
-    /// One from a session that has ended changes nothing.
-    pub fn heard(&self, session: &str, sign: Sign) -> Result<(), CoreError> {
-        let known = self.without_history(|tx| {
+    /// Notes a sign of life from a session, which adds nothing to the history,
+    /// and says whether it is still open. One from a session that has ended, if
+    /// only in this very moment, changes nothing.
+    pub fn heard(&self, session: &str, sign: Sign) -> Result<bool, CoreError> {
+        let live = self.without_history(|tx| {
             let live: Option<bool> = tx
                 .conn
                 .query_row(
@@ -278,13 +272,9 @@ impl Store {
             if live == Some(true) {
                 refresh(tx, session, sign)?;
             }
-            Ok(live.is_some())
+            Ok(live)
         })?;
-        if known {
-            Ok(())
-        } else {
-            Err(CoreError::NotFound("There's no such session.".into()))
-        }
+        live.ok_or_else(|| CoreError::NotFound("There's no such session.".into()))
     }
 }
 
@@ -628,7 +618,7 @@ pub(crate) fn end(
     {
         move_to(tx, claim.issue, "todo")?;
     }
-    Ok(())
+    crew::end_with_last_claim(tx, &claim.session)
 }
 
 /// Writes the automatic handoff for a claim that has none: what the agent said
@@ -706,10 +696,31 @@ pub(crate) fn end_at_the_boundary(tx: &Tx, issue: i64, to: &str) -> Result<(), C
     Ok(())
 }
 
+/// The other issues of one command, each once, however it is written. What isn't
+/// an ID counts too, though nothing comes of it.
+fn others(with: &[String]) -> Result<HashSet<String>, CoreError> {
+    let names: HashSet<String> = with
+        .iter()
+        .map(|id| shown_id(id).unwrap_or_else(|| id.clone()))
+        .collect();
+    if names.len() > OTHERS {
+        return Err(CoreError::Invalid(format!(
+            "A claim can name {OTHERS} other issues at most. Claim fewer of them at a time."
+        )));
+    }
+    Ok(names)
+}
+
 /// Ends the claims a crew member has on issues where it waits for an answer,
-/// because it has taken `taken` instead. Gives back their IDs. For an agent's
-/// own new claim, not for one that the owner moves to it.
-pub(crate) fn let_go_waiting(tx: &Tx, crew: i64, taken: i64) -> Result<Vec<String>, CoreError> {
+/// because it has taken `taken` instead, but none on those that `others` names.
+/// Gives back their IDs. For an agent's own new claim, not for one that the
+/// owner moves to it.
+pub(crate) fn let_go_waiting(
+    tx: &Tx,
+    crew: i64,
+    taken: i64,
+    others: &HashSet<String>,
+) -> Result<Vec<String>, CoreError> {
     // Through the live sessions, so that no ended claim is read.
     let held = live_where(
         tx.conn,
@@ -719,10 +730,15 @@ pub(crate) fn let_go_waiting(tx: &Tx, crew: i64, taken: i64) -> Result<Vec<Strin
     )?;
     let mut let_go = Vec::new();
     for claim in held {
-        if claim.issue != taken && waits(tx.conn, claim.issue, crew)? {
-            let_go.push(issue_name(tx.conn, claim.issue)?);
-            end(tx, &claim, Ending::Waiting, None)?;
+        if claim.issue == taken || !waits(tx.conn, claim.issue, crew)? {
+            continue;
         }
+        let name = issue_name(tx.conn, claim.issue)?;
+        if others.contains(&name) {
+            continue;
+        }
+        end(tx, &claim, Ending::Waiting, None)?;
+        let_go.push(name);
     }
     Ok(let_go)
 }
@@ -847,9 +863,8 @@ fn ready_to_take(tx: &Tx, crew: i64, issue: &Found) -> Result<String, CoreError>
     }
     tx.conn
         .query_row(
-            "SELECT id FROM sessions
-             WHERE crew_id = ?1 AND ended_at IS NULL AND expires_at >= ?2",
-            [crew, tx.now],
+            &format!("SELECT id FROM sessions WHERE crew_id = :crew AND {ON_SHIFT}"),
+            named_params! { ":crew": crew, ":now": tx.now },
             |r| r.get(0),
         )
         .optional()?

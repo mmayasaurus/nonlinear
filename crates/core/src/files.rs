@@ -6,20 +6,16 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use nonlinear_wire::{MAX_FILE, is_hidden, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::{Builder, NamedTempFile};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::crew::{is_hidden, name_key};
-use crate::error::disk_words;
-use crate::issues::{find_issue, one_line, touch};
-use crate::{Actor, CoreError, Ctx, Store, Tx};
-
-/// The largest file that can be kept.
-pub const MAX_FILE: u64 = 500 * 1024 * 1024;
+use crate::error::{about_path, disk_words};
+use crate::issues::{find_issue, issue_name, one_line, touch};
+use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, Store, Tx};
 
 /// In bytes, which is what disks count in.
 const NAME_LIMIT: usize = 255;
@@ -50,9 +46,10 @@ impl Store {
         may_attach(ctx)?;
         // Before the change, which makes everyone else wait.
         let checked = self.checked(sha);
+        let named = file_name(name);
         self.write(ctx, "attach", &(issue, name, sha), |tx| {
             let issue = find_issue(tx.conn, issue)?;
-            let name = file_name(name)?;
+            let name = named?;
             let saved = saved(self.dir(), sha)?;
             // Versions are never edited, so a wrong size would stay for good.
             if !recorded(tx.conn, &saved)? && checked? != Some(saved.size) {
@@ -82,6 +79,59 @@ impl Store {
         Ok((sha == saved.sha).then_some(size))
     }
 
+    /// Which file a version of an attachment is, by the attachment's number.
+    /// Without a version it is the newest one. What is in the trash is as good as
+    /// not there, as when an issue is looked at.
+    pub fn attached_file(&self, id: i64, version: Option<u32>) -> Result<AttachedFile, CoreError> {
+        self.read(|conn| {
+            let unknown = || CoreError::NotFound(format!("There is no file number {id}."));
+            let (issue, name, trashed): (Option<i64>, String, bool) = conn
+                .query_row(
+                    "SELECT issue_id, name, trashed_at IS NOT NULL FROM attachments WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?
+                .ok_or_else(unknown)?;
+            let issue = issue_name(conn, issue.ok_or_else(unknown)?)?;
+            // Refuses an issue in the trash in its own words.
+            find_issue(conn, &issue)?;
+            if trashed {
+                return Err(CoreError::NotFound(format!(
+                    "File number {id} is in the trash."
+                )));
+            }
+            let newest: Option<u32> = conn.query_row(
+                "SELECT max(version) FROM attachment_versions WHERE attachment_id = ?1",
+                [id],
+                |r| r.get(0),
+            )?;
+            let newest = newest.ok_or_else(unknown)?;
+            let version = version.unwrap_or(newest);
+            let (sha, size): (String, i64) = conn
+                .query_row(
+                    "SELECT sha, size FROM attachment_versions
+                     WHERE attachment_id = ?1 AND version = ?2",
+                    params![id, version],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+                .ok_or_else(|| {
+                    CoreError::NotFound(format!(
+                        "File number {id} has no version {version}. The newest is version {newest}."
+                    ))
+                })?;
+            Ok(AttachedFile {
+                issue,
+                name,
+                version,
+                newest,
+                size: size.unsigned_abs(),
+                sha,
+            })
+        })
+    }
+
     /// Where the saved file with this hash is.
     pub fn blob_path(&self, sha: &str) -> Result<PathBuf, CoreError> {
         Ok(saved(self.dir(), sha)?.path)
@@ -98,17 +148,6 @@ fn may_attach(ctx: &Ctx) -> Result<(), CoreError> {
     }
     // Refuses anyone who may only look.
     ctx.actor.author().map(drop)
-}
-
-/// What attaching made of a file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Attached {
-    /// The attachment's number.
-    pub id: i64,
-    /// The version that holds the content.
-    pub version: u32,
-    /// The name as it is stored, which is how it was first spelled.
-    pub name: String,
 }
 
 /// A file that is kept.
@@ -149,7 +188,7 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
     // lead anywhere.
     for folder in [dir.join("files"), folder] {
         let found = look(dir, &folder)?.ok_or_else(missing)?;
-        real_folder(&folder, &found)?;
+        real_folder(dir, &folder, &found)?;
     }
     match look(dir, &path)? {
         Some(found) if found.is_file() => Ok(Saved {
@@ -171,27 +210,31 @@ pub(crate) fn look(dir: &Path, path: &Path) -> Result<Option<Metadata>, CoreErro
 }
 
 pub(crate) fn cant_look(dir: &Path) -> CoreError {
-    CoreError::Internal(format!(
-        "Nonlinear couldn't look at the files in the folder {}. Check that you're allowed \
+    CoreError::Internal(about_path(
+        "Nonlinear couldn't look at the files in the folder below. Check that you're allowed \
          to read it, then try again.",
-        dir.display()
+        dir,
     ))
 }
 
-/// Refuses a link, or anything else, where a folder for files belongs.
-pub(crate) fn real_folder(path: &Path, found: &Metadata) -> Result<(), CoreError> {
+/// Refuses a link, or anything else, where a folder for files belongs. Nonlinear
+/// gave it its name in `dir` itself, so that can stand in the sentence. It has to,
+/// because the end of a long path is cut.
+pub(crate) fn real_folder(dir: &Path, path: &Path, found: &Metadata) -> Result<(), CoreError> {
     // An empty folder in a link's place would make the files seem lost.
     let what = if found.is_symlink() {
-        "this one is a link. Move the folder it points to back here, so that the files in it \
-         are found"
+        "is a link. Move the folder it points to back there, so that the files in it are found."
     } else if !found.is_dir() {
-        "this isn't a folder. Put one in its place"
+        "isn't a folder. Put one in its place."
     } else {
         return Ok(());
     };
-    Err(CoreError::Invalid(format!(
-        "Nonlinear keeps files only in real folders, and {what}: {}",
-        path.display()
+    let name = path.strip_prefix(dir).unwrap_or(path).display();
+    Err(CoreError::Invalid(about_path(
+        &format!(
+            "Nonlinear keeps files only in real folders, and \"{name}\" in the folder below {what}"
+        ),
+        dir,
     )))
 }
 
@@ -357,7 +400,7 @@ pub(crate) fn make_folder(dir: &Path, path: &Path) -> Result<(), CoreError> {
         Err(error) => return Err(failed(error)),
     };
     let found = fs::symlink_metadata(path).map_err(failed)?;
-    real_folder(path, &found)?;
+    real_folder(dir, path, &found)?;
     let mode = found.permissions().mode();
     if made || mode & 0o077 != 0 {
         let mode = if made { 0o700 } else { mode & 0o700 };

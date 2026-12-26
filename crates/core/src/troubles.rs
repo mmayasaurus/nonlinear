@@ -1,0 +1,117 @@
+//! What the owner is told when one of the server's regular jobs gives trouble.
+//! As with a backup that fails: once while it lasts, not again for a day after
+//! the owner has closed it, and it closes itself when all is well again. If it
+//! comes back after that, it is new.
+
+use crate::backup_notices::{About, DAY, raise, works_again};
+use crate::store::SYSTEM;
+use crate::{CoreError, Store};
+
+/// Trouble with a regular job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trouble {
+    /// There has been no backup for three hours in which the Mac was awake.
+    LateBackup,
+    /// A backup stopped because of a mistake in Nonlinear. One that fails says
+    /// so itself.
+    Backup,
+    /// `tick`
+    Housekeeping,
+    /// `forget_old_replies`
+    OldReplies,
+    /// The file with the agents' keys is behind the crew.
+    AgentKeys,
+}
+
+const LATE: About = About {
+    what: "There hasn't been a backup for 3 hours.",
+    advice: "A disk that doesn't answer can hold one up. Check the disk that the second backup \
+             folder is on, then stop Nonlinear and start it again. It makes a backup when it \
+             starts.",
+    quiet: Some(DAY),
+};
+
+const BACKUP: About = About {
+    what: "The last backup stopped because of a mistake in Nonlinear.",
+    advice: "It is tried again every hour.",
+    quiet: Some(DAY),
+};
+
+const HOUSEKEEPING: About = About {
+    what: "Nonlinear can't do its regular housekeeping.",
+    advice: "Until it can, an issue stays with an agent that has stopped. Check that the disk has \
+             free space. It is tried again every 30 seconds.",
+    quiet: Some(DAY),
+};
+
+const REPLIES: About = About {
+    what: "Nonlinear can't clear away the old copies of its replies.",
+    advice: "Nothing is lost, but its database grows. Check that the disk has free space. It is \
+             tried again every day.",
+    quiet: Some(DAY),
+};
+
+const KEYS: About = About {
+    what: "Nonlinear can't save the file with the agents' keys.",
+    advice: "An agent that was just added or renamed isn't found in it, and until it is saved no \
+             other can be added or renamed. Check that the disk has free space, and that you're \
+             allowed to change Nonlinear's data folder and the file keys.json in it. It is tried \
+             again every 30 seconds.",
+    quiet: Some(DAY),
+};
+
+impl Trouble {
+    fn about(self) -> &'static About {
+        match self {
+            Trouble::LateBackup => &LATE,
+            Trouble::Backup => &BACKUP,
+            Trouble::Housekeeping => &HOUSEKEEPING,
+            Trouble::OldReplies => &REPLIES,
+            Trouble::AgentKeys => &KEYS,
+        }
+    }
+}
+
+impl Store {
+    /// Tells the owner about trouble that is there, or notes that it is over once
+    /// it isn't. Most of the time there is nothing to change, and then nothing is
+    /// written.
+    pub fn tell_trouble(&self, trouble: Trouble, there: bool) -> Result<(), CoreError> {
+        let about = trouble.about();
+        // Before anything else, because it looks at the disk.
+        let text = match trouble {
+            Trouble::Backup => about.with_earlier(self.has_a_backup()),
+            _ => about.text(),
+        };
+        let (state, words) = if there {
+            ("closed_at IS NULL AND question = ?1", text.as_str())
+        } else {
+            // One that the owner closed isn't open, but it isn't over yet either.
+            // It counts whatever it said to do.
+            (
+                "told_at IS NULL AND substr(question, 1, length(?1)) = ?1",
+                about.what,
+            )
+        };
+        let found: bool = self.read(|conn| {
+            Ok(conn.query_row(
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM asks
+                         WHERE {state} AND issue_id IS NULL AND crew_id IS NULL)"
+                ),
+                [words],
+                |r| r.get(0),
+            )?)
+        })?;
+        if found == there {
+            return Ok(());
+        }
+        self.write(&SYSTEM, "trouble", &(), |tx| {
+            if there {
+                raise(tx, about, &text)
+            } else {
+                works_again(tx, about)
+            }
+        })
+    }
+}

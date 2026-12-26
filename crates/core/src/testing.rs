@@ -3,13 +3,15 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
+use nonlinear_wire::Place;
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use crate::{Actor, Clock, Ctx, Home, Ms, NewCrew, NewIssue, SignOn, Store};
+use crate::{Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, NewIssue, SignOn, Spot, Store};
 
 /// A clock that moves only when told to.
 pub struct TestClock(AtomicI64);
@@ -61,6 +63,7 @@ impl Bench {
         let clock = Arc::new(TestClock::new());
         let home = Home::open(dir.path()).expect("the folder opens");
         let store = Store::open(home, clock.clone()).expect("the store opens");
+        store.start_worked().expect("the start works");
         Bench { store, clock, dir }
     }
 
@@ -68,7 +71,7 @@ impl Bench {
     /// reuse titles, so it is filed even if it looks like a duplicate.
     pub fn issue(&self, title: &str) -> String {
         let new = NewIssue {
-            team: "TST".into(),
+            team: Some("TST".into()),
             title: title.into(),
             description: String::new(),
             kind: Some("feature".into()),
@@ -111,20 +114,26 @@ impl Bench {
         // Named by id: a crew member's name needn't work as a folder's.
         let folder = self.dir.path().join(format!("crew-{id}"));
         fs::create_dir_all(&folder).expect("a folder to work in");
-        let on = SignOn {
-            program: "test".into(),
-            folder,
-            worktree: None,
-            external_id: None,
-            hooked: true,
-            wrapped: false,
-            take_over: false,
-        };
         let session = self
             .store
-            .sign_on(&request(Actor::Crew(id), None), on)
+            .sign_on(&request(Actor::Crew(id), None), hooked_in(folder))
             .expect("signed on");
         Agent { id, key, session }
+    }
+
+    /// The same crew member signed off, and then in a session that started by
+    /// itself.
+    pub fn unseen(&self, agent: &Agent) -> Agent {
+        self.store.sign_off(&agent.ctx()).expect("signed off");
+        let folder = self.dir.path().join(format!("crew-{}", agent.id));
+        let session = self
+            .store
+            .start_session(agent.id, hooked_in(folder))
+            .expect("a session");
+        Agent {
+            session,
+            ..agent.clone()
+        }
     }
 
     /// One jump with no ticks: the computer slept.
@@ -133,13 +142,48 @@ impl Bench {
     }
 }
 
+/// The server looks a folder up on its own first, where nobody waits for it. In
+/// most tests the two are one step.
+impl Store {
+    pub fn sign_on(&self, ctx: &Ctx, on: SignOn) -> Result<String, CoreError> {
+        self.sign_on_at(ctx, &on, &spot(&on)?)
+    }
+
+    pub fn start_session(&self, crew: i64, on: SignOn) -> Result<String, CoreError> {
+        let spot = spot(&on)?;
+        self.start_session_at(crew, on, &spot)
+    }
+}
+
+fn spot(on: &SignOn) -> Result<Spot, CoreError> {
+    Spot::look_up(&Place {
+        program: on.program.clone(),
+        folder: on.folder.clone(),
+        worktree: on.worktree.clone(),
+        session: on.external_id.clone(),
+    })
+}
+
 impl Default for Bench {
     fn default() -> Self {
         Bench::new()
     }
 }
 
+fn hooked_in(folder: PathBuf) -> SignOn {
+    SignOn {
+        program: "test".into(),
+        folder,
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    }
+}
+
 /// A crew member on shift.
+#[derive(Clone)]
 pub struct Agent {
     pub id: i64,
     pub key: String,
@@ -164,4 +208,14 @@ fn request(actor: Actor, session: Option<String>) -> Ctx {
         session,
         request_id: Some(Uuid::new_v4()),
     }
+}
+
+/// Holds that a message about a path has it once, on a line that nothing else is
+/// on. A name can hold whole sentences, and none may pass for one of Nonlinear's.
+pub fn stands_alone(message: &str, path: &str) {
+    let on_its_own = format!("> {path}");
+    let lines = message.lines().filter(|line| *line == on_its_own);
+    assert_eq!(lines.count(), 1, "{message}");
+    assert_eq!(message.matches(path).count(), 1, "{message}");
+    assert!(!message.starts_with('>'), "{message}");
 }

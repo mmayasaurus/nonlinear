@@ -6,6 +6,8 @@ use std::path::Path;
 use rusqlite::ErrorCode;
 use serde_json::Value;
 
+use crate::issues::quoted;
+
 /// Why an agent has to stand down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StandDownCode {
@@ -16,6 +18,21 @@ pub enum StandDownCode {
     NameInUse,
     LikelyDuplicate,
     CantCheckOwnWork,
+}
+
+impl StandDownCode {
+    /// As it is written in an answer.
+    pub fn name(self) -> &'static str {
+        match self {
+            StandDownCode::Claimed => "claimed",
+            StandDownCode::ClaimEnded => "claim_ended",
+            StandDownCode::WrongTeam => "wrong_team",
+            StandDownCode::Blocked => "blocked",
+            StandDownCode::NameInUse => "name_in_use",
+            StandDownCode::LikelyDuplicate => "likely_duplicate",
+            StandDownCode::CantCheckOwnWork => "cant_check_own_work",
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -34,6 +51,9 @@ pub enum CoreError {
     Forbidden(String),
     #[error("{0}")]
     Internal(String),
+    /// The server is at its last step. See `Store::stop_saving`.
+    #[error("Nonlinear is stopping, so nothing was saved. Try again once it runs again.")]
+    Stopping,
 }
 
 /// Every message about a failed change has this in it.
@@ -45,7 +65,11 @@ pub(crate) const DISK_FULL: &str =
 /// Used where the folder isn't known. `name_folder` replaces it.
 const CANT_WRITE: &str = "Nonlinear can't write to its data folder, so nothing was saved.";
 
-const DAMAGED: &str = "The database file is damaged, so nothing was saved. Restore a backup.";
+/// By hand, restoring means copying a backup. Over the files that are there, that
+/// could cost the newest work, which may be in the log beside the database.
+const DAMAGED: &str = "The database file is damaged, so nothing was saved. Restore a backup into \
+                       another folder, and leave the files in Nonlinear's data folder as they are \
+                       until then.";
 
 /// The live database is no longer in order.
 pub(crate) fn damaged() -> CoreError {
@@ -56,11 +80,45 @@ pub(crate) fn is_damaged(error: &CoreError) -> bool {
     matches!(error, CoreError::Internal(message) if message == DAMAGED)
 }
 
+/// How many characters a refusal gives back of what a call sent, where no lower
+/// limit holds. A call can hold megabytes.
+const GIVEN_BACK: usize = 300;
+
+/// What a call sent, as far as a refusal gives it back. It says so if there was
+/// more.
+pub fn given_back(sent: &str) -> String {
+    if sent.chars().nth(GIVEN_BACK).is_none() {
+        return sent.to_owned();
+    }
+    let start = sent.chars().take(GIVEN_BACK - 1);
+    start.chain(['…']).collect()
+}
+
+/// A message about a path. That stands below it on lines of its own, quoted as
+/// all text from outside is: a name can hold whole sentences, and none of them may
+/// pass for what Nonlinear says.
+pub(crate) fn about_path(message: &str, path: &Path) -> String {
+    let path = given_back(&path.to_string_lossy());
+    format!("{message}\n{}", quoted("", &path))
+}
+
+/// A message with something else in the place of a path, for a log. A name with
+/// line breaks in it stands on several lines above, and one that is long only
+/// begins there, by itself or as the start of a longer one. It goes from there too.
+pub fn without_path(message: &str, path: &Path, instead: &str) -> String {
+    let path = path.to_string_lossy();
+    let longer = given_back(&format!("{path}/"));
+    let shown = [&*path, &longer].map(|path| quoted("", path));
+    let shown = shown.each_ref().map(|shown| shown.trim_start_matches("> "));
+    let message = message.replace(shown[0], instead);
+    message.replace(shown[1], instead).replace(&*path, instead)
+}
+
 pub(crate) fn cant_write(dir: &Path) -> String {
-    format!(
-        "Nonlinear can't write to the folder {}, so nothing was saved. \
+    about_path(
+        "Nonlinear can't write to the folder below, so nothing was saved. \
          Check that you're allowed to change it and the files in it, then try again.",
-        dir.display()
+        dir,
     )
 }
 
@@ -86,10 +144,10 @@ pub(crate) fn name_folder(error: CoreError, dir: &Path) -> CoreError {
 /// The same trouble, worded for someone who was only looking something up.
 pub(crate) fn while_reading(error: CoreError, dir: &Path) -> CoreError {
     match error {
-        CoreError::Internal(message) if message == CANT_WRITE => CoreError::Internal(format!(
-            "Nonlinear couldn't look that up in the folder {}. Looking can't change \
+        CoreError::Internal(message) if message == CANT_WRITE => CoreError::Internal(about_path(
+            "Nonlinear couldn't look that up in the folder below. Looking can't change \
              anything, and the folder and the files in it must be readable.",
-            dir.display()
+            dir,
         )),
         CoreError::Internal(message) => {
             CoreError::Internal(message.replace(NOT_SAVED, ", so this couldn't be looked up"))

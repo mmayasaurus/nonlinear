@@ -4,60 +4,24 @@
 //! A question is open while `closed_at` is empty. An answer that an agent
 //! passes on is always kept apart from the owner's own, by `reported_by`.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension, Params, params};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::brain;
+use crate::error::given_back;
 use crate::issues::{Found, find_issue, issue_name, optional, quoted, touch};
 use crate::notices::open_again;
+use crate::sizes::{ATTACH, CHOICES, LINE, LONG, NAME, SHORTER, at_most, at_most_if_any};
 use crate::store::SYSTEM;
-use crate::{Actor, CoreError, Ctx, Ms, Store, Tx};
+use crate::{Actor, AskView, CoreError, Ctx, Ms, NewAsk, Store, Tx};
 
 /// The answer of a report that doesn't say what was said.
 const ANSWERED_IN_CHAT: &str = "Answered in chat";
 
 /// How much of a question a list of them shows, in characters.
 const START_LIMIT: usize = 80;
-
-/// A question to ask.
-#[derive(Debug, Clone, Serialize)]
-pub struct NewAsk {
-    /// The issue's ID.
-    pub issue: String,
-    pub question: String,
-    pub choices: Vec<String>,
-    /// What the agent would choose. One of the choices, if there are any.
-    pub pick: Option<String>,
-    pub reason: Option<String>,
-    /// What the agent is doing while it waits.
-    pub meanwhile: Option<String>,
-}
-
-/// A question as it is read back.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AskView {
-    pub id: i64,
-    /// The issue's ID. One of Nonlinear's own notices has none.
-    pub issue: Option<String>,
-    /// Who asked.
-    pub crew: Option<String>,
-    pub question: String,
-    pub choices: Vec<String>,
-    pub pick: Option<String>,
-    /// Why the agent would choose that.
-    pub reason: Option<String>,
-    /// What the agent is doing while it waits.
-    pub meanwhile: Option<String>,
-    pub asked_at: Ms,
-    /// Empty while the question is open.
-    pub answer: Option<String>,
-    pub answered_at: Option<Ms>,
-    /// The agent that passed the answer on. Empty for the owner's own.
-    pub reported_by: Option<String>,
-    /// When the owner last rejected a reported answer to it.
-    pub reopened_at: Option<Ms>,
-}
 
 /// A question as a change needs it.
 struct Question {
@@ -111,12 +75,14 @@ impl Store {
                 ));
             }
         };
+        // Before the change, which makes everyone else wait.
+        let choices = fits(&new).and_then(|()| clean_choices(&new.choices));
         self.write(ctx, "ask", &new, |tx| {
+            let choices = choices?;
             let issue = find_issue(tx.conn, &new.issue)?;
             if new.question.trim().is_empty() {
                 return Err(CoreError::Invalid("A question can't be empty.".into()));
             }
-            let choices = clean_choices(&new.choices)?;
             let pick = clean_pick(new.pick.as_deref(), &choices)?;
             let choices = serde_json::to_string(&choices)?;
             let same: Option<i64> = tx
@@ -190,6 +156,7 @@ impl Store {
             ));
         }
         self.write(ctx, "answer", &(ask, answer), |tx| {
+            at_most(LONG, answer, "An answer", SHORTER)?;
             if answer.trim().is_empty() {
                 return Err(CoreError::Invalid("An answer can't be empty.".into()));
             }
@@ -249,6 +216,7 @@ impl Store {
             }
         };
         self.write(ctx, "report_answer", &(issue, answer), |tx| {
+            at_most_if_any(LONG, answer, "An answer", SHORTER)?;
             let question = meant(tx.conn, issue, crew)?;
             let ask = question.id;
             let Some(issue) = &question.issue else {
@@ -406,15 +374,36 @@ pub(crate) fn notice_over(tx: &Tx, ask: i64) -> Result<(), CoreError> {
     tx.event("ask.over", None, Value::Null, json!({ "ask": ask }))
 }
 
+/// Refuses a question with a text that is too long.
+fn fits(new: &NewAsk) -> Result<(), CoreError> {
+    at_most(LONG, &new.question, "A question", ATTACH)?;
+    for (text, what) in [
+        (&new.pick, "A pick"),
+        (&new.reason, "A reason"),
+        (&new.meanwhile, "What you do meanwhile"),
+    ] {
+        at_most_if_any(LONG, text.as_deref(), what, SHORTER)?;
+    }
+    Ok(())
+}
+
 /// The choices trimmed, in the order given, each of them there once.
 fn clean_choices(given: &[String]) -> Result<Vec<&str>, CoreError> {
     let mut choices = Vec::new();
+    let mut seen = HashSet::new();
     for choice in given {
+        at_most(LINE, choice, "A choice", SHORTER)?;
         let choice = optional(Some(choice))
             .ok_or_else(|| CoreError::Invalid("A choice can't be empty.".into()))?;
-        if choices.contains(&choice) {
+        if !seen.insert(choice) {
             return Err(CoreError::Invalid(format!(
-                "The choice \"{choice}\" is there twice."
+                "The choice \"{}\" is there twice.",
+                given_back(choice)
+            )));
+        }
+        if choices.len() == CHOICES {
+            return Err(CoreError::Invalid(format!(
+                "A question can have {CHOICES} choices at most. Offer the best of them."
             )));
         }
         choices.push(choice);
@@ -435,7 +424,7 @@ fn clean_pick<'a>(pick: Option<&'a str>, choices: &[&str]) -> Result<Option<&'a 
     if !choices.contains(&pick) {
         return Err(CoreError::Invalid(format!(
             "The pick has to be one of the choices: \"{}\".",
-            choices.join("\", \"")
+            given_back(&choices.join("\", \""))
         )));
     }
     Ok(Some(pick))
@@ -556,6 +545,8 @@ fn no_question(number: impl std::fmt::Display) -> CoreError {
 /// can't land on another.
 fn meant(conn: &Connection, given: &str, crew: i64) -> Result<Question, CoreError> {
     let given = given.trim();
+    let instead = "Give a question's number or an issue's ID.";
+    at_most(NAME, given, "The number of a question", instead)?;
     if !given.is_empty() && given.bytes().all(|b| b.is_ascii_digit()) {
         return find(conn, given.parse().map_err(|_| no_question(given))?);
     }
