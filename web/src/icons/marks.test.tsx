@@ -10,6 +10,7 @@ import {
   FlagMark,
   flagKinds,
   flagName,
+  Grip,
   LabelDot,
   pickedColors,
   PriorityMark,
@@ -117,6 +118,10 @@ test('an icon is lines, and only the sign to play is filled', () => {
     drawn(<Icon name={name} />).includes('fill="currentColor" stroke="none"'),
   )
   expect(filled).toEqual(['play'])
+})
+
+test('a grip is six dots, and VoiceOver passes it by', () => {
+  expect(drawn(<Grip />)).toMatch(/^<svg class="mark grip" [^>]*aria-hidden="true">(<circle [^>]*><\/circle>){6}<\/svg>$/)
 })
 
 test('Nonlinear itself has its mark where an agent has its portrait', () => {

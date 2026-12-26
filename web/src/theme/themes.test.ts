@@ -7,6 +7,7 @@ import { colors, themes, type Color } from './palettes.ts'
 type Palette = Record<Color, string>
 
 const sheet = readFileSync(join(import.meta.dirname, 'themes.css'), 'utf8')
+const icons = readFileSync(join(import.meta.dirname, '../icons/icons.css'), 'utf8')
 const palettes = [...sheet.matchAll(/\[data-theme='([^']+)'\] \{([^}]*)\}/g)].map(
   ([, name = '', body = '']) => {
     const set = Object.fromEntries(
@@ -71,12 +72,13 @@ describe.each(palettes)('$name', ({ set }) => {
   })
 
   test('bars in charts, and grips, can be seen: 3 to 1', () => {
+    const grip = Number(/\.grip \{[^}]*color: var\(--mut\);\s+opacity: ([0-9.]+);/.exec(icons)?.[1])
     const track = (mark: Color) => mixed(set[mark], set.panel, 0.18)
     expect(
       tooFaint(
         [
           ['a gray bar', mixed(set.mut, set.panel, 0.7), 'the page', set.panel],
-          ['a grip', mixed(set.mut, set.card, 0.7), 'a card', set.card],
+          ['a grip', mixed(set.mut, set.card, grip), 'a card', set.card],
           ['a blue bar', set.rev, 'its track', track('rev')],
           ['a red bar', set.stuck, 'its track', track('stuck')],
         ],
