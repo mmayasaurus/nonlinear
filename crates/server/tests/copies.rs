@@ -441,17 +441,17 @@ fn a_huge_file_among_the_copies_holds_up_neither_the_start_nor_the_stop() {
     fs::set_permissions(&film, Permissions::from_mode(0o400)).unwrap();
     let copies = s.store.dir().join("copies");
     for _ in 0..3 {
+        for n in 0..10 {
+            shown(&s, attached(&s, &format!("{n}.txt"), LETTERS));
+        }
         let took = s.stop();
         assert!(took < LONG / 3, "{took:?}");
         assert!(film.exists());
-        // Nor does it keep what somebody was given since the start from going.
+        // Nor does it keep the small ones from going.
         assert_eq!(fs::read_dir(&copies).unwrap().count(), 1);
         // And nothing of it holds on to the folder. This comes back when it listens.
         s = Open::on(s.leave(), CopyKind::Test, |_| ());
         s.asks(&json!("basics")).ok();
-        for n in 0..10 {
-            shown(&s, attached(&s, &format!("{n}.txt"), LETTERS));
-        }
     }
 }
 

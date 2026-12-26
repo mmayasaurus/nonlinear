@@ -140,12 +140,13 @@ impl Copies {
         // A link could lead to a folder of somebody else's.
         if is_folder(&top) {
             let mut entries: Vec<_> = fs::read_dir(&top).into_iter().flatten().flatten().collect();
-            // Those from since the start first: most of them need no reading, and a large one
-            // from before can use up the time.
+            // The small ones first, because reading a large one can use up the time.
             entries.sort_by_cached_key(|entry| {
-                !self
-                    .given()
-                    .contains_key(&*entry.file_name().to_string_lossy())
+                let folder = Some(entry.path()).filter(|path| is_folder(path));
+                let files = folder.iter().flat_map(|folder| files_in(folder));
+                files
+                    .filter_map(|file| Some(file.metadata().ok()?.len()))
+                    .max()
             });
             for entry in entries {
                 if is_of_the_mac(&entry) || !goes_on() {
