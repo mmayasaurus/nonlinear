@@ -1,6 +1,6 @@
 //! Changing the fields of an issue.
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::board::{by_hand, place_before, set_order, stands_there};
@@ -182,7 +182,7 @@ pub(crate) fn set(
         Field::Status => return set_status(tx, issue, to, place, purpose),
         // One that comes with a status was put there already.
         Field::Order => return place.map_or(Ok(()), |place| set_order(tx, issue.id, place)),
-        Field::Parent => return set_parent(tx, issue, rule, text),
+        Field::Parent => return set_parent(tx, issue, rule, text, purpose),
         Field::Owners => return set_owners(tx, issue, rule, to),
         Field::Labels => {
             let diff: Diff = object(to).unwrap_or_default();
@@ -247,25 +247,44 @@ fn set_status(
     by_hand(tx, issue.id, &status, way)
 }
 
-fn set_parent(tx: &Tx, issue: &Thing, rule: &Rule, to: Option<&str>) -> Result<(), CoreError> {
-    let parent = to.map(|id| find_issue(tx.conn, id)).transpose()?;
-    let before = issue.column(tx.conn, "parent_id")?;
-    let after = json!(parent.as_ref().map(|parent| parent.id));
+fn set_parent(
+    tx: &Tx,
+    issue: &Thing,
+    rule: &Rule,
+    to: Option<&str>,
+    purpose: Purpose,
+) -> Result<(), CoreError> {
+    let shows = now(tx.conn, issue, Field::Parent)?;
+    let parent = match (to, purpose) {
+        (Some(id), _) => Some(find_issue(tx.conn, id)?.id),
+        // There may be one in the trash. Whoever says that there should be none doesn't see it.
+        (None, _) if shows.is_null() => return Ok(()),
+        (None, Purpose::TakeBack { event, .. }) => hidden_parent(tx.conn, event)?,
+        (None, Purpose::Change) => None,
+    };
+    let (before, after) = (issue.column(tx.conn, "parent_id")?, json!(parent));
     if before == after {
         return Ok(());
     }
-    if let Some(parent) = &parent {
-        not_below(tx, issue, parent.id)?;
+    if let Some(parent) = parent {
+        not_below(tx, issue, parent)?;
     }
-    let name = now(tx.conn, issue, Field::Parent)?;
     issue.store(tx, "parent_id", &after)?;
     touch(tx, issue.id)?;
     issue
         .said()
         // Both of them count what is below them.
         .note("parent", before, after)
-        .field(Field::Parent, name, json!(parent.map(|parent| parent.name)))
+        .field(Field::Parent, shows, now(tx.conn, issue, Field::Parent)?)
         .save(tx, rule.event)
+}
+
+/// The parent that an issue had before an event and that was in the trash by then. It isn't in
+/// the field, because it didn't show.
+fn hidden_parent(conn: &Connection, event: i64) -> Result<Option<i64>, CoreError> {
+    let sql = "SELECT issues.id FROM events JOIN issues ON issues.id = before ->> 'parent'
+               WHERE events.id = ?1 AND issues.emptied_at IS NULL";
+    Ok(conn.query_row(sql, [event], |r| r.get(0)).optional()?)
 }
 
 /// Refuses a parent that is the issue itself or somewhere below it.

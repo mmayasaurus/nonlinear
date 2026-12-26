@@ -4,12 +4,12 @@
 
 mod common;
 
-use common::bin::{attach, these, trash};
-use common::edits::{all_there_is, difference, invalid, new_project, nothing_changes};
-use common::{create, new_issue};
+use common::bin::{attach, empty, put_back, these, trash};
+use common::edits::{all_there_is, difference, invalid, new_project, nothing_changes, row, set};
+use common::{create, new_issue, newest_event};
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{NewLabel, TrashId, TrashKind};
-use serde_json::Value;
+use nonlinear_core::{Field, NewLabel, TrashId, TrashKind};
+use serde_json::{Value, json};
 
 /// One thing of each kind, all of them on or in each other as far as that goes.
 fn one_of_each() -> (Bench, Vec<TrashId>) {
@@ -139,6 +139,92 @@ fn what_is_in_something_that_is_in_the_trash_is_there_already() {
                 }
             }
         }
-        common::bin::put_back(&b, one.kind, &one.id);
+        put_back(&b, one.kind, &one.id);
     }
+}
+
+// ---- A parent in the trash ----
+
+/// It doesn't show then, and whoever gives the issue another one hears nothing of it. Once
+/// that is taken back and the parent comes back, the issue is below it again.
+#[test]
+fn a_parent_in_the_trash_is_there_again_when_another_one_goes_back() {
+    let b = Bench::quick();
+    let (above, other) = (b.issue("Above"), b.issue("Another one"));
+    let id = b.issue("Below");
+    let parent = |from: Value, to: Value| set(&b, &id, Field::Parent, from, to).unwrap();
+    let undo = |events: &[i64]| b.store.undo(&owner_ctx(), events[0], false).unwrap().events;
+    parent(json!(null), json!(above));
+    trash(&b, TrashKind::Issue, &above);
+    let before = all_there_is(&b);
+    assert_eq!(row(&b, &id).parent, None);
+
+    let events = parent(json!(null), json!(other));
+    let there = all_there_is(&b);
+    let events = undo(&events);
+    same(&before, &b, "back");
+    // As often as somebody likes.
+    let events = undo(&events);
+    same(&there, &b, "there again");
+    undo(&events);
+    same(&before, &b, "back again");
+    put_back(&b, TrashKind::Issue, &above);
+    assert_eq!(row(&b, &id).parent.as_deref(), Some(&*above));
+
+    // It can be back by then, and it is what was there all the same.
+    trash(&b, TrashKind::Issue, &above);
+    let events = parent(json!(null), json!(other));
+    put_back(&b, TrashKind::Issue, &above);
+    undo(&events);
+    assert_eq!(row(&b, &id).parent.as_deref(), Some(&*above));
+}
+
+/// Whoever says that there should be none sees none, so they don't mean this one.
+#[test]
+fn no_parent_where_none_shows_changes_nothing() {
+    let b = Bench::quick();
+    let (above, id) = (b.issue("Above"), b.issue("Below"));
+    set(&b, &id, Field::Parent, json!(null), json!(above)).unwrap();
+    trash(&b, TrashKind::Issue, &above);
+    let (before, at) = (all_there_is(&b), newest_event(&b));
+    let events = set(&b, &id, Field::Parent, json!(null), json!(null)).unwrap();
+    assert_eq!((events, newest_event(&b)), (vec![], at));
+    same(&before, &b, "nothing");
+}
+
+/// Its number still stands in the history.
+#[test]
+fn a_parent_that_was_removed_for_good_doesnt_come_back() {
+    let b = Bench::quick();
+    let (above, other) = (b.issue("Above"), b.issue("Another one"));
+    let id = b.issue("Below");
+    set(&b, &id, Field::Parent, json!(null), json!(above)).unwrap();
+    trash(&b, TrashKind::Issue, &above);
+    let events = set(&b, &id, Field::Parent, json!(null), json!(other)).unwrap();
+    empty(&b, &[(TrashKind::Issue, &above)]);
+    b.store.undo(&owner_ctx(), events[0], false).unwrap();
+    let kept: Option<i64> = b
+        .store
+        .read(|c| {
+            let sql = "SELECT parent_id FROM issues WHERE title = 'Below'";
+            Ok(c.query_row(sql, [], |r| r.get(0))?)
+        })
+        .unwrap();
+    assert_eq!((row(&b, &id).parent, kept), (None, None));
+}
+
+/// Somebody can have put it below the issue meanwhile.
+#[test]
+fn a_parent_that_comes_back_makes_no_circle() {
+    let b = Bench::quick();
+    let (above, other) = (b.issue("Above"), b.issue("Another one"));
+    let id = b.issue("Below");
+    set(&b, &id, Field::Parent, json!(null), json!(above)).unwrap();
+    trash(&b, TrashKind::Issue, &above);
+    let events = set(&b, &id, Field::Parent, json!(null), json!(other)).unwrap();
+    put_back(&b, TrashKind::Issue, &above);
+    set(&b, &above, Field::Parent, json!(null), json!(id)).unwrap();
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, events[0], true));
+    let words = "That would make a circle: TST-1 is below TST-3.";
+    assert_eq!(e.to_string(), words);
 }
