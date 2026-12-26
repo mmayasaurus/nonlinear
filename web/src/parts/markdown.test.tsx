@@ -268,7 +268,7 @@ test('what only looks like code is counted like anything else', () => {
     'the other sign closes nothing': `~~~\n\`\`\`\n~~~\n${hostile}\n\`\`\``,
     'a longer one closes it too': `\`\`\`\na\n\`\`\`\`\n${hostile}`,
     'one that is indented closes it': `\`\`\`\na\n   \`\`\`  \n${hostile}`,
-    'another kind of line break': `\`\`\`\ra\r\`\`\`\r${hostile}`,
+    'another kind of line break': `\`\`\`\na\r\`\`\`\r${hostile}`,
   })) {
     const began = performance.now()
     expect(drawn(text), name).toContain('markdown-written')

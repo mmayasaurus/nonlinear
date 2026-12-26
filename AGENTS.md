@@ -130,3 +130,24 @@ for each type. Those files are made. Never change one by hand.
   Tab key, and the size of what can be pressed.
 - A font file stays as its maker released it. `web/fonts/README.md` says where each
   one is from.
+
+When you build a screen:
+
+- **Off:** what would change something while the server is away gets
+  `off="Not while Nonlinear doesn’t answer"`. It can still be reached, says why, and
+  does nothing. `isDisabled` is only for a button that waits for a field here.
+- **On a card:** a menu, a question or a small window that a key opens takes `anchor`
+  and `isOpen`. Agents go on working meanwhile. If the card goes, `onClose` or
+  `onOpenChange` tells you, and `returnTo` says who has the focus then. Without it
+  that is the page: its `<main>` needs `tabIndex={-1}`. A question names its issue.
+- **A key that opens something:** call `preventDefault`, or its letter is written into
+  the line to search with.
+- **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that
+  changes with the time. No timer of your own, and no `Date.now()` while drawing.
+- **Links:** `TextLink`, or a `Button` with an `href`. An address on the internet
+  opens outside of the window, through `LinksProvider`. Never set `location`.
+- **Texts that somebody wrote:** only through `Markdown`, with `outside` if nobody of
+  the crew wrote it.
+- **Marks beside words** get `silent`, or VoiceOver says it twice.
+- A field with several lines grows with its text from Safari 26.2 on. In an older web
+  view it scrolls. Both have to look right.
