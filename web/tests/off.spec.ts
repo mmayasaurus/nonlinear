@@ -26,6 +26,7 @@ const all = (page: Page): Record<string, Locator> => ({
   'segments': part(page).getByRole('radiogroup', { name: 'Height of a row' }).getByRole('radio', { name: 'Roomy' }),
   'a field': part(page).getByRole('textbox', { name: 'Title' }),
   'an empty field': part(page).getByRole('textbox', { name: 'Say it your way' }),
+  'a long field': part(page).getByRole('textbox', { name: 'What it is about' }),
   'choices': part(page).getByRole('radiogroup', { name: 'How tall?' }).getByRole('radio', { name: 'Roomy' }),
   'an answer': part(page).getByRole('button', { name: /^Keep them for a day/ }),
 })
@@ -80,6 +81,7 @@ test('nothing that is off does anything', async ({ page }) => {
       said: document.querySelector('[role=status]')?.textContent,
       picked: [...box.querySelectorAll('.picker-words')].map((one) => one.textContent),
       ticked: [...box.querySelectorAll('input')].map((one) => (one.type === 'text' ? one.value : one.checked)),
+      written: box.querySelector('textarea')?.value,
       chosen: [...box.querySelectorAll('.segment')].map((one) => one.getAttribute('aria-checked')),
     }))
   const before = await state()
@@ -95,6 +97,68 @@ test('nothing that is off does anything', async ({ page }) => {
       expect(await state(), `${what}, ${key}`).toEqual(before)
     }
   }
+})
+
+test('no key in a field that is off leaves the screen or sends what is in it', async ({ page }) => {
+  // So that there is a page to go back to.
+  await page.goto('about:blank')
+  await openGallery(page)
+  const fields = Object.entries(all(page)).filter(([what]) => what.includes('field'))
+  expect(fields).toHaveLength(3)
+  for (const [what, field] of fields) {
+    await field.focus()
+    await keys(page, 'Backspace', 'Shift+Backspace', 'Enter', 'Backspace')
+    // It answers, so the page is still there.
+    await expect(field, what).toBeFocused()
+    await expect(field, what).toHaveAttribute('readonly')
+  }
+  expect(await page.evaluate(() => document.querySelector('[role=status]')?.textContent)).toBe('')
+  // Nothing is held back that isn't off.
+  await page.evaluate(() => window.dispatchEvent(new Event('gallery-answers')))
+  const way = all(page)['an empty field'] ?? page.locator('nothing')
+  await way.focus()
+  await page.keyboard.type('abc')
+  await keys(page, 'Backspace')
+  await expect(way).toHaveValue('ab')
+  await keys(page, 'Enter')
+  await expect(page.getByRole('status')).toHaveText('It was sent')
+  await all(page)['a long field']?.fill('one')
+  await keys(page, 'Enter')
+  await expect(all(page)['a long field'] ?? way).toHaveValue('one\n')
+})
+
+test('what goes off while it is open closes, and says why', async ({ page }) => {
+  await openGallery(page)
+  const change = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-answers')))
+  for (const what of ['what opens a menu', 'what opens a popup', 'a picker', 'a picker in a row']) {
+    const one = all(page)[what] ?? page.locator('nothing')
+    await change()
+    await one.focus()
+    await keys(page, 'Enter')
+    await expect(page.locator('.pop'), what).toBeVisible()
+    await change()
+    await expect(page.locator('.pop'), what).toHaveCount(0)
+    await expect(one, what).toBeFocused()
+    await expect(tip(page), what).toHaveText(words)
+    // It doesn't open by itself when it is on again.
+    await change()
+    await expect(tip(page), what).toHaveCount(0)
+    await expect(page.locator('.pop'), what).toHaveCount(0)
+    await change()
+  }
+  // The line of a menu that opens another one. The menu itself stays, and so does the focus.
+  await change()
+  await part(page).getByRole('button', { name: 'What is behind it' }).focus()
+  await keys(page, 'Enter', 'ArrowDown', 'ArrowDown', 'ArrowRight')
+  await expect(page.getByRole('menuitem', { name: 'agent-a' })).toBeFocused()
+  await change()
+  await expect(page.getByRole('menuitem', { name: 'agent-a' })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: 'Give it to' })).toContainText(words)
+  await keys(page, 'ArrowDown')
+  await expect(page.locator('.pop').getByRole('menuitem').and(page.locator(':focus'))).toHaveCount(1)
+  await keys(page, 'Escape')
+  await expect(page.locator('.pop')).toHaveCount(0)
+  await expect(part(page).getByRole('button', { name: 'What is behind it' })).toBeFocused()
 })
 
 test('it keeps the focus while it is off, and works again afterwards', async ({ page }) => {

@@ -80,10 +80,14 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   const button = useRef<HTMLButtonElement>(null)
   const isOff = props.off !== undefined
   const { whileOff, describedBy, why } = useOff(props.off)
+  // The button itself has to tell. While its list is open, React Aria counts the picker as
+  // focused, and says nothing when the focus comes back.
+  const { onFocus, onBlur, ...whilePointed } = whileOff
   const open = useHanging({
     on: () => button.current,
-    isOpen: isOff && isOpen ? false : isOpen,
+    isOpen,
     onOpenChange,
+    isOff,
   })
   const ids: readonly K[] = props.several ? props.value : props.value === null ? [] : [props.value]
   const [first] = choices.filter(({ id }) => ids.includes(id))
@@ -124,7 +128,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   return (
     <>
       <Select<object, 'single' | 'multiple'>
-        {...whileOff}
+        {...whilePointed}
         className={`field picker picker-${look} picker-${size}`}
         aria-label={showLabel ? undefined : label}
         aria-describedby={describedBy}
@@ -139,7 +143,14 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
         }}
       >
         {showLabel && <Label className="field-label">{label}</Label>}
-        <Button ref={button} isPending={isOff} className="picker-button" data-none={ids.length > 0 ? undefined : true}>
+        <Button
+          ref={button}
+          isPending={isOff}
+          onFocus={onFocus}
+          onBlur={onBlur}
+          className="picker-button"
+          data-none={ids.length > 0 ? undefined : true}
+        >
           <Lead icon={first?.icon ?? icon} size={15} />
           {/* What VoiceOver reads out as the value. Our own words, not those of the lines. */}
           <SelectValue className="picker-words">

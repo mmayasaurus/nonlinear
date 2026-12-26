@@ -1,4 +1,5 @@
 import {
+  use,
   useEffect,
   useEffectEvent,
   useRef,
@@ -18,13 +19,14 @@ import {
   MenuTrigger,
   SubmenuTrigger,
 } from 'react-aria-components/Menu'
+import { OverlayTriggerStateContext } from 'react-aria-components/Dialog'
 import { Popover, type PopoverProps } from 'react-aria-components/Popover'
 import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Separator } from 'react-aria-components/Separator'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
-import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
+import { focusAfter, isOff, useHanging, type ReturnTo } from './hanging.ts'
 import { useLinks, whereTo } from './link.tsx'
 import type { CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
@@ -96,6 +98,7 @@ export function Menu({
     on: () => (anchor ? anchor.current : beforeButton.current?.nextElementSibling),
     isOpen,
     onOpenChange,
+    isOff: isOff('button' in of ? of.button : undefined),
   })
   return (
     <MenuTrigger {...open}>
@@ -349,9 +352,37 @@ export function SubMenu({ label, icon, note, right, off, width = 220, ...list }:
       <MenuItem icon={icon} note={note} right={right} off={off}>
         {label}
       </MenuItem>
-      <Popover className="pop" offset={12} crossOffset={-7} style={{ width }}>
+      <Beside isOff={off !== undefined} width={width}>
         <List label={label} {...list} />
-      </Popover>
+      </Beside>
     </SubmenuTrigger>
+  )
+}
+
+/** The window of a menu beside another one. It closes when its line goes off. */
+function Beside({ isOff, width, children }: { isOff: boolean; width: number; children: ReactNode }) {
+  const state = use(OverlayTriggerStateContext)
+  const close = useEffectEvent(() => {
+    state?.close()
+  })
+  useEffect(() => {
+    if (isOff) close()
+  }, [isOff])
+  return (
+    <Popover
+      className="pop"
+      offset={12}
+      crossOffset={-7}
+      style={{ width }}
+      restoreFocus={({ defaultTarget }) => {
+        // The line can't have the focus while it is off, but the menu around it can. React
+        // Aria itself would only ask that menu for the line again.
+        const menu = isOff ? defaultTarget?.closest<HTMLElement>('[role=menu]') : null
+        menu?.focus()
+        return menu ?? defaultTarget
+      }}
+    >
+      {children}
+    </Popover>
   )
 }

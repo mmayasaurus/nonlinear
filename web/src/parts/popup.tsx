@@ -2,7 +2,7 @@ import { useRef, type ReactElement, type ReactNode, type RefObject } from 'react
 import { Dialog, DialogTrigger, Heading } from 'react-aria-components/Dialog'
 import { Popover, type PopoverProps } from 'react-aria-components/Popover'
 import { Text } from 'react-aria-components/Text'
-import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
+import { focusAfter, isOff, useHanging, type ReturnTo } from './hanging.ts'
 import './pop.css'
 import './popup.css'
 
@@ -48,6 +48,7 @@ export function Popup({
     on: () => (anchor ? anchor.current : beforeButton.current?.nextElementSibling),
     isOpen,
     onOpenChange,
+    isOff: isOff('button' in of ? of.button : undefined),
   })
   const inside = (
     <Dialog className="popup" aria-label={label}>

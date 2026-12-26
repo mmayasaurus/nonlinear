@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useState, type ReactElement } from 'react'
+import type { CanBeOff } from './off.tsx'
 
 /** Where the focus goes when what had it before is gone: the next card, for example. It is
     asked at that moment. */
@@ -9,16 +10,19 @@ interface HangingProps {
   on: () => Element | null | undefined
   isOpen: boolean | undefined
   onOpenChange: ((isOpen: boolean) => void) | undefined
+  /** What opens it can't be used now. */
+  isOff?: boolean
 }
 
 /** For whatever hangs on something: a menu, a picker, a small window. While it is open,
     agents go on working. So what it hangs on can move, and then it goes along. Or that goes
-    away, and then it closes and says so.
+    away, or can't be used any more, and then it closes and says so.
 
     It gives back the two properties to pass on. */
-export function useHanging({ on, isOpen: given, onOpenChange }: HangingProps) {
+export function useHanging({ on, isOpen: given, onOpenChange, isOff = false }: HangingProps) {
   const [own, setOwn] = useState(false)
-  const isOpen = given ?? own
+  const wants = given ?? own
+  const isOpen = wants && !isOff
   const change = (now: boolean) => {
     setOwn(now)
     onOpenChange?.(now)
@@ -62,7 +66,18 @@ export function useHanging({ on, isOpen: given, onOpenChange }: HangingProps) {
     }
   }, [isOpen])
 
+  // So that it doesn't open by itself when it can be used again.
+  const isHeldBack = wants && isOff
+  useEffect(() => {
+    if (isHeldBack) close()
+  }, [isHeldBack])
+
   return { isOpen, onOpenChange: change }
+}
+
+/** Whether a menu or a small window has a button that is off. */
+export function isOff(button: ReactElement | undefined): boolean {
+  return (button?.props as CanBeOff | undefined)?.off !== undefined
 }
 
 /** What React Aria asks where the focus goes back to. It proposes what had it before, if
