@@ -14,10 +14,7 @@
 //! leave some.) And until the log is emptied, all of it is in there as well.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
-use std::time::{Duration, SystemTime};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -27,11 +24,12 @@ use unicode_normalization::UnicodeNormalization;
 use crate::backup_files::without_name;
 use crate::claims::without_quotes;
 use crate::edit_events::Said;
-use crate::files::{files_in_use, kept_at, kept_files, write_failed};
+use crate::files::{take_away, written_at};
 use crate::issues::issue_name;
 use crate::moved_issues::old_ids;
+use crate::sent::needed;
 use crate::sizes::changed_at_once;
-use crate::store::{SYSTEM, sync_folder};
+use crate::store::SYSTEM;
 use crate::things::begin;
 use crate::trash::{Binned, in_events, may_use_it, table, word};
 use crate::undo_rules::GONE;
@@ -43,9 +41,6 @@ use crate::{
 /// Where the note is that something has to be finished.
 const SETTING: &str = "emptying";
 
-/// How long a file is kept that was sent and never attached.
-const UNATTACHED: Duration = Duration::from_secs(24 * 60 * 60);
-
 /// What a notice says in the place of a file's name.
 const REMOVED_FILE: &str = "a file that was removed for good";
 
@@ -54,26 +49,11 @@ const REMOVED_FILE: &str = "a file that was removed for good";
 struct Unfinished {
     /// Counted up by each emptying, so that one of them never clears the note of another.
     round: u64,
-    /// By their hashes, the files of what was removed, each as it was found then.
-    files: BTreeMap<String, Found>,
-}
-
-/// Which file it was. If the same content is sent again, that is another one, and somebody
-/// may be about to attach it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Found {
-    number: u64,
-    changed: (i64, i64),
-}
-
-impl Found {
-    fn at(path: &Path) -> Option<Found> {
-        let it = fs::symlink_metadata(path).ok()?;
-        Some(Found {
-            number: it.ino(),
-            changed: (it.mtime(), it.mtime_nsec()),
-        })
-    }
+    /// By their hashes, the files of what was removed, each with when it was written. One that
+    /// is sent again after this is another one.
+    files: BTreeMap<String, i64>,
+    /// Nothing of the words is left in the database any more, only files.
+    written_anew: bool,
 }
 
 impl Unfinished {
@@ -172,19 +152,15 @@ impl Store {
         if !self.is_in_place() {
             return Ok(false);
         }
-        self.overwrite_what_goes(true)?;
-        self.take_files_away(&todo)?;
-        // Before the long part: as long as somebody reads the log, nothing can leave it.
-        if !self.log_is_empty()? {
+        // Whatever comes of the files: one that is locked holds up nothing else.
+        let files = self.take_files_away(&todo);
+        if !todo.written_anew && !self.leaves_no_words(&todo)? {
             return Ok(false);
         }
-        self.write_anew()?;
-        if !self.log_is_empty()? {
-            return Ok(false);
-        }
+        files?;
         let finished = self.write(&SYSTEM, "finish_emptying", &(), |tx| {
             // Somebody may have emptied more of it meanwhile, and finishes that.
-            if Unfinished::of(tx.conn)?.as_ref() != Some(&todo) {
+            if Unfinished::of(tx.conn)?.is_none_or(|now| now.round != todo.round) {
                 return Ok(false);
             }
             tx.conn
@@ -198,47 +174,48 @@ impl Store {
             )?;
             Ok(true)
         })?;
-        if finished {
-            self.overwrite_what_goes(false)?;
-        }
         Ok(finished)
     }
 
-    /// Takes away the files that nothing needs any more: those of what was removed, and those
-    /// that were sent a day ago or longer and never attached. Nobody can attach one meanwhile.
+    /// Writes the database anew without what was removed, and notes that it is done. Says no
+    /// if somebody else still reads the log, or if more was removed meanwhile.
+    fn leaves_no_words(&self, todo: &Unfinished) -> Result<bool, CoreError> {
+        self.overwrite_what_goes(true)?;
+        // Before the long part: as long as somebody reads the log, nothing can leave it.
+        if !self.log_is_empty()? {
+            return Ok(false);
+        }
+        self.write_anew()?;
+        if !self.log_is_empty()? {
+            return Ok(false);
+        }
+        // It changes nothing that anybody would look for in the history.
+        let noted = self.without_history(|tx| {
+            let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
+            let Some(mut now) = now else {
+                return Ok(false);
+            };
+            now.written_anew = true;
+            now.save(tx)?;
+            Ok(true)
+        })?;
+        if noted {
+            self.overwrite_what_goes(false)?;
+        }
+        Ok(noted)
+    }
+
+    /// Takes away the files of what was removed, if nothing else needs them.
     fn take_files_away(&self, todo: &Unfinished) -> Result<(), CoreError> {
+        if todo.files.is_empty() {
+            return Ok(());
+        }
         self.while_nobody_writes(|conn| {
-            let used: BTreeSet<String> = files_in_use(conn)?.into_iter().map(|f| f.sha).collect();
-            let mut folders = BTreeSet::new();
-            for (sha, path) in kept_files(self.dir()) {
-                if used.contains(&sha) {
-                    continue;
-                }
-                let removed = todo.files.get(&sha);
-                let its = removed.is_some_and(|then| Found::at(&path).as_ref() == Some(then));
-                // Asked again right before, because looking at many of them takes a while.
-                if (its || is_old(&path)) && self.is_in_place() {
-                    fs::remove_file(&path).map_err(|error| write_failed(self.dir(), error))?;
-                    folders.extend(path.parent().map(Path::to_owned));
-                }
-            }
-            // Or a power cut could bring one back.
-            for folder in folders {
-                sync_folder(&folder).map_err(|error| write_failed(self.dir(), error))?;
-            }
-            Ok(())
+            let needed = needed(conn, self.now())?;
+            let files = todo.files.iter().filter(|(sha, _)| !needed.contains(*sha));
+            take_away(self, files.map(|(sha, written)| (sha.as_str(), *written)))
         })
     }
-}
-
-/// Whether a file was last sent a day ago or longer. By the computer's own clock, as the
-/// disk has it. One from the future is left alone.
-fn is_old(path: &Path) -> bool {
-    let changed = fs::symlink_metadata(path).and_then(|found| found.modified());
-    let age = changed
-        .ok()
-        .and_then(|at| SystemTime::now().duration_since(at).ok());
-    age.is_some_and(|age| age >= UNATTACHED)
 }
 
 // ---- What goes ----
@@ -376,6 +353,7 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     going.all_chosen(tx.conn, chosen)?;
     let mut todo = Unfinished::of(tx.conn)?.unwrap_or_default();
     todo.round += 1;
+    todo.written_anew = false;
 
     copies_of_comments(tx, &going)?;
     proofs_of_checks(tx, &going)?;
@@ -763,7 +741,7 @@ fn its_files(
     conn: &Connection,
     dir: &Path,
     going: &Going,
-) -> Result<BTreeMap<String, Found>, CoreError> {
+) -> Result<BTreeMap<String, i64>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT DISTINCT sha FROM attachment_versions
          WHERE attachment_id IN (SELECT value FROM json_each(?1))",
@@ -772,8 +750,8 @@ fn its_files(
         .query_map([going.list(TrashKind::File)], |r| r.get(0))?
         .collect::<Result<Vec<String>, _>>()?;
     let found = hashes.into_iter().filter_map(|sha| {
-        let found = Found::at(&kept_at(dir, &sha)?)?;
-        Some((sha, found))
+        let written = written_at(dir, &sha)?;
+        Some((sha, written))
     });
     Ok(found.collect())
 }

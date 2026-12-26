@@ -1,9 +1,10 @@
 //! Attachments. What is in a file is kept once, under the hash of it, and an
 //! issue's attachments are names for such files, with their versions.
 
+use std::collections::BTreeSet;
 use std::fs::{self, DirBuilder, File, Metadata, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{MAX_FILE, is_hidden, name_key};
@@ -15,6 +16,8 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::error::{about_path, disk_words};
 use crate::issues::{find_issue, issue_name, one_line, touch};
+use crate::sent::is_attached;
+use crate::store::sync_folder;
 use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, Store, Tx};
 
 /// In bytes, which is what disks count in.
@@ -26,12 +29,13 @@ const UNFINISHED: &str = "save-";
 
 impl Store {
     /// Keeps a copy of what `from` gives, and gives back its hash and size. The
-    /// database isn't held meanwhile, so a large file holds nobody up, and
-    /// nothing in it changes. Only those who may attach may save.
+    /// database isn't held meanwhile, so a large file holds nobody up. It only
+    /// notes at the end that the file was sent. Only those who may attach may save.
     pub fn save_blob(&self, ctx: &Ctx, from: impl Read) -> Result<(String, u64), CoreError> {
         // Here, before anything is written: there is no change to refuse it.
         may_attach(ctx)?;
-        save(self.dir(), from, MAX_FILE)
+        let note = |sha: &str, written| self.note_sent(sha, written);
+        save(self.dir(), from, MAX_FILE, note)
     }
 
     /// Puts a saved file on an issue under a name. A name the issue already
@@ -261,9 +265,17 @@ pub(crate) fn real_folder(dir: &Path, path: &Path, found: &Metadata) -> Result<(
 }
 
 /// Copies into a new file beside the others, and gives it its final name only
-/// once all of it is safely on the disk.
-fn save(dir: &Path, from: impl Read, limit: u64) -> Result<(String, u64), CoreError> {
+/// once all of it is safely on the disk. Right before that `note` gets its hash and when it
+/// was written.
+fn save(
+    dir: &Path,
+    from: impl Read,
+    limit: u64,
+    note: impl FnOnce(&str, i64) -> Result<(), CoreError>,
+) -> Result<(String, u64), CoreError> {
     let (copy, sha, size) = unfinished(dir, from, limit)?;
+    let found = copy.as_file().metadata();
+    note(&sha, written(&found.map_err(|e| write_failed(dir, e))?))?;
     finish(dir, copy, &sha)?;
     Ok((sha, size))
 }
@@ -488,24 +500,49 @@ pub(crate) fn remove_named(folder: &Path, start: &str) -> bool {
     removed
 }
 
-/// Every file that is kept in a folder's files: its hash, and where it is. What can't be
-/// looked into is left out, and whatever isn't named by a hash is nobody's here.
-pub(crate) fn kept_files(dir: &Path) -> Vec<(String, PathBuf)> {
-    let entries = |folder: &Path| fs::read_dir(folder).into_iter().flatten().flatten();
-    let mut kept = Vec::new();
-    for folder in entries(&dir.join("files")) {
-        // Says what the entry itself is, so no link is followed.
-        if !folder.file_type().is_ok_and(|kind| kind.is_dir()) {
+/// When a file was written, in nanoseconds. It tells a file from a later one with the same
+/// content, also after the folder was copied to another disk.
+fn written(found: &Metadata) -> i64 {
+    const SECOND: i64 = 1_000_000_000;
+    found.mtime() * SECOND + found.mtime_nsec()
+}
+
+/// The same of the file that is kept in a folder with this hash, if there is one.
+pub(crate) fn written_at(dir: &Path, sha: &str) -> Option<i64> {
+    let found = fs::symlink_metadata(kept_at(dir, sha)?).ok()?;
+    Some(written(&found))
+}
+
+/// Takes these files away, each only if it is still the one that was written then. Only for
+/// while nobody can attach one. If one of them can't go, the others go all the same, and the
+/// error comes at the end.
+pub(crate) fn take_away<'a>(
+    store: &Store,
+    files: impl Iterator<Item = (&'a str, i64)>,
+) -> Result<(), CoreError> {
+    let dir = store.dir();
+    let failed = |error| write_failed(dir, error);
+    let mut folders = BTreeSet::new();
+    let mut done = Ok(());
+    for (sha, written) in files {
+        // Asked before each: somebody may have just put another folder in the place of this
+        // one, and its files are of a database that isn't open here.
+        if written_at(dir, sha) != Some(written) || !store.is_in_place() {
             continue;
         }
-        for file in entries(&folder.path()) {
-            let sha = file.file_name().to_str().unwrap_or_default().to_owned();
-            if kept_at(dir, &sha).is_some_and(|path| path == file.path()) {
-                kept.push((sha, file.path()));
-            }
+        let Some(path) = kept_at(dir, sha) else {
+            continue;
+        };
+        match fs::remove_file(&path) {
+            Ok(()) => folders.extend(path.parent().map(Path::to_owned)),
+            Err(error) => done = done.and(Err(failed(error))),
         }
     }
-    kept
+    // Or a power cut could bring one back.
+    for folder in folders {
+        done = done.and(sync_folder(&folder).map_err(failed));
+    }
+    done
 }
 
 /// One version of an attachment, as a database has it.
@@ -517,8 +554,8 @@ pub(crate) struct StoredFile {
     pub size: u64,
 }
 
-/// Every version of every attachment, in the trash or not. Nothing else in the database
-/// needs a file, so whatever isn't in here can go, and a backup needs exactly these.
+/// Every version of every attachment, in the trash or not. A backup needs exactly these. For
+/// what may go there is `sent::needed`.
 pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile>> {
     conn.prepare(
         "SELECT a.id, a.name, v.sha, v.size
@@ -637,6 +674,7 @@ fn add_version(tx: &Tx, issue: i64, name: &str, saved: &Saved) -> Result<Attache
         Value::Null,
         json!({ "attachment": id, "name": name, "version": version, "sha": saved.sha }),
     )?;
+    is_attached(tx, &saved.sha)?;
     Ok(Attached { id, version, name })
 }
 

@@ -70,6 +70,18 @@ pub fn attach(b: &Bench, ctx: &Ctx, id: &str, name: &str, content: &[u8]) -> i64
     b.store.attach(ctx, id, name, &sha).unwrap().id
 }
 
+/// What is in each of the files that a data folder keeps, in their order.
+pub fn files(dir: &Path) -> Vec<String> {
+    let mut all = Vec::new();
+    for folder in fs::read_dir(dir.join("files")).unwrap() {
+        for file in fs::read_dir(folder.unwrap().path()).unwrap() {
+            all.push(fs::read_to_string(file.unwrap().path()).unwrap());
+        }
+    }
+    all.sort();
+    all
+}
+
 /// Reads the database as another program does, and goes on reading until it is dropped. So
 /// nothing that was there leaves the files meanwhile.
 pub fn reads_on(b: &Bench) -> Connection {

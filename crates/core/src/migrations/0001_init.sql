@@ -119,6 +119,8 @@ CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they 
   sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE(attachment_id, version)) STRICT;
 CREATE INDEX attachments_by_issue ON attachments(issue_id);   -- also looked up for every issue in a list
 CREATE INDEX versions_by_sha ON attachment_versions(sha);      -- every attach asks what size a hash has
+CREATE TABLE sent_files(sha TEXT PRIMARY KEY,                  -- sent, and not attached yet
+  at INTEGER NOT NULL, written INTEGER NOT NULL) STRICT;       -- written: when the file was, in nanoseconds
 CREATE TABLE events(id INTEGER PRIMARY KEY CHECK(id > 0), at INTEGER NOT NULL, actor TEXT NOT NULL, session_id TEXT, request_id TEXT,
   op TEXT,                                                    -- the call that it belongs to, or nothing for the housekeeping
   step INTEGER,                                               -- the first event of the same call: they are taken back together

@@ -56,6 +56,7 @@ mod restore;
 mod retired;
 mod rows;
 mod search;
+mod sent;
 mod sizes;
 mod snippets;
 mod store;

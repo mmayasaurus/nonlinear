@@ -4,18 +4,26 @@
 
 mod common;
 
-use std::fs;
+use std::fs::{self, File, Permissions};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::SystemTime;
 
-use common::bin::{empty, put_back, these, trash};
+use common::bin::{attach, copy_folder, empty, files, open, put_back, reads_on, these, trash};
 use common::edits::{
     agent_in, change_it, edit, events_after, new_project, nothing_changes, row, set, status,
 };
-use common::{create, new_issue, newest_event, question, row_number};
-use nonlinear_core::testing::{Agent, Bench, owner_ctx, shown};
+use common::{DAY, create, new_issue, newest_event, question, row_number};
+use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{
-    CoreError, Ctx, DecisionStays, DoneMeans, Field, NewHandoff, NewLabel, SignOn, TrashKind, What,
+    CoreError, Ctx, DecisionStays, DoneMeans, Field, Home, NewHandoff, NewLabel, SignOn, Store,
+    TrashId, TrashKind, What,
 };
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
 /// Somebody confirms a list that is older than what is in the trash now.
 #[test]
@@ -546,4 +554,220 @@ fn a_folder_that_is_called_like_the_branch_goes_once_nobody_is_there() {
         })
         .unwrap();
     assert_eq!(gone, 33);
+}
+
+// ---- Files ----
+
+/// An agent has sent a file and is about to attach it. The owner removes one with the same
+/// content in between.
+#[test]
+fn a_file_that_was_just_sent_stays_when_the_same_one_is_removed() {
+    let b = Bench::quick();
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    let removed = attach(&b, &owner_ctx(), &one, "a.csv", b"The same");
+    trash(&b, TrashKind::File, removed);
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"The same"[..]).unwrap();
+    empty(&b, &[(TrashKind::File, &removed)]);
+    b.store.attach(&owner_ctx(), &two, "b.csv", &sha).unwrap();
+    // It is attached now, so it is no longer one that was only sent.
+    b.clock.advance(3 * DAY);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), ["The same"]);
+
+    // The other way round it goes a day later, although nobody empties anything then.
+    let removed = attach(&b, &owner_ctx(), &one, "c.csv", b"Another");
+    trash(&b, TrashKind::File, removed);
+    b.store.save_blob(&owner_ctx(), &b"Another"[..]).unwrap();
+    empty(&b, &[(TrashKind::File, &removed)]);
+    b.clock.advance(DAY - 1);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), ["Another", "The same"]);
+    b.clock.advance(1);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), ["The same"]);
+}
+
+/// Whoever can't attach it has sent it already, and nothing shows it anywhere.
+#[test]
+fn a_file_that_couldnt_be_attached_goes_a_day_later() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    trash(&b, TrashKind::Issue, &id);
+    let send = |words: &str| {
+        let (sha, _) = b.store.save_blob(&owner_ctx(), words.as_bytes()).unwrap();
+        b.store
+            .attach(&owner_ctx(), &id, "a.csv", &sha)
+            .unwrap_err();
+    };
+    send("One");
+    b.clock.advance(DAY / 2);
+    send("Two");
+    // Sent once more, it has a new day.
+    let again = b.issue("Another");
+    b.clock.advance(DAY / 2);
+    assert_eq!(files(b.dir.path()), ["One", "Two"]);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), ["Two"]);
+    attach(&b, &owner_ctx(), &again, "b.csv", b"Two");
+    b.clock.advance(DAY);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), ["Two"]);
+    let left: i64 = b
+        .store
+        .read(|conn| Ok(conn.query_row("SELECT count(*) FROM sent_files", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// The text beside the copies from before a start tells people to put an older database back,
+/// and maybe the newer one again. The older one knows nothing of what was attached since.
+#[test]
+fn an_older_database_takes_no_file_of_the_newer_one() {
+    let b = Bench::quick();
+    let (id, goes) = (b.issue("One"), b.issue("Goes"));
+    // Half of an emptying is in the older one too, with a file that comes back later.
+    attach(&b, &owner_ctx(), &goes, "a.csv", b"Sent once more");
+    trash(&b, TrashKind::Issue, &goes);
+    b.store.save_blob(&owner_ctx(), &b"Sent twice"[..]).unwrap();
+    let reader = reads_on(&b);
+    let these = shown(&b.store, &these(&[(TrashKind::Issue, &goes)]));
+    let held_up = b.store.empty_trash(&owner_ctx(), &these).unwrap();
+    assert!(!held_up.finished);
+    drop(reader);
+    b.store.fold_in_the_log().unwrap();
+    let database = b.dir.path().join("nonlinear.db");
+    let older = fs::read(&database).unwrap();
+
+    b.store.finish_emptying().unwrap();
+    for (name, words) in [
+        ("a.csv", "Sent once more"),
+        ("b.csv", "Sent twice"),
+        ("c.csv", "New"),
+    ] {
+        attach(&b, &owner_ctx(), &id, name, words.as_bytes());
+    }
+    let all = files(b.dir.path());
+    assert_eq!(all, ["New", "Sent once more", "Sent twice"]);
+    let Bench { store, dir, .. } = b;
+    store.fold_in_the_log().unwrap();
+    drop(store);
+    let newer = fs::read(&database).unwrap();
+    let put = |bytes: &[u8]| {
+        for beside in ["nonlinear.db-wal", "nonlinear.db-shm"] {
+            let _ = fs::remove_file(dir.path().join(beside));
+        }
+        fs::write(&database, bytes).unwrap();
+    };
+
+    // The owner goes back to the older one, works with it for days, and empties the trash.
+    put(&older);
+    let clock = Arc::new(TestClock::new());
+    let store = Store::open(Home::open(dir.path()).unwrap(), clock.clone()).unwrap();
+    store.start_worked().unwrap();
+    store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+    let one = [TrashId {
+        kind: TrashKind::Issue,
+        id: id.clone(),
+    }];
+    let one = shown(&store, &one);
+    assert!(store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    for _ in 0..3 {
+        clock.advance(DAY);
+        store.forget_unattached().unwrap();
+        assert!(store.finish_emptying().unwrap());
+    }
+    store.fold_in_the_log().unwrap();
+    drop(store);
+    assert_eq!(files(dir.path()), all);
+    put(&newer);
+    let store = open(dir.path());
+    for file in store.view_issue(&id).unwrap().attachments {
+        let sha = store.attached_file(file.id, None).unwrap().sha;
+        store.blob_path(&sha).unwrap();
+    }
+}
+
+fn file_of(b: &Bench, attachment: i64) -> String {
+    let sql = "SELECT sha FROM attachment_versions WHERE attachment_id = ?1";
+    let sha = b
+        .store
+        .read(|conn| Ok(conn.query_row(sql, [attachment], |r| r.get(0))?));
+    sha.unwrap()
+}
+
+fn modified(path: &Path) -> SystemTime {
+    fs::metadata(path).unwrap().modified().unwrap()
+}
+
+/// Cut off before the files went. By the next start the folder is on another disk, where each
+/// file is another one, but as old as it was.
+#[test]
+fn an_emptying_that_was_cut_off_finds_its_files_on_another_disk() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let file = attach(&b, &owner_ctx(), &id, "a.csv", b"These words");
+    trash(&b, TrashKind::Issue, &id);
+    let at = b.store.blob_path(&file_of(&b, file)).unwrap();
+    let (words, written) = (fs::read(&at).unwrap(), modified(&at));
+    let place = at.strip_prefix(b.store.dir()).unwrap().to_owned();
+    let reader = reads_on(&b);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    drop(reader);
+    let Bench { store, dir, .. } = b;
+    drop(store);
+    let elsewhere = TempDir::new().unwrap();
+    copy_folder(dir.path(), elsewhere.path());
+    let copy = elsewhere.path().join(place);
+    fs::write(&copy, words).unwrap();
+    let copied = File::options().write(true).open(&copy).unwrap();
+    copied.set_modified(written).unwrap();
+    let store = open(elsewhere.path());
+    assert!(store.finish_emptying().unwrap());
+    assert_eq!(files(elsewhere.path()), [""; 0]);
+}
+
+/// The rest goes all the same: the other files, and the words in the database.
+#[test]
+fn a_file_that_cant_be_removed_holds_nothing_else_up() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    let all = ["1", "2", "3", "4"].map(|n| {
+        let file = attach(&b, &owner_ctx(), &id, &format!("{n}.csv"), n.as_bytes());
+        b.store.blob_path(&file_of(&b, file)).unwrap()
+    });
+    // Each is in a folder of its own.
+    let folder = all[1].parent().unwrap();
+    let lock = |mode| fs::set_permissions(folder, Permissions::from_mode(mode)).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let heard = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&heard);
+    let vacuums = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            let is_it = statement.sql() == "VACUUM";
+            count.fetch_add(usize::from(is_it), Ordering::SeqCst);
+        }
+    };
+    b.store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(vacuums))?))
+        .unwrap();
+    lock(0o500);
+    let emptied = b.store.empty_trash(&owner_ctx(), &one).unwrap();
+    assert_eq!((emptied.removed, emptied.finished), (1, false));
+    assert_eq!(files(b.dir.path()), ["2"]);
+    b.store.fold_in_the_log().unwrap();
+    let raw = fs::read(b.dir.path().join("nonlinear.db")).unwrap();
+    let raw = raw.to_ascii_lowercase();
+    assert!(!raw.windows(WORD.len()).any(|it| it == WORD.as_bytes()));
+    // Only the file is tried again. The rest is done, and it takes long.
+    for _ in 0..3 {
+        let e = b.store.finish_emptying().unwrap_err();
+        assert!(matches!(e, CoreError::Internal(_)), "{e}");
+    }
+    assert!(b.store.trashed().unwrap().unfinished);
+    lock(0o700);
+    assert!(b.store.finish_emptying().unwrap());
+    assert_eq!(files(b.dir.path()), [""; 0]);
+    assert_eq!(heard.load(Ordering::SeqCst), 1);
 }

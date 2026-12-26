@@ -35,7 +35,9 @@ fn entries(dir: &Path) -> usize {
 fn a_file_over_the_limit_is_refused_and_leaves_nothing_behind() {
     let dir = TempDir::new().unwrap();
     let mut endless = Endless(0);
-    let message = save(dir.path(), &mut endless, 10).unwrap_err().to_string();
+    let message = save(dir.path(), &mut endless, 10, |_, _| Ok(()))
+        .unwrap_err()
+        .to_string();
     assert!(message.contains("too big"), "{message}");
     assert!(message.contains("10 bytes"), "{message}");
     // It stops at the first byte over.
@@ -72,7 +74,7 @@ fn reading_a_kept_file_ends_where_it_fails() {
 #[test]
 fn a_file_of_exactly_the_limit_is_kept() {
     let dir = TempDir::new().unwrap();
-    let (_, size) = save(dir.path(), &b"0123456789"[..], 10).unwrap();
+    let (_, size) = save(dir.path(), &b"0123456789"[..], 10, |_, _| Ok(())).unwrap();
     assert_eq!(size, 10);
 }
 

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use common::open::{Open, open};
 use common::{Agent, Server};
-use nonlinear_core::testing::shown;
+use nonlinear_core::testing::{owner_ctx, shown};
 use nonlinear_server::{AskedOfMac, Jobs};
 use nonlinear_wire::{TrashId, name_key};
 use rusqlite::Connection;
@@ -217,6 +217,30 @@ fn nothing_in_the_folder_says_what_was_removed() {
     assert!(!s.lines.all().iter().any(|line| line.contains(WORD)));
     s.stop();
     assert_eq!(traces(s.store.dir()), [] as [PathBuf; 0]);
+}
+
+/// An agent sends a file, and then it may not attach it. Nobody empties anything after that.
+#[tokio::test]
+async fn a_file_that_nobody_attached_goes_by_itself() {
+    let s = Server::new();
+    let (sha, _) = s
+        .store
+        .save_blob(&owner_ctx(), &b"Never attached"[..])
+        .unwrap();
+    let path = s.store.blob_path(&sha).unwrap();
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    let mut round = |hours: i64| {
+        s.clock.advance(hours * 3_600_000);
+        jobs.round();
+        if let Some(backup) = jobs.last_backup() {
+            backup.recv().unwrap().unwrap();
+        }
+        path.exists()
+    };
+    assert!(round(0));
+    assert!(round(23));
+    // It is looked for once a day.
+    assert!((0..25).any(|_| !round(1)));
 }
 
 /// Somebody else reads the database meanwhile, such as a backup. The words are gone for

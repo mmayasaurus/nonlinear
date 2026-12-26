@@ -15,8 +15,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use common::bin::{
-    attach, copy_folder, empty, held, issue, not_found, open, put_back, reads_on, these, titles,
-    trash, trashed,
+    attach, copy_folder, empty, files, held, issue, not_found, open, put_back, reads_on, these,
+    titles, trash, trashed,
 };
 use common::edits::{
     agent_in, all_there_is, basics, change_it, difference, invalid, new_project, nothing_changes,
@@ -1432,6 +1432,8 @@ fn every_column_with_a_text_is_thought_of() {
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
         ("settings", "key value"),
+        // Until it is attached it is about nothing.
+        ("sent_files", "sha"),
     ];
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
@@ -1662,26 +1664,13 @@ fn a_file_that_another_issue_uses_stays() {
     attach(&b, &owner_ctx(), &one, "a.csv", b"Only here");
     let theirs = attach(&b, &owner_ctx(), &two, "b.csv", b"The same");
     let kept = attach(&b, &owner_ctx(), &two, "c.csv", b"In the trash");
-    let files = || {
-        let mut all = Vec::new();
-        for folder in fs::read_dir(b.dir.path().join("files")).unwrap() {
-            for file in fs::read_dir(folder.unwrap().path()).unwrap() {
-                all.push(fs::read_to_string(file.unwrap().path()).unwrap());
-            }
-        }
-        all.sort();
-        all
-    };
-    // Sent, and never attached.
+    let files = || files(b.dir.path());
+    // Sent, and not attached yet. How old a file is says nothing about those that are.
+    b.store
+        .save_blob(&owner_ctx(), &b"Sent long ago"[..])
+        .unwrap();
+    b.clock.advance(DAY);
     b.store.save_blob(&owner_ctx(), &b"Sent now"[..]).unwrap();
-    // How old a file is only says something about those that nobody has attached.
-    for old in ["Sent long ago", "The same", "In the trash"] {
-        let (old, _) = b.store.save_blob(&owner_ctx(), old.as_bytes()).unwrap();
-        let path = b.dir.path().join("files").join(&old[..2]).join(&old);
-        let yesterday = SystemTime::now() - Duration::from_secs(25 * 60 * 60);
-        let file = File::options().write(true).open(&path).unwrap();
-        file.set_modified(yesterday).unwrap();
-    }
     let all = [
         "In the trash",
         "Only here",
@@ -1693,10 +1682,13 @@ fn a_file_that_another_issue_uses_stays() {
 
     trash(&b, TrashKind::File, shared);
     trash(&b, TrashKind::File, kept);
-    // In the trash it is still needed.
-    b.store.finish_emptying().unwrap();
-    assert_eq!(files(), all);
     empty(&b, &[(TrashKind::File, &shared)]);
+    assert_eq!(
+        files(),
+        ["In the trash", "Sent long ago", "Sent now", "The same"]
+    );
+    // In the trash it is still needed.
+    b.store.forget_unattached().unwrap();
     assert_eq!(files(), ["In the trash", "Sent now", "The same"]);
     let file = b.store.attached_file(theirs, None).unwrap();
     assert_eq!(

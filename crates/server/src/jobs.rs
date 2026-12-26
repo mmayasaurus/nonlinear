@@ -94,6 +94,9 @@ impl Jobs {
             self.job("clearing old replies", Trouble::OldReplies, |app| {
                 app.store.forget_old_replies()
             });
+            // The owner doesn't know of any of them, so only the log has it if that fails.
+            let name = "clearing away files that nobody attached";
+            attempt(&self.app, name, true, |store| store.forget_unattached());
         }
         self.last_round = Some(now);
         Folder::InPlace
