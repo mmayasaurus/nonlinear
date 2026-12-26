@@ -13,10 +13,14 @@ use jiff::tz::Offset;
 
 use crate::backup_make::DATABASE;
 use crate::files::{cant_look, look, real_folder};
+use crate::made_here::MADE_HERE;
 use crate::{CoreError, Ms, Snapshot};
 
 /// How a snapshot's folder is named: when it was made, in UTC.
 const TIME: &str = "%Y-%m-%dT%H-%M-%SZ";
+
+/// Where the snapshots are in the data folder.
+pub(crate) const BACKUPS: &str = "backups";
 
 /// How the name of a snapshot ends until it counts.
 pub(crate) const PARTIAL: &str = ".partial";
@@ -31,8 +35,15 @@ const UNFINISHED: [&str; 4] = [
 ];
 
 /// What the Mac itself puts in a folder: how it is shown, and what some disks
-/// can't keep in the file it belongs to. None of it is anyone's work.
-pub const OF_THE_MAC: [&str; 3] = [".DS_Store", "._nonlinear.db", "._.DS_Store"];
+/// can't keep in the file it belongs to. None of it is anyone's work. A backup has no log
+/// and nothing that says who made it, but a copy from before a start does.
+pub const OF_THE_MAC: [&str; 5] = [
+    ".DS_Store",
+    "._nonlinear.db",
+    "._nonlinear.db-wal",
+    "._.made-by-nonlinear",
+    "._.DS_Store",
+];
 
 const HOUR: Ms = 60 * 60_000;
 const DAY: Ms = 24 * HOUR;
@@ -207,30 +218,55 @@ pub(crate) fn take_away_partial(dir: &Path) -> io::Result<()> {
     take_away(dir, &UNFINISHED)
 }
 
+/// The same for a copy from before a start, which also says who made it.
+pub(crate) fn take_away_copy(dir: &Path) -> io::Result<()> {
+    let names: Vec<_> = UNFINISHED.into_iter().chain([MADE_HERE]).collect();
+    take_away(dir, &names)
+}
+
+/// Whether there is nothing in a folder but plain files with these names, and what the Mac
+/// itself put there.
+pub(crate) fn holds_only(dir: &Path, names: &[&str]) -> io::Result<bool> {
+    Ok(only_these(dir, &with_the_macs(names))?.is_some())
+}
+
 /// Takes away a folder that holds nothing but plain files with these names, and
 /// what the Mac itself put there. If it is a link, or there is anything else in
 /// it, all of it stays. This never removes a folder with whatever is in it:
 /// should something arrive meanwhile, the last step fails.
 fn take_away(dir: &Path, only: &[&str]) -> io::Result<()> {
-    if !fs::symlink_metadata(dir)?.is_dir() {
-        return Ok(());
-    }
     // In the order in which they go. What a crash leaves of it is then either
     // whole or counts as empty.
-    let names: Vec<&str> = only.iter().chain(&OF_THE_MAC).copied().collect();
+    let names = with_the_macs(only);
+    let Some(found) = only_these(dir, &names)? else {
+        return Ok(());
+    };
+    for name in names.iter().filter(|name| found.contains(name)) {
+        take_file(&dir.join(name))?;
+    }
+    fs::remove_dir(dir)
+}
+
+fn with_the_macs<'a>(names: &[&'a str]) -> Vec<&'a str> {
+    names.iter().chain(&OF_THE_MAC).copied().collect()
+}
+
+/// Which of these names are in a folder, if there is nothing else in it and all of them are
+/// plain files.
+fn only_these<'a>(dir: &Path, names: &[&'a str]) -> io::Result<Option<Vec<&'a str>>> {
+    if !fs::symlink_metadata(dir)?.is_dir() {
+        return Ok(None);
+    }
     let mut found = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = names.iter().find(|name| entry.file_name() == **name);
         match name {
             Some(name) if entry.file_type()?.is_file() => found.push(*name),
-            _ => return Ok(()),
+            _ => return Ok(None),
         }
     }
-    for name in names.iter().filter(|name| found.contains(name)) {
-        take_file(&dir.join(name))?;
-    }
-    fs::remove_dir(dir)
+    Ok(Some(found))
 }
 
 /// Takes one file away, if it is still there: some disks take a "._" file away

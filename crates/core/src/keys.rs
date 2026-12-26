@@ -32,8 +32,10 @@ pub fn key_hash(key: &str) -> Vec<u8> {
     Sha256::digest(key.as_bytes()).to_vec()
 }
 
-/// Whether two hashes are the same. It looks at all of both, as far as the compiler lets
-/// it: `black_box` guarantees nothing for security, as its own documentation says.
+/// Whether two hashes are the same. Both are SHA-256 hashes, so they are equally long, and
+/// then it looks at all of both, as far as the compiler lets it: `black_box` guarantees
+/// nothing for security, as its own documentation says. Of two that aren't, it would only
+/// look at as much as the shorter one has.
 ///
 /// That is enough, because these are hashes. Whoever learned one from the time this takes,
 /// even all of it, still wouldn't have the key: nobody finds the 32 random bytes behind a

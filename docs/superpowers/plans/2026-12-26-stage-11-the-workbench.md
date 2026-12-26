@@ -6,7 +6,7 @@
 
 **Architecture:** The files on the disk are the truth, and git says what changed. The core holds the fence (which files may be seen and written), the notes and the kept versions. The page shows files as text. Everything that starts a program sits somewhere else: in the *command pane*, a small page of its own that comes with the app, shows what others wrote only as plain text (a program's output, a command to allow), and has no address that a stolen key could call. The running app gets a view of its own that knows no key at all.
 
-**Tech Stack:** as in 1b, and: CodeMirror 6 with `@codemirror/merge` and `@codemirror/lsp-client`, xterm.js 6, portable-pty 0.9, similar 3.3, ripgrep's crates `grep` and `ignore`, rustix 1.1, agent-client-protocol 5.10.
+**Tech Stack:** as in 1b, and: CodeMirror 6 with `@codemirror/merge` and `@codemirror/lsp-client`, xterm.js 6, portable-pty 0.9, similar 3.3, ripgrep's crates `grep` and `ignore`, rustix 1.1.
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.6, 1.7, 2.1, 2.6, 2.8, 2.9, 2.11 and 2.13 (stage 11). It builds on 1b (`Desk`, "from and to", drafts, `work_of`), stage 3 (`clones`, `claims.folder`, `worktrees/git.rs`, review threads) and stage 8 (`notes.rs`, `web/src/parts/notes/`). Features: the rows marked 11 in `docs/linear-parity.md`; Linear's pages for them (`linear.app/docs/workbench`, `/docs/reviews`) were read on 2026-12-26.
 
@@ -99,7 +99,7 @@ xterm.js's own guide says plainly that a terminal in a page is open to every scr
 
 ## What only the owner can decide
 1. **The drawings** (Task 1), as for every screen. Nothing is built before your yes.
-2. **A terminal in Nonlinear at all.** You said yes to the idea. *I recommend a second yes,* after you have read the threat model (Task 2) and what a fresh agent found when it attacked it (Task 14). *If you say nothing:* 11a works, and after the attack the editor too; the pane stays switched off. Nothing of 11b is used on your real projects before that attack. Agents inside (Task 18) need a yes of their own.
+2. **A terminal in Nonlinear at all.** You said yes to the idea. *I recommend a second yes,* after you have read the threat model (Task 2) and what a fresh agent found when it attacked it (Task 14). *If you say nothing:* 11a works, and after the attack the editor too; the pane stays switched off. Nothing of 11b is used on your real projects before that attack. Agents inside (stage 12, Task 16) need a yes of their own.
 3. **Code that leaves the Mac.** *On the phone:* sealed, so nobody on the way can read it. *I recommend yes, only for changes you open there, and off for each repository until you turn it on.* *In backups:* versions of files you saved, drafts, and the lines a note is about go into them, so also into your second folder off the Mac. *I recommend that too, because it is what makes "nothing lost" true.* *If you say nothing:* the phone shows only names of files and your notes, and the backups hold the versions.
 4. **Your plan and Anthropic's wording.** Its page says that plans assume "ordinary, individual usage", and has rules for products that run Claude Code. You use your own plan, with the unmodified program, on your own Mac, and I read that as allowed. I'm not a lawyer. *I recommend going on, and asking Anthropic before others use Nonlinear with their plans.* *If you say nothing:* that.
 5. **A reset for Codex by a button here.** *I recommend yes, with a question each time.* *If you say nothing:* Nonlinear only shows how many you have. (Section 1.6 of the design says that it can't press the button. For Codex that is no longer so.)
@@ -114,7 +114,7 @@ xterm.js's own guide says plainly that a terminal in a page is open to every scr
 | 6a | Where conversations are kept, searched and backed up, and the runner that carries one on | 11c shows them, and must not build a second store |
 | 6a | The trial of a real usage reset, and what replaces plain `-p` once `--bare` is its default. No page names a switch for that | Without it, no Claude inside |
 | 1b and 5 | Usage left for each account (1b), "Resting", "Pause new claims" (5); how a room's message gets into a running conversation | Shown at each conversation; one way in, not two |
-| 1b | **Which session holds an issue:** `AgentWork.held_by`, issue and session. In 1b's plan (Task 16) since 2026-12-26 | So that a conversation knows its issue. See Task 17 |
+| 1b | **Which session holds an issue:** `AgentWork.held_by`, issue and session. In 1b's plan (Task 16) since 2026-12-26 | So that a conversation knows its issue. See stage 12, Task 14 |
 
 ## Global Constraints
 Those of 1b, 3 and 8, and:
@@ -134,14 +134,14 @@ Those of 1b, 3 and 8, and:
 
 ## File Structure
 ```
-crates/core/src/code/   fence.rs lines.rs saves.rs drafts.rs commands.rs;  migrations/ NNNN_code.sql NNNN_talks.sql;  crates/wire/src/code.rs
+crates/core/src/code/   fence.rs lines.rs saves.rs drafts.rs commands.rs;  migrations/ NNNN_code.sql;  crates/wire/src/code.rs
 crates/server/src/code/ git.rs look.rs live.rs save.rs find.rs servers.rs review.rs
 crates/server/src/inside.rs   struct Inside: what only the app's own process can call. It has no address
-crates/server/src/talk/ mod.rs claude.rs codex.rs acp.rs
+crates/server/src/talk/ comes with stage 12
 crates/app/src/         pane.rs terminal.rs runs.rs app_view.rs;  capabilities/pane.json;  build.rs
-crates/non/src/         notes.rs grows (stage 8);  may_i.rs
+crates/non/src/         notes.rs grows (stage 8)
 web/pane/               the pane's page, built by itself: xterm.js and buttons, nothing else
-web/src/screens/code/   Code.tsx Files.tsx Changes.tsx Editor.tsx Both.tsx Find.tsx Talks.tsx Review.tsx editor.ts
+web/src/screens/code/   Code.tsx Files.tsx Changes.tsx Editor.tsx Both.tsx Find.tsx Review.tsx editor.ts
 docs/notes/             stage-11-trial.md stage-11-threats.md stage-11-results.md
 ```
 
@@ -151,7 +151,7 @@ docs/notes/             stage-11-trial.md stage-11-threats.md stage-11-results.m
 2 threat model ────┘                  └─ 5 non ──────────────────────────────┘
                      9 saving ─ 10 editor ───────────┐
                     11 pane, terminal ─ 12 Run, app ─┼─ 14 attack and prove 11b      13 search: any time after 4
-── after 5 and 6a ── 15 Claude ─ 16 Codex, ACP ─ 17 conversations ─ 18 permissions, attack
+── after 4 and stage 12, second part ── 15 a chat beside the code
                     19 language servers (after 9 and 11) · 20 review (after 6 and 9)      these two don't wait for 11c
 ```
 
@@ -309,6 +309,8 @@ versions_leave_only_through_the_trash()
 - [ ] **Step 2: Implement** with CodeMirror's own pieces. Languages from `@codemirror/language-data`, built into the app and loaded when needed. **Step 3: Commit.** `git commit -m "web: edit code beside an agent"`
 
 ### Task 11: App: the command pane and the terminal
+If stage 12's second part is built before this, the pane is there already, for starting agents and answering them. This task then adds the terminal and the Run commands to it.
+
 **Files:** Create: `crates/server/src/inside.rs`, `crates/app/src/{pane,terminal}.rs`, `capabilities/pane.json`, `web/pane/`. Modify: `desk.rs`, `build.rs`, `tauri.conf.json`, `menu.rs`. Test: `crates/app/src/{pane,terminal}_tests.rs`, `web/tests/pane.spec.ts` (with Tauri's `mockIPC`)
 **Interfaces — Produces:** `Desk::show_pane(&self, at: Option<PaneAt>)` with `PaneAt { window, folder: u32, area: Area }`: our page can show and move the pane, no more. For the page `pane` only, as commands of the app:
 ```rust
@@ -357,41 +359,13 @@ nothing_typed_or_printed_is_written_anywhere()   // marker word: database, logs,
 
 # 11c: agents inside
 
-These tasks are written against today's pages of the providers. Before each: check the table "What other stages have to settle", and read the provider's page again.
+The conversations themselves are built in [stage 12](2026-12-26-stage-12-chats.md), second part (12b), because the owner wants the chats early. Its Tasks 12 to 15 are what stood here as Tasks 15 to 18. "11c" in the tables above means 12b, except for this one task. It needs 11a and all of 12b, with the owner's yes to it (stage 12, Task 16), because until then the pane can't start anybody.
 
-### Task 15: One way to talk, and Claude
-**Files:** Create: `crates/server/src/talk/{mod,claude}.rs`, `crates/non/src/may_i.rs`. Modify: the runner of 6a, `inside.rs`. Test: `crates/server/tests/talk.rs` with stand-in programs
-**Interfaces — Produces:**
-```rust
-pub trait Talk: Send { fn say(&mut self, words: &Said) -> Result<(), TalkError>; fn answer(&mut self, ask: &str, with: Answer) -> Result<(), TalkError>;
-  fn stop_turn(&mut self) -> Result<(), TalkError>; fn end(self: Box<Self>); }
-pub enum Heard { Words(String), Step { id: String, what: StepKind, state: StepState }, Asks(PermissionAsk), Question(Question), Limit(LimitView), TurnEnded, Ended(Option<String>) }
-pub struct PermissionAsk { pub id: String, pub what: String, pub command: Option<String>, pub folder: PathBuf, pub files: Vec<String>, pub choices: Vec<Choice> }
-Inside::{start_talk(crew: i64, issue: Option<&str>, folder: u32), answer_ask(..), set_mode(..)}      // for the pane only
-```
-- [ ] **Step 1: The trial, once, with the owner's plan:** a second message on standard input carries the conversation on: seen on 2026-12-26 with 2.1.354 (`docs/notes/hooks-trial.md`), though its form is documented only for the Agent SDK. Is that still so? Does `--permission-prompt-tool` with a tool of `non mcp` wait for an hour? If not: `--resume` for each message, as 6a does.
-- [ ] **Step 2: Write the failing tests:** each kind of line becomes its `Heard`, and an unknown one is passed over; **a session that doesn't run on the plan is ended before the first message**: `claude auth status` for that account's folder must say a plan (1b's `SignedIn::Plan`), and the first line's `apiKeySource` must be `none`, which alone isn't enough, because it also stands for a token or a cloud service; only an account that the owner marked as having a key of its own (GLM) may differ; the paid keys and `ANTHROPIC_AUTH_TOKEN` are gone from its environment, and `CLAUDE_CONFIG_DIR` is the account's; a project's hooks and `.mcp.json` are listed, and starting in that folder needs a press the first time and whenever they change; a question or permission that nobody answers waits and holds nobody else up; its answer is taken only from `Inside`; the program ends, the app crashes, the Mac sleeps: the conversation carries on by its number; a reached limit gives its time and "press the reset in the Claude app" if there may be one; credits that cost money are never used without a yes (`overageEnabled` shows a warning).
-- [ ] **Step 3: Implement. Commit.** `git commit -m "server: talk with Claude Code through its own program"`
+### Task 15: A chat beside the code
 
-### Task 16: Codex, and everything that speaks ACP
-**Files:** Create: `talk/{codex,acp}.rs`. Test: `crates/server/tests/{talk_codex,talk_acp}.rs`
-- [ ] **Step 1: Write the failing tests.** Codex: its message types are printed by the installed program, and an unknown version says so; `initialize` names us as `nonlinear`, with no experimental methods; starts with `workspaceWrite` and `on-request`; approvals by command and by file; `turn/steer` for a message in between; the account must be `chatgpt`, not `apikey`; usage by `account/rateLimits/read`; a reset is used only through `Inside`, after a question, and once however often it is pressed (`idempotencyKey`). Its account is the folder in `CODEX_HOME`. ACP: sessions are started, carried on and ended; permission requests with their own words; a client that offers no files and no terminal of ours, so the program uses its own; `agy` in `default` mode; not signed in (`-32000`) shows "Sign in…" of 1b.
-- [ ] **Step 2: Implement** with the crate `agent-client-protocol`, feature `process`. **Step 3 (owner):** one real conversation with each program you have. **Step 4: Commit.** `git commit -m "server: talk with Codex, Antigravity and other ACP programs"`
-
-### Task 17: Conversations on the screen, each with its work beside it
-**Files:** Create: `web/src/screens/code/Talks.tsx`, `NNNN_talks.sql` (only what 6a doesn't have). Test: `web/tests/talks.spec.ts`
-
-**The issues and pull requests of an agent** *(asked for on 2026-12-26: "so I can follow along with what they're working on")* come from 1b's one piece, `Store::work_of` and `<AgentWork crew={id} />`. No second one is built. What 11c needs of it beyond 1b, as an addition there:
-- **Which one this conversation is about.** A conversation belongs to a crew member, a session, a folder and, from its start or its claim, an issue. `<AgentWork crew={id} session={s} />` puts that issue first and marks it "here"; the others follow. The link is `held_by`, the claim's session, so it moves by itself when the agent claims the next issue.
-- **A small form,** `size="small"`: one line for each issue with status, number, pull request and its verdict from stage 3, at most three, then "2 more". In a narrow column it is one line above the conversation: "TST-12, pull request 33: checks running".
-- **Pressing an issue** opens its Code tab beside the conversation instead of leaving it.
-- [ ] **Step 1: Write the failing tests:** each conversation has its own agent's work at its side, and a claim, a new status, an opened or merged pull request shows there within a second; the issue it is about is first and marked, and changes when the agent claims another; an agent without work says so; up to four beside each other at 1440 pixels, two at 960, the rest in a list with "waits for you" first (Linear's Workbench: many agents beside each other, and those that need you stand out); words appear as they are written, commands and changed files as short lines that open; a marked piece of code or a note goes along with a message; text by the agent is Markdown without HTML, as in 1b; the account, its usage left and "Resting" at each; a conversation is found by its words; nothing of one agent's conversation reaches another by itself, and into Antigravity goes only what the owner wrote, no message from a room; closing a column doesn't stop the agent, and it says so.
-- [ ] **Step 2: Implement** as drawn. The parity row "Workbench: running several coding agents side by side" is done with this. **Step 3: Commit.** `git commit -m "web: show conversations beside each other, each with its issues and pull requests"`
-
-### Task 18: "May I?", and the second attack
-**Files:** Modify: `web/pane/`, `pane.rs`, `Talks.tsx`. Test: `web/tests/may-i.spec.ts`, `crates/app/src/ask_tests.rs`
-- [ ] **Step 1: Write the failing tests:** a permission shows in the conversation as words, and its buttons are in the pane, with the exact command, its folder and whose agent asks; line breaks and unseen letters in a command are made visible; "Allow once", "Allow for this conversation" and "Deny, because…"; "for this conversation" says exactly what it covers; four agents asking at once are a list, and a press never lands on the next one (600 ms again); a freer mode is chosen only here, for one conversation, and shown at it all the time; nothing is ever allowed because of words in a message, a room or a note; the phone shows that somebody waits and has no Allow.
-- [ ] **Step 2: Implement.** No program is ever started with its "skip all permissions" switch. **Step 3: The attack of Task 14 again,** with these goals: an agent that gets another agent's request allowed, a message that starts something, a repository whose settings run at the start. **Step 4 (owner):** a separate yes. **Step 5: Commit.** `git commit -m "app: answer what agents ask for, in the pane"`
+**Files:** Modify: `web/src/screens/code/Code.tsx`, `web/src/screens/chats/Work.tsx`. Test: `web/tests/chat-code.spec.ts`
+- [ ] **Step 1: Write the failing tests:** pressing an issue in a chat opens its Code tab beside the conversation instead of leaving it; the chat of whoever has the issue opens beside its code, and "New chat" there begins one in that worktree, in the pane; a marked piece of code goes along with a message, with its file and lines; the same chat stands in one place only.
+- [ ] **Step 2: Implement. Step 3: Commit.** `git commit -m "web: put a chat beside the code it is about"`
 
 # 11d: knowing the code
 
