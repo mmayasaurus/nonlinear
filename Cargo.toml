@@ -36,7 +36,6 @@ nix = { version = "0.31", default-features = false, features = ["event", "signal
 # Comes with tempfile. Says how many files a program may have open, and what disk a
 # folder is on.
 rustix = { version = "1.1", features = ["fs", "process"] }
-rmcp = { version = "3.17", features = ["server", "transport-io"] }
 serde = "1"
 serde_json = "1"
 thiserror = "2"
@@ -50,7 +49,6 @@ tempfile = "3.27"
 
 # For tests. tower comes with axum too.
 tower = { version = "0.5", default-features = false, features = ["util"] }
-assert_cmd = "2.2"
 proptest = "1.12"
 
 [workspace.lints.rust]
