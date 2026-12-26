@@ -392,9 +392,9 @@ fn the_same_files_are_copied_only_once() {
     assert!(both(&copies.join("3")) == both(&folder));
     // Whoever goes on without a log leaves an empty one if it is refused later. The one
     // is as good as the other, and a copy has neither.
-    fs::remove_file(folder.join(LOG)).unwrap();
+    fs::write(folder.join(LOG), "").unwrap();
     fs::remove_file(folder.join("nonlinear.db-shm")).unwrap();
-    for emptied in [false, true, false] {
+    for emptied in [true, false, true] {
         assert_eq!(folder.join(LOG).exists(), emptied);
         let store = open(&folder).unwrap();
         let copy = Some("before-start/4".into());
