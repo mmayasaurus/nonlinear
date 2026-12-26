@@ -391,3 +391,21 @@ fn a_command_that_isnt_there_has_no_help_either() {
         assert!(wrong(words).contains("clam"), "{words:?}");
     }
 }
+
+#[test]
+fn everything_that_can_be_given_says_what_it_is() {
+    fn silent(command: &clap::Command, found: &mut Vec<String>) {
+        for arg in command
+            .get_arguments()
+            .filter(|arg| arg.get_help().is_none())
+        {
+            found.push(format!("{} {}", command.get_name(), arg.get_id()));
+        }
+        for command in command.get_subcommands() {
+            silent(command, found);
+        }
+    }
+    let mut found = Vec::new();
+    silent(&Cli::command(), &mut found);
+    assert!(found.is_empty(), "{found:?}");
+}

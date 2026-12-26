@@ -73,3 +73,11 @@ fn what_comes_is_kept_but_for_one_line_break_at_the_end() {
     let why = read(&[most, vec![b'x']].concat()[..]).unwrap_err();
     assert!(why.contains("more than 5 MB"), "{why}");
 }
+
+#[test]
+fn only_somebody_who_types_it_by_hand_is_told_how_to_end_it() {
+    assert!(super::hint(true, false).unwrap().contains("Ctrl-D"));
+    for (terminal, quietly) in [(true, true), (false, false), (false, true)] {
+        assert_eq!(super::hint(terminal, quietly), None);
+    }
+}

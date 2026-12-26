@@ -80,12 +80,14 @@ pub(crate) enum Command {
     /// One issue: its state, files, questions, last handoff and newest comments
     #[command(after_help = "Example:\n  non view ABC-12")]
     View {
+        /// The issue
         #[arg(value_name = "ID")]
         id: String,
     },
     /// All comments of an issue, the oldest first
     #[command(after_help = "Example:\n  non comments ABC-12")]
     Comments {
+        /// The issue
         #[arg(value_name = "ID")]
         id: String,
     },
@@ -102,6 +104,7 @@ pub(crate) enum Command {
     /// Everything needed to start on an issue, in about a page
     #[command(after_help = "Example:\n  non brief ABC-12 --part handoff")]
     Brief {
+        /// The issue
         #[arg(value_name = "ID")]
         id: String,
         /// Only this part, whole. A brief that left something out names the parts
@@ -111,6 +114,7 @@ pub(crate) enum Command {
     /// Take one or more issues, or the check of finished work
     #[command(after_help = "Example:\n  non claim ABC-12 ABC-14")]
     Claim {
+        /// The issues, in the order in which they're claimed
         #[arg(value_name = "ID", required = true)]
         ids: Vec<String>,
         /// Also if another issue blocks it. That is written down
@@ -121,6 +125,7 @@ pub(crate) enum Command {
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non unclaim ABC-12 \"It needs a Mac with two screens\"")]
     Unclaim {
+        /// The issue
         #[arg(value_name = "ID")]
         id: String,
         /// Why, if you want to say so
@@ -131,8 +136,10 @@ pub(crate) enum Command {
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non comment ABC-12 \"The crash only happens after a restart\"")]
     Comment {
+        /// The issue
         #[arg(value_name = "ID")]
         id: String,
+        /// What you want to say
         #[arg(value_name = "TEXT")]
         text: Vec<String>,
     },
@@ -140,8 +147,10 @@ pub(crate) enum Command {
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non resolve ABC-12 \"The permission is asked for at the start now\"")]
     Resolve {
+        /// The issue
         #[arg(value_name = "ID")]
         id: String,
+        /// How it was resolved
         #[arg(value_name = "TEXT")]
         text: Vec<String>,
     },
@@ -149,6 +158,7 @@ pub(crate) enum Command {
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non done ABC-12 \"Asks for the permission first. All tests pass\"")]
     Done {
+        /// The issue
         #[arg(value_name = "ID")]
         id: String,
         /// What you did, and how you know that it works
@@ -159,8 +169,10 @@ pub(crate) enum Command {
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non stuck ABC-12 \"Three tries, and signing the app still fails\"")]
     Stuck {
+        /// The issue
         #[arg(value_name = "ID")]
         id: String,
+        /// What is in the way
         #[arg(value_name = "WHY")]
         why: Vec<String>,
         /// It isn't stuck any more
@@ -173,6 +185,7 @@ pub(crate) enum Command {
                             for the old one\""
     )]
     Handoff {
+        /// The issue
         #[arg(value_name = "ID")]
         id: String,
         /// What was tried, and what came of it
@@ -191,8 +204,10 @@ pub(crate) enum Command {
     /// Put a file on an issue. The same name again makes a new version of it
     #[command(after_help = "Example:\n  non attach ABC-12 screenshots/after.png --name after.png")]
     Attach {
+        /// The issue
         #[arg(value_name = "ID")]
         id: String,
+        /// The file. It is copied, so it can change or go away later
         #[arg(value_name = "PATH")]
         path: PathBuf,
         /// What to call it there, if not by its own name
@@ -205,6 +220,7 @@ pub(crate) enum Command {
         /// The number that non view shows
         #[arg(value_name = "FILE-NUMBER")]
         file: i64,
+        /// Where to, with the file's new name at the end
         #[arg(long, value_name = "PATH")]
         to: PathBuf,
         /// Which version, if not the newest
@@ -217,8 +233,10 @@ pub(crate) enum Command {
                             --file 3"
     )]
     Prove {
+        /// The issue
         #[arg(value_name = "ID")]
         id: String,
+        /// What you did, and what you saw
         #[arg(value_name = "TEXT")]
         text: Vec<String>,
         /// The line of "Done means" that this shows to be met
@@ -234,6 +252,7 @@ pub(crate) enum Command {
     /// Pass somebody else's finished work or send it back, once you claimed the check
     #[command(after_help = "Example:\n  non check ABC-12 --fail \"It still crashes on wake\"")]
     Check {
+        /// The issue
         #[arg(value_name = "ID")]
         id: String,
         #[command(flatten)]
@@ -251,8 +270,10 @@ pub(crate) enum Command {
     Ask {
         #[command(subcommand)]
         what: Option<Asks>,
+        /// The issue that it is about
         #[arg(value_name = "ID", required = true)]
         id: Option<String>,
+        /// What you need to know
         #[arg(value_name = "QUESTION", required = true)]
         question: Vec<String>,
         /// An answer to choose from. Repeat it for each
@@ -274,6 +295,7 @@ pub(crate) enum Command {
                             --type bug --priority 2"
     )]
     Create {
+        /// What it is about, in one line
         #[arg(value_name = "TITLE", required = true)]
         title: Vec<String>,
         /// The team it is for, by the letters that its IDs begin with
@@ -313,6 +335,7 @@ pub(crate) enum Command {
     /// Add something you found out that other agents should know
     #[command(after_help = "Example:\n  non learn \"The build needs Xcode 27\" --source ABC-12")]
     Learn {
+        /// What is so
         #[arg(value_name = "FACT", required = true)]
         fact: Vec<String>,
         /// Where it comes from: an issue's ID, a file or an address

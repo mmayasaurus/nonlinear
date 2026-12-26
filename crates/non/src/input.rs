@@ -25,14 +25,18 @@ pub(crate) fn fill(command: &mut Command, dash_is_text: bool, quietly: bool) -> 
         );
     }
     let stdin = io::stdin();
-    if stdin.is_terminal() && !quietly {
-        print(
-            To::Errors,
-            What::Text("Reading the text from here. End it with Ctrl-D on a line of its own."),
-        );
+    if let Some(hint) = hint(stdin.is_terminal(), quietly) {
+        print(To::Errors, What::Text(hint));
     }
     *text = read(stdin.lock())?;
     Ok(())
+}
+
+/// What somebody has to know who types the text by hand. Otherwise it looks as if
+/// nothing happened.
+fn hint(terminal: bool, quietly: bool) -> Option<&'static str> {
+    (terminal && !quietly)
+        .then_some("Reading the text from here. End it with Ctrl-D on a line of its own.")
 }
 
 /// Every `-` that stands for a text.
