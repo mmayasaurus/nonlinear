@@ -122,6 +122,18 @@ pub(crate) fn shown_now(conn: &Connection, on: On) -> Result<Value, CoreError> {
     Ok(json!(shown))
 }
 
+/// Which of these labels aren't in the trash, the lowest first.
+pub(crate) fn those_that_show(conn: &Connection, labels: &[i64]) -> Result<Vec<i64>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id FROM labels WHERE id IN (SELECT value FROM json_each(?1))
+             AND trashed_at IS NULL ORDER BY id",
+    )?;
+    let shown = statement
+        .query_map([json!(labels).to_string()], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(shown)
+}
+
 /// Takes one label off, and nothing more.
 pub(crate) fn take_off(conn: &Connection, on: On, label: i64) -> Result<(), CoreError> {
     let (table, column, id) = on.stored();
@@ -302,6 +314,26 @@ impl Labels {
         })
     }
 
+    /// Which of these labels something can have side by side, in their order: of a group with
+    /// one at most the last one. And those for which there is no room.
+    pub(crate) fn with_room_for(&self, labels: &[i64]) -> (Vec<i64>, Vec<i64>) {
+        let mut taken: Vec<&LabelKey> = Vec::new();
+        let (mut stay, mut go) = (Vec::new(), Vec::new());
+        for id in labels.iter().rev() {
+            // One in the trash is in no group's way.
+            if let Some(key) = self.keys.get(id).filter(|key| self.one_at_most(key)) {
+                if taken.iter().any(|other| other.0 == key.0) {
+                    go.push(*id);
+                    continue;
+                }
+                taken.push(key);
+            }
+            stay.push(*id);
+        }
+        stay.reverse();
+        (stay, go)
+    }
+
     /// Whether an edit finds what it expects. Two who change different ones don't undo each
     /// other, so that is only about what would come off: all of it has to be spoken of, in
     /// the edit itself or in what it expects to find there.
@@ -386,7 +418,7 @@ impl Labels {
         let sql = "SELECT proof_level FROM issues WHERE id = ?1";
         let own: Option<String> = tx.conn.query_row(sql, [issue.id], |r| r.get(0))?;
         let level = match own.as_deref() {
-            own if purpose != Purpose::Change => own,
+            own if matches!(purpose, Purpose::TakeBack { .. }) => own,
             _ if comes => Some("owner"),
             Some("owner") if goes => None,
             own => own,

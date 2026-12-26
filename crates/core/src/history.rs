@@ -1,6 +1,9 @@
 //! What happened, as a person reads it. The history keeps numbers of the database,
 //! so that a new name never rewrites it. Here they are names again.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::Value;
 
@@ -11,6 +14,7 @@ use crate::history_fields::{comment_is_outside, field_words};
 use crate::issues::{OUTSIDE, find_issue};
 use crate::label_names::in_group;
 use crate::sizes::at_once;
+use crate::undo_rules::Verdict;
 use crate::views::{Text, file_is_outside, shown};
 use crate::{CoreError, Field, HistoryLine, Store};
 
@@ -37,7 +41,7 @@ impl Store {
         self.read(|conn| {
             let before = before.unwrap_or(i64::MAX);
             let columns = "SELECT events.id, at, actor, kind, before, after,
-                               coalesce(outside, 0), prefix || '-' || number
+                               coalesce(outside, 0), prefix || '-' || number, step
                            FROM events
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
@@ -61,8 +65,18 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
     let mut statement = conn.prepare(sql)?;
     let mut rows = statement.query(values)?;
     let mut lines = Vec::new();
+    // What one call did stands together, and is judged once.
+    let mut verdicts: HashMap<i64, Verdict> = HashMap::new();
     while let Some(row) = rows.next()? {
         let what: String = row.get(3)?;
+        let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(8)?);
+        let verdict = match step {
+            Some(step) => Some(match verdicts.entry(step) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => new.insert(Verdict::of(conn, step)?),
+            }),
+            None => None,
+        };
         // One that can't be read must not keep the others from being shown.
         let side = |stored: String| serde_json::from_str(&stored).unwrap_or(Value::Null);
         let (before, after) = (side(row.get(4)?), side(row.get(5)?));
@@ -70,7 +84,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         let (before, was_outside) = words(conn, &what, &before, issue_is_outside)?;
         let (after, is_outside) = words(conn, &what, &after, issue_is_outside)?;
         lines.push(HistoryLine {
-            event: row.get(0)?,
+            event,
             at: row.get(1)?,
             by: shown(conn, row.get(2)?)?,
             issue: row.get(7)?,
@@ -78,8 +92,10 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             what,
             before: before.map(|text| given_back(&text)),
             after: after.map(|text| given_back(&text)),
-            // Nothing can be undone yet. What can be is decided where undoing is.
-            can_undo: false,
+            can_undo: verdict
+                .as_ref()
+                .is_some_and(|verdict| verdict.why_not(event).is_none()),
+            undone: verdict.is_some_and(|verdict| verdict.undone),
         });
     }
     Ok(lines)
@@ -196,7 +212,7 @@ fn stuck(side: &Value) -> Option<&str> {
     side["fields"][name_of_field(Field::NotStuck)]["reason"].as_str()
 }
 
-fn relation(side: &Value) -> Option<String> {
+pub(crate) fn relation(side: &Value) -> Option<String> {
     let kind = match side["kind"].as_str()? {
         "blocks" => "blocks",
         "related" => "is related to",

@@ -6,9 +6,9 @@ use std::path::Path;
 use rusqlite::ErrorCode;
 use serde_json::Value;
 
-use crate::Field;
 use crate::issues::quoted;
 use crate::things::begin;
+use crate::{ChangedSince, Field};
 
 /// Why an agent has to stand down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +62,9 @@ pub enum CoreError {
         /// and a flag has `flagged_at`.
         now: Value,
     },
+    /// What somebody wants to take back has changed again since then, so nothing was saved.
+    #[error("{}", since_words(.0))]
+    ChangedSince(Vec<ChangedSince>),
     #[error("{0}")]
     Internal(String),
     /// The server is at its last step. See `Store::stop_saving`.
@@ -70,6 +73,18 @@ pub enum CoreError {
 }
 
 fn changed_words(what: &str, field: Field, now: &Value) -> String {
+    if let Some(losing) = losing_words(now) {
+        return format!("{losing} So nothing was saved yet. Say that you know it, then try again.");
+    }
+    format!(
+        "{} has another {} by now, so nothing was saved. Look at what is there now, then decide.",
+        begin(what),
+        field.called()
+    )
+}
+
+/// How many things would lose a label, if that is what `CoreError::Changed` is about.
+pub(crate) fn losing_words(now: &Value) -> Option<String> {
     // A change to a group of labels that would take some of them off. Somebody has to
     // know how many before they say yes.
     let losing = |of: &str| now[of].as_u64().unwrap_or(0);
@@ -93,15 +108,21 @@ fn changed_words(what: &str, field: Field, now: &Value) -> String {
         } else {
             "have"
         };
-        return format!(
+        return Some(format!(
             "{count} {have} several labels of that group, and would keep only the one that was \
-             put on last. So nothing was saved yet. Say that you know it, then try again."
-        );
+             put on last."
+        ));
     }
+    None
+}
+
+fn since_words(changed: &[ChangedSince]) -> String {
+    let what = match changed {
+        [one] => format!("The {} of {} has", one.called, one.what),
+        several => format!("{} things have", several.len()),
+    };
     format!(
-        "{} has another {} by now, so nothing was saved. Look at what is there now, then decide.",
-        begin(what),
-        field.called()
+        "{what} changed since then, so nothing was saved. Look at what is there now, then decide."
     )
 }
 

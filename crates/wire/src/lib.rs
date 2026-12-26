@@ -8,6 +8,7 @@ mod quote;
 mod rows;
 mod server_file;
 mod text;
+mod undone;
 mod views;
 mod window;
 mod words;
@@ -24,6 +25,7 @@ pub use rows::{
 };
 pub use server_file::{CHALLENGE_HEADER, FolderId, Health, NoServer, SERVER_FILE, ServerFile, hex};
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
+pub use undone::{ChangedSince, HadIt, Undone};
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk, NoticeMove,

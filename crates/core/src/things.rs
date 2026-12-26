@@ -11,6 +11,7 @@ use crate::teams::team_id;
 use crate::{CoreError, Field, Tx, What};
 
 /// Something that is edited.
+#[derive(Clone)]
 pub(crate) struct Thing {
     pub kind: Kind,
     /// The number of its row.
@@ -133,30 +134,17 @@ impl Thing {
 
     /// An event about it.
     pub(crate) fn said(&self) -> Said {
+        let (name, _) = self.kind.in_events();
         match self.kind {
             Kind::Issue => Said::of_issue(self.id),
-            Kind::Project => Said::of("project", self.id),
-            Kind::Team => Said::of("team", self.id),
-            Kind::Status => Said::of("status", self.id),
-            Kind::Label => Said::of("label", self.id),
-            Kind::Crew => Said::of("crew", self.id),
-            Kind::Fact => Said::of("brain", self.id),
-            Kind::Comment => Said::of("comment", self.id).on_issue(self.issue.unwrap_or_default()),
+            Kind::Comment => Said::of(name, self.id).on_issue(self.issue.unwrap_or_default()),
+            _ => Said::of(name, self.id),
         }
     }
 
     /// The table with its row.
     fn table(&self) -> &'static str {
-        match self.kind {
-            Kind::Issue => "issues",
-            Kind::Project => "projects",
-            Kind::Team => "teams",
-            Kind::Status => "statuses",
-            Kind::Label => "labels",
-            Kind::Crew => "crew",
-            Kind::Fact => "brain",
-            Kind::Comment => "comments",
-        }
+        self.kind.in_events().1
     }
 
     /// What stands in one of its columns.

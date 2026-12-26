@@ -5,6 +5,7 @@
 
 pub mod edited;
 pub mod edits;
+pub mod kinds;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};

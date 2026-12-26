@@ -62,6 +62,8 @@ pub mod testing;
 mod texts;
 mod things;
 mod troubles;
+mod undo;
+mod undo_rules;
 mod views;
 
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
@@ -75,12 +77,12 @@ pub use keys::{key_hash, new_key, random_bytes, same_hash};
 // read them without this library.
 pub use moved::Moved;
 pub use nonlinear_wire::{
-    AskView, Attached, AttachedFile, AttachmentView, Basics, Change, Changes, ClaimReply,
-    ClaimView, CommentView, CopyKind, CrewView, DoneMeans, Edit, Field, FileView, Flag, Handoff,
-    HistoryLine, Hit, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk,
-    NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, NoticeAsk,
-    NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Role, Rows, RowsPage, Shift, Sign,
-    Snapshot, StatusView, TeamView, VersionView, What,
+    AskView, Attached, AttachedFile, AttachmentView, Basics, Change, ChangedSince, Changes,
+    ClaimReply, ClaimView, CommentView, CopyKind, CrewView, DoneMeans, Edit, Field, FileView, Flag,
+    HadIt, Handoff, HistoryLine, Hit, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE,
+    Me, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind,
+    Notice, NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Role, Rows,
+    RowsPage, Shift, Sign, Snapshot, StatusView, TeamView, Undone, VersionView, What,
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::Moved as MovedIssue;

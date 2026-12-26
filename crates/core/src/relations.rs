@@ -92,6 +92,18 @@ impl<'a> Tie<'a> {
     }
 }
 
+/// Ties two issues as one side of an event says, or takes that tie away. If it is so
+/// already, nothing changes.
+pub(crate) fn tie_again(tx: &Tx, side: &Value, is_so: bool) -> Result<(), CoreError> {
+    let part = |name: &str| side[name].as_str().unwrap_or_default();
+    let tie = Tie::find(tx, part("from"), part("kind"), part("to"))?;
+    if is_so {
+        insert_relation(tx, &tie)
+    } else {
+        remove_relation(tx, &tie)
+    }
+}
+
 fn insert_relation(tx: &Tx, tie: &Tie) -> Result<(), CoreError> {
     let Tie { from, kind, to } = tie;
     let values = params![from.id, to.id, kind];

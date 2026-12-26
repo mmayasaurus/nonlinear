@@ -1,0 +1,55 @@
+//! What comes of taking something back.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Field, Moved, Ms};
+
+/// What was done to take something back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Undone {
+    /// The numbers of the events that this made. Whoever takes back one of them takes back
+    /// all of them, and so does again what was there before.
+    pub events: Vec<i64>,
+    /// What a person should know of it, in whole sentences.
+    pub message: String,
+    /// What had changed again since then. It was written over, because whoever asked said
+    /// so.
+    pub over: Vec<ChangedSince>,
+    /// Issues that somebody had until the change ended their claim. The issue is back, and
+    /// the claim isn't.
+    pub had: Vec<HadIt>,
+    /// Issues that went back to another team, and what they are called now.
+    pub moved: Vec<Moved>,
+}
+
+/// Something that has changed again since the change that is to be taken back. Both values
+/// read as in `HistoryLine`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangedSince {
+    /// An issue's ID, or what the thing is and its name.
+    pub what: String,
+    /// `null` for the team of an issue.
+    pub field: Option<Field>,
+    /// What a sentence calls it, after "the".
+    pub called: String,
+    /// What is there now. `null` if there is nothing that can be read.
+    pub now: Option<String>,
+    /// What would be there again.
+    pub back: Option<String>,
+    /// Who made it what it is now, as in `HistoryLine::by`, and when. `null` if nobody can
+    /// tell.
+    pub by: Option<String>,
+    pub at: Option<Ms>,
+    /// What else would go with it, as a whole sentence.
+    pub also: Option<String>,
+}
+
+/// An issue whose claim a change had ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HadIt {
+    pub issue: String,
+    /// The name of the status that it is in now.
+    pub status: String,
+    /// The name of the crew member who had it.
+    pub crew: String,
+}

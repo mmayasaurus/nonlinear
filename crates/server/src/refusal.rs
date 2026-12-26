@@ -100,6 +100,12 @@ impl From<CoreError> for Refusal {
                 message: words,
                 detail: json!({ "what": what, "field": field, "now": now }),
             },
+            CoreError::ChangedSince(changed) => Refusal {
+                status: StatusCode::CONFLICT,
+                stand_down: None,
+                message: words,
+                detail: json!({ "changed": changed }),
+            },
             CoreError::NotFound(message) => Refusal::new(StatusCode::NOT_FOUND, message),
             CoreError::Invalid(message) => Refusal::invalid(message),
             CoreError::Forbidden(message) => Refusal::forbidden(message),

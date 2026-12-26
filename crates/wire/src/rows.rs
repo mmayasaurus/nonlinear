@@ -288,6 +288,8 @@ pub struct HistoryLine {
     /// What is there since.
     pub after: Option<String>,
     pub can_undo: bool,
+    /// It was taken back, and that still holds.
+    pub undone: bool,
     /// Some of what is in `before` or `after` may be from somebody outside.
     pub outside: bool,
 }

@@ -194,6 +194,12 @@ fn status_where(
         .optional()?)
 }
 
+/// The status with this number, whatever it is.
+pub(crate) fn status_numbered(conn: &Connection, status: i64) -> Result<Status, CoreError> {
+    status_where(conn, "id = ?1", [status])?
+        .ok_or_else(|| CoreError::NotFound(format!("There is no status number {status}.")))
+}
+
 /// The status with this number, if somebody can choose it for an issue: it is one of
 /// its team's, and it shows. One that the issue is in already is fine too.
 pub(crate) fn status_to_choose(
@@ -205,9 +211,7 @@ pub(crate) fn status_to_choose(
     if of_a_team.team != Some(issue.team) {
         return Err(of_another_team(&of_a_team, &issue.name));
     }
-    let found = status_where(conn, "id = ?1", [status])?;
-    let status =
-        found.ok_or_else(|| CoreError::NotFound(format!("There is no status number {status}.")))?;
+    let status = status_numbered(conn, status)?;
     let there: bool = conn.query_row(
         "SELECT status_id = ?1 FROM issues WHERE id = ?2",
         params![status.id, issue.id],

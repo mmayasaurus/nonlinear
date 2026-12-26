@@ -99,7 +99,7 @@ pub(crate) fn as_seen(
         })
     };
     match change.field {
-        Field::Order if let Purpose::TakeBack(event) = purpose => {
+        Field::Order if let Purpose::TakeBack { event, .. } = purpose => {
             stands_there(conn, issue.id, event, from.as_f64().unwrap_or_default())
         }
         // Two who change different ones don't undo each other.
@@ -126,7 +126,7 @@ pub(crate) fn place(
     to: Option<&Value>,
     purpose: Purpose,
 ) -> Result<f64, CoreError> {
-    let Purpose::TakeBack(event) = purpose else {
+    let Purpose::TakeBack { event, .. } = purpose else {
         return Ok(order);
     };
     let column = match to.and_then(status) {
@@ -240,7 +240,7 @@ fn set_status(
     let way = Way {
         order,
         finished_at: then.finished_at,
-        back: matches!(purpose, Purpose::TakeBack(_)),
+        back: matches!(purpose, Purpose::TakeBack { .. }),
         ..Way::default()
     };
     by_hand(tx, issue.id, &status, way)

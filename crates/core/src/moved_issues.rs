@@ -2,16 +2,20 @@
 //! goes on meaning it: nothing else ever gets that number.
 
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::json;
+use serde_json::{Value, json};
 
-use crate::board::{above, top_of};
-use crate::claims::end_in_another_team;
-use crate::issues::{Found, find_issue, touch};
+use crate::board::{above, place_before, top_of};
+use crate::claims::{end_by_a_move, end_in_another_team, team_prefix};
+use crate::edit::now;
+use crate::edit_events::name_of;
+use crate::issues::{Found, find_issue, issue_name, touch};
 use crate::label_names::in_group;
-use crate::labels::{Labels, On, Worn, put_on, take_off};
+use crate::labels::{Labels, On, Worn, put_on, take_off, those_that_show};
 use crate::sizes::changed_at_once;
-use crate::teams::{first_status, team_id};
-use crate::{Actor, CoreError, Ctx, MovedIssue, Store, Tx};
+use crate::teams::{finishes, first_status, status_numbered, team_id};
+use crate::things::Thing;
+use crate::undo::{Event, value_words};
+use crate::{Actor, ChangedSince, CoreError, Ctx, Field, MovedIssue, Store, Tx, What};
 
 impl Store {
     /// Moves issues to the team with this prefix, all of them or none, and says what each
@@ -89,28 +93,59 @@ fn move_one(tx: &Tx, issue: &Found, team: i64) -> Result<MovedIssue, CoreError> 
     // Before the move: whoever loses it began under the old ID.
     end_in_another_team(tx, issue, team, &id)?;
 
-    let (kind, status, order, project, left_project): (
-        String,
-        i64,
-        f64,
-        Option<i64>,
-        Option<String>,
-    ) = tx.conn.query_row(
-        "SELECT statuses.kind, status_id, board_order, project_id, projects.name
+    let (kind, left_project): (String, Option<String>) = tx.conn.query_row(
+        "SELECT statuses.kind, projects.name
          FROM issues JOIN statuses ON statuses.id = status_id
          LEFT JOIN projects ON projects.id = project_id WHERE issues.id = ?1",
         [issue.id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     let there = first_status(tx.conn, team, &kind)?;
-    let new_status = there.id;
-    let new_order = top_of(tx.conn, new_status)?;
     let labels = take_labels(tx, issue, team)?;
+    let place = Place {
+        team,
+        number,
+        id: &id,
+        status: there.id,
+        order: top_of(tx.conn, there.id)?,
+        project: None,
+    };
+    put_there(tx, issue, &place, [&labels.before, &labels.after])?;
+    Ok(MovedIssue {
+        from: issue.name.clone(),
+        to: id,
+        left_project,
+        left_labels: labels.left,
+        hidden_status: there.hidden.then_some(there.name),
+    })
+}
+
+/// Where an issue goes.
+struct Place<'a> {
+    team: i64,
+    /// Its number in that team, and the ID that they make.
+    number: i64,
+    id: &'a str,
+    status: i64,
+    order: f64,
+    project: Option<i64>,
+}
+
+/// Puts an issue there, and says so in the history. Its labels are changed already: those
+/// that it had and those that it has.
+fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Result<(), CoreError> {
+    let (status, order, project): (i64, f64, Option<i64>) = tx.conn.query_row(
+        "SELECT status_id, board_order, project_id FROM issues WHERE id = ?1",
+        [issue.id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
     let was_below = above(tx.conn, issue.id)?;
     tx.conn.execute(
         "UPDATE issues SET team_id = ?1, number = ?2, status_id = ?3, board_order = ?4,
-             project_id = NULL WHERE id = ?5",
-        params![team, number, new_status, new_order, issue.id],
+             project_id = ?5 WHERE id = ?6",
+        params![
+            to.team, to.number, to.status, to.order, to.project, issue.id
+        ],
     )?;
     tx.conn.execute(
         "INSERT INTO issue_aliases(old, issue_id) VALUES(?1, ?2)",
@@ -123,20 +158,133 @@ fn move_one(tx: &Tx, issue: &Found, team: i64) -> Result<MovedIssue, CoreError> 
         Some(issue.id),
         json!({
             "issue": issue.name, "team": issue.team, "status": status, "order": order,
-            "above": was_below, "project": project, "labels": labels.before,
+            "above": was_below, "project": project, "labels": had,
         }),
         json!({
-            "issue": id, "team": team, "status": new_status, "order": new_order,
-            "above": above(tx.conn, issue.id)?, "project": null, "labels": labels.after,
+            "issue": to.id, "team": to.team, "status": to.status, "order": to.order,
+            "above": above(tx.conn, issue.id)?, "project": to.project, "labels": has,
         }),
+    )
+}
+
+// ---- And back ----
+
+/// An issue that went back to the team that it came from.
+pub(crate) struct Moving {
+    /// The event that this took back.
+    pub event: i64,
+    pub moved: MovedIssue,
+    /// What had been changed since then. Who did it isn't looked up yet.
+    pub over: Vec<ChangedSince>,
+}
+
+/// Takes back a move to another team: its number, status, place, project and labels are
+/// those that it had there.
+pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
+    let conn = tx.conn;
+    let issue = find_issue(conn, &issue_name(conn, event.issue.unwrap_or_default())?)?;
+    let (then, since) = (&event.before, &event.after);
+    let team = then["team"].as_i64().unwrap_or_default();
+    let prefix = team_prefix(conn, team)?;
+    if issue.team == team {
+        return Err(CoreError::Invalid(format!(
+            "{} is in the team {prefix} again already. What it lost on the way, such as its \
+             project, has to be set by hand.",
+            issue.name
+        )));
+    }
+    // Refused if it is in the trash.
+    Thing::find(conn, &What::Team(prefix))?;
+    let project = then["project"].as_i64();
+    if let Some(project) = project {
+        Thing::find(conn, &What::Project(project))?;
+    }
+    let status = then["status"].as_i64().unwrap_or_default();
+    let status = status_numbered(conn, status)?;
+    let over = changed_there(conn, &issue, then, since)?;
+
+    let (number, id) = number_in(tx, &issue, team)?;
+    end_in_another_team(tx, &issue, team, &id)?;
+    end_by_a_move(tx, issue.id, &status)?;
+    let order = then["order"].as_f64().unwrap_or_default();
+    let place = Place {
+        team,
+        number,
+        id: &id,
+        status: status.id,
+        order: place_before(tx, issue.id, event.id, status.id, order)?,
+        project,
+    };
+    let had = numbers(&then["labels"]);
+    let labels = put_back_labels(tx, &issue, team, &had)?;
+    put_there(tx, &issue, &place, [&labels.before, &labels.after])?;
+    // It may have been finished there, or taken up again.
+    conn.execute(
+        "UPDATE issues SET finished_at = iif(?1, coalesce(finished_at, ?2), NULL),
+             stuck_reason = iif(?1, NULL, stuck_reason), stuck_at = iif(?1, NULL, stuck_at),
+             stuck_by = iif(?1, NULL, stuck_by) WHERE id = ?3",
+        params![finishes(&status.kind), tx.now, issue.id],
     )?;
-    Ok(MovedIssue {
-        from: issue.name.clone(),
-        to: id,
-        left_project,
-        left_labels: labels.left,
-        hidden_status: there.hidden.then_some(there.name),
+    Ok(Moving {
+        event: event.id,
+        moved: MovedIssue {
+            from: issue.name,
+            to: id,
+            left_project: None,
+            left_labels: labels.left,
+            hidden_status: None,
+        },
+        over,
     })
+}
+
+fn numbers(list: &Value) -> Vec<i64> {
+    let each = list.as_array().into_iter().flatten();
+    each.filter_map(Value::as_i64).collect()
+}
+
+/// What somebody has changed on an issue since it went to another team, and what going
+/// back would write over.
+fn changed_there(
+    conn: &Connection,
+    issue: &Found,
+    then: &Value,
+    since: &Value,
+) -> Result<Vec<ChangedSince>, CoreError> {
+    let one = |field: Option<Field>, called: &str, now, back| ChangedSince {
+        what: issue.name.clone(),
+        field,
+        called: called.into(),
+        now,
+        back,
+        by: None,
+        at: None,
+        also: None,
+    };
+    if since["team"] != json!(issue.team) {
+        let team = |team: &Value| team_prefix(conn, team.as_i64().unwrap_or_default());
+        let (now, back) = (team_prefix(conn, issue.team)?, team(&then["team"])?);
+        return Ok(vec![one(None, "team", Some(now), Some(back))]);
+    }
+    let its = Thing::find(conn, &What::Issue(issue.name.clone()))?;
+    let mut over = Vec::new();
+    for field in [Field::Status, Field::Project, Field::Labels] {
+        let name = name_of(field);
+        let now = now(conn, &its, field)?;
+        // A finished one has the time beside it.
+        let is = now.get("status").unwrap_or(&now);
+        let was = match field {
+            // Only those that show are asked for.
+            Field::Labels => json!(those_that_show(conn, &numbers(&since[&name]))?),
+            _ => since[&name].clone(),
+        };
+        if *is != was {
+            let words = |value: &Value| value_words(conn, field, value);
+            let (now, back) = (words(&now)?, words(&then[&name])?);
+            over.push(one(Some(field), field.called(), now, back));
+        }
+    }
+    Ok(over)
 }
 
 /// What became of an issue's labels.
@@ -188,6 +336,31 @@ fn take_labels(tx: &Tx, issue: &Found, team: i64) -> Result<Taken, CoreError> {
         before: has.iter().map(|worn| worn.id).collect(),
         after: comes.iter().map(|(label, _)| *label).collect(),
         left,
+    })
+}
+
+/// Gives an issue exactly the labels that it had in a team. Of a group that allows only one
+/// by now, it is the one that was put on last.
+fn put_back_labels(tx: &Tx, issue: &Found, team: i64, had: &[i64]) -> Result<Taken, CoreError> {
+    let on = On::Issue(issue.id);
+    let before: Vec<i64> = Labels::on(tx.conn, on, issue.team)?
+        .worn
+        .iter()
+        .map(|worn| worn.id)
+        .collect();
+    for label in &before {
+        take_off(tx.conn, on, *label)?;
+    }
+    let theirs = Labels::of_team(tx.conn, team)?;
+    let (after, no_room) = theirs.with_room_for(had);
+    for label in &after {
+        put_on(tx.conn, on, *label)?;
+    }
+    let left = no_room.iter().map(|label| shown_label(tx.conn, *label));
+    Ok(Taken {
+        left: left.collect::<Result<_, _>>()?,
+        before,
+        after,
     })
 }
 

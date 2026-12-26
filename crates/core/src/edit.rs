@@ -6,6 +6,7 @@
 //! there now.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
 
 use rusqlite::Connection;
@@ -25,13 +26,29 @@ use crate::{
 };
 
 /// What an edit is made for.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Purpose {
+#[derive(Clone, Copy)]
+pub(crate) enum Purpose<'a> {
     /// Somebody asks for something else than what is there.
     Change,
     /// It takes back what this event did. That is nobody's verdict on anything, so no rule
     /// that goes by such a verdict takes it for one.
-    TakeBack(i64),
+    ///
+    /// What has changed since then is noted in `since`, and written over. Without that it is
+    /// refused.
+    TakeBack {
+        event: i64,
+        since: Option<&'a RefCell<Vec<Since>>>,
+    },
+}
+
+/// Something that isn't any more what an event made of it.
+pub(crate) struct Since {
+    /// That event.
+    pub event: i64,
+    pub thing: Thing,
+    pub field: Field,
+    /// As `CoreError::Changed` has it.
+    pub now: Value,
 }
 
 /// The changes to one thing, in the order in which they are made. What each is to get is
@@ -163,7 +180,7 @@ fn compare(
         (Kind::Project, Field::Labels) => projects::labels(tx.conn, thing)?.as_seen(change)?,
         (Kind::Label, Field::Group | Field::PickOne) => {
             let now = label_settings::not_as_seen(tx, thing, change, begins)?;
-            return now.map_or(Ok(()), |now| Err(changed(thing, field, now)));
+            return now.map_or(Ok(()), |now| changed(thing, field, now, purpose));
         }
         _ => {
             let now = now(tx.conn, thing, field)?;
@@ -174,15 +191,29 @@ fn compare(
     if as_seen {
         return Ok(());
     }
-    Err(changed(thing, field, now(tx.conn, thing, field)?))
+    changed(thing, field, now(tx.conn, thing, field)?, purpose)
 }
 
-fn changed(thing: &Thing, field: Field, now: Value) -> CoreError {
-    CoreError::Changed {
+/// Refuses it, or only notes it for whoever takes something back.
+fn changed(thing: &Thing, field: Field, now: Value, purpose: Purpose) -> Result<(), CoreError> {
+    if let Purpose::TakeBack {
+        event,
+        since: Some(since),
+    } = purpose
+    {
+        since.borrow_mut().push(Since {
+            event,
+            thing: thing.clone(),
+            field,
+            now,
+        });
+        return Ok(());
+    }
+    Err(CoreError::Changed {
         what: thing.name.clone(),
         field,
         now,
-    }
+    })
 }
 
 /// Whether what is there is what somebody wrote.
@@ -202,7 +233,7 @@ fn teams(written: &Value) -> BTreeSet<String> {
 }
 
 /// What is there, written as an edit takes it.
-fn now(conn: &Connection, thing: &Thing, field: Field) -> Result<Value, CoreError> {
+pub(crate) fn now(conn: &Connection, thing: &Thing, field: Field) -> Result<Value, CoreError> {
     let now = match thing.kind {
         Kind::Issue => edit_issue::now,
         Kind::Project => projects::now,
@@ -251,7 +282,10 @@ fn make(tx: &Tx, planned: &Planned, purpose: Purpose) -> Result<(), CoreError> {
                 label_settings::set(tx, thing, rule, change, pick_one)?;
                 continue;
             }
-            Kind::Crew => crew_settings::set,
+            Kind::Crew => {
+                crew_settings::set(tx, thing, rule, change, purpose)?;
+                continue;
+            }
             Kind::Fact => texts::set_fact,
             Kind::Comment => texts::set_comment,
         };

@@ -5,7 +5,7 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::slice;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -14,6 +14,7 @@ use std::time::Duration;
 use common::edited::{
     an_issue_goes_to_another_team, issues_are_edited, projects_are_edited, the_rest_is_edited,
 };
+use common::kinds::all_kinds;
 use common::{
     DAY, Step, World, create, led_by, new_issue, newest_event, parts, question, row_id, seed, step,
 };
@@ -459,52 +460,6 @@ fn whoever_asks_from_an_old_number_gets_everything_since() {
     // And nobody can tell what an event changed that isn't known.
     seed(&b, "nobody.knows", "");
     assert_eq!(everything(since(&b, newest_event(&b) - 1)), Part::ALL);
-}
-
-/// What looks like a kind of event in the core's sources and isn't one: the names of
-/// three requests, a column, and a file's name in a test.
-const NO_KINDS: [&str; 6] = [
-    "backup.failed",
-    "backup.made",
-    "backup.told",
-    "a.b",
-    "s.kind",
-    "cs.kind",
-];
-
-/// Everything between quotes that is two words with a dot between them, apart from the
-/// names of files.
-fn kinds_in(source: &str) -> BTreeSet<String> {
-    let word =
-        |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_lowercase() || c == '_');
-    let kind = |text: &&str| {
-        text.split_once('.').is_some_and(|(first, second)| {
-            word(first) && word(second) && !["db", "rs", "lock", "txt"].contains(&second)
-        })
-    };
-    let quoted = source.split('"').filter(kind);
-    quoted.map(Into::into).collect()
-}
-
-/// Every kind of event that the core writes, by its sources.
-fn all_kinds() -> BTreeSet<String> {
-    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut kinds = BTreeSet::new();
-    for file in fs::read_dir(sources).unwrap() {
-        let path = file.unwrap().path();
-        let name = path.file_name().unwrap().to_str().unwrap();
-        // These two only read events, and the tests are no part of the core.
-        let skipped = ["changes.rs", "history.rs"].contains(&name) || name.ends_with("_tests.rs");
-        if path.is_file() && !skipped {
-            kinds.extend(kinds_in(&fs::read_to_string(&path).unwrap()));
-        }
-    }
-    for no_kind in NO_KINDS {
-        assert!(kinds.remove(no_kind), "{no_kind} isn't there any more");
-    }
-    // As many as there were when this was written.
-    assert!(kinds.len() >= 39, "{}: {kinds:?}", kinds.len());
-    kinds
 }
 
 /// A new kind that nobody thought of here would make every window load everything
@@ -1262,7 +1217,7 @@ fn the_history_comes_in_pieces_newest_first() {
     assert!(
         first
             .iter()
-            .all(|line| !line.can_undo && line.by == "owner")
+            .all(|line| !line.can_undo && !line.undone && line.by == "owner")
     );
     let next = read(Some(&id), Some(first[1].event), 3);
     assert_eq!(text(&next), ["2", "1", "0"]);

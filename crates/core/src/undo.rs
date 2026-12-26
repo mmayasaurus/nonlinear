@@ -1,0 +1,442 @@
+//! Taking back what was changed: a whole call at once, whichever line of it somebody
+//! points at.
+//!
+//! Each event goes back by itself, the last one first, because what one of them found is
+//! what the one before it left. What was changed again since then is only written over if
+//! whoever asks has seen that.
+
+use std::cell::RefCell;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Map, Value, json};
+
+use crate::claims::holder;
+use crate::edit::{Purpose, Since, edit_in, now};
+use crate::edit_events::name_of;
+use crate::edit_rules::{Kind, changed_by};
+use crate::error::{given_back, losing_words};
+use crate::history::{label_names, one, relation};
+use crate::history_fields::field_words;
+use crate::issues::issue_name;
+use crate::moved_issues::{Moving, move_back};
+use crate::relations::tie_again;
+use crate::store::{Call, newest_event};
+use crate::things::{Thing, begin};
+use crate::undo_rules::{Way, verdict_on};
+use crate::views::shown;
+use crate::{
+    Actor, Change, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, MovedIssue, Ms, Store, Tx,
+    Undone, What,
+};
+
+impl Store {
+    /// Takes back what a call did, by the number of any of its events. If something of it was
+    /// changed again since then, nothing happens and the refusal says what is there now, what
+    /// would be there again and who changed it. With `anyway` it is written over. Owner only.
+    ///
+    /// What an agent went on from can't be taken back, and the refusal says why.
+    pub fn undo(&self, ctx: &Ctx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
+        // Checked here because a repeated request never reaches the change.
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner takes back what was changed. Leave a comment if something should \
+                 be as it was."
+                    .into(),
+            ));
+        }
+        self.write(ctx, "undo", &(event, anyway), |tx| undo(tx, event, anyway))
+    }
+}
+
+/// An event as it is stored.
+pub(crate) struct Event {
+    pub id: i64,
+    pub kind: String,
+    pub issue: Option<i64>,
+    pub before: Value,
+    pub after: Value,
+}
+
+impl Event {
+    fn read(conn: &Connection, id: i64) -> Result<Event, CoreError> {
+        let sql = "SELECT kind, issue_id, before, after FROM events WHERE id = ?1";
+        let (kind, issue, before, after): (String, Option<i64>, String, String) =
+            conn.query_row(sql, [id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?;
+        Ok(Event {
+            id,
+            kind,
+            issue,
+            before: serde_json::from_str(&before)?,
+            after: serde_json::from_str(&after)?,
+        })
+    }
+}
+
+fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
+    let verdict = verdict_on(tx.conn, event)?.map_err(|why| CoreError::Invalid(why.into()))?;
+    let step = verdict.ways.first().map(|(first, _)| *first);
+    let call = tx.call.map(|call| Call {
+        undoes: step,
+        ..call
+    });
+    let tx = &Tx { call, ..*tx };
+    let at = newest_event(tx.conn)?;
+    let since = RefCell::default();
+    let mut said = Told::default();
+    for (id, way) in verdict.ways.iter().rev() {
+        let event = Event::read(tx.conn, *id)?;
+        let purpose = Purpose::TakeBack {
+            event: *id,
+            since: Some(&since),
+        };
+        match way {
+            Way::Edit(kind) => {
+                let back = way_back(tx.conn, *kind, &event)?;
+                said.edited(&back, &event);
+                edit_in(tx, &[back], purpose)?;
+            }
+            Way::Untie => tie_again(tx, &event.after, false)?,
+            Way::Tie => tie_again(tx, &event.before, true)?,
+            Way::Team => said.moving(move_back(tx, &event)?),
+            // Whoever had it doesn't have it again.
+            Way::None => said.ended(&event),
+            Way::Never => {}
+        }
+        if let (Way::Untie | Way::Tie, side) = (way, [&event.before, &event.after]) {
+            said.tied(side, *way == Way::Tie);
+        }
+    }
+    let mut over = said.moving_over(tx.conn, at)?;
+    for one in since.into_inner() {
+        over.push(changed_since(tx.conn, one, at)?);
+    }
+    if !over.is_empty() && !anyway {
+        return Err(CoreError::ChangedSince(over));
+    }
+    let had = said.had_it(tx.conn)?;
+    let events = made_after(tx.conn, at)?;
+    let message = match events.as_slice() {
+        [] => "It is as it was before already, so nothing changed.".into(),
+        _ => said.message(tx.conn, &had, &over)?,
+    };
+    Ok(Undone {
+        events,
+        message,
+        over,
+        had,
+        moved: said
+            .moved
+            .iter()
+            .map(|moving| moving.moved.clone())
+            .collect(),
+    })
+}
+
+/// The events of this change that aren't only there because of another one.
+fn made_after(conn: &Connection, at: i64) -> Result<Vec<i64>, CoreError> {
+    let Some(first) = one_number(conn, "SELECT min(id) FROM events WHERE id > ?1", at)? else {
+        return Ok(Vec::new());
+    };
+    let made = crate::undo_rules::Verdict::of(conn, first)?.ways;
+    let made = made.into_iter().filter(|(_, way)| *way != Way::None);
+    Ok(made.map(|(id, _)| id).collect())
+}
+
+fn one_number(conn: &Connection, sql: &str, of: i64) -> Result<Option<i64>, CoreError> {
+    Ok(conn.query_row(sql, [of], |r| r.get(0))?)
+}
+
+// ---- The way back ----
+
+/// The edit that takes an event back: from what is after to what is before.
+fn way_back(conn: &Connection, kind: Kind, event: &Event) -> Result<Edit, CoreError> {
+    let number = |name: &str| event.after[name].as_i64().unwrap_or_default();
+    let what = match kind {
+        Kind::Issue => What::Issue(issue_name(conn, event.issue.unwrap_or_default())?),
+        Kind::Project => What::Project(number("project")),
+        Kind::Team => {
+            let sql = "SELECT prefix FROM teams WHERE id = ?1";
+            What::Team(one(conn, sql, number("team"))?.unwrap_or_default())
+        }
+        Kind::Status => What::Status(number("status")),
+        Kind::Label => What::Label(number("label")),
+        Kind::Crew => What::Crew(number("crew")),
+        Kind::Fact => What::Fact(number("brain")),
+        Kind::Comment => What::Comment(number("comment")),
+    };
+    let none = Map::new();
+    let fields = event.after["fields"].as_object().unwrap_or(&none);
+    let mut changes = Vec::new();
+    for (name, from) in fields {
+        let field: Field = serde_json::from_value(json!(name))?;
+        let mut to = event.before["fields"][name].clone();
+        if field == Field::DoneMeans {
+            with_their_words(conn, event.issue.unwrap_or_default(), &mut to)?;
+        }
+        changes.push(Change {
+            field,
+            from: from.clone(),
+            to,
+        });
+    }
+    Ok(Edit { what, changes })
+}
+
+/// A line that an event left as it was has only its number there. If somebody has taken it
+/// away since, all that was known of it is where that is told.
+fn with_their_words(conn: &Connection, issue: i64, lines: &mut Value) -> Result<(), CoreError> {
+    let sql = "SELECT line.value FROM events, json_each(events.before, '$.fields.done_means') line
+               WHERE events.issue_id = ?1 AND events.kind = 'issue.done_means'
+                 AND line.value ->> 'id' = ?2 AND line.value ->> 'text' IS NOT NULL
+                 AND NOT EXISTS(SELECT 1 FROM done_means WHERE id = ?2)
+               ORDER BY events.id DESC LIMIT 1";
+    for line in lines.as_array_mut().into_iter().flatten() {
+        if line.get("text").is_some() {
+            continue;
+        }
+        let gone: Option<String> = conn
+            .query_row(sql, params![issue, line["id"].as_i64()], |r| r.get(0))
+            .optional()?;
+        if let Some(gone) = gone {
+            *line = serde_json::from_str(&gone)?;
+        }
+    }
+    Ok(())
+}
+
+// ---- What changed since ----
+
+/// What was there and what is there again, once all has gone back. `at` is the newest event
+/// from before that.
+fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSince, CoreError> {
+    let Since {
+        event,
+        thing,
+        field,
+        now: was,
+    } = since;
+    let back = now(conn, &thing, field)?;
+    let (by, at) = who_changed(conn, [event, at], &thing, field)?;
+    let words = |value| value_words(conn, field, value);
+    Ok(ChangedSince {
+        field: Some(field),
+        called: field.called().into(),
+        now: words(&was)?,
+        back: words(&back)?,
+        by,
+        at,
+        also: losing_words(&was),
+        what: thing.name,
+    })
+}
+
+/// A value as an edit takes it, in words.
+pub(crate) fn value_words(
+    conn: &Connection,
+    field: Field,
+    value: &Value,
+) -> Result<Option<String>, CoreError> {
+    let words = match field {
+        Field::Status => {
+            let status = value.get("status").unwrap_or(value).as_i64();
+            one(
+                conn,
+                "SELECT name FROM statuses WHERE id = ?1",
+                status.unwrap_or_default(),
+            )?
+        }
+        Field::Labels => label_names(conn, value)?,
+        // With how many would lose a label, it is an object.
+        Field::Group | Field::PickOne if value.is_object() => {
+            field_words(conn, field, &value[name_of(field)])?
+        }
+        _ => field_words(conn, field, value)?,
+    };
+    Ok(words.map(|words| given_back(&words)))
+}
+
+type WhoAndWhen = (Option<String>, Option<Ms>);
+
+/// Who made something what it was, between these two events.
+fn who_changed(
+    conn: &Connection,
+    [event, last]: [i64; 2],
+    thing: &Thing,
+    field: Field,
+) -> Result<WhoAndWhen, CoreError> {
+    // A move to another team changes these too, and a proof changes a line.
+    let also = match field {
+        Field::Status | Field::Order | Field::Project | Field::Labels => "issue.team",
+        Field::DoneMeans => "proof.add",
+        _ => "",
+    };
+    let (name, _) = thing.kind.in_events();
+    let sql = "SELECT actor, at FROM events
+               WHERE id > ?1 AND id <= ?6 AND (after -> 'fields' -> ?2 IS NOT NULL OR kind = ?3)
+                 AND iif(?4 = 'issue', issue_id, after ->> ?4) = ?5
+               ORDER BY id DESC LIMIT 1";
+    let values = params![event, name_of(field), also, name, thing.id, last];
+    let found: Option<(String, Ms)> = conn
+        .query_row(sql, values, |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    Ok(match found {
+        Some((actor, at)) => (Some(shown(conn, actor)?), Some(at)),
+        None => (None, None),
+    })
+}
+
+// ---- What is said of it ----
+
+/// What was done, for the sentence that says it.
+#[derive(Default)]
+struct Told {
+    /// What was edited, and which field the event was about.
+    edited: Vec<(What, Field)>,
+    /// What is so again, or isn't any more.
+    ties: Vec<String>,
+    moved: Vec<Moving>,
+    /// Whose claims had ended, by the numbers of the issue and of the crew member.
+    ended: Vec<(i64, i64)>,
+}
+
+impl Told {
+    fn edited(&mut self, back: &Edit, event: &Event) {
+        if let Some((_, field)) = changed_by(&event.kind) {
+            let one = (back.what.clone(), field);
+            if !self.edited.contains(&one) {
+                self.edited.push(one);
+            }
+        }
+    }
+
+    fn tied(&mut self, [before, after]: [&Value; 2], again: bool) {
+        let side = if again { before } else { after };
+        if let Some(tie) = relation(side) {
+            let so = if again { "again" } else { "no longer" };
+            let tie = format!("It is {so} so that {tie}.");
+            // It stands on both issues.
+            if !self.ties.contains(&tie) {
+                self.ties.push(tie);
+            }
+        }
+    }
+
+    fn moving(&mut self, moving: Moving) {
+        self.moved.push(moving);
+    }
+
+    fn ended(&mut self, event: &Event) {
+        if event.kind == "claim.end"
+            && let (Some(issue), Some(crew)) = (event.issue, event.before["crew"].as_i64())
+        {
+            self.ended.push((issue, crew));
+        }
+    }
+
+    /// What had changed on an issue in the team that it came back from.
+    fn moving_over(
+        &mut self,
+        conn: &Connection,
+        last: i64,
+    ) -> Result<Vec<ChangedSince>, CoreError> {
+        let mut over = Vec::new();
+        for moving in &mut self.moved {
+            for one in moving.over.drain(..) {
+                let field = one.field.unwrap_or(Field::Order);
+                let thing = Thing::find(conn, &What::Issue(moving.moved.to.clone()))?;
+                let (by, at) = who_changed(conn, [moving.event, last], &thing, field)?;
+                over.push(ChangedSince { by, at, ..one });
+            }
+        }
+        Ok(over)
+    }
+
+    /// Those that nobody has now.
+    fn had_it(&self, conn: &Connection) -> Result<Vec<HadIt>, CoreError> {
+        let mut had = Vec::new();
+        for (issue, crew) in &self.ended {
+            if holder(conn, *issue)?.is_none() {
+                let sql = "SELECT statuses.name FROM issues
+                           JOIN statuses ON statuses.id = status_id WHERE issues.id = ?1";
+                had.push(HadIt {
+                    issue: issue_name(conn, *issue)?,
+                    status: one(conn, sql, *issue)?.unwrap_or_default(),
+                    crew: shown(conn, Actor::Crew(*crew).author()?)?,
+                });
+            }
+        }
+        Ok(had)
+    }
+
+    fn message(
+        &self,
+        conn: &Connection,
+        had: &[HadIt],
+        over: &[ChangedSince],
+    ) -> Result<String, CoreError> {
+        let mut said = Vec::new();
+        let about = |what: &What| Ok::<_, CoreError>(Thing::find(conn, what)?.name);
+        // One that somebody had is spoken of below.
+        let spoken_of = |what: &What| {
+            let its = |had: &HadIt| *what == What::Issue(had.issue.clone());
+            had.iter().any(its)
+        };
+        let edited: Vec<_> = self
+            .edited
+            .iter()
+            .filter(|(what, _)| !spoken_of(what))
+            .collect();
+        match edited.as_slice() {
+            [] => {}
+            [(what, field)] => said.push(format!(
+                "Took back the change to the {} of {}.",
+                field.called(),
+                about(what)?
+            )),
+            [(what, field), rest @ ..] => {
+                let same_field = rest.iter().all(|(_, other)| other == field);
+                let issues = edited
+                    .iter()
+                    .all(|(what, _)| matches!(what, What::Issue(_)));
+                said.push(if same_field && issues {
+                    format!(
+                        "Took back the change to the {} of {} issues.",
+                        field.called(),
+                        edited.len()
+                    )
+                } else if rest.iter().all(|(other, _)| other == what) {
+                    format!("Took back {} changes to {}.", edited.len(), about(what)?)
+                } else {
+                    format!("Took back {} changes.", edited.len())
+                });
+            }
+        }
+        said.extend(self.ties.iter().cloned());
+        for moving in &self.moved {
+            let MovedIssue { from, to, .. } = &moving.moved;
+            said.push(format!("{from} is {to} again."));
+        }
+        for HadIt {
+            issue,
+            status,
+            crew,
+        } in had
+        {
+            said.push(format!(
+                "{issue} is back in {status}. Nobody is working on it now: {crew} had it before."
+            ));
+        }
+        for one in over {
+            let was = one.now.as_ref().map(|now| format!(" It was: {now}"));
+            said.push(format!(
+                "{} had another {} since then, and that was written over.{}",
+                begin(&one.what),
+                one.called,
+                was.unwrap_or_default()
+            ));
+        }
+        Ok(said.join(" "))
+    }
+}

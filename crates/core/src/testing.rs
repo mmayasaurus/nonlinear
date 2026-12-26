@@ -343,7 +343,8 @@ impl Default for Bench {
 /// Takes back what one event did, with the edit that its two sides make, as undo does it:
 /// inside a change, one event after the other, the last one first.
 pub fn take_back(tx: &Tx, event: i64, back: &Edit) -> Result<(), CoreError> {
-    edit_in(tx, std::slice::from_ref(back), Purpose::TakeBack(event))
+    let purpose = Purpose::TakeBack { event, since: None };
+    edit_in(tx, std::slice::from_ref(back), purpose)
 }
 
 fn hooked_in(folder: PathBuf) -> SignOn {

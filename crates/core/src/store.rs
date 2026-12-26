@@ -68,12 +68,24 @@ struct Asked<'a> {
     input_hash: Vec<u8>,
 }
 
+/// The call that a change is made for, as its events have it.
+#[derive(Clone, Copy)]
+pub(crate) struct Call<'a> {
+    pub op: &'a str,
+    /// The number of its first event, whether or not there is one already.
+    pub step: i64,
+    /// The step that it takes back, if it does that.
+    pub undoes: Option<i64>,
+}
+
 /// One change in progress.
 pub struct Tx<'a> {
     pub conn: &'a Connection,
     pub ctx: &'a Ctx,
     pub now: Ms,
     pub limits: Limits,
+    /// None for the housekeeping, which nobody asked for.
+    pub(crate) call: Option<Call<'a>>,
 }
 
 impl<'a> Tx<'a> {
@@ -83,6 +95,7 @@ impl<'a> Tx<'a> {
             ctx,
             now,
             limits,
+            call: None,
         }
     }
 }
@@ -512,6 +525,15 @@ fn change<T: Serialize>(
 ) -> Result<T, CoreError> {
     let before = tx.conn.total_changes();
     let history = newest_event(tx.conn)?;
+    let call = Call {
+        op: asked.op,
+        step: history + 1,
+        undoes: None,
+    };
+    let tx = &Tx {
+        call: Some(call),
+        ..*tx
+    };
     let outcome = f(tx);
     // After a full disk or a failing one, SQLite may have dropped everything
     // itself. Nothing run since can be saved, so this is a failure either way.
