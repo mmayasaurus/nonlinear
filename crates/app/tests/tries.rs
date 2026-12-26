@@ -1598,6 +1598,64 @@ fn trying_again_waits_for_what_the_old_server_still_does() {
     assert!(!told.to_string().contains("cut off"), "{told}");
 }
 
+/// As long as another program has the database open, SQLite leaves everything in the log when the
+/// old server closes it. So if that was taken out, the newest work is only in there, and the
+/// owner has to hear of it.
+#[test]
+fn trying_again_without_the_log_says_that_work_may_be_missing() {
+    let mac = Mac::new();
+    // This one is in the database itself, and the second one only in the log.
+    mac.fill(|bench| drop(bench.issue("one")));
+    let app = mac.start();
+    let page = app.page();
+    let new = json!({ "create": { "issue": { "title": "two" }, "anyway": true } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    let database = mac.data().join("nonlinear.db");
+    let mut other = Command::new("/usr/bin/sqlite3")
+        .env_clear()
+        .env("HOME", mac.dir.path().join("home"))
+        .arg(&database)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // It has the database open until its input ends.
+    let mut to = other.stdin.take().unwrap();
+    to.write_all(b"SELECT count(*) FROM issues;\n").unwrap();
+    let mut said = String::new();
+    let mut from = BufReader::new(other.stdout.take().unwrap());
+    from.read_line(&mut said).unwrap();
+    assert_eq!(said.trim(), "2");
+
+    assert_eq!(app.send(json!({ "hold_the_store": true })), true);
+    let (away, aside) = (mac.dir.path().join("away"), mac.dir.path().join("aside"));
+    fs::rename(mac.data(), &away).unwrap();
+    app.call(&page, &json!({ "window": "basics" }));
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    fs::create_dir(&aside).unwrap();
+    for file in ["nonlinear.db-wal", "nonlinear.db-shm"] {
+        fs::rename(away.join(file), aside.join(file)).unwrap();
+    }
+    fs::rename(&away, mac.data()).unwrap();
+    app.js(&problem, "document.querySelector('button').click()");
+    app.send(json!({ "hold_the_store": false }));
+    let next = until("a new page", || {
+        let all = app.windows();
+        let mut labels = all.as_object()?.keys();
+        labels
+            .find(|label| label.starts_with("page-") && **label != page)
+            .cloned()
+    });
+    app.loaded(&next);
+    let there = |id: &str| app.call(&next, &json!({ "view": { "id": id } }))["status"].clone();
+    assert_eq!((there("TST-1"), there("TST-2")), (json!(200), json!(404)));
+    let told = app.call(&next, &json!("ask_list")).to_string();
+    assert!(told.contains("the newest work may be missing"), "{told}");
+    drop(to);
+    other.wait().unwrap();
+}
+
 /// The same when the owner has had enough. The database is closed before the app is gone.
 #[test]
 fn quitting_waits_for_what_the_old_server_still_does() {

@@ -296,7 +296,8 @@ pub(crate) fn asked_to_stop() -> Result<impl Future<Output = ()>, CoreError> {
 /// `serve_until` takes `server.json` away, but it can't if the data folder is away just then. If
 /// the folder is back by now, the database is closed in order and leaves no log. The next start
 /// would take the two together for lost work, and tell the owner. So the file goes now, if it is
-/// about a server of this process and everything really is in the database.
+/// about a server of this process, nobody has taken anything out of the folder, and nothing is
+/// left in a log.
 pub fn close(store: Store, log: &Log) {
     let Some(home) = store.close() else {
         return;

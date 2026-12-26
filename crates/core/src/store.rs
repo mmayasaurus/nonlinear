@@ -268,10 +268,16 @@ impl Store {
     }
 
     /// Closes the database, for whoever is the last one who has it. Gives back the folder, which
-    /// is still held, if the database in it is the one that was open and nothing is left in a
-    /// log. SQLite puts everything into the database when the last one closes it, and takes the
-    /// log away.
+    /// is still held, if everything was in its place until then and nothing is left in a log.
+    /// SQLite puts everything into the database when the last one closes it, and takes the log
+    /// away.
+    ///
+    /// If another program has the database open too, SQLite leaves everything in the log. One
+    /// that somebody has taken out isn't in the folder afterwards either, whatever is only in
+    /// there. So what isn't in its place counts as a log that is left, also if everything is in
+    /// the database after all: a false word of lost work is better than none about a real one.
     pub fn close(self) -> Option<Home> {
+        let in_place = self.is_in_place();
         let Store {
             readers,
             key_reader,
@@ -282,7 +288,8 @@ impl Store {
         drop((readers, key_reader, writer));
         // If the disk can't say, something may be left.
         let is_empty = matches!(home.size(LOG), Ok(None | Some(0)));
-        (is_empty && home.has_its_database()).then_some(home)
+        // Once more, because closing can take a while.
+        (in_place && is_empty && home.has_its_database()).then_some(home)
     }
 
     pub fn limits(&self) -> Limits {
