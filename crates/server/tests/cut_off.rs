@@ -279,6 +279,11 @@ fn a_wrong_pair_is_refused_before_anything_is_saved() {
     let [older, backup, other] =
         ["older.db", "backup.db", "other.db"].map(|name| place.top.join(name));
     fs::copy(place.data.join(DATABASE), &older).unwrap();
+    // What is said now is in the database itself later, but not in the older one.
+    let server = Running::start(&place.top);
+    say(&server, "later".into(), 1);
+    server.stops();
+    assert!(fs::read(&older).unwrap() != fs::read(place.data.join(DATABASE)).unwrap());
     with_many_agents(&other);
     // Without this one, the next start makes another.
     let first = place.takes_away("backups");
@@ -341,6 +346,7 @@ fn a_wrong_pair_is_refused_before_anything_is_saved() {
             }
         }
     }
+    // Or nothing was seen about one of the two.
     assert!(refused > 0 && went_on > 0, "{refused} and {went_on}");
 }
 
