@@ -208,13 +208,12 @@ fn copy_both(home: &Home, to: &Path, at: &dyn Fn(Step)) -> io::Result<()> {
         fs::copy(home.dir.join(name), &copy)?;
         File::open(&copy)?.sync_all()
     };
-    // An empty one would only be in the way of a log that turns up later.
-    if length(&home.dir.join(LOG))? > 0 {
-        match copy(LOG) {
-            // Then everything that was in it is in the database by now.
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            copied => copied?,
-        }
+    match copy(LOG) {
+        // Then everything that was in it is in the database by now.
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        // An empty one would only be in the way of a log that turns up later.
+        Ok(()) if length(&to.join(LOG))? == 0 => fs::remove_file(to.join(LOG))?,
+        copied => copied?,
     }
     at(Step::LogCopied);
     copy(DATABASE)?;
