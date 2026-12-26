@@ -5,6 +5,7 @@ import {
   flagKinds,
   LabelDot,
   Logo,
+  colorName,
   pickedColors,
   PriorityMark,
   priorities,
@@ -76,7 +77,7 @@ export function Marks() {
             <span key={color} className="gallery-named">
               <ProjectMark color={color} />
               <LabelDot color={color} />
-              {color}
+              {colorName(color)}
             </span>
           ))}
           <Logo />

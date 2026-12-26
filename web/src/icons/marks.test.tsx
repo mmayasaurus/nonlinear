@@ -5,10 +5,13 @@ import { colors } from '../theme/palettes.ts'
 import { Icon } from './icon.tsx'
 import { icons, type IconName } from './icons.ts'
 import {
+  colorName,
   Flag,
   FlagMark,
   flagKinds,
+  flagName,
   LabelDot,
+  pickedColors,
   PriorityMark,
   priorities,
   ProjectMark,
@@ -25,7 +28,7 @@ test('a mark says what it means, unless the words stand beside it', () => {
   expect(drawn(<StatusMark kind="backlog" name="Someday" />)).toContain('aria-label="Someday"')
   expect(drawn(<PriorityMark level={2} />)).toContain('aria-label="High priority"')
   expect(drawn(<PriorityMark level={0} />)).toContain('aria-label="No priority"')
-  expect(drawn(<FlagMark kind="needs_owner" />)).toContain('aria-label="Nobody has it"')
+  expect(drawn(<FlagMark kind="needs_owner" />)).toContain('aria-label="Needs somebody"')
   expect(drawn(<FlagMark kind="stuck" />)).toContain('aria-label="Stuck"')
   expect(drawn(<Icon name="close" label="Close" />)).toContain('role="img" aria-label="Close"')
   for (const silent of [
@@ -64,6 +67,26 @@ test('every status and flag has a color of ours and a name', () => {
   for (const kind of flagKinds) {
     expect(colors).toContain(/var\(--(\w+)\)/.exec(drawn(<FlagMark kind={kind} />))?.[1])
   }
+})
+
+test('the flags have the names that were agreed on', () => {
+  expect(flagKinds.map(flagName)).toEqual([
+    'Stuck',
+    'Waiting on you',
+    'Needs your check',
+    'Needs somebody',
+    'Quiet',
+    'Blocked',
+    'Same files',
+    'Overdue',
+    'Flagged by you',
+  ])
+})
+
+test('a color to pick has a name of its own', () => {
+  const names = pickedColors.map(colorName)
+  expect(new Set(names).size).toBe(pickedColors.length)
+  for (const name of names) expect(name).toMatch(/^[A-Z][a-z]+$/)
 })
 
 test('a flag says more if there is more to say', () => {

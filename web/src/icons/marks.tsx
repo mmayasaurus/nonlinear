@@ -206,7 +206,7 @@ const flags = {
   stuck: { name: 'Stuck', color: 'stuck' },
   waiting_on_you: { name: 'Waiting on you', color: 'ask', icon: 'waiting' },
   needs_your_check: { name: 'Needs your check', color: 'check', icon: 'seal' },
-  needs_owner: { name: 'Nobody has it', color: 'prog', icon: 'nobody' },
+  needs_owner: { name: 'Needs somebody', color: 'prog', icon: 'nobody' },
   running_quiet: { name: 'Quiet', color: 'prog', icon: 'quiet' },
   blocked: { name: 'Blocked', color: 'mut', icon: 'blocked' },
   same_files: { name: 'Same files', color: 'mut', icon: 'same' },
@@ -261,6 +261,21 @@ export function Flag({ kind, children, tinted = false }: FlagProps) {
     fit every theme. */
 export const pickedColors = ['prog', 'rev', 'check', 'done', 'stuck', 'acc', 'mut'] as const
 export type PickedColor = (typeof pickedColors)[number]
+
+const colorNames: Record<PickedColor, string> = {
+  prog: 'Ochre',
+  rev: 'Sky',
+  check: 'Plum',
+  done: 'Moss',
+  stuck: 'Rust',
+  acc: 'Indigo',
+  mut: 'Stone',
+}
+
+/** What a person reads where they pick one. */
+export function colorName(color: PickedColor): string {
+  return colorNames[color]
+}
 
 function picked(color: string | null | undefined): PickedColor {
   return pickedColors.find((one) => one === color) ?? 'mut'
