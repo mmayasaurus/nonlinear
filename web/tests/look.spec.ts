@@ -38,6 +38,23 @@ for (const { theme, mode } of palettes) {
     await expectNoBarriers(page, '.pop')
     await page.keyboard.press('Escape')
 
+    // A day: one is looked at in the month, then something is typed that is none.
+    await enter(page, '2026-12-28')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('ArrowRight')
+    await expect(page.locator('.month-day[data-looked]')).toHaveText('29')
+    await expectNoBarriers(page, '.pop')
+    await page.getByRole('textbox', { name: 'Type a day' }).fill('soonish')
+    await expect(page.locator('.day-odd')).toBeVisible()
+    await expectNoBarriers(page, '.pop')
+    await page.keyboard.press('Escape')
+    await enter(page, '2026-12-01 to 2027-01-08')
+    await expect(page.locator('.month-day[data-band]')).toHaveCount(39)
+    await expectNoBarriers(page, '.pop')
+    await page.keyboard.press('Escape')
+
     // What the server found, and why something is off.
     await page.getByRole('button', { name: 'Add another' }).click()
     await page.keyboard.type('claim')

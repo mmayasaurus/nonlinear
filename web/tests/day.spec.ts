@@ -215,6 +215,19 @@ test('there are always six weeks, and nothing jumps', async ({ page }) => {
   await expect(month(page)).toHaveText('January 2027')
 })
 
+test('everything in it can be hit with 24 by 24 pixels', async ({ page }) => {
+  await openGallery(page)
+  for (const [name, many] of [['2026-12-28', 5 + 2 + 42], ['2026-12-01 to 2027-01-08', 3 + 2 + 42 + 2]] as const) {
+    await open(page, name)
+    const sizes = await page.getByRole('dialog').locator('.month-turn, .month-day, .day-choice, .day-field input').evaluateAll((all) =>
+      all.map((one) => one.getBoundingClientRect()).map(({ width, height }) => Math.min(width, height)),
+    )
+    expect(sizes, name).toHaveLength(many)
+    expect(Math.min(...sizes), name).toBeGreaterThanOrEqual(24)
+    await keys(page, 'Escape')
+  }
+})
+
 test('today has its dot and its word, and nothing else has', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-15T12:00:00'))
   await openGallery(page)
@@ -391,8 +404,7 @@ test('with its end it shows both, and nothing is typed yet', async ({ page }) =>
   await expect(page.locator('.month-day[data-chosen]')).toHaveText('20')
 })
 
-// Not finished yet.
-test.fixme('after the beginning comes the end', async ({ page }) => {
+test('after the beginning comes the end', async ({ page }) => {
   await openGallery(page)
   await open(page, 'From, to')
   await expect(from(page)).toBeFocused()
@@ -408,8 +420,7 @@ test.fixme('after the beginning comes the end', async ({ page }) => {
   await expect(picked(page, '2026-12-14 to 2026-12-30')).toBeFocused()
 })
 
-// Not finished yet.
-test.fixme('a beginning after the end takes the end away, and asks for a new one', async ({ page }) => {
+test('a beginning after the end takes the end away, and asks for a new one', async ({ page }) => {
   await openGallery(page)
   await open(page, '2026-12-01 to 2027-01-08')
   await from(page).click()
@@ -431,8 +442,7 @@ test.fixme('a beginning after the end takes the end away, and asks for a new one
   await expect(picked(page, 'From 2027-02-02')).toBeFocused()
 })
 
-// Not finished yet.
-test.fixme('what was typed for one end isn’t taken for the other', async ({ page }) => {
+test('what was typed for one end isn’t taken for the other', async ({ page }) => {
   await openGallery(page)
   await open(page, '2026-12-01 to 2027-01-08')
   await page.keyboard.type('jan 20')
@@ -445,5 +455,6 @@ test.fixme('what was typed for one end isn’t taken for the other', async ({ pa
   await expect(to(page)).toBeFocused()
   await expect(to(page)).toHaveValue('January 8')
   await page.getByRole('menuitemradio', { name: 'No end yet' }).click()
-  await expect(picked(page, 'From 2026-12-01')).toBeFocused()
+  // Another one says the same.
+  await expect(picked(page, 'From 2026-12-01').nth(1)).toBeFocused()
 })

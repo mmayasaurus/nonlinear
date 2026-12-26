@@ -345,8 +345,11 @@ function Line({ typing, month, words, onFocus, ref }: LineProps) {
         // What is written takes the place of the day that stands there.
         currentTarget.select()
       }}
-      onClick={({ currentTarget }) => {
-        if (typing.text === null) currentTarget.select()
+      onMouseUp={(event) => {
+        if (typing.text !== null) return
+        // WebKit would put the caret where the press was.
+        event.preventDefault()
+        event.currentTarget.select()
       }}
       onKeyDownCapture={(event) => {
         const { key, currentTarget } = event
@@ -383,6 +386,8 @@ function Choices({ lines, value, today, onPick }: ChoicesProps) {
     <Menu
       className="day-choices"
       aria-label="Quick choices"
+      // The one who asked says when it closes: after a beginning comes the end.
+      shouldCloseOnSelect={false}
       selectionMode="single"
       disallowEmptySelection
       selectedKeys={now ? [now.name] : []}

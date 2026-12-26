@@ -20,6 +20,7 @@ const all = (page: Page): Record<string, Locator> => ({
   'what opens a menu': part(page).getByRole('button', { name: 'Give it to…' }),
   'what opens a popup': part(page).getByRole('button', { name: 'Put a flag on it' }),
   'what opens a note': part(page).getByRole('button', { name: 'Give a reason' }),
+  'what opens a day': part(page).getByRole('button', { name: 'No day yet' }),
   'a picker': part(page).getByRole('button', { name: 'High Priority', exact: true }),
   'a picker in a row': part(page).getByRole('button', { name: 'High Priority in a row' }),
   'a tick': part(page).getByRole('checkbox', { name: 'Shown to work' }),
@@ -149,7 +150,7 @@ test('what goes off while it is open closes, and says why', async ({ page }) => 
   // After it has closed by itself, the keys rest for a moment.
   const pause = () => page.clock.fastForward(500)
   const change = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-answers')))
-  for (const what of ['what opens a menu', 'what opens a popup', 'a picker', 'a picker in a row']) {
+  for (const what of ['what opens a menu', 'what opens a popup', 'what opens a day', 'a picker', 'a picker in a row']) {
     const one = all(page)[what] ?? page.locator('nothing')
     await change()
     await one.focus()
