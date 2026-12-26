@@ -12,6 +12,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | [3, GitHub in full](2026-12-26-stage-3-github-in-full.md) | design and plan |
 | [4, make it yours](2026-12-26-stage-4-make-it-yours.md) | design and plan |
 | [8, the canvas](2026-12-26-stage-8-the-canvas.md) | design and plan; its first part can come early |
+| [11, the workbench](2026-12-26-stage-11-the-workbench.md) | design and plan; its first part can come right after stage 3 |
 | 5, 6, 7, 9, 10 | outlined in the design. Each gets its short design and plan when 1b is done |
 
 **The further a plan is from today's code, the more of it will have to be corrected.** So the first step of every plan is to read it against the code as it is by then.
@@ -30,7 +31,8 @@ lane C     the canvas, first part, after 1b's 6, 8 and 14
 lane D     3, GitHub in full
 lane E     4, make it yours
 lane F     2, the phone
-later      5 ▸ 6 ▸ the canvas, second part;  7;  9a to 9f beside each other;  10
+lane G     11a, watching agents work, after 3 ▸ 11b, working by hand
+later      5 ▸ 6a ▸ 11c, agents inside, and the canvas, second part ▸ 11d;  7;  9a to 9f beside each other;  10
 ```
 
 ## Rules for working side by side

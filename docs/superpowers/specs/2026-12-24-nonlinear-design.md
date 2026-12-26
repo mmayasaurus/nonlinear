@@ -38,7 +38,7 @@ These come from how your fleet works today:
 ## 1.3 What it must not become
 
 - **A copy of the old dashboard.** You called its layout "kind of a mess". None of its screens come over.
-- **A replacement for the Claude app.** Your coding sessions can stay there. Nonlinear has no terminals and no voice. It has one real chat, with your orchestrator, and rooms where agents and you leave each other messages.
+- **A place that forces you out of the Claude app.** Your coding sessions can stay there, and Nonlinear shows what they do. From stage 11 on you can also work entirely inside Nonlinear *(changed at your wish on 2026-12-26; before, it had no terminals)*. It has no voice. It has one real chat, with your orchestrator, and rooms where agents and you leave each other messages.
 - **Something that costs money.** Everything runs on plans you already pay for or on free ones that stop, instead of billing you, when they run out.
 - **Tied to today's names.** "Distaff", "Merino", "Weld" and the others are only sample names in the drawings. You name the orchestrator and every agent yourself, and each project can use different ones.
 - **Something that makes agents wait.** If Nonlinear is closed or broken, agents keep working and are told so plainly.
@@ -56,7 +56,7 @@ One app runs on your Mac all the time, with a small icon in the menu bar. Closin
 **What it costs: nothing extra.**
 
 - **The phone.** Cloudflare's free plan allows 100,000 requests a day. If you ever passed that, the phone copy would stop updating until the next day. On the free plan it stops and doesn't bill, and your Mac would carry on. Before stage 2, check that the Cloudflare account we use really is on the free plan.
-- **The chat and the agents.** They count toward your normal Claude and Codex plan limits, not a separate bill. Anthropic's help pages say so. What I couldn't find out is whether perks from the Claude app, such as usage resets, also apply to work started this way. That matters, because it's why you left Paseo, so it gets tested before stage 6 is built. If your Claude account has "usage credits" turned on, Claude can charge for work past your limit, so keep that off. Nonlinear also stops starting agents when a limit is close.
+- **The chat and the agents.** They count toward your normal Claude and Codex plan limits, not a separate bill. Anthropic's help pages say so. Usage resets matter to you, because they are why you left Paseo. Anthropic's page now says that a reset also counts for Claude Code; only its button is in the Claude app. That gets tried once before stage 6 is built. If your Claude account has "usage credits" turned on, Claude can charge for work past your limit, so keep that off. Nonlinear also stops starting agents when a limit is close.
 - **Tailscale** isn't needed. It's an app, not a device, and it is free for personal use. But its free plan is only for non-commercial use, and it works only while your Mac is awake. The online copy has neither problem.
 
 ## 1.5 The order
@@ -75,6 +75,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | 8. The canvas | Sketching screens together with your agents: draw, talk, mark a spot and write what you think of it. Its first part needs only stage 1 and can come early |
 | 9. All the rest of Linear, and its best add-ons | In six parts; see 2.13 and the full list in `docs/linear-parity.md` |
 | 10. Cloud agents | A safe way in for agents that don't run on your Mac |
+| 11. The workbench | A coding environment of our own inside Nonlinear: files, editor, terminal, the running app, agents at work beside each other, and the room next to it. In four parts; the first, watching agents work, can come right after stage 3 |
 
 ## 1.6 Limits you should know about
 
@@ -103,6 +104,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 1. **Your accounts, not paid keys.** Nonlinear starts the programs that Anthropic, OpenAI and Google make, and those use your own sign-in and your own plan. A page shows which of them are on your Mac and signed in, and a button opens the program's own sign-in. Nonlinear can't offer a sign-in form of its own: Anthropic forbids other apps to do that, and then your sign-in would pass through Nonlinear, which it never should.
 2. **Notices and flags inside the app.** The inbox moves from stage 2 to stage 1. Every card shows why it needs a look, and you can put your own flag on any issue.
 3. **A canvas to sketch on with your agents,** with feedback by talking and by marking spots. That is stage 8, made bigger, and it can come early.
+4. **A coding environment, built completely into Nonlinear** *(2026-12-26)*. Not Paseo and not VS Code in a tab: our own, next to the rooms. It uses free building blocks for single pieces, such as the text field of the editor, as the window does too. That is stage 11.
 
 **My calls, worth a glance:**
 
@@ -148,6 +150,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | Pages and project wikis, like Notion | Stage 7 |
 | Mockups made in the app | Stage 8 |
 | A canvas to sketch on with agents, talking as you go and marking spots | Stage 8. The first part can follow right after stage 1; talking beside it needs stages 5 and 6 |
+| A coding environment of our own, next to the rooms | Stage 11, in four parts |
 | Signing in with your AI accounts instead of paid keys | Throughout. The page that shows them: stage 1. Usage left: stage 5 |
 | Notices and flags in the app | Stage 1. On the phone: stage 2 |
 | Public GitHub repo, pull requests as we build, a license | Before stage 1 starts |
@@ -493,6 +496,13 @@ Board, list, issue page, create and edit, projects, labels, relations, sub-issue
 - *9e. Connections:* public API, webhooks, tools for other AI apps, importers and exports, a browser button, an editor extension, and links to other services. Services are connected in the order the owner uses them. One the owner has no account with can be built, but not tested, and must say so.
 - *9f. People and security:* members, roles, guests, private teams and sub-teams, sign-in methods including single sign-on, automatic account setup, the audit log. These matter if others run their own copy.
 
+**11. The workbench.** *(Asked for on 2026-12-26: "we should just freaking build our own completely into Nonlinear".)* Every issue has a screen for its code: the files of its worktree, what changed, an editor, a terminal, the running app, the agents' conversations and the room. The owner marks lines and writes a note, and the agent answers there, as on the canvas. It gets its own security review, because a terminal in the window means that whoever gets the window's key gets the Mac.
+
+- *11a. Watching.* The files and changes of a worktree, live, whichever program the agent runs in, the Claude app too. Notes on lines reach the agent through `non`. Needs stages 1 and 3.
+- *11b. Working by hand.* Editing with nothing lost when an agent writes to the same file, a terminal, search, running and testing, the running app beside it. Takes over the code editing of stage 7.
+- *11c. Agents inside.* Conversations with Claude, Codex, Antigravity and GLM, several beside each other, each with its own account, with questions and permissions answered in place. Through the companies' own programs only. Needs stage 5 and the runner of 6a, and takes over the "workbench" of 6b.
+- *11d. Knowing the code.* Errors, "go to where this is made" and completion from language servers, and reviewing changes. Takes over most of 9c.
+
 **10. Cloud agents.** A way in for agents that aren't on the Mac, through the online copy, limited to crew-level actions. It gets its own security review and a separate yes from the owner. It can move earlier if a project needs it.
 
 ## 2.14 Try these before relying on them
@@ -506,7 +516,7 @@ Each is a short throwaway test at the start of the stage that needs it. If it fa
 | The pinned iPhone app keeps its key and data for weeks | 2 | Pair again with one code |
 | Notifications reach the pinned app from its online address | 2 | Badge and list when opened |
 | The pinned app can scan a pairing picture with the camera and keep the key | 2 | Paste a long code sent from the Mac |
-| A usage reset and other Claude app perks also apply to `claude -p` | 6 | Tell the owner before building the chat; offer Codex, or a session in the Claude app that reads messages through `non` |
+| A usage reset also counts for `claude -p`. Anthropic's page says that it does for Claude Code, and that the limits are shared across the account; only the button is in the Claude app, on the web and on the phone. Try it once with a real reset | 6 and 11c | Tell the owner before building the chat; offer Codex, or a session in the Claude app that reads messages through `non` |
 | A full crew's normal day stays well under Cloudflare's free limits | 2 | Send bundles less often |
 | The runner can start, follow, continue and stop a Claude, a Codex, a Google (Antigravity, `agy`, since June 2026) and a GLM program, and each counts toward the owner's plan and not a paid key | 1a for Claude and Codex; 6 for the rest | Leave out that program and offer briefs to paste |
 | BlockNote pages convert to Markdown and back without losing anything | 7 | Limit the kinds of block |
@@ -527,7 +537,6 @@ Each is a short throwaway test at the start of the stage that needs it. If it fa
 - What most of Linear's documented features do in detail. They were listed from page titles.
 - Whether Gemini's command-line program supports MCP. `non` works regardless.
 - Which Rust libraries to use for SQLite, web push and the Keychain, and which code editor to use in stage 7. Any choice needs a license that fits an MIT project.
-- Whether usage resets and other Claude app perks apply to `claude -p`.
 - Whether Cloudflare's free plan asks for a card, and which plan each of the owner's accounts is on.
 - What it takes to give strangers a ready-to-open Mac download. Until then, the app is built on the owner's Mac.
 - A trademark check on the name.
