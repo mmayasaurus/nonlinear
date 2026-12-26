@@ -56,6 +56,7 @@ I = {
  "person": dict(body=["M12.100 11.300c-2.100-.1-3.500-1.600-3.400-3.700.1-2 1.600-3.400 3.600-3.300 2.100.1 3.400 1.600 3.300 3.700-.1 1.900-1.500 3.400-3.500 3.300z", "M5.600 19.700c.1-3.500 2.600-5.700 6.400-5.700s6.300 2.200 6.400 5.600c-4.300.5-8.500.5-12.800.1z"]),
  "inbox": dict(body=["M4.300 5.300c5.100-.4 10.300-.4 15.400 0 .4 4.600.4 9.200 0 13.700-5.100.4-10.300.4-15.400 0-.4-4.500-.4-9.100 0-13.700z"], det=["M4.600 13.300c1.500 0 2.900 0 4.300.1.3 1.700 1.400 2.600 3.100 2.600s2.800-.9 3.100-2.600c1.400-.1 2.800-.1 4.300-.1"]),
  "cloud": dict(body=["M7.300 18.600c-2.600 0-4.300-1.700-4.200-4 .1-2 1.500-3.500 3.500-3.700.3-3 2.500-5 5.500-4.900 2.600.1 4.600 1.700 5.200 4.200 2.200.2 3.700 1.900 3.700 4.200-.1 2.500-1.900 4.200-4.500 4.200-3.100.1-6.200.1-9.200 0z"]),
+ "stats": dict(body=["M4.200 12.600c1.200-.1 2.300-.1 3.500 0 .1 2.200.1 4.300 0 6.500-1.200.1-2.300.1-3.500 0-.1-2.200-.1-4.300 0-6.500z", "M10.300 5c1.200-.1 2.300-.1 3.500 0 .1 4.700.1 9.400 0 14.100-1.200.1-2.300.1-3.500 0-.1-4.700-.1-9.400 0-14.100z", "M16.400 9c1.200-.1 2.300-.1 3.500 0 .1 3.400.1 6.700 0 10.100-1.200.1-2.300.1-3.500 0-.1-3.400-.1-6.700 0-10.100z"]),
  "key": dict(body=["M8.3 11.6c2.400-.1 4.200 1.600 4.200 4 0 2.300-1.800 4.100-4.200 4.100s-4.200-1.800-4.200-4.100c0-2.400 1.800-4.100 4.200-4z"], line=["M11.300 12.700c2.700-2.800 5.300-5.500 8-8.100", "M15.900 7.900l2.600 2.500"]),
  "close": dict(line=["M6.400 6.500c3.700 3.600 7.500 7.300 11.200 11.100", "M17.700 6.300c-3.800 3.700-7.500 7.500-11.300 11.300"]),
 }
@@ -277,7 +278,7 @@ PROJ = [("Claims and status", "--prog"), ("Phone app", "--rev"), ("Look and feel
 
 def sidebar(p, active, small=False, teams=""):
     """`teams`: the menu that is open under the team's name."""
-    row, gap, wide = ("28px", "14px", "224px") if small else ("32px", "20px", "236px")  # small: the 960 by 640 window
+    row, gap, wide = ("26px", "14px", "224px") if small else ("32px", "20px", "236px")  # small: the 960 by 640 window
     def nav(key, icon, label, href, badge=""):
         on = key == active
         return (f'<a href="{href}" {"aria-current=\"page\"" if on else ""} style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px; '
@@ -307,6 +308,7 @@ def sidebar(p, active, small=False, teams=""):
 <div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">Projects</p>{projs}</div>
 <div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">On shift now</p>{crew}</div>
 <div style="margin-top: auto; display: flex; flex-direction: column; gap: 2px">
+{nav("usage","stats","Usage and stats","Usage.dc.html")}
 {nav("crew","crew","Crew and accounts","Crew.dc.html")}
 {nav("look","brush","Appearance","Appearance.dc.html")}
 </div>
