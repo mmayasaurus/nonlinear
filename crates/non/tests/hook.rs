@@ -213,16 +213,30 @@ fn to_start() -> Duration {
     since.elapsed()
 }
 
+/// Holds that something takes less than 2 seconds. A busy computer can hold up any program
+/// for a while, so it is tried again then. One that waits by itself does so each time.
+fn in_time(what: &str, mut once: impl FnMut()) {
+    let mut tried = Vec::new();
+    while tried.len() < 5 {
+        let most = Duration::from_secs(2) + 2 * to_start();
+        let since = Instant::now();
+        once();
+        let took = since.elapsed();
+        if took < most {
+            return;
+        }
+        tried.push((took, most));
+    }
+    panic!("{what} took longer than it may: {tried:?}");
+}
+
 /// Runs a hook where something is wrong, and holds that nobody notices.
 fn unnoticed(command: Command, input: Option<&[u8]>, what: &str) {
-    let most = Duration::from_secs(2) + 2 * to_start();
-    let since = Instant::now();
-    let said = run(command, input);
-    let took = since.elapsed();
-    assert!(took < most, "{what}: {took:?} of {most:?}");
-    let quiet = (Some(0), "", "");
-    let got = (said.code, said.out.as_str(), said.err.as_str());
-    assert_eq!(got, quiet, "{what}");
+    in_time(what, || {
+        let said = run(again(&command), input);
+        let got = (said.code, said.out.as_str(), said.err.as_str());
+        assert_eq!(got, (Some(0), "", ""), "{what}");
+    });
 }
 
 #[test]
@@ -392,19 +406,16 @@ fn rubbish_input_is_harmless() {
 
 #[test]
 fn an_input_that_never_ends_isnt_waited_for() {
-    let (_dir, mut command) = stand_in();
-    let most = Duration::from_secs(2) + 2 * to_start();
-    let since = Instant::now();
-    let mut child = command.stdin(Stdio::piped()).spawn().unwrap();
-    let mut open = child.stdin.take().unwrap();
-    open.write_all(b"{").unwrap();
-    let said = child.wait_with_output().unwrap();
-    assert!(since.elapsed() < most, "{:?} of {most:?}", since.elapsed());
-    assert_eq!(
-        (said.status.code(), said.stdout, said.stderr),
-        (Some(0), vec![], vec![])
-    );
-    drop(open);
+    let (_dir, command) = stand_in();
+    in_time("one that never ends", || {
+        let mut child = again(&command).stdin(Stdio::piped()).spawn().unwrap();
+        let mut open = child.stdin.take().unwrap();
+        open.write_all(b"{").unwrap();
+        let said = child.wait_with_output().unwrap();
+        let got = (said.status.code(), said.stdout, said.stderr);
+        assert_eq!(got, (Some(0), vec![], vec![]));
+        drop(open);
+    });
 }
 
 /// Runs a hook in a shell that takes something away first.

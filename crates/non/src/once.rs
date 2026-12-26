@@ -64,12 +64,15 @@ impl Once {
             Err(TryLockError::WouldBlock) => return false,
             Err(TryLockError::Error(_)) | Ok(()) => {}
         }
-        if just_now(&file) {
-            return false;
+        let due = !just_now(&file);
+        if due {
+            // If this fails, the next one gets a yes too.
+            let _ = file.set_modified(SystemTime::now());
         }
-        // If this fails, the next one gets a yes too.
-        let _ = file.set_modified(SystemTime::now());
-        true
+        // Closing the file wouldn't always do: a process that is being started just now
+        // has it open as well for a moment.
+        let _ = file.unlock();
+        due
     }
 
     /// Nobody will ask again.
