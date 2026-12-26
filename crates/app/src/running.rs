@@ -14,6 +14,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
+use tokio::time::sleep;
 
 use crate::address::Ours;
 use crate::given::{Given, PORT};
@@ -272,18 +273,20 @@ async fn find_a_port(named: Option<u16>) -> Result<TcpListener, CoreError> {
     }
 }
 
-/// Ends when the server answers. The first call may be sent before it does: it waits in line.
+/// Ends when the server has answered. A call may be sent before it does: it waits in line. If
+/// one ends without a word, it asks again. If the server never comes up, whoever waits for this
+/// hears that from the server itself.
 async fn answers(port: u16) {
-    let ask = async {
+    let words =
+        format!("GET /v1/health HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: close\r\n\r\n");
+    let ask = async || {
         let mut to = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
-        let words = format!(
-            "GET /v1/health HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: close\r\n\r\n"
-        );
         to.write_all(words.as_bytes()).await?;
         to.read_u8().await
     };
-    // Whatever goes wrong here, the window says it better.
-    let _ = ask.await;
+    while ask().await.is_err() {
+        sleep(Duration::from_millis(20)).await;
+    }
 }
 
 fn failed(error: io::Error) -> CoreError {

@@ -13,7 +13,7 @@ use nonlinear_server::{Desk, Log, StandIn};
 use nonlinear_wire::ServerFile;
 use tempfile::TempDir;
 
-use super::{Begun, Data as Found, Held, Hold, Running, at_work, begin, close_last, look};
+use super::{Begun, Data as Found, Held, Hold, Running, answers, at_work, begin, close_last, look};
 use crate::given::{Data, Given, PORT};
 use crate::quit::AtWork;
 
@@ -114,6 +114,34 @@ fn it_runs_until_it_is_told_to_stop_and_then_lets_go_of_the_folder() {
     let again = start(&given);
     assert!(!again.is_new);
     again.stop();
+}
+
+/// A connection can end without a word. Whoever took that for an answer would open a window on a
+/// server that isn't there yet.
+#[test]
+fn only_a_word_from_the_server_is_an_answer() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tell, told) = mpsc::channel();
+    let (go, gone) = mpsc::channel::<()>();
+    let heard = tell.clone();
+    thread::spawn(move || {
+        for _ in 0..2 {
+            drop(listener.accept().unwrap());
+        }
+        let (mut last, _) = listener.accept().unwrap();
+        tell.send("asked again").unwrap();
+        gone.recv().unwrap();
+        last.write_all(b"H").unwrap();
+    });
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.spawn(async move {
+        answers(port).await;
+        heard.send("an answer").unwrap();
+    });
+    assert_eq!(told.recv_timeout(LONG), Ok("asked again"));
+    go.send(()).unwrap();
+    assert_eq!(told.recv_timeout(LONG), Ok("an answer"));
 }
 
 /// Another program may have the usual port, or a copy for tests does.
