@@ -602,9 +602,11 @@ dependencies = [
 name = "nonlinear-wire"
 version = "0.1.0"
 dependencies = [
+ "rand",
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
  "unicode-normalization",
  "uuid",
 ]

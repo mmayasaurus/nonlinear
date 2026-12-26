@@ -13,7 +13,7 @@ pub use call::{
     BackedUp, Call, ErrorBody, MAX_CALL, MAX_FILE, Op, OwnerOp, PLACE_HEADER, Place, Reply, Saved,
 };
 pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
-pub use server_file::{CHALLENGE_HEADER, FolderId, Health, ServerFile, hex};
+pub use server_file::{CHALLENGE_HEADER, FolderId, Health, NoServer, SERVER_FILE, ServerFile, hex};
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
