@@ -815,6 +815,94 @@ fn starts_at_the_same_moment_give_one_app() {
 
 // ---- When something goes wrong ----
 
+// ---- The start at login ----
+
+/// Started as the Mac does it when the owner logs in.
+fn at_login(mac: &Mac) -> App {
+    let mut command = mac.command();
+    command.arg("--at-login");
+    App::start(command)
+}
+
+/// Whoever starts the Mac wants to do something else first, and agents need only the server.
+#[test]
+fn started_at_login_it_stays_out_of_sight_until_somebody_wants_it() {
+    let mac = Mac::new();
+    mac.fill(|_| ());
+    for way in ["the Dock", "the menu", "a second start"] {
+        let app = at_login(&mac);
+        let page = until("a window with our page", || {
+            let all = app.windows();
+            let mut labels = all.as_object()?.keys();
+            labels.find(|label| label.starts_with("page-")).cloned()
+        });
+        app.loaded(&page);
+        assert!(is_reached(&mac.data()));
+        assert_ne!(app.does("bar"), Value::Null);
+        // The Mac starts it again, for whatever reason. That is still nobody who wants it.
+        assert!(at_login(&mac).ended().success());
+        thread::sleep(A_MOMENT);
+        let all = app.windows();
+        assert_eq!(all.as_object().unwrap().len(), 1, "{all}");
+        assert_eq!(all[&page]["visible"], false, "{way}: {all}");
+        match way {
+            "the Dock" => drop(app.does("dock_click")),
+            "the menu" => {
+                app.send(json!({ "do": "menu", "menu": "View", "entry": "Waiting on you" }));
+            }
+            _ => assert!(mac.start().ended().success()),
+        }
+        assert_eq!(app.window("page-"), page, "{way}");
+    }
+}
+
+/// A click that comes while it still starts isn't forgotten.
+#[test]
+fn whoever_wants_it_while_it_starts_at_login_gets_it() {
+    let mac = Mac::new();
+    mac.fill(|_| ());
+    // Whoever holds the folder keeps it from starting for a second.
+    let held = Home::open(&mac.data()).unwrap();
+    let app = at_login(&mac);
+    app.does("dock_click");
+    drop(held);
+    app.page();
+}
+
+/// Nobody else would say why no agent gets an answer. And if the data is gone, an empty start
+/// must not go unseen.
+#[test]
+fn what_the_owner_has_to_know_is_shown_at_login_too() {
+    let mac = Mac::new();
+    fs::write(mac.data(), "a file").unwrap();
+    let app = at_login(&mac);
+    app.loaded(&app.window("problem-"));
+    drop(app);
+    fs::remove_file(mac.data()).unwrap();
+    at_login(&mac).page();
+}
+
+/// This one goes through the plugin itself. It writes a file into the home of this try, which
+/// no Mac ever reads.
+#[test]
+fn the_mac_is_told_to_start_it_out_of_sight() {
+    let mac = Mac::new();
+    let library = mac.dir.path().join("home/Library");
+    fs::create_dir(&library).unwrap();
+    let app = mac.start();
+    app.page();
+    assert_eq!(app.does("start_at_login"), true);
+    let file = library.join("LaunchAgents/Nonlinear.plist");
+    let output = Command::new("/usr/bin/plutil")
+        .args(["-extract", "ProgramArguments", "json", "-o", "-"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    let told: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let program = Path::new(env!("CARGO_BIN_EXE_nonlinear-app"));
+    assert_eq!(told, json!([program.canonicalize().unwrap(), "--at-login"]));
+}
+
 #[test]
 fn a_problem_at_the_start_is_shown_and_try_again_starts_anew() {
     let mac = Mac::new();

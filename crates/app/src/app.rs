@@ -37,6 +37,10 @@ const MORE: &str = "more-";
 const PROBLEM: &str = "problem-";
 const LICENSES: &str = "licenses";
 
+/// What the Mac says to the app when it starts it at login, and nobody else does. Then no window
+/// comes into sight by itself: whoever starts the Mac wants to do something else first.
+const AT_LOGIN: &str = "--at-login";
+
 /// How many windows there can be besides the first one. Each follows the changes, and the
 /// server has room for 40.
 const MOST: usize = 20;
@@ -75,9 +79,11 @@ struct Life {
 
 enum Now {
     NotYet,
-    /// It may end before anybody knows that it began.
     Starting {
+        /// It may end before anybody knows that it began.
         ended: Option<CoreError>,
+        /// A window comes into sight when it runs.
+        in_sight: bool,
     },
     Running(Running),
     Stopped(Problem),
@@ -102,17 +108,23 @@ pub fn run() -> ExitCode {
     };
     context.config_mut().identifier = identifier.clone();
     let turn = Mutex::new(Turn::wait(&identifier));
+    let at_login = env::args_os().any(|word| word == AT_LOGIN);
 
     let setup_log = log.clone();
     let built = tauri::Builder::default()
+        // Else it takes the keys away from whatever the owner is just typing in.
+        .activate_ignoring_other_apps(!at_login)
         // First, so that a second start gets no further than this.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            Nonlinear::of(app).show();
+        .plugin(tauri_plugin_single_instance::init(|app, words, _| {
+            if !words.iter().any(|word| word == AT_LOGIN) {
+                Nonlinear::of(app).show();
+            }
         }))
         .plugin(
             tauri_plugin_autostart::Builder::new()
                 .app_name("Nonlinear")
                 .macos_launcher(MacosLauncher::LaunchAgent)
+                .arg(AT_LOGIN)
                 .build(),
         )
         .plugin(
@@ -135,7 +147,8 @@ pub fn run() -> ExitCode {
             let outside = Arc::new(TheMac { app: app.clone() });
             #[cfg(feature = "trial")]
             let outside = Arc::new(crate::trial::Told::default());
-            Nonlinear::set_up(app, given, Arc::clone(&outside) as _, setup_log, turn)?;
+            let me = Nonlinear::set_up(app, given, Arc::clone(&outside) as _, setup_log)?;
+            me.start(turn, !at_login);
             #[cfg(feature = "trial")]
             crate::trial::listen(app, outside, {
                 let windows = Windows(app.clone());
@@ -167,8 +180,7 @@ impl Nonlinear {
         given: Result<Given, CoreError>,
         outside: Arc<dyn Outside>,
         log: Log,
-        turn: Option<Turn>,
-    ) -> tauri::Result<()> {
+    ) -> tauri::Result<Arc<Nonlinear>> {
         let me = Arc::new(Nonlinear {
             app: app.clone(),
             given,
@@ -190,8 +202,7 @@ impl Nonlinear {
                 .line(format!("quitting can't be asked about first: {why}"));
         }
         me.stop_when_the_mac_says();
-        me.start(turn);
-        Ok(())
+        Ok(me)
     }
 
     fn life(&self) -> MutexGuard<'_, Life> {
@@ -200,15 +211,19 @@ impl Nonlinear {
 
     // ---- Starting and ending ----
 
-    /// Starts the server, if it doesn't run. The windows follow when it answers.
-    fn start(self: &Arc<Self>, turn: Option<Turn>) {
+    /// Starts the server, if it doesn't run. The first window follows when it answers. It is made
+    /// in any case. If it isn't `in_sight`, it is as after a click on the red button.
+    fn start(self: &Arc<Self>, turn: Option<Turn>, in_sight: bool) {
         let number = {
             let mut life = self.life();
             if matches!(life.now, Now::Starting { .. } | Now::Running(_)) {
                 return;
             }
             life.number += 1;
-            life.now = Now::Starting { ended: None };
+            life.now = Now::Starting {
+                ended: None,
+                in_sight,
+            };
             life.number
         };
         let me = Arc::clone(self);
@@ -216,19 +231,22 @@ impl Nonlinear {
         thread::spawn(move || {
             let begun = me.begin(number);
             let is_new = begun.as_ref().is_ok_and(|begun| begun.is_new);
-            {
+            let in_sight = {
                 let mut life = me.life();
-                let ended = match &mut life.now {
-                    Now::Starting { ended } => ended.take(),
-                    _ => None,
+                let (ended, in_sight) = match &mut life.now {
+                    Now::Starting { ended, in_sight } => (ended.take(), *in_sight),
+                    _ => (None, true),
                 };
                 life.now = match (begun, ended) {
                     (Ok(begun), None) => Now::Running(begun.running),
                     (Ok(_), Some(why)) => Now::Stopped(me.with_folder(Problem::while_it_ran(&why))),
                     (Err(why), _) => Now::Stopped(me.with_folder(Problem::at_the_start(&why))),
                 };
-            }
-            me.show();
+                // A problem is always shown, and so is a folder without any data: if there was
+                // some before, the owner has to see that it is gone.
+                in_sight || is_new || !matches!(life.now, Now::Running(_))
+            };
+            me.show_at("/", in_sight);
             // From here on a second start finds this one.
             drop(turn);
             if is_new {
@@ -264,7 +282,7 @@ impl Nonlinear {
             if life.number != number {
                 return;
             }
-            if let Now::Starting { ended } = &mut life.now {
+            if let Now::Starting { ended, .. } = &mut life.now {
                 *ended = Some(why);
                 return;
             }
@@ -335,14 +353,14 @@ impl Nonlinear {
 
     /// Brings Nonlinear into sight, whatever there is to show.
     fn show(&self) {
-        self.show_at("/");
+        self.show_at("/", true);
     }
 
-    fn show_at(&self, address: &str) {
+    fn show_at(&self, address: &str, in_sight: bool) {
         Nonlinear::of(&self.app).on_main({
             let address = address.to_owned();
             move |me| {
-                if let Err(error) = me.first_window(&address) {
+                if let Err(error) = me.first_window(&address, in_sight) {
                     me.log.line(format!("a window couldn't be opened: {error}"));
                 }
             }
@@ -358,18 +376,23 @@ impl Nonlinear {
 
     /// The window that is there as long as Nonlinear is, made if it isn't. One that is there
     /// keeps showing what it shows.
-    fn first_window(self: &Arc<Self>, address: &str) -> tauri::Result<()> {
+    fn first_window(self: &Arc<Self>, address: &str, in_sight: bool) -> tauri::Result<()> {
         let (label, shows) = {
-            let life = self.life();
-            match &life.now {
-                // It comes by itself.
-                Now::NotYet | Now::Starting { .. } => return Ok(()),
+            let mut life = self.life();
+            let number = life.number;
+            match &mut life.now {
+                Now::NotYet => return Ok(()),
+                // It comes by itself, and in sight now if it wouldn't have.
+                Now::Starting { in_sight: then, .. } => {
+                    *then |= in_sight;
+                    return Ok(());
+                }
                 Now::Running(running) => {
-                    let label = format!("{PAGE}{}", life.number);
+                    let label = format!("{PAGE}{number}");
                     (label, page(running, address))
                 }
                 Now::Stopped(problem) => {
-                    let label = format!("{PROBLEM}{}", life.number);
+                    let label = format!("{PROBLEM}{number}");
                     let me = Arc::clone(self);
                     let shows = Shows::Problem {
                         problem: problem.clone(),
@@ -388,7 +411,10 @@ impl Nonlinear {
             }
             (None, None) => return Ok(()),
         };
-        into_sight(&window)
+        if in_sight {
+            into_sight(&window)?;
+        }
+        Ok(())
     }
 
     /// A window about a problem that is over goes. One with our page stays until the owner
@@ -451,7 +477,7 @@ impl Nonlinear {
             matches!(life.now, Now::Running(_)).then(|| format!("{PAGE}{}", life.number))
         };
         let window = label.and_then(|label| self.app.get_webview_window(&label));
-        self.show_at(address);
+        self.show_at(address, true);
         if let Some(window) = window {
             let event = json!({ "cancelable": true, "detail": address });
             let _ = window.eval(format!(
@@ -537,7 +563,7 @@ impl Nonlinear {
     /// A button on the page about a problem.
     fn pressed(self: &Arc<Self>, way: WayOut) {
         match way {
-            WayOut::TryAgain => self.start(None),
+            WayOut::TryAgain => self.start(None, true),
             WayOut::Quit => mac::quit(),
             WayOut::ShowFolder => {
                 if let Some(folder) = self.folder() {

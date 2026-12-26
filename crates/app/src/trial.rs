@@ -31,6 +31,7 @@ use objc2_foundation::{
 use objc2_web_kit::WKWebView;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri_plugin_autostart::ManagerExt;
 
 use crate::mac;
 use crate::outside::Outside;
@@ -293,6 +294,9 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
             json!(true)
         }),
         "badge" => on_main(|app| json!(app.dockTile().badgeLabel().map(|text| text.to_string()))),
+        // Through the plugin itself. It writes a file into `HOME`, which is never the owner's
+        // here: see `may_run`.
+        "start_at_login" => json!(app.autolaunch().enable().is_ok()),
         // The icon in the menu bar, as the Mac has it.
         "bar" => on_main(|app| {
             let Some(button) = in_the_menu_bar(app) else {
