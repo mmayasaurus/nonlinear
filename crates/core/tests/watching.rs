@@ -796,7 +796,7 @@ fn files_count_for_as_long_as_a_wrapper_goes_on() {
 
 // ---- An agent that goes somewhere else ----
 
-/// An agent that shows nothing but its commands, and those name its run.
+/// An agent that shows nothing but its commands.
 struct Goes {
     b: Bench,
     agent: Agent,
@@ -819,7 +819,29 @@ impl Goes {
         Goes { b, agent, id }
     }
 
-    /// It types a command there.
+    /// Somebody with its name types a command there that doesn't count for it.
+    fn somebody_types_in(&self, there: &Path, worktree: Option<&Path>, run: Option<&str>) {
+        let spot = Spot::look_up(&Place {
+            program: "test".into(),
+            folder: there.into(),
+            worktree: worktree.map(Into::into),
+            session: run.map(Into::into),
+            program_run: None,
+        });
+        let spot = spot.unwrap();
+        let session = self.b.store.session_for(self.agent.crew, &spot).unwrap();
+        assert_eq!(session, None);
+        let before = (self.is_in(), heard(&self.b, &self.agent), self.events());
+        self.b
+            .store
+            .asked_elsewhere(self.agent.crew, &spot)
+            .unwrap();
+        // It is no sign of life, moves nothing, and says nothing in the history.
+        let after = (self.is_in(), heard(&self.b, &self.agent), self.events());
+        assert_eq!(after, before);
+    }
+
+    /// It types a command there, which names its run.
     fn types_in(&self, there: &Path, worktree: Option<&Path>) {
         let spot = Spot::look_up(&Place {
             program: "test".into(),
@@ -946,6 +968,135 @@ fn a_command_from_a_folder_without_git_leaves_the_watch_and_gives_more_time() {
     assert_eq!(goes.has(), QUIET_UNSEEN);
 }
 
+/// The commands of some programs name no run. From another worktree nobody can tell
+/// whether it is this agent, so its session isn't moved. But it may be, and then nobody
+/// sees it any more.
+#[test]
+fn an_agent_whose_commands_name_no_run_has_two_hours_somewhere_else() {
+    for (in_git, run) in [(true, None), (false, None), (true, Some("run-1"))] {
+        let goes = Goes::from("main", |on| on.external_id = run.map(Into::into));
+        let b = &goes.b;
+        let (main, there) = (folder(b, "main"), folder(b, "there"));
+        let types = || goes.somebody_types_in(&there, in_git.then_some(&there), None);
+        b.pass(20 * MINUTE);
+        types();
+        assert_eq!(goes.has(), QUIET_UNSEEN - 20 * MINUTE);
+        assert_eq!(to_watch(b), [main.as_path()]);
+        // It works there, and types something now and then.
+        for _ in 0..3 {
+            files_change(b, &there, 30);
+            types();
+        }
+        assert_eq!(goes.has(), 10 * MINUTE);
+        assert!(goes.holds());
+        // Back again, what it types counts, and its files are enough.
+        let back = |folder: &Path| {
+            Spot::look_up(&Place {
+                program: "test".into(),
+                folder: folder.into(),
+                worktree: Some(main.clone()),
+                session: run.map(Into::into),
+                program_run: None,
+            })
+        };
+        b.store
+            .asked_from(&goes.agent.session, &back(&main).unwrap())
+            .unwrap();
+        assert_eq!(goes.has(), QUIET);
+        files_change(b, &main, 180);
+        assert_eq!(goes.has(), QUIET);
+        // It goes away once more, and doesn't come back.
+        types();
+        assert_eq!(goes.has(), QUIET_UNSEEN);
+        b.pass(QUIET_UNSEEN);
+        assert!(goes.holds());
+        b.pass(1);
+        assert!(!goes.holds());
+    }
+}
+
+/// It could be another program that has the same name. That costs the time in which an
+/// issue stays taken after a crash, and nothing else.
+#[test]
+fn a_second_program_with_the_same_name_keeps_no_claim_going() {
+    let goes = Goes::from("main", |on| on.external_id = None);
+    let b = &goes.b;
+    let (main, tree) = (folder(b, "main"), folder(b, "tree"));
+    let types = || goes.somebody_types_in(&tree, Some(&tree), None);
+    types();
+    // The first one goes on, and its files count as before.
+    files_change(b, &main, 180);
+    assert!(watched(b, &goes.agent) && goes.holds());
+    // Then it crashes. The other one stays, and types something all the time.
+    for left in (0..12).rev() {
+        b.pass(10 * MINUTE);
+        types();
+        assert_eq!(goes.has(), left * 10 * MINUTE);
+    }
+    assert!(goes.holds());
+    b.pass(1);
+    assert!(!goes.holds());
+    // Nor does that bring back what has run out.
+    types();
+    assert!(!goes.holds());
+    assert_eq!(b.store.view_issue(&goes.id).unwrap().claim, None);
+
+    // One that names another run than the session's is surely somebody else.
+    let goes = Goes::from("main", |_| ());
+    let tree = folder(&goes.b, "tree");
+    goes.somebody_types_in(&tree, Some(&tree), Some("run-2"));
+    assert_eq!(goes.has(), QUIET);
+    // And whoever is where the session is isn't somewhere else.
+    let main = folder(&goes.b, "main");
+    let here = Spot::look_up(&Place {
+        program: "test".into(),
+        folder: main.clone(),
+        worktree: Some(main),
+        session: Some("run-1".into()),
+        program_run: None,
+    });
+    goes.b
+        .store
+        .asked_elsewhere(goes.agent.crew, &here.unwrap())
+        .unwrap();
+    assert_eq!(goes.has(), QUIET);
+}
+
+/// What runs out does so at the same moment, however often somebody asks elsewhere.
+#[test]
+fn a_command_elsewhere_every_hour_keeps_no_dead_agents_claim() {
+    // Its last sign was its claim, or a file.
+    for minutes in [0, 60] {
+        let goes = Goes::from("main", |on| on.external_id = None);
+        let b = &goes.b;
+        let tree = folder(b, "tree");
+        files_change(b, &folder(b, "main"), minutes);
+        let last = heard(b, &goes.agent);
+        let mut held_until = b.clock.now();
+        // The first one comes soon enough, and then one every hour.
+        b.pass(QUIET - MINUTE);
+        for _ in 0..12 {
+            goes.somebody_types_in(&tree, Some(&tree), None);
+            for _ in 0..60 {
+                if goes.holds() {
+                    held_until = b.clock.now();
+                }
+                b.pass(MINUTE);
+            }
+        }
+        assert_eq!(held_until, last + QUIET_UNSEEN);
+    }
+    // One that comes too late brings nothing back.
+    let goes = Goes::from("main", |on| on.external_id = None);
+    let tree = folder(&goes.b, "tree");
+    goes.b.pass(QUIET + 1);
+    goes.somebody_types_in(&tree, Some(&tree), None);
+    assert!(!goes.holds());
+    let session = "SELECT expires_at FROM sessions WHERE id = ?1";
+    let session: i64 = one(&goes.b, session, [&goes.agent.session]);
+    assert_eq!(session, goes.b.clock.now() - 1);
+}
+
 /// It is heard wherever it is, and what is around it says where it is at work.
 #[test]
 fn hooks_or_a_wrapper_leave_a_session_where_it_is() {
@@ -955,6 +1106,7 @@ fn hooks_or_a_wrapper_leave_a_session_where_it_is() {
         let (was, tree) = (goes.is_in(), folder(b, "tree"));
         goes.types_in(&tree, Some(&tree));
         goes.types_in(&folder(b, "plain"), None);
+        goes.somebody_types_in(&tree, Some(&tree), None);
         assert_eq!(goes.is_in(), was, "hooked {hooked}");
         assert_eq!(goes.has(), QUIET, "hooked {hooked}");
     }

@@ -619,20 +619,7 @@ fn set_watched(tx: &Tx, session: &str, watched: bool) -> Result<(), CoreError> {
         params![watched, session],
     )?;
     if !watched {
-        let limit = limit_of(tx, session)?;
-        let from = kept_time(tx.conn, COUNTS_FROM)?.unwrap_or(0);
-        for (table, owner) in TIMED {
-            // What has run out stays so. A sign from a time that hasn't come yet is
-            // from before the clock went back, and says nothing.
-            tx.conn.execute(
-                &format!(
-                    "UPDATE {table} SET expires_at = max(expires_at,
-                         max(iif(last_heard - ?1 > ?2, 0, last_heard), ?3) + ?4)
-                     WHERE {owner} = ?5 AND ended_at IS NULL AND expires_at >= ?1"
-                ),
-                params![tx.now, tx.limits.gap, from, limit, session],
-            )?;
-        }
+        lengthen(tx, session)?;
     }
     tx.event(
         "session.watch",
@@ -640,6 +627,34 @@ fn set_watched(tx: &Tx, session: &str, watched: bool) -> Result<(), CoreError> {
         json!({ "session": session, "watched": !watched }),
         json!({ "session": session, "watched": watched }),
     )
+}
+
+/// Notes that the agent of a session may be somewhere else, where nobody sees what it
+/// does. That is no sign of life, so the longer limit counts from the last one.
+pub(crate) fn may_be_away(tx: &Tx, session: &str) -> Result<(), CoreError> {
+    tx.conn
+        .execute("UPDATE sessions SET away = 1 WHERE id = ?1", [session])?;
+    lengthen(tx, session)
+}
+
+/// Gives a session and its claims the limit that goes for it now, from the last sign or
+/// from when time last began to count, if that is longer than what they have.
+fn lengthen(tx: &Tx, session: &str) -> Result<(), CoreError> {
+    let limit = limit_of(tx, session)?;
+    let from = kept_time(tx.conn, COUNTS_FROM)?.unwrap_or(0);
+    for (table, owner) in TIMED {
+        // What has run out stays so. A sign from a time that hasn't come yet is from
+        // before the clock went back, and says nothing.
+        tx.conn.execute(
+            &format!(
+                "UPDATE {table} SET expires_at = max(expires_at,
+                     max(iif(last_heard - ?1 > ?2, 0, last_heard), ?3) + ?4)
+                 WHERE {owner} = ?5 AND ended_at IS NULL AND expires_at >= ?1"
+            ),
+            params![tx.now, tx.limits.gap, from, limit, session],
+        )?;
+    }
+    Ok(())
 }
 
 /// Counts a request as a sign of life, if it comes from a live session of the

@@ -72,6 +72,8 @@ pub(crate) struct Session {
     watched: bool,
     /// Something would show that its agent is there, so it has the shorter limit.
     seen: bool,
+    /// It is noted that its agent may be where nothing is watched.
+    away: bool,
     /// Nobody signed on to it.
     pub by_itself: bool,
 }
@@ -409,6 +411,32 @@ impl Store {
         Ok(found.map(|session| session.id))
     }
 
+    /// Notes that a command came from a place where this crew member has no session. The
+    /// commands of some programs name no run, so it can be the agent of the session that
+    /// is somewhere else, and that one's files show nothing of it then. It can as well be
+    /// another program with the same name. So it is no sign of life, and moves nothing.
+    pub fn asked_elsewhere(&self, crew: i64, from: &Spot) -> Result<(), CoreError> {
+        let may_be_its = |conn: &Connection, now: Ms| -> Result<Vec<String>, CoreError> {
+            let sessions = live_sessions(conn, crew)?.into_iter();
+            let its = sessions.filter(|session| {
+                !session.away && !session.is_at(from) && session.may_be_run(from, now)
+            });
+            Ok(its.map(|session| session.id).collect())
+        };
+        // Most of the time there is none, or it is noted already.
+        let limits = self.limits();
+        let found = self.read(|conn| may_be_its(conn, awake_until(conn, self.now(), limits)?))?;
+        if found.is_empty() {
+            return Ok(());
+        }
+        self.without_history(|tx| {
+            for session in may_be_its(tx.conn, tx.now)? {
+                claims::may_be_away(tx, &session)?;
+            }
+            Ok(())
+        })
+    }
+
     /// The session that a request goes to, if it may be its run.
     fn find_session(&self, crew: i64, spot: &Spot) -> Result<Option<Session>, CoreError> {
         let limits = self.limits();
@@ -736,7 +764,7 @@ pub(crate) fn not_text(path: &Path) -> CoreError {
 pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT id, folder, worktree, external_id, last_heard, expires_at, by_itself,
-             program_run, cleared_at, run_ended_at, program_heard, wrapped, watched, {}
+             program_run, cleared_at, run_ended_at, program_heard, wrapped, watched, {}, away
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
         claims::SEEN
     ))?;
@@ -757,6 +785,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
                 wrapped: r.get(11)?,
                 watched: r.get(12)?,
                 seen: r.get(13)?,
+                away: r.get(14)?,
             })
         })?
         .collect::<Result<_, _>>()?;

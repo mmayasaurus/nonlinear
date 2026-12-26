@@ -65,7 +65,8 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
 -- said that it ended.
 -- cleared_at: its conversation was cleared then, and goes on under another name.
 -- run_ended_at: nobody works in it since then. It is open for its claims, until the next run.
--- away: its last command came from a folder that isn't in git, where nothing can be watched.
+-- away: its agent may be where nothing is watched. Its last command came from a folder that isn't in git, or one came
+-- from another place that may have been its agent's.
 CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,

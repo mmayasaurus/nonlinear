@@ -954,6 +954,39 @@ fn an_agent_that_goes_to_another_worktree_is_watched_there() {
     s.stop();
 }
 
+/// The same with commands that name no run. They can't move its session, and are no sign of
+/// life, but it gets the time of an agent that nobody sees.
+#[test]
+fn an_agent_whose_commands_name_no_run_has_more_time_in_another_worktree() {
+    let place = Place::new();
+    let s = Running::new(&place);
+    let (one, two) = (place.worktree("one"), place.worktree("two"));
+    let a = s.at_work("agent-a", &one);
+    let key = s.store.issue_keys(&[a.crew]).unwrap();
+    let key = &key[0].1;
+    let answers = |tree: &Path, op: Value| {
+        let from = json!({ "program": "test", "folder": tree, "worktree": tree });
+        ask(s.port, key, &from, &op).0
+    };
+    s.watches(&[&a]);
+    // To look at something is enough, and so is to want to sign on there.
+    let sign_on = |wrapped: bool| json!({ "sign_on": { "wrapped": wrapped } });
+    for (op, code) in [(json!("whoami"), 200), (sign_on(false), 409)] {
+        assert_eq!(answers(&one, json!("whoami")), 200);
+        s.hears_of_nothing_but(&one.join("src/main.rs"), &a);
+        let last = s.heard(&a);
+        assert_eq!(s.of("expires_at", &a), last + QUIET);
+        s.passes(MINUTE);
+        // A run that `non run` wants to start is never this one.
+        assert_eq!(answers(&two, sign_on(true)), 409);
+        assert_eq!(s.of("expires_at", &a), last + QUIET);
+        assert_eq!(answers(&two, op.clone()), code, "{op}");
+        assert_eq!(s.of("expires_at", &a), last + QUIET_UNSEEN, "{op}");
+        assert_eq!(s.heard(&a), last, "{op}");
+    }
+    s.stop();
+}
+
 /// Without git nobody can tell what counts, so nobody may think that all is seen.
 #[test]
 fn without_an_answer_from_git_nothing_counts_as_watched() {
@@ -1330,6 +1363,13 @@ fn after_a_restart_only_what_is_watched_again_counts() {
 
 /// What a server answers to a call from a place, which has to work.
 fn call(port: u16, key: &str, place: &Value, op: &Value) -> Value {
+    let (code, answer) = ask(port, key, place, op);
+    assert_eq!(code, 200, "{answer}");
+    answer["ok"].clone()
+}
+
+/// What it answers to a call, and with which code.
+fn ask(port: u16, key: &str, place: &Value, op: &Value) -> (u16, Value) {
     let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
     let call = serde_json::to_vec(&call).unwrap();
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -1348,8 +1388,8 @@ fn call(port: u16, key: &str, place: &Value, op: &Value) -> Value {
     while answer.read_line(&mut String::new()).unwrap() > 2 {}
     let mut body = String::new();
     answer.read_to_string(&mut body).unwrap();
-    assert!(line.contains(" 200 "), "{line}{body}");
-    serde_json::from_str::<Value>(&body).unwrap()["ok"].clone()
+    let code = line.split(' ').nth(1).unwrap().parse().unwrap();
+    (code, serde_json::from_str(&body).unwrap())
 }
 
 /// The real program, with its own clock and its usual settings.

@@ -259,10 +259,11 @@ pub(crate) fn visit(store: &Store, needs: Needs, who: &Visitor) -> Result<Option
         }
         session => session?,
     };
-    if let Some(session) = &session {
-        // What was asked for matters more than this.
-        let _ = store.asked_from(session, &who.spot);
-    }
+    // What was asked for matters more than this.
+    let _ = match &session {
+        Some(session) => store.asked_from(session, &who.spot),
+        None => store.asked_elsewhere(who.crew, &who.spot),
+    };
     Ok(session)
 }
 
@@ -310,6 +311,19 @@ impl Asked<'_> {
     ) -> Result<Option<String>, Refusal> {
         let store = &self.app.store;
         match (op, &self.visitor) {
+            // By hand it can be an agent that has gone on somewhere else and is refused
+            // there. What was asked for matters more than to note that.
+            (
+                Ok(Op::SignOn {
+                    hooked: false,
+                    wrapped: false,
+                    ..
+                }),
+                Some(who),
+            ) => {
+                let _ = store.asked_elsewhere(who.crew, &who.spot);
+                Ok(None)
+            }
             // Signing on finds its session itself, and may take one over. What is
             // said about a run may be about none that is known, and then it is no
             // sign of life for the one that is here.
