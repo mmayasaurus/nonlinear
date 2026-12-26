@@ -133,20 +133,20 @@ def merino(p, small, end="", give=""):
     face = p.av("Merino", 38 if small else 44)
     acts = [act("End claim", bool(end)), act("Give it to…", bool(give)), end or give]
     return has(p, small, face, "Merino has this", "For 12 min,<br>heard from 20 sec ago", "If Merino goes quiet for 30 minutes, the claim ends by itself and its notes stay here.", *acts)
-def facts(p, small, over=""):
-    """What it is set to. `over`: the choices for its labels, opened."""
+def facts(p, small, over="", due="", when="December 28"):
+    """What it is set to. `over`: the choices for its labels, opened. `due`: the same for the day it is due, and `when` is that day."""
     w = 72 if small else 84
     q = lambda k, v, o="": prop(k, v, o, w)
     wide = lambda t: value(t)
     rows = [q("Status", value(p.st("progress") + "In progress")), q("Priority", value(p.pri("urgent") + "Urgent")), q("Owner", value(p.av("Distaff", 20) + "Distaff")),
-            q("Labels", value(dot("--rev") + "Database", bool(over)), over), q("Due", value(p.ic("calendar", 16) + "December 28")), q("Type", wide("Bug")), q("Area", wide("Claims")),
+            q("Labels", value(dot("--rev") + "Database", bool(over)), over), q("Due", value(p.ic("calendar", 16) + when if when else "No date", bool(due), not when), due), q("Type", wide("Bug")), q("Area", wide("Claims")),
             q("Project", value(wave("--prog", 17) + "Claims and status") if not small else wide("Claims and status")), q("Checked by", wide("Another agent")), q("It changes", wide("claims.rs, store.rs")),
             q("Time spent", '<span style="font-weight: 500">29 min</span>')]
     return f'<dl style="margin: 0; display: flex; flex-direction: column; {"font-size: 13px" if small else ""}">{"".join(rows)}</dl>'
-def issue14(p, small=False, end=False, over="", menu="", text=TEXT, field=False, line="", giving="", ending="", own=False, has_files="", start=0, tick_="", tie="", away="", leave=""):
+def issue14(p, small=False, end=False, over="", menu="", text=TEXT, field=False, line="", giving="", ending="", own=False, has_files="", start=0, tick_="", tie="", away="", leave="", due="", when="December 28"):
     """`start`: how many of its parts are out of sight above."""
     left = [top_(p, small, 14, text=text, field=field, more=leave), means(p, small, line, tick_), subs(p), ties(p, tie, away), has_files or files(p), activity(p, happened(p, own))][start:]
-    right = [merino(p, small, ending, giving), facts(p, small, over), f'<section>{pull(p, 33, "Draft", [])}</section>']
+    right = [merino(p, small, ending, giving), facts(p, small, over, due, when), f'<section>{pull(p, 33, "Draft", [])}</section>']
     return sidebar(p, "board", small) + main(whole(p, crumb(p, 14, ISS[14][2] if end or start else "", menu), left, right, small, end))
 
 def IssuePage(small=False, end=False):
@@ -207,7 +207,7 @@ def IssueFree(give=False, small=False):
     face = f'<span style="width: 44px; height: 44px; display: grid; place-items: center; border-radius: 13px; background: var(--panel); --ko: var(--panel)">{p.ic("nobody", 26, MUT)}</span>'
     card = has(p, small, face, "Nobody has it", "An agent can claim it", "Agents find it when they ask what they could do. Only one of them can have it.", act("Give it to…", give), crewpick(p, 17) if give else "")
     none = lambda t: value(t, empty=True)
-    rows = [prop("Status", value(p.st("todo") + "To do")), prop("Priority", value(p.pri("high") + "High")), prop("Owner", none("Nobody")), prop("Labels", none("None")), prop("Due", none("No day")), prop("Type", value("Feature")), prop("Area", value("Claims")),
+    rows = [prop("Status", value(p.st("todo") + "To do")), prop("Priority", value(p.pri("high") + "High")), prop("Owner", none("Nobody")), prop("Labels", none("None")), prop("Due", none("No date")), prop("Type", value("Feature")), prop("Area", value("Claims")),
             prop("Project", value(wave("--prog", 17) + "Claims and status")), prop("Checked by", value("Another agent")), prop("It changes", none("No files named"))]
     body = whole(p, crumb(p, 17), left, [card, f'<dl style="margin: 0">{"".join(rows)}</dl>'], small)
     return page("An issue that nobody has", p, sidebar(p, "board", small) + main(body), small)
