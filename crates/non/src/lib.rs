@@ -4,6 +4,7 @@
 mod args;
 mod client;
 mod commands;
+mod ending;
 mod identity;
 mod input;
 #[cfg(test)]
@@ -13,6 +14,7 @@ mod place;
 mod save;
 mod show;
 mod time;
+mod words;
 
 use std::cell::Cell;
 use std::env;
@@ -48,7 +50,7 @@ fn guarded(work: impl FnOnce(&Cell<bool>) -> u8) -> u8 {
     }));
     let json = Cell::new(false);
     let code = panic::catch_unwind(AssertUnwindSafe(|| work(&json)));
-    code.unwrap_or_else(|_| commands::crashed(json.get(), at().as_deref()))
+    code.unwrap_or_else(|_| ending::crashed(json.get(), at().as_deref()))
 }
 
 #[cfg(test)]

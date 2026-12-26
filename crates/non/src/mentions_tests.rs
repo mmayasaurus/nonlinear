@@ -162,7 +162,7 @@ fn every_command_that_is_mentioned_exists() {
         ("core/brief.rs", "brief {id} --part {}"),
         ("core/crew.rs", "sign-on --take-over"),
         ("core/notices.rs", "view {only}"),
-        ("non/commands.rs", "check {id} --fail TEXT"),
+        ("non/words.rs", "check {id} --fail TEXT"),
         ("non/commands.rs", "ask answered {number} ANSWER"),
         (
             "non/help.txt",

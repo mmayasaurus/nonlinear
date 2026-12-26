@@ -1,0 +1,303 @@
+//! What `non` says of what came of a command, and which command helps.
+
+use nonlinear_wire::{ClaimReply, Me, Outcome, Role, quoted, quoted_from};
+
+use crate::args::Command;
+use crate::client::{ClientError, PATIENCE};
+use crate::commands::changes;
+use crate::ending::Failed;
+use crate::identity::{Named, Source};
+use crate::show::Show;
+
+/// Exactly this is what agents know.
+pub(crate) const NOT_RUNNING: &str =
+    "Nonlinear isn't running. Carry on with your work and try again later.";
+
+pub(crate) const WHO: &str = "I don't know which agent you are.";
+
+pub(crate) fn nobody() -> Failed {
+    Failed::new(format!(
+        "{WHO}\nSay it in one of these ways. The first that is there counts:\n\
+         - the option --agent NAME\n\
+         - the environment variable NONLINEAR_AGENT\n\
+         - the environment variable FLEET_AGENT\n\
+         - a file called .fleet-agent, with your name in it, in this folder or one above it\n\
+         Your name is the one that the owner gave you. Never use somebody else's."
+    ))
+}
+
+/// Says that the crew has nobody by a name, and where that name was found.
+pub(crate) fn unknown(named: &Named) -> String {
+    let name = quoted("", &named.name);
+    match &named.source {
+        Source::Option => {
+            format!("Nobody in the crew has this name, which --agent gives:\n{name}")
+        }
+        Source::Variable(variable) => {
+            format!("Nobody in the crew has this name, which {variable} gives:\n{name}")
+        }
+        Source::File(path) => format!(
+            "Nobody in the crew has this name:\n{name}\nIt is in this file:\n{}",
+            quoted("", &path.to_string_lossy())
+        ),
+    }
+}
+
+pub(crate) const SPELLING: &str =
+    "Check how it is spelled, or ask the owner to add it to the crew.";
+
+/// Adds an option to a command that somebody may copy.
+pub(crate) fn with_option(command: &mut String, name: &str, value: Option<&str>) {
+    if let Some(value) = value {
+        command.push_str(&format!(" {name} {}", for_a_shell(value)));
+    }
+}
+
+/// A word as a shell has to get it, so that it stays one word and nothing else.
+pub(crate) fn for_a_shell(word: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "-_./:@".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        word.into()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
+    }
+}
+
+pub(crate) fn whoami(show: &Show, me: Me) -> String {
+    let Some(name) = me.name.filter(|_| me.role == Role::Crew) else {
+        return format!(
+            "You didn't say who you are, or nobody in the crew is called that, so you can only \
+             read.\n{}",
+            nobody().message
+        );
+    };
+    let mut lines = vec![format!("You are \"{name}\".")];
+    if let Some(family) = me.family {
+        lines.push(format!("Your model family:\n{}", quoted("", &family)));
+    }
+    lines.push(match me.teams.as_slice() {
+        [] => "You can work in every team.".into(),
+        teams => format!("You can work in: {}.", teams.join(", ")),
+    });
+    lines.push(match me.session {
+        None => "You aren't on shift. To start: non sign-on".into(),
+        Some(shift) => {
+            let here = shift.worktree.as_ref().unwrap_or(&shift.folder);
+            format!(
+                "You're on shift since {}, here:\n{}\nWhat you have: non mine",
+                show.at(shift.since),
+                quoted("", &here.to_string_lossy())
+            )
+        }
+    });
+    lines.join("\n")
+}
+
+pub(crate) fn nothing_next(in_an_area: bool) -> String {
+    let first = if in_an_area {
+        "There is nothing in that area that you could claim now. Anywhere: non next"
+    } else {
+        "There is nothing that you could claim now."
+    };
+    format!(
+        "{first}\nIssues that others have, that are blocked, stuck or in the backlog, or that wait \
+         for an answer aren't offered. To see every open one: non list"
+    )
+}
+
+/// What came of a claim.
+pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
+    let check = reply.kind == "check";
+    let mut lines = vec![match (reply.already_yours, check) {
+        (true, false) => format!("{id} is already yours. To read it: non brief {id}"),
+        (true, true) => format!("{id} is already yours to check."),
+        (false, false) => format!("{id} is yours. To read it: non brief {id}"),
+        (false, true) => format!("{id} is yours to check. Nobody else can take it now."),
+    }];
+    if check {
+        lines.push(format!(
+            "Look at what it should do and what shows that it does: non view {id}\nThen say what \
+             you found: non check {id} --pass TEXT, or non check {id} --fail TEXT"
+        ));
+    }
+    for overlap in &reply.overlaps {
+        lines.push(format!(
+            "Take care: {} is being worked on at the moment, and it changes the same files:\n{}",
+            overlap.issue,
+            quoted_from(&overlap.files.join("\n"), overlap.outside)
+        ));
+    }
+    if let Some(handoff) = reply.handoffs.first() {
+        lines.push(format!(
+            "There is a handoff on it from {}: non brief {id} --part handoff",
+            show.at(handoff.at)
+        ));
+    }
+    if !reply.let_go.is_empty() {
+        lines.push(format!(
+            "Not yours any more: {}. You wait for an answer there, and took another issue.",
+            reply.let_go.join(", ")
+        ));
+    }
+    lines.join("\n")
+}
+
+/// What became of several claims, if it wasn't an answer that ended them.
+pub(crate) fn summed_up(taken: &[&str], unsure: &[&str], untried: &[&str]) -> String {
+    let mut said = Vec::new();
+    match (taken, unsure) {
+        // Only if that is known.
+        ([], []) => said.push("You got none of them.".into()),
+        ([], _) => {}
+        (taken, _) => said.push(format!("You got {}.", taken.join(", "))),
+    }
+    if !unsure.is_empty() {
+        let unsure = unsure.join(", ");
+        said.push(format!("It isn't known whether you got {unsure}."));
+    }
+    if !untried.is_empty() {
+        said.push(format!("These weren't tried: {}.", untried.join(", ")));
+    }
+    said.join(" ")
+}
+
+pub(crate) fn finished(id: &str, outcome: &Outcome) -> String {
+    let next = "What you could do now: non next";
+    match outcome {
+        Outcome::Done => format!("{id} is done, and nobody has to check it. {next}"),
+        Outcome::NeedsProof { level } => {
+            let who = if level == "owner" {
+                "the owner checks it. Only they can do that"
+            } else {
+                "another agent checks it"
+            };
+            format!(
+                "Your part of {id} is done, and it isn't yours any more. It waits until {who}. If \
+                 you have more that shows that it works: non prove {id} TEXT\n{next}"
+            )
+        }
+        Outcome::SentBack => format!("{id} is back in To do. {next}"),
+    }
+}
+
+pub(crate) fn checked(id: &str, outcome: &Outcome) -> String {
+    let next = "What you could do now: non next";
+    match outcome {
+        Outcome::Done => format!("{id} passed, and it is done. {next}"),
+        Outcome::NeedsProof { .. } => {
+            format!("Your verdict is on {id}, and it still waits for the owner. {next}")
+        }
+        Outcome::SentBack => format!(
+            "{id} didn't pass, so it is open again. Whoever takes it next finds what you wrote. \
+             {next}"
+        ),
+    }
+}
+
+/// Which command to type after a refusal, where the server only says what to do.
+pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
+    let others = "What else there is: non next";
+    let hint = match (failed.stand_down.as_deref()?, command) {
+        ("name_in_use", _) if failed.message.contains("--take-over") => return None,
+        ("name_in_use", _) => "To take over: non sign-on --take-over\nTo use another name of \
+                               yours: --agent NAME"
+            .into(),
+        ("blocked", Command::Claim { ids, .. }) => {
+            let id = ids.first()?;
+            format!("{others}\nTo claim it all the same: non claim {id} --anyway")
+        }
+        ("likely_duplicate", _) => "To do that, repeat the command with --anyway. If it is the \
+                                    same, add what you know to the one that is there: \
+                                    non comment ID TEXT"
+            .into(),
+        ("claim_ended", _) => match id_of(command) {
+            Some(id) => format!("To claim it: non claim {id}\n{others}"),
+            None => others.into(),
+        },
+        _ => others.into(),
+    };
+    Some(hint)
+}
+
+/// The issue that a command is about, if it is about one.
+pub(crate) fn id_of(command: &Command) -> Option<&str> {
+    match command {
+        Command::Unclaim { id, .. }
+        | Command::Comment { id, .. }
+        | Command::Resolve { id, .. }
+        | Command::Done { id, .. }
+        | Command::Stuck { id, .. }
+        | Command::Handoff { id, .. }
+        | Command::Attach { id, .. }
+        | Command::Prove { id, .. }
+        | Command::Check { id, .. } => Some(id),
+        Command::Claim { ids, .. } => ids.first().map(String::as_str),
+        _ => None,
+    }
+}
+
+/// Says why there is no answer, and what that means for what was asked for.
+pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
+    let unsure = || {
+        let look = match (id_of(command), command) {
+            (Some(id), _) => format!("non view {id}"),
+            (None, Command::SignOn { .. } | Command::SignOff) => "non whoami".into(),
+            (None, Command::Ask { .. }) => "non ask list".into(),
+            _ => "non search, with words from it".into(),
+        };
+        format!("It isn't known whether that was done. Look before you repeat it: {look}")
+    };
+    let changes = changes(command);
+    match error {
+        ClientError::NotRunning => Failed::new(NOT_RUNNING),
+        ClientError::Lost { running: false } if !changes => Failed::new(NOT_RUNNING),
+        ClientError::Lost { running: false } => Failed::new(format!("{NOT_RUNNING}\n{}", unsure())),
+        ClientError::Lost { running: true } | ClientError::Late => {
+            let what = match error {
+                ClientError::Late => format!(
+                    "Nonlinear hasn't answered for {} seconds.",
+                    PATIENCE.as_secs()
+                ),
+                _ => {
+                    "The connection to Nonlinear broke each time before there was an answer.".into()
+                }
+            };
+            let then = if changes {
+                unsure()
+            } else {
+                "This only looks, so nothing was changed. Try again in a moment.".into()
+            };
+            Failed::new(format!("{what}\n{then}"))
+        }
+        ClientError::Words(why) => Failed::new(why),
+        ClientError::Unclear(why) if changes => Failed::new(format!("{why}\n{}", unsure())),
+        ClientError::Unclear(why) => Failed::new(why),
+        ClientError::Later(error) => {
+            let mut failed = failed(*error, command);
+            if changes {
+                failed.message.push_str(&format!(
+                    "\nIt was sent before that, though, and no answer came. {}",
+                    unsure()
+                ));
+            }
+            failed
+        }
+        ClientError::Refused(body) => {
+            let mut hint = None;
+            if body.stand_down.is_none() && body.message.contains("Sign on first") {
+                hint = Some("To sign on: non sign-on".into());
+            }
+            Failed {
+                stand_down: body.stand_down,
+                message: body.message,
+                detail: body.detail,
+                notice: body.notice.map(Box::new),
+                hint,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "words_tests.rs"]
+mod words_tests;
