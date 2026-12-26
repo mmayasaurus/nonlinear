@@ -103,7 +103,7 @@ test.each([
   // Of these there is only one form each, or they have no one day.
   'first', 'first january', 'january second', 'second of january', 'the first of january', 'couple of weeks', 'a couple weeks',
   'a couple of years', 'a couple of week', 'a few days', 'weekend', 'about 2 weeks', 'on', 'on 3/4', 'on next friday',
-  'on tomorrow', 'on 2027-01-03', 'day before yesterday', 'day after', 'day after friday', '2 days after tomorrow',
+  'on tomorrow', 'on 2027-01-03', 'day before yesterday', 'day after', 'day after friday', '2 days after tomorrow', 'days after tomorrow', 'day before tomorrow',
   // Digits are never turned around until they fit.
   '2027-13-03', '27-01-03', 'jan 3 12', '24/12', '24/12/2027', '24.12.2027', '3-4', '3/4-27',
   // A month, a year or a length alone isn't a day.
