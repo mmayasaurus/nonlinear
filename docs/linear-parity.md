@@ -38,7 +38,8 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Custom views, shareable filtered views | 4 |
 | Timeline | 4 |
 | Tabs, pinned tabs, reopening a closed tab | 4 |
-| Inbox, priority inbox, notification settings, subscriptions | 2 |
+| Inbox and notification settings | 1b on the Mac, 2 on the phone |
+| Priority inbox, subscriptions | 2 |
 | Pulse, the activity feed | 2, as "While you were away" |
 | Desktop app | 1b |
 | Mobile app | 2 |
@@ -83,7 +84,7 @@ Linear's AI features use Linear's credits. Here they run on the owner's own plan
 | Tools for outside AI apps (MCP server), limited by team | 1a |
 | Connecting outside tools to agents (MCP connectors) | 9e |
 | A built-in agent to talk to | 6a, as the orchestrator's chat |
-| Workbench: running several coding agents side by side | 6b |
+| Workbench: running several coding agents side by side | 11c |
 | Cloud coding agent, coding environments, secrets, browser testing | 6b on the Mac; cloud agents 10 |
 | Code intelligence: questions about the code | 6a |
 | Automations and loops, scheduled or set off by an event, with trial runs | 9b |
@@ -98,7 +99,7 @@ Linear's AI features use Linear's credits. Here they run on the owner's own plan
 | Pull requests linked to issues, status moves by itself | Basic 1b, full 3 |
 | Two-way sync with GitHub issues | 3 |
 | Preview links from deployments | 3 |
-| Reading and reviewing changes in the app, review queue | 9c |
+| Reading and reviewing changes in the app, review queue | 11a and 11d |
 | Guided reviews | 9c |
 | Review agent with your own rules | 9c |
 | Stacked pull requests | 9c |
@@ -173,7 +174,8 @@ What people have built on top of Linear. The Raycast extension's store page show
 | Daily backups with restore (BackupLatte, ProBackup, SimpleBackups) | Built in | 1a |
 | Turning code comments into issues (Todo comments) | `non` command | 9e |
 | Hold an issue until a date (SnoozeThis) | Snooze | 4 |
-| Whiteboard planning (Miro, Spreo) | On the drawing page | 8 |
+| Whiteboard planning (Miro, Spreo) | On the canvas | 8 |
+| Notes pinned to a spot of a design (Marker.io, Midge, Figma) | On the canvas, answered by the agent that drew it | 8 |
 | Meeting notes into issues (Circleback, Fireflies, Tactiq) | Paste or drop notes in the orchestrator's chat | 6a |
 | Handing issues to coding agents (Cursor, Devin, Factory and many more) | The crew itself | 1a and 6b |
 

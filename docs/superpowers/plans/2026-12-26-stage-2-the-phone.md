@@ -1,0 +1,330 @@
+# Stage 2: your phone. Short design and Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** The owner opens Nonlinear from the iPhone's Home Screen, sees who is doing what, answers from anywhere, also while the Mac sleeps or there is no internet, and is told when something needs them.
+
+**Architecture:** The real database stays on the Mac. A small online copy, one program and one small database on Cloudflare's free plan, passes sealed bundles between the Mac and each phone and knows no rules. The phone runs the web app of 1b with its own screens and keeps what it has seen. Every change from the phone goes through the core on the Mac. Notices go from the Mac to Apple directly.
+
+**Tech Stack:** as in 1b, plus Cloudflare Workers with one SQLite Durable Object, HPKE (RFC 9180) through `hpke` (Rust) and `@hpke/core` (web), Declarative Web Push through `web-push-native`, IndexedDB through `idb`.
+
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.4, 1.6, 2.2, 2.4, 2.9, 2.13 (stage 2) and 2.14. The look: PhoneWaiting, PhoneIssues and PhoneRoom in `docs/mockups/`. Which features: the rows marked 2 in `docs/linear-parity.md`. It builds on `2026-12-26-stage-1b-the-window.md`.
+
+**In plain words, for the owner:** when this plan is finished, Nonlinear is on your iPhone's Home Screen. You can read your open work, answer questions and change issues there, even on a plane; what you did is sent when you open the app with internet again. The words are locked on your Mac and unlocked only on your phone, so the company that passes them on can't read what it stores. You pair a phone by pointing it at a picture on your Mac, and you can cancel a phone with one press. Nothing goes on the internet until it has been attacked by an agent who didn't build it, and until you have said a separate yes.
+
+# The short design
+## What you get
+**On the phone:** Waiting on you, Inbox, Issues, one issue with its talk, New issue, Crew, "While you were away", and a small settings page. **On both:** an inbox in two parts (what matters, and the rest), following an issue or a project, quiet hours, and "While you were away". **Notices on the phone** with a name and a kind of event, such as "agent-a has a question", and a number on the icon; never a word of an issue. **On the Mac:** a page "Phones" to pair, see and cancel phones, and to switch the whole thing off.
+
+**It works when:**
+1. In flight mode, with the Mac asleep, the app opens within 2 seconds and shows all it had, with the time.
+2. An answer from the phone reaches the agent within 20 seconds while the Mac is awake, and within 20 seconds of waking otherwise.
+3. 200 changes made without internet, sent over a connection that breaks 20 times, each arrive exactly once.
+4. A cancelled phone can't read or change anything new from the press on, also after an old backup is put back.
+5. A marker word in an issue is nowhere in what the online copy stores, receives or writes down.
+6. A full working day uses less than 30% of the free requests and rows.
+
+## How it works
+1. **Bundles.** The Mac makes a *whole* (everything the phone should hold) and then *steps* (what changed since). It seals each for one phone, which means it locks it so that only that phone can open it, and puts it into that phone's box online. A whole goes in pieces of 512 KB, so a broken connection goes on where it stopped. The phone asks for what comes after the last one it has.
+2. **What the phone holds:** all open issues with description, "Done means", the last handoff and the last 20 comments; those finished in the last 14 days; every open question; the crew; 200 inbox lines; 30 days of "While you were away". At most 6 MB. A text over 4 KB is cut, with "The rest is on your Mac". A picture or PDF up to 6 MB is fetched when asked for, while the Mac is awake.
+3. **Mail.** What the owner does on the phone shows at once with the mark "Waiting for your Mac", is kept on the phone, and goes into the box when there is internet. The Mac takes it out in order, checks it, does it through the core, and its next step says what came of it. What was sent while the Mac was asleep or switched off is taken when it is back.
+4. **Changed meanwhile.** Edits carry `from` and `to`, as in 1b. If the field has moved on, nothing is changed and the phone shows both values. Comments always go in. An answer to a question that was closed meanwhile goes in as a comment on the issue, and the phone says so.
+5. **Pace.** The Mac asks the online copy every 5 seconds while a phone is looking, else every 15. It sends a step at most every 5 seconds while a phone is looking, else at most once a minute, and only when something changed. So the copy is at most a minute old when the Mac falls asleep.
+
+## The keys, and what each one does
+| Key | Made by | Where it is | What it does |
+|---|---|---|---|
+| The Mac's key pair | the Mac, once | the Mac's Keychain | Opens what phones send. Proves that a bundle comes from this Mac |
+| A phone's key pair | that phone, when pairing | that phone only, stored so that no program can copy it out | Opens bundles. Proves that a change comes from this phone |
+| The pairing secret, 32 random bytes | the Mac, one for each phone | in the picture for 5 minutes, then in the Keychain and on the phone | Makes the first message trustworthy, and is a second proof in every later one |
+| Door keys, 32 random bytes | the Mac, one for each phone and one for itself | Keychain and phone; online only their fingerprint (SHA-256) | Let somebody put into and take from a box. They open nothing |
+| The notice key (called VAPID) | the Mac, once | Keychain | Signs notices for Apple |
+
+- **The scheme is HPKE,** a published standard, used as written: `DHKEM(P-256, HKDF-SHA256)`, `HKDF-SHA256`, `AES-256-GCM`. The first message uses its mode PSK, every other one AuthPSK, with a fresh setup for each message. **P-256 and not X25519,** because WebKit has an open report that an X25519 key that can't be copied out comes back empty from the phone's storage. Neither library has been formally audited; both say so, and both test against the standard's own examples. So do we.
+- **Pairing.** The Mac shows two pictures. The first holds only the address: the iPhone's camera opens it, and the owner adds it to the Home Screen. Then the app *there* scans the second, because Safari and the Home Screen app don't share storage. It holds the address, the box, the door key, the Mac's public key and the pairing secret. The phone makes its key pair and sends the public half, sealed. Both screens show the same six digits, taken from that message with HPKE's own export. The owner compares them and presses "Yes, that's my phone" on the Mac. Before that yes, the phone gets nothing. A picture works once and for 5 minutes.
+- **Cancelling.** The Mac seals one last message, "cancelled", and deletes that phone's keys from the Keychain, so nothing from it is accepted from that moment, also when the internet is down. Then the box is emptied down to that last message and takes no more mail; without internet, as soon as there is some. When the phone reads the message, it clears itself. **Only that sealed message can make it do so:** an empty or unknown box may be a lie or a mistake, so then the phone keeps everything and says "Your Mac doesn't know this phone. Pair it again." Until it reads the message, a lost phone keeps what it had; no web app can prevent that. The phone's own lock protects it, and Apple's Find My can erase it.
+- **Old and repeated messages.** Each message has an open head with only what the online copy has to know: version, box, direction, number, piece, and whether older ones may go once this is complete. What it is (everything, a change, an answer, a file, "cancelled") is inside, sealed. The head is part of what is sealed, so nobody can change it. A message is opened first and judged then; nothing is done before both. HPKE says itself that it doesn't protect against repeats, so counters do. *Bundles* have a `series`, which begins at each start of the app with the time as its number, and a number `n` in it. The phone takes a higher series only from the first piece of a whole on, and otherwise only the very next number; only "cancelled" counts whatever its number. *Mail* has one counter for the phone's whole life. The Mac takes only the very next number, and tells the phone the last one it took, so a lost one is sent again under the same number. The Mac notes that number in the database and in the Keychain, and the higher one counts. So a backup that is put back can't make it take old mail again; what may have been lost with it is shown on the phone with "Do it again".
+- **Answers to the phone** are kept until it has said that it has them. The rule "replies are forgotten after seven days" doesn't hold for them.
+- **Age.** Mail is taken however old it is, because it may come from a long trip. Mail written over 30 days ago waits in the inbox with "Do it" and "Leave it".
+- **What the online copy can learn:** how many phones there are, when each side is there, their internet addresses, when something passes and in which direction, which message lets older ones go, that a box was closed, and sizes in steps of 4 KB (texts are filled up with spaces; they aren't compressed, because compressed sizes give hints). From size and moment it can guess that one is everything and another a change. Cloudflare can keep what was deleted for 30 days. **What it can't:** any word, name, number of an issue or kind of change.
+- **The one hole that stays.** The phone's app comes from that same address. Whoever takes over the Cloudflare account could put another app there, and that one could read everything on the phone. No web app can close this. We make it hard (two-factor sign-in, no sign-in left on the Mac) and noticeable: every hour the Mac fetches the files and compares them with its own. If they differ, it stops sending and says so.
+
+## Choices
+**Where the bundles lie** (all free, read 2026-12-26; a limit that is reached ends in an error, not a bill)
+
+| Way | Free limits that matter | Verdict |
+|---|---|---|
+| KV | 1,000 writes a day; other places may see a change a minute later | Out: one write every 86 seconds |
+| D1 | 100,000 rows written, 5 million read a day; a row up to 2 MB | Fits. But binary data comes back as a list of numbers, which has to be turned around within the Worker's 10 ms of computing, and it is a second thing to set up |
+| **One Durable Object** *(my pick)* | The same row limits, a row up to 8 MB; 100,000 requests and 13,000 GB-s (memory times seconds) a day | One place that does one thing at a time, so "works once" is simple. Nothing to set up besides the program. Stages 5, 6 and 10 can keep a line open to it |
+
+- **A bundle for each phone, or one for all with a shared key?** Shared halves the writing with two phones, but cancelling one means a new key for the others. *My pick:* one for each phone, three phones at most.
+- **How the Mac hears of mail:** asking every 5 or 15 seconds, or an open line (WebSocket). The line is instant and needs far fewer requests, but also another library and care when it breaks. *My pick:* asking. The chat of stage 6 is the time for the line.
+- **Who sends notices?** The online copy could, but would then hold the phone's notice address and the signing key. *My pick:* the Mac. While it sleeps, nothing happens that needs a notice.
+
+**A day against the limits,** two phones, each looked at 4 hours at the same time, something changing all day:
+
+| | Used | Limit | Share |
+|---|---|---|---|
+| Requests (Worker, and the same again for the object) | Mac 4,800 + 2,880; phones 2 × 2,880: **13,440** | 100,000 | 13% |
+| Rows written (each step once in, once out; the Mac's "still here" once a minute) | 2 × 4,080 × 2 + 1,440: **17,760** | 100,000 | 18% |
+| Rows read, if every request reads 10 | **134,400** | 5,000,000 | 3% |
+| Time awake, if it never slept | 86,400 s × 0.128 GB: **11,059 GB-s** | 13,000 | 85%, the most possible with one object |
+| Stored | under 40 MB | 5 GB | 1% |
+
+Files of the app itself are free and not counted. Three phones looked at around the clock would pass the rows (103,680), so the Mac counts its own use and goes down to one step a minute at 50,000 of anything. The time awake doesn't grow with the phones: one object serves them all, and 85% is that object never sleeping for a whole day. The limits belong to the whole Cloudflare account, not to our program.
+
+## What it won't do
+Promise sending in the background: we found no page of Apple's or WebKit's that offers it to web apps, so changes go when the app is open. Work without having been opened once with internet. Take back a notice that is already on the phone. Keep a stranger from using up the day's allowance if they learn the address: that costs nothing, but the phone gets nothing new until midnight UTC, and both screens say so. Send photos from the phone, or show rooms. Let the phone empty the trash, or touch crew, accounts, hooks, backups, folders or other phones.
+
+# What only the owner can decide
+1. **The yes to go live (Task 15).** Asked at the very end, with the results of the attack on one page. *If you say nothing, it never goes online;* the inbox, following, quiet hours and "While you were away" work on the Mac all the same.
+2. **An empty test page on the internet, in the first week (Task 3).** The questions about your iPhone (camera, notices, does it keep its key for weeks) can't be answered on the Mac, because an iPhone allows those things only on a secure address. The page holds no data and has no door. *I recommend yes: the weeks only count from the day it is there. If you say nothing,* those answers come on the live day, and pairing may have to be rebuilt then.
+3. **Which Cloudflare account.** *I recommend one on the free plan with nothing else running in it,* because everything in an account shares the same limits, and on a paid plan the same use could cost money. *If you say nothing, nothing goes online.*
+4. **How much text goes along.** All open work (*recommended:* without it you can't judge a question on the phone), or only questions and titles, which leaves less on a lost phone. *If you say nothing: all open work.*
+5. **What the phone may do.** *I recommend the daily work:* answer, comment, create, change, accept a check, end a claim, move to the trash. Never what destroys or opens something: emptying the trash, phones, crew, hooks, accounts, backups, folders. The other choice is answering and commenting only. *If you say nothing: the recommendation.*
+
+# The build plan
+## Global Constraints
+The constraints of the 1a and 1b plans hold, with these additions:
+
+- **Nothing leaves this Mac before Task 15,** except the empty page and the test notices of Task 3, after their own yes. A debug or test build refuses any online address that isn't `127.0.0.1`. The stand-in for Cloudflare is `wrangler dev --local`.
+- **No Cloudflare sign-in is read, copied or stored by us.** The owner signs in with Cloudflare's own tool in Terminal, puts the program up, and signs out.
+- **The account, the address and the box names** are in no file of the repository. `scripts/check-private.sh` refuses any `*.workers.dev` address.
+- **Keys** are never in the database, a log, a backup or an address. They are in the Keychain (`keyring`), and for tests in memory.
+- **The online program knows no rules, writes no log, and calls nobody.** `observability.enabled`, `preview_urls`, `send_metrics` and `dependencies_instrumentation.enabled` are `false`.
+- **The phone's list of allowed actions is a type,** `PhoneOp`. What isn't in it can't be asked for.
+- **iOS 18.4 or newer** (Declarative Web Push). Playwright's WebKit and the Simulator for tests, the owner's iPhone for proof.
+- Pinned, read on 2026-12-26: hpke `0.15.3` (MIT/Apache-2.0; features `aes`, `nistp`, `alloc`, `getrandom` only), web-push-native `0.6` (MIT/Apache-2.0), keyring `4.2` (MIT/Apache-2.0); @hpke/core `1.10.1` (MIT), idb `8.0` (ISC), qr `0.7` (MIT/Apache-2.0), vite-plugin-pwa `2.0` (MIT). Tools: wrangler `4.177` (MIT/Apache-2.0), @cloudflare/vitest-plugin `1.13` (MIT; takes vitest 5).
+- `ureq` gets TLS from the Mac itself: feature `native-tls-no-default`, with `RootCerts::PlatformVerifier` set on the agent. Its usual features bring a list under CDLA-Permissive-2.0, which `deny.toml` doesn't allow. ureq calls this feature unstable, so pin `=3.6.0`.
+- `online/` has its own lock file and licence check. Wrangler's simulator brings `sharp`, and that brings libvips (LGPL-3.0). It is loaded only for pictures, so `overrides` puts an empty package of ours in its place.
+
+## Review Focus
+1. **A phone in the wrong hands.** Cancelled means cancelled: at once, offline, and after an old backup. Pinned in Tasks 7 and 8.
+2. **The online copy lies:** it repeats, leaves out, swaps, mixes up boxes, sends yesterday's whole. The phone and the Mac notice each one. Pinned in Tasks 5 and 13.
+3. **A change is lost or done twice** between a break, a restart and a restored backup. Pinned in Tasks 7 and 13.
+4. **An agent's or a stranger's text on the phone** tries to become a program. Pinned in Tasks 9 and 14.
+5. **The allowance runs out,** by us or by a stranger. It is said in plain words, with the time it ends, and nothing is lost. Pinned in Tasks 6 and 8.
+
+## File Structure
+```
+docs/security/phone.md          the threat model (Task 2) and what the attack found (Task 14)
+docs/notes/                     phone-trial.md, stage-2-results.md
+crates/wire/                    src/phone.rs; fixtures/{sealed,order}.json: the same examples for Rust and web
+crates/core/src/                follow.rs away.rs quiet.rs phone_copy.rs phone_mail.rs devices.rs
+crates/core/src/migrations/     the next free number: phone.sql
+crates/server/src/phone/        safe.rs seal.rs order.rs post.rs pair.rs push.rs watch.rs
+online/                         the program at Cloudflare: wrangler.jsonc _headers src/{worker,boxes}.ts test/
+web/phone.html                  the second entry of the same web project
+web/src/phone/                  keys.ts seal.ts order.ts copy.ts outbox.ts carrier.ts sw.ts screens/
+web/src/screens/{phones,away}/  on the Mac
+web/tests/phone/                Playwright: phone, online copy and Mac together
+```
+
+## What can run side by side
+```
+1 drawings ───────────────────────────────┬───────────┐
+2 threat model ─┬─ 5 sealing ─┬─ 6 online ─┤           │
+3 trials ───────┘             ├─ 8 post ───┤           ▼
+4 follow, quiet, away ─ 7 copy and mail ───┴─ 9 base ─ 10 screens ─┬─ 13 prove ─ 14 attack ─ 15 the yes
+          └─ 11 on the Mac (after 8)          8 ─ 12 notices ──────┘
+```
+
+At once from the start: 1, 2, 3 and 4. After 5: 6 and 7 at once; 8 begins beside them with made-up bundles and ends after both. Only one open task at a time may change `phone.sql`: 4, then 7.
+
+### Task 1: Read, then draw what isn't drawn
+**Files:** Modify: this plan, `docs/mockups/*.py`, `docs/mockups/project/`
+
+- [ ] **Step 1: Read this plan against the code as it is by then, and correct it.** Above all the names from 1b: `IssueRow`, `Changes`, `Change`, `CoreError::Changed`, the table `inbox`, `call()` and the store in `web/src/store/`.
+- [ ] **Step 2: Draw,** at 390 × 844 and 320 × 568, light and dark: "Add me to your Home Screen"; scanning; the six digits; pasting a code; Inbox with its two parts; one issue with its talk (PhoneRoom's look: rooms themselves come in stage 5, and so does their tab; Inbox has its place until then); New issue; Crew; "While you were away"; both values; the bars "No internet", "Your Mac was last here at 10:42", "The free allowance is used up until 1:00 AM", "This phone was cancelled"; the phone's settings. On the Mac, 1440 × 900: Phones with both pictures, the digits and "Cancel this phone"; the inbox's two parts; the bell on an issue and a project; quiet hours; "While you were away".
+- [ ] **Step 3 (owner):** Say yes to them, in groups. A screen is built after its own yes. **Commit:** `git commit -m "docs: draw the phone's missing screens"`
+
+### Task 2: The threat model
+**Files:** Create: `docs/security/phone.md`
+
+- [ ] **Step 1: Write it, two pages, before any code of Tasks 5 to 12.** For each: what they want, what stops them, what stays possible, and the test that shows it. Who: a stranger with the address; a stranger who uses up the allowance; somebody who photographs the screen while pairing; somebody with the phone, locked and unlocked; Cloudflare, or whoever reads its stored data; whoever takes over the Cloudflare account; whoever controls the phone's network; Apple; an agent on this Mac, which runs as the owner and can see the owner's files; text in an issue that wants to be a program; a broken or hostile package. End with a list of what is left over, in plain sentences for the owner; they go word for word into Task 15.
+- [ ] **Step 2:** A second agent, of another model family, reads only this file and the short design, and names what is missing. Each point is answered in the file. **Commit:** `git commit -m "docs: write down who could attack the phone and how"`
+
+### Task 3: Trials
+**Files:** Create: `docs/notes/phone-trial.md`. Trial code goes in the scratch folder and isn't committed
+
+- [ ] **Step 1: On this Mac,** without internet: the first four questions. Write down what happened for each.
+- [ ] **Step 2 (owner): yes or no to the empty page,** and to test notices from the Mac to Apple. It is static: no program, no database, made-up words only. The owner puts it up as in Task 15, Step 4.
+- [ ] **Step 3: On the owner's iPhone,** from the Home Screen: the rest, which Apple and WebKit don't document, or where reports contradict them.
+
+| Question | If it doesn't work |
+|---|---|
+| Do `hpke` and `@hpke/core` open each other's messages in modes PSK and AuthPSK, and match the standard's examples? | libsodium on both sides, after reading its documentation |
+| Does `wrangler dev --local` run without an account, keep its data over a restart, and start without `sharp`? | An exception for one tool that never ships: the owner is asked |
+| How many rows does one insert and one delete count in a table `WITHOUT ROWID` (`rowsWritten`)? | Correct the table above, then the pace |
+| In the Simulator, from `http://localhost`: Home Screen, service worker, a P-256 key that can't be copied out kept in IndexedDB, start without internet, restart | Only Playwright and the real iPhone |
+| Does the camera scan our picture from the Mac's screen? (WebKit has open reports of cameras that don't start, and of asking anew at each start) | Take a photo and read that; else paste the code, copied on the Mac, with Apple's Universal Clipboard |
+| Are the key and 6 MB of data still there after a restart, an iOS update, and after 7, 14 and 30 days? Does `persist()` say yes? | Pair again with one scan. Unsent changes would be gone, so the app always shows how many still wait |
+| Does a notice from the Mac arrive with the app closed, open the right place, and set the number? | Number and list when opened |
+| Can "Require Face ID" be put on a Home Screen web app? | The settings say that the phone's own lock is the protection |
+| How long does the app go on after it is left, with a send under way? Is there a `SyncManager` after all? | "Sent" only after the online copy has said so |
+| Are the files served byte for byte, and does the page answer a Rust program? (Cloudflare checks unusual programs on these addresses) | Compare only the scripts; a User-Agent in the usual form that names Nonlinear |
+
+The 14 and 30 days follow later. **Commit:** `git commit -m "docs: record what the phone trials showed"`
+
+### Task 4: Core: following, what matters, quiet hours, while you were away
+**Files:** Create: `crates/core/src/{follow,away,quiet}.rs`, `phone.sql`. Modify: `inbox.rs`. Test: `crates/core/tests/{follow,away,quiet}.rs`. **Interfaces — Produces:** table `follows(what, id, level, PRIMARY KEY(what, id))`;
+```rust
+pub enum Followed { Issue(String), Project(i64) }      pub enum Follow { Everything, NeedsMe, Nothing }
+pub enum Side { Matters, Rest }                         // InboxKind gets Commented, Added, Canceled
+pub struct AwayLine { pub event: i64, pub at: Ms, pub kind: AwayKind, pub issue: Option<String>, pub title: String, pub by: String, pub project: Option<i64> }
+pub enum AwayKind { Finished, Merged, GotStuck, Asked, Answered, Added, Learned, LostItsAgent, WentWrong }
+pub struct Quiet { pub on: bool, pub from: String, pub to: String, pub zone: String }   // "22:00", "07:00", "Europe/Paris"
+Store::follow(&self, ctx: &Ctx, what: &Followed, level: Follow) -> Result<(), CoreError>
+Store::away(&self, since: i64, limit: u32) -> Result<Vec<AwayLine>, CoreError>
+Store::saw_away(&self, ctx: &Ctx, up_to: i64) -> Result<(), CoreError>     // one mark for all of the owner's devices
+pub fn quiet_until(quiet: &Quiet, now: Ms) -> Option<Ms>
+```
+- [ ] **Step 1: Write the failing tests:**
+```rust
+what_the_owner_made_owns_or_wrote_on_is_followed()   everything_tells_of_each_comment_finish_and_new_issue()
+nothing_never_hides_a_question()                     // Asked, NeedsYourCheck and FromNonlinear always come through
+an_issues_own_level_goes_before_its_projects()       urgent_issues_and_what_needs_the_owner_matter()   // `inbox.matters` can change each kind
+away_leaves_out_the_owners_own_doing_and_signs_of_life()   away_starts_where_the_owner_last_looked_on_any_device()
+an_issue_finished_and_reopened_is_told_as_it_is_now()      quiet_hours_over_midnight_and_over_a_clock_change()  // both nights of the year; also a zone that isn't the Mac's
+```
+- [ ] **Step 2: Run them** (they don't compile), **implement, run again.** Expected: 9 passed. Quiet hours only hold back notices, never inbox lines; pairing offers them, with 22:00 to 7:00 filled in. They are for the phone: the Mac's own notices go on following the Mac's Focus, as in 1b. **Commit:** `git commit -m "core: follow issues and projects, keep quiet hours, tell what happened meanwhile"`
+
+### Task 5: Sealing and order, on both sides
+**Files:** Create: `crates/wire/src/phone.rs`, `crates/wire/fixtures/{sealed,order}.json`, `crates/server/src/phone/{seal,order}.rs`, `web/src/phone/{seal,order}.ts`. Test: beside each. **Interfaces — Produces:**
+```rust
+pub struct Head { pub v: u8, pub mailbox: String, pub way: Way, pub series: i64, pub n: u64, pub piece: (u16, u16), pub fresh: bool }   // mail: series 0. fresh: older ones may go once the last piece is there
+pub enum Way { ToPhone, ToMac }     pub enum Kind { Hello, Whole, Step, Mail, File, Cancelled }   // Kind is the first byte of the sealed text, never in the head
+pub struct Frame(pub Vec<u8>);      // 2 bytes: length of the head | the head as JSON | HPKE's enc, 65 bytes | sealed text
+pub struct Pair { pub mine: PrivateKey, pub theirs: PublicKey, pub secret: [u8; 32], pub mailbox: String }
+pub fn seal(pair: &Pair, head: &Head, kind: Kind, text: &[u8]) -> Result<Frame, SealError>
+pub fn open(pair: &Pair, frame: &Frame, way: Way) -> Result<(Head, Kind, Vec<u8>), SealError>
+pub fn seal_hello(..), open_hello(..)      // mode PSK, for a box that isn't paired yet, and only there; both also give the six digits, from Export("nonlinear check", 4)
+pub enum SealError { NotForUs, OtherVersion(u8), Damaged }     pub enum Verdict { Take, SeenBefore, Gap, OldSeries }
+Order::judge(&self, head: &Head, kind: Kind) -> Verdict        // after opening; pure; the same table in Rust and web
+```
+`info` is `nonlinear phone 1`, `psk_id` is the box, `aad` is the head exactly as it was sent, never built again.
+
+- [ ] **Step 1: Write the failing tests** (Rust, and the same names in the web):
+```rust
+the_standards_own_examples_come_out_right()       // our very suite, modes PSK and AuthPSK, from the standard's full list of test vectors
+rust_opens_what_the_web_sealed_and_back()         // sealed.json, 40 examples, 0 bytes to 512 KB
+one_changed_bit_anywhere_is_refused()             a_frame_for_another_phone_or_the_other_way_is_refused()
+the_right_key_with_the_wrong_secret_is_refused()  sizes_come_in_steps_of_4_kb()   a_refusal_says_nothing_about_why()
+every_order_case_has_its_verdict()                // order.json, bundles and mail: next, again, gap, old and higher series, pieces of a whole
+the_open_head_says_only_what_it_must()            // each kind sealed once: apart from numbers, pieces and `fresh`, the heads are the same
+the_phones_key_cant_be_copied_out()               // exportKey fails; the key works after a reload
+```
+- [ ] **Step 2: Run them** (they fail), **implement, run again.** Expected: 10 passed on each side. Nothing of our own besides the head, the filling up and the counter. The web side always hands over whole key pairs: given the private key alone, `@hpke/core` works out the public one from it, which a key that can't be copied out may not allow. **Commit:** `git commit -m "wire, server, web: seal messages between the Mac and a phone"`
+
+### Task 6: The online copy
+**Files:** Create: `online/`. Modify: `.github/workflows/ci.yml` (job `online`), `scripts/check-names.sh`. Test: `online/test/{boxes,door}.test.ts`. **Interfaces — Produces:**
+```
+boxes(box TEXT PRIMARY KEY, door BLOB, until INTEGER, closed INTEGER) WITHOUT ROWID
+frames(box, way, series, n, fresh, bytes BLOB, at, PRIMARY KEY(box, way, series, n)) WITHOUT ROWID
+PUT    /v1/box/{box}   Mac: { door, until }          DELETE /v1/box/{box}   Mac: empties it, leaves one last frame if there is one
+POST   /v1/exchange    Mac: frames up, "taken up to"; back: mail, who is looking, strangers refused
+GET    /v1/box/{box}/after/{series}/{n}   phone: frames, and when the Mac was last here
+POST   /v1/box/{box}   phone: one mail
+```
+Every answer has the header `nonlinear: 1`. `run_worker_first` is `["/v1/*"]`, so the app's files never count. The Mac's door is a variable given when it is put up, `MAC_DOOR`, as a hash, so there is no moment when the first caller becomes the owner.
+
+- [ ] **Step 1: Write the failing tests** with `@cloudflare/vitest-plugin`: without a key, with a wrong one, with another box's key: the same 404, and no frame is read; a phone can't use the Mac's addresses; a frame over 600 KB, a head that doesn't fit its box, a fourth open box: refused; a frame marked `fresh` takes the older ones of that box away, but only once its last piece is there; nothing that this program stores, answers or could write down tells an answer from a file or a "cancelled"; mail stays until the Mac has taken it, also for a year; an unpaired box is gone after 10 minutes; a closed box takes no mail, gives only its last frame, and is gone after 30 days; 50 mails and 50 exchanges at once lose none; a day of the busy pattern counts at most the rows in the table above; who is looking costs no row; headers of the app's files: the policy of 1b and `manifest-src 'self'`, `nosniff`, `no-referrer`, `noindex`, `Permissions-Policy` with the camera for ourselves only; nothing in `src/` calls another address or uses `console`.
+- [ ] **Step 2: Run them** (`npm test` in `online/`; they fail), **implement** in under 300 lines with no library that ships, **run again.** Expected: all pass. **Commit:** `git commit -m "online: add the small program that passes sealed bundles"`
+
+### Task 7: Core: what the phone gets, and what it asks for
+**Files:** Create: `crates/core/src/{devices,phone_copy,phone_mail}.rs`. Modify: `phone.sql`, `crates/wire/src/phone.rs`, `events.rs`, `asks.rs`. Test: `crates/core/tests/{phone_copy,phone_mail}.rs`. **Interfaces — Produces:** tables `devices(id, name, mailbox UNIQUE, public_key, paired_at, cancelled_at, series, mail_n, zone)` and `phone_answers(device_id, request_id, answer, PRIMARY KEY)`; a column `events.device_id`; `Ctx.device: Option<i64>`; the history says "you, on your iPhone".
+```rust
+pub enum PhoneOp { Answer { ask: i64, answer: String }, NotWhatISaid { ask: i64 }, Comment { issue: String, body: String },
+  Edit { what: What, changes: Vec<Change> }, Create { issue: NewIssue }, Check { issue: String, pass: bool, text: String },
+  MarkDone { issue: String, text: String }, EndClaim { issue: String }, Trash { issue: String }, PutBack { issue: String },
+  Undo { event: i64 }, Read { lines: Vec<i64> }, Follow { what: Followed, level: Follow }, SawAway { up_to: i64 },
+  Quiet(Quiet), Notices { address: Option<PushAddress> }, Want(Want) }          // Want: a cut text, or one file
+pub struct Mail { pub request_id: Uuid, pub written_at: Ms, pub got: u64, pub zone: String, pub op: PhoneOp }
+pub enum MailAnswer { Done, AsComment, Changed { field: Field, now: Value }, Refused { message: String }, Waits }
+Store::phone_whole(&self, device: i64, max: usize) -> Result<Whole, CoreError>
+Store::phone_step(&self, device: i64, since: i64) -> Result<Option<Step>, CoreError>      // None: send a whole
+Store::take_mail(&self, device: i64, noted: u64, head: &Head, mail: &Mail) -> Result<MailAnswer, CoreError>
+```
+- [ ] **Step 1: Write the failing tests:**
+```rust
+a_whole_and_its_steps_give_the_same_as_a_fresh_whole()     // proptest, 300 random changes
+a_whole_is_never_over_its_limit()                          // 5,000 issues with long texts: questions first, then newest; says what it left out
+the_phone_can_do_what_is_on_its_list_and_nothing_else()    // each PhoneOp once; `Edit` refuses every field of crew, team and status
+mail_taken_once_is_never_taken_again()                     // same number, same id, after 8 days, after a restart
+mail_and_its_effect_are_one_change()                       // 200 hard stops: never half
+an_answer_is_kept_until_the_phone_has_it()                 an_answer_to_a_closed_question_becomes_a_comment()
+a_comment_on_an_issue_in_the_trash_goes_in_and_says_so()   an_edit_of_something_that_moved_on_brings_both_values()
+mail_older_than_30_days_waits_for_a_yes()                  no_key_path_or_account_is_in_a_whole()
+mail_sent_while_the_mac_was_off_is_taken_at_its_next_start()   // over any number of restarts
+old_mail_does_nothing_after_a_backup_is_put_back()         // `noted`, from the Keychain, is higher than the database
+a_cancelled_phone_stays_cancelled_after_a_backup_is_put_back()   // no key, whatever the table says
+```
+- [ ] **Step 2: Run them** (they don't compile), **implement, run again.** Expected: 14 passed. Everything goes through the calls of 1a and 1b; no rule is written twice. **Commit:** `git commit -m "core: make the phone's copy and take its changes"`
+
+### Task 8: The Mac's post office, pairing and cancelling
+**Files:** Create: `crates/server/src/phone/{safe,post,pair,watch}.rs`. Modify: `door.rs`, `crates/wire/src/call.rs`, `crates/app/src/start.rs`. Test: `crates/server/tests/phone.rs` (a small stand-in for the online copy that can be told to lie). **Interfaces — Produces:** `trait Safe { get, put, take_away }` with `Keychain` and `InMemory`; `post::pace(looking: bool, used: &Used, last: Ms, now: Ms) -> Pace`, pure; `WindowOp::{Phones, StartPairing, YesThatsMyPhone, CancelPhone, SetOnlineAddress, SwitchPhonesOff}`; `struct Picture { address, mailbox, door, mac_key, secret }` as `nl1.` + base64url.
+
+- [ ] **Step 1: Write the failing tests:** pace over a simulated day gives the numbers in the table above, and slows at 50,000; the first exchange comes at once after a sleep; a picture is dead after 5 minutes, after one use and after a new one; before the yes the phone gets no frame; "No" removes the box; cancelling works with the internet off, and the box is closed later, once; a cancelled phone's mail is refused and written down; each start begins a series that is higher, also with the clock set back; over 500 steps, or steps larger than the whole, make a new whole; a Cloudflare page instead of our answer (error 1027, or 429) means "used up until midnight UTC", then one try an hour; over 1,000 refused strangers in a day tell the owner; served files that differ stop the sending and tell the owner; no key, address or box name in the log; a test build refuses `https://`; the server doesn't wait for the post office when it stops; one phone's trouble doesn't hold up another's.
+- [ ] **Step 2: Run, implement, run.** One thread of its own with blocking calls and time limits of 10 seconds. `non` and the window never wait for it. **Commit:** `git commit -m "server: exchange sealed bundles, pair and cancel phones"`
+
+### Task 9: The phone's app: base, storage and working without internet
+**Files:** Create: `web/phone.html`, `web/src/phone/{keys,copy,outbox,carrier,sw}.ts`. Modify: `web/vite.config.ts`. Test: `web/tests/phone/base.spec.ts`. **Interfaces — Produces:** a second `Carrier` (1b's Task 8) beside the window's, which answers from storage and writes into the outbox; `useWaitingForMac(id)`; IndexedDB stores `keys`, `copy`, `outbox`, `files`.
+
+- [ ] **Step 1: Write the failing tests** (Playwright's WebKit; phone, online copy and Mac together, all local): "in Safari it only explains how to add it, and never scans"; "it opens without internet and shows the time of its copy"; "a change shows at once, waits for the Mac, and says when it is done"; "closing the app in the middle of a send loses nothing and sends nothing twice"; "a gap in the steps asks for a whole and keeps the outbox"; "both values are shown when a field moved on, and either can be chosen"; "a new version of the app is taken at the next start, never in the middle of typing"; "a cancelled phone clears itself and shows no word any more"; "an empty, unknown or lying box never makes it clear anything"; "full storage is said in words, and the outbox is saved before anything else"; "an issue with a script, a page or a strange link in it stays text"; "no text is in an address, in the console or in the service worker's cache".
+- [ ] **Step 2: Run, implement, run.** Ask for `navigator.storage.persist()` after pairing. Send when the app opens, when it comes back to the front, when the internet returns, and right after each change. The service worker holds the app's files only. **Commit:** `git commit -m "web: add the phone's app and let it work without internet"`
+
+### Task 10: The phone's screens
+**Files:** Create: `web/src/phone/screens/{pair,waiting,inbox,issues,issue,new,crew,away,settings}/`. Test: one Playwright file for each
+
+- [ ] **Step 1: Write the failing tests:** pairing by picture (a video file as camera), by photo and by pasting, with the digits; answer by choice, in own words, and "That's not what I said"; accept and send back with the proof in sight; Issues in the drawing's groups, with search in what the phone holds; an issue's fields, talk and "Done means"; New issue with drafts that survive; Crew: who has what, and when last heard; "While you were away" by project, shown after an hour away, only if there is something; tabs Waiting, Inbox, Issues, Crew with the same number as the icon; each screen at 390 × 844 and 320 × 568, light and dark, with the largest text size, by VoiceOver's tree, nothing to press smaller than 44 × 44, and nothing under the notch or the home bar.
+- [ ] **Step 2: Run, implement as drawn, run.** Parts, icons and themes are those of 1b. The theme chosen on the Mac comes along.
+- [ ] **Step 3: Use it in the Simulator,** each screen once, with a picture in the pull request. **Commit,** once for each screen: `git commit -m "web: add <the screen> on the phone"`
+
+### Task 11: On the Mac: phones, the inbox in two parts, following, quiet hours, away
+**Files:** Create: `web/src/screens/{phones,away}/`, `web/src/store/away.ts`. Modify: `web/src/screens/{inbox,issue,project,preferences,mine}/`. Test: `web/tests/{phones,away,follow}.spec.ts`
+
+- [ ] **Step 1: Write the failing tests:** Phones shows each phone, when it was last here, what it uses of the allowance, and "Cancel this phone"; the second picture hides itself after 5 minutes or when the window loses the front; the inbox has "What matters" and "The rest", and each kind can be moved; the bell on an issue and a project has three levels, and says what each one does; `Shift` `S` follows and unfollows; My issues shows what is followed; quiet hours with their zone; "While you were away" groups the same lines the same way as the phone (`groupAway`, one pure function for both).
+- [ ] **Step 2: Run, implement as drawn, run.** The rows marked 2 in `docs/linear-parity.md` are set to done with their pull request: inbox, priority inbox, notification settings and subscriptions; Pulse; project notifications; and with Tasks 9 and 10 the mobile app and working without internet. Daily check-ins: "While you were away" here, the daily report in 9b. **Commit:** `git commit -m "web: add phones, following and while you were away"`
+
+### Task 12: Notices on the phone
+**Files:** Create: `crates/server/src/phone/push.rs`. Modify: `inbox.rs`, `web/src/phone/screens/settings/`. Test: `crates/server/tests/push.rs` (with a stand-in for Apple). **Interfaces — Produces:** `push::notice(line: &InboxLine, waiting: u32) -> Declarative`; `Declarative { web_push: 8030, notification: { title, navigate, app_badge, tag } }`.
+
+- [ ] **Step 1: Write the failing tests:** each kind has its sentence with a name, and a marker word in title, question and comment is never in it; on by default for a question, stuck, needs your check, and a failed backup; quiet hours hold all of them, and at the end one says how many are still open; five within a minute are one; nothing goes to the phone while the owner is using the window, unless it is still unread after 2 minutes; something answered meanwhile isn't sent; 410 from Apple forgets the address and says so on the Mac; 429 and 5xx wait and try again, at most until the notice is an hour old; the signature is renewed at most once an hour; the sender's contact in it is the public repository's address, never a person's; the phone's notice address is in the Keychain and in no log; only `https://*.push.apple.com` is ever called.
+- [ ] **Step 2: Run, implement, run.** Read in `web-push-native`'s source whether `with_vapid` signs anew each time; if so, keep the signed header for an hour. Asking for permission happens on a press in the phone's settings, as WebKit requires. **Commit:** `git commit -m "server: tell the phone when something needs the owner"`
+
+### Task 13: Prove it with stand-ins
+**Files:** Create: `web/tests/phone/proof.spec.ts`, `docs/notes/stage-2-results.md`
+
+- [ ] **Step 1:** Points 1 to 5 of "It works when", 20 times each, with the online copy, the Mac's program and the phone's app each killed and started at random moments. Print the slowest.
+- [ ] **Step 2: The lying copy:** a stand-in that repeats, drops, swaps, delays, mixes boxes and gives back yesterday's state. After 2,000 random lies the phone and the Mac have the same content or say plainly that they don't. No change is done twice.
+- [ ] **Step 3: A long day:** 24 hours of a busy fleet in simulated time, with two sleeps and two phones. The rows and requests that the stand-in counted stand beside the table above.
+- [ ] **Step 4: A marker word** is searched for in the online copy's files, its traffic, all logs and the notices.
+- [ ] **Step 5: Write the results,** also what stand-ins can't show: Cloudflare's 10 ms, Apple's delivery, weeks of storage. `git commit -m "docs: record what stage 2 proved without the internet"`
+
+### Task 14: The attack
+**Files:** Modify: `docs/security/phone.md`. Create: a failing test for each finding
+
+- [ ] **Step 1: A fresh agent,** who has built nothing here, gets the program's text, a running local set with made-up data, and Task 2's file. The job: read a word without a key; act as the owner; bring back a cancelled phone; have something done twice or lost; get in while pairing; turn a text into a program; learn more from the online copy than the short design admits; make the Mac slow or stop it. It writes attacks that run, not opinions. **Only against the copies on this Mac, never against Cloudflare or Apple.**
+- [ ] **Step 2: The same from an agent of another model family,** without the first one's findings.
+- [ ] **Step 3: Each finding** gets a failing test, then its repair, then the same attack again. What isn't repaired goes into "what is left over", with the reason.
+- [ ] **Step 4: The packages:** `cargo deny`, `npm audit`, the lock files of `web/` and `online/`, and what is really in the built files. **Commit:** `git commit -m "docs, server, web, online: repair what the attack found"`
+
+### Task 15: The owner's yes, and going live
+- [ ] **Step 1: One page for the owner:** what opens, what the attack found and what was done, what is left over, how to switch it off. No sentence that needs technical knowledge.
+- [ ] **Step 2 (owner): Say yes, in your own words, to this page.** An agent's word, an older yes and silence don't count. Without it the stage ends here.
+- [ ] **Step 3 (owner): The account.** In Cloudflare's own pages: the Workers plan says Free; nothing else runs there; two-factor sign-in is on.
+- [ ] **Step 4 (owner, in Terminal, an agent reads along):** `export CLOUDFLARE_AUTH_USE_KEYRING=true` and `npx wrangler login --use-keyring`. Without them the tool keeps its sign-in in an open file that every agent on this Mac can read; with the option alone it falls back to that file with only a warning when the Keychain doesn't answer, and with the variable it stops instead (its page "General commands"). Then `npx wrangler whoami` has to say "Encrypted file … with key in macOS Keychain", and `default.toml` in its settings folder must not be there. If either is otherwise: `npx wrangler logout`, and stop here. Then `npm run deploy` with the two values that Nonlinear shows (the fingerprint of its door key, and a random name), then `npx wrangler logout`. Paste the address into Nonlinear.
+- [ ] **Step 5: Look from outside:** no answer without a key, the headers, no logs, no preview addresses, files byte for byte. A whole of 6 MB goes up and down without error 1102 (too much computing); if not, smaller pieces. A request from the Mac isn't stopped by Cloudflare's browser check.
+- [ ] **Step 6 (owner): First with a test copy** (the release app on a test folder) and made-up work: pair, answer, flight mode, a notice, cancel, pair again. Then with the real one.
+- [ ] **Step 7: One full working day.** Compare Cloudflare's numbers with the Mac's own count and the table. Over 30% of the requests or rows: slow the pace, and measure again. **(owner)** Then practise switching off: "Switch phones off" on the Mac, `npx wrangler delete`, and put it back.
+- [ ] **Step 8: Write the results,** and after 7, 14 and 30 days whether the phone still had its key and data. `README.md` and `AGENTS.md`: a later change to `online/`, to sealing or to pairing needs Tasks 2 and 14 again for that change; putting up a new version of the screens doesn't. `git commit -m "docs: record the first weeks with the phone"`
+
+## What this plan leaves for later
+Rooms and their tab (5). The orchestrator's chat on the phone, and an open line in place of asking (6). Snooze, and fonts of your own on the phone (4). Reading changes and answering notes on lines (11a, its Task 8). Merging from the phone (9c). A daily report (9b). Photos and files from the phone (with the capture button, 9d). Cloud agents through the same door (10, with its own review and yes). Android: the same app should work there, but nobody has tried it.
+
+## Read for this plan, on 2026-12-26
+- Cloudflare: Workers limits (100,000 requests a day, reset at midnight UTC, error 1027; 10 ms) `developers.cloudflare.com/workers/platform/limits/`; static files free and not counted `…/workers/static-assets/billing-and-limitations/`; D1 `…/d1/platform/limits/`, `…/d1/platform/pricing/`, `…/d1/worker-api/`; KV `…/kv/platform/limits/`; Durable Objects `…/durable-objects/platform/limits/`, `…/platform/pricing/` ("further operations of that type will fail with an error"), `…/api/sqlite-storage-api/` (30 days of recovery); logs on by default `…/workers/observability/logs/workers-logs/`; sign-in file and `--use-keyring` `…/workers/wrangler/commands/general/`; browser check `…/workers/configuration/routing/workers-dev/`. No card is needed to begin, says `workers.cloudflare.com/plans`.
+- Apple and WebKit: web push `developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers` (no Apple developer account needed); `webkit.org/blog/13878`, `/16535` (declarative), `/14112` (badge), `/14403` (storage, `persist()`); no seven-day limit for Home Screen apps, storage apart from Safari `webkit.org/tracking-prevention`; WebKit bugs 312279 (X25519), 282327, 327237 and 332895 (camera); Safari 27.3 release notes; `support.apple.com` on locking an app, Universal Clipboard and erasing a lost iPhone.
+- RFC 9180, sections 5, 9.1, 9.5 and 9.7, and its full test vectors (`test-vectors/origrfc-5f503c5.json` in the `hpke` repository); the readmes of `hpke`, `@hpke/core`, `qr`, `ureq` and `web-push-native`; Linear's help pages on inbox, notifications, Pulse and project notifications.
+- **Not found in any documentation, so in a trial or in Task 15:** the object's computing time on the free plan, background sending on iOS, Face ID for web apps, notices in the Simulator, how the browser check treats a Rust program.
