@@ -3,7 +3,6 @@
 
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::time::Instant;
 
 use tempfile::TempDir;
 
@@ -173,6 +172,28 @@ fn a_question_that_git_refuses_is_told_from_a_git_that_is_silent() {
         assert_eq!(asked, Err(NoAnswer::Silent), "{name}");
         assert!(since.elapsed() < LONG, "{name}");
     }
+}
+
+/// Its answer is whole then, but whether it worked comes only at its end.
+#[test]
+fn a_git_that_says_all_and_never_ends_is_not_waited_for() {
+    let b = Bench::new();
+    let pid = b.dir.path().join("pid");
+    let lines = format!(
+        "echo $$ > '{}'\ncat > /dev/null\nexec >&-\nexec sleep 30",
+        pid.display()
+    );
+    let program = b.script("closes", &lines);
+    // Even on a busy computer it has come to its sleep by then.
+    let patience = Duration::from_secs(5);
+    let since = Instant::now();
+    let asked = b.ask(&program, By::Rules, patience, &["x"], &[]);
+    assert_eq!(asked, Err(NoAnswer::Silent));
+    assert!(since.elapsed() >= patience);
+    // It isn't left behind either.
+    let pid = fs::read_to_string(pid).unwrap();
+    let there = Command::new("/bin/kill").args(["-0", pid.trim()]).output();
+    assert!(!there.unwrap().status.success());
 }
 
 /// With what git has for this worktree broken, the one around it would answer.

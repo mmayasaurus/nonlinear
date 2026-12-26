@@ -11,8 +11,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+/// How often is looked whether git has ended, once it has said everything.
+const PAUSE: Duration = Duration::from_millis(1);
 /// What git says when none of the files it was asked about is ignored.
 const NONE: i32 = 1;
 /// Apple's git, which only passes everything on to the one in its command line tools.
@@ -139,6 +141,7 @@ impl Git<'_> {
     /// it ignores.
     fn ask(&self, by: By, question: Vec<u8>) -> Result<Vec<u8>, NoAnswer> {
         let silent = |_| NoAnswer::Silent;
+        let until = Instant::now() + self.patience;
         let mut git = Running(self.command(by).spawn().map_err(silent)?);
         let (Some(mut to), Some(mut from)) = (git.0.stdin.take(), git.0.stdout.take()) else {
             return Err(NoAnswer::Silent);
@@ -157,7 +160,16 @@ impl Git<'_> {
         let Ok(Ok(answer)) = answer.recv_timeout(self.patience) else {
             return Err(NoAnswer::Silent);
         };
-        let ended = git.0.wait().map_err(silent)?;
+        // Real git ends together with its answer. Nothing tells of the end alone.
+        let ended = loop {
+            if let Some(ended) = git.0.try_wait().map_err(silent)? {
+                break ended;
+            }
+            if Instant::now() >= until {
+                return Err(NoAnswer::Silent);
+            }
+            thread::sleep(PAUSE);
+        };
         if ended.success() || ended.code() == Some(NONE) {
             Ok(answer)
         } else {
