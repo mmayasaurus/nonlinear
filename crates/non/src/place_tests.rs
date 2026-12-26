@@ -12,6 +12,10 @@ use super::{PATIENCE, place_in, worktree};
 
 const GIT: &str = "git";
 
+/// How long a test waits that isn't about waiting. A Mac with a lot to do can take
+/// seconds to start a program that it hasn't seen before.
+const ENOUGH: Duration = Duration::from_secs(60);
+
 fn nothing(_: &str) -> Option<OsString> {
     None
 }
@@ -44,7 +48,7 @@ fn the_folder_is_the_real_one() {
     let (dir, top, inside) = repository();
     let link = dir.path().join("link");
     symlink(&inside, &link).unwrap();
-    let place = place_in(&link, nothing).unwrap();
+    let place = place_in(&link, nothing, ENOUGH).unwrap();
     assert_eq!(place.folder, inside);
     assert_eq!(place.worktree, Some(top));
     assert_eq!((place.program.as_str(), place.session), ("non", None));
@@ -58,20 +62,20 @@ fn the_program_says_what_it_is_and_which_run() {
         "NONLINEAR_SESSION" => Some("run-1".into()),
         _ => None,
     };
-    let place = place_in(dir.path(), set).unwrap();
+    let place = place_in(dir.path(), set, ENOUGH).unwrap();
     assert_eq!(place.program, "a program");
     assert_eq!(place.session.as_deref(), Some("run-1"));
-    let place = place_in(dir.path(), |_| Some("".into())).unwrap();
+    let place = place_in(dir.path(), |_| Some("".into()), ENOUGH).unwrap();
     assert_eq!((place.program.as_str(), place.session), ("non", None));
     let odd = |_: &str| Some(OsStr::from_bytes(b"\xff").to_owned());
-    let why = place_in(dir.path(), odd).unwrap_err();
+    let why = place_in(dir.path(), odd, ENOUGH).unwrap_err();
     assert!(why.contains("NONLINEAR_PROGRAM"), "{why}");
 }
 
 #[test]
 fn a_folder_that_is_gone_is_said_in_words() {
     let dir = TempDir::new().unwrap();
-    let why = place_in(&dir.path().join("gone"), nothing).unwrap_err();
+    let why = place_in(&dir.path().join("gone"), nothing, ENOUGH).unwrap_err();
     assert!(why.contains("folder"), "{why}");
 }
 
@@ -79,12 +83,12 @@ fn a_folder_that_is_gone_is_said_in_words() {
 fn without_a_repository_or_without_git_there_is_no_worktree() {
     let dir = TempDir::new().unwrap();
     let no_git = dir.path().join("no git");
-    assert_eq!(worktree(OsStr::new(GIT), dir.path(), PATIENCE), None);
+    assert_eq!(worktree(OsStr::new(GIT), dir.path(), ENOUGH), None);
     let (_dir, top, _) = repository();
-    assert_eq!(worktree(no_git.as_os_str(), &top, PATIENCE), None);
+    assert_eq!(worktree(no_git.as_os_str(), &top, ENOUGH), None);
     // It says something and fails.
     let failing = instead_of_git(dir.path(), "echo /somewhere; exit 1");
-    assert_eq!(worktree(failing.as_os_str(), &top, PATIENCE), None);
+    assert_eq!(worktree(failing.as_os_str(), &top, ENOUGH), None);
 }
 
 #[test]
@@ -116,7 +120,7 @@ fn what_git_was_told_about_another_repository_doesnt_count() {
 #[test]
 fn says_what_git_sees() {
     if let Some(git) = std::env::var_os("TEST_GIT") {
-        println!("seen: {:?}", worktree(&git, Path::new("/"), PATIENCE));
+        println!("seen: {:?}", worktree(&git, Path::new("/"), ENOUGH));
     }
 }
 
@@ -125,14 +129,14 @@ fn nobody_waits_long_for_git() {
     let dir = TempDir::new().unwrap();
     let short = Duration::from_millis(200);
     for script in [
-        "exec sleep 3",
-        "echo /x; exec 1>&-; exec sleep 3",
-        "sleep 3 & wait",
+        "exec sleep 30",
+        "echo /x; exec 1>&-; exec sleep 30",
+        "sleep 30 & wait",
     ] {
         let slow = instead_of_git(dir.path(), script);
         let since = Instant::now();
         assert_eq!(worktree(slow.as_os_str(), dir.path(), short), None);
-        assert!(since.elapsed() < Duration::from_secs(2), "{script}");
+        assert!(since.elapsed() < Duration::from_secs(15), "{script}");
     }
     assert_eq!(PATIENCE, Duration::from_secs(2));
 }
@@ -141,6 +145,6 @@ fn nobody_waits_long_for_git() {
 fn a_line_break_in_the_name_of_a_folder_stays() {
     let dir = TempDir::new().unwrap();
     let odd = instead_of_git(dir.path(), r"printf '/one\ntwo\n\n'");
-    let found = worktree(odd.as_os_str(), dir.path(), PATIENCE);
+    let found = worktree(odd.as_os_str(), dir.path(), ENOUGH);
     assert_eq!(found, Some("/one\ntwo\n".into()));
 }

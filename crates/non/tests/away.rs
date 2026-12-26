@@ -9,6 +9,7 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use common::fake::{Answer, Fake, Seen};
 use common::{NOT_RUNNING, Said, Team, non, run};
@@ -105,6 +106,27 @@ fn a_copy_of_the_data_folder_gets_nobodys_answer() {
     assert_eq!(plain(1, &said), NOT_RUNNING);
     // Neither key nor question got to the server of the first.
     assert_eq!(fake.seen().len(), before);
+}
+
+#[test]
+fn a_server_is_asked_for_every_quarter_of_a_second_for_five_seconds() {
+    let dir = data_folder();
+    let times = Arc::new(Mutex::new(Vec::new()));
+    let asked = Arc::clone(&times);
+    let fake = Fake::without_proof(&dir.path().join("data"), move |_| {
+        asked.lock().unwrap().push(Instant::now());
+        Answer::HangUp
+    });
+    let said = says(&dir, &["list"]);
+    assert_eq!(plain(1, &said), NOT_RUNNING);
+    let times = times.lock().unwrap();
+    // From the first try to the last, so that starting the program doesn't count.
+    let took = *times.last().unwrap() - times[0];
+    assert!(took > Duration::from_millis(4500), "{took:?}");
+    assert!(took < Duration::from_secs(7), "{took:?}");
+    let tries = times.len();
+    assert!((10..=21).contains(&tries), "{tries}");
+    assert!(fake.asked().is_empty());
 }
 
 #[test]

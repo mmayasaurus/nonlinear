@@ -22,7 +22,7 @@ const ELSEWHERE: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
 /// This folder, and what the environment says about the program.
 pub(crate) fn here() -> Result<Place, String> {
     let folder = env::current_dir().map_err(|_| gone())?;
-    place_in(&folder, |name| env::var_os(name))
+    place_in(&folder, |name| env::var_os(name), PATIENCE)
 }
 
 fn gone() -> String {
@@ -31,7 +31,11 @@ fn gone() -> String {
         .into()
 }
 
-fn place_in(folder: &Path, variable: impl Fn(&str) -> Option<OsString>) -> Result<Place, String> {
+fn place_in(
+    folder: &Path,
+    variable: impl Fn(&str) -> Option<OsString>,
+    patience: Duration,
+) -> Result<Place, String> {
     // Only what is set is said. A program that makes something up here, above all a
     // run, would share what another one has claimed.
     let said = |name: &str| match variable(name) {
@@ -53,7 +57,7 @@ fn place_in(folder: &Path, variable: impl Fn(&str) -> Option<OsString>) -> Resul
                 .into(),
         );
     }
-    let worktree = worktree(OsStr::new("git"), &folder, PATIENCE)
+    let worktree = worktree(OsStr::new("git"), &folder, patience)
         .filter(|worktree| worktree.to_str().is_some());
     Ok(Place {
         program,
