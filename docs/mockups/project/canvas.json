@@ -576,6 +576,95 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "CrewWork.dc.html": {
+   "x": 0,
+   "y": 10400,
+   "w": 1440,
+   "h": 900,
+   "title": "What an agent is working on, from the crew list",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BoardWork.dc.html": {
+   "x": 1520,
+   "y": 10400,
+   "w": 1440,
+   "h": 900,
+   "title": "What an agent is working on, from a portrait on the board",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WorkStates.dc.html": {
+   "x": 3040,
+   "y": 10400,
+   "w": 1440,
+   "h": 900,
+   "title": "The strip, 320 wide, for four agents",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatWork.dc.html": {
+   "x": 4560,
+   "y": 10400,
+   "w": 1440,
+   "h": 900,
+   "title": "Later, in stage 5: the strip beside a chat",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CrewWorkDark.dc.html": {
+   "x": 6080,
+   "y": 10400,
+   "w": 1440,
+   "h": 900,
+   "title": "What an agent is working on, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "CrewWorkSmall.dc.html": {
+   "x": 7600,
+   "y": 10400,
+   "w": 960,
+   "h": 640,
+   "title": "What an agent is working on, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "History.dc.html": {
+   "x": 0,
+   "y": 11530,
+   "w": 1440,
+   "h": 900,
+   "title": "The history of an issue, with Undo",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "HistoryChanged.dc.html": {
+   "x": 1520,
+   "y": 11530,
+   "w": 1440,
+   "h": 900,
+   "title": "Undo, when it has changed since",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "HistorySmall.dc.html": {
+   "x": 3040,
+   "y": 11530,
+   "w": 960,
+   "h": 640,
+   "title": "The history after an undo, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -635,7 +724,16 @@
   "InboxSmall.dc.html",
   "Notice.dc.html",
   "MyIssues.dc.html",
-  "MyIssuesSmall.dc.html"
+  "MyIssuesSmall.dc.html",
+  "CrewWork.dc.html",
+  "BoardWork.dc.html",
+  "WorkStates.dc.html",
+  "ChatWork.dc.html",
+  "CrewWorkDark.dc.html",
+  "CrewWorkSmall.dc.html",
+  "History.dc.html",
+  "HistoryChanged.dc.html",
+  "HistorySmall.dc.html"
  ],
  "notes": {},
  "designSystems": []

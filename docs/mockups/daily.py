@@ -237,11 +237,11 @@ def Both(small=False):
 <div style="display: flex; gap: 14px">{side("Merino","There now","Merino, 1 minute ago", same + new("The database decides who was first, so it also holds when the app closes halfway."), "Keep what’s there")}{side("Fred","Yours","Not saved yet", same + new("Also tell the second one what else is free, so that it doesn’t stand still."), "Use mine")}</div>
 <div style="margin-top: 13px; display: flex; justify-content: center">{plain(p,"write","Put both in, and I’ll tidy it up")}</div></div>''')
     return page("Both values, a long text", p, sidebar(p, "board", small) + main(issuepage(p)) + veil(d, 60 if small else 170), small)
+def answer(ic, t, d): return f'<button style="display: flex; align-items: center; gap: 14px; width: 100%; box-sizing: border-box; padding: 13px 16px; text-align: left; border: 1px solid var(--line); border-radius: 9px; background: none">{ic}<span><span style="font-size: 15px; font-weight: 700">{t}</span><br><span style="{MUT}">{d}</span></span></button>'
 def BothShort():
     """One short value: each answer is a button."""
     p = Page()
     under = issuepage(p).replace(p.pri("urgent") + "Urgent", p.pri("high") + "High")
-    def answer(ic, t, d): return f'<button style="display: flex; align-items: center; gap: 14px; width: 100%; box-sizing: border-box; padding: 13px 16px; text-align: left; border: 1px solid var(--line); border-radius: 9px; background: none">{ic}<span><span style="font-size: 15px; font-weight: 700">{t}</span><br><span style="{MUT}">{d}</span></span></button>'
     d = dialog("Merino changed the priority just before you", 460, f'''<div style="padding: 22px 24px 24px"><h2 style="margin: 0; font-size: 20px; line-height: 1.25; font-weight: 700">Merino changed the priority just before you</h2><p style="margin: 6px 0 16px; {MUT}">It was Urgent when you opened the menu.</p>
 <div style="display: flex; flex-direction: column; gap: 9px">{answer(p.pri("high",20),"Keep High","Merino set it 1 minute ago.")}{answer(p.pri("medium",20),"Change it to Medium","That’s what you picked just now.")}</div></div>''')
     return page("Both values, a short one", p, sidebar(p, "board") + main(under) + veil(d, 210))

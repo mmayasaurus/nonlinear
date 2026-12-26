@@ -1,7 +1,8 @@
-"""Group B of stage 1b, what needs you: Inbox and a notice on the Mac, My issues."""
+"""Group B of stage 1b, what needs you: Inbox and a notice on the Mac, My issues,
+the strip with an agent's work, the history of an issue."""
 from kit import *
-from board import ISS, chip
-from daily import GROUPS, SAYS, dark, igroup, irow, page
+from board import ISS, chip, col
+from daily import SAYS, answer, dark, fcard, irow, page, seg, strip
 from screens import H2, MUT, W, top
 
 HIDDEN = 'style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)"'
@@ -70,8 +71,149 @@ def MyIssues(small=False):
     body = f'<div style="flex: 1; min-height: 0; overflow: hidden">{"".join(out)}</div>'
     return page("My issues", p, sidebar(p, "my", small) + main(top("My issues", "What you own, flagged or filed", new) + viewbar(p, "list") + body), small)
 
+# ------------------------------------------------ The strip with an agent's work
+STRIP = 320  # it has to do its work this narrow, because later it stands beside every chat
+# For each agent: its state, questions that wait for the owner, and its issues in four parts.
+# An issue: number, for how long or what became of it, lines of "Done means" met, its pull request.
+# A pull request: number, state, then what is to be said about it as (icon, words, color).
+WORK = {
+ "Merino": dict(state=("Working,", "heard from 20 sec ago"), asks=1,
+   has=[(14, "for 12 min", (2, 3), (33, "Open", [("check", "5 of 6 checks passed, 1 is running", "--mut"), ("comment", "1 comment to answer", "--prog")]))],
+   owns=[(35, "", None, None)],
+   lately=[(29, "done at 1:52 PM", None, (26, "Merged", [])), (6, "finished yesterday", None, (27, "Merged", []))]),
+ "Weld": dict(state=("Stuck,", "heard from 2 min ago"), asks=1, tone="--stuck",
+   has=[(21, "for 25 min", (0, 3), None)], owns=[], lately=[(8, "done at 9:40 AM", None, (25, "Merged", []))]),
+ "Madder": dict(state=("Working,", "heard from 1 min ago"), asks=0,
+   has=[(28, "for 6 min", (1, 2), (32, "Open", [("close", "1 of 6 checks failed", "--stuck"), ("comment", "2 comments to answer", "--prog")]))],
+   checks=[(20, "for 18 min, made by Merino", None, None)], owns=[],
+   lately=[(24, "checked it at 12:10 PM", None, None)]),
+ "Romney": dict(state=("Not on shift", "since 12:35 PM"), asks=0, has=[], owns=[],
+   lately=[(9, "let go at 1:05 PM", None, (24, "Open", [("comment", "2 comments to answer", "--prog")])), (22, "done at 11:48 AM", None, None)]),
+}
+OTHER[8] = "Show when an agent was last heard from"
+def meter(met, of):
+    bits = "".join(f'<span style="width: 20px; height: 5px; border-radius: 3px; background: var({"--done" if i < met else "--line"})"></span>' for i in range(of))
+    return f'<span style="display: flex; align-items: center; gap: 8px; font-size: 13px; {MUT}"><span aria-hidden="true" style="display: flex; gap: 3px">{bits}</span>{met} of {of} shown to work</span>'
+def pull(p, n, state, says):
+    c = "--done" if state == "Merged" else "--rev"
+    lines = "".join(f'<span style="display: flex; align-items: center; gap: 7px; font-size: 13px; color: var({c_}); font-weight: {500 if c_ == "--mut" else 600}">{p.ic(ic, 15)}{t}</span>' for ic, t, c_ in says)
+    return f'<a href="Issue.dc.html" style="display: flex; flex-direction: column; gap: 5px; margin-top: 3px; padding: 7px 10px 8px; border: 1px solid var(--line); border-radius: 8px"><span style="display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600">{p.ic("pr", 15, f"color: var({c})")}<span style="flex: 1">Pull request {n}</span><span style="font-weight: 500; {MUT}">{state}</span></span>{lines}</a>'
+def workline(p, n, note, met, pr, brief=False):
+    """One issue in the strip. `brief`: only what became of it."""
+    st, title = (ISS[n][0], ISS[n][2]) if n in ISS else ("done", OTHER[n])
+    said = "" if brief and n != 9 and n != 6 else "".join(f'<span style="display: flex">{flag(p, k, t)}</span>' for k, t in SAYS.get(n, []))
+    small_pr = pr and brief and not pr[2]
+    line2 = ", ".join(x for x in (f"NON-{n}", note) if x)
+    merged = f'<span style="display: flex; align-items: center; gap: 6px; font-size: 13px; {MUT}">{p.ic("pr", 15)}Pull request {pr[0]} is {pr[1].lower()}</span>' if small_pr else ""
+    return f"""<li style="display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line)"><span style="display: flex; padding-top: 1px">{p.st(st)}</span><div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px"><a href="Issue.dc.html" style="line-height: 1.35"><span style="font-weight: {500 if brief else 600}">{title}</span><br><span style="font-size: 13px; {MUT}">{line2}</span></a>{said}{merged}{meter(*met) if met else ""}{pull(p, *pr) if pr and not small_pr else ""}</div></li>"""
+def work(p, who, close=True, wide=STRIP):
+    """What an agent has, checks and owns, with its pull requests. Live."""
+    w = WORK[who]
+    part = lambda t, rows, brief=False: f'<section><h3 style="margin: 0 0 7px; font-size: 13px; font-weight: 500; {MUT}">{t}</h3><ul style="list-style: none; margin: 0; padding: 0">{"".join(workline(p, *r, brief=brief) for r in rows)}</ul></section>' if rows else ""
+    does, heard = w["state"]
+    x = f'<button aria-label="Close" style="align-self: flex-start; width: 28px; height: 28px; margin: -3px -7px 0 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close",15)}</button>' if close else ""
+    asks = f'<a href="Waiting.dc.html" style="display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 9px; background: var(--soft); --ko: var(--soft); font-weight: 600">{p.ic("waiting",17,"color: var(--ask)")}<span style="flex: 1">{who} asks you something</span><span style="color: var(--acc)">Answer</span></a>' if w["asks"] else ""
+    nothing = f'<p style="margin: 0; padding: 14px; border-radius: 9px; background: var(--well); line-height: 1.45"><strong>{who} has nothing now.</strong><br><span style="{MUT}">Give it an issue from that issue’s page, or let it take one when it is back.</span></p>' if not (w["has"] or w.get("checks") or w["owns"]) else ""
+    return f"""<aside aria-label="What {who} is working on" style="--ko: var(--panel); flex: 0 0 {wide}px; width: {wide}px; box-sizing: border-box; padding: 16px 16px 18px; overflow: hidden; display: flex; flex-direction: column; gap: 17px">
+<div style="display: flex; align-items: center; gap: 12px">{p.av(who, 40)}<div style="flex: 1; min-width: 0; line-height: 1.35"><h2 style="margin: 0; font-size: 16px; font-weight: 700">{who} <span style="font-size: 13px; font-weight: 400; {MUT}">{AV[who][0]}</span></h2><span style="font-size: 13px; {MUT}"><span style="{f"font-weight: 600; color: var({w['tone']})" if "tone" in w else ""}">{does}</span> {heard}</span></div>{x}</div>
+{asks}{nothing}{part("Has now", w["has"])}{part("Is checking", w.get("checks", []))}{part("Also owns", w["owns"])}{part("In the last day", w["lately"], True)}</aside>"""
+def beside(html, strip_):
+    """A screen with the strip at its right edge."""
+    return f'<div style="flex: 1; min-height: 0; display: flex">{html}<div style="flex: none; display: flex; border-left: 1px solid var(--line)">{strip_}</div></div>'
+
+NOW = [("Distaff", "Planning, leading others", "Leading the move from Linear", "--ink", "Claude, account 2", "1 min ago"), ("Merino", "Tricky logic, databases", "Working on NON-14", "--ink", "Claude, account 1", "20 sec ago"),
+       ("Shetland", "Screens and motion", "Working on NON-12", "--ink", "Claude, account 2", "1 min ago"), ("Jacob", "Planning, writing", "Waiting on you", "--ask", "Claude, account 1", "8 min ago"),
+       ("Weld", "Imports, data clean-up", "Stuck on NON-21", "--stuck", "Codex", "2 min ago"), ("Madder", "Reviewing others’ work", "Working on NON-28", "--ink", "Codex", "1 min ago"),
+       ("Niddy", "Research, long documents", "Quiet on NON-34", "--prog", "Gemini", "2 hr ago"), ("Bobbin", "Small, clear jobs", "Checking NON-3", "--ink", "GLM", "Just now"), ("Romney", "Drawing, icons", "Has nothing now", "--mut", "Claude, account 2", "12:35 PM")]
+def crewlist(p, small, on):
+    face = lambda n, more="": f'<span style="display: flex; align-items: center; gap: 12px; min-width: 0">{p.av(n, 38)}<span style="line-height: 1.35; min-width: 0"><span style="font-size: 15px; font-weight: 700">{n}</span><br><span style="font-size: 13px; {MUT}">{more or AV[n][0]}</span></span></span>'
+    out = []
+    for n, good, now, c, runs, heard in NOW:
+        look = "background: var(--sel); --ko: var(--sel)" if n == on else ""
+        state = f'<span style="font-weight: 600; color: var({"--ink" if n == on and c != "--mut" else c})">{now}</span>'
+        told = f'<span style="color: var({"--ink" if n == on else c}); font-weight: 600">{now}</span>' if c not in ("--ink", "--mut") else now
+        cells = f'{face(n, told)}<span style="font-size: 13px; text-align: right; {MUT}">{heard}</span>' if small else f'{face(n)}<span>{good}</span>{state}<span>{runs}</span><span style="{MUT}">{heard}</span>'
+        out.append(f'<a href="CrewWork.dc.html" {"aria-current=&quot;true&quot;".replace("&quot;", chr(34)) if n == on else ""} style="display: grid; grid-template-columns: {"minmax(0, 1fr) auto" if small else "19% 24% 22% 20% 15%"}; align-items: center; min-height: 58px; padding: 0 {12 if small else 14}px; border-radius: 9px; {look}">{cells}</a>')
+    head = "" if small else f'<div style="display: grid; grid-template-columns: 19% 24% 22% 20% 15%; padding: 0 14px 8px; font-size: 13px; {MUT}">' + "".join(f"<span>{t}</span>" for t in ["Agent", "Good at", "Right now", "Runs on", "Last heard from"]) + "</div>"
+    return f'<section aria-label="Crew" style="flex: 1; min-width: 0; box-sizing: border-box; padding: {"12px 10px" if small else "20px 14px"}; overflow: hidden">{head}{"".join(out)}</section>'
+def CrewWork(small=False):
+    p = Page()
+    who = "Weld" if small else "Merino"
+    bar = top("Crew and accounts", "" if small else "9 agents, 8 have something to do", f'<button style="{PRIM}">{p.ic("plus",16)}Add an agent</button>')
+    return page("What an agent is working on", p, sidebar(p, "crew", small) + main(bar + beside(crewlist(p, small, who), work(p, who))), small)
+
+def BoardWork():
+    """Opened from a portrait on the board. The columns make room for it."""
+    p = Page()
+    c = lambda st, ns: col(p, st, len(ns), [fcard(p, n, True) for n in ns]).replace("min-width: 0;", "min-width: 0; overflow: hidden;", 1)
+    ring = 'border-radius: 7px; background: ' + AV["Madder"][1]
+    review = c("review", [9, 12, 28])
+    assert review.count(ring) == 1
+    review = review.replace(ring, ring + "; outline: 2px solid var(--acc); outline-offset: 2px")
+    cols = c("todo", [17, 23, 19, 35, 36]) + c("progress", [14, 15, 34, 21]) + review + strip(p, "merged", 2) + strip(p, "done", 8)
+    board = f'<div style="flex: 1; min-width: 0; display: flex; align-items: stretch; gap: 10px; padding: 0 14px 18px 18px">{cols}</div>'
+    return page("What an agent is working on, from the board", p, sidebar(p, "board") + main(projhead(p, "issues") + viewbar(p, "board") + beside(board, work(p, "Madder"))))
+
+def ChatWork():
+    """Later, in stage 5: the same strip beside a chat with an agent."""
+    p = Page()
+    lab = f"margin: 0; padding: 0 10px 5px; font-size: 13px; font-weight: 500; {MUT}"
+    r = lambda ic, t, on=False: f'<a href="Rooms.dc.html" style="display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 7px; {"background: var(--sel); --ko: var(--sel); font-weight: 600" if on else ""}">{ic}<span style="flex: 1">{t}</span></a>'
+    left = f"""<section aria-label="Rooms" style="--ko: var(--panel); flex: 0 0 216px; box-sizing: border-box; padding: 14px 10px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 18px"><div><h2 style="{lab}">Rooms</h2>{r(p.ic("rooms"),"Everyone")}{r(p.ic("folder"),"Claims and status")}{r(p.st("stuck"),"NON-21, the import")}</div><div><h2 style="{lab}">One to one</h2>{r(p.av("Merino",22),"Merino",True)}{r(p.av("Weld",22),"Weld")}{r(p.av("Madder",22),"Madder")}</div></section>"""
+    said = [("Fred", "2:40 PM", "How far are you with the double claims?"), ("Merino", "2:41 PM", "Two of the three things are shown to work. The last one is running now: 200 claims at once."),
+            ("Fred", "2:43 PM", "And if that fails?"), ("Merino", "2:44 PM", "Then I write down what I saw before I change anything. You’ll find it on NON-14."), ("Merino", "2:46 PM", "There is one comment on the pull request that I still have to answer. I’ll do that while the test runs.")]
+    msgs = "".join(f'<li style="display: flex; gap: 13px">{p.av(n,36)}<div style="flex: 1; min-width: 0"><div style="display: flex; align-items: baseline; gap: 8px"><span style="font-weight: 700">{"You" if n == "Fred" else n}</span><span style="font-size: 13px; {MUT}">{t}</span></div><p style="margin: 2px 0 0; max-width: 60ch; font-size: 15px; line-height: 1.5">{m}</p></div></li>' for n, t, m in said)
+    mid = f"""<section aria-label="Chat with Merino" style="flex: 1; min-width: 0; display: flex; flex-direction: column"><ol style="flex: 1; list-style: none; margin: 0; padding: 22px 26px 16px; display: flex; flex-direction: column; justify-content: flex-end; gap: 19px">{msgs}</ol><div style="padding: 0 26px 22px">{field(p, "chat", "Message Merino", "send", "Send")}</div></section>"""
+    return page("Later: the strip beside a chat", p, sidebar(p, "rooms") + main(top("Merino", "One to one") + beside(left + mid, work(p, "Merino", close=False))))
+
+def WorkStates():
+    """The strip by itself, 320 wide, for four agents."""
+    p = Page()
+    one = lambda n: f'<div style="border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden">{work(p, n)}</div>'
+    return wrap("The strip, 320 wide", "".join(one(n) for n in WORK), p, W, 760, "box-sizing: border-box; min-height: 100vh; padding: 26px; display: flex; justify-content: center; align-items: flex-start; gap: 18px")
+
+# ------------------------------------------------ The history of an issue, with Undo
+def past(p, state):
+    """Newest first: who, when, what they did, before, after, whether it can be undone, more."""
+    pr = lambda n: f'{p.pri(n.lower(), 15)}{n}'
+    new = lambda t: f'<ins style="background: var(--soft); text-decoration: underline; text-decoration-color: var(--acc); text-decoration-thickness: 2px; text-underline-offset: 3px">{t}</ins>'
+    text = "…Make it one step: the first agent gets the issue and the second is told who has it. " + new("The database decides who was first, so it also holds when the app closes halfway.")
+    label = lambda t: f'{p.ic("tag", 15)}{t}'
+    today = [("Fred", "2:50 PM", "You changed the priority", pr("High"), pr("Medium"), True, ""), ("Merino", "2:46 PM", "Merino changed the priority", pr("Urgent"), pr("High"), True, ""),
+             ("Merino", "2:41 PM", "Merino changed the description", "", "1 sentence added", True, text), ("Merino", "2:38 PM", "Merino showed that this works", "", "A claim is saved even if the app closes mid-way", False, ""),
+             ("Merino", "2:36 PM", "Merino added a label", "", label("Database"), "back" if state == "undone" else True, ""), ("Merino", "2:35 PM", "Merino claimed it", "", "", False, ""),
+             ("Fred", "1:47 PM", "You changed the priority", pr("High"), pr("Urgent"), True, ""), ("Distaff", "1:05 PM", "Distaff changed the status", f'{p.st("backlog", 16)}Backlog', f'{p.st("todo", 16)}To do', True, "")]
+    if state == "undone": today = [("Fred", "Just now", "You took back Merino’s label", label("Database"), "No label", True, "")] + today
+    return [("Today", today), ("Yesterday", [("Fred", "4:10 PM", "You filed it", "", "", False, "")])]
+def History(small=False, state=""):
+    p = Page()
+    def change(a, b):
+        if not b: return ""
+        v = lambda t, more: f'<span style="display: inline-flex; align-items: center; gap: 6px; {more}">{t}</span>'
+        return (v(a, MUT) + f'<span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span>' if a else "") + v(b, "font-weight: 600" if a else "")
+    def line(who, when, what, a, b, can, more):
+        last = f'<button style="{SEC}; height: 28px; padding: 0 10px; font-size: 13px">{p.ic("undo", 14)}Undo</button>' if can is True else f'<span style="font-size: 13px; {MUT}">Taken back</span>' if can else ""
+        full = f'<p style="grid-column: 2 / -1; margin: 0; max-width: 74ch; padding: 10px 14px; border-radius: 8px; background: var(--well); line-height: 1.55">{more}</p>' if more else ""
+        put = "grid-column: 2; grid-row: 2; " if small and b else ""
+        cols = "26px minmax(0, 1fr) 64px 82px" if small else "26px minmax(0, 300px) minmax(0, 1fr) 70px 82px"
+        return f'<li style="display: grid; grid-template-columns: {cols}; align-items: center; gap: {"2px 12px" if small and not more else "8px 12px"}; padding: {8 if small else 9}px 0; border-top: 1px solid var(--line)">{p.av(who, 26)}<span style="font-weight: 500">{what}</span><span style="{put}display: flex; flex-wrap: wrap; align-items: center; gap: 8px; {"font-size: 13px" if small else ""}">{change(a, b)}</span><span style="{"grid-column: 3; grid-row: 1; " if small else ""}font-size: 13px; text-align: right; {MUT}">{when}</span><span style="{"grid-column: 4; grid-row: 1; " if small else ""}display: flex; justify-content: flex-end">{last}</span>{full}</li>'
+    days = "".join(f'<section><h2 style="margin: 0 0 7px; font-size: 15px; font-weight: 700">{d}</h2><ul style="list-style: none; margin: 0; padding: 0">{"".join(line(*x) for x in rows)}</ul></section>' for d, rows in past(p, state))
+    step = f'<span style="{MUT}; display: flex">{p.ic("chevron",14)}</span>'
+    crumb = f'<header style="flex: none; display: flex; align-items: center; gap: 8px; height: 56px; box-sizing: border-box; padding: 0 18px; border-bottom: 1px solid var(--line)"><a href="Main.dc.html" style="{MUT}">Claims and status</a>{step}<a href="Issue.dc.html" style="{MUT}">NON-14</a>{step}<h1 style="margin: 0; font-size: 14px; font-weight: 600">History</h1><span style="margin-left: auto">{seg(p, "Everyone", "Everyone", "Agents", "You")}</span></header>'
+    note = f'<p style="margin: 0; font-size: 13px; {MUT}">Claims, answers, checks and what was shown to work can’t be undone, because an agent went on from there.</p>'
+    toast = f'<div role="status" style="position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); box-shadow: 0 12px 34px rgba(10, 14, 20, .22); white-space: nowrap">{p.st("done")}<span>The label “Database” is off again.</span><button style="{SEC}; height: 28px; padding: 0 10px; font-size: 13px">{p.ic("undo", 14)}Undo that</button></div>' if state == "undone" else ""
+    body = f'<div style="flex: 1; min-height: 0; position: relative; overflow: hidden"><div style="max-width: 1010px; box-sizing: border-box; padding: {"18px 22px" if small else "24px 34px"}; display: flex; flex-direction: column; gap: 20px">{days}{note}</div>{toast}</div>'
+    over = ""
+    if state == "changed":
+        over = veil(dialog("The priority has changed since then", 460, f'''<div style="padding: 22px 24px 24px"><h2 style="margin: 0; font-size: 20px; line-height: 1.25; font-weight: 700">The priority has changed since then</h2><p style="margin: 6px 0 16px; {MUT}">You set it to Medium at 2:50 PM, after Merino’s change.</p>
+<div style="display: flex; flex-direction: column; gap: 9px">{answer(p.pri("medium",20),"Keep Medium","It stays as it is now.")}{answer(p.pri("urgent",20),"Put back Urgent","What it was before Merino changed it.")}</div></div>'''), 190)
+    return page("The history of an issue", p, sidebar(p, "board", small) + main(crumb + body) + over, small)
+
 # name: (title on the canvas, how it is drawn, small)
 B = [
  [("Inbox", "Inbox, with what happened while you were away", Inbox, False), ("InboxDark", "Inbox, dark", dark("Inbox", "Inbox, dark"), False), ("InboxSmall", "Inbox, smallest window", lambda: Inbox(True), True), ("Notice", "A notice on the Mac", Notice, True)],
  [("MyIssues", "My issues", MyIssues, False), ("MyIssuesSmall", "My issues, smallest window", lambda: MyIssues(True), True)],
+ [("CrewWork", "What an agent is working on, from the crew list", CrewWork, False), ("BoardWork", "What an agent is working on, from a portrait on the board", BoardWork, False), ("WorkStates", "The strip, 320 wide, for four agents", WorkStates, False),
+  ("ChatWork", "Later, in stage 5: the strip beside a chat", ChatWork, False), ("CrewWorkDark", "What an agent is working on, dark", dark("CrewWork", "What an agent is working on, dark"), False), ("CrewWorkSmall", "What an agent is working on, smallest window", lambda: CrewWork(True), True)],
+ [("History", "The history of an issue, with Undo", History, False), ("HistoryChanged", "Undo, when it has changed since", lambda: History(state="changed"), False), ("HistorySmall", "The history after an undo, smallest window", lambda: History(True, "undone"), True)],
 ]
