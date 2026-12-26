@@ -12,7 +12,9 @@ use nonlinear_core::{Home, Store, SystemClock};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
-use super::{Copies, FOLDER, Left, PIECE, When, as_made, folder_name, hash_of, hex, take_away};
+use super::{
+    Copies, FOLDER, Left, PIECE, When, as_made, folder_name, hash_of, hex, is_the_same, take_away,
+};
 
 /// A data folder with a copy in it, as a hard end leaves it.
 fn left_behind(name: &str, words: &str) -> (Store, PathBuf, TempDir) {
@@ -124,4 +126,14 @@ fn what_is_saved_while_a_copy_is_looked_at_stays() {
     // Nothing came in between.
     take_away(&copy, &look());
     assert!(!copy.exists());
+}
+
+#[test]
+fn a_disk_that_keeps_only_whole_seconds_does_not_say_that_a_copy_is_the_same() {
+    let fine = [7, 5, 1_700_000_000, 0, 1_700_000_000, 123];
+    assert!(is_the_same(Some(fine), fine));
+    assert!(!is_the_same(None, fine));
+    // It can have changed later in the second that it was made in.
+    let whole = [7, 5, 1_700_000_000, 0, 1_700_000_000, 0];
+    assert!(!is_the_same(Some(whole), whole));
 }

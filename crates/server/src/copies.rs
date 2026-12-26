@@ -272,12 +272,19 @@ fn as_made(
     goes_on: &dyn Fn() -> bool,
 ) -> Option<Marks> {
     let now = marks(path)?;
-    if known == Some(now) {
+    if is_the_same(known, now) {
         return Some(now);
     }
     let (name, made) = (path.file_name()?.to_str()?, hash_in(folder)?);
     let sha = hash_of(path, goes_on).ok()??;
     (folder_name(&sha, name) == made).then_some(now)
+}
+
+/// Whether the marks alone say that nothing was changed since a copy was given to somebody.
+/// Some disks keep only whole seconds. There a copy can have changed later in the second that
+/// it was made in, so it has to be read.
+fn is_the_same(known: Option<Marks>, now: Marks) -> bool {
+    known == Some(now) && now[5] != 0
 }
 
 /// Takes away a copy, if it still has the marks from before it was looked at. Looking takes
