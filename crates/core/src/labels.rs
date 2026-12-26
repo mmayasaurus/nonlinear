@@ -24,7 +24,8 @@ pub(crate) struct Labels {
     /// By the form it is compared in.
     groups: HashMap<String, Group>,
     /// The highest number that a label has. None is ever deleted, so each number up to this
-    /// one is a label's, of any team or in the trash.
+    /// one is a label's, of any team or in the trash. Not read for a new issue, which has none
+    /// to take off.
     newest: i64,
     /// What has them, as a sentence begins.
     wearer: &'static str,
@@ -165,6 +166,8 @@ impl Labels {
     pub(crate) fn on(conn: &Connection, on: On, team: i64) -> Result<Labels, CoreError> {
         let mut labels = Labels::of_team(conn, team)?;
         labels.worn = worn(conn, on)?;
+        let sql = "SELECT coalesce(max(id), 0) FROM labels";
+        labels.newest = conn.query_row(sql, [], |r| r.get(0))?;
         if matches!(on, On::Project(_)) {
             labels.wearer = "A project";
         }
@@ -176,7 +179,6 @@ impl Labels {
     pub(crate) fn of_team(conn: &Connection, team: i64) -> Result<Labels, CoreError> {
         let mut labels = Labels {
             wearer: "An issue",
-            newest: conn.query_row("SELECT coalesce(max(id), 0) FROM labels", [], |r| r.get(0))?,
             ..Labels::default()
         };
         let mut statement = conn.prepare(
