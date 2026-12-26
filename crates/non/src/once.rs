@@ -4,6 +4,7 @@
 use std::env;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::ErrorKind;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -46,7 +47,9 @@ impl Once {
             ago.is_some_and(|ago| ago < every)
         };
         let mut new = OpenOptions::new();
-        match new.write(true).create_new(true).open(&self.file) {
+        // Whoever can open it could hold its lock, and then nothing is ever due.
+        new.write(true).create_new(true).mode(0o600);
+        match new.open(&self.file) {
             Ok(_) => return true,
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
             Err(_) => return true,

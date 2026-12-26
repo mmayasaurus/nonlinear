@@ -91,6 +91,7 @@ struct Event {
     reason: Value,
     transcript_path: Value,
     stop_hook_active: Value,
+    background_tasks: Value,
     /// Only if it is about a helper that the agent started in its own program.
     agent_id: Value,
 }
@@ -135,14 +136,22 @@ impl Event {
             }
             "SessionEnd" if self.reason == "clear" => said(Report::Cleared, false),
             "SessionEnd" => said(Report::Ended, false),
-            // It goes on because of a hook already, and isn't asked again.
-            "Stop" if self.stop_hook_active == true || helper => said(Report::Working, false),
+            // It goes on because of a hook already, and isn't asked again. Or it only waits
+            // for something that runs in the background, and goes on after that.
+            "Stop" if self.stop_hook_active == true || helper || self.waits() => {
+                said(Report::Working, false)
+            }
             "Stop" => said(Report::Stopping, true),
             "PostToolUse" | "PostToolUseFailure" => said(Report::Working, true),
             // Somebody has put it in for something else. It shows that it runs, and
             // what such a hook could answer isn't known.
             _ => said(Report::Working, false),
         }
+    }
+
+    fn waits(&self) -> bool {
+        let tasks = self.background_tasks.as_array();
+        tasks.is_some_and(|tasks| !tasks.is_empty())
     }
 
     /// The folder that the agent is in, which is most often this one.

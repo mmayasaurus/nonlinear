@@ -3,8 +3,10 @@
 
 use std::env;
 use std::ffi::{OsStr, OsString};
+use std::path::absolute;
 
 use clap::ValueEnum;
+use nonlinear_wire::is_readable_line;
 use serde_json::{Value, json};
 
 use crate::hook;
@@ -52,21 +54,22 @@ impl Program {
 
     /// The command that the program runs. If `non` isn't there any more, or is
     /// stopped, that is no trouble of the agent's either.
-    fn command(self) -> String {
+    fn command(self, non: &str) -> String {
         format!(
-            "non {} --program {} 2>/dev/null || true",
+            "{} {} --program {} 2>/dev/null || true",
+            for_a_shell(non),
             hook::NAME,
             self.name()
         )
     }
 
     /// The part that belongs into the settings.
-    fn settings(self) -> Value {
+    fn settings(self, non: &str) -> Value {
         // In seconds. It takes less than 2 by itself, and Codex gives the last one 3 at
         // most.
         let run = |timeout: u8| {
             json!([{ "hooks": [
-                { "type": "command", "command": self.command(), "timeout": timeout },
+                { "type": "command", "command": self.command(non), "timeout": timeout },
             ] }])
         };
         let mut hooks = json!({
@@ -97,11 +100,11 @@ impl Program {
 
     pub(crate) fn show(self) -> Shown {
         let is_set = |name: &str| env::var_os(name).is_some_and(|value| value != OsStr::new(""));
-        self.shown(is_set)
+        self.shown(&this_non(), is_set)
     }
 
-    fn shown(self, is_set: impl Fn(&str) -> bool) -> Shown {
-        let (file, settings) = (self.file(is_set), self.settings());
+    fn shown(self, non: &str, is_set: impl Fn(&str) -> bool) -> Shown {
+        let (file, settings) = (self.file(is_set), self.settings(non));
         let where_to = match self {
             Program::Claude => format!(
                 "The file it belongs in:\n{file}\nIf you start Claude Code with another settings \
@@ -119,9 +122,10 @@ impl Program {
         let text = format!(
             "With this in its settings, {} tells Nonlinear by itself when an agent is at work. \
              Nothing was changed: put it in yourself.\n\n{where_to}\n\nIf there are \"hooks\" in \
-             it already, add these to them, and replace none. The program has to find `non` in its \
-             PATH, and needs the variable NONLINEAR_HOME. Where nobody has said which agent works \
-             in a folder, the hooks do nothing.\n\n{settings:#}",
+             it already, add these to them, and replace none. They run the `non` that shows this, \
+             where it is now. If you put it somewhere else, show this again. The program needs the \
+             variable NONLINEAR_HOME. Where nobody has said which agent works in a folder, the \
+             hooks do nothing.\n\n{settings:#}",
             match self {
                 Program::Claude => "Claude Code",
                 Program::Codex => "Codex",
@@ -133,6 +137,21 @@ impl Program {
             text,
         }
     }
+}
+
+/// Where the `non` is that runs now. An agent can be in a folder that brings its own
+/// `non`, and what that prints would pass for Nonlinear's word. If it can't be said, the
+/// name has to do.
+fn this_non() -> String {
+    let path = env::current_exe().and_then(absolute).ok();
+    let path = path.and_then(|path| path.into_os_string().into_string().ok());
+    path.filter(|path| is_readable_line(path))
+        .unwrap_or_else(|| "non".into())
+}
+
+/// A word that a shell takes as it is.
+fn for_a_shell(word: &str) -> String {
+    format!("'{}'", word.replace('\'', r"'\''"))
 }
 
 #[cfg(test)]

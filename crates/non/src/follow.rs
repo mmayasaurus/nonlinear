@@ -3,20 +3,22 @@
 //!
 //! `non run` becomes the program. So this has to be a process of its own, and one that
 //! the program doesn't notice: it isn't its child, or a program that waits for all of
-//! its children would wait for ever. It isn't in its group, so nothing that is sent to
-//! the program reaches it. And it has nothing open that the program has.
+//! its children would wait for ever. It has no terminal and isn't in the program's
+//! group, so nothing that is sent to the program reaches it, and no terminal asks about
+//! it when it is closed. And it has nothing open that the program has.
 
 use std::env;
 use std::ffi::OsString;
+use std::fs::{self, DirEntry};
 use std::io::{self, Read, Write};
-use std::os::unix::process::CommandExt;
+use std::os::fd::RawFd;
 use std::panic;
 use std::path::{Path, absolute};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use nix::errno::Errno;
-use nix::unistd::Pid;
+use nix::unistd::{Pid, close, setsid};
 use nonlinear_wire::{Op, Place, Report};
 use serde::{Deserialize, Serialize};
 
@@ -133,7 +135,6 @@ fn start(program: &Path, words: &[&str], what: &[u8], out: Stdio) -> io::Result<
         .stdin(Stdio::piped())
         .stdout(out)
         .stderr(Stdio::null())
-        .process_group(0)
         .spawn()?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(what)?;
@@ -144,6 +145,7 @@ fn start(program: &Path, words: &[&str], what: &[u8], out: Stdio) -> io::Result<
 /// Runs either of the two processes. Nobody sees what comes of it.
 pub(crate) fn run(given: &[OsString]) -> u8 {
     panic::set_hook(Box::new(|_| {}));
+    let_go();
     let words: Vec<&str> = given.iter().filter_map(|word| word.to_str()).collect();
     let done = match words.as_slice() {
         [APART, pid] => apart(pid),
@@ -151,6 +153,22 @@ pub(crate) fn run(given: &[OsString]) -> u8 {
         _ => None,
     };
     u8::from(done.is_none())
+}
+
+/// Lets go of what this got from whoever started it: the terminal, the group, and what
+/// is open beside the three usual ones. Somebody may be waiting until nobody has it any
+/// more. This comes first, before anything here is open.
+fn let_go() {
+    // This only fails for the first of a group, and nobody makes this one that.
+    let _ = setsid();
+    let numbers = |entry: DirEntry| entry.file_name().to_str()?.parse().ok();
+    let open: Vec<RawFd> = fs::read_dir("/dev/fd")
+        .map(|all| all.flatten().filter_map(numbers).collect())
+        .unwrap_or_default();
+    for one in open.into_iter().filter(|one| *one > 2) {
+        // The one that was for looking is closed already.
+        let _ = close(one);
+    }
 }
 
 /// Starts the companion, waits until it follows the program, and leaves it alone.

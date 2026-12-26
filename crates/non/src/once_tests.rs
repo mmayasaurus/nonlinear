@@ -1,4 +1,5 @@
 use std::fs::{self, File};
+use std::os::unix::fs::PermissionsExt;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -29,6 +30,9 @@ fn it_is_due_the_first_time_and_then_only_after_a_while() {
     last_was(&once, SystemTime::now() + Duration::from_secs(3600));
     assert!(once.is_due(EVERY));
     assert!(!once.is_due(EVERY));
+    // Nobody else can open it, or they could hold its lock, and no sign would go out.
+    let mode = fs::metadata(&once.file).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
     // Nothing is in the file, and it goes when nobody will ask again.
     assert_eq!(fs::read(&once.file).unwrap(), b"");
     once.forget();

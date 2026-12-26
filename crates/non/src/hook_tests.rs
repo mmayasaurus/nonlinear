@@ -79,6 +79,18 @@ fn each_event_is_told_for_what_it_is() {
             event("Stop", json!({ "stop_hook_active": true })),
             Some((Report::Working, false)),
         ),
+        // It only waits for something, and goes on after that.
+        (
+            event(
+                "Stop",
+                json!({ "background_tasks": [{ "id": "task-1", "status": "running" }] }),
+            ),
+            Some((Report::Working, false)),
+        ),
+        (
+            event("Stop", json!({ "background_tasks": [] })),
+            Some((Report::Stopping, true)),
+        ),
         (
             event("Stop", json!({ "agent_id": "helper-1" })),
             Some((Report::Working, false)),

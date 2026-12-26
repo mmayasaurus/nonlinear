@@ -4,6 +4,8 @@ use serde_json::Value;
 
 use super::Program;
 
+const NON: &str = "/a folder/non";
+
 fn given(words: &[&str]) -> Option<Program> {
     let words: Vec<OsString> = words.iter().map(Into::into).collect();
     Program::given(&words)
@@ -68,12 +70,14 @@ fn the_settings_run_the_hook_at_each_moment_that_matters() {
             &["PostToolUse", "SessionEnd", "SessionStart", "Stop"],
         ),
     ] {
-        let shown = program.shown(|_| false);
+        let shown = program.shown(NON, |_| false);
         let commands = commands(&shown.settings);
         let found: Vec<&str> = commands.iter().map(|(event, ..)| event.as_str()).collect();
         assert_eq!(found, events);
         for (event, command, timeout) in commands {
-            let expected = format!("non hook --program {} 2>/dev/null || true", program.name());
+            // This `non` and no other, whatever is in PATH where the agent is.
+            let name = program.name();
+            let expected = format!("'{NON}' hook --program {name} 2>/dev/null || true");
             assert_eq!(command, expected);
             // More than it takes, and no more than Codex allows at the end.
             assert_eq!(timeout, if event == "SessionEnd" { 3 } else { 5 });
@@ -101,8 +105,8 @@ fn folders_are_named_and_never_spelled_out() {
             "$CODEX_HOME/hooks.json",
         ),
     ] {
-        assert_eq!(program.shown(|_| false).file, usual);
-        let shown = program.shown(|name| name == variable);
+        assert_eq!(program.shown(NON, |_| false).file, usual);
+        let shown = program.shown(NON, |name| name == variable);
         assert_eq!(shown.file, moved);
         let line = format!("\n{moved}\n");
         assert!(shown.text.contains(&line), "{}", shown.text);
@@ -112,7 +116,7 @@ fn folders_are_named_and_never_spelled_out() {
 
 #[test]
 fn codex_says_where_to_approve_it() {
-    let text = Program::Codex.shown(|_| false).text;
+    let text = Program::Codex.shown(NON, |_| false).text;
     for part in [
         "\"Review hooks\"",
         "Settings > Hooks",
@@ -123,6 +127,6 @@ fn codex_says_where_to_approve_it() {
     ] {
         assert!(text.contains(part), "{part}: {text}");
     }
-    let text = Program::Claude.shown(|_| false).text;
+    let text = Program::Claude.shown(NON, |_| false).text;
     assert!(!text.contains("approve"), "{text}");
 }
