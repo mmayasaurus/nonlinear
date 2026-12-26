@@ -6,12 +6,6 @@ from screens import MUT
 from setup import box, choice
 
 MONO = "font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 13px"
-def crewhead(p, tab, right=""):
-    """The head of "Crew and accounts", with its three pages."""
-    def tb(k, label, href):
-        on = k == tab
-        return f'<a href="{href}" {"aria-current=\"page\"" if on else ""} style="display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if on else "color: var(--mut); font-weight: 500"}">{label}</a>'
-    return f'<header style="display: flex; align-items: center; gap: 18px; min-height: 56px; box-sizing: border-box; padding: 12px 18px; border-bottom: 1px solid var(--line)"><h1 style="margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap">Crew and accounts</h1><div style="display: flex; gap: 2px">{tb("crew", "Crew", "CrewWork.dc.html")}{tb("accounts", "AI accounts", "Accounts.dc.html")}{tb("hooks", "Hooks", "Hooks.dc.html")}</div><div style="margin-left: auto">{right}</div></header>'
 def settings(intro, rows, foot, small):
     """A page of settings: one narrow column, one line for each thing."""
     return f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: {"20px 24px 0" if small else "38px 40px 0"}"><div style="width: 780px; max-width: 100%"><p style="margin: 0 0 {16 if small else 22}px; font-size: 15px; line-height: 1.5; text-wrap: pretty">{intro}</p><ul style="list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">{"".join(rows)}</ul><div style="margin-top: {12 if small else 16}px; font-size: 13px; line-height: 1.5; {MUT}">{foot}</div></div></div>'
@@ -42,7 +36,7 @@ def accountlist(p, small=False, asking=False):
     foot = f'<span style="display: flex; gap: 6px">Asked a moment ago. <button style="{LINK}">Ask again</button></span>'
     return settings("Your agents run on these. You sign in with each program itself. Nonlinear never sees your password.", rows, foot, small)
 def accountpage(p, small=False, asking=False):
-    return sidebar(p, "crew", small) + main(crewhead(p, "accounts", f'<button style="{SEC}">{p.ic("plus", 16)}Add an account</button>') + accountlist(p, small, asking))
+    return sidebar(p, "crew", small) + main(crewhead("accounts", f'<button style="{SEC}">{p.ic("plus", 16)}Add an account</button>') + accountlist(p, small, asking))
 def Accounts(small=False, asking=False):
     p = Page()
     return page("AI accounts", p, accountpage(p, small, asking), small)
@@ -69,7 +63,7 @@ def hookpage(p, small=False):
             line(p.st("progress"), "Codex, the app", says("No sign from Codex yet", "--prog"), because("Codex waits until you approve a hook, and doesn’t tell you that it waits.") + steps, away),
             line(p.st("todo"), "Codex, in Terminal", says("No hooks yet"), "" if small else because("It has settings of its own, apart from the app’s."), f'<button style="{SEC}">Add hooks…</button>'),
             line(p.st("done"), "GLM", ok("just now"), right=away)]
-    return sidebar(p, "crew", small) + main(crewhead(p, "hooks") + settings("A hook is a small command that a program runs by itself while an agent works. It tells Nonlinear that the agent is busy, so that nobody else is given its issue.", rows, "Gemini has no hooks here. Nonlinear notices it by its commands and by the files it saves.", small))
+    return sidebar(p, "crew", small) + main(crewhead("hooks") + settings("A hook is a small command that a program runs by itself while an agent works. It tells Nonlinear that the agent is busy, so that nobody else is given its issue.", rows, "Gemini has no hooks here. Nonlinear notices it by its commands and by the files it saves.", small))
 def Hooks(small=False):
     p = Page()
     return page("Hooks", p, hookpage(p, small), small)
@@ -85,7 +79,7 @@ def HooksAdd(small=False):
 # ------------------------------------------------ Adding an agent
 FACES = list(FREE)
 def crewpage(p, small):
-    return sidebar(p, "crew", small) + main(crewhead(p, "crew", f'<button style="{PRIM}">{p.ic("plus", 16)}Add an agent</button>') + crewlist(p, small, ""))
+    return sidebar(p, "crew", small) + main(crewhead("crew", f'<button style="{PRIM}">{p.ic("plus", 16)}Add an agent</button>') + crewlist(p, small, ""))
 def AgentAdd(small=False):
     """In the small window the name is taken."""
     p = Page()

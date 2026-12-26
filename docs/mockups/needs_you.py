@@ -140,7 +140,7 @@ def crewlist(p, small, on):
 def CrewWork(small=False):
     p = Page()
     who = "Weld" if small else "Merino"
-    bar = top("Crew and accounts", "" if small else "9 agents, 8 have something to do", f'<button style="{PRIM}">{p.ic("plus",16)}Add an agent</button>')
+    bar = crewhead("crew", f'<button style="{PRIM}">{p.ic("plus",16)}Add an agent</button>')
     return page("What an agent is working on", p, sidebar(p, "crew", small) + main(bar + beside(crewlist(p, small, who), work(p, who))), small)
 
 def BoardWork():

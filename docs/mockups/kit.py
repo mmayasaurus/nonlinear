@@ -321,6 +321,15 @@ BTN = "display: inline-flex; align-items: center; gap: 7px; height: 32px; paddin
 PRIM = BTN + "; border: 0; background: var(--acc); color: var(--onacc); --ko: var(--acc)"
 SEC = BTN + "; border: 1px solid var(--line); background: var(--card); --ko: var(--card)"
 
+def pagehead(title, on, tabs, right=""):
+    """The head of a screen that has pages of its own. `tabs`: (key, name, where it leads)."""
+    def tb(k, label, href):
+        here = k == on
+        return f'<a href="{href}" {"aria-current=\"page\"" if here else ""} style="display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if here else "color: var(--mut); font-weight: 500"}">{label}</a>'
+    return f'<header style="display: flex; align-items: center; gap: 18px; min-height: 56px; box-sizing: border-box; padding: 12px 18px; border-bottom: 1px solid var(--line)"><h1 style="margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap">{title}</h1><div style="display: flex; gap: 2px">{"".join(tb(*t) for t in tabs)}</div><div style="margin-left: auto">{right}</div></header>'
+def crewhead(tab, right=""):
+    return pagehead("Crew and accounts", tab, [("crew", "Crew", "CrewWork.dc.html"), ("accounts", "AI accounts", "Accounts.dc.html"), ("hooks", "Hooks", "Hooks.dc.html")], right)
+
 def projhead(p, tab, small=False):
     lead = p.av("Distaff",24)
     def tb(k, label, href):
