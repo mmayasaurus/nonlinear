@@ -164,6 +164,10 @@ impl About<'_> {
         if let Some(priority) = priority {
             lines.push(format!("Priority: {priority}"));
         }
+        if !view.labels.is_empty() {
+            // Never from outside: such an issue only gets labels that its team has.
+            lines.push(field("Labels", &view.labels.join("\n"), false));
+        }
         if let Some((name, goal, _)) = self.project()? {
             lines.push(field("Project", &name, false));
             if !goal.trim().is_empty() {

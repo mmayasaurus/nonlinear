@@ -2670,3 +2670,24 @@ fn an_answered_issue_is_the_askers_by_its_newest_answer() {
     assert_eq!(offered(&b, &a), answered([&own, &shared]));
     assert_eq!(offered(&b, &z), answered([&shared, &own]));
 }
+
+/// By their names of today, and as our own words: an issue from outside only ever gets
+/// labels that its team has.
+#[test]
+fn a_brief_names_the_labels() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let plain = b.issue("Without any");
+    let id = b.issue("With two");
+    for label in ["Red", "Size › Big"] {
+        b.store.add_label(&owner_ctx(), &id, label).unwrap();
+    }
+    seed(&b, "UPDATE issues SET outside = 1 WHERE title = 'With two'");
+    let of = |id: &str| b.store.brief(&a.ctx(), id, None).unwrap();
+    assert!(
+        of(&id).contains("\nLabels:\n> Red\n> Size › Big\n"),
+        "{}",
+        of(&id)
+    );
+    assert!(!of(&plain).contains("Labels"));
+}
