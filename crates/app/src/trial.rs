@@ -90,7 +90,7 @@ impl Told {
 
     /// Also says whether the Mac would ask before it runs something of that file.
     fn file(&self, what: &str, path: &Path) -> Result<(), String> {
-        let marked = crate::downloaded::is_marked(path).map_err(|error| error.to_string())?;
+        let marked = crate::saved::is_marked(path).map_err(|error| error.to_string())?;
         self.answer(json!({ what: { "path": path, "marked": marked } }));
         Ok(())
     }

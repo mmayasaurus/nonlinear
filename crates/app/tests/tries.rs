@@ -1526,7 +1526,6 @@ fn with_a_file() -> (Mac, Value) {
 
 /// The server marks its copies, and the app only hands them on. So this goes through both.
 #[test]
-#[ignore = "the server of this branch doesn't mark its copies yet. Take this line away when it does"]
 fn a_file_is_marked_by_the_time_it_is_opened_or_shown() {
     let (mac, file) = with_a_file();
     let app = mac.start();

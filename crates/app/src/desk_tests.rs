@@ -8,9 +8,9 @@ use nonlinear_wire::{AiProgram, SignInTo};
 use tempfile::TempDir;
 
 use super::{Front, Mac};
-use crate::downloaded::is_marked;
 use crate::outside::Outside;
 use crate::quit::{Answer, Question};
+use crate::saved::is_marked;
 
 /// Writes down what would have been done.
 #[derive(Default)]

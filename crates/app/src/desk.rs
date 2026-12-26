@@ -12,8 +12,8 @@ use nonlinear_server::{Desk, MacNotice};
 use nonlinear_wire::{AiProgram, SignInTo};
 use tempfile::TempDir;
 
-use crate::downloaded;
 use crate::outside::Outside;
+use crate::saved;
 
 /// Our own windows and icons.
 pub trait Front: Send + Sync {
@@ -87,7 +87,7 @@ impl Desk for Mac {
                     .into(),
             );
         }
-        downloaded::copy(from, &to).map_err(|error| {
+        saved::copy(from, &to).map_err(|error| {
             format!(
                 "The copy couldn't be saved. Check that there is room on the disk and that you're \
                  allowed to save there, then try again. Details: {error}"
