@@ -1,0 +1,324 @@
+# Stage 3: GitHub in full. Short Design and Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Each card says truthfully how its pull request stands, work counts as done only with real check results, finished worktrees can go without losing anything, and an existing team can move over from Linear for real.
+
+**Architecture:** One queue asks GitHub through `gh`, one question for each repository each minute, and hands plain facts to the core. The core alone decides what "clean" and "proven" mean. Every git command, the app's and `non`'s, is on a closed list. The real move uses 1c's fetching and translating, into a team that nobody sees until it is complete.
+
+**Tech Stack:** Rust, the Mac's own `gh` and `git`, GitHub's GraphQL and REST APIs, the window as in 1b. **No new library.**
+
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.6, 2.7, 2.9, 2.12 ("Switching for real"), 2.13 (3) and 2.15. Read it with this plan, with 1b (Tasks 4, 6, 10, 12, 17, 18) and all of 1c.
+
+**In plain words, for the owner:** a pull request is a finished piece of work that waits on GitHub to be added to the project. After this stage each card shows whether its automatic checks passed, how many review comments are open, and whether it clashes with other work. Only when all of that is fine does it say "Clean, ready to merge". Your agents do the merging; Nonlinear tells you the truth about it. It also lists the finished working copies on your Mac and clears away those you tick, but never one that holds something that isn't safe elsewhere. And when you say so, one of your projects moves over from Linear, with a rehearsal first and a way back.
+
+## The short design
+
+**What you get.** On each card: checks ("5 of 6 passed"), open review threads, "changes requested", conflicts, preview links, and one verdict. Small work becomes Done by itself when it merges with passed checks; everything else gets the result as evidence and still waits for its check. Warnings when two pull requests really change the same files. `non start TST-12` claims an issue and makes its branch and worktree, and `non pr` opens the pull request. A page of worktrees: what can go, what can't, and why. GitHub issues in step with yours, where you want it. The move from Linear, one team at a time.
+
+### How it works, and what was chosen
+
+**1. Asking GitHub.** A signed-in person has 5,000 points an hour for GraphQL (one question can ask for many things) and, apart from that, 5,000 requests an hour for REST (one address for each thing). Your agents' own `gh` uses the same allowance. For 10 repositories with 30 open pull requests each, every minute:
+
+| Way | Cost | |
+|---|---|---|
+| REST, each thing by itself: pull request, checks, statuses, reviews | 10 + 300 × 4 = 1,210 requests a minute. Unchanged answers are free on the hourly limit, but there is a second one of 900 points a minute, and its page doesn't free them from that. And REST's pages for pull requests don't say whether a thread is resolved | No |
+| **One GraphQL question for each repository** | By GitHub's formula 3 lists + 30 pull requests × 4 lists = 123, divided by 100 and rounded: **1 point**. So 10 a minute, **600 an hour, 12 %**. With 50 on a page it would be 2 points | **Pick** |
+| One question for all repositories | 1,230 / 100 = 12 points. Dearer, since nothing is rounded down, and GitHub stops a question after 10 seconds, which would hit all of them | No |
+| `gh event listen`, new in `gh` 2.105 (November 2026) | Nearly free, but a preview for enabled accounts, one subscription for each pull request, a limited number of them, and no event for a resolved thread or a new pull request | Later |
+
+Read on 2026-12-26 at `docs.github.com` ("Rate limits and query limits for the GraphQL API", "Rate limits for the REST API", "Best practices for using the REST API", the public schema) and `cli.github.com/manual/gh_event_listen`. Conditional requests ("only if it changed") are described for REST only, so they are used for the two things that go by REST: the files of a pull request, and GitHub issues.
+
+**2. "Clean"** is four things, and each has three answers: fine, not fine, **not known**. Not known is never shown as fine. GitHub works conflicts out in the background and says `UNKNOWN` meanwhile. Results belong to one commit (one saved step of the work). And a verdict needs two looks at the same commit, 45 seconds apart, because right after a push a quick check can pass before the slow ones have even appeared.
+
+**3. Clearing worktrees away.** A worktree is a separate copy of the code for one piece of work. Git's own command refuses if there are changed or new files. But by its source it doesn't look at files that the repository ignores: a `.env`, a local database, notes, even another worktree inside. They would be gone. Three ways: *trust git's refusal* (loses such files without a word); *move the folder aside for 14 days first* (safe for 14 days, but frees no space, which is the point); **ten conditions of our own, then git's command, never by force** *(pick)*. Its cost is that some finished worktrees stay, with the reason beside them. The branch always stays, and so does a note with "Bring it back".
+
+**4. GitHub issues:** *Off* (as it starts), *From GitHub*, or *Both ways*, for each repository. Both ways publishes in the owner's name, so only what somebody marks "Also on GitHub" goes out. Linear's own sync sends every new issue out. That is less work, but a private sentence in a public repository can't be taken back.
+
+**5. The old command on the day of the move.** Agents and scripts use it everywhere. *Telling every agent to use `non`:* some won't, and two boards would hand out the same issue. *Replacing it with `non`:* teams that haven't moved lose their tracker. **A small switch in its place** *(pick)*: for a moved team it calls `non`, for all others the old command, unchanged. One file of the owner's is changed, shown first, and put back byte for byte. If Nonlinear is closed, the switch never leads a moved team back to Linear.
+
+**6. How a team enters the real database.** Not by swapping the file, because other teams work on meanwhile, and not in one long change, because that would hold everybody up. It arrives in small batches and is **invisible** until the report says that nothing is missing. One short change then makes it live.
+
+**What it won't do.** Merge, resolve a thread, run a check again or write on a pull request. Judge comments that aren't in a thread: the card says "4 other comments, newest 10 minutes ago", and somebody has to read them. Show what a review says: it shows how many threads are open, where, by whom, and a link. Remove a branch or a stash (work that git keeps on the side), or a worktree without a yes. Write anything to Linear, on the way in or back.
+
+## What only the owner can decide
+
+| | Recommendation | If you say nothing |
+|---|---|---|
+| 1. Small work ("checks are enough") merges, but the repository has no checks. Is it Done? | No. Nothing has checked it, so it waits for a look | As recommended |
+| 2. What may vanish with a worktree without being asked about? | Only what tools can make again: `node_modules`, `.DS_Store`, and folders with the standard mark for throwaway files (`CACHEDIR.TAG`; Rust's build folder has it). You can add names for each repository | As recommended. Everything else keeps the worktree |
+| 3. In a **public** repository, may an issue's title be in the branch and the pull request? | No. The branch is `tst-12`, and the agent writes a title for the public. In private ones the title is used | As recommended |
+| 4. Which repositories sync issues, in which direction? | "From GitHub" for a public project where strangers report things | Off |
+| 5. Which team moves first, and when? | The smallest, once Nonlinear has carried its own work for two weeks | Nothing moves |
+
+**A separate yes before it goes live:** each repository that syncs both ways, the switch in place of the old command, and each team's move.
+
+## Global Constraints
+
+Those of 1b and 1c, and:
+
+- **GitHub only through `gh`,** as the owner is signed in. Never `gh auth token`, `gh auth status` or `--verbose`. `GH_DEBUG`, `GH_TOKEN` and `GITHUB_TOKEN` are taken out of its environment; `GH_PROMPT_DISABLED=1`, `GH_NO_UPDATE_NOTIFIER=1`, `GH_TELEMETRY=false` and `NO_COLOR=1` are set.
+- **One call at a time,** and 1 second between two that write. GitHub asks for both.
+- **The agents need their share:** Nonlinear takes at most 1,500 points an hour. Below 2,000 left, it looks every 5 minutes. Below 500, not at all until the reset, and the cards say how old their facts are. GitHub also allows only 60 seconds of its own working time a minute for GraphQL, so at most 30 seconds of waiting for answers in a minute; what doesn't fit goes first in the next.
+- **Two doors lead out to GitHub, no third:** the sync, and `non pr` in the agent's own shell. A test holds every request against a list, as 1c does for Linear.
+- **Everything from GitHub is outside text,** also what the owner's account wrote there, since agents share it: titles, branches, check names, paths, labels, logins, environments, issue texts, comments, and `gh`'s own error messages. It is marked as in 1a and never becomes part of a command. Links open only if they begin with `https://`.
+- **One thing is removed from the Mac: a worktree, by git, after a yes.** Our code removes no file in a repository. No `--force`, `prune`, `gc` or `branch -d`.
+- **When GitHub was last looked at is no history.** It lives in memory, so after a start everything is "not known" until the first look.
+- Oldest git: 2.36, for `git worktree list --porcelain -z`. Oldest `gh`: the one Task 1 tries.
+
+## Review Focus
+
+1. **A push between two looks,** or a quick check that is green before the others exist. Never "Clean". Pinned in Task 2.
+2. **A finished worktree with a `.env`, a local database, hidden changes or another worktree inside.** It stays and says why. Pinned in Task 6.
+3. **Something changes between the list, the yes and the removal.** That worktree stays, the others go. Pinned in Task 7.
+4. **A stranger files an issue with orders for agents.** It waits in Triage, marked, and `non next` offers it to nobody. Pinned in Task 8.
+5. **The Mac dies in the middle of the move.** At no moment does the old command let one issue be claimed in both. Other ways into Linear are closed by the owner. Pinned in Tasks 11 and 13.
+
+## File Structure
+
+```
+crates/core/src/       pulls.rs overlaps.rs (grow); ready.rs merged.rs clones.rs github_issues.rs pause.rs arriving.rs
+                       migrations/: two files, numbered when they are merged (see the plans' README)
+crates/server/src/     github/ queue.rs look.rs issues.rs questions/*.graphql   (1b's github.rs moves here)
+                       worktrees/ git.rs judge.rs remove.rs;   moving.rs
+crates/linear/src/     since.rs
+crates/non/src/        start.rs pull.rs old_way.rs
+web/src/               screens/github/ (grows) screens/worktrees/ screens/moving/ parts/pull.tsx
+docs/notes/            github-trial.md stage-3-results.md
+```
+
+## What can run side by side
+
+```
+1 read, try, draw ─┬─ 2 clean ─┬─ 3 asking GitHub ── 8 GitHub issues ─┐
+                   │           ├─ 4 what a merge proves               ├─ 9 window ─ 12 prove it ─ 13 first real move
+                   │           └─ 5 files, start, pr                  │
+                   ├─ 6 judging worktrees (after 2) ─ 7 removing ─────┘
+                   └─ 10 pause and switch ─ 11 the move (needs 1c finished)
+```
+
+Up to four builders. Tasks 7, 8 and 11 are attacked by a fresh agent before they are merged.
+
+### Task 1: Read, try, draw
+
+**Files:** Create: `docs/notes/github-trial.md`. Modify: `docs/mockups/`. Trial code stays in the scratch folder.
+
+- [ ] **Step 1: Read this plan against the code as it is by then, and correct it.** Above all 1b's Task 18, `Store::done`, `overlaps`, `notice_for`, and 1c's `Choices` and `Store::import`.
+- [ ] **Step 2: Try what no documentation says.** Reading only, on a public repository that isn't the owner's; git's rows in throwaway repositories. If a guard on the builder's Mac refuses a command, ask the owner. Don't write it another way.
+
+| Question | If not as hoped |
+|---|---|
+| Cost and time of Task 3's question? `rateLimit(dryRun: true) { cost nodeCount }` tells the cost. Good: 1 point, under 3 seconds with 30 open | 20 on a page, then the two longest lists only every fifth time |
+| How does `gh api -i` end on `304`, and does the `etag` of a list sorted by `updated` hold while nothing changes? By its source `gh` prints the headers, then exits 1 | Ask without a condition: at most 120 requests an hour for each repository that syncs |
+| What is `reviewDecision` where no review is required, but one person requests changes? What people write about it differs | `latestOpinionatedReviews`, asked for anyway, decides |
+| What does the checks' one-word result say with one skipped, neutral, cancelled or stale? How long is it empty after a push? | Our own count by state decides, never the one word |
+| Are a merged pull request's checks still there when its branch is gone, and do late ones arrive? | Ask for the commit: `object(oid:)` |
+| Does GraphQL also set off the working out of conflicts, as REST's page says of REST? | One REST request for that pull request |
+| Does `git worktree remove` take ignored files, files hidden by `status.showUntrackedFiles=no`, and `assume-unchanged` changes without a word? And commits that only that worktree's log knew? By git 2.51's `builtin/worktree.c`: yes. Does `git -c status.showUntrackedFiles=all` reach the look that git takes itself? | Tasks 6 and 7 stay as they are in any case |
+| Does Linear's `updatedAt` filter find an issue when only a comment changed? | Ask for comments by their own `updatedAt` |
+
+- [ ] **Step 3: Draw,** as in 1b's Task 1: the marks and the verdict on card, row and issue page, with each "not known"; preview links; a repository's page with its sync; Worktrees, the yes, "Bring it back"; an issue that is also on GitHub, and a stranger's; the move with its report, the yes and the way back.
+- [ ] **Step 4 (owner):** Look at the drawings and answer the five decisions.
+- [ ] **Step 5: Commit.** `git commit -m "docs: record how GitHub and git behave, and draw stage 3"`
+
+### Task 2: Core: what GitHub said, and "clean"
+
+**Files:** Create: `ready.rs`, a migration. Modify: `pulls.rs`, `rows.rs`, `crates/wire/src/rows.rs`. Test: `crates/core/tests/ready.rs`
+
+**Interfaces — Produces:** 1b's `SeenPull` also holds `base`, `commit`, `draft`, `checks: Option<Checks { passed, running, failed: u32, failed_names: Vec<String> }>`, `threads_open: u32`, `changes_asked: bool`, `conflicts: Option<bool>`, `held_back: Option<HeldBack>`, `other_comments: (u32, Option<Ms>)`, `merged_at`. Tables `repos(id, name UNIQUE, private, default_branch, no_checks_is_fine, sync)`, `pull_files(pull_id, path, was)`, `previews(pull_id, name, url, state, at)`.
+
+```rust
+pub enum HeldBack { NeedsReview, Behind, OtherRule }                    // GitHub's own rules, beside our four
+pub enum Ready { Clean, HeldBack(HeldBack), Not(Vec<Why>), NotKnown(Vec<Why>) }     // PullMark in IssueRow gets `ready`
+pub enum Why { Draft, ChecksFailed(Vec<String>), ChecksRunning(u32), NoChecks, Threads(u32), ChangesAsked, Conflicts, StillWorkingItOut, SeenOnce, OldNews(Ms) }
+impl Store { pub fn ready(&self, repo: &str, number: u32) -> Result<Ready, CoreError>; }
+```
+
+- [ ] **Step 1: Write the failing tests:** `clean_needs_all_four_to_be_fine` (each of the 16 combinations); `what_isnt_known_is_never_fine` (UNKNOWN, no checks yet, more threads than were fetched, a look older than 5 minutes); `one_look_is_not_enough` (two at the same commit, 45 s apart; at 44 s: SeenOnce); `a_new_commit_starts_anew` (green on the old one says nothing about the new one); `skipped_and_neutral_pass_and_cancelled_and_stale_dont` (each CheckRunState and StatusState; a value we don't know: not known); `no_checks_is_not_known_unless_the_owner_said_fine` (and then only 5 minutes after the commit was first seen); `an_open_thread_on_changed_lines_still_counts` (isOutdated); `github_holding_it_back_is_said_beside_it` ("All four are fine, but GitHub asks for a review first"); `a_look_that_finds_nothing_new_leaves_no_history` (1,000 looks: no event, no `tell`; after a start: nothing is known).
+- [ ] **Step 2: Implement.** Bad wins over unknown, unknown over fine, and every reason is named. A draft is never clean. Skipped and neutral pass, as in GitHub's page "About protected branches". Cancelled and stale don't: our choice.
+- [ ] **Step 3: Run the tests.** Expected: 9 passed. **Commit.** `git commit -m "core: say whether a pull request is clean, and what isn't known"`
+
+### Task 3: Server: asking GitHub
+
+**Files:** Create: `github/{queue,look}.rs`, `questions/{look,details}.graphql`. Test: `crates/server/tests/github.rs`, with 1b's stand-in `gh`
+
+**Interfaces — Produces:** `Gh::graphql(&self, question: &str, with: Value) -> Result<Answer, GhError>`; `Gh::get(&self, address: &str, etag: Option<&str>) -> Result<Got, GhError>` with `enum Got { New { body: Value, etag: Option<String>, next: Option<String> }, Same }`; `Look::now(&self, repo: &str)`. **It replaces 1b's REST call; it doesn't come on top of it.**
+
+- [ ] **Step 1: Write the questions.** `look`, for one repository: `isPrivate`, the default branch, the 30 open pull requests changed last, the last 20 merged or closed ones, the last 30 deployments (`commitOid`, `latestStatus { state environmentUrl }`). On each open one `headRefOid`, `isDraft`, `mergeable`, `mergeStateStatus`, `reviewDecision` and four lists: `statusCheckRollup.contexts(first: 1) { checkRunCountsByState { state count } statusContextCountsByState { state count } }` (GitHub counts all of them, however few it is asked to list), `reviewThreads(first: 100) { isResolved }`, `latestOpinionatedReviews(first: 20) { state }`, `comments(last: 1) { totalCount nodes { updatedAt } }`. No comment's text. `details`, only where needed: names of failed checks, threads beyond 100, and for an open thread its `path`, `line`, author and link.
+- [ ] **Step 2: Write the failing tests:** `ten_repositories_of_thirty_take_ten_points_a_minute` (the stand-in counts by GitHub's formula, from the question's own text); `nothing_but_known_questions_leaves` (against the list; no mutation in this task); `every_open_one_is_seen` (0, 30, 31 and 300); `a_merge_while_the_mac_slept_is_seen` (50 finished since: further pages; one in neither list is asked for by number); `files_are_asked_for_once_for_each_commit` (with the name before a rename); `half_an_answer_is_no_answer` (data and errors together: that repository stays as it was, and grows old); `a_limit_waits_as_long_as_github_says` (retry-after; x-ratelimit-reset; neither: 1 minute, then 2, 4, 8); `below_2000_it_slows_and_below_500_it_stops` (also when agents used it up); `a_quiet_repository_is_looked_at_every_5_minutes` (none open, or 60 minutes without a change; a live claim there wakes it); `two_calls_never_run_at_once` (and one that hangs is ended after 20 s); `no_key_reaches_a_log` (the stand-in prints a made-up token on both outputs).
+- [ ] **Step 3: Implement.** `gh api graphql -i --input -`; what is left is read from the headers, as GitHub advises. Files: `repos/O/N/pulls/7/files?per_page=100` with `--jq`, so that the changes themselves never arrive. After `non pr` it looks at once, at most every 15 seconds.
+- [ ] **Step 4: Run the tests.** Expected: 11 passed. **Commit.** `git commit -m "server: ask GitHub one question for each repository and keep within a share"`
+
+### Task 4: Core: links in full, and what a merge proves
+
+**Files:** Create: `merged.rs`. Modify: `pulls.rs`, `proof.rs`, `crates/wire/src/views.rs`, `crates/non/src/show.rs`. Test: `crates/core/tests/{pulls,merged}.rs`
+
+**Interfaces — Produces:** `Outcome::WaitsForMerge { pull: String }`; `issue_pulls.how CHECK(how IN ('finishes','part','off'))`; `OwnerOp::{LinkPull, UnlinkPull}`; team setting `on_pull: { draft, open, merged }`, each a kind of status or "leave it".
+
+| When it merged | "Checks are enough" | "Another agent", "The owner" |
+|---|---|---|
+| Checks passed, every "Done means" line proven | Done, by Nonlinear | Needs a check, with the result as evidence |
+| Checks passed, a line not proven | Needs a check, and names the line | The same |
+| Some still running | Needs a check; looks again for 24 hours, then as the result says | The same |
+| One failed, or there were none | Needs a check, says which, and a line in the owner's inbox | The same |
+
+- [ ] **Step 1: Write the failing tests:** `a_merge_proves_what_the_table_says` (each cell; the evidence names repository, number, commit, "6 of 6"); `only_the_merged_commits_checks_count`; `a_late_check_finishes_it`; `done_before_the_merge_waits_for_it` (level "checks", an open pull request: `WaitsForMerge`, exit 0, the claim stays); `done_without_a_pull_request_needs_a_check` (in a team with repositories; without any: Done as in 1a); `an_approving_review_is_never_a_verdict`; `merged_into_another_branch_isnt_merged` (until that branch's pull request is merged too; a chain of 3); `part_of_links_and_doesnt_finish` ("part of", "refs"); `skip_takes_a_link_away` ("skip TST-12", or by hand, and it stays away); `several_ids_after_one_word`.
+- [ ] **Step 2: Implement.** `non done` says: "Pull request 33 isn't merged yet. When it merges with its checks passed, TST-12 is Done by itself. Until then it is yours."
+- [ ] **Step 3: What agents see.** `view` and `brief` say the verdict, each reason, its age, and "Nonlinear can't judge the 4 other comments. Read them on GitHub." A reply's last line says once for each change "TST-12: 2 review threads to answer" or "TST-12 is clean, ready to merge". One test for each place with outside text: a check named `"; echo x"`, a branch with a line break, a login that is an order.
+- [ ] **Step 4: Run the tests.** Expected: 10, and all of 1b's. **Commit.** `git commit -m "core: let a merge prove only what its checks proved"`
+
+### Task 5: Real files, `non start` and `non pr`
+
+**Files:** Create: `crates/non/src/{start,pull}.rs`. Modify: `overlaps.rs`, `claims.rs`, `args.rs`, `mcp.rs`. Test: `crates/core/tests/overlaps.rs`, `crates/non/tests/{start,pull}.rs`
+
+**Interfaces — Produces:** `Overlap.real: bool`; `claims.folder TEXT`; `Op::Started { id, branch, folder }`; `Op::Repo { name } -> RepoView { private, default_branch, teams }`; `non start ID`; `non pr [--draft] [--title "…"] [--text "…"]`.
+
+- [ ] **Step 1: Write the failing tests for overlaps:** a ready pull request counts by its real files and no longer by the planned ones, a draft by both; it counts even if nobody has the issue now; a renamed file counts under both names; two teams with one repository are compared, two repositories never; lock files that tools write (`Cargo.lock`, `package-lock.json`, and what the team adds) alone make no warning; each of the two agents is told once; 200 pull requests with 300 files each take under 100 ms.
+- [ ] **Step 2: Write the failing tests for `start`:** `a_refused_claim_makes_nothing` (exit 2); `the_claim_watches_the_new_folder`; `a_branch_that_exists_is_carried_on` (here or only on GitHub); `a_branch_that_is_open_somewhere_gives_that_folder`; `the_wrong_repository_is_said_before_the_claim`; `without_the_internet_it_starts_from_what_is_there`; `if_git_fails_the_claim_stays_and_both_are_said` (exit 1); `a_public_repository_gets_only_the_id`.
+- [ ] **Step 3: Write the failing tests for `pr`:** the text has `Fixes TST-12`, the agent's own words and nothing else of the issue; a public repository needs `--title`; an issue that is also on GitHub adds `Fixes #7`; one that is open already is shown, exit 0; uncommitted files are named, and it goes on; a refused push is said and never forced; `$(…)`, quotes and line breaks arrive exactly; with Nonlinear closed the pull request is made all the same.
+- [ ] **Step 4: Implement,** both in the agent's own shell, with a list of git commands that Task 6's test holds too: `push`, but never with force. `start`: check, claim, `git fetch origin <default>`, `git worktree add -b` (never `-B`), `Op::Started`. The folder is `.worktrees/<branch>` in the main copy if git ignores that name there (`git check-ignore`), else `<repository>-worktrees/<branch>` beside it. `pr`: `git push -u origin HEAD:<branch>`, then `gh pr create --head … --base … --title … --body-file -`.
+- [ ] **Step 5: Run the tests.** Expected: 7, 8 and 8 passed. **Commit.** `git commit -m "core, non: warn by real files, start an issue and open its pull request"`
+
+### Task 6: Worktrees: judging
+
+**Files:** Create: `worktrees/{git,judge}.rs`, `clones.rs`. Test: `crates/server/tests/worktrees.rs`, in throwaway repositories
+
+**Interfaces — Produces:** `clones(id, repo_id, folder UNIQUE)`: only repositories whose folder the owner added; those where a session has been are offered.
+
+```rust
+pub struct Worktree { pub folder: PathBuf, pub branch: Option<String>, pub commit: String, pub issue: Option<String>, pub pull: Option<String>,
+  pub size: Option<u64>, pub verdict: Verdict, pub seal: [u8; 32] }           // SHA-256 of everything the verdict went by
+pub enum Verdict { CanGo, Stays(Vec<Stay>) }
+pub enum Stay { Main, Locked, Submodules, NoBranch, NotMerged, NewerThanTheMerge(u32), Uncommitted(Vec<PathBuf>), Hidden(Vec<PathBuf>), Unfinished(String),
+  LeftOut(Vec<PathBuf>), Nested(PathBuf), SomebodyIsThere(String), TouchedToday(Ms), CantTell(String) }
+```
+
+A worktree **can go** only if all ten hold. What can't be answered counts as "stays".
+
+1. It is a linked worktree, not the main copy, not locked, without submodules, and its path has no symbolic link in it.
+2. It has a branch, and GitHub said within the last 5 minutes that this branch's pull request is merged and that no other one of it is open.
+3. Its commit is that pull request's last one (`headRefOid`) or one before it (`git merge-base --is-ancestor`). So everything committed here is on GitHub, whichever way it was merged, also when the branch is gone there.
+4. `git status --porcelain=v2 -z --untracked-files=all --ignored=matching --ignore-submodules=none` shows nothing changed and nothing new.
+5. No file is hidden from that answer by `assume-unchanged` or `skip-worktree` (`git ls-files -v`).
+6. Each ignored file may vanish by the owner's decision 2, or is the same, byte for byte, as the one at that place in the main copy.
+7. No rebase, merge, cherry-pick, revert or bisect is under way.
+8. No other `.git` and no other worktree is inside, also not in folders that may vanish.
+9. No live session and no live claim is in it.
+10. No file in it has changed for 24 hours.
+
+- [ ] **Step 1: Write the failing tests:** one for each condition, broken alone and found with the file's name; and `a_squashed_merge_with_its_branch_gone_can_go`; `a_commit_after_the_merge_keeps_it` (also a pushed one); `a_worktree_inside_an_ignored_folder_keeps_the_outer_one`; `the_owners_git_settings_change_no_verdict` (`status.showUntrackedFiles=no`, `core.fsmonitor`, `core.excludesFile`); `a_cache_mark_needs_its_right_first_line` (the 43 letters of the standard, a real file); `odd_names_are_whole` (a line break, a leading dash); `judging_changes_nothing` (`GIT_OPTIONAL_LOCKS=0`); `without_a_good_git_everything_stays` (missing, too old, hanging).
+- [ ] **Step 2: Implement.** `git.rs` alone starts git, from an enum of commands with typed arguments. A test reads the whole enum: no `--force`, `-f`, `prune`, `gc`, `clean`, `reset`, `branch`, `push`. Sizes come later, in the background.
+- [ ] **Step 3: Run the tests.** Expected: 18 passed, and the enum's. **Commit.** `git commit -m "server: list worktrees and say which can go and why others stay"`
+
+### Task 7: Worktrees: removing after a yes, and bringing back
+
+**Files:** Create: `worktrees/remove.rs`. Modify: `clones.rs`. Test: `crates/server/tests/worktrees_remove.rs`
+
+**Interfaces — Produces:** `OwnerOp::{RemoveWorktrees(Vec<(PathBuf, [u8; 32])>), BringBack(i64)}`, with `Went { freed }`, `Stayed(Vec<Stay>)` or `Half { left, words }` for each; table `worktrees_gone(id, clone_id, folder, branch, commit_id, issue_id, pull_id, kept, at)`. **Agents have no `Op` for it:** `non worktrees` only lists.
+
+For each ticked worktree by itself: (a) judge it anew, all ten, and leave it if the seal isn't the one the owner saw; (b) write its row; (c) give each newest commit that only this worktree's log knows a name, `refs/nonlinear/kept/<branch>/<commit>`, with `git update-ref --stdin` and `create`, which never replaces one; (d) judge 3 to 6 and 9 once more; (e) `git -c status.showUntrackedFiles=all worktree remove <whole path>`, with that setting meant for git's own last look (tried in Task 1; (d) doesn't depend on it). If git refuses, the folder stays, with git's words.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```rust
+only_what_was_ticked_goes()
+a_file_written_after_the_list_keeps_it()              // new, changed, ignored; a claim made since; the other four ticked ones go
+the_branch_and_the_stash_stay()
+a_commit_that_only_this_worktree_knew_has_a_name()
+it_comes_back_as_it_was()                             // folder, branch, commit; without the internet; also if the branch was removed since
+an_agent_cant_ask_for_it()                            // Forbidden for every key but the owner's
+a_crash_at_any_step_loses_nothing()                   // whole, or gone with its row
+half_removed_is_said_and_never_finished_by_us()       // a folder without write permission
+never_a_path_outside_the_repositories_the_owner_added()
+```
+
+- [ ] **Step 2: Implement,** one at a time. Before the yes the page says what won't come back: "Build files (3.1 GB). The next build makes them again."
+- [ ] **Step 3: Run the tests.** Expected: 9 passed. Then give it to an agent who hasn't seen it, with one task: lose a file. Each success becomes a test. What is left over is an ignored file written in the instant between (d) and (e). A day of quiet makes that unlikely, not impossible, so the page says "Nothing has changed here since yesterday", not "safe".
+- [ ] **Step 4: Commit.** `git commit -m "server: let git remove finished worktrees after the owner's yes"`
+
+### Task 8: GitHub issues in step
+
+**Files:** Create: `github_issues.rs`, `github/issues.rs`. Test: `crates/core/tests/github_issues.rs`, `crates/server/tests/github_issues.rs`
+
+**Interfaces — Produces:** tables `github_issues(issue_id UNIQUE, repo_id, number, seen, UNIQUE(repo_id, number))`, where `seen` is what both sides had when they last agreed, and `github_outbox(id, issue_id, comment_id, what, state CHECK(state IN ('waits','sending','sent','failed')), mark UNIQUE)`; `enum Sync { Off, FromGitHub, BothWays }`; `github: bool` in `Op::Comment` and `Op::Create`. In step are title, description, open or closed with its reason, labels with the same name on both sides, and comments; new issues, and the open ones if the owner ticks that. Switching it on shows the team's Triage if that was hidden, and says so.
+
+- [ ] **Step 1: Write the failing tests:** `a_strangers_issue_waits_in_triage` (outside, in no `next`; the owner lets it in); `nothing_goes_out_without_the_mark` (and with Off or FromGitHub not even with it); `one_side_changed_goes_to_the_other` (each field, both ways); `both_changed_loses_neither` (both values, as in 1b; ours stays until the owner chooses); `what_we_sent_doesnt_come_back_as_new` (100 rounds without a change: nothing is written); `sent_once_even_if_it_dies_while_sending` (50 random stops; `<!-- nonlinear:… -->` in the text finds what arrived); `closed_as_completed_is_like_a_merge` (Task 4's rules: evidence. Not planned: Canceled. Duplicate: Duplicate. Reopened: To do); `closing_there_takes_nobodys_work_away` (somebody has it: it stays, and says "Closed on GitHub"); `an_outsider_who_closes_their_own_issue_leaves_a_line` (`closed_by` is the author, who isn't owner, member or collaborator); `finishing_here_closes_it_there`; `pull_requests_in_the_list_are_left_out` (GitHub lists both together); `at_most_500_new_things_an_hour_go_out` (GitHub's limit; the rest waits and says so).
+- [ ] **Step 2: Implement.** Two addresses a minute for each such repository: `issues?state=all&sort=updated&direction=desc&per_page=30` and `issues/comments?sort=updated&direction=desc&per_page=30`, each with its `etag`, with further pages only while they are newer than what was seen. No `since`: a time that moves is a new address each minute and never "unchanged". GitHub's new issue statuses are "in public preview and subject to change", so they aren't touched.
+- [ ] **Step 3: Run the tests.** Expected: 12 passed. **Commit.** `git commit -m "core, server: keep chosen issues in step with GitHub"`
+
+### Task 9: The window
+
+**Files:** Create: `web/src/screens/worktrees/`, `web/src/parts/pull.tsx`. Modify: `web/src/screens/{github,issue,issues,waiting}/`. Test: `web/tests/{pulls,worktrees,github}.spec.ts`. Each part begins with the owner's yes to its drawing and ends as 1b's Tasks 9 to 18 do.
+
+- [ ] **Step 1: Write the failing browser tests for pull requests:** each verdict and reason in words and a mark, read out by VoiceOver; "Clean, ready to merge" turns into "Not known for 6 minutes" by itself when GitHub can't be reached; filters "Ready to merge", "Checks failed", "Threads to answer", "Conflicts"; preview links from deployments that succeeded and from links in the description that end in "Preview", opened in the browser only; a link made and taken away by hand; pull requests without an issue under their repository, with "Make an issue"; the allowance that is left.
+- [ ] **Step 2: For issues and worktrees:** "Both ways" names the repository, says what will be public, and asks; a stranger's issue has a bar "From outside" with "Let it in"; Worktrees in three groups (can go, stays, can't tell) with each reason and its file, sizes, a tick for each, one question that names every folder, a result for each, and "Bring it back"; 200 of them by keyboard alone.
+- [ ] **Step 3: Implement** as drawn, and set the rows of `docs/linear-parity.md` to done. **Commit.** `git commit -m "web: show how each pull request stands, worktrees and GitHub issues"`
+
+### Task 10: Pausing a team, and the switch for the old command
+
+**Files:** Create: `pause.rs`, `crates/non/src/old_way.rs`. Modify: `claims.rs`, `next.rs`, `args.rs`. Test: `crates/core/tests/pause.rs`, `crates/non/tests/old_way.rs`, with a stand-in for the old command
+
+**Interfaces — Produces:** `OwnerOp::{Pause { team, why, until: Option<Ms> }, GoOn { team }}`, `StandDownCode::Paused` (stage 5's "Pause new claims" uses the same); hidden command `non old-way --real <path> -- <arguments>`; `teams-moved.json` beside `server.json`, with `moving { until }` or `moved` and the repositories for each team; `OwnerOp::{ShowSwitch, AddSwitch, TakeSwitchAway} -> HookChange`, as in 1b's Task 16.
+
+- [ ] **Step 1: Write the failing tests for the pause:** nobody gets a new claim (exit 2, "TST takes no new work for a few minutes. What you have stays yours."); all else goes on; `next` leaves the team out; a pause with a time ends by itself.
+- [ ] **Step 2: Write the failing tests for the switch:** `a_team_that_hasnt_moved_notices_nothing` (the same bytes in and out, exit code, signals, 100 MB of output); `a_moved_team_goes_to_non` (by the ID in the command, else by the folder's repository); `while_moving_reading_goes_on_and_changing_waits` (`claim` and `next` exit 2, other changes exit 1 with "Try again in a few minutes"); `a_forgotten_pause_ends` (only if the team hasn't moved); `with_nonlinear_closed_a_moved_team_never_goes_back_to_linear` (1a's sentence, exit 1); `ids_of_both_kinds_in_one_command_are_refused`; `the_switch_goes_in_and_out_byte_for_byte` (permissions and links too).
+- [ ] **Step 3: Implement.** `old-way` reads the file, never the server, and adds less than 50 ms.
+- [ ] **Step 4: Run the tests.** Expected: 4 and 7 passed. **Commit.** `git commit -m "core, non: pause a team and lead the old command to the right board"`
+
+### Task 11: Switching for real
+
+**Files:** Create: `arriving.rs`, `crates/linear/src/since.rs`, `moving.rs`, `web/src/screens/moving/`, a migration. Modify: `imported.rs`, `report.rs`. Test: `crates/core/tests/arriving.rs`, `crates/server/tests/moving.rs`, `web/tests/moving.spec.ts`
+
+**Interfaces — Consumes:** 1c's `fetch`, `translate`, `compare`, `Store::import`, and `Choices`, which holds in both databases, because it goes by Linear's own number for a person and by the crew member's name (1c, Task 4). **Produces:** `teams.arriving_at`, a table `moves`, and
+
+```rust
+pub enum Target { Rehearsal, Real }          // Rehearsal: the practice copy, and a stand-in for the old command in a scratch folder
+pub struct MovePlan { pub team: String, pub choices: Choices, pub repos: Vec<String>, pub has: Vec<Holder>, pub asks: Vec<OldAsk>, pub old_command: Option<PathBuf> }
+pub struct Holder { pub issue: String, pub crew: Option<String>, pub last_change: Ms, pub still: bool }   // from Linear's assignee or delegate; `still` is the owner's tick
+pub struct OldAsk { pub issue: Option<String>, pub question: String, pub asked_by: Option<String>, pub asked_at: Option<Ms> }   // pasted by the owner, one on a line
+pub enum MoveState { Getting, Paused { until: Ms }, Live { at: Ms, after_event: i64 }, Stopped { why: String }, WentBack { at: Ms } }
+impl Linear { pub fn fetch_since(&self, teams: &[String], since: Ms, raw: &dyn Raw, stop: &Stop) -> Result<Fetched, Error>; }
+impl Store { pub fn go_live(&self, ctx: &Ctx, team: &str, has: &[Holder], asks: &[OldAsk]) -> Result<i64, CoreError>; }
+```
+
+**The way in.**
+1. *No pause yet.* A backup is made and checked. Everything is fetched, translated into the arriving team, and compared. This may take an hour, and everybody works on in Linear.
+2. *The owner's yes,* on a page with the report, who has what, the open questions and the exact change to the old command. The owner types the team's prefix.
+3. *Pause, 15 minutes at most.* The switch goes in. Only what changed since step 1 is fetched and translated, and both sides are counted anew.
+4. *Nothing missing:* `teams-moved.json` says `moved`, then one change makes the team live, gives the claims and questions, and ends the pause. *Something missing, or less than a minute of the pause left:* the pause ends, Linear stays the one, and the page says why. The file is written before the change, and made anew from the database at each start and after a change that failed. So if the Mac dies between the two, nobody can claim on either side until Nonlinear is back.
+
+**The way back,** at any time: the team can only be looked at from then on, its claims end with handoffs, the switch leads to Linear again, and everything since `after_event` is saved as a list: made, changed, commented, finished. Linear may give the numbers of new issues again, and the list marks them. The team's prefix becomes `TSTOLD`, and what 1c remembers about where its records came from goes with it, so another go starts from nothing.
+
+- [ ] **Step 1: Write the failing tests:** `the_rehearsal_and_the_real_move_are_one_code` (the same steps in the same order; only `Target` differs); `an_arriving_team_is_nowhere` (each Op and WindowOp, by owner and crew); `what_changed_in_linear_meanwhile_arrives` (edited, commented, made, archived and trashed between the two fetches); `a_second_go_after_a_stop_doubles_nothing` (`import` brings an arriving team's records up to date); `one_missing_comment_stops_it` (Linear is still the one, and agents notice nothing); `other_teams_dont_wait` (a claim elsewhere during the whole move: under 200 ms); `a_claim_that_came_along_goes_to_that_agents_first_session` (30 minutes; 2 hours while there is no sign to go by, as in 2.6); `nobody_ticked_gets_no_claim` (To do, with a handoff "agent-a had this in Linear"); `open_questions_are_in_waiting_on_you` (with who asked and since when); `pull_requests_find_their_issues` ("7 open on GitHub, 7 matched"); `killed_at_every_step_one_side_is_the_one` (200 hard stops: never claimable in both); `nothing_is_written_to_linear` (on both ways); `the_way_back_lists_everything_since` (against the history, event by event); `another_go_after_the_way_back_starts_from_nothing` (`TST-12` finds the new one); `a_move_needs_its_rehearsal` (of this team, within 7 days, nothing missing, "Compare 20" all right, a second backup folder).
+- [ ] **Step 2: Implement.** A claim that came along is held by a session without a folder that the move makes for each agent, until that agent's own first one takes it over. A team whose prefix is here already is refused. For a week after the move `fetch_since` looks once a day, reading only, and the inbox names what was changed in Linear since. Links to a team that moves later become relations then. The practice copy is kept as `Practice <team> <date>`.
+- [ ] **Step 3: Run the tests.** Expected: 15 passed. Then in the browser, on a rehearsal: the whole way in and back, by keyboard. **Commit.** `git commit -m "server, web: move a team over from Linear, with a rehearsal and a way back"`
+
+### Task 12: Prove it
+
+**Files:** Create: `docs/notes/stage-3-results.md`
+
+- [ ] **Step 1 (owner says yes to making a throwaway private repository):** one pull request fails, passes, gets a thread and has it resolved, gets changes requested, conflicts, is clean, is merged. Each shows within 2 minutes, and never a wrong "Clean", looked at every 10 seconds.
+- [ ] **Step 2: A day with the real repositories:** points for each hour, the slowest look, under 1,500 an hour. 20 pull requests picked by chance match GitHub's own page by eye.
+- [ ] **Step 3 (owner): Worktrees.** An agent holds each "can go" against the folder itself. Then the owner ticks the first **three**, brings one back, and only then the rest.
+- [ ] **Step 4: `non start` and `non pr`** by a real session of each program, from claim to merge.
+- [ ] **Step 5: Write the results,** also what wasn't tested: company versions, merge queues, over 300 open pull requests in one repository. **Commit.** `git commit -m "docs: record what stage 3 proved"`
+
+### Task 13: The first real move
+
+Nothing here starts without the owner's yes on that day.
+
+- [ ] **Step 1 (owner):** Choose the team and a quiet hour.
+- [ ] **Step 2: The rehearsal,** the whole way in and back, with the real choices, each step timed. One agent of that team works in it for an hour through the old command: what does it stumble over?
+- [ ] **Step 3 (owner): Close the other ways into Linear** for this team: its connection in each agent's program, and Linear's own GitHub link for these repositories. The switch can't see those. Then **the yes,** and the move, with an agent watching the log.
+- [ ] **Step 4: In the first hour:** each live claim is heard from; one issue is claimed, finished and merged; nothing new appears in Linear.
+- [ ] **Step 5 (owner): A week later:** stay, or go back. No other team moves before that. **Commit** numbers only. `git commit -m "docs: record the first move from Linear"`
+
+## The rows of `docs/linear-parity.md` for this stage
+
+Pull requests linked to issues, status moves by itself, full: Tasks 2 to 5 and 9. Two-way sync with GitHub issues: 8. Preview links: 3 and 9. Start an issue, get a branch, open the pull request: 5. GitHub: all; company versions stay in 9e, as the row says.
+
+**Moved, with the reason:** links by words in a commit and rules for each target branch (9b, with the other automations); assignee, priority and sub-issues in the sync (9e: agents have no GitHub accounts); reviewers' pictures and reading changes (11). **Left out:** closing a pull request because its issue was canceled, and comments with a link back, because Nonlinear doesn't write on pull requests.
+
+## What this plan leaves for later
+
+`gh event listen` for quicker news, once it isn't a preview. Checks that a team says don't count. Which old branches could go. Foreseeing conflicts between two open pull requests. Retiring the old command, when the last team has moved. Merging by the orchestrator (6b). Reading and answering reviews in the app (11).

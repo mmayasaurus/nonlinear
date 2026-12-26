@@ -1,0 +1,132 @@
+//! Text from standard input, for whatever a shell would change on its way.
+
+use std::io::{self, IsTerminal, Read};
+
+use nonlinear_wire::MAX_CALL;
+
+use crate::args::{Asks, Command};
+use crate::output::{To, What, print};
+
+/// The one place where `-` stands for the text on standard input.
+const DASH: &str = "-";
+
+/// Puts what is on standard input in the place of a `-`, if there is one.
+/// `dash_is_text` says that one among the words stands for itself.
+pub(crate) fn fill(command: &mut Command, dash_is_text: bool, quietly: bool) -> Result<(), String> {
+    let mut dashes = dashes(command, dash_is_text);
+    let Some(text) = dashes.pop() else {
+        return Ok(());
+    };
+    if !dashes.is_empty() {
+        return Err(
+            "There is more than one - in that command, and standard input can only be read once. \
+             Nothing was done. Give one text that way, and the others as they are."
+                .into(),
+        );
+    }
+    let stdin = io::stdin();
+    if let Some(hint) = hint(stdin.is_terminal(), quietly) {
+        print(To::Errors, What::Text(hint));
+    }
+    *text = read(stdin.lock())?;
+    Ok(())
+}
+
+/// What somebody has to know who types the text by hand. Otherwise it looks as if
+/// nothing happened.
+fn hint(terminal: bool, quietly: bool) -> Option<&'static str> {
+    (terminal && !quietly)
+        .then_some("Reading the text from here. End it with Ctrl-D on a line of its own.")
+}
+
+/// Every `-` that stands for a text.
+fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
+    let (words, options): (Option<&mut Vec<String>>, Vec<&mut String>) = match command {
+        Command::Comment { text, .. }
+        | Command::Resolve { text, .. }
+        | Command::Done { text, .. }
+        | Command::Unclaim { reason: text, .. }
+        | Command::Stuck { why: text, .. }
+        | Command::Prove { text, .. }
+        | Command::Ask {
+            what: Some(Asks::Answered { answer: text, .. }),
+            ..
+        } => (Some(text), Vec::new()),
+        Command::Ask {
+            question,
+            choices,
+            pick,
+            reason,
+            meanwhile,
+            ..
+        } => {
+            let given = [pick, reason, meanwhile].into_iter().flatten();
+            (Some(question), choices.iter_mut().chain(given).collect())
+        }
+        Command::Create {
+            title,
+            desc,
+            done_means,
+            ..
+        } => (Some(title), done_means.iter_mut().chain(desc).collect()),
+        Command::Learn { fact, source, .. } => (Some(fact), vec![source]),
+        Command::Handoff {
+            tried, works, next, ..
+        } => (None, [tried, works, next].into_iter().flatten().collect()),
+        Command::Check { verdict, .. } => {
+            let given = [&mut verdict.pass, &mut verdict.fail];
+            (None, given.into_iter().flatten().collect())
+        }
+        Command::SignOn { .. }
+        | Command::SignOff
+        | Command::Whoami
+        | Command::Next { .. }
+        | Command::List { .. }
+        | Command::Areas { .. }
+        | Command::Mine
+        | Command::View { .. }
+        | Command::Comments { .. }
+        | Command::Search { .. }
+        | Command::Brief { .. }
+        | Command::Claim { .. }
+        | Command::Attach { .. }
+        | Command::Save { .. } => (None, Vec::new()),
+    };
+    // Among other words it is one of them.
+    let alone = words.filter(|words| words.len() == 1 && !dash_is_text);
+    let words = alone.into_iter().flatten();
+    words.chain(options).filter(|text| *text == DASH).collect()
+}
+
+/// Everything that comes, byte for byte, but for one line break at the end.
+fn read(from: impl Read) -> Result<String, String> {
+    let mut all = Vec::new();
+    // One more than fits, to know whether there is more.
+    from.take(MAX_CALL as u64 + 1)
+        .read_to_end(&mut all)
+        .map_err(|error| {
+            format!("Standard input can't be read, so nothing was done. Details: {error}")
+        })?;
+    if all.len() > MAX_CALL {
+        return Err(format!(
+            "There is more than {} MB on standard input, so nothing was done. Put a long text in \
+             a file, and attach that: non attach ABC-12 PATH",
+            MAX_CALL / (1024 * 1024)
+        ));
+    }
+    let mut text = String::from_utf8(all).map_err(|_| {
+        "What is on standard input isn't text in UTF-8, so nothing was done. Convert it first, or \
+         attach it as a file: non attach ABC-12 PATH"
+    })?;
+    if text.ends_with('\n') {
+        text.pop();
+        if text.ends_with('\r') {
+            text.pop();
+        }
+    }
+    Ok(text)
+}
+
+#[cfg(test)]
+#[path = "input_tests.rs"]
+mod input_tests;

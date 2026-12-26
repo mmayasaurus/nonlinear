@@ -3,16 +3,22 @@
 //! on both.
 
 use std::fmt;
+use std::fs;
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
+use rand::TryRng;
+use rand::rngs::SysRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// The header of a health check that asks for a proof. Its value is 32 random
 /// bytes, new each time, as 64 characters from 0 to 9 and a to f.
 pub const CHALLENGE_HEADER: &str = "nonlinear-challenge";
+
+/// The file in a data folder that says where its server listens.
+pub const SERVER_FILE: &str = "server.json";
 
 /// The file in a data folder that carries the lock.
 const LOCK: &str = "nonlinear.lock";
@@ -80,7 +86,8 @@ pub struct Health {
 }
 
 /// What is in `server.json` in the data folder while the server runs. Before a
-/// key is sent, `is_about` and then `is_from` both have to say yes.
+/// key is sent, `is_about` and then `is_from` both have to say yes, which is what
+/// `find` sees to.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerFile {
     pub port: u16,
@@ -92,7 +99,63 @@ pub struct ServerFile {
     pub secret: String,
 }
 
+/// Why there is no server that a key may be sent to.
+#[derive(Debug)]
+pub enum NoServer {
+    /// None runs on this data folder, as far as anybody can see from here.
+    NotRunning,
+    /// Nobody can tell. In words that say what to do.
+    Unclear(String),
+}
+
 impl ServerFile {
+    /// Finds the server of a data folder. Whoever comes back from this has shown
+    /// that it is that one, so a key may go there, over the same connection or
+    /// right after. When a connection has broken, it has to be done again: another
+    /// server may have started.
+    ///
+    /// `ask` sends `GET /v1/health` to a port of 127.0.0.1, with no key, no proxy and
+    /// this challenge in `CHALLENGE_HEADER`, and gives back what came.
+    pub fn find(
+        data_folder: &Path,
+        ask: impl FnOnce(u16, &str) -> Option<String>,
+    ) -> Result<ServerFile, NoServer> {
+        let there = ServerFile::read(data_folder).ok_or(NoServer::NotRunning)?;
+        // In a copy of a data folder the file is about the original, which a call
+        // for the copy isn't for.
+        match there.is_about(data_folder) {
+            Ok(true) => {}
+            Ok(false) => return Err(NoServer::NotRunning),
+            Err(error) => return Err(NoServer::Unclear(error.to_string())),
+        }
+        // It may be left from a server that crashed, and something else may listen
+        // there by now.
+        let mut random = [0; 32];
+        SysRng.try_fill_bytes(&mut random).map_err(|error| {
+            NoServer::Unclear(format!(
+                "The computer couldn't make a random number, so nothing was sent. Try again. \
+                 Details: {error}"
+            ))
+        })?;
+        let challenge = hex(&random);
+        let health: Option<Health> =
+            ask(there.port, &challenge).and_then(|text| serde_json::from_str(&text).ok());
+        match health {
+            Some(health) if there.is_from(&health, &challenge) => Ok(there),
+            _ => Err(NoServer::NotRunning),
+        }
+    }
+
+    /// What is in the file of a data folder, if it is there and can be read. Only an
+    /// ordinary file counts: a link could lead to another folder's.
+    pub fn read(data_folder: &Path) -> Option<ServerFile> {
+        let path = data_folder.join(SERVER_FILE);
+        if !path.symlink_metadata().ok()?.is_file() {
+            return None;
+        }
+        serde_json::from_slice(&fs::read(path).ok()?).ok()
+    }
+
     /// Whether this is about the data folder that the file was found in. In a
     /// copy of a data folder it is about the original, and a call that was meant
     /// for the copy would change that one. If nobody can tell, the error says what
@@ -147,7 +210,7 @@ fn bytes(text: &str) -> Option<[u8; 32]> {
         return None;
     }
     let mut all = [0; 32];
-    for (byte, pair) in all.iter_mut().zip(text.as_bytes().chunks_exact(2)) {
+    for (byte, pair) in all.iter_mut().zip(text.as_bytes().as_chunks::<2>().0) {
         *byte = digit(pair[0])? << 4 | digit(pair[1])?;
     }
     Some(all)

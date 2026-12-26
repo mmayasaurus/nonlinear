@@ -643,8 +643,9 @@ fn a_start_that_is_refused_once_the_database_is_open_folds_nothing_in() {
 /// The pages that a log holds, by their numbers. What is behind them is from before the
 /// log began anew, and has another mark (sqlite.org: walformat.html, 4).
 fn pages_in(log: &[u8]) -> BTreeSet<u32> {
-    let frames = log[32..].chunks_exact(24 + 4096);
+    let (frames, _) = log[32..].as_chunks::<{ 24 + 4096 }>();
     frames
+        .iter()
         .take_while(|frame| frame[8..16] == log[16..24])
         .map(|frame| u32::from_be_bytes(frame[..4].try_into().unwrap()))
         .collect()

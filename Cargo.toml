@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.94.1"
+rust-version = "1.101.0"
 license = "MIT"
 
 # Crates take these with `workspace = true` when they need them.
@@ -19,7 +19,15 @@ tokio = "1.55"
 # These two come with axum.
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
-clap = "4.6"
+# Without colors.
+clap = { version = "4.6", default-features = false, features = [
+    "derive",
+    "error-context",
+    "help",
+    "std",
+    "suggestions",
+    "usage",
+] }
 # Only ever talks to this Mac, so without TLS.
 ureq = { version = "3.6", default-features = false }
 notify = "9.0"

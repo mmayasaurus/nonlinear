@@ -579,8 +579,8 @@ fn meant(conn: &Connection, given: &str, crew: i64) -> Result<Question, CoreErro
     }))
 }
 
-/// One line for each open question on an issue: its number, who asked and how
-/// it starts.
+/// Each open question on an issue: its number and who asked, and on a line of its
+/// own how it starts.
 fn open_lines(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT a.id, c.name, a.question
@@ -593,8 +593,8 @@ fn open_lines(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
             let (id, asker): (i64, String) = (r.get(0)?, r.get(1)?);
             let question: String = r.get(2)?;
             Ok(format!(
-                "{id}, asked by \"{asker}\": {}",
-                start_of(&question)
+                "Question {id}, asked by \"{asker}\":\n{}",
+                quoted("", &start_of(&question))
             ))
         })?
         .collect::<Result<_, _>>()?;

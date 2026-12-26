@@ -140,7 +140,7 @@ fn refusal(likely: &[Likely]) -> CoreError {
         .iter()
         .map(|issue| {
             let title = quoted_from(&issue.title, issue.outside);
-            format!("{}, which is {}:\n{title}", issue.id, issue.status)
+            format!("{}, whose status is {}:\n{title}", issue.id, issue.status)
         })
         .collect();
     let issues: Vec<_> = likely

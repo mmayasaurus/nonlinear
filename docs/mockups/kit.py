@@ -79,7 +79,7 @@ STAT = {
  "todo": ("To do", "--mut", _st()),
  "progress": ("In progress", "--prog", _st('<path d="M12.100 7.600c-2.400 0-4.300 1.900-4.300 4.300s1.900 4.300 4.300 4.300c-.2-2.900-.2-5.700 0-8.600z" fill="currentColor"></path>')),
  "review": ("In review", "--rev", _st('<path d="M12.100 7.600c-2.400 0-4.300 1.900-4.300 4.300s1.900 4.300 4.300 4.300 4.300-1.900 4.300-4.300c-1.400.1-2.900.1-4.300 0 .1-1.400.1-2.900 0-4.300z" fill="currentColor"></path>')),
- "merged": ("Merged, needs proof", "--merg", _st('<circle cx="12.1" cy="11.900" r="4.500" fill="currentColor"></circle>')),
+ "merged": ("Needs a check", "--merg", _st('<circle cx="12.1" cy="11.900" r="4.500" fill="currentColor"></circle>')),
  "done": ("Done", "--done", _st(solid=True, extra=f'<path d="M8.500 12.200c1.100.9 2 1.800 2.800 2.900 1.400-2.300 2.900-4.200 4.600-5.900" {KO}></path>')),
  "stuck": ("Stuck", "--stuck", _st(solid=True, extra=f'<path d="M12.100 8.200l-.1 4.300M12 15.600v.1" {KO}></path>')),
 }

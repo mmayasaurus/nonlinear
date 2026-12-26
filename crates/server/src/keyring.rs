@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nonlinear_core::{CoreError, Ctx, Moved, NewCrew, Store, key_hash, new_key, same_hash};
-use nonlinear_wire::ServerFile;
+use nonlinear_wire::{SERVER_FILE, ServerFile};
 
 use crate::auth::Caller;
 use crate::log::Log;
@@ -17,7 +17,7 @@ use crate::log::Log;
 pub(crate) const OWNER: &str = "owner.key";
 const READ: &str = "read.key";
 const CREW: &str = "keys.json";
-pub(crate) const SERVER: &str = "server.json";
+pub(crate) const SERVER: &str = SERVER_FILE;
 
 /// How many letters and digits at random the name of an unfinished file ends with.
 const RANDOM: usize = 6;
@@ -386,8 +386,7 @@ pub(crate) fn say_where(store: &Store, here: &ServerFile) -> Result<(), CoreErro
 
 /// What `server.json` says, if it is there and can be read.
 pub(crate) fn where_it_is(dir: &Path) -> Option<ServerFile> {
-    let text = read_private(&dir.join(SERVER)).ok()??;
-    serde_json::from_str(&text).ok()
+    ServerFile::read(dir)
 }
 
 /// The owner's key, for the owner's own program.
