@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{Actor, AskView, Ctx, Home, Moved, Ms, Store, Trouble, restore_into};
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use tempfile::TempDir;
 
 const MINUTE: Ms = 60_000;
@@ -483,9 +483,6 @@ fn nothing_is_folded_into_a_database_that_was_swapped() {
 fn a_log_that_somebody_still_reads_isnt_left_without_a_word() {
     let b = Bench::new();
     let id = b.issue("one");
-    b.store
-        .with_writer(|c| Ok(c.busy_timeout(Duration::from_millis(1))?))
-        .unwrap();
     let mut other = Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
     let reading = other.transaction().unwrap();
     reading
@@ -544,6 +541,35 @@ fn a_log_that_another_program_folds_in_isnt_left_without_a_word_either() {
     assert!(said.contains("nonlinear.db-wal"), "{said}");
 }
 
+/// The folding in waits in a way of its own, which must end with it. A save right after
+/// it wouldn't wait for anybody otherwise.
+#[test]
+fn a_save_waits_as_usual_after_a_folding_in_that_was_held_up() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let mut other = Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
+    let reading = other.transaction().unwrap();
+    reading
+        .query_row("SELECT count(*) FROM comments", [], |_| Ok(()))
+        .unwrap();
+    b.store.comment(&owner_ctx(), &id, "newer").unwrap();
+    b.store.fold_in_the_log().unwrap_err();
+    drop(reading);
+
+    let saving = other
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    let (store, id) = (&b.store, &id);
+    thread::scope(|s| {
+        let (tell, told) = mpsc::channel();
+        s.spawn(move || tell.send(store.comment(&owner_ctx(), id, "later")).unwrap());
+        let early = told.recv_timeout(Duration::from_millis(200));
+        assert!(early.is_err(), "it didn't wait: {early:?}");
+        drop(saving);
+        told.recv().unwrap().unwrap();
+    });
+}
+
 /// Whoever reads what is newest only keeps the log from being emptied. Everything
 /// is in the database, so nobody has to be told to keep the log. But a start beside
 /// it could go wrong if the log was taken away, so it is told that somebody was there.
@@ -551,9 +577,6 @@ fn a_log_that_another_program_folds_in_isnt_left_without_a_word_either() {
 fn a_reader_of_the_newest_work_doesnt_keep_any_of_it_out_of_the_database() {
     let b = Bench::new();
     let id = b.issue("one");
-    b.store
-        .with_writer(|c| Ok(c.busy_timeout(Duration::from_millis(1))?))
-        .unwrap();
     b.store.comment(&owner_ctx(), &id, "newest").unwrap();
     let database = b.dir.path().join("nonlinear.db");
     let mut other = Connection::open(&database).unwrap();

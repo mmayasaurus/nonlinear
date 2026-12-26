@@ -5,7 +5,8 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use rusqlite::config::DbConfig;
 use rusqlite::{
@@ -195,15 +196,27 @@ impl Store {
             return Ok(false);
         }
         let run = || {
-            let (in_use, all_there) =
-                lock(&self.writer).query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
-                    let (held_up, in_log, in_database): (bool, i64, i64) =
-                        (r.get(0)?, r.get(1)?, r.get(2)?);
-                    // Somebody who reads what is newest only keeps the log from
-                    // being emptied. Below zero, SQLite couldn't even begin.
-                    let all_there = !held_up || (in_log >= 0 && in_log == in_database);
-                    Ok((held_up, all_there))
-                })?;
+            let mut writer = lock(&self.writer);
+            // By the clock. SQLite only adds up the pauses that it asks for, and a Mac that
+            // saves energy makes each of them more than twice as long. The server gives up
+            // before that, and couldn't say who is in the way.
+            let since = Instant::now();
+            writer.busy_handler(Some(move |_| {
+                thread::sleep(Duration::from_millis(20));
+                since.elapsed() < BUSY_TIMEOUT
+            }))?;
+            let folded = writer.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                let (held_up, in_log, in_database): (bool, i64, i64) =
+                    (r.get(0)?, r.get(1)?, r.get(2)?);
+                // Somebody who reads what is newest only keeps the log from
+                // being emptied. Below zero, SQLite couldn't even begin.
+                let all_there = !held_up || (in_log >= 0 && in_log == in_database);
+                Ok((held_up, all_there))
+            });
+            // However it ended: the time above is used up then, and whoever saves next
+            // wouldn't wait at all.
+            writer.busy_timeout(BUSY_TIMEOUT)?;
+            let (in_use, all_there) = folded?;
             if !all_there {
                 return Err(CoreError::Internal(about_path(
                     "Some of the newest changes are still only in nonlinear.db-wal, because \
