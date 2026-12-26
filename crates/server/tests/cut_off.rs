@@ -699,6 +699,19 @@ fn an_address_that_stays_after_a_stop_is_a_line_in_the_log() {
     }
 }
 
+/// Then there is nothing that the next start could take for anything.
+#[test]
+fn an_address_that_is_gone_before_a_stop_is_nothing_to_say() {
+    let place = Place::new();
+    let (server, _, _) = at_work(&place.top);
+    place.takes_away("server.json");
+    server.ask_to_stop();
+    let (code, said) = server.ends();
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains("server.json"), "{said}");
+    assert_eq!(place.found(), CutOff::No);
+}
+
 /// Whether it was cut off or not: a log that is there can be swapped, and somebody who looks
 /// for the copy then finds out why there is none.
 #[test]
