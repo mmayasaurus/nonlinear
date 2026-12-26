@@ -135,7 +135,8 @@ When you build a screen:
 
 - **Off:** what would change something while the server is away gets
   `off="Not while Nonlinear doesn’t answer"`. It can still be reached, says why, and
-  does nothing. If it is open, it closes. In a menu without a button, on a card, each
+  does nothing. If it is open, it closes. A `Popup` with a `Field` in it stays instead,
+  and everything in it is off by itself. In a menu without a button, on a card, each
   line needs `off` of its own. `isDisabled` is only for a button that waits for a field
   here. If it turns itself off, as "Send" does when the field is empty again, it loses
   the focus: give that to the field.
@@ -151,6 +152,10 @@ When you build a screen:
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
   something calls `preventDefault`, or its letter is written into the line to search
   with.
+- **While somebody types,** a menu or a small window can close by itself. After that all
+  keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
+  word would change the next card. A screen that closes something of its own in such a
+  moment calls `restKeys` from `web/src/parts/hanging.ts` first.
 - **A row that goes to another group** keeps the focus only if it stays the same element.
   So make one flat list, with the ID of the issue as the `key` and the titles of the
   groups as lines in it. In the columns of a board it can't stay. There the screen has to
@@ -164,7 +169,15 @@ When you build a screen:
   opens outside of the window, through `LinksProvider`. Without that one around it, a
   link in a text is only words. Never set `location`.
 - **Texts that somebody wrote:** only through `Markdown`, with `outside` if nobody of
-  the crew wrote it.
+  the crew wrote it. It is made for texts that stay as they are. All texts on the page
+  share half a second in three, so one that grows ten times a second takes that from the
+  others.
+- **A title that may take several lines,** or anything else that isn't a `Markdown` and
+  that somebody else wrote, goes into `Words` from `web/src/parts/long-words.tsx`. WebKit
+  takes long for some words of 500 letters, and a board has many titles.
+- **Whatever shows a long text in another way** has to be tried in WebKit first, layout
+  included. `web/tests/texts.spec.ts` has the texts for that, and
+  `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more.
 - **Marks beside words** get `silent`, or VoiceOver says it twice. The part `Flag` is in
   `web/src/icons/marks.tsx`. `web/src/wire/Flag.ts` is only its type.
 - **Styles of a screen** go into `@layer screens`. What has a ground of its own sets

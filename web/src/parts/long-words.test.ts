@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { breakLongWords, changesIn, placesToBreak } from './long-words.tsx'
+import { breakLongWords, placesToBreak, slowIn } from './long-words.tsx'
 
 /** The text with a bar at each place. */
 const cut = (text: string) => {
@@ -54,7 +54,8 @@ test('no letter is cut from its accents, and no sign in two', () => {
   for (const piece of pieces) expect(piece).not.toMatch(/^[\udc00-\udfff]|[\ud800-\udbff]$/)
 })
 
-test('how often the script changes', () => {
+test('how often the script changes, and how many letters take long', () => {
+  const changesIn = (text: string) => slowIn(text).changes
   expect(changesIn('Something, 12 people – and their Größe. 漢字 👍')).toBe(0)
   expect(changesIn('שלום לכולם, 12.')).toBe(2)
   expect(changesIn('Say שלום to them')).toBe(2)
@@ -65,6 +66,8 @@ test('how often the script changes', () => {
   expect(changesIn('ᄀ\u0301'.repeat(100))).toBe(200)
   expect(changesIn('ກก'.repeat(100))).toBe(200)
   expect(changesIn('\u{12000}\u{1e922}'.repeat(100))).toBe(200)
+  expect(slowIn('Something, 12 people – and their Größe. 漢字 👍').letters).toBe(0)
+  expect(slowIn('Say שלום to them ❤\ufe0f').letters).toBe(5)
 })
 
 test('a word can go on from bold to slanted', () => {

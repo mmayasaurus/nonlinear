@@ -68,6 +68,8 @@ const rows: Record<string, string> = {
   'letters by their numbers in a title': `# ${many('&amp;&#x202E;&#1488;&rlm; ')}`,
   'issues': many('TST-14 '),
   'one sentence of Thai and dots': many('ก`'),
+  'one sentence of Thai and dots in the words of a picture': `![${many('ก.')}](https://a.com/)`,
+  'one sentence of Thai and dots in the title of a link': `[a](https://a.com/ "${many('ก.')}")`,
   'one sentence of Thai, as written': many('ก_ข', 60_000),
   'one long line': 'a'.repeat(1_000_000),
   '4,000 lines of a list': '- a word\n'.repeat(3_990),
@@ -78,6 +80,8 @@ test('no text holds the window up, laid out and all', async ({ page }) => {
   test.slow()
   await openGallery(page, { only: 'texts' })
   for (const [name, text] of Object.entries(rows)) await expectSoon(page, name, [text])
+  // Where a column is narrow, each change of the script costs more.
+  await expectSoon(page, 'rare letters and dashes in code', [`\`\`\`\n${many('\u07caTST-14 -\u07caTST-14 - ')}\n\`\`\``], 100)
   // Letters that WebKit can't remember from the last word, in columns of any width.
   for (const width of [700, 300, 100]) {
     for (const size of [12, 20, 40, 99]) {

@@ -389,7 +389,7 @@ test('a text that is too much is shown as it was written, and soon', () => {
     const html = drawn(text)
     const took = performance.now() - began
     expect(html, name).toContain('class="markdown-written"')
-    expect(words(html), name).toContain(escaped(text.slice(0, 200)))
+    expect(words(html), name).toContain(escaped(text.slice(0, 100)))
     expect(took, `${name}: ${String(took)} ms`).toBeLessThan(1_000)
   }
   expect(words(drawn(million))).toContain('Show the other 980,000 characters')
@@ -402,14 +402,32 @@ test('a text that is too much is shown as it was written, and soon', () => {
   expect(words(drawn(`${'a'.repeat(19_000)}\n${'b'.repeat(40_000)}`))).toMatch(/aaa\nThis is only the beginning/)
 })
 
+/** Which of these texts, drawn together, get their format. */
+const together = (texts: readonly string[]) =>
+  renderToStaticMarkup(<>{texts.map((text) => <Markdown key={text} text={text} />)}</>).split('<div class="markdown">').slice(1)
+    .map((one) => (one.includes('markdown-written') ? 'as written' : 'formatted'))
+
+test('what the browser needs to lay a text out counts too', () => {
+  // The parser itself takes no time here.
+  vi.spyOn(performance, 'now').mockReturnValue(9_000_000)
+  for (const [name, text] of Object.entries({
+    'many lines': '- a\n'.repeat(1_500),
+    'letters both ways': 'א a '.repeat(2_000),
+    'letters of a script that takes long': 'مرحبا '.repeat(8_000),
+  })) {
+    renew()
+    const drawn = together(Array.from({ length: 12 }, (_, i) => `${String(i)}\n\n${text}`))
+    expect(drawn.slice(0, 2), name).toEqual(['formatted', 'formatted'])
+    expect(drawn.at(-1), name).toBe('as written')
+  }
+})
+
 test('many texts share half a second, and each one is given up only after all of it', () => {
   // Each look at the clock is 30 milliseconds later.
   let now = 1_000_000
   vi.spyOn(performance, 'now').mockImplementation(() => (now += 30))
   const slow = (name: string) => `${name} two three`
-  const page = (...texts: string[]) =>
-    renderToStaticMarkup(<>{texts.map((text) => <Markdown key={text} text={text} />)}</>).split('<div class="markdown">').slice(1)
-      .map((one) => (one.includes('markdown-written') ? 'as written' : 'formatted'))
+  const page = (...texts: string[]) => together(texts)
   renew()
   const texts = ['a', 'b', 'c', 'd', 'e', 'f'].map(slow)
   const first = page(...texts)

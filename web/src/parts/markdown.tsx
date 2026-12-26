@@ -6,7 +6,7 @@ import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button } from './button.tsx'
 import { useLinks, webAddress } from './link.tsx'
-import { breakLongWords, changesIn, Words } from './long-words.tsx'
+import { breakLongWords, slowIn, Words, type Slow } from './long-words.tsx'
 import { left, SHARE, spend, waitForTurn } from './share.ts'
 import { TickBox } from './tick.tsx'
 import { showAll } from './whole-text.ts'
@@ -188,10 +188,10 @@ const LATER = Symbol('later')
 /** Texts that had their chance. It isn't tried again as long as the page lives. */
 const givenUp = new Set<string>()
 
-/** About how long the browser then takes to lay it out, in milliseconds: for each piece, and
-    each time that the script changes. */
-const EACH_PIECE = 0.04
-const EACH_CHANGE = 0.05
+/** About how long the browser takes to lay out so many pieces and letters, in milliseconds. */
+function layout({ changes, letters }: Slow, pieces = 0): number {
+  return pieces * 0.04 + changes * 0.05 + letters * 0.002
+}
 
 /** The text with its format, or nothing if it can only be shown as it was written. The parser
     often goes back over what it has seen, and there is always one more way to make it do that
@@ -201,7 +201,7 @@ function format(text: string, isItsTurn: boolean): ReactNode | typeof LATER {
   const most = isItsTurn ? SHARE : left()
   if (most <= 0) return LATER
   const began = performance.now()
-  const watch: Watch = { end: began + most, pieces: 0, changes: 0 }
+  const watch: Watch = { end: began + most, pieces: 0, slow: { changes: 0, letters: 0 } }
   try {
     if (isTooMuch(text)) throw new RangeError('This text is too much.')
     // It has no hooks and no state, so it can be called like any function. That way a text
@@ -212,7 +212,7 @@ function format(text: string, isItsTurn: boolean): ReactNode | typeof LATER {
     givenUp.add(text)
     return undefined
   } finally {
-    spend(performance.now() - began + watch.pieces * EACH_PIECE + watch.changes * EACH_CHANGE)
+    spend(performance.now() - began + layout(watch.slow, watch.pieces))
   }
 }
 
@@ -222,22 +222,21 @@ class TimeIsUp extends Error {}
 interface Watch {
   end: number
   pieces: number
-  /** Of the script, as `changesIn` counts them. */
-  changes: number
+  slow: Slow
 }
 
 // ---------- As it was written ----------
 
 /** How much of it is shown at first, and how much more each time. This is the way out, so it
     has to be fast for every text. */
-const FIRST = { characters: 20_000, changes: 500 }
-const MORE = { characters: 1_000_000, changes: 10_000 }
+const FIRST = { characters: 20_000, milliseconds: 10 }
+const MORE = { characters: 1_000_000, milliseconds: 500 }
 
 /** Where the next part of a text ends. */
-function endOfPart(text: string, from: number, { characters, changes }: typeof FIRST): number {
+function endOfPart(text: string, from: number, { characters, milliseconds }: typeof FIRST): number {
   let end = Math.min(from + characters, text.length)
-  // Shorter by half, until it is little enough.
-  while (end - from > changes && changesIn(text.slice(from, end)) > changes) end = from + Math.floor((end - from) / 2)
+  // Shorter by half, until it is little enough. A hundred letters always are.
+  while (end - from > 100 && layout(slowIn(text.slice(from, end))) > milliseconds) end = from + Math.floor((end - from) / 2)
   if (end === text.length) return end
   // At the end of a line, if there is one near. Between two lines nobody sees it.
   const line = text.lastIndexOf('\n', end - 1) + 1
@@ -516,8 +515,10 @@ function stopIfTooDeep(watch: Watch) {
       const { node, depth } = next
       watch.pieces++
       const { value } = node as { value?: string }
-      if (value !== undefined) watch.changes += changesIn(value)
-      if (watch.changes > MOST_CHANGES) throw new RangeError('This text changes its script too often.')
+      const { changes, letters } = slowIn(value ?? '')
+      watch.slow.changes += changes
+      watch.slow.letters += letters
+      if (watch.slow.changes > MOST_CHANGES) throw new RangeError('This text changes its script too often.')
       if (depth > DEEPEST) throw new RangeError('This text lies too deep inside itself.')
       const { children = [] } = node as { children?: unknown[] }
       for (const child of children) open.push({ node: child, depth: depth + 1 })

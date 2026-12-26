@@ -34,19 +34,28 @@ const isSecondHalf = (code: number) => code >= 0xdc00 && code < 0xe000
 /** Thai and Lao, Burmese, Khmer: there are no spaces between the words. */
 const unspaced = new Set([0x0e, LAO, 0x10, 0x17])
 
-/** How often the script changes in a text. In most lines it never does. */
-export function changesIn(text: string): number {
+/** What makes a text slow to lay out: how often its script changes, which in most lines is
+    never, and how many letters are of a script for which WebKit takes long. */
+export interface Slow {
+  changes: number
+  letters: number
+}
+
+export function slowIn(text: string): Slow {
   let changes = 0
+  let slow = 0
   let last = 0
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i)
     // Nobody puts one of our accents on a letter of a costly script.
     const kind = last > 0 && isAccent(code) ? ACCENT : kindOf(code)
-    if (kind === undefined || kind === last) continue
+    if (kind === undefined) continue
+    if (kind > 0) slow++
+    if (kind === last) continue
     changes++
     last = kind
   }
-  return changes
+  return { changes, letters: slow }
 }
 
 const letters = new Intl.Segmenter('en', { granularity: 'grapheme' })
