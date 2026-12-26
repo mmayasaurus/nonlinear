@@ -45,7 +45,7 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | The team switcher | `TeamSwitch`, `TeamSwitchSmall` |
 | AI accounts; while signing in; adding one | `Accounts`, `AccountsAsking`, `AccountAdd`, `AccountsDark`, `AccountsSmall` |
 | Hooks, and adding them | `Hooks`, `HooksAdd`, `HooksSmall`, `HooksAddSmall` |
-| Adding an agent; how it signs on; its account has a paid key; small: the name is taken | `AgentAdd`, `AgentSignOn`, `AgentAddPaid`, `AgentAddDark`, `AgentAddSmall` |
+| Adding an agent; how it signs on, also on an account with a folder of its own; its account has a paid key; small: the name is taken | `AgentAdd`, `AgentSignOn`, `AgentSignOnRun`, `AgentAddPaid`, `AgentAddDark`, `AgentAddSmall` |
 | Retiring an agent, and bringing it back | `AgentMenu`, `AgentRetire`, `AgentRetired`, `AgentRetireSmall` |
 | A team's settings: name, statuses, labels, how much proof | `TeamGeneral`, `TeamStatuses`, `StatusAdd`, `TeamLabels`, `LabelJoin`, `TeamProof`, `TeamLabelsDark`, `TeamStatusesSmall`, `TeamProofSmall` |
 | A project's menu, its settings, and the trash question | `ProjectMenu`, `ProjectSettings`, `ProjectTrash`, `ProjectSettingsDark`, `ProjectSettingsSmall` |

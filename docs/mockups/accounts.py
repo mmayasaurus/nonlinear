@@ -26,8 +26,8 @@ def accountlist(p, small=False, asking=False):
     face = lambda *names: "".join(p.av(n, 26) for n in names)
     ok = says("Signed in with a plan")
     more = f'<button aria-label="More" style="width: 32px; height: 32px; margin-top: -1px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("more", 18)}</button>'
-    gemini = (line(p.st("progress"), "Gemini", says("Google’s own sign-in is open in Terminal", "--ink"), because("Follow it there. It may send you to your browser. When you are done, this line changes by itself."), f'<button style="{SEC}">Open it again</button>', face("Niddy"), now=True) if asking else
-              line(p.st("todo"), "Gemini", says("Not signed in", "--prog"), because("Niddy can’t start until you sign in. The sign-in is Google’s own and opens in Terminal."), f'<button style="{SEC}">Sign in…</button>', face("Niddy")))
+    gemini = (line(p.st("progress"), "Gemini, in Antigravity", says("Google’s own sign-in is open in Terminal", "--ink"), because("Follow it there. It may send you to your browser. When you are done, this line changes by itself."), f'<button style="{SEC}">Open it again</button>', face("Niddy"), now=True) if asking else
+              line(p.st("todo"), "Gemini, in Antigravity", says("Not signed in", "--prog"), because("Niddy can’t start until you sign in. The sign-in is Google’s own and opens in Terminal."), f'<button style="{SEC}">Sign in…</button>', face("Niddy")))
     rows = [line(p.st("done"), "Claude, account 1", ok, right=more, faces=face("Merino", "Jacob"), first=True),
             line(p.st("done"), "Claude, account 2", ok, right=more, faces=face("Distaff", "Shetland", "Romney")),
             line(p.ic("key", 20, "margin: 0 -1px; color: var(--stuck)"), "Codex", says("Runs on a paid key", "--stuck"), because("Each request costs money, and your plan isn’t used. Sign in with your plan instead."), f'<button style="{PRIM}">Sign in…</button>', face("Madder", "Weld")),
@@ -47,7 +47,7 @@ def title(t, sub=""):
 def AccountAdd():
     p = Page()
     m = lambda st="acc": p.ic("person", 22, f"color: var(--{st})")
-    no = f'<div aria-disabled="true" style="display: flex; align-items: center; gap: 14px; box-sizing: border-box; padding: 11px 17px; border-radius: 9px; background: var(--well); --ko: var(--well)">{m("mut")}<span style="{MUT}"><span style="font-weight: 600">Gemini</span><br>Google keeps one sign-in for the whole Mac, so there can’t be a second one.</span></div>'
+    no = f'<div aria-disabled="true" style="display: flex; align-items: center; gap: 14px; box-sizing: border-box; padding: 11px 17px; border-radius: 9px; background: var(--well); --ko: var(--well)">{m("mut")}<span style="{MUT}"><span style="font-weight: 600">Gemini, in Antigravity</span><br>Google keeps one sign-in for the whole Mac, so there can’t be a second one.</span></div>'
     kinds = f'<div style="display: flex; flex-direction: column; gap: 8px">{choice(p, m(), "Claude", "You have two", True)}{choice(p, m(), "Codex", "You have one")}{choice(p, p.ic("key", 22, "color: var(--acc)"), "GLM", "Works with a key from your plan. Its maker’s guide shows where to put it.")}{no}</div>'
     d = dialog("Add an account", 560, title("Add an account", "Another account for the same program stays signed in beside the first.") + f'<div style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 18px">{kinds}{box("label", "What do you want to call it?", "Claude, account 3", wide="300px", typing=True)}</div>' + footer("It gets a folder of its own, which isn’t in your backups.", "Cancel", f'<button style="{PRIM}">Add and sign in…</button>'))
     return page("Adding an account", p, accountpage(p) + veil(d, 110))
@@ -63,15 +63,15 @@ def hookpage(p, small=False):
             line(p.st("progress"), "Codex, the app", says("No sign from Codex yet", "--prog"), because("Codex waits until you approve a hook, and doesn’t tell you that it waits.") + steps, away),
             line(p.st("todo"), "Codex, in Terminal", says("No hooks yet"), "" if small else because("It has settings of its own, apart from the app’s."), f'<button style="{SEC}">Add hooks…</button>'),
             line(p.st("done"), "GLM", ok("just now"), right=away)]
-    return sidebar(p, "crew", small) + main(crewhead("hooks") + settings("A hook is a small command that a program runs by itself while an agent works. It tells Nonlinear that the agent is busy, so that nobody else is given its issue.", rows, "Gemini has no hooks here. Nonlinear notices it by its commands and by the files it saves.", small))
+    return sidebar(p, "crew", small) + main(crewhead("hooks") + settings("A hook is a small command that a program runs by itself while an agent works. It tells Nonlinear that the agent is busy, so that nobody else is given its issue.", rows, "Antigravity, Google’s program for Gemini, has no hooks here. Nonlinear notices its agents by their commands and by the files they save.", small))
 def Hooks(small=False):
     p = Page()
     return page("Hooks", p, hookpage(p, small), small)
 def HooksAdd(small=False):
     p = Page()
     when = lambda a, b, first=False: f'<li style="display: flex; gap: 14px; padding: 7px 0{"" if first else "; border-top: 1px solid var(--line)"}"><span style="flex: none; width: 170px; font-weight: 600">{a}</span><span>{b}</span></li>'
-    what = f'<ul style="list-style: none; margin: 0; padding: 0">{when("A session starts", "Nonlinear knows who is there, and tells the agent what waits for it", True)}{when("A step is finished", "The agent keeps its issue, however long the work takes")}{when("The agent stops", "It is asked to write down how far it got")}{when("The session ends", "Nonlinear knows that it has left")}</ul>'
-    code = "".join(f'<span style="display: block; white-space: pre"><span style="color: var(--done); font-weight: 700">+ </span>"{e}": [{{"hooks": [{{"type": "command", "command": "non hook --program codex"}}]}}]</span>' for e in ["SessionStart", "PostToolUse", "Stop", "SessionEnd"])
+    what = f'<ul style="list-style: none; margin: 0; padding: 0">{when("A session starts", "Nonlinear knows who is there, and tells the agent what waits for it", True)}{when("A step is finished", "The agent keeps its issue, however long the work takes")}{when("The agent stops", "It is asked to write down how far it got")}{when("The session ends", "Nonlinear knows that it has left, if Codex says so")}</ul>'
+    code = "".join(f'<span style="display: block; white-space: pre"><span style="color: var(--done); font-weight: 700">+ </span>"{e}": [{{"hooks": [{{"type": "command", "command": "non hook --program codex"}}]}}]{"" if e == "SessionEnd" else ","}</span>' for e in ["SessionStart", "PostToolUse", "Stop", "SessionEnd"])
     file = f'<div style="border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well); overflow: hidden"><p style="margin: 0; display: flex; align-items: center; gap: 8px; padding: 8px 13px; border-bottom: 1px solid var(--line)">{p.ic("file", 16)}<span style="flex: 1; {MONO}">~/.codex/hooks.json</span><span style="font-size: 13px; {MUT}">Everything else in it stays as it is</span></p><code style="display: block; padding: 10px 13px; {MONO}; line-height: 1.6">{code}</code></div>'
     d = dialog("Add hooks to Codex", 800, title("Add hooks to Codex?", "Codex in Terminal will then run one small command of Nonlinear at four moments:") + f'<div style="padding: 9px 20px 18px; display: flex; flex-direction: column; gap: 14px">{what}<div><h3 style="margin: 0 0 8px; font-size: 14px; font-weight: 600">These four lines go into its settings</h3>{file}</div><p style="margin: 0; display: flex; gap: 9px; line-height: 1.45">{p.st("todo", 18)}<span><strong>One thing is left for you afterwards:</strong> type <span style="{MONO}">/hooks</span> in Codex and approve them. Until then, Codex runs none of them.</span></p></div>' + footer("A copy of the file as it is now is kept beside it.", "Not now", f'<button style="{PRIM}">Add the four lines</button>'))
     return page("Adding hooks", p, hookpage(p, small) + veil(d, 60 if small else 150), small)
@@ -88,7 +88,7 @@ def AgentAdd(small=False, paid=False):
     name = box("name", "Name", "Cormo", typing=True)
     if small: name = box("name", "Name", "Merino", '<span style="font-weight: 600; color: var(--stuck)">Merino is in the crew already. Choose another name.</span>', typing=True).replace("1px solid var(--acc)", "1px solid var(--stuck)")
     costs = "" if not paid else f'<p style="margin: 7px 0 0; font-size: 13px; line-height: 1.45"><span style="display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--stuck)">{p.ic("key", 17)}Runs on a paid key</span>Each request costs money.<br><a href="Accounts.dc.html" style="{LINK}">Sign in with your plan</a></p>'
-    runs = f'<div>{lab("Runs on")}<button style="display: flex; align-items: center; gap: 9px; width: 100%; box-sizing: border-box; height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px"><span style="flex: 1; text-align: left">{"Codex" if paid else "Claude, account 2"}</span>{DOWN(p, 15)}</button>{costs if paid else f"<p style=\"margin: 6px 0 0; font-size: 13px; {MUT}\">Signed in with a plan</p>"}</div>'
+    runs = f'<div>{lab("Runs on")}<button style="display: flex; align-items: center; gap: 9px; width: 100%; box-sizing: border-box; height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px"><span style="flex: 1; text-align: left">{"Codex" if paid else "Claude, account 1"}</span>{DOWN(p, 15)}</button>{costs if paid else f"<p style=\"margin: 6px 0 0; font-size: 13px; {MUT}\">Signed in with a plan</p>"}</div>'
     good = box("good", "Good at", "Layouts and small drawings", "Helps you to choose who gets an issue. You can leave it empty.")
     teams = f'<div style="display: flex; align-items: center; justify-content: space-between">{lab("May work in").replace("margin-bottom: 6px; ", "")}{seg(p, "Every team", "Every team", "Only some")}</div>'
     gap = 15 if small else 20
@@ -96,11 +96,19 @@ def AgentAdd(small=False, paid=False):
     go = f'<button {"disabled" if small else ""} style="{PRIM}{"; background: var(--sel); color: var(--mut)" if small else ""}">{"Add" if small else "Add Cormo"}</button>'
     d = dialog("Add an agent", 560, title("Add an agent") + body + footer("You can change all of this later.", "Cancel", go))
     return page("Adding an agent", p, crewpage(p, small) + veil(d, 50 if small else 150), small)
-def AgentSignOn():
+def AgentSignOn(other=False):
+    """`other`: its account has a settings folder of its own, which only `non run` uses."""
     p = Page()
-    say = f'In Nonlinear, where our issues are, your name is Cormo.<br>Sign on first: <strong>non --agent Cormo sign-on</strong><br>Then see what you could do: <strong>non --agent Cormo next</strong><br>For everything else: <strong>non --help</strong>'
-    head = f'<div style="padding: 24px 20px 0; display: flex; align-items: center; gap: 15px">{p.av(FACES[0], 54)}<div style="line-height: 1.4"><h2 style="margin: 0; font-size: 19px; font-weight: 700">Cormo is in the crew</h2><p style="margin: 0; {MUT}">Runs on Claude, account 2</p></div></div>'
-    body = f'<div style="padding: 18px 20px 20px"><p style="margin: 0 0 12px; line-height: 1.5; text-wrap: pretty">Cormo starts to work once a session knows its name. Open a new session of Claude in the folder of your project, and paste this:</p><div style="padding: 13px 15px; border: 1px solid var(--line); border-radius: 9px; background: var(--well); {MONO}; line-height: 1.75">{say}</div></div>'
+    text = lambda t: f'<div style="padding: 13px 15px; border: 1px solid var(--line); border-radius: 9px; background: var(--well); {MONO}; line-height: 1.75">{t}</div>'
+    say = lambda t: f'<p style="margin: 0; line-height: 1.5; text-wrap: pretty">{t}</p>'
+    name, help_ = "In Nonlinear, where our issues are, your name is Cormo.", "For everything else: <strong>non --help</strong>"
+    head = f'<div style="padding: 24px 20px 0; display: flex; align-items: center; gap: 15px">{p.av("Cormo", 54)}<div style="line-height: 1.4"><h2 style="margin: 0; font-size: 19px; font-weight: 700">Cormo is in the crew</h2><p style="margin: 0; {MUT}">Runs on Claude, account {2 if other else 1}</p></div></div>'
+    if other:
+        parts = [say("An ordinary session of Claude would run on account 1. So start this one in Terminal, in the folder of your project. It signs Cormo on by itself:"), text("<strong>non --agent Cormo run -- claude</strong>"),
+                 say("Then paste this as your first message:"), text(f"{name}<br>See what you could do: <strong>non next</strong><br>{help_}")]
+    else:
+        parts = [say("Cormo starts to work once a session knows its name. Open a new session of Claude in the folder of your project, and paste this:"), text(f"{name}<br>Sign on first: <strong>non --agent Cormo sign-on</strong><br>Then see what you could do: <strong>non --agent Cormo next</strong><br>{help_}")]
+    body = f'<div style="padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 12px">{"".join(parts)}</div>'
     d = dialog("Cormo is in the crew", 560, head + body + footer("You find this again in the menu of Cormo, under “Show how to sign on”.", "Done", f'<button style="{PRIM}">Copy the text</button>'))
     return page("How an agent signs on", p, crewpage(p, False) + veil(d, 190))
 
@@ -122,7 +130,7 @@ def AgentRetire(small=False):
     """In the small window the agent still has something."""
     p = Page()
     who = "Merino" if small else "Romney"
-    has = (f'<p style="margin: 0 0 9px; line-height: 1.5"><strong>Merino is working on NON-14.</strong> It goes back to To do, with a note on how far Merino got.</p><p style="margin: 0 0 9px; line-height: 1.5">NON-35 loses its owner.</p>' if small else '<p style="margin: 0 0 9px; line-height: 1.5">Romney has nothing now, so nothing is left behind.</p>')
+    has = (f'<p style="margin: 0 0 9px; line-height: 1.5"><strong>Merino is working on NON-14.</strong> It goes back to To do, with a note on how far Merino got.</p><p style="margin: 0 0 9px; line-height: 1.5">NON-35 loses its owner.</p>' if small else '<p style="margin: 0 0 9px; line-height: 1.5">Romney has no issue now, so none goes back to To do.</p>')
     d = dialog(f"Retire {who}?", 480, f'<div style="padding: 22px 20px 12px; display: flex; gap: 16px">{p.av(who, 52)}<div style="flex: 1"><h2 style="margin: 0 0 7px; font-size: 19px; line-height: 1.3; font-weight: 700">Retire {who}?</h2>{has}<p style="margin: 0 0 9px; line-height: 1.5">It can’t sign on any more, from this moment on. Its name stays on everything that it did.</p></div></div>' + footer("You can bring it back at any time.", "Cancel", f'<button style="{PRIM}">Retire {who}</button>'))
     return page("Retiring an agent", p, crewpage(p, small) + veil(d, 120 if small else 230), small)
 def AgentRetired():
@@ -136,6 +144,6 @@ C = [
  [("Accounts", "AI accounts", Accounts, False), ("AccountsAsking", "AI accounts, while you sign in", lambda: Accounts(asking=True), False), ("AccountAdd", "Adding another account", AccountAdd, False),
   ("AccountsDark", "AI accounts, dark", dark("Accounts", "AI accounts, dark"), False), ("AccountsSmall", "AI accounts, smallest window", lambda: Accounts(True), True)],
  [("Hooks", "Hooks: no sign from Codex yet", Hooks, False), ("HooksAdd", "Adding hooks: what is added, and why", HooksAdd, False), ("HooksSmall", "Hooks, smallest window", lambda: Hooks(True), True), ("HooksAddSmall", "Adding hooks, smallest window", lambda: HooksAdd(True), True)],
- [("AgentAdd", "Adding an agent", AgentAdd, False), ("AgentSignOn", "An agent is added: how it signs on", AgentSignOn, False), ("AgentAddPaid", "Adding an agent on an account with a paid key", lambda: AgentAdd(paid=True), False), ("AgentAddDark", "Adding an agent, dark", dark("AgentAdd", "Adding an agent, dark"), False), ("AgentAddSmall", "Adding an agent, smallest window: the name is taken", lambda: AgentAdd(True), True)],
+ [("AgentAdd", "Adding an agent", AgentAdd, False), ("AgentSignOn", "An agent is added: how it signs on", AgentSignOn, False), ("AgentSignOnRun", "An agent is added on another account: how it signs on", lambda: AgentSignOn(True), False), ("AgentAddPaid", "Adding an agent on an account with a paid key", lambda: AgentAdd(paid=True), False), ("AgentAddDark", "Adding an agent, dark", dark("AgentAdd", "Adding an agent, dark"), False), ("AgentAddSmall", "Adding an agent, smallest window: the name is taken", lambda: AgentAdd(True), True)],
  [("AgentMenu", "An agent’s menu", AgentMenu, False), ("AgentRetire", "Retiring an agent", AgentRetire, False), ("AgentRetired", "A retired agent, and how to bring it back", AgentRetired, False), ("AgentRetireSmall", "Retiring an agent that still has something, smallest window", lambda: AgentRetire(True), True)],
 ]

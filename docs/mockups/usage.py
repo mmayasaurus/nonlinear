@@ -79,7 +79,7 @@ def plans(p, small, trouble=False):
         two = say("Didn’t answer at 2:44 PM", "--prog", "away", f'<button style="{LINK}; margin-left: 5px">Ask again</button>') + plain_(f'It may not be signed in any more. <a href="Accounts.dc.html" style="{LINK}">Look at AI accounts</a>') + plain_(f'<span style="{MUT}">At 1:50 PM it was: this week 33% used, 5 hours 18% used</span>')
         codex = say("Runs on a paid key", "--stuck", "key") + plain_(f'So there is no limit to show, and each request costs money. <a href="Accounts.dc.html" style="{LINK}">Sign in with your plan</a>')
     rows = [("Claude, account 1", ["Merino", "Jacob"], one), ("Claude, account 2", ["Distaff", "Shetland", "Romney"], two), ("Codex", ["Weld", "Madder"], codex),
-            ("Gemini", ["Niddy"], l("This week", 22, "Thursday at 9:00 AM") + l("5 hours", 40, "today at 6:00 PM")),
+            ("Gemini, in Antigravity", ["Niddy"], l("This week", 22, "Thursday at 9:00 AM") + l("5 hours", 40, "today at 6:00 PM")),
             ("GLM", ["Bobbin"], f'<p style="margin: 0; line-height: 22px; {MUT}">Nonlinear can’t ask GLM how much is left.</p>')]
     said = "<strong>Claude, account 2 didn’t answer.</strong> Codex costs money right now." if trouble else "<strong>Codex runs out today around 5 PM.</strong> The others have room."
     ask = f'<span style="font-size: 13px; {MUT}">Asked 2 minutes ago. <button style="{LINK}">Ask again</button></span>'

@@ -127,12 +127,13 @@ AV = {
  "Niddy": ("Gemini", "#CFE0EC", '<path d="M16 3.500l.1 25" stroke="#8A5A34" stroke-width="2.200" stroke-linecap="round"></path><path d="M16 9.500c3.600 3 6.300 6.600 7.200 11.200-4.700 1.300-9.600 1.300-14.400 0 .9-4.600 3.500-8.200 7.200-11.200z" fill="#3F86B8"></path><g fill="none" stroke="#1F5680" stroke-width="1.200" stroke-linecap="round"><path d="M13.300 12.500c1.800.9 3.700.9 5.500 0"></path><path d="M11.300 15.700c3.100 1.200 6.300 1.200 9.500 0"></path><path d="M9.800 18.700c4.100 1.300 8.300 1.300 12.500 0"></path></g><path d="M6.300 21.500c6.400-1 13-1 19.400 0 .5.900.4 1.700-.1 2.400-6.400.9-12.900.9-19.300 0-.4-.8-.4-1.600 0-2.400z" fill="#B5804F"></path>'),
  "Bobbin": ("GLM", "#D6E5D3", '<path d="M10 8.500h12v15H10z" fill="#4E8B5B"></path><g fill="none" stroke="#2B5A37" stroke-width="1.300" stroke-linecap="round"><path d="M10 11.700c4-.8 8-.8 12 .3"></path><path d="M10 14.900c4-.8 8-.8 12 .3"></path><path d="M10 18.100c4-.8 8-.8 12 .3"></path><path d="M10 21.200c4-.8 8-.8 12 .3"></path></g><path d="M7 5.300c6-.7 12-.7 18 0 .5 1.300.4 2.500 0 3.700-6 .6-12 .6-18 0-.4-1.200-.5-2.400 0-3.700z" fill="#B5804F"></path><path d="M7 23c6-.7 12-.7 18 0 .5 1.300.4 2.500 0 3.700-6 .6-12 .6-18 0-.4-1.200-.5-2.400 0-3.700z" fill="#B5804F"></path>'),
  "Distaff": ("Claude", "#EBD9C0", '<path d="M15.600 14.500c.2 4.700.3 9.300.2 14" fill="none" stroke="#7A4E2C" stroke-width="2.6" stroke-linecap="round"></path><path d="M16 2.500c4.500 1.500 7.300 4.700 7.300 9 0 4.200-2.900 7-7.300 8.200-4.500-1.200-7.400-4-7.400-8.200 0-4.300 2.900-7.500 7.400-9z" fill="#FFFFFF"></path><g fill="none" stroke="#B99E7C" stroke-width="1.300" stroke-linecap="round"><path d="M16 5c-2.300 4-2.300 8.700 0 13"></path><path d="M12.200 7.500c-1 2.800-.8 5.600.6 8.300"></path><path d="M19.800 7.500c1 2.800.8 5.600-.6 8.300"></path></g><path d="M10.300 14.700c3.700 1.700 7.600 1.700 11.400 0" fill="none" stroke="#B4382F" stroke-width="2.2" stroke-linecap="round"></path>'),
+ "Cormo": ("Claude", "#D8C3A5", sheep("#A9AFB6", "#565D66", "#434951", "#F2F0EC", FR)),
  "Fred": ("You", "#2E4A86", '<text x="16" y="21.500" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF" font-family="inherit">F</text>'),
 }
 
 # Faces nobody has yet. The two makers give as many as there are colors.
 FREE = {
- "Gray sheep": ("Claude", "#D8C3A5", sheep("#A9AFB6", "#565D66", "#434951", "#F2F0EC", FR)),
+ "Gray sheep": AV["Cormo"],  # until it is added
  "Cream sheep": ("Claude", "#8FA8A0", sheep("#EFE3CB", "#8A6A4F", "#6B4F3A", "#FBF4E6", FR2)),
  "Black sheep": ("Claude", "#C9D3E3", sheep("#3B3A40", "#8C6F60", "#A98A78", "#241F1E", FR)),
  "Rust sheep": ("Claude", "#CFE0D3", sheep("#A8603A", "#F0D9C2", "#F6E6D4", "#4A2C1C", FR2)),
