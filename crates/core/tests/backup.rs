@@ -641,6 +641,34 @@ fn a_backup_counts_when_the_log_is_taken_away_at_the_second_copy() {
     assert_eq!(b.store.open_asks().unwrap().len(), 0);
 }
 
+/// What is left to do then is only to clear old ones. Whoever swaps a file is told that by
+/// the server itself.
+#[test]
+fn a_backup_that_has_its_name_isnt_called_failed() {
+    for name in ["nonlinear.db", "nonlinear.db-wal"] {
+        let b = quick();
+        b.issue("one");
+        let aside = TempDir::new().unwrap();
+        let (file, aside) = (b.dir.path().join(name), aside.path().join("aside"));
+        let has_its_name = || folders(&backups(&b)).iter().any(|one| one.ends_with('Z'));
+        let made = thread::scope(|s| {
+            s.spawn(|| {
+                let since = Instant::now();
+                while !has_its_name() {
+                    assert!(since.elapsed() < Duration::from_secs(60), "{name}");
+                    thread::yield_now();
+                }
+                fs::rename(&file, &aside).unwrap();
+            });
+            b.store.back_up()
+        });
+        fs::rename(&aside, &file).unwrap();
+        let made = made.unwrap_or_else(|why| panic!("{name}: {why}"));
+        assert_eq!(b.store.snapshots().unwrap(), [made], "{name}");
+        assert_eq!(open_notices(&b, FAILED), [], "{name}");
+    }
+}
+
 #[test]
 fn a_damaged_copy_does_not_count() {
     type Spoil = fn(&Path);
