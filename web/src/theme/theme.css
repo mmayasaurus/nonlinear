@@ -87,11 +87,6 @@
     font-weight: 700;
   }
 
-  /* React Aria's own rule, see index.html. */
-  [data-react-aria-pressable] {
-    touch-action: pan-x pan-y pinch-zoom;
-  }
-
   /* Where the keyboard is. In every theme, on every ground. */
   :focus-visible {
     outline: 2px solid var(--acc);

@@ -3,6 +3,7 @@ import { relative, resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
+import { POLICY } from './scripts/policy.ts'
 
 // Every file that the page is made of, for scripts/licenses.ts. This is our own only
 // because Vite's license plugin leaves out workers, and files such as fonts.
@@ -36,23 +37,6 @@ const writeParts = (): Plugin => ({
   },
 })
 
-// What the server lets the page load, and nothing else. The tests look at the built pages
-// under the same rules.
-const allowed = [
-  "default-src 'none'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "style-src 'self'",
-  "style-src-attr 'unsafe-inline'",
-  "img-src 'self' blob: data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "worker-src 'self'",
-  "frame-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "frame-ancestors 'none'",
-].join('; ')
-
 export default defineConfig(({ mode }) => ({
   plugins: [react(), noteParts(), writeParts()],
   worker: { plugins: () => [noteParts()] },
@@ -66,7 +50,7 @@ export default defineConfig(({ mode }) => ({
       rolldownOptions: { input: 'gallery.html' },
     }),
   },
-  preview: { headers: { 'Content-Security-Policy': allowed } },
+  preview: { headers: { 'Content-Security-Policy': POLICY } },
   test: {
     // The files in tests/ belong to Playwright.
     include: ['{src,scripts}/**/*.test.{ts,tsx}'],
