@@ -291,7 +291,7 @@ for (const [locale, region, first, read, dotted] of [
   ['de-DE', undefined, 'Mo', 'April 3'],
   ['th-TH', undefined, 'Su', 'April 3'],
   // The app says which region it is.
-  ['en-US', 'en-AT', 'Mo', 'April 3', 'December 24'],
+  ['en-US', 'en-AT', 'Mo', 'April 3', 'December 24, 2027'],
   // The system has no English for these two, and would take the American order.
   ['en-US', 'en-TR', 'Mo', 'April 3'],
   ['en-US', 'en-VN', 'Mo', 'April 3'],
