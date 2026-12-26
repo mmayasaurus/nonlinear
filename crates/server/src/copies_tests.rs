@@ -1,17 +1,18 @@
 //! What can only be seen from inside.
 #![allow(clippy::unwrap_used)]
 
+use std::cell::Cell;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use nonlinear_core::{Home, Store, SystemClock};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
-use super::{Copies, FOLDER, Known, as_made, folder_name, hex, take_away};
+use super::{Copies, FOLDER, Left, PIECE, When, as_made, folder_name, hash_of, hex, take_away};
 
 /// A data folder with a copy in it, as a hard end leaves it.
 fn left_behind(name: &str, words: &str) -> (Store, PathBuf, TempDir) {
@@ -31,21 +32,75 @@ fn lock(copy: &Path) {
     fs::set_permissions(copy, Permissions::from_mode(0o400)).unwrap();
 }
 
+fn name_of_folder(copy: &Path) -> &str {
+    copy.parent()
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+}
+
+/// At the stop, with as much time as it needs.
+fn at_leisure() -> When {
+    When::Stop {
+        until: Instant::now() + Duration::from_secs(60),
+    }
+}
+
 #[test]
 fn what_there_is_no_time_for_waits_for_the_next_start() {
     let (store, copy, _dir) = left_behind("a.txt", "words");
     let copies = Copies::default();
-    assert_eq!(copies.clear(&store, Some(Instant::now())), 1);
+    let until = Instant::now();
+    assert!(!copies.clear(&store, When::Stop { until }).all_seen);
     assert!(copy.exists());
-    assert_eq!(copies.clear(&store, None), 0);
+    // The start goes on with it, unless the server is already asked to stop.
+    let stopping = Copies::default();
+    stopping.give_way();
+    assert!(!stopping.clear(&store, When::Start).all_seen);
+    assert!(copy.exists());
+    let nothing = Left {
+        things: 0,
+        all_seen: true,
+    };
+    assert_eq!(copies.clear(&store, When::Start), nothing);
     assert!(!store.dir().join(FOLDER).exists());
+}
+
+#[test]
+fn a_large_file_is_only_read_for_as_long_as_there_is_time() {
+    let (_store, copy, _dir) = left_behind("a.bin", &"a".repeat(3 * PIECE));
+    let asked = Cell::new(0);
+    let goes_on = |times| {
+        asked.set(asked.get() + 1);
+        asked.get() <= times
+    };
+    // Three pieces, and once more to see that this was the last one.
+    assert!(hash_of(&copy, &|| goes_on(3)).unwrap().is_none());
+    asked.set(0);
+    assert!(hash_of(&copy, &|| goes_on(4)).unwrap().is_some());
+}
+
+#[test]
+fn a_copy_that_was_given_to_somebody_since_the_start_is_not_tidied_up() {
+    let (store, copy, _dir) = left_behind("a.txt", "words");
+    let copies = Copies::default();
+    // It was there from before, and somebody asked for just that one before its turn came.
+    let given = as_made(None, &copy, name_of_folder(&copy), &|| true).unwrap();
+    copies.given().insert(name_of_folder(&copy).into(), given);
+    let left = copies.clear(&store, When::Start);
+    assert!(copy.exists());
+    // It isn't something that the owner has left there either.
+    assert_eq!(left.things, 0);
+    assert_eq!(copies.clear(&store, at_leisure()).things, 0);
+    assert!(!copy.exists());
 }
 
 #[test]
 fn what_is_saved_while_a_copy_is_looked_at_stays() {
     let (_store, copy, _dir) = left_behind("a.txt", "words");
-    let folder = copy.parent().unwrap().file_name().unwrap();
-    let look = || as_made(&mut Known::new(), &copy, folder.to_str().unwrap()).unwrap();
+    let look = || as_made(None, &copy, name_of_folder(&copy), &|| true).unwrap();
     // Written into it, to the same length, and locked again.
     let before = look();
     fs::set_permissions(&copy, Permissions::from_mode(0o600)).unwrap();

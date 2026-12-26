@@ -28,7 +28,7 @@ use tokio::time::timeout;
 
 use crate::auth::{self, Address, Caller, No, Source, judge};
 use crate::call::{Arrived, allowed, can_change};
-use crate::copies::Copies;
+use crate::copies::{Copies, When};
 use crate::desk::Busy;
 use crate::keyring::KeyRing;
 use crate::listen::Link;
@@ -196,21 +196,28 @@ impl App {
 
     /// Takes away the copies of attachments that nobody has touched, and writes down how
     /// many things stay. In a folder that isn't the one that was opened, it touches nothing.
-    pub(crate) fn clear_copies(&self, until: Option<Instant>) {
+    pub(crate) fn clear_copies(&self, when: When) {
         if !self.store.is_in_place() {
             return;
         }
-        let stay = self.copies.clear(&self.store, until);
-        if stay > 0 {
-            let things = if stay == 1 {
-                "thing stays"
-            } else {
-                "things stay"
-            };
-            self.settings.log.line(format!(
-                "{stay} {things} in the folder \"copies\", because Nonlinear only takes away what \
-                 is still as it put it there"
-            ));
+        let left = self.copies.clear(&self.store, when);
+        let things = match left.things {
+            1 => "1 thing stays".to_owned(),
+            some => format!("{some} things stay"),
+        };
+        let log = &self.settings.log;
+        match when {
+            // The stop goes on with it.
+            When::Start if !left.all_seen => {}
+            When::Stop { .. } if !left.all_seen => log.line(
+                "there was no time to look at everything in the folder \"copies\". The next start \
+                 goes on with it",
+            ),
+            _ if left.things == 0 => {}
+            _ => log.line(format!(
+                "{things} in the folder \"copies\", because Nonlinear only takes away what is \
+                 still as it put it there"
+            )),
         }
     }
 

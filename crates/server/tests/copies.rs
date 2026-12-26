@@ -10,7 +10,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use common::open::{Open, files_in, open};
+use common::open::{LONG, Open, files_in, open, until};
 use nonlinear_server::{Answers, AskedOfMac};
 use nonlinear_wire::CopyKind;
 use serde_json::{Value, json};
@@ -378,8 +378,31 @@ fn the_next_start_takes_away_what_a_hard_end_has_left() {
     }
 
     let s = Open::on(s.leave(), CopyKind::Test, |_| ());
+    // It does that beside everything else.
+    until("the start to be tidied up", || {
+        s.lines.all().join("\n").contains("things stay")
+    });
     work.is_there(&s);
     assert!(!unfinished.exists());
+}
+
+#[test]
+fn a_huge_file_among_the_copies_holds_up_neither_the_start_nor_the_stop() {
+    let mut s = open();
+    // A film of the owner's beside a copy, which takes minutes to read. It is all empty, so
+    // it takes no room.
+    let film = shown(&s, attached(&s, "a.txt", LETTERS)).with_file_name("film.mov");
+    let file = File::create(&film).unwrap();
+    file.set_len(100 << 30).unwrap();
+    fs::set_permissions(&film, Permissions::from_mode(0o400)).unwrap();
+    for _ in 0..2 {
+        let took = s.stop();
+        assert!(took < LONG / 3, "{took:?}");
+        assert!(film.exists());
+        // Neither does anything of it hold on to the folder. This comes back when it listens.
+        s = Open::on(s.leave(), CopyKind::Test, |_| ());
+        s.asks(&json!("basics")).ok();
+    }
 }
 
 #[test]

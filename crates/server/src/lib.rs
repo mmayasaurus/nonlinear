@@ -48,6 +48,7 @@ pub use program::run;
 pub use watch::{Watches, Watching};
 pub use window::Window;
 
+use copies::When;
 use door::without_folder;
 use listen::{Few, Link, Patience};
 
@@ -105,8 +106,6 @@ pub async fn serve_until(
             keyring::say_where(&app.store, &app.here)?;
             // Nothing else can refuse the start any more.
             app.store.start_worked()?;
-            // After a hard end there can be some from before.
-            app.clear_copies(None);
             Ok(app)
         })
         .await?
@@ -131,6 +130,11 @@ pub async fn serve_until(
         let _ = finishing.await;
     });
     let mut serving = task::spawn(serving.into_future());
+    // After a hard end there can be copies from before. Large ones take a while to look at.
+    let clearing = {
+        let app = Arc::clone(&app);
+        task::spawn_blocking(move || app.clear_copies(When::Start))
+    };
     let watching = task::spawn(watch_files(Arc::clone(&app), every));
     let mut working = task::spawn(work(Arc::clone(&app), every));
 
@@ -146,6 +150,7 @@ pub async fn serve_until(
     log.line("stopping");
     // The streams never end by themselves, and neither does a dialog that is still open.
     live.end();
+    app.copies.give_way();
     working.abort();
     watching.abort();
     // First, so that nobody new is sent here. Not even for this is a disk waited
@@ -167,9 +172,11 @@ pub async fn serve_until(
     if timeout(grace, finished).await.is_err() {
         log.line("stopped without waiting any longer for what was still running");
     }
+    // It gives way at once, unless the disk doesn't answer.
+    let _ = timeout(CLEARING, clearing).await;
     let until = Instant::now() + CLEARING;
     let clearing = away(move || {
-        app.clear_copies(Some(until));
+        app.clear_copies(When::Stop { until });
         Ok(())
     });
     // As above, for a disk that doesn't answer.

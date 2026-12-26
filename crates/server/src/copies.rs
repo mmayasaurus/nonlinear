@@ -15,6 +15,7 @@ use std::fs::{self, DirBuilder, DirEntry, File, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -47,16 +48,41 @@ pub(crate) enum For {
     Showing,
 }
 
-/// The copies in a data folder, with the marks of those that are known to be as they were
-/// made.
+/// The copies in a data folder.
 ///
 /// Each copy has a folder of its own, because names repeat. That folder's name is a hash of
 /// what was put in: the copy's name, and what is in it. So whether a copy is as it was made
 /// can be told from the disk alone, also after the server was ended the hard way.
 #[derive(Default)]
-pub(crate) struct Copies(Mutex<Known>);
+pub(crate) struct Copies {
+    /// Held while one is made or taken away, and never while one is only read at the start.
+    given: Mutex<Given>,
+    /// Nobody tidies up any more but the stop.
+    stops: AtomicBool,
+}
 
-type Known = BTreeMap<PathBuf, Marks>;
+/// The copies that somebody was given since the start, by the name of the folder, with their
+/// marks from then.
+type Given = BTreeMap<String, Marks>;
+
+/// When the copies are tidied up.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum When {
+    /// At the start, beside everything else, until the server stops. What somebody was given
+    /// since then isn't touched.
+    Start,
+    /// At the stop, for as long as there is time.
+    Stop { until: Instant },
+}
+
+/// What tidying up leaves.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Left {
+    /// How many things stay.
+    pub things: usize,
+    /// Each of them was looked at.
+    pub all_seen: bool,
+}
 
 /// What the file system says about a copy. As long as all of it is the same, so is what is
 /// in it: the last two say when anything about it changed, and nobody can set those.
@@ -83,7 +109,7 @@ impl Copies {
         };
         let top = store.dir().join(FOLDER);
         // Held while it is copied. Only a page waits for this, and only for the Mac.
-        find_or_make(&mut self.known(), &top, &kept, &file.sha, &name).map_err(|_| {
+        find_or_make(&mut self.given(), &top, &kept, &file.sha, &name).map_err(|_| {
             Refusal::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Nonlinear couldn't make a copy of that file in the folder \"copies\" in its data \
@@ -93,49 +119,75 @@ impl Copies {
         })
     }
 
-    /// Takes away every copy that is still as it was made, and then its folder if nothing
-    /// else is in it. Gives back how many things stay. Whatever there is no time for stays
-    /// until the next start.
-    pub(crate) fn clear(&self, store: &Store, until: Option<Instant>) -> usize {
-        let top = store.dir().join(FOLDER);
-        // A link could lead to a folder of somebody else's.
-        if !is_folder(&top) {
-            return 0;
-        }
-        let mut known = self.known();
-        let mut stay = 0;
-        for entry in fs::read_dir(&top).into_iter().flatten().flatten() {
-            if is_of_the_mac(&entry) {
-                continue;
-            }
-            let (folder, name) = (entry.path(), entry.file_name());
-            let name = name.to_string_lossy();
-            let in_time = until.is_none_or(|until| Instant::now() < until);
-            if in_time && is_folder(&folder) {
-                if is_unfinished(&name) {
-                    clear_unfinished(&folder);
-                } else if hash_in(&name).is_some() {
-                    for copy in files_in(&folder) {
-                        if let Some(marks) = as_made(&mut known, &copy, &name) {
-                            take_away(&copy, &marks);
-                        }
-                    }
-                    take_away_if_empty(&folder);
-                }
-            }
-            stay += usize::from(!is_free(&folder).unwrap_or(false));
-        }
-        take_away_if_empty(&top);
-        stay
+    /// Has the tidying up at the start end where it is, because the server stops.
+    pub(crate) fn give_way(&self) {
+        self.stops.store(true, Ordering::SeqCst);
     }
 
-    fn known(&self) -> MutexGuard<'_, Known> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Takes away every copy that is still as it was made, and then its folder if nothing
+    /// else is in it. Whatever there is no time for stays until the next start.
+    pub(crate) fn clear(&self, store: &Store, when: When) -> Left {
+        let goes_on = || match when {
+            When::Start => !self.stops.load(Ordering::SeqCst),
+            When::Stop { until } => Instant::now() < until,
+        };
+        let top = store.dir().join(FOLDER);
+        let mut things = 0;
+        // A link could lead to a folder of somebody else's.
+        if is_folder(&top) {
+            for entry in fs::read_dir(&top).into_iter().flatten().flatten() {
+                if is_of_the_mac(&entry) || !goes_on() {
+                    continue;
+                }
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                self.clear_one(&entry.path(), &name, when, &goes_on);
+                let is_new = matches!(when, When::Start) && self.given().contains_key(&*name);
+                things += usize::from(!is_new && !is_free(&entry.path()).unwrap_or(false));
+            }
+            let _nobody_makes_one = self.given();
+            take_away_if_empty(&top);
+        }
+        Left {
+            things,
+            all_seen: goes_on(),
+        }
+    }
+
+    fn clear_one(&self, folder: &Path, name: &str, when: When, goes_on: &dyn Fn() -> bool) {
+        if !is_folder(folder) {
+            return;
+        }
+        if is_unfinished(name) {
+            // Nobody makes one meanwhile, so it is from before.
+            let _nobody_makes_one = self.given();
+            return clear_unfinished(folder);
+        }
+        if hash_in(name).is_none() {
+            return;
+        }
+        // Read without holding up anybody who wants a copy.
+        let known = self.given().get(name).copied();
+        let untouched: Vec<_> = files_in(folder)
+            .filter_map(|copy| Some((as_made(known, &copy, name, goes_on)?, copy)))
+            .collect();
+        let given = self.given();
+        if matches!(when, When::Start) && given.contains_key(name) {
+            return;
+        }
+        for (marks, copy) in untouched {
+            take_away(&copy, &marks);
+        }
+        take_away_if_empty(folder);
+    }
+
+    fn given(&self) -> MutexGuard<'_, Given> {
+        self.given.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 fn find_or_make(
-    known: &mut Known,
+    given: &mut Given,
     top: &Path,
     kept: &Path,
     sha: &str,
@@ -153,13 +205,15 @@ fn find_or_make(
             more => format!("{first}-{more}"),
         };
         let path = top.join(&folder).join(name);
-        if is_free(&top.join(&folder))? {
+        let marks = if is_free(&top.join(&folder))? {
             make(kept, &path, &top.join(format!("{UNFINISHED}{first}")))?;
-            known.extend(marks(&path).map(|marks| (path.clone(), marks)));
-            return Ok(path);
-        }
-        // One that somebody has changed stays as it is: that is their work now.
-        if as_made(known, &path, &folder).is_some() {
+            Some(marks(&path).ok_or(ErrorKind::NotFound)?)
+        } else {
+            // One that somebody has changed stays as it is: that is their work now.
+            as_made(given.get(&folder).copied(), &path, &folder, &|| true)
+        };
+        if let Some(marks) = marks {
+            given.insert(folder, marks);
             return Ok(path);
         }
         number += 1;
@@ -208,20 +262,21 @@ fn clear_unfinished(folder: &Path) {
 }
 
 /// The marks of a copy that still has the name, the permissions and everything in it that it
-/// was made with. They are from before it was looked at. `folder` is the name of its folder.
-fn as_made(known: &mut Known, path: &Path, folder: &str) -> Option<Marks> {
+/// was made with. They are from before it was looked at. `known` are its marks from when it
+/// was given to somebody, and `folder` is the name of its folder.
+fn as_made(
+    known: Option<Marks>,
+    path: &Path,
+    folder: &str,
+    goes_on: &dyn Fn() -> bool,
+) -> Option<Marks> {
     let now = marks(path)?;
-    if known.get(path) == Some(&now) {
+    if known == Some(now) {
         return Some(now);
     }
-    let name = path.file_name().and_then(|name| name.to_str());
-    let same = name
-        .zip(hash_in(folder))
-        .is_some_and(|(name, made)| hash_of(path).is_ok_and(|sha| folder_name(&sha, name) == made));
-    if same {
-        known.insert(path.to_owned(), now);
-    }
-    same.then_some(now)
+    let (name, made) = (path.file_name()?.to_str()?, hash_in(folder)?);
+    let sha = hash_of(path, goes_on).ok()??;
+    (folder_name(&sha, name) == made).then_some(now)
 }
 
 /// Takes away a copy, if it still has the marks from before it was looked at. Looking takes
@@ -272,15 +327,18 @@ fn is_hash(text: &str) -> bool {
     text.len() == 32 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn hash_of(path: &Path) -> io::Result<String> {
+/// The hash of what is in a file. Nothing if it doesn't go on until all of it is read, which
+/// can take long.
+fn hash_of(path: &Path, goes_on: &dyn Fn() -> bool) -> io::Result<Option<String>> {
     let (mut file, mut hash) = (File::open(path)?, Sha256::new());
     let mut piece = vec![0; PIECE];
-    loop {
+    while goes_on() {
         match file.read(&mut piece)? {
-            0 => return Ok(hex(&hash.finalize())),
+            0 => return Ok(Some(hex(&hash.finalize()))),
             some => hash.update(&piece[..some]),
         }
     }
+    Ok(None)
 }
 
 /// Takes away a folder that holds nothing, or only what the Mac itself put there. If there is

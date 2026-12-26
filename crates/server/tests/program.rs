@@ -800,14 +800,19 @@ fn a_hard_end_loses_nothing_that_the_owner_did_with_a_copy() {
     };
     for _ in 0..2 {
         let (mut server, printed) = with_a_page(&place, place.user.path());
-        // It answers, so its start is over.
         Page::at(&printed).does(&json!({ "window": "basics" }));
+        let log = || fs::read_to_string(place.user.path().join("log")).unwrap();
+        let said = "2 things stay in the folder \"copies\"";
+        let since = Instant::now();
+        while !log().contains(said) {
+            assert!(since.elapsed() < LONG, "{}", log());
+            thread::sleep(Duration::from_millis(5));
+        }
         work_is_there();
         server.signal("-TERM");
         assert_eq!(server.ends_with(), Some(0));
         work_is_there();
-        let log = fs::read_to_string(place.user.path().join("log")).unwrap();
-        let said = "2 things stay in the folder \"copies\"";
+        let log = log();
         assert_eq!(log.matches(said).count(), 2, "{log}");
         assert!(
             !log.contains("chapter") && !log.contains("plan.txt"),
