@@ -17,7 +17,7 @@ use crate::crew::{
     Session, come_on_shift, crew_member, end_with_last_claim, live_sessions, resume, take_run,
 };
 use crate::issues::issue_name;
-use crate::{Actor, CoreError, Ctx, Ms, Sign, SignOn, Spot, Store, Tx};
+use crate::{Actor, CoreError, Ctx, Limits, Ms, Sign, SignOn, Spot, Store, Tx};
 
 /// How long after a run has ended a hook of it can still arrive that was sent before.
 /// A hook gives up after 1.5 seconds.
@@ -157,7 +157,8 @@ impl Store {
     /// Its program waits for the answer, and saving takes the longest, so whatever
     /// there is to save is saved in one go.
     fn stopping(&self, ctx: &Ctx, crew: i64, at: &Spot) -> Result<Reported, CoreError> {
-        let to_ask = |conn: &Connection, now| match at_work(conn, crew, at, now)? {
+        let limits = self.limits();
+        let to_ask = |conn: &Connection, now| match at_work(conn, crew, at, (now, limits))? {
             Some((session, _)) => without_handoff(conn, &session.id),
             None => Ok(Vec::new()),
         };
@@ -170,7 +171,7 @@ impl Store {
             // Looked up again: it may have let go of one just now.
             let claims = to_ask(tx.conn, tx.now)?;
             let known = match claims.is_empty() {
-                true => at_work(tx.conn, crew, at, tx.now)?.is_some(),
+                true => at_work(tx.conn, crew, at, (tx.now, tx.limits))?.is_some(),
                 false => heard(tx, crew, at)?.is_some(),
             };
             let mut issues = Vec::new();
@@ -295,10 +296,12 @@ enum Shows {
     Program,
     /// That the program goes on, although what `non run` started has ended.
     GoesOn,
-    /// That it is at work in a place that nobody has. It had the place until another run
-    /// took it, and that one has ended. Or only a command came from there, and it named no
-    /// run.
+    /// That it is at work in a place that nobody has: only a command came from there, and
+    /// it named no run.
     TakesOn,
+    /// That it is at work in the place that it had until another run took it. That one has
+    /// ended, or is gone without a word.
+    TakesBack,
 }
 
 /// The session that a program is at work in, as its hooks say.
@@ -306,7 +309,7 @@ fn at_work(
     conn: &Connection,
     crew: i64,
     at: &Spot,
-    now: Ms,
+    (now, limits): (Ms, Limits),
 ) -> Result<Option<(Session, Shows)>, CoreError> {
     if let Some(session) = known_run(conn, crew, at)? {
         return Ok(Some((session, Shows::Known)));
@@ -332,8 +335,13 @@ fn at_work(
     // second window, was never at work on what that one left.
     let gets_back = |session: &Session| {
         let had_it = session.run_before.is_some() && session.run_before.as_deref() == at.own_run();
-        let free = session.run_ended_at.is_some() && session.program().is_none();
-        (had_it && free).then_some(Shows::TakesOn)
+        // The run that took the place has ended. Since then a command without a name may
+        // have gone on with what it left.
+        let left = session.run_ended_at.is_some() || session.external_id.is_none();
+        let nobodys = left && session.program().is_none();
+        // Or it was stopped hard, and never said so.
+        let free = nobodys || session.program_is_gone(now, limits);
+        (had_it && free).then_some(Shows::TakesBack)
     };
     // A command that named no run began it, went on with it, or took it over. That may
     // have been this program's agent, unless its commands always name their run. In one
@@ -358,7 +366,7 @@ fn at_work(
 
 /// Notes a sign of life of the program that is at work, and what it shows.
 fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
-    let Some((session, shows)) = at_work(tx.conn, crew, at, tx.now)? else {
+    let Some((session, shows)) = at_work(tx.conn, crew, at, (tx.now, tx.limits))? else {
         return Ok(None);
     };
     match shows {
@@ -368,20 +376,37 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
             tx.event("session.run", None, Value::Null, after)?;
         }
         Shows::GoesOn | Shows::TakesOn => take_run(tx, &session, at.run.as_deref())?,
+        Shows::TakesBack => take_back(tx, &session, at)?,
     }
     tie(tx, &session.id, at)?;
     refresh(tx, &session.id, Sign::Hook)?;
     Ok(Some(session))
 }
 
+/// Gives a session back to the run that had it, whatever the one that took its place has
+/// left there. Nobody waits for it any more.
+fn take_back(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE sessions SET external_id = ?1, run_ended_at = NULL, program_run = NULL,
+             program_heard = NULL, run_before = NULL, took_over = 0
+         WHERE id = ?2",
+        params![at.run, session.id],
+    )?;
+    let after = json!({ "session": session.id, "run": at.run });
+    tx.event("session.run", None, Value::Null, after)
+}
+
 /// Notes that this program is at work in a session, and that its hooks can be heard. So
 /// it is on shift until they say that it has ended, and not only for what it has now. It
-/// has a name of its own only in a session that `non run` named.
+/// has a name of its own only in a session that `non run` named. If it is the run that
+/// waited for this place, it has it now: it can come back with a start as well as with a
+/// hook.
 fn tie(tx: &Tx, session: &str, at: &Spot) -> Result<(), CoreError> {
     tx.conn.execute(
-        "UPDATE sessions SET program_run = ?1, program_heard = ?2, hooked = 1, by_itself = 0
+        "UPDATE sessions SET program_run = ?1, program_heard = ?2, hooked = 1, by_itself = 0,
+             run_before = iif(run_before IS ?4, NULL, run_before)
          WHERE id = ?3",
-        params![at.program_run, tx.now, session],
+        params![at.program_run, tx.now, session, at.own_run()],
     )?;
     Ok(())
 }

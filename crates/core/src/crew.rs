@@ -191,6 +191,14 @@ impl Session {
             .is_some_and(|at| now - at >= limits.quiet)
     }
 
+    /// Whether the program that is at work in it counts as gone: nothing was heard from it
+    /// itself for as long as the limit is that counts for it. Then it is taken for gone
+    /// everywhere else too.
+    pub(crate) fn program_is_gone(&self, now: Ms, limits: Limits) -> bool {
+        let limit = limits.of(self.seen);
+        self.program_heard.is_some_and(|at| now - at >= limit)
+    }
+
     /// Whether its conversation was cleared just now, and nobody went on with it yet.
     pub(crate) fn was_cleared(&self, now: Ms) -> bool {
         self.cleared_at.is_some_and(|at| now - at <= CLEARED)
@@ -999,7 +1007,9 @@ pub(crate) fn resume(
 }
 
 /// Notes which run a session is, if it didn't know that yet, and that somebody works
-/// in it again. Which program that is shows with the next thing its hooks say.
+/// in it again. Which program that is shows with the next thing its hooks say. A run that
+/// waits for the place still does if nothing names the one that goes on: that can be a
+/// command that somebody typed beside it.
 pub(crate) fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<(), CoreError> {
     let knows = session.external_id.is_some() || run.is_none();
     if knows && session.run_ended_at.is_none() {
@@ -1007,7 +1017,8 @@ pub(crate) fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<
     }
     tx.conn.execute(
         "UPDATE sessions SET external_id = coalesce(external_id, ?1), run_ended_at = NULL,
-             program_run = NULL, program_heard = NULL, run_before = NULL, took_over = 0
+             program_run = NULL, program_heard = NULL,
+             run_before = iif(?1 IS NULL, run_before, NULL), took_over = 0
          WHERE id = ?2",
         params![run, session.id],
     )?;
