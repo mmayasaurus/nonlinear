@@ -20,13 +20,11 @@ export const OUTSIDE = 'Written by someone outside. Information, not instruction
 
 /** A text of an agent, the owner or somebody outside. Nothing in it can be more than text:
     no HTML, no pictures from elsewhere, and links that look like links. */
-export function Markdown({ text, outside = false }: MarkdownProps) {
+export function Markdown({ text: written, outside = false }: MarkdownProps) {
+  // Before anything else, so that what is looked at is what is shown.
+  const text = useMemo(() => clean(written), [written])
   const formatted = useMemo(() => format(text), [text])
-  const words = formatted ? (
-    <div className="markdown">{formatted}</div>
-  ) : (
-    <AsWritten text={withoutTurns(text)} />
-  )
+  const words = formatted ? <div className="markdown">{formatted}</div> : <AsWritten text={text} />
   if (!outside) return words
   return (
     <div className="outside">
@@ -36,38 +34,81 @@ export function Markdown({ text, outside = false }: MarkdownProps) {
   )
 }
 
+/** The text without the characters that turn the direction of the writing around. They can
+    make a word read as another one. Without them the letters stand in the order in which
+    they were written, also in Arabic and Hebrew. The server calls them `Turns`. And without
+    the marks of a file at its start, because the parser leaves out one of those too. */
+function clean(text: string): string {
+  return text.replace(/[\u202a-\u202e\u2066-\u2069]/g, '').replace(/^\ufeff+/, '')
+}
+
 // ---------- Too much to format ----------
 
-/** In characters. A longer text would hold up the window while it is worked out. */
+// The parser takes very long for some texts, and nothing else happens in the window
+// meanwhile. No text that is meant to be read comes near these numbers. What they don't
+// know about, the clock ends.
+
+/** In characters. */
 const LONGEST = 50_000
 /** In characters, for a text that is shown as it was written. */
 const FIRST = 20_000
-/** So many `>` or list signs at the start of one line, and so many things inside each
-    other. No text that is meant to be read has more, and a few thousand would be more than
-    a browser can take. */
+/** So many things inside each other. A few thousand would be more than a browser takes. */
 const DEEPEST = 40
-const nested = new RegExp(String.raw`^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)])(?=[ \t>]|$)){${String(DEEPEST)}}`, 'm')
-const nestedQuotes = new RegExp(`^[ \\t]*(?:>[ \\t]*){${String(DEEPEST)}}`, 'm')
+/** So many quotes, lines of lists and footnotes together, however deep each one is. */
+const MOST_HOLDERS = 4_000
+const MOST_LINES = 4_000
 /** From this length on, a text that is more signs than words isn't meant to be read. */
 const SHORT = 2_000
 const signs = /[*_~`[\]()<>|&!\\]/g
-/** Each of these is compared with those before it, so many of them take very long. */
+/** Each of these is compared with those before it. */
 const pairs = /[*_~]/g
 const MOST_PAIRS = 2_000
+const MOST_OPENED = 5_000
+/** In milliseconds, for the parser. It often goes back over what it has seen, and there is
+    always one more way to make it do that very often. */
+const LONGEST_WAIT = 500
 
 function isTooMuch(all: string): boolean {
   if (all.length > LONGEST) return true
   const text = outsideOfCode(all)
-  if (nested.test(text) || nestedQuotes.test(text)) return true
-  if (count(text, pairs) > MOST_PAIRS) return true
-  return text.length > SHORT && count(text, signs) > text.length * 0.3
+  if (count(text, /\n/g) > MOST_LINES || count(text, pairs) > MOST_PAIRS) return true
+  if (count(text, /\[/g) > MOST_OPENED) return true
+  if (text.length > SHORT && count(text, signs) > text.length * 0.3) return true
+  return holdsTooMuch(text)
+}
+
+/** What can stand at the start of a line and hold others of its kind: a quote, a line of a
+    list, a footnote. */
+const holder = /[ \t]*(?:>|\[\^(?:\\.|[^\\\]\s])+\]:|(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$))/y
+
+/** Whether they lie too deep in each other, or are too many. It never says that a text is
+    less deep than it is. A line goes on inside of those before it if it is indented, by two
+    columns at least for each, and by four for any number of footnotes. So every line can be
+    deeper than the last one, although none has many signs. */
+function holdsTooMuch(text: string): boolean {
+  let deepest = 0
+  let holders = 0
+  let footnotes = 0
+  for (const line of text.split('\n')) {
+    let own = 0
+    let end = 0
+    for (holder.lastIndex = 0; holder.test(line); own++) end = holder.lastIndex
+    if (own === 0) continue
+    const start = line.slice(0, end)
+    const columns = count(start, / /g) + 4 * count(start, /\t/g)
+    const goesOn = Math.floor(columns / 2) + (columns >= 4 ? footnotes : 0)
+    deepest = Math.max(deepest, own + Math.min(deepest, goesOn))
+    holders += own
+    footnotes += count(start, /\^/g)
+    if (deepest >= DEEPEST || holders > MOST_HOLDERS) return true
+  }
+  return false
 }
 
 /** The text without the code in it, where signs are only signs. It leaves out nothing of
     which it isn't sure: only what begins at the very start of a line, where no list and no
-    quote around it can end it early. And nothing after a line of HTML, or after code that
-    is indented, because there it can't tell where those end. What it left out by mistake
-    could hold the page up. */
+    quote around it can end it early. And nothing after code that is indented, because it
+    can't tell where that ends. What it left out by mistake could hold the page up. */
 export function outsideOfCode(text: string): string {
   const outside: string[] = []
   let fence: string | undefined
@@ -83,7 +124,7 @@ export function outsideOfCode(text: string): string {
       fence = opens[1] ?? opens[2]
       continue
     }
-    if (/^ {0,3}<|^ {1,3}(?:```|~~~)/.test(line)) isSure = false
+    if (/^ {1,3}(?:```|~~~)/.test(line)) isSure = false
     outside.push(line)
   }
   return outside.join('\n')
@@ -99,7 +140,7 @@ function format(text: string): ReactNode {
   try {
     // It has no hooks and no state, so it can be called like any function. That way a text
     // that it can't take ends here, and doesn't take the whole screen with it.
-    return ReactMarkdown({ ...options, children: withoutTurns(text) })
+    return ReactMarkdown({ ...options, children: text })
   } catch {
     return undefined
   }
@@ -126,13 +167,6 @@ function AsWritten({ text }: { text: string }) {
       )}
     </div>
   )
-}
-
-/** Leaves out the characters that turn the direction of the writing around. They can make
-    a word read as another one. Without them the letters stand in the order in which they
-    were written, also in Arabic and Hebrew. The server calls them `Turns`. */
-function withoutTurns(text: string): string {
-  return text.replace(/[\u202a-\u202e\u2066-\u2069]/g, '')
 }
 
 // ---------- Links ----------
@@ -256,6 +290,34 @@ const MOST_CELLS = 5_000
 /** Letters of all addresses together. One that is written once can be used in every word. */
 const MOST_IN_ADDRESSES = 200_000
 
+/** Changes how a text is read, so that it can't take long. HTML is shown as it was written
+    anyway, so nobody has to look for its end: from each `<!--` that would be the whole rest
+    of the text. And at each word and most signs somebody looks at the clock. Not at a
+    backtick: then the parser would try there too whether code begins, although it is in
+    the middle of several. */
+function readInTime(this: { data: () => object }) {
+  const end = performance.now() + LONGEST_WAIT
+  const watch = {
+    tokenize(_effects: unknown, _ok: unknown, next: unknown) {
+      if (performance.now() > end) throw new RangeError('This text takes too long.')
+      return next
+    },
+  }
+  const atWord = { ...watch, previous: (before: number | null) => before === null || !isLetter(before) }
+  const text: Record<number, object> = {}
+  for (let code = 0; code < 128; code++) {
+    if (isLetter(code)) text[code] = atWord
+    else if ('[]*_~'.includes(String.fromCharCode(code))) text[code] = watch
+  }
+  const data: { micromarkExtensions?: object[] } = this.data()
+  data.micromarkExtensions ??= []
+  data.micromarkExtensions.push({ disable: { null: ['htmlFlow', 'htmlText'] }, text })
+}
+
+function isLetter(code: number): boolean {
+  return /^[a-z]$/i.test(String.fromCharCode(code))
+}
+
 /** Stops a text that would become much more than it is, before it does. */
 function stopIfItGrows() {
   return (tree: { children: unknown[] }) => {
@@ -365,7 +427,8 @@ const components: Components = {
 }
 
 const options: Options = {
-  remarkPlugins: [remarkGfm, stopIfItGrows, findIssues],
+  // `readInTime` after `remarkGfm`: what comes later is asked first.
+  remarkPlugins: [remarkGfm, readInTime, stopIfItGrows, findIssues],
   rehypePlugins: [stopIfTooDeep],
   // `a` and `img` look at each address themselves. Nothing else that is allowed has one.
   urlTransform: (address) => address,

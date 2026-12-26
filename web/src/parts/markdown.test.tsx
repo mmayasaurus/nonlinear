@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { Button } from './button.tsx'
 import { LinksProvider, TextLink, webAddress, whereTo } from './link.tsx'
 import { Markdown, OUTSIDE } from './markdown.tsx'
@@ -15,6 +15,9 @@ function drawn(text: string, outside = false) {
     </LinksProvider>,
   )
 }
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 /** Only the words, as they are read. */
 const words = (html: string) => html.replace(/<[^>]*>/g, '')
 /** Every address that the page itself could go to or load from. */
@@ -216,6 +219,10 @@ test('text from outside says so, in the words that agents read', () => {
   expect(readFileSync(server, 'utf8')).toContain(`OUTSIDE: &str = "${OUTSIDE}"`)
 })
 
+/** Each line goes on inside of the one before it, and is deeper by `each`. */
+const stairs = (holder: string, step: string, lines: number, each: number) =>
+  Array.from({ length: lines }, (_, i) => step.repeat(i * each) + holder.repeat(each) + 'a').join('\n')
+
 /** Only its head has all of its cells. */
 const table = (columns: number, rows: number) =>
   `${'a|'.repeat(columns)}\n${'-|'.repeat(columns)}${'\na'.repeat(rows - 1)}`
@@ -245,17 +252,127 @@ test('a text that is too much is shown as it was written, and soon', () => {
     'tables in lists': `- ${table(50, 30).replaceAll('\n', '\n  ')}\n`.repeat(4),
     'one long address, used very often': `${'[a] '.repeat(2_500)}\n\n[a]: ${'x'.repeat(20_000)}`,
     'the same as a picture': `${'![][a] '.repeat(2_500)}\n\n[a]: https://example.com/${'x'.repeat(20_000)}`,
+    'nested quotes and lists without a space between': '>-  '.repeat(4_000) + 'x',
+    'nested footnotes': '- [^a]: '.repeat(4_000) + 'x',
+    // No line is deep by itself. But it goes on where the one before it was.
+    'deeper with each line': stairs('-\t', '\t', 40, 39),
+    'deeper with each line, by one': stairs('- ', '  ', 200, 1),
+    'deeper with each line, in quotes': stairs('1. ', '   ', 25, 30).replaceAll(/^/gm, '> '),
+    // One indentation is enough for all footnotes around a line.
+    'deeper with each line, in footnotes': `${'[^aaaa]: '.repeat(39)}a\n    `.repeat(100),
+    'many lines of lists in quotes': '> - > - > - a\n'.repeat(3_000),
+    'many short lines': ' =\n'.repeat(16_000),
+    'opening brackets': '[a;a'.repeat(12_000),
   })) {
     const began = performance.now()
     const html = drawn(text)
     const took = performance.now() - began
     expect(html, name).toContain('class="markdown-written"')
     expect(words(html), name).toContain(text.slice(0, 200).replaceAll('>', '&gt;'))
-    // Most of them are known at a glance. Only the depth of emphasis shows on the way.
-    expect(took, `${name}: ${String(took)} ms`).toBeLessThan(name.includes('deep') ? 3_000 : 1_000)
+    expect(took, `${name}: ${String(took)} ms`).toBeLessThan(1_000)
   }
   expect(words(drawn(million))).toContain('Show the other 980,000 characters')
   expect(words(drawn(million)).length).toBeLessThan(20_100)
+})
+
+test('a text for which the parser takes long is given up in time', () => {
+  // In all of these it goes back over the same text again and again. How long that takes
+  // depends on the computer, so some of them may get their format.
+  for (const [name, text] of Object.entries({
+    'closing brackets': ']a:a'.repeat(12_000),
+    'closing brackets between words': `]( ${'a '.repeat(12)}`.repeat(1_700),
+    'closing brackets after some in code': '`[`aaaaaa]aaaa '.repeat(3_300),
+    'an open bracket before many words': `[${'a '.repeat(24_000)}`,
+    'an open bracket before many addresses': `[${'//<a|'.repeat(4_900)}${'\twww.|'.repeat(3_500)}`,
+    'addresses that are none': '_www.aaaaaaaaaaaaaaaaaaaa'.repeat(1_900),
+    'the same after digits': `[${'1http'.repeat(9_900)}`,
+    'comments that never end': '#//<!--a'.repeat(6_000),
+  })) {
+    const began = performance.now()
+    drawn(text)
+    expect(performance.now() - began, name).toBeLessThan(1_000)
+  }
+  // Here every look at the clock is a tenth of a second later.
+  let now = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += 100))
+  for (const text of [
+    'one two three four five six seven', '[ [ [ [ [ [ [', '] ] ] ] ] ] ]', '_ _ _ _ _ _ _x', 'x * * * * * * *', '~ ~ ~ ~ ~ ~ ~',
+    '1a1a1a1a1a1a1a',
+  ]) {
+    expect(drawn(text), text).toContain('markdown-written')
+  }
+  expect(drawn('one')).not.toContain('markdown-written')
+  vi.restoreAllMocks()
+  expect(drawn('one two three four five six seven')).not.toContain('markdown-written')
+})
+
+test('looking at the clock changes nothing in a text', () => {
+  // Code begins and ends with the same number of backticks, and not in the middle of them.
+  expect(words(drawn('``a`'))).toBe('``a`')
+  expect(drawn('``a` b``')).toContain('<code>a` b</code>')
+  expect(drawn('```a``')).not.toContain('<code>')
+  expect(words(drawn('1a@example.com, b2http://example.com and awww.example.com'))).toContain('and awww.example.com')
+})
+
+test('what is left out of a text can\'t hide how much is in it', () => {
+  const deep = `${`${'- '.repeat(39)}\u202a`.repeat(100)}x`
+  const hostile = '_a '.repeat(8_000) + 'b* '.repeat(8_000)
+  for (const [name, text] of Object.entries({
+    'one after every 39th sign': deep,
+    'another kind': deep.replaceAll('\u202a', '\u2069'),
+    'before what then isn\'t a fence': `\u2066\`\`\`\n\`\`\`\n${hostile}`,
+    'inside of a fence': `\`\u202a\`\`\n\`\`\`\n${hostile}`,
+    'a byte order mark': `\ufeff\`\`\`\n\`\`\`\n${hostile}`,
+    'two of them': `\ufeff\ufeff\`\`\`\n\`\`\`\n${hostile}`,
+    'both': `\u202a\ufeff\u202a\ufeff\`\`\`\n\`\`\`\n${hostile}`,
+  })) {
+    const began = performance.now()
+    expect(drawn(text), name).toContain('markdown-written')
+    expect(performance.now() - began, name).toBeLessThan(1_000)
+  }
+  expect(drawn('\ufeff# Plan')).toContain('Plan</h3>')
+})
+
+/** Always the same numbers, so that the test finds today what it found yesterday. */
+function numbers(seed: number) {
+  let state = seed
+  return (below: number) => {
+    state = (state + 0x6d2b79f5) | 0
+    let bits = Math.imul(state ^ (state >>> 15), 1 | state)
+    bits = (bits + Math.imul(bits ^ (bits >>> 7), 61 | bits)) ^ bits
+    return Math.floor((((bits ^ (bits >>> 14)) >>> 0) / 2 ** 32) * below)
+  }
+}
+
+test('no mixture of signs takes longer than a second, up to the longest text', { timeout: 120_000 }, () => {
+  const costly = [
+    '>', '-', ' ', '\t', '*', '_', '[', ']', '`', '|', '\u202a', '\u2066', '\n', '- ', '> ', '1. ', '<!--', '](', '[^a]: ',
+    '```', '<', '=', '!', '&', '\\', 'a', 'aaaa ', 'a a a a a a a a ', 'www.', '@', '\ufeff',
+  ]
+  const any = numbers(1)
+  const some = (most: number) => Array.from({ length: 1 + any(most) }, () => costly[any(costly.length)] ?? '').join('')
+  const fill = (piece: string, length = 50_000) => piece.repeat(Math.ceil(length / piece.length)).slice(0, length)
+  let formatted = 0
+  for (let i = 0; i < 240; i++) {
+    const text = [
+      () => fill(some(4)),
+      () => fill(some(4), 25_000) + some(3) + fill(some(4), 25_000),
+      () => fill(`${some(5).repeat(1 + any(30))}\n`),
+      () => stairs(['- ', '-\t', '1. ', '> '][any(4)] ?? '', ['  ', '\t', '   ', '> '][any(4)] ?? '', 1 + any(90), 1 + any(39)).slice(0, 50_000),
+      () => fill(`${some(200)}\n`),
+    ][i % 5]?.() ?? ''
+    const time = () => {
+      const began = performance.now()
+      const html = drawn(text)
+      return { took: performance.now() - began, html }
+    }
+    const { took, html } = time()
+    if (!html.includes('markdown-written')) formatted++
+    // Twice, because something else on the computer can come in between once.
+    if (took > 1_000) expect(time().took, JSON.stringify(text.slice(0, 100))).toBeLessThan(1_000)
+  }
+  // Not all of them are refused at a glance, or this would say nothing about the parser.
+  expect(formatted).toBeGreaterThan(20)
 })
 
 test('code keeps its format, whatever signs are in it', () => {
@@ -269,6 +386,12 @@ test('code keeps its format, whatever signs are in it', () => {
     }
     // One that is never closed goes on to the end.
     expect(drawn(`\`\`\`\n${code}`)).toContain('<pre><code>')
+    // HTML is only text here, so it doesn't change what code is.
+    for (const before of ['<details>\n<summary>Log</summary>\n', '<!--', '<script>', '<div>\n']) {
+      const html = drawn(`${before}\n\`\`\`\n${code}\n\`\`\`\n\n**after**`)
+      expect(html, before).toContain('<pre><code>')
+      expect(html, before).toContain('<strong>after</strong>')
+    }
   }
 })
 
@@ -279,9 +402,6 @@ test('what only looks like code is counted like anything else', () => {
   for (const [name, text] of Object.entries({
     'the list around it ends': `- a\n  \`\`\`\n${hostile}\n  \`\`\``,
     'the quote around it ends': `> \`\`\`\n${hostile}\n> \`\`\``,
-    'it begins inside of HTML': `<div>\n\`\`\`\n\n${hostile}\n\`\`\``,
-    'it begins in a comment': `<!--\n\`\`\`\n-->\n${hostile}\n\`\`\``,
-    'a script ends in it': `<script>\n\`\`\`\n</script>\n${hostile}\n\`\`\``,
     'a backtick stands behind it': `\`\`\`a\`b\n${hostile}\n\`\`\``,
     'it stands too far in': `    \`\`\`\n${hostile}\n    \`\`\``,
     'one before it is a little indented': ` ~~~\n\`\`\`\n ~~~\n${hostile}\n\`\`\``,
@@ -303,6 +423,13 @@ test('a list that people really write is never too much', () => {
   const names = `| Name | What it does |\n|---|---|\n${'| `name` | It does **this**, see [here](https://example.com/a) |\n'.repeat(60)}`
   expect(drawn(names)).not.toContain('markdown-written')
   expect(drawn(table(12, 400))).not.toContain('markdown-written')
+  // What a program puts into a pull request: hundreds of links, and HTML around them.
+  const updates = `<details>\n<summary>Changes</summary>\n\n${'- Mend the [door](https://example.com/pull/1) by [agent-a](https://example.com/agent-a) [#1234](https://example.com/1234)\n'.repeat(400)}\n</details>`
+  expect(drawn(updates).match(/role="link"/g)).toHaveLength(1_200)
+  const told = 'It mends [#1234](https://example.com/1234), and more. '.repeat(500)
+  expect(drawn(told).match(/role="link"/g)).toHaveLength(500)
+  const lines = Array.from({ length: 2_500 }, (_, i) => `- [ ] step ${String(i)}`).join('\n')
+  expect(drawn(lines)).not.toContain('markdown-written')
   const often = `${'See [the guide][a]. '.repeat(300)}\n\n[a]: https://example.com/guide`
   expect(drawn(often).match(/role="link"/g)).toHaveLength(300)
 })
