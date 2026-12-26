@@ -38,7 +38,7 @@ def card(p, n, rows, hot=False):
     st, pr, title = ISS[n]
     body = "".join(rows)
     ring = "border: 1px solid var(--acc)" if hot else "border: 1px solid var(--line)"
-    return f"""<a href="Issue.dc.html" style="--ko: var(--card); display: flex; flex-direction: column; gap: 9px; padding: 11px 12px 12px; {ring}; border-radius: 8px; background: var(--card)">
+    return f"""<a href="IssuePage.dc.html" style="--ko: var(--card); display: flex; flex-direction: column; gap: 9px; padding: 11px 12px 12px; {ring}; border-radius: 8px; background: var(--card)">
 <span style="display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--mut)">NON-{n}{p.pri(pr)}</span>
 <span style="font-size: 15px; font-weight: 600; line-height: 1.3; text-wrap: pretty">{title}</span>{body}</a>"""
 

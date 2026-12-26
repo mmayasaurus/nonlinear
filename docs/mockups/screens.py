@@ -8,7 +8,7 @@ def top(title, sub="", right=""):
     s = f'<p style="margin: 0; {MUT}">{sub}</p>' if sub else ""
     return f'<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 56px; box-sizing: border-box; padding: 12px 18px; border-bottom: 1px solid var(--line)"><h1 style="margin: 0; font-size: 17px; font-weight: 700">{title}</h1>{s}<div style="margin-left: auto; display: flex; gap: 8px">{right}</div></header>'
 
-def fchip(p, ic, name, note, href="Files.dc.html"):
+def fchip(p, ic, name, note, href="FilePicture.dc.html"):
     return f'<a href="{href}" style="--ko: var(--card); display: inline-flex; align-items: center; gap: 10px; padding: 8px 13px 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); line-height: 1.25">{p.ic(ic,22,"color: var(--acc)")}<span><span style="font-weight: 600">{name}</span><br><span style="font-size: 13px; {MUT}">{note}</span></span></a>'
 
 # ------------------------------------------------ All issues
@@ -84,7 +84,7 @@ def issue_inner(p):
 <section style="display: flex; flex-direction: column; gap: 9px; padding-top: 18px; border-top: 1px solid var(--line)">{H2("Pull request 33")}
 {chip(p,"check","5 of 6 checks passed","--done",600)}{chip(p,"away","1 check still running")}{chip(p,"comment","1 review comment to answer","--prog",600)}
 <p style="margin: 0; font-size: 13px; {MUT}">Merges once every check passes and every comment is answered.</p></section></aside>"""
-    crumb = f'<header style="display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 18px; border-bottom: 1px solid var(--line)"><a href="Main.dc.html" style="{MUT}">Claims and status</a><span style="{MUT}; display: flex">{p.ic("chevron",14)}</span><span style="font-weight: 600">NON-14</span><button aria-label="More actions" style="margin-left: auto; width: 32px; height: 32px; display: grid; place-items: center; border: 0; background: none">{p.ic("more")}</button></header>'
+    crumb = f'<header style="display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 18px; border-bottom: 1px solid var(--line)"><a href="FlagsBoard.dc.html" style="{MUT}">Claims and status</a><span style="{MUT}; display: flex">{p.ic("chevron",14)}</span><span style="font-weight: 600">NON-14</span><button aria-label="More actions" style="margin-left: auto; width: 32px; height: 32px; display: grid; place-items: center; border: 0; background: none">{p.ic("more")}</button></header>'
     return crumb + f'<div style="flex: 1; display: flex; flex-wrap: wrap">{content}{side}</div>'
 def Issue():
     p = Page()

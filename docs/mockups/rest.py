@@ -106,11 +106,11 @@ def BoardEmpty(small=False):
     return page("An empty board", p, sidebar(p, "list", small, bare=True) + main(head + viewbar(p, "board") + f'<div style="flex: 1; min-height: 0; display: flex; align-items: stretch; gap: {6 if small else 10}px; padding: 0 {pad}px {pad}px">{cols}</div>'), small)
 def InboxEmpty():
     p = Page()
-    go = f'<a href="Waiting.dc.html" style="{SEC}">Go to Waiting on you</a>'
+    go = f'<a href="WaitingAsk.dc.html" style="{SEC}">Go to Waiting on you</a>'
     return page("An empty Inbox", p, sidebar(p, "inbox", bare=True) + main(top("Inbox", "What happened. Nothing here waits for an answer.") + nothing(p, p.ic("inbox", 34, "color: var(--acc)"), "Nothing has happened yet", "When an agent finishes something, gets stuck or hands it back, you read it here. What needs an answer from you stands under Waiting on you.", go, False)))
 def WaitingEmpty():
     p = Page()
-    return page("Nothing waits for you", p, sidebar(p, "waiting", bare=True) + main(top("Waiting on you") + nothing(p, p.ic("check", 34, "color: var(--done)"), "Nothing waits for you", "When an agent has a question, or something needs your check, it stands here, and your Mac tells you.", f'<a href="Main.dc.html" style="{SEC}">Go to the board</a>', False)))
+    return page("Nothing waits for you", p, sidebar(p, "waiting", bare=True) + main(top("Waiting on you") + nothing(p, p.ic("check", 34, "color: var(--done)"), "Nothing waits for you", "When an agent has a question, or something needs your check, it stands here, and your Mac tells you.", f'<a href="FlagsBoard.dc.html" style="{SEC}">Go to the board</a>', False)))
 def SearchEmpty(small=False):
     p = Page()
     bar_ = f'<header style="flex: none; display: flex; align-items: center; gap: 12px; height: 56px; box-sizing: border-box; padding: 0 14px 0 18px; border-bottom: 1px solid var(--line); font-size: 17px">{p.ic("search", 19, "color: var(--mut)")}<h1 style="margin: 0; flex: 1; font-size: 17px; font-weight: 500">markr{CARET}</h1>{kbd("Esc")}</header>'

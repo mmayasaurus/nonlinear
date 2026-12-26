@@ -46,7 +46,7 @@ def labelpage(p, opened=False):
             here = opened and t == "Old idea"
             note = f'<span style="font-size: 13px; {MUT}">Only you can say that such an issue is done</span>' if t == "I want to see it" else ""
             menu = f'<div role="menu" aria-label="Old idea" style="{POP}; position: absolute; z-index: 2; right: 12px; bottom: calc(100% + 2px); width: 248px">{menuline(p.ic("write", 17), "Change its name")}{menuline(p.ic("brush", 17), "Change its color")}{menuline(p.ic("folder", 17), "Move it to a group", p.ic("chevron", 14, MUT))}{menuline(p.ic("same", 17), "Join it with another label…", on=True)}<div style="margin: 6px 3px; border-top: 1px solid var(--line)"></div>{menuline(p.ic("trash", 17), "Put it in the trash")}</div>' if here else ""
-            out.append(row(f'{dot(c)}<span style="font-weight: 600">{t}</span><span style="flex: 1">{note}</span><a href="List.dc.html" style="font-size: 13px; {MUT}">{n} issues</a>{more(p, here)}{menu}', 42))
+            out.append(row(f'{dot(c)}<span style="font-weight: 600">{t}</span><span style="flex: 1">{note}</span><a href="FlagsList.dc.html" style="font-size: 13px; {MUT}">{n} issues</a>{more(p, here)}{menu}', 42))
     body = settings("Labels sort your issues any way you like. In a group you can allow only one label on each issue.", out + [adding(p, "Add a label", "Add a group")], "Joining two labels keeps every issue: those of the first get the second.", False).replace("background: var(--card); --ko: var(--card); overflow: hidden", "background: var(--card); --ko: var(--card)")
     return teampage(p, "labels", body)
 def TeamLabels():
