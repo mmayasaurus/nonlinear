@@ -16,9 +16,11 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::os::unix::fs::symlink;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -28,7 +30,13 @@ use nonlinear_wire::ServerFile;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-const LONG: Duration = Duration::from_secs(120);
+/// How long something is waited for: as long as a busy Mac may need, or as many seconds as
+/// `NONLINEAR_TRY_SECONDS` says.
+static LONG: LazyLock<Duration> = LazyLock::new(|| {
+    let named = std::env::var("NONLINEAR_TRY_SECONDS").ok();
+    let seconds = named.map_or(120, |named| named.parse().expect("a number of seconds"));
+    Duration::from_secs(seconds)
+});
 /// Longer than the app takes to do what it shouldn't.
 const A_MOMENT: Duration = Duration::from_millis(700);
 
@@ -85,6 +93,8 @@ struct App {
     child: Child,
     to: ChildStdin,
     heard: Arc<(Mutex<Vec<Value>>, Condvar)>,
+    /// The app has ended. Everything that it said is in `heard` by then.
+    is_over: Arc<AtomicBool>,
     log: Arc<Mutex<String>>,
     count: Cell<u64>,
     /// How many questions there were.
@@ -99,13 +109,18 @@ impl App {
             child.stdout.take().unwrap(),
             Arc::<Mutex<String>>::default(),
         );
-        let told = Arc::clone(&heard);
+        let is_over = Arc::<AtomicBool>::default();
+        let (told, over) = (Arc::clone(&heard), Arc::clone(&is_over));
         thread::spawn(move || {
             for line in BufReader::new(lines).lines().map_while(Result::ok) {
                 let line = serde_json::from_str(&line).unwrap_or(Value::Null);
                 told.0.lock().unwrap().push(line);
                 told.1.notify_all();
             }
+            // Under the lock, so that nobody begins to wait right after it.
+            let _heard = told.0.lock();
+            over.store(true, Ordering::SeqCst);
+            told.1.notify_all();
         });
         let (mut errors, kept) = (child.stderr.take().unwrap(), Arc::clone(&log));
         thread::spawn(move || {
@@ -119,20 +134,23 @@ impl App {
             to: child.stdin.take().unwrap(),
             child,
             heard,
+            is_over,
             log,
             count: Cell::new(0),
             questions: Cell::new(0),
         }
     }
 
-    /// The first line that fits, once there is one.
+    /// The first line that fits, once there is one. Nothing more comes from an app that has ended.
     fn hear<T>(&self, what: &str, fits: impl Fn(&Value) -> Option<T>) -> T {
-        let until = Instant::now() + LONG;
+        let until = Instant::now() + *LONG;
         let mut lines = self.heard.0.lock().unwrap();
         loop {
             if let Some(found) = lines.iter().find_map(&fits) {
                 return found;
             }
+            let is_over = self.is_over.load(Ordering::SeqCst);
+            assert!(!is_over, "it ended without {what}: {}", self.log());
             let left = until.saturating_duration_since(Instant::now());
             assert!(!left.is_zero(), "nothing about {what}: {}", self.log());
             lines = self.heard.1.wait_timeout(lines, left).unwrap().0;
@@ -147,7 +165,7 @@ impl App {
         let number = self.count.get() + 1;
         self.count.set(number);
         order["id"] = json!(number);
-        writeln!(&self.to, "{order}").unwrap();
+        self.tell(&order);
         self.hear(&order.to_string(), |line| {
             (line["to"] == number).then(|| line["answer"].clone())
         })
@@ -156,7 +174,8 @@ impl App {
     /// For an order after which nobody may be there who could answer, or not until a question
     /// has its own answer.
     fn tell(&self, order: &Value) {
-        writeln!(&self.to, "{order}").unwrap();
+        let told = writeln!(&self.to, "{order}");
+        assert!(told.is_ok(), "it ended before {order}: {}", self.log());
     }
 
     fn does(&self, order: &str) -> Value {
@@ -365,7 +384,7 @@ fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
         if let Some(found) = look() {
             return found;
         }
-        assert!(since.elapsed() < LONG, "waited too long for {what}");
+        assert!(since.elapsed() < *LONG, "waited too long for {what}");
         thread::sleep(Duration::from_millis(20));
     }
 }
@@ -418,6 +437,31 @@ fn what_came(mut stream: TcpStream) -> String {
           close\r\n\r\nhello",
     );
     String::from_utf8_lossy(&some[..many]).into_owned()
+}
+
+/// Whether this Mac lets the app open a window at all. CI asks this first: without a window, the
+/// tries after it would only say the same, one by one.
+#[test]
+fn a_window_opens_here() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    assert_eq!(app.js(&page, "1 + 1"), 2);
+}
+
+/// The app has ended, so nothing comes any more. Whoever waits hears that at once.
+#[test]
+fn a_try_gives_up_as_soon_as_the_app_has_ended() {
+    let mac = Mac::new();
+    let mut command = mac.command();
+    // It doesn't run without a home of its own.
+    command.env("HOME", "/nowhere");
+    let app = App::start(command);
+    let since = Instant::now();
+    let waits = catch_unwind(AssertUnwindSafe(|| app.asked("something")));
+    let orders = catch_unwind(AssertUnwindSafe(|| app.page()));
+    assert!(waits.is_err() && orders.is_err());
+    assert!(since.elapsed() < *LONG / 4, "{:?}", since.elapsed());
 }
 
 fn is_reached(data: &Path) -> bool {
