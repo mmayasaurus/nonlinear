@@ -88,6 +88,9 @@ fn a_change_arrives_within_a_second() {
     );
     // A command waits for the disk, for as long as that takes. This doesn't.
     assert!(late[199] < Duration::from_secs(1), "{:?}", &late[190..]);
+    // How long the slowest one takes depends on whose turn it is on the disk. The usual one
+    // doesn't. If telling the windows held it up, that would be in here, and not above.
+    assert!(took[99] < Duration::from_secs(1), "{:?}", &took[90..110]);
 }
 
 #[test]
