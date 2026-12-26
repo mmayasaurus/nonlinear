@@ -78,7 +78,8 @@ what you lost, leave everything as it is.
 4. Copy what belongs together into the data folder. The names have to be
    nonlinear.db and nonlinear.db-wal.
 5. Start Nonlinear. It may say that the newest work may be missing. Look whether
-   it is there. If it is, you're done.
+   it is there. If it is, you're done. If Nonlinear sent you here, what came
+   after that is gone, and no older folder has it.
 
 To try another folder, begin again at 1. Keep what you moved out, each time. To
 undo this, do the same steps with the files that you moved out first.

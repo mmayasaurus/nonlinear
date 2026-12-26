@@ -333,7 +333,7 @@ fn a_log_whose_database_is_gone_is_never_cleared_away() {
         let e = open_error(&folder);
         stands_alone(&e, folder.to_str().unwrap());
         assert!(e.contains("Put nonlinear.db back"), "{what}, {name}: {e}");
-        let otherwise = "If it is gone for good, take the newest backup";
+        let otherwise = "If it is gone for good, go back to the newest backup";
         assert!(e.contains(otherwise), "{what}, {name}: {e}");
         assert!(e.contains("Stop Nonlinear first"), "{e}");
         assert_eq!(

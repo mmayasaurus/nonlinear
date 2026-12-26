@@ -1261,10 +1261,13 @@ fn a_refusal_names_the_newest_copy_if_there_is_one() {
             }
             let why = why_not(&folder).to_string();
             stands_alone(&why, folder.to_str().unwrap());
-            for words in ["before-start", READ_ME, "take what was created last"] {
+            let last = "take what was created last (not by a backup's name, the time in there is \
+                        UTC): what is in the newest folder in before-start";
+            for words in ["before-start", READ_ME, last] {
                 assert_eq!(why.contains(words), has_a_copy, "{what}, {words}: {why}");
             }
-            assert_eq!(why.contains("take the newest backup"), !has_a_copy, "{why}");
+            let by_hand = "go back to the newest backup";
+            assert_eq!(why.contains(by_hand), !has_a_copy, "{why}");
             // Nobody can do that yet.
             assert!(!why.to_lowercase().contains("restore"), "{what}: {why}");
         }

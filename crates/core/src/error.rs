@@ -106,12 +106,13 @@ pub(crate) fn damaged_before_start(dir: &Path) -> CoreError {
 /// use them. The newest can be newer than any backup.
 pub(crate) fn go_on_from(copies: bool) -> &'static str {
     if copies {
-        "take what was created last: what is in the newest folder in before-start, or nonlinear.db \
-         from the newest backup in backups. WHAT TO DO in before-start/READ ME.txt says how."
+        "take what was created last (not by a backup's name, the time in there is UTC): what is in \
+         the newest folder in before-start, or nonlinear.db from the newest backup in backups. WHAT \
+         TO DO in before-start/READ ME.txt says how."
     } else {
-        "take the newest backup in the folder \"backups\" in Nonlinear's data folder: move every \
-         file whose name begins with nonlinear.db out of there, keep them, and put a copy of \
-         nonlinear.db from that backup in their place."
+        "go back to the newest backup in the folder \"backups\" in Nonlinear's data folder: move \
+         every file whose name begins with nonlinear.db from the data folder itself to another \
+         place, keep them, and copy nonlinear.db from that backup into the data folder."
     }
 }
 

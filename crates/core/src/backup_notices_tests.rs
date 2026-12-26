@@ -13,6 +13,9 @@ fn a_damaged_database_is_told_with_what_people_can_do() {
         assert_eq!(said.contains("READ ME.txt"), copies, "{what}");
         assert_eq!(said.contains("before-start"), copies, "{what}");
         assert_eq!(said.contains("whose name begins with"), !copies, "{what}");
+        let first = "If somebody replaced nonlinear.db and you still have the right one, take \
+                     that, alone. Then stop Nonlinear, and";
+        assert_eq!(said.contains(first), earlier, "{what}");
         let has_one = said.contains("Your earlier backups are still there.");
         assert_eq!(has_one, earlier, "{what}");
         assert_eq!(said.contains("second backup folder"), !earlier, "{what}");

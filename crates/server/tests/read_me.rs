@@ -634,19 +634,32 @@ fn if_the_database_was_written_over_a_folder_can_have_more_than_a_backup() {
     assert_eq!(has(&mut swapped), [true, false]);
 }
 
+/// Half of the database is written over, as by a bad disk.
+fn damages(place: &Place) {
+    let database = place.data.join(DATABASE);
+    let mut damaged = fs::read(&database).unwrap();
+    let middle = damaged.len() / 2;
+    damaged[middle..].fill(b'?');
+    fs::write(database, damaged).unwrap();
+}
+
+fn loses(place: &Place) {
+    place.takes_away(DATABASE);
+}
+
 /// Then nobody can look whether anything is missing. What it says itself comes first, and it
 /// has to be enough: this goes by the words that are really there.
 #[test]
 fn whoever_is_refused_gets_on_with_the_words_of_the_refusal() {
     says("If Nonlinear doesn't start, do what it says.");
     says("If it sends you here, go straight to WHAT TO DO.");
-    let at_work = |cut_off_before: bool| {
+    let at_work = || {
         let place = Place::new();
         let mut server = Running::start(&place.top);
         server.is_quiet();
         let id = server.add_issue();
-        server.say(&id, "this morning", 10);
-        if cut_off_before {
+        for when in ["yesterday", "this morning"] {
+            server.say(&id, when, 10);
             drop(server);
             server = Running::start(&place.top);
         }
@@ -657,23 +670,13 @@ fn whoever_is_refused_gets_on_with_the_words_of_the_refusal() {
         drop(server);
         Swapped::now(place)
     };
-    let damages = |swapped: &Swapped| {
-        let database = swapped.place.data.join(DATABASE);
-        let mut damaged = fs::read(&database).unwrap();
-        let middle = damaged.len() / 2;
-        damaged[middle..].fill(b'?');
-        fs::write(database, damaged).unwrap();
-    };
-    let gone = |swapped: &Swapped| {
-        swapped.place.takes_away(DATABASE);
-    };
 
     // Somebody put a backup beside the log, and still has the right file.
-    for loses in [damages, gone] {
-        let mut swapped = at_work(true);
+    for goes_wrong in [damages, loses] {
+        let mut swapped = at_work();
         let right = swapped.place.top.join("right");
         fs::copy(swapped.place.data.join(DATABASE), &right).unwrap();
-        loses(&swapped);
+        goes_wrong(&swapped.place);
         let said = swapped.is_refused();
         let first = [
             "put back what was there, then start",
@@ -686,49 +689,95 @@ fn whoever_is_refused_gets_on_with_the_words_of_the_refusal() {
         assert_eq!(swapped.missing(), [] as [&str; 0], "{said}");
     }
 
-    // Nobody swapped anything, or the right file is gone for good. With and without a copy.
-    for loses in [damages, gone] {
-        for cut_off_before in [true, false] {
-            let mut swapped = at_work(cut_off_before);
-            loses(&swapped);
-            let said = swapped.is_refused();
-            let (_, then) = said.split_once("gone for good, ").expect(&said);
-            let what = format!("{cut_off_before}: {said}");
-            let last = "take what was created last: what is in the newest folder in before-start, \
-                        or nonlinear.db from the newest backup in backups. WHAT TO DO in \
-                        before-start/READ ME.txt says how.";
-            let by_hand = "take the newest backup in the folder \"backups\" in Nonlinear's data \
-                           folder: move every file whose name begins with nonlinear.db out of \
-                           there, keep them, and put a copy of nonlinear.db from that backup in \
-                           their place.";
-            if then.starts_with(last) {
-                assert!(swapped.place.data.join("before-start/READ ME.txt").exists());
-                let backup = fs::metadata(swapped.newest_backup()).unwrap();
-                let (newest, created) = swapped.folders().pop_last().unwrap();
-                assert!(created > backup.created().unwrap(), "{what}");
-                let folder = From::Folder(newest);
-                assert!(swapped.does_as_told(folder, Some(folder)), "{what}");
-            } else {
-                assert!(then.starts_with(by_hand), "{what}");
-                assert!(!swapped.place.data.join("before-start").exists(), "{what}");
-                let backup = swapped.newest_backup().join(DATABASE);
-                let kept = swapped.place.top.join("kept");
-                fs::create_dir(&kept).unwrap();
-                for entry in fs::read_dir(&swapped.place.data).unwrap() {
-                    let name = entry.unwrap().file_name().into_string().unwrap();
-                    if name.starts_with(DATABASE) {
-                        fs::rename(swapped.place.data.join(&name), kept.join(name)).unwrap();
-                    }
-                }
-                fs::copy(backup, swapped.place.data.join(DATABASE)).unwrap();
-                swapped.server = Some(Running::start(&swapped.place.top));
-            }
-            assert_eq!(then.starts_with(last), cut_off_before, "{what}");
-            swapped.server.take().unwrap().stops();
-            let now = rows(&swapped.place.data);
-            let has = now.iter().any(|row| row.contains("this morning"));
-            assert_eq!(has, cut_off_before, "{what}");
+    // Nobody swapped anything, or the right file is gone for good.
+    says(
+        "Look whether it is there. If it is, you're done. If Nonlinear sent you here, what came \
+         after that is gone, and no older folder has it.",
+    );
+    for goes_wrong in [damages, loses] {
+        let mut swapped = at_work();
+        goes_wrong(&swapped.place);
+        let said = swapped.is_refused();
+        let (_, then) = said.split_once("gone for good, ").expect(&said);
+        let last = "take what was created last (not by a backup's name, the time in there is \
+                    UTC): what is in the newest folder in before-start, or nonlinear.db from the \
+                    newest backup in backups. WHAT TO DO in before-start/READ ME.txt says how.";
+        assert!(then.starts_with(last), "{said}");
+        let copies = swapped.place.data.join("before-start");
+        assert!(copies.join("READ ME.txt").exists());
+        let has = |folder: &Path| {
+            let rows = rows(folder);
+            ["yesterday", "this morning", LAST].map(|when| rows.iter().any(|r| r.contains(when)))
+        };
+        let folders: Vec<_> = swapped.folders().into_keys().collect();
+        let in_each = folders.iter().map(|n| has(&copies.join(n.to_string())));
+        let in_each: Vec<_> = in_each.collect();
+        assert_eq!(in_each, [[true, false, false], [true, true, false]]);
+        let backup = fs::metadata(swapped.newest_backup()).unwrap();
+        let (newest, created) = swapped.folders().pop_last().unwrap();
+        assert!(created > backup.created().unwrap(), "{said}");
+        let folder = From::Folder(newest);
+        assert!(swapped.does_as_told(folder, Some(folder)), "{said}");
+        swapped.server.take().unwrap().stops();
+        assert_eq!(has(&swapped.place.data), [true, true, false], "{said}");
+    }
+}
+
+/// There are no copies, so one sentence is all the help there is. It is about two folders with
+/// a `nonlinear.db` in each, and has to say each time which one it means.
+#[test]
+fn without_copies_the_refusal_alone_leads_to_the_newest_backup() {
+    for goes_wrong in [damages, loses] {
+        let place = Place::new();
+        let mut server = Running::start(&place.top);
+        server.is_quiet();
+        let id = server.add_issue();
+        server.say(&id, "this morning", 10);
+        server.stops();
+        // There would only be another one after an hour.
+        place.takes_away("backups");
+        let mut server = Running::start(&place.top);
+        server.is_quiet();
+        for n in 0..30 {
+            server.say(&id, &format!("today {n}"), 3000);
         }
+        server.say(&id, LAST, 10);
+        drop(server);
+        let swapped = Swapped::now(place);
+        goes_wrong(&swapped.place);
+
+        let said = swapped.is_refused();
+        let (_, mut then) = said.split_once("gone for good, ").expect(&said);
+        let data = &swapped.place.data;
+        assert!(!data.join("before-start").exists());
+        let mut goes_on_with = |words: &str| {
+            then = then
+                .strip_prefix(words)
+                .unwrap_or_else(|| panic!("{words}: {said}"));
+        };
+        goes_on_with(
+            "go back to the newest backup in the folder \"backups\" in Nonlinear's data folder: ",
+        );
+        let backup = swapped.newest_backup();
+        goes_on_with(
+            "move every file whose name begins with nonlinear.db from the data folder itself to \
+             another place, keep them, ",
+        );
+        let kept = swapped.place.top.join("kept");
+        fs::create_dir(&kept).unwrap();
+        for entry in fs::read_dir(data).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            if name.starts_with("nonlinear.db") {
+                fs::rename(data.join(&name), kept.join(name)).unwrap();
+            }
+        }
+        goes_on_with("and copy nonlinear.db from that backup into the data folder. ");
+        fs::copy(backup.join("nonlinear.db"), data.join("nonlinear.db")).unwrap();
+
+        let server = Running::start(&swapped.place.top);
+        assert_eq!(server.said_on(&id), ["this morning"], "{said}");
+        // The newest work is still in what was moved away.
+        assert!(fs::metadata(kept.join(LOG)).unwrap().len() > 90_000);
     }
 }
 
