@@ -32,9 +32,9 @@ const kinds = {
   /** "Next week" */
   nextLength: all('next (week|month|year)'),
   /** "Jan 3", "Sunday, 3rd of January 2027" */
-  withMonth: all(`(?:(${WEEKDAY}),? )?(?:(${MONTH}) ?${DAY}|${DAY}(?: of | ?)(${MONTH}))(?:,? ${YEAR})?`),
+  withMonth: all(`(?:(${WEEKDAY})(?:, ?| ))?(?:(${MONTH}) ?${DAY}|${DAY}(?: of | ?)(${MONTH}))(?:(?:, ?| )${YEAR})?`),
   /** "3/4", "3.4.2027" */
-  inNumbers: all(`(?:(${WEEKDAY}),? )?(\\d{1,2})([/.-])(\\d{1,2})(?:\\3(\\d{4}|\\d\\d))?(\\.?)`),
+  inNumbers: all(`(?:(${WEEKDAY})(?:, ?| ))?(\\d{1,2})([/.-])(\\d{1,2})(?:\\3(\\d{4}|\\d\\d))?(\\.?)`),
   /** "2027-01-03" */
   yearFirst: all(`${YEAR}([/.-])(\\d{1,2})\\2(\\d{1,2})`),
   /** "End of the month", "end of February 2028" */

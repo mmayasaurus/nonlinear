@@ -54,6 +54,7 @@ const understood: Record<string, string> = {
   '3jan': '2027-01-03',
   'jan 3 2029': '2029-01-03',
   'Jan 3, 2029': '2029-01-03',
+  'jan 3,2029': '2029-01-03',
   'december 26': '2026-12-26',
   'dec 25': '2027-12-25',
   // The next one that there is.

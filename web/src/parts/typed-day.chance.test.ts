@@ -89,7 +89,7 @@ function waysToSay(day: string, today: string, order: Order): string[][] {
     for (const number of new Set([String(on), two(on), ...['st', 'nd', 'rd', 'th'].map((th) => `${String(on)}${th}`)])) {
       for (const one of [`${name} ${number}`, `${name}${number}`, `${number} ${name}`, `${number}${name}`, `${number} of ${name}`]) {
         if (needsNoYear) dated.push(one)
-        dated.push(`${one} ${String(year)}`, `${one}, ${String(year)}`)
+        dated.push(`${one} ${String(year)}`, `${one}, ${String(year)}`, `${one},${String(year)}`)
       }
     }
   }
@@ -106,7 +106,7 @@ function waysToSay(day: string, today: string, order: Order): string[][] {
       yearFirst.push(`${String(year)}${sign}${m ?? ''}${sign}${d ?? ''}`)
     }
   }
-  const withWeekday = (some: string[]) => names.flatMap((name) => some.flatMap((one) => [`${name} ${one}`, `${name}, ${one}`]))
+  const withWeekday = (some: string[]) => names.flatMap((name) => some.flatMap((one) => [`${name} ${one}`, `${name}, ${one}`, `${name},${one}`]))
   const ends: string[] = []
 
   if (new Date(utc(day)).getUTCDay() === 5 && far >= 0 && far < 7) {
