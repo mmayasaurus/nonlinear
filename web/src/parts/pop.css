@@ -21,6 +21,12 @@
     &[data-entering] {
       opacity: 0;
     }
+
+    /* React Aria holds it to the room below. But beside something it can move up when it
+       grows, and doing both at once is an error to the browser. */
+    &:is([data-placement='left'], [data-placement='right']) {
+      max-height: calc(100vh - 24px) !important;
+    }
   }
 
   .pop-head {

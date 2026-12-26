@@ -322,6 +322,24 @@ test('in the smallest window it moves up as far as it has to', async ({ page }) 
   await expectNoBarriers(page, '.pop')
 })
 
+test('near the edge it moves up when it grows, and the page has nothing to complain about', async ({ page }) => {
+  const said = await openGallery(page)
+  const button = part(page).getByRole('button', { name: '2026-12-28' })
+  // There is room for it as it opens, but not for the line that comes at its foot.
+  await button.evaluate((one) => {
+    window.scrollBy(0, one.getBoundingClientRect().top - (window.innerHeight - 470))
+  })
+  await open(page, '2026-12-28')
+  await keys(page, 'Tab', 'Tab', 'Tab')
+  await expect(foot(page)).toBeVisible()
+  const { y = 0, height = 0 } = (await page.locator('.pop').boundingBox()) ?? {}
+  expect(y + height).toBeLessThanOrEqual(page.viewportSize()?.height ?? 0)
+  expect(await page.locator('.popup').evaluate((one) => one.scrollHeight - one.clientHeight)).toBe(0)
+  await page.getByRole('textbox', { name: 'Type a day' }).fill('soonish')
+  await expect(page.locator('.day-odd')).toBeVisible()
+  expect(said).toEqual([])
+})
+
 // From, to.
 
 const from = (page: Page) => page.getByRole('dialog').getByRole('textbox', { name: 'From' })
