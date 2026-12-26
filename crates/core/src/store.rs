@@ -49,6 +49,8 @@ pub struct Store {
     /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
     may_commit: Arc<AtomicBool>,
+    /// Nothing is saved any more. Looked at by whoever has just got the writer.
+    stopping: AtomicBool,
     pub(crate) running: Running,
     home: Home,
     clock: Arc<dyn Clock>,
@@ -120,6 +122,7 @@ impl Store {
             key_reader: Mutex::new(key_reader),
             writer: Mutex::new(writer),
             may_commit,
+            stopping: AtomicBool::new(false),
             running: Running::default(),
             home,
             clock,
@@ -153,6 +156,26 @@ impl Store {
     /// Which of them isn't, if one isn't.
     pub fn moved(&self) -> Option<Moved> {
         self.home.moved()
+    }
+
+    /// From here on nothing is saved any more. For whoever is about to stop, before
+    /// `fold_in_the_log`: what is saved after that could be in nothing but a log that is
+    /// gone, and whoever asked for it would have been told yes.
+    ///
+    /// A save that is under way gets through first, so this waits for it. Those that wait
+    /// for their turn are refused, as all that come later.
+    pub fn stop_saving(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        drop(lock(&self.writer));
+    }
+
+    /// The writer, for a change.
+    fn to_save(&self) -> Result<MutexGuard<'_, Connection>, CoreError> {
+        let writer = lock(&self.writer);
+        if self.stopping.load(Ordering::SeqCst) {
+            return Err(CoreError::Stopping);
+        }
+        Ok(writer)
     }
 
     /// Puts what is only in the log so far into the database, for whoever is about
@@ -297,7 +320,7 @@ impl Store {
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
         let run = || {
-            let mut conn = lock(&self.writer);
+            let mut conn = self.to_save()?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits);
             housekeeping(&tx)?;
@@ -322,7 +345,7 @@ impl Store {
         asked: &Asked,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let mut conn = lock(&self.writer);
+        let mut conn = self.to_save()?;
         // Dropping either of these without committing, as a crash does, rolls back.
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(reply) = earlier_reply(&outer, ctx, asked)? {

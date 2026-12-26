@@ -148,6 +148,8 @@ pub async fn serve_until(
     // on with it, so nothing is lost by giving up.
     let folded = Arc::clone(&store);
     let folding = away(move || {
+        // Calls, a backup or a round of the regular jobs can still be at work.
+        folded.stop_saving();
         let done = folded.fold_in_the_log();
         // Only now, because more may be gone than when it was noticed.
         Ok((done, folded.moved()))
