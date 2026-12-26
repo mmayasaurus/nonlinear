@@ -29,6 +29,7 @@ test('a key opens a menu on a card, and the keys work from the first moment', as
   // A choice closes it too, and so does Esc.
   await keys(page, 's', 'ArrowDown', 'Enter')
   await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(card(page, 'TST-2')).toBeFocused()
   await keys(page, 's')
   await expect(menu.getByRole('menuitemradio', { name: 'Done' })).toBeChecked()
   await keys(page, 'Escape')
