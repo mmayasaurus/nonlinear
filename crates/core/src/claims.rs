@@ -21,7 +21,7 @@ use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
 use crate::teams::{finishes, move_to};
 use crate::views::{blockers, branch_name, handoffs};
-use crate::{Actor, ClaimReply, CoreError, Ctx, Limits, Ms, Sign, StandDownCode, Store, Tx};
+use crate::{Actor, ClaimReply, CoreError, Ctx, Limits, Ms, Sign, Spot, StandDownCode, Store, Tx};
 
 /// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
 /// `ended_at`, each with the column that says which session a row is about.
@@ -289,6 +289,48 @@ impl Store {
         live.ok_or_else(|| CoreError::NotFound("There's no such session.".into()))
     }
 
+    /// The same for a command that a session's agent gave from this place. Where there are
+    /// neither hooks nor a wrapper, only such a command says where the agent is at work.
+    /// So the session goes along to another git worktree, and what changes there counts
+    /// from now on. Where there is no git, nothing can be watched. The session stays where
+    /// it was, as its agent may only have looked something up, and has more time.
+    pub fn asked_from(&self, session: &str, from: &Spot) -> Result<(), CoreError> {
+        let Some(crew) = self.read(|conn| moves_to(conn, session, from))? else {
+            return self.without_history(|tx| {
+                tx.conn.execute(
+                    "UPDATE sessions SET away = ?1 WHERE id = ?2 AND ended_at IS NULL",
+                    params![from.worktree.is_none(), session],
+                )?;
+                refresh(tx, session, Sign::Command)
+            });
+        };
+        let ctx = Ctx {
+            actor: Actor::Crew(crew),
+            session: None,
+            request_id: None,
+        };
+        let (folder, worktree) = (&from.folder, &from.worktree);
+        self.write(&ctx, "asked_from", worktree, |tx| {
+            // Looked up again: it may have ended just now, or be there already.
+            if moves_to(tx.conn, session, from)?.is_some() {
+                let program: String = tx.conn.query_row(
+                    "UPDATE sessions SET folder = ?1, worktree = ?2, watched = 0, away = 0
+                     WHERE id = ?3 RETURNING program",
+                    params![folder, worktree, session],
+                    |r| r.get(0),
+                )?;
+                tx.event(
+                    "session.continue",
+                    None,
+                    Value::Null,
+                    json!({ "session": session, "program": program, "folder": folder,
+                        "worktree": worktree }),
+                )?;
+            }
+            refresh(tx, session, Sign::Command)
+        })
+    }
+
     /// The git worktrees where a file that changes is a sign of life: an agent works
     /// there on what it has claimed, and nobody else is there. First come those of
     /// agents that have no hooks and no wrapper, in case there isn't room for all.
@@ -442,10 +484,11 @@ pub(crate) fn awake_until(conn: &Connection, now: Ms, limits: Limits) -> Result<
 }
 
 /// How long a session may stay quiet. The one place that decides it. Where the end of
-/// the run was heard, it isn't that something could have gone unseen.
+/// the run was heard, it isn't that something could have gone unseen. Files that are
+/// watched show nothing of an agent that has gone somewhere else.
 pub(crate) fn limit_of(tx: &Tx, session: &str) -> Result<Ms, CoreError> {
     let seen: bool = tx.conn.query_row(
-        "SELECT hooked OR wrapped OR watched OR run_ended_at IS NOT NULL
+        "SELECT hooked OR wrapped OR (watched AND NOT away) OR run_ended_at IS NOT NULL
          FROM sessions WHERE id = ?1",
         [session],
         |r| r.get(0),
@@ -472,6 +515,22 @@ pub(crate) fn refresh(tx: &Tx, session: &str, sign: Sign) -> Result<(), CoreErro
         )?;
     }
     Ok(())
+}
+
+/// Whose session this is, if a command from there moves it to another git worktree.
+fn moves_to(conn: &Connection, session: &str, from: &Spot) -> Result<Option<i64>, CoreError> {
+    let Some(worktree) = &from.worktree else {
+        return Ok(None);
+    };
+    Ok(conn
+        .query_row(
+            "SELECT crew_id FROM sessions
+             WHERE id = ?1 AND ended_at IS NULL AND NOT (hooked OR wrapped)
+                 AND worktree IS NOT ?2",
+            [session, worktree],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 // ---- Files that change ----

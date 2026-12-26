@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Spot, Store};
-use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, Sign, is_readable_line};
+use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, is_readable_line};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::time::timeout;
@@ -261,7 +261,7 @@ pub(crate) fn visit(store: &Store, needs: Needs, who: &Visitor) -> Result<Option
     };
     if let Some(session) = &session {
         // What was asked for matters more than this.
-        let _ = store.heard(session, Sign::Command);
+        let _ = store.asked_from(session, &who.spot);
     }
     Ok(session)
 }

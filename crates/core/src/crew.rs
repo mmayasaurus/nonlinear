@@ -879,7 +879,7 @@ pub(crate) fn resume(
         "UPDATE sessions SET program = iif(?8 AND ?9, program, ?1),
              external_id = coalesce(?2, external_id),
              hooked = ?3 OR (?8 AND hooked), wrapped = ?4 OR (?8 AND wrapped),
-             folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL,
+             folder = ?5, worktree = ?6, away = 0, by_itself = 0, cleared_at = NULL,
              run_ended_at = NULL, program_run = iif(?8, program_run, NULL),
              program_heard = iif(?8, program_heard, NULL)
          WHERE id = ?7",

@@ -57,13 +57,15 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
   folder TEXT NOT NULL, worktree TEXT, external_id TEXT, hooked INTEGER NOT NULL DEFAULT 0, wrapped INTEGER NOT NULL DEFAULT 0,
   watched INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL, last_moved INTEGER NOT NULL,
   expires_at INTEGER NOT NULL, ended_at INTEGER,
-  by_itself INTEGER NOT NULL DEFAULT 0, program_run TEXT, program_heard INTEGER, cleared_at INTEGER, run_ended_at INTEGER) STRICT;
+  by_itself INTEGER NOT NULL DEFAULT 0, program_run TEXT, program_heard INTEGER, cleared_at INTEGER, run_ended_at INTEGER,
+  away INTEGER NOT NULL DEFAULT 0) STRICT;
 -- by_itself: nobody signed on, so it ends with its last claim.
 -- program_run: in a wrapper, whose name for the run is external_id, the program's own.
 -- program_heard: when a hook of that program last said something, or of the one whose run this is. Empty once it has
 -- said that it ended.
 -- cleared_at: its conversation was cleared then, and goes on under another name.
 -- run_ended_at: nobody works in it since then. It is open for its claims, until the next run.
+-- away: its last command came from a folder that isn't in git, where nothing can be watched.
 CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,

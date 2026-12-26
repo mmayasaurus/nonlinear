@@ -11,8 +11,8 @@ use std::net::TcpStream;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -164,6 +164,7 @@ struct Running {
     store: Arc<Store>,
     clock: Arc<Counting>,
     lines: Lines,
+    port: u16,
     stop: Option<oneshot::Sender<()>>,
     served: Option<JoinHandle<Result<(), CoreError>>>,
 }
@@ -210,12 +211,14 @@ impl Running {
         };
         change(&mut settings.watching);
         let (stop, stopped) = oneshot::channel();
+        let (listens, port) = mpsc::channel();
         let served = {
             let store = Arc::clone(&store);
             thread::spawn(move || {
                 let runtime = tokio::runtime::Runtime::new().unwrap();
                 let served = runtime.block_on(async {
                     let listener = listen(0).await?;
+                    listens.send(listener.local_addr().unwrap().port()).unwrap();
                     let stop = async { drop(stopped.await) };
                     serve_until(store, listener, settings, stop).await
                 });
@@ -227,6 +230,7 @@ impl Running {
             store,
             clock: Arc::clone(clock),
             lines,
+            port: port.recv_timeout(LONG).unwrap(),
             stop: Some(stop),
             served: Some(served),
         }
@@ -921,6 +925,35 @@ fn what_changes_where_a_run_has_ended_is_somebody_elses_work() {
     s.stop();
 }
 
+/// Claimed in one worktree, and then at work in another. The agent shows nothing but its
+/// commands and the files it changes.
+#[test]
+fn an_agent_that_goes_to_another_worktree_is_watched_there() {
+    let place = Place::new();
+    let s = Running::new(&place);
+    let (one, two) = (place.worktree("one"), place.worktree("two"));
+    let a = s.agent("agent-a", &one);
+    let key = s.store.issue_keys(&[a.crew]).unwrap();
+    let key = &key[0].1;
+    let calls = |tree: &Path, op: Value| {
+        let run = "run-1";
+        let from = json!({ "program": "test", "folder": tree, "worktree": tree, "session": run });
+        call(s.port, key, &from, &op);
+    };
+    // The session doesn't know its run yet, and takes this one.
+    calls(&one, json!("whoami"));
+    let id = s.claims(&a);
+    s.watches(&[&a]);
+    s.hears_of_nothing_but(&one.join("src/main.rs"), &a);
+    assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET);
+    calls(&two, json!({ "comment": { "id": id, "body": "Here now" } }));
+    assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET_UNSEEN);
+    s.watches(&[&a]);
+    s.hears_of_nothing_but(&two.join("src/main.rs"), &a);
+    assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET);
+    s.stop();
+}
+
 /// Without git nobody can tell what counts, so nobody may think that all is seen.
 #[test]
 fn without_an_answer_from_git_nothing_counts_as_watched() {
@@ -1242,6 +1275,30 @@ fn after_a_restart_only_what_is_watched_again_counts() {
 
 // ---- The real program ----
 
+/// What a server answers to a call from a place, which has to work.
+fn call(port: u16, key: &str, place: &Value, op: &Value) -> Value {
+    let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+    let call = serde_json::to_vec(&call).unwrap();
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(LONG)).unwrap();
+    let head = format!(
+        "POST /v1/call HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n\
+         Connection: close\r\nContent-Length: {}\r\n\r\n",
+        call.len()
+    );
+    stream
+        .write_all(&[head.as_bytes(), &call].concat())
+        .unwrap();
+    let mut answer = BufReader::new(stream);
+    let mut line = String::new();
+    answer.read_line(&mut line).unwrap();
+    while answer.read_line(&mut String::new()).unwrap() > 2 {}
+    let mut body = String::new();
+    answer.read_to_string(&mut body).unwrap();
+    assert!(line.contains(" 200 "), "{line}{body}");
+    serde_json::from_str::<Value>(&body).unwrap()["ok"].clone()
+}
+
 /// The real program, with its own clock and its usual settings.
 struct Program {
     child: Child,
@@ -1302,27 +1359,7 @@ impl Program {
     /// What it answers to a call that has to work.
     fn call(&self, key: &str, folder: &Path, op: &Value) -> Value {
         let place = json!({ "program": "test", "folder": folder, "worktree": folder });
-        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
-        let call = serde_json::to_vec(&call).unwrap();
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        stream.set_read_timeout(Some(LONG)).unwrap();
-        let head = format!(
-            "POST /v1/call HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {key}\r\n\
-             Connection: close\r\nContent-Length: {}\r\n\r\n",
-            self.port,
-            call.len()
-        );
-        stream
-            .write_all(&[head.as_bytes(), &call].concat())
-            .unwrap();
-        let mut answer = BufReader::new(stream);
-        let mut line = String::new();
-        answer.read_line(&mut line).unwrap();
-        while answer.read_line(&mut String::new()).unwrap() > 2 {}
-        let mut body = String::new();
-        answer.read_to_string(&mut body).unwrap();
-        assert!(line.contains(" 200 "), "{line}{body}");
-        serde_json::from_str::<Value>(&body).unwrap()["ok"].clone()
+        call(self.port, key, &place, op)
     }
 
     /// Adds agents and gives each one an issue that it has claimed in its worktree.

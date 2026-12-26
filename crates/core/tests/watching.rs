@@ -793,3 +793,181 @@ fn files_count_for_as_long_as_a_wrapper_goes_on() {
     files_change(&b, &tree, 60);
     assert!(watched(&b, &a) && held(&b, &id));
 }
+
+// ---- An agent that goes somewhere else ----
+
+/// An agent that shows nothing but its commands, and those name its run.
+struct Goes {
+    b: Bench,
+    agent: Agent,
+    id: String,
+}
+
+impl Goes {
+    /// It has claimed something in a worktree, and its files are watched.
+    fn from(tree: &str, change: impl FnOnce(&mut SignOn)) -> Goes {
+        let b = bench();
+        let tree = folder(&b, tree);
+        let agent = signed_on(&b, "agent-a", &tree, Some(&tree), |on| {
+            on.external_id = Some("run-1".into());
+            change(on);
+        });
+        let (id, _) = claim(&b, &agent);
+        files_change(&b, &tree, 5);
+        assert!(watched(&b, &agent));
+        assert_eq!(runs_out(&b, &agent).0, b.clock.now() + QUIET);
+        Goes { b, agent, id }
+    }
+
+    /// It types a command there.
+    fn types_in(&self, there: &Path, worktree: Option<&Path>) {
+        let spot = Spot::look_up(&Place {
+            program: "test".into(),
+            folder: there.into(),
+            worktree: worktree.map(Into::into),
+            session: Some("run-1".into()),
+            program_run: None,
+        });
+        let spot = spot.unwrap();
+        let session = self.b.store.session_for(self.agent.crew, &spot).unwrap();
+        assert_eq!(session.as_ref(), Some(&self.agent.session));
+        self.b.store.asked_from(&self.agent.session, &spot).unwrap();
+    }
+
+    fn is_in(&self) -> (String, Option<String>) {
+        let place = |c: &str| {
+            let sql = format!("SELECT {c} FROM sessions WHERE id = ?1");
+            one(&self.b, &sql, [&self.agent.session])
+        };
+        let folder = "SELECT folder FROM sessions WHERE id = ?1";
+        (
+            one(&self.b, folder, [&self.agent.session]),
+            place("worktree"),
+        )
+    }
+
+    fn events(&self) -> i64 {
+        one(&self.b, "SELECT count(*) FROM events", [])
+    }
+
+    /// How long both the session and its claim have from now on.
+    fn has(&self) -> i64 {
+        let (session, claim) = runs_out(&self.b, &self.agent);
+        assert_eq!(session, claim);
+        session - self.b.clock.now()
+    }
+
+    fn holds(&self) -> bool {
+        held(&self.b, &self.id)
+    }
+}
+
+/// Claimed in the main checkout, then a worktree for it, and the work in there. That is
+/// an ordinary course.
+#[test]
+fn an_agent_that_goes_on_in_another_worktree_is_watched_there() {
+    let goes = Goes::from("main", |_| ());
+    let b = &goes.b;
+    let (main, tree) = (folder(b, "main"), folder(b, "tree"));
+    let inside = folder(b, "tree/src");
+    goes.types_in(&inside, Some(&tree));
+    let path = |path: &Path| path.to_str().unwrap().to_owned();
+    assert_eq!(goes.is_in(), (path(&inside), Some(path(&tree))));
+    // Nothing is known about that place yet, so it has the longer limit.
+    assert!(!watched(b, &goes.agent));
+    assert_eq!(goes.has(), QUIET_UNSEEN);
+    assert_eq!(to_watch(b), [tree.as_path()]);
+    // It is a change, and noted once.
+    let events = goes.events();
+    goes.types_in(&tree, Some(&tree));
+    assert_eq!(goes.events(), events);
+    // Whatever changes where it was before isn't its work any more.
+    files_change(b, &main, 90);
+    assert_eq!(goes.has(), QUIET_UNSEEN - 90 * MINUTE);
+    files_change(b, &tree, 180);
+    assert!(watched(b, &goes.agent) && goes.holds());
+    assert_eq!(goes.has(), QUIET);
+
+    // And back again.
+    goes.types_in(&main, Some(&main));
+    assert_eq!(goes.is_in(), (path(&main), Some(path(&main))));
+    assert_eq!(goes.has(), QUIET_UNSEEN);
+    files_change(b, &main, 180);
+    assert!(watched(b, &goes.agent) && goes.holds());
+    b.pass(QUIET + 1);
+    assert!(!goes.holds());
+}
+
+/// Nothing says what counts in a folder that isn't in git, so nothing is watched there.
+/// The agent may only have looked something up, or be at work there from now on.
+#[test]
+fn a_command_from_a_folder_without_git_leaves_the_watch_and_gives_more_time() {
+    let goes = Goes::from("tree", |_| ());
+    let b = &goes.b;
+    let (tree, plain) = (folder(b, "tree"), folder(b, "plain"));
+    let (was, events) = (goes.is_in(), goes.events());
+    goes.types_in(&plain, None);
+    assert_eq!(goes.is_in(), was);
+    assert_eq!(goes.events(), events, "where it looks is no change");
+    assert_eq!(to_watch(b), [tree.as_path()]);
+    assert_eq!(goes.has(), QUIET_UNSEEN);
+    // What changes in the worktree is still its work, and takes nothing away from it.
+    files_change(b, &tree, 180);
+    assert!(watched(b, &goes.agent) && goes.holds());
+    assert_eq!(goes.has(), QUIET_UNSEEN);
+    b.pass(QUIET_UNSEEN - 1);
+    assert!(goes.holds());
+    // Back in the worktree it is as before.
+    goes.types_in(&tree, Some(&tree));
+    assert_eq!(goes.has(), QUIET);
+    // Or the watch stops while it is away.
+    goes.types_in(&plain, None);
+    b.store.note_watched(&[]).unwrap();
+    assert_eq!(goes.has(), QUIET_UNSEEN);
+}
+
+/// It is heard wherever it is, and what is around it says where it is at work.
+#[test]
+fn hooks_or_a_wrapper_leave_a_session_where_it_is() {
+    for (hooked, wrapped) in [(true, false), (false, true)] {
+        let goes = Goes::from("main", |on| (on.hooked, on.wrapped) = (hooked, wrapped));
+        let b = &goes.b;
+        let (was, tree) = (goes.is_in(), folder(b, "tree"));
+        goes.types_in(&tree, Some(&tree));
+        goes.types_in(&folder(b, "plain"), None);
+        assert_eq!(goes.is_in(), was, "hooked {hooked}");
+        assert_eq!(goes.has(), QUIET, "hooked {hooked}");
+    }
+}
+
+/// Then a file there could be anybody's.
+#[test]
+fn an_agent_that_comes_to_another_one_has_the_longer_limit() {
+    let goes = Goes::from("main", |_| ());
+    let b = &goes.b;
+    let tree = folder(b, "tree");
+    let other = in_worktree(b, "agent-b", &tree);
+    claim(b, &other);
+    b.store.note_watched(&to_watch(b)).unwrap();
+    assert!(watched(b, &other));
+    goes.types_in(&tree, Some(&tree));
+    b.store.note_watched(&to_watch(b)).unwrap();
+    assert!(!watched(b, &other) && !watched(b, &goes.agent));
+    b.pass(QUIET_UNSEEN);
+    assert!(goes.holds());
+    // Nor does anything of this happen to one that is over.
+    b.store.sign_off(&goes.agent.ctx()).unwrap();
+    let main = folder(b, "main");
+    let spot = Spot::look_up(&Place {
+        program: "test".into(),
+        folder: main.clone(),
+        worktree: Some(main),
+        session: Some("run-1".into()),
+        program_run: None,
+    });
+    let events = goes.events();
+    b.store
+        .asked_from(&goes.agent.session, &spot.unwrap())
+        .unwrap();
+    assert_eq!(goes.events(), events);
+}
