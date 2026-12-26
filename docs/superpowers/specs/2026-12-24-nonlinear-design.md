@@ -81,7 +81,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 
 1. **Your orchestrator's chat lives in Nonlinear, not in the Claude app.** The same goes for the helpers it starts. Sessions you open in the Claude app can still claim issues and use everything here, but Nonlinear can't open one there for you.
 2. **Nonlinear can wake only the agents it started.** A session you opened in the Claude app gets its messages the next time it does something. If it has finished and gone quiet, it waits for you.
-3. **Usage resets stay in the Claude and Codex apps.** Nonlinear can tell you a reset would help. It can't press the button.
+3. **A usage reset for Claude is pressed in the Claude app,** on the web or on the phone. Nonlinear can tell you that one would help. For Codex, OpenAI's own page describes a way for other programs to use one, so there Nonlinear can offer the button, with a question each time (stage 11c).
 4. **Agents that run in the cloud can't join until stage 10.** A project that uses them should stay on Linear until then, or stop using cloud agents for that project.
 5. **While your Mac sleeps, nothing gets worked on.** Your phone shows the last update, with the time, and holds your answers until the Mac wakes.
 6. **Agents on your Mac could cheat if they tried.** They all run as you, so one could read another's key. The keys stop mix-ups. They don't stop a hostile program.
@@ -502,7 +502,7 @@ Board, list, issue page, create and edit, projects, labels, relations, sub-issue
 - *11a. Watching.* The files and changes of a worktree, live, whichever program the agent runs in, the Claude app too. Notes on lines reach the agent through `non`. Needs stages 1 and 3.
 - *11b. Working by hand.* Editing with nothing lost when an agent writes to the same file, a terminal, search, running and testing, the running app beside it. Takes over the code editing of stage 7.
 - *11c. Agents inside.* Conversations with Claude, Codex, Antigravity and GLM, several beside each other, each with its own account, with questions and permissions answered in place. Through the companies' own programs only. Needs stage 5 and the runner of 6a, and takes over the "workbench" of 6b.
-- *11d. Knowing the code.* Errors, "go to where this is made" and completion from language servers, and reviewing changes. Takes over most of 9c.
+- *11d. Knowing the code.* Errors, "go to where this is made" and completion from language servers, and reviewing changes. Needs 11a and 11b, not 11c. Takes over most of 9c.
 
 **10. Cloud agents.** A way in for agents that aren't on the Mac, through the online copy, limited to crew-level actions. It gets its own security review and a separate yes from the owner. It can move earlier if a project needs it.
 

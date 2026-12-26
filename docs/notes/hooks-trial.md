@@ -4,7 +4,7 @@ A hook is a small command that Claude Code or Codex runs by itself at set moment
 
 ## Claude Code 2.1.354, started as `claude -p`
 
-Two sessions, with messages streamed in, so that `/compact` and `/clear` could be sent too.
+Two sessions, with `--input-format stream-json`, so that several messages could go into one session, `/compact` and `/clear` among them. **Seen:** each line `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"…"}]}}` is one message, and the next one goes on in the same conversation.
 
 | Question | Answer |
 |---|---|

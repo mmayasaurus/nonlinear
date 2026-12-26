@@ -31,8 +31,8 @@ lane C     the canvas, first part, after 1b's 3 to 6, 8, 14 and 18 (its tables c
 lane D     3, GitHub in full
 lane E     4, make it yours
 lane F     2, the phone
-lane G     11a, watching agents work, after 3 ▸ 11b, working by hand
-later      5 ▸ 6a ▸ 11c, agents inside, and the canvas, second part ▸ 11d;  7;  9a to 9f beside each other;  10
+lane G     11a, watching agents work, after 3 ▸ 11b, working by hand ▸ 11d, knowing the code
+later      5 ▸ 6a ▸ 11c, agents inside, and the canvas, second part;  7;  9a to 9f beside each other;  10
 ```
 
 ## Rules for working side by side
