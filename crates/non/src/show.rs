@@ -203,8 +203,8 @@ impl Show {
         }
         parts.push(self.done_means(issue));
         if !issue.attachments.is_empty() {
-            let one = |file| self.file(file, issue.outside);
-            let files: Vec<String> = issue.attachments.iter().map(one).collect();
+            let files = issue.attachments.iter().map(|file| self.file(file));
+            let files: Vec<String> = files.collect();
             parts.push(format!(
                 "## Files\n{}\nTo look at one, copy it first: non save FILE-NUMBER --to PATH",
                 files.join("\n")
@@ -326,14 +326,14 @@ impl Show {
                 lines.push(field("What shows it", proof, false));
             }
             if let Some(file) = &line.attachment {
-                lines.push(self.shown_file(file, issue.outside));
+                lines.push(self.shown_file(file));
             }
         }
         lines.join("\n")
     }
 
     /// A file that something mentions.
-    fn shown_file(&self, file: &AttachmentView, outside: bool) -> String {
+    fn shown_file(&self, file: &AttachmentView) -> String {
         let newer = if file.newest > file.version {
             format!(", and version {} is newer", file.newest)
         } else {
@@ -343,10 +343,10 @@ impl Show {
             "With file number {}, version {}{newer}. It is called",
             file.id, file.version
         );
-        field(&label, &file.name, outside)
+        field(&label, &file.name, file.outside)
     }
 
-    fn file(&self, file: &FileView, outside: bool) -> String {
+    fn file(&self, file: &FileView) -> String {
         let newest = file.versions.first().map(|newest| {
             format!(
                 ", {}, version {}, added {}",
@@ -364,7 +364,7 @@ impl Show {
             file.id,
             newest.unwrap_or_default()
         );
-        field(&label, &file.name, outside)
+        field(&label, &file.name, file.outside)
     }
 
     /// The open questions, then the newest answers. A notice sends agents here to
@@ -510,7 +510,7 @@ impl Show {
             lines.push(field(&label, &comment.body, comment.outside));
         }
         if let Some(file) = &comment.attachment {
-            lines.push(self.shown_file(file, comment.outside));
+            lines.push(self.shown_file(file));
         }
         lines.join("\n")
     }

@@ -156,6 +156,8 @@ pub struct AttachmentView {
     pub version: u32,
     /// The attachment's newest version by now.
     pub newest: u32,
+    /// The name is from somebody outside.
+    pub outside: bool,
 }
 
 /// One version of an attachment, for whoever only knows the attachment's number.
@@ -177,6 +179,8 @@ pub struct AttachedFile {
 pub struct FileView {
     pub id: i64,
     pub name: String,
+    /// The name is from somebody outside: they added the file, or the issue is theirs.
+    pub outside: bool,
     /// Newest first.
     pub versions: Vec<VersionView>,
 }

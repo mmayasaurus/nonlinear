@@ -11,7 +11,7 @@ use crate::history_fields::{comment_is_outside, field_words};
 use crate::issues::{OUTSIDE, find_issue};
 use crate::labels::in_group;
 use crate::sizes::at_once;
-use crate::views::{Text, shown};
+use crate::views::{Text, file_is_outside, shown};
 use crate::{CoreError, Field, HistoryLine, Store};
 
 /// What can be read, and whether somebody outside wrote any of it.
@@ -115,7 +115,11 @@ fn words(
     }
     let ours = match kind {
         "issue.create" => return its(text("title"), Text::Own),
-        "attachment.add" => return its(text("name"), Text::FileName),
+        "attachment.add" => {
+            let file = number("attachment").map(|id| file(conn, id)).transpose()?;
+            let outside = file.flatten().is_some_and(|file| file.outside);
+            return Ok((text("name"), outside));
+        }
         "project.add" | "status.add" | "crew.add" => text("name"),
         "issue.status" => text("status").map(|status| match stuck(side) {
             Some(why) => format!("{status}, stuck: {why}"),
@@ -144,12 +148,12 @@ fn words(
             (!by.is_empty()).then(|| by.join(", "))
         }),
         "comment.add" | "check.fail" | "check.pass" => {
-            return comment(conn, number("comment"), issue_is_outside);
+            return comment(conn, number("comment"));
         }
         "proof.add" => {
             return match number("line") {
-                Some(line) => proof_of_line(conn, line, side, issue_is_outside),
-                None => comment(conn, number("comment"), issue_is_outside),
+                Some(line) => proof_of_line(conn, line, side),
+                None => comment(conn, number("comment")),
             };
         }
         "handoff.add" => return handoff(conn, number("handoff"), issue_is_outside),
@@ -240,7 +244,7 @@ fn ending(reason: &str, said: Option<String>) -> String {
 
 /// What a comment says. Nothing while it is in the trash. One that only came with a
 /// file has the file's name.
-fn comment(conn: &Connection, id: Option<i64>, issue_is_outside: bool) -> Result<Said, CoreError> {
+fn comment(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
     let found = conn
         .query_row(
             "SELECT body, attachment_id, outside FROM comments WHERE id = ?1 AND trashed_at IS NULL",
@@ -251,20 +255,15 @@ fn comment(conn: &Connection, id: Option<i64>, issue_is_outside: bool) -> Result
     let Some((body, file, outside)) = found else {
         return Ok((None, false));
     };
-    let (said, name_is_outside) = with_file(conn, Some(body), file, issue_is_outside)?;
+    let (said, name_is_outside) = with_file(conn, Some(body), file)?;
     Ok((said, outside || name_is_outside))
 }
 
 /// The proof of a line, if the line is met with it.
-fn proof_of_line(
-    conn: &Connection,
-    line: i64,
-    side: &Value,
-    issue_is_outside: bool,
-) -> Result<Said, CoreError> {
+fn proof_of_line(conn: &Connection, line: i64, side: &Value) -> Result<Said, CoreError> {
     let words = side["proof"].as_str().map(str::to_owned);
     let file = side["attachment"].as_i64();
-    let (proof, outside) = with_file(conn, words, file, issue_is_outside)?;
+    let (proof, outside) = with_file(conn, words, file)?;
     Ok((proof.map(|proof| format!("Line {line}: {proof}")), outside))
 }
 
@@ -274,21 +273,40 @@ fn with_file(
     conn: &Connection,
     words: Option<String>,
     file: Option<i64>,
-    issue_is_outside: bool,
 ) -> Result<Said, CoreError> {
     let words = words.filter(|words| !words.trim().is_empty());
     let Some(file) = file else {
         return Ok((words, false));
     };
-    let named = "SELECT name FROM attachments WHERE id = ?1 AND trashed_at IS NULL";
-    let name = one(conn, named, file)?;
-    let outside = name.is_some() && Text::FileName.is_outside(issue_is_outside);
-    let name = name.unwrap_or_else(|| TRASHED_FILE.into());
+    let file = self::file(conn, file)?.filter(|file| !file.trashed);
+    let outside = file.as_ref().is_some_and(|file| file.outside);
+    let name = file.map_or_else(|| TRASHED_FILE.into(), |file| file.name);
     let said = match words {
         Some(words) => format!("{words} ({name})"),
         None => name,
     };
     Ok((Some(said), outside))
+}
+
+struct File {
+    name: String,
+    trashed: bool,
+    outside: bool,
+}
+
+fn file(conn: &Connection, id: i64) -> Result<Option<File>, CoreError> {
+    let sql = format!(
+        "SELECT name, trashed_at IS NOT NULL, {} FROM attachments WHERE id = ?1",
+        file_is_outside("attachments")
+    );
+    let file = conn.query_row(&sql, [id], |r| {
+        Ok(File {
+            name: r.get(0)?,
+            trashed: r.get(1)?,
+            outside: r.get(2)?,
+        })
+    });
+    Ok(file.optional()?)
 }
 
 fn handoff(conn: &Connection, id: Option<i64>, issue_is_outside: bool) -> Result<Said, CoreError> {

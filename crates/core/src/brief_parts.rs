@@ -234,7 +234,7 @@ impl About<'_> {
                     plain_size(newest.size),
                     who(&newest.author)
                 );
-                Some(field(&label, &file.name, self.is_outside(Text::FileName)))
+                Some(field(&label, &file.name, file.outside))
             })
             .collect();
         let more = view.attachments.len().saturating_sub(latest.len());
@@ -309,7 +309,7 @@ impl About<'_> {
                         "File number {}, version {}{added}{newer}. Its name",
                         file.id, file.version
                     );
-                    let name = field(&label, &file.name, self.is_outside(Text::FileName));
+                    let name = field(&label, &file.name, file.outside);
                     entry = format!("{entry}\n{name}");
                 }
                 entry

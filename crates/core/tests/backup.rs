@@ -21,7 +21,7 @@ use nonlinear_core::{
 use proptest::prelude::*;
 use rusqlite::types::Value as Cell;
 use rusqlite::{Connection, OpenFlags};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -779,6 +779,24 @@ fn a_lost_file_of_an_issue_from_outside_is_named_as_outside_text() {
     // Once that one is back, there is nothing from outside in the notice.
     b.store.save_blob(&owner_ctx(), &b"two"[..]).unwrap();
     assert_eq!(told(), (lacking(&["notes.txt (TST-1)"]), false));
+    // Unless the file itself came from there.
+    b.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn.execute("UPDATE attachments SET outside = 1", [])?;
+            tx.event("seed", None, json!(null), json!(null))
+        })
+        .unwrap();
+    b.store.save_blob(&owner_ctx(), &b"one"[..]).unwrap();
+    b.store.back_up().unwrap();
+    fs::remove_file(stored(
+        b.dir.path(),
+        &attach(&b, &ours, "notes.txt", "three"),
+    ))
+    .unwrap();
+    let notice = format!(
+        "{NOT_COPIED} Missing or damaged:\n{outside}\n> notes.txt (TST-1)\n{NOT_COPIED_ADVICE}"
+    );
+    assert_eq!(told(), (notice, true));
 }
 
 #[test]

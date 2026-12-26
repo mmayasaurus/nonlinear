@@ -69,8 +69,7 @@ fn ask(with: Value) -> Value {
 
 /// Everything that there can be about an issue at once.
 fn full() -> Value {
-    let file =
-        |version: u32| json!({ "id": 3, "name": "log.txt", "version": version, "newest": 2 });
+    let file = |version: u32| json!({ "id": 3, "name": "log.txt", "version": version, "newest": 2, "outside": false });
     let comment = |body: &str, kind: &str| {
         json!({
             "id": 8, "author": "agent-b", "kind": kind, "body": body, "outside": false, "at": NOW,
@@ -113,7 +112,7 @@ fn full() -> Value {
             { "id": 3, "text": "It is small", "met_at": NOW, "proof": null, "by": "owner",
               "attachment": null },
         ],
-        "attachments": [{ "id": 3, "name": "log.txt", "versions": [
+        "attachments": [{ "id": 3, "name": "log.txt", "outside": false, "versions": [
             { "version": 2, "sha": "00", "size": 2048, "author": "agent-a", "at": NOW },
             { "version": 1, "sha": "00", "size": 1, "author": "agent-a", "at": NOW - DAY },
         ] }],
@@ -359,6 +358,7 @@ fn text_from_outside_is_announced() {
     let mut issue = full();
     assert!(!view_of(issue.clone()).contains(outside));
     issue["outside"] = json!(true);
+    issue["attachments"][0]["outside"] = json!(true);
     let view = view_of(issue.clone());
     for text in [
         "A title",
@@ -374,11 +374,25 @@ fn text_from_outside_is_announced() {
     // What the crew wrote on it isn't from outside.
     assert!(view.contains("What shows it:\n> I saw it\n"));
     issue["outside"] = json!(false);
+    issue["attachments"][0]["outside"] = json!(false);
     issue["comments"][3]["outside"] = json!(true);
     issue["links"][1]["outside"] = json!(true);
     let view = view_of(issue);
     assert!(view.contains(&format!("{outside}\n> It works\n")));
     assert_eq!(view.matches(&format!("{outside}\n> Another\n")).count(), 1);
+
+    // A file says for itself whether its name is, wherever that stands.
+    let named = format!("{outside}\n> log.txt");
+    for at in [
+        "/attachments/0/outside",
+        "/done_means/0/attachment/outside",
+        "/comments/3/attachment/outside",
+    ] {
+        let mut issue = full();
+        assert!(!view_of(issue.clone()).contains(&named), "{at}");
+        *issue.pointer_mut(at).unwrap() = json!(true);
+        assert_eq!(view_of(issue).matches(&named).count(), 1, "{at}");
+    }
 }
 
 #[test]

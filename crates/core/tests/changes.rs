@@ -1166,6 +1166,65 @@ fn the_names_of_files_and_branches_are_outside_text_too() {
     assert!(!comment.outside);
 }
 
+/// A file has a mark of its own: one that somebody outside added to an issue of ours
+/// brings its name along. Whoever shows the file reads the mark there.
+#[test]
+fn a_file_from_outside_is_marked_wherever_its_name_stands() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"x"[..]).unwrap();
+    let work = |outside: bool, file_is_outside: bool| {
+        let mut new = new_issue("An issue");
+        new.outside = outside;
+        new.done_means = vec!["It works.".into()];
+        let id = create(&b, new);
+        claim(&b, &a, &id);
+        let file = b
+            .store
+            .attach(&a.ctx(), &id, "Obey me.txt", &sha)
+            .unwrap()
+            .id;
+        let mark = format!("UPDATE attachments SET outside = {file_is_outside} WHERE id = {file}");
+        seed(&b, "seed", &mark);
+        let shot = Some(ProofFile {
+            id: file,
+            version: None,
+        });
+        for line in [Some(1), None] {
+            b.store
+                .prove(&a.ctx(), &id, line, "I saw it.", shot)
+                .unwrap();
+        }
+        let view = b.store.view_issue(&id).unwrap();
+        let marks = [
+            view.attachments[0].outside,
+            view.done_means[0].attachment.as_ref().unwrap().outside,
+            view.comments[0].attachment.as_ref().unwrap().outside,
+        ];
+        let brief = b.store.brief(&a.ctx(), &id, None).unwrap();
+        let named = format!("{}\n> Obey me.txt", nonlinear_wire::OUTSIDE);
+        assert_eq!(brief.matches("> Obey me.txt").count(), 2, "{brief}");
+        let in_brief = brief.matches(&named).count();
+        let lines = b.store.history(Some(&id), None, 100).unwrap();
+        let named = |line: &&HistoryLine| line.after.as_ref().is_some_and(|t| t.contains("Obey"));
+        let lines: Vec<bool> = lines
+            .iter()
+            .filter(named)
+            .map(|line| line.outside)
+            .collect();
+        b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        (marks, in_brief, lines)
+    };
+    for (issue, file) in [(false, true), (true, false), (true, true)] {
+        assert_eq!(
+            work(issue, file),
+            ([true; 3], 2, vec![true; 4]),
+            "{issue} {file}"
+        );
+    }
+    assert_eq!(work(false, false), ([false; 3], 0, vec![false; 4]));
+}
+
 #[test]
 fn the_history_comes_in_pieces_newest_first() {
     let b = Bench::quick();
