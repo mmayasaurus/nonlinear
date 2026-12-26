@@ -81,7 +81,7 @@ type MenuProps = ListProps &
       }
   )
 
-/** A menu: things to do, or things to choose with `selectionMode` on a `MenuSection`. */
+/** A menu: things to do. Or things to choose, in a `MenuSection` with `value` or `several`. */
 export function Menu({
   side = 'bottom end',
   width = 220,
