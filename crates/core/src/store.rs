@@ -18,6 +18,7 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
 use crate::backup::Running;
+use crate::changes::News;
 use crate::error::{about_path, disk_words, name_folder, while_reading};
 use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Moved, Ms, claims, files};
 
@@ -53,6 +54,7 @@ pub struct Store {
     /// Nothing is saved any more. Looked at by whoever has just got the writer.
     stopping: AtomicBool,
     pub(crate) running: Running,
+    pub(crate) news: News,
     home: Home,
     clock: Arc<dyn Clock>,
     limits: Limits,
@@ -118,6 +120,8 @@ impl Store {
         let (writer, readers, key_reader) =
             files::opened_after_clearing(&home.dir, open).map_err(|e| name_folder(e, &home.dir))?;
         home.database_is_open()?;
+        // If the history can't be read, everything else still can. The first change says so.
+        let newest = newest_event(&writer).unwrap_or_default();
         Ok(Store {
             readers,
             key_reader: Mutex::new(key_reader),
@@ -125,6 +129,7 @@ impl Store {
             may_commit,
             stopping: AtomicBool::new(false),
             running: Running::default(),
+            news: News::since(newest),
             home,
             clock,
             limits,
@@ -316,8 +321,11 @@ impl Store {
             actor: ctx.actor.author()?,
             input_hash: Sha256::digest(serde_json::to_vec(input)?).to_vec(),
         };
-        self.transact(ctx, &asked, f)
-            .map_err(|e| name_folder(e, &self.home.dir))
+        let mut news = None;
+        let result = self.transact(ctx, &asked, f, &mut news);
+        // Here, where the writer is free again.
+        self.news.tell(news);
+        result.map_err(|e| name_folder(e, &self.home.dir))
     }
 
     /// The regular housekeeping, called every 30 seconds.
@@ -338,18 +346,23 @@ impl Store {
             let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits);
             housekeeping(&tx)?;
             let value = f(&tx)?;
-            self.commit(transaction)?;
-            Ok(value)
+            let news = self.commit(transaction)?;
+            Ok((value, news))
         };
-        run().map_err(|e| name_folder(e, &self.home.dir))
+        let (value, news) = run().map_err(|e| name_folder(e, &self.home.dir))?;
+        self.news.tell(news);
+        Ok(value)
     }
 
-    /// The only way anything is saved.
-    fn commit(&self, transaction: Transaction) -> rusqlite::Result<()> {
+    /// The only way anything is saved. Gives back the number of the newest event, if
+    /// there are new ones, for `News::tell` once the writer is free.
+    fn commit(&self, transaction: Transaction) -> rusqlite::Result<Option<i64>> {
+        // Before it is saved, because nothing may fail after that.
+        let newest = newest_event(&transaction)?;
         self.may_commit.store(true, Ordering::SeqCst);
         let committed = transaction.commit();
         self.may_commit.store(false, Ordering::SeqCst);
-        committed
+        committed.map(|()| self.news.saved(newest))
     }
 
     fn transact<T: Serialize + DeserializeOwned>(
@@ -357,6 +370,7 @@ impl Store {
         ctx: &Ctx,
         asked: &Asked,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+        news: &mut Option<i64>,
     ) -> Result<T, CoreError> {
         let mut conn = self.to_save()?;
         // Dropping either of these without committing, as a crash does, rolls back.
@@ -374,7 +388,7 @@ impl Store {
         match change(&Tx::new(&inner, ctx, now, self.limits), asked, f) {
             Ok(value) => {
                 inner.commit()?;
-                self.commit(outer)?;
+                *news = self.commit(outer)?;
                 Ok(value)
             }
             Err(error) => {
@@ -383,7 +397,7 @@ impl Store {
                 // drops both too, and the request's own error is the one to report.
                 if !inner.is_autocommit() && inner.rollback().and_then(|()| inner.commit()).is_ok()
                 {
-                    let _ = self.commit(outer);
+                    *news = self.commit(outer).unwrap_or_default();
                 }
                 Err(error)
             }
@@ -538,7 +552,7 @@ fn change<T: Serialize>(
 
 /// The id of the latest history row, or 0. History is never removed, so it
 /// only grows.
-fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
+pub(crate) fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("SELECT coalesce(max(id), 0) FROM events", [], |row| {
         row.get(0)
     })
