@@ -122,8 +122,10 @@
   .markdown-title {
     margin-block: 18px 6px;
     line-height: 1.3;
-    text-wrap: balance;
 
+    &[data-short] {
+      text-wrap: balance;
+    }
     &:first-child {
       margin-top: 0;
     }

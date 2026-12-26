@@ -5,10 +5,13 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { Button } from './button.tsx'
 import { LinksProvider, TextLink, webAddress, whereTo } from './link.tsx'
 import { countHolders, Markdown, OUTSIDE } from './markdown.tsx'
+import { renew } from './share.ts'
 
 const known = new Map([['TST-14', { title: 'Two agents can’t claim one issue', href: '/issue/TST-14' }]])
 
 function drawn(text: string, outside = false) {
+  // As if nothing else had been drawn for a while.
+  renew()
   return renderToStaticMarkup(
     <LinksProvider openLink={() => undefined} issue={(id) => known.get(id)}>
       <Markdown text={text} outside={outside} />
@@ -18,6 +21,9 @@ function drawn(text: string, outside = false) {
 afterEach(() => {
   vi.restoreAllMocks()
 })
+/** As HTML has it. */
+const escaped = (text: string) =>
+  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 /** Only the words, as they are read. */
 const words = (html: string) => html.replace(/<[^>]*>/g, '')
 /** Every address that the page itself could go to or load from. */
@@ -35,7 +41,7 @@ test('what people write every day looks like it', () => {
     expect(html).toContain(piece)
   }
   // The titles stand below those of the screen.
-  expect(html).toContain('<h3 class="markdown-title markdown-title-1" dir="ltr">Plan</h3>')
+  expect(html).toContain('<h3 class="markdown-title markdown-title-1" data-short="true" dir="ltr">Plan</h3>')
   expect(html).not.toMatch(/<h[12]/)
 })
 
@@ -279,16 +285,65 @@ test('a text that is too much is shown as it was written, and soon', () => {
     'many lines of lists in quotes': '> - > - > - a\n'.repeat(3_000),
     'many short lines': ' =\n'.repeat(16_000),
     'opening brackets': '[a;a'.repeat(12_000),
+    // From each of these signs the parser would look through all those behind it.
+    'an address with a long run of signs': `www.a.com/${'"'.repeat(49_880)}a`,
+    'the same, of two kinds': `https://a.com/${'.&a;'.repeat(12_000)}a`,
+    'six of them': `https://a.com/${'.'.repeat(7_885)}a `.repeat(6),
+    // From each of these it would look through the rest of the word.
+    'one word of many addresses': `<!--${'www.'.repeat(12_000)}`,
+    'the same with signs between them': `<!--${'!http://'.repeat(6_000)}`,
+    // They are letters only after they have been read.
+    'letters of two scripts, written by their numbers': 'a&#1488;'.repeat(6_000),
+    'letters of two scripts in turn': 'אa'.repeat(24_000),
+    'letters and signs that show nothing': 'a\ufe0f'.repeat(24_000),
   })) {
     const began = performance.now()
     const html = drawn(text)
     const took = performance.now() - began
     expect(html, name).toContain('class="markdown-written"')
-    expect(words(html), name).toContain(text.slice(0, 200).replaceAll('>', '&gt;'))
+    expect(words(html), name).toContain(escaped(text.slice(0, 200)))
     expect(took, `${name}: ${String(took)} ms`).toBeLessThan(1_000)
   }
   expect(words(drawn(million))).toContain('Show the other 980,000 characters')
   expect(words(drawn(million)).length).toBeLessThan(20_100)
+  // Not even that much where the browser takes long for each letter.
+  const both = words(drawn('אa'.repeat(30_000)))
+  expect(both.length).toBeLessThan(700)
+  expect(both).toMatch(/Show [\d,]+ of the other 59,[\d,]+ characters/)
+  // It ends at the end of a line, if there is one.
+  expect(words(drawn(`${'a'.repeat(19_000)}\n${'b'.repeat(40_000)}`))).toMatch(/aaa\nThis is only the beginning/)
+})
+
+test('many texts share half a second, and each one is given up only after all of it', () => {
+  // Each look at the clock is 30 milliseconds later.
+  let now = 1_000_000
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += 30))
+  const slow = (name: string) => `${name} two three`
+  const page = (...texts: string[]) =>
+    renderToStaticMarkup(<>{texts.map((text) => <Markdown key={text} text={text} />)}</>).split('<div class="markdown">').slice(1)
+      .map((one) => (one.includes('markdown-written') ? 'as written' : 'formatted'))
+  renew()
+  const texts = ['a', 'b', 'c', 'd', 'e', 'f'].map(slow)
+  const first = page(...texts)
+  expect(first[0]).toBe('formatted')
+  expect(first.at(-1)).toBe('as written')
+  // Nothing is left, for a new one either. So nobody even begins with it.
+  const then = now
+  expect(page(slow('g'))).toEqual(['as written'])
+  expect(now - then).toBeLessThan(100)
+  // Later there is. Nobody has given them up, also not the one that got only the rest.
+  for (const text of texts) {
+    now += 3_000
+    expect(page(text), text).toEqual(['formatted'])
+  }
+  // One that takes longer than all of it is given up, and then it costs nothing.
+  const endless = 'a b c d e f g h i j k l m n o p q r s t u v w x y z'
+  now += 3_000
+  expect(page(endless)).toEqual(['as written'])
+  now += 3_000
+  const before = now
+  expect(page(endless)).toEqual(['as written'])
+  expect(now - before).toBeLessThan(100)
 })
 
 test('a text for which the parser takes long is given up in time', () => {
@@ -304,6 +359,10 @@ test('a text for which the parser takes long is given up in time', () => {
     'the same after digits': `[${'1http'.repeat(9_900)}`,
     'comments that never end': '#//<!--a'.repeat(6_000),
     'code that is only numbers': '1. 1. 1. `'.repeat(3_900),
+    'one word of many short ones': 'a.'.repeat(24_000),
+    'a long line of dashes that is none': `x ${'-'.repeat(48_000)}`,
+    'an open bracket before many dots': `[${'. '.repeat(24_900)}`,
+    'what is struck out, and much code': `${'~a '.repeat(990)}\`${'x'.repeat(43_000)}\` ${'a~ '.repeat(990)}`,
   })) {
     const began = performance.now()
     drawn(text)
@@ -314,13 +373,15 @@ test('a text for which the parser takes long is given up in time', () => {
   vi.spyOn(performance, 'now').mockImplementation(() => (now += 100))
   for (const text of [
     'one two three four five six seven', '[ [ [ [ [ [ [', '] ] ] ] ] ] ]', '_ _ _ _ _ _ _x', 'x * * * * * * *', '~ ~ ~ ~ ~ ~ ~',
-    '1a1a1a1a1a1a1a', '1 2 3 4 5 6 7', '1 ` 2 `` 3 ``` 4 ```` 5 `````', '!` !`` !``` !```` !````` !`````` !```````',
+    '. . . . . . .', 'x - - - - - - -', 'x + + + + + + +', '1a1a1a1a1a1a1a', '1 2 3 4 5 6 7', '1 ` 2 `` 3 ``` 4 ```` 5 `````', '!` !`` !``` !```` !````` !`````` !```````',
   ]) {
     expect(drawn(text), text).toContain('markdown-written')
   }
   expect(drawn('one')).not.toContain('markdown-written')
   vi.restoreAllMocks()
-  expect(drawn('one two three four five six seven')).not.toContain('markdown-written')
+  expect(drawn('one two three four five six seven eight')).not.toContain('markdown-written')
+  // It had its chance. That isn't tried again.
+  expect(drawn('one two three four five six seven')).toContain('markdown-written')
 })
 
 test('a text is never taken for less deep than it is', () => {

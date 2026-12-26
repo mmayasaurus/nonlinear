@@ -1,0 +1,79 @@
+import { expect, test } from 'vitest'
+import { breakLongWords, changesIn, placesToBreak } from './long-words.tsx'
+
+/** The text with a bar at each place. */
+const cut = (text: string) => {
+  let last = 0
+  const pieces = placesToBreak(text).map((at) => text.slice(last, (last = at)))
+  return [...pieces, text.slice(last)].join('|')
+}
+
+test('a word that people write gets no places to break', () => {
+  for (const text of [
+    'Something that people write.',
+    'crates/core/src/migrations/0001_init.sql and web/src/parts/long-words.test.ts',
+    'https://example.com/a/page/with/a/long/name/that/still/fits/into/one/line/of/a/wide/window?a=1',
+    'Donaudampfschifffahrtsgesellschaftskapitänsmütze',
+    'فسيكفيكهم الله وهو السميع العليم',
+    'שלום לכולם, ומה שלומכם היום?',
+    'निर्देशांक और प्रौद्योगिकी',
+  ]) {
+    expect(placesToBreak(text), text).toEqual([])
+  }
+})
+
+test('a sentence without spaces breaks between its words, as it does by itself', () => {
+  const thai = 'การทำงานของตัวแทนอัตโนมัติที่ไม่ต้องรอคำตอบจากเจ้าของนั้นต้องมีการตรวจสอบทุกครั้งก่อนที่จะถือว่าเสร็จสิ้นสมบูรณ์แล้ว'
+  const between = new Set(Array.from(new Intl.Segmenter('th', { granularity: 'word' }).segment(thai), ({ index }) => index))
+  const places = placesToBreak(thai)
+  expect(places.length).toBeGreaterThan(4)
+  for (const place of places) expect(between.has(place), String(place)).toBe(true)
+})
+
+test('a very long word gets a place after each fifty letters', () => {
+  expect(cut(`a ${'x'.repeat(120)} b`)).toBe(`a ${'x'.repeat(50)}|${'x'.repeat(50)}|${'x'.repeat(20)} b`)
+  expect(placesToBreak('x'.repeat(99))).toEqual([])
+  expect(placesToBreak('x'.repeat(100))).toEqual([50])
+})
+
+test('letters that cost WebKit much get them sooner', () => {
+  expect(placesToBreak('אa'.repeat(10))).toEqual([])
+  expect(placesToBreak('אa'.repeat(11))).toEqual([16])
+  expect(placesToBreak('ب'.repeat(40))).toEqual([16, 32])
+  expect(placesToBreak('a\ufe0f'.repeat(11))).toEqual([16])
+})
+
+test('no letter is cut from its accents, and no sign in two', () => {
+  expect(cut('a\u0301\u0302'.repeat(12))).toBe(`${'a\u0301\u0302'.repeat(5)}|${'a\u0301\u0302'.repeat(5)}|${'a\u0301\u0302'.repeat(2)}`)
+  const family = '👩‍👩‍👧'
+  expect(cut(family.repeat(20)).split('|').join('')).toBe(family.repeat(20))
+  for (const piece of cut(family.repeat(20)).split('|')) expect(piece.length % family.length).toBe(0)
+  // One letter with a thousand accents is no letter. But a sign of two halves stays whole.
+  const pieces = cut(`a${'\u{e0061}'.repeat(1_000)}`).split('|')
+  expect(Math.max(...pieces.map((piece) => piece.length))).toBeLessThanOrEqual(16)
+  for (const piece of pieces) expect(piece).not.toMatch(/^[\udc00-\udfff]|[\ud800-\udbff]$/)
+})
+
+test('how often the script changes', () => {
+  expect(changesIn('Something, 12 people – and their Größe. 漢字 👍')).toBe(0)
+  expect(changesIn('שלום לכולם, 12.')).toBe(2)
+  expect(changesIn('Say שלום to them')).toBe(2)
+  expect(changesIn('پرویز گفت: چگونه؟')).toBe(1)
+  expect(changesIn('אa'.repeat(100))).toBe(200)
+  expect(changesIn('a\ufe0f'.repeat(100))).toBe(199)
+  expect(changesIn('أب'.repeat(100))).toBe(1)
+  expect(changesIn('ᄀ\u0301'.repeat(100))).toBe(200)
+  expect(changesIn('ກก'.repeat(100))).toBe(200)
+  expect(changesIn('\u{12000}\u{1e922}'.repeat(100))).toBe(200)
+})
+
+test('a word can go on from bold to slanted', () => {
+  const text = (value: string) => ({ type: 'text', value })
+  const bold = { type: 'element', tagName: 'strong', children: [text('x'.repeat(40))] }
+  const tree = { type: 'root', children: [text(`a ${'x'.repeat(40)}`), bold, text(`${'x'.repeat(40)} b`)] }
+  breakLongWords()(tree)
+  const drawn = (node: { type: string; tagName?: string; value?: string; children?: object[] }): string =>
+    node.value ?? (node.tagName === 'wbr' ? '|' : (node.children?.map((one) => drawn(one as typeof node)).join('') ?? ''))
+  expect(drawn(tree)).toBe(`a ${'x'.repeat(50)}|${'x'.repeat(50)}|${'x'.repeat(20)} b`)
+  expect(bold.children).toHaveLength(3)
+})

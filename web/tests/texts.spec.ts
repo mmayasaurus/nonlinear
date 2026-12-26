@@ -1,0 +1,165 @@
+import { expect, test, type Page } from '@playwright/test'
+import { openGallery } from './gallery.ts'
+import { letters, oddTexts } from './texts.ts'
+
+// No text may hold the window up. That can only be measured here, with the page's real rules
+// and with what WebKit needs to lay a text out: more than once the parser was quick in Node,
+// and the page stood still for twenty seconds.
+//
+// `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks through that many odd texts and
+// says which ones took longest. What it finds goes into the rows below.
+
+const MOST = 1_000
+
+/** Shows these texts, and says for how long nothing else happened, in milliseconds. */
+const show = (page: Page, texts: string[], width = 700) =>
+  page.evaluate(
+    async ([all, wide]) => {
+      const event = (detail: string[]) => window.dispatchEvent(new CustomEvent('gallery-texts', { detail }))
+      const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+      const main = document.querySelector('main')
+      if (main) main.style.width = `${String(wide)}px`
+      event([])
+      await picture()
+      const began = performance.now()
+      event(all)
+      await picture()
+      return Math.round(performance.now() - began)
+    },
+    [texts, width] as const,
+  )
+
+/** Something else on a busy computer can come in between once. */
+async function expectSoon(page: Page, name: string, texts: string[], width?: number) {
+  const took = await show(page, texts, width)
+  if (took >= MOST) expect(await show(page, texts, width), name).toBeLessThan(MOST)
+  return took
+}
+
+const written = (page: Page) => page.locator('.markdown-written')
+const many = (piece: string, length = 49_000) => piece.repeat(Math.ceil(length / piece.length)).slice(0, length)
+
+const rows: Record<string, string> = {
+  'letters both ways, 8,000': 'אa'.repeat(4_000),
+  'letters both ways': many('אa'),
+  'letters both ways, as written': many('אa', 60_000),
+  'letters both ways in code': `\`${many('אa')}\``,
+  'letters both ways in a block of code': `\`\`\`\n${many('אa')}\n\`\`\``,
+  'letters both ways in a link': `[${many('אa')}](https://a.com/)`,
+  'letters both ways in a table': `|a|\n|-|\n|${many('אa')}|`,
+  'letters both ways in a title': `# ${many('אa')}`,
+  'words both ways': many('שלום hello '),
+  'marks for the direction': many('\u200fa\u200e'),
+  'a sign that picks a form': many('a\ufe0f'),
+  'a sign that picks a form, 8,000': many('a\ufe0f', 8_000),
+  'a sign that picks a form, as written': many('a\ufe0f', 60_000),
+  'signs that show nothing': many('a\u{e0061}'),
+  'an accent on each letter': many('a\u0301'),
+  'all accents on one letter': `a${'\u0301'.repeat(48_000)}`,
+  'Arabic letters and numbers': many('ب1'),
+  'a long run of quotes in an address': `www.a.com/${'"'.repeat(48_900)}a`,
+  'a long run of dots in an address': `https://a.com/${'.'.repeat(30_000)}a`,
+  'dots after an open bracket': `[${'. '.repeat(24_900)}`,
+  'much to strike out, and much code': `${'~a '.repeat(990)}\`${'x'.repeat(43_000)}\` ${'a~ '.repeat(990)}`,
+  'one word of many short ones': many('a.'),
+  'the same in a comment': `<!--${many('www.')}-->`,
+  'a long line of dashes that is none': `x ${'-'.repeat(48_900)}`,
+  'letters by their numbers': many('a&#1488;'),
+  'letters by their numbers in a title': `# ${many('&amp;&#x202E;&#1488;&rlm; ')}`,
+  'issues': many('TST-14 '),
+  'one sentence of Thai and dots': many('ก`'),
+  'one sentence of Thai, as written': many('ก_ข', 60_000),
+  'one long line': 'a'.repeat(1_000_000),
+  '4,000 lines of a list': '- a word\n'.repeat(3_990),
+  '5,000 cells': `|${'some words|'.repeat(50)}\n|${'-|'.repeat(50)}\n${'b\n'.repeat(98)}`,
+}
+
+test('no text holds the window up, laid out and all', async ({ page }) => {
+  test.slow()
+  await openGallery(page, { only: 'texts' })
+  for (const [name, text] of Object.entries(rows)) await expectSoon(page, name, [text])
+  // Letters that WebKit can't remember from the last word, in columns of any width.
+  for (const width of [700, 300, 100]) {
+    for (const size of [12, 20, 40, 99]) {
+      for (const [name, text] of Object.entries(letters(size))) {
+        await expectSoon(page, `${name}, words of ${String(size)}, ${String(width)} pixels`, [text], width)
+      }
+    }
+  }
+})
+
+test('no text of many odd ones holds the window up', async ({ page }) => {
+  const most = Number(process.env['TEXTS'] ?? 60)
+  test.setTimeout(60_000 + most * 1_000)
+  await openGallery(page, { only: 'texts' })
+  const took: [number, string][] = []
+  let formatted = 0
+  for (const { name, text, width } of oddTexts(most)) {
+    took.push([await expectSoon(page, name, [text], width), name])
+    if ((await written(page).count()) === 0) formatted++
+  }
+  // Not all of them are refused at a glance, or this would say little.
+  expect(formatted).toBeGreaterThan(most / 5)
+  if (process.env['TEXTS'] !== undefined) {
+    took.sort(([one], [other]) => other - one)
+    process.stdout.write(took.slice(0, 40).map(([ms, name]) => `${String(ms).padStart(6)} ms  ${name}\n`).join(''))
+  }
+})
+
+test('twenty texts together take no longer than one', async ({ page }) => {
+  await openGallery(page, { only: 'texts' })
+  for (const [name, text] of [
+    ['what the clock ends', `[${'. '.repeat(24_000)}`],
+    ['4,000 lines of a list', '- a word\n'.repeat(3_990)],
+    ['letters both ways, as written', many('אa', 60_000)],
+    ['words both ways', many('שלום hello ')],
+    ['Arabic letters without an end', many('بتثجحخدذرزسشصضطظعغفق ')],
+  ] as const) {
+    await expectSoon(page, name, Array.from({ length: 20 }, (_, i) => `${String(i)} ${text}`))
+  }
+})
+
+test('a text for which there was no time gets its format afterwards, without holding anything up', async ({ page }) => {
+  test.slow()
+  await openGallery(page, { only: 'texts' })
+  const list = (i: number) => `${String(i)}\n\n${`- word ${String(i)}\n`.repeat(3_900)}`
+  await show(page, Array.from({ length: 5 }, (_, i) => list(i)))
+  const waiting = await written(page).count()
+  expect(waiting).toBeGreaterThan(0)
+  expect(waiting).toBeLessThan(5)
+  // As it was written until then: nothing is missing.
+  await expect(written(page).last()).toContainText('- word 4')
+  await page.evaluate(() => {
+    const seen = window as unknown as { longest: number }
+    let last = performance.now()
+    seen.longest = 0
+    requestAnimationFrame(function look() {
+      const now = performance.now()
+      seen.longest = Math.max(seen.longest, now - last)
+      last = now
+      requestAnimationFrame(look)
+    })
+  })
+  await expect(written(page)).toHaveCount(0, { timeout: 60_000 })
+  await expect(page.getByRole('listitem')).toHaveCount(5 * 3_900)
+  expect(await page.evaluate(() => (window as unknown as { longest: number }).longest)).toBeLessThan(MOST)
+})
+
+test('the rest of a very long text comes when it is asked for', async ({ page }) => {
+  await openGallery(page, { only: 'texts' })
+  const log = Array.from({ length: 12_000 }, (_, i) => `2026-12-26 10:12:33 line ${String(i)} of a log`).join('\n')
+  await show(page, [log])
+  await expect(written(page)).toHaveCount(1)
+  await expect(written(page)).not.toContainText('line 1000 of')
+  await page.getByRole('button', { name: /^Show the other [\d,]+ characters$/ }).click()
+  await expect(written(page).last()).toContainText('line 11999 of a log')
+  await expect(page.getByRole('button')).toHaveCount(0)
+  expect((await page.locator('main').innerText()).replace(/\n+/g, '\n').trim()).toBe(log)
+  // Where the browser takes long for each letter, it comes in parts.
+  await show(page, [many('אa', 60_000)])
+  const more = page.getByRole('button', { name: /^Show [\d,]+ of the other [\d,]+ characters$/ })
+  const before = await written(page).count()
+  await more.click()
+  await expect(written(page)).toHaveCount(before + 1)
+  await expect(more).toBeVisible()
+})

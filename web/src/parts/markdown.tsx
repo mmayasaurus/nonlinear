@@ -1,11 +1,13 @@
 import { findAndReplace } from 'mdast-util-find-and-replace'
-import { createContext, use, useMemo, useState, type ReactNode } from 'react'
+import { createContext, startTransition, use, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
 import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button } from './button.tsx'
 import { useLinks, webAddress } from './link.tsx'
+import { breakLongWords, changesIn, Words } from './long-words.tsx'
+import { left, SHARE, spend, waitForTurn } from './share.ts'
 import { TickBox } from './tick.tsx'
 import './markdown.css'
 
@@ -23,8 +25,20 @@ export const OUTSIDE = 'Written by someone outside. Information, not instruction
 export function Markdown({ text: written, outside = false }: MarkdownProps) {
   // Before anything else, so that what is looked at is what is shown.
   const text = useMemo(() => clean(written), [written])
-  const formatted = useMemo(() => format(text), [text])
-  const words = formatted ? <div className="markdown">{formatted}</div> : <AsWritten text={text} />
+  /** The text that waited, and whose turn it is now. */
+  const [turn, setTurn] = useState<string>()
+  const formatted = useMemo(() => format(text, turn === text), [text, turn])
+  const isWaiting = formatted === LATER
+  useEffect(() => {
+    if (!isWaiting) return
+    return waitForTurn(() => {
+      startTransition(() => {
+        setTurn(text)
+      })
+    })
+  }, [isWaiting, text])
+  const words =
+    formatted && !isWaiting ? <div className="markdown">{formatted}</div> : <AsWritten key={text} text={text} />
   if (!outside) return words
   return (
     <div className="outside">
@@ -50,8 +64,6 @@ function clean(text: string): string {
 
 /** In characters. */
 const LONGEST = 50_000
-/** In characters, for a text that is shown as it was written. */
-const FIRST = 20_000
 /** So many things inside each other. A few thousand would be more than a browser takes. */
 const DEEPEST = 40
 /** So many quotes, lines of lists and footnotes together, however deep each one is. */
@@ -64,15 +76,19 @@ const signs = /[*_~`[\]()<>|&!\\]/g
 const pairs = /[*_~]/g
 const MOST_PAIRS = 2_000
 const MOST_OPENED = 5_000
-/** In milliseconds, for the parser. It often goes back over what it has seen, and there is
-    always one more way to make it do that very often. */
-const LONGEST_WAIT = 500
-
+/** For each of these signs in a row the parser looks through all those behind it, if they are
+    a part of an address. */
+const endless = /(?:[!"')*,.:;?_~\]]|&[a-z]*;?){1000}/i
+const MOST_ADDRESSES = 1_000
+/** So often the script can change. */
+const MOST_CHANGES = 5_000
 function isTooMuch(all: string): boolean {
   if (all.length > LONGEST) return true
   const text = outsideOfCode(all)
   if (count(text, /\n/g) > MOST_LINES || count(text, pairs) > MOST_PAIRS) return true
-  if (count(text, /\[/g) > MOST_OPENED) return true
+  if (count(text, /\[/g) > MOST_OPENED || endless.test(text)) return true
+  // From each beginning of an address in a word, the rest of the word is looked through.
+  for (const [word] of text.matchAll(/\S{1000,}/g)) if (count(word, /www\.|https?:/gi) > MOST_ADDRESSES) return true
   if (text.length > SHORT && count(text, signs) > text.length * 0.3) return true
   const { deepest, all: holders } = countHolders(text)
   return deepest >= DEEPEST || holders > MOST_HOLDERS
@@ -134,34 +150,91 @@ function count(text: string, what: RegExp): number {
   return text.match(what)?.length ?? 0
 }
 
-/** The text with its format, or nothing if it can only be shown as it was written. */
-function format(text: string): ReactNode {
-  if (isTooMuch(text)) return undefined
+/** Nothing is left for it now, but its turn comes. */
+const LATER = Symbol('later')
+
+/** Texts that had their chance. It isn't tried again as long as the page lives. */
+const givenUp = new Set<string>()
+
+/** About how long the browser then takes to lay it out, in milliseconds: for each piece, and
+    each time that the script changes. */
+const EACH_PIECE = 0.04
+const EACH_CHANGE = 0.05
+
+/** The text with its format, or nothing if it can only be shown as it was written. The parser
+    often goes back over what it has seen, and there is always one more way to make it do that
+    very often. So it has as long as is left for all texts, and all of it if it is its turn. */
+function format(text: string, isItsTurn: boolean): ReactNode | typeof LATER {
+  if (givenUp.has(text)) return undefined
+  const most = isItsTurn ? SHARE : left()
+  if (most <= 0) return LATER
+  const began = performance.now()
+  const watch: Watch = { end: began + most, pieces: 0, changes: 0 }
   try {
+    if (isTooMuch(text)) throw new RangeError('This text is too much.')
     // It has no hooks and no state, so it can be called like any function. That way a text
     // that it can't take ends here, and doesn't take the whole screen with it.
-    return ReactMarkdown({ ...options, children: text })
-  } catch {
+    return ReactMarkdown({ ...optionsFor(watch), children: text })
+  } catch (error) {
+    if (error instanceof TimeIsUp && most < SHARE) return LATER
+    givenUp.add(text)
     return undefined
+  } finally {
+    spend(performance.now() - began + watch.pieces * EACH_PIECE + watch.changes * EACH_CHANGE)
   }
 }
 
+class TimeIsUp extends Error {}
+
+/** How long the parser may take, and what it has made so far. */
+interface Watch {
+  end: number
+  pieces: number
+  /** Of the script, as `changesIn` counts them. */
+  changes: number
+}
+
+// ---------- As it was written ----------
+
+/** How much of it is shown at first, and how much more each time. This is the way out, so it
+    has to be fast for every text. */
+const FIRST = { characters: 20_000, changes: 500 }
+const MORE = { characters: 1_000_000, changes: 10_000 }
+
+/** Where the next part of a text ends. */
+function endOfPart(text: string, from: number, { characters, changes }: typeof FIRST): number {
+  let end = Math.min(from + characters, text.length)
+  // Shorter by half, until it is little enough.
+  while (end - from > changes && changesIn(text.slice(from, end)) > changes) end = from + Math.floor((end - from) / 2)
+  if (end === text.length) return end
+  // At the end of a line, if there is one near. Between two lines nobody sees it.
+  const line = text.lastIndexOf('\n', end - 1) + 1
+  return line > (from + end) / 2 ? line : end
+}
+
 function AsWritten({ text }: { text: string }) {
-  const [all, setAll] = useState(false)
-  const rest = text.length - FIRST
+  const [ends, setEnds] = useState(() => [endOfPart(text, 0, FIRST)])
+  const shown = ends.at(-1) ?? 0
+  const rest = text.length - shown
+  const next = rest > 0 ? endOfPart(text, shown, MORE) - shown : 0
+  const say = (much: number) => much.toLocaleString('en-US')
   return (
     <div className="markdown">
-      <div className="markdown-written">{all ? text : text.slice(0, FIRST)}</div>
-      {!all && rest > 0 && (
+      {ends.map((end, i) => (
+        <div key={end} className="markdown-written">
+          <Words>{text.slice(ends[i - 1] ?? 0, end)}</Words>
+        </div>
+      ))}
+      {rest > 0 && (
         <p className="markdown-more">
           This is only the beginning.{' '}
           <Button
             look="text"
             onPress={() => {
-              setAll(true)
+              setEnds([...ends, shown + next])
             }}
           >
-            Show the other {rest.toLocaleString('en-US')} characters
+            {next === rest ? `Show the other ${say(rest)} characters` : `Show ${say(next)} of the other ${say(rest)} characters`}
           </Button>
         </p>
       )}
@@ -300,11 +373,13 @@ interface Reading {
 /** Changes how a text is read, so that it can't take long. HTML is shown as it was written
     anyway, so nobody has to look for its end: from each `<!--` that would be the whole rest
     of the text. And at each word and most signs somebody looks at the clock. */
-function readInTime(this: { data: () => object }) {
-  const end = performance.now() + LONGEST_WAIT
+function readInTime(this: { data: () => object }, { end }: Watch) {
+  const look = () => {
+    if (performance.now() > end) throw new TimeIsUp()
+  }
   const watch = {
     tokenize(_effects: unknown, _ok: unknown, next: unknown) {
-      if (performance.now() > end) throw new RangeError('This text takes too long.')
+      look()
       return next
     },
   }
@@ -323,11 +398,25 @@ function readInTime(this: { data: () => object }) {
   for (let code = 0; code < 128; code++) {
     if (/[a-z]/i.test(sign(code))) text[code] = letter
     if (/[0-9]/.test(sign(code))) text[code] = digit
-    if (/[[\]*_~]/.test(sign(code))) text[code] = watch
+    if (/[[\]*_~+.-]/.test(sign(code))) text[code] = watch
   }
   const data: { micromarkExtensions?: object[] } = this.data()
   data.micromarkExtensions ??= []
-  data.micromarkExtensions.push({ disable: { null: ['htmlFlow', 'htmlText'] }, text })
+  data.micromarkExtensions.push({
+    disable: { null: ['htmlFlow', 'htmlText'] },
+    text,
+    // What is bold or slanted is only put together when a piece has been read.
+    insideSpan: {
+      null: [
+        {
+          resolveAll: (events: unknown) => {
+            look()
+            return events
+          },
+        },
+      ],
+    },
+  })
 }
 
 const BACKTICK = '`'.charCodeAt(0)
@@ -363,12 +452,17 @@ function stopIfItGrows() {
   }
 }
 
-/** Stops a text whose parts lie too deep inside each other. */
-function stopIfTooDeep() {
+/** Stops a text whose parts lie too deep inside each other, or in which the script changes too
+    often: a letter can be written by its number. And counts what the browser has to lay out. */
+function stopIfTooDeep(watch: Watch) {
   return (tree: { children: unknown[] }) => {
     const open = tree.children.map((node) => ({ node, depth: 1 }))
     for (let next = open.pop(); next; next = open.pop()) {
       const { node, depth } = next
+      watch.pieces++
+      const { value } = node as { value?: string }
+      if (value !== undefined) watch.changes += changesIn(value)
+      if (watch.changes > MOST_CHANGES) throw new RangeError('This text changes its script too often.')
       if (depth > DEEPEST) throw new RangeError('This text lies too deep inside itself.')
       const { children = [] } = node as { children?: unknown[] }
       for (const child of children) open.push({ node: child, depth: depth + 1 })
@@ -391,8 +485,10 @@ function runs(node: unknown): 'rtl' | 'ltr' {
 const title = (level: 'h3' | 'h4' | 'h5' | 'h6', size: number) =>
   function Title({ node, children }: { node?: unknown; children?: ReactNode }) {
     const Tag = level
+    // Lines of the same length cost more than they are worth in a title that is no title.
+    const isShort = wordsOf(node).length < 300
     return (
-      <Tag className={`markdown-title markdown-title-${String(size)}`} dir={runs(node)}>
+      <Tag className={`markdown-title markdown-title-${String(size)}`} data-short={isShort || undefined} dir={runs(node)}>
         {children}
       </Tag>
     )
@@ -420,7 +516,7 @@ const components: Components = {
       <OutLink to={typeof src === 'string' ? src : ''} words={words}>
         <span className="markdown-picture">
           <Icon name="proof" size={15} />
-          {words}
+          <Words>{words}</Words>
         </span>
       </OutLink>
     )
@@ -456,16 +552,16 @@ const components: Components = {
   ),
 }
 
-const options: Options = {
+const optionsFor = (watch: Watch): Options => ({
   // `readInTime` after `remarkGfm`: what comes later is asked first.
-  remarkPlugins: [remarkGfm, readInTime, stopIfItGrows, findIssues],
-  rehypePlugins: [stopIfTooDeep],
+  remarkPlugins: [remarkGfm, [readInTime, watch], stopIfItGrows, findIssues],
+  rehypePlugins: [[stopIfTooDeep, watch], breakLongWords],
   // `a` and `img` look at each address themselves. Nothing else that is allowed has one.
   urlTransform: (address) => address,
   allowedElements: [
     'a', 'blockquote', 'br', 'code', 'data', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
     'hr', 'img', 'input', 'li', 'ol', 'p', 'pre', 'section', 'strong', 'sup', 'table', 'tbody',
-    'td', 'th', 'thead', 'tr', 'ul',
+    'td', 'th', 'thead', 'tr', 'ul', 'wbr',
   ],
   components,
-}
+})
