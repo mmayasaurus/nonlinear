@@ -1681,6 +1681,104 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "WaitingAsk.dc.html": {
+   "x": 0,
+   "y": 40700,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting on you: a question",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WaitingCheck.dc.html": {
+   "x": 1520,
+   "y": 40700,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting on you: a check with its proof",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WaitingBack.dc.html": {
+   "x": 3040,
+   "y": 40700,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting on you: sending it back",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WaitingCheckDark.dc.html": {
+   "x": 4560,
+   "y": 40700,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting on you: a check, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "WaitingCheckSmall.dc.html": {
+   "x": 6080,
+   "y": 40700,
+   "w": 960,
+   "h": 640,
+   "title": "Waiting on you: a check, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WaitingSaid.dc.html": {
+   "x": 0,
+   "y": 41830,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting on you: an answer that was passed on",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WaitingNotice.dc.html": {
+   "x": 1520,
+   "y": 41830,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting on you: a notice of Nonlinear itself",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WaitingNoticeDark.dc.html": {
+   "x": 3040,
+   "y": 41830,
+   "w": 1440,
+   "h": 900,
+   "title": "Waiting on you: a notice, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "WaitingSaidSmall.dc.html": {
+   "x": 4560,
+   "y": 41830,
+   "w": 960,
+   "h": 640,
+   "title": "Waiting on you: an answer that was passed on, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WaitingNoticeSmall.dc.html": {
+   "x": 5600,
+   "y": 41830,
+   "w": 960,
+   "h": 640,
+   "title": "Waiting on you: a notice, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -1852,7 +1950,17 @@
   "IssueFree.dc.html",
   "IssueGive.dc.html",
   "IssueFreeDark.dc.html",
-  "IssueEnd.dc.html"
+  "IssueEnd.dc.html",
+  "WaitingAsk.dc.html",
+  "WaitingCheck.dc.html",
+  "WaitingBack.dc.html",
+  "WaitingCheckDark.dc.html",
+  "WaitingCheckSmall.dc.html",
+  "WaitingSaid.dc.html",
+  "WaitingNotice.dc.html",
+  "WaitingNoticeDark.dc.html",
+  "WaitingSaidSmall.dc.html",
+  "WaitingNoticeSmall.dc.html"
  ],
  "notes": {},
  "designSystems": []
