@@ -553,15 +553,34 @@ fn the_history_says_what_a_person_can_read() {
 
 /// Or a window would show the old one until it is started again.
 #[test]
-fn whatever_part_looks_different_is_told() {
+fn whatever_looks_different_is_told() {
     let b = Bench::quick();
+    let all_rows = || {
+        let finished = Rows::Finished {
+            before: None,
+            limit: 1000,
+        };
+        let pages = [Rows::Current { team: None }, finished];
+        let rows = pages.map(|which| b.store.rows(which).unwrap().rows);
+        held(rows.concat())
+    };
     everything_happens(&b, &|change| {
-        let (before, at) = (parts(&b), newest_event(&b));
+        let (parts_before, rows_before) = (parts(&b), all_rows());
+        let at = newest_event(&b);
         let lines = said(&b, change);
-        let told = since(&b, at).parts;
+        let told = since(&b, at);
         for (part, now) in parts(&b) {
-            let same = before[&part] == now;
-            assert!(same || told.contains(&part), "{part:?} after {lines:?}");
+            let same = parts_before[&part] == now;
+            assert!(
+                same || told.parts.contains(&part),
+                "{part:?} after {lines:?}"
+            );
+        }
+        let rows = all_rows();
+        // Also one that isn't there any more, or wasn't yet.
+        for id in rows_before.keys().chain(rows.keys()) {
+            let same = rows_before.get(id) == rows.get(id);
+            assert!(same || told.issues.contains(id), "{id} after {lines:?}");
         }
         lines
     });
@@ -682,15 +701,17 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     sign_on(1, on("there", None, false));
 
     // An issue, and what the owner does with it.
-    let create = |title: &str, labels: &[&str]| {
+    let create = |title: &str, labels: &[&str], parent: Option<&str>| {
         let mut new = new_issue(title);
+        new.parent = parent.map(Into::into);
+        new.touches = vec!["src".into()];
         new.kind = Some("docs".into());
         new.labels = labels.iter().map(|label| (*label).into()).collect();
         new.done_means = vec!["It works.".into()];
         done(b.store.create_issue(&owner(), new, true).unwrap());
     };
     says(
-        &|| create("The first", &["Size › Big"]),
+        &|| create("The first", &["Size › Big"], None),
         &[
             ("owner", "issue.create", "", "The first"),
             ("owner", "label.create", "", "Size › Big"),
@@ -698,10 +719,14 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         ],
     );
     says(
-        &|| create("The second", &[]),
+        &|| create("The second", &[], None),
         &[("owner", "issue.create", "", "The second")],
     );
-    let (one, two) = ("TST-1", "TST-2");
+    let (one, two, below) = ("TST-1", "TST-2", "TST-3");
+    says(
+        &|| create("Below the first", &[], Some(one)),
+        &[("owner", "issue.create", "", "Below the first")],
+    );
     says(
         &|| b.store.add_label(&owner(), one, "Size › Small").unwrap(),
         &[
@@ -754,6 +779,25 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("agent-a", "claim.start", "", "agent-a"),
             ("agent-a", "issue.status", "To do", "In progress"),
         ],
+    );
+    // On the same files, and then no longer.
+    says(
+        &|| done(b.store.claim(&ctx(1), below, false, &[]).unwrap()),
+        &[
+            ("agent-b", "claim.start", "", "agent-b"),
+            ("agent-b", "issue.status", "To do", "In progress"),
+        ],
+    );
+    says(
+        &|| b.store.unclaim(&ctx(1), below, None).unwrap(),
+        &[
+            ("agent-b", "claim.end", "agent-b", "Let go"),
+            ("agent-b", "issue.status", "In progress", "To do"),
+        ],
+    );
+    says(
+        &|| b.store.set_status(&owner(), below, "done").unwrap(),
+        &[("owner", "issue.status", "To do", "Done")],
     );
     let ask = || done(b.store.ask(&ctx(0), question(two)).unwrap());
     says(&ask, &[("agent-a", "ask.new", "", "Which one?")]);

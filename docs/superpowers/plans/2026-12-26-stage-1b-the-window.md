@@ -27,7 +27,7 @@ The constraints of the 1a plan hold, with these changes and additions:
 - **No sample names** from the drawings under `crates/` or `web/`. `scripts/check-names.sh` covers `web/` from Task 2 on.
 - **Features are built from Linear's public help pages and our own drawings,** never from Linear's own app, artwork or text. The plan for 1c says why.
 - Pinned versions, read on 2026-12-25: tauri `2.13`, tauri-plugin-single-instance `2.5`, -autostart `2.7`, -dialog `2.9`, -notification `2.8`, -window-state `2.5`, -opener `2.7`, ts-rs `12.0`, rust-embed `8.14`; react and react-dom `19.3`, vite `8.4`, typescript `7.1`, @vitejs/plugin-react `6.4`, react-aria-components `1.23`, @tanstack/react-router `1.172`, zustand `5.1`, react-markdown `10.1`, remark-gfm `4.0`, pdfjs-dist `6.5`, vitest `5.1`, @playwright/test `1.66`, @axe-core/playwright `4.14`, eslint `10.17`. Read a library's current documentation before its first use.
-- Licences: whatever ships inside the app is MIT, Apache-2.0, BSD, ISC, Zlib or OFL-1.1. MPL-2.0 only for tests. A check in Task 2 enforces it for the web side too.
+- Licences: whatever ships inside the app is MIT, Apache-2.0, BSD, ISC, Zlib or OFL-1.1. MPL-2.0 for tools that build or test, and for one crate inside the app that Tauri itself needs (`option-ext`, unchanged, named with the address of its source). The texts of all licences go along with the app. A check in Task 2 enforces the list for the web side too.
 
 ## Review Focus
 
@@ -47,10 +47,12 @@ The design left these open, or the owner asked for them after it was written. Th
 - **Every edit says what it expects to find.** `from` and `to` for each field. If `from` isn't there any more, nothing is changed and both values come back. Undo is the same thing backward.
 - **Emptying the trash really removes the words,** out of the history too. The history keeps who did what and when, with the text blanked. Backups made earlier still hold it, and the window says until when.
 - **An inbox now, not in stage 2** *(asked for by the owner on 2026-12-25)*. "Waiting on you" is what needs an answer. "Inbox" is what happened, and what is new since the owner last looked stands at its top, under "While you were away". These two are the only places for news *(decided by the owner on 2026-12-26)*. Notices on the Mac and a number on the app's icon come with it. The phone's part stays in stage 2.
-- **Flags** *(asked for on 2026-12-25)*. Each card shows why it needs a look: stuck, waiting on you, needs your check, nobody has it, quiet, blocked, same files, overdue. The owner can also put a flag of their own on any issue.
+- **Flags** *(asked for on 2026-12-25)*. Each card shows why it needs a look: stuck, waiting on you, needs your check, needs somebody (in review, and nobody looks after it), quiet, blocked, same files, overdue. The owner can also put a flag of their own on any issue.
+- **Agents may change issues, within limits.** The approved drawings show it, with an Undo beside each change. An agent changes text, priority, labels and the like on an issue that it has, or that it filed and nobody else has. What counts as done, the type (it decides how much proof is needed), owners, order and status it never changes by hand, so it can't lower its own bar. *(ruled on 2026-12-26)*
 - **What an agent is working on, in one piece** *(asked for on 2026-12-26)*. A strip with the agent's issues and pull requests, live. In 1b it opens from the crew list, the sidebar and every portrait. Later every chat with an agent has it at its side, so it is built once, here. All agents work under the owner's GitHub account, so a pull request belongs to the agent that has, or last had, its issue, never to the name on GitHub.
 - **A page for the AI accounts** *(asked for on 2026-12-25)*. It shows which programs are on the Mac, whether each is signed in with a plan or runs on a paid key, and has a button that opens the program's own sign-in. Several accounts for one program are separate folders.
 - **A page "Usage and stats"** *(asked for on 2026-12-26)*. What is left on each AI plan and when it is full again, how many tokens went where, and what got done in Nonlinear. The three programs answer the first question themselves, without a sign-in being read, so it comes now and not in stage 5.
+- **What the trial of the window showed** ([docs/notes/window-trial.md](../../notes/window-trial.md), 2026-12-26) stands in Tasks 6, 7, 8, 12, 14 and 19. In short: each window is a private one, or the sixth would stop everything; no window may be put to sleep by the Mac, or it stands still as soon as another program covers it; the app needs macOS 14.
 - **The app doesn't start itself again after a crash.** It starts at login, and by hand. So there is no loop of crashes, and agents are told plainly meanwhile. Whoever adds a restart later has to make it give up after three.
 - **If the usual port is taken,** the app takes a free one. `non` finds it through `server.json`. That is also why nothing is kept in the browser's own storage: it goes by the port.
 - **Text is written as Markdown** in a plain field with a preview. The full editor is stage 7.
@@ -95,12 +97,12 @@ docs/notes/window-trial.md, docs/notes/stage-1b-results.md
 1 drawings ─────────────────────────────┐ (each screen waits for its own drawing only)
 2 tools and trial ─┬─ 7 app ────────────┤
 3 rows and changes ┤                     │
-4 editing ─ 5 undo, trash ───────────────┤
+4 editing ─ 4b, 5 undo, trash ───────────┤
 6 the window's door ┘                    ▼
 8 web foundations ──▶ 9  10  11  12  13  14  15  16  17  18  18b ──▶ 19 prove it ──▶ 20 first real use
 ```
 
-- At once from the start: 1, 2, 3. Then 4 and 6 beside each other, 5 after 4, and 7 and 8 after 2 and 6.
+- At once from the start: 1, 2, 3. Then 4 and 6 beside each other, 4b and 5 after 4, and 7 and 8 after 2 and 6.
 - **Tasks 9 to 18b can be built by up to four builders at a time.** 18b comes after 16, whose accounts it asks. Each owns its own folder under `web/src/screens/`. Shared pieces (`parts/`, `keys.ts`, `store/`) belong to Task 8; whoever needs a new one adds it in a pull request of its own, first.
 - Only one open task at a time may change `0001_init.sql`. The order is 3, 4, 5, 12, 18, 18b. From Task 20 on the file is closed.
 
@@ -237,7 +239,7 @@ impl Store {
 }
 ```
 
-All are owner only. `OwnerOp` gets one variant for each, with the same names.
+`edit` goes by one table that says for each `Field` who may change it. An agent may change `Title`, `Description`, `Area`, `Priority`, `Estimate`, `DueOn`, `Labels`, `Touches` and `Parent`, and relations, on an issue that it has claimed, or that it filed and nobody else has. Everything else is owner only. `OwnerOp` gets one variant for each call, with the same names, and `Op` gets `Edit`. If an agent rewrites the text of an outside issue, the mark "outside" stays.
 
 - [ ] **Step 1: Write the failing tests:**
 
@@ -255,15 +257,25 @@ the_last_status_of_a_needed_kind_cant_be_hidden()         // todo, progress, nee
 a_group_that_becomes_pick_one_leaves_one_label_each()     // the newest stays; says how many issues that touches first
 an_issue_in_another_team_answers_to_both_ids()            // view, claim, `Fixes` in GitHub, search; the old number is never given again
 a_parent_cant_be_its_own_child()                          // chains of 3
-agents_cant_edit()                                        // Forbidden for each op
+agents_change_only_what_they_may()                        // a table over all fields and kinds of issues: its own claim, filed by it, somebody else's, another team's, in the trash; the refusal says who can
+an_agents_new_text_on_an_outside_issue_stays_outside()
 ```
 
 - [ ] **Step 2: Run them.** Expected: they don't compile.
 - [ ] **Step 3: Implement.** `edit` compares every `from` inside the transaction, before it writes anything. For `Owners` and `Labels`, `from` and `to` are the differences, `{"add": [...], "remove": [...]}`, so two people don't undo each other. `find_issue` looks in `issue_aliases` when an ID isn't there.
 - [ ] **Step 4: Projects** get what Linear's have: a state (`planned`, `started`, `paused`, `completed`, `canceled`), a priority and labels (`project_labels`).
 - [ ] **Step 5: Finish four things that 1a left:** an answered or closed question without `answered_at` is skipped in `notice_for`; `brief` names labels; an attachment knows `outside`; `next` leaves out an issue whose only owner is the human owner.
-- [ ] **Step 6: Run the tests.** Expected: 14 passed, and those for Steps 4 and 5.
-- [ ] **Step 7: Commit.** `git commit -m "core: let the owner change issues, projects, teams, labels and crew"`
+- [ ] **Step 6: Run the tests.** Expected: 15 passed, and those for Steps 4 and 5.
+- [ ] **Step 7: Commit.** `git commit -m "core: change issues, projects, teams, labels and crew"`
+
+---
+
+### Task 4b: `non edit`
+
+**Files:** Modify: `crates/non/src/{args,commands,words}.rs`, `help.txt`. Test: `crates/non/tests/edit.rs`
+
+- [ ] **Step 1: Write the failing tests,** with the real server: `non edit TST-12 --priority high --label backend --no-label ui --due 2027-01-15 --description-file text.md` changes all of it in one step or nothing; a text needs `--seen N`, the number that `non view` shows, and is refused with the text that stands there now if somebody changed it since; a field that an agent may not change says who can and what to do instead; exit codes 0, 1 and 2 as everywhere; `--json`; twice the same changes nothing the second time.
+- [ ] **Step 2: Implement, run the tests, commit.** `git commit -m "non: let agents change the issues that they have"`
 
 ---
 
@@ -337,11 +349,12 @@ pub trait Desk: Send + Sync {
     fn tell(&self, notice: &MacNotice) -> Result<(), String>;
     fn badge(&self, waiting: u32);
     fn new_window(&self, address: &str) -> Result<(), String>;
-    fn sign_in(&self, program: AiProgram, account: Option<i64>) -> Result<(), String>;   // Terminal, with one of the fixed sign-in commands; no word of a call gets there
+    fn sign_in(&self, to: SignInTo) -> Result<(), String>;   // Terminal, with one of the fixed sign-in commands; no word of a call gets there
     fn at_login(&self, on: Option<bool>) -> Result<bool, String>;
     fn quit(&self);
 }
-pub enum AiProgram { Claude, Codex, Antigravity }                   // `account`: the number of an `Account` of Task 16; None: the program's usual sign-in
+pub enum AiProgram { Claude, Codex, Antigravity }
+pub enum SignInTo { Ai { program: AiProgram, account: Option<i64> }, GitHub }   // `account`: the number of an `Account` of Task 16; None: the program's usual sign-in. GitHub: `gh auth login`, which has no such number
 pub struct Window { pub key: String, pub desk: Arc<dyn Desk>, pub copy: CopyKind }   // Settings gets `window: Option<Window>`
 pub enum CopyKind { Everyday, Test, Backup { of: Ms }, Practice { since: Ms } }
 pub enum WindowOp { Rows(Rows), Basics, History {..}, SetPref {..}, PickFolder {..}, SaveAs {..}, OpenLink {..}, … }  // Op::Window(WindowOp)
@@ -360,7 +373,7 @@ pages_say_what_they_may_load()                           // Content-Security-Pol
 no_private_word_is_in_a_page()                           // GET / and all assets of a server with data
 a_change_arrives_within_a_second()                       // 200 changes by `non`, each seen on the stream; the slowest is printed
 a_stream_from_an_old_number_begins_with_what_it_missed()
-ten_windows_dont_slow_an_agent_down()                    // 10 streams open: a claim takes no longer than with none, within 20 ms
+ten_windows_dont_slow_an_agent_down()                    // 10 streams open: a claim takes no longer than with none, within 20 ms. The limit of 6 connections is in the web view, see Task 7
 a_stream_ends_with_the_server()                          // a stop within the grace time, with streams open
 a_link_that_isnt_http_is_not_opened()                    // file:, javascript:, x-apple…:, and one with a line break
 a_file_that_would_run_is_not_opened()                    // .command, .app, .terminal, .pkg, .scpt, .workflow, a script, a file marked as a program, and each of them inside a zip or disk image: "Show in Finder" only
@@ -369,7 +382,7 @@ a_copy_that_can_only_be_looked_at_changes_nothing()      // every changing Op an
 ```
 
 - [ ] **Step 2: Run them.** Expected: failures.
-- [ ] **Step 3: Implement.** The stream is `text/event-stream` from axum's `Sse` with `KeepAlive` every 15 seconds. The page reads it with `fetch`, because the browser's `EventSource` can't send the key. The policy: `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. The web files are built in with `rust-embed` behind the feature `pages`; without it `GET /` says how to build them, so that Rust alone still builds and tests.
+- [ ] **Step 3: Implement.** The stream is `text/event-stream` from axum's `Sse` with `KeepAlive` every 15 seconds. The page reads it with `fetch`, because the browser's `EventSource` can't send the key. The policy: `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. The checksum is that of the one small `<style>` that React Aria adds; a browser test fails if a new version needs another. The policy goes with every file, because a worker follows the one of its own file. The web files are built in with `rust-embed` behind the feature `pages`; without it `GET /` says how to build them, so that Rust alone still builds and tests.
 - [ ] **Step 4: `Desk` for tests:** `StandIn`, which writes down what it was asked and gives prepared answers. `nonlinear-server --window-for-tests` prints an address with a key for a test copy, and refuses any other folder.
 - [ ] **Step 5: Run the tests.** Expected: 14 passed.
 - [ ] **Step 6: Commit.** `git commit -m "server: give the window a door of its own and live updates"`
@@ -384,10 +397,18 @@ a_copy_that_can_only_be_looked_at_changes_nothing()      // every changing Op an
 
 - [ ] **Step 1: Write the failing tests:** `everyday()` isn't there in a debug build, and there it refuses as before; a folder with files or backups but no database gives `NoDatabase`, never an empty start; each refusal of the safe start becomes a `Problem` with its words and the buttons that fit; the usual port taken gives a free one, and `non` finds it; `non` without `NONLINEAR_HOME` uses the everyday folder; two starts at once give one app.
 - [ ] **Step 2: Implement the start,** in this order: one copy only (single-instance; the second start shows the window of the first), look at the folder, safe start, server, window. The window opens within 1 second with 5,000 issues. If anything before the window fails, `problem.html` is shown, which comes with the app and needs no server.
-- [ ] **Step 3: Implement the rest:** the red button hides the window, and the process goes on; the menu bar icon shows how many things wait for the owner, and has Open, New issue, Waiting on you, Quit; Quit asks first if agents hold claims ("3 agents are working. They can go on, but Nonlinear can't answer them until you open it again."); links leave through `Desk::open_link`; every other address and every new window is refused; the window's place is remembered; start at login is off until the owner says yes; `non` comes inside the app, and the first start offers to put a link to it at `~/.local/bin/non`, showing the exact path.
-- [ ] **Step 4: The folder goes away while it runs:** the server ends as in 1a, the window shows the words, and "Try again" starts everything anew. From the moment it stops, the old server answers no call with yes: unlike `nonlinear-server`, the program lives on, and what it said yes to could be lost.
-- [ ] **Step 5: Try by hand, and write down each:** open, close, open from the Dock, from the menu bar and from Spotlight; `⌘Q`; log out and in; sleep for 10 minutes; pull out a disk with the data folder; two starts at once; an agent that signs on from a folder in Documents, on the Desktop and in iCloud Drive, where the Mac may ask the owner or refuse the app; the first start on an empty Mac user's folder (`HOME` set to a scratch folder).
-- [ ] **Step 6: Commit.** `git commit -m "app: add the Mac app"`
+- [ ] **Step 3: Every window is built in one place,** with what the trial showed to be needed, and a test that no other place builds one:
+  - `incognito(true)`: the web view opens 6 connections to one address for all windows together, so with a stream in each the sixth window stops every other call. Private windows don't share them.
+  - `background_throttling(Disabled)`, which needs macOS 14 (`minimumSystemVersion`): else a window that is hidden stands still after about 8 minutes, one that is covered from the start at once, and then it wakes only for a moment every 4 minutes.
+  - `disable_drag_drop_handler()`: else the page can't be dragged on.
+  - the key by `initialization_script`, in the main frame only, and only if `location.origin` is ours.
+  - `on_new_window` always answers `Deny`: `Allow` ends the whole app. `on_navigation` lets nothing through but our own address. `on_permission_request` answers no.
+  - no command of our own and no channel of Tauri's (`Channel`), and a test that searches `crates/app` for both. Reading a channel's data is the one call that no right of Tauri's stops. Whatever needs the Mac goes through the server and `Desk`.
+  - no handler of our own for a page whose process died: Tauri loads it anew by itself. Neither `devUrl` nor `frontendDist` ever holds our address.
+- [ ] **Step 4: Implement the rest:** the red button hides the window, and the process goes on; the menu bar icon shows how many things wait for the owner, and has Open, New issue, Waiting on you, Quit; Quit asks first if agents hold claims ("3 agents are working. They can go on, but Nonlinear can't answer them until you open it again."), and because Tauri isn't asked at `⌘Q`, the app adds `applicationShouldTerminate:` itself, as the trial did; links leave through `Desk::open_link`; every other address and every new window is refused; the window's place is remembered; start at login is off until the owner says yes; `non` comes inside the app, and the first start offers to put a link to it at `~/.local/bin/non`, showing the exact path.
+- [ ] **Step 5: The folder goes away while it runs:** the server ends as in 1a, the window shows the words, and "Try again" starts everything anew. From the moment it stops, the old server answers no call with yes: unlike `nonlinear-server`, the program lives on, and what it said yes to could be lost.
+- [ ] **Step 6: Try by hand, and write down each:** open, close, open from the Dock, from the menu bar and from Spotlight; `⌘Q`; log out and in; sleep for 10 minutes; pull out a disk with the data folder; two starts at once; an agent that signs on from a folder in Documents, on the Desktop and in iCloud Drive, where the Mac may ask the owner or refuse the app; the first start on an empty Mac user's folder (`HOME` set to a scratch folder).
+- [ ] **Step 7: Commit.** `git commit -m "app: add the Mac app"`
 
 ---
 
@@ -424,13 +445,13 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 "after a break the window asks from the last number it saw"        // stream cut 20 times during 500 changes: same as a fresh load
 "after too many changes it loads everything anew"
 "a server that is gone shows a bar, keeps what is on the screen, and comes back by itself"
-"times such as '4 minutes ago' move on without a call"
+"times such as '4 minutes ago' move on without a call"             // from the clock, never by adding up ticks: out of sight they come late
 "the key is in no address, no storage and no global after the start"
 ```
 
 - [ ] **Step 6: The shell:** sidebar, header and content as drawn, resizable; addresses for every screen, so that back, forward and a second window work; the sidebar shows only what exists, and has two places for news, "Waiting on you" and "Inbox"; at its bottom stand "Usage and stats", "Crew and accounts" and "Appearance"; the bar for test copies; toasts of our own, read out politely by VoiceOver, because React Aria's are marked unstable.
 - [ ] **Step 7: Markdown:** `react-markdown` with `remark-gfm`; no HTML; links go out through the server; pictures from elsewhere are links; an issue ID becomes a link with its title; text from outside has its mark.
-- [ ] **Step 8: Helpers for every screen's tests:** a real `nonlinear-server` with a test copy, filled by the core's bench; `asAgent("agent-a")`; a11y check (`@axe-core/playwright`, plus a snapshot of the accessibility tree); each screen at 1440 × 900 and 960 × 640, light and dark, and once with Lexend, checked for text that is cut off.
+- [ ] **Step 8: Helpers for every screen's tests:** a browser context of its own for each window, as in the app, or the seventh doesn't load; no error in the console; a real `nonlinear-server` with a test copy, filled by the core's bench; `asAgent("agent-a")`; a11y check (`@axe-core/playwright`, plus a snapshot of the accessibility tree); each screen at 1440 × 900 and 960 × 640, light and dark, and once with Lexend, checked for text that is cut off.
 - [ ] **Step 9: Commit** in the steps above. Last: `git commit -m "web: add the shell of the window"`
 
 ---
@@ -462,7 +483,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 **Files:** Create: `web/src/screens/issue/`. Test: `web/tests/issue.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** title and description are edited in place, saved on leaving the field, and never lost if the window closes meanwhile; two people edit the description: both texts are shown, and nothing is thrown away; "Done means" lines are added, moved, reworded and ticked, each with its proof; if both texts of a description are shown, there is a third way beside the two, "Put both in, and I'll tidy it up", and neither answer is picked by `Enter` alone; the panel changes each field, and an unknown one can't be typed; relations, sub-issues and parent; who has it, since when, how long ago heard, with "End claim" and "Give it to…"; handoffs, questions, comments and history in one timeline, newest last, text from outside marked; comments can be edited and trashed; "Copy as Markdown" gives the text of `non view`; time spent.
+- [ ] **Step 1: Write the failing tests:** title and description are edited in place, saved on leaving the field, and never lost if the window closes meanwhile; two people edit the description: both texts are shown, and nothing is thrown away: what was there is in the history, and what the owner wrote is kept as a draft if theirs isn't taken; "Done means" lines are added, moved, reworded and ticked, each with its proof; if both texts of a description are shown, there is a third way beside the two, "Put both in, and I'll tidy it up", and neither answer is picked by `Enter` alone; the panel changes each field, and an unknown one can't be typed; relations, sub-issues and parent; who has it, since when, how long ago heard, with "End claim" and "Give it to…"; handoffs, questions, comments and history in one timeline, newest last, text from outside marked; comments can be edited and trashed; "Copy as Markdown" gives the text of `non view`; time spent.
 - [ ] **Step 2: Implement** as drawn. "Second opinion" and "Pause" come in stages 5 and 6 and don't show.
 
 ### Task 11: New issue, search, and the keyboard
@@ -474,13 +495,13 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 ### Task 12: Waiting on you, inbox, flags, and notices on the Mac
 
-**Files:** Create: `crates/core/src/inbox.rs`, `web/src/screens/{waiting,inbox}/`. Modify: `asks.rs`, `claims.rs`, `proof.rs`, `0001_init.sql`. Test: `crates/core/tests/inbox.rs`, `web/tests/{waiting,inbox}.spec.ts`
+**Files:** Create: `crates/core/src/inbox.rs`, `web/src/screens/{waiting,inbox}/`. Modify: `asks.rs`, `claims.rs`, `proof.rs`, `notices.rs`, `0001_init.sql`. Test: `crates/core/tests/inbox.rs`, `web/tests/{waiting,inbox}.spec.ts`
 
-**Interfaces — Produces:** table `inbox(id INTEGER PRIMARY KEY AUTOINCREMENT, at, kind, issue_id, ask_id, event_id, read_at, done_at)`; `Store::inbox(filter, before, limit)`, `mark_read(ids | all)`; `enum InboxKind { Asked, Reported, Stuck, NeedsYourCheck, NobodyHasIt, FromNonlinear, SentBack, Finished, PullMerged }`.
+**Interfaces — Produces:** table `inbox(id INTEGER PRIMARY KEY AUTOINCREMENT, at, kind, issue_id, ask_id, event_id, read_at, done_at)`; `Store::inbox(filter, before, limit)`, `mark_read(ids | all)`; `enum InboxKind { Asked, Reported, Stuck, NeedsYourCheck, NeedsSomebody, FromNonlinear, SentBack, Finished, PullMerged }`.
 
-- [ ] **Step 1: Write the failing core tests:** each kind is written in the same change as what it is about; the owner's own changes write none; a question that is answered marks its line done; five of the same kind about one issue within ten minutes are one line with a count; which kinds make a notice on the Mac is a preference, on for `Asked`, `Stuck`, `NeedsYourCheck`, `FromNonlinear`.
+- [ ] **Step 1: Write the failing core tests:** each kind is written in the same change as what it is about; the owner's own changes write none; a question that is answered marks its line done; five of the same kind about one issue within ten minutes are one line with a count; which kinds make a notice on the Mac is a preference, on for `Asked`, `Stuck`, `NeedsYourCheck`, `FromNonlinear`; an agent is told at its next command, once, when the owner commented on an issue that it has, and when somebody else ended a claim of its, with what to do now.
 - [ ] **Step 2: Write the failing browser tests:** answer by choice, by own words, and by keyboard alone; the agent's pick is marked; "That's not what I said" reopens a reported answer; a notice that closed itself doesn't look like an answer of the owner's; a notice of Nonlinear itself has its advice and no answer field; "Needs your check" shows the proof with Accept and Send back; what needs an answer or a check stands under "Waiting on you" only and never in the Inbox too, so nothing counts twice; the Inbox has "May need a look" before "Went well"; the numbers in the sidebar, on the icon and in the menu bar are the same; what came since the last visit stands at the top of the Inbox, under "While you were away", and moves down once the owner has seen it.
-- [ ] **Step 3: Implement.** A notice on the Mac has the kind and the issue's title. Several within 30 seconds are one. While the window is in front, a toast takes its place. The Mac's Focus decides about quiet hours.
+- [ ] **Step 3: Implement.** Tauri's plugin for notices puts a script into every page, can't tell whether the owner allowed notices, and uses an interface that Apple marks as outdated. The trial's app also has the Mac's own (`UNUserNotificationCenter`), about 70 lines. Which one is the owner's decision. A notice on the Mac has the kind and the issue's title. Several within 30 seconds are one. While the window is in front, a toast takes its place. The Mac's Focus decides about quiet hours.
 
 ### Task 13: Teams, projects, shared brain, My issues
 
@@ -494,7 +515,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 **Files:** Create: `web/src/screens/files/`. Test: `web/tests/files.spec.ts`
 
 - [ ] **Step 1: Write the failing tests:** drop, paste and choose, several at once, with progress and a way to stop; a file of 501 MB is refused before it is sent; a new version of the same name; pictures, PDF and text are shown, with every version; an SVG with a script and an HTML page are shown as text, and nothing in them runs; a text of 50 MB shows its first part and says so; "Save as…", "Open" (a copy) and "Show in Finder"; a file in the trash that proves something says so where it is the proof.
-- [ ] **Step 2: Implement.** Files are fetched with the key and shown from memory. PDF.js in its legacy build with its worker from our own address, or what the trial showed.
+- [ ] **Step 2: Implement.** Files are fetched with the key and shown from memory. PDF.js in its legacy build with its worker from our own address, and with its folders `wasm`, `cmaps` and `iccs`, without which some pictures, Japanese text and right colors are missing. Its folder `standard_fonts` comes without the four Liberation fonts: they are under the GPL, and on a Mac it takes the Mac's own fonts and never asked for them. A test looks into the built app for them.
 
 ### Task 15: History, undo and trash
 
@@ -576,7 +597,7 @@ The five "It works when" points from section 2.12, in the real app.
 
 **Files:** Create: `web/tests/proof.spec.ts`, `docs/notes/stage-1b-results.md`
 
-- [ ] **Step 1: Two windows** side by side: 200 changes by `non` and by hand, each seen in both within 1 second. Print the slowest.
+- [ ] **Step 1: Ten windows** side by side: 200 changes by `non` and by hand, each seen in all of them within 1 second, also in those that are hidden or covered for 20 minutes. Print the slowest.
 - [ ] **Step 2: 5,000 issues:** the app opens on the board within 1 second, measured from the click to the first cards, 10 times; dragging has no frame over 32 ms; the same with 20,000, written down, not required.
 - [ ] **Step 3 (owner): Without a manual.** On a test copy: make an issue, find an old one, move one, answer a question, undo something, look at a file. An agent watches where the owner stops, and says nothing. Each stop is a finding.
 - [ ] **Step 4: Keyboard and VoiceOver:** every screen done from start to end with the keyboard alone, and once by an agent that only gets the accessibility tree, not the picture. **(owner)** The board, an issue and Waiting on you with VoiceOver.
