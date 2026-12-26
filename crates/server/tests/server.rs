@@ -65,7 +65,7 @@ async fn a_revoked_key_is_refused() {
     let s = Server::new();
     let a = s.agent("agent-a").await;
     s.call(&a, json!("whoami")).await.ok();
-    s.store.issue_key(1).unwrap();
+    s.store.issue_keys(&[1]).unwrap();
     let why = s.call(&a, json!("whoami")).await.refused(401);
     assert!(why.contains("keys.json"), "{why}");
 }
@@ -1199,7 +1199,7 @@ async fn at_the_start_everyone_gets_a_key_that_works() {
     // agent-c's is somebody else's.
     let mut keys = s.keys();
     let old = keys[&name_key("agent-a")].clone();
-    s.store.issue_key(1).unwrap();
+    s.store.issue_keys(&[1]).unwrap();
     keys.remove(&name_key("agent-b"));
     keys.insert(name_key("agent-c"), old.clone());
     fs::write(s.file("keys.json"), serde_json::to_vec(&keys).unwrap()).unwrap();

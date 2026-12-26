@@ -1947,9 +1947,11 @@ fn a_new_key_takes_the_place_of_the_old_one() {
     let b = Bench::new();
     let (id, old) = add(&b, "agent-a");
     let (other, theirs) = add(&b, "agent-b");
-    let new = b.store.issue_key(id).unwrap();
-    assert_ne!(new, old);
-    assert_eq!(b.store.crew_for_key(&new).unwrap(), Some(id));
+    let new = b.store.issue_keys(&[id]).unwrap();
+    assert_eq!((new.len(), new[0].0), (1, id));
+    let new = &new[0].1;
+    assert_ne!(*new, old);
+    assert_eq!(b.store.crew_for_key(new).unwrap(), Some(id));
     assert_eq!(b.store.crew_for_key(&old).unwrap(), None);
     assert_eq!(b.store.crew_for_key(&theirs).unwrap(), Some(other));
     // The history says that it happened, and never what the key is.
@@ -1959,10 +1961,56 @@ fn a_new_key_takes_the_place_of_the_old_one() {
     }
 
     trash(&b, id);
-    let gone = b.store.issue_key(id);
+    let gone = b.store.issue_keys(&[id]);
     assert!(matches!(gone, Err(CoreError::NotFound(_))), "{gone:?}");
-    let nobody = b.store.issue_key(99);
+    let nobody = b.store.issue_keys(&[99]);
     assert!(matches!(nobody, Err(CoreError::NotFound(_))), "{nobody:?}");
+}
+
+/// Or those from before the one that failed would stay, and nobody would know them.
+#[test]
+fn several_new_keys_are_saved_together_or_not_at_all() {
+    let b = Bench::new();
+    let (ids, old): (Vec<_>, Vec<_>) = ["agent-a", "agent-b", "agent-c"]
+        .iter()
+        .map(|name| add(&b, name))
+        .unzip();
+    let seen = || (count(&b, "crew_keys"), count(&b, "events"));
+    let whose = |key: &str| b.store.crew_for_key(key).unwrap();
+    let before = seen();
+
+    // The last one can't have any.
+    let refused = b.store.issue_keys(&[ids[0], ids[1], 99]);
+    assert!(matches!(refused, Err(CoreError::NotFound(_))));
+    assert_eq!(seen(), before);
+    for (id, key) in ids.iter().zip(&old) {
+        assert_eq!(whose(key), Some(*id));
+    }
+
+    let new = b.store.issue_keys(&ids).unwrap();
+    let theirs: Vec<_> = new.iter().map(|(id, _)| *id).collect();
+    assert_eq!(theirs, ids);
+    for ((id, key), old) in new.iter().zip(&old) {
+        assert_eq!((whose(key), whose(old)), (Some(*id), None));
+    }
+    // One entry each, and what the keys are is in none of them.
+    let written: String = one(
+        &b,
+        "SELECT group_concat(after, ' ') FROM events WHERE kind = 'crew.key'",
+        [],
+    );
+    let expected: Vec<_> = ids
+        .iter()
+        .map(|id| json!({ "crew": id, "request": null }).to_string())
+        .collect();
+    assert_eq!(written, expected.join(" "));
+    assert_eq!(seen(), (before.0 + 3, before.1 + 3));
+
+    // For nobody, nothing is saved at all.
+    let changes = || b.store.with_writer(|c| Ok(c.total_changes())).unwrap();
+    let before = changes();
+    assert_eq!(b.store.issue_keys(&[]).unwrap(), []);
+    assert_eq!(changes(), before);
 }
 
 #[test]

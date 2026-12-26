@@ -138,7 +138,7 @@ impl Store {
             insert_crew(tx, &name, &new, &teams, &hash)
         })?;
         if !added {
-            self.replace_key(ctx, id, &hash)?;
+            self.replace_keys(ctx, &[(id, hash)])?;
         }
         Ok((id, key))
     }
@@ -188,13 +188,15 @@ impl Store {
         })
     }
 
-    /// Gives a crew member a new key in place of the ones it had. This is for the
-    /// server, which keeps the file that agents read their keys from. The key is
-    /// shown this once.
-    pub fn issue_key(&self, id: i64) -> Result<String, CoreError> {
-        let key = new_key(KEY_PREFIX)?;
-        self.replace_key(&SYSTEM, id, &key_hash(&key))?;
-        Ok(key)
+    /// Gives each of these crew members a new key in place of the ones it had: all of
+    /// them, or none. This is for the server, which keeps the file that agents read
+    /// their keys from. Each key is shown this once, with whose it is.
+    pub fn issue_keys(&self, ids: &[i64]) -> Result<Vec<(i64, String)>, CoreError> {
+        let keys = ids.iter().map(|id| Ok((*id, new_key(KEY_PREFIX)?)));
+        let keys: Vec<_> = keys.collect::<Result<_, CoreError>>()?;
+        let hashes: Vec<_> = keys.iter().map(|(id, key)| (*id, key_hash(key))).collect();
+        self.replace_keys(&SYSTEM, &hashes)?;
+        Ok(keys)
     }
 
     /// The crew that isn't in the trash: each one's id, and its name in the form
@@ -446,34 +448,44 @@ impl Store {
         })
     }
 
-    /// Revokes a crew member's keys and gives it the one with this hash.
-    fn replace_key(&self, ctx: &Ctx, id: i64, hash: &[u8]) -> Result<(), CoreError> {
+    /// Revokes the keys that these crew members have and gives each the one with this
+    /// hash, all in one change.
+    fn replace_keys(&self, ctx: &Ctx, new: &[(i64, Vec<u8>)]) -> Result<(), CoreError> {
+        // Not even the housekeeping is saved for nothing.
+        if new.is_empty() {
+            return Ok(());
+        }
         // A change of its own: under the same request id it wouldn't run.
         let request = ctx.request_id.map(|id| id.to_string());
         let ctx = Ctx {
             request_id: None,
             ..ctx.clone()
         };
-        self.write(&ctx, "replace_key", &id, |tx| {
-            let there: bool = tx.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM crew WHERE id = ?1 AND trashed_at IS NULL)",
-                [id],
-                |r| r.get(0),
-            )?;
-            if !there {
-                return Err(CoreError::NotFound("There's no such crew member.".into()));
+        let ids: Vec<_> = new.iter().map(|(id, _)| id).collect();
+        self.write(&ctx, "replace_keys", &ids, |tx| {
+            for (id, hash) in new {
+                let there: bool = tx.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM crew WHERE id = ?1 AND trashed_at IS NULL)",
+                    [id],
+                    |r| r.get(0),
+                )?;
+                if !there {
+                    return Err(CoreError::NotFound("There's no such crew member.".into()));
+                }
+                tx.conn.execute(
+                    "UPDATE crew_keys SET revoked_at = ?1
+                     WHERE crew_id = ?2 AND revoked_at IS NULL",
+                    params![tx.now, id],
+                )?;
+                insert_key(tx, *id, hash)?;
+                tx.event(
+                    "crew.key",
+                    None,
+                    Value::Null,
+                    json!({ "crew": id, "request": request }),
+                )?;
             }
-            tx.conn.execute(
-                "UPDATE crew_keys SET revoked_at = ?1 WHERE crew_id = ?2 AND revoked_at IS NULL",
-                params![tx.now, id],
-            )?;
-            insert_key(tx, id, hash)?;
-            tx.event(
-                "crew.key",
-                None,
-                Value::Null,
-                json!({ "crew": id, "request": request }),
-            )
+            Ok(())
         })
     }
 }

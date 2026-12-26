@@ -1,16 +1,18 @@
 //! The real program, when somebody changes the files of its database while it runs.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, stands_alone};
+use nonlinear_core::{Home, Store, SystemClock};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -698,6 +700,103 @@ fn a_start_that_is_refused_once_the_database_is_open_folds_nothing_in() {
         let server = Running::start(top);
         assert_eq!(server.said_on(&id), all, "{which}");
     }
+}
+
+/// The pages that a log holds, by their numbers. What is behind them is from before the
+/// log began anew, and has another mark (sqlite.org: walformat.html, 4).
+fn pages_in(log: &[u8]) -> BTreeSet<u32> {
+    let frames = log[32..].chunks_exact(24 + 4096);
+    frames
+        .take_while(|frame| frame[8..16] == log[16..24])
+        .map(|frame| u32::from_be_bytes(frame[..4].try_into().unwrap()))
+        .collect()
+}
+
+/// The database of a folder with some eighty agents, whose one free page is among these.
+/// It uses none of the others, apart from the first page of each table. SQLite takes the
+/// free one as soon as a table needs another.
+fn with_a_free_page_among(pages: &BTreeSet<u32>, to: &Path) {
+    let Bench { store, dir, .. } = Bench::new();
+    drop(store);
+    let conn = Connection::open(dir.path().join("nonlinear.db")).unwrap();
+    let number = |what: &str| -> u32 {
+        conn.query_row(&format!("PRAGMA {what}"), [], |row| row.get(0))
+            .unwrap()
+    };
+    let add = |name: u32, strengths: u32| {
+        let agent = "INSERT INTO crew(name, name_key, family, strengths)
+                     VALUES('agent-' || ?1, 'AGENT-' || ?1, 'one', printf('%.*c', ?2, 'x'))";
+        conn.execute(agent, [name, strengths]).unwrap();
+    };
+    // Every table has its first page by now.
+    let at = *pages.range(number("page_count") + 1..).next().unwrap();
+    (0..80).for_each(|name| add(name, 1));
+    // Each of these takes a page.
+    let mut name = 80;
+    while number("page_count") < at - 1 {
+        add(name, 3000);
+        name += 1;
+    }
+    // An old reply that is too long for one page, cleared away again.
+    conn.execute_batch(
+        "INSERT INTO requests VALUES('old', 'op', 'owner', x'00', printf('%.*c', 4100, 'x'), 0);
+         DELETE FROM requests WHERE id = 'old';",
+    )
+    .unwrap();
+    assert_eq!((number("page_count"), number("freelist_count")), (at, 1));
+    drop(conn);
+    fs::copy(dir.path().join("nonlinear.db"), to).unwrap();
+}
+
+/// What is wrong with another folder's database may only show when a later key is saved.
+/// The ones before it would stay in the log, made from both folders. With some logs, the
+/// right database couldn't even be opened any more after that.
+#[test]
+fn a_start_that_cant_save_all_the_keys_it_makes_saves_none() {
+    let top = TempDir::new().unwrap();
+    let top = top.path();
+    let data = top.join("data");
+    let (db, log) = (data.join("nonlinear.db"), data.join(LOG));
+    let mut server = Running::start(top);
+    server.is_quiet();
+    let id = server.add_issue();
+    for _ in 0..12 {
+        server.say(&id, "early", 3000);
+    }
+    server.ask_to_stop();
+    assert_eq!(server.ends().0, Some(0));
+    let server = Running::start(top);
+    server.say(&id, "newer", 1);
+    let all = server.said_on(&id);
+    // A hard stop.
+    drop(server);
+
+    // Page 1 says which page is free, so that has to be the other database's.
+    let pages = pages_in(&fs::read(&log).unwrap());
+    assert!(!pages.contains(&1), "{pages:?}");
+    let other = top.join("other.db");
+    with_a_free_page_among(&pages, &other);
+    let aside = top.join("aside");
+    fs::rename(&db, &aside).unwrap();
+    fs::copy(&other, &db).unwrap();
+    let before = (fs::read(&db).unwrap(), fs::read(&log).unwrap());
+    // One key can be saved in there, but not all of them.
+    let copy = top.join("copy");
+    copy_folder(&data, &copy);
+    let store = Store::open(Home::open(&copy).unwrap(), Arc::new(SystemClock)).unwrap();
+    store.issue_keys(&[1]).unwrap();
+    drop(store);
+
+    let (code, said) = Running::begin(top).ends();
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("The database file is damaged"), "{said}");
+    assert!(fs::read(&db).unwrap() == before.0, "the database");
+    let now = fs::read(&log).unwrap();
+    assert!(now == before.1, "{} bytes more", now.len() - before.1.len());
+
+    fs::rename(&aside, &db).unwrap();
+    let server = Running::start(top);
+    assert_eq!(server.said_on(&id), all);
 }
 
 /// Making a key is a save, and after a save SQLite puts a long log into the database by

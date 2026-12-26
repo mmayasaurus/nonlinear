@@ -54,17 +54,18 @@ impl KeyRing {
         let read = single(store, READ, "nlr_", log)?;
         let found = crew_file(dir, log)?;
         let mut crew = Crew::default();
+        let mut missing = Vec::new();
         for (id, name) in store.crew_keys_by_name()? {
-            let works = match found.get(&name) {
-                Some(key) => store.crew_for_key(key)? == Some(id),
-                None => false,
-            };
-            let key = match found.get(&name) {
-                Some(key) if works => key.clone(),
-                _ => store.issue_key(id)?,
-            };
-            crew.keys.insert(id, key);
+            match found.get(&name) {
+                Some(key) if store.crew_for_key(key)? == Some(id) => {
+                    crew.keys.insert(id, key.clone());
+                }
+                _ => missing.push(id),
+            }
         }
+        // All at once. If this isn't the database that the log belongs to, that may only
+        // show at a later key, and the ones before it would stay in the log.
+        crew.keys.extend(store.issue_keys(&missing)?);
         save(store, &mut crew).map_err(|why| cant_start(CREW, &why))?;
         Ok(KeyRing {
             owner: key_hash(&owner),
