@@ -9,8 +9,8 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -26,6 +26,7 @@ use nonlinear_core::{
     TrashKind, What, restore_into,
 };
 use rusqlite::Connection;
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -1933,6 +1934,52 @@ fn an_emptying_that_waits_is_told_from_the_next_one() {
     assert_eq!(overwrites(), 0);
     b.store.empty_trash(&owner_ctx(), &[]).unwrap();
     assert_eq!(overwrites(), 0);
+}
+
+/// All of it would be built in memory otherwise, however large it is. Everything else that
+/// SQLite needs on the side stays there, so that nobody waits for the disk.
+#[test]
+fn the_new_database_is_built_in_a_file_and_nothing_else_is() {
+    let b = Bench::quick();
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&heard);
+    let write_down = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            let sql = statement.sql().to_uppercase();
+            if sql == "VACUUM" || sql.contains("TEMP_STORE") {
+                list.lock().unwrap().push(sql.replace(['\'', '"', ' '], ""));
+            }
+        }
+    };
+    b.store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(write_down))?))
+        .unwrap();
+    let in_memory = || {
+        let pragma =
+            |c: &mut Connection| Ok(c.query_row("PRAGMA temp_store", [], |r| r.get::<_, i64>(0))?);
+        // sqlite.org: pragma.html, temp_store.
+        b.store.with_writer(pragma).unwrap() == 2
+    };
+    let around = ["PRAGMATEMP_STORE=FILE", "VACUUM", "PRAGMATEMP_STORE=MEMORY"];
+
+    let ids = [b.issue("One"), b.issue("Two")];
+    ids.iter().for_each(|id| trash(&b, TrashKind::Issue, id));
+    empty(&b, &[(TrashKind::Issue, &ids[0])]);
+    assert_eq!(std::mem::take(&mut *heard.lock().unwrap()), around);
+    assert!(in_memory());
+
+    // Also if it fails, here at its very last step.
+    let reader = reads_on(&b);
+    let two = these(&[(TrashKind::Issue, &ids[1])]);
+    assert!(!b.store.empty_trash(&owner_ctx(), &two).unwrap().finished);
+    drop(reader);
+    b.store
+        .with_writer(|c| Ok(c.commit_hook(Some(|| true))?))
+        .unwrap();
+    heard.lock().unwrap().clear();
+    b.store.finish_emptying().unwrap_err();
+    assert_eq!(*heard.lock().unwrap(), around);
+    assert!(in_memory());
 }
 
 /// The database that is open knows nothing of the files in such a folder, so all of them

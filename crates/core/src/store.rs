@@ -34,6 +34,11 @@ const LOOKS: usize = 4;
 /// save. This is SQLite's usual number (sqlite.org: c3ref/wal_autocheckpoint.html).
 const LONG_LOG: i64 = 1000;
 
+/// Where SQLite has what it needs on the side, such as to go back within a change. It would
+/// otherwise go into a file as soon as it is over 64 KB, and everybody would wait for the
+/// disk.
+const TEMPORARY: &str = "MEMORY";
+
 /// The upgrades, in order. The database's version is how many it has had.
 const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
 
@@ -323,9 +328,14 @@ impl Store {
     pub(crate) fn write_anew(&self) -> Result<(), CoreError> {
         let run = || {
             let writer = self.to_save()?;
+            // SQLite builds the new one among its temporary things, and it is as large as the
+            // old one.
+            writer.pragma_update(None, "temp_store", "FILE")?;
             self.may_commit.store(true, Ordering::SeqCst);
             let done = writer.execute_batch("VACUUM");
             self.may_commit.store(false, Ordering::SeqCst);
+            // However it ended.
+            writer.pragma_update(None, "temp_store", TEMPORARY)?;
             Ok(done?)
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
@@ -699,9 +709,7 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     conn.pragma_update(None, "foreign_keys", true)?;
     // Without this, INSERT OR REPLACE could overwrite history without firing its guard.
     conn.pragma_update(None, "recursive_triggers", true)?;
-    // What SQLite needs to go back within a change would otherwise go into a file as soon as
-    // it is over 64 KB, and everybody would wait for the disk.
-    conn.pragma_update(None, "temp_store", "MEMORY")?;
+    conn.pragma_update(None, "temp_store", TEMPORARY)?;
     // SQLite makes the log only when it first reads or writes with one. From here
     // on it is there, and `Home` can note which file it is.
     conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
