@@ -116,8 +116,8 @@ impl Copies {
                     clear_unfinished(&folder);
                 } else if hash_in(&name).is_some() {
                     for copy in files_in(&folder) {
-                        if is_as_made(&mut known, &copy, &name) {
-                            let _ = fs::remove_file(copy);
+                        if let Some(marks) = as_made(&mut known, &copy, &name) {
+                            take_away(&copy, &marks);
                         }
                     }
                     take_away_if_empty(&folder);
@@ -159,7 +159,7 @@ fn find_or_make(
             return Ok(path);
         }
         // One that somebody has changed stays as it is: that is their work now.
-        if is_as_made(known, &path, &folder) {
+        if as_made(known, &path, &folder).is_some() {
             return Ok(path);
         }
         number += 1;
@@ -207,14 +207,12 @@ fn clear_unfinished(folder: &Path) {
     }
 }
 
-/// Whether a copy still has the name, the permissions and everything in it that it was made
-/// with. `folder` is the name of its folder.
-fn is_as_made(known: &mut Known, path: &Path, folder: &str) -> bool {
-    let Some(now) = marks(path) else {
-        return false;
-    };
+/// The marks of a copy that still has the name, the permissions and everything in it that it
+/// was made with. They are from before it was looked at. `folder` is the name of its folder.
+fn as_made(known: &mut Known, path: &Path, folder: &str) -> Option<Marks> {
+    let now = marks(path)?;
     if known.get(path) == Some(&now) {
-        return true;
+        return Some(now);
     }
     let name = path.file_name().and_then(|name| name.to_str());
     let same = name
@@ -223,7 +221,15 @@ fn is_as_made(known: &mut Known, path: &Path, folder: &str) -> bool {
     if same {
         known.insert(path.to_owned(), now);
     }
-    same
+    same.then_some(now)
+}
+
+/// Takes away a copy, if it still has the marks from before it was looked at. Looking takes
+/// a while for a large one, and whatever was saved there meanwhile is the owner's.
+fn take_away(path: &Path, before: &Marks) {
+    if marks(path).as_ref() == Some(before) {
+        let _ = fs::remove_file(path);
+    }
 }
 
 /// The marks of a file that has the permissions of a copy.
