@@ -4,7 +4,7 @@
 //! and those for every team. If any of them says so, an issue or a project has one label
 //! of it at most.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nonlinear_wire::name_key;
 use rusqlite::{Connection, params};
@@ -225,17 +225,15 @@ pub(crate) fn not_as_seen(
         Field::PickOne if *to == json!(true) => {
             let group = label.column(tx.conn, "grp")?;
             match group.as_str() {
-                Some(group) => losing(tx.conn, label, group, false)?,
+                Some(group) => losing(tx.conn, label, group, Because::PickOne)?,
                 None => Losing::new(),
             }
         }
         Field::Group => match to.as_str() {
             Some(group) => {
                 let known = Known::read(tx.conn, label.team)?;
-                match known.group(group, Some(label.id), begins) {
-                    (_, true) => losing(tx.conn, label, group, true)?,
-                    _ => Losing::new(),
-                }
+                let (_, pick_one) = known.group(group, Some(label.id), begins);
+                losing(tx.conn, label, group, Because::Joins { pick_one })?
             }
             None => Losing::new(),
         },
@@ -268,30 +266,57 @@ pub(crate) fn not_as_seen(
 /// What each issue and project would lose.
 type Losing = BTreeMap<On, Vec<i64>>;
 
-/// What would lose a label if a group allowed one at most: of several, the one that was
-/// put on last stays. With `joins`, only where the label itself comes to another one of
-/// the group. What is in the trash stays as it is.
-fn losing(conn: &Connection, label: &Thing, group: &str, joins: bool) -> Result<Losing, CoreError> {
+/// Why something can lose a label.
+#[derive(Clone, Copy)]
+enum Because {
+    /// The group allows one at most from now on.
+    PickOne,
+    /// The label comes into the group, and has this setting there itself.
+    Joins { pick_one: bool },
+}
+
+/// What would lose a label of a group: of several, the one that was put on last stays. That
+/// goes by what holds in the team of each issue and project, because a label for every team
+/// comes to the groups of all of them. What is in the trash stays as it is.
+fn losing(
+    conn: &Connection,
+    label: &Thing,
+    group: &str,
+    because: Because,
+) -> Result<Losing, CoreError> {
     let known = Known::read(conn, label.team)?;
     let of_group = known.meet().filter(|one| one.is_in(group));
     let mut labels: Vec<i64> = of_group.map(|one| one.id).collect();
-    if joins && !labels.contains(&label.id) {
+    if !labels.contains(&label.id) {
         labels.push(label.id);
     }
+    // Where the others allow one at most already: in these teams, or for every team.
+    let others = known.all.iter().filter(|one| one.id != label.id);
+    let others = others.filter(|one| one.pick_one && one.is_in(group));
+    let others: BTreeSet<Option<i64>> = others.map(|one| one.team).collect();
+    // Whether something of this team with these labels keeps only one of them.
+    let one_stays = |team: i64, labels: &[i64]| match because {
+        Because::PickOne => true,
+        // Nothing has two of the others there, so it is only about this one.
+        Because::Joins { .. } if others.contains(&None) || others.contains(&Some(team)) => {
+            labels.contains(&label.id)
+        }
+        Because::Joins { pick_one } => pick_one,
+    };
     let labels = serde_json::to_string(&labels)?;
-    let mut worn: BTreeMap<On, Vec<i64>> = BTreeMap::new();
+    let mut worn: BTreeMap<(On, i64), Vec<i64>> = BTreeMap::new();
     type Of = fn(i64) -> On;
     for (on, sql) in [
         (
             On::Issue as Of,
-            "SELECT issue_id, label_id FROM issue_labels worn JOIN issues it ON it.id = issue_id
-             JOIN teams ON teams.id = it.team_id
+            "SELECT issue_id, team_id, label_id FROM issue_labels worn
+             JOIN issues it ON it.id = issue_id JOIN teams ON teams.id = it.team_id
              WHERE label_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR team_id = ?2)
                AND it.trashed_at IS NULL AND teams.trashed_at IS NULL ORDER BY worn.id",
         ),
         (
             On::Project as Of,
-            "SELECT project_id, label_id FROM project_labels worn
+            "SELECT project_id, team_id, label_id FROM project_labels worn
              JOIN projects it ON it.id = project_id JOIN teams ON teams.id = it.team_id
              WHERE label_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR team_id = ?2)
                AND it.trashed_at IS NULL AND teams.trashed_at IS NULL ORDER BY worn.id",
@@ -300,14 +325,16 @@ fn losing(conn: &Connection, label: &Thing, group: &str, joins: bool) -> Result<
         let mut statement = conn.prepare(sql)?;
         let mut rows = statement.query(params![labels, label.team])?;
         while let Some(row) = rows.next()? {
-            worn.entry(on(row.get(0)?)).or_default().push(row.get(1)?);
+            let on = (on(row.get(0)?), row.get(1)?);
+            worn.entry(on).or_default().push(row.get(2)?);
         }
     }
-    worn.retain(|_, labels| labels.len() > 1 && (!joins || labels.contains(&label.id)));
-    for labels in worn.values_mut() {
+    worn.retain(|(_, team), labels| labels.len() > 1 && one_stays(*team, labels));
+    let losing = worn.into_iter().map(|((on, _), mut labels)| {
         labels.pop();
-    }
-    Ok(worn)
+        (on, labels)
+    });
+    Ok(losing.collect())
 }
 
 /// Takes off what is lost, each with a line of its own in the history.
@@ -406,10 +433,9 @@ fn set_group(
     if before[0] == after[0] {
         return Ok(());
     }
-    if let Some(group) = &group
-        && pick_one
-    {
-        lose(tx, losing(tx.conn, label, group, true)?)?;
+    if let Some(group) = &group {
+        let because = Because::Joins { pick_one };
+        lose(tx, losing(tx.conn, label, group, because)?)?;
     }
     label.store(tx, "grp", &after[0])?;
     label.store(tx, "pick_one", &after[1])?;
@@ -436,7 +462,7 @@ fn set_pick_one(tx: &Tx, label: &Thing, rule: &Rule, to: bool) -> Result<(), Cor
     };
     let known = Known::read(tx.conn, label.team)?;
     if to {
-        lose(tx, losing(tx.conn, label, group, false)?)?;
+        lose(tx, losing(tx.conn, label, group, Because::PickOne)?)?;
     } else if label.team.is_some()
         && let Some(for_all) = known
             .all

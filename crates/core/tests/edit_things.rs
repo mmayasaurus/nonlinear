@@ -804,6 +804,93 @@ fn a_label_that_comes_into_a_pick_one_group_is_like_any_other_there() {
     );
 }
 
+/// How many labels of a group something can have is settled in each team. So a label for
+/// every team takes one away where a team allows one at most, and nowhere else. Unless it
+/// comes with the word that one is allowed at most: that holds in each team, and it is also
+/// about what doesn't have the label itself.
+#[test]
+fn a_label_for_every_team_comes_into_a_group_as_each_team_has_it() {
+    for (says_one, losing) in [(false, 1), (true, 3)] {
+        let b = Bench::quick();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        let new = |team, group, name| {
+            let label = new_label(team, group, name);
+            b.store.add_label_to_team(&owner_ctx(), label).unwrap()
+        };
+        let ours = new(Some("TST"), Some("Size"), "Ours");
+        let theirs = new(Some("OTH"), Some("Size"), "Theirs");
+        let more = new(Some("OTH"), Some("Size"), "More");
+        let any = [edit(
+            What::Label(theirs),
+            Field::PickOne,
+            json!(true),
+            json!(false),
+        )];
+        b.store.edit(&owner_ctx(), &any).unwrap();
+        let all = new(None, None, "For all");
+        // An issue and a project with these labels, put on in this order.
+        let put = |team: &str, labels: [i64; 2]| {
+            let mut one = new_issue("An issue");
+            one.team = Some(team.into());
+            let issue = create(&b, one);
+            let mut one = new_project(&issue);
+            one.team = team.into();
+            let project = b.store.add_project(&owner_ctx(), one).unwrap();
+            for what in [What::Issue(issue.clone()), What::Project(project)] {
+                for label in labels {
+                    let label = add(json!([label]));
+                    change_it(&b, what.clone(), Field::Labels, json!(null), label).unwrap();
+                }
+            }
+            (issue, project)
+        };
+        let things = [
+            put("TST", [ours, all]),
+            put("OTH", [theirs, all]),
+            put("OTH", [theirs, more]),
+        ];
+
+        let into = |from: Value| {
+            let mut into = edit(What::Label(all), Field::Group, from, json!("Size"));
+            if says_one {
+                let one = change(Field::PickOne, json!(false), json!(true));
+                into.changes.push(one);
+            }
+            [into]
+        };
+        let refused = nothing_changes(&b, &owner_ctx(), |ctx| {
+            b.store.edit(ctx, &into(json!(null)))
+        });
+        let now = changed::<()>(Err(refused)).2;
+        assert_eq!(
+            now,
+            json!({ "group": null, "issues": losing, "projects": losing })
+        );
+        let before = all_there_is(&b);
+        let (_, events) = left(&b, || b.store.edit(&owner_ctx(), &into(now)).unwrap());
+        let has = things.map(|(issue, project)| {
+            let labels = row(&b, &issue).labels;
+            assert_eq!(common::edits::project(&b, project).labels, labels);
+            labels
+        });
+        // In the order of their numbers.
+        let expected = match says_one {
+            false => [vec![all], vec![theirs, all], vec![theirs, more]],
+            true => [vec![all], vec![all], vec![more]],
+        };
+        assert_eq!(has, expected);
+        assert_eq!(label_of(&b, "For all").pick_one, says_one);
+
+        let after = all_there_is(&b);
+        let ((), undone) = left(&b, || take_back(&b, &events).unwrap());
+        assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+        let ((), redone) = left(&b, || take_back(&b, &undone).unwrap());
+        assert_eq!(difference(&after, &all_there_is(&b)), [""; 0]);
+        take_back(&b, &redone).unwrap();
+        assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+    }
+}
+
 /// One rule goes by the name of a label. It has to stay the one that it means.
 #[test]
 fn the_label_for_the_owners_own_look_keeps_its_name() {
