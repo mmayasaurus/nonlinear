@@ -5,12 +5,16 @@ use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use crate::git::{By, Git, NoAnswer};
 
-/// About how many files that changed, and folders that they are in, git looks for in all
-/// that it keeps.
+/// About how many files that changed, and folders that they are in, git looks for at first
+/// in all that it keeps. For each of them it goes through everything: 50 took it 0.3 s in
+/// a repository of 500,000 files, and 5,000 took 25 s.
 const FEW: usize = 50;
+/// If it took less than this, it is asked about four times as many the next time.
+const QUICK: Duration = Duration::from_millis(100);
 
 /// Whether a file can be somebody's work, by its name alone. Neither what git keeps for
 /// itself is, nor what macOS leaves in folders that somebody looked into, nor what
@@ -28,6 +32,8 @@ pub(crate) struct Found {
     pub real_work: bool,
     /// Folders in which nothing counts.
     pub apart: Vec<PathBuf>,
+    /// Some of the files could be work too, and nobody looked.
+    pub unclear: bool,
 }
 
 /// Whether there are submodules in a worktree. Each of them is a repository of its own,
@@ -47,8 +53,14 @@ enum Whose {
     Link,
 }
 
-/// Finds out whether there is real work among files that changed in a worktree.
-pub(crate) fn judge(root: &Path, git: &Git, files: Vec<PathBuf>) -> Result<Found, NoAnswer> {
+/// Finds out whether there is real work among files that changed in a worktree. After
+/// `limit` nobody goes on looking for those that git keeps although a rule ignores them.
+pub(crate) fn judge(
+    root: &Path,
+    git: &Git,
+    files: Vec<PathBuf>,
+    limit: Duration,
+) -> Result<Found, NoAnswer> {
     let mut apart = Vec::new();
     let mut seen = HashMap::new();
     let mut ours = Vec::new();
@@ -65,17 +77,18 @@ pub(crate) fn judge(root: &Path, git: &Git, files: Vec<PathBuf>) -> Result<Found
             ours.push(file);
         }
     }
+    let found = |real_work, apart, unclear| Found {
+        real_work,
+        apart,
+        unclear,
+    };
     if ours.is_empty() {
-        let real_work = false;
-        return Ok(Found { real_work, apart });
+        return Ok(found(false, apart, false));
     }
     // One odd name spoils the answer for all of them. Nothing is known then, but the next
     // change is looked at again.
     let unknown = |error, apart| match error {
-        NoAnswer::Refused if git.answers() => Ok(Found {
-            real_work: false,
-            apart,
-        }),
+        NoAnswer::Refused if git.answers() => Ok(found(false, apart, false)),
         _ => Err(error),
     };
     let by_rules = match git.ignored(By::Rules, &ours, &folders) {
@@ -83,31 +96,42 @@ pub(crate) fn judge(root: &Path, git: &Git, files: Vec<PathBuf>) -> Result<Found
         Err(error) => return unknown(error, apart),
     };
     if !ours.iter().all(|file| by_rules.files.contains(file)) {
-        let real_work = true;
-        return Ok(Found { real_work, apart });
+        return Ok(found(true, apart, false));
     }
-    // Every one of them is ignored by a rule, but git may keep it all the same. A few
-    // are enough to find out: once a folder is known in which nothing counts, no more
-    // comes from there.
-    let topmost = ours.iter().filter_map(|file| {
+    // Every one of them is ignored by a rule, but git may keep it all the same. Once a
+    // folder is known in which it keeps nothing, that settles all the files in there.
+    let topmost = |file: &PathBuf| {
         let above = file.ancestors().skip(1);
-        above
-            .filter(|above| by_rules.folders.contains(*above))
-            .last()
-    });
-    let topmost: BTreeSet<PathBuf> = topmost.map(Path::to_owned).collect();
-    let folders = topmost.into_iter().take(FEW).collect();
-    let few = &ours[..ours.len().min(FEW)];
-    match git.ignored(By::RulesAndIndex, few, &folders) {
-        Ok(ignored) => {
-            apart.extend(ignored.folders);
-            Ok(Found {
-                real_work: !few.iter().all(|file| ignored.files.contains(file)),
-                apart,
-            })
+        let ignored = above.filter(|above| by_rules.folders.contains(*above));
+        ignored.last().map(Path::to_owned)
+    };
+    let (begun, mut at_once) = (Instant::now(), FEW);
+    while !ours.is_empty() {
+        let asked = Instant::now();
+        let some: Vec<PathBuf> = ours.drain(..ours.len().min(at_once)).collect();
+        let folders = some.iter().filter_map(topmost).collect();
+        let ignored = match git.ignored(By::RulesAndIndex, &some, &folders) {
+            Ok(ignored) => ignored,
+            Err(error) => return unknown(error, apart),
+        };
+        let settled = |file: &PathBuf| {
+            let mut above = file.ancestors().skip(1);
+            above.any(|above| ignored.folders.contains(above))
+        };
+        ours.retain(|file| !settled(file));
+        apart.extend(ignored.folders.iter().cloned());
+        if !some.iter().all(|file| ignored.files.contains(file)) {
+            return Ok(found(true, apart, false));
         }
-        Err(error) => unknown(error, apart),
+        if asked.elapsed() < QUICK {
+            at_once *= 4;
+        }
+        if begun.elapsed() >= limit {
+            break;
+        }
     }
+    let unclear = !ours.is_empty();
+    Ok(found(false, apart, unclear))
 }
 
 /// Whose a file is that changed, and at which folder or file that shows. What is above

@@ -535,6 +535,20 @@ fn a_file_behind_a_hundred_ignored_ones_may_have_been_work() {
     assert!(b.is_watched());
 }
 
+/// A rule for names alone settles no folder, so there can be too many files to look up.
+#[test]
+fn a_file_that_nobody_had_time_to_look_up_may_have_been_work() {
+    let mut b = Bench::new(QUIET, |watching| watching.looks_up = Duration::ZERO);
+    b.works();
+    b.changed((0..200).map(|number| format!("target/{number}/x.o")));
+    b.looks();
+    assert!(b.is_watched());
+    b.changed((0..200).map(|number| format!("{number}/x.log")));
+    b.looks();
+    assert!(!b.is_watched());
+    assert_eq!(b.limit(), QUIET_UNSEEN);
+}
+
 /// However much changes there, and whatever of it is left out, it is no work.
 #[test]
 fn a_build_in_a_folder_that_git_ignores_switches_nothing() {

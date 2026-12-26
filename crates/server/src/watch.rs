@@ -52,6 +52,9 @@ pub struct Watching {
     pub git: PathBuf,
     /// How long it may take for one answer.
     pub patience: Duration,
+    /// How long it may look, for all that changed since the last time, for files that it
+    /// keeps although it ignores them.
+    pub looks_up: Duration,
     /// The home folder, which is never watched.
     pub user: Option<PathBuf>,
     /// How often is looked where agents work and whether that is still there, and how
@@ -70,6 +73,7 @@ impl Default for Watching {
         Watching {
             git: "git".into(),
             patience: Duration::from_secs(10),
+            looks_up: Duration::from_secs(1),
             user: std::env::home_dir(),
             look: Duration::from_secs(5),
             between: Duration::from_secs(30),
@@ -80,9 +84,10 @@ impl Default for Watching {
 
 impl Watching {
     /// How long a thread may say nothing before its disk counts as one that doesn't
-    /// answer. Git may be asked three times in between.
+    /// answer. In between git may be asked by its rules, for as long as it may look for
+    /// files that it keeps and once more, and at last whether it answers at all.
     fn late(&self) -> Duration {
-        self.look * 3 + self.patience * 3
+        self.look * 3 + self.patience * 3 + self.looks_up
     }
 }
 
@@ -558,7 +563,7 @@ impl State {
         self.apart.extend(found.apart);
         if found.real_work {
             (self.sign, self.unsure) = (true, None);
-        } else if !missed.iter().all(|folder| self.is_apart(folder)) {
+        } else if found.unclear || !missed.iter().all(|folder| self.is_apart(folder)) {
             self.unsure = Some(Instant::now());
         }
     }
@@ -608,7 +613,8 @@ fn follow(root: &Path, how: &Watching, shared: &Arc<Shared>, news: &Notify) -> R
             forget = Instant::now() + how.remembered;
         }
         if batch != Batch::default() {
-            let found = judge(root, &git, batch.files).map_err(|_| Why::Git)?;
+            let found = judge(root, &git, batch.files, how.looks_up);
+            let found = found.map_err(|_| Why::Git)?;
             let real_work = found.real_work;
             shared.state().learn(found, &batch.missed);
             if real_work {
