@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-113.778 -113.778 1251.556 1251.556">
+<!-- Made by scripts/make-icons.py from sign("c") in docs/mockups/icon.py. -->
+<g transform="translate(-150 -138) scale(1.28)">
+<mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+<path d="M0 0H730V1024H0Z" fill="white"/>
+<path d="M719 237Q730 215 741 237L803 556Q809.0 616 809.0 711.0A79.0 79.0 0 0 1 651.0 711.0Q651.0 616 657 556Z" fill="black" stroke="black" stroke-width="52"/>
+</mask>
+<g mask="url(#gap)">
+<path d="M286.0 742.0C286.0 560.0 278.0 296.0 386.0 296.0C500.0 296.0 560.0 668.0 780.0 668.0" fill="none" stroke="#000000" stroke-width="118" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<path d="M719 237Q730 215 741 237L803 556Q809.0 616 809.0 711.0A79.0 79.0 0 0 1 651.0 711.0Q651.0 616 657 556Z" fill="#000000"/>
+</g>
+</svg>

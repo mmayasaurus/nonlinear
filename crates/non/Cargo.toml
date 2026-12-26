@@ -8,6 +8,11 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Goes to the everyday data folder when nobody names another one. Only for the copy that comes
+# with the app, and a debug build doesn't do it even then.
+everyday = []
+
 [dependencies]
 nonlinear-wire = { path = "../wire" }
 clap = { workspace = true }

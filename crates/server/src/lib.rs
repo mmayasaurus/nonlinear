@@ -28,10 +28,11 @@ use std::fs;
 use std::future::{Future, IntoFuture};
 use std::io;
 use std::path::Path;
+use std::process;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::{CoreError, Moved, Store};
+use nonlinear_core::{CoreError, Moved, Store, without_path};
 use nonlinear_wire::ServerFile;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -287,6 +288,26 @@ pub(crate) fn asked_to_stop() -> Result<impl Future<Output = ()>, CoreError> {
             _ = terminate.recv() => {}
         }
     })
+}
+
+/// Closes the store of a server that was up and has ended, for whoever in this process is the last
+/// one who has it. `nonlinear-server` doesn't need this: it ends right after its server.
+///
+/// `serve_until` takes `server.json` away, but it can't if the data folder is away just then. If
+/// the folder is back by now, the database is closed in order and leaves no log. The next start
+/// would take the two together for lost work, and tell the owner. So the file goes now, if it is
+/// about a server of this process, nobody has taken anything out of the folder, and nothing is
+/// left in a log.
+pub fn close(store: Store, log: &Log) {
+    let Some(home) = store.close() else {
+        return;
+    };
+    let here = keyring::where_it_is(&home.dir);
+    let ours = here.filter(|here| here.pid == process::id());
+    if let Some(Err(error)) = ours.map(|here| gone(&home.dir, &here)) {
+        let why = without_path(&error.to_string(), &home.dir, "(the data folder)");
+        log.line(format!("{STAYS}. What went wrong: {why}"));
+    }
 }
 
 /// Takes `server.json` away, if it is still about this server. In a folder that
