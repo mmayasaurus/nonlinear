@@ -45,13 +45,18 @@ impl Life {
         Some(self.number)
     }
 
+    pub fn is_starting(&self) -> bool {
+        matches!(self.now, Now::Starting { .. })
+    }
+
     /// The start has come to something. Gives back whether a window comes into sight for it. A
     /// problem is always shown.
     pub fn began(&mut self, begun: Result<Running, Problem>) -> bool {
-        let (ended, in_sight) = match &mut self.now {
-            Now::Starting { ended, in_sight } => (ended.take(), *in_sight),
-            _ => (None, true),
+        let Now::Starting { ended, in_sight } = &mut self.now else {
+            // The app ends, and nobody would ever stop this server. Dropping it does.
+            return false;
         };
+        let (ended, in_sight) = (ended.take(), *in_sight);
         self.now = match (begun, ended) {
             (Ok(running), None) => Now::Running(running),
             (Ok(_), Some(problem)) | (Err(problem), _) => Now::Stopped(problem),

@@ -49,3 +49,15 @@ fn there_is_one_start_at_a_time() {
     assert!(!life.began(Ok(Running::for_a_test())));
     assert_eq!(life.start(true), None);
 }
+
+/// The owner quit while it was starting. Nothing keeps this server then, so it stops.
+#[test]
+fn a_server_that_comes_when_the_app_ends_is_let_go() {
+    let mut life = Life::new();
+    life.start(true).unwrap();
+    assert!(life.is_starting());
+    life.now = Now::NotYet;
+    assert!(!life.is_starting());
+    assert!(!life.began(Ok(Running::for_a_test())));
+    assert!(matches!(life.now, Now::NotYet));
+}

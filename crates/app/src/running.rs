@@ -2,9 +2,10 @@
 
 use std::net::Ipv4Addr;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{fs, io, thread};
 
 use nonlinear_core::{CoreError, Store, SystemClock};
@@ -56,36 +57,61 @@ pub fn look(folder: &Path) -> Data {
     }
 }
 
-/// What the last server holds of the data folder. That can go on after the server has ended: a
-/// round of its regular jobs may be waiting for the disk, in a thread of its own.
+/// Which server has the data folder. That can go on after a server has ended: a round of its
+/// regular jobs may be waiting for the disk, in a thread of its own.
 #[derive(Default)]
 pub struct Hold {
     /// Nothing is ever said here. The other end is gone when the store is closed.
     last: Mutex<Option<Receiver<Never>>>,
+    /// The app ends, and no server gets the folder any more.
+    no_more: AtomicBool,
 }
 
-pub enum Never {}
+/// One server has the folder as long as this is there.
+pub struct Held {
+    _until: Sender<Never>,
+}
+
+enum Never {}
 
 impl Hold {
-    /// Waits until the folder is free. False if that takes longer than this.
-    pub fn is_over(&self, within: Duration) -> bool {
+    /// Waits until the folder is free and takes it, in one step, so that nobody comes in between.
+    /// Nothing if that takes longer than this, or if the app ends.
+    pub fn take(&self, within: Duration) -> Option<Held> {
         let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
-        let still = |last: &Receiver<Never>| {
-            matches!(last.recv_timeout(within), Err(RecvTimeoutError::Timeout))
-        };
-        if last.as_ref().is_some_and(still) {
-            return false;
+        let ends = || self.no_more.load(Ordering::SeqCst);
+        if !is_over(&mut last, within, ends) || ends() {
+            return None;
         }
-        *last = None;
-        true
+        let (_until, next) = mpsc::channel();
+        *last = Some(next);
+        Some(Held { _until })
     }
 
-    /// It lasts until what this gives back is dropped.
-    fn begin(&self) -> Sender<Never> {
-        let (held, last) = mpsc::channel();
-        *self.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(last);
-        held
+    /// Waits until the folder is free, and nobody gets it after that. False if it takes longer.
+    pub fn end(&self, within: Duration) -> bool {
+        // Whoever is waiting in `take` gives up now, and lets go of the lock.
+        self.no_more.store(true, Ordering::SeqCst);
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        is_over(&mut last, within, || false)
     }
+}
+
+fn is_over(
+    last: &mut Option<Receiver<Never>>,
+    within: Duration,
+    gives_up: impl Fn() -> bool,
+) -> bool {
+    let until = Instant::now() + within;
+    while let Some(still) = last {
+        let left = until.saturating_duration_since(Instant::now());
+        match still.recv_timeout(left.min(Duration::from_millis(50))) {
+            Err(RecvTimeoutError::Timeout) if left.is_zero() || gives_up() => return false,
+            Err(RecvTimeoutError::Timeout) => {}
+            _ => *last = None,
+        }
+    }
+    true
 }
 
 /// Waits until this is the only one who has it, and closes it then.
@@ -119,11 +145,11 @@ pub struct Begun {
     pub is_new: bool,
 }
 
-/// Starts the server, and comes back when it answers. `desk` is told the data folder. `ended`
+/// Starts the server in the folder that it `held`, and comes back when it answers. `desk` is told the data folder. `ended`
 /// hears of it if the server ends by itself later on, and never if it was stopped.
 pub fn begin(
     given: &Given,
-    hold: &Hold,
+    held: Held,
     desk: impl FnOnce(&Path) -> Arc<dyn Desk>,
     log: Log,
     ended: impl FnOnce(CoreError) + Send + 'static,
@@ -151,7 +177,7 @@ pub fn begin(
         window: Some(window),
         ..Settings::default()
     };
-    let (mine, held) = (Arc::clone(&store), hold.begin());
+    let mine = Arc::clone(&store);
     let work = move || {
         let (served, was_up) = runtime.block_on(async {
             let stopping = async {

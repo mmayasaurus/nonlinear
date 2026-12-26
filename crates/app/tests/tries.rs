@@ -1548,6 +1548,56 @@ fn quitting_waits_for_what_the_old_server_still_does() {
     assert!(!mac.data().join("nonlinear.db-wal").exists());
 }
 
+/// It has just been told to try again, and the new server isn't there yet.
+#[test]
+fn quitting_while_it_tries_again_waits_as_well() {
+    for lets_go in [true, false] {
+        let mac = Mac::new();
+        let mut app = mac.start();
+        let page = app.page();
+        assert_eq!(app.send(json!({ "hold_the_store": true })), true);
+        let away = mac.dir.path().join("away");
+        fs::rename(mac.data(), &away).unwrap();
+        app.call(&page, &json!({ "window": "basics" }));
+        let problem = app.window("problem-");
+        app.loaded(&problem);
+        fs::rename(&away, mac.data()).unwrap();
+        app.js(&problem, "document.querySelector('button').click()");
+        assert!(app.shut_down());
+        thread::sleep(A_MOMENT);
+        assert!(app.is_running(), "{}", app.log());
+        let wal = mac.data().join("nonlinear.db-wal");
+        if lets_go {
+            app.tell(&json!({ "hold_the_store": false }));
+            assert!(app.ended().success());
+            assert!(!wal.exists());
+        } else {
+            // It can't wait for ever, but then it says so.
+            assert!(app.ended().success());
+            assert!(wal.exists());
+        }
+        let log = app.log();
+        assert_eq!(log.contains("without waiting"), !lets_go, "{log}");
+    }
+}
+
+/// Whenever in the very first start it is told to end. The database is made in there somewhere.
+#[test]
+fn ending_in_the_middle_of_the_start_leaves_a_closed_database() {
+    for after in [0, 10, 25, 50, 100, 200] {
+        let mac = Mac::new();
+        let mut app = mac.start();
+        until("a database", || {
+            mac.data().join("nonlinear.db").exists().then_some(())
+        });
+        thread::sleep(Duration::from_millis(after));
+        assert!(app.shut_down());
+        assert!(app.ended().success(), "{after}: {}", app.log());
+        assert!(!mac.data().join("nonlinear.db-wal").exists(), "{after}");
+        assert!(!mac.data().join("server.json").exists(), "{after}");
+    }
+}
+
 /// A disk that sleeps, or one in the network. The owner doesn't wait for it.
 #[test]
 fn a_disk_that_takes_long_holds_nobody_up() {

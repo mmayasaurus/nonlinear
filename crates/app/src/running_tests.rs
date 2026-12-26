@@ -2,6 +2,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
@@ -11,7 +12,7 @@ use nonlinear_server::{Desk, Log, StandIn};
 use nonlinear_wire::ServerFile;
 use tempfile::TempDir;
 
-use super::{Begun, Data as Found, Hold, Running, at_work, begin, close_last, look};
+use super::{Begun, Data as Found, Held, Hold, Running, at_work, begin, close_last, look};
 use crate::given::{Data, Given, PORT};
 use crate::quit::AtWork;
 
@@ -43,7 +44,7 @@ fn start(given: &Given) -> Started {
     let by_itself = move |why: CoreError| tell.send(why.to_string()).unwrap();
     let hold = Hold::default();
     let desk = |_: &Path| -> Arc<dyn Desk> { Arc::new(StandIn::default()) };
-    let begun = begin(given, &hold, desk, quiet(), by_itself);
+    let begun = begin(given, hold.take(LONG).unwrap(), desk, quiet(), by_itself);
     let Begun { running, is_new } = begun.unwrap();
     Started {
         is_new,
@@ -58,14 +59,19 @@ impl Started {
         assert!(self.running.stop());
         let heard = self.ended.recv_timeout(LONG);
         assert_eq!(heard, Err(RecvTimeoutError::Disconnected));
-        assert!(self.hold.is_over(LONG));
+        assert!(self.hold.end(LONG));
     }
+}
+
+/// What a server gets that knows of no other one.
+fn free() -> Held {
+    Hold::default().take(LONG).unwrap()
 }
 
 /// Why another one can't start.
 fn refused(given: &Given) -> String {
     let desk = |_: &Path| -> Arc<dyn Desk> { Arc::new(StandIn::default()) };
-    let begun = begin(given, &Hold::default(), desk, quiet(), |_| ());
+    let begun = begin(given, free(), desk, quiet(), |_| ());
     begun.err().unwrap().to_string()
 }
 
@@ -140,7 +146,7 @@ fn a_folder_that_cant_be_used_is_told_before_anything_runs() {
     let (tell, told) = mpsc::channel();
     let refused = begin(
         &given(&dir, Some(0)),
-        &Hold::default(),
+        free(),
         |_| Arc::new(StandIn::default()),
         quiet(),
         move |_| tell.send(()).unwrap(),
@@ -209,21 +215,64 @@ fn the_next_start_waits_until_the_last_one_has_let_go() {
     let dir = TempDir::new().unwrap();
     let given = given(&dir, Some(0));
     let Started { running, hold, .. } = start(&given);
-    assert!(!hold.is_over(Duration::ZERO));
     let round = running.store.upgrade().unwrap();
     assert!(running.stop());
     // Whoever opened it now would hear that another copy has it.
-    assert!(!hold.is_over(Duration::from_millis(100)));
+    assert!(hold.take(Duration::from_millis(100)).is_none());
     let refused = refused(&given);
     assert!(refused.contains("already open"), "{refused}");
     let (say, said) = mpsc::channel();
-    let waiting = thread::spawn(move || say.send(hold.is_over(LONG)).unwrap());
+    let waiting = thread::spawn(move || {
+        let held = hold.take(LONG);
+        say.send(held.is_some()).unwrap();
+        // It has it from the same moment on.
+        assert!(!hold.end(Duration::from_millis(100)));
+        drop(held);
+        assert!(hold.end(LONG));
+    });
     let early = said.recv_timeout(Duration::from_millis(200));
     assert_eq!(early, Err(RecvTimeoutError::Timeout));
     drop(round);
     assert_eq!(said.recv_timeout(LONG), Ok(true));
     waiting.join().unwrap();
     start(&given).stop();
+}
+
+/// Of many who wait, one gets it at a time.
+#[test]
+fn the_folder_is_never_given_to_two() {
+    let (hold, inside) = (Hold::default(), AtomicU32::new(0));
+    thread::scope(|all| {
+        for _ in 0..4 {
+            all.spawn(|| {
+                for _ in 0..50 {
+                    let held = hold.take(LONG).unwrap();
+                    assert_eq!(inside.fetch_add(1, Ordering::SeqCst), 0);
+                    thread::yield_now();
+                    inside.fetch_sub(1, Ordering::SeqCst);
+                    drop(held);
+                }
+            });
+        }
+    });
+}
+
+/// Whoever is waiting for the folder gives up at once, and nobody gets it any more.
+#[test]
+fn when_the_app_ends_no_server_begins() {
+    let hold = Hold::default();
+    let held = hold.take(LONG).unwrap();
+    thread::scope(|all| {
+        let waits = all.spawn(|| hold.take(LONG).is_none());
+        thread::sleep(Duration::from_millis(50));
+        let since = Instant::now();
+        assert!(!hold.end(Duration::from_millis(100)));
+        assert!(waits.join().unwrap());
+        assert!(since.elapsed() < LONG / 2);
+    });
+    drop(held);
+    assert!(hold.end(LONG));
+    assert!(hold.take(LONG).is_none());
 }
 
 /// Says which thread closes it.

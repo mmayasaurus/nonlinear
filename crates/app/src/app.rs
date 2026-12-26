@@ -302,7 +302,11 @@ impl Nonlinear {
         let given = self.given.as_ref().map_err(Problem::at_the_start)?;
         // Else this one would find the folder held, and say that another copy has it. It comes
         // before anything that asks the disk, because the disk may be what is waited for.
-        if !self.hold.is_over(TO_LET_GO) {
+        let Some(held) = self.hold.take(TO_LET_GO) else {
+            return Err(Problem::still_finishing());
+        };
+        if !self.life().is_starting() {
+            // The app ends meanwhile, and nobody reads this.
             return Err(Problem::still_finishing());
         }
         if let Some(folder) = given.data.folder() {
@@ -327,7 +331,7 @@ impl Nonlinear {
             })
         };
         let me = Arc::clone(self);
-        let begun = running::begin(given, &self.hold, desk, self.log.clone(), move |why| {
+        let begun = running::begin(given, held, desk, self.log.clone(), move |why| {
             me.ended(number, why);
         });
         let begun = begun.map_err(|why| self.with_folder(Problem::at_the_start(&why)))?;
@@ -351,13 +355,13 @@ impl Nonlinear {
         self.end_the_turn();
         Turn::tidy(&self.app.config().identifier);
         let now = std::mem::replace(&mut self.life().now, Now::NotYet);
-        // A server closes its database last, also one that ended by itself.
-        let is_closed = match now {
-            Now::Running(running) => running.stop() && self.hold.is_over(TO_LET_GO),
-            Now::Stopped(_) => self.hold.is_over(TO_LET_GO),
-            Now::NotYet | Now::Starting { .. } => true,
+        let is_over = match now {
+            Now::Running(running) => running.stop(),
+            Now::Stopped(_) | Now::NotYet | Now::Starting { .. } => true,
         };
-        if !is_closed {
+        // A server closes its database last. That goes for one that ended by itself too, and for
+        // one that is just starting: it stops as soon as it is there.
+        if !(is_over && self.hold.end(TO_LET_GO)) {
             self.log
                 .line("ended without waiting any longer for the disk");
         }
