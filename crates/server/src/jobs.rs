@@ -68,7 +68,10 @@ impl Jobs {
             return Folder::InPlace;
         }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
-            app.store.tick()
+            // Both, whatever comes of the first. An emptying of the trash can have been cut off.
+            let ticked = app.store.tick();
+            app.store.finish_emptying()?;
+            ticked
         });
         self.job("saving the agents' keys", Trouble::AgentKeys, |app| {
             app.keys.save_what_is_owed(&app.store)

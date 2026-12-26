@@ -58,6 +58,14 @@ fn what_can_be_left_out_means_no() {
     assert!(!anyway && !issue.outside && issue.team.is_none());
     let crew = json!({ "add_crew": { "name": "agent-a", "family": "one" } });
     assert!(from_value::<OwnerOp>(crew).is_ok());
+    let undo = from_value(json!({ "undo": { "event": 5 } })).unwrap();
+    assert!(matches!(
+        undo,
+        OwnerOp::Undo {
+            event: 5,
+            anyway: false
+        }
+    ));
     // How much to give back is never guessed.
     assert!(from_value::<Op>(json!({ "search": { "words": "x" } })).is_err());
 }
@@ -80,6 +88,9 @@ fn what_the_server_does_not_know_is_never_ignored() {
             { "field": "colour", "from": null, "to": null }
         ] }] }),
         json!({ "owner": { "add_project": { "team": "TST", "name": "x", "due": "x" } } }),
+        json!({ "owner": { "undo": { "event": 5, "force": true } } }),
+        json!({ "owner": { "trash": [{ "kind": "issue", "id": "TST-1", "anyway": true }] } }),
+        json!({ "owner": { "empty_trash": [{ "kind": "everything", "id": "" }] } }),
     ] {
         let error = from_value::<Call>(call(op.clone())).unwrap_err();
         // For that reason, and not because something is missing.

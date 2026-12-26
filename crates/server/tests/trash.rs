@@ -1,0 +1,256 @@
+//! Undo and the trash, as the server has a hand in them: the keys of whoever is retired, the
+//! copies of files, and finishing what was cut off.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use common::open::{Open, open};
+use common::{Agent, Server};
+use nonlinear_server::{AskedOfMac, Jobs};
+use nonlinear_wire::name_key;
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+// ---- The keys of the crew ----
+
+fn retired(on: &str, id: i64) -> Value {
+    json!({ "owner": { on: [{ "kind": "crew", "id": id.to_string() }] } })
+}
+
+/// Whether a key opens anything.
+async fn opens(s: &Server, key: &str) -> bool {
+    let who = Agent {
+        key: key.into(),
+        ..s.owner()
+    };
+    s.call(&who, json!("whoami")).await.status == 200
+}
+
+#[tokio::test]
+async fn whoever_is_retired_has_no_key_and_whoever_comes_back_a_new_one() {
+    let s = Server::new();
+    let old = s.agent("agent-a").await.key;
+    s.agent("agent-b").await;
+    let owner = s.owner();
+    let there = || s.keys().get(&name_key("agent-a")).cloned();
+    let undo = async |events: Value| {
+        let undo = json!({ "owner": { "undo": { "event": events[0] } } });
+        s.call(&owner, undo).await.ok()["events"].clone()
+    };
+
+    let events = s.call(&owner, retired("trash", 1)).await.ok();
+    assert_eq!(there(), None);
+    assert!(!opens(&s, &old).await);
+    // Taking that back is the same as bringing them back.
+    let events = undo(events).await;
+    let second = there().unwrap();
+    assert_ne!(second, old);
+    assert!(opens(&s, &second).await && !opens(&s, &old).await);
+    undo(events).await;
+    assert_eq!(there(), None);
+    assert!(!opens(&s, &second).await);
+    s.call(&owner, retired("put_back", 1)).await.ok();
+    let third = there().unwrap();
+    assert!(opens(&s, &third).await && !opens(&s, &second).await);
+    // Nobody else hears of any of it.
+    assert_eq!(s.keys().len(), 2);
+    assert!(opens(&s, &s.key_of("agent-b")).await);
+    // The next start finds all of it in order.
+    let keys = s.keys();
+    let s = s.again();
+    assert_eq!(s.keys(), keys);
+}
+
+#[tokio::test]
+async fn a_name_that_is_taken_back_goes_back_in_the_file_with_the_keys_too() {
+    let s = Server::new();
+    let key = s.agent("agent-a").await.key;
+    let name = json!({ "field": "name", "from": "agent-a", "to": "agent-m" });
+    let edit = json!({ "edit": [{ "what": { "crew": 1 }, "changes": [name] }] });
+    let events = s.call(&s.owner(), edit).await.ok();
+    assert_eq!(s.key_of("agent-m"), key);
+    let undo = json!({ "owner": { "undo": { "event": events[0] } } });
+    s.call(&s.owner(), undo).await.ok();
+    assert_eq!(s.key_of("agent-a"), key);
+    assert_eq!(s.keys().len(), 1);
+}
+
+/// As long as the file still has the key of somebody who is retired, nobody comes back.
+#[tokio::test]
+async fn a_key_that_could_not_be_taken_out_of_the_file_goes_as_soon_as_it_can() {
+    let s = Server::new();
+    let old = s.agent("agent-a").await.key;
+    let owner = s.owner();
+    let close = |mode| {
+        fs::set_permissions(s.store.dir(), Permissions::from_mode(mode)).unwrap();
+    };
+    close(0o500);
+    let why = s.call(&owner, retired("trash", 1)).await.refused(500);
+    assert!(why.starts_with("The agent is retired"), "{why}");
+    assert!(why.contains("every 30 seconds"), "{why}");
+    assert!(!opens(&s, &old).await);
+    let why = s.call(&owner, retired("put_back", 1)).await.refused(500);
+    assert!(why.starts_with("Nothing was done"), "{why}");
+    close(0o700);
+    Jobs::new(Arc::clone(&s.app)).round();
+    assert_eq!(s.keys().len(), 0);
+    s.call(&owner, retired("put_back", 1)).await.ok();
+    assert!(opens(&s, &s.key_of("agent-a")).await);
+}
+
+// ---- What is left of a file ----
+
+/// A word that is nowhere else, and what the file system can still tell of it.
+const WORD: &str = "Zyrkonfluxes";
+const TRACE: &[u8] = b"yrkonflux";
+
+/// Every file in a folder, however deep, in which the word is, or that is called like it.
+fn traces(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).unwrap().map(Result::unwrap) {
+        let path = entry.path();
+        if entry.file_name().to_string_lossy().contains(WORD) {
+            found.push(path.clone());
+        }
+        if entry.file_type().unwrap().is_dir() {
+            found.extend(traces(&path));
+        } else if let Ok(bytes) = fs::read(&path)
+            && bytes.windows(TRACE.len()).any(|part| part == TRACE)
+        {
+            found.push(path);
+        }
+    }
+    found
+}
+
+/// Has the Mac show or open a copy of an attachment, and gives back where that is.
+fn copy_of(s: &Open, how: &str, id: i64) -> PathBuf {
+    s.asks(&json!({ how: { "id": id } })).ok();
+    match s.desk.asked().pop() {
+        Some(AskedOfMac::OpenFile { path } | AskedOfMac::ShowInFinder { path }) => path,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn of_the_owner(s: &Open, op: &str, these: &[(&str, String)]) -> Value {
+    let these: Vec<Value> = these
+        .iter()
+        .map(|(kind, id)| json!({ "kind": kind, "id": id }))
+        .collect();
+    s.window(&json!({ "owner": { op: these } })).ok()
+}
+
+#[test]
+fn the_copies_of_a_file_go_when_it_is_removed_for_good() {
+    let s = open();
+    let words = format!("{WORD}\n");
+    let (gone, stays) = (s.issue("one"), s.issue("two"));
+    let its = s.attach(&gone, &format!("{WORD}.text"), words.as_bytes());
+    // The same file under another name, on something that stays.
+    let other = s.attach(&stays, "a.b.TXT", words.as_bytes());
+    let copies = ["open_file", "show_in_finder"].map(|how| copy_of(&s, how, its));
+    let theirs = ["open_file", "show_in_finder"].map(|how| copy_of(&s, how, other));
+    assert_ne!(theirs[0], theirs[1]);
+    // One that the owner has written into is theirs, and the next one is another copy.
+    let changed = copies[0].clone();
+    fs::set_permissions(&changed, Permissions::from_mode(0o600)).unwrap();
+    fs::write(&changed, "My own words.").unwrap();
+    let again = copy_of(&s, "open_file", its);
+    assert_ne!(again, changed);
+
+    let one = [("issue", gone)];
+    of_the_owner(&s, "trash", &one);
+    // In the trash it can come back, and so it is all still there.
+    assert!(again.exists());
+    let emptied = of_the_owner(&s, "empty_trash", &one);
+    assert_eq!(emptied, json!({ "removed": 1, "finished": true }));
+    assert!(!again.exists() && !again.parent().unwrap().exists());
+    assert_eq!(fs::read_to_string(&changed).unwrap(), "My own words.");
+    for copy in &theirs {
+        assert_eq!(fs::read_to_string(copy).unwrap(), words);
+    }
+}
+
+/// Everything that a file, an issue and a comment leave behind while the server runs: the
+/// database and its log, the events, the saved replies, the files, the copies, and what the
+/// server writes down.
+#[test]
+fn nothing_in_the_folder_says_what_was_removed() {
+    let mut s = open();
+    let id = s.issue(WORD);
+    let word = |n: u32| format!("{WORD} number {n}");
+    let file = s.attach(&id, &format!("{WORD}.txt"), word(1).as_bytes());
+    for how in ["open_file", "show_in_finder"] {
+        copy_of(&s, how, file);
+    }
+    let key = s.crew_key();
+    s.call(&key, &json!({ "claim": { "id": id } })).ok();
+    for n in 2..20 {
+        let comment = json!({ "comment": { "id": id, "body": word(n) } });
+        s.call(&key, &comment).ok();
+    }
+    s.call(&key, &json!({ "unclaim": { "id": id, "reason": null } }))
+        .ok();
+    s.asks(&json!({ "history": { "issue": id, "before": null, "limit": 100 } }))
+        .ok();
+    assert!(traces(s.store.dir()).len() >= 3);
+
+    let one = [("issue", id)];
+    of_the_owner(&s, "trash", &one);
+    let emptied = of_the_owner(&s, "empty_trash", &one);
+    assert_eq!(emptied["finished"], true);
+    // The backup at the start was made before there was any of it.
+    assert_eq!(traces(s.store.dir()), [] as [PathBuf; 0]);
+    assert!(!s.lines.all().iter().any(|line| line.contains(WORD)));
+    s.stop();
+    assert_eq!(traces(s.store.dir()), [] as [PathBuf; 0]);
+}
+
+/// Somebody else reads the database meanwhile, such as a backup. The words are gone for
+/// everybody at once, and the regular jobs take the traces away as soon as they can.
+#[tokio::test]
+async fn the_jobs_finish_an_emptying_that_was_held_up() {
+    let s = Server::new();
+    let id = s.issue(WORD).await;
+    s.call(&s.owner(), json!({ "comment": { "id": id, "body": WORD } }))
+        .await
+        .ok();
+    let reader = Connection::open(s.file("nonlinear.db")).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let look = "SELECT title FROM issues";
+    let title: String = reader.query_row(look, [], |r| r.get(0)).unwrap();
+    assert_eq!(title, WORD);
+
+    let these = json!([{ "kind": "issue", "id": id }]);
+    let op = |op: &str| json!({ "owner": { op: these } });
+    s.call(&s.owner(), op("trash")).await.ok();
+    let emptied = s.call(&s.owner(), op("empty_trash")).await.ok();
+    assert_eq!(emptied, json!({ "removed": 1, "finished": false }));
+    let trash = || s.store.trashed().unwrap();
+    assert_eq!((trash().items.len(), trash().unfinished), (0, true));
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    jobs.round();
+    assert!(trash().unfinished);
+    // That it has to wait is no trouble to tell of.
+    let lines = s.lines.all();
+    assert!(
+        !lines.iter().any(|line| line.contains("failed")),
+        "{lines:?}"
+    );
+    drop(reader);
+    jobs.round();
+    if let Some(backup) = jobs.last_backup() {
+        backup.recv().unwrap().unwrap();
+    }
+    assert!(!trash().unfinished);
+    let backups = s.store.dir().join("backups");
+    let mut left = traces(s.store.dir());
+    left.retain(|path| !path.starts_with(&backups));
+    assert_eq!(left, [] as [PathBuf; 0]);
+    assert_eq!(s.store.search(WORD, 10).unwrap(), []);
+}

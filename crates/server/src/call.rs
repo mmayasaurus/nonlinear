@@ -14,7 +14,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::auth::Caller;
-use crate::door::{App, blocking};
+use crate::door::{App, blocking, without_folder};
 use crate::listen::Link;
 use crate::refusal::Refusal;
 use crate::{jobs, window};
@@ -105,12 +105,18 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::RejectReport { .. }) => ("reject report", Owner),
         Op::Owner(OwnerOp::EndClaim { .. }) => ("end claim", Owner),
         Op::Owner(OwnerOp::MarkDone { .. }) => ("mark done", Owner),
+        Op::Owner(OwnerOp::Undo { .. }) => ("undo", Owner),
+        Op::Owner(OwnerOp::Trash(_)) => ("trash", Owner),
+        Op::Owner(OwnerOp::PutBack(_)) => ("put back", Owner),
+        Op::Owner(OwnerOp::EmptyTrash(_)) => ("empty trash", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
+        Op::Window(WindowOp::Trash) => ("list the trash", Shows),
+        Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
         Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
@@ -558,6 +564,19 @@ impl Asked<'_> {
             OwnerOp::RejectReport { ask } => value(store.reject_report(ctx, ask)),
             OwnerOp::EndClaim { id, move_to } => value(store.end_claim(ctx, &id, move_to)),
             OwnerOp::MarkDone { id, text } => value(store.done(ctx, &id, &text)),
+            OwnerOp::Undo { event, anyway } => value(keys.undo(store, ctx, event, anyway)),
+            OwnerOp::Trash(these) => value(keys.trash(store, ctx, &these)),
+            OwnerOp::PutBack(these) => value(keys.put_back(store, ctx, &these)),
+            OwnerOp::EmptyTrash(these) => {
+                let emptied = store.empty_trash(ctx, &these)?;
+                // It is done, whatever comes of these. What stays goes when the server stops.
+                if let Err(error) = self.app.copies.take_away_removed(store) {
+                    let why = without_folder(store, &error.to_string());
+                    let log = &self.app.settings.log;
+                    log.line(format!("taking away copies of removed files failed: {why}"));
+                }
+                value(Ok(emptied))
+            }
             OwnerOp::SetSecondBackupFolder { folder } => {
                 value(store.set_second_backup_folder(ctx, folder.as_deref()))
             }

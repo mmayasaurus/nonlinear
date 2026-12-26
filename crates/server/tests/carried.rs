@@ -15,10 +15,11 @@ use common::{Agent, Server, request};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
-    AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, Change, Changes, ClaimReply,
-    CommentView, CopyKind, Edit, Field, HistoryLine, Hit, IssueView, ListFilter, Me, Moved, NewAsk,
-    NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome,
-    OwnerOp, Part, ProofFile, Role, Rows, RowsPage, Saved, Sign, SignInTo, What, WindowOp,
+    AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
+    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
+    HistoryLine, Hit, IssueView, ListFilter, Me, Moved, NewAsk, NewCrew, NewHandoff, NewIssue,
+    NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProofFile, Role,
+    Rows, RowsPage, Saved, Sign, SignInTo, Trash, TrashId, TrashKind, Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -61,6 +62,8 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::EndClaim { .. } => taking_and_letting_go,
             OwnerOp::MarkDone { .. } => the_end_of_the_work,
             OwnerOp::SetSecondBackupFolder { .. } | OwnerOp::BackUpNow => where_backups_go,
+            OwnerOp::Undo { .. } => what_is_taken_back,
+            OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
         },
         Op::Window(op) => match op {
             WindowOp::Rows(_)
@@ -68,6 +71,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::History { .. }
             | WindowOp::ChangesSince { .. }
             | WindowOp::SetPref { .. } => what_the_window_shows,
+            WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -1020,6 +1024,100 @@ async fn who_works_here() {
 }
 
 #[tokio::test]
+async fn what_is_taken_back() {
+    let s = Server::new();
+    let id = create(&s, plain("As it was")).await;
+    let change = async |from: &str, to: &str| -> i64 {
+        let what = What::Issue(id.clone());
+        let edit = one_change(what, Field::Title, json!(from), json!(to));
+        let events: Vec<i64> = ask(&s, &s.owner(), edit).await;
+        events[0]
+    };
+    let undo = |event, anyway| OwnerOp::Undo { event, anyway };
+    let first = change("As it was", "Better").await;
+    let undone: Undone = owner(&s, undo(first, false)).await;
+    let title = async || view(&s, &id).await.title;
+    assert_eq!(title().await, "As it was");
+    assert_eq!(
+        undone.message,
+        "Took back the change to the title of TST-1."
+    );
+    assert_eq!(undone.over, []);
+
+    // Something came after it, and that is only written over if somebody insists.
+    let first = change("As it was", "Better").await;
+    change("Better", "Best").await;
+    let refused = Op::Owner(undo(first, false));
+    let refused = s
+        .call(&s.owner(), serde_json::to_value(refused).unwrap())
+        .await;
+    assert_eq!(refused.status, 409);
+    let changed = &refused.body["detail"]["changed"];
+    let changed: Vec<ChangedSince> = serde_json::from_value(changed.clone()).unwrap();
+    let words = |one: &ChangedSince| (one.now.clone().unwrap(), one.back.clone().unwrap());
+    assert_eq!(words(&changed[0]), ("Best".into(), "As it was".into()));
+    assert_eq!(title().await, "Best");
+    let undone: Undone = owner(&s, undo(first, true)).await;
+    assert_eq!(undone.over, changed);
+    assert_eq!(title().await, "As it was");
+}
+
+#[tokio::test]
+async fn what_goes_away() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let these = |ids: &[&str]| -> Vec<TrashId> {
+        let one = |id: &&str| TrashId {
+            kind: TrashKind::Issue,
+            id: (*id).into(),
+        };
+        ids.iter().map(one).collect()
+    };
+    let (one, two) = (&*s.issue("The first").await, &*s.issue("The second").await);
+    let a = s.agent("agent-a").await;
+    let _: ClaimReply = ask(&s, &a, claim(two)).await;
+    let before = async |id: &str| -> BeforeTrash {
+        let asked = WindowOp::BeforeTrash(these(&[id]).remove(0));
+        ask(&s, &window, Op::Window(asked)).await
+    };
+    assert_eq!(before(one).await.title, "The first");
+    let held = before(two).await.held;
+    assert_eq!((&*held[0].issue, &*held[0].crew), (two, "agent-a"));
+
+    // Both or none, and the refusal says the same as the question did.
+    let op = Op::Owner(OwnerOp::Trash(these(&[one, two])));
+    let refused = s.call(&window, serde_json::to_value(op).unwrap()).await;
+    assert_eq!(refused.status, 409);
+    let said: Vec<HeldIssue> =
+        serde_json::from_value(refused.body["detail"]["held"].clone()).unwrap();
+    assert_eq!(said, held);
+    let _: Value = ask(
+        &s,
+        &a,
+        Op::Unclaim {
+            id: two.into(),
+            reason: None,
+        },
+    )
+    .await;
+
+    let there = async || -> Vec<String> {
+        let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
+        trash.items.into_iter().map(|item| item.id).collect()
+    };
+    let events: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::Trash(these(&[one, two])))).await;
+    assert_eq!(events.len(), 2);
+    assert_eq!(there().await.len(), 2);
+    let events: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::PutBack(these(&[one])))).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(there().await, [two]);
+    let emptied: Emptied = ask(&s, &window, Op::Owner(OwnerOp::EmptyTrash(these(&[two])))).await;
+    assert!(emptied.finished);
+    assert_eq!(emptied.removed, 1);
+    assert_eq!(there().await, [""; 0]);
+    assert_eq!(before(one).await.title, "The first");
+}
+
+#[tokio::test]
 async fn where_backups_go() {
     let s = Server::new();
     // Apart from the data folder, as it has to be.
@@ -1042,9 +1140,8 @@ async fn where_backups_go() {
 }
 
 /// A server with a window, whoever sits at it, and the Mac that it asks.
-fn with_a_window() -> (Server, Agent, Arc<StandIn>) {
+fn with_a_window(of: CopyKind) -> (Server, Agent, Arc<StandIn>) {
     let desk = Arc::new(StandIn::default());
-    let of = CopyKind::Practice { since: 1234 };
     let window = Window::new(desk.clone(), of).unwrap();
     let key = window.key.clone();
     let s = Server::with(|settings| settings.window = Some(window));
@@ -1059,7 +1156,7 @@ fn with_a_window() -> (Server, Agent, Arc<StandIn>) {
 
 #[tokio::test]
 async fn what_the_window_shows() {
-    let (s, window, _) = with_a_window();
+    let (s, window, _) = with_a_window(CopyKind::Practice { since: 1234 });
     let team = OwnerOp::AddTeam {
         prefix: "OTH".into(),
         name: "The others".into(),
@@ -1136,7 +1233,7 @@ async fn what_the_window_shows() {
 
 #[tokio::test]
 async fn what_the_window_asks_of_the_mac() {
-    let (s, window, desk) = with_a_window();
+    let (s, window, desk) = with_a_window(CopyKind::Practice { since: 1234 });
     let chooses = |folder: &Path| {
         desk.prepare(Answers {
             folder: Some(folder.into()),

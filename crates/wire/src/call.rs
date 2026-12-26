@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
-    ProofFile, Sign, Snapshot, WindowOp,
+    ProofFile, Sign, Snapshot, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -282,6 +282,23 @@ pub enum OwnerOp {
         id: String,
         text: String,
     },
+    /// Takes back all that was changed in one call, by the number of any of its events.
+    /// Answers `Undone`. If something was changed again since then, it is refused, and
+    /// `detail` has a list of `ChangedSince` in `changed`. With `anyway` that is written over.
+    Undo {
+        event: i64,
+        #[serde(default)]
+        anyway: bool,
+    },
+    /// Puts all of these into the trash, or none. A crew member is retired. Refused if
+    /// somebody works on something there, and `detail` has a list of `HeldIssue` in `held`.
+    /// Answers the numbers of the events that can be taken back.
+    Trash(Vec<TrashId>),
+    /// Puts all of these back where they were, or none. A crew member that comes back gets a
+    /// new key. Answers what `Trash` does.
+    PutBack(Vec<TrashId>),
+    /// Removes exactly these from the trash for good. Answers `Emptied`.
+    EmptyTrash(Vec<TrashId>),
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
         #[serde(deserialize_with = "Option::deserialize")]
