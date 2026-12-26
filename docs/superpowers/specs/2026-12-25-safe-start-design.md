@@ -35,6 +35,8 @@ The newest 20 are kept, whichever of the two they are, counted in order, not by 
 - That Nonlinear was cut off the last time it ran, and that the database is in order.
 - That the newest work may be missing, if the log was gone or empty, or its end was missing or couldn't be read. The other notice never takes its place, however often Nonlinear is cut off after that. This one does take the place of the other, which was about an earlier run.
 
+If telling fails, because another program is in the middle of saving or the disk is full, that is one line in the server's log, and the regular jobs try again until it has worked once.
+
 Both point to `before-start/READ ME.txt`. Neither names a copy by its number: after one more cut-off run the newest one is the wrong one, and what it gives back looks fine and lacks something.
 
 The server's log has a line with what was found and the name of the copy, also after an orderly stop. Then it is the only word about it: if somebody was reading while Nonlinear stopped, a log stays, and there is a copy of it like of any other, but no notice.

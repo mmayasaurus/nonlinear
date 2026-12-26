@@ -873,6 +873,11 @@ fn a_notice_that_cant_be_saved_stops_nothing() {
     assert_eq!(heard.matches(failed).count(), 1, "{heard}");
     assert_eq!(server.said_on(&id), all);
     assert!(!server.asks().iter().any(|ask| ask.starts_with(CUT_OFF)));
+    // The first round of the regular jobs has tried it again, and that isn't a line.
+    server.ask_to_stop();
+    let (code, said) = server.ends();
+    assert_eq!(code, Some(0));
+    assert!(!said.contains("telling"), "{said}");
 }
 
 /// Numbers that look random and are the same each time.

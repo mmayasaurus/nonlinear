@@ -57,6 +57,8 @@ pub struct Store {
     pub(crate) running: Running,
     /// What the start found before it opened the database.
     pub(crate) found: Found,
+    /// The owner has been told of that.
+    pub(crate) told: AtomicBool,
     home: Home,
     clock: Arc<dyn Clock>,
     limits: Limits,
@@ -136,6 +138,7 @@ impl Store {
             stopping: AtomicBool::new(false),
             running: Running::default(),
             found: found.unwrap_or_default(),
+            told: AtomicBool::new(false),
             home,
             clock,
             limits,

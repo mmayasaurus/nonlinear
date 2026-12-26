@@ -1,5 +1,6 @@
 //! What the server does regularly, whoever asks for what: the housekeeping, the
-//! backups, saving keys that couldn't be saved, and clearing away old replies.
+//! backups, saving keys that couldn't be saved, telling the owner what couldn't be
+//! told at the start, and clearing away old replies.
 //! Each job stands alone. One that fails or crashes is written down, told to the
 //! owner once, and tried again.
 
@@ -68,6 +69,9 @@ impl Jobs {
         self.job("saving the agents' keys", Trouble::AgentKeys, |app| {
             app.keys.save_what_is_owed(&app.store)
         });
+        // Another program can have been in the middle of saving when it was tried at the
+        // start. What went wrong then is in the log already.
+        let _ = catch_unwind(AssertUnwindSafe(|| self.app.store.tell_cut_off()));
         let now = match catch_unwind(AssertUnwindSafe(|| self.app.store.now())) {
             Ok(now) => now,
             Err(_) => return Folder::InPlace,
@@ -174,7 +178,8 @@ fn tell(store: &Store, log: &Log, trouble: Trouble, there: bool) {
 }
 
 /// Writes down what the start found before it opened the database, and tells the owner if
-/// the run before was cut off. Whatever goes wrong with that, the server goes on.
+/// the run before was cut off. Whatever goes wrong with that, the server goes on, and the
+/// regular jobs try again to tell the owner.
 pub(crate) fn tell_what_was_found(store: &Store, log: &Log) {
     let found = store.found();
     if let Some(Err(why)) = &found.copy {

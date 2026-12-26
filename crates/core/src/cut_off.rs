@@ -6,6 +6,8 @@
 //! is a copy now says nothing about what was gone before. Otherwise each stays until the
 //! owner closes it.
 
+use std::sync::atomic::Ordering;
+
 use crate::backup_notices::{About, over, raise, told_otherwise};
 use crate::store::SYSTEM;
 use crate::{CoreError, Store};
@@ -116,7 +118,12 @@ impl Store {
 
     /// Tells the owner, if the run before this one was cut off. Only to be called after
     /// the start has worked: the notice says that the database is in order.
+    ///
+    /// Once that has worked, it does nothing any more, so it can be tried again and again.
     pub fn tell_cut_off(&self) -> Result<(), CoreError> {
+        if self.told.load(Ordering::SeqCst) {
+            return Ok(());
+        }
         let Some((about, text)) = notice(&self.found) else {
             return Ok(());
         };
@@ -127,6 +134,8 @@ impl Store {
             }
             over(tx, about)?;
             raise(tx, about, &text)
-        })
+        })?;
+        self.told.store(true, Ordering::SeqCst);
+        Ok(())
     }
 }
