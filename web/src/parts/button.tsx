@@ -1,11 +1,11 @@
-import type { ReactElement, ReactNode, Ref } from 'react'
+import { use, type ReactElement, type ReactNode, type Ref } from 'react'
 import { Button as Pressed, type ButtonProps as PressedProps } from 'react-aria-components/Button'
 import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { StatusMark } from '../icons/marks.tsx'
 import { Leads, type Leading } from './link.tsx'
-import { useOff, type CanBeOff } from './off.tsx'
+import { AllOff, useOff, type CanBeOff } from './off.tsx'
 import './button.css'
 
 type MayBeOffProps = PressedProps & CanBeOff & { ref?: Ref<HTMLButtonElement> }
@@ -32,13 +32,13 @@ type ButtonProps = ButtonLook & ((Base & { href?: undefined }) | Leading)
     focus and the pointer, and nothing that is pressed gets through, not even to a menu that
     the button opens. */
 export function MayBeOff({ off, ...rest }: MayBeOffProps) {
-  const { whileOff, describedBy, why } = useOff(off)
+  const { isOff, whileOff, describedBy, why } = useOff(off)
   return (
     <>
       <Pressed
         {...rest}
         {...whileOff}
-        {...(off !== undefined && { 'aria-describedby': describedBy, isPending: true })}
+        {...(isOff && { 'aria-describedby': describedBy, isPending: true })}
       />
       {why}
     </>
@@ -68,6 +68,7 @@ export function Button({
       )}
     </>
   )
+  const isAllOff = use(AllOff) !== undefined
   if (rest.href !== undefined) {
     return (
       <Leads href={rest.href} label={label} className={className}>
@@ -78,7 +79,7 @@ export function Button({
   }
   return (
     <MayBeOff {...rest} aria-label={label} className={className}>
-      {rest.isPending && rest.off === undefined ? <Working /> : <Lead icon={icon} />}
+      {rest.isPending && rest.off === undefined && !isAllOff ? <Working /> : <Lead icon={icon} />}
       {words}
     </MayBeOff>
   )

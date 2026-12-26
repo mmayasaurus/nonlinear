@@ -39,12 +39,12 @@ export function Choices<K extends string>({
   look = 'cards',
   off,
 }: ChoicesProps<K>) {
-  const { whileOff, describedBy, why } = useOff(off)
+  const { isOff, whileOff, describedBy, why } = useOff(off)
   const isLines = look === 'lines'
   return (
     <RadioGroup
       {...whileOff}
-      isReadOnly={off !== undefined}
+      isReadOnly={isOff}
       className={`choices choices-${look}`}
       aria-label={hideLabel ? label : undefined}
       value={value}
@@ -121,11 +121,11 @@ export function Swatches<K extends string>({
   showName = false,
   off,
 }: SwatchesProps<K>) {
-  const { whileOff, describedBy, why } = useOff(off)
+  const { isOff, whileOff, describedBy, why } = useOff(off)
   return (
     <RadioGroup
       {...whileOff}
-      isReadOnly={off !== undefined}
+      isReadOnly={isOff}
       className="swatches"
       orientation="horizontal"
       aria-label={hideLabel ? label : undefined}

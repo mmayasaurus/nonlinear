@@ -19,12 +19,12 @@ interface TickProps extends Omit<CheckboxFieldProps, 'className' | 'style' | 'ch
 
 /** A box to tick. */
 export function Tick({ label, hideLabel = false, off, ...rest }: TickProps) {
-  const { whileOff, describedBy, why } = useOff(off)
+  const { isOff, whileOff, describedBy, why } = useOff(off)
   return (
     <CheckboxField
       {...rest}
       {...whileOff}
-      {...(off !== undefined && { isReadOnly: true, 'aria-describedby': describedBy })}
+      {...(isOff && { isReadOnly: true, 'aria-describedby': describedBy })}
       aria-label={hideLabel ? label : undefined}
       className="tick-field"
     >
@@ -59,16 +59,16 @@ interface ChipProps extends CanBeOff {
 
 /** A small word that is on or off, in a row of others: what a card shows, for example. */
 export function Chip({ children, isOn, onChange, off }: ChipProps) {
-  const { whileOff, describedBy, why } = useOff(off)
+  const { isOff, whileOff, describedBy, why } = useOff(off)
   return (
     <>
       <ToggleButton
         {...whileOff}
-        {...(off !== undefined && { 'aria-disabled': true, 'aria-describedby': describedBy })}
+        {...(isOff && { 'aria-disabled': true, 'aria-describedby': describedBy })}
         className="chip"
         isSelected={isOn}
         onChange={(now) => {
-          if (off === undefined) onChange(now)
+          if (!isOff) onChange(now)
         }}
       >
         {isOn && <Icon name="check" size={14} />}
@@ -88,12 +88,12 @@ interface SwitchProps extends Omit<SwitchFieldProps, 'className' | 'style' | 'ch
 
 /** Something that is on or off, and changes at once. */
 export function Switch({ label, children, off, ...rest }: SwitchProps) {
-  const { whileOff, describedBy, why } = useOff(off)
+  const { isOff, whileOff, describedBy, why } = useOff(off)
   return (
     <SwitchField
       {...rest}
       {...whileOff}
-      {...(off !== undefined && { isReadOnly: true, 'aria-describedby': describedBy })}
+      {...(isOff && { isReadOnly: true, 'aria-describedby': describedBy })}
       aria-label={children === undefined ? undefined : label}
       className="switch-field"
     >

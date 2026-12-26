@@ -78,8 +78,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   const { label, showLabel = false, choices, none, icon, look = 'pill' } = props
   const { size = 'large', hint, error, isDisabled, isOpen, onOpenChange, returnTo, width = 230 } = props
   const button = useRef<HTMLButtonElement>(null)
-  const isOff = props.off !== undefined
-  const { whileOff, describedBy, why } = useOff(props.off)
+  const { isOff, whileOff, describedBy, why } = useOff(props.off)
   // The button itself has to tell. While its list is open, React Aria counts the picker as
   // focused, and says nothing when the focus comes back.
   const { onFocus, onBlur, ...whilePointed } = whileOff

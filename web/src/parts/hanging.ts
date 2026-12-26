@@ -1,9 +1,33 @@
-import { useEffect, useEffectEvent, useState, type ReactElement } from 'react'
-import type { CanBeOff } from './off.tsx'
+import { use, useEffect, useEffectEvent, useState, type ReactElement } from 'react'
+import { AllOff, type CanBeOff } from './off.tsx'
 
 /** Where the focus goes when what had it before is gone: the next card, for example. It is
     asked at that moment. */
 export type ReturnTo = () => HTMLElement | null | undefined
+
+/** In milliseconds. Whoever is in the middle of a word doesn't pause for that long. */
+const PAUSE = 400
+let resting: ReturnType<typeof setTimeout> | undefined
+
+/** To call when something closes by itself. Somebody may be typing into it, and the rest of the
+    word would go to whatever has the focus then: it could give an issue to somebody else. So
+    all keys rest until there is a pause. */
+export function restKeys() {
+  if (resting === undefined) window.addEventListener('keydown', keepBack, true)
+  clearTimeout(resting)
+  resting = setTimeout(() => {
+    resting = undefined
+    window.removeEventListener('keydown', keepBack, true)
+  }, PAUSE)
+}
+
+function keepBack(event: KeyboardEvent) {
+  // These are no part of a word, and are meant for what is on the screen now.
+  if (event.key === 'Escape' || event.key === 'Tab' || event.metaKey || event.ctrlKey) return
+  event.preventDefault()
+  event.stopPropagation()
+  restKeys()
+}
 
 interface HangingProps {
   /** What it hangs on, as it is on the page now. */
@@ -11,15 +35,18 @@ interface HangingProps {
   isOpen: boolean | undefined
   onOpenChange: ((isOpen: boolean) => void) | undefined
   /** What opens it can't be used now. */
-  isOff?: boolean
+  isOff: boolean
+  /** Whether it stays open then, because somebody has written something in it. */
+  stays?: () => boolean
 }
 
 /** For whatever hangs on something: a menu, a picker, a small window. While it is open,
     agents go on working. So what it hangs on can move, and then it goes along. Or that goes
-    away, or can't be used any more, and then it closes and says so.
+    away, or can't be used any more, and then it closes and says so. Nobody asked for that, so
+    the keys rest.
 
     It gives back the two properties to pass on. */
-export function useHanging({ on, isOpen: given, onOpenChange, isOff = false }: HangingProps) {
+export function useHanging({ on, isOpen: given, onOpenChange, isOff, stays }: HangingProps) {
   const [own, setOwn] = useState(false)
   const isOpen = given ?? own
   const change = (now: boolean) => {
@@ -31,8 +58,10 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff = false }: H
   const place = useEffectEvent(() => on()?.getBoundingClientRect())
   const isStillOpen = useEffectEvent(() => isOpen)
   const close = useEffectEvent(() => {
+    restKeys()
     change(false)
   })
+  const mayStay = useEffectEvent(() => stays?.() ?? false)
 
   useEffect(() => {
     if (!isOpen) return
@@ -65,17 +94,19 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff = false }: H
     }
   }, [isOpen])
 
-  const mustClose = isOpen && isOff
+  // It may also stand in something that is off as a whole.
+  const isAllOff = use(AllOff) !== undefined
+  const mustClose = isOpen && (isOff || isAllOff)
   useEffect(() => {
-    if (mustClose) close()
+    if (mustClose && !mayStay()) close()
   }, [mustClose])
 
   return { isOpen, onOpenChange: change }
 }
 
-/** Whether a menu or a small window has a button that is off. */
-export function isOff(button: ReactElement | undefined): boolean {
-  return (button?.props as CanBeOff | undefined)?.off !== undefined
+/** Why the button of a menu or a small window is off, if it is. */
+export function reasonOf(button: ReactElement | undefined): string | undefined {
+  return (button?.props as CanBeOff | undefined)?.off
 }
 
 /** What React Aria asks where the focus goes back to. It proposes what had it before, if

@@ -22,6 +22,7 @@ export function Off() {
   const [off, setOff] = useState<string | undefined>(words)
   const [level, setLevel] = useState<string | null>('High')
   const [text, setText] = useState('Two agents can’t claim the same issue')
+  const [reason, setReason] = useState('')
   const [ticked, setTicked] = useState(true)
   const [size, setSize] = useState<'roomy' | 'compact'>('roomy')
   useEffect(() => {
@@ -62,6 +63,12 @@ export function Off() {
         </Menu>
         <Popup label="Flags" side="bottom start" button={<IconButton icon="flag" label="Put a flag on it" off={off} />}>
           <p style={{ padding: 12 }}>It opened</p>
+        </Popup>
+        <Popup label="A reason" side="bottom start" button={<Button off={off}>Give a reason</Button>}>
+          <div style={{ display: 'grid', gap: 10, padding: 14 }}>
+            <Field label="Why" value={reason} onChange={setReason} />
+            <Button onPress={pressed}>Keep it</Button>
+          </div>
         </Popup>
         <Picker label="Priority" look="plain" none="None" choices={levels} value={level} onChange={setLevel} off={off} />
         <Picker label="Priority in a row" none="None" caret choices={levels} value={level} onChange={setLevel} off={off} />

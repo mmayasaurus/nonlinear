@@ -12,6 +12,9 @@ const keys = async (page: Page, ...pressed: string[]) => {
 const happens = (page: Page, what: 'first-last' | 'first-goes' | 'all-back') =>
   page.evaluate((event) => window.dispatchEvent(new Event(event)), `gallery-${what}`)
 const status = (page: Page) => page.getByRole('status')
+/** After something has closed by itself, the keys rest for a moment. That is in
+    typing.spec.ts. Here the page's clock jumps over it. */
+const pause = (page: Page) => page.clock.fastForward(500)
 
 test('a key opens a menu on a card, and the keys work from the first moment', async ({ page }) => {
   await openGallery(page)
@@ -106,6 +109,7 @@ test('what hangs on a card goes along when the card moves', async ({ page }) => 
 })
 
 test('if its card goes, a question closes, the next card has the focus, and it doesn\'t come back', async ({ page }) => {
+  await page.clock.install()
   await openGallery(page)
   for (const [key, title] of [['q', 'agent-a has this'], ['a', 'Put it in the trash?']] as const) {
     await card(page, 'TST-1').focus()
@@ -120,9 +124,10 @@ test('if its card goes, a question closes, the next card has the focus, and it d
     await expect(card(page, 'TST-1')).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(card(page, 'TST-2')).toBeFocused()
+    await pause(page)
   }
   // A menu, a popup and a picker go the same way.
-  for (const pressed of [['s'], ['Tab', 'Enter'], ['Tab', 'Tab', 'Enter']]) {
+  for (const pressed of [['s'], ['Tab', 'Enter'], ['Tab', 'Tab', 'Enter'], ['Tab', 'Tab', 'Tab', 'Enter']]) {
     await card(page, 'TST-1').focus()
     await keys(page, ...pressed)
     await expect(page.locator('.pop')).toBeVisible()
@@ -130,6 +135,7 @@ test('if its card goes, a question closes, the next card has the focus, and it d
     await expect(page.locator('.pop')).toHaveCount(0)
     await expect(card(page, 'TST-2')).toBeFocused()
     await happens(page, 'all-back')
+    await pause(page)
   }
 })
 
@@ -183,7 +189,7 @@ test('a question says which issue it is about', async ({ page }) => {
 test('what is typed in something that hangs on a card is not for the card', async ({ page }) => {
   await openGallery(page)
   await card(page, 'TST-1').focus()
-  await keys(page, 'Tab', 'Tab', 'Enter')
+  await keys(page, 'Tab', 'Tab', 'Tab', 'Enter')
   const find = page.getByRole('searchbox', { name: 'Find somebody' })
   await expect(find).toBeFocused()
   // Every one of these letters opens something on the card.

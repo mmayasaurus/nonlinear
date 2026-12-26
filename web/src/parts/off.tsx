@@ -1,5 +1,8 @@
 import {
+  createContext,
+  use,
   useEffect,
+  useEffectEvent,
   useId,
   useState,
   type FocusEvent,
@@ -16,15 +19,20 @@ export interface CanBeOff {
   off?: string | undefined
 }
 
+/** Why everything in here is off: a small window stays open with what somebody has written in
+    it, although its button is off. */
+export const AllOff = createContext<string | undefined>(undefined)
+
 interface Shown {
   /** What it stands at. */
   at: Element
   by: 'pointer' | 'keyboard'
 }
 
-const nothing: Off = { whileOff: {}, describedBy: undefined, why: undefined }
+const nothing: Off = { isOff: false, whileOff: {}, describedBy: undefined, why: undefined }
 
 interface Off {
+  isOff: boolean
   whileOff: {
     'data-off'?: true
     onPointerEnter?: (event: PointerEvent) => void
@@ -39,7 +47,9 @@ interface Off {
 /** What a part needs to be off: `whileOff` for its outermost element, `describedBy` for what
     has the focus, and `why` to put right behind it. The part itself sees to it that nothing
     happens. It has to stay the same element, or the focus would be lost each time. */
-export function useOff(off: string | undefined): Off {
+export function useOff(own: string | undefined): Off {
+  const around = use(AllOff)
+  const off = own ?? around
   const id = useId()
   const [shown, setShown] = useState<Shown | null>(null)
   if (off === undefined && shown) setShown(null)
@@ -60,6 +70,17 @@ export function useOff(off: string | undefined): Off {
       document.removeEventListener('keydown', onKey, true)
     }
   }, [shown])
+
+  // Whoever is just using it wonders why nothing happens any more.
+  const isOff = off !== undefined
+  const tellWhoeverHasIt = useEffectEvent(() => {
+    const has = document.activeElement
+    const at = has?.getAttribute('aria-describedby')?.split(' ').includes(id) && has.closest('[data-off]')
+    if (at) setShown({ at, by: 'keyboard' })
+  })
+  useEffect(() => {
+    if (isOff) queueMicrotask(tellWhoeverHasIt)
+  }, [isOff])
 
   if (off === undefined) return nothing
 
@@ -85,6 +106,7 @@ export function useOff(off: string | undefined): Off {
     </>
   )
   return {
+    isOff: true,
     whileOff: {
       'data-off': true,
       onPointerEnter: ({ currentTarget }: PointerEvent) => {
@@ -95,7 +117,9 @@ export function useOff(off: string | undefined): Off {
       },
       onFocus: ({ target }: FocusEvent) => {
         const at = target.closest('[data-off]')
-        if (at && target.matches(':focus-visible')) setShown({ at, by: 'keyboard' })
+        // A press shows it already. Without one, the focus came back from something that has
+        // closed by itself.
+        if (at) setShown((now) => (now && !target.matches(':focus-visible') ? now : { at, by: 'keyboard' }))
       },
       onBlur: hide,
     },

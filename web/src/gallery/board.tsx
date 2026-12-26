@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Portrait } from '../icons/portraits.tsx'
 import { Button } from '../parts/button.tsx'
 import { Dialog } from '../parts/dialog.tsx'
+import { Field } from '../parts/field.tsx'
 import { Menu, MenuItem, MenuSection, SubMenu } from '../parts/menu.tsx'
 import { Picker } from '../parts/picker.tsx'
 import { Ask, Popup } from '../parts/popup.tsx'
@@ -198,6 +199,11 @@ function Inside({
       <div className="gallery-row">
         <Popup label={`Flags of ${card}`} width={200} returnTo={returnTo} button={<Button size="small">Flags of {card}</Button>}>
           <p style={{ padding: 12 }}>Flagged by you</p>
+        </Popup>
+        <Popup label={`Note on ${card}`} returnTo={returnTo} button={<Button size="small">Note on {card}</Button>}>
+          <div style={{ padding: 14 }}>
+            <Field label="Note" />
+          </div>
         </Popup>
         <Picker
           label={`Owner of ${card}`}

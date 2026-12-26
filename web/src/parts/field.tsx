@@ -58,13 +58,13 @@ export function Field({
   off,
   ...rest
 }: FieldProps) {
-  const { whileOff, describedBy, why } = useOff(off)
-  const input = { placeholder, onKeyDown: off === undefined ? undefined : holdBack }
+  const { isOff, whileOff, describedBy, why } = useOff(off)
+  const input = { placeholder, onKeyDown: isOff ? holdBack : undefined }
   return (
     <TextField
       {...rest}
       {...whileOff}
-      {...(off !== undefined && { isReadOnly: true, 'aria-describedby': describedBy })}
+      {...(isOff && { isReadOnly: true, 'aria-describedby': describedBy })}
       aria-label={hideLabel ? label : undefined}
       isInvalid={Boolean(error)}
       className={`field field-${look}`}

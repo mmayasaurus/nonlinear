@@ -19,6 +19,7 @@ const all = (page: Page): Record<string, Locator> => ({
   'an icon': part(page).getByRole('button', { name: 'Throw it away' }),
   'what opens a menu': part(page).getByRole('button', { name: 'Give it to…' }),
   'what opens a popup': part(page).getByRole('button', { name: 'Put a flag on it' }),
+  'what opens a note': part(page).getByRole('button', { name: 'Give a reason' }),
   'a picker': part(page).getByRole('button', { name: 'High Priority', exact: true }),
   'a picker in a row': part(page).getByRole('button', { name: 'High Priority in a row' }),
   'a tick': part(page).getByRole('checkbox', { name: 'Shown to work' }),
@@ -69,6 +70,12 @@ test('the pointer shows why, and takes it away again', async ({ page }) => {
     await shown.scrollIntoViewIfNeeded()
     await shown.hover()
     await expect(tip(page), what).toHaveText(words)
+    // A press gives it the focus. That is no reason to stay, unless one can write there.
+    if (!what.includes('field')) {
+      await page.mouse.down()
+      await page.mouse.up()
+      await expect(tip(page), what).toHaveText(words)
+    }
     await page.mouse.move(2, 2)
     await expect(tip(page), what).toHaveCount(0)
   }
@@ -137,7 +144,10 @@ test('no key in a field that is off leaves the screen or sends what is in it', a
 })
 
 test('what goes off while it is open closes, and says why', async ({ page }) => {
+  await page.clock.install()
   await openGallery(page)
+  // After it has closed by itself, the keys rest for a moment.
+  const pause = () => page.clock.fastForward(500)
   const change = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-answers')))
   for (const what of ['what opens a menu', 'what opens a popup', 'a picker', 'a picker in a row']) {
     const one = all(page)[what] ?? page.locator('nothing')
@@ -154,6 +164,7 @@ test('what goes off while it is open closes, and says why', async ({ page }) => 
     await expect(tip(page), what).toHaveCount(0)
     await expect(page.locator('.pop'), what).toHaveCount(0)
     await change()
+    await pause()
   }
   // The line of a menu that opens another one. The menu itself stays, and so does the focus.
   await change()
@@ -163,6 +174,7 @@ test('what goes off while it is open closes, and says why', async ({ page }) => 
   await change()
   await expect(page.getByRole('menuitem', { name: 'agent-a' })).toHaveCount(0)
   await expect(page.getByRole('menuitem', { name: 'Give it to' })).toContainText(words)
+  await pause()
   await keys(page, 'ArrowDown')
   await expect(page.locator('.pop').getByRole('menuitem').and(page.locator(':focus'))).toHaveCount(1)
   await keys(page, 'Escape')
@@ -182,6 +194,8 @@ test('it keeps the focus while it is off, and works again afterwards', async ({ 
     await change()
     await expect(one, what).toBeFocused()
     await expect(one, what).toHaveAccessibleDescription(/Not while/)
+    // Whoever is just using it is told at once.
+    await expect(tip(page), what).toHaveText(words)
   }
   await change()
   await part(page).getByRole('button', { name: 'Give it to…' }).focus()

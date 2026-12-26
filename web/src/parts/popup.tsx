@@ -2,7 +2,8 @@ import { useRef, type ReactElement, type ReactNode, type RefObject } from 'react
 import { Dialog, DialogTrigger, Heading } from 'react-aria-components/Dialog'
 import { Popover, type PopoverProps } from 'react-aria-components/Popover'
 import { Text } from 'react-aria-components/Text'
-import { focusAfter, isOff, useHanging, type ReturnTo } from './hanging.ts'
+import { focusAfter, reasonOf, useHanging, type ReturnTo } from './hanging.ts'
+import { AllOff } from './off.tsx'
 import './pop.css'
 import './popup.css'
 
@@ -35,7 +36,8 @@ type PopupProps = Hung & {
 }
 
 /** A small window that hangs on what it belongs to: more than a menu, less than a
-    `Dialog`. Esc and a press beside it close it. */
+    `Dialog`. Esc and a press beside it close it. If its button goes off meanwhile, it closes
+    too. But with a `Field` in it, it stays, and everything in it is off for the same reason. */
 export function Popup({
   label,
   children,
@@ -47,17 +49,23 @@ export function Popup({
   ...of
 }: PopupProps) {
   const beforeButton = useRef<HTMLSpanElement>(null)
+  const dialog = useRef<HTMLElement>(null)
+  const button = 'button' in of ? of.button : undefined
   const anchor = 'anchor' in of ? of.anchor : undefined
   const open = useHanging({
     on: () => (anchor ? anchor.current : beforeButton.current?.nextElementSibling),
     isOpen,
     onOpenChange,
-    isOff: isOff('button' in of ? of.button : undefined),
+    isOff: reasonOf(button) !== undefined,
+    // What somebody has written in a `Field` would be lost.
+    stays: () => dialog.current?.querySelector('.field-box') !== null,
   })
   const inside = (
-    <Dialog className="popup" aria-label={label}>
-      {({ close }) => (typeof children === 'function' ? children(close) : children)}
-    </Dialog>
+    <AllOff value={reasonOf(button)}>
+      <Dialog ref={dialog} className="popup" aria-label={label}>
+        {({ close }) => (typeof children === 'function' ? children(close) : children)}
+      </Dialog>
+    </AllOff>
   )
   const place = {
     className: 'pop',

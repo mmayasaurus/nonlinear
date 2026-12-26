@@ -25,7 +25,7 @@ export function Segments<K extends string>({
   size = 'small',
   off,
 }: SegmentsProps<K>) {
-  const { whileOff, describedBy, why } = useOff(off)
+  const { isOff, whileOff, describedBy, why } = useOff(off)
   const { onFocus, onBlur, ...around } = whileOff
   return (
     <>
@@ -38,7 +38,7 @@ export function Segments<K extends string>({
         selectedKeys={[value]}
         onSelectionChange={(keys) => {
           const now = choices.find(({ id }) => keys.has(id))
-          if (now && off === undefined) onChange(now.id)
+          if (now && !isOff) onChange(now.id)
         }}
       >
         {choices.map(({ id, name, icon }) => (
@@ -46,7 +46,7 @@ export function Segments<K extends string>({
             key={id}
             id={id}
             className="segment"
-            {...(off !== undefined && {
+            {...(isOff && {
               'aria-disabled': true,
               'aria-describedby': describedBy,
               onFocus,

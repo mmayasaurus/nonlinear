@@ -26,7 +26,7 @@ import { Separator } from 'react-aria-components/Separator'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
-import { focusAfter, isOff, useHanging, type ReturnTo } from './hanging.ts'
+import { focusAfter, reasonOf, restKeys, useHanging, type ReturnTo } from './hanging.ts'
 import { useLinks, whereTo } from './link.tsx'
 import type { CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
@@ -98,7 +98,7 @@ export function Menu({
     on: () => (anchor ? anchor.current : beforeButton.current?.nextElementSibling),
     isOpen,
     onOpenChange,
-    isOff: isOff('button' in of ? of.button : undefined),
+    isOff: reasonOf('button' in of ? of.button : undefined) !== undefined,
   })
   return (
     <MenuTrigger {...open}>
@@ -363,7 +363,9 @@ export function SubMenu({ label, icon, note, right, off, width = 220, ...list }:
 function Beside({ isOff, width, children }: { isOff: boolean; width: number; children: ReactNode }) {
   const state = use(OverlayTriggerStateContext)
   const close = useEffectEvent(() => {
-    state?.close()
+    if (!state?.isOpen) return
+    restKeys()
+    state.close()
   })
   useEffect(() => {
     if (isOff) close()
