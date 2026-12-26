@@ -2,9 +2,9 @@
 the strip with an agent's work, the history of an issue, the trash, the question
 when a card is moved that an agent has, search, the list of shortcuts."""
 from kit import *
-from board import ISS, chip, col
+from board import ISS, col, issue_link, link
 from daily import CARET, SAYS, answer, boardbody, dark, fcard, irow, page, seg, strip
-from screens import H2, MUT, W, top
+from screens import MUT, W, top
 
 HIDDEN = 'style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)"'
 def field(p, name, hint, ic, press):
@@ -37,7 +37,7 @@ def Inbox(small=False):
 <div>{head("Before that", "")}{"".join(news(p, *a, new=False) for a in BEFORE)}</div></section>"""
     pad = "24px 26px" if small else "34px 44px"
     right = f"""<article style="flex: 1; min-width: 0; box-sizing: border-box; padding: {pad}; display: flex; flex-direction: column; gap: 20px">
-<div style="display: flex; align-items: center; gap: 14px">{p.av("Weld", 44 if small else 52)}<div style="min-width: 0"><h2 style="margin: 0; font-size: {20 if small else 25}px; line-height: 1.22; font-weight: 700">Weld is stuck</h2><a href="Issue.dc.html" style="{MUT}; text-decoration: underline">NON-21, Bring issues over from Linear</a></div></div>
+<div style="display: flex; align-items: center; gap: 14px">{p.av("Weld", 44 if small else 52)}<div style="min-width: 0"><h2 style="margin: 0; font-size: {20 if small else 25}px; line-height: 1.22; font-weight: 700">Weld is stuck</h2><a {issue_link(21)} style="{MUT}; text-decoration: underline">NON-21, Bring issues over from Linear</a></div></div>
 <div style="max-width: 62ch"><p style="margin: 0; font-size: 15px; line-height: 1.55">“The import stops after the first page every time. I tried smaller batches and a slower pace. It stops at the same spot.”</p><p style="margin: 7px 0 0; font-size: 13px; {MUT}">Weld, at 2:22 PM</p></div>
 <div style="display: flex; flex-wrap: wrap; gap: 8px 18px">{flag(p, "waiting")}{flag(p, "overdue", "Overdue by 2 days")}{flag(p, "yours")}</div>
 <div style="max-width: 640px">{field(p, "help", "Write to Weld", "send", "Send")}<p style="margin: 8px 0 0; font-size: 13px; {MUT}">Weld reads it at its next step. It is kept on the issue as a comment.</p></div>
@@ -81,12 +81,12 @@ STRIP = 320  # it has to do its work this narrow, because later it stands beside
 # An issue: number, for how long or what became of it, lines of "Done means" met, its pull request.
 # A pull request: number, state, then what is to be said about it as (icon, words, color).
 WORK = {
- "Merino": dict(state=("Working,", "heard from 20 sec ago"), asks=1,
-   has=[(14, "for 12 min", (2, 3), (33, "Open", [("check", "5 of 6 checks passed, 1 is running", "--mut"), ("comment", "1 comment to answer", "--prog")]))],
+ "Merino": dict(state=("Working,", "heard from 20 sec ago"), asks=0,
+   has=[(14, "for 12 min", (2, 3), (33, "Draft", [("check", "5 of 6 checks passed, 1 is running", "--mut"), ("comment", "1 comment to answer", "--prog")]))],
    owns=[(35, "", None, None)],
    lately=[(29, "done at 1:52 PM", None, (26, "Merged", [])), (6, "finished yesterday", None, (27, "Merged", []))]),
  "Weld": dict(state=("Stuck,", "heard from 2 min ago"), asks=1, tone="--stuck",
-   has=[(21, "for 25 min", (0, 3), None)], owns=[], lately=[(8, "finished yesterday", None, (25, "Merged", []))]),
+   has=[(21, "for 1 hr", (0, 3), None)], owns=[], lately=[(8, "finished yesterday", None, (25, "Merged", []))]),
  "Madder": dict(state=("Working,", "heard from 1 min ago"), asks=0,
    has=[(28, "for 6 min", (1, 2), (32, "Open", [("close", "1 of 6 checks failed", "--stuck"), ("comment", "2 comments to answer", "--prog")]))],
    checks=[(20, "for 18 min, made by Merino", None, None)], owns=[],
@@ -99,9 +99,9 @@ def meter(met, of):
     bits = "".join(f'<span style="width: 20px; height: 5px; border-radius: 3px; background: var({"--done" if i < met else "--line"})"></span>' for i in range(of))
     return f'<span style="display: flex; align-items: center; gap: 8px; font-size: 13px; {MUT}"><span aria-hidden="true" style="display: flex; gap: 3px">{bits}</span>{met} of {of} shown to work</span>'
 def pull(p, n, state, says):
-    c = "--done" if state == "Merged" else "--rev"
+    c = {"Merged": "--done", "Open": "--rev"}.get(state, "--mut")  # a draft leaves its issue in progress
     lines = "".join(f'<span style="display: flex; align-items: center; gap: 7px; font-size: 13px; color: var({c_}); font-weight: {500 if c_ == "--mut" else 600}">{p.ic(ic, 15)}{t}</span>' for ic, t, c_ in says)
-    return f'<a href="Issue.dc.html" style="display: flex; flex-direction: column; gap: 5px; margin-top: 3px; padding: 7px 10px 8px; border: 1px solid var(--line); border-radius: 8px"><span style="display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600">{p.ic("pr", 15, f"color: var({c})")}<span style="flex: 1">Pull request {n}</span><span style="font-weight: 500; {MUT}">{state}</span></span>{lines}</a>'
+    return f'<a style="display: flex; flex-direction: column; gap: 5px; margin-top: 3px; padding: 7px 10px 8px; border: 1px solid var(--line); border-radius: 8px"><span style="display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600">{p.ic("pr", 15, f"color: var({c})")}<span style="flex: 1">Pull request {n}</span><span style="font-weight: 500; {MUT}">{state}</span></span>{lines}</a>'
 def workline(p, n, note, met, pr, brief=False):
     """One issue in the strip. `brief`: only what became of it."""
     st, title = (ISS[n][0], ISS[n][2]) if n in ISS else ("done", OTHER[n])
@@ -109,14 +109,14 @@ def workline(p, n, note, met, pr, brief=False):
     small_pr = pr and brief and not pr[2]
     line2 = ", ".join(x for x in (f"NON-{n}", note) if x)
     merged = f'<span style="display: flex; align-items: center; gap: 6px; font-size: 13px; {MUT}">{p.ic("pr", 15)}Pull request {pr[0]} is {pr[1].lower()}</span>' if small_pr else ""
-    return f"""<li style="display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line)"><span style="display: flex; padding-top: 1px">{p.st(st)}</span><div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px"><a href="Issue.dc.html" style="line-height: 1.35"><span style="font-weight: {500 if brief else 600}">{title}</span><br><span style="font-size: 13px; {MUT}">{line2}</span></a>{said}{merged}{meter(*met) if met else ""}{pull(p, *pr) if pr and not small_pr else ""}</div></li>"""
+    return f"""<li style="display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line)"><span style="display: flex; padding-top: 1px">{p.st(st)}</span><div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px"><a {issue_link(n)} style="line-height: 1.35"><span style="font-weight: {500 if brief else 600}">{title}</span><br><span style="font-size: 13px; {MUT}">{line2}</span></a>{said}{merged}{meter(*met) if met else ""}{pull(p, *pr) if pr and not small_pr else ""}</div></li>"""
 def work(p, who, close=True, wide=STRIP):
     """What an agent has, checks and owns, with its pull requests. Live."""
     w = WORK[who]
     part = lambda t, rows, brief=False: f'<section><h3 style="margin: 0 0 7px; font-size: 13px; font-weight: 500; {MUT}">{t}</h3><ul style="list-style: none; margin: 0; padding: 0">{"".join(workline(p, *r, brief=brief) for r in rows)}</ul></section>' if rows else ""
     does, heard = w["state"]
     x = f'<button aria-label="Close" style="align-self: flex-start; width: 28px; height: 28px; margin: -3px -7px 0 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close",15)}</button>' if close else ""
-    asks = f'<a href="Waiting.dc.html" style="display: flex; align-items: center; gap: 7px; padding: 9px 11px; border-radius: 9px; background: var(--soft); --ko: var(--soft); font-weight: 600">{p.ic("waiting",17,"color: var(--ask)")}<span style="flex: 1">{who} asks you something</span><span style="color: var(--acc)">Answer</span></a>' if w["asks"] else ""
+    asks = f'<a href="WaitingAsk.dc.html" style="display: flex; align-items: center; gap: 7px; padding: 9px 11px; border-radius: 9px; background: var(--soft); --ko: var(--soft); font-weight: 600">{p.ic("waiting",17,"color: var(--ask)")}<span style="flex: 1">{who} asks you something</span><span style="color: var(--acc)">Answer</span></a>' if w["asks"] else ""
     nothing = f'<p style="margin: 0; padding: 14px; border-radius: 9px; background: var(--well); line-height: 1.45"><strong>{who} has nothing now.</strong><br><span style="{MUT}">It can take one when it is back. Until then you can make it the owner of one.</span></p>' if not (w["has"] or w.get("checks") or w["owns"]) else ""
     return f"""<aside aria-label="What {who} is working on" style="--ko: var(--panel); flex: 0 0 {wide}px; width: {wide}px; box-sizing: border-box; padding: 16px 16px 18px; overflow: hidden; display: flex; flex-direction: column; gap: 17px">
 <div style="display: flex; align-items: center; gap: 12px">{p.av(who, 40)}<div style="flex: 1; min-width: 0; line-height: 1.35"><h2 style="margin: 0; font-size: 16px; font-weight: 700">{who} <span style="font-size: 13px; font-weight: 400; {MUT}">{AV[who][0]}</span></h2><span style="font-size: 13px; {MUT}"><span style="{f"font-weight: 600; color: var({w['tone']})" if "tone" in w else ""}">{does}</span> {heard}</span></div>{x}</div>
@@ -203,7 +203,7 @@ def History(small=False, state=""):
         return f'<li style="display: grid; grid-template-columns: {cols}; align-items: center; gap: {"2px 12px" if small and not more else "8px 12px"}; padding: {8 if small else 9}px 0; border-top: 1px solid var(--line)">{p.av(who, 26)}<span style="font-weight: 500">{what}</span><span style="{put}display: flex; flex-wrap: wrap; align-items: center; gap: 8px; {"font-size: 13px" if small else ""}">{change(a, b)}</span><span style="{"grid-column: 3; grid-row: 1; " if small else ""}font-size: 13px; text-align: right; {MUT}">{when}</span><span style="{"grid-column: 4; grid-row: 1; " if small else ""}display: flex; justify-content: flex-end">{last}</span>{full}</li>'
     days = "".join(f'<section><h2 style="margin: 0 0 7px; font-size: 15px; font-weight: 700">{d}</h2><ul style="list-style: none; margin: 0; padding: 0">{"".join(line(*x) for x in rows)}</ul></section>' for d, rows in past(p, state))
     step = f'<span style="{MUT}; display: flex">{p.ic("chevron",14)}</span>'
-    crumb = f'<header style="flex: none; display: flex; align-items: center; gap: 8px; height: 56px; box-sizing: border-box; padding: 0 18px; border-bottom: 1px solid var(--line)"><a href="Main.dc.html" style="{MUT}">Claims and status</a>{step}<a href="Issue.dc.html" style="{MUT}">NON-14</a>{step}<h1 style="margin: 0; font-size: 14px; font-weight: 600">History</h1><span style="margin-left: auto">{seg(p, "Everyone", "Everyone", "Agents", "You")}</span></header>'
+    crumb = f'<header style="flex: none; display: flex; align-items: center; gap: 8px; height: 56px; box-sizing: border-box; padding: 0 18px; border-bottom: 1px solid var(--line)"><a href="FlagsBoard.dc.html" style="{MUT}">Claims and status</a>{step}<a href="IssuePage.dc.html" style="{MUT}">NON-14</a>{step}<h1 style="margin: 0; font-size: 14px; font-weight: 600">History</h1><span style="margin-left: auto">{seg(p, "Everyone", "Everyone", "Agents", "You")}</span></header>'
     note = f'<p style="margin: 0; font-size: 13px; {MUT}">Claims, answers, checks and what was shown to work can’t be undone, because an agent went on from there.</p>'
     toast = f'<div role="status" style="position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); box-shadow: 0 12px 34px rgba(10, 14, 20, .22); white-space: nowrap">{p.st("done")}<span>The label “Database” is off again.</span><button style="{SEC}; height: 28px; padding: 0 10px; font-size: 13px">{p.ic("undo", 14)}Undo that</button></div>' if state == "undone" else ""
     body = f'<div style="flex: 1; min-height: 0; position: relative; overflow: hidden"><div style="max-width: 1010px; box-sizing: border-box; padding: {"18px 22px" if small else "24px 34px"}; display: flex; flex-direction: column; gap: 20px">{days}{note}</div>{toast}</div>'
@@ -263,16 +263,18 @@ def Search(small=False):
     p = Page()
     hit = lambda t: t.replace("[", '<span style="font-weight: 700; color: var(--ink); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--acc)">').replace("]", "</span>")
     m = lambda ic: p.ic(ic, 18, "color: var(--mut)")
-    def row(lead, t, found, who, when, extra=""):
+    def row(lead, t, found, who, when, extra="", to=""):
+        n = re.search(r"NON-(\d+)", t)
+        to = link(to) or (issue_link(int(n[1])) if n else "")
         face = f'{p.av(who, 20)}{"" if small else who}' if who else ""
-        return f'<li><a href="Issue.dc.html" style="display: flex; align-items: center; gap: 13px; min-height: {53 if small else 58}px; box-sizing: border-box; padding: {5 if small else 8}px 18px; border-bottom: 1px solid var(--line)"><span style="align-self: flex-start; display: flex; padding-top: 2px">{lead}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-weight: 600">{hit(t)}</span><br><span style="font-size: 13px; {MUT}">{hit(found)}</span></span>{extra}<span style="display: flex; align-items: center; {"justify-content: flex-end; " if small else ""}gap: 7px; width: {20 if small else 98}px; font-size: 13px">{face}</span><span style="width: 66px; text-align: right; font-size: 13px; {MUT}">{when}</span></a></li>'
+        return f'<li><a {to} style="display: flex; align-items: center; gap: 13px; min-height: {53 if small else 58}px; box-sizing: border-box; padding: {5 if small else 8}px 18px; border-bottom: 1px solid var(--line)"><span style="align-self: flex-start; display: flex; padding-top: 2px">{lead}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-weight: 600">{hit(t)}</span><br><span style="font-size: 13px; {MUT}">{hit(found)}</span></span>{extra}<span style="display: flex; align-items: center; {"justify-content: flex-end; " if small else ""}gap: 7px; width: {20 if small else 98}px; font-size: 13px">{face}</span><span style="width: 66px; text-align: right; font-size: 13px; {MUT}">{when}</span></a></li>'
     def group(t, rows): return f'<section><h2 style="margin: 0; display: flex; align-items: center; gap: 9px; height: {31 if small else 34}px; padding: 0 18px; background: var(--well); font-size: 14px; font-weight: 600">{t}<span style="font-weight: 400; {MUT}">{len(rows)}</span></h2><ul style="list-style: none; margin: 0; padding: 0">{"".join(rows)}</ul></section>'
     issues = [row(p.st("progress"), "NON-21, Bring issues over from Linear", "Description: …ask for the next page with the [marker] from the last reply…", "Weld", "2:22 PM", flag(p, "stuck")),
               row(p.st("todo"), "NON-35, Compare both sides and list anything missing", "Done means: every [marker] is followed to the last page", "", "Today"),
               row(p.st("done"), "NON-32, Save a full copy of Linear first", "How it was resolved: …kept the [marker] of each page, so that it can go on…", "Shetland", "1:20 PM")]
     comments = [row(m("comment"), "Weld on NON-21", "I was counting rows. Trying the [marker] now.", "Weld", "2:43 PM"), row(m("comment"), "Niddy on NON-21", "Are you asking for the next page with the [marker] from the last reply?", "Niddy", "2:42 PM")]
     files = [row(m("table"), "[marker]-test.csv", "File on NON-21, 2 versions", "Weld", "2:36 PM")]
-    brain = [row(m("brain"), "Linear sends issues one page at a time. Use the [marker], not a row count.", "Learned by Niddy, used by Weld", "Niddy", "2:46 PM")]
+    brain = [row(m("brain"), "Linear sends issues one page at a time. Use the [marker], not a row count.", "Learned by Niddy, used by Weld", "Niddy", "2:46 PM", to="BrainPage")]
     tab = lambda t, n, on=False: f'<button aria-pressed="{"true" if on else "false"}" style="height: 30px; padding: 0 11px; border: 0; border-radius: 7px; white-space: nowrap; {"background: var(--sel); font-weight: 600" if on else "background: none; font-weight: 500; " + MUT}">{t} <span style="font-weight: 400">{n}</span></button>'
     bar = f'<header style="flex: none; display: flex; align-items: center; gap: 12px; height: 56px; box-sizing: border-box; padding: 0 14px 0 18px; border-bottom: 1px solid var(--line); font-size: 17px">{p.ic("search", 19, "color: var(--mut)")}<h1 style="margin: 0; flex: 1; font-size: 17px; font-weight: 500">marker{CARET}</h1>{kbd("Esc")}</header>'
     tabs = f'<div style="display: flex; align-items: center; gap: 2px; padding: 10px 14px">{tab("Everything", 7, True)}{tab("Issues", 3)}{tab("Comments", 2)}{tab("Files", 1)}{tab("Shared brain", 1)}</div>'
@@ -283,7 +285,7 @@ def Search(small=False):
 KEYLIST = [
  [("Anywhere", [("Do something, or find an issue", ["⌘", "K"]), ("New issue", ["C"]), ("Search everything", ["/"]), ("Undo the last change", ["⌘", "Z"]), ("Show this list", ["?"]), ("Close, or go back", ["Esc"])]),
   ("Go to: press G, then", [("Waiting on you", ["W"]), ("Inbox", ["I"]), ("My issues", ["M"]), ("All issues", ["A"]), ("Crew and accounts", ["C"])])],
- [("In a list and on the board", [("Up and down", ["↑", "↓", "K", "J"]), ("Open it", ["Enter"]), ("Select it", ["X"]), ("Select all", ["⌘", "A"]), ("Pick a card up, and put it down", ["Space"]), ("Move the card", ["←", "↑", "↓", "→"])]),
+ [("In a list and on the board", [("Up and down", ["↑", "↓", "K", "J"]), ("Open it", ["Enter"]), ("Select it", ["X"]), ("Select all", ["⌘", "A"]), ("Pick a card up, and put it down", ["Space"]), ("Move the card you picked up", ["←", "↑", "↓", "→"])]),
   ("On an issue, or on those you selected", [("Status", ["S"]), ("Priority", ["P"]), ("Label", ["L"]), ("Owner", ["A"]), ("Send, or create", ["⌘", "Enter"])])],
 ]
 def Shortcuts(small=False):

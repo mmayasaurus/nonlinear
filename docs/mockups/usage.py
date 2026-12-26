@@ -1,7 +1,7 @@
 """Usage and stats: how full the AI plans are, what they read and wrote, and what was done."""
 import datetime
 from kit import *
-from board import ISS
+from board import ISS, issue_link
 from daily import dark, page, seg
 from screens import H2, MUT
 
@@ -110,7 +110,7 @@ def byagent(p):
 def byissue(p):
     most = max(i[2] for i in ISSUES)
     def much(v, c=BAR): return f'<span style="display: flex; align-items: center; gap: 9px"><span style="flex: 1; height: 8px"><span style="display: block; width: {v / most * 100 if c else 0:.1f}%; height: 100%; border-radius: 0 4px 4px 0; background: {c}"></span></span><span style="width: 38px; text-align: right">{big(v)}</span></span>'
-    name = lambda n: f'<a href="Issue.dc.html" style="display: flex; align-items: center; gap: 8px">{p.st(ISS[n][0], 16)}<span style="{MUT}; font-size: 13px">NON-{n}</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600">{ISS[n][2]}</span></a>'
+    name = lambda n: f'<a {issue_link(n)} style="display: flex; align-items: center; gap: 8px">{p.st(ISS[n][0], 16)}<span style="{MUT}; font-size: 13px">NON-{n}</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600">{ISS[n][2]}</span></a>'
     rows = [(name(n), f'<span style="display: flex">{p.av(w, 20)}</span>', much(v), s) for n, w, v, s in ISSUES] + [(f'<span style="{MUT}">{t}</span>', "", much(v, ""), s) for t, v, s in REST]
     return table([("Issue", "auto", 0), ("Who", "42px", 0), ("Read and written", "120px", 0), ("Sessions", "62px", 1)], rows, 26)
 def spent(p, small, by="By agent", tip=None, trouble=False):
@@ -152,7 +152,7 @@ def pile(p, h):
 def fact(t, inner): return f'<section style="padding-top: 11px; border-top: 1px solid var(--line)"><h3 style="margin: 0 0 5px; font-size: 14px; font-weight: 700">{t}</h3>{inner}</section>'
 def facts(p, small):
     s = lambda t: f'<p style="margin: 0; line-height: 1.5; text-wrap: pretty">{t}</p>'
-    li = lambda n, t: f'<li style="display: flex; gap: 9px; line-height: 23px"><a href="Issue.dc.html" style="flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis"><span style="{MUT}; font-size: 13px">NON-{n}</span> {ISS[n][2]}</a><span style="white-space: nowrap">{t}</span></li>'
+    li = lambda n, t: f'<li style="display: flex; gap: 9px; line-height: 23px"><a {issue_link(n)} style="flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis"><span style="{MUT}; font-size: 13px">NON-{n}</span> {ISS[n][2]}</a><span style="white-space: nowrap">{t}</span></li>'
     slow = f'<p style="margin: 5px 0 0; font-size: 13px; {MUT}">The slowest</p><ul style="list-style: none; margin: 0; padding: 0">{li(32, "19 hr")}{li(29, "14 hr")}</ul>'
     parts = [(25, "--done", p.st("done", 16), "passed the first time"), (4, "--prog", p.ic("undo", 16, "color: var(--prog)"), "were sent back"), (3, "--merg", p.st("merged", 16), "still to check")]
     thin = f'<div role="img" aria-label="25 passed the first time, 4 were sent back, 3 are still to check" style="display: flex; gap: 2px; height: 8px; margin: 7px 0 8px; border-radius: 4px; overflow: hidden">{"".join(f"<span style=\"flex: {n}; background: var({c})\"></span>" for n, c, _, _ in parts)}</div>'
@@ -167,7 +167,7 @@ def people(p): return table([("By agent", "auto", 0), ("Finished", "68px", 1), (
 def places(p): return table([("By project", "auto", 0), ("Open", "68px", 1), ("Finished", "68px", 1), ("Overdue", "78px", 1), ("At work", "68px", 1)], [(f'<span style="display: flex; align-items: center; gap: 9px; font-weight: 600">{wave(c, 18)}{n}</span>', w[0], w[1], f'<strong style="color: var(--prog)">{w[2]}</strong>' if w[2] else 0, f"{w[3]} hr") for (n, c), w in zip(PROJ, WHERE)], 31)
 def UsageWork(small=False):
     p = Page()
-    top_ = now(p, "waiting", "--ask", "<strong>4 things wait for you,</strong> the oldest for 2 hours. Weld is stuck on NON-21.", f'<a href="Waiting.dc.html" style="{SEC}">Answer them</a>')
+    top_ = now(p, "waiting", "--ask", "<strong>4 things wait for you,</strong> the oldest since yesterday. Weld is stuck on NON-21.", f'<a href="WaitingAsk.dc.html" style="{SEC}">Answer them</a>')
     time = head("The last 30 days", "The pile got smaller: 3 fewer issues are open", span(p))
     foot = f'<p style="margin: 0; font-size: 13px; {MUT}">Press any number to see the issues behind it.</p>'
     left = f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: {18 if small else 26}px">{pile(p, 88 if small else 160)}{facts(p, small)}</div>'

@@ -1,5 +1,5 @@
 """Writes the artboards and the canvas index. build.py [names...]"""
-import sys, os, json, datetime, importlib
+import sys, os, re, json, importlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "project")
@@ -8,13 +8,21 @@ print("contrast problems:", bad or "none")
 todo = {"Main": ("board", "build")}
 if os.path.exists(os.path.join(os.path.dirname(OUT), "screens.py")):
     todo.update(importlib.import_module("screens").ALL)
-NEW = [importlib.import_module("daily").A, importlib.import_module("needs_you").B, importlib.import_module("setup").C + importlib.import_module("accounts").C + importlib.import_module("teams").C, importlib.import_module("usage").U, importlib.import_module("rest").D]  # one for each group of stage 1b, each a list of rows
+NEW = [importlib.import_module("daily").A, importlib.import_module("needs_you").B, importlib.import_module("setup").C + importlib.import_module("accounts").C + importlib.import_module("teams").C, importlib.import_module("usage").U, importlib.import_module("rest").D, importlib.import_module("issue").E + importlib.import_module("issue_states").E + importlib.import_module("waiting").E + importlib.import_module("files").E + importlib.import_module("small_ones").E]  # one for each group of stage 1b, each a list of rows
 todo.update({name: draw for group in NEW for r in group for name, _, draw, _ in r})
+pages = {}
 for name, spec in todo.items():
     if isinstance(spec, tuple): html = getattr(importlib.import_module(spec[0]), spec[1])()
     else: html = spec()
+    pages[name] = html
     with open(os.path.join(OUT, name + ".dc.html"), "w", encoding="utf-8") as file: file.write(html)
     print(f"{name:14s} {len(html)//1024} KB")
+
+# A link that names an issue or a file has to lead to a drawing that has it.
+NAMES = re.compile(r"(?:NON|WEB)-\d+|[\w-]+\.(?:csv|mov|png|txt|pdf|html|zip|m4a|md)\b")
+wrong = {(name, to, said) for name in (n for group in NEW for r in group for n, *_ in r) for to, text in re.findall(r'<a [^>]*?href="(\w+)\.dc\.html"[^>]*>(.*?)</a>', pages[name], re.S)
+         for said in NAMES.findall(re.sub("<[^>]+>", " ", text)) if not re.search(re.escape(said) + r"\b", pages[to])}
+print("links to something else than they name:", sorted(wrong) or "none")
 
 W, H, G, R = 1440, 900, 80, 230
 B = {}
