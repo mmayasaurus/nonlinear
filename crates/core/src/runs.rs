@@ -118,26 +118,27 @@ impl Store {
 
     /// A sign of life too. An agent that stops while it has an issue is asked for a
     /// handoff once per claim: each time it is, that uses some of the owner's plan.
+    /// Its program waits for the answer, and saving takes the longest, so whatever
+    /// there is to save is saved in one go.
     fn stopping(&self, ctx: &Ctx, crew: i64, at: &Spot) -> Result<Reported, CoreError> {
-        let (known, any) = self.without_history(|tx| {
-            Ok(match note(tx, crew, at, Sign::Hook)? {
-                Some(session) => (true, !without_handoff(tx.conn, &session.id)?.is_empty()),
-                None => (false, false),
-            })
-        })?;
-        if !any {
-            return Ok(Reported {
-                known,
-                issues: Vec::new(),
-            });
+        let to_ask = |conn: &Connection| match known_run(conn, crew, at)? {
+            Some(session) => without_handoff(conn, &session.id),
+            None => Ok(Vec::new()),
+        };
+        let any = self.read(|conn| Ok(!to_ask(conn)?.is_empty()))?;
+        // If the answer got lost on its way, the same request comes again.
+        if !any && !self.has_answered(ctx)? {
+            return self.is_there(crew, at, Sign::Hook);
         }
-        let issues = self.write(ctx, "ask_for_handoffs", &(&at.run, &at.program_run), |tx| {
+        self.write(ctx, "ask_for_handoffs", &(&at.run, &at.program_run), |tx| {
             // Looked up again: it may have let go of one just now.
-            let Some(session) = known_run(tx.conn, crew, at)? else {
-                return Ok(Vec::new());
+            let claims = to_ask(tx.conn)?;
+            let known = match claims.is_empty() {
+                true => known_run(tx.conn, crew, at)?.is_some(),
+                false => note(tx, crew, at, Sign::Hook)?.is_some(),
             };
             let mut issues = Vec::new();
-            for (claim, issue) in without_handoff(tx.conn, &session.id)? {
+            for (claim, issue) in claims {
                 tx.conn.execute(
                     "UPDATE claims SET handoff_asked_at = ?1 WHERE id = ?2",
                     [tx.now, claim],
@@ -146,9 +147,8 @@ impl Store {
                 tx.event("claim.ask_handoff", Some(issue), Value::Null, asked)?;
                 issues.push(held_issue(tx.conn, issue, false)?);
             }
-            Ok(issues)
-        })?;
-        Ok(Reported { known, issues })
+            Ok(Reported { known, issues })
+        })
     }
 
     /// The conversation goes on in a moment, under a name that isn't known yet.
@@ -171,14 +171,21 @@ impl Store {
             // If only a program in it ended, `non run` says when all of it has. Until
             // then the next one can start in it.
             let only_the_program = at.program_run.is_some();
-            // What is known about how to hear from the agent was about this run.
+            // What is known about how to hear from the agent was about this run. From here
+            // on a file that changes there is no sign of it either.
             tx.conn.execute(
-                "UPDATE sessions SET program_run = NULL, cleared_at = NULL, hooked = 0,
-                     external_id = iif(?1, external_id, NULL), wrapped = ?1 AND wrapped,
-                     by_itself = by_itself OR NOT ?1
-                 WHERE id = ?2",
-                params![only_the_program, session.id],
+                "UPDATE sessions SET program_run = NULL, cleared_at = NULL, hooked = 0
+                 WHERE id = ?1",
+                [&session.id],
             )?;
+            if !only_the_program {
+                tx.conn.execute(
+                    "UPDATE sessions SET external_id = NULL, wrapped = 0, watched = 0,
+                         by_itself = 1, run_ended_at = ?1
+                     WHERE id = ?2",
+                    params![tx.now, session.id],
+                )?;
+            }
             let run = at.program_run.as_ref().or(at.run.as_ref());
             let before = json!({ "session": session.id, "run": run });
             tx.event("session.run_end", None, before, Value::Null)?;

@@ -58,6 +58,9 @@ pub(crate) struct Session {
     /// program says that, when it starts.
     pub program_run: Option<String>,
     cleared_at: Option<Ms>,
+    /// Its run is over, and nobody works in it now. It only keeps its claims for the
+    /// next run here.
+    run_ended_at: Option<Ms>,
     last_heard: Ms,
     expires_at: Ms,
     /// Nobody signed on to it.
@@ -349,7 +352,7 @@ impl Store {
         let Some(session) = self.find_session(crew, from)? else {
             return Ok(None);
         };
-        if session.external_id.is_some() || run.is_none() {
+        if session.external_id.is_some() || (run.is_none() && session.run_ended_at.is_none()) {
             return Ok(Some(session.id));
         }
         // From no session: it may turn out to be another run's request, which is
@@ -711,7 +714,7 @@ pub(crate) fn not_text(path: &Path) -> CoreError {
 pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT id, folder, worktree, external_id, last_heard, expires_at, by_itself,
-             program_run, cleared_at
+             program_run, cleared_at, run_ended_at
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
     )?;
     let sessions = statement
@@ -726,6 +729,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
                 by_itself: r.get(6)?,
                 program_run: r.get(7)?,
                 cleared_at: r.get(8)?,
+                run_ended_at: r.get(9)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -855,7 +859,8 @@ pub(crate) fn resume(
         "UPDATE sessions SET program = iif(?8 AND ?9, program, ?1),
              external_id = coalesce(?2, external_id),
              hooked = ?3 OR (?8 AND hooked), wrapped = ?4 OR (?8 AND wrapped),
-             folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL
+             folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL,
+             run_ended_at = NULL
          WHERE id = ?7",
         params![
             on.program,
@@ -878,13 +883,16 @@ pub(crate) fn resume(
     )
 }
 
-/// Notes which run a session is, if it didn't know that yet.
+/// Notes which run a session is, if it didn't know that yet, and that somebody works
+/// in it again.
 fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<(), CoreError> {
-    let (None, Some(run)) = (&session.external_id, run) else {
+    let knows = session.external_id.is_some() || run.is_none();
+    if knows && session.run_ended_at.is_none() {
         return Ok(());
-    };
+    }
     tx.conn.execute(
-        "UPDATE sessions SET external_id = ?1 WHERE id = ?2",
+        "UPDATE sessions SET external_id = coalesce(external_id, ?1), run_ended_at = NULL
+         WHERE id = ?2",
         params![run, session.id],
     )?;
     tx.event(
@@ -981,6 +989,11 @@ fn name_in_use(now: Ms, limits: Limits, name: &str, session: &Session, spot: &Sp
         Whose::Elsewhere
     };
     let message = match whose {
+        Whose::Elsewhere if session.run_ended_at.is_some() => format!(
+            "\"{name}\" isn't at work any more in the folder below, but still has issues there, \
+             last heard from {ago}. Go on there, or sign off there. If nobody does, they are free \
+             in {minutes} minute{s}. Or sign on here again and take over, which lets go of them."
+        ),
         Whose::Elsewhere => format!(
             "\"{name}\" is already working in the folder below, last heard from {ago}. Carry on \
              there, or sign that session off. {frees_itself} If it has stopped for good, sign on \

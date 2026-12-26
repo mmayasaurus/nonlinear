@@ -486,6 +486,18 @@ fn a_run_that_ends_leaves_its_claims_to_the_next_one_here() {
         b.pass(10 * MINUTE);
         assert!(first.known(Report::Ended));
         assert!(!first.known(Report::Ended));
+        let over = "run_ended_at IS NOT NULL AND external_id IS NULL AND by_itself
+                    AND NOT (hooked OR wrapped OR watched)";
+        assert!(row::<bool>(&b, over, &session));
+        // From elsewhere nobody is told that it is still at work.
+        let elsewhere = Run {
+            folder: folder(&b, "there"),
+            ..first.named("run-9")
+        };
+        let (message, detail) = refusal(elsewhere.says(START));
+        assert!(message.contains("isn't at work any more"), "{message}");
+        assert!(message.contains("free in 30 minutes"), "{message}");
+        assert_eq!(detail["same_place"], false);
         // Its claim lasts as long as it would have without another word.
         b.pass(QUIET - MINUTE);
         assert_eq!(holder(&b, &id).as_ref(), Some(&session));
@@ -493,11 +505,8 @@ fn a_run_that_ends_leaves_its_claims_to_the_next_one_here() {
         assert_eq!(ids(&next.says(START).unwrap()), [id.as_str()]);
         assert_eq!(holder(&b, &id).as_ref(), Some(&session));
         // From here on it is this one's, and no longer ends with its last claim.
-        assert!(row::<bool>(
-            &b,
-            "hooked AND NOT wrapped AND NOT by_itself",
-            &session
-        ));
+        let again = "hooked AND NOT wrapped AND NOT by_itself AND run_ended_at IS NULL";
+        assert!(row::<bool>(&b, again, &session));
         assert!(next.known(Report::Ended));
         b.pass(QUIET + MINUTE);
         assert_eq!(holder(&b, &id), None);
@@ -529,8 +538,19 @@ fn what_was_known_of_an_ended_run_isnt_held_against_the_next_one() {
     assert!(run.known(START));
     run.claims(&id);
     assert!(run.known(Report::Ended));
+    let session = holder(&b, &id).unwrap();
+    let is_over = || row::<bool>(&b, "run_ended_at IS NOT NULL", &session);
+    assert!(is_over());
+    // Whoever goes on there without signing on works there, with a name or without.
+    let nameless = Run {
+        name: None,
+        ..run.clone()
+    };
+    assert_eq!(nameless.session().unwrap().as_ref(), Some(&session));
+    assert!(!is_over());
     let next = run.named("run-2");
-    let session = next.session().unwrap().unwrap();
+    assert_eq!(next.session().unwrap().as_ref(), Some(&session));
+    assert_eq!(row::<String>(&b, "external_id", &session), "run-2");
     b.store.heard(&session, Sign::Command).unwrap();
     b.pass(QUIET_UNSEEN - MINUTE);
     assert_eq!(holder(&b, &id), Some(session));
@@ -647,9 +667,21 @@ fn a_handoff_is_asked_for_once_per_claim() {
     let (one, two, three) = (b.issue("One"), b.issue("Two"), b.issue("Three"));
     run.claims(&one);
     run.claims(&two);
-    let asked = run.says(Report::Stopping).unwrap();
+    b.pass(MINUTE);
+    let request = run.ctx(None);
+    let stops = || {
+        let (at, stopping) = (run.spot(), Report::Stopping);
+        b.store.report(&request, "program", &at, stopping).unwrap()
+    };
+    let asked = stops();
     assert_eq!(ids(&asked), [one.as_str(), two.as_str()]);
     assert!(asked.known);
+    // It is a sign of life all the same.
+    let session = run.session().unwrap().unwrap();
+    let silent = b.store.now() - row::<Ms>(&b, "last_moved", &session);
+    assert_eq!(silent, 0);
+    // The answer may have been lost on its way, so the same request gets it again.
+    assert_eq!(stops(), asked);
     let again = run.says(Report::Stopping).unwrap();
     assert!(again.known && again.issues.is_empty());
     // A new claim is asked about anew, but not if the agent wrote one by itself.
