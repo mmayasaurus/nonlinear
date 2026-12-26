@@ -132,7 +132,7 @@ fn full() -> Value {
 
 #[test]
 fn a_whole_issue_reads_like_this() {
-    let expected = r#"TST-1: In progress, high priority. "agent-b" has it, since Dec 24, 5:30 PM, last heard from 5:25 PM. It is blocked until this is finished: TST-2, TST-3. It waits for the owner's answer to a question. It is stuck.
+    let expected = r#"TST-1: In progress. High priority. "agent-b" has it, since Dec 24, 5:30 PM, last heard from 5:25 PM. It is blocked until this is finished: TST-2, TST-3. It waits for the owner's answer to a question. It is stuck.
 > A title
 Filed by the owner, Dec 24, 5:30 PM. Last changed 5:30 PM.
 Why it is stuck, as "agent-b" said, 5:30 PM:
@@ -352,11 +352,11 @@ fn where_an_issue_stands_is_one_line() {
         (json!({}), "TST-1: To do. Nobody has it."),
         (
             json!({ "priority": 1 }),
-            "TST-1: To do, urgent. Nobody has it.",
+            "TST-1: To do. Urgent. Nobody has it.",
         ),
         (
             json!({ "priority": 4 }),
-            "TST-1: To do, low priority. Nobody has it.",
+            "TST-1: To do. Low priority. Nobody has it.",
         ),
         (
             json!({ "claim": claim("AGENT-A", "work") }),

@@ -231,7 +231,11 @@ fn a_refusal_says_which_command_helps() {
     a.does(&["sign-off"]);
     let why = a.fails(1, &["next"]);
     assert!(why.contains("Sign on first"), "{why}");
-    assert!(last(&why).ends_with("non sign-on"), "{why}");
+    assert_eq!(last(&why), "To sign on: non sign-on");
+    // Only where that is what is missing.
+    a.does(&["sign-on"]);
+    let why = a.fails(1, &["claim", "TST-99"]);
+    assert!(!why.contains("sign-on"), "{why}");
 }
 
 #[test]
@@ -264,6 +268,10 @@ fn an_agent_is_in_one_place_at_a_time() {
         "{said}"
     );
     assert!(said.contains("elsewhere"), "{said}");
+    assert!(
+        said.contains("from anywhere else you'd be taken for another run"),
+        "{said}"
+    );
 }
 
 #[test]

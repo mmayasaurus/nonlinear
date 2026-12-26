@@ -776,7 +776,8 @@ impl Ready {
         self.change(command, op, |_, _: String| {
             format!(
                 "You're on shift as \"{name}\", here:\n{here}\nType `non` in this folder or below \
-                 it, so that it is known to be you. What you could do now: non next"
+                 it: from anywhere else you'd be taken for another run with your name. What you \
+                 could do now: non next"
             )
         })
     }
@@ -1193,8 +1194,8 @@ fn failed(error: ClientError, command: &Command) -> Failed {
         ClientError::Words(why) => Failed::new(why),
         ClientError::Refused(body) => {
             let mut hint = None;
-            if matches!(command, Command::Next { .. }) && body.stand_down.is_none() {
-                hint = Some("If you haven't signed on yet: non sign-on".into());
+            if body.stand_down.is_none() && body.message.contains("Sign on first") {
+                hint = Some("To sign on: non sign-on".into());
             }
             Failed {
                 stand_down: body.stand_down,

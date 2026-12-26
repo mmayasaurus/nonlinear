@@ -142,13 +142,13 @@ impl Show {
     /// Where an issue stands, in one line of ours.
     fn state(&self, issue: &IssueView) -> String {
         let priority = match issue.priority {
-            1 => ", urgent",
-            2 => ", high priority",
-            3 => ", medium priority",
-            4 => ", low priority",
+            1 => " Urgent.",
+            2 => " High priority.",
+            3 => " Medium priority.",
+            4 => " Low priority.",
             _ => "",
         };
-        let mut line = format!("{}: {}{priority}.", issue.id, issue.status);
+        let mut line = format!("{}: {}.{priority}", issue.id, issue.status);
         let finished = issue.finished_at.is_some();
         match &issue.claim {
             Some(claim) => line.push_str(&format!(" {}", self.claim(claim))),
