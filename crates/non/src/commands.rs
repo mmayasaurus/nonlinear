@@ -530,7 +530,10 @@ impl Ready {
                 })
             }
             Command::Search { words, limit } => {
-                let again: Vec<String> = words.iter().map(|word| for_a_shell(word)).collect();
+                let mut again: Vec<String> = words.iter().map(|word| for_a_shell(word)).collect();
+                if words.iter().any(|word| word.starts_with('-')) {
+                    again.insert(0, "--".into());
+                }
                 let all = format!("non search --limit 0 {}", again.join(" "));
                 let op = |limit| Op::Search {
                     words: words.join(" "),

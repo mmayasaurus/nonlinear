@@ -379,6 +379,28 @@ impl Agent<'_> {
         (said.code.unwrap(), value)
     }
 
+    /// Types a line that `non` itself told somebody to type, in a shell.
+    pub fn types(&self, line: &str) -> String {
+        let non = Path::new(env!("CARGO_BIN_EXE_non")).parent().unwrap();
+        let mut shell = Command::new("/bin/sh");
+        for (name, value) in self.command(&[]).get_envs() {
+            if let Some(value) = value {
+                shell.env(name, value);
+            }
+        }
+        let path = format!("{}:/opt/homebrew/bin:/usr/bin:/bin", non.display());
+        shell
+            .env("PATH", path)
+            .current_dir(&self.folder)
+            .args(["-c", &self.team.real(line)])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let said = run(shell, None);
+        assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{line}");
+        self.team.plain(&said.out)
+    }
+
     /// What is in `ok`, of a command that has to work.
     pub fn ok(&self, words: &[&str]) -> Value {
         let (code, value) = self.json(words);
