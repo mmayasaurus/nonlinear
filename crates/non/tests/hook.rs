@@ -141,7 +141,9 @@ fn a_folder_with_no_identity_prints_nothing() {
     let fake = Fake::on(&home, |_| Answer::ok(json!(null)));
     let asks = |name: &str, event: Value| {
         let mut command = non(&home, &folder);
+        // On a busy Mac it would give up before it has asked, which this isn't about.
         command
+            .env("NON_TEST_LONGEST", "60")
             .env("TMPDIR", dir.path())
             .env("NONLINEAR_AGENT", name);
         command.args(["hook", "--program", "claude"]);
@@ -181,7 +183,8 @@ fn a_folder_with_no_identity_prints_nothing() {
     fs::write(home.join("keys.json"), "{}").unwrap();
     fs::write(home.join("read.key"), "key").unwrap();
     assert_eq!(asks("agent-x", session.starts(&folder, "startup")), quiet);
-    assert!(fake.asked().is_empty() && !fake.seen().is_empty());
+    assert!(!fake.seen().is_empty(), "nobody was asked how it is");
+    assert_eq!(fake.asked().len(), 0, "somebody was asked something");
 }
 
 /// A data folder with a key for `agent-a`, and one to work in.
@@ -269,7 +272,8 @@ fn a_name_in_the_folder_goes_before_the_one_where_the_program_was_started() {
 
 #[test]
 fn tool_use_is_a_sign_of_life_at_most_every_20_seconds() {
-    let (dir, command) = stand_in();
+    let (dir, mut command) = stand_in();
+    command.env("NON_TEST_LONGEST", "60");
     let home = dir.path().join("home");
     let fake = Fake::on(&home, |_| {
         Answer::ok(json!({ "known": true, "issues": [] }))
@@ -832,6 +836,12 @@ fn what_comes_before_is_a_sign_of_life_and_gets_no_answer() {
             // agent that types one command after the other would never hear it otherwise.
             let said = context(hook(&a, session, &session.used_a_tool(&a.folder)));
             assert_eq!(said, "Answered: TST-1. Run `non view TST-1`.");
+            // Once it has ended, nothing is left of what they were counted with.
+            let temporary = team.server.folder(&team.real("temporary agent-a"));
+            let files = || fs::read_dir(&temporary).unwrap().count();
+            assert_eq!(files(), 2);
+            assert_eq!(hook(&a, session, &session.ends(&a.folder, "other")), None);
+            assert_eq!(files(), 0);
         }
     }
 }
@@ -923,6 +933,7 @@ fn what_is_shown_for_the_settings_runs_this_non_and_no_other() {
             .args(["-c", start["command"].as_str().unwrap()])
             .env_clear()
             .env("PATH", ".:/usr/bin:/bin")
+            .env("NON_TEST_LONGEST", "60")
             .env("NONLINEAR_HOME", &home)
             .env("NONLINEAR_AGENT", "agent-a")
             .env("TMPDIR", dir.path())
