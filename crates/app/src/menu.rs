@@ -121,6 +121,7 @@ impl Bar {
     /// `looked_at` is called when the owner is about to open the menu.
     pub fn new(
         app: &AppHandle,
+        is_everyday: bool,
         looked_at: impl Fn() + Send + Sync + 'static,
     ) -> tauri::Result<Bar> {
         let none = None::<&str>;
@@ -138,7 +139,12 @@ impl Bar {
         let icon = TrayIconBuilder::with_id("nonlinear")
             // The Mac gives it the color that can be seen there.
             .icon_templated(sign())
-            .tooltip("Nonlinear")
+            // Shown when the mouse rests there. Two icons that look the same may be there.
+            .tooltip(if is_everyday {
+                "Nonlinear"
+            } else {
+                "Nonlinear, a copy for tests"
+            })
             .menu(&menu)
             .on_tray_icon_event(move |_, event| {
                 if matches!(

@@ -1625,8 +1625,7 @@ fn the_number_that_waits_is_on_the_icon() {
     assert_eq!(app.does("badge"), Value::Null);
     // In the menu bar as well. The sign there is as big as the Mac shows it, so it isn't made
     // smaller, which would blur it.
-    let bar =
-        |title: &str| json!({ "title": title, "size": [22.0, 22.0], "takes_its_color": true });
+    let bar = |title: &str| json!({ "title": title, "says": "Nonlinear, a copy for tests", "size": [22.0, 22.0], "takes_its_color": true });
     assert_eq!(app.does("bar"), bar(""));
     app.send(json!({ "waiting": 4 }));
     until("the number", || (app.does("badge") == "4").then_some(()));
@@ -1634,6 +1633,41 @@ fn the_number_that_waits_is_on_the_icon() {
     app.send(json!({ "waiting": 0 }));
     until("no number", || app.does("badge").is_null().then_some(()));
     until("no number", || (app.does("bar") == bar("")).then_some(()));
+}
+
+/// The two run beside each other and have the same icon.
+#[test]
+fn a_copy_for_tests_says_so_wherever_it_shows_itself() {
+    const LINE: &str = "This is a copy of Nonlinear for tests.";
+    let mac = Mac::new();
+    mac.fill(|bench| {
+        let agent = bench.agent("agent-a", "one");
+        let issue = bench.issue("one");
+        bench.store.claim(&agent.ctx(), &issue, false, &[]).unwrap();
+    });
+    for everyday in [false, true] {
+        let mut command = mac.command();
+        if everyday {
+            command.env("NONLINEAR_TRIAL_KIND", "everyday");
+        }
+        let app = App::start(command);
+        let page = app.page();
+        let says = app.does("bar")["says"].as_str().unwrap().to_owned();
+        assert_eq!(says == "Nonlinear", everyday, "{says}");
+        assert_eq!(says == "Nonlinear, a copy for tests", !everyday, "{says}");
+        app.tell(&json!({ "do": "quit" }));
+        let texts = app.alert()["texts"].to_string();
+        assert_eq!(texts.contains(LINE), !everyday, "{texts}");
+        app.press("Keep it open");
+        let away = mac.dir.path().join("away");
+        fs::rename(mac.data(), &away).unwrap();
+        app.call(&page, &json!({ "window": "basics" }));
+        let problem = app.window("problem-");
+        app.loaded(&problem);
+        let shown = app.js(&problem, "document.body.innerText");
+        assert_eq!(shown.as_str().unwrap().contains(LINE), !everyday, "{shown}");
+        fs::rename(&away, mac.data()).unwrap();
+    }
 }
 
 #[test]

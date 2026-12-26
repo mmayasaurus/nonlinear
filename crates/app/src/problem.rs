@@ -13,6 +13,8 @@ use serde::Serialize;
 use serde_json::json;
 use tauri::Url;
 
+use crate::quit::A_COPY;
+
 /// What went wrong, as the owner reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Problem {
@@ -22,7 +24,7 @@ pub struct Problem {
     /// The first one is what they most likely want.
     pub ways_out: Vec<WayOut>,
     /// What stands below in small letters.
-    pub small: &'static str,
+    pub small: String,
 }
 
 /// What a button does.
@@ -43,7 +45,7 @@ impl Problem {
             title: "Nonlinear can’t start",
             words: why.to_string(),
             ways_out: vec![WayOut::TryAgain, WayOut::Quit],
-            small: WITHOUT_IT,
+            small: WITHOUT_IT.into(),
         }
     }
 
@@ -74,13 +76,19 @@ impl Problem {
             title: "Your issues aren’t where they were",
             words,
             ways_out: vec![WayOut::TryAgain, WayOut::Quit],
-            small: WITHOUT_IT,
+            small: WITHOUT_IT.into(),
         }
     }
 
     /// With a button that shows the data folder in the Finder.
     pub fn with_its_folder(mut self) -> Problem {
         self.ways_out.insert(1, WayOut::ShowFolder);
+        self
+    }
+
+    /// The one of a copy for tests, which has the same icon as the owner's own.
+    pub fn of_a_copy(mut self) -> Problem {
+        self.small = format!("{A_COPY} {}", self.small);
         self
     }
 

@@ -331,6 +331,7 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
             let image = button.image();
             json!({
                 "title": button.title().to_string(),
+                "says": button.toolTip().map(|text| text.to_string()),
                 "size": image.as_ref().map(|image| (image.size().width, image.size().height)),
                 "takes_its_color": image.is_some_and(|image| image.isTemplate()),
             })

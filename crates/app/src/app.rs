@@ -182,7 +182,9 @@ impl Nonlinear {
         });
         app.manage(Arc::clone(&me));
         let looked = Arc::clone(&me);
-        let _ = me.bar.set(Bar::new(app, move || looked.look_who_works())?);
+        let _ = me.bar.set(Bar::new(app, me.is_everyday(), move || {
+            looked.look_who_works()
+        })?);
         let asks = Arc::clone(&me);
         if let Err(why) = mac::ask_before_quitting(move || asks.may_end()) {
             me.log
@@ -212,7 +214,7 @@ impl Nonlinear {
             let is_new = begun.as_ref().is_ok_and(|begun| begun.is_new);
             let begun = begun
                 .map(|begun| begun.running)
-                .map_err(|problem| me.with_folder(problem));
+                .map_err(|problem| me.whole(problem));
             let in_sight = me.life().began(begun);
             // A folder without any data is always shown: if there was some before, the owner has
             // to see that it is gone.
@@ -258,7 +260,7 @@ impl Nonlinear {
 
     /// The server ended by itself.
     fn ended(&self, number: u64, why: CoreError) {
-        let problem = self.with_folder(Problem::while_it_ran(&why));
+        let problem = self.whole(Problem::while_it_ran(&why));
         if self.life().ended(number, problem) {
             self.show();
         }
@@ -282,7 +284,7 @@ impl Nonlinear {
 
     /// Whether the app may end now. Asks the owner if somebody would be left alone.
     fn may_end(&self) -> bool {
-        match quit::before_quitting(self.at_work()) {
+        match quit::before_quitting(self.at_work(), self.is_everyday()) {
             None => true,
             // If it can't be asked, the answer isn't yes.
             Some(question) => self.outside.ask(&question) == Some(Answer::Second),
@@ -574,10 +576,25 @@ impl Nonlinear {
         folder.is_dir().then_some(folder)
     }
 
-    fn with_folder(&self, problem: Problem) -> Problem {
-        match self.folder() {
+    /// What the owner uses every day, and not a copy for tests.
+    fn is_everyday(&self) -> bool {
+        match &self.given {
+            Ok(given) => given.data.is_everyday(),
+            // Then only the port can be wrong.
+            Err(_) => cfg!(feature = "everyday"),
+        }
+    }
+
+    /// With everything that the page about it shows.
+    fn whole(&self, problem: Problem) -> Problem {
+        let problem = match self.folder() {
             Some(_) => problem.with_its_folder(),
             None => problem,
+        };
+        if self.is_everyday() {
+            problem
+        } else {
+            problem.of_a_copy()
         }
     }
 
@@ -586,8 +603,7 @@ impl Nonlinear {
     /// Offers to put a link to `non` where agents find it. By itself only at the first start,
     /// and only if there is something to do.
     fn offer_the_link(self: &Arc<Self>, asked_for: bool) {
-        let everyday = matches!(&self.given, Ok(given) if given.data.is_everyday());
-        let told = match (everyday, env::home_dir(), non()) {
+        let told = match (self.is_everyday(), env::home_dir(), non()) {
             (true, Some(user), Some(non)) => match link::look(&user, &non) {
                 Link::There if asked_for => Some(format!(
                     "The link at {} is there, and it leads to this Nonlinear. There is nothing to \

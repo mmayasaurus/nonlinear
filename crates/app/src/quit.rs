@@ -24,9 +24,12 @@ pub enum AtWork {
     Unknown,
 }
 
+/// What a copy for tests says of itself wherever the owner could take it for theirs.
+pub const A_COPY: &str = "This is a copy of Nonlinear for tests.";
+
 /// The question, if there is a reason to ask.
-pub fn before_quitting(at_work: AtWork) -> Option<Question> {
-    let text = match at_work {
+pub fn before_quitting(at_work: AtWork, is_everyday: bool) -> Option<Question> {
+    let text: String = match at_work {
         AtWork::Agents(0) => return None,
         AtWork::Agents(1) => {
             "1 agent is working. It can go on, but Nonlinear can’t answer it until you open it \
@@ -43,7 +46,11 @@ pub fn before_quitting(at_work: AtWork) -> Option<Question> {
     };
     Some(Question {
         title: "Quit Nonlinear?".into(),
-        text,
+        text: if is_everyday {
+            text
+        } else {
+            format!("{A_COPY} {text}")
+        },
         first: "Keep it open",
         second: Some("Quit"),
     })
