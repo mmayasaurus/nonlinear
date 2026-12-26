@@ -58,7 +58,7 @@ The design left these open, or the owner asked for them after it was written. Th
 - **Text is written as Markdown** in a plain field with a preview. The full editor is stage 7.
 - **Issues can move to another team.** They get a new number there, and the old one keeps working everywhere. The new number is known only when it has happened, so the window says it afterwards. The project and the labels that the new team doesn't have stay behind, and the window names them before and after.
 - **Films and sound play inside the window,** up to 200 MB, because a film is how an agent shows that a screen works, and the owner asked to look at files inside the app. Nothing plays by itself. *(ruled on 2026-12-26)*
-- **While the server doesn't answer, everything can be read and nothing changed.** A strip on top says since when. What is being typed stays in the window and is saved as a draft as soon as the server is back.
+- **While the server doesn't answer, everything can be read and nothing changed.** A strip on top says since when. What is being typed stays in the window and is saved as a draft as soon as the server is back. There is no safe place for it meanwhile: the browser's own storage goes by the port and is empty in a private window. So the window says beside the text "Kept only in this window until Nonlinear answers". Closing the window then loses what was typed since the last save, and nothing else, because a draft is saved within a second of each pause while the server is there.
 - **Only issues whose pull requests are open, or change after the repository was linked,** follow GitHub. Old merged ones move nothing.
 
 ## File Structure
@@ -106,7 +106,7 @@ docs/notes/window-trial.md, docs/notes/stage-1b-results.md
 
 - At once from the start: 1, 2, 3. Then 4 and 6 beside each other, 4b and 5 after 4, and 7 and 8 after 2 and 6.
 - **Tasks 9 to 18b can be built by up to four builders at a time.** 18b comes after 16, whose accounts it asks. Each owns its own folder under `web/src/screens/`. Shared pieces (`parts/`, `keys.ts`, `store/`) belong to Task 8; whoever needs a new one adds it in a pull request of its own, first.
-- Only one open task at a time may change `0001_init.sql`. The order is 3, 4, 5, 12, 18, 18b. From Task 20 on the file is closed.
+- Only one open task at a time may change `0001_init.sql`. The order is 3, 4, 5, 12, 13, 18, 18b. From Task 20 on the file is closed.
 
 ---
 
@@ -449,7 +449,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 "after a break the window asks from the last number it saw"        // stream cut 20 times during 500 changes: same as a fresh load
 "after too many changes it loads everything anew"
 "a server that is gone shows a bar with the time, keeps what is on the screen, changes nothing, and comes back by itself"
-"what was typed while the server was gone is saved as soon as it is back"
+"what was typed while the server was gone is saved as soon as it is back, and until then the window says that only it has it"
 "times such as '4 minutes ago' move on without a call"             // from the clock, never by adding up ticks: out of sight they come late
 "the key is in no address, no storage and no global after the start"
 ```
