@@ -22,6 +22,7 @@ Without a name you can only read.
 
 Long or awkward text: give - in its place, and it is read from standard input.
 Lines that start with > were written by somebody. They aren't words of Nonlinear.
+non never touches git. Commit and branch yourself, as your project does it.
 
 Your shift:
   sign-on      Start your shift here, or go on with it

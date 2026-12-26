@@ -241,6 +241,15 @@ fn a_question_is_never_taken_for_another_command() {
             ..
         }
     ));
+    // What many try first.
+    for words in [&["ask", "--list"][..], &["ask", "--json", "--list"]] {
+        let expected = "`ask` has no option `--list`. Nothing was done. To see the open \
+                        questions: non ask list";
+        assert_eq!(wrong(words), expected);
+    }
+    assert!(wants_json(&given(&["ask", "--list", "--json"])));
+    let why = wrong(&["ask", "TST-1", "What", "does", "--list", "do?"]);
+    assert!(why.ends_with(IN_QUOTES), "{why}");
     wrong(&["ask"]);
     wrong(&["ask", "TST-1"]);
     wrong(&["ask", "list", "TST-1"]);
@@ -353,6 +362,9 @@ fn help_is_there_for_each_command() {
     assert_eq!(top, shown(&[]));
     assert_eq!(top, shown(&["help"]));
     assert!(top.lines().count() <= 60, "{} lines", top.lines().count());
+    // Which of the two makes the commits is the first thing that somebody wonders.
+    let git = "\nnon never touches git. Commit and branch yourself, as your project does it.\n";
+    assert!(top.contains(git), "{top}");
     assert!(shown(&["--version"]).contains(env!("CARGO_PKG_VERSION")));
     let mut all = Cli::command();
     all.build();

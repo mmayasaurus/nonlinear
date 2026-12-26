@@ -609,6 +609,14 @@ fn walk(given: &[&str]) -> Result<Walked, Unclear> {
         };
         no_text = why.or(no_text);
     }
+    // `list` is a word there, unlike most of what lists something elsewhere.
+    if path == ["ask"] && options.iter().any(|option| option == "--list") {
+        no_text.get_or_insert_with(|| {
+            "`ask` has no option `--list`. Nothing was done. To see the open questions: non ask \
+             list"
+                .into()
+        });
+    }
     if let Some(why) = no_text {
         return Err(Unclear { why, json });
     }
