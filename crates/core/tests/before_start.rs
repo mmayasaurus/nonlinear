@@ -19,7 +19,8 @@ use nonlinear_core::{
 };
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
-use serde_json::Value;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 const DATABASE: &str = "nonlinear.db";
@@ -190,12 +191,19 @@ fn both(folder: &Path) -> [Vec<u8>; 2] {
     [DATABASE, LOG].map(|name| fs::read(folder.join(name)).unwrap())
 }
 
-/// The file that says who made a copy, and what is in it.
+/// The file that says who made a copy, and what it held then.
 const MADE_HERE: &str = ".made-by-nonlinear";
 
 fn says_who_made_it(copy: &Path, number: u64) {
-    let says = format!("Nonlinear made this copy before a start. Its number is {number}.\n");
-    fs::write(copy.join(MADE_HERE), says).unwrap();
+    let held = |name: &&str| {
+        let held = fs::read(copy.join(name)).ok()?;
+        let hash = Sha256::digest(&held);
+        let hash: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+        Some(json!({ "name": name, "bytes": held.len(), "sha256": hash }))
+    };
+    let files: Vec<_> = [LOG, DATABASE].iter().filter_map(held).collect();
+    let says = json!({ "number": number, "files": files });
+    fs::write(copy.join(MADE_HERE), says.to_string()).unwrap();
 }
 
 /// A folder of somebody's own that looks like a copy.
@@ -302,6 +310,127 @@ fn a_folder_of_somebodys_own_is_never_taken_for_a_copy() {
     assert!(!copies.join("41").exists());
     assert!(copies.join("42").exists());
     assert!(everything() == before);
+}
+
+/// Two databases that differ only in the name of a team. SQLite doesn't count changes for
+/// certain while there is a log (sqlite.org: fileformat2.html, 1.3.6), so both are as long and
+/// begin with the same 100 bytes, which is all of SQLite's header.
+fn as_long_and_begin_the_same() -> [Vec<u8>; 2] {
+    let (_dir, folder) = cut_off();
+    ["one", "two"].map(|name| {
+        // Closing puts the log into the database.
+        let conn = Connection::open(folder.join(DATABASE)).unwrap();
+        let renamed = conn.execute("UPDATE teams SET name = ?1 WHERE prefix = 'LOG'", [name]);
+        assert_eq!(renamed.unwrap(), 1);
+        drop(conn);
+        assert!(!folder.join(LOG).exists());
+        fs::read(folder.join(DATABASE)).unwrap()
+    })
+}
+
+/// It can be the only one that there is: the log that was gone turns up, say, and somebody
+/// puts it where it belongs.
+#[test]
+fn a_copy_that_somebody_changed_stays_for_good() {
+    let [ours, theirs] = as_long_and_begin_the_same();
+    assert_eq!((ours.len(), &ours[..100]), (theirs.len(), &theirs[..100]));
+    assert!(ours != theirs);
+    type Change<'a> = &'a dyn Fn(&Path);
+    let write = |copy: &Path, name: &str, what: &[u8]| fs::write(copy.join(name), what).unwrap();
+    let take = |copy: &Path, name: &str| fs::remove_file(copy.join(name)).unwrap();
+    // Whether the copy had a log, and what somebody did with it.
+    let seen_at_once: [(&str, bool, Change); 7] = [
+        ("the right log came", false, &|copy| {
+            write(copy, LOG, b"right")
+        }),
+        ("a longer log", true, &|copy| {
+            write(copy, LOG, b"the right log came")
+        }),
+        ("another database", true, &|copy| {
+            write(copy, DATABASE, b"right")
+        }),
+        ("the log was moved out", true, &|copy| take(copy, LOG)),
+        ("another program was here", true, &|copy| {
+            write(copy, "nonlinear.db-shm", b"");
+        }),
+        ("nobody made it", true, &|copy| take(copy, MADE_HERE)),
+        ("it says nothing", true, &|copy| {
+            write(copy, MADE_HERE, b"{")
+        }),
+    ];
+    // Only whoever reads all of it sees this.
+    let as_long: [(&str, bool, Change); 2] = [
+        ("a database as long", true, &|copy| {
+            write(copy, DATABASE, &theirs);
+        }),
+        ("a log as long", true, &|copy| write(copy, LOG, b"theirs")),
+    ];
+    let changed = |copies: &Path, number: u64, (_, log, change): &(&str, bool, Change)| {
+        let copy = copies.join(number.to_string());
+        fs::create_dir_all(&copy).unwrap();
+        write(&copy, DATABASE, &ours);
+        if *log {
+            write(&copy, LOG, b"ours..");
+        }
+        says_who_made_it(&copy, number);
+        change(&copy);
+        copy
+    };
+
+    // The oldest of all, so that they would be the first to go.
+    let (_dir, folder) = cut_off();
+    let copies = folder.join("before-start");
+    let all = seen_at_once.iter().chain(&as_long);
+    let theirs: Vec<_> = (1..)
+        .zip(all)
+        .map(|(n, how)| changed(&copies, n, how))
+        .collect();
+    let everything = |of: &[PathBuf]| of.iter().map(|one| everything(one)).collect::<Vec<_>>();
+    let before = everything(&theirs);
+    for number in 10..=29 {
+        made_by_hand(&copies, number);
+    }
+    assert_eq!(is_cut_off_again(&folder), kept(30));
+    assert!(everything(&theirs) == before);
+    assert!(!copies.join("10").exists() && copies.join("11").exists());
+
+    // The newest, so that they would count among those that stay.
+    let (_dir, folder) = cut_off();
+    let copies = folder.join("before-start");
+    for number in 1..=20 {
+        made_by_hand(&copies, number);
+    }
+    let theirs = (21..).zip(&seen_at_once);
+    let theirs: Vec<_> = theirs.map(|(n, how)| changed(&copies, n, how)).collect();
+    let before = everything(&theirs);
+    assert_eq!(is_cut_off_again(&folder), kept(28));
+    assert!(everything(&theirs) == before);
+    assert!(!copies.join("1").exists() && copies.join("2").exists());
+}
+
+/// It is still what somebody can go back to, as long as it has what it had.
+#[test]
+fn a_copy_with_something_else_in_it_is_still_named() {
+    for (name, named) in [("mine", true), (LOG, true), (DATABASE, false)] {
+        let (_dir, folder) = cut_off();
+        fs::remove_file(folder.join(LOG)).unwrap();
+        assert_eq!(open(&folder).unwrap().found().log, LastLog::Gone);
+        let copy = folder.join("before-start/1");
+        assert_eq!(names(&copy), [MADE_HERE, DATABASE]);
+        fs::write(copy.join(name), "mine").unwrap();
+        fs::write(folder.join(DATABASE), "?".repeat(9000)).unwrap();
+        let why = why_not(&folder).to_string();
+        assert_eq!(
+            why.contains("newest folder in before-start"),
+            named,
+            "{name}: {why}"
+        );
+        assert_ne!(
+            why.contains("there is nothing to go back to"),
+            named,
+            "{name}: {why}"
+        );
+    }
 }
 
 /// Everything in `before-start` that isn't a copy, for a look whether it is still the same.

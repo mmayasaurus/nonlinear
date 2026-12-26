@@ -13,6 +13,7 @@ use jiff::tz::Offset;
 
 use crate::backup_make::DATABASE;
 use crate::files::{cant_look, look, real_folder};
+use crate::made_here::MADE_HERE;
 use crate::{CoreError, Ms, Snapshot};
 
 /// How a snapshot's folder is named: when it was made, in UTC.
@@ -218,17 +219,15 @@ pub(crate) fn take_away_partial(dir: &Path) -> io::Result<()> {
 }
 
 /// The same for a copy from before a start, which also says who made it.
-pub(crate) fn take_away_copy(dir: &Path, who_made_it: &str) -> io::Result<()> {
-    take_away(dir, &of_a_copy(who_made_it))
+pub(crate) fn take_away_copy(dir: &Path) -> io::Result<()> {
+    let names: Vec<_> = UNFINISHED.into_iter().chain([MADE_HERE]).collect();
+    take_away(dir, &names)
 }
 
-/// Whether there is nothing in such a copy that would keep it from being taken away.
-pub(crate) fn is_only_a_copy(dir: &Path, who_made_it: &str) -> io::Result<bool> {
-    Ok(only_these(dir, &with_the_macs(&of_a_copy(who_made_it)))?.is_some())
-}
-
-fn of_a_copy(who_made_it: &str) -> Vec<&str> {
-    UNFINISHED.into_iter().chain([who_made_it]).collect()
+/// Whether there is nothing in a folder but plain files with these names, and what the Mac
+/// itself put there.
+pub(crate) fn holds_only(dir: &Path, names: &[&str]) -> io::Result<bool> {
+    Ok(only_these(dir, &with_the_macs(names))?.is_some())
 }
 
 /// Takes away a folder that holds nothing but plain files with these names, and

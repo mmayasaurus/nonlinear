@@ -14,10 +14,10 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 
 use super::{
-    Counted, Left, Step, TRIES, beside_others, counted, is_made_here, is_newer, look_and,
-    says_who_made_it, what_there_is_of_it,
+    Counted, Left, Step, TRIES, beside_others, counted, is_newer, look_and, what_there_is_of_it,
 };
 use crate::home::{INDEX, LOG};
+use crate::made_here::{is_only_ours, note_what_it_holds};
 use crate::testing::{Bench, TestClock, owner_ctx};
 use crate::to_tell::note;
 use crate::{Home, Kept, LastLog, Store, ToTell};
@@ -295,7 +295,7 @@ fn a_hard_stop_while_an_old_copy_goes_leaves_no_half_of_it() {
         let copy = copies.join(number.to_string());
         fs::create_dir_all(&copy).unwrap();
         fs::write(copy.join(DATABASE), "from an earlier start").unwrap();
-        says_who_made_it(&copy, number).unwrap();
+        note_what_it_holds(&copy, number, &[DATABASE]).unwrap();
     }
     // Somebody has locked the oldest in the Finder. That one stays as it is, number and all.
     let locked = copies.join("1").join(DATABASE);
@@ -306,7 +306,7 @@ fn a_hard_stop_while_an_old_copy_goes_leaves_no_half_of_it() {
     lock("uchg");
     let whole = |number: u64| {
         let copy = copies.join(number.to_string());
-        copy.join(DATABASE).exists() && is_made_here(&copy, number)
+        copy.join(DATABASE).exists() && is_only_ours(&copy, number)
     };
     let left = || {
         let left = fs::read_dir(&copies).unwrap();

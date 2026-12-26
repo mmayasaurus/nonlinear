@@ -14,11 +14,12 @@ use nonlinear_wire::SERVER_FILE;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use tempfile::NamedTempFile;
 
-use crate::backup_keep::{is_only_a_copy, take_away_copy};
+use crate::backup_keep::take_away_copy;
 use crate::backup_make::{DATABASE, is_sound};
 use crate::error::{about_path, damaged, damaged_before_start, disk_words, is_damaged};
 use crate::files::make_folder;
 use crate::home::{INDEX, JOURNAL, LOG};
+use crate::made_here::{has_all_it_had, is_only_ours, is_untouched, note_what_it_holds};
 use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
 use crate::to_tell::{Kept, ToTell, left_to_tell, note, together};
 use crate::{CoreError, Found, Home, LastLog, Ms};
@@ -39,10 +40,6 @@ pub(crate) const COPIES: &str = "before-start";
 /// test follows it.
 const TEXT: &str = include_str!("before_start_read_me.txt");
 const TEXT_NAME: &str = "READ ME.txt";
-/// The file in each copy that says who made it. Only such a copy counts as one and is ever
-/// taken away: anything else beside them is somebody's own. It is hidden, because nobody who
-/// uses a copy needs it.
-const MADE_HERE: &str = ".made-by-nonlinear";
 /// How many copies stay.
 const STAY: usize = 20;
 /// How often both files are copied at most until nobody has changed them meanwhile, and how
@@ -238,7 +235,7 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     // Its name is only safe from a power cut once the folder it is in is synced.
     sync_folder(&home.dir)?;
     take_away_unfinished(&copies);
-    let (highest, mut numbers) = numbered(&copies)?;
+    let (highest, mut numbers) = numbered(&copies, is_only_ours)?;
     if let Some(newest) = numbers.iter().max() {
         // A start that is refused later, as when its port is taken, leaves both files as
         // they were. If each try made another copy, they would use up the older ones.
@@ -256,19 +253,18 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
         .checked_add(1)
         .ok_or_else(|| format!("There is no higher number left for it in \"{COPIES}\""))?;
     let partial = unfinished_folder(&copies)?;
-    let made = says_who_made_it(&partial, number)
-        .map_err(Into::into)
-        .and_then(|()| copy_both(home, &partial, at))
-        .and_then(|()| {
-            Ok(rename_in(
-                &copies,
-                &partial,
-                &copies.join(number.to_string()),
-            )?)
-        });
+    let made = copy_both(home, &partial, at).and_then(|names| {
+        note_what_it_holds(&partial, number, &names)?;
+        sync_folder(&partial)?;
+        Ok(rename_in(
+            &copies,
+            &partial,
+            &copies.join(number.to_string()),
+        )?)
+    });
     if made.is_err() {
         // It may be what fills the disk.
-        let _ = take_away_copy(&partial, MADE_HERE);
+        let _ = take_away_copy(&partial);
     }
     made?;
     numbers.push(number);
@@ -280,19 +276,19 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     Ok(number)
 }
 
-/// Takes away one of the older copies, if there is nothing else in it. It gives up its number
+/// Takes away one of the older copies, if it is still as it was made. It gives up its number
 /// first. Whatever a hard stop leaves of it is then cleared like a copy that was never
 /// finished, and nobody finds half a copy under a number.
 fn take_away_old(copies: &Path, number: u64, at: &dyn Fn(Step)) -> io::Result<()> {
     let old = copies.join(number.to_string());
-    if !is_only_a_copy(&old, MADE_HERE)? {
+    if !is_untouched(&old, number) {
         return Ok(());
     }
     // It takes the place of an empty folder.
     let going = unfinished_folder(copies)?;
     rename_in(copies, &old, &going)?;
     at(Step::OldOneHasNoNumber);
-    let gone = take_away_copy(&going, MADE_HERE);
+    let gone = take_away_copy(&going);
     if gone.is_err() {
         // As when somebody has locked it. The database goes first, so it is still whole.
         rename_in(copies, &going, &old)?;
@@ -327,30 +323,11 @@ fn take_away_unfinished(copies: &Path) {
         // Says what the entry itself is, so no link is followed. There is nothing to do
         // about a failure but to leave it.
         let _ = match entry.file_type() {
-            Ok(kind) if kind.is_dir() => take_away_copy(&entry.path(), MADE_HERE),
+            Ok(kind) if kind.is_dir() => take_away_copy(&entry.path()),
             Ok(kind) if kind.is_file() => fs::remove_file(entry.path()),
             _ => Ok(()),
         };
     }
-}
-
-/// What a copy says about itself. Whoever copies one by hand and gives it another number
-/// has one of their own.
-fn made_here(number: u64) -> String {
-    format!("Nonlinear made this copy before a start. Its number is {number}.\n")
-}
-
-fn says_who_made_it(copy: &Path, number: u64) -> io::Result<()> {
-    let mut file = File::create_new(copy.join(MADE_HERE))?;
-    file.write_all(made_here(number).as_bytes())?;
-    file.sync_all()
-}
-
-fn is_made_here(copy: &Path, number: u64) -> bool {
-    let (file, says) = (copy.join(MADE_HERE), made_here(number));
-    let is_one = |found: Metadata| found.is_file() && found.len() == says.len() as u64;
-    fs::symlink_metadata(&file).is_ok_and(is_one)
-        && fs::read(&file).is_ok_and(|read| read == says.as_bytes())
 }
 
 /// Puts the text beside the copies, unless there is anything with that name: somebody may
@@ -370,11 +347,12 @@ fn explain(home: &Home, at: &dyn Fn(Step)) -> io::Result<()> {
     sync_folder(&copies)
 }
 
-/// Whether there is a copy in a data folder.
+/// Whether there is a copy in a data folder that somebody can go back to. What else they may
+/// have put in it takes nothing from it.
 pub(crate) fn has_a_copy(dir: &Path) -> bool {
     let copies = dir.join(COPIES);
     fs::symlink_metadata(&copies).is_ok_and(|found| found.is_dir())
-        && numbered(&copies).is_ok_and(|(_, numbers)| !numbers.is_empty())
+        && numbered(&copies, has_all_it_had).is_ok_and(|(_, numbers)| !numbers.is_empty())
 }
 
 /// Whether the text is there in a data folder, so that a notice or a refusal can point to it.
@@ -409,8 +387,13 @@ pub(crate) fn unfinished(copies: &Path, what: &[u8]) -> io::Result<NamedTempFile
 /// Copies both files as they were at one moment. The folder's lock keeps only Nonlinear out.
 /// If another program saves in between and puts the log into the database, an older log and
 /// a newer database would be together, and SQLite would find nothing wrong with that. So
-/// both are copied again until neither has changed meanwhile, but not for ever.
-fn copy_both(home: &Home, to: &Path, at: &dyn Fn(Step)) -> Result<(), Box<dyn Error>> {
+/// both are copied again until neither has changed meanwhile, but not for ever. Gives back the
+/// names of what there is.
+fn copy_both(
+    home: &Home,
+    to: &Path,
+    at: &dyn Fn(Step),
+) -> Result<Vec<&'static str>, Box<dyn Error>> {
     for again in 0..TRIES {
         if again > 0 {
             thread::sleep(PAUSE);
@@ -418,10 +401,10 @@ fn copy_both(home: &Home, to: &Path, at: &dyn Fn(Step)) -> Result<(), Box<dyn Er
         let before = as_they_are(home)?;
         let names = copy_once(home, to, at)?;
         if as_they_are(home)? == before {
-            for name in names {
+            for name in &names {
                 File::open(to.join(name))?.sync_all()?;
             }
-            return Ok(sync_folder(to)?);
+            return Ok(names);
         }
         for name in names {
             fs::remove_file(to.join(name))?;
@@ -532,10 +515,10 @@ fn begins_the_same(one: &Path, other: &Path) -> io::Result<bool> {
     }
 }
 
-/// The highest number that anything there has for a name, and the numbers of all the copies.
-/// A name counts if it is written as this writes it, so "07" isn't one. No number is used
-/// again, whatever has it.
-fn numbered(copies: &Path) -> io::Result<(u64, Vec<u64>)> {
+/// The highest number that anything there has for a name, and the numbers of all the copies
+/// that count. A name counts if it is written as this writes it, so "07" isn't one. No number
+/// is used again, whatever has it.
+fn numbered(copies: &Path, counts: fn(&Path, u64) -> bool) -> io::Result<(u64, Vec<u64>)> {
     let (mut highest, mut numbers) = (0, Vec::new());
     for entry in fs::read_dir(copies)? {
         let entry = entry?;
@@ -549,7 +532,7 @@ fn numbered(copies: &Path) -> io::Result<(u64, Vec<u64>)> {
         };
         highest = highest.max(number);
         // Says what the entry itself is, so a link isn't taken for a folder.
-        if entry.file_type()?.is_dir() && is_made_here(&entry.path(), number) {
+        if entry.file_type()?.is_dir() && counts(&entry.path(), number) {
             numbers.push(number);
         }
     }

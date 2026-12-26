@@ -27,6 +27,7 @@ mod home;
 mod issues;
 mod keys;
 mod labels;
+mod made_here;
 mod moved;
 mod next;
 mod notices;
