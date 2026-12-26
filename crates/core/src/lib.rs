@@ -87,11 +87,11 @@ pub use keys::{key_hash, new_key, random_bytes, same_hash};
 pub use moved::Moved;
 pub use nonlinear_wire::{
     AskView, Attached, AttachedFile, AttachmentView, Basics, BeforeTrash, Change, ChangedSince,
-    Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewView, DoneMeans, Edit, Emptied,
-    Field, FileView, Flag, GoneFile, HadIt, Handoff, HeldIssue, HistoryLine, Hit, Holds, IssueRow,
-    IssueView, LabelView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, NoticeAsk, NoticeMove, Outcome,
-    Overlap, Part, ProjectView, ProofFile, RetiredView, Role, Rows, RowsPage, Shift, Sign,
+    Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewView, DecisionStays, DoneMeans,
+    Edit, Emptied, Field, FileView, Flag, GoneFile, HadIt, Handoff, HeldIssue, HistoryLine, Hit,
+    Holds, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, NoticeAsk, NoticeMove,
+    Outcome, Overlap, Part, ProjectView, ProofFile, RetiredView, Role, Rows, RowsPage, Shift, Sign,
     Snapshot, StatusView, TeamView, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView,
     What,
 };

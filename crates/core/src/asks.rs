@@ -186,8 +186,9 @@ impl Store {
                     "ask": ask,
                     "answer": question.answer,
                     "reported_by": question.reported_by,
+                    "decision": question.decision,
                 }),
-                json!({ "ask": ask, "answer": answer }),
+                json!({ "ask": ask, "answer": answer, "decision": decision }),
             )
         })
     }
@@ -259,7 +260,12 @@ impl Store {
                 "ask.report",
                 &question,
                 Value::Null,
-                json!({ "ask": ask, "answer": answer, "reported_by": crew }),
+                json!({
+                    "ask": ask,
+                    "answer": answer,
+                    "reported_by": crew,
+                    "decision": decision,
+                }),
             )?;
             let found = views(tx.conn, "a.id = ?1", [ask])?.pop();
             found.map(|(view, _)| view).ok_or_else(|| no_question(ask))
@@ -295,7 +301,12 @@ impl Store {
                 tx,
                 "ask.reopen",
                 &question,
-                json!({ "ask": ask, "answer": question.answer, "reported_by": reporter }),
+                json!({
+                    "ask": ask,
+                    "answer": question.answer,
+                    "reported_by": reporter,
+                    "decision": question.decision,
+                }),
                 json!({ "ask": ask }),
             )
         })

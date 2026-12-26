@@ -462,6 +462,8 @@ fn a_project_takes_what_is_in_it_along() {
             },
             held: who,
             nowhere: Vec::new(),
+            decisions: Vec::new(),
+            answer_on: None,
         }
     );
     for agent in [&a, &c] {

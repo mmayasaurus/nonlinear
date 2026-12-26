@@ -4,11 +4,13 @@
 
 mod common;
 
+use std::fs;
+
 use common::bin::{empty, trash};
-use common::edits::{change_it, events_after, row, set, status};
-use common::{create, new_issue, newest_event, row_number};
+use common::edits::{agent_in, change_it, events_after, new_project, row, set, status};
+use common::{create, new_issue, newest_event, question, row_number};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{DoneMeans, Field, NewHandoff, TrashKind, What};
+use nonlinear_core::{Ctx, DecisionStays, DoneMeans, Field, NewHandoff, SignOn, TrashKind, What};
 use serde_json::{Value, json};
 
 /// The same words again and again, as agents write them.
@@ -193,4 +195,226 @@ fn the_words_of_a_check_that_passed_go_from_the_lines_too() {
         ("proof.add", true),
     ];
     assert_eq!(blank, gone);
+}
+
+/// Everything that is left of a word in the database: the table, the column and the text. For
+/// an event it is the kind and the side.
+fn left_of(b: &Bench, word: &str) -> Vec<String> {
+    let read = b.store.read(|conn| {
+        let mut statement = conn.prepare(
+            "SELECT t.name, c.name FROM sqlite_schema t, pragma_table_info(t.name) c
+             WHERE t.type = 'table' AND t.name NOT LIKE 'search%' AND c.type = 'TEXT'",
+        )?;
+        let columns = statement
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<(String, String)>, _>>()?;
+        let mut left = Vec::new();
+        for (table, column) in columns {
+            let of = match &*table {
+                "events" => "events.kind".into(),
+                _ => format!("'{table}'"),
+            };
+            let sql = format!(
+                "SELECT {of} || '.{column}' FROM {table} WHERE instr(lower({column}), lower(?1))"
+            );
+            let mut statement = conn.prepare(&sql)?;
+            let found = statement.query_map([word], |r| r.get(0))?;
+            left.extend(found.collect::<Result<Vec<String>, _>>()?);
+        }
+        Ok(left)
+    });
+    let mut left = read.unwrap();
+    left.sort_unstable();
+    left
+}
+
+const WORD: &str = "zyrkonflux";
+
+/// The question that an agent asks on an issue, and what it is given as the answer.
+fn asks(b: &Bench, a: &Agent, id: &str, words: &str) -> i64 {
+    let mut ask = question(id);
+    ask.question = words.into();
+    b.store.ask(&a.ctx(), ask).unwrap()
+}
+
+/// "I never said that." So it isn't kept as something that was said.
+#[test]
+fn an_answer_that_the_owner_rejected_goes_with_its_decision() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let ids = [b.issue("One"), b.issue("Two")];
+    let questions = ids.each_ref().map(|id| {
+        b.store.claim(&a.ctx(), id, false, &[]).unwrap();
+        let ask = asks(&b, &a, id, "Which one?");
+        b.store.report_answer(&a.ctx(), id, Some(WORD)).unwrap();
+        ask
+    });
+    b.store.reject_report(&owner_ctx(), questions[0]).unwrap();
+    // The decision goes to the trash by itself then.
+    let decision = b.store.trashed().unwrap().items.remove(0).id;
+    let all = left_of(&b, WORD);
+    let its = |what: &str| all.iter().filter(|one| *one == what).count();
+    assert_eq!((its("ask.report.after"), its("ask.reopen.before")), (2, 1));
+
+    empty(&b, &[(TrashKind::Fact, &decision)]);
+    // What was said about the other one, and accepted, is still there.
+    assert_eq!(
+        left_of(&b, WORD),
+        ["ask.report.after", "asks.answer", "brain.text"]
+    );
+    let other = b.store.view_issue(&ids[1]).unwrap().asks.remove(0);
+    assert_eq!(other.answer.as_deref(), Some(WORD));
+}
+
+/// Two things have the same words, and each of them can go without the other. Whoever puts
+/// one in the trash is told that the other stays.
+#[test]
+fn a_decision_and_the_question_it_was_made_on_are_told_of_each_other() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let project = b.store.add_project(&owner_ctx(), new_project("P")).unwrap();
+    let made = |title: &str, project: Option<i64>, answer: &str| {
+        let mut new = new_issue(title);
+        new.project = project;
+        let id = create(&b, new);
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        let ask = asks(&b, &a, &id, "Which one?");
+        b.store.answer(&owner_ctx(), ask, answer).unwrap();
+        b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        id
+    };
+    let (alone, inside) = (
+        made("Alone", None, "Blue"),
+        made("Inside", Some(project), "Red"),
+    );
+    // This one came into the project later, so its decision isn't the project's.
+    let later = made("Later", None, WORD);
+    set(&b, &later, Field::Project, json!(null), json!(project)).unwrap();
+    let before = |kind, id: &dyn ToString| b.store.before_trash(kind, &id.to_string()).unwrap();
+    let stays = |id: i64, answer: &str| DecisionStays {
+        id,
+        text: format!("{answer} The question was: > Which one?"),
+    };
+    let issue = |id: &str| before(TrashKind::Issue, &id).decisions;
+    assert_eq!(issue(&alone), [stays(1, "Blue")]);
+    assert_eq!(issue(&inside), [stays(2, "Red")]);
+    let of_the_project = before(TrashKind::Project, &project);
+    assert_eq!(of_the_project.decisions, [stays(3, WORD)]);
+    // All of them are the team's.
+    assert_eq!(before(TrashKind::Team, &"TST").decisions, []);
+    for (decision, id) in [(1, &alone), (2, &inside), (3, &later)] {
+        let fact = before(TrashKind::Fact, &decision);
+        assert_eq!(
+            (fact.answer_on.as_ref(), fact.decisions.len()),
+            (Some(id), 0)
+        );
+    }
+    let rule = b
+        .store
+        .learn(&owner_ctx(), "rule", "Be kind.", None, None)
+        .unwrap();
+    assert_eq!(before(TrashKind::Fact, &rule).answer_on, None);
+
+    // And so it is.
+    trash(&b, TrashKind::Project, project);
+    empty(&b, &[(TrashKind::Project, &project)]);
+    assert_eq!(left_of(&b, WORD), ["brain.text"]);
+    assert_eq!(before(TrashKind::Fact, &3).answer_on, None);
+    trash(&b, TrashKind::Fact, 1);
+    empty(&b, &[(TrashKind::Fact, &1)]);
+    assert_eq!(left_of(&b, "Blue"), ["ask.answer.after", "asks.answer"]);
+}
+
+/// Nonlinear proposes a name for the branch, and that has the title in it. Agents call the
+/// folder of their work like that.
+#[test]
+fn a_folder_that_is_called_like_the_branch_goes_once_nobody_is_there() {
+    let b = Bench::quick();
+    let id = b.issue("Find the zyrkonflux");
+    let branch = |id: &str| b.store.view_issue(id).unwrap().branch_name;
+    let first = branch(&id);
+    assert_eq!(first, "tst-1-find-the-zyrkonflux");
+    let title = |from: &str, to: &str| {
+        set(&b, &id, Field::Title, json!(from), json!(to)).unwrap();
+    };
+    title("Find the zyrkonflux", "Mend the zyrkonflux");
+    let second = branch(&id);
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    b.store
+        .move_to_team(&owner_ctx(), std::slice::from_ref(&id), "OTH")
+        .unwrap();
+    let third = branch("OTH-1");
+    assert_eq!(third, "oth-1-mend-the-zyrkonflux");
+    let other = b.issue("Another zyrkonflux");
+    let its = branch(&other);
+
+    let signs_on = |name: &str, folder: &str, worktree: Option<&str>| {
+        let agent = agent_in(&b, name, &[]);
+        b.store.sign_off(&agent.ctx()).unwrap();
+        let [folder, worktree] = [Some(folder), worktree].map(|folder| {
+            let folder = folder.map(|folder| b.dir.path().join("work").join(folder));
+            folder.inspect(|folder| fs::create_dir_all(folder).unwrap())
+        });
+        let on = SignOn {
+            program: "test".into(),
+            folder: folder.unwrap(),
+            worktree,
+            external_id: None,
+            hooked: true,
+            wrapped: false,
+            take_over: false,
+        };
+        let nowhere = Ctx {
+            session: None,
+            ..agent.ctx()
+        };
+        let session = b.store.sign_on(&nowhere, on).unwrap();
+        Agent { session, ..agent }
+    };
+    let goes = [
+        (&*first, None),
+        (&*format!("repo.{second}/src"), None),
+        (&*format!("{}/crates", third.to_uppercase()), Some(&*third)),
+    ];
+    let stays = [
+        // Another issue's, also if it only begins the same, and only a part of a name.
+        (&*its, None),
+        (&*format!("x{first}"), None),
+        (&*format!("{first}es"), None),
+        ("zyrkonflux", None),
+    ];
+    for (at, (folder, worktree)) in goes.iter().chain(&stays).enumerate() {
+        let agent = signs_on(&format!("agent-{at}"), folder, *worktree);
+        b.store.sign_off(&agent.ctx()).unwrap();
+    }
+    // Somebody is still there, so that one stays.
+    signs_on("agent-x", &first, None);
+
+    let folders = || -> Vec<(String, Option<String>, String)> {
+        let read = b.store.read(|conn| {
+            let sql = "SELECT folder, worktree, after FROM sessions JOIN events
+                       ON kind = 'session.start' AND after ->> 'session' = sessions.id
+                       WHERE folder LIKE '%/work/%' ORDER BY events.id";
+            let mut statement = conn.prepare(sql)?;
+            let found = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            Ok(found.collect::<Result<_, _>>()?)
+        });
+        read.unwrap()
+    };
+    let before = folders();
+    assert_eq!(before.len(), goes.len() + stays.len() + 1);
+    trash(&b, TrashKind::Issue, "OTH-1");
+    empty(&b, &[(TrashKind::Issue, &"OTH-1")]);
+    assert_eq!(folders(), before[goes.len()..]);
+    let gone: i64 = b
+        .store
+        .read(|conn| {
+            let sql =
+                "SELECT (SELECT count(*) FROM sessions WHERE folder = '' AND worktree IS NULL)
+                           * 10 + (SELECT count(*) FROM events WHERE kind = 'session.start'
+                               AND after = '{\"removed\":true}')";
+            Ok(conn.query_row(sql, [], |r| r.get(0))?)
+        })
+        .unwrap();
+    assert_eq!(gone, 33);
 }

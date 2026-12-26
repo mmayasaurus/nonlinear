@@ -120,6 +120,22 @@ pub struct BeforeTrash {
     /// The names of agents that could work nowhere any more, because they are limited to
     /// this team, or to it and others that are in the trash.
     pub nowhere: Vec<String>,
+    /// What the owner decided when an agent asked on one of the issues that go. It stays in
+    /// the shared brain, also when they are removed for good, because others go by it. It has
+    /// the words of the question too.
+    pub decisions: Vec<DecisionStays>,
+    /// For such a decision itself: the ID of the issue on which the question is. The answer
+    /// stays there.
+    pub answer_on: Option<String>,
+}
+
+/// A decision that is still there when the issue that it was made on is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionStays {
+    /// Its number in the shared brain, as `TrashId::id` takes it.
+    pub id: i64,
+    /// How it begins.
+    pub text: String,
 }
 
 /// An issue that somebody works on.
@@ -138,7 +154,18 @@ pub struct HeldIssue {
 pub struct Emptied {
     /// How many of the things that were chosen are gone.
     pub removed: u32,
-    /// Nothing of them is left in Nonlinear's files. If not, see `Trash::unfinished`.
+    /// Nothing of them is left in the database, or in the files of what was attached. If not,
+    /// see `Trash::unfinished`.
+    ///
+    /// Backups and older copies of the database still have them: see `Trash`. And some words
+    /// belong to what is still there, so they stay with that:
+    /// - An answer stays with its question, if only the decision goes that it made. An answer
+    ///   that the owner has rejected goes.
+    /// - A decision stays in the shared brain, if only the issue goes on which the question was.
+    /// - The names of a team's statuses stay in the history and the handoffs of an issue that
+    ///   went to another team.
+    /// - Whatever somebody wrote by hand about it somewhere else.
+    /// - The name of a folder in which an agent is still at work.
     pub finished: bool,
 }
 

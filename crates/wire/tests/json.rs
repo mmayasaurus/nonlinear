@@ -296,7 +296,7 @@ fn the_trash_and_an_undo_look_like_this() {
     same::<BeforeTrash>(json!([{
         "kind": "team", "id": "TST", "title": "Test", "holds": holds,
         "held": [{ "issue": "TST-1", "title": "An issue", "crew": "agent-a", "checks": false }],
-        "nowhere": ["agent-b"],
+        "nowhere": ["agent-b"], "decisions": [{ "id": 5, "text": "Blue." }], "answer_on": "TST-2",
     }]));
     same::<Emptied>(json!([{ "removed": 3, "finished": true }]));
     let unknown = json!({ "kind": "issue", "id": "TST-1", "and": "more" });

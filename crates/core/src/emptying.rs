@@ -13,7 +13,7 @@
 //! setting against that. That would stay on for good, make every change slower, and still
 //! leave some.) And until the log is emptied, all of it is in there as well.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -22,16 +22,20 @@ use std::time::{Duration, SystemTime};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::backup_files::without_name;
 use crate::claims::without_quotes;
 use crate::edit_events::Said;
 use crate::files::{files_in_use, kept_at, kept_files, write_failed};
+use crate::issues::issue_name;
+use crate::moved_issues::old_ids;
 use crate::sizes::changed_at_once;
 use crate::store::{SYSTEM, sync_folder};
 use crate::things::begin;
 use crate::trash::{Binned, in_events, may_use_it, table, word};
 use crate::undo_rules::GONE;
+use crate::views::branch_name;
 use crate::{CoreError, Ctx, Emptied, Field, Ms, Store, TrashId, TrashKind, Tx, search};
 
 /// Where the note is that something has to be finished.
@@ -360,6 +364,8 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
 
     copies_of_comments(tx, &going)?;
     proofs_of_checks(tx, &going)?;
+    rejected_answers(tx.conn, &going)?;
+    folders_named_after_it(tx, &going)?;
     names_in_notices(tx, &going)?;
     todo.files.extend(its_files(tx.conn, dir, &going)?);
     stay_without_their_project(tx, &going)?;
@@ -597,6 +603,108 @@ fn proofs_of_checks(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         )?;
     }
     Ok(())
+}
+
+/// An answer that the owner never gave is only in the history of its question. It goes with
+/// the decision that it made. Any other answer stays: that is where it was said.
+fn rejected_answers(conn: &Connection, going: &Going) -> Result<(), CoreError> {
+    let condition = "kind IN ('ask.report', 'ask.reopen')
+             AND coalesce(after ->> 'decision', before ->> 'decision') IN
+                 (SELECT before ->> 'decision' FROM events WHERE kind = 'ask.reopen'
+                      AND before ->> 'decision' IN (SELECT value FROM json_each(?2)))";
+    if going.of(TrashKind::Fact).next().is_none() {
+        return Ok(());
+    }
+    blank(conn, condition, going.list(TrashKind::Fact))
+}
+
+/// Nonlinear proposes a name for the branch of each issue, made from its title, and an agent
+/// can have worked in a folder that is called like that. Which folder a session was in that
+/// is over matters to nobody, so then it goes.
+fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<(), CoreError> {
+    let mut branches = HashSet::new();
+    for issue in going.of(TrashKind::Issue) {
+        branches.extend(branches_of(tx.conn, issue)?);
+    }
+    if branches.is_empty() {
+        return Ok(());
+    }
+    // The numbers of the rows that such a query gives with a folder and a worktree.
+    let named_so = |sql: &str| -> Result<Vec<i64>, CoreError> {
+        let mut statement = tx.conn.prepare(sql)?;
+        let mut rows = statement.query([])?;
+        let mut found = Vec::new();
+        while let Some(row) = rows.next()? {
+            let folders: [Option<String>; 2] = [row.get(1)?, row.get(2)?];
+            let mut folders = folders.iter().flatten();
+            if folders.any(|folder| is_in_the_path(folder, &branches)) {
+                found.push(row.get(0)?);
+            }
+        }
+        Ok(found)
+    };
+    let sessions =
+        named_so("SELECT rowid, folder, worktree FROM sessions WHERE ended_at IS NOT NULL")?;
+    tx.conn.execute(
+        "UPDATE sessions SET folder = '', worktree = NULL
+         WHERE rowid IN (SELECT value FROM json_each(?1))",
+        [json!(sessions).to_string()],
+    )?;
+    // Each time that it signed on it can have been somewhere else.
+    let events = named_so(
+        "SELECT events.id, after ->> 'folder', after ->> 'worktree' FROM events
+         JOIN sessions ON sessions.id = after ->> 'session'
+         WHERE events.kind IN ('session.start', 'session.continue') AND ended_at IS NOT NULL",
+    )?;
+    blank(
+        tx.conn,
+        "id IN (SELECT value FROM json_each(?2))",
+        json!(events).to_string(),
+    )
+}
+
+/// Every name that Nonlinear has ever proposed for the branch of an issue, as far as a title
+/// is in it.
+fn branches_of(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
+    let mut ids = old_ids(conn, issue)?;
+    ids.push(issue_name(conn, issue)?);
+    let mut statement = conn.prepare(
+        "SELECT title FROM issues WHERE id = ?1
+         UNION SELECT before ->> '$.fields.title' FROM events
+             WHERE issue_id = ?1 AND kind = 'issue.title'
+         UNION SELECT after ->> '$.fields.title' FROM events
+             WHERE issue_id = ?1 AND kind = 'issue.title'",
+    )?;
+    let titles = statement
+        .query_map([issue], |r| r.get(0))?
+        .collect::<Result<Vec<Option<String>>, _>>()?;
+    let mut branches = Vec::new();
+    for id in &ids {
+        let without = branch_name(id, "");
+        let names = titles.iter().flatten().map(|title| branch_name(id, title));
+        branches.extend(names.filter(|name| *name != without));
+    }
+    Ok(branches)
+}
+
+/// Whether some folder on a path has one of these names in its own, as whole words.
+fn is_in_the_path(path: &str, names: &HashSet<String>) -> bool {
+    let path: String = path.nfc().collect::<String>().to_lowercase();
+    path.split('/').any(|folder| {
+        let is_word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+        // Where words begin and end.
+        let mut edges: Vec<usize> = folder
+            .char_indices()
+            .filter(|(at, c)| is_word(Some(*c)) != is_word(folder[..*at].chars().next_back()))
+            .map(|(at, _)| at)
+            .collect();
+        edges.push(folder.len());
+        let named = |(at, from): (usize, &usize)| {
+            let mut ends = edges[at + 1..].iter();
+            ends.any(|to| names.contains(&folder[*from..*to]))
+        };
+        edges.iter().enumerate().any(named)
+    })
 }
 
 /// A notice about backups can name files, also one that is over.

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{Connection, Row};
+use rusqlite::{Connection, OptionalExtension, Row};
 
 use crate::backup_keep::{all_gone_by, snapshots_in};
 use crate::backup_second::is_there;
@@ -17,7 +17,9 @@ use crate::store::how_many_aside;
 use crate::teams::open_condition;
 use crate::trash::{Binned, in_events, table};
 use crate::views::shown;
-use crate::{BeforeTrash, CoreError, Holds, Ms, Store, Trash, TrashId, TrashItem, TrashKind};
+use crate::{
+    BeforeTrash, CoreError, DecisionStays, Holds, Ms, Store, Trash, TrashId, TrashItem, TrashKind,
+};
 
 /// How much is shown of a text that has no title.
 const BEGINNING: usize = 120;
@@ -81,6 +83,11 @@ impl Store {
                 nowhere: match kind {
                     TrashKind::Team => can_work_nowhere(conn, one.id)?,
                     _ => Vec::new(),
+                },
+                decisions: decisions_that_stay(conn, kind, one.id)?,
+                answer_on: match kind {
+                    TrashKind::Fact => answered_on(conn, one.id)?,
+                    _ => None,
                 },
             })
         })
@@ -236,6 +243,20 @@ fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashI
     Ok(items)
 }
 
+/// Which issues go along with something, or went along with it: a condition on `i`. What is in
+/// the trash by itself doesn't. Nothing for what never has any.
+fn along(kind: TrashKind, in_the_trash: bool) -> Option<&'static str> {
+    Some(match kind {
+        TrashKind::Issue => "i.id = ?1 AND i.emptied_at IS NULL",
+        TrashKind::Project if in_the_trash => "i.trashed_with = ?1",
+        TrashKind::Project => "i.project_id = ?1 AND i.trashed_at IS NULL",
+        TrashKind::Team => {
+            "i.team_id = ?1 AND (i.trashed_at IS NULL OR i.trashed_with IS NOT NULL)"
+        }
+        _ => return None,
+    })
+}
+
 /// What goes along with something, or went along with it. For a label it is who has it.
 fn holds(
     conn: &Connection,
@@ -243,26 +264,20 @@ fn holds(
     id: i64,
     in_the_trash: bool,
 ) -> Result<Holds, CoreError> {
-    // What is there by itself doesn't go along.
-    let issues = match kind {
-        TrashKind::Issue => "i.id = ?1 AND i.emptied_at IS NULL",
-        TrashKind::Project if in_the_trash => "i.trashed_with = ?1",
-        TrashKind::Project => "i.project_id = ?1 AND i.trashed_at IS NULL",
-        TrashKind::Team => {
-            "i.team_id = ?1 AND (i.trashed_at IS NULL OR i.trashed_with IS NOT NULL)"
-        }
-        TrashKind::Label => {
+    let issues = match (along(kind, in_the_trash), kind) {
+        (Some(issues), _) => issues,
+        (None, TrashKind::Label) => {
             "i.id IN (SELECT issue_id FROM issue_labels WHERE label_id = ?1)
                  AND i.trashed_at IS NULL"
         }
-        TrashKind::File => {
+        (None, TrashKind::File) => {
             let sql = "SELECT count(*) FROM attachment_versions WHERE attachment_id = ?1";
             return Ok(Holds {
                 versions: conn.query_row(sql, [id], |r| r.get(0))?,
                 ..Holds::default()
             });
         }
-        TrashKind::Comment | TrashKind::Fact | TrashKind::Crew => return Ok(Holds::default()),
+        (None, _) => return Ok(Holds::default()),
     };
     let open = open_condition("s.kind");
     let on = |table: &str| {
@@ -322,6 +337,47 @@ fn holds(
         (holds.open_issues, holds.finished_issues) = (0, 0);
     }
     Ok(holds)
+}
+
+/// The decisions from questions on the issues that go along, apart from those that go along
+/// themselves.
+fn decisions_that_stay(
+    conn: &Connection,
+    kind: TrashKind,
+    id: i64,
+) -> Result<Vec<DecisionStays>, CoreError> {
+    let facts = match kind {
+        TrashKind::Project => "brain.project_id IS ?1",
+        TrashKind::Team => "coalesce(brain.team_id, projects.team_id) IS ?1",
+        _ => "0",
+    };
+    let Some(issues) = along(kind, false) else {
+        return Ok(Vec::new());
+    };
+    let mut statement = conn.prepare(&format!(
+        "SELECT brain.id FROM brain LEFT JOIN projects ON projects.id = brain.project_id
+         WHERE brain.trashed_at IS NULL AND NOT ({facts}) AND brain.id IN
+             (SELECT decision_id FROM asks JOIN issues i ON i.id = issue_id WHERE {issues})
+         ORDER BY brain.id"
+    ))?;
+    let ids = statement
+        .query_map([id], |r| r.get(0))?
+        .collect::<Result<Vec<i64>, _>>()?;
+    let mut stay = Vec::new();
+    for id in ids {
+        let one = Binned::numbered(conn, TrashKind::Fact, id)?;
+        let text = title(conn, &one)?;
+        stay.push(DecisionStays { id, text });
+    }
+    Ok(stay)
+}
+
+/// The issue with the question whose answer made this decision.
+fn answered_on(conn: &Connection, decision: i64) -> Result<Option<String>, CoreError> {
+    let sql = "SELECT issue_id FROM asks JOIN issues ON issues.id = issue_id
+               WHERE decision_id = ?1 AND emptied_at IS NULL";
+    let issue = conn.query_row(sql, [decision], |r| r.get(0)).optional()?;
+    issue.map(|issue| issue_name(conn, issue)).transpose()
 }
 
 /// The agents that would have no team left to work in, by name.
