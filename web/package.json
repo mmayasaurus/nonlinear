@@ -18,6 +18,8 @@
     "e2e": "vite build && vite build --mode gallery && playwright test"
   },
   "dependencies": {
+    "@internationalized/date": "3.12.4",
+    "chrono-node": "2.10.3",
     "diff": "10.0.1",
     "mdast-util-find-and-replace": "3.0.5",
     "react": "19.3.1",
