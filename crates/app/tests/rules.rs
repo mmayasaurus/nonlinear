@@ -151,6 +151,16 @@ fn the_configuration_opens_nothing() {
     assert_eq!(config.as_object().unwrap().get("plugins"), None);
 }
 
+/// The Mac remembers by it what the owner allowed, and where the windows were. With another one
+/// it would be a new app.
+#[test]
+fn the_name_that_the_mac_knows_the_app_by_stays() {
+    const NAME: &str = "io.github.mmayasaurus.nonlinear";
+    assert_eq!(config("tauri.conf.json")["identifier"], NAME);
+    let script = fs::read_to_string(here().join("../../scripts/build-app.sh")).unwrap();
+    assert!(script.contains(&format!("\"identifier\":\"{NAME}.trial-app\"")));
+}
+
 /// A size that is missing is made from another one, and at 16 and 32 pixels that is a blur.
 /// The names are those of Apple's format: 16, 32, 128, 256 and 512, each also twice as sharp.
 #[test]

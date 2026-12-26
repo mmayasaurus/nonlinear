@@ -20,7 +20,7 @@ top="$PWD"
 settings=(--config "$top/crates/app/bundle.conf.json")
 case "${1-}" in
   "") ;;
-  --trial) settings+=(--config '{"identifier":"org.nonlinear.trial-app"}') ;;
+  --trial) settings+=(--config '{"identifier":"io.github.mmayasaurus.nonlinear.trial-app"}') ;;
   *)
     echo "build-app.sh knows only --trial." >&2
     exit 2
