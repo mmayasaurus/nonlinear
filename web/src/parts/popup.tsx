@@ -112,8 +112,10 @@ function useHeld() {
     const release = () => {
       setHeight(undefined)
     }
-    window.addEventListener('pointerup', release, listening)
-    window.addEventListener('pointercancel', release, listening)
+    // Whoever drags a link or a text never lets go of a pointer: that ends in "dragend".
+    for (const end of ['pointerup', 'pointercancel', 'dragend']) {
+      window.addEventListener(end, release, listening)
+    }
     return () => {
       listening.abort()
     }

@@ -414,6 +414,49 @@ for (const [what, takes] of Object.entries(pressed)) {
   })
 }
 
+/** Presses that never say that they are over, or that say it in another way. */
+const cutOff: Record<string, (page: Page) => Promise<void>> = {
+  'what is typed was dragged': async (page) => {
+    const { x = 0, y = 0, height = 0 } = (await line(page).boundingBox()) ?? {}
+    await page.evaluate(() => {
+      window.addEventListener('dragend', () => {
+        document.body.setAttribute('data-dragged', '')
+      })
+    })
+    await line(page).selectText()
+    await page.mouse.move(x + 15, y + height / 2)
+    await page.mouse.down()
+    // A text is only dragged after a moment. Before that the pointer selects.
+    await page.waitForTimeout(300)
+    await page.mouse.move(x + 60, y + 90, { steps: 8 })
+    await page.mouse.up()
+    await expect(page.locator('body')).toHaveAttribute('data-dragged')
+  },
+  'the press was taken away from the page': async (page) => {
+    await month(page).hover()
+    await page.mouse.down()
+    await page.evaluate(() => {
+      window.dispatchEvent(new PointerEvent('pointercancel'))
+    })
+  },
+  'the menu of the browser was opened': async (page) => {
+    await month(page).hover()
+    await page.mouse.down({ button: 'right' })
+  },
+}
+for (const [what, press] of Object.entries(cutOff)) {
+  test(`the window has all the height that it needs after ${what}`, async ({ page }) => {
+    await openGallery(page)
+    await open(page, 'No date')
+    await page.keyboard.type('in 2 weeks')
+    await expect(choices(page)).toHaveCount(1)
+    await press(page)
+    await line(page).fill('')
+    await expect(choices(page)).toHaveCount(5)
+    expect(await page.locator('.popup').evaluate((one) => one.scrollHeight - one.clientHeight)).toBe(0)
+  })
+}
+
 // From, to.
 
 const from = (page: Page) => page.getByRole('dialog').getByRole('textbox', { name: 'From' })
