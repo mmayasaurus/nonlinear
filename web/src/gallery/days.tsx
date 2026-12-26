@@ -21,6 +21,7 @@ export function Days() {
   const [due, setDue] = useState<string | null>('2026-12-28')
   const [none, setNone] = useState<string | null>(null)
   const [now, setNow] = useState<string | null>(null)
+  const [odd, setOdd] = useState<string | null>('2026-02-30')
   const [open, setOpen] = useState<Range>({ from: '2026-12-01', to: null })
   const [ended, setEnded] = useState<Range>({ from: '2026-12-01', to: '2027-01-08' })
   const [neither, setNeither] = useState<Range>({ from: null, to: null })
@@ -46,6 +47,13 @@ export function Days() {
           value={now}
           onChange={setNow}
           button={<Button icon="calendar">{now === null ? 'By the clock' : <Day on={now} />}</Button>}
+        />
+        <DayPick
+          label="No such day"
+          value={odd}
+          onChange={setOdd}
+          today={today}
+          button={<Button icon="calendar">{odd ?? 'None'}</Button>}
         />
       </Row>
       <Row name="From, to">

@@ -196,7 +196,8 @@ When you build a screen:
   `2026-12-28` or `null`, and no time zone moves it. The week and the order of "3/4" go
   by the region of the Mac. The page can't find that out by itself, so the app has to
   say it once: `<I18nProvider locale="en-AT">` around everything, always `en` and then
-  the region.
+  the region. After a new beginning give `DayRange` its new `from` at once, and don't
+  wait for the server: the end comes back together with the `from` that it was given.
 - **Links:** `TextLink`, or a `Button` with an `href`. An address on the internet
   opens outside of the window, through `LinksProvider`. Without that one around it, a
   link in a text is only words. Never set `location`.
