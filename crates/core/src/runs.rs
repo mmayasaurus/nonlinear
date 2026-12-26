@@ -295,9 +295,7 @@ fn at_work(
         return Ok(None);
     }
     let shows = |session: &Session| {
-        if at.program_run.is_none() {
-            return None;
-        }
+        at.program_run.as_ref()?;
         let same_program = session.program_run == at.program_run;
         let nobody_yet = session.external_id == at.run && session.program().is_none();
         // What a program that has said its end still sends was held up on its way.
