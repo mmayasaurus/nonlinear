@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use nonlinear_wire::Place;
 
 /// How long git may take.
-const PATIENCE: Duration = Duration::from_secs(2);
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// What git is told about another repository, such as while it runs a hook.
 const ELSEWHERE: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
@@ -23,8 +23,8 @@ const ELSEWHERE: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
 #[derive(Debug)]
 pub(crate) struct Here {
     pub place: Place,
-    /// There may be a worktree after all. Without it, a folder below its top looks
-    /// like another place.
+    /// There may be a worktree after all. Without it, a folder below its top would
+    /// look like another place, and an agent there like another run of itself.
     pub git_was_late: bool,
 }
 

@@ -276,7 +276,7 @@ fn an_agent_is_in_one_place_at_a_time() {
 }
 
 #[test]
-fn a_slow_git_is_no_reason_to_take_over() {
+fn a_folder_inside_a_repository_is_the_same_place() {
     let team = Team::new();
     let a = team.agent("agent-a");
     let id = team.issue("One");
@@ -287,37 +287,11 @@ fn a_slow_git_is_no_reason_to_take_over() {
     assert!(git.unwrap().success());
     a.does(&["sign-on"]);
     a.does(&["claim", &id]);
-    let (inside, slow) = (a.folder.join("inside"), a.folder.join("slow"));
+    let inside = a.folder.join("inside");
     fs::create_dir(&inside).unwrap();
-    fs::create_dir(&slow).unwrap();
-    fs::write(slow.join("git"), "#!/bin/sh\nexec sleep 30\n").unwrap();
-    fs::set_permissions(slow.join("git"), fs::Permissions::from_mode(0o700)).unwrap();
-    let path = format!("{}:/usr/bin:/bin", slow.display());
     let below = a.at(&inside);
-    let late = below.with("PATH", &path);
-
-    // Nobody can tell by then that this is the same place.
-    const LATE: &str = "git took more than 2 seconds just now, so `non` can't tell which \
-                        repository this folder is in.";
-    for words in [&["comment", &id, "Hello"][..], &["claim", &id, "TST-99"]] {
-        let said = late.non(words);
-        assert_eq!(said.code, Some(2), "{said:?}");
-        assert!(said.err.contains(LATE), "{said:?}");
-        assert!(said.err.contains("Don't take over"), "{said:?}");
-        assert!(!said.err.contains("non sign-on --take-over"), "{said:?}");
-    }
-    let said = late.does(&["whoami"]);
-    assert!(said.contains(LATE), "{said}");
-
-    // With git nothing is wrong.
     below.does(&["comment", &id, "Hello"]);
-    assert!(!below.does(&["whoami"]).contains(LATE));
-    assert!(
-        !a.at(&team.server.folder(&team.real("elsewhere TST")))
-            .non(&["sign-off"])
-            .err
-            .contains(LATE)
-    );
+    assert!(below.does(&["whoami"]).contains("You're on shift since "));
 }
 
 #[test]

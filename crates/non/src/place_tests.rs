@@ -140,7 +140,7 @@ fn nobody_waits_long_for_git() {
         assert_eq!(worktree(slow.as_os_str(), dir.path(), short), Err(TooLate));
         assert!(since.elapsed() < Duration::from_secs(15), "{script}");
     }
-    assert_eq!(PATIENCE, Duration::from_secs(2));
+    assert_eq!(PATIENCE, Duration::from_secs(5));
 }
 
 #[test]
