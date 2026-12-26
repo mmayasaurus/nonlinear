@@ -171,6 +171,7 @@ fn watch_that(ends: Result<(), Why>) -> (Watch, mpsc::Sender<()>) {
         begun: Instant::now(),
         ended: None,
         said: None,
+        said_submodules: false,
         passed_on: None,
     };
     (watch, go_on)

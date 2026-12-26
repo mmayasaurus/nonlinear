@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 use common::{Lines, one};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, SignOn, Store,
+    Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, Report, SignOn, Spot,
+    Start, Store,
 };
 use nonlinear_server::{Settings, Watches, Watching, listen, serve_until};
 use rusqlite::{Connection, OpenFlags};
@@ -690,6 +691,9 @@ fn an_agent_that_works_in_a_submodule_keeps_its_issue() {
     until("the longer limit", || !s.is_watched(&a));
     assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET_UNSEEN);
     assert_eq!(s.says("isn't watched"), 0);
+    // Whoever wonders about the limit finds the reason, and once is enough.
+    s.rounds();
+    assert_eq!(s.says("has git submodules"), 1);
     s.stop();
 }
 
@@ -879,6 +883,41 @@ fn a_session_that_ends_is_no_longer_watched_and_a_later_claim_is() {
     s.store.sign_off(&a.ctx()).unwrap();
     until("the watch to end", || !s.is_watched(&a));
     assert_eq!(s.says("isn't watched"), 0, "that is nothing to write down");
+    s.stop();
+}
+
+/// The session of the first one stays open for its issue. It is no second one there, and
+/// what the other one does keeps nothing of it.
+#[test]
+fn what_changes_where_a_run_has_ended_is_somebody_elses_work() {
+    let place = Place::new();
+    let s = Running::new(&place);
+    let tree = place.worktree("one");
+    let (a, z) = (s.at_work("agent-a", &tree), s.at_work("agent-b", &tree));
+    let says = |report: Report| {
+        let spot = Spot::look_up(&nonlinear_wire::Place {
+            program: "test".into(),
+            folder: tree.clone(),
+            worktree: Some(tree.clone()),
+            session: Some("run-1".into()),
+            program_run: None,
+        });
+        let said = s
+            .store
+            .report(&ctx(a.crew, None), "test", &spot.unwrap(), report);
+        assert!(said.unwrap().known, "{report:?}");
+    };
+    says(Report::Started(Start::New));
+    s.rounds();
+    assert!(!s.is_watched(&a) && !s.is_watched(&z), "it could be either");
+    says(Report::Ended);
+    let ended = s.heard(&a);
+    s.watches(&[&z]);
+    fs::write(tree.join("src/new.rs"), "").unwrap();
+    s.hears(&z);
+    s.rounds();
+    assert_eq!((s.heard(&a), s.is_watched(&a)), (ended, false));
+    assert_eq!(s.of("ended_at IS NULL", &a), 1);
     s.stop();
 }
 

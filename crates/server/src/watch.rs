@@ -167,6 +167,12 @@ impl Watches {
             if watch.sees_all(how, quiet) {
                 watched.push(worktree.clone());
             }
+            if watch.finds_submodules() {
+                app.settings.log.line(
+                    "an agent's worktree has git submodules, and work in those isn't seen, so \
+                     the agent may be quiet for longer",
+                );
+            }
             if sign {
                 signs.push((worktree, watch));
             }
@@ -272,6 +278,8 @@ struct Watch {
     ended: Option<(Instant, Why)>,
     /// What was last written down about this worktree.
     said: Option<Why>,
+    /// Whether it was written down that there are submodules.
+    said_submodules: bool,
     passed_on: Option<Instant>,
 }
 
@@ -298,6 +306,7 @@ impl Watch {
             thread: thread.ok(),
             begun: Instant::now(),
             said,
+            said_submodules: false,
             passed_on: None,
         }
     }
@@ -364,6 +373,13 @@ impl Watch {
         let state = self.shared.state();
         let in_order = state.in_order.is_some_and(|at| at.elapsed() < how.late());
         in_order && !state.stop && !self.is_over()
+    }
+
+    /// Whether there are submodules, the first time that it is so.
+    fn finds_submodules(&mut self) -> bool {
+        let new = !self.said_submodules && self.shared.state().submodules;
+        self.said_submodules |= new;
+        new
     }
 
     fn has_a_sign(&self, how: &Watching) -> bool {
