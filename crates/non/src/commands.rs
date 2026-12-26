@@ -324,10 +324,7 @@ impl Ready {
         json: bool,
     ) -> Result<Ready, Failed> {
         let home = home()?;
-        let Here {
-            place,
-            git_was_late,
-        } = place::here()?;
+        let Here { place, unsure } = place::here()?;
         let named = identity::find(agent, &place.folder).map_err(|why| why.to_string())?;
         let needs_somebody = changes(command) || is_about_me(command);
         if needs_somebody && named.is_none() {
@@ -360,11 +357,8 @@ impl Ready {
         }
         // Only an agent is anywhere. A guess could make it stand down from its own
         // work.
-        if git_was_late && signed_in == SignedIn::Crew {
-            return Err(Failed::new(
-                "Git didn't say within 5 seconds which work tree this is, so nothing was sent. \
-                 Try again in a moment.",
-            ));
+        if let Some(why) = unsure.filter(|_| signed_in == SignedIn::Crew) {
+            return Err(Failed::new(why));
         }
         let name = named
             .filter(|_| signed_in == SignedIn::Crew)

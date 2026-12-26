@@ -373,6 +373,34 @@ fn nothing_is_sent_as_an_agent_if_git_doesnt_say_where_this_is() {
 }
 
 #[test]
+fn nothing_is_sent_as_an_agent_if_git_cant_be_started() {
+    let dir = data_folder();
+    let fake = Fake::on(&dir.path().join("data"), |_| Answer::ok(json!([])));
+    let git = dir.path().join("git");
+    fs::write(&git, "#!/bin/sh\nexit 128\n").unwrap();
+    let with_mode = |mode: u32, words: &[&str]| {
+        fs::set_permissions(&git, fs::Permissions::from_mode(mode)).unwrap();
+        let mut command = typed(&dir, words);
+        command.env("PATH", dir.path());
+        run(command, None)
+    };
+    // It is there, and nobody may start it.
+    let said = with_mode(0o600, &["comment", "TST-1", "Hello"]);
+    let why = plain(1, &said);
+    let expected = "Git can't be started, so `non` doesn't know which work tree this is, and \
+                    nothing was sent. Try again in a moment. Details: ";
+    assert!(why.starts_with(expected), "{why}");
+    assert!(fake.asked().is_empty());
+    // One that says that there is no repository is an answer, and so is no git.
+    assert_eq!(with_mode(0o700, &["list"]).code, Some(0));
+    fs::remove_file(&git).unwrap();
+    let mut command = typed(&dir, &["list"]);
+    command.env("PATH", dir.path());
+    assert_eq!(run(command, None).code, Some(0));
+    assert_eq!(fake.asked().len(), 2);
+}
+
+#[test]
 fn an_answer_of_more_than_10_mb_is_shown_whole() {
     let dir = data_folder();
     let home = dir.path().join("data");

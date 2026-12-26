@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-use super::{PATIENCE, TooLate, place_in, worktree};
+use super::{PATIENCE, Unsure, place_in, worktree};
 
 const GIT: &str = "git";
 
@@ -89,7 +89,7 @@ fn without_a_repository_or_without_git_there_is_no_worktree() {
     let (_dir, top, _) = repository();
     assert_eq!(worktree(no_git.as_os_str(), &top, ENOUGH), Ok(None));
     // It says something and fails.
-    let failing = instead_of_git(dir.path(), "echo /somewhere; exit 1");
+    let failing = instead_of_git(dir.path(), "echo /somewhere; exit 128");
     assert_eq!(worktree(failing.as_os_str(), &top, ENOUGH), Ok(None));
 }
 
@@ -137,7 +137,10 @@ fn nobody_waits_long_for_git() {
     ] {
         let slow = instead_of_git(dir.path(), script);
         let since = Instant::now();
-        assert_eq!(worktree(slow.as_os_str(), dir.path(), short), Err(TooLate));
+        assert_eq!(
+            worktree(slow.as_os_str(), dir.path(), short),
+            Err(Unsure::Late)
+        );
         assert!(since.elapsed() < Duration::from_secs(15), "{script}");
     }
     assert_eq!(PATIENCE, Duration::from_secs(5));
@@ -149,4 +152,18 @@ fn a_line_break_in_the_name_of_a_folder_stays() {
     let odd = instead_of_git(dir.path(), r"printf '/one\ntwo\n\n'");
     let found = worktree(odd.as_os_str(), dir.path(), ENOUGH);
     assert_eq!(found, Ok(Some("/one\ntwo\n".into())));
+}
+
+#[test]
+fn only_a_git_that_isnt_there_is_none() {
+    let dir = TempDir::new().unwrap();
+    // It is there, and nobody may start it.
+    let locked = instead_of_git(dir.path(), "echo /somewhere");
+    fs::set_permissions(&locked, Permissions::from_mode(0o600)).unwrap();
+    let found = worktree(locked.as_os_str(), dir.path(), ENOUGH);
+    assert!(matches!(found, Err(Unsure::NotStarted(_))), "{found:?}");
+    // Somebody ended it before it could say anything.
+    let ended = instead_of_git(dir.path(), "kill -9 $$");
+    let found = worktree(ended.as_os_str(), dir.path(), ENOUGH);
+    assert_eq!(found, Err(Unsure::Ended));
 }

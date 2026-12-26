@@ -3,7 +3,7 @@
 
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -23,14 +23,40 @@ const ELSEWHERE: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
 #[derive(Debug)]
 pub(crate) struct Here {
     pub place: Place,
-    /// There may be a worktree after all. Without it, a folder below its top would
-    /// look like another place, and an agent there like another run of itself.
-    pub git_was_late: bool,
+    /// Why there may be a worktree after all, in words. Without it, a folder below
+    /// its top would look like another place, and an agent there like another run of
+    /// itself.
+    pub unsure: Option<String>,
 }
 
-/// Git didn't say anything in time.
+/// Why git didn't say which worktree this is.
 #[derive(Debug, PartialEq, Eq)]
-struct TooLate;
+enum Unsure {
+    Late,
+    /// It is there and can't be started, for the reason given.
+    NotStarted(String),
+    /// Something ended it, or broke off what it said.
+    Ended,
+}
+
+impl Unsure {
+    fn words(&self) -> String {
+        match self {
+            Unsure::Late => format!(
+                "Git didn't say within {} seconds which work tree this is, so nothing was sent. \
+                 Try again in a moment.",
+                PATIENCE.as_secs()
+            ),
+            Unsure::NotStarted(why) => format!(
+                "Git can't be started, so `non` doesn't know which work tree this is, and nothing \
+                 was sent. Try again in a moment. Details: {why}"
+            ),
+            Unsure::Ended => "Git ended before it said which work tree this is, so nothing was \
+                              sent. Try again in a moment."
+                .into(),
+        }
+    }
+}
 
 /// This folder, and what the environment says about the program.
 pub(crate) fn here() -> Result<Here, String> {
@@ -71,7 +97,7 @@ fn place_in(
         );
     }
     let found = worktree(OsStr::new("git"), &folder, patience);
-    let git_was_late = found.is_err();
+    let unsure = found.as_ref().err().map(Unsure::words);
     let worktree = found.ok().flatten();
     let place = Place {
         program,
@@ -79,15 +105,12 @@ fn place_in(
         worktree: worktree.filter(|worktree| worktree.to_str().is_some()),
         session,
     };
-    Ok(Here {
-        place,
-        git_was_late,
-    })
+    Ok(Here { place, unsure })
 }
 
 /// The top of the git worktree that a folder is in. Nothing if there is none, or
-/// git isn't there.
-fn worktree(git: &OsStr, folder: &Path, patience: Duration) -> Result<Option<PathBuf>, TooLate> {
+/// git isn't there. Whatever else goes wrong says nothing about it.
+fn worktree(git: &OsStr, folder: &Path, patience: Duration) -> Result<Option<PathBuf>, Unsure> {
     let until = Instant::now() + patience;
     let mut git = Command::new(git);
     for name in ELSEWHERE {
@@ -100,12 +123,12 @@ fn worktree(git: &OsStr, folder: &Path, patience: Duration) -> Result<Option<Pat
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn();
-    let Ok(mut git) = git else {
-        return Ok(None);
+    let mut git = match git {
+        Ok(git) => git,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(Unsure::NotStarted(error.to_string())),
     };
-    let Some(mut stdout) = git.stdout.take() else {
-        return Ok(None);
-    };
+    let mut stdout = git.stdout.take().ok_or(Unsure::Ended)?;
     let (say, said) = mpsc::channel();
     thread::spawn(move || {
         let mut all = Vec::new();
@@ -113,14 +136,17 @@ fn worktree(git: &OsStr, folder: &Path, patience: Duration) -> Result<Option<Pat
         let _ = say.send(read.map(|_| all));
     });
     let mut answer = || {
-        let said = said.recv_timeout(patience).map_err(|_| TooLate)?;
+        let said = said.recv_timeout(patience).map_err(|_| Unsure::Late)?;
+        let said = said.map_err(|_| Unsure::Ended)?;
         // It has said everything, and ends at once unless something is wrong.
         loop {
             match git.try_wait() {
-                Ok(Some(status)) => return Ok(said.ok().filter(|_| status.success())),
-                Ok(None) if Instant::now() >= until => return Err(TooLate),
+                Ok(Some(status)) if status.success() => return Ok(Some(said)),
+                // It says no in its own words. Without a number something ended it.
+                Ok(Some(status)) => return status.code().map(|_| None).ok_or(Unsure::Ended),
+                Ok(None) if Instant::now() >= until => return Err(Unsure::Late),
                 Ok(None) => thread::sleep(Duration::from_millis(1)),
-                Err(_) => return Ok(None),
+                Err(_) => return Err(Unsure::Ended),
             }
         }
     };
