@@ -9,6 +9,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io::ErrorKind;
+use std::mem;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -25,13 +26,13 @@ use tokio::sync::Notify;
 use crate::door::App;
 use crate::git::Git;
 use crate::jobs;
-use crate::work::{can_count, has_submodules, judge};
+use crate::work::{Found, can_count, has_submodules, judge};
 
 /// How long is waited after the first of several changes. One save is often a few of
 /// them, and a build is thousands.
 const GATHERING: Duration = Duration::from_millis(200);
 /// How many files that changed are kept at most until git is asked about them, in one
-/// folder and in all. One that counts is enough.
+/// folder and in all. Of more than that only the folder is.
 const IN_ONE_FOLDER: usize = 100;
 const IN_ALL: usize = 5000;
 
@@ -151,7 +152,10 @@ impl Watches {
     fn look(&mut self, app: &App) -> Result<(), CoreError> {
         let how = &app.settings.watching;
         self.keep(app.store.worktrees_to_watch()?)?;
-        let watched = self.all.iter().filter(|(_, watch)| watch.sees_all(how));
+        let quiet = app.store.limits().quiet.try_into().unwrap_or(0);
+        let quiet = Duration::from_millis(quiet);
+        let watched = self.all.iter();
+        let watched = watched.filter(|(_, watch)| watch.sees_all(how, quiet));
         let watched: Vec<PathBuf> = watched.map(|(worktree, _)| worktree.clone()).collect();
         app.store.note_watched(&watched)?;
         for (worktree, watch) in &mut self.all {
@@ -334,9 +338,12 @@ impl Watch {
         self.is_over() && self.ended.is_none_or(is_time)
     }
 
-    /// Whether an agent can't work in here unseen. Only then is the shorter limit enough.
-    fn sees_all(&self, how: &Watching) -> bool {
-        self.runs(how) && !self.shared.state().submodules
+    /// Whether an agent can't have worked in here unseen, as far back as the shorter limit
+    /// goes. Only then is that one enough.
+    fn sees_all(&self, how: &Watching, quiet: Duration) -> bool {
+        let runs = self.runs(how);
+        let state = self.shared.state();
+        runs && !state.submodules && state.unsure.is_none_or(|at| at.elapsed() >= quiet)
     }
 
     /// Whether a change would be noticed now.
@@ -390,6 +397,10 @@ struct State {
     /// How many those are, and when the first one came.
     count: usize,
     first: Option<Instant>,
+    /// Folders in which something else changed since then, and nobody knows what.
+    missed: BTreeSet<PathBuf>,
+    /// When that could have been work, if nothing has shown since that the agent is there.
+    unsure: Option<Instant>,
     /// Folders in which nothing counts, because git ignores them or because they are
     /// worktrees of their own. So a build costs next to nothing.
     apart: HashSet<PathBuf>,
@@ -422,10 +433,8 @@ impl Shared {
     /// Takes in what the system says. It comes on the system's own thread, thousands of
     /// times during a build.
     fn note(&self, root: &Path, event: &Event) {
-        // That some were left out says nothing about what they were. The next one does.
-        if event.need_rescan() {
-            return;
-        }
+        // Some were left out then, somewhere in the folder that it names.
+        let missed = event.need_rescan();
         // Git knows no folders, only the files in them.
         let folder = matches!(
             event.kind,
@@ -433,29 +442,30 @@ impl Shared {
         );
         let mut state = self.state();
         for path in &event.paths {
-            let Ok(inside) = path.strip_prefix(root) else {
-                continue;
+            let inside = match path.strip_prefix(root) {
+                Ok(inside) => inside,
+                // That folder can also be one around the worktree.
+                Err(_) if missed => Path::new(""),
+                Err(_) => continue,
             };
-            let Some(name) = inside.file_name() else {
+            if inside == Path::new("") && !missed {
                 state.look = true;
                 self.woken.notify_all();
                 continue;
-            };
+            }
+            let own = |own: &PathBuf| own.starts_with(root) && path.starts_with(own);
             let known = state.sign
                 || folder
                 || !can_count(inside)
-                || state
-                    .own
-                    .iter()
-                    .any(|own| own.starts_with(root) && path.starts_with(own))
-                || inside.ancestors().any(|above| state.apart.contains(above));
-            if known || state.count >= IN_ALL {
+                || state.own.iter().any(own)
+                || state.is_apart(inside);
+            if known {
                 continue;
             }
-            let above = inside.parent().unwrap_or(Path::new("")).to_owned();
-            let there = state.changed.entry(above).or_default();
-            if there.len() < IN_ONE_FOLDER && there.insert(name.to_owned()) {
-                state.count += 1;
+            if missed {
+                state.miss(inside);
+            } else {
+                state.keep(inside);
             }
             if state.first.is_none() {
                 state.first = Some(Instant::now());
@@ -464,9 +474,9 @@ impl Shared {
         }
     }
 
-    /// Waits until there is something to do, and gives back the files that changed, if
-    /// any did. Nothing once it is told to stop.
-    fn wait(&self, how: &Watching, not_before: Instant) -> Option<Vec<PathBuf>> {
+    /// Waits until there is something to do, and gives back what changed, if anything did.
+    /// Nothing once it is told to stop.
+    fn wait(&self, how: &Watching, not_before: Instant) -> Option<Batch> {
         let next_look = Instant::now() + how.look;
         let mut state = self.state();
         loop {
@@ -480,7 +490,7 @@ impl Shared {
             }
             if state.look || next_look <= now {
                 state.look = false;
-                return Some(Vec::new());
+                return Some(Batch::default());
             }
             let until = due.map_or(next_look, |due| due.min(next_look));
             let woken = self.woken.wait_timeout(state, until - now);
@@ -490,15 +500,68 @@ impl Shared {
 }
 
 impl State {
-    fn take(&mut self) -> Vec<PathBuf> {
+    /// Keeps a file that changed, or at least that there was one more in its folder.
+    fn keep(&mut self, file: &Path) {
+        let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
+            return;
+        };
+        let there = self.changed.get(folder);
+        if there.is_some_and(|there| there.contains(name)) {
+            return;
+        }
+        if self.count >= IN_ALL || there.is_some_and(|there| there.len() >= IN_ONE_FOLDER) {
+            self.miss(folder);
+            return;
+        }
+        let there = self.changed.entry(folder.to_owned()).or_default();
+        there.insert(name.to_owned());
+        self.count += 1;
+    }
+
+    fn miss(&mut self, folder: &Path) {
+        // With so many of them it isn't kept any more where it was.
+        let too_many = self.missed.len() >= IN_ALL;
+        let folder = if too_many { Path::new("") } else { folder };
+        if !self.missed.contains(folder) {
+            self.missed.insert(folder.to_owned());
+        }
+    }
+
+    fn take(&mut self) -> Batch {
         (self.count, self.first) = (0, None);
-        let changed = std::mem::take(&mut self.changed);
+        let changed = mem::take(&mut self.changed);
         let files = changed.into_iter().flat_map(|(folder, names)| {
             let join = move |name| folder.join(name);
             names.into_iter().map(join)
         });
-        files.collect()
+        Batch {
+            files: files.collect(),
+            missed: mem::take(&mut self.missed),
+        }
     }
+
+    /// Whether it is known that nothing counts in there.
+    fn is_apart(&self, path: &Path) -> bool {
+        path.ancestors().any(|above| self.apart.contains(above))
+    }
+
+    /// Takes in what came of looking at a batch.
+    fn learn(&mut self, found: Found, missed: &BTreeSet<PathBuf>) {
+        self.apart.extend(found.apart);
+        if found.real_work {
+            (self.sign, self.unsure) = (true, None);
+        } else if !missed.iter().all(|folder| self.is_apart(folder)) {
+            self.unsure = Some(Instant::now());
+        }
+    }
+}
+
+/// What changed since git was last asked.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Batch {
+    files: Vec<PathBuf>,
+    /// Folders in which something else changed.
+    missed: BTreeSet<PathBuf>,
 }
 
 /// Watches one worktree until it is told to stop, or can't any longer. Everything that
@@ -526,22 +589,21 @@ fn follow(root: &Path, how: &Watching, shared: &Arc<Shared>, news: &Notify) -> R
 
     let mut not_before = Instant::now();
     let mut forget = Instant::now() + how.remembered;
-    while let Some(files) = shared.wait(how, not_before) {
+    while let Some(batch) = shared.wait(how, not_before) {
         // Not every drive that goes away says so.
         place.is_still_there()?;
         // Also when no file has come in: what changes in such a folder isn't even kept, and
         // an agent may work in there alone.
-        let rules = files.iter().any(|file| file.ends_with(".gitignore"));
+        let rules = batch.files.iter().any(|file| file.ends_with(".gitignore"));
         if rules || Instant::now() >= forget {
             shared.state().apart.clear();
             forget = Instant::now() + how.remembered;
         }
-        if !files.is_empty() {
-            let found = judge(root, &git, files).map_err(|_| Why::Git)?;
-            let mut state = shared.state();
-            state.apart.extend(found.apart);
-            if found.real_work {
-                state.sign = true;
+        if batch != Batch::default() {
+            let found = judge(root, &git, batch.files).map_err(|_| Why::Git)?;
+            let real_work = found.real_work;
+            shared.state().learn(found, &batch.missed);
+            if real_work {
                 news.notify_one();
             }
             not_before = Instant::now() + how.look;

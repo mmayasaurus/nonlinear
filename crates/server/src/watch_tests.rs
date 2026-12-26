@@ -3,14 +3,22 @@
 
 use std::fs::Permissions;
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::process::Command;
 use std::sync::mpsc;
 
+use nonlinear_core::testing::{TestClock, owner_ctx};
+use nonlinear_core::{Actor, Clock, Ctx, Home, Limits, QUIET, QUIET_UNSEEN, SignOn, Store};
 use notify::event::{DataChange, Flag, ModifyKind};
+use serde_json::json;
 use tempfile::TempDir;
 
 use super::*;
+use crate::door::Settings;
+use crate::log::Log;
 
 const ROOT: &str = "/a/tree";
+/// Long enough for any computer, and never waited for when all is well.
+const LONG: Duration = Duration::from_secs(60);
 
 fn changed(name: &str) -> Event {
     let kind = EventKind::Modify(ModifyKind::Data(DataChange::Content));
@@ -29,8 +37,11 @@ fn left(shared: &Shared, events: &[Event]) -> Vec<String> {
     for event in events {
         shared.note(Path::new(ROOT), event);
     }
-    let files = shared.state().take();
-    let names = files.into_iter().map(|file| file.to_str().unwrap().into());
+    let batch = shared.state().take();
+    let names = batch
+        .files
+        .into_iter()
+        .map(|file| file.to_str().unwrap().into());
     names.collect()
 }
 
@@ -75,12 +86,11 @@ fn only_files_that_can_count_are_kept() {
     kept.sort_unstable();
     assert_eq!(found, kept);
 
-    // Folders by themselves, somewhere else, and word that some were left out.
+    // Folders by themselves, and somewhere else.
     let of = |kind| Event::new(kind).add_path(Path::new(ROOT).join("src/x"));
     let nothing = [
         of(EventKind::Create(CreateKind::Folder)),
         of(EventKind::Remove(RemoveKind::Folder)),
-        of(EventKind::Other).set_flag(Flag::Rescan),
         Event::new(EventKind::Any).add_path("/a/tree-2/x".into()),
     ];
     assert_eq!(left(&shared, &nothing), [] as [&str; 0]);
@@ -93,13 +103,18 @@ fn a_flood_is_kept_within_bounds_and_hides_no_other_folder() {
     for number in 0..10_000 {
         shared.note(Path::new(ROOT), &changed(&format!("build/{number}.o")));
     }
+    assert_eq!(shared.state().missed, [PathBuf::from("build")].into());
     let kept = left(&shared, &[changed("src/main.rs")]);
     assert_eq!(kept.len(), IN_ONE_FOLDER + 1);
     assert!(kept.contains(&"src/main.rs".to_owned()));
-    for number in 0..10_000 {
+    for number in 0..3 * IN_ALL {
         shared.note(Path::new(ROOT), &changed(&format!("build/{number}/x.o")));
     }
+    // Where it was isn't kept for ever either, but that there was something.
+    let missed = shared.state().missed.clone();
+    assert!(missed.len() == IN_ALL + 1 && missed.contains(Path::new("")));
     assert_eq!(left(&shared, &[]).len(), IN_ALL);
+    assert_eq!(shared.state().take(), Batch::default());
     // Once there is a sign to pass on, nothing more has to be known.
     shared.state().sign = true;
     assert_eq!(left(&shared, &[changed("src/main.rs")]), [] as [&str; 0]);
@@ -113,19 +128,19 @@ fn a_watch_waits_for_more_and_no_longer_than_it_has_to() {
     let how = quick();
     // With nothing to do it only looks whether all is well.
     let now = Instant::now();
-    assert_eq!(shared.wait(&how, now), Some(Vec::new()));
+    assert_eq!(shared.wait(&how, now), Some(Batch::default()));
     // Not right after a question, though it still looks in between.
     shared.note(Path::new(ROOT), &changed("a"));
     let not_before = Instant::now() + 2 * GATHERING;
     let mut looks = 0;
-    let files = loop {
+    let batch = loop {
         match shared.wait(&how, not_before) {
-            Some(files) if files.is_empty() => looks += 1,
-            files => break files,
+            Some(batch) if batch == Batch::default() => looks += 1,
+            batch => break batch.unwrap(),
         }
     };
     assert!(Instant::now() >= not_before && looks > 0);
-    assert_eq!(files, Some(vec!["a".into()]));
+    assert_eq!(batch.files, [Path::new("a")]);
     // What happens to the worktree itself is looked at at once.
     let slow = Watching {
         look: Duration::from_secs(1000),
@@ -133,7 +148,7 @@ fn a_watch_waits_for_more_and_no_longer_than_it_has_to() {
     };
     let itself = Event::new(EventKind::Remove(RemoveKind::Any)).add_path(ROOT.into());
     shared.note(Path::new(ROOT), &itself);
-    assert_eq!(shared.wait(&slow, now), Some(Vec::new()));
+    assert_eq!(shared.wait(&slow, now), Some(Batch::default()));
     // And it stops when it is told to, also while it waits.
     thread::scope(|both| {
         let waits = both.spawn(|| shared.wait(&slow, now));
@@ -274,6 +289,233 @@ fn a_folder_is_only_watched_if_all_of_it_can_be_seen() {
     mode(0o700);
     assert_eq!(closed, Err(Why::Closed));
     assert_eq!(look_up(&tree), Ok(found));
+}
+
+/// An agent at work in a real worktree, watched by rounds that the test makes itself. What
+/// the system says can be put in between.
+struct Bench {
+    watches: Watches,
+    store: Arc<Store>,
+    clock: Arc<TestClock>,
+    session: String,
+    tree: PathBuf,
+    // Last, so that everything else lets go of it first.
+    _dir: TempDir,
+}
+
+impl Bench {
+    fn new(quiet: i64, change: impl FnOnce(&mut Watching)) -> Bench {
+        let dir = TempDir::new().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        let tree = top.join("tree");
+        fs::create_dir(&tree).unwrap();
+        fs::write(tree.join(".gitignore"), "/target/\n*.log\n").unwrap();
+        git(&tree, &["init", "-q"]);
+
+        let clock = Arc::new(TestClock::new());
+        let limits = Limits {
+            quiet,
+            ..Limits::default()
+        };
+        let home = Home::open(&top.join("data")).unwrap();
+        let store = Store::open_with_limits(home, clock.clone(), limits).unwrap();
+        let store = Arc::new(store);
+        store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+        let new = serde_json::from_value(json!({ "name": "agent-a", "family": "one" }));
+        let (crew, _) = store.add_crew(&owner_ctx(), new.unwrap()).unwrap();
+        let ctx = |session| Ctx {
+            actor: Actor::Crew(crew),
+            session,
+            request_id: None,
+        };
+        let on = SignOn {
+            program: "test".into(),
+            folder: tree.clone(),
+            worktree: Some(tree.clone()),
+            external_id: None,
+            hooked: false,
+            wrapped: false,
+            take_over: false,
+        };
+        let session = store.sign_on(&ctx(None), on).unwrap();
+        let new = serde_json::from_value(json!({ "title": "one" })).unwrap();
+        let id = store.create_issue(&owner_ctx(), new, true).unwrap();
+        let asks = ctx(Some(session.clone()));
+        store.claim(&asks, &id, false, &[]).unwrap();
+
+        let mut watching = Watching {
+            user: None,
+            patience: LONG,
+            between: Duration::ZERO,
+            ..quick()
+        };
+        change(&mut watching);
+        let settings = Settings {
+            log: Log::new(|_| ()),
+            watching,
+            ..Settings::default()
+        };
+        let app = App::new(Arc::clone(&store), 1, settings).unwrap();
+        let mut bench = Bench {
+            watches: Watches::new(Arc::new(app)),
+            store,
+            clock,
+            session,
+            tree,
+            _dir: dir,
+        };
+        bench.rounds_until("the watch to begin", |b| b.is_watched());
+        bench
+    }
+
+    /// Makes rounds until something is so.
+    fn rounds_until(&mut self, what: &str, so: impl Fn(&Bench) -> bool) {
+        let since = Instant::now();
+        while !so(self) {
+            assert!(since.elapsed() < LONG, "waited too long for: {what}");
+            assert!(self.watches.round());
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn shared(&self) -> &Shared {
+        &self.watches.all[&self.tree].shared
+    }
+
+    /// Has the system say that these files changed, all at once.
+    fn changed(&self, names: impl IntoIterator<Item = String>) {
+        let kind = EventKind::Modify(ModifyKind::Data(DataChange::Content));
+        let all = names.into_iter().map(|name| self.tree.join(name));
+        let event = all.fold(Event::new(kind), Event::add_path);
+        self.shared().note(&self.tree, &event);
+    }
+
+    /// Has it say that it left something out in this folder.
+    fn left_out(&self, folder: &Path) {
+        let event = Event::new(EventKind::Other).set_flag(Flag::Rescan);
+        let event = event.add_path(self.tree.join(folder));
+        self.shared().note(&self.tree, &event);
+    }
+
+    /// Waits until everything that it said so far was looked at, and passes it on.
+    fn looks(&mut self) {
+        self.rounds_until("a look at what changed", |b| {
+            b.shared().state().first.is_none()
+        });
+        // It may still be at it, but not when it is done the next time.
+        let now = Instant::now();
+        self.rounds_until("the look to end", |b| {
+            b.shared().state().in_order.is_some_and(|at| at > now)
+        });
+        assert!(self.watches.round());
+    }
+
+    fn number(&self, sql: &str) -> i64 {
+        let read = self
+            .store
+            .read(|conn| Ok(conn.query_row(sql, [], |row| row.get(0))?));
+        read.unwrap()
+    }
+
+    fn of(&self, what: &str) -> i64 {
+        let session = &self.session;
+        self.number(&format!(
+            "SELECT {what} FROM sessions WHERE id = '{session}'"
+        ))
+    }
+
+    fn is_watched(&self) -> bool {
+        self.of("watched") == 1
+    }
+
+    /// How long the agent may say nothing from its last sign on.
+    fn limit(&self) -> i64 {
+        self.of("expires_at - last_heard")
+    }
+
+    /// How often it was noted that the files are watched, or no longer.
+    fn turns(&self) -> i64 {
+        self.number("SELECT count(*) FROM events WHERE kind = 'session.watch'")
+    }
+
+    /// The agent does something that is seen.
+    fn works(&mut self) {
+        self.clock.advance(1);
+        let now = self.clock.now();
+        self.changed(["src/main.rs".into()]);
+        self.rounds_until("a sign of life", |b| b.of("last_heard") == now);
+        self.rounds_until("the shorter limit", |b| b.is_watched());
+    }
+}
+
+fn git(tree: &Path, args: &[&str]) {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(tree).args(args);
+    command.env("GIT_CONFIG_GLOBAL", "/dev/null");
+    command.env("GIT_CONFIG_SYSTEM", "/dev/null");
+    assert!(command.output().unwrap().status.success(), "{args:?}");
+}
+
+/// Nobody knows what it was, so the agent may be busy unseen.
+#[test]
+fn when_something_was_left_out_the_longer_limit_counts_for_a_while() {
+    let quiet = 3_000;
+    let mut b = Bench::new(quiet, |_| ());
+    // In the worktree, in one folder of it, and somewhere around it.
+    for folder in ["", "src", "/"] {
+        b.works();
+        assert_eq!(b.limit(), quiet);
+        b.left_out(Path::new(folder));
+        b.rounds_until("the longer limit", |b| !b.is_watched());
+        assert_eq!(b.limit(), QUIET_UNSEEN);
+    }
+    // A sign shows that the agent is there, whatever was missed before. Without one it
+    // takes as long as the shorter limit itself.
+    b.works();
+    assert_eq!(b.limit(), quiet);
+    let since = Instant::now();
+    b.left_out(Path::new("src"));
+    b.rounds_until("the longer limit", |b| !b.is_watched());
+    b.rounds_until("the shorter one again", |b| b.is_watched());
+    assert!(since.elapsed() >= Duration::from_millis(3_000));
+    // That takes nothing away from the agent.
+    assert_eq!(b.limit(), QUIET_UNSEEN);
+}
+
+#[test]
+fn a_file_behind_a_hundred_ignored_ones_may_have_been_work() {
+    let mut b = Bench::new(QUIET, |_| ());
+    b.works();
+    b.clock.advance(1);
+    let logs = (0..IN_ONE_FOLDER).map(|number| format!("src/{number}.log"));
+    b.changed(logs.chain(["src/main.rs".into()]));
+    b.looks();
+    assert!(!b.is_watched());
+    assert_eq!(b.limit(), QUIET_UNSEEN);
+    // One that is on the list already is nothing new.
+    b.works();
+    let logs = (0..IN_ONE_FOLDER).map(|number| format!("src/{number}.log"));
+    b.changed(logs.chain(["src/7.log".into()]));
+    b.looks();
+    assert!(b.is_watched());
+}
+
+/// However much changes there, and whatever of it is left out, it is no work.
+#[test]
+fn a_build_in_a_folder_that_git_ignores_switches_nothing() {
+    let mut b = Bench::new(QUIET, |_| ());
+    b.works();
+    let before = b.turns();
+    for turn in 0..3 {
+        let files = (0..30_000).map(|number| format!("target/{turn}/{}/{number}", number % 90));
+        b.changed(files);
+        for folder in ["target/debug", ".git/objects"] {
+            b.left_out(Path::new(folder));
+        }
+        b.looks();
+        assert!(b.is_watched());
+    }
+    assert_eq!(b.turns(), before);
 }
 
 #[test]
