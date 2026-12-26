@@ -100,7 +100,10 @@ pub fn run() -> ExitCode {
     let built = tauri::Builder::default()
         // Else it takes the keys away from whatever the owner is just typing in.
         .activate_ignoring_other_apps(!at_login)
-        // First, so that a second start gets no further than this.
+        // First, so that a second start gets no further than this. It listens at a file in /tmp,
+        // and reads whatever comes there to its end. A program of the owner's can fill the memory
+        // with it, or say nothing and keep every second start out of sight. Such a program could
+        // just as well end the app.
         .plugin(tauri_plugin_single_instance::init(|app, words, _| {
             if !words.iter().any(|word| word == AT_LOGIN) {
                 Nonlinear::of(app).show();
@@ -263,6 +266,10 @@ impl Nonlinear {
 
     /// The last thing that the app does. Nothing that was said yes to is lost after this.
     fn end(&self) {
+        // It can take some seconds. Whoever opens Nonlinear meanwhile isn't sent to this one any
+        // more, which shows nothing.
+        tauri_plugin_single_instance::destroy(&self.app);
+        Turn::tidy(&self.app.config().identifier);
         let now = std::mem::replace(&mut self.life().now, Now::NotYet);
         if let Now::Running(running) = now
             && !running.stop()
@@ -298,15 +305,18 @@ impl Nonlinear {
     fn stop_when_the_mac_says(self: &Arc<Self>) {
         let app = self.app.clone();
         tauri::async_runtime::spawn(async move {
-            let (Ok(mut terminate), Ok(mut interrupt)) = (
+            let (Ok(mut terminate), Ok(mut interrupt), Ok(mut hangup)) = (
                 signal(SignalKind::terminate()),
                 signal(SignalKind::interrupt()),
+                // The Terminal that it was started from was closed.
+                signal(SignalKind::hangup()),
             ) else {
                 return;
             };
             tokio::select! {
                 _ = terminate.recv() => {}
                 _ = interrupt.recv() => {}
+                _ = hangup.recv() => {}
             }
             // The only way out that asks nobody.
             app.exit(0);

@@ -358,7 +358,7 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
             json!(true)
         }
         "has_licenses" => json!(crate::windows::has_licenses(app)),
-        "pid" => json!(std::process::id()),
+        "identifier" => json!(app.config().identifier),
         _ => json!({ "error": "no such order" }),
     }
 }

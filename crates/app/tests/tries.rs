@@ -317,9 +317,13 @@ impl App {
 
     /// Tells it to end, as a Mac does that shuts down.
     fn shut_down(&self) -> bool {
+        self.signal("TERM")
+    }
+
+    fn signal(&self, name: &str) -> bool {
         let id = self.child.id().to_string();
         let mut told = Command::new("/bin/kill");
-        told.args(["-TERM", &id])
+        told.args(["-s", name, &id])
             .status()
             .is_ok_and(|told| told.success())
     }
@@ -986,6 +990,8 @@ fn quitting_with_nobody_at_work_just_quits() {
 }
 
 /// Nobody is there then who could be asked.
+/// The Mac says it one way, Control and C in a Terminal another, and a Terminal that is closed
+/// a third.
 #[test]
 fn a_mac_that_shuts_down_ends_it_in_an_orderly_way() {
     let mac = Mac::new();
@@ -994,12 +1000,53 @@ fn a_mac_that_shuts_down_ends_it_in_an_orderly_way() {
         let issue = bench.issue("one");
         bench.store.claim(&agent.ctx(), &issue, false, &[]).unwrap();
     });
-    let mut app = mac.start();
-    app.page();
-    assert!(app.shut_down());
-    app.ended();
-    assert!(!mac.data().join("server.json").exists());
-    assert!(app.asked_nothing("ask"));
+    for name in ["TERM", "INT", "HUP"] {
+        let mut app = mac.start();
+        app.page();
+        assert!(app.signal(name));
+        assert!(app.ended().success(), "{name}");
+        assert!(!mac.data().join("server.json").exists(), "{name}");
+        assert!(app.log().contains("stopping"), "{name}: {}", app.log());
+        assert!(app.asked_nothing("ask"), "{name}");
+    }
+}
+
+/// The owner quits, and changes their mind while the old one is still putting its things away.
+#[test]
+fn quit_and_opened_again_at_once_there_is_a_nonlinear() {
+    let mac = Mac::new();
+    let mut old = mac.start();
+    old.page();
+    // A call that never gets finished. The end waits some seconds for it.
+    let port = ServerFile::read(&mac.data()).unwrap().port;
+    let mut call = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(
+        call,
+        "POST /v1/call HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nauthorization: Bearer {}\r\n\
+         content-type: application/json\r\ncontent-length: 100\r\n\r\n{{",
+        old.key(&old.page())
+    )
+    .unwrap();
+    old.tell(&json!({ "do": "quit" }));
+    until("the end to begin", || {
+        old.log().contains("stopping").then_some(())
+    });
+    let new = mac.start();
+    // It is told to wait, or it has waited long enough by itself.
+    let first = until("a window", || {
+        let all = new.windows();
+        let mut labels = all.as_object()?.keys();
+        labels.next().cloned()
+    });
+    assert!(old.is_running(), "the old one was too quick for this");
+    new.loaded(&first);
+    let shown = new.js(&first, "document.body.innerText");
+    assert!(shown.as_str().unwrap().contains("already open"), "{shown}");
+    assert!(old.ended().success());
+    new.js(&first, "document.querySelector('button').click()");
+    let page = new.page();
+    let basics = new.call(&page, &json!({ "window": "basics" }));
+    assert_eq!(basics["status"], 200, "{basics}");
 }
 
 #[test]
@@ -1026,7 +1073,15 @@ fn a_second_start_shows_the_window_of_the_first_and_ends() {
 fn starts_at_the_same_moment_give_one_app() {
     for _ in 0..5 {
         let mac = Mac::new();
-        let mut all: Vec<App> = (0..4).map(|_| mac.start()).collect();
+        // A shell often has a folder of its own for what is there for the moment.
+        let start = |at: usize| {
+            let folder = mac.dir.path().join(format!("tmp-{at}"));
+            fs::create_dir(&folder).unwrap();
+            let mut command = mac.command();
+            command.env("TMPDIR", folder);
+            App::start(command)
+        };
+        let mut all: Vec<App> = (0..4).map(start).collect();
         let left = until("three that end", || {
             let left: Vec<usize> = (0..all.len()).filter(|at| all[*at].is_running()).collect();
             (left.len() == 1).then(|| left[0])
@@ -1040,6 +1095,21 @@ fn starts_at_the_same_moment_give_one_app() {
         thread::sleep(Duration::from_millis(300));
         assert!(all[left].is_running());
         assert_eq!(all[left].windows().as_object().unwrap().len(), 1);
+        // The last one takes away what all of them had in /tmp.
+        let name = all[left].does("identifier").as_str().unwrap().to_owned();
+        let left_in_tmp = || {
+            let names = fs::read_dir("/tmp").unwrap().map_while(Result::ok);
+            let names = names.map(|entry| entry.file_name().to_string_lossy().replace('_', "."));
+            let ours = name.replace(['_', '-'], ".");
+            names
+                .map(|name| name.replace('-', "."))
+                .filter(|name| name.starts_with(&ours))
+                .count()
+        };
+        assert!(left_in_tmp() > 0);
+        assert!(all[left].shut_down());
+        all[left].ended();
+        assert_eq!(left_in_tmp(), 0);
     }
 }
 
