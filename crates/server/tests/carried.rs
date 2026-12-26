@@ -846,7 +846,7 @@ async fn how_issues_are_tied() {
     let tie = |from: &String, to: &String| (from.clone(), "blocks".to_owned(), to.clone());
     let (from, kind, to) = tie(&one, &two);
     let () = ask(&s, &s.owner(), Op::Relate { from, kind, to }).await;
-    assert_eq!(view(&s, &two).await.blocked_by, [one.clone()]);
+    assert_eq!(view(&s, &two).await.blocked_by, [one.as_str()]);
     let (from, kind, to) = tie(&one, &two);
     let () = ask(&s, &s.owner(), Op::Unrelate { from, kind, to }).await;
     assert_eq!(view(&s, &two).await.blocked_by, [""; 0]);

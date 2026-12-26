@@ -47,6 +47,18 @@ I = {
  "moon": dict(body=["M13.900 4c-4.800-.2-8.700 3.500-8.700 8.200 0 4.600 3.600 8.100 8.200 8 2.900-.1 5.200-1.400 6.500-3.700-6.200.9-10.200-6.200-6-12.500z"]),
  "mac": dict(body=["M5.200 5.400c4.500-.3 9-.3 13.600 0 .2 3.300.2 6.600 0 9.900-4.600.2-9.100.2-13.600 0-.2-3.300-.2-6.600 0-9.900z"], line=["M3.200 18.900c5.900.3 11.700.3 17.600 0"]),
  "undo": dict(line=["M8.200 5.200L4.500 8.900l3.800 3.600", "M4.800 8.900c3.300-.2 6.300-.2 9.100.1 3.500.4 5.700 2.500 5.700 5.400 0 2.900-2.200 4.700-5.600 4.700-1.700.1-3.400 0-5-.1"]),
+ "flag": dict(body=["M6.400 5c3.900-1.300 7.700 1.200 11.900 0-.9 1.500-1.500 3-1.700 4.400.4 1.300 1 2.600 1.900 3.900-4.200 1.100-8-1.300-12.100-.1z"], line=["M6.300 4.300c.1 5.200.1 10.400 0 15.700"]),
+ "quiet": dict(line=["M3.300 12.200c1.200 0 2.300 0 3.400-.1l2.300-5.700 2.700 10.700 1.900-5c2.400.1 4.700.1 7.100 0"]),
+ "nobody": dict(line=["M4.300 8.300c0-2.500 1.400-3.900 3.900-4", "M10.700 4.200l2.700.1", "M15.900 4.300c2.500.1 3.800 1.500 3.900 3.900", "M19.800 10.700v2.700", "M19.800 15.900c-.1 2.500-1.500 3.800-3.900 3.900", "M13.400 19.800l-2.700.1", "M8.200 19.800c-2.500-.1-3.800-1.500-3.900-3.900", "M4.200 13.400l.1-2.700"]),
+ "same": dict(line=["M9.200 6.500c3.100 0 5.500 2.400 5.500 5.500s-2.400 5.500-5.500 5.400c-3.100 0-5.400-2.400-5.400-5.400 0-3.100 2.300-5.500 5.400-5.500z", "M14.800 6.500c3.100 0 5.400 2.400 5.400 5.500 0 3-2.300 5.400-5.400 5.400s-5.500-2.300-5.500-5.400 2.400-5.500 5.500-5.500z"]),
+ "trash": dict(body=["M6.600 7.400c.2 4.100.5 8.100 1 12.100 2.900.3 5.900.3 8.800 0 .5-4 .8-8 1-12.100-3.600.2-7.200.2-10.800 0z"], det=["M10.300 11l.2 5.200", "M13.800 11l-.2 5.200"], line=["M4.800 7.200c4.800.3 9.600.3 14.400 0", "M9.500 6.900c.1-1.700.9-2.600 2.500-2.600s2.400.9 2.500 2.600"]),
+ "tag": dict(body=["M4.700 5c2.500-.3 4.900-.3 7.300-.1l7.700 7.700c-2.100 2.500-4.400 4.800-6.900 7L5 11.900c-.3-2.300-.4-4.600-.3-6.900z"], det=["M8.700 8.800l.1.1"]),
+ "person": dict(body=["M12.100 11.300c-2.100-.1-3.500-1.600-3.400-3.700.1-2 1.600-3.400 3.600-3.300 2.100.1 3.400 1.600 3.300 3.700-.1 1.900-1.500 3.400-3.500 3.300z", "M5.600 19.700c.1-3.500 2.600-5.700 6.400-5.700s6.300 2.200 6.400 5.600c-4.300.5-8.500.5-12.800.1z"]),
+ "inbox": dict(body=["M4.300 5.300c5.100-.4 10.300-.4 15.400 0 .4 4.600.4 9.200 0 13.700-5.100.4-10.300.4-15.400 0-.4-4.500-.4-9.100 0-13.700z"], det=["M4.600 13.300c1.500 0 2.900 0 4.300.1.3 1.700 1.400 2.600 3.100 2.600s2.800-.9 3.100-2.600c1.400-.1 2.800-.1 4.300-.1"]),
+ "cloud": dict(body=["M7.300 18.600c-2.600 0-4.300-1.700-4.200-4 .1-2 1.500-3.500 3.500-3.700.3-3 2.500-5 5.500-4.900 2.600.1 4.600 1.700 5.200 4.200 2.200.2 3.700 1.900 3.700 4.200-.1 2.500-1.900 4.200-4.500 4.200-3.100.1-6.200.1-9.200 0z"]),
+ "stats": dict(body=["M4.200 12.600c1.200-.1 2.300-.1 3.500 0 .1 2.200.1 4.300 0 6.500-1.200.1-2.300.1-3.500 0-.1-2.200-.1-4.300 0-6.500z", "M10.300 5c1.200-.1 2.300-.1 3.500 0 .1 4.700.1 9.400 0 14.100-1.200.1-2.300.1-3.500 0-.1-4.700-.1-9.400 0-14.100z", "M16.400 9c1.200-.1 2.300-.1 3.500 0 .1 3.400.1 6.700 0 10.100-1.200.1-2.300.1-3.500 0-.1-3.400-.1-6.700 0-10.100z"]),
+ "key": dict(body=["M8.3 11.6c2.400-.1 4.200 1.600 4.200 4 0 2.300-1.800 4.100-4.200 4.100s-4.200-1.800-4.200-4.100c0-2.400 1.800-4.100 4.200-4z"], line=["M11.300 12.700c2.700-2.800 5.300-5.500 8-8.100", "M15.900 7.900l2.600 2.500"]),
+ "close": dict(line=["M6.400 6.500c3.700 3.600 7.500 7.300 11.200 11.100", "M17.700 6.300c-3.800 3.700-7.500 7.500-11.300 11.300"]),
 }
 
 def _paths(ps, **a):
@@ -115,8 +127,20 @@ AV = {
  "Niddy": ("Gemini", "#CFE0EC", '<path d="M16 3.500l.1 25" stroke="#8A5A34" stroke-width="2.200" stroke-linecap="round"></path><path d="M16 9.500c3.600 3 6.300 6.600 7.200 11.200-4.700 1.300-9.600 1.300-14.400 0 .9-4.600 3.500-8.200 7.200-11.200z" fill="#3F86B8"></path><g fill="none" stroke="#1F5680" stroke-width="1.200" stroke-linecap="round"><path d="M13.300 12.500c1.800.9 3.700.9 5.500 0"></path><path d="M11.300 15.700c3.100 1.200 6.300 1.200 9.500 0"></path><path d="M9.800 18.700c4.100 1.300 8.300 1.300 12.500 0"></path></g><path d="M6.300 21.500c6.400-1 13-1 19.400 0 .5.900.4 1.700-.1 2.400-6.400.9-12.900.9-19.300 0-.4-.8-.4-1.600 0-2.400z" fill="#B5804F"></path>'),
  "Bobbin": ("GLM", "#D6E5D3", '<path d="M10 8.500h12v15H10z" fill="#4E8B5B"></path><g fill="none" stroke="#2B5A37" stroke-width="1.300" stroke-linecap="round"><path d="M10 11.700c4-.8 8-.8 12 .3"></path><path d="M10 14.900c4-.8 8-.8 12 .3"></path><path d="M10 18.100c4-.8 8-.8 12 .3"></path><path d="M10 21.200c4-.8 8-.8 12 .3"></path></g><path d="M7 5.300c6-.7 12-.7 18 0 .5 1.300.4 2.500 0 3.700-6 .6-12 .6-18 0-.4-1.200-.5-2.400 0-3.700z" fill="#B5804F"></path><path d="M7 23c6-.7 12-.7 18 0 .5 1.300.4 2.500 0 3.700-6 .6-12 .6-18 0-.4-1.200-.5-2.400 0-3.700z" fill="#B5804F"></path>'),
  "Distaff": ("Claude", "#EBD9C0", '<path d="M15.600 14.500c.2 4.700.3 9.300.2 14" fill="none" stroke="#7A4E2C" stroke-width="2.6" stroke-linecap="round"></path><path d="M16 2.500c4.500 1.500 7.300 4.700 7.300 9 0 4.200-2.900 7-7.300 8.200-4.500-1.200-7.400-4-7.400-8.200 0-4.300 2.900-7.500 7.400-9z" fill="#FFFFFF"></path><g fill="none" stroke="#B99E7C" stroke-width="1.300" stroke-linecap="round"><path d="M16 5c-2.300 4-2.300 8.700 0 13"></path><path d="M12.200 7.500c-1 2.800-.8 5.600.6 8.300"></path><path d="M19.800 7.500c1 2.800.8 5.600-.6 8.300"></path></g><path d="M10.300 14.700c3.700 1.700 7.600 1.700 11.400 0" fill="none" stroke="#B4382F" stroke-width="2.2" stroke-linecap="round"></path>'),
+ "Cormo": ("Claude", "#D8C3A5", sheep("#A9AFB6", "#565D66", "#434951", "#F2F0EC", FR)),
  "Fred": ("You", "#2E4A86", '<text x="16" y="21.500" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF" font-family="inherit">F</text>'),
 }
+
+# Faces nobody has yet. The two makers give as many as there are colors.
+FREE = {
+ "Gray sheep": AV["Cormo"],  # until it is added
+ "Cream sheep": ("Claude", "#8FA8A0", sheep("#EFE3CB", "#8A6A4F", "#6B4F3A", "#FBF4E6", FR2)),
+ "Black sheep": ("Claude", "#C9D3E3", sheep("#3B3A40", "#8C6F60", "#A98A78", "#241F1E", FR)),
+ "Rust sheep": ("Claude", "#CFE0D3", sheep("#A8603A", "#F0D9C2", "#F6E6D4", "#4A2C1C", FR2)),
+ "Blue skein": ("Codex", "#CFDBEE", skein("#3C62A8", "#1F3A6E")),
+ "Violet skein": ("Codex", "#E2D6EA", skein("#7E569E", "#4C2F66")),
+ "Green skein": ("Codex", "#DCE6C8", skein("#6E8F3A", "#41591D")),
+ "Orange skein": ("Codex", "#F6DFC6", skein("#D97B2B", "#8F4A12"))}
 
 # ---------- themes ----------
 KEYS = "side panel card well ink mut line sel acc onacc soft prog rev merg done stuck ask".split()
@@ -147,6 +171,10 @@ def lum(h):
     return .2126*c[0]+.7152*c[1]+.0722*c[2]
 def contrast(a, b):
     x, y = sorted((lum(a), lum(b)), reverse=True); return (x+.05)/(y+.05)
+def mixed(a, b, much):
+    """`much` of a over b, as color-mix() does it."""
+    part = lambda h: [int(h[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x * much + y * (1 - much)):02X}" for x, y in zip(part(a), part(b)))
 def check_contrast():
     bad = []
     for n, v in T.items():
@@ -158,6 +186,18 @@ def check_contrast():
         for fg, bg in (("mut", "sel"), ("ink", "sel"), ("onacc", "acc"), ("acc", "panel"), ("acc", "soft"), ("acc", "side")):
             c = contrast(t[fg], t[bg])
             if c < 4.5: bad.append((n, fg, bg, round(c, 2)))
+        # On a chosen row or an open menu line words are ink or muted. Only marks keep
+        # their color there, and a mark needs 3 to 1.
+        for bg in ("soft", "sel"):
+            for fg, need in [("ink", 4.5), ("mut", 4.5)] + [(m, 3) for m in ("prog", "rev", "merg", "done", "stuck", "ask")]:
+                c = contrast(t[fg], t[bg])
+                if c < need: bad.append((n, fg, bg, round(c, 2)))
+        # Charts: a gray bar on the page, and the filled part of a bar against its empty part.
+        for n1, x, y in (("gray bar", mixed(t["mut"], t["panel"], .7), t["panel"]), ("blue bar", t["rev"], mixed(t["rev"], t["panel"], .18)), ("red bar", t["stuck"], mixed(t["stuck"], t["panel"], .18))):
+            c = contrast(x, y)
+            if c < 3: bad.append((n, n1, round(c, 2)))
+        c = contrast(t["panel"], t["stuck"])
+        if c < 4.5: bad.append((n, "panel", "stuck", round(c, 2)))
     return bad
 
 # ---------- small builders ----------
@@ -176,12 +216,12 @@ class Page:
         return f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" role="img" aria-label="{n.capitalize()} priority" style="flex: none; color: var({c})"><use href="#pr-{n}"></use></svg>'
     def av(s, n, size=22):
         s._add(s.avs, n)
-        return f'<svg width="{size}" height="{size}" viewBox="0 0 32 32" role="img" aria-label="{n}" style="flex: none; border-radius: {round(size*.3)}px; background: {AV[n][1]}"><use href="#av-{n}"></use></svg>'
+        return f'<svg width="{size}" height="{size}" viewBox="0 0 32 32" role="img" aria-label="{n}" style="flex: none; border-radius: {round(size*.3)}px; background: {(AV.get(n) or FREE[n])[1]}"><use href="#av-{n.replace(" ", "-")}"></use></svg>'
     def defs(s, sets="psy"):
         o = [symbol(n, k) for n in s.icons for k in sets]
         o += [f'<symbol id="st-{n}" viewBox="0 0 24 24">{STAT[n][2]}</symbol>' for n in s.stats]
         o += [f'<symbol id="pr-{n}" viewBox="0 0 24 24">{PRI[n]}</symbol>' for n in s.pris]
-        o += [f'<symbol id="av-{n}" viewBox="0 0 32 32">{AV[n][2]}</symbol>' for n in s.avs]
+        o += [f'<symbol id="av-{n.replace(" ", "-")}" viewBox="0 0 32 32">{(AV.get(n) or FREE[n])[2]}</symbol>' for n in s.avs]
         return '<svg width="0" height="0" aria-hidden="true" style="position: absolute">' + "".join(o) + "</svg>"
 
 MARK = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; color: var(--acc)"><path d="M2.500 15.500c2.700-9.300 5.900-10.300 7.900-4.600 1.900 5.700 4.900 7.300 7.200 1.300.7-1.900 1.900-3.600 3.900-4.700" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg>'
@@ -245,26 +285,35 @@ body{{margin:0}}
 APP = "box-sizing: border-box; min-height: 100vh; display: flex; flex-wrap: wrap"
 PROJ = [("Claims and status", "--prog"), ("Phone app", "--rev"), ("Look and feel", "--merg"), ("GitHub", "--done")]
 
-def sidebar(p, active):
+def sidebar(p, active, small=False, teams="", bare=False):
+    """`teams`: the menu that is open under the team's name. `bare`: the first day, with nothing in it yet."""
+    row, gap, wide = ("26px", "14px", "224px") if small else ("32px", "20px", "236px")  # small: the 960 by 640 window
     def nav(key, icon, label, href, badge=""):
         on = key == active
-        return (f'<a href="{href}" {"aria-current=\"page\"" if on else ""} style="display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 7px; '
+        return (f'<a href="{href}" {"aria-current=\"page\"" if on else ""} style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px; '
                 f'{"background: var(--sel); --ko: var(--sel); font-weight: 600" if on else "font-weight: 500"}">{p.ic(icon)}<span style="flex: 1">{label}</span>{badge}</a>')
     count = '<span style="min-width: 20px; box-sizing: border-box; padding: 1px 6px; border-radius: 10px; background: var(--acc); color: var(--onacc); font-size: 13px; font-weight: 700; text-align: center">4</span>'
     new = lambda n: f'<span style="font-size: 13px; color: var(--mut)">{n}</span>'
     projs = "".join(
-        f'<a href="{"Main.dc.html" if n == PROJ[0][0] else "List.dc.html"}" style="display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if (n == PROJ[0][0] and active in ("board","brain","plan","docs")) else ""}">'
+        f'<a href="{"Main.dc.html" if n == PROJ[0][0] else "List.dc.html"}" style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if (n == active or n == PROJ[0][0] and active in ("board","brain","plan","docs")) else ""}">'
         f'<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; color: var({c})"><path d="M4.200 14.500c2.300-7.300 5-8 6.700-3.600 1.700 4.400 4.200 5.500 6.200.9.600-1.500 1.600-2.800 3.100-3.600" fill="none" stroke="currentColor" stroke-width="3.400" stroke-linecap="round"></path></svg><span>{n}</span></a>' for n, c in PROJ)
     live = [("Merino", "Working"), ("Shetland", "Working"), ("Jacob", "Waiting on you"), ("Weld", "Stuck")]
-    crew = "".join(f'<a href="Crew.dc.html" style="display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 7px">{p.av(n,20)}<span style="flex: 1">{n}</span><span style="font-size: 13px; color: var({ {"Working":"--mut","Waiting on you":"--ask","Stuck":"--stuck"}[s] }); {"" if s=="Working" else "font-weight: 600"}">{s}</span></a>' for n, s in live)
+    crew = "".join(f'<a href="CrewWork.dc.html" style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px">{p.av(n,20)}<span style="flex: 1">{n}</span><span style="font-size: 13px; color: var({ {"Working":"--mut","Waiting on you":"--ask","Stuck":"--stuck"}[s] }); {"" if s=="Working" else "font-weight: 600"}">{s}</span></a>' for n, s in live)
     lab = "margin: 0; padding: 0 10px 6px; font-size: 13px; font-weight: 500; color: var(--mut)"
-    return f"""<nav aria-label="Main" style="--ko: var(--side); flex: 1 1 236px; box-sizing: border-box; padding: 14px 10px; display: flex; flex-direction: column; gap: 20px">
-<div style="display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px">{MARK}<span style="flex: 1; font-size: 16px; font-weight: 700">Nonlinear</span>
+    if bare:
+        count, new = "", lambda n: ""
+        projs = f'<button style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border: 0; border-radius: 7px; background: none; text-align: left; font-weight: 500">{p.ic("plus")}Add a project</button>'
+        crew = f'<p style="margin: 0; padding: 0 10px; line-height: {row}; color: var(--mut)">Nobody yet</p>'
+    space, left, right = ("1px", "-2px", "2px") if small else ("4px", "-6px", "5px")
+    team = f'<span style="position: relative; flex: 1; display: flex"><button aria-haspopup="menu" aria-expanded="{"true" if teams else "false"}" style="display: flex; align-items: center; gap: {space}; height: 30px; margin-left: {left}; padding: 0 {right} 0 6px; border: 0; border-radius: 7px; background: {"var(--sel)" if teams else "none"}; font-size: 16px; font-weight: 700">Nonlinear<span style="display: flex; transform: rotate(90deg); color: var(--mut)">{p.ic("chevron", 13)}</span></button>{teams}</span>'
+    return f"""<nav aria-label="Main" style="--ko: var(--side); flex: 1 1 {wide}; box-sizing: border-box; padding: 14px 10px; display: flex; flex-direction: column; gap: {gap}">
+<div style="display: flex; align-items: center; gap: {"4px" if small else "8px"}; padding: 0 4px 0 10px">{MARK}{team}
 <button aria-label="Search" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--mut)">{p.ic("search")}</button>
 <button aria-label="New issue" style="width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); --ko: var(--panel)">{p.ic("write")}</button></div>
 <div style="display: flex; flex-direction: column; gap: 2px">
 {nav("waiting","waiting","Waiting on you","Waiting.dc.html",count)}
-{nav("away","away","While you were away","Waiting.dc.html",new("12"))}
+{nav("inbox","inbox","Inbox","Inbox.dc.html",new("12"))}
+{nav("my","person","My issues","MyIssues.dc.html")}
 {nav("list","mine","All issues","List.dc.html")}
 {nav("alldocs","docs","Docs","AllDocs.dc.html")}
 {nav("rooms","rooms","Rooms","Rooms.dc.html",new("5"))}
@@ -272,8 +321,9 @@ def sidebar(p, active):
 <div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">Projects</p>{projs}</div>
 <div style="display: flex; flex-direction: column; gap: 2px"><p style="{lab}">On shift now</p>{crew}</div>
 <div style="margin-top: auto; display: flex; flex-direction: column; gap: 2px">
-{nav("crew","crew","Crew and accounts","Crew.dc.html")}
-{nav("look","brush","Appearance","Appearance.dc.html")}
+{nav("usage","stats","Usage and stats","Usage.dc.html")}
+{nav("crew","crew","Crew and accounts","CrewWork.dc.html")}
+{nav("prefs","display","Preferences","Preferences.dc.html")}
 </div>
 </nav>"""
 
@@ -284,20 +334,83 @@ BTN = "display: inline-flex; align-items: center; gap: 7px; height: 32px; paddin
 PRIM = BTN + "; border: 0; background: var(--acc); color: var(--onacc); --ko: var(--acc)"
 SEC = BTN + "; border: 1px solid var(--line); background: var(--card); --ko: var(--card)"
 
-def projhead(p, tab):
+def pagehead(title, on, tabs, right=""):
+    """The head of a screen that has pages of its own. `tabs`: (key, name, where it leads)."""
+    def tb(k, label, href):
+        here = k == on
+        return f'<a href="{href}" {"aria-current=\"page\"" if here else ""} style="display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if here else "color: var(--mut); font-weight: 500"}">{label}</a>'
+    return f'<header style="display: flex; align-items: center; gap: 18px; min-height: 56px; box-sizing: border-box; padding: 12px 18px; border-bottom: 1px solid var(--line)"><h1 style="margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap">{title}</h1><div style="display: flex; gap: 2px">{"".join(tb(*t) for t in tabs)}</div><div style="margin-left: auto">{right}</div></header>'
+def crewhead(tab, right=""):
+    return pagehead("Crew and accounts", tab, [("crew", "Crew", "CrewWork.dc.html"), ("accounts", "AI accounts", "Accounts.dc.html"), ("hooks", "Hooks", "Hooks.dc.html")], right)
+
+def projhead(p, tab, small=False, menu=""):
+    """`menu`: the menu that is open under the project's name."""
     lead = p.av("Distaff",24)
     def tb(k, label, href):
         on = k == tab
         return f'<a href="{href}" {"aria-current=\"page\"" if on else ""} style="display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if on else "color: var(--mut); font-weight: 500"}">{label}</a>'
+    name = f'<span style="position: relative; display: block"><button aria-haspopup="menu" aria-expanded="{"true" if menu else "false"}" style="display: flex; align-items: center; gap: 4px; height: 30px; margin: 0 -5px 0 -7px; padding: 0 5px 0 7px; border: 0; border-radius: 7px; background: {"var(--sel)" if menu else "none"}; font-size: 17px; font-weight: 700">Claims and status<span style="display: flex; transform: rotate(90deg); color: var(--mut)">{p.ic("chevron", 13)}</span></button>{menu}</span>'
+    faces = "" if small else f'<div style="display: flex; gap: 4px">{lead}{p.av("Merino",24)}{p.av("Jacob",24)}{p.av("Weld",24)}{p.av("Shetland",24)}</div>'
     return f"""<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 12px 18px; border-bottom: 1px solid var(--line)">
-<h1 style="margin: 0; font-size: 17px; font-weight: 700">Claims and status</h1>
+<h1 style="margin: 0; font-size: 17px; font-weight: 700">{name}</h1>
 <div style="display: flex; gap: 2px">{tb("issues","Issues","Main.dc.html")}{tb("plan","Plan","Plan.dc.html")}{tb("brain","Shared brain","Brain.dc.html")}{tb("docs","Docs","Docs.dc.html")}{tb("room","Room","Rooms.dc.html")}</div>
-<div style="margin-left: auto; display: flex; align-items: center; gap: 12px"><div style="display: flex; gap: 4px">{lead}{p.av("Merino",24)}{p.av("Jacob",24)}{p.av("Weld",24)}{p.av("Shetland",24)}</div>
+<div style="margin-left: auto; display: flex; align-items: center; gap: 12px">{faces}
 <button style="{PRIM}">{p.ic("plus",16)}New issue</button></div></header>"""
 
-def viewbar(p, on):
+def viewbar(p, on, menu=("", "")):
+    """`menu` is ("filter" or "display", what is open under that button)."""
     v = lambda k, ic, l, href: f'<a href="{href}" {"aria-current=\"page\"" if k==on else ""} style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; {"background: var(--card); --ko: var(--card); box-shadow: 0 0 0 1px var(--line); font-weight: 600" if k==on else "color: var(--mut)"}">{p.ic(ic,16)}{l}</a>'
-    b = lambda ic, l: f'<button style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--mut); font-weight: 500">{p.ic(ic,16)}{l}</button>'
+    def b(ic, l):
+        if ic == menu[0]:
+            return f'<span style="position: relative"><button aria-expanded="true" style="--ko: var(--sel); display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--sel); font-weight: 600">{p.ic(ic,16)}{l}</button>{menu[1]}</span>'
+        return f'<button style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--mut); font-weight: 500">{p.ic(ic,16)}{l}</button>'
     return f"""<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 18px">
 <div style="--ko: var(--well); display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--well)">{v("board","board","Board","Main.dc.html")}{v("list","list","List","List.dc.html")}{v("calendar","calendar","Calendar","Main.dc.html")}{v("table","table","Table","Main.dc.html")}</div>
 <div style="margin-left: auto; display: flex; gap: 2px">{b("filter","Filter")}{b("display","Display")}</div></div>"""
+
+# ---------- what the screens of stage 1b share ----------
+WINDOW = "box-sizing: border-box; position: relative; height: 100vh; overflow: hidden; display: flex"  # the window itself: what lies over it is cut at its edges
+def kbd(*keys):
+    """Keys to press, each on a cap of its own."""
+    return '<span style="flex: none; display: inline-flex; gap: 3px">' + "".join(f'<kbd style="box-sizing: border-box; min-width: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--card); font: inherit; font-size: 13px; font-weight: 500; line-height: 18px; text-align: center; color: var(--mut)">{k}</kbd>' for k in keys) + "</span>"
+def wave(c, size=16):
+    """A project's mark."""
+    return f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; color: var({c})"><path d="M4.2 14.5c2.3-7.3 5-8 6.7-3.6 1.7 4.4 4.2 5.5 6.2.9.6-1.5 1.6-2.8 3.1-3.6" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"></path></svg>'
+
+# Flags: why an issue needs a look. In this order, on a card, in a row, in the filter and in the command menu.
+# key: (icon, color, name)
+FLAGS = {
+ "stuck": ("", "--stuck", "Stuck"),
+ "waiting": ("waiting", "--ask", "Waiting on you"),
+ "check": ("seal", "--merg", "Needs your check"),
+ "nobody": ("nobody", "--prog", "Needs somebody"),  # in review, and nobody looks after it
+ "quiet": ("quiet", "--prog", "Quiet"),
+ "blocked": ("blocked", "--mut", "Blocked"),
+ "same": ("same", "--mut", "Same files"),
+ "overdue": ("calendar", "--prog", "Overdue"),
+ "yours": ("flag", "--ink", "Flagged by you"),
+}
+def flagmark(p, key, size=15):
+    ic, c, _ = FLAGS[key]
+    return p.st("stuck", size) if key == "stuck" else p.ic(ic, size, f"color: var({c})")
+def flag(p, key, text="", tinted=False):
+    """A flag's mark and its word. On a tinted ground only the mark has the color."""
+    _, c, name = FLAGS[key]
+    return f'<span style="display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: {500 if c == "--mut" else 600}; white-space: nowrap; color: var({"--ink" if tinted and c != "--mut" else c})">{flagmark(p, key)}{text or name}</span>'
+def moreflags(n, on=False, tight=False):
+    look = "border: 1px solid var(--ink); color: var(--ink)" if on else "border: 1px solid var(--line); color: var(--mut)"
+    return f'<span role="button" tabindex="0" aria-label="{n} more, show all" style="box-sizing: border-box; height: 20px; padding: 0 {3 if tight else 6}px; {look}; border-radius: 6px; font-size: 13px; font-weight: 600; line-height: 18px">+{n}</span>'
+
+POP = "--ko: var(--card); box-sizing: border-box; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); box-shadow: 0 10px 28px rgba(10, 14, 20, .16)"
+def menuline(lead, t, right="", on=False, extra=""):
+    """One line of a menu. `on` is the one that the keyboard or the pointer is at."""
+    return f'<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; box-sizing: border-box; padding: 4px 9px; border: 0; border-radius: 6px; text-align: left; background: {"var(--sel); --ko: var(--sel)" if on else "none"}; {extra}">{lead}<span style="flex: 1; min-width: 0; font-weight: 500">{t}</span>{right}</button>'
+def tick(p, on, size=16):
+    """A box to tick."""
+    if not on: return f'<span role="checkbox" aria-checked="false" style="flex: none; box-sizing: border-box; width: {size}px; height: {size}px; border: 1.5px solid var(--mut); border-radius: 4px"></span>'
+    return f'<span role="checkbox" aria-checked="true" style="--ko: var(--acc); flex: none; width: {size}px; height: {size}px; display: grid; place-items: center; border-radius: 4px; background: var(--acc); color: var(--onacc)">{p.ic("check",size-2)}</span>'
+def veil(inner, top, pad=24):
+    """A small window over the screen it belongs to."""
+    return f'<div style="position: absolute; inset: 0; z-index: 3; box-sizing: border-box; padding: {top}px {pad}px 24px; display: flex; justify-content: center; align-items: flex-start; background: rgba(10, 14, 20, .34)">{inner}</div>'
+def dialog(label, wide, inner):
+    return f'<section role="dialog" aria-label="{label}" style="--ko: var(--card); box-sizing: border-box; width: {wide}px; max-width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 24px 64px rgba(10, 14, 20, .3)">{inner}</section>'

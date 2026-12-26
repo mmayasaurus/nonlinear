@@ -743,7 +743,6 @@ fn a_live_database_that_lost_rows_is_not_backed_up() {
     }
 }
 
-/// Then everything else can still be looked at, and only what is saved is refused.
 /// Its name is no more Nonlinear's own words here than in a briefing.
 #[test]
 fn a_lost_file_of_an_issue_from_outside_is_named_as_outside_text() {
@@ -799,6 +798,7 @@ fn a_lost_file_of_an_issue_from_outside_is_named_as_outside_text() {
     assert_eq!(told(), (notice, true));
 }
 
+/// Then everything else can still be looked at, and only what is saved is refused.
 #[test]
 fn a_damaged_history_keeps_nobody_from_looking() {
     let b = quick();

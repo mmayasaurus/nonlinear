@@ -664,7 +664,7 @@ fn done_means_lines_keep_their_proof_when_moved_or_reworded() {
 
 /// The owner ticks a line. Whoever asks gives no time, so that all times are by one clock.
 #[test]
-fn a_line_that_is_ticked_by_hand_gets_the_time_and_the_name() {
+fn a_line_ticked_by_hand_gets_its_time_from_the_core() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     let mut new = new_issue("An issue");

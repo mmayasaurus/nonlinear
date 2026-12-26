@@ -40,9 +40,12 @@ fn new_label(team: Option<&str>, group: Option<&str>, name: &str) -> NewLabel {
     }
 }
 
+/// Of something: a field, what is there, and what it gets.
+type Case = (What, Field, Value, Value);
+
 /// Two agents, two projects, some labels, a fact and a comment, and for each field of
 /// each of them a change that can be made to it.
-fn one_of_each() -> (Bench, Agent, Vec<(What, Field, Value, Value)>) {
+fn one_of_each() -> (Bench, Agent, Vec<Case>) {
     let b = Bench::quick();
     let owner = owner_ctx;
     let a = b.agent("agent-a", "one");

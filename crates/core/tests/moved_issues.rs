@@ -299,7 +299,7 @@ fn a_moved_issue_has_a_status_of_the_same_kind() {
 
 /// Whoever may work in the new team keeps it, and for anybody else it is over.
 #[test]
-fn a_claim_moves_along_where_its_agent_may_work() {
+fn a_claim_goes_along_if_its_agent_may_work_there() {
     let b = two_teams();
     let both = agent_in(&b, "agent-a", &["TST", "OTH"]);
     let one = agent_in(&b, "agent-b", &["TST"]);
@@ -347,7 +347,7 @@ fn a_claim_moves_along_where_its_agent_may_work() {
     };
     assert_eq!(code, StandDownCode::WrongTeam);
     assert!(
-        message.contains("You don't work in the team OTH"),
+        message.contains("You don't work in the team OTH") && message.contains("OTH-2"),
         "{message}"
     );
     let words: Vec<String> = events_after(&b, at)
