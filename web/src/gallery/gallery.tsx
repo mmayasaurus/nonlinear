@@ -1,8 +1,14 @@
 import { useState } from 'react'
+import { Toasts } from '../parts/toast.tsx'
 import { fonts } from '../theme/fonts.ts'
 import { usualLook, useLook, type Look } from '../theme/look.ts'
 import { themes } from '../theme/palettes.ts'
+import { Buttons } from './buttons.tsx'
+import { Forms } from './forms.tsx'
 import { Marks } from './marks.tsx'
+import { Menus } from './menus.tsx'
+import { Texts } from './texts.tsx'
+import { Words } from './words.tsx'
 import './gallery.css'
 
 /** `gallery.html?theme=indigo&mode=dark&font=lexend` */
@@ -37,6 +43,7 @@ export function Gallery() {
     </label>
   )
   return (
+    <>
     <main className="gallery">
       <header className="gallery-top">
         <h1>Gallery</h1>
@@ -45,6 +52,13 @@ export function Gallery() {
         {choose('font', fonts)}
       </header>
       <Marks />
+      <Buttons />
+      <Forms />
+      <Menus />
+      <Words />
+      <Texts />
     </main>
+    <Toasts />
+    </>
   )
 }

@@ -48,6 +48,13 @@
     width: 118px;
   }
 
+  .gallery-two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+    gap: 28px;
+  }
+
   .gallery-ground {
     display: flex;
     align-items: center;
