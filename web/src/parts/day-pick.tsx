@@ -184,11 +184,13 @@ function TwoDays({ from, to, today: given, onChange, onEnd }: TwoDaysProps) {
     else if (typings.from.text !== null) setEnd('from')
     else onEnd()
   }
-  /** Somebody goes on to the other field. What they have typed is taken, as with Enter. If it
-      is no day, it stays where it is. */
+  /** Somebody goes on to the other field. A day that they have typed is taken. What is none
+      stays where it is, but for the first letters of a choice: with those the field shows its
+      day again. */
   const leaveFor = (other: End) => {
     if (other === end) return
-    if (typing.meant) take(typing.meant.day)
+    if (typing.whole) take(typing.whole.day)
+    else if (typing.meant) typing.clear()
     else typing.settle()
     setEnd(other)
   }
@@ -368,7 +370,9 @@ function useTyping(choices: readonly Choice[], read: (text: string) => string | 
   }
   const lines = find(said)
   const isBehind = text !== null && text !== said
-  const one = said.trim() !== '' && lines.length === 1 ? lines[0] : undefined
+  const words = said.trim()
+  const one = words !== '' && lines.length === 1 ? lines[0] : undefined
+  const isWhole = one?.name.toLowerCase() === words.toLowerCase() || read(words) !== undefined
   return {
     /** What stands in the line, or `null` before anybody has written in it. */
     text,
@@ -377,8 +381,11 @@ function useTyping(choices: readonly Choice[], read: (text: string) => string | 
     lines,
     /** The one day that is meant. */
     day: one?.day ?? undefined,
-    /** What Enter takes. */
+    /** What Enter takes: the line that is marked, also after its first letters. */
     meant: isBehind ? undefined : one,
+    /** What is taken without it: a day, or the whole name of a choice. Who begins to write
+        "next Friday" doesn't mean "No start yet". */
+    whole: isBehind || !isWhole ? undefined : one,
     isBehind,
     /** It is no day, as far as anybody can tell by now. */
     isOdd: lines.length === 0,

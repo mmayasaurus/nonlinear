@@ -694,11 +694,42 @@ test('what was typed for one end is taken on the way to the other', async ({ pag
   await keys(page, 'Shift+Tab')
   await expect(from(page)).toBeFocused()
   await expect(to(page)).toHaveValue('December 30')
-  // It is the first line of all, and only that one is taken.
-  await page.keyboard.type('no')
+  // The whole name of a choice is taken too.
+  await page.keyboard.type('no start yet')
   await keys(page, 'Tab', 'Escape')
   await expect(picked(page, 'Until 2026-12-30')).toBeFocused()
 })
+
+// "Next Friday" begins like "No start yet", and "Nov 3" like "No end yet".
+for (const [which, typed, taken] of [
+  ['From', 'n', undefined],
+  ['From', 'no', undefined],
+  ['From', 'i', undefined],
+  ['From', 'in', undefined],
+  ['From', 't', undefined],
+  ['To', 'n', undefined],
+  ['To', 'e', undefined],
+  ['To', 'i', undefined],
+  ['To', 'in', undefined],
+  ['To', 'in 3', undefined],
+  // These begin like a choice too, but they are days.
+  ['To', 'in 3 d', '2026-12-01 to 2026-12-29'],
+  ['To', 'in 3 mo', '2026-12-01 to 2027-03-26'],
+  ['From', 'IN A WEEK ', '2027-01-02 to 2027-01-08'],
+] as const) {
+  test(`“${typed}” in “${which}” and then the other field: ${taken ?? 'nothing is taken'}`, async ({ page }) => {
+    await openGallery(page)
+    await open(page, '2026-12-01 to 2027-01-08')
+    const [field, other] = which === 'From' ? [from(page), to(page)] : [to(page), from(page)]
+    await field.click()
+    await page.keyboard.type(typed)
+    await other.click()
+    await expect(other).toBeFocused()
+    if (!taken) await expect(field).toHaveValue(which === 'From' ? 'December 1' : 'January 8')
+    await keys(page, 'Escape')
+    await expect(picked(page, taken ?? '2026-12-01 to 2027-01-08')).toBeFocused()
+  })
+}
 
 test('a beginning that is typed after the end takes the end away, and the foot says so before', async ({ page }) => {
   await openGallery(page)
