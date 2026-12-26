@@ -1,0 +1,31 @@
+@layer parts {
+  .mark,
+  .portrait {
+    flex: none;
+  }
+
+  .portrait {
+    display: block;
+    user-select: none;
+  }
+
+  .label-dot {
+    flex: none;
+    width: 11px;
+    height: 11px;
+    border-radius: 6px;
+  }
+
+  .flag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .flag-quiet {
+    font-weight: 500;
+  }
+}
