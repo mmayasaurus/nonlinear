@@ -152,7 +152,7 @@ def BoardWork():
     c = lambda st, ns: col(p, st, len(ns), [fcard(p, n, True) for n in ns]).replace("min-width: 0;", "min-width: 0; overflow: hidden;", 1)
     ring = 'border-radius: 7px; background: ' + AV["Madder"][1]
     review = c("review", [9, 12, 28])
-    assert review.count(ring) == 1
+    assert review.count(ring) == 1, "Madder’s portrait has to be in the column In review exactly once, or the ring goes around the wrong one. Look at HAS in daily.py, and at how Page.av in kit.py writes a portrait."
     review = review.replace(ring, ring + "; outline: 2px solid var(--acc); outline-offset: 2px")
     cols = c("todo", [17, 23, 19, 35, 36]) + c("progress", [14, 15, 34, 21]) + review + strip(p, "merged", 2) + strip(p, "done", 8)
     board = f'<div style="flex: 1; min-width: 0; display: flex; align-items: stretch; gap: 10px; padding: 0 14px 18px 18px">{cols}</div>'
