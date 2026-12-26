@@ -13,7 +13,7 @@ const parts = (day: string) => day.split('-').map(Number) as [number, number, nu
 const lastOf = (year: number, month: number) => iso(Date.UTC(year, month, 0))
 
 const weekdays = [
-  ['sunday', 'sun', 'sun.'], ['monday', 'mon', 'mon.'], ['tuesday', 'tue', 'tue.'], ['wednesday', 'wed', 'wed.'],
+  ['sunday', 'sun', 'sun.'], ['monday', 'mon', 'mon.'], ['tuesday', 'tue', 'tue.', 'tues', 'tues.'], ['wednesday', 'wed', 'wed.'],
   ['thursday', 'thu', 'thu.', 'thur', 'thur.', 'thurs', 'thurs.'], ['friday', 'fri', 'fri.'], ['saturday', 'sat', 'sat.'],
 ]
 const months = [

@@ -18,6 +18,7 @@ const understood: Record<string, string> = {
   'yesterday': '2026-12-25',
   'sat': '2026-12-26',
   'sun': '2026-12-27',
+  'tues': '2026-12-29',
   'Mon.': '2026-12-28',
   'this friday': '2027-01-01',
   'next friday': '2027-01-01',

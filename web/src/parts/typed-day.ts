@@ -1,13 +1,18 @@
 import { CalendarDate, parseDate } from '@internationalized/date'
-import { wordAs } from './day-words.ts'
 import { endOfMonth, friday, later, type Order } from './days.ts'
 
-const WEEKDAY = '(?:(?:sun|mon|tues|wednes|thurs|fri|satur)day|(?:sun|mon|tue|wed|thu|thurs?|fri|sat)\\.?)'
+const WEEKDAY = '(?:(?:sun|mon|tues|wednes|thurs|fri|satur)day|(?:sun|mon|tues?|wed|thu|thurs?|fri|sat)\\.?)'
 const MONTH =
   '(?:january|february|march|april|may|june|july|august|september|october|november|december|(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\.?)'
-const COUNT = '(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)'
+const COUNTS = ['a', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
 const DAY = '(\\d{1,2})(?:st|nd|rd|th)?'
 const YEAR = '(\\d{4})'
+
+/** The first letters tell them apart. */
+const weekdayNamed = (word: string) => ['su', 'mo', 'tu', 'we', 'th', 'fr', 'sa'].indexOf(word.slice(0, 2))
+const monthNamed = (word: string) =>
+  1 + ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(word.slice(0, 3))
+const countNamed = (word: string) => (word === 'an' ? 1 : COUNTS.indexOf(word) || 1)
 
 const all = (kind: string) => new RegExp(`^${kind}$`)
 
@@ -22,7 +27,7 @@ const kinds = {
   weekday: all(`(?:(this|next) )?(${WEEKDAY})`),
   /** "In 2 weeks", "2w", "a month ago" */
   length: all(
-    `(in )?(?:(0|[1-9]\\d{0,3}) ?(d|w|mo|days?|weeks?|months?)|(0|[1-9]\\d{0,2}) ?(y|years?)|(${COUNT}) ((?:day|week|month|year)s?))( from now| ago)?`,
+    `(in )?(?:(0|[1-9]\\d{0,3}) ?(d|w|mo|days?|weeks?|months?)|(0|[1-9]\\d{0,2}) ?(y|years?)|(an|${COUNTS.join('|')}) ((?:day|week|month|year)s?))( from now| ago)?`,
   ),
   /** "Next week" */
   nextLength: all('next (week|month|year)'),
@@ -59,7 +64,7 @@ export function typedDay(
         ? firstSince(since, (year) => dayIn(year, month, day))
         : dayIn(Number(year.padStart(4, '20')), month, day)
     // "Monday, January 3", but that is a Sunday.
-    const isOther = weekday !== undefined && meant !== undefined && weekdayOf(meant) !== wordAs('weekday', weekday)
+    const isOther = weekday !== undefined && meant !== undefined && weekdayOf(meant) !== weekdayNamed(weekday)
     return isOther ? undefined : meant
   }
 
@@ -69,18 +74,18 @@ export function typedDay(
   const weekday = kinds.weekday.exec(said)
   if (weekday) {
     const [, which, name = ''] = weekday
-    const ahead = (wordAs('weekday', name) - weekdayOf(today) + 7) % 7
+    const ahead = (weekdayNamed(name) - weekdayOf(today) + 7) % 7
     if (which !== 'next') return later(today, { days: ahead })
     // In the week that comes after this one. Here a week begins on Monday.
     const place = (day: number) => (day + 6) % 7
-    return later(today, { days: place(wordAs('weekday', name)) - place(weekdayOf(today)) + 7 })
+    return later(today, { days: place(weekdayNamed(name)) - place(weekdayOf(today)) + 7 })
   }
 
   const length = kinds.length.exec(said)
   if (length) {
     const [, ahead, digits, unit, years, , word, wordUnit, way] = length
     if (ahead && way) return undefined
-    const much = word === undefined ? Number(digits ?? years) : wordAs('count', word)
+    const much = word === undefined ? Number(digits ?? years) : countNamed(word)
     return inLengths(today, way === ' ago' ? -much : much, unit ?? wordUnit ?? 'year')
   }
 
@@ -90,7 +95,7 @@ export function typedDay(
   const withMonth = kinds.withMonth.exec(said)
   if (withMonth) {
     const [, on, before = '', after, day, month = before, year] = withMonth
-    return dated(on, year, wordAs('month', month), Number(day ?? after))
+    return dated(on, year, monthNamed(month), Number(day ?? after))
   }
 
   const inNumbers = kinds.inNumbers.exec(said)
@@ -116,7 +121,7 @@ export function typedDay(
     if (ofNext === 'month') return endOfMonth(later(today, { months: 1 }))
     if (month === undefined) return dayIn(ofNext ? thisYear + 1 : thisYear, 12, 31)
     const last = (year: number) => {
-      const first = dayIn(year, wordAs('month', month), 1)
+      const first = dayIn(year, monthNamed(month), 1)
       return first && endOfMonth(first)
     }
     return year === undefined ? firstSince(since, last) : last(Number(year))
