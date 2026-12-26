@@ -2428,6 +2428,115 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "Chats.dc.html": {
+   "x": 0,
+   "y": 60140,
+   "w": 1440,
+   "h": 900,
+   "title": "Chats beside each other",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatNew.dc.html": {
+   "x": 1520,
+   "y": 60140,
+   "w": 1440,
+   "h": 900,
+   "title": "A new chat: which model",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatNewWork.dc.html": {
+   "x": 3040,
+   "y": 60140,
+   "w": 1440,
+   "h": 900,
+   "title": "A model of this Mac that is to work",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatsDark.dc.html": {
+   "x": 4560,
+   "y": 60140,
+   "w": 1440,
+   "h": 900,
+   "title": "Chats, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "ChatsSmall.dc.html": {
+   "x": 6080,
+   "y": 60140,
+   "w": 960,
+   "h": 640,
+   "title": "Chats, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatMove.dc.html": {
+   "x": 0,
+   "y": 61270,
+   "w": 1440,
+   "h": 900,
+   "title": "Moving a chat",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatFloat.dc.html": {
+   "x": 1520,
+   "y": 61270,
+   "w": 1440,
+   "h": 900,
+   "title": "One floats, one asks",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatStart.dc.html": {
+   "x": 3040,
+   "y": 61270,
+   "w": 1440,
+   "h": 900,
+   "title": "A model of this Mac that is starting",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatModels.dc.html": {
+   "x": 4560,
+   "y": 61270,
+   "w": 1440,
+   "h": 900,
+   "title": "The models of this Mac",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatFirst.dc.html": {
+   "x": 6080,
+   "y": 61270,
+   "w": 960,
+   "h": 640,
+   "title": "The first chat",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatBig.dc.html": {
+   "x": 7120,
+   "y": 61270,
+   "w": 960,
+   "h": 640,
+   "title": "Before a big model starts",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -2675,7 +2784,18 @@
   "CrewPaid.dc.html",
   "BackupsSame.dc.html",
   "UsageOdd.dc.html",
-  "UsageTable.dc.html"
+  "UsageTable.dc.html",
+  "Chats.dc.html",
+  "ChatNew.dc.html",
+  "ChatNewWork.dc.html",
+  "ChatsDark.dc.html",
+  "ChatsSmall.dc.html",
+  "ChatMove.dc.html",
+  "ChatFloat.dc.html",
+  "ChatStart.dc.html",
+  "ChatModels.dc.html",
+  "ChatFirst.dc.html",
+  "ChatBig.dc.html"
  ],
  "notes": {},
  "designSystems": []
