@@ -1283,6 +1283,12 @@ fn every_start_after_a_hard_stop_goes_on() {
         drop(server);
         assert!(on.is_sound(), "{which}");
     }
+    // A stop can have come while an old copy was taken away. The next start that makes one
+    // takes what is left of it along.
+    let server = Running::start(&place.top);
+    server.say(&id, "one more", 1);
+    drop(server);
+    Running::start(&place.top).stops();
     assert!(place.copies().len() <= 20);
     println!(
         "{} were answered with yes. Then a start said: {found:#?}",
