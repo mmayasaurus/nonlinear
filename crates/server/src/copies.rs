@@ -9,6 +9,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use axum::http::StatusCode;
 use nonlinear_core::Store;
 use tempfile::TempDir;
 
@@ -76,7 +77,7 @@ impl Copies {
         // One that somebody has changed stays as it is: that is their work now.
         let copy = made.copy(&kept, &key.1).map_err(|_| {
             Refusal::new(
-                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                StatusCode::INTERNAL_SERVER_ERROR,
                 "Nonlinear couldn't make a copy of that file. Look whether the disk is full, then \
                  try again.",
             )
@@ -132,7 +133,7 @@ fn ending_to_open(name: &str, kept: &Path) -> Result<&'static str, Refusal> {
     };
     let (marked, start) = look().map_err(|_| {
         Refusal::new(
-            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            StatusCode::INTERNAL_SERVER_ERROR,
             "Nonlinear can't read that file in its data folder. Check that you're allowed to \
              read what is in there, then try again.",
         )

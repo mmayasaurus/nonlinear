@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use axum::http::StatusCode;
 use nonlinear_wire::SignInTo;
 use serde::Serialize;
 
@@ -85,7 +86,7 @@ impl Busy {
     pub(crate) fn with(&self, kind: &'static str) -> Result<AtIt, Refusal> {
         if !self.all().insert(kind) {
             return Err(Refusal::new(
-                axum::http::StatusCode::TOO_MANY_REQUESTS,
+                StatusCode::TOO_MANY_REQUESTS,
                 "The Mac is still busy with the last one of these. If it waits for you, there is \
                  a dialog of Nonlinear's somewhere on the screen. Finish that first, then try \
                  again.",

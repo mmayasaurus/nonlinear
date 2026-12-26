@@ -604,13 +604,20 @@ fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
 
 // ---- With a page for a browser ----
 
-/// Starts it with its page, and gives back the lines that it prints.
+/// Starts it with its page, and gives back the lines that it prints. Its log goes into a
+/// file, so that not one line of it is missed.
 fn with_a_page(place: &Place, picks: &Path) -> (Running, Receiver<String>) {
     let (line, lines) = mpsc::channel();
-    let mut running = place.start_with(|command| {
-        command.arg("--window-for-tests").stdout(Stdio::piped());
-        command.env("NONLINEAR_PICKS", picks);
-    });
+    let log = fs::File::create(place.user.path().join("log")).unwrap();
+    let mut command = place.command();
+    command.arg("--window-for-tests");
+    command
+        .env("NONLINEAR_PORT", "0")
+        .env("NONLINEAR_PICKS", picks);
+    let mut running = Running {
+        child: command.stdout(Stdio::piped()).stderr(log).spawn().unwrap(),
+        lines: mpsc::channel().1,
+    };
     let stdout = BufReader::new(running.child.stdout.take().unwrap());
     thread::spawn(move || {
         for one in stdout.lines().map_while(Result::ok) {
@@ -631,15 +638,15 @@ fn a_page_for_tests_has_its_key_where_no_server_sees_it() {
     let address = printed.recv_timeout(LONG).unwrap();
     let (page, key) = address.split_once("#key=").unwrap();
     assert_eq!(key.len(), 47, "{address}");
-    let there = ServerFile::read(&place.data).unwrap();
-    assert_eq!(page, format!("http://127.0.0.1:{}/", there.port));
-
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .build()
         .into();
+    // The address is good as soon as it is printed: whoever comes too early waits.
     let status = agent.get(page).call().unwrap().status();
     assert_eq!(status, if cfg!(feature = "pages") { 200 } else { 503 });
+    let there = ServerFile::read(&place.data).unwrap();
+    assert_eq!(page, format!("http://127.0.0.1:{}/", there.port));
     let ask = |key: &str, op: &Value| {
         let call = json!({
             "request_id": uuid::Uuid::new_v4(),
@@ -668,12 +675,10 @@ fn a_page_for_tests_has_its_key_where_no_server_sees_it() {
     // Nowhere else is any of the key.
     let start = &key[..12];
     assert_eq!(printed.iter().count(), 0);
-    let log: Vec<String> = server.lines.iter().collect();
-    assert!(
-        log.iter()
-            .any(|line| line.contains("window pick folder 200"))
-    );
-    assert!(!log.join("\n").contains(start));
+    let log = fs::read_to_string(place.user.path().join("log")).unwrap();
+    assert!(log.contains(" is listening on "), "{log}");
+    assert!(log.contains("window pick folder 200"), "{log}");
+    assert!(!log.contains(start), "{log}");
     for file in fs::read_dir(&place.data).unwrap() {
         let path = file.unwrap().path();
         let bytes = fs::read(&path).unwrap_or_default();

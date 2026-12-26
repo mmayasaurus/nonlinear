@@ -255,8 +255,8 @@ impl Link {
         Answering(self.clone())
     }
 
-    /// Tells the connection to go if it can and nobody with a good key is there, and
-    /// says whether it was told.
+    /// Tells the connection to go if it can and has shown no good key, and says whether
+    /// it was told.
     fn makes_way(&self) -> bool {
         self.goes_if(|facts| !facts.known)
     }

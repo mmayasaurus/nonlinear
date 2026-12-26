@@ -226,6 +226,7 @@ pub(crate) fn back_up(
     if let Err(error) = thread::Builder::new().name("backup".into()).spawn(work) {
         write_down(store, log, "backup", &error);
         tell(store, log, Trouble::Backup, true);
+        live.name(Part::Backups);
         let _ = done.send(Err(CoreError::Internal(
             "The computer couldn't start a backup. Try again in a moment.".into(),
         )));
