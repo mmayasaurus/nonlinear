@@ -13,7 +13,8 @@
     "test": "vitest run",
     "build": "vite build",
     "licenses": "vite build && node scripts/licenses.ts",
-    "e2e": "vite build && playwright test"
+    "gallery": "vite --host 127.0.0.1 --open /gallery.html",
+    "e2e": "vite build && vite build --mode gallery && playwright test"
   },
   "dependencies": {
     "react": "19.3.1",

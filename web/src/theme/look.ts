@@ -33,7 +33,11 @@ function onMacChange(tell: () => void) {
 
 /** Puts a look on the whole page. */
 export function useLook(look: Look) {
-  const macIsDark = useSyncExternalStore(onMacChange, () => mac().matches)
+  const macIsDark = useSyncExternalStore(
+    onMacChange,
+    () => mac().matches,
+    () => false, // where there is no window, as in tests
+  )
   const { theme, font } = worn(look, macIsDark)
   useLayoutEffect(() => {
     document.documentElement.dataset['theme'] = theme

@@ -1,0 +1,58 @@
+/* Only for the gallery: how the parts are laid out to look at them. */
+@layer screens {
+  .gallery {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 18px;
+  }
+
+  .gallery-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .gallery-part {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px 18px 20px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+
+  .gallery-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .gallery-row > small {
+    flex: none;
+    width: 130px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .gallery-named {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: 118px;
+  }
+
+  .gallery-ground {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 12px;
+    border-radius: 8px;
+  }
+}
