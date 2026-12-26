@@ -300,6 +300,35 @@ fn a_card_that_somebody_dragged_since_is_asked_about() {
     assert_eq!(changed(take_back(&b, &dragged)).1, Field::Order);
 }
 
+/// A card that comes back from another team goes to the top. So it isn't where the drag
+/// put it any more, also if the column was numbered anew since.
+#[test]
+fn a_card_that_was_in_another_team_since_is_asked_about() {
+    for numbered_anew in [false, true] {
+        let b = Bench::quick();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        let [top, x, one, _, id, y] = six_cards(&b);
+        let todo = status(&b, "TST", "todo");
+        let (_, dragged) = left(&b, || drag(&b, &id, todo, Some(&one)).unwrap());
+        if numbered_anew {
+            number_anew(&b, &top, [&x, &y]);
+        }
+        for team in ["OTH", "TST"] {
+            let ids = std::slice::from_ref(&id);
+            b.store.move_to_team(&owner_ctx(), ids, team).unwrap();
+        }
+        assert_eq!(column(&b, todo)[0], id);
+        let there = all_there_is(&b);
+        let refused = changed(take_back(&b, &dragged));
+        assert_eq!(
+            (refused.0, refused.1),
+            (id, Field::Order),
+            "{numbered_anew}"
+        );
+        assert_eq!(difference(&there, &all_there_is(&b)), [""; 0]);
+    }
+}
+
 /// If that card isn't in the column any more, it goes to the top, as whatever comes into a
 /// column does.
 #[test]

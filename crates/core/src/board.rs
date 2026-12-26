@@ -142,11 +142,11 @@ pub(crate) fn stands_there(
     if !numbered_anew_since(conn, status, event)? {
         return Ok(now == order);
     }
-    // Nobody put it anywhere else since then, or it was brought back here.
+    // Nobody put it anywhere else since then, or it was brought back here. A move to
+    // another team has its place beside the fields.
     let last: f64 = conn.query_row(
-        "SELECT after -> 'fields' ->> 'order' FROM events
-         WHERE issue_id = ?1 AND after -> 'fields' ->> 'order' IS NOT NULL
-         ORDER BY id DESC LIMIT 1",
+        "SELECT coalesce(after -> 'fields' ->> 'order', after ->> 'order') AS place FROM events
+         WHERE issue_id = ?1 AND place IS NOT NULL ORDER BY id DESC LIMIT 1",
         [issue],
         |r| r.get(0),
     )?;
