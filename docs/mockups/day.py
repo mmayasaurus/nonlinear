@@ -50,7 +50,7 @@ def choices(p, rows, on=None, chosen=None):
 RULE = '<div style="margin: 5px 3px 3px; border-top: 1px solid var(--line)"></div>'
 def typing(p, text="", caret=False):
     """The line to type in. Before anything stands in it, it shows how a day can be said."""
-    inner = f'{text}{CARET}' if text else f'{CARET if caret else ""}<span style="{MUT}">Friday, 3 Jan, in 2 weeks</span>'
+    inner = f'{text}{CARET}' if text else f'{CARET if caret else ""}<span style="{MUT}">“Friday”, “Jan 3” or “in 2 weeks”</span>'
     return f'<div style="display: flex; align-items: center; gap: 9px; height: 34px; margin-bottom: 5px; padding: 0 9px; border-bottom: 1px solid var(--line)">{p.ic("calendar", 16, "color: var(--mut)")}<span role="textbox" aria-label="Type a day" style="white-space: nowrap">{inner}</span></div>'
 def foot(t):
     """The day that is looked at, in words, and the key that takes it."""
@@ -78,7 +78,7 @@ def DayTyped():
 def DayOdd():
     """What is typed is no day."""
     p = Page()
-    no = f'<p role="status" style="margin: 0; padding: 5px 9px 7px; line-height: 1.45"><strong>That isn’t a day.</strong><br><span style="{MUT}">Try “Friday”, “3 Jan” or “in 2 weeks”.</span></p>'
+    no = f'<p role="status" style="margin: 0; padding: 5px 9px 7px; line-height: 1.45"><strong>That isn’t a day.</strong><br><span style="{MUT}">Try “Friday”, “Jan 3” or “in 2 weeks”.</span></p>'
     pop = small_window("Due", f"{LEFT}; top: -118px", typing(p, "when it’s done"), no, RULE, month(p, 2026, 12, [DUE]))
     return page("Typed, but no day", p, issue14(p, due=pop))
 def DayPickSmall():

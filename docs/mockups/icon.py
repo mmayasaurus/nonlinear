@@ -1,7 +1,7 @@
 """The app's icon, three proposals on one sheet: at 512, 128, 32 and 16 pixels, in the Dock, and as the one-color sign in the menu bar.
 Each is drawn on the Mac's own grid: 1024 wide, with the shape in the middle 824. The two smallest sizes are drawings of their own,
 with a thicker line and nothing that would blur."""
-import math
+import itertools, math
 from kit import *
 
 MUT = "color: var(--mut)"
@@ -62,9 +62,14 @@ def ground(key, size, top, bottom, edge, always=False):
     rim = f'<path d="{squircle(m + t / 2, m + t / 2, 1024 - 2 * m - t)}" fill="none" stroke="{edge}" stroke-width="{t:.0f}" opacity="{.5 if size > 32 else 1}"></path>' if size > 32 or always else ""
     return f'<defs>{defs}</defs>{shade}<path d="{d}" fill="url(#g-{key})"></path>', rim
 def line_(c, width, color, more=""): return f'<path d="{path(c)}" fill="none" stroke="{color}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round" {more}></path>'
+IDS = itertools.count(1)
+def own(inner):
+    """Ids of its own for each drawing on the sheet, because most of them stand there more than once."""
+    n = next(IDS)
+    return re.sub(r'(\bid="|url\(#)([\w-]+)', rf"\g<1>\g<2>-{n}", inner)
 def svg(size, inner, label, theme="fleece"):
     """An icon has its colors whatever stands around it: always the light ones of one theme."""
-    return f'<svg class="t-{theme}-l" width="{size}" height="{size}" viewBox="0 0 1024 1024" role="img" aria-label="{label}" style="flex: none; display: block">{inner}</svg>'
+    return f'<svg class="t-{theme}-l" width="{size}" height="{size}" viewBox="0 0 1024 1024" role="img" aria-label="{label}" style="flex: none; display: block">{own(inner)}</svg>'
 def mark(size):
     """A: the mark, white on blue."""
     wide, w = {16: (640, 164), 32: (590, 116)}.get(size, (560, 94))
@@ -126,11 +131,12 @@ def tool(size):
 # ------------------------------------------------ The sign in the menu bar: one color, 18 pixels
 def sign(which):
     if which == "a": inner = line_(fit(MARK_, 860), 150, "currentColor")
-    elif which == "b": inner = cutline(fit(MARK_, 800), 190, (.2, .5, .8), 52, "currentColor", "sign")
+    elif which == "b":  # with both its ends, not from edge to edge as in the icon: a sign has no edges that could cut it
+        inner = cutline(fit(MARK_, 800), 190, (.2, .5, .8), 52, "currentColor", "sign")
     else:
         body, _ = needle(158, 0, 0)
         inner = f'<g transform="translate(-150 -138) scale(1.28)"><mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><path d="M0 0H1024V1024H0Z" fill="white"></path><path d="{body}" fill="black" stroke="black" stroke-width="52"></path></mask><g mask="url(#gap)">{line_(THREAD, 118, "currentColor")}</g><path d="{body}" fill="currentColor"></path></g>'
-    return f'<svg width="18" height="18" viewBox="0 0 1024 1024" aria-hidden="true" style="flex: none; display: block">{inner}</svg>'
+    return f'<svg width="18" height="18" viewBox="0 0 1024 1024" aria-hidden="true" style="flex: none; display: block">{own(inner)}</svg>'
 def menubar(which, mode, number):
     """A piece of the Mac's menu bar."""
     n = '<span style="font-weight: 600">4</span>' if number else ""
