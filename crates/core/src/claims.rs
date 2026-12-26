@@ -33,6 +33,10 @@ pub(crate) const ON_SHIFT: &str = "sessions.ended_at IS NULL AND sessions.expire
          SELECT 1 FROM claims
          WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL))";
 
+/// What comes before the reason of an agent that let go of a check. Without it the
+/// reason would read as if the work had been given up.
+const OF_THE_CHECK: &str = "Only the check was let go, not the work: ";
+
 /// How many of its comments an automatic handoff quotes, and how much of each.
 const TRIED_COMMENTS: usize = 5;
 const TRIED_LENGTH: usize = 300;
@@ -624,6 +628,8 @@ pub(crate) fn end(
 /// what it said last, and the branch. If the agent wrote one, only the reason is
 /// added to the latest.
 fn hand_on(tx: &Tx, claim: &Held, reason: Option<&str>) -> Result<(), CoreError> {
+    let of_what = if claim.check { OF_THE_CHECK } else { "" };
+    let reason = reason.map(|reason| format!("{of_what}{reason}"));
     let written: Option<i64> = tx.conn.query_row(
         "SELECT max(id) FROM handoffs WHERE issue_id = ?1 AND claim_id = ?2",
         [claim.issue, claim.id],
