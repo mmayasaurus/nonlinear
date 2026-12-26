@@ -68,7 +68,7 @@ export function letters(size: number, length = 49_000, seed = size): Record<stri
   const pairs = [
     ['tamil', 'latin'], ['hebrew', 'arabic'], ['devanagari', 'latin'], ['bengali', 'tamil'], ['thai', 'latin'], ['latin', 'picks a form'],
     ['latin', 'tags'], ['jamo', 'accents'], ['arabic'], ['mongolian'], ['latin', 'accents'],
-    ['vowel signs', 'bengali'], ['line separators', 'skin'], ['tibetan'], ['bengali'], ['arabic', 'thai'], ['syriac', 'burmese'],
+    ['vowel signs', 'bengali'], ['line separators', 'skin'], ['tibetan'], ['bengali'], ['arabic', 'thai'], ['digits', 'syriac'], ['syriac', 'burmese'],
     ['vowel signs', 'dots'], ['skin', 'stays together'], ['flags', 'stays together'],
   ]
   return Object.fromEntries(

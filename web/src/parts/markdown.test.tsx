@@ -450,6 +450,7 @@ test('what the browser needs to lay a text out counts too', () => {
     ['many lines', 8, '- a\n'.repeat(1_500)],
     ['very many letters', 11, 'some words '.repeat(4_500)],
     ['letters both ways', 5, 'א a '.repeat(2_000)],
+    ['a few of them in a cell', 4, `|a|\n|-|\n|${'א a '.repeat(600)}|`],
     ['letters of a script that takes long', 5, 'مرحبا '.repeat(8_000)],
     ['accents behind their letters', 4, 'e\u0301'.repeat(12_000)],
     ['the title of a link', 5, `[a](https://a.com/ "${'مرحبا '.repeat(8_000)}")`],

@@ -512,6 +512,7 @@ function stopIfItGrows() {
 
 /** What of a piece of the text is on the screen: a title and the words of a picture too. */
 interface Shown {
+  tagName?: string
   value?: string
   properties?: { alt?: string; title?: string }
 }
@@ -520,20 +521,22 @@ interface Shown {
     often: a letter can be written by its number. And counts what the browser has to lay out. */
 function stopIfTooDeep(watch: Watch) {
   return (tree: { children: unknown[] }) => {
-    const open = tree.children.map((node) => ({ node, depth: 1 }))
+    const open = tree.children.map((node) => ({ node, depth: 1, times: 1 }))
     for (let next = open.pop(); next; next = open.pop()) {
       const { node, depth } = next
       watch.pieces++
-      const { value = '', properties: { alt = '', title = '' } = {} } = node as Shown
+      const { tagName, value = '', properties: { alt = '', title = '' } = {} } = node as Shown
+      // To find out how wide a column has to be, a cell is laid out several times.
+      const times = tagName === 'td' || tagName === 'th' ? 4 : next.times
       const { letters, costly, accents, changes } = slowIn(value + alt + title)
       watch.slow.letters += letters
-      watch.slow.costly += costly
-      watch.slow.accents += accents
-      watch.slow.changes += changes
+      watch.slow.costly += costly * times
+      watch.slow.accents += accents * times
+      watch.slow.changes += changes * times
       if (watch.slow.changes > MOST_CHANGES) throw new RangeError('This text changes its script too often.')
       if (depth > DEEPEST) throw new RangeError('This text lies too deep inside itself.')
       const { children = [] } = node as { children?: unknown[] }
-      for (const child of children) open.push({ node: child, depth: depth + 1 })
+      for (const child of children) open.push({ node: child, depth: depth + 1, times })
     }
   }
 }
