@@ -62,6 +62,8 @@ pub(crate) struct Way {
     pub order: Option<f64>,
     /// When it was finished, if that was earlier than now.
     pub finished_at: Option<Ms>,
+    /// It goes back to where it was. So nobody says anything about the work with it.
+    pub back: bool,
 }
 
 impl Store {

@@ -125,7 +125,8 @@ fields! {
     DoneMeans: "list of \"done means\" lines",
     /// Its place in its column, exactly this number. To put it somewhere use `place`.
     Order: "place in its column",
-    /// `true` or `false`: the owner's own flag.
+    /// `true` or `false`: the owner's own flag. One that is there stands in the history as
+    /// `{"flagged_at": ...}`, so that it can come back with the time it had.
     Flagged: "flag",
     /// `from` is why it is stuck, and `to` is `null`.
     ///
@@ -172,6 +173,8 @@ fields! {
     /// `true` or `false`, for the whole group. Of several labels an issue or a project
     /// keeps the one it got last. If any would lose one, `from` has to say how many, as
     /// `{"pick_one": false, "issues": 12, "projects": 0}`. The refusal gives the numbers.
+    ///
+    /// Together with a `Group` that begins with this label, it says what that one allows.
     PickOne: "setting for one label at most",
 
     // ---- Crew, the shared brain and comments ----

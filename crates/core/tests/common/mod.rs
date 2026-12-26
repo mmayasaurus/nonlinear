@@ -258,7 +258,7 @@ const STATUSES: [&str; 9] = [
 ];
 
 /// The last one makes the owner check the work.
-const LABELS: [&str; 6] = [
+pub const LABELS: [&str; 6] = [
     "Red",
     "blue",
     "Size › Big",
@@ -340,7 +340,8 @@ impl World {
         }
     }
 
-    fn issue(&self, at: usize) -> String {
+    /// The ID of the issue at this place, or of another one if there aren't so many.
+    pub fn issue(&self, at: usize) -> String {
         self.issues[at % self.issues.len()].clone()
     }
 
@@ -486,11 +487,11 @@ impl World {
 }
 
 /// How many different edits there are below.
-const EDITS: usize = 15;
+pub const EDITS: usize = 15;
 
 /// An edit that the owner could make: of an issue, or of what issues go by. It finds what
 /// is there. Nothing if the issue is in the trash.
-fn an_edit(b: &Bench, id: &str, which: usize, to: usize, other: &str) -> Option<Edit> {
+pub fn an_edit(b: &Bench, id: &str, which: usize, to: usize, other: &str) -> Option<Edit> {
     let view = b.store.view_issue(id).ok()?;
     let row = edits::row(b, id);
     let basics = edits::basics(b);

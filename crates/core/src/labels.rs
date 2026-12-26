@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
+use crate::edit::Purpose;
 use crate::edit_events::Said;
 use crate::edit_forms::{Diff, object};
 use crate::issues::Found;
@@ -192,7 +193,7 @@ impl Labels {
     pub(crate) fn put(&mut self, tx: &Tx, issue: &Found, label: Label) -> Result<bool, CoreError> {
         let wanted = self.in_words(label);
         let swap = self.swap(vec![wanted], Vec::new())?;
-        self.swap_on_issue(tx, issue, swap)
+        self.swap_on_issue(tx, issue, swap, Purpose::Change)
     }
 
     fn in_words<'a>(&self, label: Label<'a>) -> Wanted<'a> {
@@ -351,12 +352,14 @@ impl Labels {
     }
 
     /// Changes an issue's labels and says so in the history. The label for the owner's
-    /// own look brings its level of proof along, and takes it away again.
+    /// own look brings its level of proof along, and takes it away again. Not on the way
+    /// back: what became of the level then is in the history too, and goes back by itself.
     pub(crate) fn swap_on_issue(
         &mut self,
         tx: &Tx,
         issue: &Found,
         swap: Swap,
+        purpose: Purpose,
     ) -> Result<bool, CoreError> {
         if swap.is_nothing() {
             return Ok(false);
@@ -377,11 +380,12 @@ impl Labels {
         let sql = "SELECT proof_level FROM issues WHERE id = ?1";
         let own: Option<String> = tx.conn.query_row(sql, [issue.id], |r| r.get(0))?;
         let level = match own.as_deref() {
+            own if purpose != Purpose::Change => own,
             _ if comes => Some("owner"),
             Some("owner") if goes => None,
             own => own,
         };
-        if comes || level != own.as_deref() {
+        if level != own.as_deref() {
             tx.conn.execute(
                 "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
                 params![level, issue.id],

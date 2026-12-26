@@ -9,7 +9,7 @@ use std::thread;
 
 use common::edits::{
     Event, add, agent_in, all_there_is, change, change_it, changed, difference, edit, events_after,
-    id_of, invalid, kinds, left, nothing_changes, remove, row, set, status, way_back,
+    id_of, invalid, kinds, left, nothing_changes, remove, row, set, status, take_back,
 };
 use common::{create, led_by, new_issue, newest_event, row_id, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -210,17 +210,15 @@ fn each_field_has_one_event_with_both_values() {
         assert_eq!(difference(&after, &all_there_is(&b)), [""; 0], "{field:?}");
 
         // Back, and back again.
-        let (_, undone) = left(&b, || {
-            b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap()
-        });
+        let (_, undone) = left(&b, || take_back(&b, &events).unwrap());
         assert_eq!(difference(&before, &all_there_is(&b)), [""; 0], "{field:?}");
         assert_eq!(undone.len(), 1, "{field:?}");
         assert_eq!(undone[0].before["fields"], event.after["fields"]);
         assert_eq!(undone[0].after["fields"], event.before["fields"]);
-        b.store.edit(&owner_ctx(), &way_back(&b, &undone)).unwrap();
+        take_back(&b, &undone).unwrap();
         assert_eq!(difference(&after, &all_there_is(&b)), [""; 0], "{field:?}");
         // For the next one it is as it was.
-        b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+        take_back(&b, &events).unwrap();
     }
     let count = kinds_seen.len();
     kinds_seen.sort();
@@ -250,7 +248,7 @@ fn all_fields_of_an_issue_change_in_one_step_and_go_back_in_one() {
     assert_eq!(issue.owners, ["owner", "agent-a"]);
     assert_eq!(issue.labels, ["Red"]);
     assert_eq!(issue.touches, ["src/a.rs", "docs"]);
-    b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+    take_back(&b, &events).unwrap();
     assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
 }
 
@@ -287,7 +285,7 @@ fn a_value_of_the_wrong_form_is_refused_by_name() {
                     // It may be a form that this field has.
                     Ok(_) => {
                         let events = events_after(&b, before.1);
-                        b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+                        take_back(&b, &events).unwrap();
                     }
                     Err(CoreError::Changed { field: named, .. }) => assert_eq!(named, *field),
                     Err(CoreError::Invalid(message)) => {
@@ -563,7 +561,7 @@ fn a_label_that_takes_another_off_has_to_have_seen_it() {
         events[0].after["fields"]["labels"],
         json!({ "add": [small], "remove": [tiny] })
     );
-    b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+    take_back(&b, &events).unwrap();
     assert_eq!(row(&b, &id).labels, [tiny]);
     // Whoever says nothing about it takes what comes.
     label(json!(null), add(json!([big]))).unwrap();
@@ -585,9 +583,9 @@ fn the_label_for_the_owners_own_look_brings_its_level_and_takes_it_along() {
     assert_eq!(level(), (Some("owner".into()), "owner".into()));
     let (_, off) = left(&b, || label(remove(json!(["I want to see it"]))));
     assert_eq!(level(), (None, "agent".into()));
-    b.store.edit(&owner_ctx(), &way_back(&b, &off)).unwrap();
+    take_back(&b, &off).unwrap();
     assert_eq!(level().0.as_deref(), Some("owner"));
-    b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+    take_back(&b, &events).unwrap();
     for table in ["issues", "issue_labels"] {
         assert_eq!(before[table], all_there_is(&b)[table]);
     }
@@ -643,7 +641,7 @@ fn done_means_lines_keep_their_proof_when_moved_or_reworded() {
     let new = view(&b, &id).done_means[1].id;
     assert!(new > third);
     // The one that was taken away comes back as it was, with its number.
-    b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+    take_back(&b, &events).unwrap();
     assert_eq!(difference(&start, &all_there_is(&b)), [""; 0]);
 
     // Other words: somebody has to say whether it is still met.
@@ -667,7 +665,7 @@ fn done_means_lines_keep_their_proof_when_moved_or_reworded() {
     );
     let (_, events) = left(&b, || to(reworded(json!({ "still_met": true }))).unwrap());
     assert_eq!(texts(&b)[1], ("Second, and well.".into(), proof()));
-    b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+    take_back(&b, &events).unwrap();
     assert_eq!(difference(&start, &all_there_is(&b)), [""; 0]);
 
     let (_, events) = left(&b, || to(reworded(json!({ "still_met": false }))).unwrap());
@@ -677,7 +675,7 @@ fn done_means_lines_keep_their_proof_when_moved_or_reworded() {
     // What it was proven with is still known.
     let kept = &events[0].before["fields"]["done_means"][1]["met"];
     assert_eq!(kept["proof"], "I saw it.");
-    b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+    take_back(&b, &events).unwrap();
     assert_eq!(difference(&start, &all_there_is(&b)), [""; 0]);
 
     // One that isn't met has nothing to say about it.
@@ -751,11 +749,9 @@ fn a_line_ticked_by_hand_gets_its_time_from_the_core() {
     assert_eq!(line(1).met_at, Some(ticked_at));
     // Taken back, and then taken back again: it has the time it had.
     let ticked = all_there_is(&b);
-    let (_, undone) = left(&b, || {
-        b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap()
-    });
+    let (_, undone) = left(&b, || take_back(&b, &events).unwrap());
     assert_eq!(difference(&start, &all_there_is(&b)), [""; 0]);
-    b.store.edit(&owner_ctx(), &way_back(&b, &undone)).unwrap();
+    take_back(&b, &undone).unwrap();
     assert_eq!(difference(&ticked, &all_there_is(&b)), [""; 0]);
 
     // One with a proof keeps that proof.
@@ -1013,7 +1009,7 @@ fn a_card_goes_where_it_is_put() {
         (done.unwrap().len(), kinds(&events)),
         (1, vec!["issue.status"])
     );
-    b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+    take_back(&b, &events).unwrap();
     assert_eq!(column(&b, todo), ["TST-1", "TST-4", "TST-3"]);
 
     // Somebody took the card away that it should stand below.
@@ -1084,8 +1080,7 @@ fn an_order_has_room_for_10_000_drags_in_one_place() {
         + 1;
     let mut back = wanted.clone();
     for event in events[place..].iter().rev() {
-        let edits = way_back(&b, std::slice::from_ref(event));
-        b.store.edit(&owner_ctx(), &edits).unwrap();
+        take_back(&b, std::slice::from_ref(event)).unwrap();
         let id = back.remove(1);
         assert_eq!(id, id_of(&b, event.issue.unwrap()));
         back.push(id);
@@ -1161,7 +1156,7 @@ fn whatever_gives_an_issue_another_status_puts_it_at_the_top() {
     assert_eq!(events.len(), 1);
     // Also when it was finished.
     b.clock.advance(60_000);
-    b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+    take_back(&b, &events).unwrap();
     assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
 }
 
@@ -1293,7 +1288,7 @@ fn agents_change_only_what_they_may() {
                 assert_eq!(done.len(), 1, "{why}: {field:?}");
                 assert_eq!(events[0].actor, format!("crew:{}", who.id));
                 // Only the owner takes it back.
-                b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+                take_back(&b, &events).unwrap();
                 assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
                 continue;
             }
@@ -1529,7 +1524,7 @@ fn a_flag_of_the_owners_own_and_no_longer_stuck() {
     let (_, events) = left(&b, || not_stuck("No disk.").unwrap());
     assert_eq!(view(&b, &id).stuck, None);
     b.clock.advance(60_000);
-    b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+    take_back(&b, &events).unwrap();
     assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
     // Why it is stuck is said with `stuck`, not here.
     let why = set(
@@ -1548,7 +1543,7 @@ fn a_flag_of_the_owners_own_and_no_longer_stuck() {
     let (_, events) = left(&b, || {
         b.store.set_status(&owner_ctx(), &id, "done").unwrap();
     });
-    b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+    take_back(&b, &events).unwrap();
     assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
 }
 

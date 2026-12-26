@@ -6,7 +6,7 @@ mod common;
 
 use common::edits::{
     Event, add, all_there_is, basics, change, change_it, changed, difference, edit, invalid, kinds,
-    left, new_project, nothing_changes, remove, row, set, status, way_back,
+    left, new_project, nothing_changes, remove, row, set, status, take_back,
 };
 use common::{create, new_issue, newest_event, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -204,16 +204,14 @@ fn each_field_has_one_event_with_both_values() {
         assert_eq!(difference(&after, &all_there_is(&b)), [""; 0], "{which}");
 
         let (_, undone) = left(&b, || {
-            b.store
-                .edit(&owner_ctx(), &way_back(&b, &events))
-                .unwrap_or_else(|why| panic!("{which}: {why}"))
+            take_back(&b, &events).unwrap_or_else(|why| panic!("{which}: {why}"))
         });
         assert_eq!(difference(&before, &all_there_is(&b)), [""; 0], "{which}");
         assert_eq!(undone.len(), 1, "{which}: {undone:?}");
         assert_eq!(undone[0].after["fields"], event.before["fields"], "{which}");
-        b.store.edit(&owner_ctx(), &way_back(&b, &undone)).unwrap();
+        take_back(&b, &undone).unwrap();
         assert_eq!(difference(&after, &all_there_is(&b)), [""; 0], "{which}");
-        b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+        take_back(&b, &events).unwrap();
 
         // Somebody was quicker, with something else.
         if ![
@@ -763,10 +761,7 @@ fn a_group_that_becomes_pick_one_leaves_one_label_each() {
         .into();
     assert_eq!(pick_one, [true, true, false, false]);
     let after = all_there_is(&b);
-    let back = |events: &[Event]| {
-        let edits = way_back(&b, events);
-        left(&b, || b.store.edit(&owner_ctx(), &edits).unwrap()).1
-    };
+    let back = |events: &[Event]| left(&b, || take_back(&b, events).unwrap()).1;
     let undone = back(&events);
     assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
     // And there once more: the same edit names what comes off, so nobody has to be asked.
@@ -798,12 +793,11 @@ fn a_label_that_comes_into_a_pick_one_group_is_like_any_other_there() {
         (Some("Size"), true)
     );
     let after = all_there_is(&b);
-    let edits = way_back(&b, &events);
-    let (_, undone) = left(&b, || b.store.edit(&owner_ctx(), &edits).unwrap());
+    let ((), undone) = left(&b, || take_back(&b, &events).unwrap());
     assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
-    b.store.edit(&owner_ctx(), &way_back(&b, &undone)).unwrap();
+    take_back(&b, &undone).unwrap();
     assert_eq!(difference(&after, &all_there_is(&b)), [""; 0]);
-    b.store.edit(&owner_ctx(), &edits).unwrap();
+    take_back(&b, &events).unwrap();
     // A group of its own begins with one label at most.
     group(json!(null), json!("New")).unwrap();
     assert!(label_of(&b, "Tiny").pick_one);

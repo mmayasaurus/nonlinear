@@ -40,7 +40,7 @@ impl Store {
             let team = team.map(|prefix| team_id(tx.conn, prefix)).transpose()?;
             let labels = Known::read(tx.conn, team)?;
             labels.refuse_same(group, name, None)?;
-            let group = group.map(|group| labels.group(group, None));
+            let group = group.map(|group| labels.group(group, None, None));
             let (group, pick_one) = group.unzip();
             tx.conn.execute(
                 "INSERT INTO labels(team_id, grp, pick_one, name, color)
@@ -140,9 +140,10 @@ impl Known {
     }
 
     /// How a group is written, and whether it allows one label at most, for a label that
-    /// comes into it. A new one does. One for every team doesn't decide for a team that
-    /// has such a group already: it allows as many as that one.
-    fn group(&self, group: &str, own: Option<i64>) -> (String, bool) {
+    /// comes into it. One that begins with it allows what `begins` says, and otherwise one.
+    /// One for every team doesn't decide for a team that has such a group already: it
+    /// allows as many as that one.
+    fn group(&self, group: &str, own: Option<i64>, begins: Option<bool>) -> (String, bool) {
         let others = |label: &&Label| Some(label.id) != own && label.is_in(group);
         let in_reach: Vec<&Label> = match self.team {
             Some(_) => self.meet().filter(others).collect(),
@@ -159,7 +160,7 @@ impl Known {
         }
         let written = self.all.iter().find(|label| others(label));
         let written = written.and_then(|label| label.group.clone());
-        let pick_one = teams.values().all(|pick_one| *pick_one);
+        let pick_one = begins.unwrap_or_else(|| teams.values().all(|pick_one| *pick_one));
         (written.unwrap_or_else(|| group.into()), pick_one)
     }
 }
@@ -183,6 +184,7 @@ pub(crate) fn not_as_seen(
     tx: &Tx,
     label: &Thing,
     change: &Change,
+    begins: Option<bool>,
 ) -> Result<Option<Value>, CoreError> {
     let Change { field, from, to } = change;
     let now = now(tx.conn, label, *field)?;
@@ -190,7 +192,7 @@ pub(crate) fn not_as_seen(
         (Field::Group, Some(group)) => {
             // It is spelled as the others in that group spell it.
             let known = Known::read(tx.conn, label.team)?;
-            json!(known.group(group.trim(), Some(label.id)).0)
+            json!(known.group(group.trim(), Some(label.id), None).0)
         }
         _ => to.clone(),
     };
@@ -208,7 +210,7 @@ pub(crate) fn not_as_seen(
         Field::Group => match to.as_str() {
             Some(group) => {
                 let known = Known::read(tx.conn, label.team)?;
-                match known.group(group, Some(label.id)) {
+                match known.group(group, Some(label.id), begins) {
                     (_, true) => losing(tx.conn, label, group, true)?,
                     _ => Losing::new(),
                 }
@@ -307,8 +309,15 @@ fn lose(tx: &Tx, losing: Losing) -> Result<(), CoreError> {
 
 // ---- Changing it ----
 
-/// Makes one change to a label.
-pub(crate) fn set(tx: &Tx, label: &Thing, rule: &Rule, change: &Change) -> Result<(), CoreError> {
+/// Makes one change to a label. `begins` is what the same edit says about its group, which
+/// counts if the group begins with this label.
+pub(crate) fn set(
+    tx: &Tx,
+    label: &Thing,
+    rule: &Rule,
+    change: &Change,
+    begins: Option<bool>,
+) -> Result<(), CoreError> {
     let Change { field, to, .. } = change;
     let to_text = to.as_str();
     match field {
@@ -326,7 +335,7 @@ pub(crate) fn set(tx: &Tx, label: &Thing, rule: &Rule, change: &Change) -> Resul
             label.set_column(tx, rule.event, *field, "name", json!(name))?;
             Ok(())
         }
-        Field::Group => set_group(tx, label, rule, to_text),
+        Field::Group => set_group(tx, label, rule, to_text, begins),
         Field::PickOne => set_pick_one(tx, label, rule, *to == json!(true)),
         _ => Err(nobody_knows(label, *field)),
     }
@@ -351,7 +360,13 @@ fn keeps_its_name(
     )))
 }
 
-fn set_group(tx: &Tx, label: &Thing, rule: &Rule, to: Option<&str>) -> Result<(), CoreError> {
+fn set_group(
+    tx: &Tx,
+    label: &Thing,
+    rule: &Rule,
+    to: Option<&str>,
+    begins: Option<bool>,
+) -> Result<(), CoreError> {
     let before = [
         now(tx.conn, label, Field::Group)?,
         now(tx.conn, label, Field::PickOne)?,
@@ -363,7 +378,7 @@ fn set_group(tx: &Tx, label: &Thing, rule: &Rule, to: Option<&str>) -> Result<()
     let known = Known::read(tx.conn, label.team)?;
     known.refuse_same(group, name, Some(label.id))?;
     let (group, pick_one) = group
-        .map(|group| known.group(group, Some(label.id)))
+        .map(|group| known.group(group, Some(label.id), begins))
         .unzip();
     let pick_one = pick_one.unwrap_or(false);
     let after = [json!(group), json!(pick_one)];

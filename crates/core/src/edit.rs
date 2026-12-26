@@ -23,6 +23,16 @@ use crate::{
     crew_settings, edit_forms, edit_issue, label_settings, projects, team_settings, texts,
 };
 
+/// What an edit is made for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    /// Somebody asks for something else than what is there.
+    Change,
+    /// It takes back what this event did. That is nobody's verdict on anything, so no rule
+    /// that goes by such a verdict takes it for one.
+    TakeBack(i64),
+}
+
 /// The changes to one thing, in the order in which they are made.
 struct Planned<'a> {
     thing: Thing,
@@ -37,26 +47,36 @@ impl Store {
     /// it has, or that it filed and nobody else has.
     pub fn edit(&self, ctx: &Ctx, edits: &[Edit]) -> Result<Vec<i64>, CoreError> {
         self.write(ctx, "edit", &edits, |tx| {
+            changed_at_once(edits.iter().map(|edit| edit.changes.len()).sum())?;
             let since = newest_event(tx.conn)?;
-            let planned = plan(tx, edits)?;
-            for one in &planned {
-                for (_, change) in &one.changes {
-                    if !goes_by_others(one.thing.kind, change.field) {
-                        compare(tx, &one.thing, change)?;
-                    }
-                }
-            }
-            for one in &planned {
-                make(tx, one)?;
-            }
+            edit_in(tx, edits, Purpose::Change)?;
             can_be_taken_back(tx.conn, since)
         })
     }
 }
 
+/// The same inside a change that has begun already, and without a limit.
+///
+/// Whoever takes back what a request did calls this once for each of its events, the
+/// last one first. One edit for all of them wouldn't do: what an event says was there is
+/// what the one before it left, and one request can change a field twice.
+pub(crate) fn edit_in(tx: &Tx, edits: &[Edit], purpose: Purpose) -> Result<(), CoreError> {
+    let planned = plan(tx, edits)?;
+    for one in &planned {
+        for (_, change) in &one.changes {
+            if !goes_by_others(one.thing.kind, change.field) {
+                compare(tx, &one.thing, change, None)?;
+            }
+        }
+    }
+    for one in &planned {
+        make(tx, one, purpose)?;
+    }
+    Ok(())
+}
+
 /// Finds what each edit is about, and refuses what can't be asked for or may not be.
 fn plan<'a>(tx: &Tx, edits: &'a [Edit]) -> Result<Vec<Planned<'a>>, CoreError> {
-    changed_at_once(edits.iter().map(|edit| edit.changes.len()).sum())?;
     let mut planned = Vec::new();
     let mut named = HashSet::new();
     for edit in edits {
@@ -109,14 +129,15 @@ fn goes_by_others(kind: Kind, field: Field) -> bool {
     }
 }
 
-/// Refuses a change that expects to find something else than what is there.
-fn compare(tx: &Tx, thing: &Thing, change: &Change) -> Result<(), CoreError> {
+/// Refuses a change that expects to find something else than what is there. `begins` is
+/// what the same edit says about a label's group.
+fn compare(tx: &Tx, thing: &Thing, change: &Change, begins: Option<bool>) -> Result<(), CoreError> {
     let field = change.field;
     let as_seen = match (thing.kind, field) {
         (Kind::Issue, _) => edit_issue::as_seen(tx, thing, change)?,
         (Kind::Project, Field::Labels) => projects::labels(tx.conn, thing)?.as_seen(change)?,
         (Kind::Label, Field::Group | Field::PickOne) => {
-            let now = label_settings::not_as_seen(tx, thing, change)?;
+            let now = label_settings::not_as_seen(tx, thing, change, begins)?;
             return now.map_or(Ok(()), |now| Err(changed(thing, field, now)));
         }
         _ => {
@@ -170,24 +191,33 @@ fn now(conn: &Connection, thing: &Thing, field: Field) -> Result<Value, CoreErro
     now(conn, thing, field)
 }
 
-fn make(tx: &Tx, planned: &Planned) -> Result<(), CoreError> {
+fn make(tx: &Tx, planned: &Planned, purpose: Purpose) -> Result<(), CoreError> {
     let Planned { thing, changes } = planned;
-    // Where in its column the same edit puts an issue.
-    let place = changes.iter().find(|(_, c)| c.field == Field::Order);
-    let place = place.and_then(|(_, change)| change.to.as_f64());
+    let also = |field| {
+        let mut same = changes.iter().filter(|(_, change)| change.field == field);
+        same.next().map(|(_, change)| &change.to)
+    };
+    // Some changes go by what else the same edit asks for: where in its new column an issue
+    // stands, and what a group allows that begins with this label.
+    let (place, pick_one) = (also(Field::Order), also(Field::PickOne));
+    let place = place.and_then(Value::as_f64);
+    let pick_one = pick_one.and_then(Value::as_bool);
     for (rule, change) in changes {
         if goes_by_others(thing.kind, change.field) {
-            compare(tx, thing, change)?;
+            compare(tx, thing, change, pick_one)?;
         }
         let set = match thing.kind {
             Kind::Issue => {
-                edit_issue::set(tx, thing, rule, change, place)?;
+                edit_issue::set(tx, thing, rule, change, place, purpose)?;
                 continue;
             }
             Kind::Project => projects::set,
             Kind::Team => team_settings::set_team,
             Kind::Status => team_settings::set_status,
-            Kind::Label => label_settings::set,
+            Kind::Label => {
+                label_settings::set(tx, thing, rule, change, pick_one)?;
+                continue;
+            }
             Kind::Crew => crew_settings::set,
             Kind::Fact => texts::set_fact,
             Kind::Comment => texts::set_comment,

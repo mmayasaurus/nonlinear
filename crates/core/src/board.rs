@@ -91,7 +91,9 @@ pub(crate) fn by_hand(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), 
     }
     // Before the move, so that ending the claim can't move it again.
     claims::end_by_a_move(tx, issue, to)?;
-    proof::moved_by_hand(tx, issue, &to.kind)?;
+    if !way.back {
+        proof::moved_by_hand(tx, issue, &to.kind)?;
+    }
     put_in(tx, issue, to, way)
 }
 

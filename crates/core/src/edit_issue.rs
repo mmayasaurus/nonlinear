@@ -4,9 +4,9 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::board::{by_hand, set_order};
-use crate::edit::nobody_knows;
+use crate::edit::{Purpose, nobody_knows};
 use crate::edit_events::Said;
-use crate::edit_forms::{Diff, lines, object, status, texts};
+use crate::edit_forms::{Diff, flag, flag_value, lines, object, status, texts};
 use crate::edit_rules::Rule;
 use crate::issues::{
     clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description, issue_name,
@@ -51,7 +51,7 @@ pub(crate) fn now(conn: &Connection, issue: &Thing, field: Field) -> Result<Valu
         }
         Field::Labels => shown_now(conn, On::Issue(issue.id))?,
         Field::DoneMeans => lines_now(conn, issue.id)?,
-        Field::Flagged => json!(!column("flagged_at")?.is_null()),
+        Field::Flagged => flag_value(column("flagged_at")?.as_i64()),
         Field::NotStuck => json!(stuck_now(conn, issue.id)?),
         _ => return Err(nobody_knows(issue, field)),
     })
@@ -69,6 +69,9 @@ pub(crate) fn as_seen(tx: &Tx, issue: &Thing, change: &Change) -> Result<bool, C
                 status(seen).map(|then| then.status) == status(&now).map(|then| then.status)
             }
             Field::NotStuck if seen.is_string() => now["reason"] == *seen,
+            Field::Flagged if seen.is_boolean() => {
+                flag(seen).map(|then| then.0) == flag(&now).map(|then| then.0)
+            }
             // It may be called by an ID that it had before.
             Field::Parent => match (seen.as_str(), now.as_str()) {
                 (Some(seen), Some(now)) => same_issue(conn, seen, now)?,
@@ -100,6 +103,7 @@ pub(crate) fn set(
     rule: &Rule,
     change: &Change,
     place: Option<f64>,
+    purpose: Purpose,
 ) -> Result<(), CoreError> {
     let (field, to) = (change.field, &change.to);
     let text = to.as_str();
@@ -133,7 +137,7 @@ pub(crate) fn set(
             }
             return Ok(());
         }
-        Field::Status => return set_status(tx, issue, to, place),
+        Field::Status => return set_status(tx, issue, to, place, purpose),
         // One that comes with a status was put there already.
         Field::Order => return set_order(tx, issue.id, to.as_f64().unwrap_or_default()),
         Field::Parent => return set_parent(tx, issue, rule, text),
@@ -142,7 +146,7 @@ pub(crate) fn set(
             let diff: Diff = object(to).unwrap_or_default();
             let mut labels = labels(tx, issue)?;
             let swap = labels.asked(&diff)?;
-            if labels.swap_on_issue(tx, &issue.as_issue(), swap)? {
+            if labels.swap_on_issue(tx, &issue.as_issue(), swap, purpose)? {
                 touch(tx, issue.id)?;
             }
             return Ok(());
@@ -150,7 +154,7 @@ pub(crate) fn set(
         Field::DoneMeans => {
             return set_lines(tx, &issue.as_issue(), &lines(to).unwrap_or_default());
         }
-        Field::Flagged => return set_flag(tx, issue, rule, *to == json!(true)),
+        Field::Flagged => return set_flag(tx, issue, rule, to),
         Field::NotStuck => return not_stuck(tx, issue, to),
         _ => return Err(nobody_knows(issue, field)),
     };
@@ -181,7 +185,13 @@ fn set_proof_level(tx: &Tx, issue: &Thing, rule: &Rule, to: &Value) -> Result<()
         .save(tx, rule.event)
 }
 
-fn set_status(tx: &Tx, issue: &Thing, to: &Value, order: Option<f64>) -> Result<(), CoreError> {
+fn set_status(
+    tx: &Tx,
+    issue: &Thing,
+    to: &Value,
+    order: Option<f64>,
+    purpose: Purpose,
+) -> Result<(), CoreError> {
     let Some(then) = status(to) else {
         return Err(nobody_knows(issue, Field::Status));
     };
@@ -189,6 +199,7 @@ fn set_status(tx: &Tx, issue: &Thing, to: &Value, order: Option<f64>) -> Result<
     let way = Way {
         order,
         finished_at: then.finished_at,
+        back: matches!(purpose, Purpose::TakeBack(_)),
         ..Way::default()
     };
     by_hand(tx, issue.id, &status, way)
@@ -325,13 +336,18 @@ fn set_owners(tx: &Tx, issue: &Thing, rule: &Rule, to: &Value) -> Result<(), Cor
         .save(tx, rule.event)
 }
 
-fn set_flag(tx: &Tx, issue: &Thing, rule: &Rule, flagged: bool) -> Result<(), CoreError> {
-    let before = now(tx.conn, issue, Field::Flagged)?;
-    let after = json!(flagged);
+/// One that is there already stays from when it is. One that comes back is as old as it was.
+fn set_flag(tx: &Tx, issue: &Thing, rule: &Rule, to: &Value) -> Result<(), CoreError> {
+    let before = issue.column(tx.conn, "flagged_at")?.as_i64();
+    let after = match flag(to) {
+        Some((true, at)) => at.or(before).or(Some(tx.now)),
+        _ => None,
+    };
     if before == after {
         return Ok(());
     }
-    issue.store(tx, "flagged_at", &json!(flagged.then_some(tx.now)))?;
+    issue.store(tx, "flagged_at", &json!(after))?;
+    let (before, after) = (flag_value(before), flag_value(after));
     touch(tx, issue.id)?;
     let said: Said = issue.said().field(Field::Flagged, before, after);
     said.save(tx, rule.event)

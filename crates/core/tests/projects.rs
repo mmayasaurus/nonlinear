@@ -5,7 +5,7 @@ mod common;
 
 use common::edits::{
     add, all_there_is, change, change_it, invalid, kinds, left, new_project, nothing_changes,
-    project, row, set, way_back,
+    project, row, set, take_back,
 };
 use common::{create, new_issue, seed};
 use nonlinear_core::testing::{Bench, owner_ctx};
@@ -86,7 +86,7 @@ fn a_project_is_made_and_changed() {
         to(Field::Orchestrator, json!("agent-a"), json!("agent-b")).unwrap()
     });
     assert_eq!(who(&b), (Some("agent-b".into()), None));
-    b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+    take_back(&b, &events).unwrap();
     assert_eq!(who(&b), (Some("agent-a".into()), Some("The boss".into())));
     assert_eq!(
         invalid(to(Field::Lead, json!("agent-a"), json!("owner"))),
@@ -162,7 +162,7 @@ fn a_project_has_labels() {
         events[1].before["fields"]["labels"],
         json!({ "add": [big], "remove": [small] })
     );
-    b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap();
+    take_back(&b, &events).unwrap();
     assert_eq!(before["project_labels"], all_there_is(&b)["project_labels"]);
     assert_eq!(labels(), [big, red]);
     // Nothing of this is on an issue of the same number.

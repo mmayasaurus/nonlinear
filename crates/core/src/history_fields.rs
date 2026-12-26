@@ -3,6 +3,7 @@
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
+use crate::edit_forms::flag;
 use crate::history::{label_names, one};
 use crate::lines::words_of;
 use crate::views::shown;
@@ -22,7 +23,7 @@ pub(crate) fn field_words(
     };
     let either = |yes: &'static str, no: &'static str| {
         let words = value.as_bool().map(|is| if is { yes } else { no });
-        words.filter(|words| !words.is_empty()).map(str::to_owned)
+        words.map(str::to_owned)
     };
     Ok(match field {
         Field::Title
@@ -82,7 +83,10 @@ pub(crate) fn field_words(
                 };
                 rules.iter().map(rule).collect::<Vec<_>>().join(", ")
             }),
-        Field::Flagged => either("Flagged", ""),
+        Field::Flagged => {
+            let there = flag(value).is_some_and(|(there, _)| there);
+            there.then(|| "Flagged".to_owned())
+        }
         Field::Hidden => either("Hidden", "Shown"),
         Field::AgentsCheck => either(
             "Agents check each other's work",

@@ -42,6 +42,13 @@ pub(crate) struct StatusThen {
     pub finished_at: Option<Ms>,
 }
 
+/// The owner's flag, and since when it is there.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FlagThen {
+    flagged_at: Ms,
+}
+
 /// What was seen of a group of labels, and how many things would lose a label of it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -78,6 +85,22 @@ pub(crate) fn status(value: &Value) -> Option<StatusThen> {
             finished_at: None,
         }),
         None => object(value),
+    }
+}
+
+/// The owner's flag in either form: whether it is there, and since when if that was said.
+pub(crate) fn flag(value: &Value) -> Option<(bool, Option<Ms>)> {
+    match value.as_bool() {
+        Some(there) => Some((there, None)),
+        None => object(value).map(|then: FlagThen| (true, Some(then.flagged_at))),
+    }
+}
+
+/// The same as an edit takes it back.
+pub(crate) fn flag_value(flagged_at: Option<Ms>) -> Value {
+    match flagged_at {
+        None => json!(false),
+        Some(at) => json!({ "flagged_at": at }),
     }
 }
 
@@ -172,9 +195,8 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
         ),
         Field::Order => (value.is_number(), "a number"),
         Field::Position => (value.is_u64(), "a number from 0 up"),
-        Field::Flagged | Field::AgentsCheck | Field::Hidden => {
-            (value.is_boolean(), "true or false")
-        }
+        Field::Flagged => (flag(value).is_some(), "true or false"),
+        Field::AgentsCheck | Field::Hidden => (value.is_boolean(), "true or false"),
         Field::NotStuck => (
             none || value.is_string() || object::<Stuck>(value).is_some(),
             "why it is stuck, or null if it isn't",

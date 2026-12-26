@@ -1,7 +1,7 @@
 //! Saying what to edit, and what an edit left in the history.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
-use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::testing::{self, Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, Basics, Change, CopyKind, CoreError, Ctx, Edit, Field, IssueRow, NewCrew, NewProject,
     ProjectView, Rows, SignOn, What,
@@ -185,30 +185,43 @@ pub fn kinds(events: &[Event]) -> Vec<&str> {
     events.iter().map(|event| event.kind.as_str()).collect()
 }
 
-/// The edit that takes these events back, made only from what they say, as undoing
-/// does it: the last one first.
-pub fn way_back(b: &Bench, events: &[Event]) -> Vec<Edit> {
-    let back = events.iter().rev().filter_map(|event| {
-        let fields = event.after["fields"].as_object()?;
-        let number = |name: &str| event.after[name].as_i64();
-        let what = None
-            .or(number("project").map(What::Project))
-            .or(number("status").map(What::Status))
-            .or(number("label").map(What::Label))
-            .or(number("crew").map(What::Crew))
-            .or(number("brain").map(What::Fact))
-            .or(number("comment").map(What::Comment))
-            .or(number("team").map(|id| What::Team(prefix_of(b, id))))
-            .unwrap_or_else(|| What::Issue(id_of(b, event.issue.unwrap())));
-        let changes = fields.iter().map(|(name, now)| Change {
-            field: serde_json::from_value(json!(name)).unwrap(),
-            from: now.clone(),
-            to: event.before["fields"][name].clone(),
-        });
-        let changes = changes.collect();
-        Some(Edit { what, changes })
+/// Takes back what these events did, made only from what they say: the last one first, and
+/// all of it or nothing. Those that aren't about fields are left out.
+pub fn take_back(b: &Bench, events: &[Event]) -> Result<(), CoreError> {
+    let ways: Vec<(i64, Edit)> = events
+        .iter()
+        .rev()
+        .filter_map(|event| Some((event.id, way_back(b, event)?)))
+        .collect();
+    let numbers: Vec<i64> = ways.iter().map(|(event, _)| *event).collect();
+    b.store.write(&owner_ctx(), "undo", &numbers, |tx| {
+        for (event, back) in &ways {
+            testing::take_back(tx, *event, back)?;
+        }
+        Ok(())
+    })
+}
+
+/// The edit that takes an event back: from what is after to what is before.
+fn way_back(b: &Bench, event: &Event) -> Option<Edit> {
+    let fields = event.after["fields"].as_object()?;
+    let number = |name: &str| event.after[name].as_i64();
+    let what = None
+        .or(number("project").map(What::Project))
+        .or(number("status").map(What::Status))
+        .or(number("label").map(What::Label))
+        .or(number("crew").map(What::Crew))
+        .or(number("brain").map(What::Fact))
+        .or(number("comment").map(What::Comment))
+        .or(number("team").map(|id| What::Team(prefix_of(b, id))))
+        .unwrap_or_else(|| What::Issue(id_of(b, event.issue.unwrap())));
+    let changes = fields.iter().map(|(name, now)| Change {
+        field: serde_json::from_value(json!(name)).unwrap(),
+        from: now.clone(),
+        to: event.before["fields"][name].clone(),
     });
-    back.collect()
+    let changes = changes.collect();
+    Some(Edit { what, changes })
 }
 
 fn text(b: &Bench, sql: &str, id: i64) -> String {
