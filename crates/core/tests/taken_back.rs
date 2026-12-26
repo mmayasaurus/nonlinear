@@ -377,6 +377,54 @@ fn a_card_that_was_in_another_team_since_is_asked_about() {
     }
 }
 
+/// Once a column is numbered anew, a card can get the same number at another place. That
+/// isn't where it was then, so whoever put it there last is asked about.
+#[test]
+fn the_same_number_after_the_column_was_numbered_anew_is_another_place() {
+    let b = Bench::quick();
+    let [first, x, id, _, y, last] = six_cards(&b);
+    let (todo, backlog) = (status(&b, "TST", "todo"), status(&b, "TST", "backlog"));
+    let (_, to_the_bottom) = left(&b, || drag(&b, &id, todo, Some(&last)).unwrap());
+    let there = row(&b, &id).order;
+    number_anew(&b, &first, [&x, &y]);
+    // The first one, and the one that came to stand between two numbers.
+    for id in &column(&b, todo)[..2] {
+        drag(&b, id, backlog, None).unwrap();
+    }
+    let (_, to_the_top) = left(&b, || drag(&b, &id, todo, None).unwrap());
+    assert_eq!(row(&b, &id).order, there, "the same number by chance");
+
+    let before = all_there_is(&b);
+    let refused = changed(take_back(&b, &to_the_bottom));
+    assert_eq!((refused.0, refused.1), (id.clone(), Field::Order));
+    assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+    assert_eq!(column(&b, todo)[0], id);
+
+    // In turn, both go back.
+    take_back(&b, &to_the_top).unwrap();
+    assert_eq!(column(&b, todo).last(), Some(&id));
+    take_back(&b, &to_the_bottom).unwrap();
+    assert_ne!(column(&b, todo).last(), Some(&id));
+}
+
+/// What was taken back is as if it never was. So a card that was brought back to its number
+/// still stands there, whatever came between it and the card above since.
+#[test]
+fn a_card_that_was_brought_back_still_stands_there() {
+    let b = Bench::quick();
+    let [top, x, below, other, id, y] = six_cards(&b);
+    let todo = status(&b, "TST", "todo");
+    let (_, first) = left(&b, || drag(&b, &id, todo, Some(&below)).unwrap());
+    let (_, second) = left(&b, || drag(&b, &id, todo, None).unwrap());
+    take_back(&b, &second).unwrap();
+    number_anew(&b, &top, [&x, &y]);
+    drag(&b, &x, todo, Some(&below)).unwrap();
+    take_back(&b, &first).unwrap();
+    let now = column(&b, todo);
+    let place = |id: &String| now.iter().position(|other| other == id).unwrap();
+    assert_eq!(place(&id), place(&other) + 1);
+}
+
 /// If that card isn't in the column any more, it goes to the top, as whatever comes into a
 /// column does.
 #[test]
