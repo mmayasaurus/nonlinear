@@ -136,4 +136,19 @@ fn help_and_the_version_are_no_errors() {
     assert!(help[5].contains("Usage: non claim"));
     let help: Value = team.nobody().ok(&["claim", "--help"]);
     assert!(help.as_str().unwrap().contains("Usage: non claim"));
+    // Wherever JSON is asked for, the answer is a document.
+    for (words, code, field) in [
+        (&["help", "claim", "--json"][..], 0, "ok"),
+        (&["help", "--json"], 0, "ok"),
+        (&["help", "clam", "--json"], 1, "error"),
+    ] {
+        let said = team.nobody().non(words);
+        assert_eq!(
+            (said.code, said.err.as_str()),
+            (Some(code), ""),
+            "{words:?}"
+        );
+        let document: Value = serde_json::from_str(&said.out).unwrap();
+        assert!(!document[field].is_null(), "{words:?}: {document}");
+    }
 }

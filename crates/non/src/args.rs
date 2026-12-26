@@ -550,8 +550,10 @@ fn walk(given: &[&str]) -> Result<Walked, Unclear> {
         }
         if plain.is_empty() {
             if word == "help" && path.is_empty() {
-                // Its words are names of commands.
-                let words = given.iter().map(|&word| word.to_owned()).collect();
+                // Its words are names of commands, and `--json` is about the answer.
+                let names = given.iter().filter(|word| **word != "--json");
+                let words: Vec<String> = names.map(|&word| word.to_owned()).collect();
+                let json = words.len() < given.len();
                 return Ok(Walked {
                     words,
                     json,

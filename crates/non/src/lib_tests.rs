@@ -11,7 +11,15 @@ const CRASH: &str = "NON_TEST_CRASH";
 fn crashes_when_told_to() {
     if let Ok(how) = env::var(CRASH) {
         let words = String::from("something private");
-        exit(super::guarded(how == "json", || panic!("{words}")).into());
+        let code = match how.as_str() {
+            // Before anybody could know how it is to be said.
+            "early" => super::run_with(&["--json".into()], |_| panic!("{words}")),
+            how => super::guarded(|json| {
+                json.set(how == "json");
+                panic!("{words}")
+            }),
+        };
+        exit(code.into());
     }
 }
 
@@ -28,15 +36,17 @@ fn a_crash_is_an_error_like_any_other() {
         assert!(!format!("{out}{err}").contains("private"), "{out}{err}");
         (out, err)
     };
-    let (_, err) = crash("text");
-    assert!(
-        err.starts_with("Something went wrong inside `non`"),
-        "{err}"
-    );
-    assert!(
-        err.contains("lib_tests.rs:") && err.lines().count() == 1,
-        "{err}"
-    );
+    for how in ["text", "early"] {
+        let (_, err) = crash(how);
+        assert!(
+            err.starts_with("Something went wrong inside `non`"),
+            "{err}"
+        );
+        assert!(
+            err.contains("lib_tests.rs:") && err.lines().count() == 1,
+            "{err}"
+        );
+    }
     let (out, err) = crash("json");
     assert_eq!(err, "");
     let document = out

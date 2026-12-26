@@ -1,4 +1,6 @@
-use super::{for_a_shell, summed_up};
+use super::{failed, for_a_shell, summed_up};
+use crate::args::Command;
+use crate::client::ClientError;
 
 #[test]
 fn a_word_stays_one_word_in_a_shell() {
@@ -45,4 +47,23 @@ fn none_is_only_said_if_it_is_known() {
     ] {
         assert_eq!(summed_up(got, unsure, untried), expected);
     }
+}
+
+#[test]
+fn an_answer_that_never_comes_says_how_to_find_out() {
+    let comment = Command::Comment {
+        id: "TST-1".into(),
+        text: vec!["Hello".into()],
+    };
+    assert_eq!(
+        failed(ClientError::Late, &comment).message,
+        "Nonlinear hasn't answered for 60 seconds.\nIt isn't known whether that was done. Look \
+         before you repeat it: non view TST-1"
+    );
+    let view = Command::View { id: "TST-1".into() };
+    assert_eq!(
+        failed(ClientError::Late, &view).message,
+        "Nonlinear hasn't answered for 60 seconds.\nThis only looks, so nothing was changed. Try \
+         again in a moment."
+    );
 }

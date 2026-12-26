@@ -26,7 +26,7 @@ pub(crate) const WAIT: Duration = Duration::from_secs(5);
 /// Between two tries.
 const PAUSE: Duration = Duration::from_millis(250);
 /// How long an answer may take, and how long a file may stand still.
-const PATIENCE: Duration = Duration::from_secs(60);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(60);
 /// How long the word that a notice was read may take. Nobody waits for more.
 const BRIEFLY: Duration = Duration::from_secs(1);
 

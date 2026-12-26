@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::args::{self, Asks, Command, NotRead};
-use crate::client::{Client, ClientError, SignedIn, WAIT, home, shaped};
+use crate::client::{Client, ClientError, PATIENCE, SignedIn, WAIT, home, shaped};
 use crate::identity::{self, Named, Source};
 use crate::output::{Printed, To, What, print};
 use crate::place::{self, Here};
@@ -1241,8 +1241,13 @@ fn failed(error: ClientError, command: &Command) -> Failed {
         ClientError::Lost { running: false } => Failed::new(format!("{NOT_RUNNING}\n{}", unsure())),
         ClientError::Lost { running: true } | ClientError::Late => {
             let what = match error {
-                ClientError::Late => "Nonlinear hasn't answered for 60 seconds.",
-                _ => "The connection to Nonlinear broke each time before there was an answer.",
+                ClientError::Late => format!(
+                    "Nonlinear hasn't answered for {} seconds.",
+                    PATIENCE.as_secs()
+                ),
+                _ => {
+                    "The connection to Nonlinear broke each time before there was an answer.".into()
+                }
             };
             let then = if changes {
                 unsure()

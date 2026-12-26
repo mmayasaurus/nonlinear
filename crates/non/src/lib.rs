@@ -14,6 +14,7 @@ mod save;
 mod show;
 mod time;
 
+use std::cell::Cell;
 use std::env;
 use std::ffi::OsString;
 use std::panic::{self, AssertUnwindSafe};
@@ -23,22 +24,31 @@ use std::sync::{Mutex, PoisonError};
 /// Runs the program and returns its exit code.
 pub fn run() -> ExitCode {
     let given: Vec<OsString> = env::args_os().skip(1).collect();
-    let json = args::wants_json(&given);
-    ExitCode::from(guarded(json, || commands::run(&given, json)))
+    ExitCode::from(run_with(&given, args::wants_json))
+}
+
+/// Everything there is to do, all of it where a crash is said in words.
+fn run_with(given: &[OsString], wants_json: impl FnOnce(&[OsString]) -> bool) -> u8 {
+    guarded(|json| {
+        json.set(wants_json(given));
+        commands::run(given, json.get())
+    })
 }
 
 /// Where the last crash was, in the source.
 static CRASHED_AT: Mutex<Option<String>> = Mutex::new(None);
 
 /// Runs `work`, and says a crash in words. By itself it would end with another exit
-/// code, and print what it was busy with.
-fn guarded(json: bool, work: impl FnOnce() -> u8) -> u8 {
+/// code, and print what it was busy with. `work` notes whether JSON is asked for as
+/// soon as it knows.
+fn guarded(work: impl FnOnce(&Cell<bool>) -> u8) -> u8 {
     let at = || CRASHED_AT.lock().unwrap_or_else(PoisonError::into_inner);
     panic::set_hook(Box::new(move |crash| {
         *at() = crash.location().map(ToString::to_string);
     }));
-    let code = panic::catch_unwind(AssertUnwindSafe(work));
-    code.unwrap_or_else(|_| commands::crashed(json, at().as_deref()))
+    let json = Cell::new(false);
+    let code = panic::catch_unwind(AssertUnwindSafe(|| work(&json)));
+    code.unwrap_or_else(|_| commands::crashed(json.get(), at().as_deref()))
 }
 
 #[cfg(test)]
