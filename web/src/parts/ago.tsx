@@ -147,8 +147,10 @@ interface TimeProps {
 }
 
 function Time({ at, words }: TimeProps & { words: string }) {
+  // By the clock too: the words can stay the same when the Mac goes to another time zone.
+  const title = useClock(() => dates.full.format(here(at)))
   return (
-    <time dateTime={new Date(at).toISOString()} title={dates.full.format(here(at))}>
+    <time dateTime={new Date(at).toISOString()} title={title}>
       {words}
     </time>
   )
