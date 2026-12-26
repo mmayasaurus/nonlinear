@@ -84,6 +84,18 @@ test('the page has our own license, that of each package, and what Rust says', (
   expect(page).not.toContain('generic')
 })
 
+test('what Rust says stands below our heading for it', () => {
+  write(
+    'rust.html',
+    '<body><h1 id="top">Rust</h1><H2>Parts</H2><h4>One</h4><h5>Two</h5><h6>Three</h6><hr></body>',
+  )
+  const { page } = made()
+  expect(page.match(/<h1>/g)).toHaveLength(1)
+  expect(page).toContain(
+    '<h3>Rust</h3><h4>Parts</h4><h6>One</h6><h6>Two</h6><h6>Three</h6><hr>',
+  )
+})
+
 test('a package without a text is a problem', () => {
   ships(['serde 1.0.0'])
   about([{ text: 'generic', crate: serde }])

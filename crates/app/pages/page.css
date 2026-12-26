@@ -111,6 +111,9 @@ button:focus-visible {
   margin: 28px 0 8px;
   font-size: 18px;
 }
+.licenses h5 {
+  font-size: inherit;
+}
 .licenses p {
   margin: 8px 0;
 }

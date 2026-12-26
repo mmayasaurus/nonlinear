@@ -207,7 +207,8 @@ ${plain(rust)}
 `
 }
 
-/** The inside of a page, without its styles, its programs and its links. */
+/** The inside of a page, without its styles, its programs and its links. Its headings go two steps
+ *  down, because they come below one of ours. */
 function plain(html: string): string {
   const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)?.[1]
   if (body === undefined) throw new Error('What Rust says about its library is not a page.')
@@ -215,6 +216,9 @@ function plain(html: string): string {
     .replace(/<(style|script)\b[\s\S]*?<\/\1>/g, '')
     .replace(/<\/?a\b[^>]*>/g, '')
     .replace(/\s(?:style|class|id|on\w+)="[^"]*"/g, '')
+    .replace(/<(\/?)h([1-6])\b/gi, (_, end: string, step: string) => {
+      return `<${end}h${Math.min(Number(step) + 2, 6)}`
+    })
     .trim()
 }
 
