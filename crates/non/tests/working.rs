@@ -515,16 +515,33 @@ fn no_text_is_kept_in_half() {
     let team = Team::new();
     let a = team.agent("agent-a");
     let id = team.issue("One");
-    let ways = "Put the text in quotes, or put the options before it.\n";
-    for words in [
-        "ask TST-1 Should I use --pick or --reason here?",
-        "create Document the --label option",
-        "learn The --agent option is good --source x",
-        "prove TST-1 It works --line 1",
+    for (words, ends) in [
+        (
+            "ask TST-1 Should I use --pick or --reason here?",
+            "Put the text in quotes.\n",
+        ),
+        (
+            "create Document the --label option",
+            "Put the text in quotes.\n",
+        ),
+        (
+            "learn The --agent option is good --source x",
+            "Put the text in quotes.\n",
+        ),
+        ("prove TST-1 It works --line 1", "Put the text in quotes.\n"),
+        // The owner would read "is quicker Which one?".
+        (
+            "ask TST-1 --reason it is quicker Which one?",
+            "Put each text in quotes.\n",
+        ),
+        (
+            "create --desc Too small Bigger",
+            "Put each text in quotes.\n",
+        ),
     ] {
         let words: Vec<&str> = words.split(' ').collect();
         let why = a.fails(1, &words);
-        assert!(why.ends_with(ways), "{words:?}: {why}");
+        assert!(why.ends_with(ends), "{words:?}: {why}");
     }
     let (code, value) = a.json(&["create", "Fix", "the", "flag", "--anyway"]);
     assert_eq!((code, &value["error"]["stand_down"]), (1, &Value::Null));

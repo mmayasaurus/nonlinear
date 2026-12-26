@@ -220,7 +220,7 @@ fn a_question_is_never_taken_for_another_command() {
         ),
         (&["ask", "TST-1", "answered", "too?"], "answered too?"),
         (&["ask", "TST-1", "- which one?"], "- which one?"),
-        (&["ask", "--pick", "a", "TST-1", "help", "me"], "help me"),
+        (&["ask", "--pick", "a", "TST-1", "help me"], "help me"),
     ] {
         let Command::Ask {
             what: None,
@@ -430,9 +430,12 @@ fn everything_that_can_be_given_says_what_it_is() {
 const FOUR: [(&[&str], &str); 4] = [
     (&["create"], "--label"),
     (&["ask", "TST-1"], "--pick"),
-    (&["learn", "--source", "x"], "--project"),
+    (&["learn"], "--source"),
     (&["prove", "TST-1"], "--line"),
 ];
+
+/// How each refusal of a text that isn't in quotes ends.
+const IN_QUOTES: &str = " Nothing was done. Put the text in quotes.";
 
 #[test]
 fn an_option_is_never_guessed_in_the_middle_of_a_text() {
@@ -454,20 +457,15 @@ fn an_option_is_never_guessed_in_the_middle_of_a_text() {
                 let why = wrong(&words);
                 let name = option[0].split('=').next().unwrap();
                 assert!(why.starts_with(&format!("`{name}` ")), "{words:?}: {why}");
-                let ways = "Put the text in quotes, or put the options before it.";
-                assert!(
-                    why.contains("Nothing was done.") && why.ends_with(ways),
-                    "{why}"
-                );
+                assert!(why.ends_with(IN_QUOTES), "{why}");
             }
         }
-        // Before the text, around one word, and after `--` it is plain what is meant.
+        // Around one word it is plain what is meant.
         for words in [
-            &[own, "7", "Fix", "the", "flag"][..],
-            &[own, "7", "--", "Fix", "--json", "now"],
-            &["Fix the --json flag", own, "7"],
+            &["Fix the --json flag", own, "7"][..],
             &["--json", "Fix it", own, "7"],
-            &["Fix", "a", "-", "b"],
+            &[own, "7", "Fix it"],
+            &[own, "7", "--", "Fix", "--json", "now"],
         ] {
             reads(&[start, words].concat());
         }
@@ -479,4 +477,127 @@ fn an_option_is_never_guessed_in_the_middle_of_a_text() {
     // An option that nobody knows is no better.
     let why = wrong(&["create", "Add", "a", "--dark-mode", "switch"]);
     assert!(why.starts_with("`--dark-mode` "), "{why}");
+    // Nor one that has no text of its own, which would be the next thing to say.
+    for words in [
+        &[
+            "ask", "TST-1", "Should", "I", "use", "--pick", "--reason", "or?",
+        ][..],
+        &["ask", "TST-1", "Should", "I", "use", "--pick"],
+        &["ask", "TST-1", "Should", "--pick", "--", "be", "there?"],
+    ] {
+        let why = wrong(words);
+        assert!(
+            why.starts_with("`--pick` ") && why.ends_with(IN_QUOTES),
+            "{why}"
+        );
+    }
+    // After one word it can be that the text was forgotten, so both ways are said.
+    let words = ["ask", "TST-1", "Use", "--pick", "--reason", "or?", "--json"];
+    let why = wrong(&words);
+    assert!(why.contains("write `--pick=--reason`."), "{why}");
+    assert!(
+        why.ends_with(" If both belong to another text, put that in quotes."),
+        "{why}"
+    );
+    assert!(wants_json(&given(&words)));
+    let why = wrong(&["create", "Bigger button", "--desc", "--priority", "2"]);
+    assert!(why.starts_with("`--desc` needs its text"), "{why}");
+}
+
+#[test]
+fn a_text_is_never_put_together_with_the_end_of_another() {
+    for (words, name) in [
+        (
+            &[
+                "ask", "TST-1", "--reason", "it", "is", "quicker", "Which", "one?",
+            ][..],
+            "--reason",
+        ),
+        (
+            &["ask", "TST-1", "--reason=it", "is", "quicker", "Which one?"],
+            "--reason",
+        ),
+        (
+            &["ask", "--meanwhile", "I", "wait", "TST-1", "Which one?"],
+            "--meanwhile",
+        ),
+        (
+            &[
+                "ask", "TST-1", "--choice", "Bell", "--choice", "Big", "drum", "Which?",
+            ],
+            "--choice",
+        ),
+        (
+            &["ask", "TST-1", "--pick", "Bell", "Which", "one?"],
+            "--pick",
+        ),
+        (
+            &["create", "--desc", "Too", "small", "Bigger button"],
+            "--desc",
+        ),
+        (
+            &["create", "--done-means", "It", "opens", "Bigger button"],
+            "--done-means",
+        ),
+        (
+            &["create", "--area", "voice", "input", "Bigger button"],
+            "--area",
+        ),
+        (
+            &["create", "--label", "Needs", "design", "Bigger button"],
+            "--label",
+        ),
+        (
+            &["create", "--touches", "My", "file.txt", "Bigger button"],
+            "--touches",
+        ),
+        (
+            &["learn", "--source", "the", "manual", "It is so"],
+            "--source",
+        ),
+        // Even if what is in quotes is whole, the rule is the same.
+        (
+            &["ask", "TST-1", "--reason", "It is quicker", "Which", "one?"],
+            "--reason",
+        ),
+        // The end of a text can't be behind `--`, but it can be before it.
+        (
+            &["ask", "TST-1", "--reason", "it", "is", "--", "Which one?"],
+            "--reason",
+        ),
+    ] {
+        let why = wrong(words);
+        let begins = format!("`{name}` takes a text");
+        assert!(why.starts_with(&begins), "{words:?}: {why}");
+        let ends = " Nothing was done. Put each text in quotes.";
+        assert!(why.ends_with(ends), "{words:?}: {why}");
+    }
+    assert!(wants_json(&given(&[
+        "--json", "create", "--desc", "a", "b", "c"
+    ])));
+    // What takes a number, an ID or nothing at all has no end that could be missing.
+    for words in [
+        &["create", "--priority", "2", "Bigger", "button"][..],
+        &[
+            "create", "--team", "TST", "--parent", "TST-1", "--anyway", "Bigger", "button",
+        ],
+        &["create", "--json", "--agent", "agent-a", "Bigger", "button"],
+        &[
+            "prove",
+            "TST-1",
+            "--line",
+            "1",
+            "--file",
+            "3",
+            "--version",
+            "2",
+            "I",
+            "saw",
+            "it",
+        ],
+        &["ask", "TST-1", "--reason", "quicker", "--", "Which", "one?"],
+        &["create", "Bigger", "button", "-", "now"],
+    ] {
+        reads(words);
+    }
 }

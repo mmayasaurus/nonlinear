@@ -229,7 +229,7 @@ pub(crate) enum Command {
     },
     /// Show that an issue's work does what it should, with words, a file or both
     #[command(
-        after_help = BEFORE_TEXT.to_owned()
+        after_help = IN_QUOTES.to_owned()
             + "Example:\n  non prove ABC-12 \"The log shows no crash\" --line 1 \
                             --file 3"
     )]
@@ -265,7 +265,7 @@ pub(crate) enum Command {
         subcommand_negates_reqs = true,
         override_usage = "non ask [OPTIONS] <ID> <QUESTION>...\n       non ask list\n       \
                           non ask answered <ID-OR-NUMBER> [ANSWER]...",
-        after_help = BEFORE_TEXT.to_owned()
+        after_help = IN_QUOTES.to_owned()
             + "Example:\n  non ask ABC-12 \"Which sound?\" --choice Bell --choice Drum \
                       --pick Bell"
     )]
@@ -293,7 +293,7 @@ pub(crate) enum Command {
     },
     /// File a new issue. One that seems to be there already is refused
     #[command(
-        after_help = BEFORE_TEXT.to_owned()
+        after_help = IN_QUOTES.to_owned()
             + "Example:\n  non create \"The microphone stays on after a call\" \
                             --type bug --priority 2"
     )]
@@ -336,7 +336,7 @@ pub(crate) enum Command {
         anyway: bool,
     },
     /// Add something you found out that other agents should know
-    #[command(after_help = BEFORE_TEXT.to_owned()
+    #[command(after_help = IN_QUOTES.to_owned()
         + "Example:\n  non learn \"The build needs Xcode 27\" --source ABC-12")]
     Learn {
         /// What is so
@@ -386,7 +386,7 @@ const AFTER_ID: &str = "Everything after the ID is text, so options go before it
                         is text.\n\n";
 
 /// What the help of the commands says that have options and a text of several words.
-const BEFORE_TEXT: &str = "If the text isn't in quotes, options go before it.\n\n";
+const IN_QUOTES: &str = "Put each text of more than one word in quotes.\n\n";
 
 /// A command line that was read.
 #[derive(Debug)]
@@ -485,10 +485,13 @@ const NEVER_GUESSED: [&str; 8] = [
 ];
 
 /// The commands that have options and a text of several words, and how many words
-/// come before that text. There an option goes before the text, unless the text is
-/// one word on the command line.
+/// come before that text. If it isn't in quotes, it can't be told from an option in
+/// it, nor from the text of an option before it.
 const TEXT_WITH_OPTIONS: [(&str, usize); 4] =
     [("create", 0), ("learn", 0), ("ask", 1), ("prove", 1)];
+
+/// What an option takes that is never more than one word, as its help calls it.
+const ONE_WORD: [&str; 6] = ["NUMBER", "FILE-NUMBER", "1-4", "ID", "TEAM", "NAME"];
 
 fn walk(given: &[&str]) -> Result<Walked, Unclear> {
     let mut definition = Cli::command();
@@ -499,11 +502,18 @@ fn walk(given: &[&str]) -> Result<Walked, Unclear> {
     let mut plain: Vec<String> = Vec::new();
     let mut json = false;
     let mut dash_is_text = false;
-    // The first option after a word that isn't one, and how many of those there were.
-    let mut in_between: Option<(&str, usize)> = None;
-    let mut words = given.iter().copied();
+    // Of the commands that have both, how many words come before the text.
+    let mut before = usize::MAX;
+    // The first option after a word of the text, and the first that takes a text.
+    let (mut in_between, mut with_text) = (None, None);
+    // How many words there were before `--`, if it came.
+    let mut undivided = None;
+    // Why an option has no text, and whether the word after it may have been meant.
+    let (mut no_text, mut may_be_text) = (None, false);
+    let mut words = given.iter().copied().peekable();
     while let Some(word) = words.next() {
         if word == "--" {
+            undivided = Some(plain.len());
             let rest: Vec<String> = words.map(str::to_owned).collect();
             dash_is_text = rest.iter().any(|word| word == "-");
             plain.extend(rest);
@@ -516,32 +526,34 @@ fn walk(given: &[&str]) -> Result<Walked, Unclear> {
             None => (word, None),
         };
         if looks_like_one && !name.contains(char::is_whitespace) {
-            json |= word == "--json";
-            if let [command] = path[..]
-                && let Some((_, before)) = TEXT_WITH_OPTIONS.iter().find(|(it, _)| *it == command)
-                && plain.len() > *before
-            {
-                in_between.get_or_insert((name, *before));
+            json |= word == "--json" && !may_be_text;
+            may_be_text = false;
+            if plain.len() > before {
+                in_between.get_or_insert(name);
+            }
+            if before != usize::MAX && takes_several_words(command, name) {
+                with_text.get_or_insert(name);
             }
             match (takes_text(command, name), value) {
                 (Some(true), None) => {
-                    let value = words.next();
-                    if let Some(next) = value.filter(|next| is_option(command, next)) {
-                        json |= words
-                            .take_while(|word| *word != "--")
-                            .any(|w| w == "--json");
-                        let why = format!(
+                    if let Some(value) = words.next_if(|next| !is_option(command, next)) {
+                        options.push(format!("{name}={value}"));
+                        continue;
+                    }
+                    // Said later, because something else may be wrong with the line.
+                    options.push(name.into());
+                    if let Some(next) = words.peek() {
+                        may_be_text = true;
+                        let mut why = format!(
                             "`{name}` needs its text after it, and `{next}` is an option itself. \
                              Nothing was done. If `{next}` is the text, write \
                              `{name}={next}`."
                         );
-                        return Err(Unclear { why, json });
+                        if plain.len() > before {
+                            why.push_str(" If both belong to another text, put that in quotes.");
+                        }
+                        no_text.get_or_insert(why);
                     }
-                    options.push(match value {
-                        Some(value) => format!("{name}={value}"),
-                        // What is missing is said later.
-                        None => name.into(),
-                    });
                 }
                 // Also one that nobody knows, which is said later too.
                 _ => options.push(word.into()),
@@ -549,7 +561,7 @@ fn walk(given: &[&str]) -> Result<Walked, Unclear> {
             continue;
         }
         if plain.is_empty() {
-            if word == "help" && path.is_empty() {
+            if word == "help" && path.is_empty() && no_text.is_none() {
                 // Its words are names of commands, and `--json` is about the answer.
                 let names = given.iter().filter(|word| **word != "--json");
                 let words: Vec<String> = names.map(|&word| word.to_owned()).collect();
@@ -563,6 +575,8 @@ fn walk(given: &[&str]) -> Result<Walked, Unclear> {
             if let Some(next) = command.find_subcommand(word) {
                 command = next;
                 path.push(next.get_name());
+                let has_both = TEXT_WITH_OPTIONS.iter().find(|(name, _)| path == [*name]);
+                before = has_both.map_or(usize::MAX, |(_, before)| *before);
                 continue;
             }
         }
@@ -580,14 +594,22 @@ fn walk(given: &[&str]) -> Result<Walked, Unclear> {
             break;
         }
     }
-    if let Some((name, before)) = in_between
-        && plain.len() > before + 1
-    {
-        let why = format!(
-            "`{name}` comes after the first word of a text that isn't in quotes, so it could be \
-             an option or a part of the text. Nothing was done. Put the text in quotes, or put \
-             the options before it."
-        );
+    if plain.len() > before.saturating_add(1) {
+        let undivided = undivided.unwrap_or(plain.len());
+        let why = match (in_between, with_text) {
+            (Some(name), _) => Some(format!(
+                "`{name}` comes after the first word of a text that isn't in quotes, so it could \
+                 be an option or a part of the text. Nothing was done. Put the text in quotes."
+            )),
+            (None, Some(name)) if undivided > before => Some(format!(
+                "`{name}` takes a text, and another one comes after it that isn't in quotes, so it \
+                 can't be told where the first one ends. Nothing was done. Put each text in quotes."
+            )),
+            _ => None,
+        };
+        no_text = why.or(no_text);
+    }
+    if let Some(why) = no_text {
         return Err(Unclear { why, json });
     }
     let mut words: Vec<String> = path.iter().map(|&name| name.to_owned()).collect();
@@ -674,6 +696,21 @@ fn takes_text(command: &clap::Command, name: &str) -> Option<bool> {
                     .is_some_and(|c| short == Some(c.to_string().as_str()))
         })
         .map(|arg| arg.get_action().takes_values())
+}
+
+/// Whether what an option takes can be more than one word, and so can be cut off.
+fn takes_several_words(command: &clap::Command, name: &str) -> bool {
+    let long = name.strip_prefix("--");
+    let mut options = command.get_arguments();
+    options.any(|arg| {
+        let one_word = |names: &[clap::builder::Str]| {
+            names.iter().any(|name| ONE_WORD.contains(&name.as_str()))
+        };
+        long.is_some()
+            && arg.get_long() == long
+            && arg.get_action().takes_values()
+            && !arg.get_value_names().is_some_and(one_word)
+    })
 }
 
 /// Whether a word is an option of a command, or ends them.
