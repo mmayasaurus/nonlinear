@@ -384,11 +384,12 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
 }
 
 /// Gives a session back to the run that had it, whatever the one that took its place has
-/// left there. Nobody waits for it any more.
+/// left there. That nobody waits for it any more is noted where the program is tied to
+/// it, which comes next.
 fn take_back(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE sessions SET external_id = ?1, run_ended_at = NULL, program_run = NULL,
-             program_heard = NULL, run_before = NULL, took_over = 0
+             program_heard = NULL
          WHERE id = ?2",
         params![at.run, session.id],
     )?;
