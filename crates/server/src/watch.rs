@@ -149,6 +149,10 @@ impl Watches {
         if !self.app.store.is_in_place() {
             return true;
         }
+        // Nobody works in a backup, and a sign of life would change it.
+        if self.app.is_only_looked_at() {
+            return true;
+        }
         let app = Arc::clone(&self.app);
         let name = "watching for changes of files";
         jobs::job(&app, name, Trouble::Watching, |app| self.look(app))

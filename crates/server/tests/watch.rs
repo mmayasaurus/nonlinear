@@ -21,7 +21,8 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, SignOn, Store,
 };
-use nonlinear_server::{Settings, Watches, Watching, listen, serve_until};
+use nonlinear_server::{Settings, StandIn, Watches, Watching, Window, listen, serve_until};
+use nonlinear_wire::CopyKind;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -189,6 +190,16 @@ fn ctx(crew: i64, session: Option<&str>) -> Ctx {
 impl Running {
     /// On the data folder of this place, new or as another server left it.
     fn start(place: &Place, clock: &Arc<Counting>, change: impl FnOnce(&mut Watching)) -> Running {
+        Running::in_a_window(place, clock, None, change)
+    }
+
+    /// The same, as the app does it with this kind of copy.
+    fn in_a_window(
+        place: &Place,
+        clock: &Arc<Counting>,
+        copy: Option<CopyKind>,
+        change: impl FnOnce(&mut Watching),
+    ) -> Running {
         let home = Home::open(&place.top.join("data")).unwrap();
         let store = Arc::new(Store::open(home, clock.clone()).unwrap());
         if one::<i64>(&store, "SELECT count(*) FROM teams") == 0 {
@@ -205,6 +216,7 @@ impl Running {
                 between: Duration::ZERO,
                 ..Watching::default()
             },
+            window: copy.map(|copy| Window::new(Arc::new(StandIn::default()), copy).unwrap()),
             ..Settings::default()
         };
         change(&mut settings.watching);
@@ -1202,6 +1214,42 @@ fn after_a_restart_only_what_is_watched_again_counts() {
 }
 
 // ---- The real program ----
+
+#[test]
+fn a_backup_that_is_looked_into_watches_nothing() {
+    let place = Place::new();
+    let tree = place.worktree("one");
+    let clock = Arc::default();
+    let s = Running::start(&place, &clock, |_| ());
+    let a = s.at_work("agent-a", &tree);
+    s.watches(&[&a]);
+    s.stop();
+
+    let questions = place.questions();
+    for (copy, watches) in [
+        (CopyKind::Backup { of: 1 }, false),
+        // The same folder as another kind of copy, so that it is the kind that decides.
+        (CopyKind::Test, true),
+    ] {
+        let s = Running::in_a_window(&place, &clock, Some(copy), |_| ());
+        until("it to listen", || s.says(" is listening on ") == 1);
+        let before = ["watched", "last_heard", "expires_at"].map(|what| s.of(what, &a));
+        if watches {
+            s.watches(&[&a]);
+            fs::write(tree.join("src/main.rs"), "three").unwrap();
+            s.hears(&a);
+        } else {
+            s.passes(MINUTE);
+            fs::write(tree.join("src/main.rs"), "two").unwrap();
+            // Time for many rounds, if there were any.
+            thread::sleep(Duration::from_secs(1));
+            let now = ["watched", "last_heard", "expires_at"].map(|what| s.of(what, &a));
+            assert_eq!(now, before);
+            assert_eq!(place.questions(), questions);
+        }
+        s.stop();
+    }
+}
 
 /// The real program, with its own clock and its usual settings.
 struct Program {
