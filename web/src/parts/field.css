@@ -30,6 +30,8 @@
     textarea {
       flex: 1;
       display: block;
+      /* By itself an input is as wide as twenty of the widest letters of its font. */
+      width: 100%;
       min-width: 0;
       outline: none;
     }

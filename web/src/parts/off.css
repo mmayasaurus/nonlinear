@@ -1,0 +1,47 @@
+@layer parts {
+  /* What can't be used now, and says why. It looks as it does otherwise, but paler. Words
+     that have to be read keep their ink: a value, a text, an answer that is chosen. */
+  .button[data-off],
+  .icon-button[data-off],
+  .choice[data-off],
+  .picker[data-off] .picker-caret,
+  .tick-field[data-off] .tick-box,
+  .switch-field[data-off] .switch-track,
+  .field[data-off] .mark,
+  .field[data-off] ::placeholder,
+  .choices[data-off] .choice-icon,
+  .choices[data-off] .choice-chosen {
+    opacity: 0.42;
+  }
+
+  /* Why. */
+  .off-why {
+    padding: 5px 10px 6px;
+    border-radius: 7px;
+    background: var(--ink);
+    color: var(--card);
+    font-family: var(--font-side);
+    font-size: 13px;
+    line-height: 1.35;
+    max-width: 320px;
+
+    /* The pointer gets there without leaving what it is about. */
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -8px 0;
+      z-index: -1;
+    }
+  }
+
+  /* The pointer only passes by, most of the time. The keyboard doesn't. */
+  .off-why-pointed {
+    animation: off-why 90ms 250ms backwards;
+  }
+}
+
+@keyframes off-why {
+  from {
+    opacity: 0;
+  }
+}

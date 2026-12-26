@@ -3,9 +3,10 @@ import { ToggleButton } from 'react-aria-components/ToggleButton'
 import { ToggleButtonGroup } from 'react-aria-components/ToggleButtonGroup'
 import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
+import { useOff, type CanBeOff } from './off.tsx'
 import './segments.css'
 
-interface SegmentsProps<K extends string> {
+interface SegmentsProps<K extends string> extends CanBeOff {
   /** What is chosen here, for VoiceOver. */
   label: string
   choices: readonly { id: K; name: string; icon?: IconName | ReactElement }[]
@@ -22,27 +23,44 @@ export function Segments<K extends string>({
   value,
   onChange,
   size = 'small',
+  off,
 }: SegmentsProps<K>) {
+  const { whileOff, describedBy, why } = useOff(off)
+  const { onFocus, onBlur, ...around } = whileOff
   return (
-    <ToggleButtonGroup
-      aria-label={label}
-      className={`segments segments-${size}`}
-      selectionMode="single"
-      disallowEmptySelection
-      selectedKeys={[value]}
-      onSelectionChange={(keys) => {
-        const now = choices.find(({ id }) => keys.has(id))
-        if (now) onChange(now.id)
-      }}
-    >
-      {choices.map(({ id, name, icon }) => (
-        <ToggleButton key={id} id={id} className="segment">
-          <Lead icon={icon} />
-          <span className="segment-name" data-name={name}>
-            {name}
-          </span>
-        </ToggleButton>
-      ))}
-    </ToggleButtonGroup>
+    <>
+      <ToggleButtonGroup
+        {...around}
+        aria-label={label}
+        className={`segments segments-${size}`}
+        selectionMode="single"
+        disallowEmptySelection
+        selectedKeys={[value]}
+        onSelectionChange={(keys) => {
+          const now = choices.find(({ id }) => keys.has(id))
+          if (now && off === undefined) onChange(now.id)
+        }}
+      >
+        {choices.map(({ id, name, icon }) => (
+          <ToggleButton
+            key={id}
+            id={id}
+            className="segment"
+            {...(off !== undefined && {
+              'aria-disabled': true,
+              'aria-describedby': describedBy,
+              onFocus,
+              onBlur,
+            })}
+          >
+            <Lead icon={icon} />
+            <span className="segment-name" data-name={name}>
+              {name}
+            </span>
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+      {why}
+    </>
   )
 }

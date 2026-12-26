@@ -1,9 +1,9 @@
 import type { ReactElement, ReactNode } from 'react'
-import { Button } from 'react-aria-components/Button'
 import { Label, RadioButton, RadioField, RadioGroup } from 'react-aria-components/RadioGroup'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
-import { Lead } from './button.tsx'
+import { Lead, MayBeOff } from './button.tsx'
+import { useOff, type CanBeOff } from './off.tsx'
 import './choices.css'
 
 interface CardChoice<K extends string> {
@@ -15,7 +15,7 @@ interface CardChoice<K extends string> {
   isDisabled?: boolean
 }
 
-interface ChoicesProps<K extends string> {
+interface ChoicesProps<K extends string> extends CanBeOff {
   /** The question. */
   label: string
   /** It stands above already, as the title of the page for example. */
@@ -33,9 +33,13 @@ export function Choices<K extends string>({
   choices,
   value,
   onChange,
+  off,
 }: ChoicesProps<K>) {
+  const { whileOff, describedBy, why } = useOff(off)
   return (
     <RadioGroup
+      {...whileOff}
+      isReadOnly={off !== undefined}
       className="choices"
       aria-label={hideLabel ? label : undefined}
       value={value}
@@ -46,7 +50,13 @@ export function Choices<K extends string>({
     >
       {!hideLabel && <Label className="choices-label">{label}</Label>}
       {choices.map(({ id, name, note, icon, isDisabled }) => (
-        <RadioField key={id} value={id} isDisabled={isDisabled} className="choice-field">
+        <RadioField
+          key={id}
+          value={id}
+          isDisabled={isDisabled}
+          aria-describedby={describedBy}
+          className="choice-field"
+        >
           <RadioButton className="choice">
             {({ isSelected }) => (
               <>
@@ -66,11 +76,12 @@ export function Choices<K extends string>({
           </RadioButton>
         </RadioField>
       ))}
+      {why}
     </RadioGroup>
   )
 }
 
-interface AnswerProps {
+interface AnswerProps extends CanBeOff {
   /** The answer in a few words. */
   children: string
   /** What happens then. */
@@ -83,18 +94,19 @@ interface AnswerProps {
 }
 
 /** An answer to a question. One press gives it. */
-export function Answer({ children, note, icon, pick, onPress, isDisabled }: AnswerProps) {
+export function Answer({ children, note, icon, pick, onPress, isDisabled, off }: AnswerProps) {
   return (
-    <Button
+    <MayBeOff
       className="choice"
       data-pick={pick ? true : undefined}
       onPress={onPress}
       isDisabled={isDisabled}
+      off={off}
     >
       <Lead icon={icon} size={20} />
       <Words name={children} note={note} />
       {pick && <span className="choice-pick">{pick}</span>}
-    </Button>
+    </MayBeOff>
   )
 }
 

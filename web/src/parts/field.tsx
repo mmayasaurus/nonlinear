@@ -10,9 +10,11 @@ import {
 } from 'react-aria-components/TextField'
 import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
+import { useOff, type CanBeOff } from './off.tsx'
 import './field.css'
 
-interface FieldProps extends Omit<TextFieldProps, 'className' | 'style' | 'children' | 'aria-label' | 'isInvalid'> {
+interface FieldProps
+  extends Omit<TextFieldProps, 'className' | 'style' | 'children' | 'aria-label' | 'isInvalid'>, CanBeOff {
   label: string
   /** The label is only for VoiceOver: what stands around the field says it already. */
   hideLabel?: boolean
@@ -47,11 +49,15 @@ export function Field({
   end,
   width,
   inputRef,
+  off,
   ...rest
 }: FieldProps) {
+  const { whileOff, describedBy, why } = useOff(off)
   return (
     <TextField
       {...rest}
+      {...whileOff}
+      {...(off !== undefined && { isReadOnly: true, 'aria-describedby': describedBy })}
       aria-label={hideLabel ? label : undefined}
       isInvalid={Boolean(error)}
       className={`field field-${look}`}
@@ -67,6 +73,7 @@ export function Field({
         )}
         {end}
       </div>
+      {why}
       {error ? (
         <FieldError className="field-error">
           <Lead icon="blocked" size={15} />

@@ -8,6 +8,7 @@ import { Buttons } from './buttons.tsx'
 import { Forms } from './forms.tsx'
 import { Marks } from './marks.tsx'
 import { Menus } from './menus.tsx'
+import { Off } from './off.tsx'
 import { Texts } from './texts.tsx'
 import { Words } from './words.tsx'
 import './gallery.css'
@@ -57,6 +58,7 @@ export function Gallery() {
       <Forms />
       <Menus />
       <Board />
+      <Off />
       <Words />
       <Texts />
     </main>

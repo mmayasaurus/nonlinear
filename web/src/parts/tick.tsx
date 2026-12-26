@@ -6,9 +6,10 @@ import {
 } from 'react-aria-components/Checkbox'
 import { SwitchButton, SwitchField, type SwitchFieldProps } from 'react-aria-components/Switch'
 import { Icon } from '../icons/icon.tsx'
+import { useOff, type CanBeOff } from './off.tsx'
 import './tick.css'
 
-interface TickProps extends Omit<CheckboxFieldProps, 'className' | 'style' | 'children' | 'aria-label'> {
+interface TickProps extends Omit<CheckboxFieldProps, 'className' | 'style' | 'children' | 'aria-label'>, CanBeOff {
   /** What is ticked. */
   label: string
   /** The words stand beside it already, in a list for example. */
@@ -16,9 +17,16 @@ interface TickProps extends Omit<CheckboxFieldProps, 'className' | 'style' | 'ch
 }
 
 /** A box to tick. */
-export function Tick({ label, hideLabel = false, ...rest }: TickProps) {
+export function Tick({ label, hideLabel = false, off, ...rest }: TickProps) {
+  const { whileOff, describedBy, why } = useOff(off)
   return (
-    <CheckboxField {...rest} aria-label={hideLabel ? label : undefined} className="tick-field">
+    <CheckboxField
+      {...rest}
+      {...whileOff}
+      {...(off !== undefined && { isReadOnly: true, 'aria-describedby': describedBy })}
+      aria-label={hideLabel ? label : undefined}
+      className="tick-field"
+    >
       <CheckboxButton className={hideLabel ? 'tick tick-alone' : 'tick'}>
         {({ isSelected, isIndeterminate }) => (
           <>
@@ -27,6 +35,7 @@ export function Tick({ label, hideLabel = false, ...rest }: TickProps) {
           </>
         )}
       </CheckboxButton>
+      {why}
     </CheckboxField>
   )
 }
@@ -41,7 +50,7 @@ export function TickBox({ on, some = false }: { on: boolean; some?: boolean }) {
   )
 }
 
-interface SwitchProps extends Omit<SwitchFieldProps, 'className' | 'style' | 'children' | 'aria-label'> {
+interface SwitchProps extends Omit<SwitchFieldProps, 'className' | 'style' | 'children' | 'aria-label'>, CanBeOff {
   /** What is on or off. */
   label: string
   /** What stands beside it, if not the label: "On", or nothing at all. */
@@ -49,15 +58,23 @@ interface SwitchProps extends Omit<SwitchFieldProps, 'className' | 'style' | 'ch
 }
 
 /** Something that is on or off, and changes at once. */
-export function Switch({ label, children, ...rest }: SwitchProps) {
+export function Switch({ label, children, off, ...rest }: SwitchProps) {
+  const { whileOff, describedBy, why } = useOff(off)
   return (
-    <SwitchField {...rest} aria-label={children === undefined ? undefined : label} className="switch-field">
+    <SwitchField
+      {...rest}
+      {...whileOff}
+      {...(off !== undefined && { isReadOnly: true, 'aria-describedby': describedBy })}
+      aria-label={children === undefined ? undefined : label}
+      className="switch-field"
+    >
       <SwitchButton className="switch">
         <span className="switch-track" aria-hidden="true">
           <span className="switch-knob" />
         </span>
         {children ?? label}
       </SwitchButton>
+      {why}
     </SwitchField>
   )
 }

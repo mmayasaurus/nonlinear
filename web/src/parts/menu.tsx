@@ -18,6 +18,7 @@ import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
 import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
+import type { CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
 import './pop.css'
 
@@ -145,29 +146,32 @@ export function SearchLine({ words }: { words: string }) {
   )
 }
 
-interface MenuItemProps extends Omit<LineProps, 'className' | 'style' | 'children' | 'aria-label'> {
+interface MenuItemProps
+  extends Omit<LineProps, 'className' | 'style' | 'children' | 'aria-label'>, CanBeOff {
   children: ReactNode
   /** What it says, for searching and typing ahead, if `children` isn't plain text. */
   text?: string
   icon?: IconName | ReactElement
-  /** Smaller, below the words. If the line can't be used now, this says why. */
+  /** Smaller, below the words. While the line is off, the reason stands there instead. */
   note?: ReactNode
   /** At the right: a number, or `Keys`. */
   right?: ReactNode
 }
 
-/** One line of a menu. In a section where several can be chosen it has a box to tick. */
-export function MenuItem({ children, text, icon, note, right, ...rest }: MenuItemProps) {
+/** One line of a menu. In a section where several can be chosen it has a box to tick. The
+    keys pass by one that is off, so the reason is always there to read. */
+export function MenuItem({ children, text, icon, note, right, off, ...rest }: MenuItemProps) {
+  const below = off ?? note
   const said = text ?? (typeof children === 'string' ? children : undefined)
   return (
-    <Line {...rest} className="pop-line" textValue={said}>
+    <Line {...rest} {...(off !== undefined && { isDisabled: true })} className="pop-line" textValue={said}>
       {({ selectionMode, isSelected, hasSubmenu }) => (
         <>
           {selectionMode === 'multiple' && <TickBox on={isSelected} />}
           <Lead icon={icon} />
           <span className="pop-words">
             {children}
-            {note && <span className="pop-note">{note}</span>}
+            {below && <span className="pop-note">{below}</span>}
           </span>
           {right !== undefined && <span className="pop-right">{right}</span>}
           {selectionMode === 'single' && isSelected && <Chosen />}
@@ -255,18 +259,20 @@ export function MenuRule() {
   return <Separator className="pop-rule" />
 }
 
-interface SubMenuProps extends ListProps {
+interface SubMenuProps extends ListProps, CanBeOff {
   /** The line that opens it. */
   icon?: IconName | ReactElement
+  /** Smaller, below the words of that line. */
+  note?: ReactNode
   right?: ReactNode
   width?: number
 }
 
 /** A line that opens another menu beside this one. `label` is what the line says. */
-export function SubMenu({ label, icon, right, width = 220, ...list }: SubMenuProps) {
+export function SubMenu({ label, icon, note, right, off, width = 220, ...list }: SubMenuProps) {
   return (
     <SubmenuTrigger>
-      <MenuItem icon={icon} right={right}>
+      <MenuItem icon={icon} note={note} right={right} off={off}>
         {label}
       </MenuItem>
       <Popover className="pop" offset={12} crossOffset={-7} style={{ width }}>

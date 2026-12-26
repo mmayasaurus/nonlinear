@@ -1,0 +1,107 @@
+import { useEffect, useState } from 'react'
+import { Button, IconButton } from '../parts/button.tsx'
+import { Answer, Choices } from '../parts/choices.tsx'
+import { Field } from '../parts/field.tsx'
+import { Menu, MenuItem, SubMenu } from '../parts/menu.tsx'
+import { Picker } from '../parts/picker.tsx'
+import { Popup } from '../parts/popup.tsx'
+import { Segments } from '../parts/segments.tsx'
+import { Switch, Tick } from '../parts/tick.tsx'
+import { toast } from '../parts/toast.tsx'
+import { Part, Row } from './part.tsx'
+
+const words = 'Not while Nonlinear doesn’t answer'
+const sizes = [
+  { id: 'roomy', name: 'Roomy' },
+  { id: 'compact', name: 'Compact' },
+] as const
+const levels = ['Urgent', 'High', 'Medium'].map((name) => ({ id: name, name }))
+
+/** Everything that can be off, and says why. The tests let the server come back. */
+export function Off() {
+  const [off, setOff] = useState<string | undefined>(words)
+  const [level, setLevel] = useState<string | null>('High')
+  const [text, setText] = useState('Two agents can’t claim the same issue')
+  const [ticked, setTicked] = useState(true)
+  const [size, setSize] = useState<'roomy' | 'compact'>('roomy')
+  useEffect(() => {
+    const change = () => {
+      setOff((now) => (now === undefined ? words : undefined))
+    }
+    window.addEventListener('gallery-answers', change)
+    return () => {
+      window.removeEventListener('gallery-answers', change)
+    }
+  }, [])
+  const pressed = () => {
+    toast({ text: 'It was pressed' })
+  }
+  return (
+    <Part name="Off, and why">
+      <Row name="Buttons">
+        <Button look="primary" keys="⌘ Enter" off={off} onPress={pressed}>
+          Create issue
+        </Button>
+        <Button off={off} onPress={pressed}>
+          End claim
+        </Button>
+        <Button look="quiet" icon="clip" off={off} onPress={pressed}>
+          Attach
+        </Button>
+        <Button look="danger" off={off} onPress={pressed}>
+          Remove it
+        </Button>
+        <Button look="text" off={off} onPress={pressed}>
+          Ask again
+        </Button>
+        <IconButton icon="trash" label="Throw it away" off={off} onPress={pressed} />
+      </Row>
+      <Row name="What would open">
+        <Menu label="Give it to" side="bottom start" button={<Button off={off}>Give it to…</Button>}>
+          <MenuItem onAction={pressed}>agent-a</MenuItem>
+        </Menu>
+        <Popup label="Flags" side="bottom start" button={<IconButton icon="flag" label="Put a flag on it" off={off} />}>
+          <p style={{ padding: 12 }}>It opened</p>
+        </Popup>
+        <Picker label="Priority" look="plain" none="None" choices={levels} value={level} onChange={setLevel} off={off} />
+        <Picker label="Priority in a row" none="None" caret choices={levels} value={level} onChange={setLevel} off={off} />
+      </Row>
+      <Row name="In a menu">
+        <Menu label="More" side="bottom start" width={270} button={<Button icon="more">What is behind it</Button>}>
+          <MenuItem icon="link">Copy the link</MenuItem>
+          <MenuItem icon="trash" off={off} onAction={pressed}>
+            Put it in the trash
+          </MenuItem>
+          <SubMenu icon="crew" label="Give it to" off={off}>
+            <MenuItem>agent-a</MenuItem>
+          </SubMenu>
+          <SubMenu icon="folder" label="Move it to" note="Its project stays behind">
+            <MenuItem>Website</MenuItem>
+          </SubMenu>
+        </Menu>
+      </Row>
+      <Row name="To tick">
+        <Tick label="Shown to work" isSelected={ticked} onChange={setTicked} off={off} />
+        <Switch label="Pause the work" isSelected={ticked} onChange={setTicked} off={off} />
+        <Segments label="Height of a row" choices={sizes} value={size} onChange={setSize} off={off} />
+      </Row>
+      <div className="gallery-two">
+        <Field label="Title" value={text} onChange={setText} off={off} />
+        <Field label="Say it your way" hideLabel placeholder="Or say it your way" off={off} hint="It is kept in this window" />
+        <Choices
+          label="How tall?"
+          choices={[
+            { id: 'roomy', name: 'Roomy', note: 'Easy to read', icon: 'list' },
+            { id: 'compact', name: 'Compact', note: 'More on one screen', icon: 'list' },
+          ]}
+          value={size}
+          onChange={setSize}
+          off={off}
+        />
+        <Answer note="Greyed out at the bottom, then gone." pick="agent-a’s pick" onPress={pressed} off={off}>
+          Keep them for a day
+        </Answer>
+      </div>
+    </Part>
+  )
+}

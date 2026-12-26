@@ -1,0 +1,144 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { openGallery } from './gallery.ts'
+
+// What can't be used now, and says why.
+
+const words = 'Not while Nonlinear doesn’t answer'
+const keys = async (page: Page, ...pressed: string[]) => {
+  for (const key of pressed) await page.keyboard.press(key)
+}
+const part = (page: Page) => page.getByRole('region', { name: 'Off, and why' })
+const tip = (page: Page) => page.getByRole('tooltip')
+/** Everything that is off, in the order in which Tab goes through it. */
+const all = (page: Page): Record<string, Locator> => ({
+  'a primary button': part(page).getByRole('button', { name: 'Create issue' }),
+  'a button': part(page).getByRole('button', { name: 'End claim' }),
+  'a quiet button': part(page).getByRole('button', { name: 'Attach' }),
+  'a dangerous button': part(page).getByRole('button', { name: 'Remove it' }),
+  'a button of words': part(page).getByRole('button', { name: 'Ask again' }),
+  'an icon': part(page).getByRole('button', { name: 'Throw it away' }),
+  'what opens a menu': part(page).getByRole('button', { name: 'Give it to…' }),
+  'what opens a popup': part(page).getByRole('button', { name: 'Put a flag on it' }),
+  'a picker': part(page).getByRole('button', { name: 'High Priority', exact: true }),
+  'a picker in a row': part(page).getByRole('button', { name: 'High Priority in a row' }),
+  'a tick': part(page).getByRole('checkbox', { name: 'Shown to work' }),
+  'a switch': part(page).getByRole('switch', { name: 'Pause the work' }),
+  'segments': part(page).getByRole('radiogroup', { name: 'Height of a row' }).getByRole('radio', { name: 'Roomy' }),
+  'a field': part(page).getByRole('textbox', { name: 'Title' }),
+  'an empty field': part(page).getByRole('textbox', { name: 'Say it your way' }),
+  'choices': part(page).getByRole('radiogroup', { name: 'How tall?' }).getByRole('radio', { name: 'Roomy' }),
+  'an answer': part(page).getByRole('button', { name: /^Keep them for a day/ }),
+})
+
+test('Tab reaches everything that is off, and each says why', async ({ page }) => {
+  await openGallery(page)
+  await part(page).getByRole('button', { name: 'Create issue' }).focus()
+  for (const [what, one] of Object.entries(all(page))) {
+    // Between them is one that isn't off.
+    if (what === 'a tick') {
+      await expect(part(page).getByRole('button', { name: 'What is behind it' })).toBeFocused()
+      await expect(tip(page)).toHaveCount(0)
+      await keys(page, 'Tab')
+    }
+    await expect(one, what).toBeFocused()
+    await expect(tip(page), what).toHaveText(words)
+    await keys(page, 'Escape')
+    await expect(tip(page), what).toHaveCount(0)
+    // VoiceOver hears it too, whether that shows or not.
+    await expect(one, what).toHaveAccessibleDescription(
+      what === 'an empty field' ? /It is kept in this window.*Not while|Not while.*It is kept in this window/ : words,
+    )
+    await keys(page, 'Tab')
+  }
+})
+
+test('the pointer shows why, and takes it away again', async ({ page }) => {
+  await openGallery(page)
+  for (const [what, one] of Object.entries(all(page))) {
+    const shown = ['a tick', 'a switch', 'choices'].includes(what) ? one.locator('xpath=ancestor::label') : one
+    await shown.scrollIntoViewIfNeeded()
+    await shown.hover()
+    await expect(tip(page), what).toHaveText(words)
+    await page.mouse.move(2, 2)
+    await expect(tip(page), what).toHaveCount(0)
+  }
+  // The words themselves can be pointed at, so they stay long enough to be read.
+  await all(page)['a button']?.hover()
+  await tip(page).hover()
+  await expect(tip(page)).toBeVisible()
+})
+
+test('nothing that is off does anything', async ({ page }) => {
+  await openGallery(page)
+  for (const [what, one] of Object.entries(all(page))) {
+    const isWord = what.includes('field')
+    if (!isWord) await one.click({ force: true })
+    await one.focus()
+    await keys(page, 'Enter', 'Space', 'ArrowDown', 'ArrowRight', 'ArrowLeft', 'ArrowUp', 'u')
+    await expect(page.locator('.pop'), what).toHaveCount(0)
+    await expect(page.getByRole('status'), what).toHaveText('')
+  }
+  const { 'a picker': picker, 'a tick': tick, 'a switch': onOff, 'segments': segment, 'a field': field, 'choices': choice } = all(page)
+  await expect(picker ?? page.locator('none')).toHaveText('High')
+  await expect(tick ?? page.locator('none')).toBeChecked()
+  await expect(onOff ?? page.locator('none')).toBeChecked()
+  await expect(segment ?? page.locator('none')).toBeChecked()
+  await expect(choice ?? page.locator('none')).toBeChecked()
+  await expect(field ?? page.locator('none')).toHaveValue('Two agents can’t claim the same issue')
+})
+
+test('it keeps the focus while it is off, and works again afterwards', async ({ page }) => {
+  await openGallery(page)
+  const change = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-answers')))
+  for (const [what, one] of Object.entries(all(page))) {
+    await one.focus()
+    await change()
+    await expect(one, what).toBeFocused()
+    await expect(one, what).not.toHaveAccessibleDescription(/Not while/)
+    await expect(tip(page), what).toHaveCount(0)
+    await change()
+    await expect(one, what).toBeFocused()
+    await expect(one, what).toHaveAccessibleDescription(/Not while/)
+  }
+  await change()
+  await part(page).getByRole('button', { name: 'Give it to…' }).focus()
+  await keys(page, 'Enter')
+  await expect(page.getByRole('menuitem', { name: 'agent-a' })).toBeFocused()
+  await keys(page, 'Enter')
+  await expect(page.getByRole('status')).toHaveText('It was pressed')
+})
+
+test('a line of a menu that is off says why, and doesn\'t open anything', async ({ page }) => {
+  await openGallery(page)
+  await part(page).getByRole('button', { name: 'What is behind it' }).focus()
+  await keys(page, 'Enter')
+  const give = page.getByRole('menuitem', { name: 'Give it to' })
+  await expect(give).toContainText(words)
+  await expect(give).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByRole('menuitem', { name: 'Put it in the trash' })).toContainText(words)
+  await give.hover()
+  // What isn't off opens as usual. If the other one were slower, it would be here by then.
+  await page.getByRole('menuitem', { name: 'Move it to' }).hover()
+  await expect(page.getByRole('menuitem', { name: 'Move it to' })).toContainText('Its project stays behind')
+  await expect(page.getByRole('menuitem', { name: 'Website' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'agent-a' })).toHaveCount(0)
+})
+
+test('words that have to be read stay in ink, and a button fades', async ({ page }) => {
+  await openGallery(page)
+  const faded = (one: Locator) =>
+    one.evaluate((element) => {
+      let all = 1
+      for (let box: Element | null = element; box; box = box.parentElement) all *= Number(getComputedStyle(box).opacity)
+      return all
+    })
+  for (const [what, one] of Object.entries(all(page))) {
+    if (/button|icon|opens|answer/.test(what)) expect(await faded(one), what).toBeCloseTo(0.42)
+    else expect(await faded(one), what).toBe(1)
+  }
+  await expect(part(page).locator('.picker-words').first()).toHaveCSS('color', await part(page).evaluate((one) => getComputedStyle(one).color))
+  // Without a reason it is only a button that waits for a field, and looks as before.
+  const waits = page.getByRole('button', { name: 'Can’t now' }).first()
+  expect(await faded(waits)).toBe(1)
+  await expect(waits).toBeDisabled()
+})

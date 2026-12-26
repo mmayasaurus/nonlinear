@@ -196,30 +196,33 @@ function Inside({
           returnTo={returnTo}
         />
       </div>
-      <Ask
-        title="agent-a has this"
-        about={`${card}, ${titles[card]}`}
-        note="For 12 min"
-        lead={<Portrait name="agent-a" size={32} silent />}
-        anchor={box}
-        isOpen={asks}
-        onClose={() => {
-          onAnswer('Left as it was')
-        }}
-        returnTo={returnTo}
-        answers={
-          <Button
-            look="primary"
-            onPress={() => {
-              onAnswer('Moved')
-            }}
-          >
-            Move it, end the claim
-          </Button>
-        }
-      >
-        In To do nobody works on it, so the claim ends.
-      </Ask>
+      {/* This one isn't only closed, the whole of it comes and goes. */}
+      {asks && (
+        <Ask
+          title="agent-a has this"
+          about={`${card}, ${titles[card]}`}
+          note="For 12 min"
+          lead={<Portrait name="agent-a" size={32} silent />}
+          anchor={box}
+          isOpen
+          onClose={() => {
+            onAnswer('Left as it was')
+          }}
+          returnTo={returnTo}
+          answers={
+            <Button
+              look="primary"
+              onPress={() => {
+                onAnswer('Moved')
+              }}
+            >
+              Move it, end the claim
+            </Button>
+          }
+        >
+          In To do nobody works on it, so the claim ends.
+        </Ask>
+      )}
     </div>
   )
 }

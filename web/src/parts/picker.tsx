@@ -14,6 +14,7 @@ import type { IconName } from '../icons/icons.ts'
 import { Lead } from './button.tsx'
 import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
 import { Chosen, SearchLine } from './menu.tsx'
+import { useOff, type CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
 import './pop.css'
 import './field.css'
@@ -32,7 +33,7 @@ export interface PickerChoice<K extends string | number> {
   isDisabled?: boolean
 }
 
-interface Common<K extends string | number> {
+interface Common<K extends string | number> extends CanBeOff {
   /** What is chosen here. */
   label: string
   /** The label stands above. Otherwise only VoiceOver says it. */
@@ -73,7 +74,13 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   const { label, showLabel = false, choices, none, icon, search, look = 'pill' } = props
   const { hint, error, isDisabled, isOpen, onOpenChange, returnTo, width = 230 } = props
   const button = useRef<HTMLButtonElement>(null)
-  const open = useHanging({ on: () => button.current, isOpen, onOpenChange })
+  const isOff = props.off !== undefined
+  const { whileOff, describedBy, why } = useOff(props.off)
+  const open = useHanging({
+    on: () => button.current,
+    isOpen: isOff && isOpen ? false : isOpen,
+    onOpenChange,
+  })
   const { contains } = useFilter({ sensitivity: 'base' })
   const ids: readonly K[] = props.several ? props.value : props.value === null ? [] : [props.value]
   const [first] = choices.filter(({ id }) => ids.includes(id))
@@ -87,6 +94,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   }
 
   const pick = (keys: readonly unknown[]) => {
+    if (isOff) return
     const now = choices.map(({ id }) => id).filter((id) => keys.includes(id))
     if (props.several) props.onChange([...unlisted, ...now])
     else if (now[0] !== undefined) props.onChange(now[0])
@@ -111,55 +119,61 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
     </ListBox>
   )
   return (
-    <Select<object, 'single' | 'multiple'>
-      className={`field picker picker-${look}`}
-      aria-label={showLabel ? undefined : label}
-      isDisabled={isDisabled}
-      isInvalid={Boolean(error)}
-      {...open}
-      allowsEmptyCollection
-      selectionMode={props.several ? 'multiple' : 'single'}
-      value={props.several ? ids : (ids[0] ?? null)}
-      onChange={(now) => {
-        pick([now].flat())
-      }}
-    >
-      {showLabel && <Label className="field-label">{label}</Label>}
-      <Button ref={button} className="picker-button" data-none={ids.length > 0 ? undefined : true}>
-        <Lead icon={first?.icon ?? icon} size={15} />
-        {/* What VoiceOver reads out as the value. Our own words, not those of the lines. */}
-        <SelectValue className="picker-words">
-          {words}
-        </SelectValue>
-        {(props.caret ?? look === 'field') && (
-          <span className="picker-caret">
-            <Icon name="chevron" size={look === 'field' ? 15 : 13} />
-          </span>
-        )}
-      </Button>
-      {hint && !error && (
-        <Text slot="description" className="field-hint">
-          {hint}
-        </Text>
-      )}
-      {error && <FieldError className="field-error">{error}</FieldError>}
-      <Popover
-        className="pop"
-        placement="bottom start"
-        offset={6}
-        restoreFocus={focusAfter(returnTo)}
-        style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)' } : { width }}
+    <>
+      <Select<object, 'single' | 'multiple'>
+        {...whileOff}
+        className={`field picker picker-${look}`}
+        aria-label={showLabel ? undefined : label}
+        aria-describedby={describedBy}
+        isDisabled={isDisabled}
+        isInvalid={Boolean(error)}
+        {...open}
+        allowsEmptyCollection
+        selectionMode={props.several ? 'multiple' : 'single'}
+        value={props.several ? ids : (ids[0] ?? null)}
+        onChange={(now) => {
+          pick([now].flat())
+        }}
       >
-        {search ? (
-          <Autocomplete filter={contains}>
-            <SearchLine words={search} />
-            {list}
-          </Autocomplete>
-        ) : (
-          list
+        {showLabel && <Label className="field-label">{label}</Label>}
+        <Button ref={button} isPending={isOff} className="picker-button" data-none={ids.length > 0 ? undefined : true}>
+          <Lead icon={first?.icon ?? icon} size={15} />
+          {/* What VoiceOver reads out as the value. Our own words, not those of the lines. */}
+          <SelectValue className="picker-words">
+            {words}
+          </SelectValue>
+          {(props.caret ?? look === 'field') && (
+            <span className="picker-caret">
+              <Icon name="chevron" size={look === 'field' ? 15 : 13} />
+            </span>
+          )}
+        </Button>
+        {hint && !error && (
+          <Text slot="description" className="field-hint">
+            {hint}
+          </Text>
         )}
-      </Popover>
-    </Select>
+        {error && <FieldError className="field-error">{error}</FieldError>}
+        <Popover
+          className="pop"
+          placement="bottom start"
+          offset={6}
+          restoreFocus={focusAfter(returnTo)}
+          style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)' } : { width }}
+        >
+          {search ? (
+            <Autocomplete filter={contains}>
+              <SearchLine words={search} />
+              {list}
+            </Autocomplete>
+          ) : (
+            list
+          )}
+        </Popover>
+      </Select>
+      {/* Not in it: React Aria draws what is in it twice, once to collect the lines. */}
+      {why}
+    </>
   )
 }
 

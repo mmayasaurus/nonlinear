@@ -26,7 +26,7 @@
     white-space: nowrap;
 
     &[data-disabled],
-    &[data-pending] {
+    &[data-pending]:not([data-off]) {
       border-color: transparent;
       background: var(--sel);
       color: var(--mut);
@@ -85,7 +85,7 @@
       text-underline-offset: 3px;
     }
     &[data-disabled],
-    &[data-pending] {
+    &[data-pending]:not([data-off]) {
       background: none;
       --ko: inherit;
     }
