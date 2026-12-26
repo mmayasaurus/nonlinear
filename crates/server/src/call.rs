@@ -345,10 +345,12 @@ pub(crate) async fn visitor(
 /// agent is there. That is so whatever becomes of the request.
 pub(crate) fn visit(store: &Store, needs: Needs, who: &Visitor) -> Result<Option<String>, Refusal> {
     // Where a run has ended, a look that names no run is nobody's that is known. It sees
-    // what is there, and is no sign of anybody.
+    // what is there, and is no sign of anybody. But it may be an agent that goes on, so
+    // what is there waits longer. That matters less than what was asked for.
     if needs == Needs::Looks
         && let Some(session) = store.left_by_a_run(who.crew, &who.spot)?
     {
+        let _ = store.looked_at(&session);
         return Ok(Some(session));
     }
     let session = match store.session_for(who.crew, &who.spot) {

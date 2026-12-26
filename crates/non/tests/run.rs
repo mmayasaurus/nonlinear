@@ -977,18 +977,13 @@ fn a_look_by_hand_keeps_nobody_from_starting_where_a_run_has_ended() {
     hook_of(&first, &claude("run-1").starts(&a.folder, "startup"));
     first.does(&["claim", &id]);
     hook_of(&first, &claude("run-1").ends(&a.folder, "other"));
-    let before = sessions(
-        &a,
-        "external_id, run_ended_at IS NULL, last_heard, expires_at",
-    );
+    // Who it is, that its run has ended and when it was last heard from stay as they are.
+    let as_it_is = "external_id, run_ended_at IS NULL, last_heard, hooked, wrapped, by_itself";
+    let before = sessions(&a, as_it_is);
     for words in [&["view", &id][..], &["mine"], &["whoami"], &["brief", &id]] {
         a.does(words);
     }
-    let after = sessions(
-        &a,
-        "external_id, run_ended_at IS NULL, last_heard, expires_at",
-    );
-    assert_eq!(after, before);
+    assert_eq!(sessions(&a, as_it_is), before);
     let (script, mark) = called_claude(&a);
     let said = a.non(&["run", "--", &script, "-p", "Take the next issue"]);
     assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");

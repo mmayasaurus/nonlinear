@@ -339,6 +339,29 @@ impl Store {
         })
     }
 
+    /// Lets what an ended run has left wait for as long as a command gives an agent that
+    /// shows only by its commands that it is there. A command that only looks and names
+    /// no run came from where the session is. It may be such an agent that goes on with
+    /// its issue, and then nothing else would keep it while it works. It may as well be
+    /// somebody who only looked. So this is no sign of life and names nobody: the session
+    /// stays an ended run's, and whoever starts there next is not kept out.
+    pub fn looked_at(&self, session: &str) -> Result<(), CoreError> {
+        self.without_history(|tx| {
+            let until = tx.now + tx.limits.unseen;
+            for (table, owner) in TIMED {
+                // What has run out stays so.
+                tx.conn.execute(
+                    &format!(
+                        "UPDATE {table} SET expires_at = max(expires_at, ?1)
+                         WHERE {owner} = ?2 AND ended_at IS NULL AND expires_at >= ?3"
+                    ),
+                    params![until, session, tx.now],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
     /// The git worktrees where a file that changes is a sign of life: an agent works
     /// there on what it has claimed, and nobody else is there. First come those of
     /// agents that have no hooks and no wrapper, in case there isn't room for all.

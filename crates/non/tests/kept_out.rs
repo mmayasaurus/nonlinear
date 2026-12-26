@@ -308,3 +308,34 @@ fn an_agent_that_lost_its_issue_to_a_helpers_end_reads_so() {
     let on_other = format!("Your comment is on {other}. Everything on it: non comments {other}\n");
     assert_eq!(b.does(&["comment", &other, "Hello"]), on_other);
 }
+
+/// A run has ended and said so. The next one is a program whose commands name no run, and
+/// nobody hears it start. It looks at its issue and then works for a long time without
+/// another word. That look is all that shows it, and it could as well be somebody who
+/// only looked. So it names nobody, and the next program is not kept out. But what the
+/// run has left stays for as long as a command gives such an agent, and not only for the
+/// half hour after the end.
+#[test]
+fn whoever_only_looks_where_a_run_has_ended_keeps_what_is_there_for_two_hours() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let first = as_claude(&a, "run-1");
+    hook(
+        &first,
+        claude("run-1"),
+        &claude("run-1").starts(&a.folder, "startup"),
+    );
+    first.does(&["claim", &id]);
+    hook(
+        &first,
+        claude("run-1"),
+        &claude("run-1").ends(&a.folder, "other"),
+    );
+    a.does(&["brief", &id]);
+    later(&a, &["expires_at"], 100);
+    assert_eq!(who_has(&a, &id), "agent-a");
+    // Nobody went on, so it ends by itself.
+    later(&a, &["expires_at"], 21);
+    assert_eq!(who_has(&a, &id), Value::Null);
+}

@@ -448,9 +448,9 @@ impl Store {
 
     /// The session here whose run has ended, for a request that only looks and names no
     /// run. Somebody typed that by hand, or a program did whose commands never say. It is
-    /// nobody that is known, and to look takes nothing. So it gets to see what is there
-    /// and changes nothing: the session keeps waiting for the next run, nobody is on shift
-    /// by it, and whoever starts here next is not kept out.
+    /// nobody that is known, and to look takes nothing. So it gets to see what is there,
+    /// and the session stays as it is: it keeps waiting for the next run, nobody is on
+    /// shift by it, and whoever starts here next is not kept out.
     pub fn left_by_a_run(&self, crew: i64, from: &Spot) -> Result<Option<String>, CoreError> {
         if from.run.is_some() {
             return Ok(None);
