@@ -197,6 +197,10 @@ fn line_about(found: &Found) -> Option<String> {
     let database = match found.log {
         LastLog::None => return None,
         LastLog::Whole => "The database is in order",
+        LastLog::NotWhole => {
+            "The end of nonlinear.db-wal was missing or couldn't be read, so the newest work may \
+             be missing"
+        }
         LastLog::Gone => "nonlinear.db-wal was gone or empty, so the newest work may be missing",
     };
     let copy = match &found.copy {

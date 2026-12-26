@@ -171,6 +171,35 @@ fn at_work(top: &Path) -> (Running, String, Vec<String>) {
     (server, id, all)
 }
 
+/// What the server's log says about a run that was cut off.
+const CUT_OFF: &str = "Nonlinear was cut off the last time it ran";
+/// The same about a log with less in it than SQLite's index says.
+const ENDS_TOO_EARLY: &str = "The end of nonlinear.db-wal was missing or couldn't be read, so the \
+                              newest work may be missing";
+/// How the owner's notice about missing work begins.
+const MAY_BE_MISSING: &str = "Nonlinear was cut off, and the newest work may be missing.";
+
+/// A server that was stopped while somebody was reading, so that its log stayed. The ID of
+/// its issue, and what was said on it.
+fn stopped_with_a_log(place: &Place) -> (String, Vec<String>) {
+    let (server, id, mut all) = at_work(&place.top);
+    let mut other = Connection::open(place.data.join(DATABASE)).unwrap();
+    let reading = other.transaction().unwrap();
+    reading
+        .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+        .unwrap();
+    all.push("nobody who reads sees this".into());
+    server.say(&id, all.last().unwrap(), 1);
+    server.stops();
+    drop(reading);
+    // Or it would put the log into the database.
+    other
+        .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+        .unwrap();
+    assert!(fs::metadata(place.data.join(LOG)).unwrap().len() > 0);
+    (id, all)
+}
+
 /// The newest work was only in there. Going on would mean that nobody ever hears of it.
 #[test]
 fn a_start_without_its_log_is_refused() {
@@ -445,9 +474,72 @@ fn an_older_log_uses_up_nothing_for_good() {
 
     let server = Running::start(&place.top);
     assert_eq!(server.said_on(&id), all[..known]);
+    // It ends earlier than the one that was there.
+    assert!(server.heard.contains(ENDS_TOO_EARLY), "{}", server.heard);
     server.stops();
     let database = place.data.join("before-start/1").join(DATABASE);
     assert!(place.gives_back(&database, &right, &id, &all));
+}
+
+/// SQLite reads a log up to the first entry that is damaged, and says nothing about the
+/// rest. Its index still knows how many there were.
+#[test]
+fn a_log_that_ends_too_early_is_told() {
+    type Spoil = fn(&[u8]) -> Vec<u8>;
+    let ways: [(&str, Spoil); 4] = [
+        ("only the first half", |log| {
+            let entry = 24 + 4096;
+            let half = (log.len() - 32) / entry / 2;
+            log[..32 + half * entry].to_vec()
+        }),
+        ("one bit is wrong in the middle", |log| {
+            let mut log = log.to_vec();
+            let middle = log.len() / 2;
+            log[middle] ^= 1;
+            log
+        }),
+        ("only zeros", |log| vec![0; log.len()]),
+        ("only its own beginning", |log| log[..32].to_vec()),
+    ];
+    for (what, spoil) in ways {
+        let place = Place::new();
+        let (server, id, all) = at_work(&place.top);
+        drop(server);
+        let log = place.takes_away(LOG);
+        fs::write(place.data.join(LOG), spoil(&fs::read(&log).unwrap())).unwrap();
+
+        let server = Running::start(&place.top);
+        assert!(server.said_on(&id).len() < all.len(), "{what}");
+        let heard = &server.heard;
+        assert_eq!(heard.matches(CUT_OFF).count(), 1, "{what}: {heard}");
+        assert_eq!(heard.matches(ENDS_TOO_EARLY).count(), 1, "{what}: {heard}");
+        let mut asks = server.asks();
+        asks.retain(|ask| ask.starts_with("Nonlinear was cut off"));
+        assert_eq!(asks.len(), 1, "{what}: {asks:?}");
+        assert!(asks[0].starts_with(MAY_BE_MISSING), "{what}: {asks:?}");
+        let words = "the end of its log nonlinear.db-wal was missing or couldn't be read";
+        assert!(asks[0].contains(words), "{what}: {asks:?}");
+        drop(server);
+        let database = place.data.join("before-start/1").join(DATABASE);
+        assert!(place.gives_back(&database, &log, &id, &all), "{what}");
+    }
+}
+
+/// Then nothing was cut off, so it is only for whoever looks for it.
+#[test]
+fn a_log_that_ends_too_early_after_an_orderly_stop_is_a_line_in_the_log() {
+    let place = Place::new();
+    let (id, all) = stopped_with_a_log(&place);
+    let log = fs::read(place.data.join(LOG)).unwrap();
+    fs::write(place.data.join(LOG), &log[..log.len() - 1]).unwrap();
+
+    let server = Running::start(&place.top);
+    assert_eq!(server.said_on(&id), all[..all.len() - 1]);
+    let heard = &server.heard;
+    assert_eq!(heard.matches(ENDS_TOO_EARLY).count(), 1, "{heard}");
+    assert!(heard.contains("Nonlinear wasn't cut off"), "{heard}");
+    let cut_off = |ask: &String| ask.starts_with("Nonlinear was cut off");
+    assert!(!server.asks().iter().any(cut_off));
 }
 
 /// Whatever is found out later, both files can be had as they were.
@@ -578,9 +670,6 @@ fn a_damaged_database_without_its_log_is_refused_and_stays_as_it_is() {
     }
 }
 
-/// What the server's log says about a run that was cut off.
-const CUT_OFF: &str = "Nonlinear was cut off the last time it ran";
-
 #[test]
 fn a_cut_off_run_is_one_line_in_the_log_and_one_notice() {
     type Before = fn(&Place);
@@ -625,9 +714,8 @@ fn a_cut_off_run_is_one_line_in_the_log_and_one_notice() {
         let mut asks = server.asks();
         asks.retain(|ask| ask.starts_with("Nonlinear was cut off"));
         assert_eq!(asks.len(), 1, "{words:?}: {asks:?}");
-        let missing = "Nonlinear was cut off, and the newest work may be missing.";
         let is_missing = words.contains(&LOG_GONE);
-        assert_eq!(asks[0].starts_with(missing), is_missing, "{asks:?}");
+        assert_eq!(asks[0].starts_with(MAY_BE_MISSING), is_missing, "{asks:?}");
 
         // Another hard stop, and with that a copy. Whatever may be missing still is.
         drop(server);
@@ -910,6 +998,7 @@ fn every_start_after_a_hard_stop_goes_on() {
         } else {
             assert_eq!(server.add_team("TST").0, 200, "{which}");
         }
+        assert!(!server.heard.contains(ENDS_TOO_EARLY), "{which}");
         let told = ["may be missing", "is in before-start/", "There is no copy"];
         let told = told.iter().find(|words| server.heard.contains(**words));
         *found

@@ -28,8 +28,12 @@ pub enum LastLog {
     /// None, and nothing that says that there should be one.
     #[default]
     None,
-    /// It had something in it.
+    /// It had something in it, and nothing says that there should be more.
     Whole,
+    /// SQLite's index counts more than can be read from it, so the newest work may be
+    /// missing. A log of which only a part is left ends too early, and so does an older one.
+    /// Behind an entry that is damaged SQLite reads nothing either.
+    NotWhole,
     /// It was gone or empty after a run that was cut off, so the newest work may be missing.
     Gone,
 }
@@ -80,7 +84,12 @@ fn notice(found: &Found) -> Option<(&'static About, String)> {
                 LAST_TIME.advice
             ),
         ),
-        (LastLog::Gone, copy) => {
+        (LastLog::NotWhole | LastLog::Gone, copy) => {
+            let log = if found.log == LastLog::Gone {
+                "its log nonlinear.db-wal was gone or empty"
+            } else {
+                "the end of its log nonlinear.db-wal was missing or couldn't be read"
+            };
             let then = match copy {
                 Some(copy) => format!(
                     "Stop Nonlinear, put the file into a new folder, together with nonlinear.db \
@@ -95,8 +104,8 @@ fn notice(found: &Found) -> Option<(&'static About, String)> {
             };
             let advice = MAY_BE_MISSING.advice;
             let more = format!(
-                "When it was started again, its log nonlinear.db-wal was gone or empty. The \
-                 database is in order. {advice} If that file turns up, don't put it back: the \
+                "When it was started again, {log}. The database is in order. {advice} If the right \
+                 file turns up, don't put it back: the \
                  database has changed since. {then}"
             );
             (&MAY_BE_MISSING, more)
@@ -118,7 +127,7 @@ impl Store {
             return Ok(());
         };
         self.write(&SYSTEM, "cut_off", &(), |tx| {
-            if self.found.log == LastLog::Gone {
+            if about.what == MAY_BE_MISSING.what {
                 // That was about a run before the last one.
                 told_otherwise(tx, &LAST_TIME)?;
             }

@@ -70,22 +70,27 @@ fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<Found, Core
     if !left.has_a_database {
         return Ok(Found::default());
     }
-    let has_a_log = left.log.is_some_and(|size| size > 0);
-    if has_a_log {
-        look_through(&beside_others(&database)?, home, newest)?;
-    } else if !lacks_its_log(home, &database, &left, newest)? {
+    let log = if left.log.is_some_and(|size| size > 0) {
+        let conn = beside_others(&database)?;
+        look_through(&conn, home, newest)?;
+        // Never a reason to refuse the start: after a power cut the index can be wrong.
+        let counted = left.counted.map_or(0, |counted| counted.in_log);
+        if i64::from(counted) > entries_in_the_log(&conn)? {
+            LastLog::NotWhole
+        } else {
+            LastLog::Whole
+        }
+    } else if lacks_its_log(home, &database, &left, newest)? {
+        LastLog::Gone
+    } else {
         return Ok(Found::default());
-    }
+    };
     // No connection is open any more, because closing a file drops all the locks that a
     // program has on it (sqlite.org: howtocorrupt.html, 2.2).
     at(Step::LookedThrough);
     Ok(Found {
         cut_off: left.was_cut_off,
-        log: if has_a_log {
-            LastLog::Whole
-        } else {
-            LastLog::Gone
-        },
+        log,
         // Without one, the start goes on all the same.
         copy: Some(keep(home, at).map_err(|why| why.to_string())),
     })
@@ -328,13 +333,17 @@ impl Left {
 /// index begins it anew, so somebody else has it open then. `look` can't always see that:
 /// if another file was put in the place of the database, nobody has a lock on it.
 pub(crate) fn goes_by_its_own_log(conn: &Connection, home: &Home) -> Result<(), CoreError> {
-    // This only asks (sqlite.org: pragma.html, wal_checkpoint). It is below zero as long as
-    // the database has no log.
-    let in_log: i64 = conn.query_row("PRAGMA wal_checkpoint(NOOP)", [], |row| row.get(1))?;
-    if in_log > 0 && home.size(LOG)?.is_none_or(|size| size == 0) {
+    if entries_in_the_log(conn)? > 0 && home.size(LOG)?.is_none_or(|size| size == 0) {
         return Err(somebody_has_it_open(home));
     }
     Ok(())
+}
+
+/// How many entries SQLite finds in the log, up to the last one that it can read. Below
+/// zero as long as the database has no log. This only asks, and changes nothing
+/// (sqlite.org: pragma.html, wal_checkpoint).
+fn entries_in_the_log(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row("PRAGMA wal_checkpoint(NOOP)", [], |row| row.get(1))
 }
 
 fn log_is_missing(home: &Home, is_there: bool) -> CoreError {

@@ -24,6 +24,8 @@ Only at a start, under the folder's lock, before the store opens the database. T
 
 **2. Look through it.** If the log has something in it, or as said above: SQLite's `integrity_check`, with the log, without saving anything or putting anything from the log into the database. Damaged: the start is refused, nothing has changed, and no copy is made.
 
+If it is in order and there is a log, one more question: `nonlinear.db-shm`, read before anything was opened, may have counted more entries than SQLite can read from the log. SQLite reads up to the first entry that is damaged or missing and says nothing about the rest. (`PRAGMA wal_checkpoint(NOOP)` on the look's own connection gives that number, without putting anything into the database.) Then the owner is told that the newest work may be missing. It is never refused for that, because after a power cut the number in `nonlinear.db-shm` can be wrong.
+
 **3. Keep a copy.** If the log has something in it: first the log, then the database, into `before-start/<number>/` in the data folder. If the start goes on although the last run was cut off and its log is gone or empty: the database alone. Should that log turn up later, it fits only the database as it was before this start, not the one that people went on with, and not a backup.
 
 The newest 20 are kept, whichever of the two they are, counted in order, not by the clock. If the newest copy is still the same as what is there, no other is made, so a start that is refused later, however often it is tried, uses up only one. If a copy can't be made, the start goes on, and the reason is a line in the server's log, without a path. After a cut-off run the owner is told too that there is none.
@@ -31,7 +33,7 @@ The newest 20 are kept, whichever of the two they are, counted in order, not by 
 **4. Tell the owner.** After a cut-off run there is one of two notices. Each stays until the owner closes it, and a newer one takes the place of an older one of its kind.
 
 - That Nonlinear was cut off the last time it ran, that the database is in order, and the name of the copy.
-- That the newest work may be missing, if the log was gone or empty, the name of the copy, and what to do if the log turns up. The other notice never takes its place, however often Nonlinear is cut off after that. This one does take the place of the other, which was about an earlier run.
+- That the newest work may be missing, if the log was gone or empty, or its end was missing or couldn't be read, the name of the copy, and what to do if the log turns up. The other notice never takes its place, however often Nonlinear is cut off after that. This one does take the place of the other, which was about an earlier run.
 
 The server's log has a line with what was found and the name of the copy, also after an orderly stop. Then it is the only word about it: if somebody was reading while Nonlinear stopped, a log stays, and there is a copy of it like of any other, but no notice.
 
