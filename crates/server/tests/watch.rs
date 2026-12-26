@@ -296,6 +296,12 @@ impl Running {
         self.of("watched", agent) == 1
     }
 
+    /// How often it was noted that files are watched, or no longer.
+    fn turns(&self) -> i64 {
+        let sql = "SELECT count(*) FROM events WHERE kind = 'session.watch'";
+        one(&self.store, sql)
+    }
+
     fn heard(&self, agent: &Agent) -> i64 {
         self.of("last_heard", agent)
     }
@@ -1223,6 +1229,7 @@ fn a_backup_that_is_looked_into_watches_nothing() {
     let s = Running::start(&place, &clock, |_| ());
     let a = s.at_work("agent-a", &tree);
     s.watches(&[&a]);
+    let turns = s.turns();
     s.stop();
 
     let questions = place.questions();
@@ -1235,6 +1242,11 @@ fn a_backup_that_is_looked_into_watches_nothing() {
         until("it to listen", || s.says(" is listening on ") == 1);
         let before = ["watched", "last_heard", "expires_at"].map(|what| s.of(what, &a));
         if watches {
+            // The database still says that it is watched, as the first server had noted it. A
+            // file that is written before this one's own watch has begun is told to nobody. So
+            // wait until this one has noted the longer limit for that, and then its own watch.
+            until("this server's own watch", || s.turns() == turns + 2);
+            assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET_UNSEEN);
             s.watches(&[&a]);
             fs::write(tree.join("src/main.rs"), "three").unwrap();
             s.hears(&a);
