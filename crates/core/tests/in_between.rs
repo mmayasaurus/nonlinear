@@ -11,10 +11,11 @@ use common::edits::{
     add, agent_in, all_there_is, basics, change, change_it, column, difference, drag, edit,
     events_after, invalid, kinds, left, new_project, nothing_changes, remove, row, set, status,
 };
-use common::{create, new_issue, newest_event};
+use common::{create, new_issue, newest_event, row_number};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    ChangedSince, CoreError, Ctx, Edit, Field, HadIt, NewLabel, SignOn, TrashId, TrashKind, What,
+    ChangedSince, CoreError, Ctx, Edit, Field, HadIt, NewLabel, SignOn, TrashId, TrashKind, Tx,
+    What,
 };
 use serde_json::{Value, json};
 
@@ -911,6 +912,37 @@ fn a_label_that_goes_into_the_trash_again_is_there_as_it_was() {
             trash(&b, TrashKind::Label, one);
         }
     }
+}
+
+/// An issue is as new as the last thing that happened to what is on it.
+#[test]
+fn an_issue_is_new_again_when_something_on_it_goes_or_comes_back() {
+    let b = Bench::quick();
+    let id = b.issue("An issue");
+    let comment = b.store.comment(&owner_ctx(), &id, "Hm.").unwrap();
+    let file = attach(&b, &owner_ctx(), &id, "a.csv", b"1");
+    for (kind, number) in [(TrashKind::Comment, comment), (TrashKind::File, file)] {
+        let is_new = || assert_eq!(row(&b, &id).updated_at, b.store.now(), "{kind:?}");
+        b.clock.advance(1000);
+        trash(&b, kind, number);
+        is_new();
+        b.clock.advance(1000);
+        put_back(&b, kind, number);
+        is_new();
+    }
+}
+
+/// Whoever put something there last counts. Today that is always the owner.
+#[test]
+fn the_trash_says_who_put_something_there_last() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("An issue");
+    let number = row_number(&b, &id);
+    let once = |tx: &Tx| tx.event("issue.trash", Some(number), json!({}), json!({}));
+    b.store.write(&a.ctx(), "trash", &id, once).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    assert_eq!(trashed(&b)[0].by, "owner");
 }
 
 // ---- What a change answers with ----
