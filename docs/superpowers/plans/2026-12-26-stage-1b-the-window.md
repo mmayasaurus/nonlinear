@@ -329,12 +329,12 @@ pub trait Desk: Send + Sync {
     fn pick_folder(&self, why: &str) -> Option<PathBuf>;
     fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String>;
     fn open_link(&self, url: &str) -> Result<(), String>;            // http and https only
-    fn open_file(&self, path: &Path) -> Result<(), String>;          // a copy, in the program the Mac chooses
+    fn open_file(&self, path: &Path) -> Result<(), String>;          // a copy, in the program the Mac chooses; never something that would run
     fn show_in_finder(&self, path: &Path) -> Result<(), String>;
     fn tell(&self, notice: &MacNotice) -> Result<(), String>;
     fn badge(&self, waiting: u32);
     fn new_window(&self, address: &str) -> Result<(), String>;
-    fn in_terminal(&self, command: &[&str], env: &[(&str, &str)]) -> Result<(), String>;
+    fn sign_in(&self, program: AiProgram, account: Option<i64>) -> Result<(), String>;   // Terminal, with one of the fixed sign-in commands; no word of a call gets there
     fn at_login(&self, on: Option<bool>) -> Result<bool, String>;
     fn quit(&self);
 }
@@ -359,13 +359,15 @@ a_stream_from_an_old_number_begins_with_what_it_missed()
 ten_windows_dont_slow_an_agent_down()                    // 10 streams open: a claim takes no longer than with none, within 20 ms
 a_stream_ends_with_the_server()                          // a stop within the grace time, with streams open
 a_link_that_isnt_http_is_not_opened()                    // file:, javascript:, x-apple…:, and one with a line break
+a_file_that_would_run_is_not_opened()                    // .command, .app, .terminal, .pkg, .scpt, .workflow, a script, a file marked as a program, and each of them inside a zip or disk image: "Show in Finder" only
+no_call_can_put_words_into_a_terminal()                  // goes through every WindowOp and OwnerOp
 a_copy_that_can_only_be_looked_at_changes_nothing()      // every changing Op and OwnerOp, by key of owner and crew
 ```
 
 - [ ] **Step 2: Run them.** Expected: failures.
 - [ ] **Step 3: Implement.** The stream is `text/event-stream` from axum's `Sse` with `KeepAlive` every 15 seconds. The page reads it with `fetch`, because the browser's `EventSource` can't send the key. The policy: `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. The web files are built in with `rust-embed` behind the feature `pages`; without it `GET /` says how to build them, so that Rust alone still builds and tests.
 - [ ] **Step 4: `Desk` for tests:** `StandIn`, which writes down what it was asked and gives prepared answers. `nonlinear-server --window-for-tests` prints an address with a key for a test copy, and refuses any other folder.
-- [ ] **Step 5: Run the tests.** Expected: 12 passed.
+- [ ] **Step 5: Run the tests.** Expected: 14 passed.
 - [ ] **Step 6: Commit.** `git commit -m "server: give the window a door of its own and live updates"`
 
 ---
@@ -501,7 +503,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 **Files:** Create: `crates/server/src/{programs,hooks}.rs`, `web/src/screens/crew/`. Modify: `crates/non/src/run.rs`. Test: `crates/server/tests/{programs,hooks}.rs`, `web/tests/crew.spec.ts`
 
-**Interfaces — Produces:** `Store::work_of(&self, crew: i64) -> Result<AgentWork, CoreError>` with `AgentWork { has: Vec<IssueRow>, checks: Vec<IssueRow>, owns: Vec<IssueRow>, lately: Vec<IssueRow>, waiting_on_you: u32 }` (`lately`: finished or let go in the last 24 hours), and the part `<AgentWork crew={id} />`; `Program { name, path, version, signed_in: SignedIn }`, `enum SignedIn { Plan, PaidKey, No, Unknown(String) }`; `Account { label, program, folder: Option<PathBuf> }` in `settings`; `programs::look(&Account) -> Program`; `hooks::{show, add, take_away}(program) -> HookChange { file, before, after }`.
+**Interfaces — Produces:** `Store::work_of(&self, crew: i64) -> Result<AgentWork, CoreError>` with `AgentWork { has: Vec<IssueRow>, checks: Vec<IssueRow>, owns: Vec<IssueRow>, lately: Vec<IssueRow>, waiting_on_you: u32, held_by: Vec<(String, String)> }` (`lately`: finished or let go in the last 24 hours; `held_by`: issue and session, so that a conversation knows its issue in 11c; it is for the owner only and not in `ClaimView`, which agents read too), and the part `<AgentWork crew={id} />`; `Program { name, path, version, signed_in: SignedIn }`, `enum SignedIn { Plan, PaidKey, No, Unknown(String) }`; `Account { label, program, folder: Option<PathBuf> }` in `settings`; `programs::look(&Account) -> Program`; `hooks::{show, add, take_away}(program) -> HookChange { file, before, after }`.
 
 - [ ] **Step 1: Write the failing server tests,** with small stand-in programs: signed in, signed out, not there, hanging (3 seconds, then `Unknown`), an answer it doesn't know; the e-mail address in an answer is never passed on, logged or kept; an account with a folder of its own sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, and nothing else; `non run` for a crew member uses its account; hooks are added to a file with other hooks without touching those, the file before is kept beside it, and taking them away gives back the same bytes; a file that isn't valid JSON is left alone, with a word.
 - [ ] **Step 2: Implement `programs`.** Ask the programs themselves: `claude auth status` (JSON, exit 0 or 1), `codex login status`, `agy login --status` (Google's program for personal accounts since June 2026). `Sign in…` opens the program's own sign-in in Terminal (`claude auth login`, `codex login`, `agy login`). Anthropic forbids other apps to offer its sign-in themselves, so there is no form of ours, ever. Account folders are in `~/Library/Application Support/Nonlinear Accounts/`, outside the data folder and every backup, because the programs may keep sign-ins there. A plan that works with a key of its own (GLM) gets such a folder, and the owner puts the key into that program's own settings, following its maker's guide, which the page links to.
