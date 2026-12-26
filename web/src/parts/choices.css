@@ -44,6 +44,7 @@
       --ko: var(--soft);
     }
     &[data-disabled] {
+      padding-block: 10px;
       border-color: transparent;
       background: var(--well);
       color: var(--mut);
@@ -69,6 +70,11 @@
     display: block;
     font-size: 15px;
     font-weight: 700;
+
+    [data-disabled] > .choice-words > & {
+      font-size: 14px;
+      font-weight: 600;
+    }
   }
 
   .choice-note {
