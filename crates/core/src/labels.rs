@@ -23,6 +23,9 @@ pub(crate) struct Labels {
     keys: HashMap<i64, LabelKey>,
     /// By the form it is compared in.
     groups: HashMap<String, Group>,
+    /// The highest number that a label has. None is ever deleted, so each number up to this
+    /// one is a label's, of any team or in the trash.
+    newest: i64,
     /// What has them, as a sentence begins.
     wearer: &'static str,
     pub worn: Vec<Worn>,
@@ -114,6 +117,12 @@ fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
     Ok(worn)
 }
 
+fn no_such_number(label: &Value) -> CoreError {
+    CoreError::Invalid(format!(
+        "The labels name number {label}, and this team has no such label."
+    ))
+}
+
 /// The numbers of the labels that show, the lowest first.
 pub(crate) fn shown_now(conn: &Connection, on: On) -> Result<Value, CoreError> {
     let worn = worn(conn, on)?;
@@ -167,6 +176,7 @@ impl Labels {
     pub(crate) fn of_team(conn: &Connection, team: i64) -> Result<Labels, CoreError> {
         let mut labels = Labels {
             wearer: "An issue",
+            newest: conn.query_row("SELECT coalesce(max(id), 0) FROM labels", [], |r| r.get(0))?,
             ..Labels::default()
         };
         let mut statement = conn.prepare(
@@ -224,11 +234,7 @@ impl Labels {
                     let known = label
                         .as_i64()
                         .and_then(|id| Some((id, self.keys.get(&id)?)));
-                    let (id, key) = known.ok_or_else(|| {
-                        CoreError::Invalid(format!(
-                            "The labels name number {label}, and this team has no such label."
-                        ))
-                    })?;
+                    let (id, key) = known.ok_or_else(|| no_such_number(label))?;
                     Wanted {
                         id: Some(id),
                         key: key.clone(),
@@ -241,10 +247,13 @@ impl Labels {
     }
 
     /// Which of the labels that are on are meant. One that isn't on is as good as taken
-    /// off, but not one that nobody has heard of: that is a slip.
+    /// off, but not one that nobody has heard of: that is a slip. A number can also be of
+    /// one that is in the trash or another team's by now, so that a change can still be taken
+    /// back.
     fn ones_meant(&self, label: &Value) -> Result<Vec<i64>, CoreError> {
         let Some(words) = label.as_str() else {
-            return Ok(label.as_i64().into_iter().collect());
+            let id = label.as_i64().filter(|id| *id <= self.newest);
+            return Ok(vec![id.ok_or_else(|| no_such_number(label))?]);
         };
         let key = parse_label(words)?.key;
         let on = self.worn.iter().filter(|worn| worn.key == key);

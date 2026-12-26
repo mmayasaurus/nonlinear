@@ -484,11 +484,42 @@ fn owners_and_labels_are_sets() {
         invalid(label(json!(null), remove(json!(["purple"])))),
         "This team has no label \"purple\"."
     );
-    let unknown = label(json!(null), add(json!([99])));
-    assert_eq!(
-        invalid(unknown),
-        "The labels name number 99, and this team has no such label."
-    );
+    for unknown in [add(json!([99])), remove(json!([99]))] {
+        assert_eq!(
+            invalid(label(json!(null), unknown)),
+            "The labels name number 99, and this team has no such label."
+        );
+    }
+}
+
+/// A label that is off already is as good as taken off, whatever became of it since. So a
+/// change that put it on can still be taken back.
+#[test]
+fn a_label_that_is_gone_since_is_as_good_as_taken_off() {
+    for (taken_off, in_the_trash) in [(true, false), (false, true), (true, true)] {
+        let b = Bench::quick();
+        let id = b.issue("An issue");
+        let red = b.store.add_label_to_team(
+            &owner_ctx(),
+            NewLabel {
+                team: Some("TST".into()),
+                group: None,
+                name: "Red".into(),
+                color: None,
+            },
+        );
+        let red = json!([red.unwrap()]);
+        let label = |diff| set(&b, &id, Field::Labels, json!(null), diff).unwrap();
+        let (_, events) = left(&b, || label(add(red.clone())));
+        if taken_off {
+            label(remove(red));
+        }
+        if in_the_trash {
+            seed(&b, "seed", "UPDATE labels SET trashed_at = 1");
+        }
+        take_back(&b, &events).unwrap();
+        assert_eq!(view(&b, &id).labels, [""; 0]);
+    }
 }
 
 /// Of a group with one label at most, a new label takes the old one off. If that isn't
@@ -1805,15 +1836,6 @@ fn an_edit_has_a_limit() {
     assert!(long(Field::Area, json!(null), 101).contains("100 characters"));
     let nothing = b.store.edit(&owner_ctx(), &[]).unwrap();
     assert_eq!(nothing, [0; 0]);
-    let title = change_it(
-        &b,
-        What::Issue(id.clone()),
-        Field::Title,
-        json!("An issue"),
-        json!("  Two\nlines "),
-    );
-    assert_eq!(invalid(title), "A title has to be a single line.");
-}
     // One that changes nothing is looked up all the same, so it counts.
     let empty = Edit {
         what: What::Issue(id.clone()),
@@ -1825,3 +1847,12 @@ fn an_edit_has_a_limit() {
     many.push(many[0].clone());
     let too_many = invalid(b.store.edit(&owner_ctx(), &many));
     assert!(too_many.starts_with("At most 1,000 things"), "{too_many}");
+    let title = change_it(
+        &b,
+        What::Issue(id.clone()),
+        Field::Title,
+        json!("An issue"),
+        json!("  Two\nlines "),
+    );
+    assert_eq!(invalid(title), "A title has to be a single line.");
+}
