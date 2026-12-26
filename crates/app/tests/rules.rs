@@ -1,0 +1,238 @@
+//! What must stay true of this crate however it grows. These tests read its files, because
+//! what they hold can't be seen from outside: a page that can call the Mac looks like any other.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+fn here() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// Every Rust file of the app by its name, without comments. Not the tests: they name what is
+/// forbidden.
+fn sources() -> BTreeMap<String, String> {
+    let mut found = BTreeMap::new();
+    let mut folders = vec![here().join("src")];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+            if path.is_dir() {
+                folders.push(path);
+            } else if name.ends_with(".rs") && !name.ends_with("_tests.rs") {
+                let text = fs::read_to_string(&path).unwrap();
+                let code = text
+                    .lines()
+                    .filter(|line| !line.trim_start().starts_with("//"));
+                found.insert(name, code.collect::<Vec<_>>().join("\n"));
+            }
+        }
+    }
+    assert!(found.len() > 10, "{:?}", found.keys());
+    found
+}
+
+/// The files that have a word in them, and how often.
+fn with(word: &str) -> BTreeMap<String, usize> {
+    let count = |text: &String| text.matches(word).count();
+    let all = sources()
+        .into_iter()
+        .map(|(name, text)| (name, count(&text)));
+    all.filter(|(_, count)| *count > 0).collect()
+}
+
+fn config(name: &str) -> Value {
+    serde_json::from_str(&fs::read_to_string(here().join(name)).unwrap()).unwrap()
+}
+
+#[test]
+fn windows_are_made_in_one_place_and_each_has_what_it_needs() {
+    let only = |word: &str, count| {
+        let expected = BTreeMap::from([("windows.rs".to_owned(), count)]);
+        assert_eq!(with(word), expected, "{word}");
+    };
+    only("WebviewWindowBuilder::new", 1);
+    for setting in [
+        ".incognito(true)",
+        ".background_throttling(BackgroundThrottlingPolicy::Disabled)",
+        ".disable_drag_drop_handler()",
+        ".initialization_script(",
+        ".on_new_window(|_, _| NewWindowResponse::Deny)",
+        ".on_permission_request(|_, _| PermissionResponse::Deny)",
+        ".on_download(|_, _| false)",
+        ".on_navigation(",
+    ] {
+        only(setting, 1);
+    }
+    for other in [
+        "WebviewBuilder",
+        "WindowBuilder::",
+        "WebviewWindow::builder",
+        "from_config",
+        "add_child",
+        "NewWindowResponse::Allow",
+        "NewWindowResponse::Create",
+        "PermissionResponse::Allow",
+        "PermissionResponse::Default",
+        // A frame would get the key too.
+        "for_all_frames",
+        // Tauri loads a page again by itself when its process died, but only without this.
+        "on_web_content_process_terminate",
+    ] {
+        let mut found = with(other);
+        if other == "WindowBuilder::" {
+            // As a part of the longer name.
+            found.remove("windows.rs");
+        }
+        assert_eq!(found, BTreeMap::new(), "{other}");
+    }
+}
+
+/// Whatever needs the Mac goes through the server, which looks at it first.
+#[test]
+fn no_page_can_call_the_app() {
+    for way_in in [
+        "tauri::command",
+        "#[command",
+        "generate_handler",
+        "invoke_handler",
+        "invoke_system",
+        "Channel",
+        "ipc::",
+        "apability",
+        "uri_scheme_protocol",
+        "js_init_script",
+        "with_webview",
+    ] {
+        let mut found = with(way_in);
+        // The driver for tries looks at a window. It is in no app that anybody uses.
+        found.remove("trial.rs");
+        assert_eq!(found, BTreeMap::new(), "{way_in}");
+    }
+    // A plugin brings calls and scripts of its own. These three have no script, and nobody
+    // has a right to their calls.
+    let plugins = with(".plugin(");
+    assert_eq!(plugins, BTreeMap::from([("app.rs".to_owned(), 3)]));
+    for plugin in ["single_instance", "autostart", "window_state"] {
+        let used = with(&format!("tauri_plugin_{plugin}::"));
+        assert!(used.contains_key("app.rs"), "{plugin}");
+    }
+    // This one is only used for what it can do, and never put in.
+    let opener = with("tauri_plugin_opener::");
+    assert_eq!(opener, BTreeMap::from([("outside.rs".to_owned(), 1)]));
+    // Tauri gives rights by the files in these folders too.
+    for folder in ["capabilities", "permissions"] {
+        assert!(!here().join(folder).exists(), "{folder}");
+    }
+}
+
+#[test]
+fn the_configuration_opens_nothing() {
+    let config = config("tauri.conf.json");
+    // No address of ours, or Tauri would count our page as one that came with the app.
+    assert_eq!(config["build"], json!({ "frontendDist": "pages" }));
+    let app = &config["app"];
+    assert_eq!(app["windows"], json!([]));
+    assert_eq!(app["withGlobalTauri"], json!(false));
+    assert_eq!(app["security"]["capabilities"], json!([]));
+    let policy = app["security"]["csp"].as_str().unwrap();
+    assert!(policy.starts_with("default-src 'none'; "), "{policy}");
+    assert!(
+        !policy.contains("unsafe") && !policy.contains("http"),
+        "{policy}"
+    );
+    // A window that is out of sight stands still before that.
+    let least = &config["bundle"]["macOS"]["minimumSystemVersion"];
+    assert_eq!(least, &json!("14.0"));
+    assert_eq!(config.as_object().unwrap().get("plugins"), None);
+}
+
+/// What is added while the app is packed changes nothing about what it may do.
+#[test]
+fn packing_adds_only_what_goes_along() {
+    let config = config("bundle.conf.json");
+    let keys = |value: &Value| {
+        value
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(&config), ["$schema", "bundle"]);
+    assert_eq!(keys(&config["bundle"]), ["externalBin"]);
+}
+
+#[test]
+fn only_two_files_talk_to_the_mac_itself() {
+    let unsafe_code = with("unsafe ");
+    let names: Vec<&str> = unsafe_code.keys().map(String::as_str).collect();
+    assert_eq!(names, ["mac.rs", "trial.rs"]);
+}
+
+/// There is one way out that asks nobody, and it is for when nobody is there.
+#[test]
+fn nothing_ends_the_app_without_asking() {
+    let app = BTreeMap::from([("app.rs".to_owned(), 1)]);
+    assert_eq!(with("app.exit("), app);
+    assert_eq!(with(".exit("), app);
+    for other in [
+        "process::exit",
+        "process::abort",
+        ".restart(",
+        "request_restart",
+    ] {
+        assert_eq!(with(other), BTreeMap::new(), "{other}");
+    }
+    let calls = with(".terminate(");
+    let names: Vec<&str> = calls.keys().map(String::as_str).collect();
+    assert_eq!(names, ["mac.rs"]);
+}
+
+/// The driver takes orders from whoever started the app.
+#[test]
+fn the_driver_for_tries_is_in_no_app_that_anybody_uses() {
+    let main = &sources()["main.rs"];
+    assert!(
+        main.contains("#[cfg(feature = \"trial\")]\nmod trial;"),
+        "{main}"
+    );
+    assert!(main.contains("compile_error!"));
+    for (name, text) in sources() {
+        if name == "trial.rs" {
+            continue;
+        }
+        let lines: Vec<&str> = text.lines().collect();
+        for (at, line) in lines.iter().enumerate() {
+            if line.contains("trial::") || line.contains("mod trial") {
+                let before = lines[at.saturating_sub(1)];
+                assert!(
+                    before.contains("feature = \"trial\""),
+                    "{name}: {line}\nafter: {before}"
+                );
+            }
+        }
+    }
+}
+
+/// The everyday folder has one key, and one crate that has it.
+#[test]
+fn only_the_app_can_open_the_everyday_folder() {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(here().parent().unwrap()).unwrap() {
+        let manifest = entry.unwrap().path().join("Cargo.toml");
+        let text = fs::read_to_string(&manifest).unwrap_or_default();
+        if text.contains("nonlinear-core/everyday") || text.contains("features = [\"everyday\"]") {
+            found.push(manifest.parent().unwrap().to_owned());
+        }
+    }
+    assert_eq!(found, [here()]);
+    let manifest = fs::read_to_string(here().join("Cargo.toml")).unwrap();
+    assert!(!manifest.contains("default = "), "nothing is on by itself");
+    let scripts = here().join("../../.github/workflows/ci.yml");
+    assert!(Path::new(&scripts).exists());
+}
