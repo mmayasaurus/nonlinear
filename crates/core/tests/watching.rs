@@ -393,6 +393,16 @@ fn an_agent_that_shows_itself_in_another_way_keeps_its_limit() {
             b.store.note_watched(place).unwrap();
             assert_eq!(runs_out(&b, &a), before);
         }
+        // An issue that the owner gives it has a whole limit from then, though nothing
+        // was heard from the agent for a while.
+        b.pass(20 * MINUTE);
+        let id = b.issue("Another");
+        let given = b.store.end_claim(&owner_ctx(), &id, Some(a.crew));
+        given.unwrap();
+        b.store.note_watched(std::slice::from_ref(&tree)).unwrap();
+        b.store.note_watched(&[]).unwrap();
+        let newest = "SELECT expires_at FROM claims ORDER BY id DESC LIMIT 1";
+        assert_eq!(one::<i64>(&b, newest, []), b.clock.now() + QUIET);
     }
 }
 

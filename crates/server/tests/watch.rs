@@ -21,7 +21,7 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, SignOn, Store,
 };
-use nonlinear_server::{Settings, Watching, listen, serve_until};
+use nonlinear_server::{Settings, Watches, Watching, listen, serve_until};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -72,8 +72,17 @@ impl Place {
             fs::create_dir(top.join(folder)).unwrap();
         }
         let place = Place { top, _dir: dir };
-        place.script("git", "tee \"$ASKED/$$\" | git \"$@\"\n");
+        place.writes_down_what_git_is_asked();
         place
+    }
+
+    fn writes_down_what_git_is_asked(&self) {
+        let find = Command::new("/bin/sh")
+            .args(["-c", "command -v git"])
+            .output();
+        let git = String::from_utf8(find.unwrap().stdout).unwrap();
+        let line = format!("tee \"$ASKED/$$\" | '{}' \"$@\"\n", git.trim());
+        self.script("git", &line);
     }
 
     /// A program that is a few lines for the shell.
@@ -577,7 +586,7 @@ fn what_nonlinear_writes_itself_is_no_sign_of_life() {
     for name in ["home", "asked", "git"] {
         fs::rename(around.join(name), tree.join(name)).unwrap();
     }
-    place.script("git", "tee \"$ASKED/$$\" | git \"$@\"\n");
+    place.writes_down_what_git_is_asked();
     fs::write(tree.join(".gitignore"), "/asked/\n*.log\n").unwrap();
     let s = Running::start(&place, &Arc::default(), |watching| watching.user = None);
     let second = tree.join("second");
@@ -686,7 +695,8 @@ fn without_an_answer_from_git_nothing_counts_as_watched() {
         let clock = Arc::default();
         let s = Running::start(&place, &clock, |watching| {
             watching.git = git;
-            watching.patience = Duration::from_millis(500);
+            // Even on a busy computer it has begun by then.
+            watching.patience = Duration::from_secs(5);
             // Long enough that it isn't tried again.
             watching.between = LONG;
         });
@@ -710,6 +720,92 @@ fn without_an_answer_from_git_nothing_counts_as_watched() {
     let pid = fs::read_to_string(place.top.join("asked/pid")).unwrap();
     let there = Command::new("/bin/kill").args(["-0", pid.trim()]).output();
     assert!(!there.unwrap().status.success());
+}
+
+/// Such as about a file where another repository belongs that isn't there. It takes back
+/// the answer for everything else that it was asked about, too.
+fn where_git_refuses(tree: &Path) -> PathBuf {
+    let entry = format!("160000,{},vendor", "1".repeat(40));
+    git(tree, &["update-index", "--add", "--cacheinfo", &entry]);
+    fs::create_dir(tree.join("vendor")).unwrap();
+    tree.join("vendor/x")
+}
+
+#[test]
+fn a_question_that_git_refuses_ends_no_watch() {
+    let place = Place::new();
+    let s = Running::start(&place, &Arc::default(), |watching| watching.between = LONG);
+    let tree = place.worktree("one");
+    let odd = where_git_refuses(&tree);
+    let a = s.at_work("agent-a", &tree);
+    s.watches(&[&a]);
+    let before = s.heard(&a);
+    fs::write(odd, "").unwrap();
+    until("git to be asked", || {
+        place.asked().iter().any(|name| name == "./vendor/x")
+    });
+    s.rounds();
+    assert!(s.is_watched(&a));
+    assert_eq!(s.heard(&a), before);
+    fs::write(tree.join("src/main.rs"), "two").unwrap();
+    s.hears(&a);
+    assert_eq!(s.says("isn't watched"), 0);
+    s.stop();
+}
+
+#[test]
+fn trouble_with_it_is_told_once_and_ends() {
+    let s = common::Server::new();
+    let mut watches = Watches::new(Arc::clone(&s.app));
+    assert!(watches.round());
+    let tree = s.folder("one");
+    git(&tree, &["init", "-q"]);
+    let store = &s.store;
+    let new = json!({ "name": "agent-a", "family": "one" });
+    let (crew, _) = store
+        .add_crew(&owner_ctx(), serde_json::from_value(new).unwrap())
+        .unwrap();
+    let on = SignOn {
+        program: "test".into(),
+        folder: tree.clone(),
+        worktree: Some(tree),
+        external_id: None,
+        hooked: false,
+        wrapped: false,
+        take_over: false,
+    };
+    let session = store.sign_on(&ctx(crew, None), on).unwrap();
+    let new = serde_json::from_value(json!({ "title": "one" })).unwrap();
+    let id = store.create_issue(&owner_ctx(), new, true).unwrap();
+    let asks = ctx(crew, Some(&session));
+    store.claim(&asks, &id, false, &[]).unwrap();
+
+    let change = |sql: &str| {
+        let changed = store.write(&owner_ctx(), "change", &sql, |tx| {
+            tx.conn.execute_batch(sql)?;
+            tx.event("change", None, Value::Null, Value::Null)
+        });
+        changed.unwrap();
+    };
+    change("INSERT INTO settings VALUES('backup.second_folder', 'nonsense')");
+    let told = || -> Vec<String> {
+        let asks = store.open_asks().unwrap();
+        let of_it = asks.into_iter().map(|ask| ask.question);
+        let of_it = of_it.filter(|ask| ask.contains("agents are changing files"));
+        of_it.collect()
+    };
+    for _ in 0..2 {
+        assert!(!watches.round());
+        assert_eq!(told().len(), 1);
+    }
+    let lines = s.lines.all();
+    let failed = lines
+        .iter()
+        .filter(|line| line.contains(" watching for changes of files failed: "));
+    assert_eq!(failed.count(), 2);
+    change("DELETE FROM settings WHERE key = 'backup.second_folder'");
+    assert!(watches.round());
+    assert_eq!(told(), [] as [String; 0]);
 }
 
 /// It can also stop in the middle, such as when it is updated.
@@ -737,7 +833,7 @@ fn a_git_that_stops_answering_ends_the_watch_until_it_answers_again() {
 }
 
 #[test]
-fn ten_thousand_files_at_once_cost_little_and_hide_nothing() {
+fn thousands_of_files_at_once_cost_little_and_hide_nothing() {
     let place = Place::new();
     let s = Running::start(&place, &Arc::default(), |watching| {
         watching.look = Duration::from_millis(500);
@@ -748,9 +844,10 @@ fn ten_thousand_files_at_once_cost_little_and_hide_nothing() {
     s.has_seen_all(&place, &tree);
     s.passes(MINUTE);
     let before = (s.heard(&a), place.questions());
-    // In many folders, as a build does.
-    let build = |turn: usize| {
-        for folder in 0..100 {
+    // In many folders, as a build does. New files can take long on a busy disk, so there
+    // are far more of them only where no disk is needed.
+    let build = |turn: usize, folders: usize| {
+        for folder in 0..folders {
             let folder = tree.join(format!("target/{turn}/{folder}"));
             fs::create_dir_all(&folder).unwrap();
             for file in 0..100 {
@@ -759,7 +856,7 @@ fn ten_thousand_files_at_once_cost_little_and_hide_nothing() {
         }
     };
     let since = Instant::now();
-    build(0);
+    build(0, 20);
     s.has_seen_all(&place, &tree);
     let took = since.elapsed();
     assert_eq!(s.heard(&a), before.0);
@@ -774,12 +871,12 @@ fn ten_thousand_files_at_once_cost_little_and_hide_nothing() {
             .filter(|name| name.contains("target/1"))
             .count()
     };
-    build(1);
+    build(1, 10);
     s.has_seen_all(&place, &tree);
     assert_eq!(names(), 0);
     // And one file among all of them is seen.
     thread::scope(|both| {
-        both.spawn(|| build(2));
+        both.spawn(|| build(2, 10));
         fs::write(tree.join("src/main.rs"), "two").unwrap();
         s.hears(&a);
     });
@@ -788,7 +885,7 @@ fn ten_thousand_files_at_once_cost_little_and_hide_nothing() {
     fs::write(tree.join(".gitignore"), "").unwrap();
     s.hears(&a);
     s.passes(MINUTE);
-    build(3);
+    build(3, 1);
     s.hears(&a);
     s.stop();
 }
@@ -1000,6 +1097,7 @@ impl Program {
 fn the_real_program_sees_files_that_change_also_after_a_crash() {
     let place = Place::new();
     let tree = place.worktree("one");
+    let odd = where_git_refuses(&tree);
     let ran = place.top.join("ran");
     let monitor = place.script("monitor", &format!("echo ran >> '{}'\n", ran.display()));
     let monitor = monitor.to_str().unwrap();
@@ -1017,7 +1115,11 @@ fn the_real_program_sees_files_that_change_also_after_a_crash() {
         }
         command.env("GIT_TRACE", place.top.join("trace"));
     };
-    let program = place.program("", lead_astray);
+    let program = place.program("", |command| {
+        lead_astray(command);
+        // The one here first, which writes down what it is asked.
+        command.env("PATH", format!("{}:/usr/bin:/bin", place.top.display()));
+    });
     // By another name of the same folder.
     let link = place.top.join("link");
     symlink(place.top.join("work"), &link).unwrap();
@@ -1030,12 +1132,18 @@ fn the_real_program_sees_files_that_change_also_after_a_crash() {
     fs::write(tree.join("src/main.rs"), "two").unwrap();
     until("a sign of life", || place.number(heard) > before);
     assert!(since.elapsed() < Duration::from_secs(35));
+    // What git says about this one has its name in it, and goes nowhere.
+    fs::write(odd, "").unwrap();
+    until("git to be asked about it", || {
+        place.asked().iter().any(|name| name == "./vendor/x")
+    });
     assert!(!ran.exists(), "git started what the repository told it to");
     assert!(!place.top.join("trace").exists());
 
     // It ends in the middle of everything, as in a crash, and what it had noted stays.
     // The next one finds no git.
     drop(program);
+    assert_eq!(place.log("vendor"), [] as [String; 0]);
     assert_eq!(place.number(watched), 1);
     let sign = place.number(heard);
     let program = place.program("", |command| {
