@@ -555,6 +555,7 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     // SQLite makes the log only when it first reads or writes with one. From here
     // on it is there, and `Home` can note which file it is.
     conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
+    before_start::goes_by_its_own_log(&conn, home)?;
     Ok(conn)
 }
 

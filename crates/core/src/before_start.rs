@@ -280,6 +280,19 @@ impl Left {
     }
 }
 
+/// Refuses the start if SQLite counts entries in a log that has nothing in it, asked on
+/// the store's own connection before it saves anything. Whoever is first to open the
+/// index begins it anew, so somebody else has it open then. `look` can't always see that:
+/// if another file was put in the place of the database, nobody has a lock on it.
+pub(crate) fn goes_by_its_own_log(conn: &Connection, home: &Home) -> Result<(), CoreError> {
+    // This only asks (sqlite.org: pragma.html, wal_checkpoint).
+    let in_log: i64 = conn.query_row("PRAGMA wal_checkpoint(NOOP)", [], |row| row.get(1))?;
+    if in_log > 0 && home.size(LOG)?.is_none_or(|size| size == 0) {
+        return Err(somebody_has_it_open(home));
+    }
+    Ok(())
+}
+
 fn log_is_missing(home: &Home, is_there: bool) -> CoreError {
     let what = if is_there { "empty" } else { "gone" };
     CoreError::Invalid(about_path(

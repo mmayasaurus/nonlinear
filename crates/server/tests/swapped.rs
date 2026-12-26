@@ -432,6 +432,44 @@ fn an_empty_log_that_somebody_goes_by_is_refused() {
     assert_eq!(server.add_team("ONE").0, 400, "ONE is gone");
 }
 
+/// As when a backup is put in place by hand while another program still has the database
+/// open that was there. It holds no lock on the new one, but SQLite would share with it
+/// what it knows about the old log.
+#[test]
+fn a_new_database_beside_somebody_who_has_the_old_one_open_is_refused() {
+    for a_backup in [false, true] {
+        let top = TempDir::new().unwrap();
+        let top = fs::canonicalize(top.path()).unwrap();
+        let other = stopped_beside(&top, true, &[]);
+        let data = top.join("data");
+        let (db, new) = (data.join("nonlinear.db"), top.join("new"));
+        let from = if a_backup {
+            let made = fs::read_dir(data.join("backups")).unwrap().next().unwrap();
+            made.unwrap().path().join("nonlinear.db")
+        } else {
+            db.clone()
+        };
+        copy_folder(&from, &new);
+        fs::rename(&db, top.join("old")).unwrap();
+        fs::rename(&new, &db).unwrap();
+        fs::rename(data.join(LOG), top.join("log")).unwrap();
+
+        for _ in 0..3 {
+            let (code, said) = Running::begin(&top).ends();
+            assert_eq!(code, Some(1), "{a_backup}: {said}");
+            assert!(said.contains("Another program still has the"), "{said}");
+            assert!(said.contains("Close that program, then start"), "{said}");
+        }
+        drop(other);
+        let server = Running::start(&top);
+        assert_eq!(server.add_team("ONE").0, 200, "{a_backup}");
+        // A hard stop.
+        drop(server);
+        let server = Running::start(&top);
+        assert_eq!(server.add_team("ONE").0, 400, "{a_backup}: ONE is gone");
+    }
+}
+
 /// Another program alone does no harm, and neither does a log that is gone.
 #[test]
 fn a_start_beside_another_program_or_without_the_log_goes_on() {
