@@ -1023,6 +1023,9 @@ fn a_mac_that_shuts_down_ends_it_in_an_orderly_way() {
         assert!(app.ended().success(), "{name}");
         assert!(!mac.data().join("server.json").exists(), "{name}");
         assert!(app.log().contains("stopping"), "{name}: {}", app.log());
+        // The database was closed, and all of it is in one file.
+        assert!(mac.data().join("nonlinear.db").exists());
+        assert!(!mac.data().join("nonlinear.db-wal").exists(), "{name}");
         assert!(app.asked_nothing("ask"), "{name}");
     }
 }
@@ -1398,6 +1401,31 @@ fn trying_again_waits_for_what_the_old_server_still_does() {
     app.loaded(&new);
     let basics = app.call(&new, &json!({ "window": "basics" }));
     assert_eq!(basics["status"], 200, "{basics}");
+}
+
+/// The same when the owner has had enough. The database is closed before the app is gone.
+#[test]
+fn quitting_waits_for_what_the_old_server_still_does() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    let page = app.page();
+    assert_eq!(app.send(json!({ "hold_the_store": true })), true);
+    let away = mac.dir.path().join("away");
+    fs::rename(mac.data(), &away).unwrap();
+    app.call(&page, &json!({ "window": "basics" }));
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    fs::rename(&away, mac.data()).unwrap();
+    assert!(mac.data().join("nonlinear.db-wal").exists());
+    app.js(
+        &problem,
+        "[...document.querySelectorAll('button')].at(-1).click()",
+    );
+    thread::sleep(A_MOMENT);
+    assert!(app.is_running(), "{}", app.log());
+    app.tell(&json!({ "hold_the_store": false }));
+    assert!(app.ended().success());
+    assert!(!mac.data().join("nonlinear.db-wal").exists());
 }
 
 /// A disk that sleeps, or one in the network. The owner doesn't wait for it.

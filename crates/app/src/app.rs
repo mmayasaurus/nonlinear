@@ -304,9 +304,13 @@ impl Nonlinear {
         self.end_the_turn();
         Turn::tidy(&self.app.config().identifier);
         let now = std::mem::replace(&mut self.life().now, Now::NotYet);
-        if let Now::Running(running) = now
-            && !running.stop()
-        {
+        // A server closes its database last, also one that ended by itself.
+        let is_closed = match now {
+            Now::Running(running) => running.stop() && self.hold.is_over(TO_LET_GO),
+            Now::Stopped(_) => self.hold.is_over(TO_LET_GO),
+            Now::NotYet | Now::Starting { .. } => true,
+        };
+        if !is_closed {
             self.log
                 .line("ended without waiting any longer for the disk");
         }

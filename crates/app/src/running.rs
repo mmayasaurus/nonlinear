@@ -21,7 +21,8 @@ use crate::quit::AtWork;
 /// How long the end is waited for. The server itself gives up after 5 seconds for what still
 /// runs, and 10 for the database, so this is only for a disk that doesn't answer at all.
 const TO_THE_END: Duration = Duration::from_secs(20);
-/// How long the next start waits until nothing of the last one holds the folder any more.
+/// How long the next start, and the end of the app, wait until nothing of the last server holds the
+/// folder any more.
 pub const TO_LET_GO: Duration = Duration::from_secs(5);
 /// How long the owner waits at most until they are asked whether they want to quit.
 const TO_LOOK: Duration = Duration::from_secs(2);
