@@ -59,7 +59,8 @@ impl ToTell {
 /// one found missing itself, with what became of its copy.
 ///
 /// A start that is refused changes neither of the two files, so the next one finds the same
-/// and goes by the same copy. Only one with another number is about something else.
+/// and goes by the same copy. Only one with another number is about something else. But that
+/// the end of a log is missing is found only once, because the look begins the index anew.
 pub(crate) fn together(mut earlier: Vec<ToTell>, now: Option<ToTell>, copy: Kept) -> Vec<ToTell> {
     let now = now.map(|now| ToTell { copy, ..now });
     match (earlier.last_mut(), now) {
@@ -67,6 +68,7 @@ pub(crate) fn together(mut earlier: Vec<ToTell>, now: Option<ToTell>, copy: Kept
         // Cut off before it had made its copy, so this one is as good.
         (Some(last), None) if last.copy == Kept::Unknown => last.copy = copy,
         (Some(_), None) => {}
+        (Some(_), Some(now)) if now.log == LastLog::NotWhole => earlier.push(now),
         (Some(last), Some(now)) => match (last.copy, copy) {
             (Kept::As(one), Kept::As(two)) if one == two => last.log = now.log,
             (Kept::As(_), Kept::As(_)) => earlier.push(now),

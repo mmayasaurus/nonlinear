@@ -82,12 +82,19 @@ pub(crate) fn is_damaged(error: &CoreError) -> bool {
 
 /// The same before a start, when nothing of it has been opened for saving. Then somebody
 /// may have swapped the database or its log, and putting that right gives everything
-/// back.
-pub(crate) fn damaged_before_start(dir: &Path) -> CoreError {
+/// back. Otherwise the newest copy from before a start may be newer than any backup. `copies`
+/// says whether there are any, with the text that says how to use them.
+pub(crate) fn damaged_before_start(dir: &Path, copies: bool) -> CoreError {
     let swapped = "If somebody moved or replaced nonlinear.db or nonlinear.db-wal in the folder \
                    below, put back what was there instead, then start Nonlinear again. Neither \
                    of them was changed.";
-    CoreError::Invalid(about_path(&format!("{DAMAGED} {swapped}"), dir))
+    let otherwise = if copies {
+        " If nobody did, take both files from the newest folder in before-start instead of a \
+         backup, if that is newer. WHAT TO DO in READ ME.txt there says how."
+    } else {
+        ""
+    };
+    CoreError::Invalid(about_path(&format!("{DAMAGED} {swapped}{otherwise}"), dir))
 }
 
 /// How many characters a refusal gives back of what a call sent, where no lower

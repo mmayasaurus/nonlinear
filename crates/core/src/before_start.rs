@@ -72,7 +72,7 @@ pub(crate) fn look(home: &Home, newest: usize, now: Ms) -> Result<Found, CoreErr
     look_and(home, newest, now, &|_| ()).map_err(|error| {
         // SQLite can say so at any step, not only once it has looked through everything.
         if is_damaged(&error) {
-            damaged_before_start(&home.dir)
+            damaged_before_start(&home.dir, is_explained(home))
         } else {
             error
         }
@@ -108,8 +108,11 @@ fn look_and(home: &Home, newest: usize, now: Ms, at: &dyn Fn(Step)) -> Result<Fo
     let missing = missing.map(|log| ToTell::just_found(log, now));
     let mut noted = Ok(());
     let mut written = earlier.clone();
-    // One that is there already is enough until there is a copy.
-    if let (Some(missing), true) = (missing, written.is_empty()) {
+    // If the log is gone, the next start finds the same, so one that is there already is
+    // enough until there is a copy.
+    if let Some(missing) = missing
+        && (written.is_empty() || missing.log == LastLog::NotWhole)
+    {
         written.push(missing);
         noted = note(home, &written);
     }

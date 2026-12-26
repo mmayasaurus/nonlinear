@@ -197,8 +197,8 @@ pub(crate) fn tell_what_was_found(store: &Store, log: &Log) {
     }
     if !found.to_tell.is_empty() && !found.is_missing_something() {
         log.line(
-            "An earlier start found that the newest work may be missing, and couldn't tell the \
-             owner",
+            "An earlier start found that the newest work may be missing. The owner is told, if \
+             that hasn't worked yet",
         );
     }
     telling(store, log, || store.tell_cut_off());

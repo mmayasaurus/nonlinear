@@ -148,9 +148,18 @@ pub(crate) fn told_anew(tx: &Tx, about: &About) -> Result<Vec<Ms>, CoreError> {
         }
         times.push(row.get(0)?);
     }
-    // One that was told twice was only once.
-    times.dedup();
     Ok(times)
+}
+
+/// Whether there is a notice about this from that time already, whatever has become of it.
+pub(crate) fn is_told(tx: &Tx, about: &About, at: Ms) -> Result<bool, CoreError> {
+    Ok(tx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM asks
+             WHERE issue_id IS NULL AND crew_id IS NULL
+               AND substr(question, 1, length(?1)) = ?1 AND asked_at = ?2)",
+        params![about.what, at],
+        |r| r.get(0),
+    )?)
 }
 
 /// Closes what is open about this, because a backup worked, and with that the

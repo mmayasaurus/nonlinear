@@ -627,6 +627,7 @@ const FOUND: [(&str, Before, &[&str]); 4] = [
             "couldn't be copied",
             "free space",
             "there is nothing to do",
+            "put the right nonlinear.db there alone",
         ],
     ),
     (
@@ -1132,34 +1133,146 @@ fn without_a_copy_a_notice_still_says_what_helps_with_an_earlier_loss() {
     assert!(said.contains(words), "{said}");
 }
 
-/// Then it is told once more, but it wasn't once more.
+/// Somebody who reads can keep the note there long after it was told, or it can't be taken
+/// away. The time tells what was told already.
 #[test]
-fn a_note_that_stays_after_it_was_told_is_no_second_loss() {
+fn what_was_told_isnt_told_again() {
     let (first_dir, mut folder) = cut_off();
+    without_its_log(&folder);
+    // Two of them, and no run could tell the first.
+    let store = open(&folder).unwrap();
+    store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+    store.fold_in_the_log().unwrap();
+    store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+    let (second_dir, next) = stopped_hard(&folder);
+    without_its_log(&next);
+    folder = next;
+    let two = open(&folder).unwrap();
+    two.start_worked().unwrap();
+    let note = fs::read(folder.join(TO_TELL)).unwrap();
+    two.tell_cut_off().unwrap();
+    let told_first = two.open_asks().unwrap();
+    assert!(told_first[0].question.contains("the second time"));
+    // As long as a store is open, its folder is as a hard stop leaves it.
+    let mut before = vec![(store, first_dir), (two, second_dir)];
+
+    let start = |folder: &Path| {
+        let (dir, next) = stopped_hard(folder);
+        fs::write(next.join(TO_TELL), &note).unwrap();
+        let store = open(&next).unwrap();
+        store.start_worked().unwrap();
+        store.tell_cut_off().unwrap();
+        store.forget_what_was_told().unwrap();
+        assert!(!next.join(TO_TELL).exists());
+        let mut asks = store.open_asks().unwrap();
+        // That this run was cut off is something else, and still said.
+        let others = asks.iter().filter(|ask| ask.question.starts_with(CUT_OFF));
+        assert_eq!(others.count(), 1, "{asks:?}");
+        asks.retain(|ask| ask.question.starts_with(MAY_BE_MISSING));
+        (dir, next, store, asks)
+    };
+    for _ in 0..3 {
+        let (dir, next, store, asks) = start(&folder);
+        assert_eq!(asks, told_first);
+        before.push((store, dir));
+        folder = next;
+    }
+
+    // Nor once the owner has closed it.
+    let (last, _) = before.last().unwrap();
+    last.answer(&owner_ctx(), told_first[0].id, "I know.")
+        .unwrap();
+    let (dir, next, store, asks) = start(&folder);
+    assert_eq!(asks, []);
+    before.push((store, dir));
+
+    // The next loss is a new one, and it is the first since then.
+    let (store, _) = before.last().unwrap();
+    store.fold_in_the_log().unwrap();
+    store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+    let (_dir, lost) = stopped_hard(&next);
+    without_its_log(&lost);
+    fs::write(lost.join(TO_TELL), &note).unwrap();
+    let (_store, asks) = told(&lost);
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert!(asks[0].question.starts_with(MAY_BE_MISSING), "{asks:?}");
+    assert!(!asks[0].question.contains(SINCE), "{asks:?}");
+}
+
+/// The first was told, and somebody who reads keeps its note there. Then a start finds that
+/// the end of the log is missing, and is refused for another reason. The next one would know
+/// only of the first.
+#[test]
+fn a_second_loss_is_written_down_although_the_first_still_is() {
+    let (_dir, folder) = cut_off();
     without_its_log(&folder);
     let store = open(&folder).unwrap();
     store.start_worked().unwrap();
     let note = fs::read(folder.join(TO_TELL)).unwrap();
     store.tell_cut_off().unwrap();
     store.forget_what_was_told().unwrap();
-    // As long as a store is open, its folder is as a hard stop leaves it.
-    let mut before = vec![(store, first_dir)];
+    let first = store.open_asks().unwrap().remove(0);
+    store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+    store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+    let (_dir, folder) = stopped_hard(&folder);
+    drop(store);
+    fs::write(folder.join(TO_TELL), &note).unwrap();
+    let log = fs::read(folder.join(LOG)).unwrap();
+    fs::write(folder.join(LOG), &log[..log.len() - 1]).unwrap();
+    let right = fs::read(folder.join(DATABASE)).unwrap();
+    let mut damaged = right.clone();
+    let last = damaged.len() - 4096;
+    damaged[last..].fill(b'?');
+    fs::write(folder.join(DATABASE), damaged).unwrap();
     for _ in 0..2 {
-        let (dir, next) = stopped_hard(&folder);
-        fs::write(next.join(TO_TELL), &note).unwrap();
-        let (store, asks) = told(&next);
-        assert_eq!(asks.len(), 1, "{asks:?}");
-        let said = &asks[0].question;
-        assert!(said.starts_with(MAY_BE_MISSING), "{said}");
-        assert!(!said.contains(SINCE), "{said}");
-        assert!(!said.contains("It also happened"), "{said}");
-        before.push((store, dir));
-        folder = next;
+        let why = why_not(&folder).to_string();
+        assert!(why.contains("The database file is damaged"), "{why}");
     }
-    let (_dir, lost) = stopped_hard(&folder);
-    without_its_log(&lost);
-    let (_store, asks) = told(&lost);
-    assert!(asks[0].question.contains("the second time"), "{asks:?}");
+
+    fs::write(folder.join(DATABASE), right).unwrap();
+    let (_store, asks) = told(&folder);
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    let said = &asks[0].question;
+    assert!(said.contains("the second time"), "{said}");
+    assert!(said.contains("the end of its log"), "{said}");
+    assert!(asks[0].asked_at > first.asked_at, "{asks:?}");
+    let words = format!("It also happened {}.", on(first.asked_at));
+    assert!(said.contains(&words), "{words} {said}");
+}
+
+/// The newest copy is from before the run that was cut off, with its log, and that can be
+/// newer than any backup. Whoever does what the refusal says goes on from there.
+#[test]
+fn a_damaged_database_can_be_followed_by_the_newest_copy() {
+    let (_dir, folder) = cut_off();
+    let store = open(&folder).unwrap();
+    store.start_worked().unwrap();
+    let words = "take both files from the newest folder in before-start instead of a backup";
+    // Without a copy it says nothing of that.
+    let (_dir, damaged) = stopped_hard(&folder);
+    fs::rename(damaged.join("before-start"), damaged.join("aside")).unwrap();
+    fs::write(damaged.join(DATABASE), "?".repeat(9000)).unwrap();
+    let why = why_not(&damaged).to_string();
+    assert!(!why.contains("before-start"), "{why}");
+
+    fs::rename(damaged.join("aside"), damaged.join("before-start")).unwrap();
+    let why = why_not(&damaged).to_string();
+    assert!(why.contains("Restore a backup"), "{why}");
+    assert!(why.contains(words), "{why}");
+    assert!(why.contains(READ_ME), "{why}");
+    stands_alone(&why, damaged.to_str().unwrap());
+    without_its_log(&damaged);
+    for name in [DATABASE, LOG] {
+        fs::copy(
+            damaged.join("before-start/1").join(name),
+            damaged.join(name),
+        )
+        .unwrap();
+    }
+    let store = open(&damaged).unwrap();
+    let count = "SELECT count(*) FROM teams";
+    let teams = store.read(|conn| Ok(conn.query_row(count, [], |row| row.get::<_, i64>(0))?));
+    assert_eq!(teams.unwrap(), 2);
 }
 
 /// Neither of them was told, so the notice is about both.

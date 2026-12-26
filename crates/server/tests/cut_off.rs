@@ -574,9 +574,9 @@ fn what_cant_be_written_down_is_told_all_the_same() {
     assert_eq!(about_missing_work(&server).len(), 1);
 }
 
-/// Being told twice is better than not at all.
+/// It was told, and nothing but its note is left.
 #[test]
-fn what_stays_written_down_is_told_once_more() {
+fn what_stays_written_down_isnt_told_again() {
     let place = Place::new();
     let (server, _, _) = at_work(&place.top);
     drop(server);
@@ -600,11 +600,9 @@ fn what_stays_written_down_is_told_once_more() {
     let heard = &server.heard;
     let words = "An earlier start found that the newest work may be missing";
     assert_eq!(heard.matches(words).count(), 1, "{heard}");
-    // With the same words and the same time: it wasn't another loss.
-    let again = the_notice_about_missing_work(&server);
-    assert_eq!(again, (first, was));
+    assert_eq!(the_notice_about_missing_work(&server), (first, was));
     let (_, now) = server.ask(json!("ask_list"));
-    assert_ne!(now, asks);
+    assert_eq!(now, asks);
     assert!(!note.exists());
     server.stops();
     let server = Running::start(&place.top);

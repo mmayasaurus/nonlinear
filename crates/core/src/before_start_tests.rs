@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -15,7 +16,8 @@ use tempfile::TempDir;
 use super::{Counted, Left, Step, beside_others, counted, is_newer, look_and, what_there_is_of_it};
 use crate::home::{INDEX, LOG};
 use crate::testing::{Bench, TestClock, owner_ctx};
-use crate::{Home, LastLog, Store};
+use crate::to_tell::note;
+use crate::{Home, Kept, LastLog, Store, ToTell};
 
 const DATABASE: &str = "nonlinear.db";
 
@@ -192,6 +194,50 @@ fn a_start_goes_on_if_the_log_couldnt_be_counted() {
     assert_eq!(found.log, LastLog::NotCounted);
     assert_eq!((found.cut_off, found.to_tell), (true, Vec::new()));
     assert_eq!(found.copy, Some(Ok("before-start/1".into())));
+}
+
+/// An older loss is still written down, and this start finds another one. Wherever it is
+/// stopped after that, the next start knows of both.
+#[test]
+fn a_second_loss_is_written_down_before_the_copy_is_made() {
+    for stops_at in [Step::Counted, Step::LookedThrough, Step::LogCopied] {
+        let (dir, home) = cut_off();
+        let path = |name: &str| dir.path().join(name);
+        // By another program that is stopped hard too, so that the index counts all of it.
+        let other = Connection::open(path(DATABASE)).unwrap();
+        other
+            .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+            .unwrap();
+        copy(&path(INDEX), &path("counted"));
+        copy(&path(LOG), &path("whole"));
+        drop(other);
+        let (first, second) = cut_off();
+        copy(&first.path().join(DATABASE), &path(DATABASE));
+        drop(second);
+        let log = fs::read(path("whole")).unwrap();
+        fs::write(path(LOG), &log[..log.len() - 1]).unwrap();
+        copy(&path("counted"), &path(INDEX));
+        let older = ToTell {
+            log: LastLog::Gone,
+            copy: Kept::As(7),
+            at: 5,
+        };
+        note(&home, &[older]).unwrap();
+        let stopped = catch_unwind(AssertUnwindSafe(|| {
+            look_and(&home, 1, 10, &|step| {
+                assert!(step != stops_at, "stopped");
+            })
+        }));
+        assert!(stopped.is_err(), "{stops_at:?}");
+        let found = look_and(&home, 1, 20, &|_| ()).unwrap();
+        assert_eq!(found.log, LastLog::Whole, "{stops_at:?}");
+        let newer = ToTell {
+            log: LastLog::NotWhole,
+            copy: Kept::As(1),
+            at: 10,
+        };
+        assert_eq!(found.to_tell, [older, newer], "{stops_at:?}");
+    }
 }
 
 /// Files can't be given every time that they could have.

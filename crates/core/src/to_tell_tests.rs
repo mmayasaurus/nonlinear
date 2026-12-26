@@ -47,6 +47,21 @@ fn a_loss_is_another_one_only_if_there_is_another_copy() {
             As(3),
             vec![first, one(Gone, As(2), 15), one(Gone, As(3), 20)],
         ),
+        // SQLite begins its index anew at once, so the next start can't find this one again.
+        (
+            "the end is missing now, without a copy",
+            vec![first],
+            now(NotWhole),
+            No,
+            vec![first, one(NotWhole, No, 20)],
+        ),
+        (
+            "the end is missing now, after a start that had no copy yet",
+            vec![one(Gone, Unknown, 10)],
+            now(NotWhole),
+            As(1),
+            vec![one(Gone, Unknown, 10), one(NotWhole, As(1), 20)],
+        ),
         // Nobody can say. If the first was told and only its note is still there, this has to
         // be told as another one, and it goes by its time.
         (

@@ -15,7 +15,7 @@ use jiff::{Timestamp, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 
 use crate::asks::add_notice_of;
-use crate::backup_notices::{About, over, raise, told_anew, told_otherwise};
+use crate::backup_notices::{About, is_told, over, raise, told_anew, told_otherwise};
 use crate::before_start::is_explained;
 use crate::store::SYSTEM;
 use crate::to_tell::{Kept, ToTell, forget, written_down};
@@ -45,6 +45,11 @@ impl Found {
     /// Whether this start itself found that the newest work may be missing.
     pub fn is_missing_something(&self) -> bool {
         self.log.is_missing_something()
+    }
+
+    /// Whether the last run was cut off in a way that the owner hears of.
+    fn says_so_of_the_last_run(&self) -> bool {
+        self.cut_off && self.log != LastLog::None
     }
 }
 
@@ -93,17 +98,6 @@ const NEXT_TIME: &str = "So that a copy works the next time, check that the disk
                          that you're allowed to change Nonlinear's data folder, and that \
                          before-start in there is an ordinary folder.";
 
-/// Which of the two the owner is told, if any.
-fn notice(found: &Found) -> Option<&'static About> {
-    if !found.to_tell.is_empty() {
-        Some(&MAY_BE_MISSING)
-    } else if found.cut_off && found.log != LastLog::None {
-        Some(&LAST_TIME)
-    } else {
-        None
-    }
-}
-
 /// That Nonlinear was cut off the last time it ran. `explained` says whether the text beside
 /// the copies is there.
 fn last_time(found: &Found, explained: bool) -> String {
@@ -126,8 +120,11 @@ fn last_time(found: &Found, explained: bool) -> String {
             ""
         };
         format!(
-            "{what}, but it couldn't be copied before it was used again. {advice} {NEXT_TIME} \
-             What is in it already is from earlier starts{how}."
+            "{what}, but it couldn't be copied before it was used again. {advice} If somebody \
+             swapped nonlinear.db, something is missing, and the right one turns up, stop \
+             Nonlinear, move nonlinear.db, nonlinear.db-wal and nonlinear.db-shm out of the data \
+             folder, keep them, and put the right nonlinear.db there alone. {NEXT_TIME} What is in \
+             it already is from earlier starts{how}."
         )
     }
 }
@@ -274,25 +271,36 @@ impl Store {
         if self.told.load(Ordering::SeqCst) {
             return Ok(());
         }
-        let Some(about) = notice(&self.found) else {
+        let found = &self.found;
+        if found.to_tell.is_empty() && !found.says_so_of_the_last_run() {
             return Ok(());
-        };
+        }
         let explained = is_explained(&self.home);
         self.write(&SYSTEM, "cut_off", &(), |tx| {
-            over(tx, about)?;
-            if self.found.to_tell.is_empty() {
-                return raise(tx, about, &last_time(&self.found, explained));
+            // What was told stays written down until its notice is in the database itself.
+            // The time tells which that is.
+            let mut untold = Vec::new();
+            for missing in &found.to_tell {
+                if !is_told(tx, &MAY_BE_MISSING, missing.at)? {
+                    untold.push(missing);
+                }
             }
+            if untold.is_empty() {
+                if !found.says_so_of_the_last_run() {
+                    return Ok(());
+                }
+                over(tx, &LAST_TIME)?;
+                return raise(tx, &LAST_TIME, &last_time(found, explained));
+            }
+            over(tx, &MAY_BE_MISSING)?;
             // That was about a run before the last one.
             told_otherwise(tx, &LAST_TIME)?;
             let (now, zone) = (tx.now, TimeZone::system());
             let here = Here { now, zone };
             // Each of them, although the next one closes it at once: later notices go by
             // these to say how often it was, and when.
-            for missing in &self.found.to_tell {
-                let mut before = told_anew(tx, about)?;
-                // It was told already, and the note about it couldn't be taken away.
-                before.retain(|at| *at != missing.at);
+            for missing in untold {
+                let before = told_anew(tx, &MAY_BE_MISSING)?;
                 let said = may_be_missing(missing, &before, explained, &here);
                 add_notice_of(tx, &said, missing.at)?;
             }
@@ -303,7 +311,7 @@ impl Store {
     }
 
     /// Once the owner has been told that work may be missing, nothing needs to remember it
-    /// any more. If this fails, the next start tells it again.
+    /// any more. If this fails, it is tried again, also by the next start.
     ///
     /// Not before the notice is in the database itself. Until then it is only in the log,
     /// which can get lost like the one that the notice is about. If somebody who reads keeps
