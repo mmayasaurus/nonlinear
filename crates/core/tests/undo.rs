@@ -20,7 +20,8 @@ use common::{
 };
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, HistoryLine, NewHandoff, Undone, What,
+    Actor, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, HistoryLine, NewHandoff, NewLabel,
+    Undone, What,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -515,6 +516,56 @@ fn a_group_that_allows_one_again_says_who_would_lose_a_label() {
     assert_eq!(also.as_deref(), Some(says));
     b.store.undo(&owner_ctx(), several, true).unwrap();
     assert_eq!(row(&b, &id).labels.len(), 1);
+}
+
+/// A team can write a group in other capitals than a label for every team does. It is one
+/// group all the same, so nobody has changed anything if it comes back in the other ones.
+#[test]
+fn a_group_in_other_capitals_is_the_same_group() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let mut other = new_issue("Elsewhere");
+    other.team = Some("OTH".into());
+    let (there, here) = (create(&b, other), b.issue("Here"));
+    for (id, label) in [(&there, "Kind › Bug"), (&here, "kind › Slow")] {
+        b.store.add_label(&owner_ctx(), id, label).unwrap();
+    }
+    let new = |team: Option<&str>, group: Option<&str>, name: &str| {
+        let label = NewLabel {
+            team: team.map(Into::into),
+            group: group.map(Into::into),
+            name: name.into(),
+            color: None,
+        };
+        b.store.add_label_to_team(&owner_ctx(), label).unwrap()
+    };
+    let everywhere = new(None, Some("kind"), "Any");
+    let odd = new(Some("TST"), None, "Odd");
+    let labels = basics(&b).labels;
+    let slow = labels.iter().find(|label| label.name == "Slow").unwrap().id;
+    let group = |id: i64| {
+        let mut labels = basics(&b).labels.into_iter();
+        labels.find(|label| label.id == id).unwrap().group
+    };
+    assert_eq!(group(everywhere).as_deref(), Some("Kind"));
+    let joins = |id: i64, from: Value, to: Value| {
+        change_it(&b, What::Label(id), Field::Group, from, to).unwrap()[0]
+    };
+    let mut goes_in = joins(odd, json!(null), json!("kind"));
+    assert_eq!(group(odd).as_deref(), Some("kind"));
+    joins(slow, json!("kind"), json!(null));
+    let mut goes_out = joins(odd, json!("kind"), json!(null));
+    for _ in 0..2 {
+        let back = |event: i64, expected: Option<&str>| {
+            let undone = undo(&b, event).unwrap();
+            assert_eq!(group(odd).as_deref(), expected);
+            undone.events[0]
+        };
+        let in_again = back(goes_out, Some("Kind"));
+        let out_again = back(goes_in, None);
+        goes_in = back(out_again, Some("Kind"));
+        goes_out = back(in_again, None);
+    }
 }
 
 /// An event only has the number of a line that it left as it was.

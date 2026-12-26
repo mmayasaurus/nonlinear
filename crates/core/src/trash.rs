@@ -491,7 +491,7 @@ pub(crate) fn take_out(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
     }
     one.said().save(tx, kind)?;
 
-    // What was changed about a group of labels meanwhile left this alone.
+    // Whoever changed a group of labels meanwhile wasn't told of what is in the trash.
     let mut back = Vec::new();
     let mut team = one.team;
     match one.kind {
@@ -524,10 +524,10 @@ pub(crate) fn take_out(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
         }
         _ => {}
     }
-    match team {
-        Some(team) if !back.is_empty() => one_of_each_group(tx, team, &back),
-        _ => Ok(()),
+    for on in back {
+        one_of_each_group(conn, team.unwrap_or_default(), on)?;
     }
+    Ok(())
 }
 
 // ---- Taking that back ----

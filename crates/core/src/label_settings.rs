@@ -16,7 +16,7 @@ use crate::edit_forms::{GroupSeen, object};
 use crate::edit_rules::{Kind, Rule};
 use crate::issues::touch;
 use crate::label_names::{OWNER_CHECKS, clean_label, in_group, own_look};
-use crate::labels::{Labels, On, note_swap, take_off, worn};
+use crate::labels::{Labels, On, note_swap, take_off};
 use crate::projects::clean_color;
 use crate::teams::team_id;
 use crate::things::Thing;
@@ -245,7 +245,12 @@ pub(crate) fn not_as_seen(
         None => (from.clone(), 0, 0),
     };
     let knows = issues as u64 <= issues_seen && projects as u64 <= projects_seen;
-    if seen == now && knows {
+    // A group that comes back can be written in the capitals of another one by now.
+    let same = match (field, seen.as_str(), now.as_str()) {
+        (Field::Group, Some(seen), Some(now)) => name_key(seen) == name_key(now),
+        _ => seen == now,
+    };
+    if same && knows {
         return Ok(None);
     }
     if losing.is_empty() {
@@ -328,8 +333,8 @@ fn lose(tx: &Tx, losing: Losing) -> Result<(), CoreError> {
 // ---- Out of the trash ----
 
 /// Fits a label that is about to come out of the trash to what is there by now: how its
-/// group is written, and whether that allows one label at most. Of several of the group an
-/// issue or a project keeps the one that it got last.
+/// group is written, and whether that allows one label at most. Refuses it if something
+/// would lose a label then.
 pub(crate) fn comes_back(tx: &Tx, id: i64) -> Result<(), CoreError> {
     let sql = "SELECT team_id, grp, name, pick_one FROM labels WHERE id = ?1";
     let (team, group, name, own): (Option<i64>, Option<String>, String, bool) =
@@ -356,7 +361,19 @@ pub(crate) fn comes_back(tx: &Tx, id: i64) -> Result<(), CoreError> {
     };
     let (as_written, pick_one) = known.group(&group, Some(id), Some(own));
     if pick_one {
-        lose(tx, losing(tx.conn, &label, &group, true)?)?;
+        let losing = losing(tx.conn, &label, &group, true)?;
+        if let Some(first) = losing.keys().next() {
+            let first = first.called(tx.conn)?;
+            let who = match losing.len() - 1 {
+                0 => format!("{first} has another label"),
+                more => format!("{first} and {more} more have another label"),
+            };
+            return Err(CoreError::Invalid(format!(
+                "{who} of the group \"{as_written}\" by now, and that allows only one, so nothing \
+                 was put back. Let the group allow more than one first, or take the other label \
+                 off."
+            )));
+        }
     }
     if (&as_written, pick_one) == (&group, own) {
         return Ok(());
@@ -370,21 +387,21 @@ pub(crate) fn comes_back(tx: &Tx, id: i64) -> Result<(), CoreError> {
         .save(tx, "label.group")
 }
 
-/// Holds for issues and projects of a team that have just come out of the trash what holds
-/// for all others: one label at most of a group that allows no more. It is the one that they
-/// got last.
-pub(crate) fn one_of_each_group(tx: &Tx, team: i64, these: &[On]) -> Result<(), CoreError> {
-    let labels = Labels::of_team(tx.conn, team)?;
-    let mut losing = Losing::new();
-    for on in these {
-        let worn = worn(tx.conn, *on)?;
-        let shown: Vec<i64> = worn.iter().filter(|w| w.shows).map(|w| w.id).collect();
-        let (_, go) = labels.with_room_for(&shown);
-        if !go.is_empty() {
-            losing.insert(*on, go);
-        }
-    }
-    lose(tx, losing)
+/// Refuses that something of a team comes out of the trash if it has more than one label of a
+/// group that allows no more by now. It would lose one, and nobody has said which.
+pub(crate) fn one_of_each_group(conn: &Connection, team: i64, on: On) -> Result<(), CoreError> {
+    let labels = Labels::on(conn, on, team)?;
+    let shown = labels.worn.iter().filter(|worn| worn.shows);
+    let shown: Vec<i64> = shown.map(|worn| worn.id).collect();
+    let (_, no_room) = labels.with_room_for(&shown);
+    let Some(group) = no_room.first().and_then(|label| labels.group_of(*label)) else {
+        return Ok(());
+    };
+    Err(CoreError::Invalid(format!(
+        "{} has more than one label of the group \"{group}\", and by now that allows only one, \
+         so nothing was put back. Let the group allow more than one first.",
+        on.called(conn)?
+    )))
 }
 
 // ---- Changing it ----

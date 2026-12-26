@@ -632,66 +632,123 @@ fn a_team_takes_everything_in_it_along() {
     assert_eq!(difference(&there, &all_there_is(&b)), [""; 0]);
 }
 
-/// What was changed about a group while something was in the trash holds for it too, once it
-/// is back.
+/// A group can allow only one label by the time something comes back that has two of it.
+/// Nobody loses one without a word: it stays in the trash, and the refusal says what to do.
 #[test]
-fn what_comes_back_has_one_label_of_a_group_that_allows_one() {
+fn nothing_loses_a_label_because_something_came_back() {
     let b = Bench::quick();
-    let ids = [b.issue("One"), b.issue("Two")];
-    let label = |name: &str| {
-        let labels = basics(&b).labels;
-        labels
-            .into_iter()
-            .find(|label| label.name == name)
-            .unwrap()
-            .id
+    let ids = [b.issue("One"), b.issue("Two"), b.issue("Three")];
+    let put_on = |id: &str, label: &str| {
+        b.store.add_label(&owner_ctx(), id, label).unwrap();
     };
-    b.store
-        .add_label(&owner_ctx(), &ids[0], "Size › Big")
-        .unwrap();
+    let label = |name: &str| {
+        let mut labels = basics(&b).labels.into_iter();
+        labels.find(|label| label.name == name).unwrap().id
+    };
+    let refused = |kind, id: &dyn ToString| {
+        let one = these(&[(kind, id)]);
+        nothing_changes(&b, &owner_ctx(), |ctx| b.store.put_all_back(ctx, &one)).to_string()
+    };
+    put_on(&ids[0], "Size › Big");
     let big = label("Big");
-    let allow = |one: bool| {
+    let allow_one = |one: bool, from: Value| {
+        change_it(&b, What::Label(big), Field::PickOne, from, json!(one)).unwrap();
+    };
+    allow_one(false, json!(true));
+    put_on(&ids[0], "Size › Small");
+    let small = label("Small");
+    trash(&b, TrashKind::Issue, &ids[0]);
+    let went = newest_that_goes_back(&b);
+    allow_one(true, json!(false));
+    let expected = "TST-1 has more than one label of the group \"Size\", and by now that allows \
+                    only one, so nothing was put back. Let the group allow more than one first.";
+    assert_eq!(refused(TrashKind::Issue, &ids[0]), expected);
+    // Taking that back is the same.
+    let undone = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, went, true));
+    assert_eq!(undone.to_string(), expected);
+    allow_one(false, json!(true));
+    put_back(&b, TrashKind::Issue, &ids[0]);
+    assert_eq!(row(&b, &ids[0]).labels, [big, small]);
+    trash(&b, TrashKind::Issue, &ids[0]);
+    allow_one(true, json!(false));
+
+    // A label that comes back to something that has another one of its group by now.
+    allow_one(false, json!(true));
+    for id in &ids[1..] {
+        put_on(id, "Size › Big");
+    }
+    trash(&b, TrashKind::Label, big);
+    let went = newest_that_goes_back(&b);
+    let allow_one = |one: bool| {
         change_it(
             &b,
-            What::Label(big),
+            What::Label(small),
             Field::PickOne,
             json!(!one),
             json!(one),
         )
         .unwrap();
     };
-    allow(false);
-    b.store
-        .add_label(&owner_ctx(), &ids[0], "Size › Small")
-        .unwrap();
-    trash(&b, TrashKind::Issue, &ids[0]);
-    allow(true);
-    put_back(&b, TrashKind::Issue, &ids[0]);
-    assert_eq!(row(&b, &ids[0]).labels, [label("Small")]);
-
-    // And a label that comes back to something that got another one of its group.
-    b.store
-        .add_label(&owner_ctx(), &ids[1], "Size › Big")
-        .unwrap();
-    trash(&b, TrashKind::Label, big);
-    b.store
-        .add_label(&owner_ctx(), &ids[1], "Size › Small")
-        .unwrap();
+    let expected = |who: &str| {
+        format!(
+            "{who} of the group \"Size\" by now, and that allows only one, so nothing was put \
+             back. Let the group allow more than one first, or take the other label off."
+        )
+    };
+    let who = [
+        "TST-2 has another label",
+        "TST-2 and 1 more have another label",
+    ];
+    for (id, who) in ids[1..].iter().zip(who) {
+        put_on(id, "Size › Small");
+        allow_one(true);
+        assert_eq!(refused(TrashKind::Label, &big), expected(who));
+        let undone = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, went, true));
+        assert_eq!(undone.to_string(), expected(who));
+        allow_one(false);
+    }
     put_back(&b, TrashKind::Label, big);
-    assert_eq!(row(&b, &ids[1]).labels, [label("Small")]);
+    for id in &ids[1..] {
+        assert_eq!(row(&b, id).labels, [big, small]);
+    }
+
     // Unless there is one like it by then.
     trash(&b, TrashKind::Label, big);
-    b.store
-        .add_label(&owner_ctx(), &ids[1], "size › big")
-        .unwrap();
+    put_on(&ids[1], "size › big");
     assert_eq!(
-        invalid(
-            b.store
-                .put_back(&owner_ctx(), TrashKind::Label, &big.to_string())
-        ),
+        refused(TrashKind::Label, &big),
         "There is another label \"Size › Big\" by now, so this one can't come back. Give that \
          one another name first."
     );
+}
+
+/// Taking off a label that somebody else has just taken off is no mistake, also if it is gone
+/// for good since.
+#[test]
+fn the_number_of_a_label_that_was_removed_is_still_known() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    b.store.add_label(&owner_ctx(), &id, "Big").unwrap();
+    let label = basics(&b).labels[0].id;
+    trash(&b, TrashKind::Label, label);
+    empty(&b, &[(TrashKind::Label, &label)]);
+    let off = json!({ "add": [], "remove": [label] });
+    let seen = json!({ "add": [label], "remove": [] });
+    change_it(&b, issue(&id), Field::Labels, seen, off).unwrap();
+    let on = json!({ "add": [label], "remove": [] });
+    let e = change_it(&b, issue(&id), Field::Labels, json!(null), on).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        format!("The labels name number {label}, and this team has no such label.")
+    );
+    let there: i64 = b
+        .store
+        .read(|conn| {
+            let sql = "SELECT count(*) FROM labels WHERE id = ?1";
+            Ok(conn.query_row(sql, [label], |r| r.get(0))?)
+        })
+        .unwrap();
+    assert_eq!(there, 1);
 }
 
 /// The window offers to put it back where the proof is shown.

@@ -9,10 +9,11 @@ use serde_json::{Value, json};
 use crate::edit::Purpose;
 use crate::edit_events::Said;
 use crate::edit_forms::{Diff, object};
-use crate::issues::Found;
+use crate::issues::{Found, issue_name};
 use crate::label_names::{Label, LabelKey, OWNER_CHECKS, label_key, parse_label};
 use crate::sizes::LABELS;
-use crate::{Actor, Change, CoreError, Field, Tx};
+use crate::things::{Thing, begin};
+use crate::{Actor, Change, CoreError, Field, Tx, What};
 
 /// The labels that a team's issues can have, and those that one issue or project has.
 /// Read once for however many labels it is given.
@@ -42,6 +43,14 @@ impl On {
         match self {
             On::Issue(id) => ("issue_labels", "issue_id", id),
             On::Project(id) => ("project_labels", "project_id", id),
+        }
+    }
+
+    /// As a sentence begins with it.
+    pub(crate) fn called(self, conn: &Connection) -> Result<String, CoreError> {
+        match self {
+            On::Issue(id) => issue_name(conn, id),
+            On::Project(id) => Ok(begin(&Thing::find(conn, &What::Project(id))?.name)),
         }
     }
 }
@@ -92,7 +101,7 @@ impl Swap<'_> {
 
 /// The labels that an issue or project has, those in the trash too, in the order in
 /// which they were put on.
-pub(crate) fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
+fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
     let (table, column, id) = on.stored();
     let mut statement = conn.prepare(&format!(
         "SELECT labels.id, labels.grp, labels.name, labels.trashed_at IS NULL, labels.team_id IS NULL
@@ -312,6 +321,12 @@ impl Labels {
             let there = self.groups.get(group);
             there.is_none_or(|group| group.pick_one)
         })
+    }
+
+    /// How the group of a label is written.
+    pub(crate) fn group_of(&self, label: i64) -> Option<&str> {
+        let key = self.keys.get(&label)?.0.as_ref()?;
+        self.groups.get(key).map(|group| &*group.name)
     }
 
     /// Which of these labels something can have side by side, in their order: of a group with
