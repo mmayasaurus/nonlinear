@@ -43,6 +43,15 @@ test('Tab reaches everything that is off, and each says why', async ({ page }) =
     }
     await expect(one, what).toBeFocused()
     await expect(tip(page), what).toHaveText(words)
+    // VoiceOver says of each that it can't be used, or that it can only be read.
+    expect(
+      await one.evaluate((it) =>
+        ['aria-disabled', 'aria-readonly', 'readonly'].some((said) =>
+          [it, it.closest('[role=radiogroup]')].some((at) => at?.hasAttribute(said) && at.getAttribute(said) !== 'false'),
+        ),
+      ),
+      what,
+    ).toBe(true)
     await keys(page, 'Escape')
     await expect(tip(page), what).toHaveCount(0)
     // VoiceOver hears it too, whether that shows or not.
