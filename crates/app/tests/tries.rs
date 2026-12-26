@@ -713,6 +713,13 @@ fn quitting_asks_first_while_agents_work() {
         assert!(app.is_running(), "{way}");
         assert!(is_reached(&mac.data()));
     }
+    // A question that goes away without an answer isn't a yes.
+    app.tell(&json!({ "do": "quit" }));
+    app.alert();
+    app.does("close_alert");
+    until("no question", || app.does("alert").is_null().then_some(()));
+    thread::sleep(A_MOMENT);
+    assert!(app.is_running());
     app.tell(&json!({ "do": "quit" }));
     app.alert();
     app.press("Quit");

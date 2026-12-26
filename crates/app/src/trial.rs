@@ -20,8 +20,8 @@ use objc2::runtime::{AnyObject, Bool, Imp, Sel};
 use objc2::{AnyThread, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSButton, NSEvent,
-    NSEventModifierFlags, NSEventType, NSImage, NSMenu, NSTextField, NSView, NSWindow,
-    NSWindowDidBecomeKeyNotification,
+    NSEventModifierFlags, NSEventType, NSImage, NSMenu, NSModalResponseCancel, NSTextField, NSView,
+    NSWindow, NSWindowDidBecomeKeyNotification,
 };
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventSendOptions, NSDictionary, NSError, NSHomeDirectory,
@@ -281,6 +281,11 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
                 json!(button.is_some())
             })
         }
+        // The dialog goes away, and nobody pressed a button.
+        "close_alert" => on_main(|app| {
+            app.stopModalWithCode(NSModalResponseCancel);
+            json!(true)
+        }),
         "badge" => on_main(|app| json!(app.dockTile().badgeLabel().map(|text| text.to_string()))),
         "pid" => json!(std::process::id()),
         _ => json!({ "error": "no such order" }),
