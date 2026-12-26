@@ -9,7 +9,7 @@ use std::slice;
 use common::bin::{attach, empty, put_back, these, trash, trashed};
 use common::edits::{
     add, agent_in, all_there_is, basics, change, change_it, column, difference, drag, edit,
-    invalid, kinds, left, new_project, nothing_changes, remove, row, set, status,
+    events_after, invalid, kinds, left, new_project, nothing_changes, remove, row, set, status,
 };
 use common::{create, new_issue, newest_event};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -124,6 +124,41 @@ fn an_issue_comes_back_with_its_project_also_if_it_is_named() {
     let both = [all[2].clone(), all[1].clone()];
     b.store.put_all_back(&owner_ctx(), &both).unwrap();
     same(&before, &b, "back");
+}
+
+/// What is on or in something can be in the trash by itself, and before that. It stays there
+/// until the other one is back, however far up that is.
+#[test]
+fn nothing_comes_back_alone_into_something_that_is_in_the_trash() {
+    let (b, all) = one_of_each();
+    let [team, project, issue, comment, file, fact, label, _] = &all[..] else {
+        panic!("one of each")
+    };
+    for (one, called, others) in [
+        (
+            team,
+            "The team OTH",
+            &[project, issue, comment, file, fact, label][..],
+        ),
+        (project, "The project \"The project\"", &[fact]),
+        (issue, "OTH-1", &[comment, file]),
+    ] {
+        for other in others {
+            trash(&b, other.kind, &other.id);
+            trash(&b, one.kind, &one.id);
+            let e = nothing_changes(&b, &owner_ctx(), |ctx| {
+                b.store.put_back(ctx, other.kind, &other.id)
+            });
+            let words = invalid::<()>(Err(e));
+            assert!(
+                words.starts_with(&format!("{called} is in the trash, so ")),
+                "{other:?}: {words}"
+            );
+            assert!(words.ends_with(" can't come back alone. Put that back first."));
+            put_back(&b, one.kind, &one.id);
+            put_back(&b, other.kind, &other.id);
+        }
+    }
 }
 
 /// It can't be seen any more without what it is on or in, and it couldn't come back alone.
@@ -884,4 +919,188 @@ fn a_line_that_nobody_asked_for_belongs_to_no_call() {
     let lines = b.store.history(Some(&id), None, 100).unwrap();
     let ended = lines.iter().find(|line| line.what == "claim.end").unwrap();
     assert_eq!(ended.step, None);
+}
+
+// ---- A group that allows only one by now ----
+
+fn label_for(b: &Bench, team: Option<&str>, name: &str) -> i64 {
+    let new = NewLabel {
+        team: team.map(Into::into),
+        group: Some("Size".into()),
+        name: name.into(),
+        color: None,
+    };
+    b.store.add_label_to_team(&owner_ctx(), new).unwrap()
+}
+
+/// Whether something can have several labels of the group of this one.
+fn allow_one(b: &Bench, label: i64, one: bool) {
+    change_it(
+        b,
+        What::Label(label),
+        Field::PickOne,
+        json!(!one),
+        json!(one),
+    )
+    .unwrap();
+}
+
+/// Nobody is asked about what is in the trash when a group is changed. So whatever comes back
+/// is looked at, also what comes along.
+#[test]
+fn whatever_comes_back_with_two_labels_of_a_group_for_one_is_refused() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let labels = ["Big", "Small"].map(|name| label_for(&b, None, name));
+    allow_one(&b, labels[0], false);
+    let mut new = new_project("With two");
+    new.team = "OTH".into();
+    let project = b.store.add_project(&owner_ctx(), new).unwrap();
+    let mut new = new_issue("Has two");
+    new.team = Some("OTH".into());
+    let issue = create(&b, new);
+    let both = add(json!(labels));
+    let (its, with) = (What::Issue(issue), What::Project(project));
+    let put_on = |what: &What, diff: Value| {
+        change_it(&b, what.clone(), Field::Labels, json!(null), diff).unwrap();
+    };
+    for (what, kind, id, called) in [
+        (
+            &with,
+            TrashKind::Project,
+            project.to_string(),
+            "The project",
+        ),
+        (&with, TrashKind::Team, "OTH".into(), "The project"),
+        (&its, TrashKind::Team, "OTH".into(), "OTH-1"),
+    ] {
+        put_on(what, both.clone());
+        let before = all_there_is(&b);
+        trash(&b, kind, &id);
+        allow_one(&b, labels[0], true);
+        let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.put_back(ctx, kind, &id));
+        let words = invalid::<()>(Err(e));
+        assert!(words.starts_with(called), "{words}");
+        assert!(words.contains("has more than one label of the group \"Size\""));
+        allow_one(&b, labels[0], false);
+        put_back(&b, kind, &id);
+        same(&before, &b, called);
+        put_on(what, remove(json!(labels)));
+    }
+}
+
+// ---- A move that is taken back ----
+
+/// The issue moves to the team OTH. Gives back the number of the event.
+fn moved(b: &Bench, id: &str) -> i64 {
+    let moved = b.store.move_to_team(&owner_ctx(), &[id.to_owned()], "OTH");
+    moved.unwrap().events[0]
+}
+
+fn two_teams() -> Bench {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    b
+}
+
+/// The one that was put on last is the one that somebody chose last.
+#[test]
+fn of_two_labels_of_a_group_for_one_the_last_one_comes_back() {
+    let b = two_teams();
+    let [big, small] = ["Big", "Small"].map(|name| label_for(&b, Some("TST"), name));
+    allow_one(&b, big, false);
+    for (first, last, left) in [(big, small, "Size › Big"), (small, big, "Size › Small")] {
+        let id = b.issue("Has two");
+        for label in [first, last] {
+            set(&b, &id, Field::Labels, json!(null), add(json!([label]))).unwrap();
+        }
+        let event = moved(&b, &id);
+        allow_one(&b, big, true);
+        let undone = b.store.undo(&owner_ctx(), event, false).unwrap();
+        assert_eq!(row(&b, &id).labels, [last]);
+        assert_eq!(undone.moved[0].left_labels, [left]);
+        allow_one(&b, big, false);
+    }
+}
+
+/// Nobody has taken it off, so there is nothing to ask.
+#[test]
+fn a_label_that_went_into_the_trash_since_a_move_is_no_change_of_the_issue() {
+    let b = two_teams();
+    let id = b.issue("Red");
+    b.store.add_label(&owner_ctx(), &id, "Red").unwrap();
+    let new = NewLabel {
+        team: Some("OTH".into()),
+        group: None,
+        name: "Red".into(),
+        color: None,
+    };
+    let theirs = b.store.add_label_to_team(&owner_ctx(), new).unwrap();
+    let before = row(&b, &id).labels;
+    let event = moved(&b, &id);
+    assert_eq!(row(&b, "OTH-1").labels, [theirs]);
+    trash(&b, TrashKind::Label, theirs);
+    b.store.undo(&owner_ctx(), event, false).unwrap();
+    assert_eq!(row(&b, &id).labels, before);
+}
+
+/// The numbers of the places are other ones by then, so it goes below the card that it stood
+/// below.
+#[test]
+fn a_move_goes_back_to_its_place_in_a_column_that_was_numbered_anew() {
+    let b = two_teams();
+    let ids: Vec<String> = (0..6).map(|n| b.issue(&format!("Card {n}"))).collect();
+    let todo = status(&b, "TST", "todo");
+    let before = column(&b, todo);
+    let id = before[4].clone();
+    let event = moved(&b, &id);
+    let at = newest_event(&b);
+    // Two are dragged to one spot by turns until there is no number left between two cards.
+    for one in [&before[1], &before[2]].into_iter().cycle().take(200) {
+        drag(&b, one, todo, Some(&before[0])).unwrap();
+        if kinds(&events_after(&b, at)).contains(&"board.renumber") {
+            break;
+        }
+    }
+    assert!(kinds(&events_after(&b, at)).contains(&"board.renumber"));
+    b.store.undo(&owner_ctx(), event, false).unwrap();
+    let now = column(&b, todo);
+    let place = now.iter().position(|one| *one == id).unwrap();
+    assert_eq!((now.len(), &now[place - 1]), (ids.len(), &before[3]));
+    assert_eq!(now.last(), before.last());
+}
+
+/// When it was finished, and that a finished issue isn't stuck, isn't in the event of a move.
+#[test]
+fn a_move_that_goes_back_finishes_an_issue_or_opens_it() {
+    let b = two_teams();
+    let there = |kind: &str| status(&b, "OTH", kind);
+    let finished = |id: &str| row(&b, id).finished_at;
+    // Open in its team, and finished in the other one.
+    let id = b.issue("Open");
+    let event = moved(&b, &id);
+    drag(&b, "OTH-1", there("done"), None).unwrap();
+    assert!(finished("OTH-1").is_some());
+    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    assert_eq!(finished(&id), None);
+    b.clock.advance(1000);
+    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    assert_eq!(finished("OTH-1"), Some(b.store.now()));
+
+    // And the other way round, where it is stuck by then.
+    let id = b.issue("Finished");
+    dragged(&b, &id, "done");
+    let event = moved(&b, &id);
+    drag(&b, "OTH-2", there("progress"), None).unwrap();
+    b.store.stuck(&owner_ctx(), "OTH-2", Some("Hm.")).unwrap();
+    assert_eq!(finished("OTH-2"), None);
+    b.clock.advance(1000);
+    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    assert_eq!(finished(&id), Some(b.store.now()));
+    assert_eq!(b.store.view_issue(&id).unwrap().stuck, None);
+    assert!(
+        undone.message.contains("OTH-2 was stuck since then"),
+        "{}",
+        undone.message
+    );
 }
