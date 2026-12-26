@@ -1,0 +1,5 @@
+// `npm run check` looks at both. Editors and eslint find the right one from here.
+{
+  "files": [],
+  "references": [{ "path": "./tsconfig.page.json" }, { "path": "./tsconfig.tools.json" }]
+}

@@ -1,0 +1,59 @@
+{
+  "ships": [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "OFL-1.1",
+    "0BSD",
+    "CC0-1.0",
+    "Unicode-3.0"
+  ],
+  "tools": [
+    {
+      "names": ["@axe-core/playwright", "axe-core"],
+      "license": "MPL-2.0",
+      "reason": "The tests in tests/ look for barriers on the page with it."
+    },
+    {
+      "names": [
+        "lightningcss",
+        "lightningcss-android-arm64",
+        "lightningcss-darwin-arm64",
+        "lightningcss-darwin-x64",
+        "lightningcss-freebsd-x64",
+        "lightningcss-linux-arm-gnueabihf",
+        "lightningcss-linux-arm64-gnu",
+        "lightningcss-linux-arm64-musl",
+        "lightningcss-linux-x64-gnu",
+        "lightningcss-linux-x64-musl",
+        "lightningcss-win32-arm64-msvc",
+        "lightningcss-win32-x64-msvc"
+      ],
+      "license": "MPL-2.0",
+      "reason": "Vite can't do without it. It makes our style sheets smaller while building."
+    },
+    {
+      "names": ["minimatch", "@isaacs/nonrecursive-glob-match"],
+      "license": "BlueOak-1.0.0",
+      "reason": "eslint finds the files to look at with them."
+    },
+    {
+      "names": ["caniuse-lite"],
+      "license": "CC-BY-4.0",
+      "reason": "A table of browsers. The eslint rules for React bring it along through Babel."
+    },
+    {
+      "names": ["spdx-exceptions"],
+      "license": "CC-BY-3.0",
+      "reason": "A list of names of licenses, for scripts/licenses.ts."
+    },
+    {
+      "names": ["spdx-ranges"],
+      "license": "(MIT AND CC-BY-3.0)",
+      "reason": "Which versions of a license belong together, for scripts/licenses.ts."
+    }
+  ]
+}

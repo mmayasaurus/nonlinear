@@ -210,7 +210,7 @@ fn bytes(text: &str) -> Option<[u8; 32]> {
         return None;
     }
     let mut all = [0; 32];
-    for (byte, pair) in all.iter_mut().zip(text.as_bytes().chunks_exact(2)) {
+    for (byte, pair) in all.iter_mut().zip(text.as_bytes().as_chunks::<2>().0) {
         *byte = digit(pair[0])? << 4 | digit(pair[1])?;
     }
     Some(all)
