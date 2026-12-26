@@ -327,7 +327,10 @@ fn a_copy_that_fails_halfway_leaves_nothing() {
     let may = |mode| fs::set_permissions(&database, Permissions::from_mode(mode)).unwrap();
     let found = look_and(&home, 1, 0, &|step| {
         if step == Step::LogCopied {
-            assert!(dir.path().join("before-start/partial").join(LOG).exists());
+            let half = fs::read_dir(dir.path().join("before-start")).unwrap();
+            let half = half.map(|one| one.unwrap().path()).collect::<Vec<_>>();
+            assert_eq!(half.len(), 1);
+            assert!(half[0].join(LOG).exists());
             may(0o000);
         }
     });

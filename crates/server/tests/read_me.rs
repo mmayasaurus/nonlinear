@@ -321,7 +321,12 @@ impl Swapped {
                 None => continue,
             };
             if from.exists() {
-                fs::copy(from, data.join(name)).unwrap();
+                fs::copy(&from, data.join(name)).unwrap();
+            }
+            // Whoever copies all of a folder has this one too, and doesn't have to care.
+            let hidden = from.with_file_name(".made-by-nonlinear");
+            if hidden.exists() {
+                fs::copy(hidden, data.join(".made-by-nonlinear")).unwrap();
             }
         }
         self.moved.push(moved);

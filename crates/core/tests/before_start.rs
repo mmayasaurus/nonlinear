@@ -189,12 +189,37 @@ fn both(folder: &Path) -> [Vec<u8>; 2] {
     [DATABASE, LOG].map(|name| fs::read(folder.join(name)).unwrap())
 }
 
-/// A copy that a test makes itself, because each start waits for the disk many times.
-fn made_by_hand(copy: &Path) {
-    fs::create_dir_all(copy).unwrap();
+/// The file that says who made a copy, and what is in it.
+const MADE_HERE: &str = ".made-by-nonlinear";
+
+fn says_who_made_it(copy: &Path, number: u64) {
+    let says = format!("Nonlinear made this copy before a start. Its number is {number}.\n");
+    fs::write(copy.join(MADE_HERE), says).unwrap();
+}
+
+/// A folder of somebody's own that looks like a copy.
+fn looks_like_a_copy(folder: &Path) {
+    fs::create_dir_all(folder).unwrap();
     for name in [DATABASE, LOG] {
-        fs::write(copy.join(name), "from an earlier start").unwrap();
+        fs::write(folder.join(name), "from an earlier start").unwrap();
     }
+}
+
+/// A copy that a test makes itself, because each start waits for the disk many times.
+fn made_by_hand(copies: &Path, number: u64) {
+    let copy = copies.join(number.to_string());
+    looks_like_a_copy(&copy);
+    says_who_made_it(&copy, number);
+}
+
+/// What a copy is called that isn't finished, with something for the random part.
+fn unfinished(random: char) -> String {
+    format!(".nonlinear-unfinished-{}", random.to_string().repeat(32))
+}
+
+/// Then there can't be another copy.
+fn no_number_is_left(copies: &Path) {
+    fs::create_dir_all(copies.join(u64::MAX.to_string())).unwrap();
 }
 
 #[test]
@@ -202,14 +227,14 @@ fn only_the_newest_20_copies_stay() {
     let (dir, folder) = cut_off();
     let copies = folder.join("before-start");
     for number in 1..=18 {
-        made_by_hand(&copies.join(number.to_string()));
+        made_by_hand(&copies, number);
     }
     for number in 19..=22 {
         let was = both(&folder);
         let found = is_cut_off_again(&folder);
         assert_eq!(found, kept(number));
         let copy = copies.join(number.to_string());
-        assert_eq!(names(&copy), [DATABASE, LOG]);
+        assert_eq!(names(&copy), [MADE_HERE, DATABASE, LOG]);
         assert!(both(&copy) == was, "{number}");
         let found = names(&copies);
         let mut numbers: Vec<u64> = found.iter().filter_map(|n| n.parse().ok()).collect();
@@ -225,7 +250,7 @@ fn only_the_newest_20_copies_stay() {
     fs::create_dir(&other).unwrap();
     fs::write(other.join(DATABASE), "somebody else's").unwrap();
     symlink(&other, copies.join("1")).unwrap();
-    made_by_hand(&copies.join("2"));
+    made_by_hand(&copies, 2);
     fs::write(copies.join("2").join("mine"), "somebody else's").unwrap();
     for name in ["04", "+5", "4 ", "four", "4.db", "1.partial"] {
         fs::create_dir(copies.join(name)).unwrap();
@@ -237,8 +262,45 @@ fn only_the_newest_20_copies_stay() {
     expected.push("31".into());
     expected.sort();
     assert_eq!(names(&copies), expected);
-    assert_eq!(names(&copies.join("2")), ["mine", DATABASE, LOG]);
+    assert_eq!(names(&copies.join("2")), [MADE_HERE, "mine", DATABASE, LOG]);
     assert_eq!(names(&other), [DATABASE]);
+}
+
+/// It may be the only database that somebody has left. Whatever it is called and however old
+/// it is, it stays, and it isn't taken for what is there already either.
+#[test]
+fn a_folder_of_somebodys_own_is_never_taken_for_a_copy() {
+    let (dir, folder) = cut_off();
+    let copies = folder.join("before-start");
+    let own = ["1", "2", "3", "4", "40", "partial"].map(|name| copies.join(name));
+    let own = own.into_iter().chain([
+        copies.join(".nonlinear-unfinished-mine"),
+        copies.join(format!("{}.1", unfinished('a'))),
+    ]);
+    let own: Vec<_> = own.collect();
+    for folder in &own {
+        looks_like_a_copy(folder);
+    }
+    // One of Nonlinear's, copied by hand, and what only looks like the file that says so.
+    says_who_made_it(&own[1], 7);
+    says_who_made_it(dir.path(), 3);
+    symlink(dir.path().join(MADE_HERE), own[2].join(MADE_HERE)).unwrap();
+    fs::create_dir(own[3].join(MADE_HERE)).unwrap();
+    // The same as what is there, to the last byte.
+    for name in [DATABASE, LOG] {
+        fs::copy(folder.join(name), own[4].join(name)).unwrap();
+    }
+    let everything = || own.iter().map(|one| everything(one)).collect::<Vec<_>>();
+    let before = everything();
+
+    assert_eq!(is_cut_off_again(&folder), kept(41));
+    for number in 42..=60 {
+        made_by_hand(&copies, number);
+    }
+    assert_eq!(is_cut_off_again(&folder), kept(61));
+    assert!(!copies.join("41").exists());
+    assert!(copies.join("42").exists());
+    assert!(everything() == before);
 }
 
 /// Everything in `before-start` that isn't a copy, for a look whether it is still the same.
@@ -270,8 +332,8 @@ fn a_link_named_before_start_is_never_followed() {
         fs::create_dir_all(&copy).unwrap();
         fs::write(copy.join(DATABASE), "somebody else's").unwrap();
     }
-    fs::create_dir(other.join("partial")).unwrap();
-    fs::write(other.join("partial").join(LOG), "somebody else's").unwrap();
+    says_who_made_it(&other.join("1"), 1);
+    looks_like_a_copy(&other.join(unfinished('a')));
     symlink(&other, folder.join("before-start")).unwrap();
     let before = everything(&other);
     assert!(is_cut_off_again(&folder).copy.unwrap().is_err());
@@ -279,10 +341,13 @@ fn a_link_named_before_start_is_never_followed() {
 
     // Nor one inside.
     fs::rename(folder.join("before-start"), dir.path().join("link")).unwrap();
-    fs::create_dir(folder.join("before-start")).unwrap();
-    symlink(&other, folder.join("before-start/partial")).unwrap();
-    assert!(is_cut_off_again(&folder).copy.unwrap().is_err());
-    assert_eq!(names(&folder.join("before-start")), ["partial"]);
+    let copies = folder.join("before-start");
+    fs::create_dir(&copies).unwrap();
+    symlink(other.join(unfinished('a')), copies.join(unfinished('b'))).unwrap();
+    symlink(other.join("1"), copies.join("1")).unwrap();
+    assert_eq!(is_cut_off_again(&folder), kept(2));
+    let left = [unfinished('b'), "1".into(), "2".into(), READ_ME.into()];
+    assert_eq!(names(&copies), left);
     assert!(everything(&other) == before);
 }
 
@@ -291,7 +356,7 @@ fn a_link_named_before_start_is_never_followed() {
 fn a_copy_that_cant_be_made_doesnt_stop_the_start() {
     type InTheWay = fn(&Path);
     // What is in the way, and what is written down about it.
-    let ways: [(&str, &str, InTheWay); 4] = [
+    let ways: [(&str, &str, InTheWay); 3] = [
         (
             "a file",
             "\"before-start\" in the folder below isn't a folder",
@@ -303,17 +368,7 @@ fn a_copy_that_cant_be_made_doesnt_stop_the_start() {
             fs::create_dir(copies).unwrap();
             fs::set_permissions(copies, Permissions::from_mode(0o500)).unwrap();
         }),
-        (
-            "something else that isn't finished",
-            "\"before-start/partial\" is in the way",
-            |copies| {
-                fs::create_dir_all(copies.join("partial")).unwrap();
-                fs::write(copies.join("partial/mine"), "mine").unwrap();
-            },
-        ),
-        ("no number is left", "no higher number", |copies| {
-            fs::create_dir_all(copies.join(u64::MAX.to_string())).unwrap();
-        }),
+        ("no number is left", "no higher number", no_number_is_left),
     ];
     for ((what, why, in_the_way), was_cut_off) in ways.iter().flat_map(|w| [(w, true), (w, false)])
     {
@@ -346,9 +401,14 @@ fn a_copy_that_cant_be_made_doesnt_stop_the_start() {
 #[test]
 fn a_half_made_copy_is_begun_anew() {
     let (_dir, folder) = cut_off();
-    let half = folder.join("before-start/partial");
-    fs::create_dir_all(&half).unwrap();
-    fs::write(half.join(LOG), "half").unwrap();
+    // Such a stop can come before the first file, and more than once.
+    for (random, files) in [('a', 0), ('Z', 1), ('0', 2)] {
+        let half = folder.join("before-start").join(unfinished(random));
+        fs::create_dir_all(&half).unwrap();
+        for name in [MADE_HERE, LOG].iter().take(files) {
+            fs::write(half.join(name), "half").unwrap();
+        }
+    }
     let was = both(&folder);
     assert_eq!(is_cut_off_again(&folder), kept(1));
     assert_eq!(names(&folder.join("before-start")), ["1", READ_ME]);
@@ -360,22 +420,26 @@ fn a_half_made_copy_is_begun_anew() {
 fn an_unfinished_file_beside_the_copies_is_cleared() {
     let (dir, folder) = cut_off();
     let copies = folder.join("before-start");
-    let ours = |name: &str| copies.join(format!(".nonlinear-unfinished-{name}"));
-    fs::create_dir_all(ours("folder")).unwrap();
-    fs::write(ours("a1B2c3"), "half").unwrap();
-    fs::write(ours("Z"), "half").unwrap();
+    fs::create_dir_all(&copies).unwrap();
+    for ours in ['a', '7'] {
+        fs::write(copies.join(unfinished(ours)), "half").unwrap();
+    }
     let mine = dir.path().join("mine");
     fs::write(&mine, "mine").unwrap();
-    symlink(&mine, ours("link")).unwrap();
-    fs::write(copies.join(".mine"), "mine").unwrap();
-    assert_eq!(is_cut_off_again(&folder), kept(1));
-    let left = [
-        ".mine",
-        ".nonlinear-unfinished-folder",
-        ".nonlinear-unfinished-link",
-        "1",
-        READ_ME,
+    symlink(&mine, copies.join(unfinished('l'))).unwrap();
+    fs::create_dir(copies.join(unfinished('m'))).unwrap();
+    fs::write(copies.join(unfinished('m')).join("mine"), "mine").unwrap();
+    let mut left = vec![
+        ".mine".into(),
+        ".nonlinear-unfinished-a1B2c3".into(),
+        unfinished('-'),
     ];
+    for mine in &left {
+        fs::write(copies.join(mine), "mine").unwrap();
+    }
+    assert_eq!(is_cut_off_again(&folder), kept(1));
+    left.extend([unfinished('l'), unfinished('m'), "1".into(), READ_ME.into()]);
+    left.sort();
     assert_eq!(names(&copies), left);
     assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
 }
@@ -388,11 +452,17 @@ fn what_a_mac_puts_beside_the_files_of_a_copy_goes_with_it() {
     let (_dir, folder) = cut_off();
     let copies = folder.join("before-start");
     for number in 1..=20 {
-        made_by_hand(&copies.join(number.to_string()));
+        made_by_hand(&copies, number);
     }
-    made_by_hand(&copies.join("partial"));
-    for copy in ["1", "partial"] {
-        for name in [".DS_Store", "._nonlinear.db", "._nonlinear.db-wal"] {
+    let half = unfinished('a');
+    looks_like_a_copy(&copies.join(&half));
+    for copy in ["1", &half] {
+        for name in [
+            ".DS_Store",
+            "._nonlinear.db",
+            "._nonlinear.db-wal",
+            "._.made-by-nonlinear",
+        ] {
             fs::write(copies.join(copy).join(name), "the Mac's").unwrap();
         }
     }
@@ -400,7 +470,7 @@ fn what_a_mac_puts_beside_the_files_of_a_copy_goes_with_it() {
     assert_eq!(found, kept(21));
     let left = names(&copies);
     assert_eq!(left.len(), 20 + 1, "and the text: {left:?}");
-    for gone in ["1", "partial"] {
+    for gone in ["1", &half] {
         assert!(!left.contains(&gone.into()), "{left:?}");
     }
 }
@@ -446,7 +516,7 @@ fn the_same_files_are_copied_only_once() {
         };
         assert_eq!(*store.found(), expected, "{emptied}");
         drop(store);
-        assert_eq!(names(&copies.join("4")), [DATABASE]);
+        assert_eq!(names(&copies.join("4")), [MADE_HERE, DATABASE]);
         if emptied {
             fs::remove_file(folder.join(LOG)).unwrap();
             fs::remove_file(folder.join("nonlinear.db-shm")).unwrap();
@@ -718,8 +788,7 @@ fn a_notice_points_to_the_text_if_that_is_there() {
             fs::write(copies.join(READ_ME), "how to use them").unwrap();
         }
         if !has_a_copy {
-            fs::create_dir(copies.join("partial")).unwrap();
-            fs::write(copies.join("partial/mine"), "").unwrap();
+            no_number_is_left(&copies);
         } else if !has_the_text {
             no_new_files(&copies, "+a");
         }
@@ -944,7 +1013,7 @@ fn what_a_start_couldnt_tell_is_told_by_the_next_one() {
                 without_its_log(&folder);
             }
             for number in 1..=20 {
-                made_by_hand(&folder.join("before-start").join(number.to_string()));
+                made_by_hand(&folder.join("before-start"), number);
             }
             let store = open(&folder).unwrap();
             let log = if ends_too_early {
@@ -1123,8 +1192,7 @@ fn without_a_copy_a_notice_still_says_what_helps_with_an_earlier_loss() {
         drop(store);
         without_its_log(folder);
         fs::write(folder.join("server.json"), "{}").unwrap();
-        fs::create_dir(folder.join("before-start/partial")).unwrap();
-        fs::write(folder.join("before-start/partial/mine"), "").unwrap();
+        no_number_is_left(&folder.join("before-start"));
     });
     let said = &asks[0].question;
     assert!(said.contains("It also happened"), "{said}");

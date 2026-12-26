@@ -31,12 +31,13 @@ const UNFINISHED: [&str; 4] = [
 ];
 
 /// What the Mac itself puts in a folder: how it is shown, and what some disks
-/// can't keep in the file it belongs to. None of it is anyone's work. A backup has no log,
-/// but a copy from before a start does.
-const OF_THE_MAC: [&str; 4] = [
+/// can't keep in the file it belongs to. None of it is anyone's work. A backup has no log
+/// and nothing that says who made it, but a copy from before a start does.
+const OF_THE_MAC: [&str; 5] = [
     ".DS_Store",
     "._nonlinear.db",
     "._nonlinear.db-wal",
+    "._.made-by-nonlinear",
     "._.DS_Store",
 ];
 
@@ -213,17 +214,28 @@ pub(crate) fn take_away_partial(dir: &Path) -> io::Result<()> {
     take_away(dir, &UNFINISHED)
 }
 
+/// Takes away a copy from before a start, whether it is finished or not. The file that says
+/// who made it goes last, so that what a crash leaves of it still says so.
+pub(crate) fn take_away_copy(dir: &Path, who_made_it: &str) -> io::Result<()> {
+    let names = UNFINISHED.iter().chain(&OF_THE_MAC).copied();
+    take_away_in_order(dir, &names.chain([who_made_it]).collect::<Vec<_>>())
+}
+
 /// Takes away a folder that holds nothing but plain files with these names, and
-/// what the Mac itself put there. If it is a link, or there is anything else in
-/// it, all of it stays. This never removes a folder with whatever is in it:
-/// should something arrive meanwhile, the last step fails.
+/// what the Mac itself put there. What a crash leaves of it is then either whole or
+/// counts as empty.
 fn take_away(dir: &Path, only: &[&str]) -> io::Result<()> {
+    let names: Vec<&str> = only.iter().chain(&OF_THE_MAC).copied().collect();
+    take_away_in_order(dir, &names)
+}
+
+/// Takes away a folder that holds nothing but plain files with these names, in this order.
+/// If it is a link, or there is anything else in it, all of it stays. This never removes a
+/// folder with whatever is in it: should something arrive meanwhile, the last step fails.
+fn take_away_in_order(dir: &Path, names: &[&str]) -> io::Result<()> {
     if !fs::symlink_metadata(dir)?.is_dir() {
         return Ok(());
     }
-    // In the order in which they go. What a crash leaves of it is then either
-    // whole or counts as empty.
-    let names: Vec<&str> = only.iter().chain(&OF_THE_MAC).copied().collect();
     let mut found = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;

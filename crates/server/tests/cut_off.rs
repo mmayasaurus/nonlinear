@@ -1210,9 +1210,12 @@ fn every_start_after_a_hard_stop_goes_on() {
             }
             2 => {
                 let server = Running::begin(&place.top);
-                let half = place.data.join("before-start/partial");
+                let copies = place.data.join("before-start");
                 let since = Instant::now();
-                while !half.exists() && since.elapsed() < Duration::from_secs(1) {
+                let is_half = |name: &String| name.starts_with(".nonlinear-unfinished-");
+                while !names(&copies).iter().any(is_half)
+                    && since.elapsed() < Duration::from_secs(1)
+                {
                     thread::yield_now();
                 }
                 chance.sleeps_below(60);

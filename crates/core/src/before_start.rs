@@ -3,9 +3,9 @@
 
 use std::cmp::Reverse;
 use std::error::Error;
-use std::fs::{self, DirBuilder, File, Metadata, Permissions};
+use std::fs::{self, File, Metadata, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -14,10 +14,10 @@ use nonlinear_wire::SERVER_FILE;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use tempfile::NamedTempFile;
 
-use crate::backup_keep::take_away_partial;
+use crate::backup_keep::take_away_copy;
 use crate::backup_make::{DATABASE, is_sound};
 use crate::error::{about_path, damaged, damaged_before_start, disk_words, is_damaged};
-use crate::files::{make_folder, remove_named};
+use crate::files::make_folder;
 use crate::home::{INDEX, JOURNAL, LOG};
 use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
 use crate::to_tell::{Kept, ToTell, left_to_tell, note, together};
@@ -39,8 +39,10 @@ pub(crate) const COPIES: &str = "before-start";
 /// test follows it.
 const TEXT: &str = include_str!("before_start_read_me.txt");
 const TEXT_NAME: &str = "READ ME.txt";
-/// What a copy is called until it is whole.
-const UNFINISHED: &str = "partial";
+/// The file in each copy that says who made it. Only such a copy counts as one and is ever
+/// taken away: anything else beside them is somebody's own. It is hidden, because nobody who
+/// uses a copy needs it.
+const MADE_HERE: &str = ".made-by-nonlinear";
 /// How many copies stay.
 const STAY: usize = 20;
 /// How often both files are copied at most until nobody has changed them meanwhile, and how
@@ -49,8 +51,11 @@ const TRIES: u32 = 5;
 const PAUSE: Duration = Duration::from_millis(100);
 /// How much of a file is read at once.
 const PIECE: usize = 64 * 1024;
-/// How the name of a file beside the copies starts until it is whole.
+/// How the name of a copy, or of a file beside them, starts until it is whole. So many
+/// letters and digits at random come after that, and then nothing more. Nobody chooses such
+/// a name by chance.
 const BEGUN: &str = ".nonlinear-unfinished-";
+const RANDOM: usize = 32;
 
 /// Where another program can come in between.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,8 +236,7 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     make_folder(&home.dir, &copies)?;
     // Its name is only safe from a power cut once the folder it is in is synced.
     sync_folder(&home.dir)?;
-    // A hard stop can have left one.
-    remove_named(&copies, BEGUN);
+    take_away_unfinished(&copies);
     let (highest, mut numbers) = numbered(&copies)?;
     if let Some(newest) = numbers.iter().max() {
         // A start that is refused later, as when its port is taken, leaves both files as
@@ -250,30 +254,77 @@ fn keep(home: &Home, at: &dyn Fn(Step)) -> Result<u64, Box<dyn Error>> {
     let number = highest
         .checked_add(1)
         .ok_or_else(|| format!("There is no higher number left for it in \"{COPIES}\""))?;
-    let (partial, copy) = (copies.join(UNFINISHED), copies.join(number.to_string()));
-    // What a start left that was cut off here. If anything else is in there it stays,
-    // and then there is no room for a copy.
-    let _ = take_away_partial(&partial);
-    match DirBuilder::new().mode(0o700).create(&partial) {
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-            return Err(format!("\"{COPIES}/{UNFINISHED}\" is in the way").into());
-        }
-        created => created?,
-    }
-    let made = copy_both(home, &partial, at)
-        .and_then(|()| rename_in(&copies, &partial, &copy).map_err(Into::into));
+    let begun = tempfile::Builder::new()
+        .prefix(BEGUN)
+        .rand_bytes(RANDOM)
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir_in(&copies)?;
+    // Or it would go with whatever is in it.
+    let partial = begun.keep();
+    let made = says_who_made_it(&partial, number)
+        .map_err(Into::into)
+        .and_then(|()| copy_both(home, &partial, at))
+        .and_then(|()| {
+            Ok(rename_in(
+                &copies,
+                &partial,
+                &copies.join(number.to_string()),
+            )?)
+        });
     if made.is_err() {
         // It may be what fills the disk.
-        let _ = take_away_partial(&partial);
+        let _ = take_away_copy(&partial, MADE_HERE);
     }
     made?;
     numbers.push(number);
     numbers.sort_unstable_by_key(|number| Reverse(*number));
     for old in numbers.iter().skip(STAY) {
         // Nothing to do about a failure but to leave it.
-        let _ = take_away_partial(&copies.join(old.to_string()));
+        let _ = take_away_copy(&copies.join(old.to_string()), MADE_HERE);
     }
     Ok(number)
+}
+
+/// Takes away what a start has left that was itself cut off, which can be a copy or a file.
+/// If anything else is in such a folder, it stays.
+fn take_away_unfinished(copies: &Path) {
+    let begun = |name: &str| {
+        let random = name.strip_prefix(BEGUN);
+        random.is_some_and(|random| {
+            random.len() == RANDOM && random.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+    };
+    for entry in fs::read_dir(copies).into_iter().flatten().flatten() {
+        if !entry.file_name().to_str().is_some_and(begun) {
+            continue;
+        }
+        // Says what the entry itself is, so no link is followed. There is nothing to do
+        // about a failure but to leave it.
+        let _ = match entry.file_type() {
+            Ok(kind) if kind.is_dir() => take_away_copy(&entry.path(), MADE_HERE),
+            Ok(kind) if kind.is_file() => fs::remove_file(entry.path()),
+            _ => Ok(()),
+        };
+    }
+}
+
+/// What a copy says about itself. Whoever copies one by hand and gives it another number
+/// has one of their own.
+fn made_here(number: u64) -> String {
+    format!("Nonlinear made this copy before a start. Its number is {number}.\n")
+}
+
+fn says_who_made_it(copy: &Path, number: u64) -> io::Result<()> {
+    let mut file = File::create_new(copy.join(MADE_HERE))?;
+    file.write_all(made_here(number).as_bytes())?;
+    file.sync_all()
+}
+
+fn is_made_here(copy: &Path, number: u64) -> bool {
+    let (file, says) = (copy.join(MADE_HERE), made_here(number));
+    let is_one = |found: Metadata| found.is_file() && found.len() == says.len() as u64;
+    fs::symlink_metadata(&file).is_ok_and(is_one)
+        && fs::read(&file).is_ok_and(|read| read == says.as_bytes())
 }
 
 /// Puts the text beside the copies, unless there is anything with that name: somebody may
@@ -314,6 +365,7 @@ pub(crate) fn beside_the_copies(dir: &Path, name: &str) -> Option<PathBuf> {
 pub(crate) fn unfinished(copies: &Path, what: &[u8]) -> io::Result<NamedTempFile> {
     let mut file = tempfile::Builder::new()
         .prefix(BEGUN)
+        .rand_bytes(RANDOM)
         .permissions(Permissions::from_mode(0o600))
         .tempfile_in(copies)?;
     file.write_all(what)?;
@@ -447,11 +499,11 @@ fn begins_the_same(one: &Path, other: &Path) -> io::Result<bool> {
     }
 }
 
-/// The highest number that anything there has for a name, and the numbers of all the
-/// folders that have one. Only those can be copies. A name counts if it is written as this
-/// writes it, so "07" isn't one.
+/// The highest number that anything there has for a name, and the numbers of all the copies.
+/// A name counts if it is written as this writes it, so "07" isn't one. No number is used
+/// again, whatever has it.
 fn numbered(copies: &Path) -> io::Result<(u64, Vec<u64>)> {
-    let (mut highest, mut folders) = (0, Vec::new());
+    let (mut highest, mut numbers) = (0, Vec::new());
     for entry in fs::read_dir(copies)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -464,11 +516,11 @@ fn numbered(copies: &Path) -> io::Result<(u64, Vec<u64>)> {
         };
         highest = highest.max(number);
         // Says what the entry itself is, so a link isn't taken for a folder.
-        if entry.file_type()?.is_dir() {
-            folders.push(number);
+        if entry.file_type()?.is_dir() && is_made_here(&entry.path(), number) {
+            numbers.push(number);
         }
     }
-    Ok((highest, folders))
+    Ok((highest, numbers))
 }
 
 /// The files of a data folder as they are found.
