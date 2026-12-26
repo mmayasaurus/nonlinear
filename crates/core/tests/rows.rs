@@ -143,8 +143,33 @@ fn what_the_window_asks_reads_no_long_table_through() {
             assert!(short || !step.starts_with("SCAN"), "{step}\n{sql}");
             // An index that is made for one look reads all of it too.
             assert!(!step.contains("AUTOMATIC"), "{step}\n{sql}");
+            // So does looking for one issue's events from the newest event on.
+            let of_one = sql.contains("FROM events WHERE issue_id =");
+            let by_issue = step.contains("events_by_issue (issue_id=? AND rowid<?)");
+            assert!(!of_one || by_issue || !step.contains("events"), "{step}");
         }
     }
+}
+
+/// Or many issues would take many times as long, which a small test never shows.
+#[test]
+fn many_rows_take_no_more_questions_than_few() {
+    let b = Bench::quick();
+    b.fill(50);
+    let heard = listen_to_reading(&b);
+    let asked = |which: Rows| {
+        let page = rows(&b, which);
+        let asked = std::mem::take(&mut *heard.lock().unwrap());
+        (page.rows.len(), asked.len())
+    };
+    let (many, for_many) = asked(CURRENT);
+    let finished = |limit| Rows::Finished {
+        before: None,
+        limit,
+    };
+    let (few, for_few) = asked(finished(1));
+    assert!(many == 50 && few < 5, "{many} and {few}");
+    assert_eq!(for_many, for_few);
 }
 
 // ---- What a row says ----
@@ -369,6 +394,11 @@ fn each_flag_has_its_reason() {
     assert_eq!(flags(&b, &one), with(&two));
     assert_eq!(flags(&b, &two), with(&one));
     assert_eq!(flags(&b, &three), none, "nobody works on this one");
+    // A check changes no files, so it warns nobody and needs no warning.
+    set_status(&b, &three, "needs_check");
+    claim(&b, &b.agent("agent-c", "two"), &three);
+    assert_eq!(flags(&b, &three), none);
+    assert_eq!(flags(&b, &one), with(&two));
 
     let id = b.issue("Flagged");
     let flag = |at: &str| {

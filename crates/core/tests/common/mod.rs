@@ -222,34 +222,49 @@ pub struct World {
 }
 
 impl World {
-    /// Two teams, three agents of two families, and four issues that belong to
-    /// somebody.
+    /// Two teams, three agents of two families, and four issues with something of
+    /// everything on them, so that what happens next meets it.
     pub fn new() -> World {
         let b = Bench::quick();
         b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
         let agents: Vec<Agent> = [("agent-a", "one"), ("agent-b", "one"), ("agent-c", "two")]
             .map(|(name, family)| b.agent(name, family))
             .into();
+        let files = (0..3).map(|n: u8| b.store.save_blob(&owner_ctx(), &[n][..]).unwrap().0);
+        let files: Vec<String> = files.collect();
         let issues: Vec<String> = (0..4)
             .map(|n| {
                 let mut new = new_issue(&format!("At the start {n}"));
                 new.touches = vec![format!("src/{}", n % 2)];
-                create(&b, new)
+                new.labels = vec![LABELS[n].into(), LABELS[(n + 1) % 4].into()];
+                new.done_means = vec!["It works.".into()];
+                new.parent = (n == 3).then(|| "TST-1".into());
+                let id = create(&b, new);
+                b.store.comment(&owner_ctx(), &id, "Hm.").unwrap();
+                b.store
+                    .attach(&owner_ctx(), &id, "a.txt", &files[0])
+                    .unwrap();
+                id
             })
             .collect();
+        for (from, to) in [(1, 2), (3, 2)] {
+            let (from, to) = (&issues[from], &issues[to]);
+            b.store.relate(&owner_ctx(), from, "blocks", to).unwrap();
+        }
         let owned = format!(
             "INSERT INTO projects(id, team_id, name) VALUES(1, 1, 'A project');
-             INSERT INTO issue_owners(issue_id, crew_id) VALUES(1, {}), (1, NULL), (2, {})",
-            agents[0].id, agents[1].id
+             INSERT INTO issue_owners(issue_id, crew_id)
+             VALUES(1, {b}), (1, NULL), (1, {a}), (2, {b})",
+            a = agents[0].id,
+            b = agents[1].id
         );
         seed(&b, "seed", &owned);
-        let files = (0..3).map(|n: u8| b.store.save_blob(&owner_ctx(), &[n][..]).unwrap().0);
         World {
-            files: files.collect(),
             b,
             agents,
             issues,
             asks: Vec::new(),
+            files,
             renamed: 0,
         }
     }

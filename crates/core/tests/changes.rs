@@ -82,23 +82,23 @@ fn a_change_is_told_after_it_is_saved_and_never_before() {
     let id = store
         .create_issue(&owner_ctx(), new_issue("An issue"), true)
         .unwrap();
-    // What there is to see at the moment of telling. Not the store itself, or that
-    // would hold on to itself for ever.
+    // What there is to see at the moment of telling. Only noted there: nobody hears of
+    // a panic in it. Not the store itself, or that would hold on to itself for ever.
     let seen = Arc::new(Mutex::new(Vec::new()));
     let (list, looks, asked) = (Arc::clone(&seen), Arc::downgrade(&store), id.clone());
     store.when_changed(Box::new(move |at| {
         let store = looks.upgrade().unwrap();
         let page = store.rows(Rows::These(vec![asked.clone()])).unwrap();
-        assert_eq!(page.at, at);
-        let status = page.rows[0].status_kind.clone();
-        list.lock().unwrap().push((status, page.rows[0].comments));
+        let row = &page.rows[0];
+        let new = (at == page.at, row.status_kind.clone(), row.comments);
+        list.lock().unwrap().push(new);
     }));
     let see = || std::mem::take(&mut *seen.lock().unwrap());
     assert_eq!(see(), []);
     store.set_status(&owner_ctx(), &id, "review").unwrap();
-    assert_eq!(see(), [("review".into(), 0)]);
+    assert_eq!(see(), [(true, "review".into(), 0)]);
     store.comment(&owner_ctx(), &id, "Hm.").unwrap();
-    assert_eq!(see(), [("review".into(), 1)]);
+    assert_eq!(see(), [(true, "review".into(), 1)]);
 }
 
 /// Runs something that would wait for itself for ever if it went wrong.
