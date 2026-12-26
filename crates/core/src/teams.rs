@@ -8,6 +8,7 @@ use crate::claims::{self, Ending};
 use crate::crew::readable_name;
 use crate::edit_events::Said;
 use crate::issues::Found;
+use crate::retired::owned_by_somebody_here;
 use crate::sizes::at_most;
 use crate::stuck::stuck_now;
 use crate::things::{Thing, begin};
@@ -293,6 +294,9 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     )?;
     if to.id == from {
         return Ok(());
+    }
+    if finishes(&from_kind) && !finishes(&to.kind) {
+        owned_by_somebody_here(tx, issue)?;
     }
     let finished = finishes(&to.kind).then(|| way.finished_at.unwrap_or(tx.now));
     let order = match way.order {

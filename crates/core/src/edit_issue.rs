@@ -4,6 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::board::{by_hand, place_before, set_order, stands_there};
+use crate::claims::status_kind;
 use crate::edit::{Purpose, nobody_knows};
 use crate::edit_events::Said;
 use crate::edit_forms::{Diff, flag, flag_value, lines, object, status, texts};
@@ -183,7 +184,7 @@ pub(crate) fn set(
         // One that comes with a status was put there already.
         Field::Order => return place.map_or(Ok(()), |place| set_order(tx, issue.id, place)),
         Field::Parent => return set_parent(tx, issue, rule, text, purpose),
-        Field::Owners => return set_owners(tx, issue, rule, to),
+        Field::Owners => return set_owners(tx, issue, rule, to, purpose),
         Field::Labels => {
             let diff: Diff = object(to).unwrap_or_default();
             let mut labels = labels(tx, issue)?;
@@ -335,7 +336,17 @@ fn owners(conn: &Connection, issue: i64) -> Result<Vec<Person>, CoreError> {
     Ok(owners)
 }
 
-fn set_owners(tx: &Tx, issue: &Thing, rule: &Rule, to: &Value) -> Result<(), CoreError> {
+fn set_owners(
+    tx: &Tx,
+    issue: &Thing,
+    rule: &Rule,
+    to: &Value,
+    purpose: Purpose,
+) -> Result<(), CoreError> {
+    // One that is finished goes on saying whose it was, also if that is somebody who is
+    // retired by now.
+    let anybody =
+        matches!(purpose, Purpose::TakeBack { .. }) && finishes(&status_kind(tx.conn, issue.id)?);
     let diff: Diff = object(to).unwrap_or_default();
     let there = owners(tx.conn, issue.id)?;
     let mut off: Vec<Person> = Vec::new();
@@ -350,7 +361,11 @@ fn set_owners(tx: &Tx, issue: &Thing, rule: &Rule, to: &Value) -> Result<(), Cor
         let person = person(tx.conn, named)?;
         let is_there = there.contains(&person) && !off.contains(&person);
         if !is_there && !on.contains(&person) {
-            on.push(person.can_be_chosen()?);
+            on.push(if anybody {
+                person
+            } else {
+                person.can_be_chosen()?
+            });
         }
     }
     if on.is_empty() && off.is_empty() {

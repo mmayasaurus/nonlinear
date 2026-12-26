@@ -8,13 +8,13 @@ use std::slice;
 
 use common::bin::{attach, empty, put_back, these, trash};
 use common::edits::{
-    add, agent_in, all_there_is, basics, change, column, difference, drag, invalid, new_project,
-    nothing_changes, row, set, status,
+    add, agent_in, all_there_is, basics, change, column, difference, drag, invalid, kinds, left,
+    new_project, nothing_changes, remove, row, set, status,
 };
 use common::{create, new_issue, newest_event};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    ChangedSince, CoreError, Edit, Field, HadIt, NewLabel, SignOn, TrashId, TrashKind, What,
+    ChangedSince, CoreError, Ctx, Edit, Field, HadIt, NewLabel, SignOn, TrashId, TrashKind, What,
 };
 use serde_json::{Value, json};
 
@@ -567,4 +567,90 @@ fn a_place_in_a_column_is_only_spoken_of_when_that_is_all() {
     trash(&b, TrashKind::Issue, &three);
     let (changed, _) = asked(&b, event);
     assert_eq!(changed[0].now.as_deref(), Some("at the top"));
+}
+
+// ---- Opened again ----
+
+/// Whoever does something next has to be somebody who is there. While it was finished, the
+/// issue still said whose it was, and it says so again if that is taken back.
+#[test]
+fn an_issue_that_is_opened_again_belongs_to_nobody_who_is_retired() {
+    type Opens = dyn Fn(&Bench, &str, i64);
+    let ways: [(&str, &Opens); 4] = [
+        ("the drag is taken back", &|b, _, done| {
+            b.store.undo(&owner_ctx(), done, false).unwrap();
+        }),
+        ("it is dragged", &|b, id, _| {
+            dragged(b, id, "progress");
+        }),
+        ("it gets a status", &|b, id, _| {
+            b.store.set_status(&owner_ctx(), id, "todo").unwrap();
+        }),
+        ("a move is taken back", &|b, id, _| {
+            // It was open in its first team, and was finished in the other one.
+            b.store
+                .undo(&owner_ctx(), event_of_the_move(b, id), true)
+                .unwrap();
+        }),
+    ];
+    for (way, opens) in ways {
+        let b = Bench::quick();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
+        let mut id = b.issue("One");
+        let both = add(json!(["owner", "agent-a", "agent-z"]));
+        set(&b, &id, Field::Owners, json!(null), both).unwrap();
+        if way == "a move is taken back" {
+            let moved = b.store.move_to_team(&owner_ctx(), &[id], "OTH");
+            id = moved.unwrap().remove(0).to;
+        }
+        let team = &id[..3];
+        let done = drag(&b, &id, status(&b, team, "done"), None).unwrap();
+        trash(&b, TrashKind::Crew, a.id);
+        assert_eq!(
+            row(&b, &id).owners,
+            ["owner", "agent-a", "agent-z"],
+            "{way}"
+        );
+        let before = all_there_is(&b);
+
+        opens(&b, &id, done[0]);
+        let now = b.store.view_issue(&id).unwrap().id;
+        assert_eq!(row(&b, &now).owners, ["owner", "agent-z"], "{way}");
+        let step = newest_event(&b);
+        let (undone, events) = left(&b, || b.store.undo(&owner_ctx(), step, true));
+        undone.expect(way);
+        assert!(
+            kinds(&events).contains(&"issue.owners"),
+            "{way}: {events:?}"
+        );
+        same(&before, &b, way);
+        drop(z);
+    }
+}
+
+fn event_of_the_move(b: &Bench, id: &str) -> i64 {
+    let sql = "SELECT max(events.id) FROM events JOIN issues ON issues.id = issue_id
+               JOIN teams ON teams.id = team_id
+               WHERE kind = 'issue.team' AND teams.prefix || '-' || number = ?1";
+    b.store
+        .read(|c| Ok(c.query_row(sql, [id], |r| r.get(0))?))
+        .unwrap()
+}
+
+/// Only what is finished says whose it was.
+#[test]
+fn nobody_who_is_retired_gets_an_open_issue_back() {
+    let b = Bench::quick();
+    let (a, id) = (b.agent("agent-a", "one"), b.issue("One"));
+    set(&b, &id, Field::Owners, json!(null), add(json!(["agent-a"]))).unwrap();
+    let off = remove(json!(["agent-a"]));
+    let events = set(&b, &id, Field::Owners, json!(null), off).unwrap();
+    trash(&b, TrashKind::Crew, a.id);
+    let undo = |ctx: &Ctx| b.store.undo(ctx, events[0], true);
+    let e = nothing_changes(&b, &owner_ctx(), undo);
+    assert!(invalid::<()>(Err(e)).contains("agent-a"));
+    dragged(&b, &id, "done");
+    undo(&owner_ctx()).unwrap();
+    assert_eq!(row(&b, &id).owners, ["agent-a"]);
 }

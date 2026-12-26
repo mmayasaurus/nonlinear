@@ -5,12 +5,13 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::board::{above, place_before, top_of};
-use crate::claims::{end_by_a_move, end_in_another_team, team_prefix};
+use crate::claims::{end_by_a_move, end_in_another_team, status_kind, team_prefix};
 use crate::edit::now;
 use crate::edit_events::name_of;
 use crate::issues::{Found, find_issue, issue_name, touch};
 use crate::label_names::in_group;
 use crate::labels::{Labels, On, Worn, put_on, take_off, those_that_show};
+use crate::retired::owned_by_somebody_here;
 use crate::sizes::changed_at_once;
 use crate::teams::{finishes, first_status, status_numbered, team_id};
 use crate::things::Thing;
@@ -206,6 +207,9 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     let (number, id) = number_in(tx, &issue, team)?;
     end_in_another_team(tx, &issue, team, &id)?;
     end_by_a_move(tx, issue.id, &status)?;
+    if finishes(&status_kind(conn, issue.id)?) && !finishes(&status.kind) {
+        owned_by_somebody_here(tx, issue.id)?;
+    }
     let order = then["order"].as_f64().unwrap_or_default();
     let place = Place {
         team,

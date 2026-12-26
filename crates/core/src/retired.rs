@@ -39,6 +39,23 @@ pub(crate) fn bring_back(tx: &Tx, crew: i64) -> Result<(), CoreError> {
     Said::of("crew", crew).save(tx, "crew.bring_back")
 }
 
+/// Takes everybody who is retired off a finished issue that is about to be opened again.
+/// Before that, so that it is finished again by the time that they come back, if it is taken
+/// back.
+pub(crate) fn owned_by_somebody_here(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+    let mut statement = tx.conn.prepare(
+        "SELECT crew_id FROM issue_owners JOIN crew ON crew.id = crew_id
+         WHERE issue_id = ?1 AND trashed_at IS NOT NULL ORDER BY crew_id",
+    )?;
+    let gone = statement
+        .query_map([issue], |r| r.get(0))?
+        .collect::<Result<Vec<i64>, _>>()?;
+    if gone.is_empty() {
+        return Ok(());
+    }
+    own_no_more(tx, issue, &gone)
+}
+
 /// Whoever does something next has to be somebody who is there. A finished issue still says
 /// whose it was.
 fn owns_no_open_issue(tx: &Tx, crew: i64) -> Result<(), CoreError> {
@@ -50,19 +67,23 @@ fn owns_no_open_issue(tx: &Tx, crew: i64) -> Result<(), CoreError> {
     let issues = statement
         .query_map([crew], |r| r.get(0))?
         .collect::<Result<Vec<i64>, _>>()?;
-    for issue in issues {
-        tx.conn.execute(
-            "DELETE FROM issue_owners WHERE issue_id = ?1 AND crew_id = ?2",
-            [issue, crew],
-        )?;
-        touch(tx, issue)?;
-        Said::of_issue(issue)
-            .field(
-                Field::Owners,
-                json!({ "add": [crew], "remove": [] }),
-                json!({ "add": [], "remove": [crew] }),
-            )
-            .save(tx, "issue.owners")?;
-    }
-    Ok(())
+    issues
+        .into_iter()
+        .try_for_each(|issue| own_no_more(tx, issue, &[crew]))
+}
+
+fn own_no_more(tx: &Tx, issue: i64, crew: &[i64]) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "DELETE FROM issue_owners WHERE issue_id = ?1
+             AND crew_id IN (SELECT value FROM json_each(?2))",
+        params![issue, json!(crew).to_string()],
+    )?;
+    touch(tx, issue)?;
+    Said::of_issue(issue)
+        .field(
+            Field::Owners,
+            json!({ "add": crew, "remove": [] }),
+            json!({ "add": [], "remove": crew }),
+        )
+        .save(tx, "issue.owners")
 }
