@@ -461,7 +461,7 @@ fn a_text_beside_the_copies_says_how_to_use_them() {
     assert_eq!(is_cut_off_again(&folder), kept(1));
     let said = fs::read_to_string(&text).unwrap();
     assert!(
-        said.contains("The one from the FIRST start after"),
+        said.contains("The FIRST one that was created after"),
         "{said}"
     );
     let mode = fs::metadata(&text).unwrap().permissions().mode();

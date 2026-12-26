@@ -7,6 +7,7 @@ mod running;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -50,7 +51,7 @@ struct Swapped {
     server: Option<Running>,
     /// Everything that was there before.
     before: BTreeSet<String>,
-    /// When the first start since then began, and when it was over.
+    /// When that happened, and when Nonlinear ran again.
     first: [SystemTime; 2],
     right: Option<PathBuf>,
     /// What an agent has had for a key all the time.
@@ -170,13 +171,20 @@ impl Swapped {
                 None
             }
             What::LogGone => {
+                let right = place.takes_away(LOG);
+                // What this start says to do if the file is lost for good.
+                assert_eq!(Running::begin(&place.top).ends().0, Some(1));
                 place.takes_away(INDEX);
-                Some(place.takes_away(LOG))
+                Some(right)
             }
         };
-        let begins = SystemTime::now();
+        let swapped = SystemTime::now();
+        // One that is refused later has made the folder already.
+        let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = taken.local_addr().unwrap().port();
+        assert_eq!(Running::begin_on(&place.top, port).ends().0, Some(1));
         let server = Running::begin(&place.top).comes_up_or_ends(&place.top)?;
-        let first = [begins, SystemTime::now()];
+        let first = [swapped, SystemTime::now()];
         for id in [&issues[3], &issues[11], &issues[5]] {
             server.say(id, SINCE, 10);
         }
@@ -204,14 +212,13 @@ impl Swapped {
         folders.collect()
     }
 
-    /// The one from the first start after the file was swapped, if there is one.
-    fn folder_of_the_first_start(&self) -> Option<u32> {
-        let [begins, ends] = self.first;
-        let of_it = |(_, created): &(u32, SystemTime)| (begins..=ends).contains(created);
-        self.folders()
-            .into_iter()
-            .find(of_it)
-            .map(|(number, _)| number)
+    /// The first one that was created after the file was swapped, unless Nonlinear had
+    /// already run again by then.
+    fn first_folder(&self) -> Option<u32> {
+        let [swapped, runs] = self.first;
+        let mut later = self.folders().into_iter();
+        let (number, created) = later.find(|(_, created)| *created >= swapped)?;
+        (created <= runs).then_some(number)
     }
 
     /// "WHAT TO DO", step by step. Gives back whether Nonlinear starts then.
@@ -271,7 +278,7 @@ fn whoever_does_what_the_text_says_has_everything_back() {
         let mut swapped = Swapped::new(what, 1);
         let text = swapped.place.data.join("before-start/READ ME.txt");
         assert_eq!(fs::read_to_string(text).unwrap(), TEXT);
-        let folder = swapped.folder_of_the_first_start();
+        let folder = swapped.first_folder();
         assert_eq!(folder.is_none(), what == What::DatabaseInOrder, "{what:?}");
         let folder = folder.map(From::Folder);
         let (database, log) = match what {

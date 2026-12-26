@@ -24,13 +24,15 @@ change it so that it no longer helps. Copy it to another place, and look there.
 
 WHICH FOLDER TO TAKE
 
-The one from the FIRST start after the file was swapped, moved away or put back.
-Not the newest: what was done since then is mixed into all the later ones.
+The FIRST one that was created after somebody swapped one of the two files, moved
+it away or put it back. If that happened more than once, the first time counts.
+Not the newest folder: what was done since then is mixed into all later ones.
 
-If no folder was created at that start, none of the later ones helps. But if it
-was nonlinear.db that was swapped, the right one has everything by itself then.
-(Unless there are 20 folders by now, and the one you need is gone. Or unless
-Nonlinear said at that start that the files couldn't be copied.)
+If Nonlinear had already run again before that folder was created, it doesn't
+help, and no later one does. But if it was nonlinear.db that was swapped, the
+right one has everything by itself then. (Unless there are 20 folders by now,
+and the one you need is gone. Or unless Nonlinear said when it started that the
+database couldn't be copied.)
 
 If nobody knows when that was, find out when the right file was last changed,
 and leave out all folders that were created before that. If the right file is
@@ -67,14 +69,14 @@ WHAT TO DO
    from that copy. Each start can take the oldest one away in here.
 3. Make a new folder outside the data folder. Move nonlinear.db, nonlinear.db-wal
    and nonlinear.db-shm out of the data folder into it, as far as they are there.
-   Keep it: what was done since that first start is only in there.
+   Keep it: what was done since the file was swapped is only in there.
 4. Copy what belongs together into the data folder. The names have to be
    nonlinear.db and nonlinear.db-wal.
 5. Start Nonlinear.
 
 Leave everything else in the data folder where it is: the attached files and the
 keys are there. If an agent is turned away after that, it has a new key, and that
-is in keys.json in the data folder. An agent that was added since that first
-start has to be added again.
+is in keys.json in the data folder. An agent that was added since the file was
+swapped has to be added again.
 
 To try another folder, begin again at 1. Keep what you moved out the first time.

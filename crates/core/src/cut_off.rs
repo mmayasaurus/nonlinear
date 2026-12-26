@@ -88,8 +88,8 @@ fn notice(found: &Found) -> Option<(&'static About, String)> {
     let text = match (found.log, copied) {
         (LastLog::Whole, true) => format!(
             "{what} The database is in order. {advice} If somebody did, the folder before-start \
-             in there has the database as it was before each such start, and READ ME.txt in it \
-             says how to use that."
+             in there has the database as it was before each start like this one, and READ ME.txt \
+             in it says how to use that."
         ),
         (LastLog::Whole, false) => format!(
             "{what} The database is in order, but it couldn't be copied before it was used \
