@@ -630,8 +630,80 @@ fn a_page_cant_send_anything_out_in_a_name() {
         thread::sleep(Duration::from_millis(wait) + Duration::from_secs(3));
         assert_eq!(elsewhere.heard(), [""; 0]);
     }
+    // Of the switches one may be missing: later versions of WebKit have none for looking up names
+    // ahead of time. The list below holds that too.
     let log = app.log();
-    assert!(!log.contains("no switch"), "{log}");
+    let mut missing = log.lines().filter(|line| line.contains("no switch"));
+    assert!(
+        missing.all(|line| line.contains(" LinkDNSPrefetchEnabled ")),
+        "{log}"
+    );
+    assert_eq!(app.does("has_the_list"), true, "{log}");
+}
+
+/// The same with WebKit's switches left as they are. Apple documents the list, and not the
+/// switches, so it is what stays if a later macOS doesn't know them any more.
+#[test]
+fn the_list_alone_keeps_a_page_from_connecting_ahead() {
+    let mac = Mac::new();
+    for walls in ["none", "list"] {
+        let mut command = mac.command();
+        command.env("NONLINEAR_TRIAL_WALLS", walls);
+        let app = App::start(command);
+        let page = app.page();
+        let elsewhere = Elsewhere::new();
+        app.js(
+            &page,
+            &format!(
+                "const l = document.createElement('link'); l.rel = 'preconnect'; \
+                 l.href = 'https://word.localhost:{}'; document.head.append(l)",
+                elsewhere.port
+            ),
+        );
+        if walls == "none" {
+            // So this is a way out, and the name gets there.
+            until("the name", || {
+                let heard = elsewhere.heard();
+                heard
+                    .iter()
+                    .any(|one| one.contains("word.localhost"))
+                    .then_some(())
+            });
+            continue;
+        }
+        thread::sleep(Duration::from_secs(5));
+        assert_eq!(elsewhere.heard(), [""; 0], "{}", app.log());
+    }
+}
+
+/// Else that window would never have it. But nobody looks at nothing for long.
+#[test]
+fn the_first_window_waits_for_the_list_and_not_for_ever() {
+    let mac = Mac::new();
+    for (takes, has_it) in [("1500", true), ("60000", false)] {
+        let mut command = mac.command();
+        command.env("NONLINEAR_TRIAL_LIST_TAKES", takes);
+        let app = App::start(command);
+        app.page();
+        assert_eq!(app.does("has_the_list"), has_it, "{takes}: {}", app.log());
+        assert_eq!(app.log().contains("takes too long"), !has_it, "{takes}");
+    }
+}
+
+/// It is only the second wall. A window that never comes would help nobody.
+#[test]
+fn without_the_list_a_window_comes_all_the_same() {
+    let mac = Mac::new();
+    let caches = mac.dir.path().join("home/Library/Caches");
+    fs::create_dir_all(caches.parent().unwrap()).unwrap();
+    fs::write(&caches, "no folder").unwrap();
+    let app = mac.start();
+    let page = app.page();
+    let basics = app.call(&page, &json!({ "window": "basics" }));
+    assert_eq!(basics["status"], 200, "{basics}");
+    assert_eq!(app.does("has_the_list"), false);
+    let log = app.log();
+    assert!(log.contains("list of what a page may load"), "{log}");
 }
 
 /// A call between browsers goes to any address without asking the policy of the page, and takes

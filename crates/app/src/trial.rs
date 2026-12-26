@@ -46,6 +46,24 @@ pub fn as_everyday() -> bool {
     env::var_os("NONLINEAR_TRIAL_KIND").is_some_and(|kind| kind == "everyday")
 }
 
+/// Whether a wall around the pages stands. A try can leave one out, to see what another one holds
+/// alone: `NONLINEAR_TRIAL_WALLS` names those that stay.
+pub fn has(wall: &str) -> bool {
+    env::var("NONLINEAR_TRIAL_WALLS").map_or(true, |walls| walls.split(' ').any(|one| one == wall))
+}
+
+/// Has the list of what a page may load come later, as on a Mac that is busy.
+pub fn wait_for_the_list(make: impl Fn() + Send + 'static) {
+    let named = env::var("NONLINEAR_TRIAL_LIST_TAKES").ok();
+    let Some(long) = named.and_then(|long| long.parse().ok()) else {
+        return make();
+    };
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(long));
+        mac::later(make);
+    });
+}
+
 /// Says no unless `HOME` is somebody else's than the one who is logged in.
 pub fn may_run() -> Result<(), String> {
     let real = PathBuf::from(NSHomeDirectory().to_string());
@@ -375,6 +393,7 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
             DISK.store(order["ms"].as_u64().unwrap_or(0), Ordering::Relaxed);
             json!(true)
         }
+        "has_the_list" => on_main(|_| json!(mac::has_the_list())),
         "has_licenses" => json!(crate::windows::has_licenses(app)),
         "identifier" => json!(app.config().identifier),
         _ => json!({ "error": "no such order" }),

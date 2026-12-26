@@ -11,7 +11,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
+use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 
 use block2::RcBlock;
 use nonlinear_server::Log;
@@ -20,23 +22,87 @@ use objc2::runtime::{AnyClass, AnyObject, Imp, NSObjectProtocol, Sel};
 use objc2::{ClassType, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSApplication};
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
-use objc2_foundation::{NSArray, NSObject, NSString};
-use objc2_web_kit::{WKPreferences, WKWebView};
+use objc2_foundation::{NSArray, NSError, NSObject, NSString, NSURL};
+use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKPreferences, WKWebView};
 use tauri::WebviewWindow;
 
 use crate::quit::{Answer, Question};
 
+/// What a page may load: from the server, which is on this Mac, and from no other address. With
+/// `https` it is never the server. WebKit asks this list before it looks up a name or connects
+/// ahead of time, which it does without asking the page's policy or us.
+///
+/// It doesn't hold everything: a link that a script clicks still connects ahead. That is what the
+/// switches below are for.
+const LIST: &str = r#"[
+  { "trigger": { "url-filter": "^https?://" }, "action": { "type": "block" } },
+  { "trigger": { "url-filter": "^http://127\\.0\\.0\\.1:" }, "action": { "type": "ignore-previous-rules" } }
+]"#;
+
+thread_local! {
+    /// The same as WebKit wants it. It is there from `make_the_list` on, on the main thread.
+    static MADE: RefCell<Option<Retained<WKContentRuleList>>> = const { RefCell::new(None) };
+}
+
+/// Has WebKit make the list, once, for all windows that come later. Only on the main thread, and
+/// `made` hears there what came of it, a moment later. WebKit keeps the list in this folder.
+pub fn make_the_list(folder: &Path, made: impl Fn(Result<(), String>) + 'static) {
+    let Some(main) = MainThreadMarker::new() else {
+        return made(Err("this isn't the main thread".into()));
+    };
+    if let Err(error) = fs::create_dir_all(folder) {
+        return made(Err(error.to_string()));
+    }
+    let url =
+        NSURL::fileURLWithPath_isDirectory(&NSString::from_str(&folder.to_string_lossy()), true);
+    // SAFETY: the address is there, which is all that this asks for.
+    let Some(store) = (unsafe { WKContentRuleListStore::storeWithURL(Some(&url), main) }) else {
+        return made(Err("WebKit has no place for it".into()));
+    };
+    let done = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
+        // SAFETY: WebKit gives one of the two, or nothing in the place of it, and both are alive
+        // as long as this runs.
+        let (list, error) = unsafe { (Retained::retain(list), error.as_ref()) };
+        made(match (list, MainThreadMarker::new()) {
+            (Some(list), Some(_)) => {
+                MADE.set(Some(list));
+                Ok(())
+            }
+            (Some(_), None) => Err("WebKit gave it to the wrong thread".into()),
+            (None, _) => Err(error.map_or_else(
+                || "WebKit doesn't say why".into(),
+                |error| error.localizedDescription().to_string(),
+            )),
+        });
+    });
+    let (name, list) = (NSString::from_str("pages"), NSString::from_str(LIST));
+    // SAFETY: all three are there, as the documentation asks. The block is copied by WebKit.
+    unsafe {
+        store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
+            Some(&name),
+            Some(&list),
+            Some(&done),
+        );
+    }
+}
+
+#[cfg(feature = "trial")]
+pub fn has_the_list() -> bool {
+    MADE.with_borrow(Option::is_some)
+}
+
 /// What WebKit does by itself, and what could carry something out of a page to another
 /// computer. It asks neither the page's policy nor us before it does it.
 ///
-/// The first three connect ahead of time to whatever a link names. The name stands in the first
-/// words of that connection, and a name has room for the window's key. The last one is WebRTC,
-/// which can call any address.
+/// The first three connect ahead of time to whatever a link names, or look the name up. The name
+/// stands in the first words of that connection, and a name has room for the window's key. The
+/// last one is WebRTC, which can call any address.
 ///
-/// **Apple documents none of these.** They are the switches behind "Feature Flags" in Safari, and
-/// there is no public way to the same. So each one is asked for by its name, and used only if it
-/// is there. If a later macOS doesn't know one any more, the log says so, and the try
-/// `a_page_cant_send_anything_out_in_a_name` fails.
+/// **Apple documents none of these.** They are the switches behind "Feature Flags" in Safari. So
+/// each one is asked for by its name, and used only if it is there. If a macOS doesn't know one,
+/// the log says so, and the try `a_page_cant_send_anything_out_in_a_name` fails. Only
+/// `LinkDNSPrefetchEnabled` may be missing: later versions of WebKit look names up without a
+/// switch, and ask only the list above.
 const SWITCHED_OFF: [&str; 4] = [
     "LinkPreconnect",
     "LinkPreconnectEarlyHintsEnabled",
@@ -51,25 +117,38 @@ pub fn close_off(window: &WebviewWindow, log: Log) -> tauri::Result<()> {
         // SAFETY: this is the web view of the window, and Tauri runs this on the main thread.
         let view = unsafe { &*(view.inner().cast::<WKWebView>()) };
         // SAFETY: all of these are WebKit's own methods with the arguments that it documents.
-        let preferences = unsafe {
+        let (controller, preferences) = unsafe {
             let configuration = view.configuration();
+            let controller = configuration.userContentController();
             // Tauri's own entrance. Nothing here uses it, no page may, and the library below
             // Tauri ends the whole app if a page says `undefined` there. With it goes `webkit`
             // from every page and every frame.
-            configuration
-                .userContentController()
-                .removeScriptMessageHandlerForName(&NSString::from_str("ipc"));
+            controller.removeScriptMessageHandlerForName(&NSString::from_str("ipc"));
             let preferences = configuration.preferences();
             // The same library looks for the window's screen before it asks us about a new
             // window, and ends the app if there is none. Only a hidden window can be on no
             // screen, and there nobody clicks.
             preferences.setJavaScriptCanOpenWindowsAutomatically(false);
-            preferences
+            (controller, preferences)
         };
-        for name in switch_off(&preferences) {
-            log.line(format!("this macOS has no switch {name} for its web view"));
+        if let Some(list) = MADE.with_borrow(Clone::clone).filter(|_| stands("list")) {
+            // SAFETY: as above.
+            unsafe { controller.addContentRuleList(&list) };
+        }
+        if stands("switches") {
+            for name in switch_off(&preferences) {
+                log.line(format!("this macOS has no switch {name} for its web view"));
+            }
         }
     })
+}
+
+/// Always, except in a try that wants to see what another wall holds alone.
+fn stands(_wall: &str) -> bool {
+    #[cfg(feature = "trial")]
+    return crate::trial::has(_wall);
+    #[cfg(not(feature = "trial"))]
+    true
 }
 
 /// Gives back the ones that aren't there.

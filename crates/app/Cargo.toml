@@ -32,7 +32,6 @@ trial = [
     "objc2-foundation/NSData",
     "objc2-foundation/NSDate",
     "objc2-foundation/NSDictionary",
-    "objc2-foundation/NSError",
     "objc2-foundation/NSNotification",
     "objc2-foundation/NSPathUtilities",
     "objc2-foundation/objc2-core-services",
@@ -48,7 +47,6 @@ trial = [
     "objc2-app-kit/NSStatusBarButton",
     "objc2-app-kit/NSView",
     "objc2-web-kit/WKSnapshotConfiguration",
-    "objc2-web-kit/block2",
     "objc2-web-kit/objc2-app-kit",
 ]
 
@@ -83,12 +81,21 @@ objc2-app-kit = { workspace = true, features = [
     "NSWindow",
 ] }
 objc2-core-foundation = { workspace = true, features = ["CFRunLoop", "block2"] }
-objc2-foundation = { workspace = true, features = ["NSArray", "NSEnumerator", "NSString"] }
+objc2-foundation = { workspace = true, features = [
+    "NSArray",
+    "NSEnumerator",
+    "NSError",
+    "NSString",
+    "NSURL",
+] }
 objc2-web-kit = { workspace = true, features = [
+    "WKContentRuleList",
+    "WKContentRuleListStore",
     "WKPreferences",
     "WKUserContentController",
     "WKWebView",
     "WKWebViewConfiguration",
+    "block2",
 ] }
 
 [dev-dependencies]

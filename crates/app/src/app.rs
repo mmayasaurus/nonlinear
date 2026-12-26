@@ -4,7 +4,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -47,6 +47,8 @@ const AT_LOGIN: &str = "--at-login";
 const MOST: usize = 20;
 /// How long is waited for a window that another thread asked for.
 const A_WINDOW: Duration = Duration::from_secs(10);
+/// How long the first window waits for the list of what a page may load. It takes a moment.
+const A_LIST: Duration = Duration::from_secs(5);
 /// How long the Mac takes at most to bring a window back from the full screen.
 const OUT_OF_FULL_SCREEN: Duration = Duration::from_secs(3);
 
@@ -70,6 +72,8 @@ pub struct Nonlinear {
     turn: Mutex<Option<Turn>>,
     life: Mutex<Life>,
     hold: Hold,
+    /// The list of what a page may load is made, or it can't be. Windows wait for that.
+    list: (Mutex<bool>, Condvar),
     /// This app has seen data in its folder. If there is none later, it is gone, and nothing new
     /// may begin in its place.
     has_had_data: AtomicBool,
@@ -186,6 +190,7 @@ impl Nonlinear {
             turn: Mutex::new(turn),
             life: Mutex::new(Life::new()),
             hold: Hold::default(),
+            list: Default::default(),
             has_had_data: AtomicBool::new(false),
             count: AtomicU64::new(0),
             bar: OnceLock::new(),
@@ -201,7 +206,48 @@ impl Nonlinear {
                 .line(format!("quitting can't be asked about first: {why}"));
         }
         me.stop_when_the_mac_says();
+        me.make_the_list()?;
         Ok(me)
+    }
+
+    /// The second wall around the pages, beside WebKit's switches. Without it the windows come
+    /// all the same.
+    fn make_the_list(self: &Arc<Self>) -> tauri::Result<()> {
+        let folder = self.app.path().app_cache_dir()?.join("list");
+        let me = Arc::clone(self);
+        let make = move || {
+            let me = Arc::clone(&me);
+            mac::make_the_list(&folder, move |made| {
+                if let Err(why) = made {
+                    me.no_list(&why);
+                }
+                *me.list.0.lock().unwrap_or_else(PoisonError::into_inner) = true;
+                me.list.1.notify_all();
+            });
+        };
+        #[cfg(feature = "trial")]
+        crate::trial::wait_for_the_list(make);
+        #[cfg(not(feature = "trial"))]
+        make();
+        Ok(())
+    }
+
+    fn no_list(&self, why: &str) {
+        self.log.line(format!(
+            "there is no list of what a page may load, so one wall less around it: {why}"
+        ));
+    }
+
+    /// Never on the main thread: that is where it is made.
+    fn wait_for_the_list(&self) {
+        let (is_over, tell) = &self.list;
+        let is_over = is_over.lock().unwrap_or_else(PoisonError::into_inner);
+        let (is_over, _) = tell
+            .wait_timeout_while(is_over, A_LIST, |is_over| !*is_over)
+            .unwrap_or_else(PoisonError::into_inner);
+        if !*is_over {
+            self.no_list("it takes too long");
+        }
     }
 
     /// Never ask the disk while you hold this: whatever the owner does next waits for it.
@@ -229,6 +275,7 @@ impl Nonlinear {
         let me = Arc::clone(self);
         // The disk may take long, and the main thread never waits for one.
         thread::spawn(move || {
+            me.wait_for_the_list();
             let begun = me.begin(number);
             let is_new = begun.as_ref().is_ok_and(|begun| begun.is_new);
             let begun = begun
@@ -569,7 +616,13 @@ impl Nonlinear {
             Entry::Open => self.show(),
             Entry::NewIssue => self.go(NEW_ISSUE),
             Entry::Waiting => self.go(WAITING_ON_YOU),
-            Entry::Licenses => self.show_licenses(),
+            Entry::Licenses => {
+                let me = Arc::clone(self);
+                thread::spawn(move || {
+                    me.wait_for_the_list();
+                    me.on_main(Self::show_licenses);
+                });
+            }
             Entry::LinkToNon => {
                 let me = Arc::clone(self);
                 thread::spawn(move || me.offer_the_link(true));

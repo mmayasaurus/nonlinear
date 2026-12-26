@@ -110,10 +110,12 @@ didn't let the app have the keys. CI runs only the tries about what a page can r
 - Every window is made by `build` in `src/windows.rs`, and no page can call the app. It has no
   Tauri commands and no permissions. A page asks the server, and the server asks the app
   through `Desk`. `tests/rules.rs` checks that.
-- Four switches of the web view are off that Apple doesn't document (`SWITCHED_OFF` in
-  `src/mac.rs`), because with them a script in a page can send the window's key to another
-  computer, and the page's policy isn't asked. If a new macOS has no such switch any more, a try
-  fails and the app's log says so: then look for another way before you change the try.
+- A script in a page could send the window's key to another computer without the page's policy
+  being asked. Two walls hold that, both in `src/mac.rs`: a list of what a page may load
+  (`LIST`), and four switches of the web view that Apple doesn't document (`SWITCHED_OFF`). If a
+  macOS has no such switch, the app's log says so and a try fails: then look for another way
+  before you change the try. Only `LinkDNSPrefetchEnabled` may be missing, because the list
+  holds that too, as WebKit's source says. No try can see a name being looked up.
 - The icons are made by `scripts/make-icons.py` from the drawing in `docs/mockups/icon.py`.
   Change the drawing, not the files.
 - `unsafe` is only in `src/mac.rs`, and in `src/trial.rs`, which is in no finished app.
