@@ -1,12 +1,18 @@
 //! What only the inside of `cut_off.rs` can reach.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use super::{again, times_in};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 
-/// The next notice goes by what the last one said.
+use super::{Here, again, look_for};
+use crate::Ms;
+
 #[test]
-fn how_often_it_was_can_be_read_again() {
+fn how_often_it_was_is_said_in_words() {
+    assert_eq!(again(1), "");
     for (times, words) in [
         (2, "the second time"),
+        (3, "the third time"),
         (4, "the fourth time"),
         (5, "the 5th time"),
         (11, "the 11th time"),
@@ -18,8 +24,84 @@ fn how_often_it_was_can_be_read_again() {
         let said = again(times);
         assert!(said.contains(words), "{said}");
     }
-    for times in 1..=1200 {
-        let notice = format!("What it is about.{} What to do.", again(times));
-        assert_eq!(times_in(&notice), times, "{notice}");
+}
+
+fn at(time: &str) -> Ms {
+    time.parse::<Timestamp>().unwrap().as_millisecond()
+}
+
+fn here(now: &str, zone: &str) -> Here {
+    Here {
+        now: at(now),
+        zone: TimeZone::get(zone).unwrap(),
     }
+}
+
+/// The oldest one that is still open may be the only one at which something was lost.
+#[test]
+fn the_newest_three_times_are_named_and_the_first_one_always() {
+    let here = here("2026-12-28T12:00:00Z", "UTC");
+    let times = [
+        "2026-12-27T08:10:00Z",
+        "2026-12-26T21:30:00Z",
+        "2026-12-26T09:00:00Z",
+        "2026-12-25T13:05:00Z",
+        "2026-12-24T10:12:00Z",
+        "2026-12-23T07:00:00Z",
+    ];
+    let times = times.map(at);
+    let then = "Look for what was done last before each of them.";
+    for (how_many, words) in [
+        (1, "on 27 December at 08:10"),
+        (2, "on 27 December at 08:10 and on 26 December at 21:30"),
+        (
+            3,
+            "on 27 December at 08:10, on 26 December at 21:30 and on 26 December at 09:00",
+        ),
+        (
+            4,
+            "on 27 December at 08:10, on 26 December at 21:30 and on 26 December at 09:00, and \
+             once before that, on 25 December at 13:05",
+        ),
+        (
+            6,
+            "on 27 December at 08:10, on 26 December at 21:30 and on 26 December at 09:00, and 3 \
+             times before that, first on 23 December at 07:00",
+        ),
+    ] {
+        let said = look_for(&times[..how_many], &here);
+        assert_eq!(said, format!("It also happened {words}. {then}"));
+    }
+    assert_eq!(
+        look_for(&[], &here),
+        "Look whether what was done last before that is there."
+    );
+}
+
+/// People go by the clock on their wall, and by the dates that the Finder shows.
+#[test]
+fn a_time_is_said_as_it_was_here_and_with_its_year_if_that_is_another() {
+    let time = at("2026-12-31T23:30:00Z");
+    for (now, zone, words) in [
+        ("2026-12-31T23:59:00Z", "UTC", "on 31 December at 23:30"),
+        (
+            "2027-01-02T12:00:00Z",
+            "UTC",
+            "on 31 December 2026 at 23:30",
+        ),
+        (
+            "2027-01-02T12:00:00Z",
+            "Asia/Tokyo",
+            "on 1 January at 08:30",
+        ),
+        (
+            "2026-12-31T23:59:00Z",
+            "America/New_York",
+            "on 31 December at 18:30",
+        ),
+    ] {
+        assert_eq!(here(now, zone).on(time), words, "{now}, {zone}");
+    }
+    let here = here("2026-12-31T23:59:00Z", "UTC");
+    assert_eq!(here.on(Ms::MAX), "at an unknown time");
 }

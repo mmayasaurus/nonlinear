@@ -170,7 +170,7 @@ fn a_refusal_after_an_upgrade_forgets_nothing_that_has_to_be_told() {
     let store = open(&dir, &steps);
     assert_eq!(store.found().log, LastLog::Whole);
     assert_eq!(store.found().to_tell, found.to_tell);
-    assert!(found.to_tell.is_some());
+    assert_eq!(found.to_tell.len(), 1);
 }
 
 /// Somebody still has the old database open, and SQLite would share with it what it knows

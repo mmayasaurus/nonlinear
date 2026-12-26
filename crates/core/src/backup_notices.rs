@@ -125,14 +125,32 @@ pub(crate) fn told_otherwise(tx: &Tx, about: &About) -> Result<(), CoreError> {
     close(tx, about, "This no longer applies.")
 }
 
-/// The same, because it has happened once more and a newer notice says so. Gives back what
-/// the older ones said.
-pub(crate) fn told_anew(tx: &Tx, about: &About) -> Result<Vec<String>, CoreError> {
-    let open = notices(tx, about, OPEN)?;
-    for (id, _) in &open {
-        close_notice(tx, *id, "A newer notice takes the place of this one.")?;
+/// What closes a notice when it has happened once more.
+const NEWER: &str = "A newer notice takes the place of this one.";
+
+/// The same, because it has happened once more and a newer notice says so. Gives back when
+/// each of those was that the owner hasn't closed themselves, the newest first. One that they
+/// have closed says that they knew of everything before it.
+pub(crate) fn told_anew(tx: &Tx, about: &About) -> Result<Vec<Ms>, CoreError> {
+    close(tx, about, NEWER)?;
+    let mut all = tx.conn.prepare(
+        "SELECT asked_at, answer FROM asks
+         WHERE issue_id IS NULL AND crew_id IS NULL
+           AND substr(question, 1, length(?1)) = ?1
+         ORDER BY id DESC",
+    )?;
+    let mut all = all.query([about.what])?;
+    let mut times = Vec::new();
+    while let Some(row) = all.next()? {
+        let answer: Option<String> = row.get(1)?;
+        if answer.as_deref() != Some(NEWER) {
+            break;
+        }
+        times.push(row.get(0)?);
     }
-    Ok(open.into_iter().map(|(_, text)| text).collect())
+    // One that was told twice was only once.
+    times.dedup();
+    Ok(times)
 }
 
 /// Closes what is open about this, because a backup worked, and with that the

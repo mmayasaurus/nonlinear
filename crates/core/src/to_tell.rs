@@ -16,20 +16,20 @@ use serde::{Deserialize, Serialize};
 use crate::before_start::{COPIES, beside_the_copies, unfinished};
 use crate::files::make_folder;
 use crate::store::sync_folder;
-use crate::{Home, LastLog};
+use crate::{Home, LastLog, Ms};
 
 /// It is beside the copies, and has nothing in it that says whose folder this is.
 const NAME: &str = "to-tell.json";
 
-/// That the newest work may be missing, and what the owner has to know about it.
+/// One time that the newest work may be missing, and what the owner has to know about it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToTell {
     /// What was wrong with the log. `None` if the file is there but can't be read.
     pub log: LastLog,
     /// Whether there is a copy of the database as it was before that start.
     pub copy: Kept,
-    /// How often it was since the owner was told last.
-    pub times: u32,
+    /// When a start found it.
+    pub at: Ms,
 }
 
 /// What has become of the copy that a start makes.
@@ -46,53 +46,52 @@ pub enum Kept {
 
 impl ToTell {
     /// For as long as nobody knows whether there will be a copy.
-    pub(crate) fn just_found(log: LastLog) -> ToTell {
+    pub(crate) fn just_found(log: LastLog, at: Ms) -> ToTell {
         ToTell {
             log,
             copy: Kept::Unknown,
-            times: 1,
+            at,
         }
     }
 }
 
-/// What has to be told, from what an earlier start left to be told, what this one found
-/// missing itself, and what became of its copy.
+/// What has to be told, the newest last: what earlier starts left to be told, and what this
+/// one found missing itself, with what became of its copy.
 ///
 /// A start that is refused changes neither of the two files, so the next one finds the same
 /// and goes by the same copy. Only one with another number is about something else.
-pub(crate) fn together(
-    earlier: Option<ToTell>,
-    now: Option<LastLog>,
-    copy: Kept,
-) -> Option<ToTell> {
-    match (earlier, now) {
-        (None, None) => None,
-        (None, Some(log)) => Some(ToTell {
-            copy,
-            ..ToTell::just_found(log)
-        }),
+pub(crate) fn together(mut earlier: Vec<ToTell>, now: Option<ToTell>, copy: Kept) -> Vec<ToTell> {
+    let now = now.map(|now| ToTell { copy, ..now });
+    match (earlier.last_mut(), now) {
+        (None, now) => earlier.extend(now),
         // Cut off before it had made its copy, so this one is as good.
-        (Some(earlier), None) if earlier.copy == Kept::Unknown => Some(ToTell { copy, ..earlier }),
-        (Some(earlier), None) => Some(earlier),
-        (Some(earlier), Some(log)) => {
-            let another =
-                matches!((earlier.copy, copy), (Kept::As(one), Kept::As(two)) if one != two);
-            let times = earlier.times.saturating_add(u32::from(another));
-            Some(ToTell { log, copy, times })
-        }
+        (Some(last), None) if last.copy == Kept::Unknown => last.copy = copy,
+        (Some(_), None) => {}
+        (Some(last), Some(now)) => match (last.copy, copy) {
+            (Kept::As(one), Kept::As(two)) if one == two => last.log = now.log,
+            (Kept::As(_), Kept::As(_)) => earlier.push(now),
+            // Nobody can say. It has the time of the newer one, so if the older one was told
+            // already, this counts as another.
+            _ => *last = now,
+        },
     }
+    earlier
 }
 
-/// What an earlier start has left to be told. A file that can't be read says at least that
+/// What earlier starts have left to be told. A file that can't be read says at least that
 /// there is something.
-pub(crate) fn left_to_tell(home: &Home) -> Option<ToTell> {
-    let read = fs::read(written_down(home)?).ok();
+pub(crate) fn left_to_tell(home: &Home, now: Ms) -> Vec<ToTell> {
+    let Some(note) = written_down(home) else {
+        return Vec::new();
+    };
+    let read = fs::read(note).ok();
     let read = read.and_then(|text| serde_json::from_slice(&text).ok());
-    Some(read.unwrap_or(ToTell::just_found(LastLog::None)))
+    read.filter(|left: &Vec<ToTell>| !left.is_empty())
+        .unwrap_or_else(|| vec![ToTell::just_found(LastLog::None, now)])
 }
 
 /// Writes it down, over what is there. Whatever goes wrong is for a log.
-pub(crate) fn note(home: &Home, what: &ToTell) -> Result<(), Box<dyn Error>> {
+pub(crate) fn note(home: &Home, what: &[ToTell]) -> Result<(), Box<dyn Error>> {
     let copies = home.dir.join(COPIES);
     make_folder(&home.dir, &copies)?;
     unfinished(&copies, &serde_json::to_vec(what)?)?.persist(copies.join(NAME))?;

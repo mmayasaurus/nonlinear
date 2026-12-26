@@ -126,7 +126,7 @@ fn another_program_that_closes_in_between_loses_nothing() {
             .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
             .unwrap();
         let other = RefCell::new(Some(other));
-        let found = look_and(&home, 1, &|step| {
+        let found = look_and(&home, 1, 0, &|step| {
             if step == when {
                 drop(other.take());
                 assert!(!dir.path().join(LOG).exists(), "{when:?}");
@@ -183,14 +183,14 @@ fn a_start_goes_on_if_the_log_couldnt_be_counted() {
     let (dir, home) = cut_off();
     let log = dir.path().join(LOG);
     let may = |mode| fs::set_permissions(&log, Permissions::from_mode(mode)).unwrap();
-    let found = look_and(&home, 1, &|step| match step {
+    let found = look_and(&home, 1, 0, &|step| match step {
         Step::Opened => may(0o000),
         Step::Counted => may(0o600),
         _ => {}
     });
     let found = found.unwrap();
     assert_eq!(found.log, LastLog::NotCounted);
-    assert_eq!((found.cut_off, found.to_tell), (true, None));
+    assert_eq!((found.cut_off, found.to_tell), (true, Vec::new()));
     assert_eq!(found.copy, Some(Ok("before-start/1".into())));
 }
 
@@ -219,7 +219,7 @@ fn the_text_never_takes_the_place_of_a_file() {
     let (dir, home) = cut_off();
     let copies = dir.path().join("before-start");
     let text = copies.join("READ ME.txt");
-    let found = look_and(&home, 1, &|step| {
+    let found = look_and(&home, 1, 0, &|step| {
         if step == Step::TextIsMissing {
             fs::write(&text, "mine").unwrap();
         }
@@ -235,7 +235,7 @@ fn a_copy_that_fails_halfway_leaves_nothing() {
     let (dir, home) = cut_off();
     let database = dir.path().join(DATABASE);
     let may = |mode| fs::set_permissions(&database, Permissions::from_mode(mode)).unwrap();
-    let found = look_and(&home, 1, &|step| {
+    let found = look_and(&home, 1, 0, &|step| {
         if step == Step::LogCopied {
             assert!(dir.path().join("before-start/partial").join(LOG).exists());
             may(0o000);

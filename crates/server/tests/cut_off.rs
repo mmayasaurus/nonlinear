@@ -16,6 +16,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use nonlinear_core::testing::{Bench, stands_alone};
 use nonlinear_core::{Found, Home, Kept, LastLog, Store, SystemClock, ToTell};
 use rusqlite::Connection;
@@ -220,18 +222,19 @@ fn without_the_index_too_it_goes_on_and_says_so() {
             place.takes_away(INDEX);
         }
         assert!(!place.data.join(INDEX).exists(), "{looked_into}");
+        let found = place.found();
         let expected = Found {
             cut_off: true,
             log: LastLog::Gone,
             copy: Some(Ok("before-start/1".into())),
-            to_tell: Some(ToTell {
+            to_tell: vec![ToTell {
                 log: LastLog::Gone,
                 copy: Kept::As(1),
-                times: 1,
-            }),
+                at: found.to_tell[0].at,
+            }],
             ..Found::default()
         };
-        assert_eq!(place.found(), expected, "{looked_into}");
+        assert_eq!(found, expected, "{looked_into}");
 
         let server = Running::start(&place.top);
         assert_eq!(server.said_on(&id), all[..1], "{looked_into}");
@@ -585,11 +588,11 @@ fn what_stays_written_down_is_told_once_more() {
     let note = place.data.join(TO_TELL);
     flag("uchg", &note);
     let server = Running::start(&place.top);
-    let first = about_missing_work(&server);
+    let (first, was) = the_notice_about_missing_work(&server);
     let failed = "forgetting what the owner has been told failed: Operation not permitted";
     let heard = &server.heard;
-    assert_eq!(first.len(), 1, "{heard}");
     assert_eq!(heard.matches(failed).count(), 1, "{heard}");
+    let (_, asks) = server.ask(json!("ask_list"));
     server.stops();
     flag("nouchg", &note);
 
@@ -597,13 +600,15 @@ fn what_stays_written_down_is_told_once_more() {
     let heard = &server.heard;
     let words = "An earlier start found that the newest work may be missing";
     assert_eq!(heard.matches(words).count(), 1, "{heard}");
-    let again = about_missing_work(&server);
-    assert_eq!(again.len(), 1, "{again:?}");
-    assert_ne!(again, first);
+    // With the same words and the same time: it wasn't another loss.
+    let again = the_notice_about_missing_work(&server);
+    assert_eq!(again, (first, was));
+    let (_, now) = server.ask(json!("ask_list"));
+    assert_ne!(now, asks);
     assert!(!note.exists());
     server.stops();
     let server = Running::start(&place.top);
-    assert_eq!(about_missing_work(&server), again);
+    assert_eq!(server.ask(json!("ask_list")).1, now);
 }
 
 /// Sets a flag of a file, or takes it away.
@@ -832,29 +837,40 @@ fn a_cut_off_run_is_one_line_in_the_log_and_one_notice() {
     }
 }
 
+/// The one notice about missing work that is open.
+fn the_notice_about_missing_work(server: &Running) -> (String, i64) {
+    let (_, answer) = server.ask(json!("ask_list"));
+    let asks = answer["ok"].as_array().unwrap().iter();
+    let asks = asks.map(|ask| {
+        let said = ask["question"].as_str().unwrap().to_string();
+        (said, ask["asked_at"].as_i64().unwrap())
+    });
+    let mut asks: Vec<_> = asks
+        .filter(|(said, _)| said.starts_with(MAY_BE_MISSING))
+        .collect();
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    asks.remove(0)
+}
+
+/// How a notice says when an earlier one was. Both were this year, or this runs at midnight
+/// on New Year's Eve.
+fn on(at: i64) -> String {
+    let at = Timestamp::from_millisecond(at).unwrap();
+    let here = at.to_zoned_datetime(TimeZone::system());
+    here.strftime("on %-d %B at %H:%M").to_string()
+}
+
 /// The notice says to look whether what was done last is there, and that is something else
 /// each time.
 #[test]
 fn a_second_loss_is_told_while_the_first_one_is_still_open() {
-    let missing = |server: &Running| {
-        let (_, answer) = server.ask(json!("ask_list"));
-        let mut asks = answer["ok"].as_array().unwrap().clone();
-        asks.retain(|ask| {
-            ask["question"]
-                .as_str()
-                .unwrap()
-                .starts_with(MAY_BE_MISSING)
-        });
-        assert_eq!(asks.len(), 1, "{asks:?}");
-        asks.remove(0)
-    };
     let place = Place::new();
     let (server, id, _) = at_work(&place.top);
     drop(server);
     place.takes_away(LOG);
     place.takes_away(INDEX);
     let server = Running::start(&place.top);
-    let first = missing(&server);
+    let (first, was) = the_notice_about_missing_work(&server);
     for n in 0..3 {
         server.say(&id, &format!("after that {n}"), 1);
     }
@@ -863,15 +879,51 @@ fn a_second_loss_is_told_while_the_first_one_is_still_open() {
     place.takes_away(INDEX);
     let server = Running::start(&place.top);
     assert_eq!(server.said_on(&id), ["early"]);
-    let second = missing(&server);
-    let time = |ask: &serde_json::Value| ask["asked_at"].as_i64().unwrap();
-    assert!(time(&second) > time(&first), "{first}, {second}");
+    let (second, is) = the_notice_about_missing_work(&server);
+    assert!(is > was, "{first}, {second}");
     let words = "This is the second time since you last closed this notice.";
-    assert!(!first["question"].as_str().unwrap().contains(words));
-    assert!(
-        second["question"].as_str().unwrap().contains(words),
-        "{second}"
+    assert!(!first.contains(words), "{first}");
+    assert!(!first.contains("It also happened"), "{first}");
+    assert!(second.contains(words), "{second}");
+    let words = format!("It also happened {}.", on(was));
+    assert!(second.contains(&words), "{words} {second}");
+}
+
+/// Whoever looks in with a database program after a hard stop makes the log go away, and
+/// nothing is lost. What was done last is there then, so the owner closes the notice. By then
+/// they have to know that it was also about another time.
+#[test]
+fn a_false_alarm_doesnt_hide_a_real_loss() {
+    let place = Place::new();
+    let (server, id, all) = at_work(&place.top);
+    drop(server);
+    let log = place.takes_away(LOG);
+    place.takes_away(INDEX);
+    let server = Running::start(&place.top);
+    let (_, was) = the_notice_about_missing_work(&server);
+    let since = "since then";
+    server.say(&id, since, 1);
+    drop(server);
+
+    let conn = Connection::open(place.data.join(DATABASE)).unwrap();
+    conn.query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+        .unwrap();
+    drop(conn);
+    assert!(!place.data.join(LOG).exists());
+    let server = Running::start(&place.top);
+    assert_eq!(server.said_on(&id).last().unwrap(), since);
+    let (notice, _) = the_notice_about_missing_work(&server);
+    let words = format!(
+        "It also happened {}. Look for what was done last before each of them.",
+        on(was)
     );
+    assert!(notice.contains(&words), "{words} {notice}");
+    assert!(!notice.contains("before that is there"), "{notice}");
+
+    // With that time, the first one can still be put right.
+    drop(server);
+    let database = place.data.join("before-start/1").join(DATABASE);
+    assert!(place.gives_back(&database, &log, &id, &all));
 }
 
 /// Also if somebody who read kept the log from being emptied.

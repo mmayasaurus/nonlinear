@@ -20,7 +20,7 @@ use crate::files::{make_folder, remove_named};
 use crate::home::{INDEX, JOURNAL, LOG};
 use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
 use crate::to_tell::{Kept, ToTell, left_to_tell, note, together};
-use crate::{CoreError, Found, Home, LastLog};
+use crate::{CoreError, Found, Home, LastLog, Ms};
 
 /// How long the beginning of SQLite's index is, and where in it the two numbers are
 /// that are used here (sqlite.org: walformat.html, 2.1). That page also says 128 for the
@@ -66,9 +66,10 @@ enum Step {
 /// If it goes on although the log is gone, there is one of the database: should that log
 /// turn up, it fits only the database as it is now.
 ///
-/// `newest` is the newest version that a database can have here.
-pub(crate) fn look(home: &Home, newest: usize) -> Result<Found, CoreError> {
-    look_and(home, newest, &|_| ()).map_err(|error| {
+/// `newest` is the newest version that a database can have here, and `now` is what the
+/// store's clock says.
+pub(crate) fn look(home: &Home, newest: usize, now: Ms) -> Result<Found, CoreError> {
+    look_and(home, newest, now, &|_| ()).map_err(|error| {
         // SQLite can say so at any step, not only once it has looked through everything.
         if is_damaged(&error) {
             damaged_before_start(&home.dir)
@@ -79,12 +80,12 @@ pub(crate) fn look(home: &Home, newest: usize) -> Result<Found, CoreError> {
 }
 
 /// `look`, which says how far it has come.
-fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<Found, CoreError> {
+fn look_and(home: &Home, newest: usize, now: Ms, at: &dyn Fn(Step)) -> Result<Found, CoreError> {
     let database = home.database()?;
     let left = Left::by_the_last_run(home)?;
-    let earlier = left_to_tell(home);
+    let earlier = left_to_tell(home, now);
     let nothing = Found {
-        to_tell: earlier,
+        to_tell: earlier.clone(),
         ..Found::default()
     };
     if !left.has_a_database {
@@ -104,13 +105,14 @@ fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<Found, Core
     // the next one couldn't see it any more.
     let missing = log.as_ref().ok().copied();
     let missing = missing.filter(|log| log.is_missing_something() && left.was_cut_off);
+    let missing = missing.map(|log| ToTell::just_found(log, now));
     let mut noted = Ok(());
+    let mut written = earlier.clone();
     // One that is there already is enough until there is a copy.
-    let written = earlier.or_else(|| {
-        let now = ToTell::just_found(missing?);
-        noted = note(home, &now);
-        Some(now)
-    });
+    if let (Some(missing), true) = (missing, written.is_empty()) {
+        written.push(missing);
+        noted = note(home, &written);
+    }
     at(Step::Counted);
     if let Some(conn) = conn {
         look_through(&conn, home, newest)?;
@@ -124,10 +126,8 @@ fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<Found, Core
     let copy = keep(home, at);
     let kept = copy.as_ref().map_or(Kept::No, |number| Kept::As(*number));
     let to_tell = together(earlier, missing, kept);
-    if let Some(what) = to_tell
-        && to_tell != written
-    {
-        noted = note(home, &what);
+    if to_tell != written {
+        noted = note(home, &to_tell);
     }
     let text = copy.as_ref().map_or(Ok(()), |_| explain(home, at));
     Ok(Found {

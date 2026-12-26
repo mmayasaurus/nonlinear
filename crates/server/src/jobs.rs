@@ -195,7 +195,7 @@ pub(crate) fn tell_what_was_found(store: &Store, log: &Log) {
     if let Some(line) = line_about(found) {
         log.line(line);
     }
-    if found.to_tell.is_some() && !found.is_missing_something() {
+    if !found.to_tell.is_empty() && !found.is_missing_something() {
         log.line(
             "An earlier start found that the newest work may be missing, and couldn't tell the \
              owner",

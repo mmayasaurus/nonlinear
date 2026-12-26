@@ -3,20 +3,22 @@
 //! There are two notices: one that Nonlinear was cut off the last time, and one that the
 //! newest work may be missing. A newer one takes the place of an older one of its kind. The
 //! first says the same each time, so one that is open stays. The second is about other work
-//! each time, so the newer one has a new time and says how often it was. It also takes the
-//! place of the first, but never the other way round: that there is a copy now says nothing
+//! each time, so the newer one has a time of its own, and says how often it was and when
+//! else. It also takes the place of the first, but never the other way round: that there is a copy now says nothing
 //! about what was gone before. Otherwise each stays until the owner closes it.
 
 use std::sync::atomic::Ordering;
 
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 
-use crate::asks::add_notice;
+use crate::asks::add_notice_of;
 use crate::backup_notices::{About, over, raise, told_anew, told_otherwise};
 use crate::before_start::is_explained;
 use crate::store::SYSTEM;
 use crate::to_tell::{Kept, ToTell, forget, written_down};
-use crate::{CoreError, Store};
+use crate::{CoreError, Ms, Store};
 
 /// What a start found in the data folder before it opened the database.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -30,9 +32,9 @@ pub struct Found {
     pub copy: Option<Result<String, String>>,
     /// Why the text beside the copies isn't there, if it should be. Also for a log.
     pub no_text: Option<String>,
-    /// That the newest work may be missing, if the owner has to be told: this start found it,
-    /// or an earlier one that couldn't tell it any more.
-    pub to_tell: Option<ToTell>,
+    /// Each time that the newest work may be missing, if the owner has to be told, the newest
+    /// last: this start found it, or an earlier one that couldn't tell it any more.
+    pub to_tell: Vec<ToTell>,
     /// Why that couldn't be written down, for a log. The next start doesn't know of it then,
     /// if this one is refused.
     pub not_noted: Option<String>,
@@ -92,7 +94,7 @@ const NEXT_TIME: &str = "So that a copy works the next time, check that the disk
 
 /// Which of the two the owner is told, if any.
 fn notice(found: &Found) -> Option<&'static About> {
-    if found.to_tell.is_some() {
+    if !found.to_tell.is_empty() {
         Some(&MAY_BE_MISSING)
     } else if found.cut_off && found.log != LastLog::None {
         Some(&LAST_TIME)
@@ -117,23 +119,27 @@ fn last_time(found: &Found, explained: bool) -> String {
              as it was before each start like this one{how}."
         )
     } else {
-        let earlier = earlier(explained);
+        let how = if explained {
+            ", and READ ME.txt in there says how to use it"
+        } else {
+            ""
+        };
         format!(
             "{what}, but it couldn't be copied before it was used again. {advice} {NEXT_TIME} \
-             {earlier}"
+             What is in it already is from earlier starts{how}."
         )
     }
 }
 
-/// That the newest work may be missing. `times` is how often it was since the owner closed
-/// such a notice, with this one.
+/// That the newest work may be missing. `before` is when else that was since the owner closed
+/// such a notice, the newest first.
 ///
-/// Neither names a copy. The right one is from the first start after a file was swapped, and
-/// nobody here knows which that is: after one more cut-off run, the newest is another one.
-/// The text beside the copies says how to find it, and how to use it.
-fn may_be_missing(told: &ToTell, times: u32, explained: bool) -> String {
-    let About { what, advice, .. } = MAY_BE_MISSING;
-    let again = again(times);
+/// Neither notice names a copy. The right one is from the first start after a file was
+/// swapped, and nobody here knows which that is: after one more cut-off run, the newest is
+/// another one. The text beside the copies says how to find it, and how to use it.
+fn may_be_missing(told: &ToTell, before: &[Ms], explained: bool, here: &Here) -> String {
+    let About { what, .. } = MAY_BE_MISSING;
+    let again = again(before.len() + 1);
     let log = match told.log {
         LastLog::NotWhole => "the end of its log nonlinear.db-wal was missing or couldn't be read",
         // The last program that closes the database puts all of the log into it.
@@ -143,6 +149,7 @@ fn may_be_missing(told: &ToTell, times: u32, explained: bool) -> String {
         }
         _ => "something was wrong with its log nonlinear.db-wal",
     };
+    let look = look_for(before, here);
     let then = match told.copy {
         Kept::As(_) if explained => ": the database has changed since. READ ME.txt in the folder \
              before-start in Nonlinear's data folder says how to put it together with the \
@@ -151,11 +158,19 @@ fn may_be_missing(told: &ToTell, times: u32, explained: bool) -> String {
         Kept::As(_) => ", but keep it: the database has changed since. The folder before-start in \
              Nonlinear's data folder has the database as it was before that start."
             .into(),
-        Kept::No => format!(
-            ", but keep it: the database has changed since, and it couldn't be copied before that \
-             start. {NEXT_TIME} {}",
-            earlier(explained)
-        ),
+        Kept::No => {
+            // The older notice may have pointed there, and this one takes its place.
+            let others = if explained && !before.is_empty() {
+                " If one from an earlier time turns up, READ ME.txt in there says how to use it."
+            } else {
+                ""
+            };
+            format!(
+                ", but keep it: the database has changed since, and it couldn't be copied before \
+                 that start. {NEXT_TIME} What is in it already is from earlier starts and doesn't \
+                 fit that file.{others}"
+            )
+        }
         Kept::Unknown => {
             let how = if explained {
                 ", and READ ME.txt in there says how to use it"
@@ -169,51 +184,79 @@ fn may_be_missing(told: &ToTell, times: u32, explained: bool) -> String {
         }
     };
     format!(
-        "{what}{again} When it was started again, {log}. The database is in order. {advice} If \
-         the right file turns up, don't put it back{then}"
+        "{what}{again} When it was started again, {log}. The database is in order. {look} If the \
+         right file turns up, don't put it back{then}"
     )
 }
 
-/// What to do with the copies from other starts.
-fn earlier(explained: bool) -> &'static str {
-    if explained {
-        "What is in it already is from earlier starts, and READ ME.txt in there says how to use it."
-    } else {
-        "What is in it already is from earlier starts."
-    }
+/// How many of the earlier times are named, besides the first.
+const NAMED: usize = 3;
+
+/// What the owner has to look for. The first time is always named, however often it was: it
+/// may be the only one at which something was really lost.
+fn look_for(before: &[Ms], here: &Here) -> String {
+    let Some(first) = before.last() else {
+        return MAY_BE_MISSING.advice.into();
+    };
+    let named: Vec<_> = before.iter().take(NAMED).map(|at| here.on(*at)).collect();
+    let and_first = match before.len() - named.len() {
+        0 => String::new(),
+        1 => format!(", and once before that, {}", here.on(*first)),
+        more => format!(", and {more} times before that, first {}", here.on(*first)),
+    };
+    let named = match named.split_last() {
+        Some((last, more)) if !more.is_empty() => format!("{} and {last}", more.join(", ")),
+        _ => named.concat(),
+    };
+    format!("It also happened {named}{and_first}. Look for what was done last before each of them.")
 }
 
-/// What stands before and after how often it was.
-const AGAIN: (&str, &str) = (" This is the ", " time since you last closed this notice.");
-const IN_WORDS: [(u32, &str); 3] = [(2, "second"), (3, "third"), (4, "fourth")];
+/// Says when something was, as seen from one moment in one time zone.
+struct Here {
+    now: Ms,
+    zone: TimeZone,
+}
+
+impl Here {
+    /// Such as `on 24 December at 10:12`, with the year after the month if that isn't this
+    /// one.
+    fn on(&self, at: Ms) -> String {
+        let Some(at) = self.zoned(at) else {
+            return "at an unknown time".into();
+        };
+        let form = match self.zoned(self.now) {
+            Some(now) if now.year() == at.year() => "on %-d %B at %H:%M",
+            _ => "on %-d %B %Y at %H:%M",
+        };
+        at.strftime(form).to_string()
+    }
+
+    /// Nothing if it is further away than any calendar goes.
+    fn zoned(&self, at: Ms) -> Option<ZonedDateTime> {
+        let at = Timestamp::from_millisecond(at).ok()?;
+        Some(at.to_zoned_datetime(self.zone.clone()))
+    }
+}
 
 /// How often it was, for in the notice. Nothing the first time.
-fn again(times: u32) -> String {
-    let (before, after) = AGAIN;
-    let end = match (times % 100, times % 10) {
-        _ if times < 2 => return String::new(),
-        (11..=13, _) => "th",
-        (_, 1) => "st",
-        (_, 2) => "nd",
-        (_, 3) => "rd",
-        _ => "th",
+fn again(times: usize) -> String {
+    let word = match times {
+        ..2 => return String::new(),
+        2 => "second".into(),
+        3 => "third".into(),
+        4 => "fourth".into(),
+        _ => {
+            let end = match (times % 100, times % 10) {
+                (11..=13, _) => "th",
+                (_, 1) => "st",
+                (_, 2) => "nd",
+                (_, 3) => "rd",
+                _ => "th",
+            };
+            format!("{times}{end}")
+        }
     };
-    match IN_WORDS.iter().find(|(number, _)| *number == times) {
-        Some((_, word)) => format!("{before}{word}{after}"),
-        None => format!("{before}{times}{end}{after}"),
-    }
-}
-
-/// How often it was by what a notice says, which is the only place that has it.
-fn times_in(notice: &str) -> u32 {
-    let (before, after) = AGAIN;
-    let times = notice.split_once(after).and_then(|(until, _)| {
-        let (_, word) = until.rsplit_once(before)?;
-        let in_words = IN_WORDS.iter().find(|(_, one)| *one == word);
-        let digits = word.trim_end_matches(|one: char| !one.is_ascii_digit());
-        in_words.map_or_else(|| digits.parse().ok(), |(number, _)| Some(*number))
-    });
-    times.unwrap_or(1)
+    format!(" This is the {word} time since you last closed this notice.")
 }
 
 impl Store {
@@ -236,15 +279,23 @@ impl Store {
         let explained = is_explained(&self.home);
         self.write(&SYSTEM, "cut_off", &(), |tx| {
             over(tx, about)?;
-            let Some(missing) = &self.found.to_tell else {
+            if self.found.to_tell.is_empty() {
                 return raise(tx, about, &last_time(&self.found, explained));
-            };
+            }
             // That was about a run before the last one.
             told_otherwise(tx, &LAST_TIME)?;
-            let before = told_anew(tx, about)?;
-            let before = before.iter().map(|text| times_in(text));
-            let times = before.fold(missing.times, u32::saturating_add);
-            add_notice(tx, &may_be_missing(missing, times, explained))
+            let (now, zone) = (tx.now, TimeZone::system());
+            let here = Here { now, zone };
+            // Each of them, although the next one closes it at once: later notices go by
+            // these to say how often it was, and when.
+            for missing in &self.found.to_tell {
+                let mut before = told_anew(tx, about)?;
+                // It was told already, and the note about it couldn't be taken away.
+                before.retain(|at| *at != missing.at);
+                let said = may_be_missing(missing, &before, explained, &here);
+                add_notice_of(tx, &said, missing.at)?;
+            }
+            Ok(())
         })?;
         self.told.store(true, Ordering::SeqCst);
         Ok(())
@@ -257,7 +308,7 @@ impl Store {
     /// which can get lost like the one that the notice is about. If somebody who reads keeps
     /// it out of the database, this does nothing yet, so it can be tried again and again.
     pub fn forget_what_was_told(&self) -> Result<(), CoreError> {
-        if self.found.to_tell.is_none() || !self.told.load(Ordering::SeqCst) {
+        if self.found.to_tell.is_empty() || !self.told.load(Ordering::SeqCst) {
             return Ok(());
         }
         let Some(note) = written_down(&self.home) else {

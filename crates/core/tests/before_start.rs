@@ -9,9 +9,12 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use nonlinear_core::testing::{Bench, owner_ctx, stands_alone};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
-    AskView, CoreError, Found, Home, Kept, LastLog, Store, SystemClock, ToTell, Tx, restore_into,
+    AskView, Clock, CoreError, Found, Home, Kept, LastLog, Ms, Store, SystemClock, ToTell, Tx,
+    restore_into,
 };
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
@@ -25,7 +28,11 @@ const JOURNAL: &str = "nonlinear.db-journal";
 const TO_TELL: &str = "before-start/to-tell.json";
 
 fn open(dir: &Path) -> Result<Store, CoreError> {
-    Store::open(Home::open(dir)?, Arc::new(SystemClock))
+    open_at(dir, Arc::new(SystemClock))
+}
+
+fn open_at(dir: &Path, clock: Arc<dyn Clock>) -> Result<Store, CoreError> {
+    Store::open(Home::open(dir)?, clock)
 }
 
 /// A data folder by its real path, as a server that was cut off leaves it. The team `LOG`
@@ -422,16 +429,19 @@ fn the_same_files_are_copied_only_once() {
     // is as good as the other, and a copy has neither.
     fs::write(folder.join(LOG), "").unwrap();
     fs::remove_file(folder.join("nonlinear.db-shm")).unwrap();
+    let mut at = None;
     for emptied in [true, false, true] {
         assert_eq!(folder.join(LOG).exists(), emptied);
         let store = open(&folder).unwrap();
+        // However often it is found, it is from the first time.
+        let at = *at.get_or_insert(store.found().to_tell[0].at);
         let expected = Found {
             log: LastLog::Gone,
-            to_tell: Some(ToTell {
+            to_tell: vec![ToTell {
                 log: LastLog::Gone,
                 copy: Kept::As(4),
-                times: 1,
-            }),
+                at,
+            }],
             ..kept(4)
         };
         assert_eq!(*store.found(), expected, "{emptied}");
@@ -692,7 +702,7 @@ fn the_owner_is_told_once_after_a_cut_off_run() {
 }
 
 /// Whether there is a copy or not, whoever needs one of the others has to know how. But a
-/// notice never points to what isn't there.
+/// notice never points to what isn't there, or to what can't help.
 #[test]
 fn a_notice_points_to_the_text_if_that_is_there() {
     for (has_a_log, has_a_copy, has_the_text) in (0..8).map(|n| (n & 1 > 0, n & 2 > 0, n & 4 > 0)) {
@@ -719,7 +729,18 @@ fn a_notice_points_to_the_text_if_that_is_there() {
         assert_eq!(asks.len(), 1, "{what}: {asks:?}");
         let said = &asks[0].question;
         assert_eq!(said.starts_with(CUT_OFF), has_a_log, "{what}: {said}");
-        assert_eq!(said.contains(READ_ME), has_the_text, "{what}: {said}");
+        // The other copies are older than a log that is gone, so none of them fits it.
+        let fits_none = !has_a_log && !has_a_copy;
+        assert_eq!(
+            said.contains(READ_ME),
+            has_the_text && !fits_none,
+            "{what}: {said}"
+        );
+        assert_eq!(
+            said.contains("from earlier starts and doesn't fit that file."),
+            fits_none,
+            "{what}: {said}"
+        );
         assert_eq!(
             !said.contains("couldn't be copied"),
             has_a_copy,
@@ -930,19 +951,19 @@ fn what_a_start_couldnt_tell_is_told_by_the_next_one() {
             } else {
                 LastLog::Gone
             };
-            let expected = ToTell {
+            let expected = [ToTell {
                 log,
                 copy: Kept::As(21),
-                times: 1,
-            };
-            assert_eq!(store.found().to_tell, Some(expected), "{what}");
+                at: store.found().to_tell[0].at,
+            }];
+            assert_eq!(store.found().to_tell, expected, "{what}");
             then(&folder, store);
             assert!(folder.join(TO_TELL).exists(), "{what}");
             assert!(!folder.join("before-start/1").exists(), "{what}");
 
             let (store, asks) = told(&folder);
             assert_eq!(store.found().cut_off, is_cut_off, "{what}");
-            assert_eq!(store.found().to_tell, Some(expected), "{what}");
+            assert_eq!(store.found().to_tell, expected, "{what}");
             assert_eq!(asks.len(), 1, "{what}: {asks:?}");
             let said = &asks[0].question;
             assert!(said.starts_with(MAY_BE_MISSING), "{what}: {said}");
@@ -1014,6 +1035,131 @@ fn a_look_that_refuses_the_start_forgets_nothing_that_has_to_be_told() {
         assert!(said.contains("how to put it together"), "{what}: {said}");
         assert!(!said.contains(SINCE), "{what}: {said}");
     }
+}
+
+/// How a notice says when an earlier one was, in a year like this one.
+fn on(at: Ms) -> String {
+    let at = Timestamp::from_millisecond(at).unwrap();
+    let here = at.to_zoned_datetime(TimeZone::system());
+    here.strftime("on %-d %B at %H:%M").to_string()
+}
+
+const DAY: Ms = 24 * 60 * 60_000;
+
+/// Each of them may be the one at which something was really lost, and the owner needs its
+/// time to find the right folder. So none of them drops out of the words, whether it was told
+/// at the time or not.
+#[test]
+fn a_notice_names_the_times_before_it() {
+    let clock = Arc::new(TestClock::new());
+    let (_dirs, mut folder) = cut_off();
+    let mut dirs = vec![_dirs];
+    without_its_log(&folder);
+    let mut times = Vec::new();
+    // The third one never gets to tell it.
+    for tells in [true, true, false, true, true, true] {
+        clock.advance(DAY);
+        times.push(clock.now());
+        let store = open_at(&folder, clock.clone()).unwrap();
+        store.start_worked().unwrap();
+        if tells {
+            store.tell_cut_off().unwrap();
+            store.forget_what_was_told().unwrap();
+            let asks = store.open_asks().unwrap();
+            assert_eq!(asks.len(), 1, "{asks:?}");
+            assert_eq!(asks[0].asked_at, clock.now());
+            let said = &asks[0].question;
+            let earlier: Vec<_> = times.iter().rev().skip(1).map(|at| on(*at)).collect();
+            let words = match earlier.as_slice() {
+                [] => "Look whether what was done last before that is there.".to_string(),
+                [one] => format!("It also happened {one}. Look for what"),
+                [three, two, one] => {
+                    format!("It also happened {three}, {two} and {one}. Look for what")
+                }
+                [four, three, two, one] => format!(
+                    "It also happened {four}, {three} and {two}, and once before that, {one}. Look"
+                ),
+                [five, four, three, _, one] => format!(
+                    "It also happened {five}, {four} and {three}, and 2 times before that, first \
+                     {one}. Look for what was done last before each of them."
+                ),
+                more => panic!("{more:?}"),
+            };
+            assert!(said.contains(&words), "{words} {said}");
+            assert_eq!(said.contains("It also"), times.len() > 1, "{said}");
+        }
+        store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+        store.fold_in_the_log().unwrap();
+        store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+        let (dir, next) = stopped_hard(&folder);
+        without_its_log(&next);
+        dirs.push(dir);
+        folder = next;
+    }
+
+    // What the owner has closed is no longer named.
+    let store = open_at(&folder, clock.clone()).unwrap();
+    store.start_worked().unwrap();
+    store.tell_cut_off().unwrap();
+    store.forget_what_was_told().unwrap();
+    let open = store.open_asks().unwrap().remove(0);
+    store.answer(&owner_ctx(), open.id, "I know.").unwrap();
+    store.fold_in_the_log().unwrap();
+    let (_dir, _, _store, asks) = told_again(&folder, without_its_log);
+    assert!(!asks[0].question.contains("It also happened"), "{asks:?}");
+}
+
+/// The older notice pointed to the text, and this one takes its place. Its own file fits none
+/// of the folders, but the older one's still does.
+#[test]
+fn without_a_copy_a_notice_still_says_what_helps_with_an_earlier_loss() {
+    let (_dir, folder) = cut_off();
+    without_its_log(&folder);
+    let (_dir, _, _store, asks) = told_again(&folder, |_| ());
+    assert!(asks[0].question.contains(READ_ME), "{asks:?}");
+    let (_dir, _, _store, asks) = told_again(&folder, |folder| {
+        let (store, _) = told(folder);
+        drop(store);
+        without_its_log(folder);
+        fs::write(folder.join("server.json"), "{}").unwrap();
+        fs::create_dir(folder.join("before-start/partial")).unwrap();
+        fs::write(folder.join("before-start/partial/mine"), "").unwrap();
+    });
+    let said = &asks[0].question;
+    assert!(said.contains("It also happened"), "{said}");
+    let words = "is from earlier starts and doesn't fit that file. If one from an earlier time \
+                 turns up, READ ME.txt in there says how to use it.";
+    assert!(said.contains(words), "{said}");
+}
+
+/// Then it is told once more, but it wasn't once more.
+#[test]
+fn a_note_that_stays_after_it_was_told_is_no_second_loss() {
+    let (first_dir, mut folder) = cut_off();
+    without_its_log(&folder);
+    let store = open(&folder).unwrap();
+    store.start_worked().unwrap();
+    let note = fs::read(folder.join(TO_TELL)).unwrap();
+    store.tell_cut_off().unwrap();
+    store.forget_what_was_told().unwrap();
+    // As long as a store is open, its folder is as a hard stop leaves it.
+    let mut before = vec![(store, first_dir)];
+    for _ in 0..2 {
+        let (dir, next) = stopped_hard(&folder);
+        fs::write(next.join(TO_TELL), &note).unwrap();
+        let (store, asks) = told(&next);
+        assert_eq!(asks.len(), 1, "{asks:?}");
+        let said = &asks[0].question;
+        assert!(said.starts_with(MAY_BE_MISSING), "{said}");
+        assert!(!said.contains(SINCE), "{said}");
+        assert!(!said.contains("It also happened"), "{said}");
+        before.push((store, dir));
+        folder = next;
+    }
+    let (_dir, lost) = stopped_hard(&folder);
+    without_its_log(&lost);
+    let (_store, asks) = told(&lost);
+    assert!(asks[0].question.contains("the second time"), "{asks:?}");
 }
 
 /// Neither of them was told, so the notice is about both.
@@ -1107,10 +1253,10 @@ fn only_a_file_says_what_has_to_be_told() {
     fs::write(&mine, "{}").unwrap();
     fs::create_dir(folder.join("before-start")).unwrap();
     symlink(&mine, folder.join(TO_TELL)).unwrap();
-    assert_eq!(open(&folder).unwrap().found().to_tell, None);
+    assert_eq!(open(&folder).unwrap().found().to_tell, []);
     fs::rename(folder.join(TO_TELL), dir.path().join("link")).unwrap();
     fs::create_dir(folder.join(TO_TELL)).unwrap();
-    assert_eq!(open(&folder).unwrap().found().to_tell, None);
+    assert_eq!(open(&folder).unwrap().found().to_tell, []);
 
     // Nor is it looked for behind a link.
     let elsewhere = dir.path().join("elsewhere");

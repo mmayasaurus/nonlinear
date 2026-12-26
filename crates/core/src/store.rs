@@ -119,7 +119,7 @@ impl Store {
         let mut found = None;
         let open = || {
             if found.is_none() {
-                found = Some(before_start::look(&home, migrations.len())?);
+                found = Some(before_start::look(&home, migrations.len(), clock.now())?);
             }
             let mut writer = open_database(&home, migrations)?;
             let allowed = Arc::clone(&may_commit);
