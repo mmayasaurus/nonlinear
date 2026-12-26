@@ -467,6 +467,42 @@ fn cut_off(clock: &Arc<Trap>) -> (TempDir, Arc<Store>) {
     (dir, Arc::new(store))
 }
 
+/// It stays written down until then, for the next start. After that it would only be told
+/// again.
+#[test]
+fn what_is_written_down_goes_once_the_regular_jobs_have_told_it() {
+    let clock = Arc::new(Trap::default());
+    let (dir, store) = cut_off(&clock);
+    drop(store);
+    let data = dir.path().join("data");
+    for name in ["nonlinear.db-wal", "nonlinear.db-shm"] {
+        fs::remove_file(data.join(name)).unwrap();
+    }
+    let store = Store::open(Home::open(&data).unwrap(), clock.clone()).unwrap();
+    let store = Arc::new(store);
+    let lines = Lines::default();
+    let mut b = Bench {
+        jobs: jobs(&store, &lines),
+        store,
+        clock,
+        lines,
+        dir,
+    };
+    let note = data.join("before-start/to-tell.json");
+    b.change(
+        "CREATE TRIGGER no_notice BEFORE INSERT ON asks
+         WHEN NEW.question LIKE 'Nonlinear was cut off%'
+         BEGIN SELECT RAISE(ABORT, 'not this one'); END",
+    );
+    b.round();
+    assert!(note.exists());
+    b.change("DROP TRIGGER no_notice");
+    b.round();
+    let missing = |notice: &String| notice.contains("the newest work may be missing");
+    assert_eq!(b.notices().iter().filter(|one| missing(one)).count(), 1);
+    assert!(!note.exists());
+}
+
 /// Another program can be in the middle of saving just then. The owner would never hear of
 /// it otherwise, because the next start is about the next run.
 #[test]
