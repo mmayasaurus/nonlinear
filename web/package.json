@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "check": "node node_modules/@typescript/native/bin/tsc && eslint . --max-warnings 0",
+    "check": "node node_modules/@typescript/native/bin/tsc && eslint . --max-warnings 0 && stylelint 'src/**/*.css'",
     "test": "vitest run",
     "build": "vite build",
     "licenses": "vite build && node scripts/licenses.ts",
@@ -17,7 +17,10 @@
   },
   "dependencies": {
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-aria-components": "1.23.0",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
@@ -32,6 +35,7 @@
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "spdx-satisfies": "6.0.1",
+    "stylelint": "18.3.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-eslint": "8.77.0",
     "vite": "8.4.6",

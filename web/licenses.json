@@ -54,6 +54,16 @@
       "names": ["spdx-ranges"],
       "license": "(MIT AND CC-BY-3.0)",
       "reason": "Which versions of a license belong together, for scripts/licenses.ts."
+    },
+    {
+      "names": ["@csstools/css-syntax-patches-for-csstree", "@csstools/selector-resolve-nested", "@csstools/selector-specificity"],
+      "license": "MIT-0",
+      "reason": "stylelint reads our style sheets with them."
+    },
+    {
+      "names": ["argparse"],
+      "license": "PSF-2.0",
+      "reason": "stylelint brings it along to read settings that are written as YAML."
     }
   ]
 }
