@@ -295,7 +295,7 @@ def sidebar(p, active, small=False, teams="", bare=False):
     count = '<span style="min-width: 20px; box-sizing: border-box; padding: 1px 6px; border-radius: 10px; background: var(--acc); color: var(--onacc); font-size: 13px; font-weight: 700; text-align: center">4</span>'
     new = lambda n: f'<span style="font-size: 13px; color: var(--mut)">{n}</span>'
     projs = "".join(
-        f'<a href="{"Main.dc.html" if n == PROJ[0][0] else "List.dc.html"}" style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if (n == active or n == PROJ[0][0] and active in ("board","brain","plan","docs")) else ""}">'
+        f'<a href="{"FlagsBoard.dc.html" if n == PROJ[0][0] else "FlagsList.dc.html"}" style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if (n == active or n == PROJ[0][0] and active in ("board","brain","plan","docs")) else ""}">'
         f'<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; color: var({c})"><path d="M4.200 14.500c2.300-7.300 5-8 6.700-3.600 1.700 4.400 4.200 5.500 6.200.9.600-1.500 1.600-2.800 3.100-3.600" fill="none" stroke="currentColor" stroke-width="3.400" stroke-linecap="round"></path></svg><span>{n}</span></a>' for n, c in PROJ)
     live = [("Merino", "Working"), ("Shetland", "Working"), ("Jacob", "Waiting on you"), ("Weld", "Stuck")]
     crew = "".join(f'<a href="CrewWork.dc.html" style="display: flex; align-items: center; gap: 10px; height: {row}; padding: 0 10px; border-radius: 7px">{p.av(n,20)}<span style="flex: 1">{n}</span><span style="font-size: 13px; color: var({ {"Working":"--mut","Waiting on you":"--ask","Stuck":"--stuck"}[s] }); {"" if s=="Working" else "font-weight: 600"}">{s}</span></a>' for n, s in live)
@@ -311,10 +311,10 @@ def sidebar(p, active, small=False, teams="", bare=False):
 <button aria-label="Search" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--mut)">{p.ic("search")}</button>
 <button aria-label="New issue" style="width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); --ko: var(--panel)">{p.ic("write")}</button></div>
 <div style="display: flex; flex-direction: column; gap: 2px">
-{nav("waiting","waiting","Waiting on you","Waiting.dc.html",count)}
+{nav("waiting","waiting","Waiting on you","WaitingAsk.dc.html",count)}
 {nav("inbox","inbox","Inbox","Inbox.dc.html",new("12"))}
 {nav("my","person","My issues","MyIssues.dc.html")}
-{nav("list","mine","All issues","List.dc.html")}
+{nav("list","mine","All issues","FlagsList.dc.html")}
 {nav("alldocs","docs","Docs","AllDocs.dc.html")}
 {nav("rooms","rooms","Rooms","Rooms.dc.html",new("5"))}
 </div>
@@ -353,7 +353,7 @@ def projhead(p, tab, small=False, menu=""):
     faces = "" if small else f'<div style="display: flex; gap: 4px">{lead}{p.av("Merino",24)}{p.av("Jacob",24)}{p.av("Weld",24)}{p.av("Shetland",24)}</div>'
     return f"""<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 12px 18px; border-bottom: 1px solid var(--line)">
 <h1 style="margin: 0; font-size: 17px; font-weight: 700">{name}</h1>
-<div style="display: flex; gap: 2px">{tb("issues","Issues","Main.dc.html")}{tb("plan","Plan","Plan.dc.html")}{tb("brain","Shared brain","Brain.dc.html")}{tb("docs","Docs","Docs.dc.html")}{tb("room","Room","Rooms.dc.html")}</div>
+<div style="display: flex; gap: 2px">{tb("issues","Issues","FlagsBoard.dc.html")}{tb("plan","Plan","Plan.dc.html")}{tb("brain","Shared brain","BrainPage.dc.html")}{tb("docs","Docs","Docs.dc.html")}{tb("room","Room","Rooms.dc.html")}</div>
 <div style="margin-left: auto; display: flex; align-items: center; gap: 12px">{faces}
 <button style="{PRIM}">{p.ic("plus",16)}New issue</button></div></header>"""
 
@@ -365,7 +365,7 @@ def viewbar(p, on, menu=("", "")):
             return f'<span style="position: relative"><button aria-expanded="true" style="--ko: var(--sel); display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--sel); font-weight: 600">{p.ic(ic,16)}{l}</button>{menu[1]}</span>'
         return f'<button style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--mut); font-weight: 500">{p.ic(ic,16)}{l}</button>'
     return f"""<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 18px">
-<div style="--ko: var(--well); display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--well)">{v("board","board","Board","Main.dc.html")}{v("list","list","List","List.dc.html")}{v("calendar","calendar","Calendar","Main.dc.html")}{v("table","table","Table","Main.dc.html")}</div>
+<div style="--ko: var(--well); display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--well)">{v("board","board","Board","FlagsBoard.dc.html")}{v("list","list","List","FlagsList.dc.html")}{v("calendar","calendar","Calendar","FlagsBoard.dc.html")}{v("table","table","Table","FlagsBoard.dc.html")}</div>
 <div style="margin-left: auto; display: flex; gap: 2px">{b("filter","Filter")}{b("display","Display")}</div></div>"""
 
 # ---------- what the screens of stage 1b share ----------

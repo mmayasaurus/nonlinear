@@ -334,7 +334,7 @@ An agent must never lose an issue just because it is busy. If Nonlinear has none
 
 `non next` leaves out waiting issues. Once answered, the issue goes to the top of `non next`, with a note saying who asked. *(My call.)*
 
-**Several claims at once** are allowed, because agents already take related issues in batches. A file change refreshes only the claim made in that worktree. Any other sign refreshes them all.
+**Several claims at once** are allowed, because agents already take related issues in batches. Every sign refreshes all claims of the session it comes from. For a file change that is the session in that worktree: refreshing too much does no harm, and losing an issue while busy does.
 
 **What a session is.** One run of one agent program in one folder. Claude's hooks supply its session ID. `non run` creates one. For any other agent, the first `non` command that changes something creates one from the agent's name and worktree, and it lasts until it signs off or its last claim ends. *(My call.)*
 

@@ -11,6 +11,11 @@ The approved look, and the scripts that draw it.
 - `teams.py`: a team's settings, a project's settings, linking GitHub
 - `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
 - `rest.py`: preferences, backups, looking inside one, the bars of the copies, empty screens, Nonlinear stopped, the menu in the Mac's menu bar
+- `issue.py`: the page of an issue: reading it, changing it where it stands, its menu, who has it, an issue that nobody has
+- `issue_states.py`: the page of an issue that is stuck, and of one that needs your check; ticking a line of "Done means"; tying an issue to another one
+- `waiting.py`: Waiting on you: a question, a check, an answer that was passed on, a notice of Nonlinear itself
+- `files.py`: the files of an issue: a picture, a PDF, text, a film, sound, what is only shown as text or not at all, adding several, a proof that is in the trash
+- `small_ones.py`: Nonlinear doesn't answer, searching inside a view, drafts, the menu of All issues, making a project or a team, the shared brain, moving an issue to another team, the link for `non`, a paid key in the crew list, two backups on the same disk, two states of Usage and stats
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
 - `python3 build.py` redraws `project/` and says whether every color can be read. The new screens are on the canvas page "New in 1b", one row for each, with dark and the smallest window (960 by 640) at the right. `node static.mjs` then writes plain pages to `static/` that open in any browser
@@ -29,9 +34,13 @@ Names, counts, times and sums are samples, and they don't always agree from one 
 |---|---|---|
 | Cards, rows and their flags ("Blocked by NON-21", "Stuck") | `FlagsBoard`, `FlagsList` | `Main`, `List` ("Waits for NON-21", "failed 3 times") |
 | The crew | `CrewWork`, `Accounts`, `Hooks` | `Crew`, which has the limits and pauses of stage 5 |
+| An issue | `IssuePage` and what belongs to it | `Issue`, which has "Second opinion", "Pause" and GitHub's checks |
+| Waiting on you | `WaitingAsk`, `WaitingCheck`, `WaitingSaid`, `WaitingNotice` | `Waiting`, which has questions only |
+| The shared brain | `BrainPage`, `BrainMenu` | `Brain`, which doesn't say who used a fact last or when to check it again |
+| The last step of the first start | `StartNon`, with the link for `non` | `StartAgent` |
 | How the app looks | `PreferencesLook` | `Appearance`, the whole page of stage 4 |
 
-`Files` is the editor of stage 7. `Issue` and `Waiting` are the right look, but not yet everything that stage 1b has there.
+`Files` is the editor of stage 7; `FilePicture` and the drawings beside it are what stage 1b has.
 
 ## What is drawn for stage 1b
 
@@ -76,3 +85,25 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | Empty: the board, Inbox, Waiting on you, search | `BoardEmpty`, `InboxEmpty`, `WaitingEmpty`, `SearchEmpty`, `BoardEmptyDark`, `BoardEmptySmall`, `SearchEmptySmall` |
 | Nonlinear stopped, or can't start | `Stopped`, `StoppedDark`, `StoppedMissing` |
 | The menu in the Mac's menu bar, and quitting while agents work | `MenuBar`, `Quit` |
+| **One issue** | |
+| The page of an issue, from the top and scrolled down to what happened | `IssuePage`, `IssuePageDown`, `IssuePageDark`, `IssuePageSmall`, `IssuePageSmallDown` |
+| Changing it where it stands: its text, a line of "Done means", its labels; its menu | `IssueWrite`, `IssueLine`, `IssuePick`, `IssueMenu` |
+| Nobody has it; giving it to somebody; small: ending a claim | `IssueFree`, `IssueGive`, `IssueFreeDark`, `IssueEnd` |
+| Stuck, with an open question that is answered right there; one that needs your check, with Accept and Send back | `IssueStuck`, `IssueCheck`, `IssueStuckDark`, `IssueCheckDark`, `IssueStuckSmall`, `IssueCheckSmall` |
+| Ticking a line of "Done means" yourself; tying it to another issue, first how, then which one; small: taking a tie away, and what it belongs to | `IssueTick`, `IssueTie`, `IssueTieFind`, `IssueUntie`, `IssueUntieParent` |
+| **Waiting on you** | |
+| A question; a check with its proof; sending it back | `WaitingAsk`, `WaitingCheck`, `WaitingBack`, `WaitingCheckDark`, `WaitingCheckSmall` |
+| An answer that an agent passed on; a notice of Nonlinear itself | `WaitingSaid`, `WaitingNotice`, `WaitingNoticeDark`, `WaitingSaidSmall`, `WaitingNoticeSmall` |
+| **Files** | |
+| A picture with its versions; a PDF; text, and an older version | `FilePicture`, `FilePdf`, `FileText`, `FilePictureDark`, `FilePictureSmall` |
+| A web page or an SVG, shown as text; a kind that can't be shown; small: a very long text | `FileHtml`, `FileOther`, `FileLong` |
+| A film, playing on the page (the web view brings the controls); one that is too big for that; small: one that can't be played here, and sound | `FileFilm`, `FileFilmDark`, `FilmBig`, `FilmOdd`, `FileSound` |
+| Dropping several; on their way, one too big; a proof that is in the trash | `FilesDrop`, `FilesSending`, `FileTrashed`, `FilesSendingDark`, `FilesSendingSmall` |
+| **The small ones** | |
+| Nonlinear doesn't answer for a moment: the board, an issue where what changes something is grey, and a new issue that can be begun | `NoAnswer`, `NoAnswerIssue`, `NoAnswerNew`, `NoAnswerDark` |
+| Searching inside a view; drafts, opened from New issue; the menu of All issues, with the ways to the history and the trash | `ViewSearch`, `Drafts`, `AllMenu`, `ViewSearchSmall` |
+| Making a project; adding a team; a project that can't go to the trash, because somebody works in it | `ProjectNew`, `TeamNew`, `ProjectHeld` |
+| The shared brain; the menu of a decision | `BrainPage`, `BrainMenu`, `BrainPageDark`, `BrainPageSmall` |
+| Moving an issue to another team, and what is said afterwards; small: moving several | `MoveTeam`, `MoveTeamDone`, `SeveralMore` |
+| The first start with the link for `non`; agents on a paid key; backups on the same disk, and something left over | `StartNon`, `CrewPaid`, `BackupsSame` |
+| Usage and stats: an answer that nobody knows yet; the numbers as a table | `UsageOdd`, `UsageTable` |
