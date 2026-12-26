@@ -1,17 +1,22 @@
 //! What only the inside of `before_start.rs` can reach.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::fs;
+use std::cell::RefCell;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
 
 use rusqlite::Connection;
 use tempfile::TempDir;
 
-use super::{Counted, counted};
-use crate::testing::{Bench, owner_ctx};
+use super::{Counted, Step, counted, look_and};
+use crate::home::{INDEX, LOG};
+use crate::testing::{Bench, TestClock, owner_ctx};
+use crate::{CutOff, Home, Store};
 
-const INDEX: &str = "nonlinear.db-shm";
+const DATABASE: &str = "nonlinear.db";
 
 /// Copies with another program. If this one opened a file of the database and closed
 /// it again, it would let go of the locks that its own connections have there.
@@ -55,7 +60,7 @@ fn the_index_says_how_much_of_the_log_is_in_the_database() {
 
     // From here on, this one keeps back whatever is newer.
     say("second");
-    let mut other = Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
+    let mut other = Connection::open(b.dir.path().join(DATABASE)).unwrap();
     let reading = other.transaction().unwrap();
     let look = "SELECT count(*) FROM comments";
     reading.query_row(look, [], |_| Ok(())).unwrap();
@@ -67,10 +72,10 @@ fn the_index_says_how_much_of_the_log_is_in_the_database() {
     // as far as SQLite knows. A number close by says how much was tried, and that is all.
     let left = place.path().join("left");
     fs::create_dir(&left).unwrap();
-    for name in ["nonlinear.db", "nonlinear.db-wal"] {
+    for name in [DATABASE, LOG] {
         copy(&b.dir.path().join(name), &left.join(name));
     }
-    let first = Connection::open(left.join("nonlinear.db")).unwrap();
+    let first = Connection::open(left.join(DATABASE)).unwrap();
     first.query_row(look, [], |_| Ok(())).unwrap();
     let index = place.path().join("index");
     copy(&left.join(INDEX), &index);
@@ -88,4 +93,72 @@ fn the_index_says_how_much_of_the_log_is_in_the_database() {
         assert_eq!(counted(&index).unwrap().is_some(), says, "{length}");
     }
     assert_eq!(counted(&place.path().join("nothing")).unwrap(), None);
+}
+
+/// A data folder as a hard stop leaves it. The team `LOG` is only in the log.
+fn cut_off() -> (TempDir, Home) {
+    let b = Bench::new();
+    b.store.add_team(&owner_ctx(), "LOG", "Test").unwrap();
+    let dir = TempDir::new().unwrap();
+    for name in [DATABASE, LOG] {
+        copy(&b.dir.path().join(name), &dir.path().join(name));
+    }
+    fs::write(dir.path().join("server.json"), "{}").unwrap();
+    let home = Home::open(dir.path()).unwrap();
+    (dir, home)
+}
+
+fn teams(database: &Path) -> i64 {
+    let conn = Connection::open(database).unwrap();
+    let count = "SELECT count(*) FROM teams";
+    conn.query_row(count, [], |row| row.get(0)).unwrap()
+}
+
+/// The folder's lock keeps only Nonlinear out. The last one that closes the database puts
+/// all of the log into it and takes that away.
+#[test]
+fn another_program_that_closes_in_between_loses_nothing() {
+    for (when, has_a_log) in [(Step::LookedThrough, false), (Step::LogCopied, true)] {
+        let (dir, home) = cut_off();
+        let other = Connection::open(dir.path().join(DATABASE)).unwrap();
+        other
+            .query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+            .unwrap();
+        let other = RefCell::new(Some(other));
+        let found = look_and(&home, 1, &|step| {
+            if step == when {
+                drop(other.take());
+                assert!(!dir.path().join(LOG).exists(), "{when:?}");
+            }
+        });
+        assert_eq!(found.unwrap(), CutOff::Kept("before-start/1".into()));
+        let kept = dir.path().join("before-start/1");
+        assert_eq!(kept.join(LOG).exists(), has_a_log, "{when:?}");
+        assert_eq!(teams(&kept.join(DATABASE)), 2, "{when:?}: the copy");
+
+        let store = Store::open(home, Arc::new(TestClock::new())).unwrap();
+        let count = "SELECT count(*) FROM teams";
+        let now: i64 = store
+            .read(|conn| Ok(conn.query_row(count, [], |row| row.get(0))?))
+            .unwrap();
+        assert_eq!(now, 2, "{when:?}: the start");
+    }
+}
+
+/// As on a full disk.
+#[test]
+fn a_copy_that_fails_halfway_leaves_nothing() {
+    let (dir, home) = cut_off();
+    let database = dir.path().join(DATABASE);
+    let may = |mode| fs::set_permissions(&database, Permissions::from_mode(mode)).unwrap();
+    let found = look_and(&home, 1, &|step| {
+        if step == Step::LogCopied {
+            assert!(dir.path().join("before-start/partial").join(LOG).exists());
+            may(0o000);
+        }
+    });
+    may(0o600);
+    assert_eq!(found.unwrap(), CutOff::NotKept);
+    let left = fs::read_dir(dir.path().join("before-start")).unwrap();
+    assert_eq!(left.count(), 0);
 }

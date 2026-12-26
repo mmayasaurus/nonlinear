@@ -1,17 +1,21 @@
 //! What a start looks at before it opens the database, after a run that was cut off or
 //! with a log that has something in it.
 
-use std::fs::File;
+use std::cmp::Reverse;
+use std::fs::{self, DirBuilder, File};
 use std::io::{self, ErrorKind, Read};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
+use crate::backup_keep::take_away_partial;
 use crate::backup_make::{DATABASE, is_sound};
 use crate::error::{about_path, damaged_before_start, disk_words, is_damaged};
+use crate::files::make_folder;
 use crate::home::{INDEX, JOURNAL, LOG, SERVER};
-use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version};
+use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
 use crate::{CoreError, CutOff, Home};
 
 /// How long the beginning of SQLite's index is, and where in it the two numbers are
@@ -21,18 +25,51 @@ const HEADER: usize = 136;
 const IN_LOG: usize = 16;
 const IN_DATABASE: usize = 96;
 
+/// Where the copies are in the data folder, each in a folder of its own that is named by
+/// its number. They aren't backups: a restore would leave out the log.
+const COPIES: &str = "before-start";
+/// What a copy is called until it is whole.
+const UNFINISHED: &str = "partial";
+/// How many copies stay.
+const STAY: usize = 20;
+/// How much of a file is read at once.
+const PIECE: usize = 64 * 1024;
+
+/// Where another program can come in between.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    LookedThrough,
+    LogCopied,
+}
+
 /// Looks at what the run before this one left, before the store has anything open.
 /// Refuses the start if going on could lose some of the newest work, and leaves every
-/// file as it was then. `newest` is the newest version that a database can have here.
+/// file as it was then. If it goes on with a log that has something in it, there is a
+/// copy of both files first, because the start uses the log up.
+///
+/// `newest` is the newest version that a database can have here.
 pub(crate) fn look(home: &Home, newest: usize) -> Result<CutOff, CoreError> {
+    look_and(home, newest, &|_| ())
+}
+
+/// `look`, which says how far it has come.
+fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<CutOff, CoreError> {
     let database = home.database()?;
     let left = Left::by_the_last_run(home)?;
     if !left.has_a_database {
         return Ok(CutOff::No);
     }
     if left.log.is_some_and(|size| size > 0) {
+        // Closed again before the files are copied. Closing a file drops all the locks
+        // that a program has on it (sqlite.org: howtocorrupt.html, 2.2).
         look_through(&beside_others(&database)?, home, newest)?;
-        return Ok(CutOff::No);
+        at(Step::LookedThrough);
+        let copy = keep(home, at);
+        return Ok(match copy {
+            _ if !left.was_cut_off => CutOff::No,
+            Some(copy) => CutOff::Kept(copy),
+            None => CutOff::NotKept,
+        });
     }
 
     // From here on the log is gone or empty. First comes what the index says, because
@@ -86,6 +123,120 @@ fn beside_others(database: &Path) -> Result<Connection, CoreError> {
 fn open(database: &Path) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     Connection::open_with_flags(database, flags)
+}
+
+/// Keeps a copy of the log and the database as they are now, and gives back its name in
+/// the data folder. Nothing if there can't be one, whatever the reason: the start goes on
+/// all the same, and what the owner can do about it is told in one go.
+///
+/// Only for while this program has no connection to the database.
+fn keep(home: &Home, at: &dyn Fn(Step)) -> Option<String> {
+    // Again, because it refuses links, and none of them is followed here either.
+    home.database().ok()?;
+    let copies = home.dir.join(COPIES);
+    make_folder(&home.dir, &copies).ok()?;
+    // Its name is only safe from a power cut once the folder it is in is synced.
+    sync_folder(&home.dir).ok()?;
+    let (highest, mut numbers) = numbered(&copies).ok()?;
+    if let Some(newest) = numbers.iter().max() {
+        // A start that is refused later, as when its port is taken, leaves both files as
+        // they were. If each try made another copy, they would use up the older ones.
+        let copy = copies.join(newest.to_string());
+        if same_in(&home.dir, &copy, LOG) && same_in(&home.dir, &copy, DATABASE) {
+            sync_folder(&copies).ok()?;
+            return Some(format!("{COPIES}/{newest}"));
+        }
+    }
+
+    let number = highest.checked_add(1)?;
+    let (partial, copy) = (copies.join(UNFINISHED), copies.join(number.to_string()));
+    // What a start left that was cut off here. If anything else is in there it stays,
+    // and then there is no room for a copy.
+    let _ = take_away_partial(&partial);
+    DirBuilder::new().mode(0o700).create(&partial).ok()?;
+    let made = copy_both(home, &partial, at).and_then(|()| rename_in(&copies, &partial, &copy));
+    if made.is_err() {
+        // It may be what fills the disk.
+        let _ = take_away_partial(&partial);
+        return None;
+    }
+    numbers.push(number);
+    numbers.sort_unstable_by_key(|number| Reverse(*number));
+    for old in numbers.iter().skip(STAY) {
+        // Nothing to do about a failure but to leave it.
+        let _ = take_away_partial(&copies.join(old.to_string()));
+    }
+    Some(format!("{COPIES}/{number}"))
+}
+
+/// Copies the log first. If another program closes the database in between, and with that
+/// puts the log into it, the copy has everything twice. The other way round, it would have
+/// the database from before and no log.
+fn copy_both(home: &Home, to: &Path, at: &dyn Fn(Step)) -> io::Result<()> {
+    let copy = |name: &str| {
+        let copy = to.join(name);
+        fs::copy(home.dir.join(name), &copy)?;
+        File::open(&copy)?.sync_all()
+    };
+    match copy(LOG) {
+        // Then everything that was in it is in the database by now.
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        copied => copied?,
+    }
+    at(Step::LogCopied);
+    copy(DATABASE)?;
+    sync_folder(to)
+}
+
+/// Whether both folders have a file with this name and the same in it. If that can't be
+/// seen, they don't.
+fn same_in(one: &Path, other: &Path, name: &str) -> bool {
+    let (one, other) = (one.join(name), other.join(name));
+    let size = |path: &Path| {
+        let found = fs::symlink_metadata(path).ok()?;
+        found.is_file().then_some(found.len())
+    };
+    size(&one).is_some() && size(&one) == size(&other) && same_bytes(&one, &other).unwrap_or(false)
+}
+
+/// Whether the second of two files begins with all that is in the first.
+fn same_bytes(one: &Path, other: &Path) -> io::Result<bool> {
+    let (mut one, mut other) = (File::open(one)?, File::open(other)?);
+    let (mut here, mut there) = (vec![0; PIECE], vec![0; PIECE]);
+    loop {
+        let read = one.read(&mut here)?;
+        if read == 0 {
+            return Ok(true);
+        }
+        other.read_exact(&mut there[..read])?;
+        if here[..read] != there[..read] {
+            return Ok(false);
+        }
+    }
+}
+
+/// The highest number that anything there has for a name, and the numbers of all the
+/// folders that have one. Only those can be copies. A name counts if it is written as this
+/// writes it, so "07" isn't one.
+fn numbered(copies: &Path) -> io::Result<(u64, Vec<u64>)> {
+    let (mut highest, mut folders) = (0, Vec::new());
+    for entry in fs::read_dir(copies)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let number = name.to_str().and_then(|name| {
+            let number: u64 = name.parse().ok()?;
+            (number.to_string() == name).then_some(number)
+        });
+        let Some(number) = number else {
+            continue;
+        };
+        highest = highest.max(number);
+        // Says what the entry itself is, so a link isn't taken for a folder.
+        if entry.file_type()?.is_dir() {
+            folders.push(number);
+        }
+    }
+    Ok((highest, folders))
 }
 
 /// The files of a data folder as they are found.

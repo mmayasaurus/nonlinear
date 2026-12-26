@@ -5,8 +5,9 @@
 #[path = "common/running.rs"]
 mod running;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -83,6 +84,28 @@ impl Place {
         words.unwrap()
     }
 
+    /// The copies there are: the number of each, and both files in it.
+    fn copies(&self) -> BTreeMap<u32, [Vec<u8>; 2]> {
+        let found = fs::read_dir(self.data.join("before-start"));
+        let copies = found.into_iter().flatten().map(|entry| {
+            let copy = entry.unwrap();
+            let number = copy.file_name().to_str().unwrap().parse().unwrap();
+            (number, both(&copy.path()))
+        });
+        copies.collect()
+    }
+
+    /// Everything that was said on the issue is there once these two files are put
+    /// together in a new folder.
+    fn gives_back(&self, database: &Path, log: &Path, id: &str, all: &[String]) -> bool {
+        let new = Place::new();
+        fs::create_dir(&new.data).unwrap();
+        fs::copy(database, new.data.join(DATABASE)).unwrap();
+        fs::copy(log, new.data.join(LOG)).unwrap();
+        let server = Running::start(&new.top);
+        server.said_on(id) == all
+    }
+
     /// Whether SQLite finds everything in order, looking at a copy.
     fn is_sound(&self) -> bool {
         let copy = TempDir::new().unwrap();
@@ -95,6 +118,11 @@ impl Place {
         let found = conn.query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0));
         found.is_ok_and(|found| found == "ok")
     }
+}
+
+/// The database and its log as they are.
+fn both(folder: &Path) -> [Vec<u8>; 2] {
+    [DATABASE, LOG].map(|name| fs::read(folder.join(name)).unwrap())
 }
 
 /// The names of the files that aren't in both or aren't the same.
@@ -270,7 +298,7 @@ fn a_wrong_pair_is_refused_before_anything_is_saved() {
             stops.push((n + 1, stopped, now));
         }
     }
-    let mut refused = 0;
+    let (mut refused, mut went_on) = (0, 0);
     for (newer, stopped, all) in &stops {
         for (what, database) in [
             ("older", &older),
@@ -287,8 +315,11 @@ fn a_wrong_pair_is_refused_before_anything_is_saved() {
 
             let begun = Running::begin(&mixed.top);
             if let Some(server) = begun.comes_up_or_ends(&mixed.top) {
+                went_on += 1;
                 server.stops();
                 assert!(mixed.is_sound(), "{which}: it went on with a damaged one");
+                let log = mixed.data.join("before-start/1").join(LOG);
+                assert!(mixed.gives_back(&right, &log, &id, all), "{which}");
             } else {
                 refused += 1;
                 // SQLite begins its index anew, even to look.
@@ -306,7 +337,115 @@ fn a_wrong_pair_is_refused_before_anything_is_saved() {
             }
         }
     }
-    assert!(refused > 0);
+    assert!(refused > 0 && went_on > 0, "{refused} and {went_on}");
+}
+
+/// Only an earlier part of what is newest is in it, and SQLite can't tell.
+#[test]
+fn an_older_log_uses_up_nothing_for_good() {
+    let place = Place::new();
+    let (server, id, mut all) = at_work(&place.top);
+    let older = place.top.join("older");
+    copy_folder(&place.data.join(LOG), &older);
+    let known = all.len();
+    for n in 0..3 {
+        all.push(format!("newest {n}"));
+        server.say(&id, &all[known + n], 700);
+    }
+    drop(server);
+    let right = instead(&place, LOG, &older);
+
+    let server = Running::start(&place.top);
+    assert_eq!(server.said_on(&id), all[..known]);
+    server.stops();
+    let database = place.data.join("before-start/1").join(DATABASE);
+    assert!(place.gives_back(&database, &right, &id, &all));
+}
+
+/// Whatever is found out later, both files can be had as they were.
+#[test]
+fn a_start_after_a_hard_stop_keeps_both_files() {
+    let place = Place::new();
+    let (server, id, all) = at_work(&place.top);
+    assert_eq!(place.copies().len(), 0);
+    drop(server);
+    assert_eq!(place.found(), CutOff::Kept("before-start/1".into()));
+    let first = both(&place.data);
+    let server = Running::start(&place.top);
+    assert_eq!(server.said_on(&id), all);
+    server.say(&id, "after that", 1);
+    assert!(place.copies() == BTreeMap::from([(1, first.clone())]));
+    drop(server);
+    let second = both(&place.data);
+    let _server = Running::start(&place.top);
+    assert!(place.copies() == BTreeMap::from([(1, first), (2, second)]));
+}
+
+/// People swap files by hand just when Nonlinear has been cut off again and again. The copy
+/// that then matters has to outlast some more of that, and starts that are refused take
+/// none away, however late that is.
+#[test]
+fn the_newest_20_stay() {
+    let place = Place::new();
+    let (mut server, id, mut all) = at_work(&place.top);
+    let mut goes_on = |server: Running, times| {
+        let mut server = server;
+        for _ in 0..times {
+            all.push(format!("more {}", all.len()));
+            server.say(&id, all.last().unwrap(), 1);
+            drop(server);
+            server = Running::start(&place.top);
+        }
+        server
+    };
+    server = goes_on(server, 12);
+    let last = *place.copies().keys().max().unwrap();
+    assert_eq!(last, 12);
+
+    // The log from before the last thing that was said, which nobody sees is missing.
+    let older = place.top.join("older");
+    copy_folder(&place.data.join(LOG), &older);
+    server.say(&id, "gone", 1);
+    drop(server);
+    let right = instead(&place, LOG, &older);
+    let mix = both(&place.data);
+    let server = Running::start(&place.top);
+    assert!(!server.said_on(&id).contains(&"gone".to_string()));
+    let server = goes_on(server, 3);
+    server.say(&id, "one more", 1);
+    drop(server);
+
+    let was = place.copies();
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    for _ in 0..15 {
+        let (code, said) = Running::begin_on(&place.top, port).ends();
+        assert_eq!(code, Some(1), "{said}");
+        assert!(said.contains("is already in use"), "{said}");
+    }
+    // The first of them has kept a copy, and the others found that it is still right.
+    let now = place.copies();
+    assert_eq!(now.len(), was.len() + 1);
+    let database = place.takes_away(DATABASE);
+    let mut damaged = fs::read(&database).unwrap();
+    let middle = damaged.len() / 2;
+    damaged[middle..].fill(b'?');
+    fs::write(place.data.join(DATABASE), damaged).unwrap();
+    for _ in 0..15 {
+        let (code, said) = Running::begin(&place.top).ends();
+        assert_eq!(code, Some(1), "{said}");
+        assert!(said.contains("The database file is damaged"), "{said}");
+    }
+    assert!(place.copies() == now);
+    place.takes_away(DATABASE);
+    fs::rename(&database, place.data.join(DATABASE)).unwrap();
+
+    let server = goes_on(Running::start(&place.top), 2);
+    server.stops();
+    let copies = place.copies();
+    assert_eq!(copies.len(), 19);
+    assert!(copies[&13] == mix, "the copy from the swap");
+    assert!(copies[&13][0] != fs::read(&right).unwrap());
 }
 
 /// As when some of the log was in the database already and the rest is gone, or when a
