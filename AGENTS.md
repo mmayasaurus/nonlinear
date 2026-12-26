@@ -191,6 +191,12 @@ When you build a screen:
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that
   changes with the time. No timer of your own, and no `Date.now()` while drawing.
+- **A day to pick:** `DayPick` for one day, `DayRange` for a beginning and an end, from
+  `web/src/parts/day-pick.tsx`. A day goes in and comes out as the core keeps it,
+  `2026-12-28` or `null`, and no time zone moves it. The week and the order of "3/4" go
+  by the region of the Mac. The page can't find that out by itself, so the app has to
+  say it once: `<I18nProvider locale="en-AT">` around everything, always `en` and then
+  the region.
 - **Links:** `TextLink`, or a `Button` with an `href`. An address on the internet
   opens outside of the window, through `LinksProvider`. Without that one around it, a
   link in a text is only words. Never set `location`.
