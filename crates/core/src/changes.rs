@@ -111,8 +111,10 @@ enum Others {
     Around,
     /// Those that have a label, by the label's number.
     Wearing,
-    /// All of a team, by the team's number.
+    /// All of a team and those that show something of one of them, by the team's number.
     OfTeam,
+    /// Nobody can tell any more, because what they went by is gone.
+    Unknown,
 }
 
 /// What an event of this kind changes for whoever shows it. Its own issue, if it has
@@ -186,8 +188,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "attachment.trash"
         | "comment.put_back"
         | "comment.trash"
-        | "trash.empty"
         | "trash.finished" => (&[Part::Trash], Others::None),
+        "trash.empty" => (&Part::ALL, Others::Unknown),
         "label.put_back" | "label.trash" => (
             &[Part::Trash, Part::Labels, Part::Projects],
             Others::Wearing,
@@ -250,8 +252,9 @@ impl Store {
             let mut rows = statement.query([at])?;
             while let Some(row) = rows.next()? {
                 let (kind, issue): (String, Option<i64>) = (row.get(0)?, row.get(1)?);
-                let Some((changed, which)) = changed_by(&kind) else {
-                    return Ok(everything);
+                let (changed, which) = match changed_by(&kind) {
+                    None | Some((_, Others::Unknown)) => return Ok(everything),
+                    Some(known) => known,
                 };
                 parts.extend(changed);
                 issues.extend(issue);
@@ -289,7 +292,7 @@ impl Others {
     /// The issues that go by these numbers.
     fn go_by(self, conn: &Connection, by: Vec<i64>) -> Result<Vec<i64>, CoreError> {
         let sql = match self {
-            Others::None => return Ok(Vec::new()),
+            Others::None | Others::Unknown => return Ok(Vec::new()),
             Others::Parents => return Ok(by),
             Others::SameFiles => return with_the_same_files(conn, &by),
             Others::Tied => {
@@ -346,7 +349,18 @@ impl Others {
                  WHERE label_id IN (SELECT value FROM json_each(?1))"
             }
             Others::OfTeam => {
-                "SELECT id FROM issues WHERE team_id IN (SELECT value FROM json_each(?1))"
+                "WITH its(id, parent) AS MATERIALIZED (
+                     SELECT id, parent_id FROM issues
+                     WHERE team_id IN (SELECT value FROM json_each(?1)))
+                 SELECT id FROM its
+                 UNION
+                 SELECT parent FROM its WHERE parent IS NOT NULL
+                 UNION
+                 SELECT issues.id FROM its CROSS JOIN issues ON issues.parent_id = its.id
+                 UNION
+                 SELECT relations.to_id FROM its
+                 CROSS JOIN relations
+                     ON relations.from_id = its.id AND relations.kind = 'blocks'"
             }
             Others::Column => {
                 "SELECT issues.id FROM json_each(?1) these

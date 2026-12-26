@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use common::bin::{empty, trash};
 use common::edited::{
     all_goes_into_the_trash, an_issue_goes_to_another_team, issues_are_edited, projects_are_edited,
     the_rest_is_edited,
@@ -22,7 +23,7 @@ use common::{
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow, NewCrew, NewHandoff, Part,
-    ProofFile, QUIET, Rows, Sign, SignOn, Spot, Store, Trouble,
+    ProofFile, QUIET, Rows, Sign, SignOn, Spot, Store, TrashKind, Trouble,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -469,6 +470,25 @@ fn whoever_asks_from_an_old_number_gets_everything_since() {
     assert_eq!(everything(since(&b, newest_event(&b) - 1)), Part::ALL);
 }
 
+/// What was tied to it, and what had it on, can't be found any more.
+#[test]
+fn whoever_missed_that_the_trash_was_emptied_loads_everything() {
+    let b = Bench::quick();
+    let above = b.issue("Above");
+    let mut new = new_issue("Goes");
+    new.parent = Some(above.clone());
+    let goes = create(&b, new);
+    let at = newest_event(&b);
+    trash(&b, TrashKind::Issue, &goes);
+    assert_eq!(since(&b, at).issues, [above, goes.clone()]);
+    empty(&b, &[(TrashKind::Issue, &goes)]);
+    let everything = since(&b, at);
+    assert!(everything.too_many);
+    assert_eq!(everything.parts, Part::ALL);
+    // Nothing more is told of it later.
+    assert!(!since(&b, newest_event(&b)).too_many);
+}
+
 /// A new kind that nobody thought of here would make every window load everything
 /// anew each time.
 #[test]
@@ -477,7 +497,8 @@ fn every_kind_of_event_that_the_core_writes_is_known() {
     for kind in &all_kinds() {
         let at = newest_event(&b);
         seed(&b, kind, "");
-        assert!(!since(&b, at).too_many, "nobody knows {kind}");
+        let everything = kind == "trash.empty";
+        assert_eq!(since(&b, at).too_many, everything, "{kind}");
     }
 }
 

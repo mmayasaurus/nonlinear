@@ -443,7 +443,7 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
     let (store, there) = (&b.store, "There and back");
     let above = b.issue("Has it below");
     let mut new = new_issue(there);
-    new.parent = Some(above);
+    new.parent = Some(above.clone());
     new.labels = vec!["For the trash".into()];
     let id = create(b, new);
     let mut new = new_issue("Below that");
@@ -469,7 +469,14 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
     store.add_team(&owner(), "BIN", "To go").unwrap();
     let mut new = new_issue("In that team");
     new.team = Some("BIN".into());
+    new.parent = Some(above);
+    let in_it = create(b, new);
+    // Issues of other teams show what it is to them.
+    let mut new = new_issue("Below the one in that team");
+    new.parent = Some(in_it.clone());
     create(b, new);
+    let waits = b.issue("Waits for the one in that team");
+    store.relate(&owner(), &in_it, "blocks", &waits).unwrap();
 
     let with_it = [("owner", "issue.trash", "In that project", "")];
     let back_with_it = [("owner", "issue.put_back", "", "In that project")];

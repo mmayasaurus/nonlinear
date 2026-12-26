@@ -195,6 +195,10 @@ impl Checked {
 }
 
 /// Whether SQLite finds everything in a database in order. It reads all of it.
+///
+/// Only for a connection that was opened for this. One that has been open for longer can say
+/// that the index for searching isn't in order, though it is, when another has saved something
+/// since.
 pub(crate) fn is_sound(conn: &Connection) -> rusqlite::Result<bool> {
     let found: Vec<String> = conn
         .prepare("PRAGMA integrity_check")?
