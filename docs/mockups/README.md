@@ -11,6 +11,7 @@ The approved look, and the scripts that draw it.
 - `teams.py`: a team's settings, a project's settings, linking GitHub
 - `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
 - `rest.py`: preferences, backups, looking inside one, the bars of the copies, empty screens, Nonlinear stopped, the menu in the Mac's menu bar
+- `issue.py`: the page of an issue: reading it, changing it where it stands, its menu, who has it, an issue that nobody has
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
 - `python3 build.py` redraws `project/` and says whether every color can be read. The new screens are on the canvas page "New in 1b", one row for each, with dark and the smallest window (960 by 640) at the right. `node static.mjs` then writes plain pages to `static/` that open in any browser
@@ -29,9 +30,10 @@ Names, counts, times and sums are samples, and they don't always agree from one 
 |---|---|---|
 | Cards, rows and their flags ("Blocked by NON-21", "Stuck") | `FlagsBoard`, `FlagsList` | `Main`, `List` ("Waits for NON-21", "failed 3 times") |
 | The crew | `CrewWork`, `Accounts`, `Hooks` | `Crew`, which has the limits and pauses of stage 5 |
+| An issue | `IssuePage` and what belongs to it | `Issue`, which has "Second opinion", "Pause" and GitHub's checks |
 | How the app looks | `PreferencesLook` | `Appearance`, the whole page of stage 4 |
 
-`Files` is the editor of stage 7. `Issue` and `Waiting` are the right look, but not yet everything that stage 1b has there.
+`Files` is the editor of stage 7. `Waiting` is the right look, but not yet everything that stage 1b has there.
 
 ## What is drawn for stage 1b
 
@@ -76,3 +78,7 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | Empty: the board, Inbox, Waiting on you, search | `BoardEmpty`, `InboxEmpty`, `WaitingEmpty`, `SearchEmpty`, `BoardEmptyDark`, `BoardEmptySmall`, `SearchEmptySmall` |
 | Nonlinear stopped, or can't start | `Stopped`, `StoppedDark`, `StoppedMissing` |
 | The menu in the Mac's menu bar, and quitting while agents work | `MenuBar`, `Quit` |
+| **One issue** | |
+| The page of an issue, from the top and scrolled down to what happened | `IssuePage`, `IssuePageDown`, `IssuePageDark`, `IssuePageSmall`, `IssuePageSmallDown` |
+| Changing it where it stands: its text, a line of "Done means", its labels; its menu | `IssueWrite`, `IssueLine`, `IssuePick`, `IssueMenu` |
+| Nobody has it; giving it to somebody; small: ending a claim | `IssueFree`, `IssueGive`, `IssueFreeDark`, `IssueEnd` |

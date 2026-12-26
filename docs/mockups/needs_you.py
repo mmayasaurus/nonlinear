@@ -82,7 +82,7 @@ STRIP = 320  # it has to do its work this narrow, because later it stands beside
 # A pull request: number, state, then what is to be said about it as (icon, words, color).
 WORK = {
  "Merino": dict(state=("Working,", "heard from 20 sec ago"), asks=1,
-   has=[(14, "for 12 min", (2, 3), (33, "Open", [("check", "5 of 6 checks passed, 1 is running", "--mut"), ("comment", "1 comment to answer", "--prog")]))],
+   has=[(14, "for 12 min", (2, 3), (33, "Draft", [("check", "5 of 6 checks passed, 1 is running", "--mut"), ("comment", "1 comment to answer", "--prog")]))],
    owns=[(35, "", None, None)],
    lately=[(29, "done at 1:52 PM", None, (26, "Merged", [])), (6, "finished yesterday", None, (27, "Merged", []))]),
  "Weld": dict(state=("Stuck,", "heard from 2 min ago"), asks=1, tone="--stuck",
@@ -99,7 +99,7 @@ def meter(met, of):
     bits = "".join(f'<span style="width: 20px; height: 5px; border-radius: 3px; background: var({"--done" if i < met else "--line"})"></span>' for i in range(of))
     return f'<span style="display: flex; align-items: center; gap: 8px; font-size: 13px; {MUT}"><span aria-hidden="true" style="display: flex; gap: 3px">{bits}</span>{met} of {of} shown to work</span>'
 def pull(p, n, state, says):
-    c = "--done" if state == "Merged" else "--rev"
+    c = {"Merged": "--done", "Open": "--rev"}.get(state, "--mut")  # a draft leaves its issue in progress
     lines = "".join(f'<span style="display: flex; align-items: center; gap: 7px; font-size: 13px; color: var({c_}); font-weight: {500 if c_ == "--mut" else 600}">{p.ic(ic, 15)}{t}</span>' for ic, t, c_ in says)
     return f'<a href="Issue.dc.html" style="display: flex; flex-direction: column; gap: 5px; margin-top: 3px; padding: 7px 10px 8px; border: 1px solid var(--line); border-radius: 8px"><span style="display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600">{p.ic("pr", 15, f"color: var({c})")}<span style="flex: 1">Pull request {n}</span><span style="font-weight: 500; {MUT}">{state}</span></span>{lines}</a>'
 def workline(p, n, note, met, pr, brief=False):

@@ -8,7 +8,7 @@ print("contrast problems:", bad or "none")
 todo = {"Main": ("board", "build")}
 if os.path.exists(os.path.join(os.path.dirname(OUT), "screens.py")):
     todo.update(importlib.import_module("screens").ALL)
-NEW = [importlib.import_module("daily").A, importlib.import_module("needs_you").B, importlib.import_module("setup").C + importlib.import_module("accounts").C + importlib.import_module("teams").C, importlib.import_module("usage").U, importlib.import_module("rest").D]  # one for each group of stage 1b, each a list of rows
+NEW = [importlib.import_module("daily").A, importlib.import_module("needs_you").B, importlib.import_module("setup").C + importlib.import_module("accounts").C + importlib.import_module("teams").C, importlib.import_module("usage").U, importlib.import_module("rest").D, importlib.import_module("issue").E]  # one for each group of stage 1b, each a list of rows
 todo.update({name: draw for group in NEW for r in group for name, _, draw, _ in r})
 for name, spec in todo.items():
     if isinstance(spec, tuple): html = getattr(importlib.import_module(spec[0]), spec[1])()

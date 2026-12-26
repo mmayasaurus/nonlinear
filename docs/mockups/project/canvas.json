@@ -1553,6 +1553,134 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "IssuePage.dc.html": {
+   "x": 0,
+   "y": 37310,
+   "w": 1440,
+   "h": 900,
+   "title": "One issue, as stage 1b has it",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "IssuePageDown.dc.html": {
+   "x": 1520,
+   "y": 37310,
+   "w": 1440,
+   "h": 900,
+   "title": "One issue, scrolled down to what happened",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "IssuePageDark.dc.html": {
+   "x": 3040,
+   "y": 37310,
+   "w": 1440,
+   "h": 900,
+   "title": "One issue, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "IssuePageSmall.dc.html": {
+   "x": 4560,
+   "y": 37310,
+   "w": 960,
+   "h": 640,
+   "title": "One issue, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "IssuePageSmallDown.dc.html": {
+   "x": 5600,
+   "y": 37310,
+   "w": 960,
+   "h": 640,
+   "title": "One issue, smallest window, scrolled down",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "IssueWrite.dc.html": {
+   "x": 0,
+   "y": 38440,
+   "w": 1440,
+   "h": 900,
+   "title": "Changing the text where it stands",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "IssueLine.dc.html": {
+   "x": 1520,
+   "y": 38440,
+   "w": 1440,
+   "h": 900,
+   "title": "A line that was shown to work gets other words",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "IssuePick.dc.html": {
+   "x": 3040,
+   "y": 38440,
+   "w": 1440,
+   "h": 900,
+   "title": "Choosing labels",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "IssueMenu.dc.html": {
+   "x": 4560,
+   "y": 38440,
+   "w": 1440,
+   "h": 900,
+   "title": "The menu of an issue",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "IssueFree.dc.html": {
+   "x": 0,
+   "y": 39570,
+   "w": 1440,
+   "h": 900,
+   "title": "An issue that nobody has",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "IssueGive.dc.html": {
+   "x": 1520,
+   "y": 39570,
+   "w": 1440,
+   "h": 900,
+   "title": "Giving it to somebody",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "IssueFreeDark.dc.html": {
+   "x": 3040,
+   "y": 39570,
+   "w": 1440,
+   "h": 900,
+   "title": "An issue that nobody has, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "IssueEnd.dc.html": {
+   "x": 4560,
+   "y": 39570,
+   "w": 960,
+   "h": 640,
+   "title": "Ending a claim, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -1711,7 +1839,20 @@
   "StoppedDark.dc.html",
   "StoppedMissing.dc.html",
   "MenuBar.dc.html",
-  "Quit.dc.html"
+  "Quit.dc.html",
+  "IssuePage.dc.html",
+  "IssuePageDown.dc.html",
+  "IssuePageDark.dc.html",
+  "IssuePageSmall.dc.html",
+  "IssuePageSmallDown.dc.html",
+  "IssueWrite.dc.html",
+  "IssueLine.dc.html",
+  "IssuePick.dc.html",
+  "IssueMenu.dc.html",
+  "IssueFree.dc.html",
+  "IssueGive.dc.html",
+  "IssueFreeDark.dc.html",
+  "IssueEnd.dc.html"
  ],
  "notes": {},
  "designSystems": []
