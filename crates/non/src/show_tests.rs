@@ -205,9 +205,9 @@ A git branch for it could be called:
 There are older ones too: non brief TST-1 --part handoff
 
 ## Other issues
-It is a part of TST-2, which is Done:
+It is a part of TST-2, whose status is Done:
 > Another
-It blocks TST-2, which is Done:
+It blocks TST-2, whose status is Done:
 > Another
 
 ## Comments
@@ -440,8 +440,8 @@ fn what_could_be_done_next_says_why() {
     let items = [item("answered", "TST-1"), item("check", "TST-2"), work];
     let expected = "1. TST-1: To do. Nobody has it. A question on it was answered since. To read \
                     the answer: non view TST-1\n> A title\n\n\
-                    2. TST-2: To do. Nobody has it. Somebody finished it, and it waits to be \
-                    checked. Claiming it means checking it.\n> A title\n\n\
+                    2. TST-2: To do. Nobody has it. Somebody finished it. Claiming it means \
+                    checking it.\n> A title\n\n\
                     3. TST-3: To do. Nobody has it.\n> A title\nArea:\n> voice\n\
                     TST-9 is being worked on at the moment, and it changes the same files:\n\
                     > src/a.rs\n> src/b.rs";

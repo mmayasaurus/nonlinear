@@ -191,7 +191,7 @@ pub(crate) fn finished(id: &str, outcome: &Outcome) -> String {
     let next = "What you could do now: non next";
     match outcome {
         Outcome::Done => format!("{id} is done, and nobody has to check it. {next}"),
-        Outcome::NeedsProof { level } => {
+        Outcome::NeedsCheck { level } => {
             let who = if level == "owner" {
                 "the owner checks it. Only they can do that"
             } else {
@@ -210,7 +210,7 @@ pub(crate) fn checked(id: &str, outcome: &Outcome) -> String {
     let next = "What you could do now: non next";
     match outcome {
         Outcome::Done => format!("{id} passed, and it is done. {next}"),
-        Outcome::NeedsProof { .. } => {
+        Outcome::NeedsCheck { .. } => {
             format!("Your verdict is on {id}, and it still waits for the owner. {next}")
         }
         Outcome::SentBack => format!(

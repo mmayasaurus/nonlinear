@@ -1776,7 +1776,7 @@ async fn a_session_that_nobody_signed_on_to_ends_with_its_last_claim() {
     // The answer gets lost, so the command sends it again.
     let request = Uuid::new_v4();
     let first = s.repeat(&a, request, done(&two)).await.ok();
-    assert_eq!(first, json!({ "needs_proof": { "level": "agent" } }));
+    assert_eq!(first, json!({ "needs_check": { "level": "agent" } }));
     assert_eq!(s.sessions(), 0);
     assert_eq!(s.repeat(&a, request, done(&two)).await.ok(), first);
     // Which is no reason to start another one, and hearing a notice isn't either.
@@ -1990,7 +1990,7 @@ async fn a_check_says_what_came_of_it() {
     for (pass, outcome) in [(false, "sent_back"), (true, "done")] {
         s.call(&a, json!({ "claim": { "id": id } })).await.ok();
         let waits = s.call(&a, done.clone()).await.ok();
-        assert_eq!(waits, json!({ "needs_proof": { "level": "agent" } }));
+        assert_eq!(waits, json!({ "needs_check": { "level": "agent" } }));
         let claimed = s.call(&b, json!({ "claim": { "id": id } })).await.ok();
         assert_eq!(claimed["kind"], "check");
         assert_eq!(s.call(&b, check(pass)).await.ok(), outcome);

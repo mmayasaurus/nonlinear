@@ -1256,10 +1256,13 @@ fn a_finished_issue_cannot_be_claimed() {
         set_status(&b, &id, kind);
         assert_eq!(invalid(b.store.claim(&a.ctx(), &id, true, &[])), says);
     }
-    // One that only waits for proof can't be given to anyone to work on.
-    set_status(&b, &id, "needs_proof");
+    // One that only needs a check can't be given to anyone to work on.
+    set_status(&b, &id, "needs_check");
     let message = invalid(b.store.end_claim(&owner_ctx(), &id, Some(a.id)));
-    assert!(message.contains("proof"), "{message}");
+    assert_eq!(
+        message,
+        "The work on TST-1 is finished and only needs a check."
+    );
     let unknown = b.store.claim(&a.ctx(), "TST-99", false, &[]);
     assert!(matches!(unknown, Err(CoreError::NotFound(_))));
     assert!(claims(&b).is_empty());
@@ -1844,7 +1847,7 @@ fn the_owner_cannot_move_a_finished_issue() {
         ("done", "already done"),
         ("canceled", "already canceled"),
         ("duplicate", "duplicate"),
-        ("needs_proof", "proof"),
+        ("needs_check", "is finished and only needs a check"),
     ] {
         set_status(&b, &id, kind);
         let message = invalid(b.store.end_claim(&owner_ctx(), &id, Some(a.id)));

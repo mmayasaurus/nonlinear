@@ -33,7 +33,7 @@ pub(crate) const ON_SHIFT: &str = "sessions.ended_at IS NULL AND sessions.expire
          WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL))";
 
 /// The kind of status in which finished work waits to be checked.
-pub(crate) const NEEDS_PROOF: &str = "needs_proof";
+pub(crate) const NEEDS_CHECK: &str = "needs_check";
 
 /// How many of its comments an automatic handoff quotes, and how much of each.
 const TRIED_COMMENTS: usize = 5;
@@ -62,7 +62,7 @@ pub(crate) enum Ending {
     Waiting,
     /// The check gave its verdict: it failed.
     Checked,
-    /// The owner moved the issue into or out of waiting for proof. Kept as the
+    /// The owner moved the issue into or out of needing a check. Kept as the
     /// owner's, and ending it leaves the status the owner chose.
     Overruled,
 }
@@ -147,9 +147,9 @@ impl Store {
             if !may_work_in(tx.conn, crew, issue.team)? {
                 return Err(wrong_team(tx.conn, &issue, "claim")?);
             }
-            // An issue that waits for proof is claimed to be checked.
-            let waits_for_proof = status_kind(tx.conn, issue.id)? == NEEDS_PROOF;
-            if !waits_for_proof {
+            // An issue that needs a check is claimed for that.
+            let needs_check = status_kind(tx.conn, issue.id)? == NEEDS_CHECK;
+            if !needs_check {
                 can_be_worked_on(tx.conn, &issue)?;
             }
             let reply = |claim, check: bool, already_yours, let_go| {
@@ -175,7 +175,7 @@ impl Store {
                 };
             }
             // Being blocked doesn't keep work from being checked.
-            let blocked_by = if waits_for_proof {
+            let blocked_by = if needs_check {
                 may_take_check(tx.conn, tx.now, crew, &issue)?;
                 Vec::new()
             } else {
@@ -192,10 +192,10 @@ impl Store {
                     json!({ "blocked_by": blocked_by }),
                 )?;
             }
-            let claim = start(tx, issue.id, session, waits_for_proof)?;
+            let claim = start(tx, issue.id, session, needs_check)?;
             // Before the reply, so that what is let go isn't named as overlapping.
             let let_go = let_go_waiting(tx, crew, issue.id, &others)?;
-            reply(claim, waits_for_proof, false, let_go)
+            reply(claim, needs_check, false, let_go)
         })
     }
 
@@ -524,7 +524,7 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         return Ok(());
     };
     let status = status_kind(tx.conn, issue)?;
-    // `done` ends a claim as finished, though the issue may only wait for proof,
+    // `done` ends a claim as finished, though the issue may only need a check,
     // or be open again after a check that failed.
     let happened = match reason.as_deref() {
         Some("finished") if !finishes(&status) => "you said it was done, or it was finished",
@@ -536,8 +536,8 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         ago(tx.now - at, tx.limits.gap),
     );
     // By what the issue is now, whatever ended the claim.
-    if status == NEEDS_PROOF {
-        message.push_str(" It waits for proof that it works.");
+    if status == NEEDS_CHECK {
+        message.push_str(" It needs a check.");
         if checking {
             message.push_str(" To go on checking it, claim it again first.");
         }
@@ -683,12 +683,12 @@ fn cut(body: String) -> String {
     }
 }
 
-/// Ends the claim on an issue that the owner is moving into or out of waiting
-/// for proof, so that a claim's kind always fits the status.
+/// Ends the claim on an issue that the owner is moving into or out of needing
+/// a check, so that a claim's kind always fits the status.
 pub(crate) fn end_at_the_boundary(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreError> {
     let from = status_kind(tx.conn, issue)?;
     if from != to
-        && (from == NEEDS_PROOF || to == NEEDS_PROOF)
+        && (from == NEEDS_CHECK || to == NEEDS_CHECK)
         && let Some(claim) = holder(tx.conn, issue)?
     {
         end(tx, &claim, Ending::Overruled, None)?;
@@ -831,12 +831,12 @@ pub(crate) fn not_finished(conn: &Connection, issue: &Found) -> Result<(), CoreE
     Err(CoreError::Invalid(format!("{} {why}.", issue.name)))
 }
 
-/// Refuses an issue that is finished, or that only needs proof.
+/// Refuses an issue that is finished, or that only needs a check.
 fn can_be_worked_on(conn: &Connection, issue: &Found) -> Result<(), CoreError> {
     not_finished(conn, issue)?;
-    if status_kind(conn, issue.id)? == NEEDS_PROOF {
+    if status_kind(conn, issue.id)? == NEEDS_CHECK {
         return Err(CoreError::Invalid(format!(
-            "{} is merged and only waits for proof that it works.",
+            "The work on {} is finished and only needs a check.",
             issue.name
         )));
     }

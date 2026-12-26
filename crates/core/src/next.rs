@@ -3,7 +3,7 @@
 use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension};
 
-use crate::claims::{NEEDS_PROOF, awake_until, holder, may_work_in, own_session, quiet_before};
+use crate::claims::{NEEDS_CHECK, awake_until, holder, may_work_in, own_session, quiet_before};
 use crate::issues::{Found, area_key};
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
@@ -67,7 +67,7 @@ impl Store {
                         why,
                         issue: issue_view(conn, candidate.issue.id, quiet_before)?,
                         // An answered one may be a check too.
-                        overlaps: if candidate.status_kind == NEEDS_PROOF {
+                        overlaps: if candidate.status_kind == NEEDS_CHECK {
                             Vec::new()
                         } else {
                             overlaps(conn, &candidate.issue)?
@@ -87,7 +87,7 @@ fn candidates(conn: &Connection) -> Result<Vec<Candidate>, CoreError> {
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL
-           AND s.kind IN ('todo', 'progress', 'review', 'needs_proof')
+           AND s.kind IN ('todo', 'progress', 'review', 'needs_check')
            AND i.stuck_reason IS NULL
            AND NOT EXISTS(SELECT 1 FROM asks a WHERE a.issue_id = i.id AND a.closed_at IS NULL)
          ORDER BY {BY_URGENCY}"
@@ -120,7 +120,7 @@ fn rank(
     if !may_work_in(conn, crew, issue.team)? || holder(conn, issue.id)?.is_some() {
         return Ok(None);
     }
-    let otherwise = if candidate.status_kind == NEEDS_PROOF {
+    let otherwise = if candidate.status_kind == NEEDS_CHECK {
         match may_take_check(conn, now, crew, issue) {
             Ok(()) => NextKind::Check,
             // It may not check this one.

@@ -45,8 +45,8 @@ fn forbidden<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
     }
 }
 
-fn needs_proof(level: &str) -> Outcome {
-    Outcome::NeedsProof {
+fn needs_check(level: &str) -> Outcome {
+    Outcome::NeedsCheck {
         level: level.into(),
     }
 }
@@ -143,11 +143,11 @@ fn file(id: i64) -> Option<ProofFile> {
 // ---- The brief's fourteen ----
 
 #[test]
-fn done_on_a_feature_waits_for_proof() {
+fn done_on_a_feature_waits_for_a_check() {
     let (b, id, a, _) = two();
-    assert_eq!(work(&b, &id, &a), needs_proof("agent"));
+    assert_eq!(work(&b, &id, &a), needs_check("agent"));
     let v = view(&b, &id);
-    assert_eq!(v.status_kind, "needs_proof");
+    assert_eq!(v.status_kind, "needs_check");
     assert_eq!(v.claim, None);
     assert_eq!(v.handoffs, []);
     assert_eq!(last_reason(&b).as_deref(), Some("finished"));
@@ -174,7 +174,7 @@ fn an_agent_cannot_check_its_own_work() {
     // A claim it let go long before still counts.
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
-    set_status(&b, &id, "needs_proof");
+    set_status(&b, &id, "needs_check");
     own_work(b.store.claim(&a.ctx(), &id, false, &[]));
     // Also with nobody else there, so that the family rule isn't what refuses.
     let b = Bench::new();
@@ -197,7 +197,7 @@ fn another_agent_can_claim_the_check_and_pass_it() {
     let reply = b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
     assert_eq!(reply.kind, "check");
     let v = view(&b, &id);
-    assert_eq!(v.status_kind, "needs_proof");
+    assert_eq!(v.status_kind, "needs_check");
     assert_eq!(v.claim.unwrap().kind, "check");
 
     assert_eq!(
@@ -315,13 +315,13 @@ fn only_the_owner_finishes_owner_level_work() {
     b.store
         .add_label(&owner_ctx(), &id, "I want to see it")
         .unwrap();
-    assert_eq!(work(&b, &id, &a), needs_proof("owner"));
+    assert_eq!(work(&b, &id, &a), needs_check("owner"));
     let message = forbidden(b.store.claim(&z.ctx(), &id, false, &[]));
     assert!(message.contains("owner"), "{message}");
     for pass in [true, false] {
         forbidden(b.store.check(&z.ctx(), &id, pass, "Looks right."));
     }
-    assert_eq!(status(&b, &id), "needs_proof");
+    assert_eq!(status(&b, &id), "needs_check");
     b.store.check(&owner_ctx(), &id, true, "I saw it.").unwrap();
     assert_eq!(status(&b, &id), "done");
 }
@@ -336,7 +336,7 @@ fn the_owner_can_always_mark_done() {
     assert_eq!(v.status_kind, "done");
     assert_eq!(v.claim, None);
     assert!(v.comments.is_empty());
-    // It waits for proof, and somebody checks it.
+    // It needs a check, and somebody checks it.
     let other = b.issue("Another");
     work(&b, &other, &a);
     b.store.claim(&z.ctx(), &other, false, &[]).unwrap();
@@ -364,11 +364,11 @@ fn working_after_your_claim_ended_is_refused() {
     assert_eq!(code, StandDownCode::ClaimEnded);
     assert!(message.contains("claim it again"), "{message}");
 
-    // Not while it waits for proof, and not once it is finished.
+    // Not while it needs a check, and not once it is finished.
     work(&b, &id, &a);
     let (_, message) = stood_down(b.store.stuck(&a.ctx(), &id, Some("More.")));
     assert!(!message.contains("claim it again"), "{message}");
-    assert!(message.contains("proof"), "{message}");
+    assert!(message.contains(" It needs a check."), "{message}");
     set_status(&b, &id, "done");
     let (_, message) = stood_down(b.store.unclaim(&a.ctx(), &id, None));
     assert!(!message.contains("claim it again"), "{message}");
@@ -379,7 +379,7 @@ fn done_on_an_issue_nobody_ever_claimed_is_allowed() {
     let (b, id, a, _) = two();
     assert_eq!(
         b.store.done(&a.ctx(), &id, "Built it.").unwrap(),
-        needs_proof("agent")
+        needs_check("agent")
     );
     // Saying so counts as having worked on it.
     own_work(b.store.claim(&a.ctx(), &id, false, &[]));
@@ -563,7 +563,7 @@ fn a_check_that_ends_without_a_verdict_changes_nothing_else() {
         }
         let v = view(&b, &id);
         assert_eq!(v.claim, None);
-        assert_eq!(v.status_kind, "needs_proof");
+        assert_eq!(v.status_kind, "needs_check");
         assert_eq!(count(&b, "handoffs"), 1);
     }
 }
@@ -648,7 +648,7 @@ fn an_agent_must_say_what_it_did() {
 
 /// Writing a resolution counts as having worked on an issue.
 fn own_work_after_resolving(b: &Bench, id: &str, a: &Agent) {
-    set_status(b, id, "needs_proof");
+    set_status(b, id, "needs_check");
     own_work(b.store.claim(&a.ctx(), id, false, &[]));
 }
 
@@ -660,7 +660,7 @@ fn a_chore_with_an_unproven_line_waits() {
     b.store.prove(&a.ctx(), &id, Some(1), "seen", None).unwrap();
     assert_eq!(
         b.store.done(&a.ctx(), &id, "Built it.").unwrap(),
-        needs_proof("agent")
+        needs_check("agent")
     );
     // Somebody else can see to it.
     assert_eq!(
@@ -915,9 +915,11 @@ fn a_family_that_only_said_done_counts_too() {
 fn a_verdict_needs_the_callers_own_check_claim() {
     let (b, id, a, z) = two();
     let third = b.agent("agent-c", "family-y");
-    // Not waiting for proof yet.
-    invalid(b.store.check(&z.ctx(), &id, true, "Good."));
-    invalid(b.store.check(&owner_ctx(), &id, true, "Good."));
+    // It needs no check yet.
+    for ctx in [z.ctx(), owner_ctx()] {
+        let message = invalid(b.store.check(&ctx, &id, true, "Good."));
+        assert_eq!(message, "TST-1 isn't waiting for a check.");
+    }
     work(&b, &id, &a);
     let message = invalid(b.store.check(&z.ctx(), &id, true, "Good."));
     assert!(message.contains("laim"), "{message}");
@@ -932,7 +934,7 @@ fn a_verdict_needs_the_callers_own_check_claim() {
     }
     invalid(b.store.check(&z.ctx(), &id, true, " "));
     invalid(b.store.check(&owner_ctx(), &id, false, " "));
-    assert_eq!(status(&b, &id), "needs_proof");
+    assert_eq!(status(&b, &id), "needs_check");
     // A checker whose claim ran out is told how to check it after all.
     b.pass(QUIET + MINUTE);
     let (_, message) = stood_down(b.store.check(&z.ctx(), &id, true, "Good."));
@@ -959,7 +961,7 @@ fn the_owner_fails_anyones_check() {
 }
 
 #[test]
-fn a_claim_ends_when_the_owner_moves_it_across_needs_proof() {
+fn a_claim_ends_when_the_owner_moves_it_across_needs_a_check() {
     // A check claim, moved out to every kind of place.
     for kind in ["todo", "progress", "review", "done", "canceled"] {
         let (b, id, a, z) = two();
@@ -975,10 +977,10 @@ fn a_claim_ends_when_the_owner_moves_it_across_needs_proof() {
     // A work claim, moved in.
     let (b, id, a, _) = two();
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
-    set_status(&b, &id, "needs_proof");
+    set_status(&b, &id, "needs_check");
     let v = view(&b, &id);
     assert_eq!(v.claim, None);
-    assert_eq!(v.status_kind, "needs_proof");
+    assert_eq!(v.status_kind, "needs_check");
     assert_eq!(last_reason(&b).as_deref(), Some("owner"));
     assert!(v.handoffs[0].automatic);
     // No hop through To do on the way.
@@ -1074,7 +1076,7 @@ fn a_chore_that_failed_a_check_is_not_finished_by_its_worker_alone() {
         .unwrap();
     assert_eq!(
         b.store.done(&a.ctx(), &id, "Fine now.").unwrap(),
-        needs_proof("agent")
+        needs_check("agent")
     );
     let failed = history(&b, "check.fail");
     assert_eq!(failed[0].0["proof_level"], "checks");
@@ -1095,7 +1097,7 @@ fn a_chore_that_failed_a_check_is_not_finished_by_its_worker_alone() {
     b.store.prove(&a.ctx(), &id, Some(2), "seen", None).unwrap();
     assert_eq!(
         b.store.done(&a.ctx(), &id, "Built it.").unwrap(),
-        needs_proof("agent")
+        needs_check("agent")
     );
 }
 
@@ -1168,7 +1170,7 @@ fn work_done_during_a_check_is_not_accepted_by_the_one_who_did_it() {
     );
     let message = own_work(b.store.check(&z.ctx(), &id, true, "Good."));
     assert!(message.contains("Let it go"), "{message}");
-    assert_eq!(status(&b, &id), "needs_proof");
+    assert_eq!(status(&b, &id), "needs_check");
 }
 
 #[test]
@@ -1267,7 +1269,7 @@ fn sleep_before_a_claim_began_never_counts_against_it() {
 fn with_agent_checks_off_done_says_it_waits_for_the_owner() {
     let (b, id, a, z) = two();
     seed(&b, "UPDATE teams SET agents_check = 0");
-    assert_eq!(work(&b, &id, &a), needs_proof("owner"));
+    assert_eq!(work(&b, &id, &a), needs_check("owner"));
     // And asking for a verdict says the same as claiming the check would.
     let message = invalid(b.store.check(&z.ctx(), &id, true, "Good."));
     assert!(
@@ -1781,7 +1783,7 @@ fn a_late_note_leaves_automatic_handoffs_as_they_were() {
     b.store.comment(&a.ctx(), &id, "First go.").unwrap();
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     // A late note goes under no claim, and the automatic one stays.
-    set_status(&b, &id, "needs_proof");
+    set_status(&b, &id, "needs_check");
     b.store.handoff(&a.ctx(), &id, tried("late")).unwrap();
     let said: Vec<String> = shown(&b, &id).into_iter().map(|h| h.1).collect();
     assert_eq!(said, ["late", "First go."]);
@@ -1819,7 +1821,7 @@ fn one_who_cannot_check_is_told_to_leave_a_comment() {
                 .add_label(&owner_ctx(), &id, "I want to see it")
                 .unwrap();
         }
-        assert_eq!(work(&b, &id, &a), needs_proof(level));
+        assert_eq!(work(&b, &id, &a), needs_check(level));
         let message = invalid(b.store.handoff(&z.ctx(), &id, notes("x")));
         assert!(
             message.ends_with("claim the check first, or leave a comment."),
@@ -1865,7 +1867,7 @@ fn the_system_cannot_give_a_verdict() {
         let message = forbidden(b.store.check(&system_ctx(), &id, pass, "Checks passed."));
         assert!(message.contains("Leave it"), "{message}");
     }
-    assert_eq!(status(&b, &id), "needs_proof");
+    assert_eq!(status(&b, &id), "needs_check");
     assert_eq!(view(&b, &id).comments.len(), 1);
 }
 
@@ -1910,7 +1912,7 @@ fn a_finished_chore_needs_no_check_where_the_owner_does_them() {
         Outcome::Done
     );
     let unproven = issue_of(&b, "chore", &["only"]);
-    assert_eq!(work(&b, &unproven, &a), needs_proof("owner"));
+    assert_eq!(work(&b, &unproven, &a), needs_check("owner"));
 }
 
 #[test]
@@ -1927,7 +1929,7 @@ fn turning_agent_checks_off_stops_a_check_already_started() {
         );
         assert!(message.ends_with("Let it go."), "{message}");
     }
-    assert_eq!(status(&b, &id), "needs_proof");
+    assert_eq!(status(&b, &id), "needs_check");
     b.store.unclaim(&z.ctx(), &id, None).unwrap();
 }
 

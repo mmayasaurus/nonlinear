@@ -143,10 +143,10 @@ fn crew(b: &Bench) -> (Agent, Agent) {
 }
 
 /// `agent` does the work, which then waits to be checked.
-fn waiting_for_proof(b: &Bench, id: &str, agent: &Agent) {
+fn waiting_for_check(b: &Bench, id: &str, agent: &Agent) {
     b.store.claim(&agent.ctx(), id, false, &[]).unwrap();
     b.store.done(&agent.ctx(), id, "Built it.").unwrap();
-    assert_eq!(view(b, id).status_kind, "needs_proof");
+    assert_eq!(view(b, id).status_kind, "needs_check");
 }
 
 fn brief(b: &Bench, id: &str) -> String {
@@ -522,7 +522,7 @@ fn a_near_copy_is_refused_and_lists_the_original() {
     let (message, detail) = duplicate(&b, "Add a dark mode to the Settings");
     assert!(message.contains(&id), "{message}");
     assert!(
-        message.contains("TST-1, which is To do:\n> Add dark mode to settings\n"),
+        message.contains("TST-1, whose status is To do:\n> Add dark mode to settings\n"),
         "{message}"
     );
     assert!(message.contains("anyway"), "{message}");
@@ -810,7 +810,7 @@ fn next_offers_answered_then_checks_then_work() {
     let theirs = b.issue("Asked by the other");
     let mine = b.issue("Asked by me");
     let checked = b.issue("Needs checking");
-    waiting_for_proof(&b, &checked, &z);
+    waiting_for_check(&b, &checked, &z);
     let question = ask(&b, &theirs, &z);
     b.store.answer(&owner_ctx(), question, "Left.").unwrap();
     let question = ask(&b, &mine, &a);
@@ -890,8 +890,8 @@ fn next_leaves_a_waiting_check_that_has_an_open_question_or_is_stuck() {
     let (a, z) = crew(&b);
     let asked = b.issue("Asked about");
     let stuck = b.issue("Stuck one");
-    waiting_for_proof(&b, &asked, &z);
-    waiting_for_proof(&b, &stuck, &z);
+    waiting_for_check(&b, &asked, &z);
+    waiting_for_check(&b, &stuck, &z);
     assert_eq!(ids(&b, &a).len(), 2);
     ask(&b, &asked, &z);
     seed(
@@ -907,11 +907,11 @@ fn next_never_offers_a_check_i_cannot_do() {
     let (a, z) = crew(&b);
     let same = b.agent("agent-c", "family-x");
     let own = b.issue("Own work");
-    waiting_for_proof(&b, &own, &a);
+    waiting_for_check(&b, &own, &a);
     let mut new = new_issue("For the owner");
     new.labels = vec!["I want to see it".into()];
     let owners = file(&b, new);
-    waiting_for_proof(&b, &owners, &z);
+    waiting_for_check(&b, &owners, &z);
 
     assert_eq!(ids(&b, &a), [] as [String; 0]);
     // Its family did the work, and another family is on shift.
@@ -927,7 +927,7 @@ fn next_agrees_with_claim_after_the_computer_slept() {
     let (a, _z) = crew(&b);
     let same = b.agent("agent-c", "family-x");
     let own = b.issue("Own work");
-    waiting_for_proof(&b, &own, &a);
+    waiting_for_check(&b, &own, &a);
     assert_eq!(ids(&b, &same), [] as [String; 0]);
     // No tick has run since, and the other family's limit looks passed.
     b.sleep(5 * 60 * MINUTE);
@@ -940,7 +940,7 @@ fn a_team_can_turn_checks_off() {
     let b = Bench::new();
     let (a, z) = crew(&b);
     let id = b.issue("Needs checking");
-    waiting_for_proof(&b, &id, &a);
+    waiting_for_check(&b, &id, &a);
     assert_eq!(offered(&b, &z), [(NextKind::Check, id)]);
     seed(&b, "UPDATE teams SET agents_check = 0");
     assert_eq!(ids(&b, &z), [] as [String; 0]);
@@ -952,7 +952,7 @@ fn whatever_next_offers_can_be_claimed() {
     let (a, z) = crew(&b);
     b.issue("One");
     let two = b.issue("Two");
-    waiting_for_proof(&b, &two, &z);
+    waiting_for_check(&b, &two, &z);
     let three = b.issue("Three");
     let question = ask(&b, &three, &a);
     b.store.answer(&owner_ctx(), question, "Yes.").unwrap();
@@ -1244,7 +1244,7 @@ fn a_brief_has_every_part() {
     let related = part(&text, "Related");
     assert!(
         related.contains(&format!(
-            "- Related to {other}, which is To do:\n> Paint the door"
+            "- Related to {other}, whose status is To do:\n> Paint the door"
         )),
         "{related}"
     );
@@ -1795,7 +1795,7 @@ fn a_brief_says_when_its_reader_cannot_take_or_accept_it() {
     );
     assert_eq!(warnings(&z), "Nothing to warn about.");
     b.store
-        .set_status(&owner_ctx(), &id, "needs_proof")
+        .set_status(&owner_ctx(), &id, "needs_check")
         .unwrap();
     assert!(warnings(&z).contains(owners), "{}", warnings(&z));
 }
@@ -1840,8 +1840,8 @@ fn an_answered_check_is_answered_for_whoever_could_take_it() {
     let mut new = new_issue("Held");
     new.touches = vec!["src".into()];
     let held = file(&b, new);
-    waiting_for_proof(&b, &urgent, &a);
-    waiting_for_proof(&b, &asked, &a);
+    waiting_for_check(&b, &urgent, &a);
+    waiting_for_check(&b, &asked, &a);
     b.store.claim(&z.ctx(), &asked, false, &[]).unwrap();
     let question = ask(&b, &asked, &z);
     b.store.claim(&z.ctx(), &held, false, &[]).unwrap();
@@ -2292,9 +2292,9 @@ fn a_brief_warns_of_each_thing() {
     assert_eq!(line.matches("TST-").count(), 5, "{line}");
 
     b.store
-        .set_status(&owner_ctx(), &id, "needs_proof")
+        .set_status(&owner_ctx(), &id, "needs_check")
         .unwrap();
-    assert!(warnings(&a.ctx()).contains("proof"));
+    assert!(warnings(&a.ctx()).contains("- The work is finished and only needs a check."));
     b.store.set_status(&owner_ctx(), &id, "done").unwrap();
     assert!(warnings(&a.ctx()).contains("It is finished: Done."));
 }

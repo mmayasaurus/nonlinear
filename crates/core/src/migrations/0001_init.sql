@@ -5,7 +5,7 @@ CREATE TABLE teams(id INTEGER PRIMARY KEY, prefix TEXT NOT NULL UNIQUE COLLATE N
   next_number INTEGER NOT NULL DEFAULT 1, proof_rules TEXT NOT NULL, agents_check INTEGER NOT NULL DEFAULT 1,
   repos TEXT NOT NULL DEFAULT '[]', trashed_at INTEGER) STRICT;
 CREATE TABLE statuses(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK(kind IN ('triage','backlog','todo','progress','review','needs_proof','done','canceled','duplicate')),
+  kind TEXT NOT NULL CHECK(kind IN ('triage','backlog','todo','progress','review','needs_check','done','canceled','duplicate')),
   position INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, UNIQUE(team_id, name)) STRICT;
 CREATE TABLE crew(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, family TEXT NOT NULL,
   portrait TEXT, strengths TEXT NOT NULL DEFAULT '', account_label TEXT, trashed_at INTEGER) STRICT;

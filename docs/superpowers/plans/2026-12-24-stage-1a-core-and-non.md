@@ -41,7 +41,7 @@ The design left these open. They are my calls.
 
 - **One address for everything.** The server has one endpoint, `POST /v1/call`, taking one typed list of operations (`Op`). `non`, MCP and later the window all use it, so none of them can skip a rule.
 - **Which actions need a claim.** `done`, `resolve`, `stuck`, `handoff` and `prove` are refused with exit 2 if someone else has the issue, or if your own claim on it ended. `comment`, `attach`, `ask`, `create` and `learn` never need one.
-- **A new command, `check`.** An agent claims an issue in "Merged, needs proof" to check it, then runs `non check ID --pass "…"` or `--fail "…"`. Passing moves it to Done. Failing sends it back to To do with the reason.
+- **A new command, `check`.** An agent claims an issue in "Needs a check" to check it, then runs `non check ID --pass "…"` or `--fail "…"`. Passing moves it to Done. Failing sends it back to To do with the reason.
 - **`done` on docs and chores** goes straight to Done in 1a, because there is no pull request to watch until 1b.
 - **A likely duplicate** is an open issue, or one finished in the last 30 days, whose title shares at least 60% of its meaningful words with the new one.
 - **Asking for a handoff happens once per claim,** not every time an agent stops, because every ask uses some of the owner's plan.
@@ -175,7 +175,7 @@ CREATE TABLE teams(id INTEGER PRIMARY KEY, prefix TEXT NOT NULL UNIQUE COLLATE N
   next_number INTEGER NOT NULL DEFAULT 1, proof_rules TEXT NOT NULL, agents_check INTEGER NOT NULL DEFAULT 1,
   repos TEXT NOT NULL DEFAULT '[]', trashed_at INTEGER) STRICT;
 CREATE TABLE statuses(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK(kind IN ('triage','backlog','todo','progress','review','needs_proof','done','canceled','duplicate')),
+  kind TEXT NOT NULL CHECK(kind IN ('triage','backlog','todo','progress','review','needs_check','done','canceled','duplicate')),
   position INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, UNIQUE(team_id, name)) STRICT;
 CREATE TABLE crew(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, family TEXT NOT NULL,
   portrait TEXT, strengths TEXT NOT NULL DEFAULT '', account_label TEXT, trashed_at INTEGER) STRICT;
@@ -520,7 +520,7 @@ impl Store {
 - Produces:
 
 ```rust
-pub enum Outcome { Done, NeedsProof { level: String } }
+pub enum Outcome { Done, NeedsCheck { level: String } }
 impl Store {
     pub fn handoff(&self, ctx: &Ctx, id: &str, h: Handoff) -> Result<(), CoreError>;
     pub fn prove(&self, ctx: &Ctx, id: &str, line: Option<u32>, text: &str, attachment: Option<i64>) -> Result<(), CoreError>;
@@ -535,7 +535,7 @@ impl Store {
 - [ ] **Step 1: Write the failing tests:**
 
 ```rust
-#[test] fn done_on_a_feature_waits_for_proof()               // Outcome::NeedsProof { level: "agent" }, claim ended
+#[test] fn done_on_a_feature_waits_for_a_check()             // Outcome::NeedsCheck { level: "agent" }, claim ended
 #[test] fn done_on_a_chore_is_done()
 #[test] fn an_agent_cannot_check_its_own_work()              // any past work claim -> CantCheckOwnWork
 #[test] fn another_agent_can_claim_the_check_and_pass_it()   // claim kind is "check"; status becomes done

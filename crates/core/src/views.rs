@@ -8,7 +8,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use crate::asks::of_issue;
-use crate::claims::NEEDS_PROOF;
+use crate::claims::NEEDS_CHECK;
 use crate::claims::quiet_before;
 use crate::issues::{area_key, find_issue, proof_level};
 use crate::proof::HAD_THE_WORK;
@@ -182,7 +182,7 @@ pub(crate) fn issue_view(
     // Where the owner does the team's checks, work that checks alone can pass is only
     // the owner's once it waits for someone to look.
     view.owner_accepts = view.proof_level == "owner"
-        || (!agents_check && (view.proof_level != "checks" || view.status_kind == NEEDS_PROOF));
+        || (!agents_check && (view.proof_level != "checks" || view.status_kind == NEEDS_CHECK));
     view.branch_name = branch_name(&view.id, &view.title);
     view.labels = labels(conn, issue)?;
     view.claim = live_claim(conn, issue, quiet_before)?;

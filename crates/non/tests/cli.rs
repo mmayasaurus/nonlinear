@@ -283,7 +283,7 @@ fn json_is_valid_for_every_command() {
     json(&a, &["brief", "TST-1"]);
     json(&a, &["learn", "A fact", "--source", "TST-1"]);
     let outcome = json(&a, &["done", "TST-1", "It is there"]);
-    assert_eq!(outcome, json!({ "needs_proof": { "level": "agent" } }));
+    assert_eq!(outcome, json!({ "needs_check": { "level": "agent" } }));
     json(&b, &["sign-on"]);
     assert_eq!(json(&b, &["next"])[0]["why"], "check");
     json(&b, &["claim", "TST-1"]);
@@ -450,7 +450,7 @@ fn create_refuses_a_duplicate_with_2_and_anyway_files_it() {
     let a = team.agent("agent-a");
     a.does(&["create", "The microphone stays on after a call"]);
     let why = a.fails(2, &["create", "Microphone stays on after the call"]);
-    let there = "TST-1, which is To do:\n> The microphone stays on after a call\n";
+    let there = "TST-1, whose status is To do:\n> The microphone stays on after a call\n";
     assert!(why.contains(there), "{why}");
     assert!(why.contains("--anyway"), "{why}");
     let there = a.ok(&["list", "--team", "TST"]);

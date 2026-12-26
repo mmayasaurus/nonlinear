@@ -96,7 +96,7 @@ fn everything_that_view_leads_to_is_there() {
     let view = a.does(&["view", &id]);
     let blocked = "It is blocked until this is finished: TST-2.";
     assert!(view.lines().next().unwrap().ends_with(blocked), "{view}");
-    assert!(view.contains("\nIt is blocked by TST-2, which is To do:\n> In its way\n"));
+    assert!(view.contains("\nIt is blocked by TST-2, whose status is To do:\n> In its way\n"));
     assert!(view.contains("> The second way") && !view.contains("> The first way"));
     assert!(view.contains("> Answer 3") && !view.contains("> Answer 2"));
     assert!(view.contains("> Comment 3") && !view.contains("> Comment 2"));

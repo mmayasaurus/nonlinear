@@ -106,11 +106,7 @@ impl Show {
                     " A question on it was answered since. To read the answer: non view {}",
                     issue.id
                 ),
-                NextKind::Check => {
-                    " Somebody finished it, and it waits to be checked. Claiming it means \
-                     checking it."
-                        .into()
-                }
+                NextKind::Check => " Somebody finished it. Claiming it means checking it.".into(),
                 NextKind::Work => String::new(),
             };
             let mut lines = vec![
@@ -239,7 +235,7 @@ impl Show {
                         "duplicated_by" => "A duplicate of it is",
                         _ => "It is related to",
                     };
-                    let label = format!("{tie} {}, which is {}", link.issue, link.status);
+                    let label = format!("{tie} {}, whose status is {}", link.issue, link.status);
                     field(&label, &link.title, link.outside)
                 })
                 .collect();

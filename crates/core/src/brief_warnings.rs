@@ -5,7 +5,7 @@ use rusqlite::params;
 
 use crate::brief::Entry;
 use crate::brief_parts::About;
-use crate::claims::{NEEDS_PROOF, holder, may_work_in};
+use crate::claims::{NEEDS_CHECK, holder, may_work_in};
 use crate::teams::finishes;
 use crate::{Actor, CoreError, Overlap};
 
@@ -59,8 +59,8 @@ pub(crate) fn warnings(about: &About, overlaps: &[Overlap]) -> Result<Vec<Entry>
             a_few(ids)
         ));
     }
-    if view.status_kind == NEEDS_PROOF {
-        warnings.push("It only waits for proof that it works.".into());
+    if view.status_kind == NEEDS_CHECK {
+        warnings.push("The work is finished and only needs a check.".into());
     }
     let own = claimed_by(about, reader)?;
     let others: Vec<&str> = overlaps

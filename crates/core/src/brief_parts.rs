@@ -10,7 +10,7 @@ use std::iter;
 use crate::brief::{Entry, Part, Share};
 use crate::brief_facts;
 use crate::brief_warnings::warnings;
-use crate::claims::NEEDS_PROOF;
+use crate::claims::NEEDS_CHECK;
 use crate::clock::ago;
 use crate::files::plain_size;
 use crate::issues::{Found, OUTSIDE, quoted_from};
@@ -312,7 +312,7 @@ impl About<'_> {
     /// newest accounts of how it was resolved come before them.
     fn handoffs(&self) -> Result<Vec<Entry>, CoreError> {
         let mut entries = Vec::new();
-        if self.view.status_kind == NEEDS_PROOF {
+        if self.view.status_kind == NEEDS_CHECK {
             entries.extend(self.resolutions()?);
         }
         let said = self.view.handoffs.iter().filter(|one| one.says_something());
@@ -381,7 +381,7 @@ impl About<'_> {
                     _ => "Related to",
                 };
                 let entry = format!(
-                    "- {tie} {}, which is {}:\n{}",
+                    "- {tie} {}, whose status is {}:\n{}",
                     link.issue,
                     link.status,
                     quoted_from(&link.title, link.outside)

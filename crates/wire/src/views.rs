@@ -231,7 +231,7 @@ pub struct NoticeAsk {
 pub struct ClaimReply {
     /// The claim's number.
     pub claim: i64,
-    /// `work`, or `check` for an issue that waits for proof.
+    /// `work`, or `check` for an issue that needs one.
     pub kind: String,
     /// It had the issue before it asked.
     pub already_yours: bool,
@@ -269,7 +269,7 @@ pub enum Outcome {
     /// It is finished.
     Done,
     /// It isn't yet. The level says who it waits for: `agent` or `owner`.
-    NeedsProof { level: String },
+    NeedsCheck { level: String },
     /// Its check failed, and it is back in To do.
     SentBack,
 }
