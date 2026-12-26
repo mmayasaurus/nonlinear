@@ -14,14 +14,17 @@ use uuid::Uuid;
 
 use crate::claims::{self, Ending, awake_until, refresh};
 use crate::clock::{ago, how_long};
+use crate::crew_settings::{fits_account, fits_family, fits_portrait, fits_strengths};
+use crate::edit_events::Said;
 use crate::error::about_path;
 use crate::issues::no_hidden_words;
 use crate::keys::{key_hash, new_key, same_hash};
-use crate::sizes::{LONG, NAME, PATH, SHORTER, TEAMS, at_most, at_most_if_any};
+use crate::sizes::TEAMS;
 use crate::store::SYSTEM;
 use crate::teams::team_id;
 use crate::{
-    Actor, CoreError, Ctx, Limits, Me, Ms, NewCrew, Role, Shift, Sign, StandDownCode, Store, Tx,
+    Actor, CoreError, Ctx, Field, Limits, Me, Ms, NewCrew, Role, Shift, Sign, StandDownCode, Store,
+    Tx,
 };
 
 const KEY_PREFIX: &str = "nlc_";
@@ -238,22 +241,7 @@ impl Store {
         let asked = name;
         let name = clean_name(name)?;
         self.write(ctx, "rename_crew", &(id, asked), |tx| {
-            let old: String = tx
-                .conn
-                .query_row("SELECT name FROM crew WHERE id = ?1", [id], |r| r.get(0))
-                .optional()?
-                .ok_or_else(|| CoreError::NotFound("There's no such crew member.".into()))?;
-            let key = free_name_key(tx.conn, &name, Some(id))?;
-            tx.conn.execute(
-                "UPDATE crew SET name = ?1, name_key = ?2 WHERE id = ?3",
-                params![name, key, id],
-            )?;
-            tx.event(
-                "crew.rename",
-                None,
-                json!({ "crew": id, "name": old }),
-                json!({ "crew": id, "name": name }),
-            )
+            set_name(tx, id, &name)
         })
     }
 
@@ -596,7 +584,7 @@ pub(crate) fn crew_member(ctx: &Ctx) -> Result<i64, CoreError> {
 }
 
 /// A crew member's name as it will be stored.
-fn clean_name(name: &str) -> Result<String, CoreError> {
+pub(crate) fn clean_name(name: &str) -> Result<String, CoreError> {
     let name = readable_name(name)?;
     // So that nobody can pass for the owner or for Nonlinear itself.
     if ["owner", "system"].map(name_key).contains(&name_key(&name)) {
@@ -635,6 +623,26 @@ pub(crate) fn readable_name(name: &str) -> Result<String, CoreError> {
     Ok(name.into())
 }
 
+/// Gives a crew member this name, unless it has it already.
+pub(crate) fn set_name(tx: &Tx, id: i64, name: &str) -> Result<(), CoreError> {
+    let old: String = tx
+        .conn
+        .query_row("SELECT name FROM crew WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?
+        .ok_or_else(|| CoreError::NotFound("There's no such crew member.".into()))?;
+    if old == name {
+        return Ok(());
+    }
+    let key = free_name_key(tx.conn, name, Some(id))?;
+    tx.conn.execute(
+        "UPDATE crew SET name = ?1, name_key = ?2 WHERE id = ?3",
+        params![name, key, id],
+    )?;
+    Said::of("crew", id)
+        .field(Field::Name, json!(old), json!(name))
+        .save(tx, "crew.rename")
+}
+
 /// The form names are compared in, refused if someone else has it. Crew in the
 /// trash keep their names.
 fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<String, CoreError> {
@@ -666,25 +674,15 @@ fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<Stri
 
 /// Refuses a crew member with a text that is too long.
 fn fits(new: &NewCrew) -> Result<(), CoreError> {
-    at_most(NAME, &new.family, "The name of a model family", SHORTER)?;
-    at_most_if_any(
-        NAME,
-        new.account_label.as_deref(),
-        "The name of an account",
-        SHORTER,
-    )?;
-    at_most_if_any(
-        PATH,
-        new.portrait.as_deref(),
-        "A portrait",
-        "Give the name of the picture, not the picture itself.",
-    )?;
-    at_most(LONG, &new.strengths, "A list of strengths", SHORTER)
+    fits_family(&new.family)?;
+    fits_account(new.account_label.as_deref())?;
+    fits_portrait(new.portrait.as_deref())?;
+    fits_strengths(&new.strengths)
 }
 
 /// The prefixes of teams as they were given, each once. Capitals make no
 /// difference, as when a team is looked up.
-fn teams_once(given: &[String]) -> Result<Vec<&str>, CoreError> {
+pub(crate) fn teams_once(given: &[String]) -> Result<Vec<&str>, CoreError> {
     let mut seen = HashSet::new();
     let mut teams: Vec<&str> = given.iter().map(String::as_str).collect();
     teams.retain(|team| seen.insert(team.to_ascii_lowercase()));

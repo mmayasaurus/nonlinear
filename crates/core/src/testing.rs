@@ -11,7 +11,10 @@ use nonlinear_wire::Place;
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use crate::{Actor, Clock, CoreError, Ctx, Home, Ms, NewCrew, NewIssue, SignOn, Spot, Store, Tx};
+use crate::edit::{Purpose, edit_in};
+use crate::{
+    Actor, Clock, CoreError, Ctx, Edit, Home, Ms, NewCrew, NewIssue, SignOn, Spot, Store, Tx,
+};
 
 /// A clock that moves only when told to.
 pub struct TestClock(AtomicI64);
@@ -336,6 +339,12 @@ impl Default for Bench {
     fn default() -> Self {
         Bench::new()
     }
+}
+
+/// Takes back what one event did, with the edit that its two sides make, as undo does it:
+/// inside a change, one event after the other, the last one first.
+pub fn take_back(tx: &Tx, event: i64, back: &Edit) -> Result<(), CoreError> {
+    edit_in(tx, std::slice::from_ref(back), Purpose::TakeBack(event))
 }
 
 fn hooked_in(folder: PathBuf) -> SignOn {

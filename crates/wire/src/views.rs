@@ -44,6 +44,8 @@ pub struct IssueView {
     pub touches: Vec<String>,
     /// The level that applies: `checks`, `agent` or `owner`.
     pub proof_level: String,
+    /// The level that was chosen for this issue. None if its team's rules decide.
+    pub own_proof_level: Option<String>,
     /// Nobody but the owner can accept the work, by that level or because the owner
     /// does this team's checks.
     pub owner_accepts: bool,
@@ -129,7 +131,8 @@ pub struct Handoff {
     pub works: String,
     pub next: String,
     pub branch: Option<String>,
-    /// Why the agent let go of the issue, if it said so when it did.
+    /// Why the agent let go of the issue, if it said so when it did, or who moved it away
+    /// from the agent and where to.
     pub reason: Option<String>,
     pub automatic: bool,
     pub at: Ms,
@@ -142,6 +145,9 @@ pub struct Handoff {
 /// One line of what "done" means for an issue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DoneMeans {
+    /// Its number, which it keeps when it is moved or gets other words. A proof names a
+    /// line by its place instead, counted from 1.
+    pub id: i64,
     pub text: String,
     pub met_at: Option<Ms>,
     pub proof: Option<String>,
@@ -153,6 +159,7 @@ pub struct DoneMeans {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommentView {
+    pub id: i64,
     pub author: String,
     pub kind: String,
     pub body: String,
@@ -172,6 +179,8 @@ pub struct AttachmentView {
     pub version: u32,
     /// The attachment's newest version by now.
     pub newest: u32,
+    /// The name is from somebody outside.
+    pub outside: bool,
 }
 
 /// One version of an attachment, for whoever only knows the attachment's number.
@@ -193,6 +202,8 @@ pub struct AttachedFile {
 pub struct FileView {
     pub id: i64,
     pub name: String,
+    /// The name is from somebody outside: they added the file, or the issue is theirs.
+    pub outside: bool,
     /// Newest first.
     pub versions: Vec<VersionView>,
 }
@@ -233,13 +244,26 @@ pub struct AskView {
     pub reopened_at: Option<Ms>,
 }
 
-/// What an agent hasn't heard about its questions.
+/// What an agent hasn't heard: what became of its questions, and which of its issues have
+/// another ID now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Notice {
     /// One line for the agent.
     pub line: String,
     /// The questions the line is about.
     pub asks: Vec<NoticeAsk>,
+    /// The issues that it is about because they went to another team.
+    #[serde(default)]
+    pub moves: Vec<NoticeMove>,
+}
+
+/// An issue that an agent has and that went to another team.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoticeMove {
+    /// The claim's number.
+    pub claim: i64,
+    /// The event of the last move that is told about.
+    pub event: i64,
 }
 
 /// One question in a notice.

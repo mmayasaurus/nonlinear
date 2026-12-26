@@ -445,7 +445,7 @@ fn a_call_that_holds_too_much_is_still_a_sign_of_life() {
 
 /// Holds that a call does nearly all of its work before its change begins,
 /// because everybody else waits for the change. Here that is a hundred times as
-/// much or more. `call` is given the number of the try: a busy disk can hold up
+/// much or more. `call` is given the number of the try: a busy Mac can hold up
 /// any change for a moment, but one that does the work itself is too long each
 /// time.
 fn keeps_nobody_waiting(b: &Bench, mut call: impl FnMut(usize)) {
@@ -631,6 +631,7 @@ fn a_notice_is_about_100_questions_and_the_rest_comes_next() {
     let too_many = Notice {
         line: first.line.clone(),
         asks: (1..=101).map(about).collect(),
+        moves: Vec::new(),
     };
     refused(&b, "100 questions", || b.store.told(a.id, &too_many));
 

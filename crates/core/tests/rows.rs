@@ -93,13 +93,14 @@ fn five_thousand_rows_come_in_under_150_ms() {
 /// What may be read from one end to the other, as SQLite calls it: a list that came
 /// with the question, the claims that haven't ended, and the few rows that a team
 /// has of these.
-const SHORT: [&str; 11] = [
+const SHORT: [&str; 12] = [
     "SCAN these VIRTUAL TABLE",
     "SCAN json_each VIRTUAL TABLE",
     "SCAN claims USING INDEX live_claims_by_expiry",
     "SCAN statuses",
     "SCAN teams",
     "SCAN projects",
+    "SCAN project_labels",
     "SCAN labels",
     "SCAN crew_teams",
     "SCAN crew",
@@ -254,7 +255,8 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             prop_assert!(page.gone.contains(id), "{}", id);
             continue;
         };
-        let row = by_id.remove(id).unwrap();
+        // It may have been asked for by an ID that it had before.
+        let row = by_id.remove(&view.id).unwrap();
         let flagged: bool = b
             .store
             .read(|c| {
@@ -690,9 +692,11 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
             "INSERT INTO labels(team_id, name, color) VALUES(NULL, 'Everywhere', '#fff');
              UPDATE labels SET trashed_at = 1 WHERE name = 'Old';
              INSERT INTO projects(id, team_id, name, goal, color, lead_crew_id, starts_on, due_on,
-                 health, agreement)
+                 health, agreement, state, priority)
              VALUES(5, 1, 'Whole', 'All of it', '#abc', {a}, '2026-01-01', '2026-12-24', 'good',
-                 'Ask first.');
+                 'Ask first.', 'paused', 2);
+             INSERT INTO project_labels(project_id, label_id)
+             SELECT 5, id FROM labels WHERE name IN ('Old', 'Red', 'Big') ORDER BY id DESC;
              INSERT INTO projects(id, team_id, name) VALUES(6, 2, 'Bare');
              INSERT INTO projects(id, team_id, name, trashed_at) VALUES(7, 1, 'Old', 1);
              INSERT INTO projects(id, team_id, name) VALUES(8, 3, 'In a team that is gone');
@@ -752,8 +756,12 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
             "id": 5, "team": "TST", "name": "Whole", "goal": "All of it", "color": "#abc",
             "lead": "agent-a", "starts_on": "2026-01-01", "due_on": "2026-12-24",
             "health": "good", "agreement": "Ask first.", "orchestrator": "agent-b",
-            "shown_name": "The boss",
+            "shown_name": "The boss", "state": "paused", "priority": 2, "labels": [1, 2],
         })
+    );
+    assert_eq!(
+        (bare.state.as_str(), bare.priority, bare.labels.len()),
+        ("planned", 0, 0)
     );
 
     let labels: Vec<(Option<&str>, Option<&str>, bool, &str)> = basics

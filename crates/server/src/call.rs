@@ -88,10 +88,18 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::AskAnswered { .. } => ("ask answered", Works),
         Op::Stuck { .. } => ("stuck", Works),
         Op::Create { .. } => ("create", Works),
+        Op::Edit(_) => ("edit", Works),
+        Op::Relate { .. } => ("relate", Works),
+        Op::Unrelate { .. } => ("unrelate", Works),
         Op::Resolve { .. } => ("resolve", Works),
         Op::Done { .. } => ("done", Works),
         Op::Learn { .. } => ("learn", Works),
         Op::Owner(OwnerOp::AddTeam { .. }) => ("add team", Owner),
+        Op::Owner(OwnerOp::AddProject(_)) => ("add project", Owner),
+        Op::Owner(OwnerOp::AddStatus { .. }) => ("add status", Owner),
+        Op::Owner(OwnerOp::AddLabelToTeam(_)) => ("add label to team", Owner),
+        Op::Owner(OwnerOp::Place { .. }) => ("place", Owner),
+        Op::Owner(OwnerOp::MoveToTeam { .. }) => ("move to team", Owner),
         Op::Owner(OwnerOp::AddCrew(_)) => ("add crew", Owner),
         Op::Owner(OwnerOp::RenameCrew { .. }) => ("rename crew", Owner),
         Op::Owner(OwnerOp::Answer { .. }) => ("answer", Owner),
@@ -513,6 +521,9 @@ impl Asked<'_> {
             }
             Op::Stuck { id, why } => value(store.stuck(ctx, &id, why.as_deref())),
             Op::Create { issue, anyway } => value(store.create_issue(ctx, issue, anyway)),
+            Op::Edit(edits) => value(self.app.keys.edit(store, ctx, &edits)),
+            Op::Relate { from, kind, to } => value(store.relate(ctx, &from, &kind, &to)),
+            Op::Unrelate { from, kind, to } => value(store.unrelate(ctx, &from, &kind, &to)),
             Op::Resolve { id, text } => value(store.resolve(ctx, &id, &text)),
             Op::Done { id, text } => value(store.done(ctx, &id, &text)),
             Op::Learn {
@@ -553,6 +564,18 @@ impl Asked<'_> {
         let keys = &self.app.keys;
         match op {
             OwnerOp::AddTeam { prefix, name } => value(store.add_team(ctx, &prefix, &name)),
+            OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),
+            OwnerOp::AddStatus { team, name, kind } => {
+                value(store.add_status(ctx, &team, &name, &kind))
+            }
+            OwnerOp::AddLabelToTeam(new) => value(store.add_label_to_team(ctx, new)),
+            OwnerOp::Place {
+                id,
+                from,
+                status,
+                after,
+            } => value(store.place(ctx, &id, from, status, after.as_deref())),
+            OwnerOp::MoveToTeam { ids, team } => value(store.move_to_team(ctx, &ids, &team)),
             OwnerOp::AddCrew(new) => value(keys.add_crew(store, ctx, new)),
             OwnerOp::RenameCrew { id, name } => value(keys.rename_crew(store, ctx, id, &name)),
             OwnerOp::Answer { ask, answer } => value(store.answer(ctx, ask, &answer)),

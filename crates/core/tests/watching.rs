@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, GAP, NewCrew, QUIET, QUIET_UNSEEN, Report, Sign, SignOn, Spot,
-    Start,
+    Actor, Change, Clock, CoreError, Ctx, Edit, Field, GAP, NewCrew, QUIET, QUIET_UNSEEN, Report,
+    Sign, SignOn, Spot, Start, What,
 };
 use nonlinear_wire::Place;
 use serde_json::{Value, json};
@@ -138,6 +138,13 @@ fn files_change(b: &Bench, tree: &Path, minutes: i64) {
     }
 }
 
+/// One change to anything.
+fn change(what: What, field: Field, from: impl Into<Value>, to: impl Into<Value>) -> Edit {
+    let (from, to) = (from.into(), to.into());
+    let changes = vec![Change { field, from, to }];
+    Edit { what, changes }
+}
+
 /// An issue that this agent has claimed, and the claim's number.
 fn claim(b: &Bench, agent: &Agent) -> (String, i64) {
     let id = b.issue("An issue");
@@ -251,6 +258,85 @@ fn a_worktree_with_two_agents_in_it_is_not_watched() {
         to_watch(&b),
         [tree.clone(), folder(&b, "tree/.worktrees/one")]
     );
+}
+
+/// The files of an agent say nothing about an issue that it doesn't have any more, however
+/// the owner took it away.
+#[test]
+fn work_that_an_edit_ended_is_not_watched() {
+    let of_kind = |b: &Bench, kind: &str| -> i64 {
+        let sql = "SELECT id FROM statuses WHERE kind = ?1 ORDER BY team_id, position LIMIT 1";
+        one(b, sql, [kind])
+    };
+    let ways: [fn(&Bench, i64, i64, &str); 3] = [
+        |b, from, done, id| {
+            b.store.place(&owner_ctx(), id, from, done, None).unwrap();
+        },
+        |b, from, _, id| {
+            let todo: i64 = one(b, "SELECT min(id) FROM statuses WHERE kind = 'todo'", []);
+            let change = change(What::Issue(id.into()), Field::Status, from, todo);
+            b.store.edit(&owner_ctx(), &[change]).unwrap();
+        },
+        |b, _, _, id| {
+            let crew = What::Crew(one(b, "SELECT id FROM crew", []));
+            let only = change(crew, Field::Teams, json!([]), json!(["TST"]));
+            b.store.edit(&owner_ctx(), &[only]).unwrap();
+            b.store
+                .move_to_team(&owner_ctx(), &[id.into()], "OTH")
+                .unwrap();
+        },
+    ];
+    for way in ways {
+        let b = bench();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        let tree = folder(&b, "tree");
+        let a = in_worktree(&b, "agent-a", &tree);
+        let (id, _) = claim(&b, &a);
+        b.store.note_watched(std::slice::from_ref(&tree)).unwrap();
+        assert!(watched(&b, &a));
+        way(&b, of_kind(&b, "progress"), of_kind(&b, "done"), &id);
+        assert!(!held(&b, &id));
+        assert_eq!(to_watch(&b), [] as [PathBuf; 0]);
+        let before = heard(&b, &a);
+        b.pass(MINUTE);
+        b.store.note_change_in(&tree).unwrap();
+        assert_eq!(heard(&b, &a), before);
+        b.store.note_watched(&[]).unwrap();
+        assert!(!watched(&b, &a));
+    }
+}
+
+/// It is the same work under another ID. That the owner moved it says nothing about
+/// whether its agent is still there.
+#[test]
+fn an_issue_that_goes_to_another_team_is_still_watched() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let tree = folder(&b, "tree");
+    let a = in_worktree(&b, "agent-a", &tree);
+    let (id, _) = claim(&b, &a);
+    b.store.note_watched(std::slice::from_ref(&tree)).unwrap();
+    b.store.note_change_in(&tree).unwrap();
+    let times = || -> String {
+        let sql = "SELECT json_array(claims.last_heard, claims.last_moved, claims.expires_at,
+                       sessions.last_heard, sessions.expires_at)
+                   FROM claims JOIN sessions ON sessions.id = session_id
+                   WHERE claims.ended_at IS NULL";
+        one(&b, sql, [])
+    };
+    let before = times();
+    b.pass(MINUTE);
+    b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+    assert_eq!(times(), before);
+    assert_eq!(to_watch(&b), [tree.as_path()]);
+    b.store.note_watched(std::slice::from_ref(&tree)).unwrap();
+    assert!(watched(&b, &a));
+    // Near the end of what its command gave, it is the file that gives more.
+    b.pass(QUIET_UNSEEN - QUIET);
+    b.store.note_change_in(&tree).unwrap();
+    let short = b.clock.now() + QUIET;
+    assert_eq!(runs_out(&b, &a), (short, short));
+    assert!(held(&b, "OTH-1"));
 }
 
 /// Nobody ends the session of an agent that was closed without a word.

@@ -15,10 +15,11 @@ use common::{Agent, Server, request};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
-    AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, Changes, ClaimReply, CommentView,
-    CopyKind, HeldIssue, HistoryLine, Hit, IssueView, ListFilter, Me, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProofFile, Report, Reported,
-    Role, Rows, RowsPage, Saved, Sign, SignInTo, Start, WindowOp,
+    AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, Change, Changes, ClaimReply,
+    CommentView, CopyKind, Edit, Field, HeldIssue, HistoryLine, Hit, IssueView, ListFilter, Me,
+    Moved, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
+    Op, Outcome, OwnerOp, Part, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, Sign,
+    SignInTo, Start, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -48,10 +49,17 @@ fn seen_by(op: &Op) -> fn() {
         }
         Op::Learn { .. } => what_is_learned,
         Op::Run(_) => what_is_said_about_a_run,
+        Op::Edit(_) => what_is_changed,
+        Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
             OwnerOp::AddTeam { .. } | OwnerOp::AddCrew(_) | OwnerOp::RenameCrew { .. } => {
                 who_works_here
             }
+            OwnerOp::AddProject(_) | OwnerOp::AddStatus { .. } | OwnerOp::AddLabelToTeam(_) => {
+                what_is_added_to_a_team
+            }
+            OwnerOp::Place { .. } => a_card_that_is_dragged,
+            OwnerOp::MoveToTeam { .. } => issues_for_another_team,
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } => a_question_and_its_answers,
             OwnerOp::EndClaim { .. } => taking_and_letting_go,
             OwnerOp::MarkDone { .. } => the_end_of_the_work,
@@ -878,6 +886,7 @@ async fn a_question_and_its_answers() {
     let nothing = Notice {
         line: String::new(),
         asks: Vec::new(),
+        moves: Vec::new(),
     };
     for (notice, still_due) in [(nothing, true), (notice, false)] {
         let () = ask(&s, &a, Op::Told { notice }).await;
@@ -908,6 +917,157 @@ async fn what_is_learned() {
     // Which kind it is matters: an agent may not make a rule.
     let a = s.agent("agent-a").await;
     assert_eq!(refused(&s, &a, learn("rule")).await, "403");
+}
+
+fn one_change(what: What, field: Field, from: Value, to: Value) -> Op {
+    let changes = vec![Change { field, from, to }];
+    Op::Edit(vec![Edit { what, changes }])
+}
+
+#[tokio::test]
+async fn what_is_changed() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let id = s.issue("The old title").await;
+    let what = || What::Issue(id.clone());
+    let title = |from: &str, to: &str| one_change(what(), Field::Title, json!(from), json!(to));
+    let events: Vec<i64> = ask(&s, &s.owner(), title("The old title", "A new one")).await;
+    assert_eq!(events, [s.one::<i64>("SELECT max(id) FROM events")]);
+    assert_eq!(view(&s, &id).await.title, "A new one");
+
+    // Somebody else was quicker. Nobody has to stand down, and what is there comes along.
+    let late = serde_json::to_value(title("The old title", "Mine")).unwrap();
+    let answer = s.call(&s.owner(), late).await;
+    assert_eq!((answer.status, answer.stand_down()), (409, None));
+    assert_eq!(
+        answer.body["detail"],
+        json!({ "what": id, "field": "title", "now": "A new one" })
+    );
+    let why = answer.refused(409);
+    let words = format!("{id} has another title by now, so nothing was saved.");
+    assert!(why.starts_with(&words), "{why}");
+
+    // An agent only on an issue that it has.
+    assert_eq!(refused(&s, &a, title("A new one", "Its own")).await, "403");
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    let _: Vec<i64> = ask(&s, &a, title("A new one", "Its own")).await;
+    assert_eq!(view(&s, &id).await.title, "Its own");
+    let status = one_change(what(), Field::Status, json!(4), json!(7));
+    assert_eq!(refused(&s, &a, status).await, "403");
+}
+
+#[tokio::test]
+async fn how_issues_are_tied() {
+    let s = Server::new();
+    let (one, two) = (s.issue("One").await, s.issue("Two").await);
+    let tie = |from: &String, to: &String| (from.clone(), "blocks".to_owned(), to.clone());
+    let (from, kind, to) = tie(&one, &two);
+    let () = ask(&s, &s.owner(), Op::Relate { from, kind, to }).await;
+    assert_eq!(view(&s, &two).await.blocked_by, [one.as_str()]);
+    let (from, kind, to) = tie(&one, &two);
+    let () = ask(&s, &s.owner(), Op::Unrelate { from, kind, to }).await;
+    assert_eq!(view(&s, &two).await.blocked_by, [""; 0]);
+}
+
+#[tokio::test]
+async fn what_is_added_to_a_team() {
+    let s = Server::new();
+    s.agent("agent-a").await;
+    let project = NewProject {
+        team: "TST".into(),
+        name: "The project".into(),
+        goal: "The goal".into(),
+        color: Some("plum".into()),
+        state: Some("started".into()),
+        priority: 2,
+        lead: Some("agent-a".into()),
+        starts_on: Some("2026-12-01".into()),
+        due_on: Some("2027-01-31".into()),
+    };
+    let number: i64 = owner(&s, OwnerOp::AddProject(project)).await;
+    let text = |column: &str| -> String {
+        s.one(&format!(
+            "SELECT {column} FROM projects WHERE id = {number}"
+        ))
+    };
+    let columns = ["name", "goal", "color", "state", "starts_on", "due_on"].map(text);
+    let given = [
+        "The project",
+        "The goal",
+        "plum",
+        "started",
+        "2026-12-01",
+        "2027-01-31",
+    ];
+    assert_eq!(columns, given);
+    let numbers = ["priority", "lead_crew_id", "team_id"];
+    let numbers = numbers.map(|column| s.one::<i64>(&format!("SELECT {column} FROM projects")));
+    assert_eq!(numbers, [2, 1, 1]);
+
+    let status = OwnerOp::AddStatus {
+        team: "TST".into(),
+        name: "Second look".into(),
+        kind: "review".into(),
+    };
+    let number: i64 = owner(&s, status).await;
+    let name = s.one::<String>(&format!(
+        "SELECT kind || ': ' || name FROM statuses WHERE id = {number} AND team_id = 1"
+    ));
+    assert_eq!(name, "review: Second look");
+
+    let label = NewLabel {
+        team: Some("TST".into()),
+        group: Some("Size".into()),
+        name: "Big".into(),
+        color: Some("rust".into()),
+    };
+    let number: i64 = owner(&s, OwnerOp::AddLabelToTeam(label)).await;
+    let label = s.one::<String>(&format!(
+        "SELECT grp || ', ' || name || ', ' || color FROM labels WHERE id = {number} AND team_id = 1"
+    ));
+    assert_eq!(label, "Size, Big, rust");
+}
+
+#[tokio::test]
+async fn a_card_that_is_dragged() {
+    let s = Server::new();
+    let (one, two) = (s.issue("One").await, s.issue("Two").await);
+    let column = || {
+        s.one::<String>(
+            "SELECT group_concat(title) FROM (SELECT title FROM issues ORDER BY board_order)",
+        )
+    };
+    assert_eq!(column(), "Two,One");
+    let place = |after: Option<&String>| OwnerOp::Place {
+        id: two.clone(),
+        from: 3,
+        status: 3,
+        after: after.cloned(),
+    };
+    let events: Vec<i64> = owner(&s, place(Some(&one))).await;
+    assert_eq!((events.len(), column()), (1, "One,Two".into()));
+    let _: Vec<i64> = owner(&s, place(None)).await;
+    assert_eq!(column(), "Two,One");
+}
+
+#[tokio::test]
+async fn issues_for_another_team() {
+    let s = Server::new();
+    let ids = vec![s.issue("One").await, s.issue("Two").await];
+    add_team(&s).await;
+    let to = OwnerOp::MoveToTeam {
+        ids: ids.clone(),
+        team: "OTH".into(),
+    };
+    let moved: Vec<Moved> = owner(&s, to).await;
+    let went = moved.iter().map(|one| (one.from.as_str(), one.to.as_str()));
+    let went: Vec<_> = went.collect();
+    assert_eq!(went, [(&*ids[0], "OTH-1"), (&*ids[1], "OTH-2")]);
+    assert_eq!(
+        (&moved[0].left_project, moved[0].left_labels.len()),
+        (&None, 0)
+    );
+    assert_eq!(view(&s, &ids[1]).await.id, "OTH-2");
 }
 
 #[tokio::test]
@@ -944,6 +1104,18 @@ async fn who_works_here() {
     let () = owner(&s, rename).await;
     let names: String = s.one("SELECT group_concat(name) FROM (SELECT name FROM crew ORDER BY id)");
     assert_eq!(names, "agent-c,agent-b");
+    let key = s.key_of("agent-c");
+
+    // An edit does the same, and the file with the keys follows it.
+    let edit = one_change(
+        What::Crew(number),
+        Field::Name,
+        json!("agent-c"),
+        json!("agent-d"),
+    );
+    let _: Vec<i64> = ask(&s, &s.owner(), edit).await;
+    assert_eq!(s.key_of("agent-d"), key);
+    assert_eq!(s.keys().len(), 2);
 }
 
 #[tokio::test]

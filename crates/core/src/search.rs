@@ -19,6 +19,31 @@ pub(crate) const SNIPPET_SHOWN: usize = 160;
 /// How many different words are looked for: more would keep the database busy.
 const WORDS_LOOKED_FOR: usize = 32;
 
+/// The tables that search looks through. Each row there has a number made from this and
+/// the number that it has in its table, so that it is found without reading the others.
+#[derive(Clone, Copy)]
+enum Of {
+    Issues,
+    Comments,
+    Brain,
+}
+
+const TABLES: i64 = 3;
+
+impl Of {
+    fn row(self, id: i64) -> i64 {
+        id * TABLES + self as i64
+    }
+
+    fn kind(kind: &str) -> Of {
+        match kind {
+            "issue" => Of::Issues,
+            "comment" => Of::Comments,
+            _ => Of::Brain,
+        }
+    }
+}
+
 /// Adds the row that search looks through for one of `ref_id`'s table. It is
 /// written in the same change as that row. Nothing takes it away again: what is
 /// in the trash is left out when searching. Invisible characters are left out of
@@ -30,11 +55,77 @@ pub(crate) fn add_row(
     title: &str,
     body: &str,
 ) -> Result<(), CoreError> {
+    let row = Of::kind(kind).row(ref_id);
     conn.execute(
-        "INSERT INTO search(kind, ref, title, body) VALUES(?1, ?2, ?3, ?4)",
-        params![kind, ref_id, visible(title), visible(body)],
+        "INSERT INTO search(rowid, kind, ref, title, body) VALUES(?1, ?2, ?3, ?4, ?5)",
+        params![row, kind, ref_id, visible(title), visible(body)],
     )?;
     Ok(())
+}
+
+/// Gives that row other words.
+fn change_row(
+    conn: &Connection,
+    of: Of,
+    ref_id: i64,
+    title: &str,
+    body: &str,
+) -> Result<(), CoreError> {
+    conn.execute(
+        "UPDATE search SET title = ?1, body = ?2 WHERE rowid = ?3",
+        params![visible(title), visible(body), of.row(ref_id)],
+    )?;
+    Ok(())
+}
+
+/// What an issue is found by, apart from its title.
+pub(crate) fn issue_body(description: &str, lines: &[&str]) -> String {
+    [&[description][..], lines].concat().join("\n")
+}
+
+/// Brings what an issue is found by up to date with its text.
+pub(crate) fn refresh_issue(conn: &Connection, issue: i64) -> Result<(), CoreError> {
+    let (title, description): (String, String) = conn.query_row(
+        "SELECT title, description FROM issues WHERE id = ?1",
+        [issue],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let mut statement =
+        conn.prepare("SELECT text FROM done_means WHERE issue_id = ?1 ORDER BY position, id")?;
+    let lines: Vec<String> = statement
+        .query_map([issue], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let body = issue_body(&description, &lines);
+    change_row(conn, Of::Issues, issue, &title, &body)
+}
+
+/// The same for a comment.
+pub(crate) fn refresh_comment(
+    conn: &Connection,
+    comment: i64,
+    body: &str,
+) -> Result<(), CoreError> {
+    change_row(conn, Of::Comments, comment, "", body)
+}
+
+/// What an entry of the shared brain is found by.
+pub(crate) fn fact_body(text: &str, source: Option<&str>) -> String {
+    match source {
+        Some(source) => format!("{text}\n{source}"),
+        None => text.to_owned(),
+    }
+}
+
+/// The same for an entry of the shared brain.
+pub(crate) fn refresh_fact(conn: &Connection, fact: i64) -> Result<(), CoreError> {
+    let (text, source): (String, Option<String>) = conn.query_row(
+        "SELECT text, source FROM brain WHERE id = ?1",
+        [fact],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let body = fact_body(&text, source.as_deref());
+    change_row(conn, Of::Brain, fact, "", &body)
 }
 
 /// The text without its invisible characters.

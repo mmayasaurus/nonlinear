@@ -1,5 +1,6 @@
 //! Every rule, and the only code that touches the database.
 
+mod access;
 mod asks;
 mod backup;
 mod backup_files;
@@ -8,6 +9,7 @@ mod backup_make;
 mod backup_notices;
 mod backup_second;
 mod before_start;
+mod board;
 mod brain;
 mod brief;
 mod brief_facts;
@@ -17,23 +19,37 @@ mod changes;
 mod claims;
 mod clock;
 mod crew;
+mod crew_settings;
 mod cut_off;
 mod duplicates;
+mod edit;
+mod edit_events;
+mod edit_forms;
+mod edit_issue;
+mod edit_rules;
 mod error;
 mod events;
 mod files;
 mod history;
+mod history_fields;
 mod home;
 mod issues;
 mod keys;
+mod label_names;
+mod label_settings;
 mod labels;
+mod lines;
 mod made_here;
 mod moved;
+mod moved_issues;
 mod next;
 mod notices;
 mod overlaps;
+mod people;
 mod prefs;
+mod projects;
 mod proof;
+mod relations;
 mod replies;
 mod restore;
 mod rows;
@@ -42,9 +58,13 @@ mod search;
 mod sizes;
 mod snippets;
 mod store;
+mod stuck;
+mod team_settings;
 mod teams;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod texts;
+mod things;
 mod to_tell;
 mod troubles;
 mod views;
@@ -61,13 +81,15 @@ pub use keys::{key_hash, new_key, random_bytes, same_hash};
 // read them without this library.
 pub use moved::Moved;
 pub use nonlinear_wire::{
-    AskView, Attached, AttachedFile, AttachmentView, Basics, Changes, ClaimReply, ClaimView,
-    CommentView, CopyKind, CrewView, DoneMeans, FileView, Flag, Handoff, HeldIssue, HistoryLine,
-    Hit, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk, NewCrew,
-    NewHandoff, NewIssue, NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap, Part,
-    ProjectView, ProofFile, Report, Reported, Role, Rows, RowsPage, Shift, Sign, Snapshot, Start,
-    StatusView, TeamView, VersionView,
+    AskView, Attached, AttachedFile, AttachmentView, Basics, Change, Changes, ClaimReply,
+    ClaimView, CommentView, CopyKind, CrewView, DoneMeans, Edit, Field, FileView, Flag, Handoff,
+    HeldIssue, HistoryLine, Hit, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE, Me,
+    Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
+    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Report, Reported, Role,
+    Rows, RowsPage, Shift, Sign, Snapshot, Start, StatusView, TeamView, VersionView, What,
 };
+// `Moved` is what became of the data folder.
+pub use nonlinear_wire::Moved as MovedIssue;
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};
 pub use to_tell::{Kept, ToTell};

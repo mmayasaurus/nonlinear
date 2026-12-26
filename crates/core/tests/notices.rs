@@ -300,3 +300,29 @@ fn replies_at_the_same_moment_mark_a_notice_once() {
         assert_eq!(events(&b, "ask.told").len(), round + 1, "round {round}");
     }
 }
+
+/// One that has no time of its answer, as an older copy may have it. It must not keep the
+/// agent from hearing of the others, or from anything else: every reply looks for news.
+#[test]
+fn a_closed_question_without_a_time_is_skipped() {
+    let (b, a, _) = two();
+    b.issue("two");
+    let first = ask(&b, &a, "TST-1", "Which one?");
+    let second = ask(&b, &a, "TST-2", "And here?");
+    owner_says(&b, first, "This one.");
+    b.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn
+                .execute("UPDATE asks SET answered_at = NULL WHERE id = ?1", [first])?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    assert_eq!(hears(&b, &a), None);
+    owner_says(&b, second, "That one.");
+    let heard = hears(&b, &a);
+    assert_eq!(
+        heard.as_deref(),
+        Some("Answered: TST-2. Run `non view TST-2`.")
+    );
+    assert_eq!(hears(&b, &a), None);
+}
