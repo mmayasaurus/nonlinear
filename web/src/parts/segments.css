@@ -20,6 +20,7 @@
     color: var(--mut);
     font-family: var(--font-button);
     font-size: 13px;
+    font-weight: 400;
     white-space: nowrap;
 
     .segments-medium & {

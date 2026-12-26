@@ -68,7 +68,7 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
   const { texts, onBoth } = values
   const pieces = differing(texts[0].text, texts[1].text)
   const usual =
-    'Both are safe. Pick the one that stays, and the other one is kept in the history.' +
+    'Both are safe. Pick the one that stays. What was there is kept in the history, and yours is kept as a draft.' +
     (pieces ? ' What differs is underlined.' : '')
   return (
     <Dialog {...window} sub={sub ?? usual} width={860}>

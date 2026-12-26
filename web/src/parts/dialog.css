@@ -67,6 +67,7 @@
     text-wrap: pretty;
 
     .dialog:not(.dialog-with-foot) & {
+      line-height: 1.4;
       color: var(--mut);
     }
   }
