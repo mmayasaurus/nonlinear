@@ -101,7 +101,9 @@ cargo test -p nonlinear-app --features trial,pages --test tries -- --test-thread
 ```
 
 A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
-didn't let the app have the keys. CI runs only the tries about what a page can reach.
+didn't let the app have the keys. CI runs only the tries about what a page can reach, by
+their names: if you add or rename one of them, do the same in the job `page` in
+`.github/workflows/ci.yml`. If its Mac opens no window, that job only warns and stays green.
 
 - `scripts/build-app.sh` builds the finished app and says where it is. Don't start that one:
   it would open the owner's data. `--trial` gives it another identifier, but it still opens the

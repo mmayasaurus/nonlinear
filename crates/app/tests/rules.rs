@@ -506,9 +506,49 @@ fn ci_installs_the_tools_that_the_script_asks_for() {
         // Else the cache would go on giving out the old one.
         let (_, tool) = install.split_once("install ").unwrap();
         let tool = tool.split(' ').next().unwrap().replace('@', "-");
-        let key = ci.lines().find(|line| line.trim().starts_with("key: "));
-        assert!(key.is_some_and(|key| key.contains(&tool)), "{key:?}");
+        let mut keys = ci.lines().filter(|line| line.trim().starts_with("key: "));
+        let key = keys.next().unwrap();
+        assert!(key.contains(&tool), "{key}");
+        // It is kept under the same one.
+        let kept = "key: ${{ steps.tools.outputs.cache-primary-key }}";
+        assert_eq!(keys.map(str::trim).collect::<Vec<_>>(), [kept]);
     }
+}
+
+/// CI opens windows for these. With `--exact` a name that no try has runs nothing, and nobody
+/// hears of it.
+#[test]
+fn ci_runs_the_tries_about_what_a_page_can_reach() {
+    let ci = fs::read_to_string(here().join("../../.github/workflows/ci.yml")).unwrap();
+    let tries = fs::read_to_string(here().join("tests/tries.rs")).unwrap();
+    let mut named = Vec::new();
+    for part in ci.split("--exact").skip(1) {
+        let words = part.split_whitespace().filter(|word| *word != "\\");
+        named.extend(words.take_while(|word| word.contains('_') && !word.contains(':')));
+    }
+    for name in &named {
+        let test = format!("#[test]\nfn {name}() {{");
+        assert!(tries.contains(&test), "{name}");
+    }
+    assert_eq!(
+        named,
+        [
+            "a_window_opens_here",
+            "a_page_can_call_nothing_of_the_app",
+            "a_page_cant_call_another_computer",
+            "a_page_cant_send_anything_out_in_a_name",
+            "a_page_has_no_entrance_to_the_app",
+            "a_page_opens_no_window_by_itself",
+            "a_window_goes_to_no_other_address_whoever_wants_it",
+            "no_frame_gets_the_key",
+            "the_first_window_waits_for_the_list_and_not_for_ever",
+            "the_list_alone_keeps_a_page_from_connecting_ahead",
+            "the_page_about_a_problem_can_call_nothing_either",
+            "the_page_gets_the_key_once_for_each_load_and_it_works",
+            "trying_again_while_the_data_is_away_begins_nothing_new",
+            "without_the_list_a_window_comes_all_the_same",
+        ]
+    );
 }
 
 /// The everyday folder has one key, and one crate that has it.
