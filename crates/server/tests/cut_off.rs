@@ -1192,53 +1192,6 @@ fn a_run_that_is_cut_off_before_it_did_anything_lacks_nothing() {
     assert!((1..AtEachStep::STEPS).contains(&said_that_it_runs));
 }
 
-/// The names of the files that a server has open in its data folder, each as often as it has
-/// it open.
-fn open_files(place: &Place, server: &Running) -> Vec<String> {
-    let pid = server.child.id().to_string();
-    let mut list = Command::new("/usr/sbin/lsof");
-    let list = list.args(["-n", "-P", "-F", "n", "-p", &pid]).output();
-    let list = String::from_utf8(list.unwrap().stdout).unwrap();
-    let inside = format!("n{}/", place.data.display());
-    let names = list.lines().filter_map(|line| line.strip_prefix(&inside));
-    let mut names: Vec<String> = names.map(str::to_owned).collect();
-    names.sort();
-    names
-}
-
-/// The watches of worktrees take all but a number of files that has to be enough for
-/// everything else. So a start doesn't keep what it opens to look through and to copy.
-#[test]
-fn a_start_after_a_hard_stop_keeps_no_more_files_open() {
-    let place = Place::new();
-    let (server, id, all) = at_work(&place.top);
-    server.stops();
-    let server = Running::start(&place.top);
-    assert_eq!(server.said_on(&id), all);
-    let usual = open_files(&place, &server);
-    assert!(usual.iter().any(|name| name == DATABASE), "{usual:?}");
-    server.stops();
-    for is_gone in [false, true] {
-        let server = Running::start(&place.top);
-        server.say(&id, "newer", 700);
-        drop(server);
-        if is_gone {
-            place.takes_away(LOG);
-            place.takes_away(INDEX);
-        }
-        let server = Running::start(&place.top);
-        assert!(server.heard.contains(CUT_OFF), "{}", server.heard);
-        server.said_on(&id);
-        // A backup may be on its way.
-        let (since, mut now) = (Instant::now(), open_files(&place, &server));
-        while now != usual {
-            assert!(since.elapsed() < running::LONG, "{usual:?} {now:?}");
-            thread::sleep(Duration::from_millis(50));
-            now = open_files(&place, &server);
-        }
-    }
-}
-
 /// Numbers that look random and are the same each time.
 struct Chance(u64);
 

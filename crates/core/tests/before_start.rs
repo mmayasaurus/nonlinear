@@ -5,8 +5,9 @@
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::Arc;
+use std::process::{self, Command};
+use std::sync::{Arc, Barrier};
+use std::thread;
 use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
@@ -1353,6 +1354,72 @@ fn a_refusal_names_only_what_there_is_to_go_back_to() {
         assert!(then.starts_with(&says), "{what}: {why}");
         // Nobody can do that yet.
         assert!(!why.to_lowercase().contains("restore"), "{what}: {why}");
+    }
+}
+
+/// The names of the files that are open in this folder, each as often as it is open.
+fn open_files(folder: &Path) -> Vec<String> {
+    let mut list = Command::new("/usr/sbin/lsof");
+    list.args(["-n", "-P", "-F", "n", "-p", &process::id().to_string()]);
+    let list = String::from_utf8(list.output().unwrap().stdout).unwrap();
+    let inside = format!("n{}/", folder.display());
+    let names = list.lines().filter_map(|line| line.strip_prefix(&inside));
+    let mut names: Vec<_> = names.map(str::to_owned).collect();
+    names.sort();
+    names
+}
+
+/// SQLite opens the log for a connection only when that is first used, so how many are open
+/// depends on what happened to be done at the same time. This uses each one.
+fn use_all_connections(store: &Store) {
+    let all_at_once = Barrier::new(4);
+    let look = || {
+        let looked = store.read(|conn| {
+            conn.query_row("SELECT count(*) FROM teams", [], |_| Ok(()))?;
+            all_at_once.wait();
+            Ok(())
+        });
+        looked.unwrap();
+    };
+    thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(look);
+        }
+    });
+    assert_eq!(store.crew_for_key("nobody has this one").unwrap(), None);
+    store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+}
+
+/// The watches of worktrees take all but a number of files that has to be enough for
+/// everything else. So a start doesn't keep what it opens to look through and to copy.
+#[test]
+fn a_start_after_a_hard_stop_keeps_no_more_files_open() {
+    let mut usual = None;
+    for was_cut_off in [Some(false), Some(true), None] {
+        let (_dir, folder) = cut_off();
+        match was_cut_off {
+            // As after an orderly stop.
+            Some(false) => {
+                let conn = Connection::open(folder.join(DATABASE)).unwrap();
+                conn.query_row("SELECT count(*) FROM teams", [], |_| Ok(()))
+                    .unwrap();
+                drop(conn);
+                assert!(!folder.join(LOG).exists());
+                fs::remove_file(folder.join("server.json")).unwrap();
+            }
+            Some(true) => {}
+            None => without_its_log(&folder),
+        }
+        let store = open(&folder).unwrap();
+        assert_eq!(store.found().copy.is_some(), was_cut_off != Some(false));
+        use_all_connections(&store);
+        let now = open_files(&folder);
+        assert_eq!(now.iter().filter(|name| *name == LOG).count(), 6);
+        assert_eq!(
+            *usual.get_or_insert_with(|| now.clone()),
+            now,
+            "{was_cut_off:?}"
+        );
     }
 }
 
