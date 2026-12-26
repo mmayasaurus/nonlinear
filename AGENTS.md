@@ -90,6 +90,31 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
   types. `typescript` is version 6, because `typescript-eslint` can't work with 7
   yet. Take version 6 out when it can.
 
+## The types of the window
+
+What the server and the window say to each other is written down once, in
+`crates/wire/`. The window has the same in TypeScript, in `web/src/wire/`, one file
+for each type. Those files are made. Never change one by hand.
+
+- When the window needs another type, put this line between its `derive` and its
+  name. Every type inside it needs the line too, and the compiler says which.
+
+  ```rust
+  #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+  ```
+
+- After every change in `crates/wire/` run this, and commit what it changed in
+  `web/src/wire/`. GitHub runs it too, and fails if anything changes.
+
+  ```sh
+  cargo test -p nonlinear-wire --features types
+  ```
+
+- When a type goes, or gets another name, its old file stays. A test says which one
+  to take out. After a merge conflict in there, take either side and run it again.
+- Every number is a `number`, which is exact up to 2 to the power of 53. Send what
+  could be bigger as text.
+
 ## The look of the window
 
 - The parts that every screen is made of are in `web/src/parts/`, the icons, marks
