@@ -32,7 +32,7 @@ use crate::store::{SYSTEM, sync_folder};
 use crate::things::begin;
 use crate::trash::{Binned, in_events, may_use_it, table, word};
 use crate::undo_rules::GONE;
-use crate::{CoreError, Ctx, Emptied, Field, Store, TrashId, TrashKind, Tx, search};
+use crate::{CoreError, Ctx, Emptied, Field, Ms, Store, TrashId, TrashKind, Tx, search};
 
 /// Where the note is that something has to be finished.
 const SETTING: &str = "emptying";
@@ -359,6 +359,7 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     todo.round += 1;
 
     copies_of_comments(tx, &going)?;
+    proofs_of_checks(tx, &going)?;
     names_in_notices(tx, &going)?;
     todo.files.extend(its_files(tx.conn, dir, &going)?);
     stay_without_their_project(tx, &going)?;
@@ -547,6 +548,54 @@ fn copies_of_comments(tx: &Tx, going: &Going) -> Result<(), CoreError> {
                     WHERE id IN (SELECT value FROM json_each(?1))))",
         [&list],
     )?;
+    Ok(())
+}
+
+/// A check that passed puts its words under each line that wasn't met yet, as its proof. That
+/// copy goes with the comment, wherever it is by now: under the line, unless somebody has
+/// proven that anew, and in the history of the lines.
+fn proofs_of_checks(tx: &Tx, going: &Going) -> Result<(), CoreError> {
+    // With what the comment said then, whatever it says now.
+    let mut statement = tx.conn.prepare(
+        "SELECT its.issue_id, its.at, its.actor, its.after -> 'ids', coalesce(
+             (SELECT changed.before ->> '$.fields.body' FROM events changed
+              WHERE changed.issue_id = its.issue_id AND changed.kind = 'comment.body'
+                AND changed.after ->> 'comment' = comments.id ORDER BY changed.id LIMIT 1), body)
+         FROM comments JOIN events its ON its.issue_id = comments.issue_id
+             AND its.kind = 'check.pass' AND its.after ->> 'comment' = comments.id
+         WHERE comments.id IN (SELECT value FROM json_each(?1))",
+    )?;
+    let checks = statement
+        .query_map([going.list(TrashKind::Comment)], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?
+        .collect::<Result<Vec<(i64, Ms, String, String, String)>, _>>()?;
+    // When it was met, by whom and with which words: then it is from this check.
+    for (issue, at, by, lines, words) in checks {
+        tx.conn.execute(
+            "UPDATE done_means SET proof = NULL WHERE met_at = ?1 AND author = ?2 AND proof = ?3
+                 AND id IN (SELECT value FROM json_each(?4))",
+            params![at, by, words, lines],
+        )?;
+        // An event of the lines has all that was known of each, on both sides. One of a new
+        // proof has the old one.
+        tx.conn.execute(
+            "UPDATE events SET before = ?1, after = ?1
+             WHERE issue_id = ?2 AND kind = 'issue.done_means' AND EXISTS(
+                 SELECT 1 FROM (SELECT value AS line FROM json_each(before, '$.fields.done_means')
+                     UNION ALL SELECT value FROM json_each(after, '$.fields.done_means'))
+                 WHERE line -> 'met' ->> 'at' = ?3 AND line -> 'met' ->> 'by' = ?4
+                     AND line -> 'met' ->> 'proof' = ?5
+                     AND line ->> 'id' IN (SELECT value FROM json_each(?6)))",
+            params![GONE, issue, at, by, words, lines],
+        )?;
+        tx.conn.execute(
+            "UPDATE events SET before = ?1, after = ?1
+             WHERE issue_id = ?2 AND kind = 'proof.add' AND before ->> 'met_at' = ?3
+                 AND before ->> 'by' = ?4 AND before ->> 'proof' = ?5",
+            params![GONE, issue, at, by, words],
+        )?;
+    }
     Ok(())
 }
 

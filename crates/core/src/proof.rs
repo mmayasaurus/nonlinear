@@ -639,16 +639,14 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
 fn accept(tx: &Tx, issue: &Found, text: &str) -> Result<(), CoreError> {
     let comment = add_comment(tx, issue.id, "proof", text, None)?;
     let mut statement = tx.conn.prepare(
-        "SELECT met_at IS NULL FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
+        "SELECT id, met_at IS NULL FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
     )?;
-    let unmet: Vec<bool> = statement
-        .query_map([issue.id], |r| r.get(0))?
+    let all: Vec<(i64, bool)> = statement
+        .query_map([issue.id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    // Numbered from 1, as the issue shows them.
-    let lines: Vec<usize> = (1..)
-        .zip(unmet)
-        .filter_map(|(line, unmet)| unmet.then_some(line))
-        .collect();
+    // Numbered from 1, as the issue shows them, and by the numbers that they keep.
+    let unmet = (1_usize..).zip(all).filter(|(_, (_, unmet))| *unmet);
+    let (lines, ids): (Vec<usize>, Vec<i64>) = unmet.map(|(line, (id, _))| (line, id)).unzip();
     tx.conn.execute(
         "UPDATE done_means SET met_at = ?1, proof = ?2, author = ?3
          WHERE issue_id = ?4 AND met_at IS NULL",
@@ -658,7 +656,7 @@ fn accept(tx: &Tx, issue: &Found, text: &str) -> Result<(), CoreError> {
         "check.pass",
         Some(issue.id),
         Value::Null,
-        json!({ "comment": comment, "lines": lines }),
+        json!({ "comment": comment, "lines": lines, "ids": ids }),
     )?;
     // Finishing it ends the claim, whoever's it is.
     move_to(tx, issue.id, "done")
