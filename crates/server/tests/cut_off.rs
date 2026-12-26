@@ -17,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, stands_alone};
-use nonlinear_core::{CutOff, Home, Store, SystemClock};
+use nonlinear_core::{Found, Home, LastLog, Store, SystemClock};
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
 use serde_json::json;
@@ -62,12 +62,12 @@ impl Place {
     }
 
     /// What a start finds, tried on a copy so that this folder stays as it is.
-    fn found(&self) -> CutOff {
+    fn found(&self) -> Found {
         let copy = TempDir::new().unwrap();
         let copy = copy.path().join("data");
         copy_folder(&self.data, &copy);
         let store = Store::open(Home::open(&copy).unwrap(), Arc::new(SystemClock)).unwrap();
-        store.cut_off().clone()
+        store.found().clone()
     }
 
     /// Starts are refused, however often it is tried: always for the same reason, and
@@ -223,8 +223,12 @@ fn without_the_index_too_it_goes_on_and_says_so() {
             place.takes_away(INDEX);
         }
         assert!(!place.data.join(INDEX).exists(), "{looked_into}");
-        let copy = Some("before-start/1".into());
-        assert_eq!(place.found(), CutOff::LogGone(copy), "{looked_into}");
+        let expected = Found {
+            cut_off: true,
+            log: LastLog::Gone,
+            copy: Some(Ok("before-start/1".into())),
+        };
+        assert_eq!(place.found(), expected, "{looked_into}");
 
         let server = Running::start(&place.top);
         assert_eq!(server.said_on(&id), all[..1], "{looked_into}");
@@ -299,7 +303,7 @@ fn after_an_orderly_stop_there_is_nothing_to_say() {
     let (server, id, all) = at_work(&place.top);
     server.stops();
     assert!(!place.data.join(LOG).exists());
-    assert_eq!(place.found(), CutOff::No);
+    assert_eq!(place.found(), Found::default());
     let server = Running::start(&place.top);
     assert_eq!(server.said_on(&id), all);
     assert!(!place.data.join("before-start").exists());
@@ -453,7 +457,12 @@ fn a_start_after_a_hard_stop_keeps_both_files() {
     let (server, id, all) = at_work(&place.top);
     assert_eq!(place.copies().len(), 0);
     drop(server);
-    assert_eq!(place.found(), CutOff::Kept("before-start/1".into()));
+    let expected = Found {
+        cut_off: true,
+        log: LastLog::Whole,
+        copy: Some(Ok("before-start/1".into())),
+    };
+    assert_eq!(place.found(), expected);
     let first = both(&place.data);
     let server = Running::start(&place.top);
     assert_eq!(server.said_on(&id), all);
@@ -584,15 +593,21 @@ fn a_cut_off_run_is_one_line_in_the_log_and_one_notice() {
         fs::write(place.data.join("before-start"), "mine").unwrap();
     }
     let ways: [(Before, &[&str]); 4] = [
-        (|_| (), &["are in before-start/1"]),
-        (no_room_for_a_copy, &["there is no copy of its files"]),
+        (
+            |_| (),
+            &["The database is in order", "is in before-start/1"],
+        ),
+        (
+            no_room_for_a_copy,
+            &["The database is in order", "There is no copy"],
+        ),
         (without_a_log, &[LOG_GONE, "is in before-start/1"]),
         (
             |place| {
                 without_a_log(place);
                 no_room_for_a_copy(place);
             },
-            &[LOG_GONE, "there is no copy of the database"],
+            &[LOG_GONE, "There is no copy"],
         ),
     ];
     for (before, words) in ways {
@@ -642,14 +657,20 @@ fn an_orderly_stop_is_never_told_as_a_cut_off_run() {
     server.say(&id, "nobody who reads sees this", 1);
     server.stops();
     assert!(fs::metadata(place.data.join(LOG)).unwrap().len() > 0);
-    assert_eq!(place.found(), CutOff::No);
+    let found = place.found();
+    assert_eq!((found.cut_off, found.log), (false, LastLog::Whole));
 
     let server = Running::start(&place.top);
-    assert!(!server.heard.contains(CUT_OFF), "{}", server.heard);
+    let heard = &server.heard;
+    assert!(!heard.contains(CUT_OFF), "{heard}");
+    // That log can be swapped like any other, so there is a copy, and it can be found.
+    let words = "Nonlinear wasn't cut off, but nonlinear.db-wal still had something in it. The \
+                 database is in order. The database as it was before this start is in \
+                 before-start/1\n";
+    assert_eq!(heard.matches(words).count(), 1, "{heard}");
     let cut_off = |ask: &String| ask.starts_with("Nonlinear was cut off");
     assert!(!server.asks().iter().any(cut_off));
     assert_eq!(server.said_on(&id).len(), all.len() + 1);
-    // That log can be swapped like any other.
     assert_eq!(place.copies().len(), 1);
     drop(reading);
 }
@@ -709,7 +730,7 @@ fn an_address_that_is_gone_before_a_stop_is_nothing_to_say() {
     let (code, said) = server.ends();
     assert_eq!(code, Some(0), "{said}");
     assert!(!said.contains("server.json"), "{said}");
-    assert_eq!(place.found(), CutOff::No);
+    assert_eq!(place.found(), Found::default());
 }
 
 /// Whether it was cut off or not: a log that is there can be swapped, and somebody who looks
@@ -778,7 +799,7 @@ fn a_notice_that_cant_be_saved_stops_nothing() {
 
     let server = Running::start(&place.top);
     let heard = &server.heard;
-    assert!(heard.contains("are in before-start/1"), "{heard}");
+    assert!(heard.contains("is in before-start/1"), "{heard}");
     let failed = "telling the owner failed: That change breaks one of the database's rules";
     assert_eq!(heard.matches(failed).count(), 1, "{heard}");
     assert_eq!(server.said_on(&id), all);
@@ -889,7 +910,7 @@ fn every_start_after_a_hard_stop_goes_on() {
         } else {
             assert_eq!(server.add_team("TST").0, 200, "{which}");
         }
-        let told = ["are in before-start/", "there is no copy", "may be missing"];
+        let told = ["may be missing", "is in before-start/", "There is no copy"];
         let told = told.iter().find(|words| server.heard.contains(**words));
         *found
             .entry((when, told.copied().unwrap_or("nothing")))

@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_core::{CoreError, CutOff, Ms, Snapshot, Store, Trouble};
+use nonlinear_core::{CoreError, Found, LastLog, Ms, Snapshot, Store, Trouble};
 
 use crate::door::{App, without_folder};
 use crate::log::Log;
@@ -173,33 +173,37 @@ fn tell(store: &Store, log: &Log, trouble: Trouble, there: bool) {
     telling(store, log, || store.tell_trouble(trouble, there));
 }
 
-/// Writes down that the run before this one was cut off, if it was, and tells the owner.
-/// Whatever goes wrong with that, the server goes on. Why there is no copy is written down
-/// in any case: somebody may look for it later.
-pub(crate) fn tell_cut_off(store: &Store, log: &Log) {
-    if let Some(why) = store.not_copied() {
-        write_down(store, log, "copying the database before this start", &why);
+/// Writes down what the start found before it opened the database, and tells the owner if
+/// the run before was cut off. Whatever goes wrong with that, the server goes on.
+pub(crate) fn tell_what_was_found(store: &Store, log: &Log) {
+    let found = store.found();
+    if let Some(Err(why)) = &found.copy {
+        write_down(store, log, "copying the database before this start", why);
     }
-    let found = match store.cut_off() {
-        CutOff::No => return,
-        CutOff::Kept(copy) => format!(
-            "The database is in order, and its files as they were before this start are in {copy}"
-        ),
-        CutOff::NotKept => "The database is in order, but there is no copy of its files as they \
-                            were before this start"
-            .into(),
-        CutOff::LogGone(copy) => {
-            let copy = match copy {
-                Some(copy) => format!(". The database as it was before this start is in {copy}"),
-                None => ", and there is no copy of the database as it was before this start".into(),
-            };
-            format!("nonlinear.db-wal was gone or empty, so the newest work may be missing{copy}")
-        }
-    };
-    log.line(format!(
-        "Nonlinear was cut off the last time it ran. {found}"
-    ));
+    if let Some(line) = line_about(found) {
+        log.line(line);
+    }
     telling(store, log, || store.tell_cut_off());
+}
+
+/// Also if nothing was cut off: a log that is there can be swapped, and whoever finds that
+/// out later looks for the copy.
+fn line_about(found: &Found) -> Option<String> {
+    let run = if found.cut_off {
+        "Nonlinear was cut off the last time it ran"
+    } else {
+        "Nonlinear wasn't cut off, but nonlinear.db-wal still had something in it"
+    };
+    let database = match found.log {
+        LastLog::None => return None,
+        LastLog::Whole => "The database is in order",
+        LastLog::Gone => "nonlinear.db-wal was gone or empty, so the newest work may be missing",
+    };
+    let copy = match &found.copy {
+        Some(Ok(copy)) => format!("The database as it was before this start is in {copy}"),
+        _ => "There is no copy of the database as it was before this start".into(),
+    };
+    Some(format!("{run}. {database}. {copy}"))
 }
 
 fn telling(store: &Store, log: &Log, tell: impl FnOnce() -> Result<(), CoreError>) {

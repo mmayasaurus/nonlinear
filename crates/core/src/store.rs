@@ -19,7 +19,9 @@ use sha2::{Digest, Sha256};
 
 use crate::backup::Running;
 use crate::error::{about_path, disk_words, name_folder, while_reading};
-use crate::{Actor, Clock, CoreError, Ctx, Home, Limits, Moved, Ms, before_start, claims, files};
+use crate::{
+    Actor, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims, files,
+};
 
 pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 
@@ -54,7 +56,7 @@ pub struct Store {
     stopping: AtomicBool,
     pub(crate) running: Running,
     /// What the start found before it opened the database.
-    pub(crate) before: before_start::Found,
+    pub(crate) found: Found,
     home: Home,
     clock: Arc<dyn Clock>,
     limits: Limits,
@@ -110,10 +112,10 @@ impl Store {
         let may_commit = Arc::new(AtomicBool::new(false));
         // Looked for only once, even if the rest is tried again. By then the first try
         // may have added to the log, and it would no longer be as it was found.
-        let mut before = None;
+        let mut found = None;
         let open = || {
-            if before.is_none() {
-                before = Some(before_start::look(&home, migrations.len())?);
+            if found.is_none() {
+                found = Some(before_start::look(&home, migrations.len())?);
             }
             let mut writer = open_database(&home, migrations)?;
             let allowed = Arc::clone(&may_commit);
@@ -133,7 +135,7 @@ impl Store {
             may_commit,
             stopping: AtomicBool::new(false),
             running: Running::default(),
-            before: before.unwrap_or_default(),
+            found: found.unwrap_or_default(),
             home,
             clock,
             limits,

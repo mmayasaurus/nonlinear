@@ -10,20 +10,28 @@ use crate::backup_notices::{About, over, raise, told_otherwise};
 use crate::store::SYSTEM;
 use crate::{CoreError, Store};
 
-/// Whether the run before this one was cut off, and what became of its files.
+/// What a start found in the data folder before it opened the database.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum CutOff {
-    /// It wasn't, as far as anybody can tell.
+pub struct Found {
+    /// Whether the run before this one was cut off, as far as anybody can tell.
+    pub cut_off: bool,
+    pub log: LastLog,
+    /// The name that the copy of the database as it was before this start has in the data
+    /// folder, or why there is none. That is for a log, and the data folder's path can be
+    /// in it. Nothing if there was nothing to keep.
+    pub copy: Option<Result<String, String>>,
+}
+
+/// What there was of the log of the run before.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LastLog {
+    /// None, and nothing that says that there should be one.
     #[default]
-    No,
-    /// Both files of the database, as they were before this start, are in a copy with
-    /// this name in the data folder.
-    Kept(String),
-    /// Its log had something in it, and no copy could be made.
-    NotKept,
-    /// Its log was gone or empty, so the newest work may be missing. The database as it was
-    /// before this start is in a copy with this name, if one could be made.
-    LogGone(Option<String>),
+    None,
+    /// It had something in it.
+    Whole,
+    /// It was gone or empty after a run that was cut off, so the newest work may be missing.
+    Gone,
 }
 
 const LAST_TIME: About = About {
@@ -46,10 +54,14 @@ const NEXT_TIME: &str = "So that a copy works the next time, check that the disk
                          before-start in there is an ordinary folder with nothing of yours in it.";
 
 /// What the owner is told, if anything, and which of the two that is.
-fn notice(found: &CutOff) -> Option<(&'static About, String)> {
-    let (about, more) = match found {
-        CutOff::No => return None,
-        CutOff::Kept(copy) => (
+fn notice(found: &Found) -> Option<(&'static About, String)> {
+    if !found.cut_off {
+        return None;
+    }
+    let copy = found.copy.as_ref().and_then(|copy| copy.as_ref().ok());
+    let (about, more) = match (found.log, copy) {
+        (LastLog::None, _) => return None,
+        (LastLog::Whole, Some(copy)) => (
             &LAST_TIME,
             format!(
                 "The database is in order. nonlinear.db and its log nonlinear.db-wal, as they \
@@ -60,7 +72,7 @@ fn notice(found: &CutOff) -> Option<(&'static About, String)> {
                 LAST_TIME.advice
             ),
         ),
-        CutOff::NotKept => (
+        (LastLog::Whole, None) => (
             &LAST_TIME,
             format!(
                 "The database is in order, but its files couldn't be copied before this start, \
@@ -68,7 +80,7 @@ fn notice(found: &CutOff) -> Option<(&'static About, String)> {
                 LAST_TIME.advice
             ),
         ),
-        CutOff::LogGone(copy) => {
+        (LastLog::Gone, copy) => {
             let then = match copy {
                 Some(copy) => format!(
                     "Stop Nonlinear, put the file into a new folder, together with nonlinear.db \
@@ -94,25 +106,19 @@ fn notice(found: &CutOff) -> Option<(&'static About, String)> {
 }
 
 impl Store {
-    /// What the start found about the run before this one.
-    pub fn cut_off(&self) -> &CutOff {
-        &self.before.cut_off
-    }
-
-    /// Why there is no copy of the database's files as they were before this start, if there
-    /// should be one. For a log, and the data folder's path can be in it.
-    pub fn not_copied(&self) -> Option<&str> {
-        self.before.not_copied.as_deref()
+    /// What the start found before it opened the database.
+    pub fn found(&self) -> &Found {
+        &self.found
     }
 
     /// Tells the owner, if the run before this one was cut off. Only to be called after
     /// the start has worked: the notice says that the database is in order.
     pub fn tell_cut_off(&self) -> Result<(), CoreError> {
-        let Some((about, text)) = notice(self.cut_off()) else {
+        let Some((about, text)) = notice(&self.found) else {
             return Ok(());
         };
         self.write(&SYSTEM, "cut_off", &(), |tx| {
-            if matches!(self.cut_off(), CutOff::LogGone(_)) {
+            if self.found.log == LastLog::Gone {
                 // That was about a run before the last one.
                 told_otherwise(tx, &LAST_TIME)?;
             }

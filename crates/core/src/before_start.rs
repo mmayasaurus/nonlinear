@@ -17,7 +17,7 @@ use crate::error::{about_path, damaged, damaged_before_start, disk_words, is_dam
 use crate::files::make_folder;
 use crate::home::{INDEX, JOURNAL, LOG, SERVER};
 use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
-use crate::{CoreError, CutOff, Home};
+use crate::{CoreError, Found, Home, LastLog};
 
 /// How long the beginning of SQLite's index is, and where in it the two numbers are
 /// that are used here (sqlite.org: walformat.html, 2.1). That page also says 128 for the
@@ -42,14 +42,6 @@ const PIECE: usize = 64 * 1024;
 enum Step {
     LookedThrough,
     LogCopied,
-}
-
-/// What a look has found.
-#[derive(Debug, Default)]
-pub(crate) struct Found {
-    pub cut_off: CutOff,
-    /// Why there is no copy, if there should be one.
-    pub not_copied: Option<String>,
 }
 
 /// Looks at what the run before this one left, before the store has anything open.
@@ -87,20 +79,15 @@ fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<Found, Core
     // No connection is open any more, because closing a file drops all the locks that a
     // program has on it (sqlite.org: howtocorrupt.html, 2.2).
     at(Step::LookedThrough);
-    let (copy, not_copied) = match keep(home, at) {
-        Ok(copy) => (Some(copy), None),
-        // The start goes on all the same.
-        Err(why) => (None, Some(why.to_string())),
-    };
-    let cut_off = match copy {
-        copy if !has_a_log => CutOff::LogGone(copy),
-        _ if !left.was_cut_off => CutOff::No,
-        Some(copy) => CutOff::Kept(copy),
-        None => CutOff::NotKept,
-    };
     Ok(Found {
-        cut_off,
-        not_copied,
+        cut_off: left.was_cut_off,
+        log: if has_a_log {
+            LastLog::Whole
+        } else {
+            LastLog::Gone
+        },
+        // Without one, the start goes on all the same.
+        copy: Some(keep(home, at).map_err(|why| why.to_string())),
     })
 }
 

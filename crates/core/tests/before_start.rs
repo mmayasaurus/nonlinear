@@ -9,7 +9,9 @@ use std::process::Command;
 use std::sync::Arc;
 
 use nonlinear_core::testing::{Bench, owner_ctx, stands_alone};
-use nonlinear_core::{AskView, CoreError, CutOff, Home, Store, SystemClock, Tx, restore_into};
+use nonlinear_core::{
+    AskView, CoreError, Found, Home, LastLog, Store, SystemClock, Tx, restore_into,
+};
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
 use serde_json::Value;
@@ -75,7 +77,7 @@ fn a_first_start_that_was_cut_off_lacks_no_log() {
     fs::write(dir.path().join("server.json"), "{}").unwrap();
 
     let store = open(dir.path()).unwrap();
-    assert_eq!(*store.cut_off(), CutOff::No);
+    assert_eq!(*store.found(), Found::default());
     // SQLite has taken the change back.
     let rows: i64 = store
         .read(|conn| Ok(conn.query_row("SELECT count(*) FROM a", [], |row| row.get(0))?))
@@ -145,11 +147,20 @@ fn whatever_else_goes_wrong_is_told_as_what_it_is() {
     open(&folder).unwrap();
 }
 
+/// After a run that was cut off and left a log: a copy with this number.
+fn kept(number: u64) -> Found {
+    Found {
+        cut_off: true,
+        log: LastLog::Whole,
+        copy: Some(Ok(format!("before-start/{number}"))),
+    }
+}
+
 /// Saves something more, so that the next copy is another one, and leaves it all in the log
 /// as a hard stop does.
-fn is_cut_off_again(folder: &Path) -> CutOff {
+fn is_cut_off_again(folder: &Path) -> Found {
     let store = open(folder).unwrap();
-    let found = store.cut_off().clone();
+    let found = store.found().clone();
     store.write(&owner_ctx(), "note", &(), add_note).unwrap();
     found
 }
@@ -185,7 +196,7 @@ fn only_the_newest_20_copies_stay() {
     for number in 19..=22 {
         let was = both(&folder);
         let found = is_cut_off_again(&folder);
-        assert_eq!(found, CutOff::Kept(format!("before-start/{number}")));
+        assert_eq!(found, kept(number));
         let copy = copies.join(number.to_string());
         assert_eq!(names(&copy), [DATABASE, LOG]);
         assert!(both(&copy) == was, "{number}");
@@ -208,10 +219,7 @@ fn only_the_newest_20_copies_stay() {
     }
     fs::write(copies.join("30"), "a file").unwrap();
     let before = names(&copies);
-    assert_eq!(
-        is_cut_off_again(&folder),
-        CutOff::Kept("before-start/31".into())
-    );
+    assert_eq!(is_cut_off_again(&folder), kept(31));
     let mut expected: Vec<_> = before.into_iter().filter(|name| name != "3").collect();
     expected.push("31".into());
     expected.sort();
@@ -253,14 +261,14 @@ fn a_link_named_before_start_is_never_followed() {
     fs::write(other.join("partial").join(LOG), "somebody else's").unwrap();
     symlink(&other, folder.join("before-start")).unwrap();
     let before = everything(&other);
-    assert_eq!(is_cut_off_again(&folder), CutOff::NotKept);
+    assert!(is_cut_off_again(&folder).copy.unwrap().is_err());
     assert!(everything(&other) == before);
 
     // Nor one inside.
     fs::rename(folder.join("before-start"), dir.path().join("link")).unwrap();
     fs::create_dir(folder.join("before-start")).unwrap();
     symlink(&other, folder.join("before-start/partial")).unwrap();
-    assert_eq!(is_cut_off_again(&folder), CutOff::NotKept);
+    assert!(is_cut_off_again(&folder).copy.unwrap().is_err());
     assert_eq!(names(&folder.join("before-start")), ["partial"]);
     assert!(everything(&other) == before);
 }
@@ -304,13 +312,9 @@ fn a_copy_that_cant_be_made_doesnt_stop_the_start() {
         in_the_way(&copies);
         let before = everything(&folder.join(".")).len();
         let store = open(&folder).unwrap();
-        let expected = if was_cut_off {
-            CutOff::NotKept
-        } else {
-            CutOff::No
-        };
-        assert_eq!(*store.cut_off(), expected, "{what}");
-        let said = store.not_copied().expect(what);
+        let found = store.found();
+        assert_eq!(found.cut_off, was_cut_off, "{what}");
+        let said = found.copy.clone().unwrap().unwrap_err();
         assert!(said.contains(why), "{what}: {said}");
         let teams: i64 = store
             .read(|conn| Ok(conn.query_row("SELECT count(*) FROM teams", [], |row| row.get(0))?))
@@ -333,10 +337,7 @@ fn a_half_made_copy_is_begun_anew() {
     fs::create_dir_all(&half).unwrap();
     fs::write(half.join(LOG), "half").unwrap();
     let was = both(&folder);
-    assert_eq!(
-        is_cut_off_again(&folder),
-        CutOff::Kept("before-start/1".into())
-    );
+    assert_eq!(is_cut_off_again(&folder), kept(1));
     assert_eq!(names(&folder.join("before-start")), ["1"]);
     assert!(both(&folder.join("before-start/1")) == was);
 }
@@ -358,7 +359,7 @@ fn what_a_mac_puts_beside_the_files_of_a_copy_goes_with_it() {
         }
     }
     let found = is_cut_off_again(&folder);
-    assert_eq!(found, CutOff::Kept("before-start/21".into()));
+    assert_eq!(found, kept(21));
     let left = names(&copies);
     assert_eq!(left.len(), 20, "{left:?}");
     for gone in ["1", "partial"] {
@@ -372,11 +373,7 @@ fn what_a_mac_puts_beside_the_files_of_a_copy_goes_with_it() {
 fn the_same_files_are_copied_only_once() {
     let (_dir, folder) = cut_off();
     let copies = folder.join("before-start");
-    let start = |expected: u32| {
-        let store = open(&folder).unwrap();
-        let expected = CutOff::Kept(format!("before-start/{expected}"));
-        assert_eq!(*store.cut_off(), expected);
-    };
+    let start = |number| assert_eq!(*open(&folder).unwrap().found(), kept(number));
     start(1);
     start(1);
     assert_eq!(names(&copies), ["1"]);
@@ -397,8 +394,11 @@ fn the_same_files_are_copied_only_once() {
     for emptied in [true, false, true] {
         assert_eq!(folder.join(LOG).exists(), emptied);
         let store = open(&folder).unwrap();
-        let copy = Some("before-start/4".into());
-        assert_eq!(*store.cut_off(), CutOff::LogGone(copy), "{emptied}");
+        let expected = Found {
+            log: LastLog::Gone,
+            ..kept(4)
+        };
+        assert_eq!(*store.found(), expected, "{emptied}");
         drop(store);
         assert_eq!(names(&copies.join("4")), [DATABASE]);
         if emptied {
@@ -417,7 +417,7 @@ fn a_link_to_the_same_is_no_copy() {
     fs::remove_file(&database).unwrap();
     symlink(folder.join(DATABASE), &database).unwrap();
     let store = open(&folder).unwrap();
-    assert_eq!(*store.cut_off(), CutOff::Kept("before-start/2".into()));
+    assert_eq!(*store.found(), kept(2));
 }
 
 /// An orderly stop leaves a log too if somebody reads. There is a copy then, because that
@@ -428,7 +428,11 @@ fn without_a_cut_off_run_a_log_is_kept_and_nothing_is_said() {
     fs::rename(folder.join("server.json"), dir.path().join("server.json")).unwrap();
     let was = both(&folder);
     let store = open(&folder).unwrap();
-    assert_eq!((store.cut_off(), store.not_copied()), (&CutOff::No, None));
+    let expected = Found {
+        cut_off: false,
+        ..kept(1)
+    };
+    assert_eq!(*store.found(), expected);
     assert!(both(&folder.join("before-start/1")) == was);
 }
 
@@ -606,11 +610,9 @@ fn a_newer_notice_takes_the_place_of_the_older() {
                 fs::remove_file(again.join("before-start")).unwrap();
             }
         });
-        let CutOff::Kept(copy) = store.cut_off() else {
-            panic!("{what}: {:?}", store.cut_off());
-        };
+        let copy = store.found().copy.clone().unwrap().unwrap();
         assert_eq!(now.len(), 1, "{what}");
-        assert!(now[0].question.contains(copy), "{what}: {now:?}");
+        assert!(now[0].question.contains(&copy), "{what}: {now:?}");
         assert_ne!(now[0].id, first[0].id, "{what}");
     }
 }

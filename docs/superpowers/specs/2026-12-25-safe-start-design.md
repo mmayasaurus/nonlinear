@@ -33,6 +33,8 @@ The newest 20 are kept, whichever of the two they are, counted in order, not by 
 - That Nonlinear was cut off the last time it ran, that the database is in order, and the name of the copy.
 - That the newest work may be missing, if the log was gone or empty, the name of the copy, and what to do if the log turns up. The other notice never takes its place, however often Nonlinear is cut off after that. This one does take the place of the other, which was about an earlier run.
 
+The server's log has a line with what was found and the name of the copy, also after an orderly stop. Then it is the only word about it: if somebody was reading while Nonlinear stopped, a log stays, and there is a copy of it like of any other, but no notice.
+
 `before-start/` is no backup and isn't called one. A restore refuses a copy that has a log, because it would leave that out. It would take one of the database alone: that is sound, and the owner has been told what may be missing in it.
 
 ## How something is had back
@@ -52,6 +54,7 @@ A copy of both alone gives the same mix again. What was done after such a start 
 - A database that already had a fault, even one that a usual start doesn't notice, is refused after a hard stop. Backups refuse it too, and tell the owner.
 - After a power cut the numbers in `nonlinear.db-shm` can be old. A start may be refused then that needn't be. The words name the way out. The same after a program that used SQLite's exclusive locking.
 - If both `nonlinear.db-wal` and `nonlinear.db-shm` were taken away, or somebody looked into the database after the log was, nothing says how much is missing. The start goes on, keeps the database as it was, and the owner is told that the newest work may be missing.
+- An older log that is put back after an orderly stop is taken for one that belongs there. Newer work can be missing then, and only the server's log says that there was a log. The database as it was is in the copy.
 - If the right file was written over instead of moved, there is nothing to put together with the copy.
 - On a disk that can't clone files each copy takes as much room as the database.
 - After 20 more cut-off runs a copy is gone. Whatever starts the server again by itself after a crash has to give up after a few tries.
