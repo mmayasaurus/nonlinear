@@ -117,7 +117,7 @@ crates/server/src/phone/        safe.rs seal.rs order.rs post.rs pair.rs push.rs
 online/                         the program at Cloudflare: wrangler.jsonc _headers src/{worker,boxes}.ts test/
 web/phone.html                  the second entry of the same web project
 web/src/phone/                  keys.ts seal.ts order.ts copy.ts outbox.ts carrier.ts sw.ts screens/
-web/src/screens/{phones,away}/  on the Mac
+web/src/screens/phones/         on the Mac
 web/tests/phone/                Playwright: phone, online copy and Mac together
 ```
 
@@ -136,7 +136,7 @@ At once from the start: 1, 2, 3 and 4. After 5: 6 and 7 at once; 8 begins beside
 **Files:** Modify: this plan, `docs/mockups/*.py`, `docs/mockups/project/`
 
 - [ ] **Step 1: Read this plan against the code as it is by then, and correct it.** Above all the names from 1b: `IssueRow`, `Changes`, `Change`, `CoreError::Changed`, the table `inbox`, `call()` and the store in `web/src/store/`.
-- [ ] **Step 2: Draw,** at 390 × 844 and 320 × 568, light and dark: "Add me to your Home Screen"; scanning; the six digits; pasting a code; Inbox with its two parts; one issue with its talk (PhoneRoom's look: rooms themselves come in stage 5, and so does their tab; Inbox has its place until then), with "While you were away" at its top; New issue; Crew; both values; the bars "No internet", "Your Mac was last here at 10:42", "The free allowance is used up until 1:00 AM", "This phone was cancelled"; the phone's settings. On the Mac, 1440 × 900: Phones with both pictures, the digits and "Cancel this phone"; the inbox's two parts under "While you were away"; the bell on an issue and a project; quiet hours.
+- [ ] **Step 2: Draw,** at 390 × 844 and 320 × 568, light and dark: "Add me to your Home Screen"; scanning; the six digits; pasting a code; Inbox with its two parts, and "While you were away" at its top; one issue with its talk (PhoneRoom's look: rooms themselves come in stage 5, and so does their tab; Inbox has its place until then); New issue; Crew; both values; the bars "No internet", "Your Mac was last here at 10:42", "The free allowance is used up until 1:00 AM", "This phone was cancelled"; the phone's settings. On the Mac, 1440 × 900: Phones with both pictures, the digits and "Cancel this phone"; the inbox's two parts under "While you were away"; the bell on an issue and a project; quiet hours.
 - [ ] **Step 3 (owner):** Say yes to them, in groups. A screen is built after its own yes. **Commit:** `git commit -m "docs: draw the phone's missing screens"`
 
 ### Task 2: The threat model
@@ -275,14 +275,14 @@ a_cancelled_phone_stays_cancelled_after_a_backup_is_put_back()   // no key, what
 - [ ] **Step 2: Run, implement, run.** Ask for `navigator.storage.persist()` after pairing. Send when the app opens, when it comes back to the front, when the internet returns, and right after each change. The service worker holds the app's files only. **Commit:** `git commit -m "web: add the phone's app and let it work without internet"`
 
 ### Task 10: The phone's screens
-**Files:** Create: `web/src/phone/screens/{pair,waiting,inbox,issues,issue,new,crew,away,settings}/`. Test: one Playwright file for each
+**Files:** Create: `web/src/phone/screens/{pair,waiting,inbox,issues,issue,new,crew,settings}/`; "While you were away" is `inbox/Away.tsx`. Test: one Playwright file for each
 
 - [ ] **Step 1: Write the failing tests:** pairing by picture (a video file as camera), by photo and by pasting, with the digits; answer by choice, in own words, and "That's not what I said"; accept and send back with the proof in sight; Issues in the drawing's groups, with search in what the phone holds; an issue's fields, talk and "Done means"; New issue with drafts that survive; Crew: who has what, and when last heard; "While you were away" at the top of the Inbox, by project, after an hour away, only if there is something; tabs Waiting, Inbox, Issues, Crew with the same number as the icon; each screen at 390 × 844 and 320 × 568, light and dark, with the largest text size, by VoiceOver's tree, nothing to press smaller than 44 × 44, and nothing under the notch or the home bar.
 - [ ] **Step 2: Run, implement as drawn, run.** Parts, icons and themes are those of 1b. The theme chosen on the Mac comes along.
 - [ ] **Step 3: Use it in the Simulator,** each screen once, with a picture in the pull request. **Commit,** once for each screen: `git commit -m "web: add <the screen> on the phone"`
 
-### Task 11: On the Mac: phones, the inbox in two parts, following, quiet hours, away
-**Files:** Create: `web/src/screens/{phones,away}/`, `web/src/store/away.ts`. Modify: `web/src/screens/{inbox,issue,project,preferences,mine}/`. Test: `web/tests/{phones,away,follow}.spec.ts`
+### Task 11: On the Mac: phones, the inbox in two parts with its summary, following, quiet hours
+**Files:** Create: `web/src/screens/phones/`, `web/src/screens/inbox/Away.tsx`, `web/src/store/away.ts`. Modify: `web/src/screens/{inbox,issue,project,preferences,mine}/`. Test: `web/tests/{phones,inbox,follow}.spec.ts`
 
 - [ ] **Step 1: Write the failing tests:** Phones shows each phone, when it was last here, what it uses of the allowance, and "Cancel this phone"; the second picture hides itself after 5 minutes or when the window loses the front; the inbox has "What matters" and "The rest", and each kind can be moved; the bell on an issue and a project has three levels, and says what each one does; `Shift` `S` follows and unfollows; My issues shows what is followed; quiet hours with their zone; "While you were away", at the top of the Inbox, groups the same lines the same way as the phone (`groupAway`, one pure function for both).
 - [ ] **Step 2: Run, implement as drawn, run.** The rows marked 2 in `docs/linear-parity.md` are set to done with their pull request: inbox, priority inbox, notification settings and subscriptions; Pulse; project notifications; and with Tasks 9 and 10 the mobile app and working without internet. Daily check-ins: "While you were away" here, the daily report in 9b. **Commit:** `git commit -m "web: add phones, following and while you were away"`
