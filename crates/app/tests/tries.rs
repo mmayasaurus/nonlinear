@@ -273,6 +273,15 @@ impl App {
         assert_eq!(pressed, true, "{button}");
     }
 
+    /// Tells it to end, as a Mac does that shuts down.
+    fn shut_down(&self) -> bool {
+        let id = self.child.id().to_string();
+        let mut told = Command::new("/bin/kill");
+        told.args(["-TERM", &id])
+            .status()
+            .is_ok_and(|told| told.success())
+    }
+
     fn is_running(&mut self) -> bool {
         self.child.try_wait().unwrap().is_none()
     }
@@ -286,6 +295,13 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        // So that it leaves nothing behind in /tmp.
+        let until = Instant::now() + Duration::from_secs(5);
+        if self.is_running() && self.shut_down() {
+            while self.is_running() && Instant::now() < until {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
         if thread::panicking() {
@@ -743,11 +759,7 @@ fn a_mac_that_shuts_down_ends_it_in_an_orderly_way() {
     });
     let mut app = mac.start();
     app.page();
-    let stopped = Command::new("/bin/kill")
-        .args(["-TERM", &app.child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(stopped.success());
+    assert!(app.shut_down());
     app.ended();
     assert!(!mac.data().join("server.json").exists());
     assert!(app.asked_nothing("ask"));
@@ -1060,7 +1072,19 @@ fn the_menus_do_what_they_say() {
         (app.js(&page, "location.pathname") == "/waiting").then_some(())
     });
     app.send(json!({ "do": "menu", "menu": "Nonlinear", "entry": "Licenses" }));
-    app.window("licenses");
+    // They are inside if scripts/build-app.sh ran here before.
+    if Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("pages/licenses.html")
+        .is_file()
+    {
+        let licenses = app.window("licenses");
+        app.loaded(&licenses);
+        let shown = app.js(&licenses, "document.querySelector('main').innerText");
+        assert!(shown.as_str().unwrap().contains("What is inside"));
+    } else {
+        assert_eq!(app.alert()["title"], "Licenses");
+        app.press("OK");
+    }
 }
 
 #[test]

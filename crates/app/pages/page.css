@@ -92,3 +92,32 @@ button:focus-visible {
 #small:empty {
   display: none;
 }
+.licenses main {
+  padding: 32px 40px 40px;
+}
+.licenses h2 {
+  margin: 28px 0 8px;
+  font-size: 18px;
+}
+.licenses p {
+  margin: 8px 0;
+}
+pre {
+  margin: 8px 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--card);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+summary {
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+summary:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}

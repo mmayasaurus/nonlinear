@@ -9,9 +9,9 @@ use tauri::{AppHandle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use crate::address::Ours;
 use crate::problem::{Problem, WayOut};
 
-/// Where the pages are that come with the app. The second is only in an app that was built to
-/// be used.
+/// Where the pages are that come with the app.
 const PROBLEM: &str = "problem.html";
+/// Only in an app that `scripts/build-app.sh` made: see `has_licenses`.
 const LICENSES: &str = "licenses.html";
 /// As Tauri gives them.
 const OWN: &str = "tauri://localhost/";
@@ -100,6 +100,12 @@ fn key_script(ours: Ours, key: &str) -> String {
   }})
 }})()"
     )
+}
+
+/// Whether the page with the licenses is inside. A build for tests can do without it, and one to
+/// be used can't be made without it: see build.rs.
+pub fn has_licenses(app: &AppHandle) -> bool {
+    app.asset_resolver().get(LICENSES.into()).is_some()
 }
 
 /// Makes a window. It isn't in sight yet: whoever asked for it shows it when it is in its

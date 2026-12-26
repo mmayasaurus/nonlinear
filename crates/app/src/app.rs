@@ -420,7 +420,18 @@ impl Nonlinear {
             .map_err(|error| format!("The window couldn't be opened. Try again. Details: {error}"))
     }
 
-    fn show_licenses(&self) {
+    fn show_licenses(self: &Arc<Self>) {
+        if !windows::has_licenses(&self.app) {
+            let me = Arc::clone(self);
+            thread::spawn(move || {
+                me.say(
+                    "Licenses",
+                    "This is a build for tests, and the licenses of what is inside aren't in it. \
+                     scripts/build-app.sh makes one that has them.",
+                );
+            });
+            return;
+        }
         let window = match self.app.get_webview_window(LICENSES) {
             Some(window) => Ok(window),
             None => windows::build(&self.app, LICENSES, Shows::Licenses),
@@ -587,13 +598,18 @@ impl Nonlinear {
             _ => None,
         };
         if let Some(text) = told {
-            self.ask(Question {
-                title: "Let your agents find Nonlinear".into(),
-                text,
-                first: "OK",
-                second: None,
-            });
+            self.say("Let your agents find Nonlinear", text);
         }
+    }
+
+    /// Tells the owner something, from any thread but the main one.
+    fn say(self: &Arc<Self>, title: &str, text: impl Into<String>) {
+        self.ask(Question {
+            title: title.into(),
+            text: text.into(),
+            first: "OK",
+            second: None,
+        });
     }
 
     /// Asks the owner, from any thread but the main one.
