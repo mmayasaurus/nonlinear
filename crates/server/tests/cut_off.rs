@@ -288,7 +288,7 @@ fn a_log_that_turns_up_later_gives_everything_back_with_the_copy() {
     assert!(place.copies() == BTreeMap::from([(1, [before, vec![]])]));
     // An empty log beside it would only be in the way.
     let copy = place.data.join("before-start/1");
-    assert_eq!(names(&copy), [DATABASE]);
+    assert_eq!(names(&copy), [".made-by-nonlinear", DATABASE]);
     let copy = copy.join(DATABASE);
     assert!(place.gives_back(&copy, &log, &id, &all));
 
