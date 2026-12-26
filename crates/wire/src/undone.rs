@@ -36,12 +36,12 @@ pub struct ChangedSince {
     pub now: Option<String>,
     /// What would be there again.
     pub back: Option<String>,
-    /// Who made it what it is now, as in `HistoryLine::by`, and when. `null` if nobody can
-    /// tell.
+    /// Who made it what it is now, as in `HistoryLine::by`, and when. `null` if nobody has
+    /// changed it: then it is only about what `also` says. Without an `also` nobody can tell.
     pub by: Option<String>,
     pub at: Option<Ms>,
     /// What else would go with it, as a whole sentence, such as who would lose the issue that
-    /// they work on.
+    /// they work on, or that some issues would lose a label.
     pub also: Option<String>,
 }
 
