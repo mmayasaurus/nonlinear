@@ -206,3 +206,24 @@ test('what is typed in something that hangs on a card is not for the card', asyn
   await expect(owner).toContainText('agent-a')
   await expect(page.locator('.pop')).toHaveCount(0)
 })
+
+test('Esc on a picker in a dialog closes the dialog', async ({ page }) => {
+  await openGallery(page)
+  // The second one is off. There the first Esc takes away the words that say why.
+  for (const [name, times] of [['Its status', 1], ['Its owner', 2]] as const) {
+    await card(page, 'TST-1').focus()
+    await keys(page, 'd')
+    const picker = page.getByRole('dialog').getByRole('button', { name })
+    await picker.focus()
+    await expect(picker).toBeFocused()
+    if (times === 2) await expect(page.getByRole('tooltip')).toBeVisible()
+    await keys(page, 'Escape')
+    if (times === 2) {
+      await expect(page.getByRole('tooltip')).toHaveCount(0)
+      await expect(page.getByRole('dialog')).toHaveCount(1)
+      await keys(page, 'Escape')
+    }
+    await expect(page.getByRole('dialog'), name).toHaveCount(0)
+    await expect(card(page, 'TST-1')).toBeFocused()
+  }
+})

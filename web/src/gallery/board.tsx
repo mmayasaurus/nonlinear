@@ -10,6 +10,10 @@ import { Part } from './part.tsx'
 
 const all = ['TST-1', 'TST-2', 'TST-3'] as const
 type Card = (typeof all)[number]
+const states = [
+  { id: 'todo', name: 'To do' },
+  { id: 'done', name: 'Done' },
+]
 const titles: Record<Card, string> = {
   'TST-1': 'Say who has it when a claim is refused',
   'TST-2': 'Show a refused claim in the history',
@@ -162,7 +166,11 @@ export function Board() {
         close="Close"
         returnTo={first}
       >
-        <p style={{ padding: 20 }}>It hangs on no card, so it stays when the card goes.</p>
+        <div style={{ padding: 20 }}>
+          <p>It hangs on no card, so it stays when the card goes.</p>
+          <Picker label="Its status" none="Status" choices={states} value={status} onChange={setStatus} />
+          <Picker label="Its owner" none="Owner" choices={states} value={status} onChange={setStatus} off="Only for now" />
+        </div>
       </Dialog>
     </Part>
   )
