@@ -302,6 +302,12 @@ fn apples_git_is_only_started_if_its_tools_are_there() {
         OsStr::new(""),
         &never
     ));
+    // One that leads to Apple's is Apple's, by a link of its own or a whole folder.
+    fs::create_dir(folder("links")).unwrap();
+    symlink(APPLES, Path::new(&folder("links")).join("git")).unwrap();
+    symlink("/usr/bin", folder("bin")).unwrap();
+    assert!(!starts(&folder("links")));
+    assert!(!starts(&folder("bin")));
     // Whoever builds this has Apple's tools.
     assert!(can_be_started(
         git,

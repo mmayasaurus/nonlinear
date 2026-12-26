@@ -183,7 +183,9 @@ impl Git<'_> {
 fn can_be_started(program: &Path, path: &OsStr, finds_tools: &Path) -> bool {
     let mut files = env::split_paths(path).map(|folder| folder.join(program));
     let first = files.find(|file| file.is_file());
-    if first.is_some_and(|file| file != Path::new(APPLES)) {
+    // By where it really is: a folder in between can lead to Apple's.
+    let real = first.and_then(|file| file.canonicalize().ok());
+    if real.is_some_and(|file| file != Path::new(APPLES)) {
         return true;
     }
     let mut command = Command::new(finds_tools);
