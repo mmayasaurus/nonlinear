@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 use serde_json::{Value, json};
@@ -47,6 +47,56 @@ fn with(word: &str) -> BTreeMap<String, usize> {
     all.filter(|(_, count)| *count > 0).collect()
 }
 
+/// The same for a whole word. `exit` isn't in `prevent_exit`, but it is in `use x::exit as y`.
+fn with_word(word: &str) -> BTreeMap<String, usize> {
+    let of_a_name = |one: Option<char>| one.is_some_and(|one| one.is_alphanumeric() || one == '_');
+    let count = |text: &String| {
+        let found = text.match_indices(word);
+        found
+            .filter(|(at, _)| {
+                let (before, after) = (&text[..*at], &text[at + word.len()..]);
+                !of_a_name(before.chars().next_back()) && !of_a_name(after.chars().next())
+            })
+            .count()
+    };
+    let all = sources()
+        .into_iter()
+        .map(|(name, text)| (name, count(&text)));
+    all.filter(|(_, count)| *count > 0).collect()
+}
+
+/// A word stands in these files, so often, and in no other.
+#[track_caller]
+fn only_in(word: &str, expected: &[(&str, usize)]) {
+    let expected = expected
+        .iter()
+        .map(|(name, count)| ((*name).to_owned(), *count));
+    assert_eq!(with_word(word), expected.collect(), "{word}");
+}
+
+/// The lines about something in every manifest of this workspace, without comments.
+fn in_the_manifests(about: &str) -> Vec<(String, String)> {
+    let top = here().join("../..");
+    let crates = fs::read_dir(top.join("crates")).unwrap();
+    let mut folders: Vec<_> = crates.map(|entry| entry.unwrap().path()).collect();
+    folders.push(top);
+    let mut found = Vec::new();
+    for folder in folders {
+        let text = fs::read_to_string(folder.join("Cargo.toml")).unwrap_or_default();
+        let name = folder.file_name().map_or("the workspace".into(), |name| {
+            name.to_string_lossy().into_owned()
+        });
+        let lines = text.lines().filter(|line| !line.starts_with('#'));
+        found.extend(
+            lines
+                .filter(|line| line.contains(about))
+                .map(|line| (name.clone(), line.to_owned())),
+        );
+    }
+    found.sort();
+    found
+}
+
 fn config(name: &str) -> Value {
     serde_json::from_str(&fs::read_to_string(here().join(name)).unwrap()).unwrap()
 }
@@ -58,6 +108,10 @@ fn windows_are_made_in_one_place_and_each_has_what_it_needs() {
         assert_eq!(with(word), expected, "{word}");
     };
     only("WebviewWindowBuilder::new", 1);
+    // Also under another name: this is that one and the line that brings it in.
+    only_in("WebviewWindowBuilder", &[("windows.rs", 2)]);
+    only_in("WebviewBuilder", &[]);
+    only_in("WindowBuilder", &[]);
     for setting in [
         ".incognito(true)",
         ".background_throttling(BackgroundThrottlingPolicy::Disabled)",
@@ -71,8 +125,6 @@ fn windows_are_made_in_one_place_and_each_has_what_it_needs() {
         only(setting, 1);
     }
     for other in [
-        "WebviewBuilder",
-        "WindowBuilder::",
         "WebviewWindow::builder",
         "from_config",
         "add_child",
@@ -83,12 +135,7 @@ fn windows_are_made_in_one_place_and_each_has_what_it_needs() {
         // Tauri loads a page again by itself when its process died, but only without this.
         "on_web_content_process_terminate",
     ] {
-        let mut found = with(other);
-        if other == "WindowBuilder::" {
-            // As a part of the longer name.
-            found.remove("windows.rs");
-        }
-        assert_eq!(found, BTreeMap::new(), "{other}");
+        assert_eq!(with(other), BTreeMap::new(), "{other}");
     }
     only("mac::close_off(&window, ", 1);
 }
@@ -149,18 +196,136 @@ fn no_page_can_call_the_app() {
     assert_eq!(found, BTreeMap::from([("mac.rs".to_owned(), 1)]));
     // A plugin brings calls and scripts of its own. These three have no script, and nobody
     // has a right to their calls.
-    let plugins = with(".plugin(");
-    assert_eq!(plugins, BTreeMap::from([("app.rs".to_owned(), 3)]));
+    only_in("plugin", &[("app.rs", 3)]);
+    assert_eq!(with(".plugin(")["app.rs"], 3);
+    only_in("plugin_boxed", &[]);
     for plugin in ["single_instance", "autostart", "window_state"] {
         let used = with(&format!("tauri_plugin_{plugin}::"));
         assert!(used.contains_key("app.rs"), "{plugin}");
     }
-    // This one is only used for what it can do, and never put in.
-    let opener = with("tauri_plugin_opener::");
-    assert_eq!(opener, BTreeMap::from([("outside.rs".to_owned(), 1)]));
-    // Tauri gives rights by the files in these folders too.
-    for folder in ["capabilities", "permissions"] {
-        assert!(!here().join(folder).exists(), "{folder}");
+    // And this is what Tauri made of all files that it looks for rights in: none.
+    let rights = fs::read_to_string(concat!(env!("OUT_DIR"), "/capabilities.json")).unwrap();
+    assert_eq!(rights, "{}");
+}
+
+/// Tauri takes more files than the two with settings that are there, by itself and without a
+/// word: `tauri.macos.conf.json`, `Tauri.toml`, and all rights in `capabilities` and
+/// `permissions`. So whatever is new in the app's folder has to be looked at.
+#[test]
+fn nothing_lies_in_the_folder_that_nobody_expects() {
+    let names = |folder: &str, made: &[&str]| -> Vec<String> {
+        let all = fs::read_dir(here().join(folder)).unwrap();
+        let all = all.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        // The Finder leaves the first one wherever somebody looks.
+        let all = all.filter(|name| name != ".DS_Store" && !made.contains(&&**name));
+        all.collect::<BTreeSet<_>>().into_iter().collect()
+    };
+    assert_eq!(
+        // What a build makes.
+        names("", &["binaries", "gen"]),
+        [
+            "Cargo.toml",
+            "build.rs",
+            "bundle.conf.json",
+            "icons",
+            "licenses",
+            "pages",
+            "src",
+            "tauri.conf.json",
+            "tests",
+        ]
+    );
+    let pages = names("pages", &["licenses.html"]);
+    assert_eq!(pages, ["page.css", "problem.html", "problem.js"]);
+}
+
+/// Rights could come in here too, from a folder of any name, and so could other settings.
+#[test]
+fn what_runs_before_the_build_is_this_and_no_more() {
+    let text = fs::read_to_string(here().join("build.rs")).unwrap();
+    assert_eq!(text, BUILD, "Look at each new line, then put it here too.");
+}
+
+/// A web inspector, for one, would be in every app with one more word here.
+#[test]
+fn tauri_is_built_with_what_it_needs_and_no_more() {
+    let expected = [
+        ("app", "tauri = { workspace = true }"),
+        ("app", "tauri-build = { workspace = true }"),
+        ("app", "tauri-plugin-autostart = { workspace = true }"),
+        ("app", "tauri-plugin-opener = { workspace = true }"),
+        ("app", "tauri-plugin-single-instance = { workspace = true }"),
+        ("app", "tauri-plugin-window-state = { workspace = true }"),
+        (
+            "the workspace",
+            "tauri = { version = \"2.13\", features = [\"custom-protocol\", \"tray-icon\"] }",
+        ),
+        ("the workspace", "tauri-build = \"2.8\""),
+        ("the workspace", "tauri-plugin-autostart = \"2.7\""),
+        ("the workspace", "tauri-plugin-opener = \"2.7\""),
+        ("the workspace", "tauri-plugin-single-instance = \"2.5\""),
+        ("the workspace", "tauri-plugin-window-state = \"2.5\""),
+    ];
+    let expected = expected.map(|(name, line)| (name.to_owned(), line.to_owned()));
+    assert_eq!(in_the_manifests("tauri"), expected);
+    assert_eq!(in_the_manifests("wry"), []);
+}
+
+/// `outside.rs` is behind a trait, and a try sees only what goes through that.
+#[test]
+fn only_one_file_reaches_other_programs() {
+    only_in("tauri_plugin_opener", &[("outside.rs", 1)]);
+    only_in("rfd", &[("outside.rs", 2)]);
+    // The driver means the key with that name.
+    let keys = with("NSEventModifierFlags::Command")["trial.rs"];
+    only_in("Command", &[("trial.rs", keys)]);
+    for other in ["NSWorkspace", "NSTask", "posix_spawn", "execv", "execve"] {
+        only_in(other, &[]);
+    }
+    // No try gets as far as this, because it would open something on the screen.
+    let outside = &sources()["outside.rs"];
+    let (_, the_mac) = outside.split_once("impl Outside for TheMac {").unwrap();
+    for (what, how) in [
+        ("open_link", "open_url(url, None::<&str>)"),
+        ("open_file", "open_path(path, None::<&str>)"),
+        ("show_in_finder", "reveal_item_in_dir(path)"),
+        ("run_in_terminal", "open_path(program, Some(\"Terminal\"))"),
+        ("ask", "mac::ask(question)"),
+    ] {
+        let (_, after) = the_mac.split_once(&format!("fn {what}(")).unwrap();
+        let (_, body) = after.split_once(" {\n").unwrap();
+        let (body, _) = body.split_once("\n    }").unwrap();
+        let expected = match what {
+            "ask" => how.to_owned(),
+            _ => format!("{how}.map_err(|error| error.to_string())"),
+        };
+        assert_eq!(body.trim(), expected, "{what}");
+    }
+}
+
+/// Three of the files have the window's key in their hands: one starts the server, one passes it
+/// on, and one puts it into the page. None of them writes anything to the disk.
+#[test]
+fn whoever_has_the_key_writes_no_file() {
+    let sources = sources();
+    // Not `.keys()`, for one.
+    let has_it = |text: &String| {
+        let mut after = text.split(".key").skip(1);
+        after.any(|after| !after.starts_with(|next: char| next.is_alphanumeric() || next == '_'))
+    };
+    for (name, text) in &sources {
+        if !has_it(text) {
+            continue;
+        }
+        assert!(
+            ["app.rs", "running.rs", "windows.rs"].contains(&&**name),
+            "{name}"
+        );
+        for other in ["File", "OpenOptions", "write", "tempfile"] {
+            assert!(!with_word(other).contains_key(name), "{name}: {other}");
+        }
+        let all = text.matches("fs::").count();
+        assert_eq!(all, text.matches("fs::metadata(").count(), "{name}");
     }
 }
 
@@ -169,15 +334,13 @@ fn the_configuration_opens_nothing() {
     let config = config("tauri.conf.json");
     // No address of ours, or Tauri would count our page as one that came with the app.
     assert_eq!(config["build"], json!({ "frontendDist": "pages" }));
-    let app = &config["app"];
-    assert_eq!(app["windows"], json!([]));
-    assert_eq!(app["withGlobalTauri"], json!(false));
-    assert_eq!(app["security"]["capabilities"], json!([]));
-    let policy = app["security"]["csp"].as_str().unwrap();
-    assert!(policy.starts_with("default-src 'none'; "), "{policy}");
-    assert!(
-        !policy.contains("unsafe") && !policy.contains("http"),
-        "{policy}"
+    let policy = "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; \
+                  form-action 'none'; frame-ancestors 'none'";
+    assert_eq!(
+        config["app"],
+        json!({
+            "windows": [], "withGlobalTauri": false, "security": { "csp": policy },
+        })
     );
     // A window that is out of sight stands still before that.
     let least = &config["bundle"]["macOS"]["minimumSystemVersion"];
@@ -268,16 +431,10 @@ fn only_two_files_talk_to_the_mac_itself() {
 /// There is one way out that asks nobody, and it is for when nobody is there.
 #[test]
 fn nothing_ends_the_app_without_asking() {
-    let app = BTreeMap::from([("app.rs".to_owned(), 1)]);
-    assert_eq!(with("app.exit("), app);
-    assert_eq!(with(".exit("), app);
-    for other in [
-        "process::exit",
-        "process::abort",
-        ".restart(",
-        "request_restart",
-    ] {
-        assert_eq!(with(other), BTreeMap::new(), "{other}");
+    only_in("exit", &[("app.rs", 1)]);
+    assert_eq!(with("app.exit(0)")["app.rs"], 1);
+    for other in ["abort", "restart", "request_restart", "cleanup_before_exit"] {
+        only_in(other, &[]);
     }
     let calls = with(".terminate(");
     let names: Vec<&str> = calls.keys().map(String::as_str).collect();
@@ -347,17 +504,35 @@ fn ci_installs_the_tools_that_the_script_asks_for() {
 /// The everyday folder has one key, and one crate that has it.
 #[test]
 fn only_the_app_can_open_the_everyday_folder() {
-    let mut found = Vec::new();
-    for entry in fs::read_dir(here().parent().unwrap()).unwrap() {
-        let manifest = entry.unwrap().path().join("Cargo.toml");
-        let text = fs::read_to_string(&manifest).unwrap_or_default();
-        if text.contains("nonlinear-core/everyday") || text.contains("features = [\"everyday\"]") {
-            found.push(manifest.parent().unwrap().to_owned());
-        }
-    }
-    assert_eq!(found, [here()]);
-    let manifest = fs::read_to_string(here().join("Cargo.toml")).unwrap();
-    assert!(!manifest.contains("default = "), "nothing is on by itself");
-    let scripts = here().join("../../.github/workflows/ci.yml");
-    assert!(Path::new(&scripts).exists());
+    let expected = [
+        ("app", "everyday = [\"nonlinear-core/everyday\", \"pages\"]"),
+        ("core", "everyday = []"),
+        ("non", "everyday = []"),
+    ];
+    let expected = expected.map(|(name, line)| (name.to_owned(), line.to_owned()));
+    assert_eq!(in_the_manifests("everyday"), expected);
+    // Nothing is on by itself.
+    assert_eq!(in_the_manifests("default = "), []);
 }
+
+/// What `build.rs` is, word for word.
+const BUILD: &str = r#"use std::env;
+use std::path::Path;
+
+/// The words of everybody whose work is inside. `scripts/build-app.sh` makes this page.
+const LICENSES: &str = "pages/licenses.html";
+
+fn main() {
+    println!("cargo::rerun-if-changed={LICENSES}");
+    // Nobody may be given an app without them.
+    if env::var_os("CARGO_FEATURE_EVERYDAY").is_some() && !Path::new(LICENSES).is_file() {
+        println!(
+            "cargo::error=The licenses of what is inside are missing. Build the app with \
+             scripts/build-app.sh, which puts them together."
+        );
+        return;
+    }
+    // Makes what `tauri::generate_context!` reads. It fails with words of its own.
+    tauri_build::build();
+}
+"#;

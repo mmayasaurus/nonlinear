@@ -142,14 +142,16 @@ pub fn ask_before_quitting(may_end: impl Fn() -> bool + 'static) -> Result<(), &
 }
 
 extern "C-unwind" fn should_terminate(_: *mut AnyObject, _: Sel, _: *mut AnyObject) -> usize {
+    decide(|| MAY_END.with(|asks| asks.borrow().as_ref().is_none_or(|may_end| may_end())))
+}
+
+fn decide(may_end: impl FnOnce() -> bool) -> usize {
     // While the question is there, the answer to a second one is the first.
     if ASKING.replace(true) {
         return STAY;
     }
     // If this fails, it is better to stay: the owner can still end the app by force.
-    let may_end = catch_unwind(AssertUnwindSafe(|| {
-        MAY_END.with(|asks| asks.borrow().as_ref().is_none_or(|may_end| may_end()))
-    }));
+    let may_end = catch_unwind(AssertUnwindSafe(may_end));
     ASKING.set(false);
     if may_end.unwrap_or(false) { END } else { STAY }
 }
@@ -211,3 +213,7 @@ pub fn ask(question: &Question) -> Option<Answer> {
         None
     }
 }
+
+#[cfg(test)]
+#[path = "mac_tests.rs"]
+mod mac_tests;

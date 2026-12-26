@@ -10,7 +10,6 @@
     "windows": [],
     "withGlobalTauri": false,
     "security": {
-      "capabilities": [],
       "csp": "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     }
   },
