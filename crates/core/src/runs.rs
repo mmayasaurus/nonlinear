@@ -5,8 +5,8 @@
 //! in one folder, some of them started by others, and none of them may keep another
 //! one's claims going, take them on or end them by mistake. Only a start can begin a
 //! session. One that has no name is gone on with by a start, or by a later hook if a
-//! command that named no run began it. A program whose commands always name their run
-//! does neither where somebody else is at work.
+//! command that named no run began it or took it over. A program whose commands always
+//! name their run does neither where somebody else is at work.
 
 use nonlinear_wire::{HeldIssue, Report, Reported, Start};
 use rusqlite::{Connection, params};
@@ -335,14 +335,14 @@ fn at_work(
         let free = session.run_ended_at.is_some() && session.program().is_none();
         (had_it && free).then_some(Shows::TakesOn)
     };
-    // A command that named no run began it, or went on with it. That may have been this
-    // program's agent, unless its commands always name their run. In one that `non run`
-    // started, commands have a name.
+    // A command that named no run began it, went on with it, or took it over. That may
+    // have been this program's agent, unless its commands always name their run. In one
+    // that `non run` started, commands have a name.
     let takes_on = |session: &Session| {
         let nobodys = session.external_id.is_none()
             && session.program().is_none()
             && session.run_ended_at.is_none();
-        let may_be_its = session.by_itself && at.program_run.is_none();
+        let may_be_its = (session.by_itself || session.took_over) && at.program_run.is_none();
         let takes = nobodys && may_be_its && session.is_at(at) && session.may_be_run(at, now);
         takes.then_some(Shows::TakesOn)
     };

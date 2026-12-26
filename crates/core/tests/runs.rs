@@ -1396,6 +1396,34 @@ fn taking_over_without_a_name_ends_a_named_run_in_the_same_place() {
     assert_eq!(run.named("run-2").session().unwrap(), Some(new));
 }
 
+/// A program whose commands name no run crashes and is started again at once. It is
+/// refused, and takes over as it is told. Its hooks name the run, and nothing else says
+/// that they belong here. So they count in what its command took over, and what it
+/// starts afterwards doesn't get its place.
+#[test]
+fn hooks_count_in_what_a_command_without_a_name_took_over() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let (program, commands, helper, old) = at_work(&b, How::Nameless, &id);
+    b.pass(10 * MINUTE);
+    let again = program.named("run-2");
+    refusal(again.says(START));
+    let new = commands.signs_on(false, true).unwrap();
+    assert_ne!(new, old);
+    commands.claims(&id);
+    // Claude Code's own command would have named the run.
+    assert!(!again.of_claude().known(Report::Working));
+    assert!(again.known(Report::Working));
+    b.pass(5 * MINUTE);
+    assert!(!helper.says(START).is_ok_and(|said| said.known));
+    for _ in 0..24 {
+        b.pass(10 * MINUTE);
+        assert!(again.known(Report::Working));
+    }
+    assert_eq!(holder(&b, &id).as_ref(), Some(&new));
+    assert_eq!(commands.session().unwrap(), Some(new));
+}
+
 #[test]
 fn a_handoff_is_asked_for_once_per_claim() {
     let b = Bench::new();

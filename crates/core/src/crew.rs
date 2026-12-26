@@ -79,6 +79,9 @@ pub(crate) struct Session {
     seen: bool,
     /// Nobody signed on to it.
     pub by_itself: bool,
+    /// It began when a command that named no run took over. Its program may have hooks,
+    /// which name the run, and nothing else tells them that they are in the right place.
+    pub took_over: bool,
     /// It holds an issue.
     has_claim: bool,
 }
@@ -803,7 +806,8 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
         "SELECT id, folder, worktree, external_id, last_heard, expires_at, by_itself,
              program_run, cleared_at, run_ended_at, program_heard, wrapped, watched, {},
              cleared_in, EXISTS(SELECT 1 FROM claims
-                 WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL), run_before
+                 WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL), run_before,
+             took_over
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
         claims::SEEN
     ))?;
@@ -827,6 +831,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
                 cleared_in: r.get(14)?,
                 has_claim: r.get(15)?,
                 run_before: r.get(16)?,
+                took_over: r.get(17)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -904,8 +909,8 @@ fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<
     let id = Uuid::new_v4().to_string();
     tx.conn.execute(
         "INSERT INTO sessions(id, crew_id, program, folder, worktree, external_id, hooked,
-             wrapped, started_at, last_heard, last_moved, expires_at, by_itself)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10)",
+             wrapped, started_at, last_heard, last_moved, expires_at, by_itself, took_over)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10, ?11)",
         params![
             id,
             crew,
@@ -916,7 +921,8 @@ fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<
             on.hooked,
             on.wrapped,
             tx.now,
-            by_itself
+            by_itself,
+            on.take_over && at.run.is_none()
         ],
     )?;
     // Gives it its limit.
