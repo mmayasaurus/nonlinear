@@ -1,14 +1,16 @@
 //! What a start found about the run before it, and how the owner is told.
 //!
 //! There are two notices: one that Nonlinear was cut off the last time, and one that the
-//! newest work may be missing. A newer one takes the place of an older one of its kind.
-//! The second also takes the place of the first, but never the other way round: that there
-//! is a copy now says nothing about what was gone before. Otherwise each stays until the
-//! owner closes it.
+//! newest work may be missing. A newer one takes the place of an older one of its kind. The
+//! first says the same each time, so one that is open stays. The second is about other work
+//! each time, so the newer one has a new time and says how often it was. It also takes the
+//! place of the first, but never the other way round: that there is a copy now says nothing
+//! about what was gone before. Otherwise each stays until the owner closes it.
 
 use std::sync::atomic::Ordering;
 
-use crate::backup_notices::{About, over, raise, told_otherwise};
+use crate::asks::add_notice;
+use crate::backup_notices::{About, over, raise, told_anew, told_otherwise};
 use crate::store::SYSTEM;
 use crate::{CoreError, Store};
 
@@ -61,21 +63,24 @@ const NEXT_TIME: &str = "So that a copy works the next time, check that the disk
                          that you're allowed to change Nonlinear's data folder, and that \
                          before-start in there is an ordinary folder.";
 
-/// What the owner is told, if anything, and which of the two that is.
+/// Which of the two the owner is told, if any.
+fn notice(found: &Found) -> Option<&'static About> {
+    match found.log {
+        _ if !found.cut_off => None,
+        LastLog::None => None,
+        LastLog::Whole => Some(&LAST_TIME),
+        LastLog::NotWhole | LastLog::Gone => Some(&MAY_BE_MISSING),
+    }
+}
+
+/// What it says. That work may be missing may have been told before and still be open:
+/// `times` says how often it was with this one.
 ///
 /// Neither names a copy. The right one is from the first start after a file was swapped, and
 /// nobody here knows which that is: after one more cut-off run, the newest is another one.
 /// The text beside the copies says how to find it, and how to use it.
-fn notice(found: &Found) -> Option<(&'static About, String)> {
-    if !found.cut_off {
-        return None;
-    }
+fn words(about: &About, found: &Found, times: u32) -> String {
     let copied = matches!(found.copy, Some(Ok(_)));
-    let about = match found.log {
-        LastLog::None => return None,
-        LastLog::Whole => &LAST_TIME,
-        LastLog::NotWhole | LastLog::Gone => &MAY_BE_MISSING,
-    };
     let log = match found.log {
         LastLog::NotWhole => "the end of its log nonlinear.db-wal was missing or couldn't be read",
         // The last program that closes the database puts all of the log into it.
@@ -85,7 +90,8 @@ fn notice(found: &Found) -> Option<(&'static About, String)> {
         }
     };
     let About { what, advice, .. } = about;
-    let text = match (found.log, copied) {
+    let again = again(times);
+    match (found.log, copied) {
         (LastLog::Whole, true) => format!(
             "{what} The database is in order. {advice} If somebody did, the folder before-start \
              in there has the database as it was before each start like this one, and READ ME.txt \
@@ -96,18 +102,50 @@ fn notice(found: &Found) -> Option<(&'static About, String)> {
              again. {advice} {NEXT_TIME} What is in it already is from earlier starts."
         ),
         (_, true) => format!(
-            "{what} When it was started again, {log}. The database is in order. {advice} If the \
+            "{what}{again} When it was started again, {log}. The database is in order. {advice} If the \
              right file turns up, don't put it back: the database has changed since. READ ME.txt \
              in the folder before-start in Nonlinear's data folder says how to put it together \
              with the database as it was before that start."
         ),
         (_, false) => format!(
-            "{what} When it was started again, {log}. The database is in order. {advice} If the \
+            "{what}{again} When it was started again, {log}. The database is in order. {advice} If the \
              right file turns up, don't put it back, but keep it: the database has changed \
              since, and it couldn't be copied before that start. {NEXT_TIME}"
         ),
+    }
+}
+
+/// What stands before and after how often it was.
+const AGAIN: (&str, &str) = (" This is the ", " time since you last closed this notice.");
+const IN_WORDS: [(u32, &str); 3] = [(2, "second"), (3, "third"), (4, "fourth")];
+
+/// How often it was, for in the notice. Nothing the first time.
+fn again(times: u32) -> String {
+    let (before, after) = AGAIN;
+    let end = match (times % 100, times % 10) {
+        _ if times < 2 => return String::new(),
+        (11..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
     };
-    Some((about, text))
+    match IN_WORDS.iter().find(|(number, _)| *number == times) {
+        Some((_, word)) => format!("{before}{word}{after}"),
+        None => format!("{before}{times}{end}{after}"),
+    }
+}
+
+/// How often it was by what a notice says, which is the only place that has it.
+fn times_in(notice: &str) -> u32 {
+    let (before, after) = AGAIN;
+    let times = notice.split_once(after).and_then(|(until, _)| {
+        let (_, word) = until.rsplit_once(before)?;
+        let in_words = IN_WORDS.iter().find(|(_, one)| *one == word);
+        let digits = word.trim_end_matches(|one: char| !one.is_ascii_digit());
+        in_words.map_or_else(|| digits.parse().ok(), |(number, _)| Some(*number))
+    });
+    times.unwrap_or(1)
 }
 
 impl Store {
@@ -124,18 +162,25 @@ impl Store {
         if self.told.load(Ordering::SeqCst) {
             return Ok(());
         }
-        let Some((about, text)) = notice(&self.found) else {
+        let Some(about) = notice(&self.found) else {
             return Ok(());
         };
         self.write(&SYSTEM, "cut_off", &(), |tx| {
-            if about.what == MAY_BE_MISSING.what {
-                // That was about a run before the last one.
-                told_otherwise(tx, &LAST_TIME)?;
-            }
             over(tx, about)?;
-            raise(tx, about, &text)
+            if about.what == LAST_TIME.what {
+                return raise(tx, about, &words(about, &self.found, 1));
+            }
+            // That was about a run before the last one.
+            told_otherwise(tx, &LAST_TIME)?;
+            let before = told_anew(tx, about)?;
+            let times = before.iter().map(|text| times_in(text)).sum::<u32>();
+            add_notice(tx, &words(about, &self.found, times.saturating_add(1)))
         })?;
         self.told.store(true, Ordering::SeqCst);
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "cut_off_tests.rs"]
+mod cut_off_tests;

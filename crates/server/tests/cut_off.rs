@@ -695,6 +695,53 @@ fn a_cut_off_run_is_one_line_in_the_log_and_one_notice() {
     }
 }
 
+/// The notice says to look whether what was done last is there, and that is something else
+/// each time.
+#[test]
+fn a_second_loss_is_told_while_the_first_one_is_still_open() {
+    let missing = |server: &Running| {
+        let (_, answer) = server.ask(json!("ask_list"));
+        let mut asks = answer["ok"].as_array().unwrap().clone();
+        asks.retain(|ask| {
+            ask["question"]
+                .as_str()
+                .unwrap()
+                .starts_with(MAY_BE_MISSING)
+        });
+        assert_eq!(asks.len(), 1, "{asks:?}");
+        asks.remove(0)
+    };
+    let place = Place::new();
+    let (server, id, _) = at_work(&place.top);
+    drop(server);
+    place.takes_away(LOG);
+    place.takes_away(INDEX);
+    let server = Running::start(&place.top);
+    let first = missing(&server);
+    server.say(&id, "work went on", 1);
+    server.stops();
+
+    let server = Running::start(&place.top);
+    assert_eq!(missing(&server), first);
+    for n in 0..3 {
+        server.say(&id, &format!("after that {n}"), 1);
+    }
+    drop(server);
+    place.takes_away(LOG);
+    place.takes_away(INDEX);
+    let server = Running::start(&place.top);
+    assert_eq!(server.said_on(&id), ["early", "work went on"]);
+    let second = missing(&server);
+    let time = |ask: &serde_json::Value| ask["asked_at"].as_i64().unwrap();
+    assert!(time(&second) > time(&first), "{first}, {second}");
+    let words = "This is the second time since you last closed this notice.";
+    assert!(!first["question"].as_str().unwrap().contains(words));
+    assert!(
+        second["question"].as_str().unwrap().contains(words),
+        "{second}"
+    );
+}
+
 /// Also if somebody who read kept the log from being emptied.
 #[test]
 fn an_orderly_stop_is_never_told_as_a_cut_off_run() {

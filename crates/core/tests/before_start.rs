@@ -720,6 +720,66 @@ fn that_work_may_be_missing_is_told_until_the_owner_closes_it() {
     assert_ne!(asks[0].id, missing[0].id);
 }
 
+/// Each time something else is missing, from another day. So the newer notice takes the place
+/// of one that is still open, and says how often it was, or the older ones would be forgotten.
+#[test]
+fn work_that_may_be_missing_is_told_each_time() {
+    let (mut dir, mut folder) = cut_off();
+    without_its_log(&folder);
+    let mut last: Option<(AskView, Store, TempDir)> = None;
+    for often in ["", "second", "third", "fourth", "5th"] {
+        let (store, asks) = told(&folder);
+        assert_eq!(asks.len(), 1, "{often}: {asks:?}");
+        let now = asks[0].clone();
+        assert!(now.question.starts_with(MAY_BE_MISSING), "{now:?}");
+        let words = format!(
+            "{MAY_BE_MISSING} This is the {often} time since you last closed this notice. When"
+        );
+        assert_eq!(
+            now.question.starts_with(&words),
+            !often.is_empty(),
+            "{now:?}"
+        );
+        assert_eq!(now.question.contains(SINCE), !often.is_empty(), "{now:?}");
+        if let Some((before, ..)) = &last {
+            assert!(now.asked_at > before.asked_at, "{often}: {now:?}");
+            assert_eq!(
+                answer(&store, before.id),
+                "A newer notice takes the place of this one."
+            );
+        }
+        store.tell_cut_off().unwrap();
+        assert_eq!(store.open_asks().unwrap(), asks, "{often}, tried again");
+        // With this notice in the database, and not only in the log that goes next.
+        store.fold_in_the_log().unwrap();
+        store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+        let (next_dir, next) = stopped_hard(&folder);
+        without_its_log(&next);
+        last = Some((now, store, dir));
+        (dir, folder) = (next_dir, next);
+    }
+
+    let (store, asks) = told(&folder);
+    assert!(asks[0].question.contains("the 6th time"), "{asks:?}");
+    store.answer(&owner_ctx(), asks[0].id, "I know.").unwrap();
+    store.fold_in_the_log().unwrap();
+    let (_dir, _, _store, asks) = told_again(&folder, without_its_log);
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert!(asks[0].question.starts_with(MAY_BE_MISSING), "{asks:?}");
+    assert!(!asks[0].question.contains(SINCE), "{asks:?}");
+}
+
+/// What a notice says about how often it was.
+const SINCE: &str = "time since you last closed this notice";
+
+/// What closed a notice.
+fn answer(store: &Store, ask: i64) -> String {
+    let closed = "SELECT answer FROM asks WHERE id = ?1";
+    store
+        .with_writer(|conn| Ok(conn.query_row(closed, [ask], |row| row.get(0))?))
+        .unwrap()
+}
+
 /// Neither is written if nothing was cut off. A log that somebody who read kept from being
 /// emptied is no sign of that.
 #[test]

@@ -32,8 +32,8 @@ The newest 20 are kept, whichever of the two they are, counted in order, not by 
 
 **4. Tell the owner.** After a cut-off run there is one of two notices. Each stays until the owner closes it, and a newer one takes the place of an older one of its kind.
 
-- That Nonlinear was cut off the last time it ran, and that the database is in order.
-- That the newest work may be missing, if the log was gone or empty, or its end was missing or couldn't be read. The other notice never takes its place, however often Nonlinear is cut off after that. This one does take the place of the other, which was about an earlier run.
+- That Nonlinear was cut off the last time it ran, and that the database is in order. It says the same each time, so one that is still open stays as it is.
+- That the newest work may be missing, if the log was gone or empty, or its end was missing or couldn't be read. The other notice never takes its place, however often Nonlinear is cut off after that. This one does take the place of the other, which was about an earlier run. Each time it is about other work, from another day. So the newer one closes the one that is still open, has its own time, and says how often it was: "This is the second time since you last closed this notice."
 
 If telling fails, because another program is in the middle of saving or the disk is full, that is one line in the server's log, and the regular jobs try again until it has worked once.
 

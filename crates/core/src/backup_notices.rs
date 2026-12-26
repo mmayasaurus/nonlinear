@@ -125,6 +125,16 @@ pub(crate) fn told_otherwise(tx: &Tx, about: &About) -> Result<(), CoreError> {
     close(tx, about, "This no longer applies.")
 }
 
+/// The same, because it has happened once more and a newer notice says so. Gives back what
+/// the older ones said.
+pub(crate) fn told_anew(tx: &Tx, about: &About) -> Result<Vec<String>, CoreError> {
+    let open = notices(tx, about, OPEN)?;
+    for (id, _) in &open {
+        close_notice(tx, *id, "A newer notice takes the place of this one.")?;
+    }
+    Ok(open.into_iter().map(|(_, text)| text).collect())
+}
+
 /// Closes what is open about this, because a backup worked, and with that the
 /// trouble is over.
 pub(crate) fn works_again(tx: &Tx, about: &About) -> Result<(), CoreError> {
