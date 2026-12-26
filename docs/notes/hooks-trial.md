@@ -1,0 +1,54 @@
+# Hooks in Claude Code and Codex: what a trial showed
+
+A hook is a small command that Claude Code or Codex runs by itself at set moments. Nonlinear uses hooks to notice that an agent is busy (Task 14 of stage 1a). This was tried in a throwaway repository with two git worktrees, on macOS, on 2026-12-24 and 2026-12-26. Each answer says whether it was **seen** in the trial, **read** in the documentation or the source, or is **not known yet**.
+
+## Claude Code 2.1.354, started as `claude -p`
+
+Two sessions, with `--input-format stream-json`, so that several messages could go into one session, `/compact` and `/clear` among them. **Seen:** each line `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"…"}]}}` is one message, and the next one goes on in the same conversation.
+
+| Question | Answer |
+|---|---|
+| Which events arrive | **Seen:** `SessionStart`, `PostToolUse`, `Stop`, `SessionEnd`, each time |
+| Is `cwd` the right worktree | **Seen:** yes, in all 22 events, and the hook also runs there |
+| Is there a `session_id` | **Seen:** in every event, and the same as `CLAUDE_CODE_SESSION_ID`, which the agent's own commands can read |
+| After `/compact` | **Seen:** the same id. `SessionStart` comes again with `source: "compact"` |
+| After `/clear` | **Seen:** a new id. First `SessionEnd` with `reason: "clear"` for the old one, 0.2 seconds later `SessionStart` with `source: "clear"` for the new one |
+| Stopped hard (`kill -9`) in the middle of a command | **Seen:** no `SessionEnd`. `--resume` goes on with the same id and `source: "resume"` |
+| A copy of a session, `--resume ID --fork-session`, while the first one is still open | **Seen:** the copy gets a new id, `SessionStart` with `source: "fork"` and a `transcript_path`, and events of its own. The first one goes on under its old id |
+| Ended normally | **Seen:** `SessionEnd` with `reason: "other"` |
+| Does the hook's text reach the agent | **Seen:** yes, from `SessionStart`, `PostToolUse` and `Stop`, each as `hookSpecificOutput.additionalContext` |
+| What the text at `Stop` does | **Seen:** the agent goes on for one more turn, and the next `Stop` has `stop_hook_active: true` |
+| Does a hook see what a wrapper has set | **Seen:** yes, a variable set for the program is there in every hook |
+| Does the folder have to be trusted first | **Read:** not under `-p`. In a normal session yes, once |
+| Time the hook adds | **Seen:** about 31 ms for a small Python script, measured by itself |
+
+**Not known yet:** the same in the Claude desktop app, and what a session says that is branched with `/branch` or moved to the background.
+
+## Codex: the command (0.172.0) and the app (0.180.0-alpha, inside ChatGPT.app)
+
+One session in the app, in a trusted worktree with approved hooks.
+
+| Question | Answer |
+|---|---|
+| Which events arrive | **Seen:** `SessionStart`, `PostToolUse` and `Stop`. No `SessionEnd` for this session in the six minutes after its last answer; whether its chat was closed by then isn't known |
+| Is `cwd` the right worktree | **Seen:** yes, in all 7 events, and the hook also runs there |
+| Is there a `session_id` | **Seen:** in every event. The hook's own variables don't have it. The agent's commands have a variable `CODEX_SESSION_ID`, and in `codex exec` also `CODEX_THREAD_ID`; their values weren't compared |
+| Does the hook's text reach the agent | **Seen:** yes. From `SessionStart` and `PostToolUse` as `additionalContext`, from `Stop` as `decision: "block"` with a `reason` |
+| What the text at `Stop` does | **Seen:** one more turn, and the next `Stop` has `stop_hook_active: true` |
+| A second session that nobody started | **Seen:** one second after the last `Stop` a `SessionStart` with `source: "fork"` came in the same folder, with a new id and no `transcript_path`, and 5.5 seconds later its `SessionEnd`. The app made it by itself; what for isn't known |
+| A folder that isn't trusted | **Seen** with `codex exec`: no hook runs, the exit code is 0, and only standard error says why |
+| A trusted folder whose hooks nobody has approved | **Seen:** no hook runs, and nothing on the screen made the owner notice. The app's own list (`hooks/list` of `codex app-server`) shows them as `untrusted`, afterwards as `trusted` |
+| Where hooks are approved | **Seen:** in the app under Settings > Hooks. **Read:** also "Review hooks" at the text field; in the command `/hooks`. A changed hook has to be approved again |
+| Do trust and approval in the app count for the command too | **Seen:** only if both use the same settings folder (`CODEX_HOME`). On the Mac of this trial they were two, so a folder trusted in the app was unknown to the command |
+| Does a git worktree have hooks of its own | **Seen:** no. For a trusted worktree the app listed and ran the hooks of the main checkout's `.codex` folder. **Read in the source:** the worktree needs a `.codex` folder as well, or the project's settings aren't looked at |
+
+**Not known yet:** whether the session id stays after compacting and clearing in Codex, and approved hooks in `codex exec`.
+
+## What follows for Nonlinear
+
+1. A new id after `/clear` is the same program going on, not a second one. The hook knows it by the `SessionEnd` with `reason: "clear"` that came just before.
+2. A crash leaves the old id standing. The same id coming back is the same run. Another one in that folder is a new run, and is told what the last one left.
+3. For Codex, the hooks belong in the owner's own file, `hooks.json` in `CODEX_HOME`, not in a project: one approval, and worktrees don't matter. If there are several such folders, each needs its own.
+4. A Codex hook that isn't approved says nothing at all. So Nonlinear has to look by itself whether hooks arrive, and say "Codex hasn't approved the hooks yet. Open Settings > Hooks."
+5. The short session that the Codex app made by itself must not count as another agent, or end the real one's work. It was a start with `source: "fork"` and without a `transcript_path`. Not every fork is like that: a copy made with Claude's `--fork-session` is real work beside the first session, so it counts as a run of its own and never takes over what the first one holds. Claude's documentation uses the same word for a branched conversation and one that was moved to the background; those haven't been tried.
+6. Nothing may wait for a `SessionEnd`. After a crash none comes, and in Codex none was seen. The time since the last sign decides.
