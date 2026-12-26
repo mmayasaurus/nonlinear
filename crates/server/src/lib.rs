@@ -290,8 +290,8 @@ pub(crate) fn asked_to_stop() -> Result<impl Future<Output = ()>, CoreError> {
     })
 }
 
-/// Closes the store of a server that has ended, for whoever in this process is the last one who
-/// has it. `nonlinear-server` doesn't need this: it ends right after its server.
+/// Closes the store of a server that was up and has ended, for whoever in this process is the last
+/// one who has it. `nonlinear-server` doesn't need this: it ends right after its server.
 ///
 /// `serve_until` takes `server.json` away, but it can't if the data folder is away just then. If
 /// the folder is back by now, the database is closed in order and leaves no log. The next start

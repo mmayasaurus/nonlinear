@@ -468,8 +468,11 @@ fn nothing_ends_the_app_without_asking() {
 /// work is missing.
 #[test]
 fn the_store_is_closed_in_the_way_of_the_server() {
-    let closes = "close_last(mine, |store| nonlinear_server::close(store, &at_the_end));";
-    assert_eq!(with(closes), BTreeMap::from([("running.rs".to_owned(), 1)]));
+    let running = &sources()["running.rs"];
+    let words = running.split_whitespace().collect::<Vec<_>>().join(" ");
+    let closes = "close_last(mine, |store| { if was_up { \
+                  nonlinear_server::close(store, &at_the_end); } });";
+    assert_eq!(words.matches(closes).count(), 1);
 }
 
 /// The text beside the copies of the database says how to quit the app before its files are moved.

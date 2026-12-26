@@ -205,7 +205,13 @@ pub fn begin(
             Ok(()) => {}
         }
         // Last. Only the next start waits for this, and the end of the app.
-        close_last(mine, |store| nonlinear_server::close(store, &at_the_end));
+        close_last(mine, |store| {
+            // One that never came up hasn't written a `server.json` of its own. If one is there,
+            // an earlier server left it for the next start.
+            if was_up {
+                nonlinear_server::close(store, &at_the_end);
+            }
+        });
         drop(held);
     };
     let name = thread::Builder::new().name("server".into());

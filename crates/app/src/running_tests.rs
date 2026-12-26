@@ -1,6 +1,7 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -273,6 +274,40 @@ fn when_the_app_ends_no_server_begins() {
     drop(held);
     assert!(hold.end(LONG));
     assert!(hold.take(LONG).is_none());
+}
+
+/// `server.json` can stay behind for a good reason: the next start has to look closer then. One
+/// that fails before it has written its own leaves that to the start after it.
+#[test]
+fn a_server_that_never_came_up_leaves_the_file_of_the_one_before_it() {
+    let dir = TempDir::new().unwrap();
+    let given = given(&dir, Some(0));
+    let data = dir.path().join("data");
+    let file = data.join("server.json");
+    let begun = start(&given);
+    let of_the_first = std::fs::read(&file).unwrap();
+    begun.stop();
+    assert!(!file.exists());
+    // Both servers are of this process, so its number doesn't tell them apart.
+    std::fs::write(&file, &of_the_first).unwrap();
+    // Each start writes the keys anew. With that file locked, as the Finder does it, a start
+    // opens the database and can't go on.
+    let lock = |flag: &str| {
+        let mut chflags = Command::new("/usr/bin/chflags");
+        let done = chflags.arg(flag).arg(data.join("keys.json")).status();
+        assert!(done.unwrap().success());
+    };
+    lock("uchg");
+    let hold = Hold::default();
+    let desk = |_: &Path| -> Arc<dyn Desk> { Arc::new(StandIn::default()) };
+    let begun = begin(&given, hold.take(LONG).unwrap(), desk, quiet(), |_| ());
+    let has_ended = hold.end(LONG);
+    lock("nouchg");
+    assert!(has_ended);
+    let why = begun.err().unwrap().to_string();
+    assert!(why.contains("keys.json"), "{why}");
+    let is_still_there = std::fs::read(&file).is_ok_and(|now| now == of_the_first);
+    assert!(is_still_there);
 }
 
 /// Says which thread closes it.
