@@ -24,6 +24,17 @@ fn a_call_reads_as_it_is_written() {
         json!({ "heard": { "sign": "file_change" } }),
         json!({ "owner": "back_up_now" }),
         json!({ "owner": { "add_team": { "prefix": "TST", "name": "Test" } } }),
+        json!({ "edit": [
+            { "what": { "issue": "TST-1" }, "changes": [
+                { "field": "priority", "from": 0, "to": 2 },
+                { "field": "due_on", "from": null, "to": "2026-12-31" },
+                { "field": "labels", "from": null, "to": { "add": [3], "remove": [] } },
+            ] },
+            { "what": { "project": 4 }, "changes": [] },
+        ] }),
+        json!({ "relate": { "from": "TST-1", "kind": "blocks", "to": "TST-2" } }),
+        json!({ "owner": { "place": { "id": "TST-1", "status": 3, "after": null } } }),
+        json!({ "owner": { "move_to_team": { "ids": ["TST-1"], "team": "OTH" } } }),
     ] {
         let read: Call = from_value(call(op.clone())).unwrap();
         assert_eq!(to_value(&read).unwrap(), call(op));
@@ -60,6 +71,12 @@ fn what_the_server_does_not_know_is_never_ignored() {
         json!({ "prove": { "id": "TST-1", "text": "", "attachment": { "id": 1, "v": 2 } } }),
         json!({ "owner": { "add_crew": { "name": "a", "family": "b", "role": "owner" } } }),
         json!({ "owner": { "end_claim": { "id": "TST-1", "move_to": 3, "to": 3 } } }),
+        json!({ "edit": [{ "what": { "issue": "TST-1" }, "changes": [], "anyway": true }] }),
+        json!({ "edit": [{ "what": { "nobody": 1 }, "changes": [] }] }),
+        json!({ "edit": [{ "what": { "issue": "TST-1" }, "changes": [
+            { "field": "colour", "from": null, "to": null }
+        ] }] }),
+        json!({ "owner": { "add_project": { "team": "TST", "name": "x", "due": "x" } } }),
     ] {
         let error = from_value::<Call>(call(op.clone())).unwrap_err();
         // For that reason, and not because something is missing.
@@ -136,6 +153,10 @@ fn what_would_undo_something_is_never_only_left_out() {
             json!({ "owner": { "end_claim": { "id": "TST-1" } } }),
             "move_to",
         ),
+        (
+            json!({ "owner": { "place": { "id": "TST-1", "status": 3 } } }),
+            "after",
+        ),
     ] {
         let error = serde_json::from_value::<Op>(call.clone()).unwrap_err();
         let missing = format!("missing field `{field}`");
@@ -148,6 +169,15 @@ fn what_would_undo_something_is_never_only_left_out() {
         }
         inner[field] = Value::Null;
         serde_json::from_value::<Op>(said).unwrap();
+    }
+    // What a change expects to find is never left out, and neither is what it leaves.
+    for field in ["from", "to"] {
+        let mut change = json!({ "field": "due_on", "from": null, "to": null });
+        change.as_object_mut().unwrap().remove(field);
+        let edit = json!({ "edit": [{ "what": { "issue": "TST-1" }, "changes": [change] }] });
+        let error = serde_json::from_value::<Op>(edit).unwrap_err();
+        let missing = format!("missing field `{field}`");
+        assert!(error.to_string().contains(&missing), "{error}");
     }
 }
 

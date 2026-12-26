@@ -17,7 +17,8 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
 use nonlinear_server::{Jobs, listen};
 use nonlinear_wire::{
-    ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, Op, OwnerOp, Sign, name_key,
+    Change, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
+    Notice, Op, OwnerOp, Sign, What, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -186,6 +187,37 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::SetSecondBackupFolder { folder: None },
         OwnerOp::BackUpNow,
+        OwnerOp::AddProject(NewProject {
+            team: "TST".into(),
+            name: "A project".into(),
+            goal: String::new(),
+            color: None,
+            state: None,
+            priority: 0,
+            lead: None,
+            starts_on: None,
+            due_on: None,
+        }),
+        OwnerOp::AddStatus {
+            team: "TST".into(),
+            name: "Soon".into(),
+            kind: "todo".into(),
+        },
+        OwnerOp::AddLabelToTeam(NewLabel {
+            team: None,
+            group: None,
+            name: "Red".into(),
+            color: None,
+        }),
+        OwnerOp::Place {
+            id: id(),
+            status: 2,
+            after: None,
+        },
+        OwnerOp::MoveToTeam {
+            ids: vec![id()],
+            team: "TST".into(),
+        },
     ]
 }
 
@@ -202,6 +234,11 @@ fn owner_place(op: &OwnerOp) -> usize {
         OwnerOp::MarkDone { .. } => 6,
         OwnerOp::SetSecondBackupFolder { .. } => 7,
         OwnerOp::BackUpNow => 8,
+        OwnerOp::AddProject(_) => 9,
+        OwnerOp::AddStatus { .. } => 10,
+        OwnerOp::AddLabelToTeam(_) => 11,
+        OwnerOp::Place { .. } => 12,
+        OwnerOp::MoveToTeam { .. } => 13,
     }
 }
 
@@ -257,6 +294,14 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let handoff = NewHandoff {
         tried: text(),
         ..NewHandoff::default()
+    };
+    let edit = Edit {
+        what: What::Issue("TST-2".into()),
+        changes: vec![Change {
+            field: Field::Priority,
+            from: json!(0),
+            to: json!(1),
+        }],
     };
     vec![
         (Op::Whoami, true),
@@ -403,6 +448,24 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
+        // On the issue that it filed above, because it has let go of the other one.
+        (Op::Edit(vec![edit]), false),
+        (
+            Op::Relate {
+                from: "TST-2".into(),
+                kind: "blocks".into(),
+                to: id(),
+            },
+            false,
+        ),
+        (
+            Op::Unrelate {
+                from: "TST-2".into(),
+                kind: "blocks".into(),
+                to: id(),
+            },
+            false,
+        ),
     ]
 }
 
@@ -439,6 +502,9 @@ fn agent_place(op: &Op) -> usize {
         Op::Unclaim { .. } => 26,
         Op::SignOff => 27,
         Op::File { .. } => 28,
+        Op::Edit(_) => 29,
+        Op::Relate { .. } => 30,
+        Op::Unrelate { .. } => 31,
         Op::Owner(_) => usize::MAX,
     }
 }
@@ -2108,6 +2174,10 @@ async fn a_key_never_goes_into_a_folder_that_was_put_there_meanwhile() {
     for op in [
         json!({ "add_crew": { "name": "agent-b", "family": "b" } }),
         json!({ "rename_crew": { "id": 1, "name": "agent-c" } }),
+        json!({ "edit": [{
+            "what": { "crew": 1 },
+            "changes": [{ "field": "name", "from": "agent-a", "to": "agent-c" }],
+        }] }),
     ] {
         let clock = Arc::new(Meanwhile::default());
         let dir = TempDir::new().unwrap();
@@ -2118,7 +2188,12 @@ async fn a_key_never_goes_into_a_folder_that_was_put_there_meanwhile() {
         let elsewhere = TempDir::new().unwrap();
         let (data, moved) = (s.store.dir().to_owned(), elsewhere.path().join("moved"));
         *clock.then.lock().unwrap() = Some(Box::new(move || replace(&data, &moved)));
-        let why = s.call(&owner, json!({ "owner": op })).await.refused(503);
+        let op = if op.get("edit").is_some() {
+            op
+        } else {
+            json!({ "owner": op })
+        };
+        let why = s.call(&owner, op).await.refused(503);
         assert!(why.contains("was moved or replaced"), "{why}");
         assert!(why.contains("Put back what was there"), "{why}");
         assert!(!why.contains("nothing was done"), "{why}");

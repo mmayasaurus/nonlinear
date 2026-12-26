@@ -10,7 +10,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::{ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, ProofFile, Sign, Snapshot};
+use crate::{
+    Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
+    ProofFile, Sign, Snapshot,
+};
 
 /// The largest call, in bytes.
 pub const MAX_CALL: usize = 5 * 1024 * 1024;
@@ -169,6 +172,23 @@ pub enum Op {
         #[serde(default)]
         anyway: bool,
     },
+    /// All of these changes or none. An agent may change some fields of an issue that
+    /// it has, or that it filed and nobody else has. Answers the numbers of the events
+    /// that can be taken back.
+    Edit(Vec<Edit>),
+    /// `from` blocks `to`, is `related` to it or is a `duplicate` of it. Who may say so
+    /// goes by either of the two.
+    Relate {
+        from: String,
+        kind: String,
+        to: String,
+    },
+    /// Takes that back. Also fine if it wasn't so.
+    Unrelate {
+        from: String,
+        kind: String,
+        to: String,
+    },
     Resolve {
         id: String,
         text: String,
@@ -204,6 +224,31 @@ pub enum OwnerOp {
     AddTeam {
         prefix: String,
         name: String,
+    },
+    /// Answers the project's number.
+    AddProject(NewProject),
+    /// A status of a kind, right after the others of that kind. Answers its number.
+    AddStatus {
+        /// The team's prefix.
+        team: String,
+        name: String,
+        kind: String,
+    },
+    /// Answers the label's number.
+    AddLabelToTeam(NewLabel),
+    /// Puts an issue into the column of a status, right below the issue `after`, or at
+    /// the top if that is `null`. Answers what `Op::Edit` does.
+    Place {
+        id: String,
+        status: i64,
+        #[serde(deserialize_with = "Option::deserialize")]
+        after: Option<String>,
+    },
+    /// Moves issues to the team with this prefix. Each gets a new number there, and its
+    /// old ID still finds it. Answers a list of `Moved`.
+    MoveToTeam {
+        ids: Vec<String>,
+        team: String,
     },
     /// Answers the crew member's number. Its key is only ever in the file.
     AddCrew(NewCrew),
