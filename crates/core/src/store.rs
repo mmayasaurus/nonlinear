@@ -5,7 +5,8 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use rusqlite::config::DbConfig;
 use rusqlite::{
@@ -49,6 +50,8 @@ pub struct Store {
     /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
     may_commit: Arc<AtomicBool>,
+    /// Nothing is saved any more. Looked at by whoever has just got the writer.
+    stopping: AtomicBool,
     pub(crate) running: Running,
     home: Home,
     clock: Arc<dyn Clock>,
@@ -120,6 +123,7 @@ impl Store {
             key_reader: Mutex::new(key_reader),
             writer: Mutex::new(writer),
             may_commit,
+            stopping: AtomicBool::new(false),
             running: Running::default(),
             home,
             clock,
@@ -155,6 +159,26 @@ impl Store {
         self.home.moved()
     }
 
+    /// From here on nothing is saved any more. For whoever is about to stop, before
+    /// `fold_in_the_log`: what is saved after that could be in nothing but a log that is
+    /// gone, and whoever asked for it would have been told yes.
+    ///
+    /// A save that is under way gets through first, so this waits for it. Those that wait
+    /// for their turn are refused, as all that come later.
+    pub fn stop_saving(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        drop(lock(&self.writer));
+    }
+
+    /// The writer, for a change.
+    fn to_save(&self) -> Result<MutexGuard<'_, Connection>, CoreError> {
+        let writer = lock(&self.writer);
+        if self.stopping.load(Ordering::SeqCst) {
+            return Err(CoreError::Stopping);
+        }
+        Ok(writer)
+    }
+
     /// Puts what is only in the log so far into the database, for whoever is about
     /// to stop. What was saved is there then, even if the log was taken away
     /// meanwhile: SQLite still has that file open.
@@ -172,15 +196,27 @@ impl Store {
             return Ok(false);
         }
         let run = || {
-            let (in_use, all_there) =
-                lock(&self.writer).query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
-                    let (held_up, in_log, in_database): (bool, i64, i64) =
-                        (r.get(0)?, r.get(1)?, r.get(2)?);
-                    // Somebody who reads what is newest only keeps the log from
-                    // being emptied. Below zero, SQLite couldn't even begin.
-                    let all_there = !held_up || (in_log >= 0 && in_log == in_database);
-                    Ok((held_up, all_there))
-                })?;
+            let mut writer = lock(&self.writer);
+            // By the clock. SQLite only adds up the pauses that it asks for, and a Mac that
+            // saves energy makes each of them more than twice as long. The server gives up
+            // before that, and couldn't say who is in the way.
+            let since = Instant::now();
+            writer.busy_handler(Some(move |_| {
+                thread::sleep(Duration::from_millis(20));
+                since.elapsed() < BUSY_TIMEOUT
+            }))?;
+            let folded = writer.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                let (held_up, in_log, in_database): (bool, i64, i64) =
+                    (r.get(0)?, r.get(1)?, r.get(2)?);
+                // Somebody who reads what is newest only keeps the log from
+                // being emptied. Below zero, SQLite couldn't even begin.
+                let all_there = !held_up || (in_log >= 0 && in_log == in_database);
+                Ok((held_up, all_there))
+            });
+            // However it ended: the time above is used up then, and whoever saves next
+            // wouldn't wait at all.
+            writer.busy_timeout(BUSY_TIMEOUT)?;
+            let (in_use, all_there) = folded?;
             if !all_there {
                 return Err(CoreError::Internal(about_path(
                     "Some of the newest changes are still only in nonlinear.db-wal, because \
@@ -297,7 +333,7 @@ impl Store {
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
         let run = || {
-            let mut conn = lock(&self.writer);
+            let mut conn = self.to_save()?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits);
             housekeeping(&tx)?;
@@ -322,7 +358,7 @@ impl Store {
         asked: &Asked,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let mut conn = lock(&self.writer);
+        let mut conn = self.to_save()?;
         // Dropping either of these without committing, as a crash does, rolls back.
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(reply) = earlier_reply(&outer, ctx, asked)? {

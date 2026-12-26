@@ -51,6 +51,9 @@ pub enum CoreError {
     Forbidden(String),
     #[error("{0}")]
     Internal(String),
+    /// The server is at its last step. See `Store::stop_saving`.
+    #[error("Nonlinear is stopping, so nothing was saved. Try again once it runs again.")]
+    Stopping,
 }
 
 /// Every message about a failed change has this in it.

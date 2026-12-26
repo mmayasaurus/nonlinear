@@ -202,9 +202,9 @@ impl Store {
         } else {
             Second::Busy(top.clone())
         };
-        if matches!(second, Second::Failed(_)) {
-            // The same here: it was no fault of the second folder.
-            self.still_in_place()?;
+        // The same here: it was no fault of the second folder.
+        if matches!(second, Second::Failed(_)) && !self.may_go_on()? {
+            return Ok(());
         }
         if let Some(place) = &place {
             // Before it is told, or another backup could say that it's late after
@@ -220,15 +220,29 @@ impl Store {
     /// is made in it goes by its path, and that leads into another one then, which
     /// has backups of its own.
     fn still_in_place(&self) -> Result<(), CoreError> {
-        let said = match self.moved() {
-            None => return Ok(()),
-            Some(Moved::Folder) => {
+        self.moved()
+            .map_or(Ok(()), |moved| Err(self.doesnt_count(moved)))
+    }
+
+    /// Whether anything more is done once a backup has its name. If only the log is gone,
+    /// it counts, because all that was saved before is in it. The next one does the rest.
+    fn may_go_on(&self) -> Result<bool, CoreError> {
+        match self.moved() {
+            None => Ok(true),
+            Some(Moved::Log) => Ok(false),
+            Some(Moved::Folder) => Err(self.doesnt_count(Moved::Folder)),
+        }
+    }
+
+    fn doesnt_count(&self, moved: Moved) -> CoreError {
+        let said = match moved {
+            Moved::Folder => {
                 "The data folder below, or the database in it, was moved or replaced during the \
                  backup, so this backup doesn't count. Put back what was there, start Nonlinear \
                  again, then back up again."
                     .into()
             }
-            Some(Moved::Log) => format!(
+            Moved::Log => format!(
                 "The file nonlinear.db-wal in the data folder below, where the newest work is \
                  kept, was moved or replaced during the backup, so this backup doesn't count. The \
                  server {}. {}",
@@ -236,7 +250,7 @@ impl Store {
                 Moved::Log.advice()
             ),
         };
-        Err(CoreError::Internal(about_path(&said, self.dir())))
+        CoreError::Internal(about_path(&said, self.dir()))
     }
 
     fn first_copy(&self, now: Ms, written: &dyn Fn(&Path)) -> Result<Made, CoreError> {
@@ -279,8 +293,9 @@ impl Store {
 
     /// Clears the old ones among the first copies, now that `made` counts.
     fn clear_own(&self, now: Ms, made: &Path) -> Result<(), CoreError> {
-        self.still_in_place()?;
-        clear_old(&self.backups(), now, made);
+        if self.may_go_on()? {
+            clear_old(&self.backups(), now, made);
+        }
         Ok(())
     }
 

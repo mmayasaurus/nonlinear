@@ -354,6 +354,84 @@ fn what_was_saved_stays_when_the_log_is_taken_away_while_it_runs() {
     }
 }
 
+/// Calls can still be at work when the server waits no longer for them. Whatever they
+/// saved after it has put everything into the database would be in a log that is gone.
+#[test]
+fn nothing_is_saved_into_a_log_that_is_gone_after_the_last_step() {
+    let top = TempDir::new().unwrap();
+    let top = top.path();
+    let data = top.join("data");
+    let mut server = Running::start(top);
+    server.is_quiet();
+    let id = server.add_issue();
+    let agent = json!({ "name": "agent-a", "family": "one" });
+    assert_eq!(server.ask(json!({ "owner": { "add_crew": agent } })).0, 200);
+    let keys = fs::read(data.join("keys.json")).unwrap();
+    let keys: Value = serde_json::from_slice(&keys).unwrap();
+    server.key = keys["AGENT-A"].as_str().unwrap().into();
+    // More lines than a pipe holds, and nobody reads them. At its end the program waits
+    // a second for that, which gives whatever is still at work the time to go on.
+    let asks = format!(
+        "GET /v1/blobs/{} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n",
+        "0".repeat(64),
+        server.port
+    );
+    let mut stream = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+    let mut answers = BufReader::new(stream.try_clone().unwrap());
+    thread::scope(|both| {
+        both.spawn(|| stream.write_all(asks.repeat(4000).as_bytes()).unwrap());
+        let mut answered = 0;
+        while answered < 4000 {
+            let mut line = Vec::new();
+            assert!(answers.read_until(b'\n', &mut line).unwrap() > 0);
+            // An answer can stand right behind the body of the one before it.
+            answered += usize::from(line.windows(13).any(|part| part == b"HTTP/1.1 401 "));
+        }
+    });
+
+    // Another program holds up whatever wants to save, until the last step has begun.
+    let other = Connection::open(data.join("nonlinear.db")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let (log, aside) = (data.join(LOG), top.join("aside"));
+    let calls = ["one", "two", "three", "four"];
+    let answers = thread::scope(|all| {
+        let (server, id) = (&server, &id);
+        let ask = |text| {
+            let call = json!({ "comment": { "id": id, "body": text } });
+            all.spawn(move || server.ask(call))
+        };
+        let answers = calls.map(ask);
+        thread::sleep(Duration::from_millis(300));
+        server.ask_to_stop();
+        let since = Instant::now();
+        while data.join("server.json").exists() {
+            assert!(since.elapsed() < LONG, "it doesn't stop");
+            thread::sleep(Duration::from_millis(5));
+        }
+        // It waits 5 seconds for the calls. They found the log in its place.
+        thread::sleep(Duration::from_millis(5300));
+        fs::rename(&log, &aside).unwrap();
+        other.execute_batch("ROLLBACK").unwrap();
+        answers.map(|answer| answer.join())
+    });
+    let (code, _) = server.ends();
+    assert_eq!(code, Some(0));
+    let left = fs::metadata(&aside).unwrap().len();
+    assert_eq!(left, 0, "bytes were saved after the last step");
+
+    drop(other);
+    if log.exists() {
+        fs::rename(&log, top.join("other")).unwrap();
+    }
+    let there = Running::start(top).said_on(&id);
+    for (text, answer) in calls.iter().zip(answers) {
+        // Most of them hear nothing, because the program ends.
+        if answer.is_ok_and(|(status, _)| status == 200) {
+            assert!(there.contains(&text.to_string()), "{text} is gone");
+        }
+    }
+}
+
 /// An old log would otherwise be read as if it were the newest work, and undo what
 /// was saved since, or damage the database.
 #[test]

@@ -98,6 +98,7 @@ impl From<CoreError> for Refusal {
             CoreError::Internal(message) => {
                 Refusal::new(StatusCode::INTERNAL_SERVER_ERROR, message)
             }
+            CoreError::Stopping => Refusal::new(StatusCode::SERVICE_UNAVAILABLE, error.to_string()),
         }
     }
 }

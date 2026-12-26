@@ -411,6 +411,21 @@ fn a_job_that_fails_is_told_once_and_tried_again() {
     assert_eq!(b.notices(), [] as [&str; 0]);
 }
 
+/// It can begin just before the end. Nothing is wrong with the jobs then, and nobody
+/// could be told.
+#[test]
+fn a_round_after_the_last_step_is_no_trouble() {
+    let mut b = Bench::new();
+    b.store.stop_saving();
+    assert!(b.round(), "a backup needs nothing to be saved");
+    let lines = b.lines.all();
+    assert!(
+        !lines.iter().any(|line| line.contains("failed")),
+        "{lines:?}"
+    );
+    assert_eq!(b.notices(), [] as [&str; 0]);
+}
+
 #[test]
 fn old_replies_go_by_themselves() {
     let mut b = Bench::new();

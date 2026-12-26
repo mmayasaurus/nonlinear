@@ -2202,6 +2202,30 @@ async fn an_agent_can_look_when_nothing_can_be_saved() {
     }
 }
 
+/// Calls that run on past the time that a stop waits for them.
+#[tokio::test]
+async fn a_call_that_comes_after_the_last_step_hears_that_it_stops() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let a = s.agent("agent-a").await;
+    s.call(&a, json!({ "sign_on": {} })).await.ok();
+    s.store.stop_saving();
+    let comment = json!({ "comment": { "id": id, "body": "Hello." } });
+    let team = json!({ "owner": { "add_team": { "prefix": "NEW", "name": "New" } } });
+    for (who, op) in [
+        (&a, &comment),
+        (&a.run("run-1"), &comment),
+        (&s.owner(), &team),
+    ] {
+        let why = s.call(who, op.clone()).await.refused(503);
+        assert!(why.contains("Nonlinear is stopping"), "{why}");
+    }
+    for who in [&a, &a.run("run-1")] {
+        let view = s.call(who, json!({ "view": { "id": id } })).await.ok();
+        assert_eq!(view["comments"], json!([]));
+    }
+}
+
 #[tokio::test]
 async fn a_change_waits_until_its_run_can_be_noted() {
     let s = Server::new();

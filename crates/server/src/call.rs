@@ -253,7 +253,7 @@ pub(crate) fn visit(store: &Store, needs: Needs, who: &Visitor) -> Result<Option
     let session = match store.session_for(who.crew, &who.spot) {
         // Which run this is can't be noted, such as on a full disk. Looking goes
         // on. A change could be another run's, and waits until it can be.
-        Err(CoreError::Internal(_)) if needs == Needs::Looks => {
+        Err(CoreError::Internal(_) | CoreError::Stopping) if needs == Needs::Looks => {
             return Ok(store.session_to_look(who.crew, &who.spot)?);
         }
         session => session?,
