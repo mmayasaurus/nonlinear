@@ -401,7 +401,10 @@ fn a_watch_that_starts_shortens_nothing() {
     assert_eq!(runs_out(&b, &a), before);
     b.pass(QUIET + HOUR);
     assert!(held(&b, &id));
-    // The shorter limit goes with the next sign.
+    // A file that changes leaves what is there, as long as that is more.
+    b.store.note_change_in(&tree).unwrap();
+    assert_eq!(runs_out(&b, &a), before);
+    b.pass(10 * MINUTE);
     b.store.note_change_in(&tree).unwrap();
     let short = b.clock.now() + QUIET;
     assert_eq!(runs_out(&b, &a), (short, short));
@@ -414,8 +417,11 @@ fn a_watch_that_stops_gives_the_longer_limit_from_the_last_sign() {
     let a = in_worktree(&b, "agent-a", &tree);
     let (id, _) = claim(&b, &a);
     b.store.note_watched(std::slice::from_ref(&tree)).unwrap();
+    // Long after the claim, so that what a file gives is all that is left.
+    b.pass(100 * MINUTE);
     b.store.note_change_in(&tree).unwrap();
     let sign = b.clock.now();
+    assert_eq!(runs_out(&b, &a), (sign + QUIET, sign + QUIET));
     b.pass(29 * MINUTE);
     b.store.note_watched(&[]).unwrap();
     assert_eq!(heard(&b, &a), sign, "nobody was heard from");
