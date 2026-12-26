@@ -747,6 +747,16 @@ test('what is no day stays in its field, and is never dropped without a word', a
   await expect(picked(page, '2026-12-14 to 2027-01-20')).toBeFocused()
 })
 
+test('a field that is only emptied shows its day again', async ({ page }) => {
+  await openGallery(page)
+  await open(page, '2026-12-01 to 2027-01-08')
+  await from(page).fill('')
+  await keys(page, 'Tab')
+  await expect(to(page)).toBeFocused()
+  await expect(from(page)).toHaveValue('December 1')
+  await expect(foot(page)).toHaveText('December 1 to January 8, 39 days')
+})
+
 test('an end that comes before the beginning stays in its field too', async ({ page }) => {
   await openGallery(page)
   await open(page, 'From 2026-12-01')
