@@ -707,6 +707,55 @@ fn being_stuck_ends_when_the_work_does() {
     }
 }
 
+/// Whoever checks says that it is stuck so that the owner hears of it. What somebody else
+/// said about it isn't theirs, and claiming the check later is no way around that.
+#[test]
+fn whoever_checks_takes_off_only_a_mark_of_its_own() {
+    let (b, id, a, z) = two();
+    let third = b.agent("agent-c", "family-z");
+    let mark = || view(&b, &id).stuck;
+    let says = |who: &Ctx, why: Option<&str>| b.store.stuck(who, &id, why);
+    let not_its_own = || {
+        let before = (mark(), count(&b, "events"));
+        for why in [None, Some("Mine.")] {
+            assert_eq!(
+                forbidden(says(&z.ctx(), why)),
+                "While TST-1 waits for a check, you can take off or replace only a mark as stuck \
+                 that you set yourself."
+            );
+        }
+        assert_eq!((mark(), count(&b, "events")), before);
+    };
+    // Said by the agent at work, before the owner sent it to be checked.
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    says(&a.ctx(), Some("No idea.")).unwrap();
+    set_status(&b, &id, "needs_check");
+    not_its_own();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    not_its_own();
+    // By the owner.
+    says(&owner_ctx(), Some("No iPad.")).unwrap();
+    not_its_own();
+    says(&owner_ctx(), None).unwrap();
+    // By nobody else: it can say so, in other words too, and take that back.
+    for why in [Some("I can't run it."), Some("Not here."), None] {
+        says(&z.ctx(), why).unwrap();
+        assert_eq!(mark().as_deref(), why);
+    }
+    // By one that checked it before.
+    says(&z.ctx(), Some("I can't run it.")).unwrap();
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    b.store.claim(&third.ctx(), &id, false, &[]).unwrap();
+    forbidden(says(&third.ctx(), None));
+
+    // Whoever works on it next goes on with it, whoever said that.
+    b.store.check(&third.ctx(), &id, false, "No.").unwrap();
+    assert!(mark().is_some());
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    says(&a.ctx(), None).unwrap();
+    assert_eq!(mark(), None);
+}
+
 #[test]
 fn a_call_that_changes_nothing_records_nothing() {
     let (b, id, a, _) = two();

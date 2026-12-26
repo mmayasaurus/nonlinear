@@ -160,7 +160,8 @@ pub enum Op {
         issue: String,
         answer: Option<String>,
     },
-    /// If `why` is `null`, the issue isn't stuck any more.
+    /// If `why` is `null`, the issue isn't stuck any more. While it waits for a check, an
+    /// agent can take off or replace only what it said itself.
     Stuck {
         id: String,
         #[serde(deserialize_with = "Option::deserialize")]

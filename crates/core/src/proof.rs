@@ -17,7 +17,7 @@ use crate::claims::{
 use crate::edit_events::Said;
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
 use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
-use crate::stuck::{Stuck, set_stuck};
+use crate::stuck::{Stuck, set_stuck, stuck_now};
 use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
 use crate::views::shown;
 use crate::{
@@ -245,6 +245,7 @@ impl Store {
             if why.is_some_and(|why| why.trim().is_empty()) {
                 return Err(CoreError::Invalid("Say why it is stuck.".into()));
             }
+            leaves_the_marks_of_others(tx, &issue)?;
             let stuck = why.map(|why| {
                 Ok::<_, CoreError>(Stuck {
                     reason: why.into(),
@@ -389,6 +390,24 @@ fn ask_for_a_checker(tx: &Tx, issue: i64) -> Result<Option<Option<String>>, Core
         [issue],
     )?;
     Ok(Some(own))
+}
+
+/// Refuses an agent to take off or replace what somebody else said about why an issue is
+/// stuck, while that waits for a check or is being checked. It goes by the status and not
+/// by the claim, or an agent could do it first and claim the check after that.
+fn leaves_the_marks_of_others(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
+    if tx.ctx.actor == Actor::Owner || status_kind(tx.conn, issue.id)? != NEEDS_CHECK {
+        return Ok(());
+    }
+    let me = tx.ctx.actor.author()?;
+    if stuck_now(tx.conn, issue.id)?.is_none_or(|mark| mark.by == me) {
+        return Ok(());
+    }
+    Err(CoreError::Forbidden(format!(
+        "While {} waits for a check, you can take off or replace only a mark as stuck that you \
+         set yourself.",
+        issue.name
+    )))
 }
 
 /// Refuses the agent that is checking an issue what its worker would say.
