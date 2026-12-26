@@ -8,6 +8,10 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Puts the window's files into the program. `npm run build` in web/ has to make them first.
+pages = ["dep:rust-embed"]
+
 [dependencies]
 nonlinear-core = { path = "../core" }
 nonlinear-wire = { path = "../wire" }
@@ -15,6 +19,7 @@ axum = { workspace = true }
 futures-util = { workspace = true }
 http-body-util = { workspace = true }
 jiff = { workspace = true }
+rust-embed = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tempfile = { workspace = true }

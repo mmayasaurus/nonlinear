@@ -186,7 +186,7 @@ impl Ready {
         op: Op,
         words: impl FnOnce(&Show, T) -> String,
     ) -> Result<Done, Failed> {
-        let Reply { ok, notice } = self.call(command, op)?;
+        let Reply { ok, notice, .. } = self.call(command, op)?;
         let text = words(&self.show, found(&ok)?);
         Ok(Done {
             ok,
@@ -209,7 +209,7 @@ impl Ready {
             0 => 0,
             limit => limit.saturating_add(1),
         };
-        let Reply { mut ok, notice } = self.call(command, op(one_more))?;
+        let Reply { mut ok, notice, .. } = self.call(command, op(one_more))?;
         let mut more = None;
         if let Some(list) = ok.as_array_mut()
             && limit > 0
@@ -239,7 +239,7 @@ impl Ready {
         op: Op,
         words: impl FnOnce(&Show, T) -> String,
     ) -> Result<Done, Failed> {
-        let Reply { ok, notice } = self.call(command, op)?;
+        let Reply { ok, notice, .. } = self.call(command, op)?;
         let text = match shaped(&ok) {
             Some(came) => words(&self.show, came),
             // It is no failure that this can't be read.
@@ -688,7 +688,7 @@ impl Ready {
         (id, version): (i64, Option<u32>),
         to: &Path,
     ) -> Result<Done, Failed> {
-        let Reply { ok, notice } = self.call(command, Op::File { id, version })?;
+        let Reply { ok, notice, .. } = self.call(command, Op::File { id, version })?;
         let file: AttachedFile = found(&ok)?;
         let keep = |from: &mut dyn Read| save::save(from, &file.sha, to);
         let saved = self.client.fetch(&self.place, &file.sha, WAIT, keep);

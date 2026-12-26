@@ -1,18 +1,24 @@
 //! The local server that `non` and other clients talk to. It listens on this Mac
-//! only, wants a key with everything, and leaves every rule to the core.
+//! only, wants a key with everything about anybody, and leaves every rule to the core.
 
 mod auth;
 mod blobs;
 mod call;
+mod copies;
+mod desk;
 mod door;
 mod jobs;
 mod keyring;
+mod kinds;
 mod listen;
+mod live;
 mod log;
 mod owner;
+mod pages;
 mod program;
 mod refusal;
 mod turns;
+mod window;
 
 use std::fs;
 use std::future::{Future, IntoFuture};
@@ -28,11 +34,13 @@ use tokio::sync::oneshot;
 use tokio::task;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
+pub use desk::{Answers, AskedOfMac, Desk, MacNotice, StandIn};
 pub use door::{App, Settings};
 pub use jobs::{Folder, Jobs};
 pub use listen::listen;
 pub use log::{Log, quiet_crashes};
 pub use program::run;
+pub use window::Window;
 
 use door::without_folder;
 use listen::{Few, Link, Patience};
@@ -100,6 +108,7 @@ pub async fn serve_until(
 
     let (finish, finishing) = oneshot::channel::<()>();
     let (at_work, not_there) = (Arc::clone(&app.at_work), Arc::clone(&app.moved));
+    let live = Arc::clone(&app.live);
     let app = Arc::new(app);
     let router = Arc::clone(&app).router();
     let serving = axum::serve(
@@ -123,6 +132,8 @@ pub async fn serve_until(
         )),
     };
     log.line("stopping");
+    // The streams never end by themselves, and neither does a dialog that is still open.
+    live.end();
     working.abort();
     // First, so that nobody new is sent here. Not even for this is a disk waited
     // for that doesn't answer.
@@ -210,7 +221,7 @@ async fn work(app: Arc<App>, every: Duration) {
 }
 
 /// Ends when somebody asks the program to stop.
-fn asked_to_stop() -> Result<impl Future<Output = ()>, CoreError> {
+pub(crate) fn asked_to_stop() -> Result<impl Future<Output = ()>, CoreError> {
     let mut ctrl_c = signal(SignalKind::interrupt()).map_err(internal)?;
     let mut terminate = signal(SignalKind::terminate()).map_err(internal)?;
     Ok(async move {

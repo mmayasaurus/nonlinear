@@ -2,6 +2,9 @@
 //! and everything the server writes down.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+pub mod open;
+pub mod window_ops;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};

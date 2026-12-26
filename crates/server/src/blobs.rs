@@ -22,7 +22,7 @@ use tokio::task;
 use tokio::time::timeout;
 
 use crate::auth::{Caller, only};
-use crate::call::{Needs, allowed, visit, visitor};
+use crate::call::{Needs, allowed, can_change, visit, visitor};
 use crate::door::{App, Good, blocking, length};
 use crate::refusal::Refusal;
 
@@ -38,6 +38,7 @@ pub(crate) async fn save(
     headers: &HeaderMap,
     body: &mut Body,
 ) -> Result<Good, Refusal> {
+    can_change(app, Needs::Works)?;
     seen_at(app, caller, Needs::Works, headers).await?;
     allowed(caller, Needs::Works)?;
     let max = app.settings.max_file;

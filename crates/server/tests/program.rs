@@ -601,3 +601,112 @@ fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
     let added = original.owner(&add("CPY"));
     assert_eq!(text(&added.stdout), "{\"ok\":2,\"notice\":null}\n");
 }
+
+// ---- With a page for a browser ----
+
+/// Starts it with its page, and gives back the lines that it prints.
+fn with_a_page(place: &Place, picks: &Path) -> (Running, Receiver<String>) {
+    let (line, lines) = mpsc::channel();
+    let mut running = place.start_with(|command| {
+        command.arg("--window-for-tests").stdout(Stdio::piped());
+        command.env("NONLINEAR_PICKS", picks);
+    });
+    let stdout = BufReader::new(running.child.stdout.take().unwrap());
+    thread::spawn(move || {
+        for one in stdout.lines().map_while(Result::ok) {
+            if line.send(one).is_err() {
+                break;
+            }
+        }
+    });
+    (running, lines)
+}
+
+#[test]
+fn a_page_for_tests_has_its_key_where_no_server_sees_it() {
+    let place = Place::new();
+    let picks = place.user.path().join("picks");
+    fs::create_dir(&picks).unwrap();
+    let (mut server, printed) = with_a_page(&place, &picks);
+    let address = printed.recv_timeout(LONG).unwrap();
+    let (page, key) = address.split_once("#key=").unwrap();
+    assert_eq!(key.len(), 47, "{address}");
+    let there = ServerFile::read(&place.data).unwrap();
+    assert_eq!(page, format!("http://127.0.0.1:{}/", there.port));
+
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let status = agent.get(page).call().unwrap().status();
+    assert_eq!(status, if cfg!(feature = "pages") { 200 } else { 503 });
+    let ask = |key: &str, op: &Value| {
+        let call = json!({
+            "request_id": uuid::Uuid::new_v4(),
+            "place": { "program": "window", "folder": "/" },
+            "op": op,
+        });
+        let mut answer = agent
+            .post(format!("{page}v1/call"))
+            .header("Authorization", format!("Bearer {key}"))
+            .header("Origin", page.trim_end_matches('/'))
+            .send(call.to_string())
+            .unwrap();
+        let text = answer.body_mut().read_to_string().unwrap();
+        (answer.status().as_u16(), text)
+    };
+    let pick = json!({ "window": { "pick_folder": { "why": "Where to?" } } });
+    let (status, said) = ask(key, &pick);
+    assert_eq!(status, 200, "{said}");
+    assert!(said.contains(picks.to_str().unwrap()), "{said}");
+    let asked: Value = serde_json::from_str(&printed.recv_timeout(LONG).unwrap()).unwrap();
+    assert_eq!(asked, json!({ "pick_folder": { "why": "Where to?" } }));
+    assert_eq!(ask("nlw_wrong", &pick).0, 401);
+
+    server.signal("-TERM");
+    assert_eq!(server.ends_with(), Some(0));
+    // Nowhere else is any of the key.
+    let start = &key[..12];
+    assert_eq!(printed.iter().count(), 0);
+    let log: Vec<String> = server.lines.iter().collect();
+    assert!(
+        log.iter()
+            .any(|line| line.contains("window pick folder 200"))
+    );
+    assert!(!log.join("\n").contains(start));
+    for file in fs::read_dir(&place.data).unwrap() {
+        let path = file.unwrap().path();
+        let bytes = fs::read(&path).unwrap_or_default();
+        let found = bytes
+            .windows(start.len())
+            .any(|there| there == start.as_bytes());
+        assert!(!found, "{}", path.display());
+    }
+    // The next one has another key.
+    let (_server, printed) = with_a_page(&place, &picks);
+    assert!(!printed.recv_timeout(LONG).unwrap().contains(start));
+}
+
+#[test]
+fn a_page_for_tests_needs_a_test_copy() {
+    let user = TempDir::new().unwrap();
+    let real = user.path().join("Library/Application Support/Nonlinear");
+    for (home, words) in [
+        (None, "NONLINEAR_HOME isn't set"),
+        (Some(&real), "is the real data folder"),
+    ] {
+        let mut command = program(user.path());
+        command.arg("--window-for-tests");
+        if let Some(home) = home {
+            command.env("NONLINEAR_HOME", home);
+        }
+        // It prints nothing, and no address above all.
+        refuses(&mut command, words);
+    }
+    assert_eq!(fs::read_dir(user.path()).unwrap().count(), 0);
+    let place = Place::new();
+    refuses(
+        place.command().args(["--window-for-tests", "more"]),
+        "Run `nonlinear-server`",
+    );
+}

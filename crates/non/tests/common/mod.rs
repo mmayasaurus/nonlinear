@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{Home, Store, SystemClock};
-use nonlinear_server::{Log, Settings, listen, serve_until};
+use nonlinear_server::{Log, Settings, Window, listen, serve_until};
 use nonlinear_wire::{SERVER_FILE, ServerFile, name_key};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -43,6 +43,11 @@ impl Server {
 
     /// On a folder that a server may have run on before.
     pub fn on(dir: TempDir) -> Server {
+        Server::with(dir, None)
+    }
+
+    /// The same, with Nonlinear's window or without.
+    pub fn with(dir: TempDir, window: Option<Window>) -> Server {
         // So that no test ever looks for an agent's name further up.
         fs::write(dir.path().join(".fleet-agent"), "").unwrap();
         let home = dir.path().canonicalize().unwrap().join("data");
@@ -53,6 +58,7 @@ impl Server {
         let (served, listener) = (Arc::clone(&store), runtime.block_on(listen(0)).unwrap());
         let settings = Settings {
             log: Log::new(|_| ()),
+            window,
             ..Settings::default()
         };
         let serving = runtime.spawn(async move {

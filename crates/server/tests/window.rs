@@ -1,0 +1,1109 @@
+//! The window's door: who gets through it, and what the window may have done on the Mac.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs::{self, Permissions};
+use std::io::{BufReader, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use common::open::{Open, files_in, got, holds, names, open, until};
+use common::window_ops::{window_ops, window_place};
+use nonlinear_core::restore_into;
+
+use nonlinear_server::{Answers, AskedOfMac, Desk, MacNotice, Settings, StandIn, Window};
+use nonlinear_wire::{AiProgram, CopyKind, SignInTo};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+const OTHER_PAGE: &str = "Nonlinear doesn't answer web pages other than its own";
+const ONLY_THE_WINDOW: &str = "Only Nonlinear's own window can do that.";
+
+// ---- The key ----
+
+#[test]
+fn the_windows_key_is_in_no_file_no_log_and_no_answer() {
+    let mut settings = String::new();
+    let s = Open::with(|given| settings = format!("{given:?}"));
+    let id = s.issue("one");
+    s.attach(&id, "a.txt", b"some text");
+    assert_eq!(s.key.len(), 47);
+    assert!(s.key.starts_with("nlw_"));
+    let mut said = vec![settings];
+    // Everything it can do, and everything that goes wrong.
+    for op in window_ops("word") {
+        said.push(s.asks(&serde_json::to_value(op).unwrap()).all());
+    }
+    for op in [
+        json!("whoami"),
+        json!("nonsense"),
+        json!({ "view": { "id": "TST-9" } }),
+        json!({ "owner": "back_up_now" }),
+        json!({ "window": { "open_link": { "url": s.key } } }),
+        json!({ "window": { "new_window": { "address": s.key } } }),
+    ] {
+        said.push(s.window(&op).all());
+    }
+    for line in [
+        "GET /",
+        "GET /v1/nothing",
+        "GET /v1/changes?at=x",
+        "PUT /v1/call",
+    ] {
+        said.push(s.page_sends(line, b"").all());
+    }
+    // A key that is nearly right, and one that is sent in the wrong way.
+    let nearly = format!("Bearer {}x", s.key);
+    said.push(
+        s.send("GET /v1/blobs/00", &[("Authorization", &nearly)], b"")
+            .all(),
+    );
+    said.push(
+        s.send("GET /v1/blobs/00", &[("Authorization", &s.key)], b"")
+            .all(),
+    );
+    let mut following = s.follow(0);
+    said.push(format!("{} {:?}", following.head.all(), following.next()));
+
+    // Also what only starts like it: it is as good as the whole one, to somebody who has
+    // time.
+    let start = &s.key[..20];
+    for said in &said {
+        assert!(!said.contains(start), "{said}");
+    }
+    let lines = s.lines.all();
+    assert!(lines.len() > 20);
+    assert!(!lines.join("\n").contains(start));
+    let all = files_in(s.dir.path());
+    assert!(all.iter().any(|(path, _)| path.ends_with("nonlinear.db")));
+    for (path, bytes) in all {
+        assert!(!holds(&bytes, start), "{}", path.display());
+        assert!(!path.to_string_lossy().contains(start));
+    }
+}
+
+#[test]
+fn each_window_that_is_made_has_a_key_of_its_own() {
+    let new = || Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    assert_ne!(new().key, new().key);
+}
+
+#[test]
+fn a_key_that_nonlinear_did_not_make_starts_nothing() {
+    for key in ["", "nlw_", "nlw_short", &format!("nlo_{}", "a".repeat(43))] {
+        let dir = TempDir::new().unwrap();
+        let s = std::panic::catch_unwind(|| {
+            Open::on(dir, CopyKind::Test, |settings| {
+                settings.window.as_mut().unwrap().key = key.into();
+            })
+        });
+        assert!(s.is_err(), "{key}");
+    }
+}
+
+#[test]
+fn only_a_test_copy_has_a_key_of_the_owners_in_a_file() {
+    let day = 24 * 60 * 60_000;
+    for (copy, has) in [
+        (CopyKind::Test, true),
+        (CopyKind::Everyday, false),
+        (CopyKind::Backup { of: day }, false),
+        (CopyKind::Practice { since: day }, false),
+    ] {
+        // One that lies there from before opens nothing either.
+        let dir = open().leave();
+        let old = fs::read_to_string(dir.path().join("data/owner.key")).unwrap();
+        let s = Open::on(dir, copy, |_| ());
+        let expected = if has { 200 } else { 401 };
+        assert_eq!(s.call(&old, &json!("whoami")).status, expected, "{copy:?}");
+        assert_eq!(s.window(&json!("whoami")).status, 200, "{copy:?}");
+        let new = Open::of(copy, |_| ());
+        assert_eq!(new.store.dir().join("owner.key").exists(), has, "{copy:?}");
+        assert_eq!(new.asks(&json!("basics")).ok()["copy"], json!(copy));
+    }
+}
+
+#[test]
+fn an_agents_key_gets_no_window_op() {
+    let s = open();
+    let id = s.issue("one");
+    s.attach(&id, "a.txt", b"some text");
+    let before = common::one::<i64>(&s.store, "SELECT count(*) FROM events");
+    for (at, op) in window_ops("word").into_iter().enumerate() {
+        assert_eq!(window_place(&op), at);
+        let op = json!({ "window": op });
+        // Not even the owner's key, which lies in a file of this test copy.
+        for key in [s.crew_key(), s.owner_key(), s.reader_key()] {
+            let why = s.call(&key, &op).refused(403);
+            assert!(why.starts_with(ONLY_THE_WINDOW), "{op}: {why}");
+        }
+        s.call("nlw_wrong", &op).refused(401);
+    }
+    let after = common::one::<i64>(&s.store, "SELECT count(*) FROM events");
+    assert_eq!(after, before);
+    assert_eq!(s.desk.asked(), []);
+}
+
+// ---- Who gets through ----
+
+/// Every address there is, and some at which there is nothing.
+const ADDRESSES: [&str; 13] = [
+    "GET /v1/health",
+    "POST /v1/call",
+    "PUT /v1/blobs",
+    "GET /v1/blobs/00",
+    "GET /v1/changes?at=0",
+    "GET /",
+    "GET /issues/TST-1",
+    "GET /assets/index.js",
+    "GET /v1/nothing",
+    "GET /v1",
+    "GET /favicon.ico",
+    "GET /../nonlinear.db",
+    "OPTIONS /v1/call",
+];
+
+/// What an address gives to whom. There is one line for each address and each way of
+/// asking, and nothing is worked out: this is the door's table, written a second time.
+///
+/// The five are nobody, the window, the owner's key, the key that may only look, and an
+/// agent's.
+#[rustfmt::skip]
+const MAY: [(&str, &str, [u16; 5]); 39] = [
+    // A program, which says nothing about a page.
+    ("GET /v1/health",       "program", [200, 200, 200, 200, 200]),
+    ("POST /v1/call",        "program", [401, 200, 200, 200, 200]),
+    ("PUT /v1/blobs",        "program", [401, 200, 200, 403, 200]),
+    ("GET /v1/blobs/00",     "program", [401, 400, 400, 400, 400]),
+    ("GET /v1/changes?at=0", "program", [401, 200, 403, 403, 403]),
+    ("GET /",                "program", [200, 200, 200, 200, 200]),
+    ("GET /issues/TST-1",    "program", [200, 200, 200, 200, 200]),
+    ("GET /assets/index.js", "program", [404, 404, 404, 404, 404]),
+    ("GET /v1/nothing",      "program", [401, 404, 404, 404, 404]),
+    ("GET /v1",              "program", [401, 404, 404, 404, 404]),
+    ("GET /favicon.ico",     "program", [404, 404, 404, 404, 404]),
+    ("GET /../nonlinear.db", "program", [404, 404, 404, 404, 404]),
+    ("OPTIONS /v1/call",     "program", [401, 405, 405, 405, 405]),
+    // Our own page.
+    ("GET /v1/health",       "ours",    [403, 403, 403, 403, 403]),
+    ("POST /v1/call",        "ours",    [401, 200, 403, 403, 403]),
+    ("PUT /v1/blobs",        "ours",    [401, 200, 403, 403, 403]),
+    ("GET /v1/blobs/00",     "ours",    [401, 400, 403, 403, 403]),
+    ("GET /v1/changes?at=0", "ours",    [401, 200, 403, 403, 403]),
+    ("GET /",                "ours",    [200, 200, 200, 200, 200]),
+    ("GET /issues/TST-1",    "ours",    [200, 200, 200, 200, 200]),
+    ("GET /assets/index.js", "ours",    [404, 404, 404, 404, 404]),
+    ("GET /v1/nothing",      "ours",    [401, 404, 403, 403, 403]),
+    ("GET /v1",              "ours",    [401, 404, 403, 403, 403]),
+    ("GET /favicon.ico",     "ours",    [404, 404, 404, 404, 404]),
+    ("GET /../nonlinear.db", "ours",    [404, 404, 404, 404, 404]),
+    ("OPTIONS /v1/call",     "ours",    [401, 405, 403, 403, 403]),
+    // Somebody who typed the address, or the app that opens the page.
+    ("GET /v1/health",       "typed",   [403, 403, 403, 403, 403]),
+    ("POST /v1/call",        "typed",   [403, 403, 403, 403, 403]),
+    ("PUT /v1/blobs",        "typed",   [403, 403, 403, 403, 403]),
+    ("GET /v1/blobs/00",     "typed",   [403, 403, 403, 403, 403]),
+    ("GET /v1/changes?at=0", "typed",   [403, 403, 403, 403, 403]),
+    ("GET /",                "typed",   [200, 200, 200, 200, 200]),
+    ("GET /issues/TST-1",    "typed",   [200, 200, 200, 200, 200]),
+    ("GET /assets/index.js", "typed",   [404, 404, 404, 404, 404]),
+    ("GET /v1/nothing",      "typed",   [403, 403, 403, 403, 403]),
+    ("GET /v1",              "typed",   [403, 403, 403, 403, 403]),
+    ("GET /favicon.ico",     "typed",   [404, 404, 404, 404, 404]),
+    ("GET /../nonlinear.db", "typed",   [404, 404, 404, 404, 404]),
+    ("OPTIONS /v1/call",     "typed",   [403, 403, 403, 403, 403]),
+];
+
+/// Whether the page is in this program. If not, the page's address says how to get it.
+const PAGE: u16 = if cfg!(feature = "pages") { 200 } else { 503 };
+
+fn askers(s: &Open) -> [Option<String>; 5] {
+    [
+        None,
+        Some(s.key.clone()),
+        Some(s.owner_key()),
+        Some(s.reader_key()),
+        Some(s.crew_key()),
+    ]
+}
+
+/// The status of a request that is as good as it can be: a call is one that anybody with a
+/// key may make.
+fn asked(s: &Open, line: &str, key: Option<&str>, more: &[(&str, &str)]) -> (u16, String) {
+    let key = key.map(|key| format!("Bearer {key}"));
+    let mut headers = more.to_vec();
+    if let Some(key) = &key {
+        headers.push(("Authorization", key));
+    }
+    let body = match line {
+        "POST /v1/call" => s.call_as_json(&json!("whoami")),
+        "PUT /v1/blobs" => b"some text".to_vec(),
+        _ => Vec::new(),
+    };
+    if line == "GET /v1/changes?at=0" {
+        // It never ends if it begins, so only its first lines count.
+        let mut stream = s.connect();
+        stream.write_all(s.head(line, &headers).as_bytes()).unwrap();
+        let mut first = [0; 12];
+        stream.read_exact(&mut first).unwrap();
+        let status = str::from_utf8(&first[9..]).unwrap().parse().unwrap();
+        return (status, String::new());
+    }
+    let got = s.send(line, &headers, &body);
+    // Nothing that would let a browser show another page any of it.
+    assert!(!got.headers.keys().any(|name| name.contains("allow")));
+    (got.status, String::from_utf8_lossy(&got.body).into())
+}
+
+#[test]
+fn every_asker_at_every_address_gets_what_the_table_says() {
+    let s = open();
+    for address in ADDRESSES {
+        let lines = MAY.iter().filter(|(line, _, _)| *line == address);
+        assert_eq!(lines.count(), 3, "{address}");
+    }
+    let here = s.here();
+    for (line, from, expected) in MAY {
+        let ways: &[&[(&str, &str)]] = match from {
+            "program" => &[&[]],
+            "ours" => &[
+                &[("Origin", &here), ("Sec-Fetch-Site", "same-origin")],
+                &[("Sec-Fetch-Site", "same-origin")],
+                &[("Origin", &here)],
+            ],
+            _ => &[&[("Sec-Fetch-Site", "none")]],
+        };
+        for way in ways {
+            for (who, expected) in askers(&s).iter().zip(expected) {
+                let expected = match (line, expected) {
+                    ("GET /" | "GET /issues/TST-1", 200) => PAGE,
+                    (_, expected) => expected,
+                };
+                let (status, said) = asked(&s, line, who.as_deref(), way);
+                assert_eq!(status, expected, "{line} {way:?} {who:?}: {said}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_page_from_another_address_is_refused() {
+    let s = open();
+    let (here, port) = (s.here(), s.port);
+    let other = format!("http://127.0.0.1:{}", port ^ 1);
+    let by_name = format!("http://localhost:{port}");
+    let safe = format!("https://127.0.0.1:{port}");
+    let with_more = format!("{here}.example.com");
+    let two = format!("{here}, https://example.com");
+    let long = format!("{here}/");
+    let mut ways: Vec<Vec<(&str, &str)>> = Vec::new();
+    for origin in [
+        "https://example.com",
+        "null",
+        "",
+        "http://127.0.0.1",
+        "file://",
+        "tauri://localhost",
+        "HTTP://127.0.0.1",
+        &other,
+        &by_name,
+        &safe,
+        &with_more,
+        &two,
+        &long,
+    ] {
+        ways.push(vec![("Origin", origin)]);
+        // Two headers that don't agree are as good as a wrong one.
+        ways.push(vec![("Origin", origin), ("Sec-Fetch-Site", "same-origin")]);
+        ways.push(vec![("Origin", origin), ("Origin", &here)]);
+        ways.push(vec![("Origin", &here), ("Origin", origin)]);
+    }
+    for site in [
+        "cross-site",
+        "same-site",
+        "",
+        "Same-Origin",
+        "same-origin, none",
+    ] {
+        ways.push(vec![("Sec-Fetch-Site", site)]);
+        ways.push(vec![("Origin", &here), ("Sec-Fetch-Site", site)]);
+    }
+    ways.push(vec![("Origin", &here), ("Sec-Fetch-Site", "none")]);
+    ways.push(vec![
+        ("Sec-Fetch-Site", "same-origin"),
+        ("Sec-Fetch-Site", "same-origin"),
+    ]);
+    for line in ADDRESSES {
+        for way in &ways {
+            // The key makes no difference, and neither does the lack of one.
+            for who in askers(&s) {
+                let (status, said) = asked(&s, line, who.as_deref(), way);
+                assert_eq!(status, 403, "{line} {way:?} {who:?}: {said}");
+                let words = line == "GET /v1/changes?at=0" || said.contains(OTHER_PAGE);
+                assert!(words, "{line} {way:?}: {said}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_borrowed_name_is_refused_everywhere() {
+    let s = open();
+    let port = s.port;
+    let hosts = [
+        "example.com".to_owned(),
+        format!("example.com:{port}"),
+        "127.0.0.1".to_owned(),
+        format!("127.0.0.1:{}", port ^ 1),
+        format!("127.0.0.1.example.com:{port}"),
+        format!("127.1:{port}"),
+        format!("2130706433:{port}"),
+        format!("0.0.0.0:{port}"),
+        format!("[::1]:{port}"),
+        format!("localhost.:{port}"),
+        format!("127.0.0.1:0{port}"),
+        format!("me@127.0.0.1:{port}"),
+        String::new(),
+    ];
+    let here = s.here();
+    for line in ADDRESSES {
+        for host in &hosts {
+            for who in askers(&s) {
+                let from: [&[(&str, &str)]; 3] = [
+                    &[],
+                    &[("Origin", &here)],
+                    &[("Sec-Fetch-Site", "same-origin")],
+                ];
+                for more in from {
+                    let way = [&[("Host", host.as_str())], more].concat();
+                    let (status, said) = asked(&s, line, who.as_deref(), &way);
+                    assert_eq!(status, 403, "{line} {way:?}: {said}");
+                }
+            }
+        }
+        // Two names are none.
+        let ours = format!("127.0.0.1:{port}");
+        let two = [("Host", ours.as_str()), ("Host", "example.com")];
+        assert_eq!(asked(&s, line, Some(&s.key), &two).0, 403, "{line}");
+    }
+    // This Mac has a second name that programs may use. To a browser that is another
+    // address than the page's.
+    let second = format!("localhost:{port}");
+    let program = [("Host", second.as_str())];
+    assert_eq!(asked(&s, "POST /v1/call", Some(&s.key), &program).0, 200);
+    for from in [
+        ("Sec-Fetch-Site", "same-origin"),
+        ("Sec-Fetch-Site", "none"),
+        ("Origin", &here),
+        ("Origin", &format!("http://{second}")),
+    ] {
+        for line in ["GET /", "POST /v1/call"] {
+            let way = [("Host", second.as_str()), from];
+            let (status, said) = asked(&s, line, Some(&s.key), &way);
+            assert_eq!(status, 403, "{line} {way:?}");
+            assert!(said.contains(&here), "{said}");
+        }
+    }
+}
+
+#[test]
+fn the_command_still_works_without_an_origin() {
+    let s = open();
+    let id = s.issue("one");
+    let claim = json!({ "claim": { "id": id } });
+    let here = s.here();
+    for key in [s.crew_key(), s.owner_key(), s.reader_key()] {
+        // Also not from our own page: that has a key of its own.
+        for page in [
+            ("Origin", here.as_str()),
+            ("Origin", "https://example.com"),
+            ("Sec-Fetch-Site", "same-origin"),
+        ] {
+            let bearer = format!("Bearer {key}");
+            let headers = [("Authorization", bearer.as_str()), page];
+            let got = s.send("POST /v1/call", &headers, &s.call_as_json(&claim));
+            assert!(got.refused(403).contains(OTHER_PAGE));
+        }
+        assert_eq!(s.call(&key, &json!("whoami")).status, 200);
+    }
+    // An agent works from a folder that is there.
+    let place = json!({ "program": "test", "folder": s.dir.path() });
+    let mut call: Value = serde_json::from_slice(&s.call_as_json(&claim)).unwrap();
+    call["place"] = place;
+    let bearer = format!("Bearer {}", s.crew_key());
+    let body = serde_json::to_vec(&call).unwrap();
+    s.send("POST /v1/call", &[("Authorization", &bearer)], &body)
+        .ok();
+}
+
+#[test]
+fn a_page_whose_key_is_from_before_hears_what_to_do() {
+    let dir = open().leave();
+    let s = Open::on(dir, CopyKind::Test, |_| ());
+    let old = format!("Bearer nlw_{}", "a".repeat(43));
+    let headers = [
+        ("Authorization", old.as_str()),
+        ("Sec-Fetch-Site", "same-origin"),
+    ];
+    let got = s.send("POST /v1/call", &headers, &s.call_as_json(&json!("whoami")));
+    let why = got.refused(401);
+    assert!(why.contains("open a new one"), "{why}");
+}
+
+// ---- What the window sees ----
+
+#[test]
+fn whatever_the_window_asks_for_says_in_which_life_of_the_server_that_is() {
+    let s = open();
+    let id = s.issue("one");
+    let life = s.window(&json!("whoami")).json()["life"].clone();
+    assert_eq!(life.as_str().unwrap().len(), 16);
+    let newest: i64 = common::one(&s.store, "SELECT max(id) FROM events");
+
+    let rows = s.asks(&json!({ "rows": { "current": { "team": null } } }));
+    assert_eq!(rows.ok()["rows"][0]["id"], json!(id));
+    let basics = s.asks(&json!("basics"));
+    assert_eq!(basics.ok()["teams"][0]["prefix"], "TST");
+    let changes = s.asks(&json!({ "changes_since": { "at": newest - 1 } }));
+    assert_eq!(names(&changes.ok(), "issues"), [id.as_str()]);
+    let message = s.follow(newest).next().unwrap();
+    for with_at in [&rows.json(), &basics.json(), &changes.json(), &message] {
+        assert_eq!(with_at["ok"]["at"], newest, "{with_at}");
+        assert_eq!(with_at["life"], life, "{with_at}");
+    }
+
+    let history = s.asks(&json!({ "history": { "issue": id, "limit": 5 } }));
+    assert_eq!(history.ok()[0]["issue"], json!(id));
+    assert_eq!(history.json()["life"], life);
+    // What is refused says it too. A program hears nothing of it.
+    let refused = s.asks(&json!({ "history": { "issue": "TST-9", "limit": 5 } }));
+    assert_eq!((refused.status, &refused.json()["life"]), (404, &life));
+    let program = s.call(&s.owner_key(), &json!("whoami")).json();
+    assert_eq!(program.get("life"), None);
+
+    let pref = json!({ "set_pref": { "key": "list", "value": { "by": "priority" } } });
+    s.asks(&pref).ok();
+    assert_eq!(
+        s.asks(&json!("basics")).ok()["prefs"]["list"]["by"],
+        "priority"
+    );
+}
+
+#[test]
+fn a_number_from_before_a_backup_came_back_is_known_by_its_life() {
+    let s = open();
+    let first = s.issue("one");
+    s.clock.advance(61_000);
+    let backup = s.store.back_up().unwrap();
+    // After this the page has seen an event that the backup doesn't have.
+    let second = s.issue("two");
+    let seen = s.follow(0).next().unwrap();
+    let at = seen["ok"]["at"].as_i64().unwrap();
+    let dir = s.leave();
+
+    let home = dir.path().join("back");
+    restore_into(Path::new(&backup.dir), &home).unwrap();
+    let desk = Arc::new(StandIn::default());
+    let s = Open::at(dir, "back", CopyKind::Test, desk.clone(), desk, |_| ());
+    // Other things happen now, under the same numbers.
+    while common::one::<i64>(&s.store, "SELECT max(id) FROM events") < at + 1 {
+        s.issue("another one");
+    }
+    let title = s.window(&json!({ "view": { "id": second } })).ok()["title"].clone();
+    assert_eq!(title, "another one");
+
+    // The number alone looks as if nothing was wrong.
+    let changes = s.asks(&json!({ "changes_since": { "at": at } }));
+    assert_eq!(changes.ok()["too_many"], false);
+    assert!(!names(&changes.ok(), "issues").contains(&first));
+    let message = s.follow(at).next().unwrap();
+    for answer in [changes.json(), message, s.asks(&json!("basics")).json()] {
+        assert!(answer["life"].is_string());
+        assert_ne!(answer["life"], seen["life"], "{answer}");
+    }
+}
+
+// ---- What only the Mac can do ----
+
+fn link(url: &str) -> Value {
+    json!({ "open_link": { "url": url } })
+}
+
+#[test]
+fn a_link_that_isnt_http_is_not_opened() {
+    let s = open();
+    let long = format!("https://example.com/{}", "a".repeat(2048));
+    for url in [
+        "file:///Applications/Calculator.app",
+        "javascript:alert(1)",
+        "x-apple.systempreferences:com.apple.preference.security",
+        "x-apple-helpbasic://example.com",
+        "data:text/html,<script>1</script>",
+        "smb://example.com/share",
+        "ssh://example.com",
+        "mailto:somebody@example.com",
+        "//example.com",
+        "example.com",
+        "https:example.com",
+        "https://",
+        "https:///etc/passwd",
+        "http:/example.com",
+        "/etc/passwd",
+        "-a Calculator",
+        "",
+        " https://example.com",
+        "https://example.com/a b",
+        "https://example.com\nfile:///etc",
+        "https://example.com\r\n",
+        "https://example.com\0",
+        "https://example.com/\"; open -a Calculator; \"",
+        "https://example.com/`id`",
+        "https://example.com\\@example.org",
+        "https://example.com@example.org/",
+        "https://me:secret@example.org/",
+        "https://ex\u{e4}mple.com",
+        "https://example.com/\u{202e}gpj",
+        "httpsx://example.com",
+        "view-source:https://example.com",
+        &long,
+    ] {
+        let why = s.asks(&link(url)).refused(400);
+        assert!(why.contains("http:// or https://"), "{url}: {why}");
+    }
+    assert_eq!(s.desk.asked(), []);
+
+    for url in [
+        "https://example.com",
+        "http://example.com/a?b=c&d=%20#e",
+        "HTTPS://Example.com/A",
+        "https://example.com:8443/a/../b",
+        "http://127.0.0.1:3000/",
+        "https://example.com/(a)_b;c=1,2!$'*+~",
+    ] {
+        assert_eq!(s.asks(&link(url)).ok(), Value::Null, "{url}");
+        let url = url.to_owned();
+        assert_eq!(s.desk.asked().last(), Some(&AskedOfMac::OpenLink { url }));
+    }
+}
+
+#[test]
+fn a_new_window_shows_only_our_own_page() {
+    let s = open();
+    for address in [
+        "https://example.com",
+        "//example.com",
+        "/\\example.com",
+        "\\\\example.com",
+        "/a//b",
+        "@example.com",
+        ".example.com",
+        "",
+        "issues",
+        "/a.html",
+        "/..",
+        "/a/../b",
+        "/%2e%2e/b",
+        "/a%2Fb",
+        "/a%00",
+        "/a%",
+        "/a b",
+        "/a\nb",
+        "/v1/call",
+        "/v1",
+        "/v1/changes?at=0",
+        "/assets/index.js",
+        "/assets/index",
+        "javascript:alert(1)",
+        "/a#\\",
+        "/a?b=\u{e4}",
+    ] {
+        let why = s
+            .asks(&json!({ "new_window": { "address": address } }))
+            .refused(400);
+        assert!(
+            why.contains("a page of Nonlinear's own"),
+            "{address}: {why}"
+        );
+    }
+    assert_eq!(s.desk.asked(), []);
+    for address in [
+        "/",
+        "/issues/TST-1",
+        "/board/TST?by=owner#top",
+        "/a/%C3%A4%20b",
+    ] {
+        s.asks(&json!({ "new_window": { "address": address } }))
+            .ok();
+        let address = address.to_owned();
+        assert_eq!(
+            s.desk.asked().last(),
+            Some(&AskedOfMac::NewWindow { address })
+        );
+    }
+}
+
+/// What each kind of file begins with, that would be fine under its own name.
+const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+const SCRIPT: &[u8] = b"#!/bin/sh\ntouch /tmp/gone\n";
+const ARCHIVE: &[u8] = b"PK\x03\x04\x14\0\0\0\0\0run.command#!/bin/sh";
+const IMAGE: &[u8] = b"x\x01s\r\x62\x62\x60koly";
+const LETTERS: &[u8] = b"Some plain words.\n";
+
+fn on_file(what: &str, id: i64) -> Value {
+    json!({ what: { "id": id } })
+}
+
+#[test]
+fn a_file_that_would_run_is_not_opened() {
+    let s = open();
+    let issue = s.issue("one");
+    let link = b"<plist><dict><key>URL</key><string>file:///x</string></dict></plist>";
+    let page = b"<script>fetch('http://example.com')</script>";
+    let files: &[(&str, &[u8])] = &[
+        ("run.command", SCRIPT),
+        ("run.command", LETTERS),
+        ("run.tool", SCRIPT),
+        ("run.sh", SCRIPT),
+        ("run", SCRIPT),
+        ("run", b"\xcf\xfa\xed\xfe\x0c\0\0\x01"),
+        ("words", LETTERS),
+        ("Thing.app", LETTERS),
+        ("Settings.terminal", link),
+        ("Setup.pkg", b"xar!\0\x1c"),
+        ("Setup.mpkg", b"xar!\0\x1c"),
+        ("Do it.scpt", b"FasdUAS 1.101.10"),
+        ("Do it.applescript", LETTERS),
+        ("Do it.workflow", LETTERS),
+        ("Do it.shortcut", b"AEA1"),
+        ("Go.webloc", link),
+        ("Go.url", b"[InternetShortcut]\nURL=file:///x"),
+        ("Go.inetloc", link),
+        ("Go.fileloc", link),
+        ("page.html", page),
+        ("page.xhtml", page),
+        ("drawing.svg", b"<svg onload='1'/>"),
+        ("sums.csv", b"=cmd|' /C calc'!A0"),
+        ("sums.xlsm", ARCHIVE),
+        ("sums.xlsx", ARCHIVE),
+        ("letter.docm", ARCHIVE),
+        ("letter.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"),
+        ("letter.rtf", b"{\\rtf1"),
+        ("program.py", LETTERS),
+        ("program.jar", ARCHIVE),
+        ("Look.qlgenerator", ARCHIVE),
+        ("Look.prefPane", ARCHIVE),
+        ("Me.mobileconfig", link),
+        ("songs.m3u", b"#EXTM3U\nhttp://example.com"),
+        ("Book.epub", ARCHIVE),
+        // The same inside something else.
+        ("all.zip", ARCHIVE),
+        ("all.dmg", IMAGE),
+        ("all.iso", IMAGE),
+        ("all.tar", b"run.command\0\0"),
+        ("all.tgz", b"\x1f\x8b\x08\0"),
+        ("all.xip", b"xar!\0\x1c"),
+        // Under a name that looks harmless.
+        ("photo.png", SCRIPT),
+        ("photo.png", ARCHIVE),
+        ("photo.jpg", PICTURE),
+        ("words.txt", SCRIPT),
+        ("words.txt", b"\xef\xbb\xbf#!/bin/sh\n"),
+        ("words.txt", b"a\0b"),
+        ("words.txt", b"\xff\xfea\0"),
+        ("words.pdf", LETTERS),
+        ("film.mp4", SCRIPT),
+        ("song.mp3", ARCHIVE),
+        ("song.wav", b"RIFF\0\0\0\0AVI "),
+        ("photo.png.command", PICTURE),
+        ("photo.png.app", PICTURE),
+        ("photo.png ", SCRIPT),
+        ("photo.png.", PICTURE),
+        ("photo\u{ff0e}png", PICTURE),
+        (".png", PICTURE),
+        (".txt", LETTERS),
+        ("nothing.png", b""),
+    ];
+    for (at, (name, bytes)) in files.iter().enumerate() {
+        // Each on an issue of its own, or the same name would be a new version.
+        let issue = if at == 0 {
+            issue.clone()
+        } else {
+            s.issue("one more")
+        };
+        let id = s.attach(&issue, name, bytes);
+        let why = s.asks(&on_file("open_file", id)).refused(400);
+        assert!(why.contains("Show in Finder"), "{name}: {why}");
+    }
+    assert_eq!(s.desk.asked(), []);
+
+    // One that is fine, but marked as a program where it is kept.
+    let id = s.attach(&issue, "fine.png", PICTURE);
+    s.asks(&on_file("open_file", id)).ok();
+    let sha = s.store.attached_file(id, None).unwrap().sha;
+    let kept = s.store.blob_path(&sha).unwrap();
+    fs::set_permissions(&kept, Permissions::from_mode(0o700)).unwrap();
+    s.asks(&on_file("open_file", id)).refused(400);
+    assert_eq!(s.desk.asked().len(), 1);
+
+    // Every one of them can be shown.
+    for id in 1..=i64::try_from(files.len()).unwrap() {
+        s.asks(&on_file("show_in_finder", id)).ok();
+    }
+    assert_eq!(s.desk.asked().len(), 1 + files.len());
+}
+
+fn last_path(s: &Open) -> PathBuf {
+    match s.desk.asked().pop() {
+        Some(AskedOfMac::OpenFile { path } | AskedOfMac::ShowInFinder { path }) => path,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn what_is_opened_is_a_copy_that_can_only_be_read() {
+    let s = open();
+    let kinds: &[(&str, &[u8], &str)] = &[
+        ("photo.png", PICTURE, "photo.png"),
+        ("Photo.PNG", PICTURE, "Photo.png"),
+        ("a.b.jpeg", b"\xff\xd8\xff\xe0", "a.b.jpg"),
+        ("a.gif", b"GIF89a", "a.gif"),
+        ("a.webp", b"RIFF\0\0\0\0WEBPVP8 ", "a.webp"),
+        ("a.heic", b"\0\0\0\x18ftypheic\0", "a.heic"),
+        ("a.tif", b"II*\0", "a.tiff"),
+        ("a.pdf", b"%PDF-1.7\n", "a.pdf"),
+        ("a.txt", "W\u{f6}rter\n".as_bytes(), "a.txt"),
+        ("empty.txt", b"", "empty.txt"),
+        ("a.log", LETTERS, "a.log"),
+        ("a.mp3", b"ID3\x04", "a.mp3"),
+        ("b.mp3", b"\xff\xfb\x90\x64", "b.mp3"),
+        ("a.wav", b"RIFF\0\0\0\0WAVEfmt ", "a.wav"),
+        ("a.m4a", b"\0\0\0\x18ftypM4A \0", "a.m4a"),
+        ("a.mp4", b"\0\0\0\x18ftypisom\0", "a.mp4"),
+        ("a.mov", b"\0\0\0\x14ftypqt  \0", "a.mov"),
+        // What would mean something to the Mac or to a program.
+        ("a:b.png", PICTURE, "a-b.png"),
+        ("-rf.png", PICTURE, "-rf.png"),
+        ("$(id) `id` \"';&|.png", PICTURE, "$(id) `id` \"';&|.png"),
+        ("..png", PICTURE, "_.png"),
+    ];
+    for (name, bytes, called) in kinds {
+        let id = s.attach(&s.issue("one"), name, bytes);
+        s.asks(&on_file("open_file", id)).ok();
+        let path = last_path(&s);
+        assert_eq!(path.file_name().unwrap().to_str(), Some(*called), "{name}");
+        assert_eq!(fs::read(&path).unwrap(), *bytes, "{name}");
+        // Not where Nonlinear keeps it, and nobody can write into it or run it.
+        assert!(!path.starts_with(s.store.dir()));
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o400, "{name}");
+        let folder = fs::metadata(path.parent().unwrap()).unwrap();
+        assert_eq!(folder.permissions().mode() & 0o777, 0o700);
+    }
+}
+
+#[test]
+fn opening_one_file_again_and_again_makes_no_more_copies() {
+    let mut s = open();
+    let issue = s.issue("one");
+    let id = s.attach(&issue, "a.txt", LETTERS);
+    let open = |s: &Open| {
+        s.asks(&on_file("open_file", id)).ok();
+        last_path(s)
+    };
+    let first = open(&s);
+    assert_eq!(open(&s), first);
+    s.asks(&on_file("show_in_finder", id)).ok();
+    assert_eq!(last_path(&s), first);
+    // Somebody has written into it. That is theirs now, and the next copy is another one.
+    fs::set_permissions(&first, Permissions::from_mode(0o600)).unwrap();
+    fs::write(&first, "my own words").unwrap();
+    let second = open(&s);
+    assert_ne!(second, first);
+    assert_eq!(fs::read(&second).unwrap(), LETTERS);
+    assert_eq!(fs::read(&first).unwrap(), b"my own words");
+    // The Mac clears its temporary folder now and then.
+    let top = first.parent().unwrap().parent().unwrap();
+    fs::rename(top, s.dir.path().join("gone")).unwrap();
+    assert_eq!(fs::read(open(&s)).unwrap(), LETTERS);
+    // An older version is another file.
+    s.attach(&issue, "a.txt", b"Other words.\n");
+    s.asks(&json!({ "open_file": { "id": id, "version": 1 } }))
+        .ok();
+    assert_eq!(fs::read(last_path(&s)).unwrap(), LETTERS);
+    assert_eq!(fs::read(open(&s)).unwrap(), b"Other words.\n");
+    // They go when the server does.
+    let last = last_path(&s);
+    s.stop();
+    until("the copies to go", || !last.exists());
+}
+
+#[test]
+fn a_file_that_isnt_there_is_not_asked_about() {
+    let s = open();
+    for what in ["open_file", "save_as", "show_in_finder"] {
+        let why = s.asks(&on_file(what, 9)).refused(404);
+        assert_eq!(why, "There is no file number 9.");
+    }
+    assert_eq!(s.desk.asked(), []);
+}
+
+#[test]
+fn the_owner_chooses_folders_and_where_copies_go() {
+    let s = open();
+    let id = s.attach(&s.issue("one"), ".hidden:a.command", SCRIPT);
+    let pick = json!({ "pick_folder": { "why": "Where should the second backup go?" } });
+    // Closed again without an answer.
+    assert_eq!(s.asks(&pick).ok(), Value::Null);
+    assert_eq!(s.asks(&on_file("save_as", id)).ok(), Value::Null);
+    let folder = s.dir.path().join("chosen");
+    fs::create_dir(&folder).unwrap();
+    s.desk.prepare(Answers {
+        folder: Some(folder.clone()),
+        ..Answers::default()
+    });
+    assert_eq!(s.asks(&pick).ok(), json!(folder));
+    let to = folder.join("_hidden-a.command");
+    assert_eq!(s.asks(&on_file("save_as", id)).ok(), json!(to));
+    assert_eq!(fs::read(&to).unwrap(), SCRIPT);
+
+    for why in ["", " ", "two\nlines", "hid\u{200b}den", &"a".repeat(201)] {
+        let pick = json!({ "pick_folder": { "why": why } });
+        s.asks(&pick).refused(400);
+    }
+    assert_eq!(s.desk.asked().len(), 4);
+
+    let at_login = |on: Value| s.asks(&json!({ "at_login": { "on": on } })).ok();
+    assert_eq!(at_login(Value::Null), false);
+    assert_eq!(at_login(json!(true)), true);
+    assert_eq!(at_login(Value::Null), true);
+
+    // What goes wrong comes in the Mac's own words, and the log says only that it did.
+    let fails = Some("The Mac said no to a secret name. Try again.".to_owned());
+    s.desk.prepare(Answers {
+        fails: fails.clone(),
+        ..Answers::default()
+    });
+    for op in [
+        link("https://example.com"),
+        on_file("save_as", id),
+        on_file("show_in_finder", id),
+        json!({ "sign_in": { "to": "github" } }),
+        json!({ "at_login": {} }),
+        json!({ "new_window": { "address": "/" } }),
+    ] {
+        assert_eq!(Some(s.asks(&op).refused(502)), fails, "{op}");
+    }
+    assert!(!s.lines.all().join("\n").contains("secret name"));
+}
+
+/// Waits in every dialog, and in whatever else it is told to, until the test lets it go on.
+struct Waiting {
+    desk: Arc<StandIn>,
+    go_on: Mutex<Receiver<()>>,
+}
+
+impl Waiting {
+    fn wait(&self) {
+        let _ = self.go_on.lock().unwrap().recv();
+    }
+}
+
+impl Desk for Waiting {
+    fn pick_folder(&self, why: &str) -> Option<PathBuf> {
+        let folder = self.desk.pick_folder(why);
+        self.wait();
+        folder
+    }
+    fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String> {
+        self.desk.save_as(name, from)
+    }
+    fn open_link(&self, url: &str) -> Result<(), String> {
+        assert!(!url.ends_with("crash"), "a secret in a crash");
+        self.desk.open_link(url)
+    }
+    fn open_file(&self, path: &Path) -> Result<(), String> {
+        self.desk.open_file(path)
+    }
+    fn show_in_finder(&self, path: &Path) -> Result<(), String> {
+        self.desk.show_in_finder(path)
+    }
+    fn tell(&self, notice: &MacNotice) -> Result<(), String> {
+        self.desk.tell(notice)
+    }
+    fn badge(&self, waiting: u32) {
+        self.desk.badge(waiting);
+    }
+    fn new_window(&self, address: &str) -> Result<(), String> {
+        self.desk.new_window(address)
+    }
+    fn sign_in(&self, to: SignInTo) -> Result<(), String> {
+        self.desk.sign_in(to)
+    }
+    fn at_login(&self, on: Option<bool>) -> Result<bool, String> {
+        self.desk.at_login(on)
+    }
+    fn quit(&self) {
+        self.desk.quit();
+    }
+}
+
+fn waiting(dir: TempDir, change: impl FnOnce(&mut Settings)) -> (Open, Sender<()>) {
+    let desk = Arc::new(StandIn::default());
+    let (go_on, wait) = mpsc::channel();
+    let asked = Arc::new(Waiting {
+        desk: Arc::clone(&desk),
+        go_on: Mutex::new(wait),
+    });
+    let s = Open::at(dir, "data", CopyKind::Test, desk, asked, change);
+    (s, go_on)
+}
+
+/// Asks for a folder on a connection of its own, and doesn't wait for the answer.
+fn pick(s: &Open) -> BufReader<std::net::TcpStream> {
+    let pick = json!({ "window": { "pick_folder": { "why": "Which one?" } } });
+    let body = s.call_as_json(&pick);
+    let (key, length) = (format!("Bearer {}", s.key), body.len().to_string());
+    let headers = [("Authorization", key.as_str()), ("Content-Length", &length)];
+    let head = s.head("POST /v1/call", &headers);
+    let mut stream = s.connect();
+    stream
+        .write_all(&[head.as_bytes(), &body].concat())
+        .unwrap();
+    BufReader::new(stream)
+}
+
+fn dialogs(s: &Open) -> usize {
+    let asked = s.desk.asked();
+    let dialogs = asked.iter();
+    dialogs
+        .filter(|asked| matches!(asked, AskedOfMac::PickFolder { .. }))
+        .count()
+}
+
+#[test]
+fn a_dialog_that_waits_for_the_owner_holds_up_nobody_else() {
+    let brief = Duration::from_millis(200);
+    // Longer than any other request may take, too.
+    let (s, go_on) = waiting(TempDir::new().unwrap(), |settings| {
+        (settings.longest, settings.silence) = (brief, brief);
+    });
+    let mut first = pick(&s);
+    until("the dialog", || dialogs(&s) == 1);
+    // A second one says so at once, and isn't a second dialog.
+    let why = got(&mut pick(&s)).0.refused(429);
+    assert!(why.contains("a dialog of Nonlinear's"), "{why}");
+    // Everything else goes on, also other things for the Mac, and more calls than there is
+    // room for at once.
+    s.asks(&link("https://example.com")).ok();
+    thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                for _ in 0..20 {
+                    s.asks(&json!("basics")).ok();
+                }
+            });
+        }
+    });
+    thread::sleep(2 * brief);
+    assert_eq!(dialogs(&s), 1);
+    go_on.send(()).unwrap();
+    assert_eq!(got(&mut first).0.ok(), Value::Null);
+    // Now there is room for the next one. It goes on although its page went away, and
+    // still counts as there until it is closed.
+    drop(pick(&s));
+    until("the second dialog", || dialogs(&s) == 2);
+    got(&mut pick(&s)).0.refused(429);
+    go_on.send(()).unwrap();
+    drop(go_on);
+    until("room for the third", || got(&mut pick(&s)).0.status == 200);
+}
+
+#[test]
+fn a_dialog_that_is_still_open_keeps_neither_the_end_nor_the_folder_waiting() {
+    let (mut s, go_on) = waiting(TempDir::new().unwrap(), |settings| {
+        settings.grace = Duration::from_secs(50);
+    });
+    let mut asked = pick(&s);
+    until("the dialog", || dialogs(&s) == 1);
+    assert!(s.stop() < Duration::from_secs(10));
+    got(&mut asked).0.refused(503);
+    // The dialog is still open, and another server can have the folder.
+    let dir = std::mem::replace(&mut s.dir, TempDir::new().unwrap());
+    drop(s);
+    let again = Open::on(dir, CopyKind::Test, |_| ());
+    again.asks(&json!("basics")).ok();
+    drop(go_on);
+}
+
+#[test]
+fn a_mac_that_crashes_takes_nothing_along() {
+    let (s, _go_on) = waiting(TempDir::new().unwrap(), |_| ());
+    for _ in 0..2 {
+        s.asks(&link("https://example.com/crash")).refused(500);
+    }
+    s.asks(&link("https://example.com/")).ok();
+}
+
+#[test]
+fn what_goes_to_the_terminal_is_one_of_a_few_things_and_a_number() {
+    let s = open();
+    let sign_in = |to: Value| s.asks(&json!({ "sign_in": { "to": to } }));
+    for program in ["claude", "codex", "antigravity"] {
+        for account in [Value::Null, json!(7)] {
+            let ai = json!({ "ai": { "program": program, "account": account } });
+            sign_in(ai).ok();
+        }
+    }
+    sign_in(json!("github")).ok();
+    let ai = |program, account| AskedOfMac::SignIn {
+        to: SignInTo::Ai { program, account },
+    };
+    let all: Vec<_> = [AiProgram::Claude, AiProgram::Codex, AiProgram::Antigravity]
+        .into_iter()
+        .flat_map(|program| [ai(program, None), ai(program, Some(7))])
+        .chain([AskedOfMac::SignIn {
+            to: SignInTo::GitHub,
+        }])
+        .collect();
+    assert_eq!(s.desk.asked(), all);
+    // Nothing else can even be written.
+    for to in [
+        json!("sh"),
+        json!("claude; id"),
+        json!({ "github": { "account": 1 } }),
+        json!({ "ai": { "program": "sh" } }),
+        json!({ "ai": { "program": "claude", "account": "1; id" } }),
+        json!({ "ai": { "program": "claude", "folder": "/" } }),
+        json!({ "ai": { "program": ["claude", "-c"] } }),
+    ] {
+        sign_in(to).refused(400);
+    }
+    assert_eq!(s.desk.asked().len(), all.len());
+}
+
+#[test]
+fn a_file_goes_in_and_out_with_the_windows_key() {
+    let s = open();
+    let saved = s.page_sends("PUT /v1/blobs", b"some bytes").ok();
+    let sha = saved["sha"].as_str().unwrap();
+    let id = s.issue("one");
+    let attach = json!({ "attach": { "issue": id, "name": "a.bin", "sha": sha } });
+    s.window(&attach).ok();
+    let got = s.page_sends(&format!("GET /v1/blobs/{sha}"), b"");
+    assert_eq!((got.status, got.body.as_slice()), (200, &b"some bytes"[..]));
+    // Never as a page, whoever asks.
+    assert_eq!(got.headers["content-type"], "application/octet-stream");
+    assert_eq!(
+        got.headers["content-security-policy"],
+        "sandbox; default-src 'none'"
+    );
+    // It is the owner who did that.
+    let who = "SELECT actor FROM events ORDER BY id DESC LIMIT 1";
+    assert_eq!(common::one::<String>(&s.store, who), "owner");
+    assert_eq!(s.store.view_issue(&id).unwrap().attachments.len(), 1);
+}

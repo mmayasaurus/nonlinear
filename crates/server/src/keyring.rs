@@ -9,10 +9,11 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nonlinear_core::{CoreError, Ctx, Moved, NewCrew, Store, key_hash, new_key, same_hash};
-use nonlinear_wire::{SERVER_FILE, ServerFile};
+use nonlinear_wire::{CopyKind, SERVER_FILE, ServerFile};
 
 use crate::auth::Caller;
 use crate::log::Log;
+use crate::window::{STARTS, Window};
 
 pub(crate) const OWNER: &str = "owner.key";
 const READ: &str = "read.key";
@@ -25,10 +26,13 @@ const RANDOM: usize = 6;
 /// How long a key is, without what it starts with: 32 bytes in base64.
 const KEY_LENGTH: usize = 43;
 
-/// The keys that work. The owner's and the one that may only look are kept as
-/// hashes. Those of the crew are what goes into `keys.json`.
+/// The keys that work. The window's, the owner's and the one that may only look are
+/// kept as hashes. Those of the crew are what goes into `keys.json`.
 pub(crate) struct KeyRing {
-    owner: Vec<u8>,
+    /// Never in a file.
+    window: Option<Vec<u8>>,
+    /// Only a test copy has one.
+    owner: Option<Vec<u8>>,
     read: Vec<u8>,
     crew: Mutex<Crew>,
 }
@@ -46,11 +50,27 @@ impl KeyRing {
     /// Reads the files, and makes what is missing or doesn't work any more. A
     /// restored copy has no keys at all, and an older database has forgotten the
     /// newest ones.
-    pub(crate) fn open(store: &Store, log: &Log) -> Result<KeyRing, CoreError> {
+    pub(crate) fn open(
+        store: &Store,
+        log: &Log,
+        window: Option<&Window>,
+    ) -> Result<KeyRing, CoreError> {
         let dir = store.dir();
         take_away_unfinished(dir);
-        // For test copies only. The app keeps the owner's key out of files.
-        let owner = single(store, OWNER, "nlo_", log)?;
+        if window.is_some_and(|window| !is_one_of_ours(&window.key, STARTS)) {
+            return Err(CoreError::Internal(
+                "The window's key isn't one that Nonlinear has made, so it didn't start. This is \
+                 a mistake in Nonlinear."
+                    .into(),
+            ));
+        }
+        let copy = window.map(|window| window.copy);
+        // For test copies only. Everywhere else the owner has the window, and one that
+        // lies in the folder all the same opens nothing.
+        let owner = match copy {
+            None | Some(CopyKind::Test) => Some(single(store, OWNER, "nlo_", log)?),
+            Some(CopyKind::Everyday | CopyKind::Backup { .. } | CopyKind::Practice { .. }) => None,
+        };
         let read = single(store, READ, "nlr_", log)?;
         let found = crew_file(dir, log)?;
         let mut crew = Crew::default();
@@ -65,10 +85,14 @@ impl KeyRing {
         }
         // All at once. If this isn't the database that the log belongs to, that may only
         // show at a later key, and the ones before it would stay in the log.
-        crew.keys.extend(store.issue_keys(&missing)?);
+        // A backup that is looked into gets none: that would be a change.
+        if !matches!(copy, Some(CopyKind::Backup { .. })) {
+            crew.keys.extend(store.issue_keys(&missing)?);
+        }
         save(store, &mut crew).map_err(|why| cant_start(CREW, &why))?;
         Ok(KeyRing {
-            owner: key_hash(&owner),
+            window: window.map(|window| key_hash(&window.key)),
+            owner: owner.as_deref().map(key_hash),
             read: key_hash(&read),
             crew: Mutex::new(crew),
         })
@@ -77,9 +101,14 @@ impl KeyRing {
     /// Whose key this is. All of them are compared, whichever it turns out to be.
     pub(crate) fn whose(&self, store: &Store, key: &str) -> Result<Option<Caller>, CoreError> {
         let hash = key_hash(key);
-        let owner = same_hash(&hash, &self.owner);
+        let is = |there: &Option<Vec<u8>>| there.as_ref().is_some_and(|it| same_hash(&hash, it));
+        let window = is(&self.window);
+        let owner = is(&self.owner);
         let read = same_hash(&hash, &self.read);
         let crew = store.crew_for_key(key);
+        if window {
+            return Ok(Some(Caller::Window));
+        }
         if owner {
             return Ok(Some(Caller::Owner));
         }
@@ -211,13 +240,7 @@ fn single(store: &Store, name: &str, starts: &str, log: &Log) -> Result<String, 
     match read_private(&path) {
         Ok(Some(text)) => {
             let key = text.trim_end();
-            let ours = key.strip_prefix(starts).is_some_and(|rest| {
-                rest.len() == KEY_LENGTH
-                    && rest
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-            });
-            if ours {
+            if is_one_of_ours(key, starts) {
                 return Ok(key.to_owned());
             }
             set_aside(dir, name, log)?;
@@ -228,6 +251,13 @@ fn single(store: &Store, name: &str, starts: &str, log: &Log) -> Result<String, 
     let key = new_key(starts)?;
     write_private(store, name, key.as_bytes()).map_err(|why| cant_start(name, &why))?;
     Ok(key)
+}
+
+/// Whether Nonlinear could have made this key.
+fn is_one_of_ours(key: &str, starts: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+    key.strip_prefix(starts)
+        .is_some_and(|rest| rest.len() == KEY_LENGTH && rest.bytes().all(plain))
 }
 
 /// What is in `keys.json`. One that can't be read is set aside, and then there

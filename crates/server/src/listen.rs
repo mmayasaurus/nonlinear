@@ -29,6 +29,8 @@ const YOUNG: Duration = Duration::from_secs(1);
 /// Nothing happens on one that has been silent for this long. A flood of them,
 /// or a web page, would otherwise keep every agent waiting.
 const SILENT: Duration = Duration::from_millis(100);
+/// Counted anew whenever something happens, so it never comes.
+const FOR_EVER: Duration = Duration::from_secs(24 * 60 * 60);
 /// How often whoever waits for room asks again.
 const AGAIN: Duration = Duration::from_millis(50);
 
@@ -93,14 +95,19 @@ impl Few {
 
     /// Waits for room for one more. Meanwhile whoever has said nothing with a
     /// good key yet makes way, the longest here first. A web page can open
-    /// connections too, and would keep the agents out. If all of them are known,
-    /// it takes until one of those ends.
+    /// connections too, and would keep the agents out. Then come the spare ones of
+    /// our own windows: each window keeps some open, and many windows would keep
+    /// the agents out too. If all the others are known, it takes until one of
+    /// those ends.
     async fn room(&self) -> Option<OwnedSemaphorePermit> {
         loop {
             if let Ok(room) = Arc::clone(&self.room).try_acquire_owned() {
                 return Some(room);
             }
-            let _ = self.open.all().values().any(Link::makes_way);
+            {
+                let open = self.open.all();
+                let _ = open.values().any(Link::makes_way) || open.values().any(Link::is_spare);
+            }
             let room = Arc::clone(&self.room).acquire_owned();
             if let Ok(room) = timeout(AGAIN, room).await {
                 return room.ok();
@@ -171,10 +178,17 @@ struct Facts {
     moved: Instant,
     /// It has brought a request with a good key.
     known: bool,
+    /// That was the window's.
+    window: bool,
     /// It was told to make way for another one.
     told: bool,
     /// Since when a request is being read or answered.
     answering: Option<Instant>,
+    /// That one takes as long as it takes: it follows the changes, or waits for the
+    /// owner.
+    takes_its_time: bool,
+    /// The server stops, and that one is over.
+    over: bool,
 }
 
 impl Default for Facts {
@@ -184,8 +198,11 @@ impl Default for Facts {
             came: now,
             moved: now,
             known: false,
+            window: false,
             told: false,
             answering: None,
+            takes_its_time: false,
+            over: false,
         }
     }
 }
@@ -195,7 +212,11 @@ impl Facts {
     fn can_go(&self) -> bool {
         let busy = self.answering.is_some() || self.moved.elapsed() < SILENT;
         let spared = busy && self.came.elapsed() < YOUNG;
-        !self.known && !spared
+        if self.known {
+            self.window && !busy
+        } else {
+            !spared
+        }
     }
 }
 
@@ -209,6 +230,24 @@ impl Link {
         self.facts().known = true;
     }
 
+    /// Notes that it is one of our own windows.
+    pub(crate) fn is_a_window(&self) {
+        self.facts().window = true;
+    }
+
+    /// Notes that the request that is being answered may take for ever. Whoever asked
+    /// still has to take what comes.
+    pub(crate) fn takes_its_time(&self) {
+        self.facts().takes_its_time = true;
+    }
+
+    /// Ends the connection if its last answer waits for somebody to take it. Otherwise
+    /// the answer comes to its end by itself.
+    pub(crate) fn is_over(&self) {
+        self.facts().over = true;
+        self.0.driver.wake();
+    }
+
     /// Notes that a request is being answered, for as long as what this gives
     /// back is there.
     pub(crate) fn answering(&self) -> Answering {
@@ -216,10 +255,20 @@ impl Link {
         Answering(self.clone())
     }
 
-    /// Tells the connection to go if it can, and says whether it was told.
+    /// Tells the connection to go if it can and nobody with a good key is there, and
+    /// says whether it was told.
     fn makes_way(&self) -> bool {
+        self.goes_if(|facts| !facts.known)
+    }
+
+    /// The same for one that a window keeps open and doesn't use.
+    fn is_spare(&self) -> bool {
+        self.goes_if(|facts| facts.window)
+    }
+
+    fn goes_if(&self, right: impl Fn(&Facts) -> bool) -> bool {
         let mut facts = self.facts();
-        if !facts.can_go() {
+        if !right(&facts) || !facts.can_go() {
             return false;
         }
         facts.told = true;
@@ -240,7 +289,9 @@ pub(crate) struct Answering(Link);
 
 impl Drop for Answering {
     fn drop(&mut self) {
-        self.0.facts().answering = None;
+        let mut facts = self.0.facts();
+        facts.answering = None;
+        facts.takes_its_time = false;
     }
 }
 
@@ -288,13 +339,20 @@ impl Watched {
                 return Err(ErrorKind::ConnectionAborted.into());
             }
             facts.told = false;
+            if facts.over && self.writing {
+                return Err(ErrorKind::ConnectionAborted.into());
+            }
             let silent = facts.moved + self.patience.silence;
             match facts.answering {
                 None => silent,
                 Some(since) => {
                     // The other end has nothing to say while it waits. But it has
                     // to take what it asked for.
-                    let longest = since + self.patience.longest;
+                    let longest = if facts.takes_its_time {
+                        Instant::now() + FOR_EVER
+                    } else {
+                        since + self.patience.longest
+                    };
                     if self.writing {
                         silent.min(longest)
                     } else {
