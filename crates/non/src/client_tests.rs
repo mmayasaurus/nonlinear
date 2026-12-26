@@ -489,3 +489,23 @@ fn an_answer_that_cant_be_read_doesnt_say_what_was_done() {
     assert!(!ClientError::NotRunning.is_unsure());
     assert!(!ClientError::Words(String::new()).is_unsure());
 }
+
+#[test]
+fn a_file_that_was_only_sent_leaves_nothing_unsure() {
+    let home = home();
+    let mut lost = false;
+    let fake = Fake::on(home.path(), move |_| {
+        if std::mem::replace(&mut lost, true) {
+            no(Value::Null)
+        } else {
+            Answer::HangUp
+        }
+    });
+    let path = home.path().join("a file");
+    fs::write(&path, "what is in it").unwrap();
+    let refused = client(home.path()).send_file(&place(), &path, LONG);
+    // Which issue it is for is only said in the next call.
+    let refused = refused.unwrap_err();
+    assert!(matches!(refused, ClientError::Refused(_)), "{refused:?}");
+    assert_eq!(fake.asked().len(), 2);
+}
