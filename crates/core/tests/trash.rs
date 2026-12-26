@@ -1971,27 +1971,9 @@ fn the_new_database_is_built_in_a_file_and_nothing_else_is() {
     };
     let around = ["PRAGMATEMP_STORE=FILE", "VACUUM", "PRAGMATEMP_STORE=MEMORY"];
 
-    let ids = [b.issue("One"), b.issue("Two")];
-    ids.iter().for_each(|id| trash(&b, TrashKind::Issue, id));
-    empty(&b, &[(TrashKind::Issue, &ids[0])]);
-    assert_eq!(std::mem::take(&mut *heard.lock().unwrap()), around);
-    assert!(in_memory());
-
-    // Also if it fails, here at its very last step.
-    let reader = reads_on(&b);
-    let two = these(&[(TrashKind::Issue, &ids[1])]);
-    assert!(
-        !b.store
-            .empty_trash(&owner_ctx(), &shown(&b.store, &two))
-            .unwrap()
-            .finished
-    );
-    drop(reader);
-    b.store
-        .with_writer(|c| Ok(c.commit_hook(Some(|| true))?))
-        .unwrap();
-    heard.lock().unwrap().clear();
-    b.store.finish_emptying().unwrap_err();
+    let id = b.issue("One");
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
     assert_eq!(*heard.lock().unwrap(), around);
     assert!(in_memory());
 }

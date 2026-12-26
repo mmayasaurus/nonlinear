@@ -36,6 +36,7 @@ pub struct Jobs {
     awake: Ms,
     last_backup: Option<Ms>,
     last_clearing: Option<Ms>,
+    emptying: Pause,
     backup: Option<Receiver<Result<Snapshot, CoreError>>>,
 }
 
@@ -55,6 +56,7 @@ impl Jobs {
             awake: 0,
             last_backup: None,
             last_clearing: None,
+            emptying: Pause::default(),
             backup: None,
         }
     }
@@ -70,10 +72,7 @@ impl Jobs {
             return Folder::InPlace;
         }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
-            // Both, whatever comes of the first. An emptying of the trash can have been cut off.
-            let ticked = app.store.tick();
-            app.store.finish_emptying()?;
-            ticked
+            app.store.tick()
         });
         self.job("saving the agents' keys", Trouble::AgentKeys, |app| {
             app.keys.save_what_is_owed(&app.store)
@@ -88,6 +87,7 @@ impl Jobs {
             Ok(now) => now,
             Err(_) => return Folder::InPlace,
         };
+        self.finish_emptying(now);
         self.look_at_the_backups(now);
         if is_due(self.last_clearing, now, DAY) {
             self.last_clearing = Some(now);
@@ -141,8 +141,78 @@ impl Jobs {
         }
     }
 
+    /// Finishes what emptying the trash began, if it was cut off, held up, or couldn't be done.
+    /// It can write as much as the whole database twice, so when it fails it is left alone for
+    /// a while, longer each time.
+    fn finish_emptying(&mut self, now: Ms) {
+        let (store, log) = (&self.app.store, &self.app.settings.log);
+        // Whoever empties the trash meanwhile finishes this too, and then it is over.
+        if !self.emptying.is_over(now) && store.has_traces().unwrap_or(true) {
+            return;
+        }
+        let name = "clearing away what was removed from the trash";
+        match try_it(&self.app, name, |app| app.store.finish_emptying()) {
+            Went::Well(true) => {
+                self.emptying = Pause::default();
+                tell(store, log, Trouble::Emptying, false);
+            }
+            // Something else is only reading the database just now. The next round costs next
+            // to nothing, and it says nothing about what was wrong before.
+            Went::Well(false) | Went::Nowhere => {}
+            Went::Wrong => {
+                self.emptying.failed_at(now);
+                tell(store, log, Trouble::Emptying, true);
+            }
+        }
+    }
+
     fn job(&self, name: &str, trouble: Trouble, work: impl FnOnce(&App) -> Result<(), CoreError>) {
         job(&self.app, name, trouble, work);
+    }
+}
+
+/// How long something is left alone after it has failed.
+#[derive(Debug, Default)]
+struct Pause {
+    failed: u32,
+    last: Option<Ms>,
+}
+
+impl Pause {
+    fn failed_at(&mut self, now: Ms) {
+        self.failed = self.failed.saturating_add(1);
+        self.last = Some(now);
+    }
+
+    /// Half a minute after the first time, then twice as long each time, up to an hour.
+    fn is_over(&self, now: Ms) -> bool {
+        let doubled = self.failed.saturating_sub(1).min(7);
+        is_due(self.last, now, (MINUTE / 2 << doubled).min(HOUR))
+    }
+}
+
+/// What became of something that was tried.
+enum Went<T> {
+    Well(T),
+    /// It has begun just before the end. The next start does it.
+    Nowhere,
+    /// The log has what was wrong.
+    Wrong,
+}
+
+fn try_it<T>(app: &App, name: &str, work: impl FnOnce(&App) -> Result<T, CoreError>) -> Went<T> {
+    let log = &app.settings.log;
+    match catch_unwind(AssertUnwindSafe(|| work(app))) {
+        Ok(Ok(value)) => Went::Well(value),
+        Ok(Err(CoreError::Stopping)) => Went::Nowhere,
+        Ok(Err(error)) => {
+            write_down(&app.store, log, name, &error);
+            Went::Wrong
+        }
+        Err(_) => {
+            log.line(format!("{name} crashed"));
+            Went::Wrong
+        }
     }
 }
 
@@ -153,21 +223,12 @@ pub(crate) fn job(
     trouble: Trouble,
     work: impl FnOnce(&App) -> Result<(), CoreError>,
 ) -> bool {
-    let (store, log) = (&app.store, &app.settings.log);
-    let failed = match catch_unwind(AssertUnwindSafe(|| work(app))) {
-        Ok(Ok(())) => false,
-        // It has begun just before the end. The next start does it.
-        Ok(Err(CoreError::Stopping)) => return true,
-        Ok(Err(error)) => {
-            write_down(store, log, name, &error);
-            true
-        }
-        Err(_) => {
-            log.line(format!("{name} crashed"));
-            true
-        }
+    let failed = match try_it(app, name, work) {
+        Went::Well(()) => false,
+        Went::Nowhere => return true,
+        Went::Wrong => true,
     };
-    tell(store, log, trouble, failed);
+    tell(&app.store, &app.settings.log, trouble, failed);
     !failed
 }
 

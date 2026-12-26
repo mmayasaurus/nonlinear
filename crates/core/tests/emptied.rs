@@ -4,11 +4,13 @@
 
 mod common;
 
+use std::env;
 use std::fs::{self, File, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::Arc;
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use common::bin::{
@@ -20,9 +22,10 @@ use common::edits::{
 use common::{DAY, create, new_issue, newest_event, question, row_number};
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{
-    CoreError, Ctx, DecisionStays, DoneMeans, Field, Home, NewHandoff, NewLabel, SignOn, Store,
-    TrashId, TrashKind, What,
+    CoreError, Ctx, DecisionStays, DoneMeans, Field, Home, Limits, NewHandoff, NewLabel,
+    ShownInTrash, SignOn, Store, TrashId, TrashKind, Trouble, What,
 };
+use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -743,17 +746,7 @@ fn a_file_that_cant_be_removed_holds_nothing_else_up() {
     let lock = |mode| fs::set_permissions(folder, Permissions::from_mode(mode)).unwrap();
     trash(&b, TrashKind::Issue, &id);
     let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
-    let heard = Arc::new(AtomicUsize::new(0));
-    let count = Arc::clone(&heard);
-    let vacuums = move |event: TraceEvent<'_>| {
-        if let TraceEvent::Stmt(statement, _) = event {
-            let is_it = statement.sql() == "VACUUM";
-            count.fetch_add(usize::from(is_it), Ordering::SeqCst);
-        }
-    };
-    b.store
-        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(vacuums))?))
-        .unwrap();
+    let heard = written_anew(&b, || ());
     lock(0o500);
     let emptied = b.store.empty_trash(&owner_ctx(), &one).unwrap();
     assert_eq!((emptied.removed, emptied.finished), (1, false));
@@ -771,6 +764,187 @@ fn a_file_that_cant_be_removed_holds_nothing_else_up() {
     lock(0o700);
     assert!(b.store.finish_emptying().unwrap());
     assert_eq!(files(b.dir.path()), [""; 0]);
+    assert_eq!(heard.load(Ordering::SeqCst), 1);
+}
+
+/// Counts how often the store begins to write its database anew. `then` is called each time.
+fn written_anew(b: &Bench, then: impl Fn() + Send + 'static) -> Arc<AtomicUsize> {
+    let heard = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&heard);
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql() == "VACUUM"
+        {
+            count.fetch_add(1, Ordering::SeqCst);
+            then();
+        }
+    };
+    b.store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    heard
+}
+
+/// How large the log is.
+fn log_of(b: &Bench) -> u64 {
+    let log = b.dir.path().join("nonlinear.db-wal");
+    fs::metadata(log).map_or(0, |log| log.len())
+}
+
+/// Whether the word is still in the database or its log.
+fn has_the_word(b: &Bench) -> bool {
+    ["nonlinear.db", "nonlinear.db-wal"].iter().any(|name| {
+        let raw = fs::read(b.dir.path().join(name)).unwrap_or_default();
+        let raw = raw.to_ascii_lowercase();
+        raw.windows(WORD.len()).any(|it| it == WORD.as_bytes())
+    })
+}
+
+/// Stops the store and opens it again. This much of the disk has to stay free.
+fn again(b: Bench, keep_free: u64) -> Bench {
+    let Bench { store, clock, dir } = b;
+    drop(store);
+    let limits = Limits {
+        keep_free,
+        ..Limits::default()
+    };
+    let home = Home::open(dir.path()).unwrap();
+    let store = Store::open_with_limits(home, clock.clone(), limits).unwrap();
+    store.start_worked().unwrap();
+    Bench { store, clock, dir }
+}
+
+/// It takes more than twice as much as the database has. Other programs would find the disk
+/// full on the way.
+#[test]
+fn without_enough_room_nothing_is_begun() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    trash(&b, TrashKind::Issue, &id);
+    // No disk has as much as this.
+    let b = again(b, 3_000_000_000_000_000);
+    let heard = written_anew(&b, || ());
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let emptied = b.store.empty_trash(&owner_ctx(), &one).unwrap();
+    assert_eq!((emptied.removed, emptied.finished), (1, false));
+    let e = b.store.finish_emptying().unwrap_err().to_string();
+    let needs = "To write its database anew, Nonlinear needs about 4000 TB of free space on the \
+                 disk with Nonlinear's data folder, and there is only ";
+    assert!(e.starts_with(needs), "{e}");
+    assert_eq!((heard.load(Ordering::SeqCst), log_of(&b)), (0, 0));
+    assert!(b.store.has_traces().unwrap());
+
+    b.store.tell_trouble(Trouble::Emptying, true).unwrap();
+    let told = b.store.open_asks().unwrap().remove(0);
+    assert_eq!(
+        told.question,
+        "What you removed from the trash is gone for everybody, but Nonlinear couldn't clear \
+         away all traces of it on the disk yet. Free up space on the disk with Nonlinear's data \
+         folder, until about 4000 TB there is free. It is tried again by itself, at least once \
+         an hour."
+    );
+
+    let b = again(b, 0);
+    assert!(b.store.finish_emptying().unwrap());
+    assert!(!b.store.has_traces().unwrap() && !has_the_word(&b));
+}
+
+/// Set when a test runs itself again, in a process where no file may get as large as the log
+/// would have to be. As on a full disk, most of it is written by then.
+const SMALL_FILES: &str = "NONLINEAR_TEST_SMALL_FILES";
+
+#[test]
+fn an_attempt_that_fails_on_the_way_leaves_nothing_large_behind() {
+    if let Some(folder) = env::var_os(SMALL_FILES) {
+        return fails_on_the_way(Path::new(&folder));
+    }
+    let b = Bench::quick();
+    // Written anew once, so that nothing in it is free.
+    let ids = [WORD; 3].map(|title| b.issue(title));
+    ids.iter().for_each(|id| trash(&b, TrashKind::Issue, id));
+    empty(&b, &[(TrashKind::Issue, &ids[0])]);
+    b.store.fold_in_the_log().unwrap();
+    let Bench { store, dir, .. } = b;
+    drop(store);
+    // The new database itself fits. In the log each page of it has a few bytes more. The Mac's
+    // `sh` counts in 1024 bytes.
+    let size = fs::metadata(dir.path().join("nonlinear.db")).unwrap().len();
+    let limited = format!("trap '' XFSZ; ulimit -f {}; exec \"$@\"", size / 1024 + 1);
+    let run = Command::new("/bin/sh")
+        .args(["-c", &limited, "sh"])
+        .arg(env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "an_attempt_that_fails_on_the_way_leaves_nothing_large_behind",
+        ])
+        .env(SMALL_FILES, dir.path())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stdout);
+    assert!(run.status.success(), "{said}");
+
+    // Nothing is lost, and with more room it is done.
+    let store = open(dir.path());
+    assert!(store.finish_emptying().unwrap());
+    assert!(!store.has_traces().unwrap());
+}
+
+fn fails_on_the_way(folder: &Path) {
+    let store = open(folder);
+    let clock = Arc::new(TestClock::new());
+    let b = Bench {
+        store,
+        clock,
+        dir: TempDir::new().unwrap(),
+    };
+    let log = || fs::metadata(folder.join("nonlinear.db-wal")).unwrap().len();
+    let size = fs::metadata(folder.join("nonlinear.db")).unwrap().len();
+    let heard = written_anew(&b, || ());
+    let one = &b.store.trashed().unwrap().items[0];
+    let one = [ShownInTrash {
+        kind: one.kind,
+        id: one.id.clone(),
+        at: one.at,
+    }];
+    assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    assert_eq!((heard.load(Ordering::SeqCst), log()), (1, 0));
+    let e = b.store.finish_emptying().unwrap_err();
+    assert!(matches!(e, CoreError::Internal(_)), "{e}");
+    assert_eq!((heard.load(Ordering::SeqCst), log()), (2, 0));
+    assert_eq!(
+        fs::metadata(folder.join("nonlinear.db")).unwrap().len(),
+        size
+    );
+    // Temporary things are in memory again (sqlite.org: pragma.html, temp_store).
+    let pragma = |c: &mut Connection| Ok(c.query_row("PRAGMA temp_store", [], |r| r.get(0))?);
+    assert_eq!(b.store.with_writer::<i64>(pragma).unwrap(), 2);
+    // Everything else still works.
+    let new = b.issue("One more");
+    b.store.comment(&owner_ctx(), &new, "Hm.").unwrap();
+}
+
+/// It keeps the words in the log for as long as it reads. The database is written already.
+#[test]
+fn a_program_that_begins_to_read_meanwhile_doesnt_cost_all_of_it_again() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    trash(&b, TrashKind::Issue, &id);
+    let reader = Arc::new(Mutex::new(None));
+    let (begun, path) = (Arc::clone(&reader), b.dir.path().join("nonlinear.db"));
+    let heard = written_anew(&b, move || {
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN; SELECT * FROM teams;").unwrap();
+        *begun.lock().unwrap() = Some(other);
+    });
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    for _ in 0..3 {
+        assert!(!b.store.finish_emptying().unwrap());
+        assert!(b.store.has_traces().unwrap());
+    }
+    drop(reader.lock().unwrap().take());
+    assert!(b.store.finish_emptying().unwrap());
+    assert!(!has_the_word(&b));
     assert_eq!(heard.load(Ordering::SeqCst), 1);
 }
 

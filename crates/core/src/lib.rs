@@ -54,6 +54,7 @@ mod relations;
 mod replies;
 mod restore;
 mod retired;
+mod room;
 mod rows;
 mod search;
 mod sent;

@@ -655,6 +655,7 @@ fn the_limits_come_from_the_store() {
         quiet: 3 * MINUTE,
         unseen: 5 * MINUTE,
         gap: MINUTE,
+        ..Limits::default()
     };
     let home = Home::open(dir.path()).unwrap();
     let store = Store::open_with_limits(home, clock.clone(), limits).unwrap();

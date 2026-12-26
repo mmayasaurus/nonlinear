@@ -331,9 +331,7 @@ impl Store {
             // SQLite builds the new one among its temporary things, and it is as large as the
             // old one.
             writer.pragma_update(None, "temp_store", "FILE")?;
-            self.may_commit.store(true, Ordering::SeqCst);
             let done = writer.execute_batch("VACUUM");
-            self.may_commit.store(false, Ordering::SeqCst);
             // However it ended.
             writer.pragma_update(None, "temp_store", TEMPORARY)?;
             Ok(done?)

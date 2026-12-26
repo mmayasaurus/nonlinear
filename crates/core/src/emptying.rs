@@ -27,6 +27,7 @@ use crate::edit_events::Said;
 use crate::files::{take_away, written_at};
 use crate::issues::issue_name;
 use crate::moved_issues::old_ids;
+use crate::room::NoRoom;
 use crate::sent::needed;
 use crate::sizes::changed_at_once;
 use crate::store::SYSTEM;
@@ -162,6 +163,11 @@ impl Store {
         if !todo.written_anew && !self.leaves_no_words(&todo)? {
             return Ok(false);
         }
+        // All that was in the database before is written over once the log is in there, and
+        // then the log has nothing of it either.
+        if !self.log_is_empty()? {
+            return Ok(false);
+        }
         files?;
         let finished = self.write(&SYSTEM, "finish_emptying", &(), |tx| {
             // Somebody may have emptied more of it meanwhile, and finishes that.
@@ -182,17 +188,29 @@ impl Store {
         Ok(finished)
     }
 
-    /// Writes the database anew without what was removed, and notes that it is done. Says no
-    /// if somebody else still reads the log, or if more was removed meanwhile.
+    /// Whether traces of something that was removed are still there.
+    pub fn has_traces(&self) -> Result<bool, CoreError> {
+        self.read(is_unfinished)
+    }
+
+    /// Writes the database anew without what was removed, and notes that it is done. So a
+    /// program that begins to read meanwhile, and keeps the log from being emptied, doesn't
+    /// cost all of it again. Says no if somebody reads the log already, or if more was removed
+    /// meanwhile.
     fn leaves_no_words(&self, todo: &Unfinished) -> Result<bool, CoreError> {
         self.overwrite_what_goes(true)?;
         // Before the long part: as long as somebody reads the log, nothing can leave it.
         if !self.log_is_empty()? {
             return Ok(false);
         }
-        self.write_anew()?;
-        if !self.log_is_empty()? {
-            return Ok(false);
+        if let Some(disk) = self.lacks_room()? {
+            return Err(disk.refusal());
+        }
+        if let Err(error) = self.write_anew() {
+            // The log can have grown to the size of the database until then, and would stay
+            // that large.
+            let _ = self.log_is_empty();
+            return Err(error);
         }
         // It changes nothing that anybody would look for in the history.
         let noted = self.without_history(|tx| {
@@ -208,6 +226,14 @@ impl Store {
             self.overwrite_what_goes(false)?;
         }
         Ok(noted)
+    }
+
+    /// The disk without the space that the rest needs, if that is what is missing.
+    pub(crate) fn no_room_to_finish(&self) -> Result<Option<NoRoom>, CoreError> {
+        match self.read(Unfinished::of)? {
+            Some(todo) if !todo.written_anew => self.lacks_room(),
+            _ => Ok(None),
+        }
     }
 
     /// Takes away the files of what was removed, if nothing else needs them.

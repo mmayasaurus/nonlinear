@@ -297,3 +297,69 @@ async fn the_jobs_finish_an_emptying_that_was_held_up() {
     assert_eq!(left, [] as [PathBuf; 0]);
     assert_eq!(s.store.search(WORD, 10).unwrap(), []);
 }
+
+/// Each attempt can write as much as the whole database twice. Here it is a file that can't
+/// be removed.
+#[tokio::test]
+async fn an_emptying_that_fails_is_tried_less_and_less_often() {
+    let s = Server::new();
+    let id = s.issue("Has a file").await;
+    let (sha, _) = s.store.save_blob(&owner_ctx(), &b"Locked"[..]).unwrap();
+    s.store.attach(&owner_ctx(), &id, "a.csv", &sha).unwrap();
+    let folder = s.store.blob_path(&sha).unwrap();
+    let folder = folder.parent().unwrap();
+    let lock = |mode| fs::set_permissions(folder, Permissions::from_mode(mode)).unwrap();
+    let these = json!([{ "kind": "issue", "id": id }]);
+    s.call(&s.owner(), json!({ "owner": { "trash": these } }))
+        .await
+        .ok();
+    let these = serde_json::from_value::<Vec<TrashId>>(these).unwrap();
+    let these = json!({ "owner": { "empty_trash": shown(&s.store, &these) } });
+    lock(0o500);
+    let emptied = s.call(&s.owner(), these).await.ok();
+    assert_eq!(emptied["finished"], false);
+
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    let mut round = || {
+        jobs.round();
+        if let Some(backup) = jobs.last_backup() {
+            backup.recv().unwrap().unwrap();
+        }
+        s.clock.advance(30_000);
+    };
+    let name = "clearing away what was removed from the trash failed";
+    let failed = || {
+        s.lines
+            .all()
+            .iter()
+            .filter(|line| line.contains(name))
+            .count()
+    };
+    // In half minutes.
+    let mut tried = Vec::new();
+    for at in 0..=500 {
+        let before = failed();
+        round();
+        if failed() > before {
+            tried.push(at);
+        }
+    }
+    assert_eq!(tried, [0, 1, 3, 7, 15, 31, 63, 127, 247, 367, 487]);
+
+    // One notice in all that time, which says what it is about.
+    let told = || -> Vec<String> {
+        let asks = s.store.open_asks().unwrap().into_iter();
+        asks.map(|ask| ask.question)
+            .filter(|text| !text.contains("backup"))
+            .collect()
+    };
+    let one = told();
+    assert_eq!(one.len(), 1, "{one:?}");
+    assert!(one[0].starts_with("What you removed from the trash is gone"));
+    assert!(one[0].contains("no file in there is locked"), "{}", one[0]);
+
+    lock(0o700);
+    (0..120).for_each(|_| round());
+    assert_eq!(told(), [""; 0]);
+    assert!(!s.store.has_traces().unwrap());
+}
