@@ -92,14 +92,15 @@ impl Store {
                     let cleared = cleared
                         && at.program_run.is_none()
                         && session.program_run.is_none()
-                        && session.was_cleared(tx.now);
+                        && session.was_cleared_for(at, tx.now);
                     // As above, where nobody but the program itself says that it is there.
                     // Files that change don't show it: by now that is most likely the work
                     // of the one that was started again.
                     let crashed = start == Start::New
                         && !session.wrapped
-                        && session.program_is_silent(tx.now, tx.limits);
-                    (cleared || crashed) && session.is_at(at)
+                        && session.program_is_silent(tx.now, tx.limits)
+                        && session.is_at(at);
+                    cleared || crashed
                 }),
             };
             let session = match goes_on {
@@ -180,12 +181,13 @@ impl Store {
         })
     }
 
-    /// The conversation goes on in a moment, under a name that isn't known yet.
+    /// The conversation goes on in a moment, under a name that isn't known yet. So where
+    /// this comes from is all that will show which one it is.
     fn cleared(&self, ctx: &Ctx, crew: i64, at: &Spot) -> Result<Reported, CoreError> {
         self.on_known(ctx, "run_cleared", crew, at, |tx, session| {
             tx.conn.execute(
-                "UPDATE sessions SET cleared_at = ?1 WHERE id = ?2",
-                params![tx.now, session.id],
+                "UPDATE sessions SET cleared_at = ?1, cleared_in = ?2 WHERE id = ?3",
+                params![tx.now, at.path().to_str(), session.id],
             )?;
             let after = json!({ "session": session.id });
             tx.event("session.clear", None, Value::Null, after)
@@ -206,7 +208,7 @@ impl Store {
             // What is known about how to hear from the agent was about this run. From here
             // on a file that changes there is no sign of it either.
             tx.conn.execute(
-                "UPDATE sessions SET cleared_at = NULL, hooked = 0,
+                "UPDATE sessions SET cleared_at = NULL, cleared_in = NULL, hooked = 0,
                      program_heard = iif(?2 AND program_run IS NOT NULL, program_heard, NULL)
                  WHERE id = ?1",
                 params![session.id, may_go_on],

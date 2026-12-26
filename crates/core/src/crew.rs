@@ -61,6 +61,8 @@ pub(crate) struct Session {
     /// Nothing once it has said that the program ended.
     pub program_heard: Option<Ms>,
     cleared_at: Option<Ms>,
+    /// Where that was said from: the worktree, or the folder.
+    cleared_in: Option<String>,
     /// Its run is over, and nobody works in it now. It only keeps its claims for the
     /// next run here.
     pub run_ended_at: Option<Ms>,
@@ -100,7 +102,7 @@ impl Spot {
     }
 
     /// The worktree if there is one, otherwise the folder.
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         Path::new(self.worktree.as_ref().unwrap_or(&self.folder))
     }
 }
@@ -160,6 +162,14 @@ impl Session {
     /// Whether its conversation was cleared just now, and nobody went on with it yet.
     pub(crate) fn was_cleared(&self, now: Ms) -> bool {
         self.cleared_at.is_some_and(|at| now - at <= CLEARED)
+    }
+
+    /// Whether a conversation that goes on there after it was cleared can be this one's.
+    /// A program says both in the same place. That is where the session is, or where its
+    /// agent has gone since: a session with hooks stays where it began.
+    pub(crate) fn was_cleared_for(&self, spot: &Spot, now: Ms) -> bool {
+        let said_there = self.cleared_in.as_deref().map(Path::new) == Some(spot.path());
+        self.was_cleared(now) && (said_there || self.is_at(spot))
     }
 
     /// Whether this one keeps the same agent from working anywhere else. One
@@ -764,7 +774,8 @@ pub(crate) fn not_text(path: &Path) -> CoreError {
 pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT id, folder, worktree, external_id, last_heard, expires_at, by_itself,
-             program_run, cleared_at, run_ended_at, program_heard, wrapped, watched, {}
+             program_run, cleared_at, run_ended_at, program_heard, wrapped, watched, {},
+             cleared_in
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
         claims::SEEN
     ))?;
@@ -785,6 +796,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
                 wrapped: r.get(11)?,
                 watched: r.get(12)?,
                 seen: r.get(13)?,
+                cleared_in: r.get(14)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -914,7 +926,7 @@ pub(crate) fn resume(
         "UPDATE sessions SET program = iif(?8 AND ?9, program, ?1),
              external_id = coalesce(?2, external_id),
              hooked = ?3 OR (?8 AND hooked), wrapped = ?4 OR (?8 AND wrapped),
-             folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL,
+             folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL, cleared_in = NULL,
              run_ended_at = NULL, program_run = iif(?8, program_run, NULL),
              program_heard = iif(?8, program_heard, NULL)
          WHERE id = ?7",

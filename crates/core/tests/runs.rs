@@ -910,6 +910,60 @@ fn clearing_keeps_the_session_and_its_claims() {
     }
 }
 
+/// It claimed in one place and went on in another, a worktree that it made for the work.
+/// Its hooks say where it is, and there it clears its conversation.
+#[test]
+fn clearing_in_another_place_keeps_the_session_and_its_claims() {
+    for goes_on_in in ["the place where it cleared", "the place of its session"] {
+        let b = Bench::quick();
+        let crew = agent(&b, "agent-a");
+        let (here, there) = (folder(&b, "here"), folder(&b, "there"));
+        let run = Run::plain(&b, crew, &here, "run-1");
+        let id = b.issue("One");
+        assert!(run.known(START));
+        run.claims(&id);
+        let session = holder(&b, &id);
+        let moved = Run {
+            folder: there.clone(),
+            ..run.clone()
+        };
+        assert!(moved.known(Report::Working));
+        assert!(moved.known(Report::Cleared));
+        b.clock.advance(200);
+        let next = match goes_on_in {
+            "the place where it cleared" => moved.named("run-2"),
+            _ => run.named("run-2"),
+        };
+        let started = next.says(CLEAR_START).unwrap();
+        assert_eq!(ids(&started), [id.as_str()], "{goes_on_in}");
+        assert_eq!(next.session().unwrap(), session, "{goes_on_in}");
+        // From then on it works there, and keeps what it has.
+        let next = moved.named("run-2");
+        for _ in 0..24 {
+            b.pass(10 * MINUTE);
+            assert!(next.known(Report::Working), "{goes_on_in}");
+        }
+        assert_eq!(holder(&b, &id), session, "{goes_on_in}");
+        assert_eq!(next.session().unwrap(), session, "{goes_on_in}");
+    }
+    // Somebody in a third place is another run.
+    let b = Bench::new();
+    let crew = agent(&b, "agent-a");
+    let run = Run::plain(&b, crew, &folder(&b, "here"), "run-1");
+    assert!(run.known(START));
+    let moved = Run {
+        folder: folder(&b, "there"),
+        ..run.clone()
+    };
+    assert!(moved.known(Report::Cleared));
+    let third = Run {
+        folder: folder(&b, "a third"),
+        ..run.named("run-2")
+    };
+    refusal(third.says(CLEAR_START));
+    assert!(moved.named("run-3").known(CLEAR_START));
+}
+
 #[test]
 fn a_clear_that_nobody_announced_is_a_plain_start() {
     let b = Bench::new();
