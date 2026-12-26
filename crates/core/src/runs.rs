@@ -276,6 +276,9 @@ enum Shows {
     Program,
     /// That the program goes on, although what `non run` started has ended.
     GoesOn,
+    /// That it is at work in a place that nobody has: whoever had it last has ended, or
+    /// only a command came from there, and it named no run.
+    TakesOn,
 }
 
 /// The session that a program is at work in, as its hooks say.
@@ -288,10 +291,13 @@ fn at_work(
     if let Some(session) = known_run(conn, crew, at)? {
         return Ok(Some((session, Shows::Known)));
     }
-    if at.run.is_none() || at.program_run.is_none() {
+    if at.run.is_none() {
         return Ok(None);
     }
     let shows = |session: &Session| {
+        if at.program_run.is_none() {
+            return None;
+        }
         let same_program = session.program_run == at.program_run;
         let nobody_yet = session.external_id == at.run && session.program().is_none();
         // What a program that has said its end still sends was held up on its way.
@@ -302,8 +308,25 @@ fn at_work(
         let goes_on = over && same_program && session.program().is_some();
         goes_on.then_some(Shows::GoesOn)
     };
-    let mut sessions = live_sessions(conn, crew)?.into_iter();
-    Ok(sessions.find_map(|session| shows(&session).map(|shows| (session, shows))))
+    // An agent can lose its place to a program that it started, while it was in one long
+    // command. When that has ended, this is how the agent gets it back. If the agent has
+    // ended and what it started goes on, that one is at work now.
+    let takes_on = |session: &Session| {
+        let free = match session.run_ended_at {
+            Some(ended) => now - ended > UNDER_WAY,
+            // A command that named no run began it, or went on with it. That may have been
+            // this program's agent. In one that `non run` started, commands have a name.
+            None => session.by_itself && at.program_run.is_none(),
+        };
+        let nobodys = session.external_id.is_none() && session.program().is_none();
+        (free && nobodys && session.is_at(at)).then_some(Shows::TakesOn)
+    };
+    let sessions = live_sessions(conn, crew)?;
+    let find = |shows: &dyn Fn(&Session) -> Option<Shows>| {
+        let mut all = sessions.iter();
+        all.find_map(|session| shows(session).map(|shows| (session.clone(), shows)))
+    };
+    Ok(find(&shows).or_else(|| find(&takes_on)))
 }
 
 /// Notes a sign of life of the program that is at work, and what it shows.
@@ -317,18 +340,20 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
             let after = json!({ "session": session.id, "run": at.program_run });
             tx.event("session.run", None, Value::Null, after)?;
         }
-        Shows::GoesOn => take_run(tx, &session, at.run.as_deref())?,
+        Shows::GoesOn | Shows::TakesOn => take_run(tx, &session, at.run.as_deref())?,
     }
     tie(tx, &session.id, at)?;
     refresh(tx, &session.id, Sign::Hook)?;
     Ok(Some(session))
 }
 
-/// Notes that this program is at work in a session, and that its hooks can be heard. It
-/// has a name of its own only in one that `non run` named.
+/// Notes that this program is at work in a session, and that its hooks can be heard. So
+/// it is on shift until they say that it has ended, and not only for what it has now. It
+/// has a name of its own only in a session that `non run` named.
 fn tie(tx: &Tx, session: &str, at: &Spot) -> Result<(), CoreError> {
     tx.conn.execute(
-        "UPDATE sessions SET program_run = ?1, program_heard = ?2, hooked = 1 WHERE id = ?3",
+        "UPDATE sessions SET program_run = ?1, program_heard = ?2, hooked = 1, by_itself = 0
+         WHERE id = ?3",
         params![at.program_run, tx.now, session],
     )?;
     Ok(())

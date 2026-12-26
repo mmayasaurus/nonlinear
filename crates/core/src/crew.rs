@@ -69,7 +69,7 @@ pub(crate) struct Session {
     last_heard: Ms,
     expires_at: Ms,
     /// Nobody signed on to it.
-    by_itself: bool,
+    pub by_itself: bool,
 }
 
 /// Where a request comes from, as real paths, and which run it says it is.

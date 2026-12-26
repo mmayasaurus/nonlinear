@@ -493,6 +493,171 @@ fn a_program_that_lost_its_place_to_a_helper_can_take_it_back() {
     assert!(!wrapper.program("run-3").known(START));
 }
 
+/// How the agent of a run that has hooks was started, and what its commands say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum How {
+    /// As it is. Its commands name the run, as those of Claude Code do.
+    Named,
+    /// As it is. Its commands name no run, as those of Codex do.
+    Nameless,
+    /// By `non run`, whose first process has ended since.
+    InTheBackground,
+}
+
+/// An agent at work on something that it has claimed: its program, what its commands say,
+/// a helper that it could start, and the session.
+fn at_work<'a>(b: &'a Bench, how: How, id: &str) -> (Run<'a>, Run<'a>, Run<'a>, String) {
+    let (crew, here) = (agent(b, "agent-a"), folder(b, "here"));
+    let wrapper = Run::plain(b, crew, &here, "wrapper-1");
+    let (program, helper) = match how {
+        How::InTheBackground => (wrapper.program("run-1"), wrapper.program("helper")),
+        _ => (
+            Run::plain(b, crew, &here, "run-1"),
+            Run::plain(b, crew, &here, "helper"),
+        ),
+    };
+    if how == How::InTheBackground {
+        wrapper.wraps().unwrap();
+    }
+    assert!(program.known(START));
+    let mut commands = program.clone();
+    if how == How::Nameless {
+        commands.name = None;
+    }
+    commands.claims(id);
+    let session = commands.session().unwrap().unwrap();
+    if how == How::InTheBackground {
+        assert!(wrapper.known(Report::Ended));
+        b.pass(MINUTE);
+        assert!(program.known(Report::Working));
+    }
+    (program, commands, helper, session)
+}
+
+/// Time in which only files change, in steps of five minutes.
+fn files_change(b: &Bench, session: &str, minutes: Ms) {
+    for _ in 0..minutes / 5 {
+        b.pass(5 * MINUTE);
+        b.store.heard(session, Sign::FileChange).unwrap();
+    }
+}
+
+/// In one long command an agent says nothing. If that starts another program at its end,
+/// the place passes to that one. Afterwards the agent goes on, and what it does counts.
+#[test]
+fn an_agent_gets_its_place_back_once_a_helper_has_ended() {
+    for how in [How::Named, How::Nameless, How::InTheBackground] {
+        for command_first in [false, true] {
+            let case = format!("{how:?}, a command first: {command_first}");
+            let b = Bench::new();
+            let id = b.issue("One");
+            let (program, commands, helper, session) = at_work(&b, how, &id);
+            files_change(&b, &session, 30);
+            assert_eq!(ids(&helper.says(START).unwrap()), [id.as_str()], "{case}");
+            b.pass(MINUTE);
+            assert!(!program.known(Report::Working), "{case}");
+            assert!(helper.known(Report::Ended), "{case}");
+            // What was under way at that moment says nothing about who goes on.
+            b.clock.advance(1500);
+            assert!(!program.known(Report::Working), "{case}");
+            b.clock.advance(4000);
+            if command_first {
+                assert_eq!(commands.session().unwrap().as_ref(), Some(&session));
+            }
+            for _ in 0..24 {
+                assert!(program.known(Report::Working), "{case}");
+                b.pass(10 * MINUTE);
+            }
+            assert_eq!(holder(&b, &id).as_ref(), Some(&session), "{case}");
+            assert_eq!(commands.session().unwrap().as_ref(), Some(&session));
+            assert_eq!(ids(&program.says(Report::Stopping).unwrap()), [id.as_str()]);
+            // Nobody else has the place now.
+            assert!(!helper.says(START).is_ok_and(|said| said.known), "{case}");
+            // It is on shift as before, also once it has let go of what it had.
+            let ctx = commands.ctx(Some(session.clone()));
+            b.store.unclaim(&ctx, &id, None).unwrap();
+            assert!(live(&b, &session), "{case}");
+            commands.claims(&id);
+            assert!(program.known(Report::Working), "{case}");
+            assert_eq!(holder(&b, &id), Some(session), "{case}");
+        }
+    }
+}
+
+/// The start of its program wasn't heard, as when the server was closed then. The first
+/// command of its agent began a session, and didn't say of which run.
+#[test]
+fn hooks_count_for_a_session_that_a_command_without_a_name_began() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    let nameless = Run {
+        name: None,
+        ..run.clone()
+    };
+    let on = SignOn {
+        program: "program".into(),
+        folder: here,
+        worktree: None,
+        external_id: None,
+        hooked: false,
+        wrapped: false,
+        take_over: false,
+    };
+    let session = b.store.start_session_at(crew, on, &nameless.spot());
+    let session = session.unwrap();
+    let id = b.issue("One");
+    nameless.claims(&id);
+    // One that is inside what `non run` started would have named that.
+    let inside = Run::plain(&b, crew, &nameless.folder, "wrapper-1").program("run-2");
+    assert!(!inside.known(Report::Working));
+    assert!(run.known(Report::Working));
+    assert!(row::<bool>(&b, "hooked AND NOT by_itself", &session));
+    assert_eq!(nameless.session().unwrap(), Some(session.clone()));
+    assert_eq!(ids(&run.says(Report::Stopping).unwrap()), [id.as_str()]);
+    assert_eq!(holder(&b, &id), Some(session));
+}
+
+/// If the agent has ended, the helper that is still there is the one at work.
+#[test]
+fn a_helper_that_goes_on_has_what_its_agent_left() {
+    let b = Bench::new();
+    let id = b.issue("One");
+    let (program, _, helper, session) = at_work(&b, How::Named, &id);
+    refusal(helper.says(START));
+    assert!(!helper.known(Report::Working));
+    assert!(program.known(Report::Ended));
+    b.pass(MINUTE);
+    // Only in the same place. Elsewhere it is somebody else's business.
+    let mut elsewhere = helper.clone();
+    elsewhere.folder = folder(&b, "elsewhere");
+    assert!(!elsewhere.known(Report::Working));
+    assert!(helper.known(Report::Working));
+    assert_eq!(helper.session().unwrap().as_ref(), Some(&session));
+    assert_eq!(holder(&b, &id), Some(session));
+}
+
+/// An agent that is heard right before it starts something never loses its place to it,
+/// even if that is ended hard and never says so.
+#[test]
+fn a_word_before_a_helper_starts_keeps_the_place() {
+    for how in [How::Named, How::Nameless, How::InTheBackground] {
+        let b = Bench::new();
+        let id = b.issue("One");
+        let (program, commands, helper, session) = at_work(&b, how, &id);
+        files_change(&b, &session, 60);
+        assert!(program.known(Report::Working));
+        assert!(!helper.says(START).is_ok_and(|said| said.known), "{how:?}");
+        assert!(!helper.known(Report::Working), "{how:?}");
+        for _ in 0..24 {
+            b.pass(10 * MINUTE);
+            assert!(program.known(Report::Working), "{how:?}");
+        }
+        assert_eq!(holder(&b, &id).as_ref(), Some(&session), "{how:?}");
+        assert_eq!(commands.session().unwrap(), Some(session), "{how:?}");
+    }
+}
+
 #[test]
 fn a_program_that_was_heard_from_keeps_its_place_in_a_wrapper() {
     for asleep in [false, true] {
