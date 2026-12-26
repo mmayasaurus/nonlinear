@@ -66,11 +66,14 @@ impl Live {
     /// Has every change told from now on.
     pub(crate) fn hear(self: &Arc<Self>, store: &Store) {
         let live = Arc::clone(self);
-        // The numbers can come in any order.
-        store.when_changed(Box::new(move |newest| {
-            live.news
-                .send_modify(|news| news.newest = news.newest.max(newest));
-        }));
+        store.when_changed(Box::new(move |newest| live.heard_of(newest)));
+    }
+
+    /// Notes the number of an event, and wakes every page. Whoever made the change waits
+    /// for this, so it does nothing else. The numbers can come in any order.
+    fn heard_of(&self, newest: i64) {
+        self.news
+            .send_modify(|news| news.newest = news.newest.max(newest));
     }
 
     /// Says that a part changed about which there is no event.
@@ -249,3 +252,7 @@ impl Following {
         Some(Event::default().data(serde_json::to_string(&message).ok()?))
     }
 }
+
+#[cfg(test)]
+#[path = "live_tests.rs"]
+mod live_tests;
