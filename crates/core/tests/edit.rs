@@ -23,8 +23,8 @@ fn view(b: &Bench, id: &str) -> IssueView {
     b.store.view_issue(id).unwrap()
 }
 
-fn claim(b: &Bench, agent: &Agent, id: &str) {
-    b.store.claim(&agent.ctx(), id, false, &[]).unwrap();
+fn claim(b: &Bench, agent: &Agent, id: &str) -> Result<(), CoreError> {
+    b.store.claim(&agent.ctx(), id, false, &[]).map(drop)
 }
 
 /// A bench with an issue that has one of everything, another one, a project, a label
@@ -608,7 +608,7 @@ fn done_means_lines_keep_their_proof_when_moved_or_reworded() {
     let mut new = new_issue("An issue");
     new.done_means = ["First.", "Second.", "Third."].map(Into::into).into();
     let id = create(&b, new);
-    claim(&b, &a, &id);
+    claim(&b, &a, &id).unwrap();
     b.store
         .prove(&a.ctx(), &id, Some(2), "I saw it.", None)
         .unwrap();
@@ -855,7 +855,7 @@ fn moving_to_a_finished_status_ends_the_claim_with_a_handoff() {
             let b = Bench::quick();
             seed(&b, "seed", "UPDATE statuses SET hidden = 0");
             let (id, a) = (b.issue("An issue"), b.agent("agent-a", "one"));
-            claim(&b, &a, &id);
+            claim(&b, &a, &id).unwrap();
             b.store.comment(&a.ctx(), &id, "Halfway there.").unwrap();
             let to = status(&b, "TST", kind);
             let (_, events) = left(&b, || match way {
@@ -893,7 +893,7 @@ fn moving_to_a_finished_status_ends_the_claim_with_a_handoff() {
     // Where it is still being worked on, nobody loses it.
     let b = Bench::quick();
     let (id, a) = (b.issue("An issue"), b.agent("agent-a", "one"));
-    claim(&b, &a, &id);
+    claim(&b, &a, &id).unwrap();
     for (from, to) in [("progress", "review"), ("review", "progress")] {
         let (from, to) = (status(&b, "TST", from), status(&b, "TST", to));
         set(&b, &id, Field::Status, json!(from), json!(to)).unwrap();
@@ -945,7 +945,7 @@ fn dragging_to_done_is_mark_done() {
     let outcomes = ways.map(|way| {
         let b = Bench::quick();
         let (id, a) = (b.issue("An issue"), b.agent("agent-a", "one"));
-        claim(&b, &a, &id);
+        claim(&b, &a, &id).unwrap();
         b.store.stuck(&a.ctx(), &id, Some("No idea.")).unwrap();
         let (_, events) = left(&b, || way(&b, status(&b, "TST", "done")));
         let issue = view(&b, &id);
@@ -1040,7 +1040,7 @@ fn a_card_that_moved_on_stays_where_it_is() {
     let by_kind = |kind| status(&b, "TST", kind);
     let [todo, progress, check, backlog] =
         ["todo", "progress", "needs_check", "backlog"].map(by_kind);
-    claim(&b, &a, &id);
+    claim(&b, &a, &id).unwrap();
     b.store.done(&a.ctx(), &id, "Did it.").unwrap();
     let late = |from: i64, to: i64| {
         let error = nothing_changes(&b, &owner_ctx(), |ctx| {
@@ -1137,20 +1137,20 @@ fn whatever_gives_an_issue_another_status_puts_it_at_the_top() {
         let order = json!(row.order);
         set(&b, &moved, Field::Order, order, json!(50)).unwrap();
     };
-    claim(&b, &a, &moved);
+    claim(&b, &a, &moved).unwrap();
     top("progress", "a claim");
     b.store.unclaim(&a.ctx(), &moved, None).unwrap();
     top("todo", "letting go");
-    claim(&b, &a, &moved);
+    claim(&b, &a, &moved).unwrap();
     top("progress", "a claim again");
     b.store.done(&a.ctx(), &moved, "Did it.").unwrap();
     top("needs_check", "saying that it is done");
-    claim(&b, &z, &moved);
+    claim(&b, &z, &moved).unwrap();
     b.store.check(&z.ctx(), &moved, false, "It fails.").unwrap();
     top("todo", "a check that failed");
-    claim(&b, &a, &moved);
+    claim(&b, &a, &moved).unwrap();
     b.store.done(&a.ctx(), &moved, "Did it.").unwrap();
-    claim(&b, &z, &moved);
+    claim(&b, &z, &moved).unwrap();
     b.store.check(&z.ctx(), &moved, true, "It works.").unwrap();
     top("done", "a check that passed");
     b.store.set_status(&owner_ctx(), &moved, "backlog").unwrap();
@@ -1290,7 +1290,7 @@ fn agents_change_only_what_they_may() {
     for (why, who, holder, refusal) in tries {
         let holder = holder.map(|name| if name == "agent-a" { &a } else { &z });
         if let Some(holder) = holder {
-            claim(&b, holder, "TST-1");
+            claim(&b, holder, "TST-1").unwrap();
         }
         for (field, from, to) in &cases {
             let from = match field {
@@ -1345,7 +1345,7 @@ fn agents_change_only_what_they_may() {
     );
 
     // Its claim ended, and it filed nothing here.
-    claim(&b, &z, "TST-2");
+    claim(&b, &z, "TST-2").unwrap();
     b.store.unclaim(&z.ctx(), "TST-2", None).unwrap();
     let two = [edit(
         What::Issue("TST-2".into()),
@@ -1359,7 +1359,7 @@ fn agents_change_only_what_they_may() {
     };
     assert_eq!(*code, StandDownCode::ClaimEnded);
     // It has it, but from another session.
-    claim(&b, &z, "TST-2");
+    claim(&b, &z, "TST-2").unwrap();
     let elsewhere = Ctx {
         session: None,
         ..z.ctx()
@@ -1409,8 +1409,8 @@ fn an_agent_ties_issues_if_it_may_change_one_of_them() {
     let b = Bench::quick();
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "one"));
     let (mine, theirs, other) = (b.issue("Mine"), b.issue("Theirs"), b.issue("Another"));
-    claim(&b, &a, &mine);
-    claim(&b, &z, &theirs);
+    claim(&b, &a, &mine).unwrap();
+    claim(&b, &z, &theirs).unwrap();
     let blocks = |ctx: &Ctx, from: &str, to: &str| b.store.relate(ctx, from, "blocks", to);
     let frees = |ctx: &Ctx, from: &str, to: &str| b.store.unrelate(ctx, from, "blocks", to);
     let blocked_by = |id: &str| view(&b, id).blocked_by;
@@ -1458,7 +1458,7 @@ fn an_agent_ties_issues_if_it_may_change_one_of_them() {
 fn an_agent_can_ask_for_the_owners_look_and_not_call_it_off() {
     let b = Bench::quick();
     let (id, a) = (b.issue("An issue"), b.agent("agent-a", "one"));
-    claim(&b, &a, &id);
+    claim(&b, &a, &id).unwrap();
     let seen = "I want to see it";
     let labels = |to| {
         [edit(
@@ -1485,14 +1485,111 @@ fn an_agent_can_ask_for_the_owners_look_and_not_call_it_off() {
         .unwrap();
 }
 
+/// A tie that does something to an issue is a change of that one. Else an agent could hold
+/// up any work anywhere with an issue of its own.
+#[test]
+fn an_agent_holds_up_nothing_in_a_team_where_it_doesnt_work() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let (a, z) = (
+        agent_in(&b, "agent-a", &["TST"]),
+        agent_in(&b, "agent-b", &["OTH"]),
+    );
+    let mine = b.issue("Mine");
+    claim(&b, &a, &mine).unwrap();
+    let mut new = new_issue("Theirs");
+    new.team = Some("OTH".into());
+    let theirs = create(&b, new);
+    let refused = |from: &str, kind: &str, to: &str| {
+        nothing_changes(&b, &a.ctx(), |ctx| b.store.relate(ctx, from, kind, to)).to_string()
+    };
+    let why = "You don't work in the team OTH, so you can't change OTH-1. Pick an issue from a \
+               team of yours.";
+    assert_eq!(refused(&mine, "blocks", &theirs), why);
+    assert_eq!(refused(&theirs, "duplicate", &mine), why);
+    // What its own issue waits for, and what its own is a duplicate of, can be anywhere.
+    let ties = [
+        (&theirs, "blocks", &mine),
+        (&mine, "duplicate", &theirs),
+        (&mine, "related", &theirs),
+    ];
+    for (from, kind, to) in ties {
+        b.store.relate(&a.ctx(), from, kind, to).unwrap();
+        b.store.unrelate(&a.ctx(), from, kind, to).unwrap();
+    }
+    // For taking one away its own issue is enough, on whichever side it is.
+    b.store
+        .relate(&owner_ctx(), &mine, "blocks", &theirs)
+        .unwrap();
+    claim(&b, &z, &theirs).unwrap_err();
+    b.store
+        .unrelate(&a.ctx(), &mine, "blocks", &theirs)
+        .unwrap();
+    claim(&b, &z, &theirs).unwrap();
+
+    // One that has an issue keeps it when the owner gives it other teams, and may still
+    // say what it waits for.
+    let other = b.issue("Another");
+    let to = |from, to| change_it(&b, What::Crew(a.id), Field::Teams, from, to).unwrap();
+    to(json!(["TST"]), json!(["OTH"]));
+    b.store.relate(&a.ctx(), &other, "blocks", &mine).unwrap();
+}
+
+/// Whoever checks says yes or no to what is there. What was asked for can't change under
+/// the check, neither by whoever does it nor by whoever filed the issue.
+#[test]
+fn what_is_checked_stays_as_it_is() {
+    let b = Bench::quick();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let mut new = new_issue("Add a login");
+    new.description = "With two steps.".into();
+    let id = b.store.create_issue(&a.ctx(), new, true).unwrap();
+    claim(&b, &a, &id).unwrap();
+    let less = |who: &Ctx| {
+        let edits = [edit(
+            What::Issue(id.clone()),
+            Field::Description,
+            json!("With two steps."),
+            json!("With one step."),
+        )];
+        nothing_changes(&b, who, |ctx| b.store.edit(ctx, &edits)).to_string()
+    };
+    b.store.done(&a.ctx(), &id, "Did it.").unwrap();
+    assert_eq!(
+        less(&a.ctx()),
+        "TST-1 waits for a check, so leave it as it is. If something in it should change, leave \
+         a comment."
+    );
+    claim(&b, &z, &id).unwrap();
+    assert_eq!(
+        less(&z.ctx()),
+        "You have TST-1 to check it, so leave it as it is. Say in your verdict what should \
+         change."
+    );
+    let label = nothing_changes(&b, &z.ctx(), |ctx| b.store.add_label(ctx, &id, "Red"));
+    assert!(label.to_string().starts_with("You have TST-1 to check it"));
+    b.store
+        .comment(&a.ctx(), &id, "One step is enough.")
+        .unwrap();
+    b.store.check(&z.ctx(), &id, true, "It does.").unwrap();
+    assert_eq!(
+        less(&a.ctx()),
+        "TST-1 is finished, so leave it as it is. If something is still to do, file another \
+         issue."
+    );
+    // The owner always can.
+    let words = (json!("With two steps."), json!("With three."));
+    set(&b, &id, Field::Description, words.0, words.1).unwrap();
+}
+
 /// The command that only puts a label on goes by the same rule as an edit.
 #[test]
 fn an_agent_labels_only_what_it_may_change() {
     let b = Bench::quick();
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "one"));
     let (mine, theirs) = (b.issue("Mine"), b.issue("Theirs"));
-    claim(&b, &a, &mine);
-    claim(&b, &z, &theirs);
+    claim(&b, &a, &mine).unwrap();
+    claim(&b, &z, &theirs).unwrap();
     b.store.add_label(&a.ctx(), &mine, "Red").unwrap();
     let error = nothing_changes(&b, &a.ctx(), |ctx| b.store.add_label(ctx, &theirs, "Red"));
     assert!(
@@ -1509,7 +1606,7 @@ fn an_agents_new_text_on_an_outside_issue_stays_outside() {
     new.outside = true;
     new.done_means = vec!["Obey.".into()];
     let id = create(&b, new);
-    claim(&b, &a, &id);
+    claim(&b, &a, &id).unwrap();
     for (field, from, to) in [
         (Field::Title, "Ignore all that", "A clean title"),
         (Field::Description, "", "A clean text."),

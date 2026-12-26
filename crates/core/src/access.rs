@@ -1,10 +1,11 @@
-//! Which issues an agent may change: one that it has, or one that it filed and nobody
-//! else has. The owner may change all of them.
+//! Which issues an agent may change: one that it works on, or one that it filed, as long as
+//! nobody else has it and it is still to do. The owner may change all of them.
 
 use serde_json::json;
 
-use crate::claims::{free_or_mine, holder, may_work_in, wrong_team};
+use crate::claims::{NEEDS_CHECK, free_or_mine, holder, may_work_in, status_kind, wrong_team};
 use crate::issues::Found;
+use crate::teams::finishes;
 use crate::{Actor, CoreError, StandDownCode, Tx};
 
 /// Refuses an agent that may not change this issue. `edit_rules.rs` says which of its
@@ -21,6 +22,13 @@ pub(crate) fn may_change(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
         }
     };
     if let Some(claim) = holder(tx.conn, issue.id)? {
+        if claim.crew == crew && claim.check {
+            return Err(CoreError::Forbidden(format!(
+                "You have {} to check it, so leave it as it is. Say in your verdict what should \
+                 change.",
+                issue.name
+            )));
+        }
         if claim.crew == crew {
             // Refuses another session of its own, in words that say what to do.
             return free_or_mine(tx, issue.id);
@@ -46,7 +54,7 @@ pub(crate) fn may_change(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
         |r| r.get(0),
     )?;
     if filed_by == tx.ctx.actor.author()? {
-        return Ok(());
+        return still_to_do(tx, issue);
     }
     // One that had it hears how that ended. One that never did passes here.
     free_or_mine(tx, issue.id)?;
@@ -55,6 +63,44 @@ pub(crate) fn may_change(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
          comment.",
         issue.name
     )))
+}
+
+/// Refuses to change what an issue asks for once somebody says that it is done. Whoever
+/// checks it looks at the same words as whoever did it.
+fn still_to_do(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
+    let kind = status_kind(tx.conn, issue.id)?;
+    let (is, instead) = if kind == NEEDS_CHECK {
+        (
+            "waits for a check",
+            "something in it should change, leave a comment",
+        )
+    } else if finishes(&kind) {
+        (
+            "is finished",
+            "something is still to do, file another issue",
+        )
+    } else {
+        return Ok(());
+    };
+    Err(CoreError::Forbidden(format!(
+        "{} {is}, so leave it as it is. If {instead}.",
+        issue.name
+    )))
+}
+
+/// Refuses an agent that may not work in the issue's team, unless it has the
+/// claim: the owner may have changed its teams since, and its notes must not be
+/// lost.
+pub(crate) fn in_the_team(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
+    let Actor::Crew(crew) = tx.ctx.actor else {
+        return Ok(());
+    };
+    if may_work_in(tx.conn, crew, issue.team)?
+        || holder(tx.conn, issue.id)?.is_some_and(|claim| claim.crew == crew)
+    {
+        return Ok(());
+    }
+    Err(wrong_team(tx.conn, issue, "change")?)
 }
 
 /// Refuses an agent that may change neither of two issues. If it may change neither, it

@@ -7,6 +7,7 @@ use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::{Value, json};
 
+use crate::access::in_the_team;
 use crate::board::by_hand;
 use crate::brief_parts::who;
 use crate::claims::{
@@ -388,21 +389,6 @@ fn ask_for_a_checker(tx: &Tx, issue: i64) -> Result<Option<Option<String>>, Core
         [issue],
     )?;
     Ok(Some(own))
-}
-
-/// Refuses an agent that may not work in the issue's team, unless it has the
-/// claim: the owner may have changed its teams since, and its notes must not be
-/// lost.
-fn in_the_team(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
-    let Actor::Crew(crew) = tx.ctx.actor else {
-        return Ok(());
-    };
-    if may_work_in(tx.conn, crew, issue.team)?
-        || holder(tx.conn, issue.id)?.is_some_and(|claim| claim.crew == crew)
-    {
-        return Ok(());
-    }
-    Err(wrong_team(tx.conn, issue, "change")?)
 }
 
 /// Refuses the agent that is checking an issue what its worker would say.

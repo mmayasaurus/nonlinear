@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
-use crate::access::may_change_one_of;
+use crate::access::{in_the_team, may_change_one_of};
 use crate::issues::{Found, find_issue, issue_name, touch};
 use crate::{CoreError, Ctx, Store, Tx};
 
@@ -14,14 +14,20 @@ const RELATIONS: [&str; 3] = ["blocks", "related", "duplicate"];
 
 impl Store {
     /// Records that `from` blocks, is related to, or is a duplicate of `to`. An agent may
-    /// say so if one of the two is an issue that it may change.
+    /// say so if one of the two is an issue that it may change. If that does something to
+    /// the other one, it has to be in a team where the agent works.
     pub fn relate(&self, ctx: &Ctx, from: &str, kind: &str, to: &str) -> Result<(), CoreError> {
         self.write(ctx, "relate", &(from, kind, to), |tx| {
-            insert_relation(tx, &Tie::find(tx, from, kind, to)?)
+            let tie = Tie::find(tx, from, kind, to)?;
+            if let Some(issue) = tie.acts_on() {
+                in_the_team(tx, issue)?;
+            }
+            insert_relation(tx, &tie)
         })
     }
 
-    /// Takes that back. If it isn't so, nothing changes. Who may is the same.
+    /// Takes that back. If it isn't so, nothing changes. An agent may if it may change one
+    /// of the two.
     pub fn unrelate(&self, ctx: &Ctx, from: &str, kind: &str, to: &str) -> Result<(), CoreError> {
         self.write(ctx, "unrelate", &(from, kind, to), |tx| {
             remove_relation(tx, &Tie::find(tx, from, kind, to)?)
@@ -58,6 +64,16 @@ impl<'a> Tie<'a> {
             )));
         }
         Ok(Tie { from, kind, to })
+    }
+
+    /// The issue that is held up, or that isn't needed because of the other one. Being
+    /// related does nothing to either.
+    fn acts_on(&self) -> Option<&Found> {
+        match self.kind {
+            "blocks" => Some(&self.to),
+            "duplicate" => Some(&self.from),
+            _ => None,
+        }
     }
 
     /// Both issues changed, and each has it in its history.
