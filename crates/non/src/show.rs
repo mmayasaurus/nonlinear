@@ -4,6 +4,8 @@
 //! members stand in sentences, in quotation marks: the owner gave them, and they
 //! are one short line.
 
+use std::cmp::Reverse;
+
 use nonlinear_wire::{
     AskView, AttachmentView, ClaimView, CommentView, FileView, Handoff, Hit, IssueView, NextItem,
     NextKind, name_key, quoted, quoted_from,
@@ -379,23 +381,26 @@ impl Show {
     /// read what was answered.
     fn questions(&self, issue: &IssueView) -> Vec<String> {
         let mut parts = Vec::new();
-        let (open, answered): (Vec<&AskView>, Vec<&AskView>) =
+        let (open, mut answered): (Vec<&AskView>, Vec<&AskView>) =
             issue.asks.iter().partition(|ask| ask.answered_at.is_none());
+        // By the answer, or an old question that was just answered would be missing.
+        answered.sort_by_key(|ask| Reverse((ask.answered_at, ask.id)));
         if !open.is_empty() {
             let open: Vec<String> = open.iter().map(|ask| self.question(ask)).collect();
             parts.push(format!("## Open questions\n{}", open.join("\n")));
         }
         if !answered.is_empty() {
-            let mut part = String::from("## Answered questions, the newest first");
-            for ask in answered.iter().rev().take(NEWEST) {
+            let mut part = String::from("## Answered questions, the newest answer first");
+            for ask in answered.iter().take(NEWEST) {
                 part.push_str(&format!("\n{}", self.question(ask)));
             }
-            if answered.len() > NEWEST {
-                part.push_str(&format!(
-                    "\nThere are {} more: non brief {} --part decided",
-                    answered.len() - NEWEST,
-                    issue.id
-                ));
+            let more = match answered.len().saturating_sub(NEWEST) {
+                0 => None,
+                1 => Some("There is 1 more".into()),
+                more => Some(format!("There are {more} more")),
+            };
+            if let Some(more) = more {
+                part.push_str(&format!("\n{more}: non brief {} --part decided", issue.id));
             }
             parts.push(part);
         }

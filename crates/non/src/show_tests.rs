@@ -187,7 +187,7 @@ Why:
 What happens meanwhile:
 > I go on
 
-## Answered questions, the newest first
+## Answered questions, the newest answer first
 Question 5 on TST-1, asked by you, 5:30 PM:
 > Which?
 Answered by the owner, 5:30 PM:
@@ -467,6 +467,18 @@ fn many_answers_are_cut_short_with_a_way_to_the_rest() {
     let at = |text: &str| five.find(text).unwrap_or_else(|| panic!("{text}: {five}"));
     assert!(at("> A5") < at("> A4") && at("> A4") < at("> A3"));
     assert!(!five.contains("> A2"));
+    assert!(view(4).contains("\nThere is 1 more: non brief TST-1 --part decided"));
+
+    // The one that was answered last comes first, however old the question is.
+    let mut asks: Vec<Value> = (1..=5).map(answered).collect();
+    asks[0]["answered_at"] = json!(NOW + 2);
+    asks[2]["answered_at"] = json!(NOW + 1);
+    let shown = view_of(issue(json!({ "asks": asks })));
+    let order: Vec<&str> = shown
+        .lines()
+        .filter(|line| line.starts_with("> A"))
+        .collect();
+    assert_eq!(order, ["> A title", "> A1", "> A3", "> A5"]);
     assert!(five.contains("\nThere are 2 more: non brief TST-1 --part decided"));
 }
 

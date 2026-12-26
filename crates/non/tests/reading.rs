@@ -115,6 +115,29 @@ fn everything_that_view_leads_to_is_there() {
 }
 
 #[test]
+fn the_answer_that_a_notice_speaks_of_is_there() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("Many questions");
+    let asks: Vec<Value> = (1..=5)
+        .map(|number| a.ok(&["ask", &id, &format!("Question {number}?")]))
+        .collect();
+    // The oldest question is answered last.
+    for number in [2, 3, 4, 5, 1] {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let answer = json!({ "ask": asks[number - 1], "answer": format!("Answer {number}") });
+        team.owner(json!({ "owner": { "answer": answer } }));
+    }
+    assert!(last(&a.does(&["whoami"])).starts_with("Answered: TST-1."));
+    let view = a.does(&["view", &id]);
+    let order: Vec<&str> = view
+        .lines()
+        .filter(|line| line.starts_with("> Answer"))
+        .collect();
+    assert_eq!(order, ["> Answer 1", "> Answer 5", "> Answer 4"], "{view}");
+}
+
+#[test]
 fn what_was_only_reported_says_so_wherever_it_shows() {
     let team = Team::new();
     let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
