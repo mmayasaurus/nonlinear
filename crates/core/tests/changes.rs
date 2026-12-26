@@ -597,6 +597,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     let mut seen = BTreeSet::new();
     let mut says = |change: &dyn Fn(), wanted: &[(&str, &str, &str, &str)]| {
         let lines = each(change);
+        // Whoever reads all of it should find no line that says nothing.
+        for line in &lines {
+            assert!(line.2.is_some() || line.3.is_some(), "no words: {line:?}");
+        }
         seen.extend(lines.iter().map(|line| line.1.clone()));
         let wanted = wanted
             .iter()
@@ -680,12 +684,12 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             let spot = Spot::look_up(&place).unwrap();
             done(b.store.session_for(id(0), &spot).unwrap());
         },
-        &[("agent-a", "session.run", "", "")],
+        &[("agent-a", "session.run", "", &here)],
     );
     says(
         &|| sign_on(0, on("there", Some("another"), true)),
         &[
-            ("agent-a", "session.take_over", "", ""),
+            ("agent-a", "session.take_over", &here, ""),
             ("agent-a", "session.start", "", &there),
         ],
     );
@@ -696,7 +700,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             sign_on(0, on("here", Some("a third"), false));
         },
         &[
-            ("agent-a", "session.lapse", "", ""),
+            ("agent-a", "session.lapse", &there, ""),
             ("agent-a", "session.start", "", &here),
         ],
     );
@@ -1016,21 +1020,31 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     b.store.answer(&owner(), 2, "I know.").unwrap();
     says(
         &|| b.store.tell_trouble(Trouble::OldReplies, false).unwrap(),
-        &[("system", "ask.over", "", "")],
+        &[("system", "ask.over", "", &notice_text(b))],
     );
     b.store.sign_off(&ctx(0)).unwrap();
     says(
         &|| b.store.sign_off(&ctx(1)).unwrap(),
-        &[("agent-b", "session.end", "", "")],
+        &[("agent-b", "session.end", &there, "")],
     );
+    let replies = "SELECT count(*) || ' replies older than 7 days' FROM requests";
+    let replies: String = b
+        .store
+        .read(|c| Ok(c.query_row(replies, [], |r| r.get(0))?))
+        .unwrap();
     says(
         &|| {
             b.sleep(8 * DAY);
             b.store.forget_old_replies().unwrap();
         },
         &[
-            ("system", "clock.gap", "", ""),
-            ("system", "requests.forget", "", ""),
+            (
+                "system",
+                "clock.gap",
+                "",
+                "The clock is 8 days further on. That time doesn't count.",
+            ),
+            ("system", "requests.forget", "", &replies),
         ],
     );
     let sha = b.store.view_issue(two).unwrap().attachments[0].versions[0]
@@ -1039,13 +1053,76 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     fs::remove_file(b.dir.path().join("files").join(&sha[..2]).join(&sha)).unwrap();
     let lost = each(&|| done(b.store.back_up().unwrap()));
     assert!(
-        lost.contains(&told("system", "backup.not_copied", "", "")),
+        lost.contains(&told(
+            "system",
+            "backup.not_copied",
+            "Every file was copied",
+            "1 file wasn't copied"
+        )),
         "{lost:?}"
     );
     seen.insert("backup.not_copied".into());
     seen.insert("backup.second_folder".into());
 
     assert_eq!(seen, all_kinds(), "each kind was seen");
+}
+
+/// What is only counted is said in words too.
+#[test]
+fn the_history_says_how_many_and_how_long() {
+    let b = Bench::quick();
+    let files = |first: i64, second: i64| json!({ "first": first, "second": second, "told": 1 });
+    let time = |from: i64, to: i64| json!({ "from": from, "to": to });
+    let (hour, forth, back) = (60 * 60_000, "The clock is", "The clock went back by");
+    let not_counted = "That time doesn't count.";
+    for (kind, after, says) in [
+        (
+            "backup.not_copied",
+            files(0, 0),
+            "Every file was copied".into(),
+        ),
+        (
+            "backup.not_copied",
+            files(1, 0),
+            "1 file wasn't copied".into(),
+        ),
+        (
+            "backup.not_copied",
+            files(2, 0),
+            "2 files weren't copied".into(),
+        ),
+        (
+            "backup.not_copied",
+            files(0, 1),
+            "1 file wasn't copied to the second folder".into(),
+        ),
+        (
+            "backup.not_copied",
+            files(1, 2),
+            "1 file wasn't copied, and 2 files weren't copied to the second folder".into(),
+        ),
+        (
+            "requests.forget",
+            json!({ "replies": 1 }),
+            "1 reply older than 7 days".into(),
+        ),
+        (
+            "clock.gap",
+            time(0, hour),
+            format!("{forth} 1 hour further on. {not_counted}"),
+        ),
+        ("clock.gap", time(3 * hour, 0), format!("{back} 3 hours.")),
+        ("clock.gap", time(180_000, 0), format!("{back} 3 minutes.")),
+    ] {
+        let words: String = says;
+        b.store
+            .write(&owner_ctx(), "seed", &words, |tx| {
+                tx.event(kind, None, json!(null), after)
+            })
+            .unwrap();
+        let line = b.store.history(None, None, 1).unwrap().remove(0);
+        assert_eq!((line.before, line.after), (None, Some(words)));
+    }
 }
 
 /// The words of the notice about old replies, which only the core knows.
