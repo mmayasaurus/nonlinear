@@ -5,6 +5,7 @@
 //! something else than it expects leaves all as it was, and whoever asked hears what is
 //! there now.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 
 use rusqlite::Connection;
@@ -33,10 +34,11 @@ pub(crate) enum Purpose {
     TakeBack(i64),
 }
 
-/// The changes to one thing, in the order in which they are made.
+/// The changes to one thing, in the order in which they are made. What each is to get is
+/// written as it will be kept.
 struct Planned<'a> {
     thing: Thing,
-    changes: Vec<(&'static Rule, &'a Change)>,
+    changes: Vec<(&'static Rule, Cow<'a, Change>)>,
 }
 
 impl Store {
@@ -97,13 +99,16 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit]) -> Result<Vec<Planned<'a>>, CoreError> {
             }
             fits(change.field, &change.from, Side::From)?;
             fits(change.field, &change.to, Side::To)?;
-            changes.push((rule, change));
+            changes.push((rule, Cow::Borrowed(change)));
         }
         let thing = Thing::find(tx.conn, &edit.what)?;
         if kind == Kind::Issue {
             may_change(tx, &thing.as_issue())?;
         }
-        for (_, change) in &changes {
+        for (_, change) in &mut changes {
+            if let Some(tidy) = tidied(kind, change.field, &change.to)? {
+                change.to_mut().to = tidy;
+            }
             if !named.insert((kind, thing.id, change.field)) {
                 return Err(CoreError::Invalid(format!(
                     "This asks twice for {} to have another {}. Say once what it should be.",
@@ -116,6 +121,20 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit]) -> Result<Vec<Planned<'a>>, CoreError> {
         planned.push(Planned { thing, changes });
     }
     Ok(planned)
+}
+
+/// A value as it will be kept, if that can be another than somebody wrote: without spaces
+/// around a name, a type in small letters. So the same change once more finds what it
+/// wants. Refuses what can't be kept.
+fn tidied(kind: Kind, field: Field, to: &Value) -> Result<Option<Value>, CoreError> {
+    match kind {
+        Kind::Issue => edit_issue::tidied(field, to),
+        Kind::Project => projects::tidied(field, to),
+        Kind::Team | Kind::Status => team_settings::tidied(field, to),
+        Kind::Label => label_settings::tidied(field, to),
+        Kind::Crew => crew_settings::tidied(field, to),
+        Kind::Fact | Kind::Comment => Ok(None),
+    }
 }
 
 /// Whether a change can only be judged once those before it are made. Which labels can

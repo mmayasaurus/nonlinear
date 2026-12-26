@@ -114,6 +114,9 @@ fields! {
     /// A line without `id` is new, and one that isn't named is taken away. One without
     /// `text` keeps its words.
     ///
+    /// In `from` each line needs its `"met"` too, which is `null` if it isn't met. Without
+    /// it nobody hears that a line was met meanwhile, not even if this takes it away.
+    ///
     /// A line that is met and gets other words also needs `"still_met"`: with `true` it
     /// keeps its proof, with `false` it isn't met any more. A line can be made unmet with
     /// `false` at any time.
@@ -244,7 +247,7 @@ pub struct Moved {
     /// The labels that stayed behind because the new team has none like them, such as
     /// `Size › Big`.
     pub left_labels: Vec<String>,
-}
     /// The name of its status there, if the team hides it. It gets the first one of its kind
     /// that shows, so this is only so if none of them does. Then no board has the issue.
     pub hidden_status: Option<String>,
+}

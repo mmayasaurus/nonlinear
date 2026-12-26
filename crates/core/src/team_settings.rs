@@ -90,6 +90,16 @@ pub(crate) fn team_now(conn: &Connection, team: &Thing, field: Field) -> Result<
     }
 }
 
+/// A value of a team or a status as it will be kept. See `edit::tidied`.
+pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreError> {
+    Ok(Some(match field {
+        Field::Name => json!(readable_name(to.as_str().unwrap_or_default())?),
+        Field::ProofRules => clean_rules(to)?,
+        Field::Repos => clean_repos(to)?,
+        _ => return Ok(None),
+    }))
+}
+
 /// Makes one change to a team.
 pub(crate) fn set_team(
     tx: &Tx,
@@ -98,17 +108,14 @@ pub(crate) fn set_team(
     change: &Change,
 ) -> Result<(), CoreError> {
     let Change { field, to, .. } = change;
-    let (column, after) = match field {
-        Field::Name => (
-            "name",
-            json!(readable_name(to.as_str().unwrap_or_default())?),
-        ),
-        Field::ProofRules => ("proof_rules", clean_rules(to)?),
-        Field::Repos => ("repos", clean_repos(to)?),
-        Field::AgentsCheck => ("agents_check", to.clone()),
+    let column = match field {
+        Field::Name => "name",
+        Field::ProofRules => "proof_rules",
+        Field::Repos => "repos",
+        Field::AgentsCheck => "agents_check",
         _ => return Err(nobody_knows(team, *field)),
     };
-    let before = team_now(tx.conn, team, *field)?;
+    let (before, after) = (team_now(tx.conn, team, *field)?, to.clone());
     if before == after {
         return Ok(());
     }
@@ -237,10 +244,7 @@ pub(crate) fn set_status(
     let Change { field, to, .. } = change;
     let team = status.team.unwrap_or_default();
     let before = status_now(tx.conn, status, *field)?;
-    let after = match field {
-        Field::Name => json!(readable_name(to.as_str().unwrap_or_default())?),
-        _ => to.clone(),
-    };
+    let after = to.clone();
     if before == after {
         return Ok(());
     }

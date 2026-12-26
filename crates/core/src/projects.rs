@@ -100,6 +100,15 @@ fn column_of(field: Field, value: &Value) -> Result<Option<(&'static str, Value)
     }))
 }
 
+/// A value as it will be kept. See `edit::tidied`.
+pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreError> {
+    if field == Field::ShownName {
+        let name = optional(to.as_str()).map(readable_name).transpose()?;
+        return Ok(Some(json!(name)));
+    }
+    Ok(column_of(field, to)?.map(|(_, value)| value))
+}
+
 /// The name of a color as it is stored.
 pub(crate) fn clean_color(color: Option<&str>) -> Result<Option<&str>, CoreError> {
     at_most_if_any(NAME, color, "The name of a color", SHORTER)?;
@@ -133,15 +142,6 @@ pub(crate) fn now(conn: &Connection, project: &Thing, field: Field) -> Result<Va
 
 const LEAD: &str = "lead_crew_id";
 
-/// Makes one change to a project.
-pub(crate) fn set(tx: &Tx, project: &Thing, rule: &Rule, change: &Change) -> Result<(), CoreError> {
-    let Change { field, to, .. } = change;
-    if let Some((column, value)) = column_of(*field, to)? {
-        project.set_column(tx, rule.event, *field, column, value)?;
-        return Ok(());
-    }
-    match field {
-        Field::Lead => {
 /// Refuses a project that isn't there, or is another team's than the issue that goes into it.
 pub(crate) fn in_this_team(
     conn: &Connection,
@@ -156,6 +156,15 @@ pub(crate) fn in_this_team(
     Err(of_another_team(&project, issue))
 }
 
+/// Makes one change to a project.
+pub(crate) fn set(tx: &Tx, project: &Thing, rule: &Rule, change: &Change) -> Result<(), CoreError> {
+    let Change { field, to, .. } = change;
+    if let Some((column, value)) = column_of(*field, to)? {
+        project.set_column(tx, rule.event, *field, column, value)?;
+        return Ok(());
+    }
+    match field {
+        Field::Lead => {
             let there = project.column(tx.conn, LEAD)?;
             let lead = crew_or_nobody(tx.conn, to)?;
             let lead = match lead {
@@ -220,7 +229,7 @@ fn set_shown_name(
     to: Option<&str>,
 ) -> Result<(), CoreError> {
     let role = orchestrator(tx.conn, project)?;
-    let after = optional(to).map(readable_name).transpose()?;
+    let after = to.map(str::to_owned);
     let before = role.as_ref().and_then(|(_, shown)| shown.clone());
     if before == after {
         return Ok(());

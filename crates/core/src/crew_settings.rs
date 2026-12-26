@@ -40,12 +40,20 @@ fn teams(conn: &Connection, crew: i64, in_the_trash: bool) -> Result<Vec<String>
     Ok(teams)
 }
 
+/// A value as it will be kept. See `edit::tidied`.
+pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreError> {
+    Ok(match field {
+        Field::Name => Some(json!(clean_name(to.as_str().unwrap_or_default())?)),
+        _ => None,
+    })
+}
+
 /// Makes one change to a crew member.
 pub(crate) fn set(tx: &Tx, crew: &Thing, rule: &Rule, change: &Change) -> Result<(), CoreError> {
     let Change { field, to, .. } = change;
     let text = to.as_str();
     let column = match field {
-        Field::Name => return set_name(tx, crew.id, &clean_name(text.unwrap_or_default())?),
+        Field::Name => return set_name(tx, crew.id, text.unwrap_or_default()),
         Field::Teams => return set_teams(tx, crew, rule, to),
         Field::Portrait => {
             fits_portrait(text)?;

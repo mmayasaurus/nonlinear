@@ -58,6 +58,18 @@ pub(crate) fn now(conn: &Connection, issue: &Thing, field: Field) -> Result<Valu
     })
 }
 
+/// A value as it will be kept. See `edit::tidied`.
+pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreError> {
+    let text = to.as_str();
+    Ok(Some(match field {
+        Field::Title => json!(clean_title(text.unwrap_or_default())?),
+        Field::Type => json!(clean_type(text)?),
+        Field::Area => json!(clean_area(text)?),
+        Field::Touches => json!(clean_touches(&texts(to).unwrap_or_default())?),
+        _ => return Ok(None),
+    }))
+}
+
 /// Whether what is there is what the asker saw, or already what they want.
 pub(crate) fn as_seen(
     tx: &Tx,
@@ -139,13 +151,13 @@ pub(crate) fn set(
     let (field, to) = (change.field, &change.to);
     let text = to.as_str();
     let (column, value) = match field {
-        Field::Title => ("title", json!(clean_title(text.unwrap_or_default())?)),
+        Field::Title => ("title", to.clone()),
         Field::Description => {
             fits_description(text.unwrap_or_default())?;
             ("description", to.clone())
         }
-        Field::Type => ("type", json!(clean_type(text)?)),
-        Field::Area => ("area", json!(clean_area(text)?)),
+        Field::Type => ("type", to.clone()),
+        Field::Area => ("area", to.clone()),
         Field::Priority => ("priority", to.clone()),
         Field::Estimate => ("estimate", to.clone()),
         Field::DueOn => ("due_on", to.clone()),
@@ -157,9 +169,7 @@ pub(crate) fn set(
             ("project_id", to.clone())
         }
         Field::Touches => {
-            let paths = texts(to).unwrap_or_default();
-            let before = now(tx.conn, issue, field)?;
-            let after = json!(clean_touches(&paths)?);
+            let (before, after) = (now(tx.conn, issue, field)?, to.clone());
             if before != after {
                 issue.store(tx, "touches", &after)?;
                 touch(tx, issue.id)?;

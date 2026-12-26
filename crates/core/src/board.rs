@@ -131,12 +131,12 @@ pub(crate) fn stands_there(
         [issue],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let (column, below): (i64, Option<i64>) = conn.query_row(
+    let (column, below): (Option<i64>, Option<i64>) = conn.query_row(
         "SELECT after ->> 'column', after ->> 'above' FROM events WHERE id = ?1",
         [event],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    if column != status {
+    if column != Some(status) {
         return Ok(false);
     }
     if !numbered_anew_since(conn, status, event)? {

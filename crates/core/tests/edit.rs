@@ -9,8 +9,8 @@ use std::thread;
 
 use common::edits::{
     Event, add, agent_in, all_there_is, change, change_it, changed, column, difference, drag, edit,
-    events_after, every_field_of_an_issue, id_of, invalid, kinds, left, nothing_changes, remove,
-    row, set, status, take_back,
+    events_after, every_field_of_an_issue, id_of, invalid, kinds, left, new_project,
+    nothing_changes, remove, row, set, status, take_back,
 };
 use common::{create, new_issue, newest_event, row_id, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -271,7 +271,14 @@ fn a_value_of_the_wrong_form_is_refused_by_name() {
         "The due date has to be a day such as 2026-12-31, or null for none."
     );
     // A day that never was.
-    for day in ["2026-02-30", "2026-2-3", "20260203", "2026-02-03T10:00:00"] {
+    // And one that would be sorted the wrong way round.
+    for day in [
+        "2026-02-30",
+        "2026-2-3",
+        "20260203",
+        "2026-02-03T10:00:00",
+        "-009999-01-01",
+    ] {
         assert!(message(Field::DueOn, json!(null), json!(day)).contains("a day such as"));
     }
 }
@@ -1611,6 +1618,89 @@ fn a_flag_of_the_owners_own_and_no_longer_stuck() {
     });
     take_back(&b, &events).unwrap();
     assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+}
+
+/// What somebody writes isn't always what is kept: spaces around it go, a type gets small
+/// letters. The same once more is still no conflict.
+#[test]
+fn the_same_change_twice_is_fine_however_it_is_written() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("An issue");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("A project"))
+        .unwrap();
+    let project = || What::Project(project);
+    let role = [edit(
+        project(),
+        Field::Orchestrator,
+        json!(null),
+        json!("agent-a"),
+    )];
+    b.store.edit(&owner_ctx(), &role).unwrap();
+    b.store.add_label(&owner_ctx(), &id, "Red").unwrap();
+    let label = || What::Label(row(&b, &id).labels[0]);
+    let (issue, team) = (|| What::Issue(id.clone()), || What::Team("tst".into()));
+    let review = || What::Status(status(&b, "TST", "review"));
+    let rules = json!(common::edits::basics(&b).teams[0].proof_rules);
+    let cases = [
+        (
+            issue(),
+            Field::Title,
+            json!("An issue"),
+            json!("  Another "),
+        ),
+        (issue(), Field::Type, json!("feature"), json!("Bug")),
+        (issue(), Field::Area, json!(null), json!(" Here ")),
+        (issue(), Field::Area, json!("Here"), json!("  ")),
+        (
+            issue(),
+            Field::Touches,
+            json!([]),
+            json!(["./src/a.rs", "src/a.rs"]),
+        ),
+        (
+            project(),
+            Field::Name,
+            json!("A project"),
+            json!(" Another "),
+        ),
+        (project(), Field::Health, json!(null), json!(" Good ")),
+        (project(), Field::Color, json!(null), json!(" plum ")),
+        (
+            project(),
+            Field::ShownName,
+            json!(null),
+            json!(" The boss "),
+        ),
+        (team(), Field::Name, json!("Test"), json!(" Tests ")),
+        (team(), Field::Repos, json!([]), json!([" a/b ", "a/b"])),
+        (team(), Field::ProofRules, rules, json!({ "Bug": "owner" })),
+        (
+            review(),
+            Field::Name,
+            json!("In review"),
+            json!(" Looking "),
+        ),
+        (label(), Field::Name, json!("Red"), json!(" Green ")),
+        (label(), Field::Color, json!(null), json!(" leaf ")),
+        (label(), Field::Group, json!(null), json!(" Size ")),
+        (
+            What::Crew(a.id),
+            Field::Name,
+            json!("agent-a"),
+            json!(" agent-x "),
+        ),
+    ];
+    for (what, field, from, to) in cases {
+        let which = format!("{what:?} {field:?}");
+        let ask = || change_it(&b, what.clone(), field, from.clone(), to.clone());
+        assert_eq!(ask().map(|events| events.len()).unwrap(), 1, "{which}");
+        let (again, events) = left(&b, ask);
+        let again = again.unwrap_or_else(|why| panic!("{which}, once more: {why}"));
+        assert_eq!((again.len(), events.len()), (0, 0), "{which}");
+    }
 }
 
 /// `updated_at` is what a list is sorted by, so it follows whatever is another than before.

@@ -186,6 +186,16 @@ pub(crate) fn now(conn: &Connection, label: &Thing, field: Field) -> Result<Valu
     }
 }
 
+/// A value as it will be kept. See `edit::tidied`. A group goes by the others in it, so
+/// that is worked out where it is compared.
+pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreError> {
+    Ok(Some(match field {
+        Field::Name => json!(to.as_str().unwrap_or_default().trim()),
+        Field::Color => json!(clean_color(to.as_str())?),
+        _ => return Ok(None),
+    }))
+}
+
 /// What is there, if that is something else than the asker saw. For a change that lets
 /// things lose a label, that is also how many do: whoever asks has to know it.
 pub(crate) fn not_as_seen(
@@ -330,8 +340,7 @@ pub(crate) fn set(
     let to_text = to.as_str();
     match field {
         Field::Color => {
-            let color = json!(clean_color(to_text)?);
-            label.set_column(tx, rule.event, *field, "color", color)?;
+            label.set_column(tx, rule.event, *field, "color", to.clone())?;
             Ok(())
         }
         Field::Name => {
