@@ -14,8 +14,7 @@ use common::edits::{
 use common::{create, led_by, new_issue, newest_event, row_id, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, CoreError, Ctx, Edit, Field, Flag, IssueView, NewCrew, NewHandoff, Outcome,
-    StandDownCode, What,
+    Actor, CoreError, Ctx, Edit, Field, Flag, IssueView, NewHandoff, Outcome, StandDownCode, What,
 };
 use serde_json::{Value, json};
 
@@ -661,6 +660,87 @@ fn done_means_lines_keep_their_proof_when_moved_or_reworded() {
     // Somebody saw it met, and it isn't any more.
     let still = to(json!([{ "id": first }, { "id": second, "still_met": true }, { "id": third }]));
     assert_eq!(changed(still).1, Field::DoneMeans);
+}
+
+/// The owner ticks a line. Whoever asks gives no time, so that all times are by one clock.
+#[test]
+fn a_line_that_is_ticked_by_hand_gets_the_time_and_the_name() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let mut new = new_issue("An issue");
+    new.done_means = ["First.", "Second."].map(Into::into).into();
+    let id = create(&b, new);
+    let [first, second] = view(&b, &id)
+        .done_means
+        .iter()
+        .map(|line| line.id)
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!()
+    };
+    let to = |to: Value| set(&b, &id, Field::DoneMeans, lines(&b, &id), to);
+    let tick = |line: i64| {
+        let met = |id: i64| match id == line {
+            true => json!({ "id": id, "met": {} }),
+            false => json!({ "id": id }),
+        };
+        json!([met(first), met(second)])
+    };
+    let start = all_there_is(&b);
+    b.pass(5 * 60_000);
+    let ticked_at = nonlinear_core::Clock::now(&*b.clock);
+    let (_, events) = left(&b, || to(tick(second)).unwrap());
+    let line = |at: usize| view(&b, &id).done_means[at].clone();
+    assert_eq!(
+        (line(1).met_at, line(1).by),
+        (Some(ticked_at), Some("owner".into()))
+    );
+    assert_eq!((line(1).proof, line(0).met_at), (None, None));
+    let brief = b.store.brief(&a.ctx(), &id, None).unwrap();
+    assert!(
+        brief.contains("2. Met. Marked by the owner, without proof. It says"),
+        "{brief}"
+    );
+
+    // Once more says nothing new, and nor does somebody else who is slower.
+    b.pass(60_000);
+    assert_eq!(to(tick(second)).unwrap(), [0; 0]);
+    assert_eq!(line(1).met_at, Some(ticked_at));
+    // Taken back, and then taken back again: it has the time it had.
+    let ticked = all_there_is(&b);
+    let (_, undone) = left(&b, || {
+        b.store.edit(&owner_ctx(), &way_back(&b, &events)).unwrap()
+    });
+    assert_eq!(difference(&start, &all_there_is(&b)), [""; 0]);
+    b.store.edit(&owner_ctx(), &way_back(&b, &undone)).unwrap();
+    assert_eq!(difference(&ticked, &all_there_is(&b)), [""; 0]);
+
+    // One with a proof keeps that proof.
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store
+        .prove(&a.ctx(), &id, Some(1), "I saw it.", None)
+        .unwrap();
+    assert_eq!(to(tick(first)).unwrap(), [0; 0]);
+    assert_eq!(
+        (line(0).by.as_deref(), line(0).proof.as_deref()),
+        (Some("agent-a"), Some("I saw it."))
+    );
+    let other = json!([{ "id": first, "met": { "proof": "I did." } }, { "id": second }]);
+    assert_eq!(changed(to(other)).2[0]["met"]["proof"], "I saw it.");
+    // A line can be met from the start, and say why. Nobody else's name can be given.
+    let new = json!({ "text": "Third.", "met": { "proof": "It was so before." } });
+    to(json!([{ "id": first }, { "id": second }, new])).unwrap();
+    assert_eq!(
+        (line(2).by.as_deref(), line(2).proof.as_deref()),
+        (Some("owner"), Some("It was so before."))
+    );
+    let forged =
+        json!([{ "id": first }, { "id": second }, { "text": "4.", "met": { "by": "crew:1" } }]);
+    assert_eq!(
+        invalid(to(forged)),
+        "Whoever marks a line as met is who made the change. Leave out who it was, or give the \
+         time too."
+    );
 }
 
 #[test]

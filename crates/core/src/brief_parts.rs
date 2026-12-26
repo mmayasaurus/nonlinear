@@ -279,7 +279,11 @@ impl About<'_> {
         let lines = (1..)
             .zip(&self.view.done_means)
             .map(|(number, line): (usize, _)| {
+                let shown = line.proof.is_some() || line.attachment.is_some();
                 let met = match (line.met_at, &line.by) {
+                    (Some(_), Some(by)) if !shown => {
+                        format!("Met. Marked by {}, without proof.", who(by))
+                    }
                     (Some(_), Some(by)) => format!("Met. Proved by {}.", who(by)),
                     (Some(_), None) => "Met.".into(),
                     (None, _) => "Not met.".into(),

@@ -311,7 +311,11 @@ impl Show {
             issue.done_means.len()
         )];
         for (number, line) in (1..).zip(&issue.done_means) {
+            let shown = line.proof.is_some() || line.attachment.is_some();
             let state = match (line.met_at, &line.by) {
+                (Some(at), Some(by)) if !shown => {
+                    format!("Met, marked without proof {}", self.by(by, at))
+                }
                 (Some(at), Some(by)) => format!("Met, as shown {}", self.by(by, at)),
                 (Some(at), None) => format!("Met, {}", self.at(at)),
                 (None, _) => "Not met".into(),

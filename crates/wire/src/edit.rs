@@ -118,8 +118,10 @@ fields! {
     /// keeps its proof, with `false` it isn't met any more. A line can be made unmet with
     /// `false` at any time.
     ///
-    /// The history also has `"met"`, with the whole proof, so that taking a change back
-    /// gives that back too.
+    /// `"met": {}` marks a line as met, and `{"proof": "..."}` in it says why. The time and
+    /// who it was are those of the change, and one that is met already stays as it is. The
+    /// history has all of it there, so that taking a change back gives back the time and
+    /// the proof too.
     DoneMeans: "list of \"done means\" lines",
     /// Its place in its column, exactly this number. To put it somewhere use `place`.
     Order: "place in its column",

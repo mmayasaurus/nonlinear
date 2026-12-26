@@ -15,16 +15,63 @@ use crate::search;
 use crate::sizes::DONE_MEANS;
 use crate::{CoreError, Field, Ms, Tx};
 
-/// What shows that a line is met.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Met {
+/// That a line is met, and what shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct Met {
     at: Ms,
     proof: Option<String>,
     attachment: Option<i64>,
     version: Option<u32>,
     /// Written as a comment's author is.
     by: Option<String>,
+}
+
+/// The same as an edit has it. Without a time it is only said that the line is met. The
+/// history always has the time, so that what is taken back is as it was.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct SaidMet {
+    at: Option<Ms>,
+    proof: Option<String>,
+    attachment: Option<i64>,
+    version: Option<u32>,
+    by: Option<String>,
+}
+
+impl SaidMet {
+    /// Whether that is so, as far as it was said.
+    fn holds(&self, now: &Met) -> bool {
+        let shows = self.proof.is_some() || self.attachment.is_some();
+        match self.at {
+            None if !shows => true,
+            None => self.with(now.at, now.by.clone()) == *now,
+            Some(at) => self.with(at, self.by.clone()) == *now,
+        }
+    }
+
+    fn with(&self, at: Ms, by: Option<String>) -> Met {
+        Met {
+            at,
+            proof: self.proof.clone(),
+            attachment: self.attachment,
+            version: self.version,
+            by,
+        }
+    }
+
+    /// What is stored of it. One that has no time gets the time of the change, and the
+    /// name of who makes it.
+    fn stored(&self, tx: &Tx) -> Result<Met, CoreError> {
+        match (self.at, &self.by) {
+            (Some(at), by) => Ok(self.with(at, by.clone())),
+            (None, None) => Ok(self.with(tx.now, Some(tx.ctx.actor.author()?))),
+            (None, Some(_)) => Err(CoreError::Invalid(
+                "Whoever marks a line as met is who made the change. Leave out who it was, or \
+                 give the time too."
+                    .into(),
+            )),
+        }
+    }
 }
 
 /// A line as an edit has it.
@@ -34,13 +81,13 @@ pub(crate) struct Line {
     id: Option<i64>,
     text: Option<String>,
     still_met: Option<bool>,
-    /// The whole proof, or that there is none. Nothing if it isn't said.
+    /// That it is met, or that it isn't. Nothing if it isn't said.
     #[serde(default, deserialize_with = "said")]
-    met: Option<Option<Met>>,
+    met: Option<Option<SaidMet>>,
 }
 
 /// That a field is `null` is something else than that it isn't there.
-fn said<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<Met>>, D::Error> {
+fn said<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<SaidMet>>, D::Error> {
     Option::deserialize(value).map(Some)
 }
 
@@ -99,7 +146,11 @@ pub(crate) fn as_seen(conn: &Connection, issue: i64, seen: &[Line]) -> Result<bo
     let same = |(seen, now): (&Line, &Stored)| {
         seen.id == Some(now.id)
             && seen.text.as_ref().is_none_or(|text| *text == now.text)
-            && seen.met.as_ref().is_none_or(|met| *met == now.met)
+            && match (&seen.met, &now.met) {
+                (None, _) | (Some(None), None) => true,
+                (Some(Some(met)), Some(now)) => met.holds(now),
+                (Some(None), Some(_)) | (Some(Some(_)), None) => false,
+            }
     };
     Ok(seen.len() == now.len() && seen.iter().zip(&now).all(same))
 }
@@ -159,43 +210,46 @@ fn wanted_line(
     let needs_words = || {
         CoreError::Invalid("A new \"done means\" line needs words. Give it a \"text\".".to_owned())
     };
+    let met = |met: &Option<SaidMet>| -> Result<Option<Met>, CoreError> {
+        let met = met.as_ref().map(|met| met.stored(tx)).transpose()?;
+        if let Some(met) = &met {
+            proof_is_there(tx.conn, issue, met)?;
+        }
+        Ok(met)
+    };
     let Some(id) = line.id else {
         return Ok(Stored {
             id: 0,
             text: line.text.clone().ok_or_else(needs_words)?,
-            met: None,
+            met: met(&line.met.clone().flatten())?,
         });
     };
     let Some(there) = before.iter().find(|there| there.id == id) else {
         // One that was taken away comes back.
         was_given(tx.conn, issue, id)?;
-        let met = line.met.clone().flatten();
-        if let Some(met) = &met {
-            proof_is_there(tx.conn, issue, met)?;
-        }
         return Ok(Stored {
             id,
             text: line.text.clone().ok_or_else(needs_words)?,
-            met,
+            met: met(&line.met.clone().flatten())?,
         });
+    };
+    let changed = || {
+        Ok::<_, CoreError>(CoreError::Changed {
+            what: issue.name.clone(),
+            field: Field::DoneMeans,
+            now: lines_now(tx.conn, issue.id)?,
+        })
     };
     let text = line.text.clone().unwrap_or_else(|| there.text.clone());
     let met = match (&line.met, line.still_met, &there.met) {
-        (Some(met), _, now) => {
-            if let Some(met) = met.as_ref().filter(|met| Some(*met) != now.as_ref()) {
-                proof_is_there(tx.conn, issue, met)?;
-            }
-            met.clone()
-        }
+        // It is so already, as somebody showed.
+        (Some(Some(said)), _, Some(now)) if said.holds(now) => Some(now.clone()),
+        // Two different proofs without a time: somebody else was quicker with theirs.
+        (Some(Some(said)), _, Some(_)) if said.at.is_none() => return Err(changed()?),
+        (Some(said), ..) => met(said)?,
         (None, Some(false), _) => None,
         // Whoever says that it still is saw it met, and that is over.
-        (None, Some(true), None) => {
-            return Err(CoreError::Changed {
-                what: issue.name.clone(),
-                field: Field::DoneMeans,
-                now: lines_now(tx.conn, issue.id)?,
-            });
-        }
+        (None, Some(true), None) => return Err(changed()?),
         (None, None, Some(_)) if text.trim() != there.text => {
             return Err(CoreError::Invalid(format!(
                 "This line was met before you changed it. Say whether it is still met.\n{}",

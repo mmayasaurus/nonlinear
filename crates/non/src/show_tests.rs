@@ -73,7 +73,7 @@ fn full() -> Value {
         |version: u32| json!({ "id": 3, "name": "log.txt", "version": version, "newest": 2 });
     let comment = |body: &str, kind: &str| {
         json!({
-            "author": "agent-b", "kind": kind, "body": body, "outside": false, "at": NOW,
+            "id": 8, "author": "agent-b", "kind": kind, "body": body, "outside": false, "at": NOW,
             "attachment": null,
         })
     };
@@ -106,9 +106,11 @@ fn full() -> Value {
         "owners": ["owner", "agent-a"],
         "blocked_by": ["TST-2", "TST-3"],
         "done_means": [
-            { "text": "It is quick", "met_at": NOW, "proof": "I saw it", "by": "agent-a",
+            { "id": 1, "text": "It is quick", "met_at": NOW, "proof": "I saw it", "by": "agent-a",
               "attachment": file(1) },
-            { "text": "It is safe", "met_at": null, "proof": null, "by": null,
+            { "id": 2, "text": "It is safe", "met_at": null, "proof": null, "by": null,
+              "attachment": null },
+            { "id": 3, "text": "It is small", "met_at": NOW, "proof": null, "by": "owner",
               "attachment": null },
         ],
         "attachments": [{ "id": 3, "name": "log.txt", "versions": [
@@ -161,7 +163,7 @@ A git branch for it could be called:
 > # Another
 
 ## Done means
-1 of 2 met. Another agent has to check the work before it is done.
+2 of 3 met. Another agent has to check the work before it is done.
 1. Met, as shown by you, 5:30 PM. It says:
 > It is quick
 What shows it:
@@ -170,6 +172,8 @@ With file number 3, version 1, and version 2 is newer. It is called:
 > log.txt
 2. Not met. It says:
 > It is safe
+3. Met, marked without proof by the owner, 5:30 PM. It says:
+> It is small
 
 ## Files
 File number 3, 2 KB, version 2, added by you, 5:30 PM. An older version is there too. It is called:
