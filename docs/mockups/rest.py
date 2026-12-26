@@ -17,8 +17,8 @@ def column(inner, small):
 def saved(p): return f'<span role="status" style="display: flex; align-items: center; gap: 7px; font-size: 13px; {MUT}">{p.ic("check", 15)}Everything is saved</span>'
 
 # ------------------------------------------------ Preferences
-def Preferences(small=False, off=False):
-    """`off`: the Mac shows no notices of Nonlinear, whatever is chosen here."""
+def Preferences(small=False, mac=""):
+    """`mac`: why the Mac shows no notices of Nonlinear, whatever is chosen here. "off": they are turned off in its settings. "unasked": it hasn't asked yet."""
     p = Page()
     tell = [("An agent asks me something", True), ("Somebody finished an issue", False), ("An agent is stuck", True), ("A pull request is merged", False), ("Something needs my check", True), ("Work was sent back", False), ("Nonlinear itself has trouble", True), ("An issue needs somebody", False), ("An agent passed on my answer", False)]
     on = f'<div style="display: grid; grid-template-columns: 1fr 1fr; margin-left: -6px">{"".join(switch(o, t) for t, o in tell)}</div>'.replace("white-space: nowrap", "justify-self: start; white-space: nowrap")
@@ -26,10 +26,12 @@ def Preferences(small=False, off=False):
     lines = [form("Your name", write("Fred", "300px"), small, "Your agents call you this.", first=True),
              form("Start by itself", f'<div style="margin-left: -6px">{switch(False, "When you log in to this Mac")}</div>', small, "Then your agents can use it before you open it."),
              form("The command non", non, small, "Your agents talk to Nonlinear with it."),
-             form("Tell me on the Mac", (mac_is_off(p) if off else "") + on, small, "Inbox and Waiting on you show all of it in any case.")]
+             form("Tell me on the Mac", (mac_shows_none(p, mac) if mac else "") + on, small, "Inbox and Waiting on you show all of it in any case.")]
     return page("Preferences", p, sidebar(p, "prefs", small) + main(prefhead("general", saved(p)) + column("".join(lines), small)), small)
-def mac_is_off(p):
-    return f'<div style="display: flex; align-items: center; gap: 11px; margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">{p.st("stuck", 18)}<p style="flex: 1; margin: 0; line-height: 1.4"><strong>Your Mac shows none of these.</strong> Notifications from Nonlinear are turned off in its settings.</p><button style="{SEC}">Open the Mac’s settings</button></div>'
+def mac_shows_none(p, why):
+    mark, said, more, go = {"off": ("stuck", "Your Mac shows none of these.", "Notifications from Nonlinear are turned off in its settings.", "Open the Mac’s settings"),
+                            "unasked": ("todo", "Your Mac doesn’t show these yet.", "It hasn’t asked you yet.", "Let my Mac ask…")}[why]
+    return f'<div style="display: flex; align-items: center; gap: 11px; margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">{p.st(mark, 18)}<p style="flex: 1; margin: 0; line-height: 1.4"><strong>{said}</strong> {more}</p><button style="{SEC}">{go}</button></div>'
 
 # ------------------------------------------------ Before the Mac asks whether Nonlinear may tell something
 def macs_question():
@@ -186,7 +188,7 @@ def Quit():
 # name: (title on the canvas, how it is drawn, small)
 D = [
  [("Preferences", "Preferences", Preferences, False), ("PreferencesLook", "Preferences: how it looks", PreferencesLook, False), ("PreferencesLookDark", "Preferences: how it looks, dark", dark("PreferencesLook", "Preferences: how it looks, dark"), False), ("PreferencesSmall", "Preferences, smallest window", lambda: Preferences(True), True)],
- [("TellMe", "Before the Mac asks whether Nonlinear may tell you something", TellMe, False), ("TellMeOff", "The Mac took it for a no", TellMeOff, False), ("PreferencesOff", "Preferences, while the Mac shows no notices", lambda: Preferences(off=True), False), ("TellMeDark", "Before the Mac asks, dark", dark("TellMe", "Before the Mac asks, dark"), False), ("TellMeSmall", "Before the Mac asks, smallest window", lambda: TellMe(True), True)],
+ [("TellMe", "Before the Mac asks whether Nonlinear may tell you something", TellMe, False), ("TellMeOff", "The Mac took it for a no", TellMeOff, False), ("PreferencesUnasked", "Preferences, after “Not now”: the Mac hasn’t asked yet", lambda: Preferences(mac="unasked"), False), ("PreferencesOff", "Preferences, while notices are turned off in the Mac’s settings", lambda: Preferences(mac="off"), False), ("TellMeDark", "Before the Mac asks, dark", dark("TellMe", "Before the Mac asks, dark"), False), ("TellMeSmall", "Before the Mac asks, smallest window", lambda: TellMe(True), True)],
  [("Backups", "Backups", Backups, False), ("BackupsTrouble", "Backups: the last one didn’t work", lambda: Backups(trouble=True), False), ("LookInside", "Looking inside a backup", LookInside, False), ("GoBack", "Going back to a backup", GoBack, False), ("LookInsideDark", "Looking inside a backup, dark", dark("LookInside", "Looking inside a backup, dark"), False),
   ("BackupsSmall", "Backups, smallest window", lambda: Backups(True), True), ("LookInsideSmall", "Looking inside a backup, smallest window", lambda: LookInside(True), True)],
  [("BarTest", "The bar of a test copy", BarTest, False), ("BarPractice", "The bar of the practice copy", BarPractice, False)],

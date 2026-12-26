@@ -1375,18 +1375,28 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "PreferencesOff.dc.html": {
+  "PreferencesUnasked.dc.html": {
    "x": 3040,
    "y": 31430,
    "w": 1440,
    "h": 900,
-   "title": "Preferences, while the Mac shows no notices",
+   "title": "Preferences, after \u201cNot now\u201d: the Mac hasn\u2019t asked yet",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PreferencesOff.dc.html": {
+   "x": 4560,
+   "y": 31430,
+   "w": 1440,
+   "h": 900,
+   "title": "Preferences, while notices are turned off in the Mac\u2019s settings",
    "page": "new",
    "expand": "fill",
    "is_interactive": true
   },
   "TellMeDark.dc.html": {
-   "x": 4560,
+   "x": 6080,
    "y": 31430,
    "w": 1440,
    "h": 900,
@@ -1395,7 +1405,7 @@
    "expand": "fill"
   },
   "TellMeSmall.dc.html": {
-   "x": 6080,
+   "x": 7600,
    "y": 31430,
    "w": 960,
    "h": 640,
@@ -2559,6 +2569,7 @@
   "PreferencesSmall.dc.html",
   "TellMe.dc.html",
   "TellMeOff.dc.html",
+  "PreferencesUnasked.dc.html",
   "PreferencesOff.dc.html",
   "TellMeDark.dc.html",
   "TellMeSmall.dc.html",
