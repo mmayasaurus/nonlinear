@@ -368,6 +368,41 @@ fn whatever_ends_the_program_nothing_is_left_that_lies() {
     }
 }
 
+/// The help tells people who write such a script to do it like this.
+#[test]
+fn a_script_starts_its_agent_again_after_a_crash_and_it_goes_on() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let a = a.with("TMPDIR", a.folder.to_str().unwrap());
+    let id = team.issue("One");
+    for name in ["run-1", "run-2"] {
+        let start = claude(name).starts(&a.folder, "startup").to_string();
+        fs::write(a.folder.join(name), start).unwrap();
+    }
+    let non = env!("CARGO_BIN_EXE_non");
+    let hook = format!("'{non}' hook --program claude");
+    // The first one is ended hard, right after it has claimed something.
+    fs::write(
+        a.folder.join("crashes"),
+        team.real(&format!(
+            "{hook} < run-1 && '{non}' claim {id} && kill -9 $$"
+        )),
+    )
+    .unwrap();
+    let crashes = format!("'{non}' run -- /bin/sh crashes; echo code $?");
+    let goes_on = format!("{hook} < run-2 && '{non}' comment {id} Hello");
+    let said = run(in_a_shell(&crashes, &script(&a, &[], &goes_on)), None);
+    assert_eq!(said.code, Some(0), "{said:?}");
+    assert!(said.out.contains("\ncode 137\n"), "{said:?}");
+    let last = said.out.lines().rev().find(|line| line.starts_with('{'));
+    let answer: Value = serde_json::from_str(last.unwrap()).unwrap();
+    let context = answer["hookSpecificOutput"]["additionalContext"].as_str();
+    let context = team.plain(context.unwrap());
+    assert!(context.contains("You have:\nTST-1:\n"), "{said:?}");
+    assert_eq!(a.ok(&["comments", &id]).as_array().unwrap().len(), 1);
+    all_over(&a);
+}
+
 #[test]
 fn a_program_that_isnt_there_is_said_in_words() {
     let team = Team::new();
