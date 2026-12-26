@@ -354,7 +354,8 @@ impl Store {
     }
 
     /// Starts a session and gives back its id. One that is already in this place
-    /// carries on, and one of this very run does so too and moves here. A
+    /// carries on, and one of this very run does so too and moves here, unless
+    /// somebody else has a claim here. A
     /// session is one run of an agent program, and a crew member has one at a
     /// time. A second run is refused, in the same place too, or two of them
     /// would share their claims. Only a session that started by itself and holds
@@ -403,7 +404,8 @@ impl Store {
     /// wherever that is, or else the one where it comes from. A request from
     /// another run is refused, or it would count as the first one's. If the
     /// session keeps nobody out, there is just none for it. A session that
-    /// doesn't know its run yet takes this one.
+    /// doesn't know its run yet takes this one, unless that shows that it is
+    /// somebody else's.
     pub fn session_for(&self, crew: i64, from: &Spot) -> Result<Option<String>, CoreError> {
         let run = from.run.as_deref();
         let Some(session) = self.find_session(crew, from)? else {
