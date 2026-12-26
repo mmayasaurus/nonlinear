@@ -4,7 +4,7 @@ from accounts import LINK, QUIET, accountlist, because, crewhead, footer, line, 
 from board import ISS, issue_link
 from daily import CARET, DOWN, dark, page, seg
 from needs_you import HIDDEN, desktop
-from screens import MUT
+from screens import MUT, W
 
 SMALL = "font-size: 13px"
 def tool(p, ic, label, on=False, turn=""):
@@ -64,21 +64,25 @@ def step(p, ic, t, right="", open_=False):
 def has(p, n, pr, says_, c="--mut"):
     """The work of the agent that is talking: its issue and its pull request, live, in one line."""
     return f'<div style="flex: none; display: flex; align-items: center; gap: 9px; min-height: 36px; box-sizing: border-box; padding: 5px 14px; border-bottom: 1px solid var(--line); {SMALL}">{p.st("stuck" if c == "--stuck" else "progress", 16)}<a {issue_link(n)} style="flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600">NON-{n} <span style="font-weight: 500">{ISS[n][2]}</span></a>' + (f'<span style="flex: none; display: flex; align-items: center; gap: 5px; margin-left: auto; font-weight: 600">{p.ic("pr", 15, "color: var(--rev)")}{pr}<span style="font-weight: 500; {MUT}">{says_}</span></span>' if pr else "") + '</div>'
-def write_(p, hint, foot, writing=False, text="", small=False):
+def tuned(p, key, on=False, small=False):
+    """How the model is set for this chat. A press opens what this model has to set, and nothing else."""
+    t = {"merino": "High", "second": "Medium, Fast", "wool": "Imaginative", "weld": "High", "letter": "Low"}[key]
+    return f'<button aria-haspopup="dialog" aria-expanded="{"true" if on else "false"}" aria-label="Tuning: {t}" title="Tuning" style="flex: none; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: {"var(--sel); --ko: var(--sel)" if on else "none"}; {SMALL}; font-weight: 500; {"" if on else MUT}">{p.ic("display", 15)}{"" if small else t}</button>'
+def write_(p, hint, foot, writing=False, text="", small=False, tune="", menu=""):
     go = (f'<button aria-label="Stop" title="Stop" style="flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--card)"><span style="width: 11px; height: 11px; border-radius: 2px; background: var(--ink)"></span></button>' if writing else
           f'<button aria-label="Send" title="Send" style="--ko: var(--acc); flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: var(--acc); color: var(--onacc)">{p.ic("send", 16)}</button>')
     inside = f'<span style="flex: 1; min-width: 0">{text}{CARET}</span>' if text else f'<span style="flex: 1; min-width: 0; {MUT}">{hint}</span>'
-    return f'<div style="flex: none; padding: 0 14px {10 if small else 12}px"><div role="textbox" aria-label="{hint}" style="--ko: var(--card); display: flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 5px 5px 5px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--card)">{inside}<button aria-label="Add a file" title="Add a file" style="flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; background: none; {MUT}">{p.ic("clip", 16)}</button>{go}</div><p style="margin: 6px 2px 0; {SMALL}; {MUT}">{foot}</p></div>'
+    return f'<div style="position: relative; flex: none; padding: 0 14px {10 if small else 12}px">{menu}<div role="textbox" aria-label="{hint}" style="--ko: var(--card); display: flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 5px 5px 5px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--card)">{inside}{tune}<button aria-label="Add a file" title="Add a file" style="flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; background: none; {MUT}">{p.ic("clip", 16)}</button>{go}</div><p style="margin: 6px 2px 0; {SMALL}; {MUT}">{foot}</p></div>'
 def where(p, key, small=False):
     """Which model, and where it runs. A press changes it."""
     kind, _, model, on = CHATS[key]
     place = "" if small else f'<span style="{MUT}">{on}</span>'
     return f'<button aria-haspopup="menu" title="Another model" style="display: flex; align-items: center; gap: 4px; min-width: 0; height: 28px; padding: 0 6px; border: 0; border-radius: 7px; background: none; {SMALL}; white-space: nowrap"><span style="font-weight: 600">{model}</span>{place}{DOWN(p, 11)}</button>'
-def chat(p, key, items, foot, line_="", now=False, writing=False, hint="", text="", menu="", floats=False, small=False, bottom=True):
+def chat(p, key, items, foot, line_="", now=False, writing=False, hint="", text="", menu="", floats=False, small=False, bottom=True, tuning=""):
     kind, name, *_ = CHATS[key]
     head = f'<div style="position: relative; flex: none; display: flex; align-items: center; gap: 8px; min-height: 42px; box-sizing: border-box; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--line); cursor: grab">{mark(p, key, 17)}<h2 style="flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700">{name}</h2>{where(p, key, small)}<span style="flex: 1"></span>{gridtool("beside", "Put it back beside the others") if floats else "" if small else gridtool("fill", "Fill the page")}{tool(p, "more", "More", bool(menu))}{tool(p, "close", "Put away, it stays in the tabs")}{menu}</div>'
     ring = "; border-radius: 11px" if floats else "; box-shadow: inset 0 2px 0 var(--acc)" if now else ""
-    return f'<section aria-label="Chat: {name}" style="--ko: var(--panel); flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel){ring}">{head}{line_}<ol style="flex: 1; min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 16px 18px 14px; display: flex; flex-direction: column; justify-content: {"flex-end" if bottom else "flex-start"}; gap: 13px">{"".join(items)}</ol>{write_(p, hint or f"Write to {name if kind == "crew" else CHATS[key][2]}", foot, writing, text, small)}</section>'
+    return f'<section aria-label="Chat: {name}" style="--ko: var(--panel); flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel){ring}">{head}{line_}<ol style="flex: 1; min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 16px 18px 14px; display: flex; flex-direction: column; justify-content: {"flex-end" if bottom else "flex-start"}; gap: 13px">{"".join(items)}</ol>{write_(p, hint or f"Write to {name if kind == "crew" else CHATS[key][2]}", foot, writing, text, small, tuned(p, key, bool(tuning), small), tuning)}</section>'
 def edge(down=False, held=False):
     """The line between two chats. It can be dragged, and moved with the arrow keys."""
     size = "height: 9px; width: 100%; cursor: row-resize" if down else "width: 9px; height: 100%; cursor: col-resize"
@@ -86,7 +90,7 @@ def edge(down=False, held=False):
     return f'<div role="separator" aria-label="Make bigger or smaller" aria-orientation="{"horizontal" if down else "vertical"}" tabindex="0" style="flex: none; {size}; display: grid; place-items: center; background: var(--side)"><span style="{grip}; border-radius: 2px; background: var({"--acc" if held else "--mut"}); opacity: {1 if held else .55}"></span></div>'
 
 # ------------------------------------------------ What is said in them
-def merino(p, now=True, small=False, menu="", text=""):
+def merino(p, now=True, small=False, menu="", text="", tuning=""):
     early = [said(p, "you", "Take NON-14 next, please. It’s the one that worries me most."),
              said(p, "it", "I have it. First I’ll make two agents ask for the same issue at the same moment, to see it go wrong. Then I’ll mend it."),
              step(p, "docs", "Read the issue and 3 facts of the shared brain")]
@@ -96,7 +100,7 @@ def merino(p, now=True, small=False, menu="", text=""):
              said(p, "you", "And if two win?"),
              said(p, "it", "Then I write down what I saw before I change anything. You’ll find it on NON-14.")]
     items = items[:3] + items[4:] if small else early + items
-    return chat(p, "merino", items, "Works in Claims and status. Asks before it runs something new.", has(p, 14, "33", "5 of 6 checks passed" if not small else "5 of 6"), now, menu=menu, small=small, text=text)
+    return chat(p, "merino", items, "Works in Claims and status. Asks before it runs something new.", has(p, 14, "33", "5 of 6 checks passed" if not small else "5 of 6"), now, menu=menu, small=small, text=text, tuning=tuning)
 def second(p, now=False, brief=False):
     items = [said(p, "you", "Is it better if the first agent wins, or the one that is faster at such work?"),
              said(p, "it", "The first one. It’s the only rule that everybody can check afterwards. “Faster” changes from day to day, so two agents could both believe that they won.")]
@@ -142,11 +146,44 @@ def newchat(p, work=False, small=False):
     project = f'<span style="display: block; margin-top: 9px"><span style="{SMALL}; font-weight: 600">Project</span>{picked(p, "Claims and status", wave("--prog", 15))}</span><span style="display: block; margin-top: 9px"><span style="{SMALL}; font-weight: 600">Looks after it</span>{picked(p, f'Merino <span style="{MUT}">Claude</span>', p.av("Merino", 20))}</span>'
     talk = purpose(not work, "Just talk", "It answers. It can’t open files or run anything.")
     job = purpose(work, "Work in a project", "It reads and changes files there, and asks before it runs something." if not work else "A model of this Mac never works alone. Merino gives it its work and checks it.", project if work else "")
-    right = f'<div style="flex: 0 0 {258 if small else 292}px; box-sizing: border-box; padding: 14px 16px 16px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 9px"><h2 style="margin: 0 0 1px; font-size: 14px; font-weight: 700">What for?</h2><div role="radiogroup" aria-label="What for?" style="display: flex; flex-direction: column; gap: 8px">{talk}{job}</div><span style="flex: 1"></span><div style="display: flex; flex-direction: column; gap: 7px"><button style="{PRIM}; justify-content: center; height: 36px">Start {"Gemma 27B" if work else "Opus 5.6"}</button><span style="display: flex; align-items: center; justify-content: center; gap: 6px; {SMALL}; {MUT}">{kbd("⏎")} beside the others, {kbd("⇧", "⏎")} as a tab</span></div></div>'
+    right = f'<div style="flex: 0 0 {258 if small else 292}px; box-sizing: border-box; padding: 14px 16px 16px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 9px"><h2 style="margin: 0 0 1px; font-size: 14px; font-weight: 700">What for?</h2><div role="radiogroup" aria-label="What for?" style="display: flex; flex-direction: column; gap: 8px">{talk}{job}</div><span style="flex: 1"></span><button aria-haspopup="dialog" style="display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: none; text-align: left">{p.ic("display", 16, MUT)}<span style="flex: 1; font-weight: 500">{"Imaginative" if work else "High effort"}</span>{DOWN(p, 12)}</button><div style="display: flex; flex-direction: column; gap: 7px"><button style="{PRIM}; justify-content: center; height: 36px">Start {"Gemma 27B" if work else "Opus 5.6"}</button><span style="display: flex; align-items: center; justify-content: center; gap: 6px; {SMALL}; {MUT}">{kbd("⏎")} beside the others, {kbd("⇧", "⏎")} as a tab</span></div></div>'
     return veil(dialog("New chat", 700 if small else 780, find + f'<div style="display: flex">{left}{right}</div>'), 60 if small else 96)
 def ChatNew(work=False):
     p = Page()
     return page("A new chat", p, sidebar(p, "chats", chats=1) + main(tabs(p, ("merino", "second", "wool"), "merino") + panes(merino(p), second(p), wool(p))) + newchat(p, work))
+
+# ------------------------------------------------ Tuning: what this one model has to set
+def effort(p, name, at, steps, says_):
+    """As many steps as the program names for this model."""
+    dots = "".join(f'<span style="position: absolute; left: {i / (steps - 1) * 100:.2f}%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 3px; background: var({"--onacc" if i < at else "--mut"})"></span>' for i in range(steps))
+    track = f'<span role="slider" aria-label="Effort" aria-valuetext="{name}" tabindex="0" style="position: relative; display: block; height: 22px; margin: 7px 9px 0"><span style="position: absolute; left: -9px; right: -9px; top: 6px; height: 10px; border-radius: 5px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line)"></span><span style="position: absolute; left: -9px; width: calc({at / (steps - 1) * 100:.2f}% + 9px); top: 6px; height: 10px; border-radius: 5px 0 0 5px; background: var(--acc)"></span>{dots}<span style="position: absolute; left: {at / (steps - 1) * 100:.2f}%; top: 2px; width: 18px; height: 18px; margin-left: -9px; border-radius: 9px; background: var(--card); box-shadow: 0 0 0 1.5px var(--acc), 0 1px 4px rgba(10, 14, 20, .25)"></span></span>'
+    return f'<section><div style="display: flex; align-items: baseline; gap: 8px"><h3 style="margin: 0; font-size: 14px; font-weight: 700">Effort</h3><span style="font-weight: 600; color: var(--acc)">{name}</span></div>{track}<div style="display: flex; justify-content: space-between; margin-top: 3px; {SMALL}; {MUT}"><span>Quick, uses less</span><span>Thorough, uses more</span></div><p style="margin: 7px 0 0; {SMALL}; line-height: 1.45; text-wrap: pretty">{says_}</p></section>'
+def flip(on, name, text, grey=False):
+    from daily import switch
+    return f'<section style="display: flex; align-items: flex-start; gap: 10px{"; opacity: .55" if grey else ""}"><span style="flex: 1; min-width: 0; line-height: 1.4"><h3 style="margin: 0; font-size: 14px; font-weight: 700">{name}</h3><span style="{SMALL}; {MUT}">{text}</span></span><span style="flex: none; margin: -5px -10px 0 0">{switch(on, "")}</span></section>'
+def choose(p, name, on, *names, text=""):
+    return f'<section><div style="display: flex; align-items: center; gap: 10px"><h3 style="flex: 1; margin: 0; font-size: 14px; font-weight: 700">{name}</h3>{seg(p, on, *names)}</div>{f"<p style=\"margin: 5px 0 0; {SMALL}; line-height: 1.45; {MUT}\">{text}</p>" if text else ""}</section>'
+def sheet(p, model_, on, parts, foot, usual=True, style=""):
+    line_ = '<div style="border-top: 1px solid var(--line)"></div>'
+    note = f'<div style="display: flex; gap: 9px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); border-radius: 0 0 11px 11px; {SMALL}; line-height: 1.45">{foot}</div>'
+    return f'<div role="dialog" aria-label="Tuning" style="--ko: var(--card); box-sizing: border-box; width: 340px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 14px 38px rgba(10, 14, 20, .2); {style}"><div style="display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 16px"><h2 style="flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 700">{model_} <span style="font-weight: 400; {MUT}">{on}</span></h2><button style="{QUIET}; height: 26px; {SMALL}">Reset</button></div><div style="padding: 2px 16px 14px; display: flex; flex-direction: column; gap: 14px">{parts}<button style="display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 0; border: 0; background: none; text-align: left; font-weight: 500">{p.ic("write", 16, MUT)}<span style="flex: 1">Instructions for this chat…</span><span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span></button><button style="{SEC}; justify-content: center">Use for new chats with {model_}</button></div>{note}</div>'
+def claude_(p, style="", ultra=False):
+    return sheet(p, "Opus 5.6", "Claude", effort(p, "High", 2, 5, "Good for work where details matter. From your next message on.") + flip(ultra, "Ultracode", "Splits big jobs among several helpers at once. Uses much more of your plan."), f'{p.ic("key", 16, "color: var(--stuck)")}<span><strong>No fast mode here.</strong> With a Claude plan it costs extra money, so Nonlinear leaves it off.</span>', style=style)
+def codex_(p, style=""):
+    return sheet(p, "GPT-6.3-Astra", "Codex", effort(p, "Medium", 1, 7, "For everyday questions. From your next message on.") + flip(True, "Fast", "Twice as fast. Uses more of your plan.") + choose(p, "Answers", "Normal", "Short", "Normal", "Long"), f'{p.ic("stats", 16, MUT)}<span>12% of the week used. Fast and a high effort use it up sooner.</span>', style=style)
+def local_(p, style=""):
+    at = 62
+    mood = f'<section><div style="display: flex; align-items: baseline; gap: 8px"><h3 style="margin: 0; font-size: 14px; font-weight: 700">Imagination</h3><span style="font-weight: 600; color: var(--acc)">Imaginative</span><span style="margin-left: auto; {SMALL}; {MUT}">Temperature 1.2</span></div><span role="slider" aria-label="Imagination" aria-valuetext="Imaginative, temperature 1.2" tabindex="0" style="position: relative; display: block; height: 22px; margin: 7px 9px 0"><span style="position: absolute; left: -9px; right: -9px; top: 6px; height: 10px; border-radius: 5px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line)"></span><span style="position: absolute; left: -9px; width: calc({at}% + 9px); top: 6px; height: 10px; border-radius: 5px 0 0 5px; background: var(--acc)"></span><span style="position: absolute; left: {at}%; top: 2px; width: 18px; height: 18px; margin-left: -9px; border-radius: 9px; background: var(--card); box-shadow: 0 0 0 1.5px var(--acc), 0 1px 4px rgba(10, 14, 20, .25)"></span></span><div style="display: flex; justify-content: space-between; margin-top: 3px; {SMALL}; {MUT}"><span>Sticks to the likely</span><span>Surprises more</span></div></section>'
+    fine = f'<button aria-expanded="false" style="display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 0; border: 0; background: none; text-align: left; font-weight: 500">{p.ic("display", 16, MUT)}<span style="flex: 1">Fine-tuning <span style="{SMALL}; font-weight: 400; {MUT}">Top-p, top-k, repeats…</span></span><span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span></button>'
+    return sheet(p, "Gemma 27B", "On this Mac", choose(p, "Thinks first", "A little", "Off", "A little", "Long", text="Thinking makes better answers, and slower ones.") + mood + fine, f'{p.ic("mac", 16, "color: var(--acc)")}<span>Nothing here costs money. A longer thought only takes longer.</span>', style=style)
+def ChatTune():
+    p = Page()
+    m = claude_(p, "position: absolute; z-index: 4; right: 14px; bottom: calc(100% - 6px)")
+    return page("Tuning a chat", p, sidebar(p, "chats", chats=1) + main(tabs(p, ("merino", "second", "wool"), "merino") + panes(merino(p, tuning=m), second(p), wool(p))))
+def ChatTunes():
+    p = Page()
+    one = lambda t, s: f'<div style="display: flex; flex-direction: column; gap: 12px"><h1 style="margin: 0; font-size: 17px; font-weight: 700">{t}</h1>{s}</div>'
+    return wrap("Tuning, by where the model runs", one("Claude", claude_(p, ultra=True)) + one("Codex", codex_(p)) + one("On this Mac", local_(p)), p, W, 640, "box-sizing: border-box; min-height: 100vh; padding: 44px 26px; display: flex; justify-content: center; align-items: flex-start; gap: 44px")
 
 # ------------------------------------------------ Moving one
 def ChatMove():
@@ -200,5 +237,5 @@ def ChatModels():
 
 F = [
  [("Chats", "Chats beside each other", Chats, False), ("ChatNew", "A new chat: which model", ChatNew, False), ("ChatNewWork", "A model of this Mac that is to work", lambda: ChatNew(True), False), ("ChatsDark", "Chats, dark", dark("Chats", "Chats, dark"), False), ("ChatsSmall", "Chats, smallest window", lambda: Chats(True), True)],
- [("ChatMove", "Moving a chat", ChatMove, False), ("ChatFloat", "One floats, one asks", ChatFloat, False), ("ChatStart", "A model of this Mac that is starting", ChatStart, False), ("ChatModels", "The models of this Mac", ChatModels, False), ("ChatFirst", "The first chat", ChatFirst, True), ("ChatBig", "Before a big model starts", ChatBig, True)],
+ [("ChatMove", "Moving a chat", ChatMove, False), ("ChatFloat", "One floats, one asks", ChatFloat, False), ("ChatTune", "Tuning a chat", ChatTune, False), ("ChatTunes", "Tuning, by where the model runs", ChatTunes, False), ("ChatStart", "A model of this Mac that is starting", ChatStart, False), ("ChatModels", "The models of this Mac", ChatModels, False), ("ChatFirst", "The first chat", ChatFirst, True), ("ChatBig", "Before a big model starts", ChatBig, True)],
 ]
