@@ -5,6 +5,8 @@
 //! that comes and goes along. A project is another matter: an issue can be without one, so
 //! each of its issues is marked too, with the project that it went along with.
 
+use std::cmp::Reverse;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
@@ -45,9 +47,11 @@ impl Store {
         self.write(ctx, "trash", &these, |tx| {
             let since = newest_event(tx.conn)?;
             let mut found = Vec::new();
-            for one in these {
-                found.push(Binned::find(tx.conn, one)?.outside()?);
+            for one in each_once(tx.conn, these)? {
+                found.push(one.outside(tx.conn)?);
             }
+            // What is on something goes before it, or it couldn't come back before it.
+            found.sort_by_key(|one| Reverse(holds(one.kind)));
             // Before anything is written, so that everybody is named.
             nobody_works_there(tx.conn, &found)?;
             for one in &found {
@@ -73,19 +77,45 @@ impl Store {
         changed_at_once(these.len())?;
         self.write(ctx, "put_back", &these, |tx| {
             let since = newest_event(tx.conn)?;
-            // A team before what is in it, and an issue before what is on it.
-            let mut these: Vec<&TrashId> = these.iter().collect();
-            these.sort_by_key(|one| match one.kind {
-                TrashKind::Team => 0,
-                TrashKind::Project => 1,
-                TrashKind::Issue => 2,
-                _ => 3,
-            });
-            for one in these {
-                take_out(tx, &Binned::find(tx.conn, one)?.inside()?)?;
+            let mut found = each_once(tx.conn, these)?;
+            found.sort_by_key(|one| holds(one.kind));
+            let projects: Vec<i64> = found
+                .iter()
+                .filter(|one| one.kind == TrashKind::Project)
+                .map(|one| one.id)
+                .collect();
+            // An issue that went along with its project comes back with that.
+            found.retain(|one| !one.with.is_some_and(|with| projects.contains(&with)));
+            for one in found {
+                take_out(tx, &one.inside()?)?;
             }
             events_of_step(tx.conn, since)
         })
+    }
+}
+
+/// All of these, each only once, whatever it was called.
+fn each_once(conn: &Connection, these: &[TrashId]) -> Result<Vec<Binned>, CoreError> {
+    let mut found: Vec<Binned> = Vec::new();
+    for one in these {
+        let one = Binned::find(conn, one)?;
+        if !found
+            .iter()
+            .any(|it| (it.kind, it.id) == (one.kind, one.id))
+        {
+            found.push(one);
+        }
+    }
+    Ok(found)
+}
+
+/// A place in an order in which everything comes before what is in it or on it.
+fn holds(kind: TrashKind) -> usize {
+    match kind {
+        TrashKind::Team => 0,
+        TrashKind::Project => 1,
+        TrashKind::Issue => 2,
+        _ => 3,
     }
 }
 
@@ -260,10 +290,36 @@ impl Binned {
         CoreError::NotFound(format!("{what} was removed for good."))
     }
 
+    /// What it is on or in, however far up, if that is in the trash.
+    fn lies_in(&self, conn: &Connection) -> Result<Option<Binned>, CoreError> {
+        for (kind, id) in [
+            (TrashKind::Issue, self.issue),
+            (TrashKind::Project, self.project),
+            (TrashKind::Team, self.team),
+        ] {
+            let Some(id) = id else { continue };
+            let above = Binned::numbered(conn, kind, id)?;
+            if above.place != Place::Outside {
+                return Ok(Some(above));
+            }
+            if let Some(more) = above.lies_in(conn)? {
+                return Ok(Some(more));
+            }
+        }
+        Ok(None)
+    }
+
     /// Refuses it unless it is where it belongs, and what it is on or in too.
-    pub(crate) fn outside(self) -> Result<Binned, CoreError> {
+    pub(crate) fn outside(self, conn: &Connection) -> Result<Binned, CoreError> {
         match (self.place, self.kind) {
-            (Place::Outside, _) => Ok(self),
+            (Place::Outside, _) => match self.lies_in(conn)? {
+                None => Ok(self),
+                Some(above) => Err(CoreError::Invalid(format!(
+                    "{} is in the trash, and {} went there with it.",
+                    begin(&above.name),
+                    self.name
+                ))),
+            },
             (Place::Nowhere, _) => Err(self.removed()),
             (Place::Inside, TrashKind::Crew) => Err(CoreError::Invalid(format!(
                 "{} is retired already.",
@@ -437,12 +493,6 @@ fn went_along(project: i64, issue: i64) -> Said {
 pub(crate) fn take_out(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
     let conn = tx.conn;
     let (name, went_with) = (begin(&one.name), one.went_with());
-    let first = |what: &str| {
-        CoreError::Invalid(format!(
-            "{what}, so {} can't come back alone. Put that back first.",
-            one.name
-        ))
-    };
     if let Some(project) = went_with {
         let project = Binned::numbered(conn, TrashKind::Project, project)?;
         return Err(CoreError::Invalid(format!(
@@ -450,33 +500,12 @@ pub(crate) fn take_out(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
             project.name
         )));
     }
-    if let Some(team) = one.team {
-        let team = Binned::numbered(conn, TrashKind::Team, team)?;
-        if team.place != Place::Outside {
-            return Err(first(&format!("{} is in the trash", begin(&team.name))));
-        }
-    }
-    if let Some(issue) = one.issue {
-        let issue = Binned::numbered(conn, TrashKind::Issue, issue)?;
-        if issue.place != Place::Outside {
-            return Err(first(&format!("{} is in the trash", issue.name)));
-        }
-        if let Some(team) = issue.team
-            && Binned::numbered(conn, TrashKind::Team, team)?.place != Place::Outside
-        {
-            return Err(first("Its team is in the trash"));
-        }
-    }
-    if let Some(project) = one.project {
-        let project = Binned::numbered(conn, TrashKind::Project, project)?;
-        if project.place != Place::Outside {
-            return Err(first(&format!("{} is in the trash", begin(&project.name))));
-        }
-        if let Some(team) = project.team
-            && Binned::numbered(conn, TrashKind::Team, team)?.place != Place::Outside
-        {
-            return Err(first("Its team is in the trash"));
-        }
+    if let Some(above) = one.lies_in(conn)? {
+        return Err(CoreError::Invalid(format!(
+            "{} is in the trash, so {} can't come back alone. Put that back first.",
+            begin(&above.name),
+            one.name
+        )));
     }
     let kind = match one.kind {
         TrashKind::Crew => return retired::bring_back(tx, one.id),
@@ -568,7 +597,7 @@ pub(crate) fn turn_around(tx: &Tx, event: &Event, back: bool) -> Result<String, 
             false => format!("{name} is back."),
         });
     }
-    let one = one.outside()?;
+    let one = one.outside(tx.conn)?;
     nobody_works_there(tx.conn, std::slice::from_ref(&one))?;
     put_in(tx, &one)?;
     Ok(match is_crew {

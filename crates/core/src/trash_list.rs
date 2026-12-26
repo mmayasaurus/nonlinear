@@ -73,7 +73,7 @@ impl Store {
     pub fn before_trash(&self, kind: TrashKind, id: &str) -> Result<BeforeTrash, CoreError> {
         let id = id.to_owned();
         self.read(|conn| {
-            let one = Binned::find(conn, &TrashId { kind, id })?.outside()?;
+            let one = Binned::find(conn, &TrashId { kind, id })?.outside(conn)?;
             Ok(BeforeTrash {
                 kind,
                 id: shown_id(conn, &one)?,
