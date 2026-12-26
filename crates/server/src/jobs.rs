@@ -208,6 +208,11 @@ pub(crate) fn save_a_sign_of_life(app: &App) {
     if app.is_only_looked_at() {
         return;
     }
+    // Then only the log, which is gone or empty, says that something is missing. It has to say
+    // so until the owner has been told, and telling is a sign of life too.
+    if app.store.found().not_noted.is_some() {
+        return;
+    }
     attempt(app, "saving a first sign of life", true, |store| {
         store.tick()
     });

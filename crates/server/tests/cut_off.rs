@@ -1170,13 +1170,8 @@ impl Clock for AtEachStep {
     }
 }
 
-/// Nothing is lost then, and nobody touched anything. If the owner heard all the same that
-/// work may be missing, a real loss would no longer stand out.
-#[test]
-fn a_run_that_is_cut_off_before_it_did_anything_lacks_nothing() {
-    let place = Place::new();
-    let (server, _, _) = at_work(&place.top);
-    server.stops();
+/// Starts a server on this data folder, and stops it once there is a copy of every step.
+fn at_each_step(place: &Place) -> Arc<AtEachStep> {
     let step = Arc::new(AtEachStep {
         data: place.data.clone(),
         to: TempDir::new().unwrap(),
@@ -1203,7 +1198,17 @@ fn a_run_that_is_cut_off_before_it_did_anything_lacks_nothing() {
         serve_until(store, listener, settings, all_steps).await
     });
     served.unwrap();
+    step
+}
 
+/// Nothing is lost then, and nobody touched anything. If the owner heard all the same that
+/// work may be missing, a real loss would no longer stand out.
+#[test]
+fn a_run_that_is_cut_off_before_it_did_anything_lacks_nothing() {
+    let place = Place::new();
+    let (server, _, _) = at_work(&place.top);
+    server.stops();
+    let step = at_each_step(&place);
     let mut said_that_it_runs = 0;
     for n in 0..AtEachStep::STEPS {
         let left = step.to.path().join(n.to_string());
@@ -1215,6 +1220,32 @@ fn a_run_that_is_cut_off_before_it_did_anything_lacks_nothing() {
         assert_eq!((found.cut_off, &found.to_tell), (runs, &vec![]), "step {n}");
     }
     assert!((1..AtEachStep::STEPS).contains(&said_that_it_runs));
+}
+
+/// Then only the empty log says that something is missing. If anything was saved before the
+/// owner has been told, the log would have something in it again, and a run that is cut off in
+/// between would take the last word about the loss with it.
+#[test]
+fn a_loss_that_cant_be_written_down_isnt_covered_up_before_it_is_told() {
+    let place = Place::new();
+    let (server, _, _) = at_work(&place.top);
+    drop(server);
+    place.takes_away(LOG);
+    place.takes_away(INDEX);
+    no_files_beside_the_copies(&place);
+    let step = at_each_step(&place);
+    let mut times_told = 0;
+    for n in 0..AtEachStep::STEPS {
+        let left = step.to.path().join(n.to_string());
+        let store = Store::open(Home::open(&left).unwrap(), Arc::new(SystemClock)).unwrap();
+        let about = format!("SELECT count(*) FROM asks WHERE question LIKE '{MAY_BE_MISSING}%'");
+        let told = store.read(|conn| Ok(conn.query_row(&about, [], |row| row.get::<_, i64>(0))?));
+        let told = told.unwrap() > 0;
+        times_told += usize::from(told);
+        let found = store.found();
+        assert!(told || found.is_missing_something(), "step {n}: {found:?}");
+    }
+    assert!((1..AtEachStep::STEPS).contains(&times_told));
 }
 
 /// Numbers that look random and are the same each time.
