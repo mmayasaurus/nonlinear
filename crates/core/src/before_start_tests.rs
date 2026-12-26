@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 use rusqlite::Connection;
 use tempfile::TempDir;
 
-use super::{Counted, Step, counted, is_newer, look_and};
+use super::{Counted, Left, Step, beside_others, counted, is_newer, look_and, what_there_is_of_it};
 use crate::home::{INDEX, LOG};
 use crate::testing::{Bench, TestClock, owner_ctx};
 use crate::{Home, LastLog, Store};
@@ -158,21 +158,35 @@ fn an_index_that_somebody_is_just_writing_says_nothing() {
     other
         .execute_batch("BEGIN IMMEDIATE; INSERT INTO settings(key, value) VALUES('one', 'more')")
         .unwrap();
-    let found = look_and(&home, 1, &|step| {
-        if step == Step::InOrder {
-            // By another program, for the same reason as above.
-            let index = format!("of={}", dir.path().join(INDEX).display());
-            let mut write = Command::new("/bin/dd");
-            write.args([
-                "if=/dev/zero",
-                &index,
-                "bs=1",
-                "seek=16",
-                "count=4",
-                "conv=notrunc",
-            ]);
-            assert!(write.output().unwrap().status.success());
-        }
+    let left = Left::by_the_last_run(&home).unwrap();
+    let conn = beside_others(&home.database().unwrap()).unwrap();
+    let is_there = |conn: &Connection| what_there_is_of_it(conn, &left).unwrap();
+    assert_eq!(is_there(&conn), LastLog::Whole);
+    // By another program, for the same reason as above.
+    let index = format!("of={}", dir.path().join(INDEX).display());
+    let mut write = Command::new("/bin/dd");
+    write.args([
+        "if=/dev/zero",
+        &index,
+        "bs=1",
+        "seek=16",
+        "count=4",
+        "conv=notrunc",
+    ]);
+    assert!(write.output().unwrap().status.success());
+    assert_eq!(is_there(&conn), LastLog::NotCounted);
+}
+
+/// Whatever was in the way for a moment. The database is in order, so the start goes on.
+#[test]
+fn a_start_goes_on_if_the_log_couldnt_be_counted() {
+    let (dir, home) = cut_off();
+    let log = dir.path().join(LOG);
+    let may = |mode| fs::set_permissions(&log, Permissions::from_mode(mode)).unwrap();
+    let found = look_and(&home, 1, &|step| match step {
+        Step::Opened => may(0o000),
+        Step::Counted => may(0o600),
+        _ => {}
     });
     let found = found.unwrap();
     assert_eq!(found.log, LastLog::NotCounted);

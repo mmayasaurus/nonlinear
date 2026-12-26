@@ -50,7 +50,8 @@ const BEGUN: &str = ".nonlinear-unfinished-";
 /// Where another program can come in between.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
-    InOrder,
+    Opened,
+    Counted,
     LookedThrough,
     LogCopied,
     TextIsMissing,
@@ -60,7 +61,7 @@ enum Step {
 /// newest work may be missing, that is written down first of all, because nothing says so
 /// any more after the look.
 /// Refuses the start if going on could lose some of the newest work, or if the database is
-/// damaged, and leaves every file as it was then. If it goes on with a log that has
+/// damaged, and leaves the database and its log as they were. If it goes on with a log that has
 /// something in it, there is a copy of both files first, because the start uses the log up.
 /// If it goes on although the log is gone, there is one of the database: should that log
 /// turn up, it fits only the database as it is now.
@@ -89,27 +90,20 @@ fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<Found, Core
     if !left.has_a_database {
         return Ok(nothing);
     }
-    let log = if left.log.is_some_and(|size| size > 0) {
-        let conn = beside_others(&database)?;
-        look_through(&conn, home, newest)?;
-        at(Step::InOrder);
-        // Never a reason to refuse the start: after a power cut the index can be wrong.
-        let counted = left.counted.map_or(0, |counted| counted.in_log);
-        match entries_in_the_log(&conn)? {
-            ..0 => LastLog::NotCounted,
-            read if read < i64::from(counted) => LastLog::NotWhole,
-            _ => LastLog::Whole,
-        }
-    } else if lacks_its_log(home, &database, &left, newest)? {
-        LastLog::Gone
-    } else {
-        return Ok(nothing);
+    let conn = match left.log {
+        Some(1..) => Some(beside_others(&database)?),
+        _ => None,
     };
-    // No connection is open any more, because closing a file drops all the locks that a
-    // program has on it (sqlite.org: howtocorrupt.html, 2.2).
-    at(Step::LookedThrough);
-    let missing = matches!(log, LastLog::NotWhole | LastLog::Gone) && left.was_cut_off;
-    let missing = missing.then_some(log);
+    at(Step::Opened);
+    let log = match &conn {
+        Some(conn) => what_there_is_of_it(conn, &left),
+        None if lacks_its_log(home, &database, &left, newest)? => Ok(LastLog::Gone),
+        None => return Ok(nothing),
+    };
+    // Before anything else can refuse the start: SQLite has begun the index anew by now, so
+    // the next one couldn't see it any more.
+    let missing = log.as_ref().ok().copied();
+    let missing = missing.filter(|log| log.is_missing_something() && left.was_cut_off);
     let mut noted = Ok(());
     // One that is there already is enough until there is a copy.
     let written = earlier.or_else(|| {
@@ -117,6 +111,15 @@ fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<Found, Core
         noted = note(home, &now);
         Some(now)
     });
+    at(Step::Counted);
+    if let Some(conn) = conn {
+        look_through(&conn, home, newest)?;
+    }
+    // What was in the way of counting is gone again then. That is no reason to refuse it.
+    let log = log.unwrap_or(LastLog::NotCounted);
+    // No connection is open any more, because closing a file drops all the locks that a
+    // program has on it (sqlite.org: howtocorrupt.html, 2.2).
+    at(Step::LookedThrough);
     // Without a copy, the start goes on all the same, and without the text too.
     let copy = keep(home, at);
     let kept = copy.as_ref().map_or(Kept::No, |number| Kept::As(*number));
@@ -137,6 +140,17 @@ fn look_and(home: &Home, newest: usize, at: &dyn Fn(Step)) -> Result<Found, Core
         no_text: text.err().map(|why| why.to_string()),
         to_tell,
         not_noted: noted.err().map(|why| why.to_string()),
+    })
+}
+
+/// What there is of a log with something in it. Never a reason to refuse the start: after a
+/// power cut the index can be wrong.
+fn what_there_is_of_it(conn: &Connection, left: &Left) -> rusqlite::Result<LastLog> {
+    let counted = left.counted.map_or(0, |counted| counted.in_log);
+    Ok(match entries_in_the_log(conn)? {
+        ..0 => LastLog::NotCounted,
+        read if read < i64::from(counted) => LastLog::NotWhole,
+        _ => LastLog::Whole,
     })
 }
 

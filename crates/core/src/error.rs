@@ -85,8 +85,8 @@ pub(crate) fn is_damaged(error: &CoreError) -> bool {
 /// back.
 pub(crate) fn damaged_before_start(dir: &Path) -> CoreError {
     let swapped = "If somebody moved or replaced nonlinear.db or nonlinear.db-wal in the folder \
-                   below, put back what was there instead, then start Nonlinear again. Nothing \
-                   was changed there.";
+                   below, put back what was there instead, then start Nonlinear again. Neither \
+                   of them was changed.";
     CoreError::Invalid(about_path(&format!("{DAMAGED} {swapped}"), dir))
 }
 

@@ -957,6 +957,65 @@ fn what_a_start_couldnt_tell_is_told_by_the_next_one() {
     }
 }
 
+/// SQLite begins its index anew for the look, also if that finds another reason to refuse the
+/// start. Nothing would say any more then that the end of the log was missing.
+#[test]
+fn a_look_that_refuses_the_start_forgets_nothing_that_has_to_be_told() {
+    type Wrong = fn(&mut Vec<u8>);
+    let ways: [(&str, Wrong, &str); 2] = [
+        (
+            // Behind what SQLite needs to count: it reads first which tables there are.
+            "damaged",
+            |database| {
+                let last = database.len() - 4096;
+                database[last..].fill(b'?');
+            },
+            "The database file is damaged",
+        ),
+        (
+            // Where SQLite keeps `user_version` (sqlite.org: fileformat2.html, 1.3).
+            "from a newer version",
+            |database| database[60..64].copy_from_slice(&999_u32.to_be_bytes()),
+            "saved by a newer version",
+        ),
+    ];
+    for (what, wrong, words) in ways {
+        let (_dir, folder) = cut_off();
+        let store = open(&folder).unwrap();
+        store.start_worked().unwrap();
+        store.fold_in_the_log().unwrap();
+        store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+        store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+        let (_dir, folder) = stopped_hard(&folder);
+        drop(store);
+        fs::remove_dir_all(folder.join("before-start")).unwrap();
+        let log = fs::read(folder.join(LOG)).unwrap();
+        fs::write(folder.join(LOG), &log[..log.len() - 1]).unwrap();
+        let right = fs::read(folder.join(DATABASE)).unwrap();
+        let mut other = right.clone();
+        wrong(&mut other);
+        fs::write(folder.join(DATABASE), &other).unwrap();
+        for _ in 0..2 {
+            let why = why_not(&folder).to_string();
+            assert!(why.contains(words), "{what}: {why}");
+            assert!(fs::read(folder.join(DATABASE)).unwrap() == other, "{what}");
+            let now = fs::read(folder.join(LOG)).unwrap();
+            assert!(now == log[..log.len() - 1], "{what}");
+            assert_eq!(names(&folder.join("before-start")), ["to-tell.json"]);
+        }
+
+        fs::write(folder.join(DATABASE), &right).unwrap();
+        let (store, asks) = told(&folder);
+        assert_eq!(store.found().log, LastLog::Whole, "{what}");
+        assert_eq!(asks.len(), 1, "{what}: {asks:?}");
+        let said = &asks[0].question;
+        assert!(said.starts_with(MAY_BE_MISSING), "{what}: {said}");
+        assert!(said.contains("the end of its log"), "{what}: {said}");
+        assert!(said.contains("how to put it together"), "{what}: {said}");
+        assert!(!said.contains(SINCE), "{what}: {said}");
+    }
+}
+
 /// Neither of them was told, so the notice is about both.
 #[test]
 fn two_losses_that_werent_told_are_two() {

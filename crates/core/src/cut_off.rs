@@ -41,7 +41,7 @@ pub struct Found {
 impl Found {
     /// Whether this start itself found that the newest work may be missing.
     pub fn is_missing_something(&self) -> bool {
-        matches!(self.log, LastLog::NotWhole | LastLog::Gone)
+        self.log.is_missing_something()
     }
 }
 
@@ -63,6 +63,12 @@ pub enum LastLog {
     NotWhole,
     /// It was gone or empty after a run that was cut off, so the newest work may be missing.
     Gone,
+}
+
+impl LastLog {
+    pub(crate) fn is_missing_something(self) -> bool {
+        matches!(self, LastLog::NotWhole | LastLog::Gone)
+    }
 }
 
 const LAST_TIME: About = About {
