@@ -363,7 +363,7 @@ fn help_is_there_for_each_command() {
     assert_eq!(top, shown(&["help"]));
     assert!(top.lines().count() <= 60, "{} lines", top.lines().count());
     // Which of the two makes the commits is the first thing that somebody wonders.
-    let git = "\nnon never touches git. Commit and branch yourself, as your project does it.\n";
+    let git = "\n`non` never touches git. Commit and branch yourself, as your project does it.\n";
     assert!(top.contains(git), "{top}");
     assert!(shown(&["--version"]).contains(env!("CARGO_PKG_VERSION")));
     let mut all = Cli::command();
