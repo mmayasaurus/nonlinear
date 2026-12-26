@@ -29,7 +29,6 @@ export function Days() {
       <Row name="Due">
         <DayPick
           label="Due"
-          side="right top"
           value={due}
           onChange={setDue}
           today={today}
@@ -37,7 +36,6 @@ export function Days() {
         />
         <DayPick
           label="Due, not yet"
-          side="right top"
           value={none}
           onChange={setNone}
           today={today}
@@ -45,7 +43,6 @@ export function Days() {
         />
         <DayPick
           label="By the clock"
-          side="right top"
           value={now}
           onChange={setNow}
           button={<Button icon="calendar">{now === null ? 'By the clock' : <Day on={now} />}</Button>}

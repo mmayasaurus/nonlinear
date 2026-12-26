@@ -239,9 +239,9 @@ function TwoDays({ label, from, to, today: given, onChange, onEnd }: TwoDaysProp
   )
 }
 
+// As many as for the end, so that the month stays where it is from one to the other.
 const starts = (today: string): Choice[] => [
   { name: 'Today', day: today },
-  { name: 'Tomorrow', day: later(today, { days: 1 }) },
   { name: 'In a week', day: later(today, { weeks: 1 }) },
   { name: 'No start yet', day: null },
 ]

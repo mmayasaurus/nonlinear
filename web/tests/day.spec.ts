@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { enter, expectNoBarriers, openGallery } from './gallery.ts'
 
 // A day to pick. In the gallery it is Saturday, December 26, 2026, whatever the clock says.
@@ -322,6 +322,22 @@ test('in the smallest window it moves up as far as it has to', async ({ page }) 
   await expectNoBarriers(page, '.pop')
 })
 
+test('one day opens on the left of its button, and a beginning and an end on the right', async ({ page }) => {
+  await openGallery(page)
+  const box = async (one: Locator) => (await one.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 }
+  const at = async (button: string) => {
+    await open(page, button)
+    const [here, there] = [await box(page.locator('.pop')), await box(part(page).getByRole('button', { name: button }))]
+    await keys(page, 'Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    return here.x + here.width <= there.x ? 'left' : there.x + there.width <= here.x ? 'right' : 'over it'
+  }
+  expect(await at('By the clock')).toBe('left')
+  expect(await at('From, to')).toBe('right')
+  // There is no room on the left.
+  expect(await at('2026-12-28')).toBe('right')
+})
+
 test('near the edge it moves up when it grows, and the page has nothing to complain about', async ({ page }) => {
   const said = await openGallery(page)
   const button = part(page).getByRole('button', { name: '2026-12-28' })
@@ -338,6 +354,59 @@ test('near the edge it moves up when it grows, and the page has nothing to compl
   await page.getByRole('textbox', { name: 'Type a day' }).fill('soonish')
   await expect(page.locator('.day-odd')).toBeVisible()
   expect(said).toEqual([])
+})
+
+/** Presses as a hand does: the button stays down for a while. */
+async function press(page: Page, on: Locator) {
+  const { x = 0, y = 0, width = 0, height = 0 } = (await on.boundingBox()) ?? {}
+  await page.mouse.move(x + width / 2, y + height / 2)
+  await page.mouse.down()
+  // Long enough for everything that a press may set off, such as a window that moves.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame)
+  })
+  await page.mouse.up()
+}
+
+/** Brings the button so far down that the window just has room for what is in it as it opens,
+    or for a few pixels less. */
+async function openNearTheEdge(page: Page, name: string, less = 0) {
+  await open(page, name)
+  const { height = 0 } = (await page.locator('.pop').boundingBox()) ?? {}
+  await keys(page, 'Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await part(page)
+    .getByRole('button', { name, exact: true })
+    .evaluate((one, room) => {
+      document.body.style.paddingBottom = '100vh'
+      window.scrollBy(0, one.getBoundingClientRect().top - (window.innerHeight - room))
+    }, height + 14 - less)
+  await open(page, name)
+}
+
+for (const name of ['2026-12-28', 'No date']) {
+  test(`near the edge a day that is pressed is the one that is picked, at ${name}`, async ({ page }) => {
+    await openGallery(page)
+    await openNearTheEdge(page, name)
+    await press(page, day(page, 'Wednesday, December 16, 2026'))
+    await expect(part(page).getByRole('button', { name: '2026-12-16' })).toBeFocused()
+  })
+}
+
+test('near the edge a press takes what it began on, also when the keys were in the month', async ({ page }) => {
+  await openGallery(page)
+  await openNearTheEdge(page, 'No date')
+  const intoTheMonth = async () => {
+    await day(page, 'Tuesday, December 29, 2026').focus()
+    await expect(foot(page)).toBeVisible()
+  }
+  await intoTheMonth()
+  await press(page, page.getByRole('button', { name: 'The month after' }))
+  await expect(month(page)).toHaveText('January 2027')
+  await press(page, page.getByRole('button', { name: 'The month before' }))
+  await intoTheMonth()
+  await press(page, choices(page).nth(1))
+  await expect(part(page).getByRole('button', { name: '2026-12-27' })).toBeFocused()
 })
 
 // From, to.
@@ -426,7 +495,7 @@ test('after the beginning comes the end', async ({ page }) => {
   await openGallery(page)
   await open(page, 'From, to')
   await expect(from(page)).toBeFocused()
-  await expect(choices(page)).toHaveText(['TodaySat, December 26', 'TomorrowSun, December 27', 'In a weekSat, January 2', 'No start yet'])
+  await expect(choices(page)).toHaveText(['TodaySat, December 26', 'In a weekSat, January 2', 'No start yet'])
   // It may have begun already.
   await page.keyboard.type('dec 14')
   await expect(foot(page)).toHaveText('Monday, December 14, 12 days agoEnter')
@@ -458,6 +527,33 @@ test('a beginning after the end takes the end away, and asks for a new one', asy
   await expect(foot(page)).toHaveText('February 2 to February 1, 2028, 365 daysEnter')
   await keys(page, 'Escape')
   await expect(picked(page, 'From 2027-02-02')).toBeFocused()
+})
+
+test('near the edge a press on “From” is no press on what is below it', async ({ page }) => {
+  await openGallery(page)
+  // One line is there while something is typed, and three come back with the press.
+  await openNearTheEdge(page, '2026-12-01 to 2027-01-08', 60)
+  await page.keyboard.type('jan 20')
+  await expect(choices(page)).toHaveCount(1)
+  await press(page, from(page))
+  await expect(from(page)).toBeFocused()
+  await expect(choices(page).last()).toHaveText('No start yet')
+  await expect(from(page)).toHaveValue('December 1')
+  // Then it has its height again, and nothing has to be scrolled.
+  await expect
+    .poll(() => page.locator('.popup').evaluate((one) => one.scrollHeight - one.clientHeight))
+    .toBe(0)
+})
+
+test('from one end to the other the month stays where it is', async ({ page }) => {
+  await openGallery(page)
+  await open(page, '2026-12-01 to 2027-01-08')
+  const top = async () => (await page.locator('.month-days').boundingBox())?.y
+  const before = await top()
+  await from(page).dblclick()
+  await expect(choices(page)).toHaveText(['TodaySat, December 26', 'In a weekSat, January 2', 'No start yet'])
+  expect(await top()).toBe(before)
+  await expect(from(page)).toHaveValue('December 1')
 })
 
 test('what was typed for one end isn’t taken for the other', async ({ page }) => {

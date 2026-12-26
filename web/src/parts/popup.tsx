@@ -1,4 +1,12 @@
-import { useRef, type ReactElement, type ReactNode, type RefObject } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { Dialog, DialogTrigger, Heading } from 'react-aria-components/Dialog'
 import { Popover, type PopoverProps } from 'react-aria-components/Popover'
 import { Text } from 'react-aria-components/Text'
@@ -61,6 +69,7 @@ export function Popup({
     // What somebody has written in a `Field` would be lost.
     stays: () => dialog.current?.querySelector('.field-box') !== null,
   })
+  const { height, hold } = useHeld()
   const inside = (
     <AllOff value={reasonOf(button)}>
       <Dialog ref={dialog} className="popup" aria-label={label}>
@@ -72,7 +81,8 @@ export function Popup({
     className: 'pop',
     placement: side,
     offset: 6,
-    style: { width },
+    style: { width, height },
+    onPointerDownCapture: hold,
     restoreFocus: focusAfter(returnTo),
   } as const
   if (!('button' in of)) {
@@ -89,6 +99,32 @@ export function Popup({
       <Popover {...place}>{inside}</Popover>
     </DialogTrigger>
   )
+}
+
+/** The height of a window while something in it is pressed. A press can change what is in it,
+    such as which lines there are. Near the edge of the screen it would move then, and the
+    press would end on something else. So its height changes only when the press is over. */
+function useHeld() {
+  const [height, setHeight] = useState<number>()
+  useEffect(() => {
+    if (height === undefined) return
+    const listening = new AbortController()
+    const release = () => {
+      setHeight(undefined)
+    }
+    window.addEventListener('pointerup', release, listening)
+    window.addEventListener('pointercancel', release, listening)
+    return () => {
+      listening.abort()
+    }
+  }, [height])
+  return {
+    height,
+    hold: ({ button, ctrlKey, currentTarget }: PointerEvent<HTMLElement>) => {
+      // The menu of the browser doesn't say when the button is let go.
+      if (button === 0 && !ctrlKey) setHeight(currentTarget.getBoundingClientRect().height)
+    },
+  }
 }
 
 interface AskProps {
