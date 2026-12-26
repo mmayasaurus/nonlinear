@@ -11,8 +11,11 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use common::edited::{
+    an_issue_goes_to_another_team, issues_are_edited, projects_are_edited, the_rest_is_edited,
+};
 use common::{
-    DAY, World, create, led_by, new_issue, newest_event, parts, question, row_id, seed, step,
+    DAY, Step, World, create, led_by, new_issue, newest_event, parts, question, row_id, seed, step,
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
@@ -959,6 +962,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.set_status(&owner(), two, "canceled").unwrap(),
         &[("owner", "issue.status", "To do, stuck: Hm.", "Canceled")],
     );
+    issues_are_edited(b, [&ctx(0), &ctx(1)], &mut says);
+    projects_are_edited(b, &mut says);
+    the_rest_is_edited(b, id(0), &mut says);
+    an_issue_goes_to_another_team(b, [&ctx(0), &ctx(1)], &mut says);
 
     // What the owner chose, and what Nonlinear does by itself.
     let elsewhere = TempDir::new().unwrap();
@@ -978,7 +985,8 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.tell_trouble(Trouble::OldReplies, true).unwrap(),
         &[("system", "ask.new", "", &notice_text(b))],
     );
-    b.store.answer(&owner(), 2, "I know.").unwrap();
+    let notice = b.store.open_asks().unwrap()[0].id;
+    b.store.answer(&owner(), notice, "I know.").unwrap();
     says(
         &|| b.store.tell_trouble(Trouble::OldReplies, false).unwrap(),
         &[("system", "ask.over", "", "")],
@@ -1169,6 +1177,65 @@ fn the_names_of_files_and_branches_are_outside_text_too() {
     let shown = "I saw it. (a file that is in the trash)";
     assert_eq!(comment.after.as_deref(), Some(shown));
     assert!(!comment.outside);
+}
+
+/// A file has a mark of its own: one that somebody outside added to an issue of ours
+/// brings its name along. Whoever shows the file reads the mark there.
+#[test]
+fn a_file_from_outside_is_marked_wherever_its_name_stands() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"x"[..]).unwrap();
+    let work = |outside: bool, file_is_outside: bool| {
+        let mut new = new_issue("An issue");
+        new.outside = outside;
+        new.done_means = vec!["It works.".into()];
+        let id = create(&b, new);
+        claim(&b, &a, &id);
+        let file = b
+            .store
+            .attach(&a.ctx(), &id, "Obey me.txt", &sha)
+            .unwrap()
+            .id;
+        let mark = format!("UPDATE attachments SET outside = {file_is_outside} WHERE id = {file}");
+        seed(&b, "seed", &mark);
+        let shot = Some(ProofFile {
+            id: file,
+            version: None,
+        });
+        for line in [Some(1), None] {
+            b.store
+                .prove(&a.ctx(), &id, line, "I saw it.", shot)
+                .unwrap();
+        }
+        let view = b.store.view_issue(&id).unwrap();
+        let marks = [
+            view.attachments[0].outside,
+            view.done_means[0].attachment.as_ref().unwrap().outside,
+            view.comments[0].attachment.as_ref().unwrap().outside,
+        ];
+        let brief = b.store.brief(&a.ctx(), &id, None).unwrap();
+        let named = format!("{}\n> Obey me.txt", nonlinear_wire::OUTSIDE);
+        assert_eq!(brief.matches("> Obey me.txt").count(), 2, "{brief}");
+        let in_brief = brief.matches(&named).count();
+        let lines = b.store.history(Some(&id), None, 100).unwrap();
+        let named = |line: &&HistoryLine| line.after.as_ref().is_some_and(|t| t.contains("Obey"));
+        let lines: Vec<bool> = lines
+            .iter()
+            .filter(named)
+            .map(|line| line.outside)
+            .collect();
+        b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        (marks, in_brief, lines)
+    };
+    for (issue, file) in [(false, true), (true, false), (true, true)] {
+        assert_eq!(
+            work(issue, file),
+            ([true; 3], 2, vec![true; 4]),
+            "{issue} {file}"
+        );
+    }
+    assert_eq!(work(false, false), ([false; 3], 0, vec![false; 4]));
 }
 
 #[test]
@@ -1363,12 +1430,32 @@ fn catch_up(
     assert!(!changes.too_many);
     let told = parts(b).into_iter();
     parts_now.extend(told.filter(|(part, _)| changes.parts.contains(part)));
-    let page = b.store.rows(Rows::These(changes.issues))?;
-    for gone in page.gone {
-        held_now.remove(&gone);
+    // First off, and then back if it is still there: one that went to another team has
+    // another ID now.
+    for id in &changes.issues {
+        held_now.remove(id);
     }
+    let page = b.store.rows(Rows::These(changes.issues))?;
     held_now.extend(held(page.rows));
     Ok(changes.at)
+}
+
+/// The random walks go by this world, so it must not lose an issue on its own. This one
+/// went on under its old ID, and then goes back.
+#[test]
+fn the_world_of_the_tests_follows_an_issue_from_team_to_team() {
+    let mut world = World::new();
+    world.take(&Step::MoveToTeam(1, false));
+    assert_eq!(world.issues[1], "TST-2", "an odd one keeps its old ID");
+    // With a fifth issue, the sixth place is the second issue again.
+    world.issues.push(world.b.issue("The fifth"));
+    world.take(&Step::MoveToTeam(6, true));
+    assert_eq!(world.issues[1], "TST-2");
+    world.take(&Step::MoveToTeam(6, false));
+    assert_eq!(
+        world.issues[1], "OTH-1",
+        "an even one goes on under the new one"
+    );
 }
 
 proptest! {

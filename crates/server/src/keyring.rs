@@ -8,7 +8,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use nonlinear_core::{CoreError, Ctx, Moved, NewCrew, Store, key_hash, new_key, same_hash};
+use nonlinear_core::{
+    Actor, CoreError, Ctx, Edit, Field, Moved, NewCrew, Store, What, key_hash, new_key, same_hash,
+};
 use nonlinear_wire::{CopyKind, SERVER_FILE, ServerFile};
 
 use crate::auth::Caller;
@@ -157,6 +159,30 @@ impl KeyRing {
     ) -> Result<(), CoreError> {
         const DONE: &str = "The agent has its new name, but it couldn't be saved in keys.json.";
         self.change(store, DONE, |_| store.rename_crew(ctx, id, name))
+    }
+
+    /// Makes an edit, which may give a crew member another name. The file follows then.
+    pub(crate) fn edit(
+        &self,
+        store: &Store,
+        ctx: &Ctx,
+        edits: &[Edit],
+    ) -> Result<Vec<i64>, CoreError> {
+        const DONE: &str = "All of it was changed, but an agent's new name couldn't be saved in \
+                            keys.json.";
+        let is_name = |edit: &Edit| {
+            matches!(edit.what, What::Crew(_))
+                && edit
+                    .changes
+                    .iter()
+                    .any(|change| change.field == Field::Name)
+        };
+        // Nobody else gives one, and what is refused must not touch the file.
+        if ctx.actor == Actor::Owner && edits.iter().any(is_name) {
+            self.change(store, DONE, |_| store.edit(ctx, edits))
+        } else {
+            store.edit(ctx, edits)
+        }
     }
 
     /// Changes the crew and then the file. What the file still owes comes first:

@@ -164,6 +164,10 @@ impl About<'_> {
         if let Some(priority) = priority {
             lines.push(format!("Priority: {priority}"));
         }
+        if !view.labels.is_empty() {
+            // Never from outside: such an issue only gets labels that its team has.
+            lines.push(field("Labels", &view.labels.join("\n"), false));
+        }
         if let Some((name, goal, _)) = self.project()? {
             lines.push(field("Project", &name, false));
             if !goal.trim().is_empty() {
@@ -230,7 +234,7 @@ impl About<'_> {
                     plain_size(newest.size),
                     who(&newest.author)
                 );
-                Some(field(&label, &file.name, self.is_outside(Text::FileName)))
+                Some(field(&label, &file.name, file.outside))
             })
             .collect();
         let more = view.attachments.len().saturating_sub(latest.len());
@@ -279,7 +283,11 @@ impl About<'_> {
         let lines = (1..)
             .zip(&self.view.done_means)
             .map(|(number, line): (usize, _)| {
+                let shown = line.proof.is_some() || line.attachment.is_some();
                 let met = match (line.met_at, &line.by) {
+                    (Some(_), Some(by)) if !shown => {
+                        format!("Met. Marked by {}, without proof.", who(by))
+                    }
                     (Some(_), Some(by)) => format!("Met. Proved by {}.", who(by)),
                     (Some(_), None) => "Met.".into(),
                     (None, _) => "Not met.".into(),
@@ -301,7 +309,7 @@ impl About<'_> {
                         "File number {}, version {}{added}{newer}. Its name",
                         file.id, file.version
                     );
-                    let name = field(&label, &file.name, self.is_outside(Text::FileName));
+                    let name = field(&label, &file.name, file.outside);
                     entry = format!("{entry}\n{name}");
                 }
                 entry

@@ -24,7 +24,7 @@ pub(crate) const TEAMS: usize = 100;
 /// The other issues that a claim names.
 pub(crate) const OTHERS: usize = 100;
 
-/// The rows or lines that can be read at once.
+/// The rows or lines that can be read at once, and the changes that can be made at once.
 const AT_ONCE: usize = 1000;
 
 /// How many characters the name of an area, a type, a model family or an account
@@ -95,6 +95,17 @@ pub(crate) fn at_once(count: usize, what: &str) -> Result<(), CoreError> {
     }
     Err(CoreError::Invalid(format!(
         "At most {} {what} can be read at once. Ask for fewer.",
+        with_commas(AT_ONCE)
+    )))
+}
+
+/// Refuses to change more than that many things in one step.
+pub(crate) fn changed_at_once(count: usize) -> Result<(), CoreError> {
+    if count <= AT_ONCE {
+        return Ok(());
+    }
+    Err(CoreError::Invalid(format!(
+        "At most {} things can be changed at once. Change them in several steps.",
         with_commas(AT_ONCE)
     )))
 }

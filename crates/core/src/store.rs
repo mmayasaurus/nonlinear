@@ -624,6 +624,9 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     conn.pragma_update(None, "foreign_keys", true)?;
     // Without this, INSERT OR REPLACE could overwrite history without firing its guard.
     conn.pragma_update(None, "recursive_triggers", true)?;
+    // What SQLite needs to go back within a change would otherwise go into a file as soon as
+    // it is over 64 KB, and everybody would wait for the disk.
+    conn.pragma_update(None, "temp_store", "MEMORY")?;
     // SQLite makes the log only when it first reads or writes with one. From here
     // on it is there, and `Home` can note which file it is.
     conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;

@@ -96,7 +96,9 @@ pub enum Rows {
     Finished { before: Option<Ms>, limit: u32 },
 }
 
-/// Rows, by team and then by number.
+/// Rows, by team and then by number. An issue that is asked for by an ID that it had in
+/// another team comes under the one of today. So whoever holds rows takes off all that they
+/// ask for anew, and then puts in what came.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RowsPage {
     pub rows: Vec<IssueRow>,
@@ -144,7 +146,8 @@ pub struct Changes {
     /// The last event that is in here.
     pub at: i64,
     /// The IDs of the issues whose rows may be others now, each once. One that is
-    /// in the trash by now is named too.
+    /// in the trash by now is named too, and one that went to another team also by the ID
+    /// that it had before.
     pub issues: Vec<String>,
     pub parts: Vec<Part>,
     /// More issues changed than are worth naming, or nobody can tell what did. `issues`
@@ -223,6 +226,12 @@ pub struct ProjectView {
     pub name: String,
     pub goal: String,
     pub color: Option<String>,
+    /// `planned`, `started`, `paused`, `completed` or `canceled`.
+    pub state: String,
+    /// 0 to 4, as in `IssueRow`.
+    pub priority: u8,
+    /// The numbers of its `LabelView`s, the lowest first.
+    pub labels: Vec<i64>,
     /// The name of the crew member who leads it.
     pub lead: Option<String>,
     pub starts_on: Option<String>,

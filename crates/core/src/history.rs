@@ -4,14 +4,21 @@
 use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::Value;
 
+use crate::edit_events::name_of as name_of_field;
+use crate::edit_rules::field_of;
 use crate::error::given_back;
+use crate::history_fields::{comment_is_outside, field_words};
 use crate::issues::{OUTSIDE, find_issue};
+use crate::label_names::in_group;
 use crate::sizes::at_once;
-use crate::views::{Text, shown};
-use crate::{CoreError, HistoryLine, Store};
+use crate::views::{Text, file_is_outside, shown};
+use crate::{CoreError, Field, HistoryLine, Store};
 
 /// What can be read, and whether somebody outside wrote any of it.
 type Said = (Option<String>, bool);
+
+/// A label's group and its name.
+type Label = (Option<String>, String);
 
 /// Stands for a file that is in the trash.
 const TRASHED_FILE: &str = "a file that is in the trash";
@@ -93,19 +100,36 @@ fn words(
         let outside = said.is_some() && text.is_outside(issue_is_outside);
         Ok((said, outside))
     };
+    if let Some(field) = field_of(kind) {
+        let said = field_words(conn, field, &side["fields"][name_of_field(field)])?;
+        return match kind {
+            "comment.body" => {
+                let outside = said.is_some() && comment_is_outside(conn, number("comment"))?;
+                Ok((said, outside))
+            }
+            // Nobody else but the issue's own author says these.
+            "issue.title" | "issue.description" | "issue.type" | "issue.area" | "issue.touches"
+            | "issue.done_means" => its(said, Text::Own),
+            _ => Ok((said, false)),
+        };
+    }
     let ours = match kind {
         "issue.create" => return its(text("title"), Text::Own),
-        "attachment.add" => return its(text("name"), Text::FileName),
-        "crew.add" | "crew.rename" | "status.rename" => text("name"),
-        "issue.status" => text("status").map(|status| match text("stuck") {
+        "attachment.add" => {
+            let file = number("attachment").map(|id| file(conn, id)).transpose()?;
+            let outside = file.flatten().is_some_and(|file| file.outside);
+            return Ok((text("name"), outside));
+        }
+        "project.add" | "status.add" | "crew.add" => text("name"),
+        "issue.status" => text("status").map(|status| match stuck(side) {
             Some(why) => format!("{status}, stuck: {why}"),
             None => status,
         }),
-        "issue.stuck" => text("reason"),
+        // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
-        "issue.relate" => relation(side),
-        "issue.label" => labels(conn, side)?,
-        "label.create" => text("name").map(|name| in_group(text("group"), name)),
+        "issue.relate" | "issue.unrelate" => relation(side),
+        "issue.team" => text("issue"),
+        "label.create" => text("name").map(|name| in_group(text("group").as_deref(), &name)),
         "team.add" => text("name").zip(text("prefix")).map(|(name, prefix)| {
             // Both, because either is what somebody may know it by.
             format!("{name} ({prefix})")
@@ -124,12 +148,12 @@ fn words(
             (!by.is_empty()).then(|| by.join(", "))
         }),
         "comment.add" | "check.fail" | "check.pass" => {
-            return comment(conn, number("comment"), issue_is_outside);
+            return comment(conn, number("comment"));
         }
         "proof.add" => {
             return match number("line") {
-                Some(line) => proof_of_line(conn, line, side, issue_is_outside),
-                None => comment(conn, number("comment"), issue_is_outside),
+                Some(line) => proof_of_line(conn, line, side),
+                None => comment(conn, number("comment")),
             };
         }
         "handoff.add" => return handoff(conn, number("handoff"), issue_is_outside),
@@ -142,7 +166,7 @@ fn words(
             return Ok((question, outside));
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
-        "ask.told" | "crew.key" => crew()?,
+        "ask.told" | "claim.told" | "crew.key" => crew()?,
         "brain.add" | "brain.trash" => number("brain")
             .map(|id| one(conn, "SELECT text FROM brain WHERE id = ?1", id))
             .transpose()?
@@ -159,12 +183,17 @@ fn words(
 }
 
 /// One text by the number of its row. Nothing if that is gone.
-fn one(conn: &Connection, sql: &str, id: i64) -> Result<Option<String>, CoreError> {
+pub(crate) fn one(conn: &Connection, sql: &str, id: i64) -> Result<Option<String>, CoreError> {
     Ok(conn.query_row(sql, [id], |r| r.get(0)).optional()?)
 }
 
 fn name_of(conn: &Connection, crew: i64) -> Result<String, CoreError> {
     shown(conn, format!("crew:{crew}"))
+}
+
+/// Why an issue was stuck until it was given another status.
+fn stuck(side: &Value) -> Option<&str> {
+    side["fields"][name_of_field(Field::NotStuck)]["reason"].as_str()
 }
 
 fn relation(side: &Value) -> Option<String> {
@@ -179,23 +208,16 @@ fn relation(side: &Value) -> Option<String> {
 }
 
 /// Labels by their names of today, also those in the trash.
-fn labels(conn: &Connection, side: &Value) -> Result<Option<String>, CoreError> {
+pub(crate) fn label_names(conn: &Connection, labels: &Value) -> Result<Option<String>, CoreError> {
     let mut statement = conn.prepare("SELECT grp, name FROM labels WHERE id = ?1")?;
     let mut names = Vec::new();
-    for id in side["labels"].as_array().into_iter().flatten() {
+    for id in labels.as_array().into_iter().flatten() {
         let label = statement
             .query_row([id.as_i64()], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
-        names.extend(label.map(|(group, name)| in_group(group, name)));
+        names.extend(label.map(|(group, name): Label| in_group(group.as_deref(), &name)));
     }
     Ok((!names.is_empty()).then(|| names.join(", ")))
-}
-
-fn in_group(group: Option<String>, name: String) -> String {
-    match group {
-        Some(group) => format!("{group} › {name}"),
-        None => name,
-    }
 }
 
 /// Why a claim ended, and what the agent said about it.
@@ -210,6 +232,8 @@ fn ending(reason: &str, said: Option<String>) -> String {
         "finished" => "It was done",
         "waiting" => "Took something else while this waited for an answer",
         "checked" => "The check was over",
+        "new status" => "It was given another status",
+        "another team" => "The issue went to another team",
         other => other,
     };
     match said {
@@ -220,7 +244,7 @@ fn ending(reason: &str, said: Option<String>) -> String {
 
 /// What a comment says. Nothing while it is in the trash. One that only came with a
 /// file has the file's name.
-fn comment(conn: &Connection, id: Option<i64>, issue_is_outside: bool) -> Result<Said, CoreError> {
+fn comment(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
     let found = conn
         .query_row(
             "SELECT body, attachment_id, outside FROM comments WHERE id = ?1 AND trashed_at IS NULL",
@@ -231,20 +255,15 @@ fn comment(conn: &Connection, id: Option<i64>, issue_is_outside: bool) -> Result
     let Some((body, file, outside)) = found else {
         return Ok((None, false));
     };
-    let (said, name_is_outside) = with_file(conn, Some(body), file, issue_is_outside)?;
+    let (said, name_is_outside) = with_file(conn, Some(body), file)?;
     Ok((said, outside || name_is_outside))
 }
 
 /// The proof of a line, if the line is met with it.
-fn proof_of_line(
-    conn: &Connection,
-    line: i64,
-    side: &Value,
-    issue_is_outside: bool,
-) -> Result<Said, CoreError> {
+fn proof_of_line(conn: &Connection, line: i64, side: &Value) -> Result<Said, CoreError> {
     let words = side["proof"].as_str().map(str::to_owned);
     let file = side["attachment"].as_i64();
-    let (proof, outside) = with_file(conn, words, file, issue_is_outside)?;
+    let (proof, outside) = with_file(conn, words, file)?;
     Ok((proof.map(|proof| format!("Line {line}: {proof}")), outside))
 }
 
@@ -254,21 +273,40 @@ fn with_file(
     conn: &Connection,
     words: Option<String>,
     file: Option<i64>,
-    issue_is_outside: bool,
 ) -> Result<Said, CoreError> {
     let words = words.filter(|words| !words.trim().is_empty());
     let Some(file) = file else {
         return Ok((words, false));
     };
-    let named = "SELECT name FROM attachments WHERE id = ?1 AND trashed_at IS NULL";
-    let name = one(conn, named, file)?;
-    let outside = name.is_some() && Text::FileName.is_outside(issue_is_outside);
-    let name = name.unwrap_or_else(|| TRASHED_FILE.into());
+    let file = self::file(conn, file)?.filter(|file| !file.trashed);
+    let outside = file.as_ref().is_some_and(|file| file.outside);
+    let name = file.map_or_else(|| TRASHED_FILE.into(), |file| file.name);
     let said = match words {
         Some(words) => format!("{words} ({name})"),
         None => name,
     };
     Ok((Some(said), outside))
+}
+
+struct File {
+    name: String,
+    trashed: bool,
+    outside: bool,
+}
+
+fn file(conn: &Connection, id: i64) -> Result<Option<File>, CoreError> {
+    let sql = format!(
+        "SELECT name, trashed_at IS NOT NULL, {} FROM attachments WHERE id = ?1",
+        file_is_outside("attachments")
+    );
+    let file = conn.query_row(&sql, [id], |r| {
+        Ok(File {
+            name: r.get(0)?,
+            trashed: r.get(1)?,
+            outside: r.get(2)?,
+        })
+    });
+    Ok(file.optional()?)
 }
 
 fn handoff(conn: &Connection, id: Option<i64>, issue_is_outside: bool) -> Result<Said, CoreError> {
