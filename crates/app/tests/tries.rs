@@ -1004,6 +1004,77 @@ fn a_folder_that_goes_away_stops_it_and_says_so() {
     app.ended();
 }
 
+/// The button has the focus, so one Return presses it. An empty Nonlinear in the old place
+/// would look as if all issues were gone, and the agents would go on working in that one.
+#[test]
+fn trying_again_while_the_data_is_away_begins_nothing_new() {
+    let mac = Mac::new();
+    let mut issue = String::new();
+    mac.fill(|bench| issue = bench.issue("work"));
+    let app = mac.start();
+    let mut page = app.page();
+    let away = mac.dir.path().join("away");
+    let kept = ["nonlinear.db", "nonlinear.db-wal", "nonlinear.db-shm"];
+    for only_the_database in [false, true] {
+        let (data, away) = (mac.data(), &away);
+        let move_it = |from: &Path, to: &Path| {
+            if !only_the_database {
+                return fs::rename(from, to).unwrap();
+            }
+            fs::create_dir_all(to).unwrap();
+            for name in kept.iter().filter(|name| from.join(name).exists()) {
+                fs::rename(from.join(name), to.join(name)).unwrap();
+            }
+        };
+        move_it(&data, away);
+        app.call(&page, &json!({ "window": "basics" }));
+        let mut problem = app.window("problem-");
+        // As often as somebody presses it.
+        for _ in 0..2 {
+            app.loaded(&problem);
+            let before = problem.clone();
+            app.send(json!({ "do": "keys", "window": problem, "keys": ["Enter"] }));
+            problem = until("another problem", || {
+                Some(app.window("problem-")).filter(|label| *label != before)
+            });
+            assert_eq!(data.exists(), only_the_database);
+            assert!(!data.join("nonlinear.db").exists());
+            assert!(!data.join("server.json").exists());
+        }
+        app.loaded(&problem);
+        let shown = app.js(&problem, "document.body.innerText");
+        let shown = shown.as_str().unwrap();
+        assert!(
+            shown.contains("Your issues aren’t where they were"),
+            "{shown}"
+        );
+        assert!(shown.contains("has changed nothing"), "{shown}");
+        assert!(!shown.contains("NONLINEAR_HOME"), "{shown}");
+        assert_eq!(shown.contains("Show the folder"), only_the_database);
+        // Everything is there again as soon as the data is.
+        move_it(away, &data);
+        app.js(&problem, "document.querySelector('button').click()");
+        let old = std::mem::take(&mut page);
+        page = until("a new page", || {
+            let all = app.windows();
+            let mut labels = all.as_object()?.keys();
+            labels
+                .find(|label| label.starts_with("page-") && **label != old)
+                .cloned()
+        });
+        app.loaded(&page);
+        let found = app.call(&page, &json!({ "view": { "id": issue } }));
+        assert_eq!(found["status"], 200, "{found}");
+        app.with(&old, "red");
+        if only_the_database {
+            continue;
+        }
+        until("one page", || {
+            app.windows().get(&old).is_none().then_some(())
+        });
+    }
+}
+
 // ---- What the page asks of the Mac ----
 
 /// A copy for tests with one file in it, and how a call names that file.

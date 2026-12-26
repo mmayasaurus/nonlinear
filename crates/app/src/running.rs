@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use std::{io, thread};
+use std::{fs, io, thread};
 
 use nonlinear_core::{CoreError, Store, SystemClock};
 use nonlinear_server::{Desk, Log, Settings, Window, listen, serve_until};
@@ -26,6 +26,32 @@ const TO_LOOK: Duration = Duration::from_secs(2);
 
 /// The database in a data folder.
 const DATABASE: &str = "nonlinear.db";
+
+/// What is there of a data folder. Looking changes nothing.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Data {
+    There,
+    /// The folder is there, and has no database.
+    NoDatabase,
+    NoFolder,
+    /// Opening it says what is wrong.
+    CantTell,
+}
+
+/// Looks for the data before anything is opened, because opening makes what isn't there.
+pub fn look(folder: &Path) -> Data {
+    let missing = |path: &Path| match fs::metadata(path) {
+        Ok(_) => Some(false),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(true),
+        Err(_) => None,
+    };
+    match (missing(folder), missing(&folder.join(DATABASE))) {
+        (Some(true), _) => Data::NoFolder,
+        (Some(false), Some(true)) => Data::NoDatabase,
+        (Some(false), Some(false)) => Data::There,
+        _ => Data::CantTell,
+    }
+}
 
 /// A server that runs. Dropping this stops it, without waiting for it.
 pub struct Running {

@@ -8,7 +8,7 @@ use nonlinear_server::{Log, StandIn};
 use nonlinear_wire::ServerFile;
 use tempfile::TempDir;
 
-use super::{Begun, at_work, begin};
+use super::{Begun, Data as Found, at_work, begin, look};
 use crate::given::{Data, Given, PORT};
 use crate::quit::AtWork;
 
@@ -169,4 +169,24 @@ fn it_knows_who_would_be_left_alone() {
         assert!(since.elapsed() < LONG);
         std::thread::yield_now();
     }
+}
+
+#[test]
+fn looking_for_the_data_makes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let data = dir.path().join("data");
+    assert_eq!(look(&data), Found::NoFolder);
+    assert!(!data.exists());
+    std::fs::create_dir(&data).unwrap();
+    assert_eq!(look(&data), Found::NoDatabase);
+    // A folder that leads to a disk which isn't there.
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(dir.path().join("disk"), &link).unwrap();
+    assert_eq!(look(&link), Found::NoFolder);
+    let begun = start(&given(&dir, Some(0)));
+    assert_eq!(look(&data), Found::There);
+    assert!(begun.running.stop());
+    assert_eq!(look(&data), Found::There);
+    std::fs::write(dir.path().join("a file"), "").unwrap();
+    assert_eq!(look(&dir.path().join("a file")), Found::CantTell);
 }

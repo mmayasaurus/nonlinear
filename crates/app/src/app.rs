@@ -3,7 +3,7 @@
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -26,7 +26,7 @@ use crate::outside::Outside;
 use crate::outside::TheMac;
 use crate::problem::{Problem, WayOut};
 use crate::quit::{self, Answer, AtWork, Question};
-use crate::running::{self, Begun, Running};
+use crate::running::{self, Begun, Data, Running};
 use crate::turn::Turn;
 use crate::windows::{self, Shows};
 
@@ -66,6 +66,9 @@ pub struct Nonlinear {
     outside: Arc<dyn Outside>,
     log: Log,
     life: Mutex<Life>,
+    /// This app has seen data in its folder. If there is none later, it is gone, and nothing new
+    /// may begin in its place.
+    has_had_data: AtomicBool,
     /// For the labels of windows.
     count: AtomicU64,
     bar: OnceLock<Bar>,
@@ -190,6 +193,7 @@ impl Nonlinear {
                 number: 0,
                 now: Now::NotYet,
             }),
+            has_had_data: AtomicBool::new(false),
             count: AtomicU64::new(0),
             bar: OnceLock::new(),
         });
@@ -240,7 +244,7 @@ impl Nonlinear {
                 life.now = match (begun, ended) {
                     (Ok(begun), None) => Now::Running(begun.running),
                     (Ok(_), Some(why)) => Now::Stopped(me.with_folder(Problem::while_it_ran(&why))),
-                    (Err(why), _) => Now::Stopped(me.with_folder(Problem::at_the_start(&why))),
+                    (Err(problem), _) => Now::Stopped(me.with_folder(problem)),
                 };
                 // A problem is always shown, and so is a folder without any data: if there was
                 // some before, the owner has to see that it is gone.
@@ -255,11 +259,19 @@ impl Nonlinear {
         });
     }
 
-    fn begin(self: &Arc<Self>, number: u64) -> Result<Begun, CoreError> {
-        let given = match &self.given {
-            Ok(given) => given,
-            Err(why) => return Err(CoreError::Invalid(why.to_string())),
-        };
+    fn begin(self: &Arc<Self>, number: u64) -> Result<Begun, Problem> {
+        let given = self.given.as_ref().map_err(Problem::at_the_start)?;
+        if let Some(folder) = given.data.folder() {
+            match running::look(&folder) {
+                Data::There => self.has_had_data.store(true, Ordering::Relaxed),
+                found @ (Data::NoDatabase | Data::NoFolder)
+                    if self.has_had_data.load(Ordering::Relaxed) =>
+                {
+                    return Err(Problem::gone(&folder, found == Data::NoDatabase));
+                }
+                _ => {}
+            }
+        }
         let desk = |data: &Path| -> Arc<dyn Desk> {
             Arc::new(Mac {
                 outside: Arc::clone(&self.outside),
@@ -270,9 +282,12 @@ impl Nonlinear {
             })
         };
         let me = Arc::clone(self);
-        running::begin(given, desk, self.log.clone(), move |why| {
+        let begun = running::begin(given, desk, self.log.clone(), move |why| {
             me.ended(number, why);
-        })
+        });
+        let begun = begun.map_err(|why| Problem::at_the_start(&why))?;
+        self.has_had_data.store(true, Ordering::Relaxed);
+        Ok(begun)
     }
 
     /// The server ended by itself.

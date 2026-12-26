@@ -6,6 +6,8 @@
 //! learns which button it was, and the page goes nowhere. Only this page's window listens to
 //! them.
 
+use std::path::Path;
+
 use nonlinear_core::CoreError;
 use serde::Serialize;
 use serde_json::json;
@@ -50,6 +52,29 @@ impl Problem {
         Problem {
             title: "Nonlinear has stopped",
             ..Problem::at_the_start(why)
+        }
+    }
+
+    /// There was data in this folder while the app ran, and it is gone. Nothing was opened, or an
+    /// empty Nonlinear would have begun in its place.
+    pub fn gone(folder: &Path, is_folder_there: bool) -> Problem {
+        let words = if is_folder_there {
+            "The database with your issues is missing from Nonlinear’s folder. Nonlinear has \
+             changed nothing. If you moved it yourself, put it back and try again."
+                .into()
+        } else {
+            format!(
+                "The folder that Nonlinear keeps them in isn’t there any more:\n{}\nNonlinear \
+                 has changed nothing. If you moved it yourself, put it back and try again. If it \
+                 is on another disk, connect that one first.",
+                folder.display()
+            )
+        };
+        Problem {
+            title: "Your issues aren’t where they were",
+            words,
+            ways_out: vec![WayOut::TryAgain, WayOut::Quit],
+            small: WITHOUT_IT,
         }
     }
 

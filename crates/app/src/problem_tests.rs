@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use nonlinear_core::CoreError;
 use tauri::Url;
 
@@ -50,7 +52,10 @@ fn a_problem_says_what_happened_and_has_a_way_out() {
     assert_eq!(stopped.words, why.to_string());
     let start = Problem::at_the_start(&why);
     assert_eq!(start.title, "Nonlinear can’t start");
-    for problem in [stopped, start] {
+    let gone = Problem::gone(Path::new("/where/it/was"), false);
+    assert!(gone.words.contains("/where/it/was"), "{}", gone.words);
+    let no_database = Problem::gone(Path::new("/where/it/was"), true);
+    for problem in [stopped, start, gone, no_database] {
         assert_eq!(problem.ways_out[0], WayOut::TryAgain);
         assert!(problem.ways_out.contains(&WayOut::Quit));
         assert!(problem.small.contains("agents"));
