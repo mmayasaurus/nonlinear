@@ -120,6 +120,20 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "board.renumber" => (&[], Others::Column),
         "team.add" | "status.rename" => (&[Part::Teams], Others::None),
         "label.create" => (&[Part::Labels], Others::None),
+        "project.add"
+        | "project.agreement"
+        | "project.color"
+        | "project.due_on"
+        | "project.goal"
+        | "project.health"
+        | "project.labels"
+        | "project.lead"
+        | "project.name"
+        | "project.orchestrator"
+        | "project.priority"
+        | "project.shown_name"
+        | "project.starts_on"
+        | "project.state" => (&[Part::Projects], Others::None),
         "crew.add" | "crew.key" | "session.continue" | "session.end" | "session.lapse"
         | "session.run" | "session.start" | "session.take_over" => (&[Part::Crew], Others::None),
         // The name is also on what they lead, wrote and asked.

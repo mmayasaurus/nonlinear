@@ -229,13 +229,14 @@ pub struct NewLabel {
 
 /// An issue that was moved to another team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MovedIssue {
+pub struct Moved {
     /// The ID it had. It still finds the issue.
     pub from: String,
     /// The one that it has now.
     pub to: String,
-    /// What stayed behind, in words that go on in a sentence: its project, because that
-    /// is the old team's, and each label that the new team has nothing like, such as
-    /// `the label "Size › Big"`.
-    pub left_out: Vec<String>,
+    /// The name of its project, which stayed behind because it is the old team's.
+    pub left_project: Option<String>,
+    /// The labels that stayed behind because the new team has none like them, such as
+    /// `Size › Big`.
+    pub left_labels: Vec<String>,
 }

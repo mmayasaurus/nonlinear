@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::thread;
 
 use common::edits::{
-    Event, add, all_there_is, change, change_it, difference, edit, events_after, id_of, kinds,
-    left, nothing_changes, remove, row, set, status, way_back,
+    Event, add, all_there_is, change, change_it, changed, difference, edit, events_after, id_of,
+    invalid, kinds, left, nothing_changes, remove, row, set, status, way_back,
 };
 use common::{create, led_by, new_issue, newest_event, row_id, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -21,21 +21,6 @@ use serde_json::{Value, json};
 
 fn view(b: &Bench, id: &str) -> IssueView {
     b.store.view_issue(id).unwrap()
-}
-
-fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
-    match result {
-        Err(CoreError::Invalid(message)) => message,
-        other => panic!("not refused as invalid: {other:?}"),
-    }
-}
-
-/// What it was that had changed, and what is there now.
-fn changed<T: std::fmt::Debug>(result: Result<T, CoreError>) -> (String, Field, Value) {
-    match result {
-        Err(CoreError::Changed { what, field, now }) => (what, field, now),
-        other => panic!("not refused because of a change: {other:?}"),
-    }
 }
 
 fn claim(b: &Bench, agent: &Agent, id: &str) {

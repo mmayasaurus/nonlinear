@@ -112,7 +112,7 @@ fn words(
     let ours = match kind {
         "issue.create" => return its(text("title"), Text::Own),
         "attachment.add" => return its(text("name"), Text::FileName),
-        "crew.add" | "crew.rename" | "status.rename" => text("name"),
+        "project.add" | "crew.add" | "crew.rename" | "status.rename" => text("name"),
         "issue.status" => text("status").map(|status| match stuck(side) {
             Some(why) => format!("{status}, stuck: {why}"),
             None => status,

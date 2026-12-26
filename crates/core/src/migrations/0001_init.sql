@@ -20,7 +20,9 @@ CREATE TABLE crew_keys(id INTEGER PRIMARY KEY, crew_id INTEGER NOT NULL REFERENC
   created_at INTEGER NOT NULL, revoked_at INTEGER) STRICT;
 CREATE TABLE projects(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
   goal TEXT NOT NULL DEFAULT '', color TEXT, lead_crew_id INTEGER REFERENCES crew, starts_on TEXT, due_on TEXT,
-  health TEXT, agreement TEXT NOT NULL DEFAULT '', trashed_at INTEGER) STRICT;
+  health TEXT, agreement TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'planned' CHECK(state IN ('planned','started','paused','completed','canceled')),
+  priority INTEGER NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 4), trashed_at INTEGER) STRICT;
 CREATE TABLE project_roles(project_id INTEGER NOT NULL REFERENCES projects, role TEXT NOT NULL CHECK(role IN ('orchestrator')),
   crew_id INTEGER NOT NULL REFERENCES crew, shown_name TEXT, PRIMARY KEY(project_id, role)) STRICT;
 CREATE TABLE issues(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NULL REFERENCES teams, number INTEGER NOT NULL,
@@ -52,6 +54,9 @@ CREATE TABLE labels(id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams, gr
 CREATE TABLE issue_labels(id INTEGER PRIMARY KEY,              -- the order they were put on in
   issue_id INTEGER NOT NULL REFERENCES issues, label_id INTEGER NOT NULL REFERENCES labels,
   UNIQUE(issue_id, label_id)) STRICT;
+CREATE TABLE project_labels(id INTEGER PRIMARY KEY,            -- as in issue_labels
+  project_id INTEGER NOT NULL REFERENCES projects, label_id INTEGER NOT NULL REFERENCES labels,
+  UNIQUE(project_id, label_id)) STRICT;
 CREATE TABLE relations(from_id INTEGER NOT NULL REFERENCES issues, to_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('blocks','related','duplicate')), PRIMARY KEY(from_id, to_id, kind)) STRICT;
 CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES crew, program TEXT NOT NULL,

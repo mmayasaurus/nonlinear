@@ -4,8 +4,8 @@ use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
+use crate::CoreError;
 use crate::error::given_back;
-use crate::{Actor, CoreError};
 
 /// Who the owner is called.
 const OWNER: &str = "owner";
@@ -26,11 +26,6 @@ impl Person {
             Some(id) => json!(id),
             None => json!(OWNER),
         }
-    }
-
-    /// As a comment's author is written.
-    pub(crate) fn author(&self) -> Result<String, CoreError> {
-        self.crew.map_or(Actor::Owner, Actor::Crew).author()
     }
 
     /// Refuses somebody who isn't in the crew any more.
@@ -80,19 +75,27 @@ pub(crate) fn person(conn: &Connection, named: &Value) -> Result<Person, CoreErr
     })
 }
 
-/// The same, for a crew member or nobody.
-pub(crate) fn crew_or_nobody(
+/// The same, or nobody.
+pub(crate) fn person_or_nobody(
     conn: &Connection,
     named: &Value,
 ) -> Result<Option<Person>, CoreError> {
     if named.is_null() {
         return Ok(None);
     }
-    let person = person(conn, named)?;
-    if person.crew.is_none() {
+    person(conn, named).map(Some)
+}
+
+/// A crew member or nobody.
+pub(crate) fn crew_or_nobody(
+    conn: &Connection,
+    named: &Value,
+) -> Result<Option<Person>, CoreError> {
+    let person = person_or_nobody(conn, named)?;
+    if person.as_ref().is_some_and(|person| person.crew.is_none()) {
         return Err(CoreError::Invalid(
             "Only a crew member can be chosen for that, not the owner.".into(),
         ));
     }
-    Ok(Some(person))
+    Ok(person)
 }

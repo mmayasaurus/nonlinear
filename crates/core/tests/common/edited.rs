@@ -2,11 +2,13 @@
 //! can happen.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+use std::cell::Cell;
+
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{Ctx, Field, What};
 use serde_json::{Value, json};
 
-use super::edits::{add, change_it, set, status};
+use super::edits::{add, change_it, new_project, set, status};
 use super::{create, new_issue, row_id, seed};
 
 /// Who did it, which kind of event it is, and what can be read of it before and after.
@@ -234,4 +236,51 @@ pub fn issues_are_edited(b: &Bench, [one, other]: [&Ctx; 2], says: Says) {
     for id in [&old_files, &new_files] {
         b.store.unclaim(other, id, None).unwrap();
     }
+}
+
+/// One change to each field of something: the field, what is there, what it gets, and what
+/// the history says of it, as in `Said`.
+type Changed<'a> = (Field, Value, Value, &'a str, &'a str, &'a str);
+
+/// All of these, one after the other, by the owner.
+fn change_each(b: &Bench, what: &What, changes: Vec<Changed>, says: Says) {
+    for (field, from, to, kind, before, after) in changes {
+        says(
+            &|| drop(change_it(b, what.clone(), field, from.clone(), to.clone()).unwrap()),
+            &[("owner", kind, before, after)],
+        );
+    }
+}
+
+/// A project of its own, with everything there is.
+pub fn projects_are_edited(b: &Bench, says: Says) {
+    let id = Cell::new(0);
+    let add_it = || {
+        id.set(
+            b.store
+                .add_project(&owner_ctx(), new_project("New"))
+                .unwrap(),
+        )
+    };
+    says(&add_it, &[("owner", "project.add", "", "New")]);
+    let null = || json!(null);
+    let (a, z) = (|| json!("agent-a"), || json!("agent-b"));
+    #[rustfmt::skip]
+    let changes = vec![
+        (Field::Name, json!("New"), json!("Newer"), "project.name", "New", "Newer"),
+        (Field::Goal, json!(""), json!("Done."), "project.goal", "", "Done."),
+        (Field::Color, null(), json!("plum"), "project.color", "", "plum"),
+        (Field::Lead, null(), a(), "project.lead", "", "agent-a"),
+        (Field::StartsOn, null(), json!("2026-12-01"), "project.starts_on", "", "2026-12-01"),
+        (Field::DueOn, null(), json!("2027-01-31"), "project.due_on", "", "2027-01-31"),
+        (Field::Health, null(), json!("Good"), "project.health", "", "Good"),
+        (Field::Agreement, json!(""), json!("Ask."), "project.agreement", "", "Ask."),
+        (Field::Orchestrator, null(), a(), "project.orchestrator", "", "agent-a"),
+        (Field::ShownName, null(), json!("The boss"), "project.shown_name", "", "The boss"),
+        (Field::Orchestrator, a(), z(), "project.orchestrator", "agent-a", "agent-b"),
+        (Field::State, json!("planned"), json!("paused"), "project.state", "planned", "paused"),
+        (Field::Priority, json!(0), json!(1), "project.priority", "No priority", "Urgent"),
+        (Field::Labels, null(), add(json!(["Size › Big"])), "project.labels", "", "Size › Big"),
+    ];
+    change_each(b, &What::Project(id.get()), changes, says);
 }

@@ -218,6 +218,12 @@ pub struct ProjectView {
     pub name: String,
     pub goal: String,
     pub color: Option<String>,
+    /// `planned`, `started`, `paused`, `completed` or `canceled`.
+    pub state: String,
+    /// 0 to 4, as in `IssueRow`.
+    pub priority: u8,
+    /// The numbers of its `LabelView`s, the lowest first.
+    pub labels: Vec<i64>,
     /// The name of the crew member who leads it.
     pub lead: Option<String>,
     pub starts_on: Option<String>,

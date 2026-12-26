@@ -1,7 +1,7 @@
 //! Finding what an edit is about, and reading and writing its columns.
 
 use rusqlite::types::{Value as Stored, ValueRef};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::edit_events::Said;
@@ -36,8 +36,46 @@ impl Thing {
                     issue: Some(issue.id),
                 })
             }
+            What::Project(id) => {
+                let sql = "SELECT projects.name, team_id,
+                               coalesce(projects.trashed_at, teams.trashed_at) IS NOT NULL
+                           FROM projects JOIN teams ON teams.id = team_id WHERE projects.id = ?1";
+                let named = |name: &str| format!("the project \"{name}\"");
+                Thing::by_number(conn, Kind::Project, *id, sql, named)
+            }
             _ => Err(CoreError::Internal("not built yet".into())),
         }
+    }
+
+    /// One that has a number. The query gives its name, its team and whether it is in the
+    /// trash.
+    fn by_number(
+        conn: &Connection,
+        kind: Kind,
+        id: i64,
+        sql: &str,
+        named: impl Fn(&str) -> String,
+    ) -> Result<Thing, CoreError> {
+        let found: Option<(String, Option<i64>, bool)> = conn
+            .query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()?;
+        let (name, team, trashed) = found.ok_or_else(|| {
+            CoreError::NotFound(format!("There is no {} number {id}.", kind.word()))
+        })?;
+        let name = named(&name);
+        if trashed {
+            return Err(CoreError::NotFound(format!(
+                "{} is in the trash.",
+                begin(&name)
+            )));
+        }
+        Ok(Thing {
+            kind,
+            id,
+            team,
+            name,
+            issue: None,
+        })
     }
 
     /// The same as an issue, for what is only about issues.
@@ -51,7 +89,16 @@ impl Thing {
 
     /// An event about it.
     pub(crate) fn said(&self) -> Said {
-        Said::of_issue(self.id)
+        match self.kind {
+            Kind::Issue => Said::of_issue(self.id),
+            Kind::Project => Said::of("project", self.id),
+            Kind::Team => Said::of("team", self.id),
+            Kind::Status => Said::of("status", self.id),
+            Kind::Label => Said::of("label", self.id),
+            Kind::Crew => Said::of("crew", self.id),
+            Kind::Fact => Said::of("brain", self.id),
+            Kind::Comment => Said::of("comment", self.id).on_issue(self.issue.unwrap_or_default()),
+        }
     }
 
     /// The table with its row.
@@ -120,6 +167,13 @@ impl Thing {
         tx.conn.execute(&sql, params![stored, self.id])?;
         Ok(())
     }
+}
+
+/// The same words as a sentence begins.
+fn begin(words: &str) -> String {
+    let mut letters = words.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
 }
 
 /// Whether two values say the same. `2` and `2.0` do.

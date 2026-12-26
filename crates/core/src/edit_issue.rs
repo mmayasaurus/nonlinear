@@ -12,7 +12,7 @@ use crate::issues::{
     clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description, issue_name,
     proof_level, same_issue, touch,
 };
-use crate::labels::{Labels, On, shown_now, worn};
+use crate::labels::{Labels, On, shown_now};
 use crate::lines::{as_seen as lines_as_seen, lines_now, set_lines};
 use crate::people::{Person, person};
 use crate::search;
@@ -80,22 +80,14 @@ pub(crate) fn as_seen(tx: &Tx, issue: &Thing, change: &Change) -> Result<bool, C
     match change.field {
         // Two who change different ones don't undo each other.
         Field::Owners => Ok(true),
-        Field::Labels => {
-            let (Some(seen), Some(diff)) = (object::<Diff>(from), object::<Diff>(to)) else {
-                return Ok(true);
-            };
-            let labels = labels(tx, issue)?;
-            Ok(!labels.takes_more_off(&labels.asked(&diff)?, &diff, &seen))
-        }
+        Field::Labels => labels(tx, issue)?.as_seen(change),
         Field::DoneMeans => lines_as_seen(conn, issue.id, &lines(from).unwrap_or_default()),
         _ => Ok(there(from)? || there(to)?),
     }
 }
 
 fn labels(tx: &Tx, issue: &Thing) -> Result<Labels, CoreError> {
-    let mut labels = Labels::of_team(tx.conn, issue.as_issue().team)?;
-    labels.worn = worn(tx.conn, On::Issue(issue.id))?;
-    Ok(labels)
+    Labels::on(tx.conn, On::Issue(issue.id), issue.as_issue().team)
 }
 
 /// Makes the changes to one issue.

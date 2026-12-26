@@ -12,12 +12,13 @@ use serde_json::Value;
 use crate::access::may_change;
 use crate::edit_events::{can_be_taken_back, name_of};
 use crate::edit_forms::{Side, fits};
-use crate::edit_issue;
 use crate::edit_rules::{Kind, May, Rule, rule_for};
+use crate::people::person_or_nobody;
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
-use crate::things::Thing;
+use crate::things::{Thing, same};
 use crate::{Actor, Change, CoreError, Ctx, Edit, Field, Store, Tx};
+use crate::{edit_issue, projects};
 
 /// The changes to one thing, in the order in which they are made.
 struct Planned<'a> {
@@ -94,9 +95,14 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit]) -> Result<Vec<Planned<'a>>, CoreError> {
 
 /// Refuses a change that expects to find something else than what is there.
 fn compare(tx: &Tx, thing: &Thing, change: &Change) -> Result<(), CoreError> {
-    let as_seen = match thing.kind {
-        Kind::Issue => edit_issue::as_seen(tx, thing, change)?,
-        _ => true,
+    let as_seen = match (thing.kind, change.field) {
+        (Kind::Issue, _) => edit_issue::as_seen(tx, thing, change)?,
+        (Kind::Project, Field::Labels) => projects::labels(tx.conn, thing)?.as_seen(change)?,
+        (_, field) => {
+            let now = now(tx, thing, field)?;
+            // Or somebody else did the same already.
+            means(tx, field, &now, &change.from)? || means(tx, field, &now, &change.to)?
+        }
     };
     if as_seen {
         return Ok(());
@@ -108,20 +114,36 @@ fn compare(tx: &Tx, thing: &Thing, change: &Change) -> Result<(), CoreError> {
     })
 }
 
+/// Whether what is there is what somebody wrote.
+fn means(tx: &Tx, field: Field, now: &Value, written: &Value) -> Result<bool, CoreError> {
+    let who = |named: &Value| person_or_nobody(tx.conn, named);
+    Ok(match field {
+        Field::Lead | Field::Orchestrator | Field::CheckedBy => who(now)? == who(written)?,
+        _ => same(now, written),
+    })
+}
+
 /// What is there, written as an edit takes it.
 fn now(tx: &Tx, thing: &Thing, field: Field) -> Result<Value, CoreError> {
     match thing.kind {
         Kind::Issue => edit_issue::now(tx.conn, thing, field),
-        _ => Ok(Value::Null),
+        Kind::Project => projects::now(tx.conn, thing, field),
+        _ => Err(nobody_knows(thing, field)),
     }
 }
 
 fn make(tx: &Tx, planned: &Planned) -> Result<(), CoreError> {
     let Planned { thing, changes } = planned;
-    match thing.kind {
-        Kind::Issue => edit_issue::make(tx, thing, changes),
-        _ => Ok(()),
+    if thing.kind == Kind::Issue {
+        return edit_issue::make(tx, thing, changes);
     }
+    for (rule, change) in changes {
+        match thing.kind {
+            Kind::Project => projects::set(tx, thing, rule, change)?,
+            _ => return Err(nobody_knows(thing, change.field)),
+        }
+    }
+    Ok(())
 }
 
 /// The refusal for a field that a table has and no code does. A test goes through all of

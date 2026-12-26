@@ -369,9 +369,13 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
 
 /// By team, then by name.
 fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError> {
+    let sql = "SELECT project_id, label_id FROM project_labels
+               JOIN labels ON labels.id = label_id
+               WHERE trashed_at IS NULL ORDER BY label_id";
+    let mut labels: Hangs<i64> = gather(conn, sql, [])?;
     let mut statement = conn.prepare(
         "SELECT projects.id, teams.prefix, projects.name, goal, color, lead.name, starts_on, due_on,
-             health, agreement, boss.name, shown_name
+             health, agreement, boss.name, shown_name, state, priority
          FROM projects
          JOIN teams ON teams.id = projects.team_id
          LEFT JOIN crew lead ON lead.id = lead_crew_id
@@ -381,8 +385,9 @@ fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError> {
     )?;
     let mut projects: Vec<ProjectView> = statement
         .query_map([], |r| {
+            let id = r.get(0)?;
             Ok(ProjectView {
-                id: r.get(0)?,
+                id,
                 team: r.get(1)?,
                 name: r.get(2)?,
                 goal: r.get(3)?,
@@ -394,6 +399,9 @@ fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError> {
                 agreement: r.get(9)?,
                 orchestrator: r.get(10)?,
                 shown_name: r.get(11)?,
+                state: r.get(12)?,
+                priority: r.get(13)?,
+                labels: labels.remove(&id).unwrap_or_default(),
             })
         })?
         .collect::<Result<_, _>>()?;

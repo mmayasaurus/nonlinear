@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::access::may_change;
 use crate::board::{by_hand, top_of};
 use crate::duplicates::refuse_copy;
-use crate::labels::{Label, Labels, On, parse_label, parse_labels, worn};
+use crate::labels::{Label, Labels, On, parse_label, parse_labels};
 use crate::overlaps::plain;
 use crate::search;
 use crate::sizes::{ATTACH, DONE_MEANS, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any};
@@ -64,8 +64,7 @@ impl Store {
             let issue = find_issue(tx.conn, id)?;
             may_change(tx, &issue)?;
             let label = parse_label(label)?;
-            let mut labels = Labels::of_team(tx.conn, issue.team)?;
-            labels.worn = worn(tx.conn, On::Issue(issue.id))?;
+            let mut labels = Labels::on(tx.conn, On::Issue(issue.id), issue.team)?;
             if labels.put(tx, &issue, label)? {
                 touch(tx, issue.id)?;
             }

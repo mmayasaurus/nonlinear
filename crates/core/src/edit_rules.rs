@@ -30,18 +30,24 @@ impl Kind {
         }
     }
 
-    /// As a sentence begins.
-    pub(crate) fn called(self) -> &'static str {
+    /// In a sentence, after "a" or "no".
+    pub(crate) fn word(self) -> &'static str {
         match self {
-            Kind::Issue => "An issue",
-            Kind::Project => "A project",
-            Kind::Team => "A team",
-            Kind::Status => "A status",
-            Kind::Label => "A label",
-            Kind::Crew => "A crew member",
-            Kind::Fact => "A fact",
-            Kind::Comment => "A comment",
+            Kind::Issue => "issue",
+            Kind::Project => "project",
+            Kind::Team => "team",
+            Kind::Status => "status",
+            Kind::Label => "label",
+            Kind::Crew => "crew member",
+            Kind::Fact => "fact",
+            Kind::Comment => "comment",
         }
+    }
+
+    /// As a sentence begins.
+    pub(crate) fn called(self) -> String {
+        let article = if self == Kind::Issue { "An" } else { "A" };
+        format!("{article} {}", self.word())
     }
 }
 
@@ -182,6 +188,40 @@ const RULES: &[Rule] = &[
              more, use stuck.",
         ),
     ),
+    // ---- Projects ----
+    rule(Kind::Project, Field::Name, "project.name", PROJECTS),
+    rule(Kind::Project, Field::Goal, "project.goal", PROJECTS),
+    rule(Kind::Project, Field::Color, "project.color", PROJECTS),
+    rule(Kind::Project, Field::Lead, "project.lead", PROJECTS),
+    rule(
+        Kind::Project,
+        Field::StartsOn,
+        "project.starts_on",
+        PROJECTS,
+    ),
+    rule(Kind::Project, Field::DueOn, "project.due_on", PROJECTS),
+    rule(Kind::Project, Field::Health, "project.health", PROJECTS),
+    rule(
+        Kind::Project,
+        Field::Agreement,
+        "project.agreement",
+        PROJECTS,
+    ),
+    rule(
+        Kind::Project,
+        Field::Orchestrator,
+        "project.orchestrator",
+        PROJECTS,
+    ),
+    rule(
+        Kind::Project,
+        Field::ShownName,
+        "project.shown_name",
+        PROJECTS,
+    ),
+    rule(Kind::Project, Field::State, "project.state", PROJECTS),
+    rule(Kind::Project, Field::Priority, "project.priority", PROJECTS),
+    rule(Kind::Project, Field::Labels, "project.labels", PROJECTS),
 ];
 
 /// The rule for a field of a kind of thing. Nothing if it has no such field.

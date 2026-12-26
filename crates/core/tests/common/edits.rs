@@ -2,7 +2,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{Change, CopyKind, CoreError, Ctx, Edit, Field, IssueRow, Rows, What};
+use nonlinear_core::{
+    Basics, Change, CopyKind, CoreError, Ctx, Edit, Field, IssueRow, NewProject, ProjectView, Rows,
+    What,
+};
 use serde_json::{Value, json};
 
 use super::newest_event;
@@ -38,6 +41,45 @@ pub fn change_it(
     b.store.edit(&owner_ctx(), &[edit(what, field, from, to)])
 }
 
+pub fn basics(b: &Bench) -> Basics {
+    b.store.basics(CopyKind::Test).unwrap()
+}
+
+pub fn project(b: &Bench, id: i64) -> ProjectView {
+    let projects = basics(b).projects;
+    projects.into_iter().find(|one| one.id == id).unwrap()
+}
+
+pub fn new_project(name: &str) -> NewProject {
+    NewProject {
+        team: "TST".into(),
+        name: name.into(),
+        goal: String::new(),
+        color: None,
+        state: None,
+        priority: 0,
+        lead: None,
+        starts_on: None,
+        due_on: None,
+    }
+}
+
+/// The words of a refusal of something that makes no sense.
+pub fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
+    match result {
+        Err(CoreError::Invalid(message)) => message,
+        other => panic!("not refused as invalid: {other:?}"),
+    }
+}
+
+/// What a refusal says that somebody was quicker with.
+pub fn changed<T: std::fmt::Debug>(result: Result<T, CoreError>) -> (String, Field, Value) {
+    match result {
+        Err(CoreError::Changed { what, field, now }) => (what, field, now),
+        other => panic!("not refused because of a change: {other:?}"),
+    }
+}
+
 pub fn add(items: Value) -> Value {
     json!({ "add": items, "remove": [] })
 }
@@ -54,8 +96,11 @@ pub fn row(b: &Bench, id: &str) -> IssueRow {
 
 /// The number of a team's first status of a kind.
 pub fn status(b: &Bench, team: &str, kind: &str) -> i64 {
-    let basics = b.store.basics(CopyKind::Test).unwrap();
-    let team = basics.teams.into_iter().find(|t| t.prefix == team).unwrap();
+    let team = basics(b)
+        .teams
+        .into_iter()
+        .find(|t| t.prefix == team)
+        .unwrap();
     let of_kind = |status: &&nonlinear_core::StatusView| status.kind == kind && !status.hidden;
     team.statuses.iter().find(of_kind).unwrap().id
 }
@@ -188,6 +233,7 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("crew_teams", &[], "crew_id, team_id"),
         ("projects", &[], "id"),
         ("project_roles", &[], "project_id"),
+        ("project_labels", &["id"], "project_id, label_id"),
         ("issues", &["updated_at"], "id"),
         ("done_means", &[], "issue_id, position"),
         ("issue_owners", &[], "issue_id, crew_id"),

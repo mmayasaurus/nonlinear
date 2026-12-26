@@ -8,10 +8,10 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::edit_events::Said;
-use crate::edit_forms::Diff;
+use crate::edit_forms::{Diff, object};
 use crate::issues::{Found, breaks_line};
 use crate::sizes::{LABEL, LABELS, SHORTER, at_most};
-use crate::{Actor, CoreError, Field, Tx};
+use crate::{Actor, Change, CoreError, Field, Tx};
 
 /// The label that means the owner checks the work in person.
 const OWNER_CHECKS: &str = "I want to see it";
@@ -42,6 +42,8 @@ pub(crate) struct Labels {
     keys: HashMap<i64, LabelKey>,
     /// By the form it is compared in.
     groups: HashMap<String, Group>,
+    /// What has them, as a sentence begins.
+    wearer: &'static str,
     pub worn: Vec<Worn>,
 }
 
@@ -90,7 +92,13 @@ struct Wanted<'a> {
 /// What putting some labels on and taking others off comes to, before it is done.
 pub(crate) struct Swap<'a> {
     on: Vec<Wanted<'a>>,
-    off: Vec<i64>,
+    pub off: Vec<i64>,
+}
+
+impl Swap<'_> {
+    pub(crate) fn is_nothing(&self) -> bool {
+        self.on.is_empty() && self.off.is_empty()
+    }
 }
 
 pub(crate) fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
@@ -118,12 +126,6 @@ pub(crate) fn parse_label(written: &str) -> Result<Label<'_>, CoreError> {
     })
 }
 
-fn too_many_labels() -> CoreError {
-    CoreError::Invalid(format!(
-        "An issue can have {LABELS} labels at most. Leave out the ones that matter least."
-    ))
-}
-
 /// The labels someone wrote, each of them once: spelled as at first, and in the
 /// place where it is last, because the last one of a pick-one group stays.
 pub(crate) fn parse_labels(written: &[String]) -> Result<Vec<Label<'_>>, CoreError> {
@@ -135,7 +137,9 @@ pub(crate) fn parse_labels(written: &[String]) -> Result<Vec<Label<'_>>, CoreErr
             .and_modify(|(last, _)| *last = place)
             .or_insert((place, label));
         if found.len() > LABELS {
-            return Err(too_many_labels());
+            return Err(CoreError::Invalid(format!(
+                "An issue can have {LABELS} labels at most. Leave out the ones that matter least."
+            )));
         }
     }
     let mut found: Vec<(usize, Label)> = found.into_values().collect();
@@ -145,7 +149,7 @@ pub(crate) fn parse_labels(written: &[String]) -> Result<Vec<Label<'_>>, CoreErr
 
 /// The labels that an issue or project has, those in the trash too, in the order in
 /// which they were put on.
-pub(crate) fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
+fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
     let (table, column, id) = on.stored();
     let mut statement = conn.prepare(&format!(
         "SELECT labels.id, labels.grp, labels.name, labels.trashed_at IS NULL FROM {table} worn
@@ -203,10 +207,23 @@ pub(crate) fn note_swap(said: Said, on: &[i64], off: &[i64]) -> Said {
 }
 
 impl Labels {
+    /// What can be put on something of a team, and what it has.
+    pub(crate) fn on(conn: &Connection, on: On, team: i64) -> Result<Labels, CoreError> {
+        let mut labels = Labels::of_team(conn, team)?;
+        labels.worn = worn(conn, on)?;
+        if matches!(on, On::Project(_)) {
+            labels.wearer = "A project";
+        }
+        Ok(labels)
+    }
+
     /// The team's own labels and those for every team, leaving out the trash, for
     /// an issue that has none yet. Where two are the same, the team's own counts.
     pub(crate) fn of_team(conn: &Connection, team: i64) -> Result<Labels, CoreError> {
-        let mut labels = Labels::default();
+        let mut labels = Labels {
+            wearer: "An issue",
+            ..Labels::default()
+        };
         let mut statement = conn.prepare(
             "SELECT id, grp, name, pick_one FROM labels
              WHERE (team_id = ?1 OR team_id IS NULL) AND trashed_at IS NULL
@@ -323,8 +340,9 @@ impl Labels {
         let after = shown(&stay) + on.len();
         if after > LABELS && after > before {
             return Err(CoreError::Invalid(format!(
-                "An issue can have {LABELS} labels at most, and this one has no room for \
-                 another. Take one off first, or say it in a comment."
+                "{} can have {LABELS} labels at most, and this one has no room for another. Take \
+                 one off first, or say it in a comment.",
+                self.wearer
             )));
         }
         let off = self.worn.iter().map(|worn| worn.id);
@@ -335,9 +353,17 @@ impl Labels {
         })
     }
 
-    /// Whether something would come off that nobody spoke of: neither the edit itself,
-    /// nor what it expects to find there.
-    pub(crate) fn takes_more_off(&self, swap: &Swap, diff: &Diff, seen: &Diff) -> bool {
+    /// Whether an edit finds what it expects. Two who change different ones don't undo each
+    /// other, so that is only about what would come off: all of it has to be spoken of, in
+    /// the edit itself or in what it expects to find there.
+    pub(crate) fn as_seen(&self, change: &Change) -> Result<bool, CoreError> {
+        let (Some(seen), Some(diff)) = (object(&change.from), object(&change.to)) else {
+            return Ok(true);
+        };
+        Ok(!self.takes_more_off(&self.asked(&diff)?, &diff, &seen))
+    }
+
+    fn takes_more_off(&self, swap: &Swap, diff: &Diff, seen: &Diff) -> bool {
         let spoken_of = |id: i64| {
             let is_it = |label: &Value| match label.as_str() {
                 None => label.as_i64() == Some(id),
@@ -389,7 +415,7 @@ impl Labels {
         issue: &Found,
         swap: Swap,
     ) -> Result<bool, CoreError> {
-        if swap.on.is_empty() && swap.off.is_empty() {
+        if swap.is_nothing() {
             return Ok(false);
         }
         let own_look = label_key(None, OWNER_CHECKS);
