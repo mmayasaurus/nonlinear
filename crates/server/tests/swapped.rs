@@ -1,193 +1,27 @@
 //! The real program, when somebody changes the files of its database while it runs.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::{BTreeMap, BTreeSet};
+#[path = "common/running.rs"]
+mod running;
+
+use std::collections::BTreeSet;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::net::TcpListener;
+use std::path::Path;
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use nonlinear_core::testing::{Bench, stands_alone};
 use nonlinear_core::{Home, Store, SystemClock};
 use rusqlite::{Connection, OpenFlags};
-use serde_json::{Value, json};
+use serde_json::json;
 use tempfile::TempDir;
-use uuid::Uuid;
 
-const LONG: Duration = Duration::from_secs(60);
-const LOG: &str = "nonlinear.db-wal";
-/// What SQLite keeps beside the database for everybody who has it open.
-const INDEX: &str = "nonlinear.db-shm";
+use running::{INDEX, LOG, Running, content, copy_folder, in_short};
+
 /// What the server's log says if something else used the database at the end.
 const CLOSE_IT: &str = "If that was another program, close it before Nonlinear is started again";
-
-/// The program on a data folder in `top`, with nothing in its environment that
-/// could lead it to anybody's real data.
-struct Running {
-    child: Child,
-    said: BufReader<std::process::ChildStderr>,
-    port: u16,
-    key: String,
-}
-
-impl Running {
-    /// Only just begun, so it may still be refused.
-    fn begin(top: &Path) -> Running {
-        Running::begin_on(top, 0)
-    }
-
-    fn begin_on(top: &Path, port: u16) -> Running {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_nonlinear-server"))
-            .env_clear()
-            .env("HOME", top)
-            .env("NONLINEAR_HOME", top.join("data"))
-            .env("NONLINEAR_PORT", port.to_string())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        Running {
-            said: BufReader::new(child.stderr.take().unwrap()),
-            child,
-            port: 0,
-            key: String::new(),
-        }
-    }
-
-    fn start(top: &Path) -> Running {
-        Running::begin(top).comes_up(top)
-    }
-
-    /// Waits until it takes calls.
-    fn comes_up(mut self, top: &Path) -> Running {
-        let mut line = String::new();
-        while !line.contains("is listening on 127.0.0.1:") {
-            line.clear();
-            let more = self.said.read_line(&mut line).unwrap() > 0;
-            assert!(more, "it doesn't start");
-        }
-        // The first backup reads the database too, and takes long on a busy disk. As
-        // long as it does, not all of the log may get into the database.
-        let since = Instant::now();
-        while !has_a_backup(&top.join("data/backups")) {
-            assert!(since.elapsed() < LONG, "it makes no backup");
-            thread::sleep(Duration::from_millis(5));
-        }
-        self.port = line.trim().rsplit(':').next().unwrap().parse().unwrap();
-        self.key = fs::read_to_string(top.join("data/owner.key")).unwrap();
-        self
-    }
-
-    /// Waits until a first start has nothing more to save by itself. Its first backup
-    /// saves something once it is in its place, and is written down after that.
-    fn is_quiet(&mut self) {
-        let mut line = String::new();
-        while !line.contains("backup made") {
-            line.clear();
-            assert!(self.said.read_line(&mut line).unwrap() > 0, "it ended");
-        }
-    }
-
-    /// Adds a team as the owner, and gives back the status and the answer.
-    fn add_team(&self, prefix: &str) -> (u16, Value) {
-        self.ask(json!({ "owner": { "add_team": { "prefix": prefix, "name": prefix } } }))
-    }
-
-    /// Adds a team with one issue, and gives back its ID.
-    fn add_issue(&self) -> String {
-        assert_eq!(self.add_team("TST").0, 200);
-        let (status, made) = self.ask(json!({ "create": { "issue": { "title": "one" } } }));
-        assert_eq!(status, 200, "{made}");
-        made["ok"].as_str().unwrap().into()
-    }
-
-    /// Says something on an issue that is as long as this.
-    fn say(&self, id: &str, what: &str, length: usize) {
-        let body = format!("{what} {}", "x".repeat(length));
-        let (status, answer) = self.ask(json!({ "comment": { "id": id, "body": body } }));
-        assert_eq!(status, 200, "{answer}");
-    }
-
-    /// What was said on an issue.
-    fn said_on(&self, id: &str) -> Vec<String> {
-        let (status, answer) = self.ask(json!({ "comments": { "id": id } }));
-        assert_eq!(status, 200, "{answer}");
-        let comments = answer["ok"].as_array().unwrap().iter();
-        comments
-            .map(|one| in_short(one["body"].as_str().unwrap()))
-            .collect()
-    }
-
-    /// Asks for something as the owner, and gives back the status and the answer.
-    fn ask(&self, op: Value) -> (u16, Value) {
-        let body = json!({
-            "request_id": Uuid::new_v4(),
-            "place": { "program": "test", "folder": "/" },
-            "op": op,
-        })
-        .to_string();
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        stream.set_read_timeout(Some(LONG)).unwrap();
-        write!(
-            stream,
-            "POST /v1/call HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\
-             Authorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
-            self.port,
-            self.key,
-            body.len()
-        )
-        .unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
-        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
-        (status, serde_json::from_str(body).unwrap())
-    }
-
-    /// Asks it to stop, as the system does.
-    fn ask_to_stop(&self) {
-        let pid = self.child.id().to_string();
-        let mut signal = Command::new("/bin/kill");
-        assert!(signal.args(["-TERM", &pid]).status().unwrap().success());
-    }
-
-    /// Waits until it has stopped. Its exit code and its last words.
-    fn ends(mut self) -> (Option<i32>, String) {
-        let since = Instant::now();
-        let code = loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                break status.code();
-            }
-            assert!(since.elapsed() < LONG, "it doesn't stop");
-            thread::sleep(Duration::from_millis(5));
-        };
-        let mut said = String::new();
-        self.said.read_to_string(&mut said).unwrap();
-        (code, said)
-    }
-}
-
-/// A comment without what only makes it long.
-fn in_short(body: &str) -> String {
-    body.trim_end_matches('x').trim_end().into()
-}
-
-fn has_a_backup(backups: &Path) -> bool {
-    let all = fs::read_dir(backups).into_iter().flatten().flatten();
-    // Until it is finished, its name ends with more than the time.
-    all.map(|one| one.file_name())
-        .any(|name| name.to_string_lossy().ends_with('Z'))
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
 
 /// Otherwise it would go on and say yes, and SQLite would save into the file that
 /// was there. At the next start all of that would be gone.
@@ -500,33 +334,6 @@ fn a_log_that_is_gone_and_couldnt_be_saved_has_to_be_put_back() {
     for prefix in ["TST", "ONE"] {
         assert_eq!(server.add_team(prefix).0, 400, "{prefix} is gone");
     }
-}
-
-/// Copies a folder with another program. If this one opened the database as a file and
-/// closed it again, it would let go of the locks that its own connection has there.
-fn copy_folder(from: &Path, to: &Path) {
-    let mut copy = Command::new("/bin/cp");
-    assert!(copy.arg("-R").args([from, to]).status().unwrap().success());
-}
-
-/// Every file in a folder, however deep, and what is in it.
-fn content(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    let place = TempDir::new().unwrap();
-    let copy = place.path().join("copy");
-    copy_folder(folder, &copy);
-    let (mut found, mut folders) = (BTreeMap::new(), vec![copy.clone()]);
-    while let Some(folder) = folders.pop() {
-        for entry in fs::read_dir(&folder).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                folders.push(path);
-            } else {
-                let name = path.strip_prefix(&copy).unwrap().to_owned();
-                found.insert(name, fs::read(&path).unwrap());
-            }
-        }
-    }
-    found
 }
 
 /// A server that was stopped while this test's own connection was still at the
