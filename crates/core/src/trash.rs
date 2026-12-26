@@ -353,8 +353,6 @@ fn nobody_works_there(conn: &Connection, these: &[Binned]) -> Result<(), CoreErr
 }
 
 fn held_words(what: &[String], held: &[HeldIssue]) -> String {
-    let mut who: Vec<&str> = held.iter().map(|one| one.crew.as_str()).collect();
-    who.dedup();
     let has = |one: &HeldIssue| {
         let does = if one.checks { "checks" } else { "has" };
         format!("{} {does} {}", one.crew, one.issue)
