@@ -1,11 +1,13 @@
-use nonlinear_core::CoreError;
-
 use super::{Life, Now};
 use crate::problem::Problem;
+use crate::reasons;
 use crate::running::Running;
 
 fn problem(words: &str) -> Problem {
-    Problem::while_it_ran(&CoreError::Internal(words.into()))
+    Problem {
+        words: words.into(),
+        ..reasons::still_finishing()
+    }
 }
 
 fn runs(life: &Life) -> bool {

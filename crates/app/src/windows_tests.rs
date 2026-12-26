@@ -1,11 +1,11 @@
 use std::sync::{Arc, Mutex};
 
-use nonlinear_core::CoreError;
 use tauri::{Url, WebviewUrl};
 
 use super::{Shows, key_script};
 use crate::address::Ours;
-use crate::problem::{Problem, WayOut};
+use crate::problem::WayOut;
+use crate::reasons;
 use crate::region::Region;
 
 fn url(text: &str) -> Url {
@@ -30,7 +30,7 @@ fn problem() -> (Shows, Arc<Mutex<Vec<WayOut>>>) {
     let all: Arc<Mutex<Vec<WayOut>>> = Arc::default();
     let pressed = Arc::clone(&all);
     let shows = Shows::Problem {
-        problem: Problem::at_the_start(&CoreError::Internal("It broke.".into())),
+        problem: reasons::still_finishing(),
         pressed: Box::new(move |way| pressed.lock().unwrap().push(way)),
     };
     (shows, all)

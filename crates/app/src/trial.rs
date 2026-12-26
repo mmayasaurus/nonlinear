@@ -265,6 +265,14 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
             let keys = order["keys"].clone();
             native(&window, move |app, window| type_keys(app, window, &keys))
         }),
+        // As if the Mac were set to a light or a dark look, for this window alone.
+        "look" => with(window, &|window| {
+            let dark = order["dark"] == json!(true);
+            native(&window, move |_, window| {
+                window.setAppearance(NSAppearance::appearanceNamed(appearance(dark)).as_deref());
+                json!(true)
+            })
+        }),
         "snapshot" => with(window, &|window| snapshot(&window, &word("to"))),
         // Nobody waits for these two: they may open a question, and then they come back only
         // when it is answered.
@@ -637,17 +645,20 @@ fn in_the_menu_bar(app: &NSApplication) -> Option<Retained<NSStatusBarButton>> {
 
 // ---- Pictures ----
 
-/// Has a view draw itself as it does on a light or a dark ground, with so many pixels for each
-/// point. The ground isn't in the picture.
-fn picture(view: &NSView, dark: bool, scale: f64, to: &str) -> bool {
+fn appearance(dark: bool) -> &'static NSString {
     // SAFETY: both are names that AppKit has had since macOS 10.14.
-    let name = unsafe {
+    unsafe {
         if dark {
             NSAppearanceNameDarkAqua
         } else {
             NSAppearanceNameAqua
         }
-    };
+    }
+}
+
+/// Has a view draw itself as it does on a light or a dark ground, with so many pixels for each
+/// point. The ground isn't in the picture.
+fn picture(view: &NSView, dark: bool, scale: f64, to: &str) -> bool {
     let rect = view.bounds();
     let pixels = |points: f64| (points * scale).round() as isize;
     // SAFETY: AppKit makes the memory for the picture itself, and 4 parts of 8 bits each are a
@@ -671,7 +682,7 @@ fn picture(view: &NSView, dark: bool, scale: f64, to: &str) -> bool {
         return false;
     };
     bitmap.setSize(rect.size);
-    view.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+    view.setAppearance(NSAppearance::appearanceNamed(appearance(dark)).as_deref());
     view.cacheDisplayInRect_toBitmapImageRep(rect, &bitmap);
     view.setAppearance(None);
     // SAFETY: there are no properties that could be of a wrong kind.

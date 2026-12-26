@@ -1,0 +1,76 @@
+use std::fs::{self, Permissions};
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+
+use tempfile::TempDir;
+
+use super::{NAME, Note};
+
+fn note_in(folder: PathBuf) -> Note {
+    Note::in_the_settings(Some(folder))
+}
+
+#[test]
+fn it_says_so_from_then_on_and_in_every_later_start() {
+    let dir = TempDir::new().unwrap();
+    // The app has no settings folder yet at its first start.
+    let settings = dir.path().join("Library/Application Support/app");
+    let note = note_in(settings.clone());
+    assert!(!note.says_so());
+    // Asking makes nothing.
+    assert!(!settings.exists());
+    note.keep(Path::new("/where/it is")).unwrap();
+    assert!(note.says_so());
+    assert!(note_in(settings.clone()).says_so());
+    // Whoever finds it can read what it is for.
+    let text = fs::read_to_string(settings.join(NAME)).unwrap();
+    assert!(text.contains("\n/where/it is\n"), "{text}");
+    // It stays as it is, and nothing lies beside it.
+    note.keep(Path::new("/elsewhere")).unwrap();
+    assert_eq!(fs::read_to_string(settings.join(NAME)).unwrap(), text);
+    assert_eq!(fs::read_dir(&settings).unwrap().count(), 1);
+}
+
+#[test]
+fn a_note_that_cant_be_read_says_yes() {
+    let with = |make: &dyn Fn(&Path)| {
+        let dir = TempDir::new().unwrap();
+        make(&dir.path().join(NAME));
+        let note = note_in(dir.path().to_owned());
+        assert!(note.says_so());
+        // And it isn't made anew: whatever it is, it may be somebody's.
+        note.keep(Path::new("/data")).unwrap();
+    };
+    with(&|path| fs::write(path, "").unwrap());
+    with(&|path| fs::write(path, [0xff, 0xfe, 0]).unwrap());
+    with(&|path| fs::create_dir(path).unwrap());
+    with(&|path| symlink("/nowhere", path).unwrap());
+    with(&|path| {
+        fs::write(path, "x").unwrap();
+        fs::set_permissions(path, Permissions::from_mode(0o000)).unwrap();
+    });
+    // Nobody may look into the folder, or there is none that could be looked into.
+    let dir = TempDir::new().unwrap();
+    let closed = dir.path().join("closed");
+    fs::create_dir(&closed).unwrap();
+    fs::set_permissions(&closed, Permissions::from_mode(0o000)).unwrap();
+    let said = note_in(closed.clone()).says_so();
+    fs::set_permissions(&closed, Permissions::from_mode(0o700)).unwrap();
+    assert!(said);
+    fs::write(dir.path().join("file"), "").unwrap();
+    assert!(note_in(dir.path().join("file")).says_so());
+    assert!(Note::in_the_settings(None).says_so());
+}
+
+/// The start goes on without one, and says so in the log.
+#[test]
+fn one_that_cant_be_kept_is_an_error() {
+    let dir = TempDir::new().unwrap();
+    let locked = dir.path().join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::set_permissions(&locked, Permissions::from_mode(0o500)).unwrap();
+    let note = note_in(locked.join("app"));
+    let kept = note.keep(Path::new("/data"));
+    assert!(kept.is_err());
+    assert!(!note.says_so());
+}

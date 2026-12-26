@@ -1,0 +1,545 @@
+//! What the owner reads for each reason why Nonlinear isn't running: what is there, what Nonlinear
+//! did, and what to do now.
+//!
+//! The core has a sentence for each reason too, for whoever works in a Terminal. These here are
+//! for somebody who has never seen one. So they name no command and no setting, and every step can
+//! be done in the Finder. No step leads to an empty Nonlinear where there was another: files are
+//! put back, or moved out and kept.
+
+use std::path::Path;
+
+use nonlinear_core::{CantUse, CoreError, Lacking, Ms, Odd, Remains, from_when};
+
+use crate::given::Wrong;
+use crate::problem::{Line, Part, Problem, WayOut};
+use crate::quit::{A_COPY, Question};
+use crate::start::Gone;
+
+/// What is known about the data folder when something has to be said about it.
+#[derive(Debug, Clone, Copy)]
+pub struct Place<'a> {
+    pub folder: &'a Path,
+    /// It is there, so the Finder can show it.
+    pub is_there: bool,
+    pub remains: &'a Remains,
+    /// What the owner uses every day, and not a copy for tests.
+    pub is_everyday: bool,
+    pub now: Ms,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    AtTheStart,
+    /// It stopped by itself.
+    WhileItRan,
+}
+
+const NOT_WHERE_THEY_WERE: &str = "Your issues aren’t where they were";
+const CHANGED_NOTHING: &str = "Nonlinear has changed nothing.";
+const TRY_AGAIN: &str = "Press Try again.";
+const WITHOUT_IT: &str = "Your agents can carry on with their work. They just can’t tell \
+                          Nonlinear about it until it runs again.";
+
+fn title(when: When) -> &'static str {
+    match when {
+        When::AtTheStart => "Nonlinear can’t start",
+        When::WhileItRan => "Nonlinear has stopped",
+    }
+}
+
+fn line(words: impl Into<String>) -> Line {
+    vec![Part::Words(words.into())]
+}
+
+/// A line with "try again" in it, as a button.
+fn line_to_try_again(before: impl Into<String>, after: impl Into<String>) -> Line {
+    vec![
+        Part::Words(before.into()),
+        Part::Way(WayOut::TryAgain, "try again"),
+        Part::Words(after.into()),
+    ]
+}
+
+/// The only way to an empty Nonlinear where there was another. It is small and stands last, and
+/// the Mac asks once more after it.
+fn begin_anew() -> Line {
+    let label = WayOut::BeginAnew.label();
+    vec![
+        Part::Words("Do you want to begin anew, without your old issues? ".into()),
+        Part::Way(WayOut::BeginAnew, label),
+    ]
+}
+
+/// What the Mac asks after that. A button that is called "Cancel" gets Escape from it, and then
+/// Return presses none (Apple: `NSAlert`, `addButton(withTitle:)`).
+pub fn before_beginning_anew(is_everyday: bool) -> Question {
+    let text = "There are no issues and no agents in it. Your old issues don’t come back by \
+                themselves. If you may still find them, in the Trash or on another disk, choose \
+                Cancel and look there first.";
+    Question {
+        title: "Begin with an empty Nonlinear?".into(),
+        text: if is_everyday {
+            text.into()
+        } else {
+            format!("{A_COPY} {text}")
+        },
+        first: "Cancel",
+        second: Some("Begin with an empty one"),
+    }
+}
+
+fn steps<const MANY: usize>(all: [&str; MANY]) -> Vec<String> {
+    all.map(str::to_owned).into()
+}
+
+/// The usual page: something went wrong, these are the steps, and then it is tried again.
+fn page(title: &'static str, words: String, steps: Vec<String>, at: &Place) -> Problem {
+    let mut ways_out = vec![WayOut::TryAgain, WayOut::Quit];
+    if at.is_there {
+        ways_out.insert(1, WayOut::ShowFolder);
+    }
+    Problem {
+        title,
+        words,
+        steps,
+        ways_out,
+        small: vec![line(WITHOUT_IT)],
+    }
+}
+
+/// There was a database, and it isn't there. Nothing was opened.
+pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
+    match gone {
+        Gone::Disk(disk) => {
+            let words = match when {
+                When::AtTheStart => format!(
+                    "It can’t reach its folder. The folder is on the disk “{disk}”, and that disk \
+                     isn’t there. {CHANGED_NOTHING}"
+                ),
+                When::WhileItRan => format!(
+                    "It can’t reach its folder any more. The folder is on the disk “{disk}”, and \
+                     that disk isn’t there. Everything that was saved until then is on it."
+                ),
+            };
+            let todo = vec![format!("Connect the disk “{disk}”."), TRY_AGAIN.into()];
+            page(title(when), words, todo, at)
+        }
+        Gone::LeadsNowhere(to) => page(
+            title(when),
+            format!(
+                "Its folder is a link to another place, and nothing is there:\n{}\n\
+                 {CHANGED_NOTHING}",
+                to.display()
+            ),
+            steps([
+                "Put the folder back there. If that is on another disk, connect the disk.",
+                TRY_AGAIN,
+            ]),
+            at,
+        ),
+        Gone::Folder => {
+            let words = format!(
+                "The folder with your issues isn’t there any more:\n{}\n{CHANGED_NOTHING}",
+                at.folder.display()
+            );
+            let todo = steps([
+                "If you moved the folder, put it back. Look in the Trash too.",
+                TRY_AGAIN,
+            ]);
+            let mut problem = page(NOT_WHERE_THEY_WERE, words, todo, at);
+            problem.small.push(begin_anew());
+            problem
+        }
+        Gone::Everything(lacking) => {
+            let what = match lacking {
+                Lacking::Missing => "the database with your issues isn’t in it any more",
+                Lacking::Empty => "the database in it is empty. Your issues were in there",
+            };
+            database_is_gone(
+                format!("Nonlinear’s folder is there, but {what}. {CHANGED_NOTHING}"),
+                vec![
+                    line_to_try_again(
+                        "If you moved what was in the folder, put it back and ",
+                        ". Look in the Trash too. The database is called nonlinear.db.",
+                    ),
+                    begin_anew(),
+                ],
+            )
+        }
+        Gone::Database(lacking, remains) => {
+            let what = match lacking {
+                Lacking::Missing => "missing",
+                Lacking::Empty => "empty",
+            };
+            let words = format!(
+                "{}, but the database with your issues is {what}. {CHANGED_NOTHING}",
+                what_the_folder_has(remains)
+            );
+            let mut small = vec![if_you_moved_it(remains, at.now)];
+            if let Some(how) = by_hand(remains) {
+                small.push(line_to_try_again(
+                    format!("If it is gone for good, {how} Then "),
+                    ". What was done after that isn’t in it.",
+                ));
+            }
+            // By hand, because the new one would thin out the backups of the old one.
+            small.push(line(
+                "Do you want to begin anew, without your old issues? First move everything else \
+                 out of that folder too, and keep it.",
+            ));
+            database_is_gone(words, small)
+        }
+    }
+}
+
+/// As in the drawing `StoppedMissing`: the folder first, and "try again" below.
+fn database_is_gone(words: String, small: Vec<Line>) -> Problem {
+    Problem {
+        title: NOT_WHERE_THEY_WERE,
+        words,
+        steps: Vec::new(),
+        ways_out: vec![WayOut::ShowFolder],
+        small,
+    }
+}
+
+fn what_the_folder_has(remains: &Remains) -> String {
+    let many = |many: usize, one: &str| match many {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        _ => Some(format!("{many} {one}s")),
+    };
+    let has = [many(remains.files, "file"), many(remains.backups, "backup")];
+    let has: Vec<_> = has.into_iter().flatten().collect();
+    if has.is_empty() {
+        "Nonlinear’s folder is there".into()
+    } else {
+        format!("Nonlinear’s folder has {}", has.join(" and "))
+    }
+}
+
+fn if_you_moved_it(remains: &Remains, now: Ms) -> Line {
+    let newest = remains.newest_backup.as_ref().map_or(String::new(), |one| {
+        format!("The newest backup is from {}. ", from_when(one.at, now))
+    });
+    line_to_try_again(
+        format!("{newest}If you moved the database yourself, put it back and "),
+        ". It is called nonlinear.db.",
+    )
+}
+
+/// How somebody goes on without the database that they had, as far as there is something to go on
+/// from. Nothing puts it back for them yet. The core says the same in its own words, in
+/// `go_on_from`.
+fn by_hand(remains: &Remains) -> Option<String> {
+    if remains.has_a_copy && remains.is_explained {
+        return Some(
+            "take what was created last: what is in the newest folder in “before-start”, or \
+             nonlinear.db from the newest backup. READ ME.txt in “before-start” says how, under \
+             WHAT TO DO."
+                .into(),
+        );
+    }
+    if let Some(newest) = &remains.newest_backup {
+        let name = newest.dir.file_name().unwrap_or_default();
+        return Some(format!(
+            "copy nonlinear.db from the newest backup into Nonlinear’s folder. It is in \
+             “backups”, in the folder “{}”.",
+            name.to_string_lossy()
+        ));
+    }
+    remains.has_a_copy.then(|| {
+        "copy every file whose name begins with nonlinear.db from the newest folder in \
+         “before-start” into Nonlinear’s folder."
+            .into()
+    })
+}
+
+/// The same while the files of the old one are still there. They may have the newest work.
+fn by_hand_instead(remains: &Remains) -> String {
+    const OUT: &str = "move every file whose name begins with nonlinear.db out of Nonlinear’s \
+                       folder, and keep them.";
+    match by_hand(remains) {
+        // The text says that itself, in its own order.
+        Some(how) if remains.has_a_copy && remains.is_explained => how,
+        Some(how) => format!("{OUT} Then {how}"),
+        None => format!(
+            "there is no backup that Nonlinear can find. Keep every file in its folder: they may \
+             be all that is left of your work. If you ever chose a second folder for backups, \
+             {OUT} Then copy nonlinear.db from the newest backup in that second folder into \
+             Nonlinear’s folder."
+        ),
+    }
+}
+
+/// Nonlinear couldn't start, or it stopped by itself.
+pub fn why(error: &CoreError, at: &Place, when: When) -> Problem {
+    if error.is_damage() {
+        return damaged(error, at);
+    }
+    match error {
+        CoreError::CantUse { why, .. } => cant_use(why, at, when),
+        _ => page(title(when), error.to_string(), Vec::new(), at),
+    }
+}
+
+fn damaged(error: &CoreError, at: &Place) -> Problem {
+    // If it was noticed only later, SQLite may have written something of its own already.
+    let did = match error {
+        CoreError::CantUse { .. } => format!(" {CHANGED_NOTHING}"),
+        _ => String::new(),
+    };
+    let newest = at.remains.newest_backup.as_ref();
+    let newest = newest.map_or(String::new(), |one| {
+        format!(" The newest backup is from {}.", from_when(one.at, at.now))
+    });
+    let todo = vec![
+        "If you moved or replaced a file in Nonlinear’s folder, put back what was there. Then \
+         everything is there again."
+            .into(),
+        format!(
+            "If you didn’t, or if that file is gone for good, {}",
+            by_hand_instead(at.remains)
+        ),
+        TRY_AGAIN.into(),
+    ];
+    let words = format!(
+        "Nonlinear can’t start, because some of the database can’t be read any more.{did}{newest}"
+    );
+    page("The database with your issues is damaged", words, todo, at)
+}
+
+fn cant_use(why: &CantUse, at: &Place, when: When) -> Problem {
+    match why {
+        CantUse::LeadsNowhere(to) => gone(&Gone::LeadsNowhere(to.clone()), at, when),
+        CantUse::AlreadyOpen => already_open(at),
+        CantUse::OddFile { name, is } => odd_file(name, *is, at),
+        CantUse::NothingThere => gone(&Gone::Everything(Lacking::Empty), at, when),
+        CantUse::NoDatabase(lacking) => without_its_database(*lacking, at),
+        CantUse::NoLog(lacking) => without_its_log(*lacking, at),
+        CantUse::OpenElsewhere => page(
+            "Another program has your database open",
+            format!(
+                "The file nonlinear.db-wal, where new work is kept first, is gone, and that \
+                 program still goes by it. What Nonlinear saves now could be lost, so it didn’t \
+                 start. {CHANGED_NOTHING}"
+            ),
+            steps([
+                "Close the program that has the database open. It can be one that shows what is \
+                 in databases.",
+                TRY_AGAIN,
+            ]),
+            at,
+        ),
+        // `why` has words for it, whatever says so.
+        CantUse::Damaged => damaged(&CantUse::Damaged.because(String::new()), at),
+        CantUse::Newer => Problem {
+            title: "This Nonlinear is too old for your issues",
+            words: format!(
+                "A newer version of Nonlinear saved them last, and this one can’t read \
+                 everything that is in there. {CHANGED_NOTHING}"
+            ),
+            steps: steps(["Quit this version.", "Open the newer one."]),
+            ways_out: vec![WayOut::Quit],
+            small: vec![line(WITHOUT_IT)],
+        },
+        CantUse::UnsafeDisk => page(
+            title(when),
+            "The disk that its folder is on can’t keep your issues safe. That is so with some \
+             disks in a network."
+                .into(),
+            steps([
+                "Move the folder to this Mac, or to a disk that is connected to it.",
+                TRY_AGAIN,
+            ]),
+            at,
+        ),
+        CantUse::FolderMoved => {
+            let words = "Its folder, or the database in it, was moved or replaced while Nonlinear \
+                         was running. So it stopped.";
+            let todo = steps(["Put back what was there. Look in the Trash too.", TRY_AGAIN]);
+            quit_first(page(title(when), words.into(), todo, at))
+        }
+        CantUse::LogMoved { all_is_saved } => log_moved(*all_is_saved, at, when),
+    }
+}
+
+fn quit_first(mut problem: Problem) -> Problem {
+    problem.small.push(line(
+        "Before you change something in Nonlinear’s folder, quit Nonlinear.",
+    ));
+    problem
+}
+
+fn already_open(at: &Place) -> Problem {
+    // No program for a Terminal opens the everyday folder.
+    let other = if at.is_everyday {
+        "Quit the other one. Look for a second N in the menu bar: it may have no window."
+    } else {
+        "Quit the other one. It can be an app: look for a second N in the menu bar. Or it is \
+         nonlinear-server in a Terminal window: press Control-C there."
+    };
+    Problem {
+        title: "Nonlinear is already open",
+        words: format!(
+            "Another copy of Nonlinear has your issues open, and two at once could spoil them. So \
+             this one didn’t start. {CHANGED_NOTHING}"
+        ),
+        steps: steps([other, TRY_AGAIN]),
+        ways_out: vec![WayOut::TryAgain, WayOut::Quit],
+        small: vec![line("If you can’t find it, restart the Mac.")],
+    }
+}
+
+fn odd_file(name: &str, is: Odd, at: &Place) -> Problem {
+    let (what, todo) = match is {
+        Odd::Link => (
+            "is a link. Nonlinear doesn’t follow it, because it could lead to somebody else’s \
+             data",
+            "If the link leads to your own issues, put the file itself in its place. If not, move \
+             the link out of the folder, and keep it.",
+        ),
+        Odd::NoFile => (
+            "isn’t a file that Nonlinear can use. It may be a folder with that name",
+            "Move it out of the folder, and keep it.",
+        ),
+        Odd::SecondName => (
+            "is the same file as one in another place. A change here would change that one too",
+            "Duplicate the file in the Finder. Move the first one out of the folder, keep it, and \
+             give the copy its name.",
+        ),
+    };
+    page(
+        title(When::AtTheStart),
+        format!(
+            "Something is wrong with {name} in Nonlinear’s folder: it {what}. {CHANGED_NOTHING}"
+        ),
+        steps([todo, TRY_AGAIN]),
+        at,
+    )
+}
+
+fn without_its_database(lacking: Lacking, at: &Place) -> Problem {
+    let what = match lacking {
+        Lacking::Missing => "missing",
+        Lacking::Empty => "empty",
+    };
+    let words = format!(
+        "{}, but the database with your issues is {what}. A file beside it still has some of your \
+         newest work, so leave everything in there as it is. {CHANGED_NOTHING}",
+        what_the_folder_has(at.remains)
+    );
+    let instead = by_hand_instead(at.remains);
+    let small = vec![
+        if_you_moved_it(at.remains, at.now),
+        line(format!("Only if it is gone for good, {instead}")),
+    ];
+    database_is_gone(words, small)
+}
+
+fn without_its_log(lacking: Lacking, at: &Place) -> Problem {
+    let what = match lacking {
+        Lacking::Missing => "gone",
+        Lacking::Empty => "empty",
+    };
+    let mut problem = page(
+        "Some of your newest work is missing",
+        format!(
+            "It was in the file nonlinear.db-wal in Nonlinear’s folder, and that is {what}. If \
+             Nonlinear started now, that work would be lost. {CHANGED_NOTHING}"
+        ),
+        steps([
+            "Close every other program that has the database open.",
+            "Put nonlinear.db-wal back. Look in the Trash too.",
+            TRY_AGAIN,
+        ]),
+        at,
+    );
+    problem.small.insert(
+        0,
+        line_to_try_again(
+            "Only if that file is gone for good, or if you replaced the database on purpose: move \
+             nonlinear.db-shm out of the folder too, keep it, and ",
+            ". Nonlinear then goes on without that work.",
+        ),
+    );
+    problem
+}
+
+fn log_moved(all_is_saved: bool, at: &Place, when: When) -> Problem {
+    const WHAT: &str = "The file nonlinear.db-wal in its folder, where new work is kept first, was \
+                        moved or replaced while Nonlinear was running.";
+    if all_is_saved {
+        let words =
+            format!("{WHAT} So Nonlinear saved everything into the database itself, and stopped.");
+        let todo = steps(["Leave the old file where it is now.", TRY_AGAIN]);
+        return quit_first(page(title(when), words, todo, at));
+    }
+    let words = format!("{WHAT} So it stopped. Some of the newest work may be only in that file.");
+    let todo = steps(["Put the old file back. Look in the Trash too.", TRY_AGAIN]);
+    quit_first(page(title(when), words, todo, at))
+}
+
+/// What a copy for tests says that can't go on. Trying again would change nothing: it was started
+/// in the wrong way.
+fn of_a_test(words: String) -> Problem {
+    Problem {
+        title: "This copy of Nonlinear is for tests",
+        words: format!("{words} {CHANGED_NOTHING}"),
+        steps: steps([
+            "Quit this copy.",
+            "Open the Nonlinear that you use every day.",
+        ]),
+        ways_out: vec![WayOut::Quit],
+        small: vec![line(
+            "Whoever works on Nonlinear finds in AGENTS.md how a copy for tests is started.",
+        )],
+    }
+}
+
+/// Nonlinear was started in a way that can't work. No window of ours can change that.
+pub fn wrongly_started(wrong: &Wrong) -> Problem {
+    match wrong {
+        Wrong::NoFolder => of_a_test(
+            "It doesn’t open the issues that you use every day, and nobody told it which others \
+             to open."
+                .into(),
+        ),
+        // Whoever named a port did it in a Terminal.
+        Wrong::Port => Problem {
+            title: title(When::AtTheStart),
+            words: wrong.to_string(),
+            steps: Vec::new(),
+            ways_out: vec![WayOut::Quit],
+            small: vec![line(WITHOUT_IT)],
+        },
+    }
+}
+
+/// A copy for tests was given a folder that it never opens.
+pub fn not_for_tests(folder: &Path) -> Problem {
+    of_a_test(format!(
+        "It can’t use the folder that it was given:\n{}\nThat is the one with the issues that you \
+         use every day, or a path that can’t be used.",
+        folder.display()
+    ))
+}
+
+/// The server has ended, and something in it still waits for the disk. This doesn't ask the disk
+/// for anything.
+pub fn still_finishing() -> Problem {
+    Problem {
+        title: "Nonlinear isn’t ready yet",
+        words: "It is still finishing something from before, and waits for the disk.".into(),
+        steps: steps([
+            "If your issues are on another disk, check that it is connected.",
+            TRY_AGAIN,
+        ]),
+        ways_out: vec![WayOut::TryAgain, WayOut::Quit],
+        small: vec![line(WITHOUT_IT)],
+    }
+}
+
+#[cfg(test)]
+#[path = "reasons_tests.rs"]
+mod reasons_tests;
