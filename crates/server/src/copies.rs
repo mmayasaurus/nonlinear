@@ -301,3 +301,7 @@ pub(crate) fn plain_name(name: &str) -> String {
         None => name,
     }
 }
+
+#[cfg(test)]
+#[path = "copies_tests.rs"]
+mod copies_tests;

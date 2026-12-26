@@ -348,10 +348,15 @@ impl Open {
     pub fn stop(&mut self) -> Duration {
         let since = Instant::now();
         drop(self.stop.take());
+        self.ended().unwrap();
+        since.elapsed()
+    }
+
+    /// Waits until it has stopped, and gives back what it says about that.
+    pub fn ended(&mut self) -> Result<(), CoreError> {
         let served = self.served.take().unwrap();
         until("the server to stop", || served.is_finished());
-        served.join().unwrap().unwrap();
-        since.elapsed()
+        served.join().unwrap()
     }
 
     /// Stops it and gives back its folder, with nothing holding on to that any more.

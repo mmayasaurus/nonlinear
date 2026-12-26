@@ -54,6 +54,12 @@ fn write_into(copy: &Path, words: &[u8]) {
     fs::write(copy, words).unwrap();
 }
 
+/// Copies a folder with everything in it, and all about that as it is.
+fn copy_all(from: &Path, to: &Path) {
+    let copied = Command::new("/bin/cp").arg("-Rp").args([from, to]).status();
+    assert!(copied.unwrap().success());
+}
+
 fn mode(path: &Path) -> u32 {
     fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777
 }
@@ -191,6 +197,7 @@ impl Work {
         // Something that was only put there.
         let top = s.store.dir().join("copies");
         fs::create_dir(top.join("mine")).unwrap();
+        fs::create_dir(top.join("empty")).unwrap();
         let work: Vec<(PathBuf, &[u8])> = vec![
             (project.join("chapter.txt"), b"A whole afternoon.\n"),
             (changed.clone(), b"My own words now.\n"),
@@ -219,6 +226,7 @@ impl Work {
         there.sort();
         work.sort();
         assert_eq!(there, work);
+        assert!(s.store.dir().join("copies/empty").is_dir());
     }
 }
 
@@ -236,10 +244,10 @@ fn only_a_copy_that_nobody_touched_goes_when_the_server_does() {
         assert!(!copy.parent().unwrap().exists());
     }
     // The log says how many there are, and not which.
-    let said = "6 things stay in the folder \"copies\"";
+    let said = "7 things stay in the folder \"copies\"";
     let log = s.lines.all().join("\n");
     assert!(log.contains(said), "{log}");
-    for name in ["project", "changed", "holiday", "chapter", "mine"] {
+    for name in ["project", "changed", "holiday", "chapter", "mine", "empty"] {
         assert!(!log.contains(name), "{log}");
     }
 
@@ -262,11 +270,7 @@ fn the_next_start_takes_away_what_a_hard_end_has_left() {
     let untouched = [opened(&s, one), shown(&s, two)];
     // As it looks when the server had no time for anything.
     let left = s.dir.path().join("left");
-    let copied = Command::new("/bin/cp")
-        .arg("-Rp")
-        .args([&copies, &left])
-        .status();
-    assert!(copied.unwrap().success());
+    copy_all(&copies, &left);
     s.stop();
     fs::rename(&copies, s.dir.path().join("stopped")).unwrap();
     fs::rename(&left, &copies).unwrap();
@@ -308,6 +312,22 @@ fn a_link_in_the_place_of_the_copies_leads_nowhere() {
     assert_eq!(files_in(&other), before);
     assert!(fs::symlink_metadata(&copies).is_ok_and(|there| there.is_symlink()));
     drop(s);
+}
+
+#[test]
+fn in_a_folder_that_was_put_in_the_place_of_this_one_nothing_goes() {
+    let mut s = open();
+    let copy = opened(&s, attached(&s, "a.txt", LETTERS));
+    let (data, moved) = (s.store.dir().to_owned(), s.dir.path().join("moved"));
+    fs::rename(&data, &moved).unwrap();
+    // Somebody else's, as far as this server knows.
+    copy_all(&moved, &data);
+    // It notices, and stops.
+    s.asks(&json!("basics")).refused(503);
+    s.ended().unwrap_err();
+    assert!(copy.exists());
+    let was = copy.strip_prefix(&data).unwrap();
+    assert!(moved.join(was).exists());
 }
 
 #[test]
