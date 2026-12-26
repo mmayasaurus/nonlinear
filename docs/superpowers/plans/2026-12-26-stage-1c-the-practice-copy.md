@@ -40,7 +40,7 @@ Those of 1b, and:
 
 ## Decisions made in this plan
 
-- **Raw first.** Every record is kept as the JSON that came, in a table `linear_raw`. Cycles, milestones, documents, initiatives, templates, views and customers aren't shown before their stage, but they are there.
+- **Raw first.** Every record is kept as the JSON that came, in a table `linear_raw` of the same database that it is translated into, also on the day of the real move. Cycles, milestones, documents, initiatives, templates, views and customers aren't shown before their stage, but they are there.
 - **People stay people.** The import never adds crew and never guesses. The owner says "this person is me" and, if they want, "this one is agent X". Everybody else stays a name on what they wrote.
 - **Whose text is outside text?** What the owner's own Linear account wrote isn't. Everything else is, and agents see it marked, as the design asks for imported text.
 - **Statuses go by Linear's type,** which is fixed: `triage`, `backlog`, `unstarted` → To do, `started` → In progress, `completed` → Done, `canceled`, `duplicate`. If a team has several of type `started`, the owner says which one is In review and which is Needs a check. The names stay the team's own.
@@ -161,7 +161,7 @@ CREATE TABLE links(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NU
 
 **Interfaces — Produces:** authors written as `person:<id>` beside `owner`, `system` and `crew:<id>`; `Store::add_link`, `Store::import(&self, ctx: &Ctx, batch: Batch) -> Result<Imported, CoreError>`, one change with one event `import.batch`; `Op::Links`, `Window: AddLink`.
 
-- [ ] **Step 1: Write the failing tests:** a database from 1b with real shapes upgrades and says the same afterward; a person's name shows wherever an author does, and is never taken for a crew member with that name; importing the same batch twice changes nothing; a batch that breaks a rule is refused whole and names the record; imported history shows in the timeline at its own time and has no Undo; numbers: the next issue gets the highest number plus one, also counting archived ones; an old ID (`previousIdentifiers`) finds its issue; links can be added and trashed by hand; dates before 1970 and in the future are kept.
+- [ ] **Step 1: Write the failing tests:** a database from 1b with real shapes upgrades and says the same afterward; a person's name shows wherever an author does, and is never taken for a crew member with that name; importing the same batch twice changes nothing; a record that has changed since is brought up to date, by its ID in Linear; importing one team into a database that holds others leaves those exactly as they were; a batch that breaks a rule is refused whole and names the record; imported history shows in the timeline at its own time and has no Undo; numbers: the next issue gets the highest number plus one, also counting archived ones; an old ID (`previousIdentifiers`) finds its issue; links can be added and trashed by hand; dates before 1970 and in the future are kept.
 - [ ] **Step 2: Implement.** Import has limits of its own for sizes, from Task 1. It keeps the original times.
 - [ ] **Step 3: Commit.** `git commit -m "core: keep what was imported and where it came from"`
 
@@ -174,9 +174,10 @@ CREATE TABLE links(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NU
 **Interfaces — Produces:**
 
 ```rust
-pub struct Choices { pub me: Option<String>, pub crew: BTreeMap<String, i64>, pub started: BTreeMap<String, StatusKind>,
+pub struct Choices { pub me: Option<String>, pub crew: BTreeMap<String, String>, pub started: BTreeMap<String, StatusKind>,
                      pub type_group: Option<String>, pub area_group: Option<String> }
-pub fn suggest(raw: &dyn RawRead) -> Choices;                                  // what the window shows first
+pub fn suggest(raw: &dyn RawRead) -> Choices;                                  // what the window shows first; `crew` goes by name,
+                                                                              // because numbers differ between two databases
 pub fn translate(raw: &dyn RawRead, choices: &Choices, into: &Store, tell: &dyn Fn(Progress)) -> Result<Translated, Error>;
 pub struct Translated { pub made: BTreeMap<Kind, u32>, pub kept_only: BTreeMap<Kind, u32>, pub odd: Vec<Odd> }  // Odd: what, where, why
 ```

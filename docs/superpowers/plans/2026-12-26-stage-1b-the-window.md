@@ -531,6 +531,7 @@ opened_is_in_review()                               // and a draft isn't
 merged_with_enough_proof_is_done_and_without_needs_a_check()   // each proof level
 closed_without_merging_goes_back()                  // to In progress if claimed, else To do
 two_pull_requests_must_both_merge()
+merged_into_another_branch_isnt_merged()            // only the repository's default branch counts
 an_old_id_after_a_move_still_links()
 what_the_owner_did_since_isnt_undone()              // moved back by hand after the merge: stays
 seeing_the_same_twice_changes_nothing()
@@ -538,7 +539,7 @@ titles_from_github_are_outside_text()
 ```
 
 - [ ] **Step 2: Write the failing server tests,** with a stand-in `gh`: not there; not signed in (exit 4): one notice, not one a minute; no internet: silent, tried again; a limit reached: waits as long as GitHub says; 300 pull requests on several pages; a repository that is gone or renamed.
-- [ ] **Step 3: Implement.** Once a minute for each repository, with one call: `gh api "repos/OWNER/NAME/pulls?state=all&sort=updated&direction=desc&per_page=50"`, going on to the next page only while it is newer than what was seen last. That is 60 calls an hour for a repository, of 5,000. When a repository is linked, only its open pull requests and those that change from then on count. Never call `gh auth status` in the background: it may renew the sign-in.
+- [ ] **Step 3: Implement.** Once a minute for each repository, with one call: `gh api "repos/OWNER/NAME/pulls?state=all&sort=updated&direction=desc&per_page=50"`, going on to the next page only while it is newer than what was seen last. That is 60 calls an hour for a repository, of 5,000. When a repository is linked, only its open pull requests and those that change from then on count. Never call `gh auth status` in the background: it may renew the sign-in. Stage 3 replaces this call by one question that also brings checks and reviews, so `SeenPull` is made to grow.
 - [ ] **Step 4: The screen:** a team's repositories, chosen from `gh repo list`, with the time of the last look.
 
 ---
