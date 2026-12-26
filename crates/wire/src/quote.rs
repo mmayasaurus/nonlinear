@@ -1,6 +1,7 @@
 //! How somebody's text is told from what Nonlinear says. The core and `non` both
 //! show such text, so this is here and nowhere else.
 
+/// Whether something that shows a text may begin a new line here.
 pub fn breaks_line(c: char) -> bool {
     matches!(
         c,
