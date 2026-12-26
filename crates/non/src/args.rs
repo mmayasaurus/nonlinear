@@ -128,7 +128,7 @@ pub(crate) enum Command {
         /// The issue
         #[arg(value_name = "ID")]
         id: String,
-        /// Why, if you want to say so
+        /// Why. Whoever takes it next gets to read it
         #[arg(value_name = "REASON")]
         reason: Vec<String>,
     },

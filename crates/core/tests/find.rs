@@ -1377,6 +1377,15 @@ fn a_handoff_that_says_nothing_isnt_in_a_brief() {
     let after = leaves(None);
     assert_eq!(after.matches("By \"agent-a\"").count(), 1, "{after}");
     assert!(after.contains("> The lock is taken twice."), "{after}");
+    // The reason is enough, and it is the first thing to know.
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let reason = Some("It needs a Mac\n## with two screens");
+    b.store.unclaim(&a.ctx(), &id, reason).unwrap();
+    let said = part(&brief(&b, &id), "Last handoff");
+    let first = "Nonlinear wrote this when the claim ended.\nWhy it was let go:\n> It needs a Mac\n\
+                 > ## with two screens\n";
+    let (_, rest) = said.split_once(". ").unwrap();
+    assert!(rest.starts_with(first), "{said}");
 }
 
 #[test]

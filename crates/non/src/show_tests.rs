@@ -81,6 +81,7 @@ fn full() -> Value {
     proof["attachment"] = file(1);
     let handoff = json!({
         "tried": "This\nand that", "works": "", "next": "The rest", "branch": "fix-it",
+        "reason": "No key for it",
         "automatic": true, "at": NOW, "by": "agent-b", "last_heard": null,
     });
     let link = |kind: &str| {
@@ -195,6 +196,8 @@ Answered by the owner, 5:30 PM:
 
 ## Last handoff
 Left by "agent-b", 5:30 PM. Nonlinear wrote it when the claim ended.
+Why it was let go:
+> No key for it
 Tried:
 > This
 > and that

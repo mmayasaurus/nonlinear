@@ -197,7 +197,8 @@ impl Store {
         })
     }
 
-    /// Lets go of an issue the agent has now. `reason` is kept in the history.
+    /// Lets go of an issue the agent has now. `reason` is kept in the history, and
+    /// in a handoff for whoever takes the issue next.
     pub fn unclaim(&self, ctx: &Ctx, id: &str, reason: Option<&str>) -> Result<(), CoreError> {
         crew_member(
             ctx,
@@ -598,9 +599,9 @@ pub(crate) fn end(
          WHERE id = ?3",
         params![tx.now, ending.reason(), claim.id],
     )?;
-    // A check leaves the work as it was, so it has nothing to hand on.
-    if !claim.check && ending != Ending::Finished {
-        hand_on(tx, claim)?;
+    // A check leaves the work as it was, so it has nothing to hand on but words.
+    if ending != Ending::Finished && (!claim.check || words.is_some()) {
+        hand_on(tx, claim, words)?;
     }
     tx.event(
         "claim.end",
@@ -619,17 +620,47 @@ pub(crate) fn end(
     crew::end_with_last_claim(tx, &claim.session)
 }
 
-/// Writes the automatic handoff for a claim that has none: what the agent said
-/// last, and the branch.
-fn hand_on(tx: &Tx, claim: &Held) -> Result<(), CoreError> {
-    let written: bool = tx.conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM handoffs WHERE issue_id = ?1 AND claim_id = ?2)",
+/// Writes the automatic handoff for a claim that has none: why the agent let go,
+/// what it said last, and the branch. If the agent wrote one, only the reason is
+/// added to the latest.
+fn hand_on(tx: &Tx, claim: &Held, reason: Option<&str>) -> Result<(), CoreError> {
+    let written: Option<i64> = tx.conn.query_row(
+        "SELECT max(id) FROM handoffs WHERE issue_id = ?1 AND claim_id = ?2",
         [claim.issue, claim.id],
         |r| r.get(0),
     )?;
-    if written {
+    if let Some(written) = written {
+        if reason.is_some() {
+            tx.conn.execute(
+                "UPDATE handoffs SET reason = ?1 WHERE id = ?2",
+                params![reason, written],
+            )?;
+        }
         return Ok(());
     }
+    let (tried, branch) = if claim.check {
+        (String::new(), None)
+    } else {
+        (said_last(tx, claim)?, Some(default_branch(tx, claim)?))
+    };
+    tx.conn.execute(
+        "INSERT INTO handoffs(issue_id, claim_id, reason, tried, branch, automatic, at, author)
+         VALUES(?1, ?2, ?3, ?4, ?5, 1, ?6, ?7)",
+        params![
+            claim.issue,
+            claim.id,
+            reason,
+            tried,
+            branch,
+            tx.now,
+            Actor::Crew(claim.crew).author()?
+        ],
+    )?;
+    Ok(())
+}
+
+/// The last things that an agent said on its claim, the newest at the end.
+fn said_last(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
     let author = Actor::Crew(claim.crew).author()?;
     // By the order they were saved in: the clock can go backward.
     let mut statement = tx.conn.prepare(
@@ -652,25 +683,17 @@ fn hand_on(tx: &Tx, claim: &Held) -> Result<(), CoreError> {
         }
     }
     said.reverse();
+    Ok(said.join("\n"))
+}
+
+/// The name that a branch for the issue could have.
+fn default_branch(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
     let title: String = tx.conn.query_row(
         "SELECT title FROM issues WHERE id = ?1",
         [claim.issue],
         |r| r.get(0),
     )?;
-    let branch = branch_name(&issue_name(tx.conn, claim.issue)?, &title);
-    tx.conn.execute(
-        "INSERT INTO handoffs(issue_id, claim_id, tried, branch, automatic, at, author)
-         VALUES(?1, ?2, ?3, ?4, 1, ?5, ?6)",
-        params![
-            claim.issue,
-            claim.id,
-            said.join("\n"),
-            branch,
-            tx.now,
-            author
-        ],
-    )?;
-    Ok(())
+    Ok(branch_name(&issue_name(tx.conn, claim.issue)?, &title))
 }
 
 /// A comment as an automatic handoff quotes it.

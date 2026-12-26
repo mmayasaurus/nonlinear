@@ -71,6 +71,7 @@ CREATE INDEX done_means_by_issue ON done_means(issue_id);
 CREATE INDEX relations_by_to ON relations(to_id);
 CREATE TABLE handoffs(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, claim_id INTEGER REFERENCES claims,
   tried TEXT NOT NULL DEFAULT '', works TEXT NOT NULL DEFAULT '', next TEXT NOT NULL DEFAULT '', branch TEXT,
+  reason TEXT,                                                -- why the agent let go, if it said so
   automatic INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
   author TEXT NOT NULL) STRICT;                               -- written as a comment's author is
 CREATE INDEX handoffs_by_issue ON handoffs(issue_id);         -- also looked up for every issue in a list

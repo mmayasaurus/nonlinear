@@ -106,6 +106,8 @@ pub struct Handoff {
     pub works: String,
     pub next: String,
     pub branch: Option<String>,
+    /// Why the agent let go of the issue, if it said so when it did.
+    pub reason: Option<String>,
     pub automatic: bool,
     pub at: Ms,
     /// Who left it. An automatic one is the agent's whose claim ended.

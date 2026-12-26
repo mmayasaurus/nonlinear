@@ -8,7 +8,7 @@ use std::cmp::Reverse;
 
 use nonlinear_wire::{
     AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, Handoff, Hit,
-    IssueView, NextItem, NextKind, name_key, quoted, quoted_from,
+    IssueView, LET_GO, NextItem, NextKind, name_key, quoted, quoted_from,
 };
 
 use crate::time::Times;
@@ -454,7 +454,8 @@ impl Show {
         let mut lines = vec![line];
         let branch = handoff.branch_is();
         for (label, text) in [
-            ("Tried", handoff.tried.as_str()),
+            (LET_GO, handoff.reason.as_deref().unwrap_or_default()),
+            ("Tried", &handoff.tried),
             ("Works", &handoff.works),
             ("Next", &handoff.next),
             (branch, handoff.branch.as_deref().unwrap_or_default()),

@@ -2,7 +2,7 @@
 //! line, so that none of it can pass for a heading or for something Nonlinear
 //! says.
 
-use nonlinear_wire::{BRANCH_NAME, FILES, name_key};
+use nonlinear_wire::{BRANCH_NAME, FILES, LET_GO, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::brief::{Entry, Part, Share};
@@ -319,6 +319,7 @@ impl About<'_> {
             }
             let branch = handoff.branch_is();
             let said = [
+                (LET_GO, handoff.reason.as_deref().unwrap_or_default()),
                 (branch, handoff.branch.as_deref().unwrap_or_default()),
                 ("Tried", &handoff.tried),
                 ("Works", &handoff.works),

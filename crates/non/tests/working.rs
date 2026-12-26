@@ -295,6 +295,26 @@ fn a_handoff_that_says_nothing_isnt_spoken_of() {
 }
 
 #[test]
+fn why_somebody_let_go_is_there_for_the_next_one() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    a.does(&["unclaim", &id, "It", "needs", "two", "screens"]);
+    let said = b.does(&["claim", &id]);
+    assert!(said.contains("There is a handoff on it from "), "{said}");
+    let why = "\nWhy it was let go:\n> It needs two screens\n";
+    for words in [
+        &["view", &id][..],
+        &["brief", &id],
+        &["brief", &id, "--part", "handoff"],
+    ] {
+        let shown = b.does(words);
+        assert!(shown.contains(why), "{words:?}: {shown}");
+    }
+}
+
+#[test]
 fn view_says_who_checks_as_the_issue_stands() {
     let team = Team::new();
     let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));

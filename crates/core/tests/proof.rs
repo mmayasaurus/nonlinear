@@ -508,6 +508,7 @@ fn a_handoff_is_kept_as_written_and_leaves_the_claim() {
         works: "this works".into(),
         next: "  second\n".into(),
         branch: Some("a-branch".into()),
+        reason: None,
         automatic: false,
         at,
         by: "agent-a".into(),

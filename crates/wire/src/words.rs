@@ -9,6 +9,9 @@ pub const FILES: &str = "Files it changes";
 /// a branch of that name.
 pub const BRANCH_NAME: &str = "A git branch for it could be called";
 
+/// What the reason is called that an agent gave when it let go of an issue.
+pub const LET_GO: &str = "Why it was let go";
+
 /// The kind of status in which finished work waits to be checked.
 pub const NEEDS_CHECK: &str = "needs_check";
 
@@ -40,6 +43,7 @@ impl Handoff {
     pub fn says_something(&self) -> bool {
         let branch = self.branch.as_deref().filter(|_| !self.automatic);
         [
+            self.reason.as_deref().unwrap_or_default(),
             &self.tried,
             &self.works,
             &self.next,

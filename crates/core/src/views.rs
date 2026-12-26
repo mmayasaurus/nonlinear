@@ -251,7 +251,8 @@ pub(crate) fn handoffs(conn: &Connection, issue: i64) -> Result<Vec<Handoff>, Co
     // By the order they were saved in, whatever the clock said.
     let mut statement = conn.prepare(
         "SELECT handoffs.tried, handoffs.works, handoffs.next, handoffs.branch,
-             handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard, handoffs.id
+             handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard, handoffs.id,
+             handoffs.reason
          FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
          WHERE handoffs.issue_id = ?1
          ORDER BY handoffs.id DESC",
@@ -275,7 +276,7 @@ pub(crate) fn handoffs(conn: &Connection, issue: i64) -> Result<Vec<Handoff>, Co
                 &format!(
                     "SELECT handoffs.tried, handoffs.works, handoffs.next, handoffs.branch,
                          handoffs.automatic, handoffs.at, handoffs.author, claims.last_heard,
-                         handoffs.id
+                         handoffs.id, handoffs.reason
                      FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
                      JOIN crew ON handoffs.author = 'crew:' || crew.id
                      WHERE handoffs.issue_id = ?1 AND NOT handoffs.automatic
@@ -310,6 +311,7 @@ fn handoff_row(r: &Row) -> rusqlite::Result<(i64, Handoff)> {
         at: r.get(5)?,
         by: r.get(6)?,
         last_heard: r.get(7)?,
+        reason: r.get(9)?,
     };
     Ok((r.get(8)?, handoff))
 }
