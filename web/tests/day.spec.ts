@@ -834,6 +834,24 @@ for (const [what, open_, press, then] of [
   })
 }
 
+test('the second press of a double one can begin before the page is done with the first', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-26T12:00:00') })
+  await openGallery(page)
+  await open(page, 'From, to')
+  await choices(page).first().hover()
+  // From here on no timer of the page ends by itself.
+  await page.clock.pauseAt(new Date('2026-12-26T13:00:00'))
+  await page.mouse.down()
+  await page.mouse.up()
+  await page.mouse.down()
+  await page.clock.runFor(50)
+  await page.mouse.up()
+  await page.clock.runFor(1000)
+  await expect(to(page)).toBeFocused()
+  await expect(from(page)).toHaveValue('December 26')
+  await expect(to(page)).toHaveValue('')
+})
+
 test('a press without a pointer, as VoiceOver makes it, is never the second one of a mouse', async ({ page }) => {
   await openGallery(page)
   await open(page, 'From, to')
