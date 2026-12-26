@@ -111,7 +111,7 @@ impl Store {
         let mut cut_off = None;
         let open = || {
             if cut_off.is_none() {
-                cut_off = Some(before_start::look(&home)?);
+                cut_off = Some(before_start::look(&home, migrations.len())?);
             }
             let mut writer = open_database(&home, migrations)?;
             let allowed = Arc::clone(&may_commit);
@@ -531,15 +531,7 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     fold_in_by_itself(&conn, false)?;
 
     // Look before writing anything: a newer database is left exactly as it is.
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    let version = usize::try_from(version).unwrap_or(0);
-    if version > migrations.len() {
-        return Err(CoreError::Invalid(about_path(
-            "The data in the folder below was saved by a newer version of Nonlinear. \
-             Update Nonlinear to open it.",
-            &home.dir,
-        )));
-    }
+    let version = known_version(&conn, home, migrations.len())?;
 
     // This comes first, so the copy below is written safely.
     write_safely(&conn)?;
@@ -564,6 +556,25 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     // on it is there, and `Home` can note which file it is.
     conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
     Ok(conn)
+}
+
+/// The version of the database, which is refused if it is newer than the newest that is
+/// known here.
+pub(crate) fn known_version(
+    conn: &Connection,
+    home: &Home,
+    newest: usize,
+) -> Result<usize, CoreError> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let version = usize::try_from(version).unwrap_or(0);
+    if version > newest {
+        return Err(CoreError::Invalid(about_path(
+            "The data in the folder below was saved by a newer version of Nonlinear. \
+             Update Nonlinear to open it.",
+            &home.dir,
+        )));
+    }
+    Ok(version)
 }
 
 /// Says whether SQLite may put what is in the log into the database without being asked.

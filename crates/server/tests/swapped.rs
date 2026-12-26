@@ -8,12 +8,10 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::net::TcpListener;
 use std::path::Path;
-use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
 use nonlinear_core::testing::{Bench, stands_alone};
-use nonlinear_core::{Home, Store, SystemClock};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::json;
 use tempfile::TempDir;
@@ -464,48 +462,20 @@ fn a_start_beside_another_program_or_without_the_log_goes_on() {
     }
 }
 
-/// The database of a folder with many agents, all of it in the one file. What is newest
-/// in another folder's log lands in the middle of them.
-fn with_many_agents(to: &Path) {
-    let Bench { store, dir, .. } = Bench::new();
-    drop(store);
-    let database = dir.path().join("nonlinear.db");
-    let conn = Connection::open(&database).unwrap();
-    conn.execute_batch(
-        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 800)
-         INSERT INTO crew(name, name_key, family, strengths)
-         SELECT 'agent-' || i, 'AGENT-' || i, 'one', printf('%.*c', 3000, 'x') FROM n",
-    )
-    .unwrap();
-    drop(conn);
-    assert!(!database.with_file_name(LOG).exists());
-    fs::copy(&database, to).unwrap();
-}
-
-/// As when somebody puts another folder's database beside the log. The store opens it,
-/// and only then something is wrong. If the log went into it, the newest work would be
-/// gone even once the right database is back.
+/// The store is open by then. If the log went into the database, a mistake with the files
+/// that only shows later couldn't be put right any more.
 #[test]
 fn a_start_that_is_refused_once_the_database_is_open_folds_nothing_in() {
-    let place = TempDir::new().unwrap();
-    let other = place.path().join("other.db");
-    with_many_agents(&other);
-    for (newer, port_taken) in [(1, false), (30, false), (150, false), (30, true)] {
-        let which = format!("{newer} newer comments, port taken: {port_taken}");
+    for newer in [1, 30, 150] {
         let top = TempDir::new().unwrap();
         let top = top.path();
         let data = top.join("data");
-        let (db, log, key) = (
-            data.join("nonlinear.db"),
-            data.join(LOG),
-            data.join("owner.key"),
-        );
+        let (db, log) = (data.join("nonlinear.db"), data.join(LOG));
         let mut server = Running::start(top);
         server.is_quiet();
         let id = server.add_issue();
         server.say(&id, "early", 5000);
-        server.ask_to_stop();
-        assert_eq!(server.ends().0, Some(0), "{which}");
+        server.stops();
 
         let server = Running::start(top);
         let mut all = vec!["early".to_string()];
@@ -515,31 +485,18 @@ fn a_start_that_is_refused_once_the_database_is_open_folds_nothing_in() {
         }
         // A hard stop.
         drop(server);
-        let aside = top.join("aside");
-        fs::rename(&db, &aside).unwrap();
-        fs::copy(&other, &db).unwrap();
-        // It makes this again, but only once it has opened the database.
-        fs::rename(&key, top.join("key")).unwrap();
         let before = (fs::read(&db).unwrap(), fs::read(&log).unwrap());
 
         let taken = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = taken.local_addr().unwrap().port();
-        let refused = Running::begin_on(top, if port_taken { port } else { 0 });
+        let refused = Running::begin_on(top, taken.local_addr().unwrap().port());
         let (code, said) = refused.ends();
-        assert_eq!(code, Some(1), "{which}: {said}");
-        let why = if port_taken {
-            "is already in use"
-        } else {
-            "The database file is damaged"
-        };
-        assert!(said.contains(why), "{which}: {said}");
-        assert_eq!(key.exists(), !port_taken, "{which}: it was refused earlier");
-        assert!(fs::read(&db).unwrap() == before.0, "{which}: the database");
-        assert!(fs::read(&log).unwrap() == before.1, "{which}: the log");
+        assert_eq!(code, Some(1), "{newer}: {said}");
+        assert!(said.contains("is already in use"), "{newer}: {said}");
+        assert!(fs::read(&db).unwrap() == before.0, "{newer}: the database");
+        assert!(fs::read(&log).unwrap() == before.1, "{newer}: the log");
 
-        fs::rename(&aside, &db).unwrap();
         let server = Running::start(top);
-        assert_eq!(server.said_on(&id), all, "{which}");
+        assert_eq!(server.said_on(&id), all, "{newer}");
     }
 }
 
@@ -589,11 +546,11 @@ fn with_a_free_page_among(pages: &BTreeSet<u32>, to: &Path) {
     fs::copy(dir.path().join("nonlinear.db"), to).unwrap();
 }
 
-/// What is wrong with another folder's database may only show when a later key is saved.
-/// The ones before it would stay in the log, made from both folders. With some logs, the
-/// right database couldn't even be opened any more after that.
+/// What is wrong with another folder's database may only show when something is saved, and
+/// not even at once. By then the log would hold what was made from both folders. With some
+/// logs, the right database couldn't even be opened any more after that.
 #[test]
-fn a_start_that_cant_save_all_the_keys_it_makes_saves_none() {
+fn a_wrong_database_is_refused_even_if_something_could_be_saved_in_it() {
     let top = TempDir::new().unwrap();
     let top = top.path();
     let data = top.join("data");
@@ -621,23 +578,73 @@ fn a_start_that_cant_save_all_the_keys_it_makes_saves_none() {
     fs::rename(&db, &aside).unwrap();
     fs::copy(&other, &db).unwrap();
     let before = (fs::read(&db).unwrap(), fs::read(&log).unwrap());
-    // One key can be saved in there, but not all of them.
-    let copy = top.join("copy");
-    copy_folder(&data, &copy);
-    let store = Store::open(Home::open(&copy).unwrap(), Arc::new(SystemClock)).unwrap();
-    store.issue_keys(&[1]).unwrap();
-    drop(store);
-
     let (code, said) = Running::begin(top).ends();
     assert_eq!(code, Some(1), "{said}");
     assert!(said.contains("The database file is damaged"), "{said}");
     assert!(fs::read(&db).unwrap() == before.0, "the database");
-    let now = fs::read(&log).unwrap();
-    assert!(now == before.1, "{} bytes more", now.len() - before.1.len());
+    assert!(fs::read(&log).unwrap() == before.1, "the log");
 
     fs::rename(&aside, &db).unwrap();
     let server = Running::start(top);
     assert_eq!(server.said_on(&id), all);
+}
+
+/// Or the ones before it would stay in the log, and nobody would know them.
+#[test]
+fn a_start_that_cant_save_all_the_keys_it_makes_saves_none() {
+    let top = TempDir::new().unwrap();
+    let top = top.path();
+    let data = top.join("data");
+    let db = data.join("nonlinear.db");
+    let mut server = Running::start(top);
+    server.is_quiet();
+    let id = server.add_issue();
+    for name in ["agent-a", "agent-b", "agent-c"] {
+        let agent = json!({ "name": name, "family": "one" });
+        let (status, added) = server.ask(json!({ "owner": { "add_crew": agent } }));
+        assert_eq!(status, 200, "{added}");
+    }
+    server.stops();
+    // Nothing is damaged, but the last one can't have a key.
+    let other = Connection::open(&db).unwrap();
+    other
+        .execute_batch(
+            "CREATE TRIGGER no_key BEFORE INSERT ON crew_keys
+             WHEN NEW.crew_id = (SELECT max(id) FROM crew)
+             BEGIN SELECT RAISE(ABORT, 'no key for this one'); END",
+        )
+        .unwrap();
+    drop(other);
+    let server = Running::start(top);
+    server.say(&id, "newer", 1);
+    // A hard stop.
+    drop(server);
+    let keys = top.join("keys");
+    fs::rename(data.join("keys.json"), &keys).unwrap();
+    let before = fs::read(&db).unwrap();
+
+    let (code, said) = Running::begin(top).ends();
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("breaks one of the database's rules"),
+        "{said}"
+    );
+    assert!(fs::read(&db).unwrap() == before, "the database");
+    let copy = top.join("copy");
+    copy_folder(&data, &copy);
+    let left = Connection::open(copy.join("nonlinear.db")).unwrap();
+    let new: i64 = left
+        .query_row(
+            "SELECT count(*) FROM events WHERE kind = 'crew.key'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(new, 0, "some were saved");
+
+    fs::rename(&keys, data.join("keys.json")).unwrap();
+    let server = Running::start(top);
+    assert_eq!(server.said_on(&id), ["newer"]);
 }
 
 /// Making a key is a save, and after a save SQLite puts a long log into the database by

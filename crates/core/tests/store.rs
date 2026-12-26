@@ -352,10 +352,7 @@ fn a_log_whose_database_is_gone_is_never_cleared_away() {
 /// As when somebody restores a backup by hand, and the log of the database that was
 /// there is still beside it. SQLite takes the two for one. The start is refused, and
 /// nothing that came of it may stay, or the newest work is gone even once the right
-/// database is back.
-///
-/// With other sizes SQLite may not notice, and then the wrong database opens. That is
-/// a known limit, and not what this is about.
+/// database is back. Nothing else in the folder is touched either.
 #[test]
 fn a_refused_start_keeps_the_log_for_the_database_it_belongs_to() {
     for newer in [1, 5, 30, 150] {
@@ -372,7 +369,7 @@ fn a_refused_start_keeps_the_log_for_the_database_it_belongs_to() {
         }
         let dir = TempDir::new().unwrap();
         let folder = fs::canonicalize(dir.path()).unwrap().join("data");
-        // With an unfinished copy, opening is tried a second time.
+        // A start that goes on clears this away.
         let unfinished = folder.join("files/tmp/save-one");
         fs::create_dir_all(unfinished.parent().unwrap()).unwrap();
         fs::write(&unfinished, "half").unwrap();
@@ -383,12 +380,13 @@ fn a_refused_start_keeps_the_log_for_the_database_it_belongs_to() {
 
         let e = open_error(&folder);
         assert!(e.contains("database file is damaged"), "{newer}: {e}");
-        assert!(!unfinished.exists(), "{newer}: it was tried only once");
+        assert!(unfinished.exists(), "{newer}: something was cleared away");
         assert!(fs::read(&db).unwrap() == before.0, "{newer}: the database");
         assert!(fs::read(&log).unwrap() == before.1, "{newer}: the log");
 
         fs::copy(b.dir.path().join("nonlinear.db"), &db).unwrap();
         let store = open(&folder).unwrap();
+        assert!(!unfinished.exists());
         let comments = store.view_issue(&id).unwrap().comments;
         assert_eq!(comments.len(), 3 + newer);
     }

@@ -77,6 +77,16 @@ pub(crate) fn is_damaged(error: &CoreError) -> bool {
     matches!(error, CoreError::Internal(message) if message == DAMAGED)
 }
 
+/// The same before a start, when nothing of it has been opened for saving. Then somebody
+/// may have swapped the database or its log, and putting that right gives everything
+/// back.
+pub(crate) fn damaged_before_start(dir: &Path) -> CoreError {
+    let swapped = "If somebody moved or replaced nonlinear.db or nonlinear.db-wal in the folder \
+                   below, put back what was there instead, then start Nonlinear again. Nothing \
+                   was changed there.";
+    CoreError::Invalid(about_path(&format!("{DAMAGED} {swapped}"), dir))
+}
+
 /// How many characters a refusal gives back of what a call sent, where no lower
 /// limit holds. A call can hold megabytes.
 const GIVEN_BACK: usize = 300;

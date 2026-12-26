@@ -4,13 +4,14 @@
 use std::fs::File;
 use std::io::{self, ErrorKind, Read};
 use std::path::Path;
+use std::time::Duration;
 
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
-use crate::backup_make::DATABASE;
-use crate::error::{about_path, disk_words};
+use crate::backup_make::{DATABASE, is_sound};
+use crate::error::{about_path, damaged_before_start, disk_words, is_damaged};
 use crate::home::{INDEX, JOURNAL, LOG, SERVER};
-use crate::store::{BUSY_TIMEOUT, fold_in_by_itself};
+use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version};
 use crate::{CoreError, CutOff, Home};
 
 /// How long the beginning of SQLite's index is, and where in it the two numbers are
@@ -22,11 +23,15 @@ const IN_DATABASE: usize = 96;
 
 /// Looks at what the run before this one left, before the store has anything open.
 /// Refuses the start if going on could lose some of the newest work, and leaves every
-/// file as it was then.
-pub(crate) fn look(home: &Home) -> Result<CutOff, CoreError> {
+/// file as it was then. `newest` is the newest version that a database can have here.
+pub(crate) fn look(home: &Home, newest: usize) -> Result<CutOff, CoreError> {
     let database = home.database()?;
     let left = Left::by_the_last_run(home)?;
-    if !left.has_a_database || left.log.is_some_and(|size| size > 0) {
+    if !left.has_a_database {
+        return Ok(CutOff::No);
+    }
+    if left.log.is_some_and(|size| size > 0) {
+        look_through(&beside_others(&database)?, home, newest)?;
         return Ok(CutOff::No);
     }
 
@@ -36,15 +41,51 @@ pub(crate) fn look(home: &Home) -> Result<CutOff, CoreError> {
     if left.lacks_some() {
         return Err(log_is_missing(home, left.log.is_some()));
     }
-    if left.somebody_may_go_by_the_old_log() && alone(&database, left.log.is_some())?.is_none() {
-        return Err(somebody_has_it_open(home));
-    }
     // A database with a journal has no log yet. SQLite takes back what is in there, as
     // when a first start was cut off.
-    if !left.was_cut_off || left.has_a_journal {
+    let was_cut_off = left.was_cut_off && !left.has_a_journal;
+    let must_be_alone = left.somebody_may_go_by_the_old_log();
+    if !must_be_alone && !was_cut_off {
         return Ok(CutOff::No);
     }
+    let conn = match alone(&database, left.log.is_some(), must_be_alone)? {
+        Some(conn) => conn,
+        None if must_be_alone => return Err(somebody_has_it_open(home)),
+        None => beside_others(&database)?,
+    };
+    if !was_cut_off {
+        return Ok(CutOff::No);
+    }
+    look_through(&conn, home, newest)?;
     Ok(CutOff::LogGone)
+}
+
+/// Refuses a newer version's database, and one in which SQLite finds anything that isn't
+/// in order. This reads all of it.
+fn look_through(conn: &Connection, home: &Home, newest: usize) -> Result<(), CoreError> {
+    let sound = known_version(conn, home, newest).and_then(|_| Ok(is_sound(conn)?));
+    match sound {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(damaged_before_start(&home.dir)),
+        // SQLite can also give up before it comes to a finding.
+        Err(error) if is_damaged(&error) => Err(damaged_before_start(&home.dir)),
+        Err(error) => Err(error),
+    }
+}
+
+/// A connection for looking, which puts nothing from the log into the database.
+fn beside_others(database: &Path) -> Result<Connection, CoreError> {
+    let conn = open(database)?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    fold_in_by_itself(&conn, false)?;
+    Ok(conn)
+}
+
+/// Not only to read: SQLite may have to begin its index anew, and take back what is in a
+/// journal.
+fn open(database: &Path) -> rusqlite::Result<Connection> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    Connection::open_with_flags(database, flags)
 }
 
 /// The files of a data folder as they are found.
@@ -122,13 +163,10 @@ fn somebody_has_it_open(home: &Home) -> CoreError {
 /// the log (sqlite.org: walformat.html, 2.3.1, and wal.html, 8). It never touches the
 /// index. A log that wasn't there is gone again once it closes, and an empty one stays.
 /// So whatever this comes to, the next start finds the same.
-fn alone(database: &Path, has_a_log: bool) -> Result<Option<Connection>, CoreError> {
-    let conn = Connection::open_with_flags(
-        database,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
+fn alone(database: &Path, has_a_log: bool, wait: bool) -> Result<Option<Connection>, CoreError> {
+    let conn = open(database)?;
     // The other one may just be about to go.
-    conn.busy_timeout(BUSY_TIMEOUT)?;
+    conn.busy_timeout(if wait { BUSY_TIMEOUT } else { Duration::ZERO })?;
     if has_a_log {
         fold_in_by_itself(&conn, false)?;
     }

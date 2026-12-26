@@ -89,7 +89,7 @@ fn cut_off() -> (TempDir, Vec<u8>, Vec<u8>) {
 
 /// Every way out once the database is open, as far as one can be brought about.
 /// Whatever is wrong, nothing goes from the log into a database that may be the wrong
-/// one.
+/// one. If an unfinished copy could be cleared away, opening is tried a second time.
 #[test]
 fn a_start_that_is_refused_folds_nothing_in() {
     const SECOND: &str = "CREATE TABLE extra(x TEXT) STRICT";
@@ -98,14 +98,15 @@ fn a_start_that_is_refused_folds_nothing_in() {
         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200)
         INSERT INTO extra SELECT printf('%.*c', 3000, 'x') FROM n;";
     type Step = fn(PathBuf, PathBuf) -> M<'static>;
-    // Whether the upgrade itself worked. That is in the log too then, after the rest.
-    let ways: [(&str, bool, Step); 5] = [
-        ("the copy before an upgrade", false, |folder, _| {
+    // How often it is tried, and whether the upgrade itself worked. That is in the log too
+    // then, after the rest.
+    let ways: [(&str, u8, bool, Step); 5] = [
+        ("the copy before an upgrade", 2, false, |folder, _| {
             fs::create_dir(folder.join("before-upgrade.partial")).unwrap();
             M::up(SECOND)
         }),
-        ("the upgrade", false, |_, _| M::up("CREATE TABLE")),
-        ("the readers", true, |folder, aside| {
+        ("the upgrade", 2, false, |_, _| M::up("CREATE TABLE")),
+        ("the readers", 1, true, |folder, aside| {
             M::up_with_hook(SECOND, move |_: &_| {
                 fs::hard_link(folder.join("nonlinear.db"), &aside).unwrap();
                 Ok(())
@@ -113,6 +114,7 @@ fn a_start_that_is_refused_folds_nothing_in() {
         }),
         (
             "the readers, after a long upgrade",
+            1,
             true,
             |folder, aside| {
                 M::up_with_hook(LONG, move |_: &_| {
@@ -121,15 +123,18 @@ fn a_start_that_is_refused_folds_nothing_in() {
                 })
             },
         ),
-        ("which files they are", true, |folder, aside| {
+        ("which files they are", 1, true, |folder, aside| {
             M::up_with_hook(SECOND, move |_: &_| {
                 fs::rename(folder.join("nonlinear.db-wal"), &aside).unwrap();
                 Ok(())
             })
         }),
     ];
-    for (what, upgraded, step) in ways {
+    for (what, tries, upgraded, step) in ways {
         let (dir, database, log) = cut_off();
+        let unfinished = dir.path().join("files/tmp/save-one");
+        fs::create_dir_all(unfinished.parent().unwrap()).unwrap();
+        fs::write(&unfinished, "half").unwrap();
         let elsewhere = TempDir::new().unwrap();
         let aside = elsewhere.path().join("aside");
         let step = step(dir.path().to_owned(), aside.clone());
@@ -137,6 +142,9 @@ fn a_start_that_is_refused_folds_nothing_in() {
         let steps = [MIGRATIONS[0].clone(), step];
         let refused = Store::open_with(home, Arc::new(SystemClock), Limits::default(), &steps);
         assert!(refused.is_err(), "{what}");
+        if tries == 2 {
+            assert!(!unfinished.exists(), "{what}: it was tried only once");
+        }
 
         let read = |name: &str| fs::read(dir.path().join(name));
         assert!(read("nonlinear.db").unwrap() == database, "{what}");

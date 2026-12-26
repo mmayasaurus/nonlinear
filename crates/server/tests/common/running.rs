@@ -56,12 +56,18 @@ impl Running {
     }
 
     /// Waits until it takes calls.
-    pub fn comes_up(mut self, top: &Path) -> Running {
+    pub fn comes_up(self, top: &Path) -> Running {
+        self.comes_up_or_ends(top).expect("a start that goes on")
+    }
+
+    /// The same, or nothing if it is refused.
+    pub fn comes_up_or_ends(mut self, top: &Path) -> Option<Running> {
         let mut line = String::new();
         while !line.contains("is listening on 127.0.0.1:") {
             line.clear();
-            let more = self.said.read_line(&mut line).unwrap() > 0;
-            assert!(more, "it doesn't start");
+            if self.said.read_line(&mut line).unwrap() == 0 {
+                return None;
+            }
         }
         // The first backup reads the database too, and takes long on a busy disk. As
         // long as it does, not all of the log may get into the database.
@@ -72,7 +78,7 @@ impl Running {
         }
         self.port = line.trim().rsplit(':').next().unwrap().parse().unwrap();
         self.key = fs::read_to_string(top.join("data/owner.key")).unwrap();
-        self
+        Some(self)
     }
 
     /// Waits until a first start has nothing more to save by itself. Its first backup
@@ -197,8 +203,10 @@ pub fn copy_folder(from: &Path, to: &Path) {
     assert!(copy.arg("-R").args([from, to]).status().unwrap().success());
 }
 
+pub type Content = BTreeMap<PathBuf, Vec<u8>>;
+
 /// Every file in a folder, however deep, and what is in it.
-pub fn content(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+pub fn content(folder: &Path) -> Content {
     let place = TempDir::new().unwrap();
     let copy = place.path().join("copy");
     copy_folder(folder, &copy);
