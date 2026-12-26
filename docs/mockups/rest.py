@@ -3,7 +3,8 @@ Nonlinear stopped, and the menu in the Mac's menu bar."""
 from kit import *
 from accounts import LINK, MONO, QUIET, because, footer, line, says, title
 from board import col
-from daily import CARET, DOWN, boardbody, dark, page, seg, strip, switch
+from daily import CARET, DOWN, boardbody, boardmain, dark, page, seg, strip, switch
+from icon import tool
 from more import half
 from needs_you import desktop
 from screens import H2, MUT, top
@@ -16,7 +17,8 @@ def column(inner, small):
 def saved(p): return f'<span role="status" style="display: flex; align-items: center; gap: 7px; font-size: 13px; {MUT}">{p.ic("check", 15)}Everything is saved</span>'
 
 # ------------------------------------------------ Preferences
-def Preferences(small=False):
+def Preferences(small=False, off=False):
+    """`off`: the Mac shows no notices of Nonlinear, whatever is chosen here."""
     p = Page()
     tell = [("An agent asks me something", True), ("Somebody finished an issue", False), ("An agent is stuck", True), ("A pull request is merged", False), ("Something needs my check", True), ("Work was sent back", False), ("Nonlinear itself has trouble", True), ("An issue needs somebody", False), ("An agent passed on my answer", False)]
     on = f'<div style="display: grid; grid-template-columns: 1fr 1fr; margin-left: -6px">{"".join(switch(o, t) for t, o in tell)}</div>'.replace("white-space: nowrap", "justify-self: start; white-space: nowrap")
@@ -24,8 +26,43 @@ def Preferences(small=False):
     lines = [form("Your name", write("Fred", "300px"), small, "Your agents call you this.", first=True),
              form("Start by itself", f'<div style="margin-left: -6px">{switch(False, "When you log in to this Mac")}</div>', small, "Then your agents can use it before you open it."),
              form("The command non", non, small, "Your agents talk to Nonlinear with it."),
-             form("Tell me on the Mac", on, small, "Inbox and Waiting on you show all of it in any case.")]
+             form("Tell me on the Mac", (mac_is_off(p) if off else "") + on, small, "Inbox and Waiting on you show all of it in any case.")]
     return page("Preferences", p, sidebar(p, "prefs", small) + main(prefhead("general", saved(p)) + column("".join(lines), small)), small)
+def mac_is_off(p):
+    return f'<div style="display: flex; align-items: center; gap: 11px; margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">{p.st("stuck", 18)}<p style="flex: 1; margin: 0; line-height: 1.4"><strong>Your Mac shows none of these.</strong> Notifications from Nonlinear are turned off in its settings.</p><button style="{SEC}">Open the Mac’s settings</button></div>'
+
+# ------------------------------------------------ Before the Mac asks whether Nonlinear may tell something
+def macs_question():
+    """The Mac's own question, with the pointer over it and its menu open. Only a picture of it: nothing in here can be pressed."""
+    grey = lambda w: f'<span style="display: block; width: {w}; height: 8px; border-radius: 4px; background: var(--line)"></span>'
+    arrow = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style="position: absolute; right: 24px; top: 107px; z-index: 2"><path d="M5 2.5v16.2l4.3-3.9 2.7 6.2 2.9-1.3-2.7-6h5.8z" fill="var(--ink)" stroke="var(--card)" stroke-width="1.6" stroke-linejoin="round"></path></svg>'
+    menu = f'<span style="position: absolute; right: 14px; top: 92px; width: 128px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); box-shadow: 0 8px 22px rgba(10, 14, 20, .22); font-size: 13px"><span style="display: flex; align-items: center; height: 25px; padding: 0 9px; border-radius: 5px; background: var(--acc); color: var(--onacc); font-weight: 600">Allow</span><span style="display: flex; align-items: center; height: 25px; padding: 0 9px; {MUT}">Don’t Allow</span></span>'
+    ask = f'<span style="display: flex; align-items: center; gap: 10px; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 15px; background: var(--card); box-shadow: 0 6px 18px rgba(10, 14, 20, .14)">{tool(32)}<span style="flex: 1; min-width: 0; font-size: 13px; line-height: 1.35"><strong style="display: block; white-space: nowrap">“Nonlinear” Notifications</strong><span style="display: flex; align-items: center; justify-content: space-between; margin-top: 3px">{grey("104px")}<span style="padding: 1px 8px; border-radius: 6px; background: var(--sel); box-shadow: 0 0 0 1.5px var(--acc); font-weight: 600">Options</span></span></span></span>'
+    return f'<div role="img" aria-label="The Mac’s question at the top right of the screen, with Allow in the menu under Options" style="position: relative; flex: none; width: 292px; height: 164px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; background: var(--sel); overflow: hidden"><span style="display: flex; align-items: center; justify-content: flex-end; gap: 10px; height: 20px; padding: 0 10px; background: var(--panel)">{grey("22px")}{grey("40px")}</span><span style="display: block; padding: 7px 10px">{ask}</span>{menu}{arrow}</div>'
+def macs_switch():
+    """The page of Nonlinear in the Mac's settings. Only a picture of it, too."""
+    knob = '<span style="box-sizing: border-box; width: 34px; height: 20px; border-radius: 10px; background: var(--acc); display: flex; align-items: center; justify-content: flex-end; padding: 0 3px"><span style="width: 14px; height: 14px; border-radius: 7px; background: var(--onacc)"></span></span>'
+    line_ = lambda w, a=".6": f'<span style="display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 12px; border-top: 1px solid var(--line); opacity: {a}"><span style="width: {w}; height: 8px; border-radius: 4px; background: var(--line)"></span><span style="width: 26px; height: 8px; border-radius: 4px; background: var(--line)"></span></span>'
+    return f'<div role="img" aria-label="The page of Nonlinear in the Mac’s settings, with Allow notifications turned on" style="flex: none; width: 292px; height: 164px; box-sizing: border-box; padding: 11px 14px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--sel); overflow: hidden"><span style="display: flex; align-items: center; gap: 8px; margin-bottom: 9px; font-size: 13px; font-weight: 600">{tool(32)}Nonlinear</span><span style="display: block; border: 1px solid var(--line); border-radius: 9px; background: var(--card); overflow: hidden"><span style="display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 12px; font-size: 13px; font-weight: 600">Allow notifications{knob}</span>{line_("90px")}{line_("120px")}</span></div>'
+def telling(p, head, text, picture, steps, foot, no, yes):
+    n = lambda i, t: f'<li style="display: flex; gap: 10px"><span style="flex: none; width: 21px; height: 21px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 11px; font-size: 13px; line-height: 19px; font-weight: 600; text-align: center">{i}</span><span style="line-height: 1.45">{t}</span></li>'
+    todo = "".join(n(i + 1, t) for i, t in enumerate(steps))
+    return dialog(head, 640, f'<div style="padding: 22px 20px 20px"><h2 style="margin: 0; font-size: 21px; line-height: 1.25; font-weight: 700">{head}</h2><p style="margin: 8px 0 18px; font-size: 15px; line-height: 1.5">{text}</p><div style="display: flex; gap: 22px">{picture}<ol style="list-style: none; flex: 1; min-width: 0; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 9px">{todo}</ol></div></div>' + footer(foot, no, f'<button style="{PRIM}">{yes}</button>'))
+def TellMe(small=False):
+    """The first time that something worth it happened while nobody looked at the window."""
+    p = Page()
+    d = telling(p, "Should your Mac tell you when an agent needs you?", "Weld got stuck at 2:22 PM, and you weren’t looking at Nonlinear. Your Mac can show you something like that right away.",
+        macs_question(), ["Your Mac asks next, at the top right of the screen.", "Hold the mouse over its question, and choose <strong>Allow</strong> under <strong>Options</strong>.", "If you click the question itself, your Mac opens its settings. Turn the switch on there."],
+        "What it tells you is up to you, in Preferences.", "Not now", "Yes, let my Mac ask")
+    return page("Before the Mac asks", p, boardmain(p, small) + veil(d, 70 if small else 190), small)
+def TellMeOff():
+    """The Mac took it for a no. This goes away by itself as soon as the switch is on."""
+    p = Page()
+    d = telling(p, "Your Mac doesn’t show them yet", "It took that for a no. That happens easily, and you can change it at any time.",
+        macs_switch(), ["Open the Mac’s settings. They open at the page of Nonlinear.", "Turn on <strong>Allow notifications</strong>.", "Come back. Nonlinear notices it by itself."],
+        "You find this in Preferences, too.", "Leave it off", "Open the Mac’s settings")
+    return page("The Mac took it for a no", p, boardmain(p) + veil(d, 190))
+
 def PreferencesLook():
     p = Page()
     names = [("Fleece", "fleece"), ("Black Sheep", "sheep"), ("Indigo", "indigo"), ("Madder", "madder")]
@@ -149,6 +186,7 @@ def Quit():
 # name: (title on the canvas, how it is drawn, small)
 D = [
  [("Preferences", "Preferences", Preferences, False), ("PreferencesLook", "Preferences: how it looks", PreferencesLook, False), ("PreferencesLookDark", "Preferences: how it looks, dark", dark("PreferencesLook", "Preferences: how it looks, dark"), False), ("PreferencesSmall", "Preferences, smallest window", lambda: Preferences(True), True)],
+ [("TellMe", "Before the Mac asks whether Nonlinear may tell you something", TellMe, False), ("TellMeOff", "The Mac took it for a no", TellMeOff, False), ("PreferencesOff", "Preferences, while the Mac shows no notices", lambda: Preferences(off=True), False), ("TellMeDark", "Before the Mac asks, dark", dark("TellMe", "Before the Mac asks, dark"), False), ("TellMeSmall", "Before the Mac asks, smallest window", lambda: TellMe(True), True)],
  [("Backups", "Backups", Backups, False), ("BackupsTrouble", "Backups: the last one didn’t work", lambda: Backups(trouble=True), False), ("LookInside", "Looking inside a backup", LookInside, False), ("GoBack", "Going back to a backup", GoBack, False), ("LookInsideDark", "Looking inside a backup, dark", dark("LookInside", "Looking inside a backup, dark"), False),
   ("BackupsSmall", "Backups, smallest window", lambda: Backups(True), True), ("LookInsideSmall", "Looking inside a backup, smallest window", lambda: LookInside(True), True)],
  [("BarTest", "The bar of a test copy", BarTest, False), ("BarPractice", "The bar of the practice copy", BarPractice, False)],
