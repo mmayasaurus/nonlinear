@@ -1839,18 +1839,8 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "FileFilm.dc.html": {
-   "x": 1520,
-   "y": 44090,
-   "w": 1440,
-   "h": 900,
-   "title": "A film opens in the Mac\u2019s own player",
-   "page": "new",
-   "expand": "fill",
-   "is_interactive": true
-  },
   "FileOther.dc.html": {
-   "x": 3040,
+   "x": 1520,
    "y": 44090,
    "w": 1440,
    "h": 900,
@@ -1860,7 +1850,7 @@
    "is_interactive": true
   },
   "FileLong.dc.html": {
-   "x": 4560,
+   "x": 3040,
    "y": 44090,
    "w": 960,
    "h": 640,
@@ -1869,9 +1859,58 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "FilesDrop.dc.html": {
+  "FileFilm.dc.html": {
    "x": 0,
    "y": 45220,
+   "w": 1440,
+   "h": 900,
+   "title": "A film",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FilmBig.dc.html": {
+   "x": 1520,
+   "y": 45220,
+   "w": 1440,
+   "h": 900,
+   "title": "A film that is too big to play here",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FileFilmDark.dc.html": {
+   "x": 3040,
+   "y": 45220,
+   "w": 1440,
+   "h": 900,
+   "title": "A film, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "FilmOdd.dc.html": {
+   "x": 4560,
+   "y": 45220,
+   "w": 960,
+   "h": 640,
+   "title": "A film that can\u2019t be played here, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FileSound.dc.html": {
+   "x": 5600,
+   "y": 45220,
+   "w": 960,
+   "h": 640,
+   "title": "Sound, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FilesDrop.dc.html": {
+   "x": 0,
+   "y": 46350,
    "w": 1440,
    "h": 900,
    "title": "Dropping files on an issue",
@@ -1881,7 +1920,7 @@
   },
   "FilesSending.dc.html": {
    "x": 1520,
-   "y": 45220,
+   "y": 46350,
    "w": 1440,
    "h": 900,
    "title": "Files on their way, and one that is too big",
@@ -1891,7 +1930,7 @@
   },
   "FileTrashed.dc.html": {
    "x": 3040,
-   "y": 45220,
+   "y": 46350,
    "w": 1440,
    "h": 900,
    "title": "A proof that is in the trash",
@@ -1901,7 +1940,7 @@
   },
   "FilesSendingDark.dc.html": {
    "x": 4560,
-   "y": 45220,
+   "y": 46350,
    "w": 1440,
    "h": 900,
    "title": "Files on their way, dark",
@@ -1910,7 +1949,7 @@
   },
   "FilesSendingSmall.dc.html": {
    "x": 6080,
-   "y": 45220,
+   "y": 46350,
    "w": 960,
    "h": 640,
    "title": "Files on their way, smallest window",
@@ -2105,9 +2144,13 @@
   "FilePictureDark.dc.html",
   "FilePictureSmall.dc.html",
   "FileHtml.dc.html",
-  "FileFilm.dc.html",
   "FileOther.dc.html",
   "FileLong.dc.html",
+  "FileFilm.dc.html",
+  "FilmBig.dc.html",
+  "FileFilmDark.dc.html",
+  "FilmOdd.dc.html",
+  "FileSound.dc.html",
   "FilesDrop.dc.html",
   "FilesSending.dc.html",
   "FileTrashed.dc.html",

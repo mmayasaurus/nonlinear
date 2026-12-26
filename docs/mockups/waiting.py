@@ -3,7 +3,7 @@ with everything that can wait there: a question, a check, an answer that an agen
 from kit import *
 from board import ISS
 from daily import CARET, dark, page
-from issue import FILE, meansline, ul
+from issue import FILE, meansline, still, ul
 from needs_you import HIDDEN, field
 from screens import H2, MUT, top
 
@@ -61,12 +61,12 @@ def WaitingAsk():
 
 # ------------------------------------------------ A check
 def shot(p, name, film=False, high=150):
-    """A small picture of a file: here it is the board. A film has none, because the Mac's own player shows it."""
+    """A small picture of a file: here it is the board. A film plays where it stands."""
     bar = lambda w, c="--line": f'<span style="display: block; width: {w}; height: 5px; border-radius: 3px; background: var({c})"></span>'
     card_ = lambda c: f'<span style="display: flex; flex-direction: column; gap: 5px; padding: 7px; border-radius: 4px; background: var(--card)">{bar("82%", "--mut")}{bar("55%")}{bar("24%", c)}</span>'
     cols = "".join(f'<span style="flex: 1; display: flex; flex-direction: column; gap: 5px; padding: 5px; border-radius: 5px; background: var(--sel)">{"".join(card_(c) for c in cs)}</span>' for cs in (["--prog", "--rev"], ["--rev"], ["--done", "--prog"]))
-    if film: cols = f'<span style="flex: 1; margin-top: -13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; font-size: 13px; {MUT}">{p.ic("film", 30, "color: var(--acc)")}Opens in the Mac’s own player</span>'
-    return f'<a href="{"FileFilm" if film else "FilePicture"}.dc.html" style="flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); --ko: var(--card)"><span style="position: relative; display: flex; gap: 6px; height: {high}px; box-sizing: border-box; padding: 13px 14px 0; background: var(--well)">{cols}</span><span style="display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--line); font-weight: 600">{p.ic("film" if film else "proof", 18, "color: var(--acc)")}{name}</span></a>'
+    if film: return f'<div style="flex: 1; min-width: 0">{still(p, name, "0:21", f"<div aria-hidden=\"true\" style=\"display: flex; gap: 6px; height: 100%; box-sizing: border-box; padding: 13px 14px 0\">{cols}</div>", high)}</div>'
+    return f'<a href="FilePicture.dc.html" style="flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); --ko: var(--card)"><span style="position: relative; display: flex; gap: 6px; height: {high}px; box-sizing: border-box; padding: 13px 14px 0; background: var(--well)">{cols}</span><span style="display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--line); font-weight: 600">{p.ic("proof", 18, "color: var(--acc)")}{name}</span></a>'
 def verdict(p, small, back=False):
     """What you can say about it. `back`: it goes back, and you say what is missing."""
     if back:

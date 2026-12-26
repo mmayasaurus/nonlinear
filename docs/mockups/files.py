@@ -1,8 +1,9 @@
 """Group E of stage 1b: the files of an issue: looking at one, its versions, adding some, and what can't be shown or sent.
-Nothing in a file ever runs here. "Open" is there only for what the Mac surely just shows: pictures, PDF, plain text, sound, video."""
+Nothing in a file ever runs here. Films and sound play on the page, with the controls that the web view brings.
+"Open" is there only for what the Mac surely just shows: pictures, PDF, plain text, sound, video."""
 from kit import *
 from daily import dark, page, seg
-from issue import add, head, issue14
+from issue import add, controls, head, issue14, scene
 from screens import H2, MUT, fchip
 
 MONO = "font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 13px"
@@ -83,13 +84,26 @@ def FileLong():
     rows = [f"2:{41 + i // 9:02d}:{(i * 7) % 60:02d} PM  page 1, row {i * 25 + 1:>4}  ok" for i in range(26)]
     note = f'{p.ic("text", 17, "color: var(--acc)")}<span><strong>This is only the first part.</strong> The whole file has 50 MB. To read all of it, open it or save it.</span>'
     return page("A very long text, smallest window", p, filepage(p, "import-log.txt", code(rows), [("Weld", "Weld, 4 min ago")], True, about="50 MB", note=note), True)
-def FileOther(film=False):
-    """An archive. `film`: the Mac's own player shows it."""
+def FileFilm():
+    """It plays on the page. The picture is a moment out of it."""
     p = Page()
-    if film:
-        view = f'<div style="display: flex; justify-content: center; padding-top: 150px"><div style="width: 420px"><span style="display: flex; margin: 0 0 12px -3px">{p.ic("film", 34, "color: var(--acc)")}</span><h2 style="margin: 0; font-size: 22px; line-height: 1.25; font-weight: 700">A film opens in the Mac’s own player</h2><p style="margin: 8px 0 20px; font-size: 15px; line-height: 1.55">Here you can look at pictures, PDF and text.</p><button style="{PRIM}">Open it</button></div></div>'
-        return page("A film", p, filepage(p, "app-closes-mid-claim.mov", view, [("Merino", "Merino, 6 min ago, 2.4 MB")], False, proves="A claim is saved even if the app closes mid-way", about="2.4 MB"))
-    view = f'<div style="display: flex; justify-content: center; padding-top: 150px"><div style="width: 420px"><span style="display: flex; margin: 0 0 12px -3px">{p.ic("file", 34, "color: var(--acc)")}</span><h2 style="margin: 0; font-size: 22px; line-height: 1.25; font-weight: 700">This kind of file can’t be shown</h2><p style="margin: 8px 0 20px; font-size: 15px; line-height: 1.55">Nonlinear shows pictures, PDF and text. This one is an archive, and nobody can see from here what is in it. Save it, or look at it in the Finder.</p><div style="display: flex; gap: 8px"><button style="{SEC}">Save as…</button><button style="{SEC}">Show in Finder</button></div></div></div>'
+    view = f'<div style="height: 100%; display: grid; place-items: center"><figure style="position: relative; width: 780px; height: 488px; margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden">{scene(True)}<div style="position: absolute; left: 12px; right: 12px; bottom: 12px">{controls("0:05", "0:14", 36, True)}</div></figure></div>'
+    return page("A film", p, filepage(p, "app-closes-mid-claim.mov", view, [("Merino", "Merino, 6 min ago, 2.4 MB")], False, proves="A claim is saved even if the app closes mid-way", about="14 seconds, 1280 × 800, 2.4 MB"))
+def FileSound():
+    p = Page()
+    view = f'<div style="height: 100%; display: grid; place-items: center"><div style="width: 400px">{controls("0:00", "0:48", 0, full=False)}</div></div>'
+    return page("Sound, smallest window", p, filepage(p, "idea-for-the-inbox.m4a", view, [("Fred", "You, yesterday")], True, about="48 seconds, 0.4 MB"), True)
+def FilmElsewhere(big=False):
+    """A film that the web view can't play. `big`: more than 200 MB. The Mac's own player has it."""
+    p = Page()
+    t, d = ("This film is too big to play here", "It has 340 MB, and here a film can have 200 MB at most. The Mac’s own player can show it.") if big else ("This film can’t be played here", "It is made in a way that this window doesn’t know. The Mac’s own player may show it.")
+    view = f'<div style="display: flex; justify-content: center; padding-top: {150 if big else 90}px"><div style="width: {420 if big else 370}px"><span style="display: flex; margin: 0 0 12px -3px">{p.ic("film", 34, "color: var(--acc)")}</span><h2 style="margin: 0; font-size: 22px; line-height: 1.25; font-weight: 700">{t}</h2><p style="margin: 8px 0 20px; font-size: 15px; line-height: 1.55">{d}</p><button style="{PRIM}">Open it</button></div></div>'
+    name, who, size = ("whole-morning.mov", "Shetland", "340 MB") if big else ("night-shift.mov", "Weld", "46 MB")
+    return page(t, p, filepage(p, name, view, [(who, f"{who}, 1 hr ago" + (f", {size}" if big else ""))], not big, about=size), not big)
+def FileOther():
+    """An archive."""
+    p = Page()
+    view = f'<div style="display: flex; justify-content: center; padding-top: 150px"><div style="width: 420px"><span style="display: flex; margin: 0 0 12px -3px">{p.ic("file", 34, "color: var(--acc)")}</span><h2 style="margin: 0; font-size: 22px; line-height: 1.25; font-weight: 700">This kind of file can’t be shown</h2><p style="margin: 8px 0 20px; font-size: 15px; line-height: 1.55">Nonlinear shows pictures, films, PDF and text, and plays sound. This one is an archive, and nobody can see from here what is in it. Save it, or look at it in the Finder.</p><div style="display: flex; gap: 8px"><button style="{SEC}">Save as…</button><button style="{SEC}">Show in Finder</button></div></div></div>'
     return page("A file that can’t be shown", p, filepage(p, "old-board.zip", view, [("Shetland", "Shetland, Tuesday, 3 MB")], False, opens=False, about="3 MB"))
 
 # ------------------------------------------------ Adding files
@@ -122,6 +136,7 @@ def FileTrashed():
 # name: (title on the canvas, how it is drawn, small)
 E = [
  [("FilePicture", "A picture, with its versions", FilePicture, False), ("FilePdf", "A PDF", FilePdf, False), ("FileText", "Text, and an older version", FileText, False), ("FilePictureDark", "A picture, dark", dark("FilePicture", "A picture, dark"), False), ("FilePictureSmall", "A picture, smallest window", lambda: FilePicture(True), True)],
- [("FileHtml", "A web page is shown as text, and an SVG too", FileHtml, False), ("FileFilm", "A film opens in the Mac’s own player", lambda: FileOther(True), False), ("FileOther", "A file that can’t be shown", FileOther, False), ("FileLong", "A very long text, smallest window", FileLong, True)],
+ [("FileHtml", "A web page is shown as text, and an SVG too", FileHtml, False), ("FileOther", "A file that can’t be shown", FileOther, False), ("FileLong", "A very long text, smallest window", FileLong, True)],
+ [("FileFilm", "A film", FileFilm, False), ("FilmBig", "A film that is too big to play here", lambda: FilmElsewhere(True), False), ("FileFilmDark", "A film, dark", dark("FileFilm", "A film, dark"), False), ("FilmOdd", "A film that can’t be played here, smallest window", FilmElsewhere, True), ("FileSound", "Sound, smallest window", FileSound, True)],
  [("FilesDrop", "Dropping files on an issue", FilesDrop, False), ("FilesSending", "Files on their way, and one that is too big", FilesSending, False), ("FileTrashed", "A proof that is in the trash", FileTrashed, False), ("FilesSendingDark", "Files on their way, dark", dark("FilesSending", "Files on their way, dark"), False), ("FilesSendingSmall", "Files on their way, smallest window", lambda: FilesSending(True), True)],
 ]

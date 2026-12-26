@@ -33,6 +33,30 @@ def meansline(p, done, t, note, over=""):
     return f'<li style="position: relative; display: flex; gap: 11px; padding: 7px 0 8px; border-top: 1px solid var(--line); line-height: 1.4"><span style="display: flex; padding-top: 1px">{p.st("done" if done else "todo", 20)}</span><span style="flex: 1; min-width: 0"><span style="font-weight: 600">{t}</span><br><span style="font-size: 13px; {MUT}">{note}</span></span>{over}</li>'
 FILE = lambda t, at="FilePicture": f'<a href="{at}.dc.html" style="text-decoration: underline">{t}</a>'
 
+# ------------------------------------------------ Films and sound: they play where they stand
+SIGN = {"play": '<path d="M8 5.200v13.600L19 12z" fill="currentColor"></path>', "pause": '<path d="M8.500 5.500v13M15.500 5.500v13" stroke="currentColor" stroke-width="3.200" stroke-linecap="round"></path>',
+        "sound": '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" fill="currentColor"></path><path d="M15 9c1.600 1.800 1.600 4.200 0 6M17.500 6.500c3 3.200 3 7.800 0 11" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round"></path>',
+        "full": '<path d="M14 5h5v5M10 19H5v-5M19 5l-5.500 5.500M5 19l5.500-5.500" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"></path>'}
+def sign(n, size=20): return f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" aria-hidden="true" style="flex: none">{SIGN[n]}</svg>'
+def controls(now, long, part, playing=False, full=True):
+    """The web view brings these itself. Here they only show where they are."""
+    b = lambda n, t: f'<button aria-label="{t}" style="flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none">{sign(n)}</button>'
+    at = f'<span role="slider" aria-label="Where in it" aria-valuenow="{part}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{now} of {long}" style="position: relative; flex: 1; height: 5px; border-radius: 3px; background: var(--sel)"><span style="position: absolute; left: 0; top: 0; bottom: 0; width: {part}%; border-radius: 3px; background: var(--acc)"></span><span style="position: absolute; left: calc({part}% - 7px); top: -5px; width: 15px; height: 15px; border-radius: 50%; background: var(--acc)"></span></span>'
+    num = lambda t: f'<span style="flex: none; font-size: 13px; font-variant-numeric: tabular-nums">{t}</span>'
+    return f'<div style="display: flex; align-items: center; gap: 9px; height: 42px; box-sizing: border-box; padding: 0 7px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); box-shadow: 0 2px 10px rgba(10, 14, 20, .16)">{b("pause", "Pause") if playing else b("play", "Play")}{num(now)}{at}{num(long)}{b("sound", "Sound")}{b("full", "Full size") if full else ""}</div>'
+def scene(busy=False):
+    """A picture out of the film: the app, with NON-14 in it. At first nobody has it. `busy`: the moment before the app closes."""
+    bar = lambda x, y, w, c="--line", h=9: f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{h / 2}" fill="var({c})"></rect>'
+    left = "".join(bar(34, y, w) for y, w in ((66, 92), (92, 74), (118, 84), (162, 98), (188, 70), (214, 88)))
+    text = bar(196, 128, 372) + bar(196, 148, 340) + bar(196, 168, 214)
+    note = f'<g><rect x="196" y="208" width="404" height="76" rx="12" fill="var(--well)"></rect><g transform="translate(212 224) scale(1.38)"><rect width="32" height="32" rx="9.600" fill="{AV["Merino"][1]}"></rect>{AV["Merino"][2]}</g><text x="270" y="243" font-size="18" font-weight="700">Merino is claiming it</text><text x="270" y="265" font-size="15" style="fill: var(--mut)">One moment</text></g>' if busy else bar(196, 220, 356) + bar(196, 240, 388) + bar(196, 260, 176)
+    return f'<svg width="100%" height="100%" viewBox="0 0 640 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="display: block"><rect width="640" height="400" fill="var(--sel)"></rect><rect x="16" y="16" width="608" height="368" rx="12" fill="var(--card)"></rect><path d="M156 16v368" stroke="var(--line)" stroke-width="1.500"></path><circle cx="38" cy="38" r="5.500" fill="var(--line)"></circle><circle cx="56" cy="38" r="5.500" fill="var(--line)"></circle><circle cx="74" cy="38" r="5.500" fill="var(--line)"></circle>{left}<g font-family="inherit" fill="currentColor"><text x="196" y="62" font-size="15" style="fill: var(--mut)">NON-14</text><text x="196" y="96" font-size="24" font-weight="700">Make claiming one step</text>{note}</g>{text}{bar(196, 318, 300)}{bar(196, 338, 232)}</svg>'
+def still(p, name, long, picture, high, wide="100%", at="FileFilm"):
+    """A film among other things: its first picture, a button to play it right there, its name."""
+    go = f'<button aria-label="Play {name}, {long}" style="position: absolute; inset: 0; display: grid; place-items: center; padding: 0; border: 0; background: none"><span style="width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: var(--card)">{sign("play", 25)}</span></button>'
+    time = f'<span aria-hidden="true" style="position: absolute; right: 8px; bottom: 8px; padding: 0 7px; border-radius: 5px; background: var(--card); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums">{long}</span>'
+    return f'<div style="width: {wide}; box-sizing: border-box; min-width: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); --ko: var(--card)"><div style="position: relative; height: {high}px; overflow: hidden; background: var(--well)">{picture}{go}{time}</div><a href="{at}.dc.html" style="display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.4; font-weight: 600">{p.ic("film", 18, "color: var(--acc)")}{name}</a></div>'
+
 # ------------------------------------------------ What happened, the newest at the end
 def small_(p, who, t, when, lead=""):
     return f'<li style="display: flex; align-items: center; gap: 10px; min-height: 24px">{lead or p.av(who, 22)}<span style="flex: 1; min-width: 0">{t}</span><span style="font-size: 13px; {MUT}">{when}</span></li>'
@@ -50,7 +74,7 @@ def happened(p, menu=False):
     asked = well(f'<p style="margin: 0"><strong>May a refused agent see who has the issue?</strong></p><p style="margin: 5px 0 0; display: flex; align-items: center; gap: 8px">{p.av("Fred", 20)}<span>Yes, always by name.</span><span style="font-size: 13px; {MUT}">You, 12:58 PM</span></p>')
     dots = f'<button aria-label="More about your comment" {"aria-expanded=\"true\"" if menu else ""} style="width: 28px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px; background: {"var(--sel); --ko: var(--sel)" if menu else "none"}; {MUT}">{p.ic("more", 17)}</button>'
     if menu: dots = f'<span style="position: relative; display: flex">{dots}<span role="menu" aria-label="Your comment" style="{POP}; position: absolute; z-index: 2; right: 0; bottom: 29px; width: 190px">{menuline(p.ic("write", 17), "Edit it", on=True)}{menuline(p.ic("trash", 17), "Put it in the trash")}</span></span>'
-    film = f'<div style="margin-top: 7px">{fchip(p, "film", "app-closes-mid-claim.mov", "2.4 MB", "FileFilm.dc.html")}</div>'
+    film = f'<div style="margin-top: 7px">{still(p, "app-closes-mid-claim.mov", "0:14", scene(), 142, "264px")}</div>'
     pr = f'<span style="width: 22px; display: flex; justify-content: center">{p.ic("pr", 18, "color: var(--mut)")}</span>'
     return [day_("Yesterday"), small_(p, "Fred", "You filed it", "4:10 PM"),
             day_("Today"), small_(p, "Distaff", "Distaff claimed it", "12:48 PM"), said(p, "Distaff", "Distaff asked you", "12:51 PM", asked),
