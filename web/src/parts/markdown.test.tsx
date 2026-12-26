@@ -261,6 +261,8 @@ test('a hidden hyphen is no part of what is shown', () => {
     expect(html).toContain(shown)
     expect(html).not.toMatch(/\u00ad|shy|xAD/)
   }
+  // An address stays as it was written, and a hint says that it isn't the one in the words.
+  expect(words(drawn('https://b.example/c\u00add'))).toBe('https://b.example/cd (https://b.example/c%C2%ADd)')
   // Also in a title that isn't in a `Markdown`.
   expect(renderToStaticMarkup(<Words>{`Donau\u00addampf ${'ب\u00ad'.repeat(20)}`}</Words>)).toBe(`Donaudampf ${'ب'.repeat(20)}`)
 })

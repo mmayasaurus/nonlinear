@@ -59,19 +59,18 @@ const turning = /[\u202a-\u202e\u2066-\u2069]/g
 const marks = /[\u200e\u200f\u061c]/g
 const someMark = /[\u200e\u200f\u061c]/
 
-/** The text without hidden hyphens, and without the characters that turn it around: then the
-    letters stand in the order in which they were written, also in Arabic and Hebrew. The three
-    marks stay in lines with such letters, which need them. In others they could only make
-    000 777 read as 777 000. And without the marks of a file at its start, because the parser
-    leaves out one of those. */
+/** The text without the characters that turn it around. Without them the letters stand in the
+    order in which they were written, also in Arabic and Hebrew. The three marks stay in lines
+    with such letters, which need them. In others they could only make 000 777 read as 777 000.
+    And without the marks of a file at its start, because the parser leaves out one of those. */
 function clean(text: string): string {
-  const straight = text.replace(turning, '').replace(hiddenHyphen, '').replace(/^\ufeff+/, '')
+  const straight = text.replace(turning, '').replace(/^\ufeff+/, '')
   if (!someMark.test(straight)) return straight
   return straight.replace(/[^\r\n]+/g, (line) => (rightToLeft.test(line) ? line : line.replace(marks, '')))
 }
 
 /** Such a character can also be written by its number: `&#x202E;`. The parser would make it
-    the character itself. So it is shown as agents read it, but for a hidden hyphen. */
+    the character itself. So it is shown as agents read it. A hidden hyphen isn't shown. */
 function showNumbers() {
   return (tree: { children: unknown[] }, file: { toString: () => string }) => {
     // Those that `clean` left in are the writer's own.
