@@ -49,7 +49,8 @@ impl Store {
     /// it works on, or that it filed. `access.rs` says when.
     pub fn edit(&self, ctx: &Ctx, edits: &[Edit]) -> Result<Vec<i64>, CoreError> {
         self.write(ctx, "edit", &edits, |tx| {
-            changed_at_once(edits.iter().map(|edit| edit.changes.len()).sum())?;
+            // What one is about is looked up even if it changes nothing.
+            changed_at_once(edits.iter().map(|edit| edit.changes.len().max(1)).sum())?;
             let since = newest_event(tx.conn)?;
             edit_in(tx, edits, Purpose::Change)?;
             can_be_taken_back(tx.conn, since)

@@ -1814,3 +1814,14 @@ fn an_edit_has_a_limit() {
     );
     assert_eq!(invalid(title), "A title has to be a single line.");
 }
+    // One that changes nothing is looked up all the same, so it counts.
+    let empty = Edit {
+        what: What::Issue(id.clone()),
+        changes: Vec::new(),
+    };
+    let mut many = vec![empty; 1000];
+    let (nothing, events) = left(&b, || b.store.edit(&owner_ctx(), &many).unwrap());
+    assert_eq!((nothing.len(), events.len()), (0, 0));
+    many.push(many[0].clone());
+    let too_many = invalid(b.store.edit(&owner_ctx(), &many));
+    assert!(too_many.starts_with("At most 1,000 things"), "{too_many}");
