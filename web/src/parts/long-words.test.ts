@@ -45,6 +45,9 @@ test('letters that cost WebKit much get them sooner', () => {
   expect(placesToBreak('ب.'.repeat(11))).toEqual([16])
   expect(placesToBreak('தமிழ்abc'.repeat(3))).toEqual([16])
   expect(placesToBreak('தமிழ்-'.repeat(4))).toEqual([15])
+  // Two scripts, one behind the other.
+  expect(placesToBreak('ש'.repeat(20) + 'ب'.repeat(20))).toEqual([16, 32])
+  expect(placesToBreak(`“${'ש'.repeat(12)}${'ب'.repeat(12)}”`)).toEqual([16])
 })
 
 test('a word in one script only may have forty letters, as some languages have them', () => {

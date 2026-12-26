@@ -135,7 +135,8 @@ const UNSPACED = { most: 20, piece: 16, between: words }
 
 /** How long a word may get, and where it may break. */
 function limitsOf(word: string) {
-  let isCostly = false
+  /** The script of its costly letters. */
+  let script = 0
   let accents = 0
   let changes = 0
   let last = 0
@@ -147,11 +148,13 @@ function limitsOf(word: string) {
     const kind = kindOf(word, i)
     if (kind === undefined) continue
     if (unspaced.has(kind)) return UNSPACED
-    if (kind > 0) isCostly = true
+    // A second script is as many changes as nobody may have.
+    if (kind > 0 && script > 0 && kind !== script) changes = Infinity
+    if (kind > 0) script = kind
     if (kind !== last) changes++
     last = kind
   }
-  if (!isCostly && accents === 0) return CHEAP
+  if (script === 0 && accents === 0) return CHEAP
   // To its letters and back: something may stand around the word, as in “word”.
   return changes <= 2 && accents * 4 <= word.length ? ONE_SCRIPT : COSTLY
 }
