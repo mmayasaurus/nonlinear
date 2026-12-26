@@ -217,7 +217,7 @@ function plain(html: string): string {
     .replace(/<\/?a\b[^>]*>/g, '')
     .replace(/\s(?:style|class|id|on\w+)="[^"]*"/g, '')
     .replace(/<(\/?)h([1-6])\b/gi, (_, end: string, step: string) => {
-      return `<${end}h${Math.min(Number(step) + 2, 6)}`
+      return `<${end}h${String(Math.min(Number(step) + 2, 6))}`
     })
     .trim()
 }
