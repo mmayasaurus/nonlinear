@@ -35,6 +35,12 @@ impl Bench {
         command.arg("-C").arg(&self.root).args(args);
         command.env("GIT_CONFIG_GLOBAL", "/dev/null");
         command.env("GIT_CONFIG_SYSTEM", "/dev/null");
+        for name in ["GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"] {
+            command.env(name, "agent-a");
+        }
+        for name in ["GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"] {
+            command.env(name, "agent-a@example.com");
+        }
         assert!(command.output().unwrap().status.success(), "{args:?}");
     }
 
@@ -69,6 +75,50 @@ fn a_file_behind_a_link_spoils_nothing() {
     assert!(b.counts(&["link/x", "src/main.rs"]));
     // The link itself is somebody's work.
     assert!(b.counts(&["link"]));
+}
+
+/// Work in another repository or worktree is somebody else's. But not everything that is
+/// called `.git` makes one, and git itself takes no notice of the rest.
+#[test]
+fn only_a_real_repository_is_another_one() {
+    let b = Bench::new();
+    let (inner, linked) = (b.root.join("inner"), b.root.join("linked"));
+    b.git(&["commit", "-q", "--allow-empty", "-m", "one"]);
+    b.git(&["init", "-q", "inner"]);
+    b.git(&["worktree", "add", "-q", "worktree", "-b", "another"]);
+    fs::create_dir(&linked).unwrap();
+    symlink(inner.join(".git"), linked.join(".git")).unwrap();
+    b.write("relative/.git", "gitdir: ../inner/.git");
+    for another in ["inner", "worktree", "linked", "relative"] {
+        let found = b.finds(&[format!("{another}/src/x.rs")], LONG);
+        assert!(!found.real_work, "{another}");
+        assert_eq!(found.apart, [Path::new(another)]);
+    }
+
+    b.write("file/.git", "nothing of git's");
+    b.write("empty-file/.git", "");
+    b.write("leads-nowhere/.git", "gitdir: ../nowhere\n");
+    fs::create_dir_all(b.root.join("folder/.git")).unwrap();
+    fs::create_dir(b.root.join("broken-link")).unwrap();
+    symlink("nowhere", b.root.join("broken-link/.git")).unwrap();
+    // Nobody may wait for what never comes.
+    fs::create_dir(b.root.join("pipe")).unwrap();
+    let pipe = Command::new("mkfifo")
+        .arg(b.root.join("pipe/.git"))
+        .status();
+    assert!(pipe.unwrap().success());
+    for stray in [
+        "file",
+        "empty-file",
+        "leads-nowhere",
+        "folder",
+        "broken-link",
+        "pipe",
+    ] {
+        let found = b.finds(&[format!("{stray}/src/x.rs")], LONG);
+        assert!(found.real_work, "{stray}");
+        assert_eq!(found.apart, [] as [PathBuf; 0]);
+    }
 }
 
 /// A rule for names alone leaves no folder out, so all of them have to be looked at.

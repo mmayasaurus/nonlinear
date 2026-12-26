@@ -2,7 +2,9 @@
 //! one inside it, that isn't Nonlinear's own.
 
 use std::collections::{BTreeSet, HashMap};
-use std::fs;
+use std::ffi::OsStr;
+use std::fs::{self, File};
+use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -15,6 +17,9 @@ use crate::git::{By, Git, NoAnswer};
 const FEW: usize = 50;
 /// If it took less than this, it is asked about four times as many the next time.
 const QUICK: Duration = Duration::from_millis(100);
+
+/// How much is read of a file that says where a repository is. No path is that long.
+const LONGEST: u64 = 5000;
 
 /// Whether a file can be somebody's work, by its name alone. Neither what git keeps for
 /// itself is, nor what macOS leaves in folders that somebody looked into, nor what
@@ -39,7 +44,7 @@ pub(crate) struct Found {
 /// Whether there are submodules in a worktree. Each of them is a repository of its own,
 /// so nothing in there counts.
 pub(crate) fn has_submodules(root: &Path) -> bool {
-    fs::symlink_metadata(root.join(".gitmodules")).is_ok()
+    is_there(&root.join(".gitmodules"))
 }
 
 /// Whose a file or folder is.
@@ -143,7 +148,7 @@ fn whose<'a>(root: &Path, file: &'a Path, seen: &mut HashMap<PathBuf, Whose>) ->
     for part in way.into_iter().rev() {
         let whose = *seen.entry(part.to_owned()).or_insert_with(|| {
             let path = root.join(part);
-            if fs::symlink_metadata(path.join(".git")).is_ok() {
+            if is_repository(&path) {
                 Whose::Another
             } else if path.is_symlink() {
                 Whose::Link
@@ -157,6 +162,34 @@ fn whose<'a>(root: &Path, file: &'a Path, seen: &mut HashMap<PathBuf, Whose>) ->
         }
     }
     (Whose::Ours, file)
+}
+
+/// Whether a folder is the top of another repository or worktree. Git takes no notice of
+/// anything else that is called `.git`, such as an empty folder, or a file that leads
+/// nowhere.
+fn is_repository(folder: &Path) -> bool {
+    let git = folder.join(".git");
+    let Ok(found) = fs::metadata(&git) else {
+        return false;
+    };
+    if !found.is_file() {
+        return is_there(&git.join("HEAD"));
+    }
+    // In a worktree or a submodule it is a file that says where the repository is.
+    let mut said = Vec::new();
+    let read = File::open(&git).and_then(|file| file.take(LONGEST).read_to_end(&mut said));
+    let Some(mut place) = said.strip_prefix(b"gitdir: ") else {
+        return false;
+    };
+    while let [rest @ .., b'\n' | b'\r'] = place {
+        place = rest;
+    }
+    let place = folder.join(OsStr::from_bytes(place));
+    read.is_ok() && is_there(&place.join("HEAD"))
+}
+
+fn is_there(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
 }
 
 #[cfg(test)]
