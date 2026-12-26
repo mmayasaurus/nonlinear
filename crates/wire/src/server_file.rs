@@ -25,6 +25,8 @@ const LOCK: &str = "nonlinear.lock";
 
 /// Which data folder this is, by the file in it that carries the lock. A real copy
 /// of a folder has another one.
+///
+/// Never for the window: these numbers can be too big for JavaScript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderId {
     pub device: u64,
