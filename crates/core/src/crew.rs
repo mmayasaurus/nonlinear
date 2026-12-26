@@ -57,8 +57,8 @@ pub(crate) struct Session {
     /// If `non run` named it, the own name of the program that was last at work in it.
     /// Only a hook of the program says that.
     pub program_run: Option<String>,
-    /// When a hook of that program last said something. Nothing once it has said that
-    /// the program ended.
+    /// When a hook of that program last said something, or of the one whose run this is.
+    /// Nothing once it has said that the program ended.
     pub program_heard: Option<Ms>,
     cleared_at: Option<Ms>,
     /// Its run is over, and nobody works in it now. It only keeps its claims for the

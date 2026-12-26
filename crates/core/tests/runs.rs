@@ -557,6 +557,21 @@ fn a_program_whose_start_went_unheard_counts_from_the_next_thing_it_does() {
     }
 }
 
+/// The agent signed on by hand, as when the server was closed while its program started.
+/// What its hooks say later shows that they can be heard, so the shorter limit is enough.
+#[test]
+fn a_plain_run_whose_start_went_unheard_is_known_to_have_hooks_later() {
+    let b = Bench::new();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    let session = run.signs_on(false, false).unwrap();
+    let limit = |b: &Bench| row::<Ms>(b, "expires_at - last_heard", &session);
+    assert_eq!(limit(&b), QUIET_UNSEEN);
+    assert!(run.known(Report::Working));
+    assert!(row::<bool>(&b, "hooked", &session));
+    assert_eq!(limit(&b), QUIET);
+}
+
 #[test]
 fn a_program_that_has_ended_says_nothing_more() {
     let b = Bench::new();
@@ -579,14 +594,19 @@ fn a_program_that_has_ended_says_nothing_more() {
 
 #[test]
 fn a_program_that_outlives_its_wrapper_keeps_its_claims() {
-    // With a command of its agent in between or without.
-    for says_something in [false, true] {
+    // With a command of its agent in between or without, and also if the server was closed
+    // until the program had started, and all it ever heard of the wrapper is its end.
+    for (says_something, signs_on) in [(false, true), (true, true), (false, false)] {
         let b = Bench::new();
         let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
-        let (wrapper, session) = wrapped(&b, crew, &here);
+        let wrapper = Run::plain(&b, crew, &here, "wrapper-1");
+        if signs_on {
+            wrapper.wraps().unwrap();
+        }
         let id = b.issue("One");
         let program = wrapper.program("run-1");
         assert!(program.known(START));
+        let session = program.session().unwrap().unwrap();
         program.claims(&id);
         assert!(wrapper.known(Report::Ended));
         // One that was under way when everything ended shows nothing.

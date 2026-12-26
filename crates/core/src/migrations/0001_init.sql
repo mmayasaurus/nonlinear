@@ -60,7 +60,8 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
   by_itself INTEGER NOT NULL DEFAULT 0, program_run TEXT, program_heard INTEGER, cleared_at INTEGER, run_ended_at INTEGER) STRICT;
 -- by_itself: nobody signed on, so it ends with its last claim.
 -- program_run: in a wrapper, whose name for the run is external_id, the program's own.
--- program_heard: when a hook of that program last said something. Empty once it has said that it ended.
+-- program_heard: when a hook of that program last said something, or of the one whose run this is. Empty once it has
+-- said that it ended.
 -- cleared_at: its conversation was cleared then, and goes on under another name.
 -- run_ended_at: nobody works in it since then. It is open for its claims, until the next run.
 CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,

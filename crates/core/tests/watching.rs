@@ -93,6 +93,16 @@ fn signed_on(
 /// What a hook of an agent's program says in a worktree, or the companion of `non run`,
 /// and whether the run is known. A name of its own is only given in a wrapper.
 fn says(b: &Bench, crew: i64, tree: &Path, run: (&str, Option<&str>), report: Report) -> bool {
+    tries(b, crew, tree, run, report).unwrap()
+}
+
+fn tries(
+    b: &Bench,
+    crew: i64,
+    tree: &Path,
+    run: (&str, Option<&str>),
+    report: Report,
+) -> Result<bool, CoreError> {
     let spot = Spot::look_up(&Place {
         program: "test".into(),
         folder: tree.into(),
@@ -103,7 +113,7 @@ fn says(b: &Bench, crew: i64, tree: &Path, run: (&str, Option<&str>), report: Re
     let said = b
         .store
         .report(&ctx(crew, None), "test", &spot.unwrap(), report);
-    said.unwrap().known
+    Ok(said?.known)
 }
 
 const START: Report = Report::Started(Start::New);
@@ -536,6 +546,8 @@ fn files_keep_no_claim_of_a_run_that_has_ended() {
     let ended = b.clock.now();
     assert_eq!(to_watch(&b), [] as [PathBuf; 0]);
     assert!(!watched(&b, &a));
+    let silent = "SELECT program_heard IS NULL FROM sessions WHERE id = ?1";
+    assert!(one::<bool>(&b, silent, [&a.session]), "it has said its end");
     files_change(&b, &tree, 30);
     assert_eq!(heard(&b, &a), ended);
     assert!(held(&b, &id));
@@ -617,20 +629,89 @@ fn a_sleep_gives_a_run_that_has_ended_no_more_than_its_end_did() {
     }
 }
 
+/// The agent that is started again changes files where the last one was. Taken for signs
+/// of that one, they would keep it at work for ever.
+#[test]
+fn a_run_that_crashed_makes_way_for_the_next_start_though_files_change() {
+    let b = bench();
+    let tree = folder(&b, "tree");
+    let a = with_hooks(&b, "agent-a", &tree);
+    let (id, _) = claim(&b, &a);
+    let starts =
+        |run: &str, start: Start| tries(&b, a.crew, &tree, (run, None), Report::Started(start));
+    let refused = |run: &str, start: Start| {
+        let said = starts(run, start);
+        assert!(
+            matches!(said, Err(CoreError::StandDown { .. })),
+            "{run}: {said:?}"
+        );
+    };
+    // For all that is known the first one is still there, and this could be its helper.
+    refused("run-2", Start::New);
+    files_change(&b, &tree, 25);
+    refused("run-3", Start::New);
+    // Its hooks count, and not those of anybody else.
+    assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Working));
+    assert!(!says(&b, a.crew, &tree, ("run-2", None), Report::Working));
+    files_change(&b, &tree, 25);
+    refused("run-4", Start::New);
+    files_change(&b, &tree, 5);
+    assert!(held(&b, &id));
+    // One that goes on for long isn't one that has just been started.
+    refused("run-2", Start::Compacted);
+    refused("run-2", Start::Cleared);
+    assert!(starts("run-5", Start::New).unwrap());
+    let newest = "SELECT id FROM sessions ORDER BY rowid DESC LIMIT 1";
+    assert_eq!(one::<String>(&b, newest, []), a.session, "with its claim");
+    assert!(held(&b, &id));
+    assert!(!says(&b, a.crew, &tree, ("run-1", None), Report::Working));
+    assert!(says(&b, a.crew, &tree, ("run-5", None), Report::Working));
+}
+
+/// What `non run` started isn't gone because its hooks are silent. Its companion says so.
+#[test]
+fn a_start_beside_a_wrapper_never_takes_its_place() {
+    let b = bench();
+    let tree = folder(&b, "tree");
+    let a = with_hooks(&b, "agent-a", &tree);
+    claim(&b, &a);
+    assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Running));
+    for _ in 0..60 {
+        b.pass(MINUTE);
+        assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Running));
+    }
+    let said = tries(&b, a.crew, &tree, ("run-2", None), START);
+    assert!(matches!(said, Err(CoreError::StandDown { .. })), "{said:?}");
+}
+
 // ---- Hooks and files together ----
 
 /// Either of them shows that the agent is there, and one is enough for the shorter limit.
+/// A sleep of the computer in between changes nothing about that.
 #[test]
 fn hooks_and_files_each_keep_a_claim_without_the_other() {
-    for (hooks, files) in [(true, false), (false, true), (true, true), (false, false)] {
+    for (hooks, files, sleeps) in [
+        (true, false, false),
+        (false, true, false),
+        (true, true, false),
+        (true, false, true),
+        (false, true, true),
+        (true, true, true),
+    ] {
+        let case = format!("hooks {hooks}, files {files}, sleeps {sleeps}");
         let b = bench();
         let tree = folder(&b, "tree");
         let a = with_hooks(&b, "agent-a", &tree);
         let (id, _) = claim(&b, &a);
         files_change(&b, &tree, 5);
-        let in_30_minutes = |b: &Bench| b.clock.now() + QUIET;
-        assert_eq!(runs_out(&b, &a), (in_30_minutes(&b), in_30_minutes(&b)));
-        for _ in 0..12 {
+        let from_now = |b: &Bench| (b.clock.now() + QUIET, b.clock.now() + QUIET);
+        assert_eq!(runs_out(&b, &a), from_now(&b), "{case}");
+        for round in 0..12 {
+            if sleeps && round % 4 == 1 {
+                b.sleep(9 * HOUR);
+                b.store.tick().unwrap();
+                assert_eq!(runs_out(&b, &a), from_now(&b), "{case}");
+            }
             if files {
                 files_change(&b, &tree, 10);
             } else {
@@ -640,17 +721,12 @@ fn hooks_and_files_each_keep_a_claim_without_the_other() {
                 assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Working));
             }
         }
-        assert_eq!(
-            held(&b, &id),
-            hooks || files,
-            "hooks {hooks}, files {files}"
-        );
-        if hooks || files {
-            assert_eq!(runs_out(&b, &a), (in_30_minutes(&b), in_30_minutes(&b)));
-            // And once both have gone quiet, it is over as soon as with one of them.
-            b.pass(QUIET + 1);
-            assert!(!held(&b, &id));
-        }
+        // Once both have gone quiet, it is over as soon as with one of them.
+        assert_eq!(runs_out(&b, &a), from_now(&b), "{case}");
+        b.pass(QUIET);
+        assert!(held(&b, &id), "{case}");
+        b.pass(1);
+        assert!(!held(&b, &id), "{case}");
     }
 }
 

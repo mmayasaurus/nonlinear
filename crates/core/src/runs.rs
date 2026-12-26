@@ -89,11 +89,17 @@ impl Store {
                 Some(_) => return Ok(None),
                 None => sessions.iter().find(|session| {
                     // One that `non run` named keeps that name when it is cleared.
-                    cleared
+                    let cleared = cleared
                         && at.program_run.is_none()
                         && session.program_run.is_none()
-                        && session.was_cleared(tx.now)
-                        && session.is_at(at)
+                        && session.was_cleared(tx.now);
+                    // As above, where nobody but the program itself says that it is there.
+                    // Files that change don't show it: by now that is most likely the work
+                    // of the one that was started again.
+                    let crashed = start == Start::New
+                        && !session.wrapped
+                        && session.program_is_silent(tx.now, tx.limits);
+                    (cleared || crashed) && session.is_at(at)
                 }),
             };
             let session = match goes_on {
@@ -200,8 +206,8 @@ impl Store {
             // What is known about how to hear from the agent was about this run. From here
             // on a file that changes there is no sign of it either.
             tx.conn.execute(
-                "UPDATE sessions SET program_heard = iif(?2, program_heard, NULL),
-                     cleared_at = NULL, hooked = 0
+                "UPDATE sessions SET cleared_at = NULL, hooked = 0,
+                     program_heard = iif(?2 AND program_run IS NOT NULL, program_heard, NULL)
                  WHERE id = ?1",
                 params![session.id, may_go_on],
             )?;
@@ -318,15 +324,13 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
     Ok(Some(session))
 }
 
-/// Notes that this program is at work in a session that `non run` named, and that its
-/// hooks can be heard.
+/// Notes that this program is at work in a session, and that its hooks can be heard. It
+/// has a name of its own only in one that `non run` named.
 fn tie(tx: &Tx, session: &str, at: &Spot) -> Result<(), CoreError> {
-    if at.program_run.is_some() {
-        tx.conn.execute(
-            "UPDATE sessions SET program_run = ?1, program_heard = ?2, hooked = 1 WHERE id = ?3",
-            params![at.program_run, tx.now, session],
-        )?;
-    }
+    tx.conn.execute(
+        "UPDATE sessions SET program_run = ?1, program_heard = ?2, hooked = 1 WHERE id = ?3",
+        params![at.program_run, tx.now, session],
+    )?;
     Ok(())
 }
 
