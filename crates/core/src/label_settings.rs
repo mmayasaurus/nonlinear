@@ -185,7 +185,15 @@ pub(crate) fn not_as_seen(
 ) -> Result<Option<Value>, CoreError> {
     let Change { field, from, to } = change;
     let now = now(tx.conn, label, *field)?;
-    if now == *to {
+    let wanted = match (field, to.as_str()) {
+        (Field::Group, Some(group)) => {
+            // It is spelled as the others in that group spell it.
+            let known = Known::read(tx.conn, label.team)?;
+            json!(known.group(group.trim(), Some(label.id)).0)
+        }
+        _ => to.clone(),
+    };
+    if now == wanted {
         return Ok(None);
     }
     let losing = match field {

@@ -1,8 +1,11 @@
 //! What the owner sets for a crew member.
 
+use std::collections::BTreeMap;
+
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
+use crate::claims::team_prefix;
 use crate::crew::{clean_name, set_name, teams_once};
 use crate::edit::nobody_knows;
 use crate::edit_forms::texts;
@@ -20,19 +23,19 @@ pub(crate) fn now(conn: &Connection, crew: &Thing, field: Field) -> Result<Value
         Field::Family => crew.column(conn, "family"),
         Field::Strengths => crew.column(conn, "strengths"),
         Field::Account => crew.column(conn, "account_label"),
-        Field::Teams => Ok(json!(teams(conn, crew.id)?)),
+        Field::Teams => Ok(json!(teams(conn, crew.id, false)?)),
         _ => Err(nobody_knows(crew, field)),
     }
 }
 
-/// The prefixes of the teams it is limited to. One in the trash isn't shown.
-fn teams(conn: &Connection, crew: i64) -> Result<Vec<String>, CoreError> {
+/// The prefixes of the teams it is limited to: those that show, or those in the trash.
+fn teams(conn: &Connection, crew: i64, in_the_trash: bool) -> Result<Vec<String>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT prefix FROM crew_teams JOIN teams ON teams.id = team_id
-         WHERE crew_id = ?1 AND trashed_at IS NULL ORDER BY prefix",
+         WHERE crew_id = ?1 AND (trashed_at IS NOT NULL) = ?2 ORDER BY prefix",
     )?;
     let teams = statement
-        .query_map([crew], |r| r.get(0))?
+        .query_map(params![crew, in_the_trash], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     Ok(teams)
 }
@@ -84,28 +87,36 @@ pub(crate) fn fits_strengths(strengths: &str) -> Result<(), CoreError> {
 }
 
 /// What it has claimed in a team it leaves stays with it. It only gets nothing new there.
+///
+/// One in the trash stays, for when that team comes back. Only without any teams it may
+/// work in all of them, so then that one goes too, and the history names it.
 fn set_teams(tx: &Tx, crew: &Thing, rule: &Rule, to: &Value) -> Result<(), CoreError> {
     let given = texts(to).unwrap_or_default();
-    let mut ids = Vec::new();
+    let mut wanted = BTreeMap::new();
     for prefix in teams_once(&given)? {
-        ids.push(team_id(tx.conn, prefix)?);
+        let id = team_id(tx.conn, prefix)?;
+        wanted.insert(team_prefix(tx.conn, id)?, id);
     }
-    let before = teams(tx.conn, crew.id)?;
+    let before = teams(tx.conn, crew.id, false)?;
+    if before.iter().eq(wanted.keys()) {
+        return Ok(());
+    }
+    let after: Vec<&String> = wanted.keys().collect();
+    let mut said = crew.said().field(Field::Teams, json!(before), json!(after));
+    let unseen = teams(tx.conn, crew.id, true)?;
+    if wanted.is_empty() && !unseen.is_empty() {
+        said = said.note("in_the_trash", json!(unseen), json!([]));
+    }
     tx.conn.execute(
         "DELETE FROM crew_teams WHERE crew_id = ?1
-             AND team_id IN (SELECT id FROM teams WHERE trashed_at IS NULL)",
-        [crew.id],
+             AND (?2 OR team_id IN (SELECT id FROM teams WHERE trashed_at IS NULL))",
+        params![crew.id, wanted.is_empty()],
     )?;
-    for team in ids {
+    for team in wanted.values() {
         tx.conn.execute(
             "INSERT INTO crew_teams(crew_id, team_id) VALUES(?1, ?2)",
             params![crew.id, team],
         )?;
     }
-    let after = teams(tx.conn, crew.id)?;
-    if before == after {
-        return Ok(());
-    }
-    let said = crew.said().field(Field::Teams, json!(before), json!(after));
     said.save(tx, rule.event)
 }

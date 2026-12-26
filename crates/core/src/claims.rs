@@ -870,7 +870,7 @@ pub(crate) fn may_work_in(conn: &Connection, crew: i64, team: i64) -> Result<boo
     )?)
 }
 
-fn team_prefix(conn: &Connection, team: i64) -> Result<String, CoreError> {
+pub(crate) fn team_prefix(conn: &Connection, team: i64) -> Result<String, CoreError> {
     Ok(
         conn.query_row("SELECT prefix FROM teams WHERE id = ?1", [team], |r| {
             r.get(0)

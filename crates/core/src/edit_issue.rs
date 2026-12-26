@@ -13,7 +13,7 @@ use crate::issues::{
     proof_level, same_issue, touch,
 };
 use crate::labels::{Labels, On, shown_now};
-use crate::lines::{as_seen as lines_as_seen, lines_now, set_lines};
+use crate::lines::{as_seen as lines_as_seen, as_wanted as lines_as_wanted, lines_now, set_lines};
 use crate::people::{Person, person};
 use crate::search;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
@@ -81,7 +81,10 @@ pub(crate) fn as_seen(tx: &Tx, issue: &Thing, change: &Change) -> Result<bool, C
         // Two who change different ones don't undo each other.
         Field::Owners => Ok(true),
         Field::Labels => labels(tx, issue)?.as_seen(change),
-        Field::DoneMeans => lines_as_seen(conn, issue.id, &lines(from).unwrap_or_default()),
+        Field::DoneMeans => Ok(
+            lines_as_seen(conn, issue.id, &lines(from).unwrap_or_default())?
+                || lines_as_wanted(tx, &issue.as_issue(), &lines(to).unwrap_or_default())?,
+        ),
         _ => Ok(there(from)? || there(to)?),
     }
 }

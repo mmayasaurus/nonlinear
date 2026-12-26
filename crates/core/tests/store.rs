@@ -355,10 +355,11 @@ fn a_log_whose_database_is_gone_is_never_cleared_away() {
 /// database is back.
 ///
 /// With other sizes SQLite may not notice, and then the wrong database opens. That is
-/// a known limit, and not what this is about.
+/// a known limit, and not what this is about. Which sizes those are depends on how many
+/// pages an empty database has: with more tables, the smallest one here may have to grow.
 #[test]
 fn a_refused_start_keeps_the_log_for_the_database_it_belongs_to() {
-    for newer in [1, 5, 30, 150] {
+    for newer in [3, 5, 30, 150] {
         let b = Bench::new();
         let id = b.issue("one");
         let say = |text: &str| b.store.comment(&owner_ctx(), &id, text).unwrap();
@@ -1218,7 +1219,7 @@ fn an_issue_lists_the_owner_once() {
 
 /// What adds a row to each table whose numbers other places keep: the history, a link,
 /// something an agent has written down.
-const NUMBERED: [(&str, &str); 7] = [
+const NUMBERED: [(&str, &str); 8] = [
     (
         "issues",
         "INSERT INTO issues(team_id, number, title, status_id, board_order, created_by, created_at,
@@ -1228,6 +1229,10 @@ const NUMBERED: [(&str, &str); 7] = [
     (
         "comments",
         "INSERT INTO comments(issue_id, author, body, at) VALUES(1, 'owner', 'more', 0)",
+    ),
+    (
+        "done_means",
+        "INSERT INTO done_means(issue_id, position, text) VALUES(1, 9, 'more')",
     ),
     (
         "handoffs",

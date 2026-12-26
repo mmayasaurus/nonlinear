@@ -158,24 +158,7 @@ pub(crate) fn as_seen(conn: &Connection, issue: i64, seen: &[Line]) -> Result<bo
 /// Gives an issue these lines, in this order.
 pub(crate) fn set_lines(tx: &Tx, issue: &Found, wanted: &[Line]) -> Result<(), CoreError> {
     let before = stored(tx.conn, issue.id)?;
-    let mut after = Vec::new();
-    let mut named = HashSet::new();
-    for line in wanted {
-        if let Some(id) = line.id
-            && !named.insert(id)
-        {
-            return Err(CoreError::Invalid(format!(
-                "The list of \"done means\" lines names line number {id} twice."
-            )));
-        }
-        after.push(wanted_line(tx, issue, &before, line)?);
-    }
-    let texts: Vec<String> = after.iter().map(|line| line.text.clone()).collect();
-    let texts = DONE_MEANS.read(&texts, |line| line)?;
-    let texts: Vec<String> = texts.into_iter().map(str::to_owned).collect();
-    for (line, text) in after.iter_mut().zip(texts) {
-        line.text = text;
-    }
+    let mut after = wanted_lines(tx, issue, &before, wanted)?;
     if before == after {
         return Ok(());
     }
@@ -198,6 +181,48 @@ pub(crate) fn set_lines(tx: &Tx, issue: &Found, wanted: &[Line]) -> Result<(), C
     Said::of_issue(issue.id)
         .field(Field::DoneMeans, old, new)
         .save(tx, "issue.done_means")
+}
+
+/// What the lines that are asked for come to.
+fn wanted_lines(
+    tx: &Tx,
+    issue: &Found,
+    before: &[Stored],
+    wanted: &[Line],
+) -> Result<Vec<Stored>, CoreError> {
+    let mut after = Vec::new();
+    let mut named = HashSet::new();
+    for line in wanted {
+        if let Some(id) = line.id
+            && !named.insert(id)
+        {
+            return Err(CoreError::Invalid(format!(
+                "The list of \"done means\" lines names line number {id} twice."
+            )));
+        }
+        after.push(wanted_line(tx, issue, before, line)?);
+    }
+    let texts: Vec<String> = after.iter().map(|line| line.text.clone()).collect();
+    let texts = DONE_MEANS.read(&texts, |line| line)?;
+    let texts: Vec<String> = texts.into_iter().map(str::to_owned).collect();
+    for (line, text) in after.iter_mut().zip(texts) {
+        line.text = text;
+    }
+    Ok(after)
+}
+
+/// Whether the lines are already as somebody wants them. A new one never is: it has no
+/// number, so it can't be told from a second one like it.
+pub(crate) fn as_wanted(tx: &Tx, issue: &Found, wanted: &[Line]) -> Result<bool, CoreError> {
+    let before = stored(tx.conn, issue.id)?;
+    match wanted_lines(tx, issue, &before, wanted) {
+        Ok(after) => Ok(before == after),
+        // What is wrong with them is said once it is clear that they saw what is there.
+        Err(CoreError::Invalid(_) | CoreError::NotFound(_) | CoreError::Changed { .. }) => {
+            Ok(false)
+        }
+        Err(other) => Err(other),
+    }
 }
 
 /// What a line that is asked for comes to.

@@ -195,6 +195,14 @@ fn each_field_has_one_event_with_both_values() {
         );
         seen.push(event.kind.clone());
 
+        // Once more, or somebody was quicker with the same. Nobody has lost anything.
+        let (again, more) = left(&b, || {
+            change_it(&b, what.clone(), field, from.clone(), to.clone())
+                .unwrap_or_else(|why| panic!("{which}, once more: {why}"))
+        });
+        assert_eq!((again.len(), more.len()), (0, 0), "{which}: {more:?}");
+        assert_eq!(difference(&after, &all_there_is(&b)), [""; 0], "{which}");
+
         let (_, undone) = left(&b, || {
             b.store
                 .edit(&owner_ctx(), &way_back(&b, &events))
@@ -749,6 +757,9 @@ fn a_label_that_comes_into_a_pick_one_group_is_like_any_other_there() {
     }
     let tiny = label_of(&b, "Tiny").id;
     let group = |from: Value, to: Value| change_it(&b, What::Label(tiny), Field::Group, from, to);
+    // However the group is written, nobody loses a label without a word.
+    let now = changed(group(json!(null), json!(" size "))).2;
+    assert_eq!(now, json!({ "group": null, "issues": 1, "projects": 0 }));
     let now = changed(group(json!(null), json!("size"))).2;
     assert_eq!(now, json!({ "group": null, "issues": 1, "projects": 0 }));
     let before = all_there_is(&b);
@@ -893,6 +904,45 @@ fn the_crew_is_changed_by_the_same_rules_as_it_is_added() {
     to(Field::Teams, json!(["oth"]), json!(["TST", "OTH"])).unwrap();
     to(Field::Teams, json!(["TST", "OTH"]), json!([])).unwrap();
     let _ = z;
+}
+
+/// No teams stands for every team. That has to be true too when one that the agent was
+/// limited to is in the trash, where nobody sees it.
+#[test]
+fn an_agent_for_every_team_isnt_held_by_one_in_the_trash() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("An issue");
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    b.store.add_team(&owner_ctx(), "BIN", "Gone").unwrap();
+    let to = |from: Value, to: Value| change_it(&b, What::Crew(a.id), Field::Teams, from, to);
+    to(json!([]), json!(["OTH", "BIN"])).unwrap();
+    seed(
+        &b,
+        "seed",
+        "UPDATE teams SET trashed_at = 1 WHERE prefix = 'BIN'",
+    );
+
+    // With another team it is still limited to that one, for when it comes back.
+    to(json!(["OTH"]), json!(["OTH", "TST"])).unwrap();
+    seed(
+        &b,
+        "seed",
+        "UPDATE teams SET trashed_at = NULL WHERE prefix = 'BIN'",
+    );
+    assert_eq!(basics(&b).crew[0].teams, ["BIN", "OTH", "TST"]);
+    seed(
+        &b,
+        "seed",
+        "UPDATE teams SET trashed_at = 1 WHERE prefix = 'BIN'",
+    );
+    to(json!(["OTH", "TST"]), json!(["OTH"])).unwrap();
+
+    let (_, events) = left(&b, || to(json!(["OTH"]), json!([])).unwrap());
+    // What it was limited to and nobody saw is said, or it would be gone without a word.
+    assert_eq!(events[0].before["in_the_trash"], json!(["BIN"]));
+    assert_eq!(basics(&b).crew[0].teams, [""; 0]);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
 }
 
 // ---- Facts and comments ----

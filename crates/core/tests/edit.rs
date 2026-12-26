@@ -177,6 +177,7 @@ fn each_field_has_one_event_with_both_values() {
     let issue = row_id(&b, "TST-1");
     let mut kinds_seen = Vec::new();
     for (field, from, to) in cases {
+        let has_a_new_line = field == Field::DoneMeans;
         let before = all_there_is(&b);
         let (done, events) = left(&b, || {
             set(&b, "TST-1", field, from.clone(), to.clone()).unwrap()
@@ -194,6 +195,19 @@ fn each_field_has_one_event_with_both_values() {
         }
         assert_ne!(event.before["fields"][&name], event.after["fields"][&name]);
         kinds_seen.push(event.kind.clone());
+
+        // Once more, or somebody was quicker with the same. Nobody has lost anything.
+        let again = || set(&b, "TST-1", field, from.clone(), to.clone());
+        if has_a_new_line {
+            // A new line has no number, so it can't be told from a second one like it.
+            nothing_changes(&b, &owner_ctx(), |_| again());
+        } else {
+            let (done, more) = left(&b, || {
+                again().unwrap_or_else(|why| panic!("{field:?}, once more: {why}"))
+            });
+            assert_eq!((done.len(), more.len()), (0, 0), "{field:?}: {more:?}");
+        }
+        assert_eq!(difference(&after, &all_there_is(&b)), [""; 0], "{field:?}");
 
         // Back, and back again.
         let (_, undone) = left(&b, || {
@@ -781,11 +795,20 @@ fn lines_that_somebody_else_changed_are_not_written_over() {
     );
     assert!(refused(json!([{ "id": one }, { "text": "First." }])).contains("is there twice"));
     assert!(refused(json!([{ "text": " " }])).contains("can't be empty"));
+    // Somebody was quicker with the very same change: there is nothing to refuse.
+    let reworded = json!([{ "id": two, "text": "Later." }, { "id": one, "met": {} }]);
+    to(&now, reworded.clone()).unwrap();
+    assert_eq!(to(&now, reworded).unwrap(), [0; 0]);
+    // The same words, but that it is met now is news to them.
+    let unmet = json!([{ "id": two }, { "id": one, "still_met": false }]);
+    assert_eq!(changed(to(&now, unmet)).1, Field::DoneMeans);
     // Another issue's line can't be taken over.
+    let now = lines(&b, &id);
     let mut other = new_issue("Another");
     other.done_means = vec!["Theirs.".into()];
     let theirs = lines(&b, &create(&b, other))[0]["id"].clone();
-    assert!(refused(json!([{ "id": theirs, "text": "Mine." }])).contains("has no line number"));
+    let taken = json!([{ "id": theirs, "text": "Mine." }]);
+    assert!(invalid(to(&now, taken)).contains("has no line number"));
 }
 
 // ---- Status and place ----
@@ -1184,16 +1207,8 @@ const FOR_AGENTS: [Field; 9] = [
 fn agents_change_only_what_they_may() {
     let (b, a, cases) = one_of_each();
     let z = b.agent("agent-b", "two");
-    let away = agent_in(&b, "agent-c", &["OTH-NOT-YET"][..0]);
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
-    seed(
-        &b,
-        "seed",
-        &format!(
-            "INSERT INTO crew_teams(crew_id, team_id) VALUES({}, 2)",
-            away.id
-        ),
-    );
+    let away = agent_in(&b, "agent-c", &["OTH"]);
     type Try<'a> = (&'a str, Agent, Option<&'a str>, &'a str);
     // Who files TST-1, who has it, and what an agent that may not is told.
     let tries: Vec<Try> = vec![
@@ -1346,6 +1361,57 @@ fn agents_change_only_what_they_may() {
 }
 
 /// The label that means "only you can say that this is done" is part of the bar.
+/// A tie is between two issues, and one of them is enough to say it or to take it back.
+#[test]
+fn an_agent_ties_issues_if_it_may_change_one_of_them() {
+    let b = Bench::quick();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "one"));
+    let (mine, theirs, other) = (b.issue("Mine"), b.issue("Theirs"), b.issue("Another"));
+    claim(&b, &a, &mine);
+    claim(&b, &z, &theirs);
+    let blocks = |ctx: &Ctx, from: &str, to: &str| b.store.relate(ctx, from, "blocks", to);
+    let frees = |ctx: &Ctx, from: &str, to: &str| b.store.unrelate(ctx, from, "blocks", to);
+    let blocked_by = |id: &str| view(&b, id).blocked_by;
+    // Its own is the one or the other.
+    for (from, to) in [(&mine, &other), (&other, &mine)] {
+        blocks(&a.ctx(), from, to).unwrap();
+        assert_eq!(blocked_by(to), [from.as_str()]);
+        let error = nothing_changes(&b, &z.ctx(), |ctx| frees(ctx, from, to));
+        assert!(matches!(
+            error,
+            CoreError::StandDown { .. } | CoreError::Forbidden(_)
+        ));
+        let ((), events) = left(&b, || frees(&a.ctx(), from, to).unwrap());
+        assert_eq!(kinds(&events), ["issue.unrelate", "issue.unrelate"]);
+        let tie = json!({ "from": from, "kind": "blocks", "to": to });
+        assert_eq!((&events[0].before, &events[1].before), (&tie, &tie));
+        assert_eq!(blocked_by(to), [""; 0]);
+        // It isn't so any more, and that is fine.
+        assert_eq!(left(&b, || frees(&a.ctx(), from, to).unwrap()).1, []);
+    }
+    let error = nothing_changes(&b, &a.ctx(), |ctx| blocks(ctx, &theirs, &other));
+    assert!(
+        error.to_string().starts_with("\"agent-b\" has TST-2"),
+        "{error}"
+    );
+    // Being related goes both ways, so it doesn't matter who is named first.
+    b.store
+        .relate(&owner_ctx(), &mine, "related", &other)
+        .unwrap();
+    b.store
+        .unrelate(&a.ctx(), &other, "related", &mine)
+        .unwrap();
+    assert_eq!(view(&b, &mine).links, []);
+    // One kind of tie is not another.
+    blocks(&owner_ctx(), &mine, &other).unwrap();
+    b.store
+        .unrelate(&owner_ctx(), &mine, "duplicate", &other)
+        .unwrap();
+    assert_eq!(blocked_by(&other), [mine.as_str()]);
+    let why = b.store.unrelate(&owner_ctx(), &mine, "likes", &other);
+    assert!(invalid(why).starts_with("There is no relation called \"likes\"."));
+}
+
 #[test]
 fn an_agent_can_ask_for_the_owners_look_and_not_call_it_off() {
     let b = Bench::quick();
