@@ -21,6 +21,8 @@ pub enum Trouble {
     OldReplies,
     /// The file with the agents' keys is behind the crew.
     AgentKeys,
+    /// `worktrees_to_watch`, `note_watched` or `note_change_in`
+    Watching,
 }
 
 const LATE: About = About {
@@ -60,6 +62,14 @@ const KEYS: About = About {
     quiet: Some(DAY),
 };
 
+const WATCHING: About = About {
+    what: "Nonlinear can't note that agents are changing files.",
+    advice: "Until it can, an agent that does nothing else for a long time can lose the issue \
+             that it is working on. Check that the disk has free space. It is tried again every \
+             30 seconds.",
+    quiet: Some(DAY),
+};
+
 impl Trouble {
     fn about(self) -> &'static About {
         match self {
@@ -68,6 +78,7 @@ impl Trouble {
             Trouble::Housekeeping => &HOUSEKEEPING,
             Trouble::OldReplies => &REPLIES,
             Trouble::AgentKeys => &KEYS,
+            Trouble::Watching => &WATCHING,
         }
     }
 }

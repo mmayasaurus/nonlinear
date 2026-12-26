@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.94.1"
+rust-version = "1.101.0"
 license = "MIT"
 
 # Crates take these with `workspace = true` when they need them.
@@ -33,6 +33,9 @@ ureq = { version = "3.6", default-features = false }
 notify = "9.0"
 # To hear from the system when another program ends.
 nix = { version = "0.31", default-features = false, features = ["event", "signal"] }
+# Comes with tempfile. Says how many files a program may have open, and what disk a
+# folder is on.
+rustix = { version = "1.1", features = ["fs", "process"] }
 rmcp = { version = "3.17", features = ["server", "transport-io"] }
 serde = "1"
 serde_json = "1"

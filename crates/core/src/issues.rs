@@ -176,10 +176,19 @@ pub(crate) fn proof_level(conn: &Connection, issue: i64) -> Result<String, CoreE
         [issue],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
+    level_of(own, &rules, kind.as_deref())
+}
+
+/// The same, by the issue's own level, its team's rules and its type.
+pub(crate) fn level_of(
+    own: Option<String>,
+    rules: &str,
+    kind: Option<&str>,
+) -> Result<String, CoreError> {
     if let Some(level) = own {
         return Ok(level);
     }
-    let rules: Value = serde_json::from_str(&rules)?;
+    let rules: Value = serde_json::from_str(rules)?;
     let level = kind
         .and_then(|kind| rules.get(kind))
         .or_else(|| rules.get("*"))
@@ -311,10 +320,13 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<S
         [team],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    // A new one goes to the top of its column.
     tx.conn.execute(
         "INSERT INTO issues(team_id, number, title, description, type, area, status_id, priority,
-             project_id, parent_id, touches, outside, created_by, created_at, updated_at)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)",
+             project_id, parent_id, touches, outside, created_by, created_at, updated_at,
+             board_order)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14,
+             (SELECT coalesce(min(board_order) - 1, 0) FROM issues WHERE status_id = ?7))",
         params![
             team,
             number,

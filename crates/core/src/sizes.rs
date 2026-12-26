@@ -24,6 +24,9 @@ pub(crate) const TEAMS: usize = 100;
 /// The other issues that a claim names.
 pub(crate) const OTHERS: usize = 100;
 
+/// The rows or lines that can be read at once.
+const AT_ONCE: usize = 1000;
+
 /// How many characters the name of an area, a type, a model family or an account
 /// can have, as other names.
 /// Also for what is only looked up, such as an ID: a refusal names it, and must
@@ -57,6 +60,11 @@ pub(crate) const DATA_FOLDER: usize = DATABASE_PATH - "/backups".len() - COPY;
 pub(crate) const SECOND_FOLDER: usize = DATABASE_PATH - "/nonlinear-backup-0123abcd".len() - COPY;
 pub(crate) const ONE_BACKUP: usize = DATABASE_PATH - "/nonlinear.db".len();
 
+/// How many bytes the name of something that the owner chose can have, and what is kept
+/// for it. In bytes, because only programs write and read them.
+pub(crate) const PREF_KEY: usize = 200;
+pub(crate) const PREF: usize = 200 * 1024;
+
 /// What to do about a text that is too long.
 pub(crate) const SHORTER: &str = "Make it shorter.";
 pub(crate) const ATTACH: &str = "Put the rest in a file and attach it.";
@@ -76,6 +84,18 @@ pub(crate) fn at_most(
     Err(CoreError::Invalid(format!(
         "{what} can be {} characters at most. {instead}",
         with_commas(limit)
+    )))
+}
+
+/// Refuses to look up more than this many at once. `what` says of what, such as
+/// "issues".
+pub(crate) fn at_once(count: usize, what: &str) -> Result<(), CoreError> {
+    if count <= AT_ONCE {
+        return Ok(());
+    }
+    Err(CoreError::Invalid(format!(
+        "At most {} {what} can be read at once. Ask for fewer.",
+        with_commas(AT_ONCE)
     )))
 }
 

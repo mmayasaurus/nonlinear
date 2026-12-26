@@ -1,0 +1,9 @@
+// Everything that runs in Node: the tests, the scripts and the settings of the tools.
+{
+  "extends": "./tsconfig.page.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node"]
+  },
+  "include": ["src/**/*.test.*", "tests", "scripts", "*.ts", "*.js"],
+  "exclude": []
+}

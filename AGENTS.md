@@ -16,8 +16,10 @@ Read these before you change anything. The project owner is "the owner".
   owner empties the trash (that arrives in stage 1b).
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. One exception: "last heard from" times are not events,
-  because they would bury the real history.
+  an `events` row. Two exceptions, because they would bury the real history:
+  "last heard from" times, and readings of usage (how much of an AI plan is
+  used, and tokens by day). They are saved in such a transaction too. Nobody
+  decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data
@@ -31,18 +33,59 @@ Read these before you change anything. The project owner is "the owner".
   says what was tested, what was only written, and what could still break. It
   merges when checks pass and every actionable review comment is dealt with.
 - Before you use a library call for the first time, read that library's current
-  documentation. The pinned versions are in `Cargo.toml`. Don't move `rusqlite`
-  past 0.43 until `rusqlite_migration` accepts the newer version.
+  documentation. The pinned versions are in `Cargo.toml` and `web/package.json`.
+  Don't move `rusqlite` past 0.43 until `rusqlite_migration` accepts the newer
+  version.
 
 ## Checks to run
 
 ```sh
 cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 scripts/check-names.sh
 scripts/check-private.sh
 ```
 
-The last one skips itself, and says so, on a computer with no private word list.
+`check-private.sh` skips itself, and says so, on a computer with no private word list.
 If a list is set up but can't be read, it fails.
+
+If you changed something under `web/`, also run these there. `npm ci` comes first.
+`web/.node-version` says which Node.
+
+```sh
+npm run check
+npm test
+npm run licenses
+npm run e2e
+```
+
+`check` looks at types and style, `licenses` at what we may ship, and `e2e` opens
+the built page in WebKit. `npx playwright install webkit` gets the WebKit it needs.
+Run that again after Playwright gets a new version. WebKit can't start inside a
+command sandbox on a Mac, so run `npm run e2e` outside it. Inside, it says nothing
+for three minutes and then fails.
+
+For the types alone use `npm run types`. `npx tsc` looks at nothing here, and
+says nothing about that.
+
+Code in `web/src/` runs in the window, so it can't use anything of Node. If
+TypeScript says that it doesn't know `process` or `node:fs` there, find another
+way. Don't add Node's types to `web/tsconfig.page.json`.
+
+## Packages for the window
+
+- Exact versions only, and `web/package-lock.json` is committed.
+- Packages run no programs while they are installed. `web/.npmrc` sees to that.
+- What ends up in the page belongs under `dependencies`, everything else under
+  `devDependencies`. `web/licenses.json` lists the licenses that may ship, and
+  names each tool that has another one. Don't add a license that may ship. Ask
+  the owner.
+- Our own style sheets don't bring in one of a package with `@import`. Import it
+  in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
+  `?inline`. `licenses` refuses both, because it can't see what comes in that way.
+- `licenses` can't see a file that was copied into `web/` by hand. Look at the
+  license of such a file yourself.
+- There are two TypeScripts. `@typescript/native` is version 7 and checks the
+  types. `typescript` is version 6, because `typescript-eslint` can't work with 7
+  yet. Take version 6 out when it can.

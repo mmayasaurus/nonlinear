@@ -1,0 +1,720 @@
+//! Files that change where an agent works show that it is busy, whatever program it
+//! runs in. Each worktree where one works alone on what it has claimed is watched
+//! from a thread of its own: its disk may never answer, and then nobody else waits.
+//! The rounds only take what those threads have found, and are the only ones here
+//! that touch the database.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::ffi::OsString;
+use std::fmt;
+use std::fs;
+use std::io::ErrorKind;
+use std::mem;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use nonlinear_core::{CoreError, Trouble};
+use notify::event::{CreateKind, EventKindMask, RemoveKind};
+use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use rustix::fs::statfs;
+use rustix::process::{Resource, getrlimit};
+use tokio::sync::Notify;
+
+use crate::door::App;
+use crate::git::Git;
+use crate::jobs;
+use crate::work::{Found, can_count, has_submodules, judge};
+
+/// How long is waited after the first of several changes. One save is often a few of
+/// them, and a build is thousands.
+const GATHERING: Duration = Duration::from_millis(200);
+/// How many files that changed are kept at most until git is asked about them, in one
+/// folder and in all. Of more than that only the folder is.
+const IN_ONE_FOLDER: usize = 100;
+const IN_ALL: usize = 5000;
+
+/// How many files must stay free for connections, the database and everything else.
+const SPARE: u64 = 160;
+/// What macOS opens for each watch: every folder on the way to it, and this many more
+/// at most. Its documentation says nothing about that, so it was counted.
+const MORE: u64 = 6;
+
+/// `MNT_LOCAL` in sys/mount.h: the disk belongs to this Mac.
+const LOCAL: u32 = 0x1000;
+
+/// How files are watched. Tests need other values.
+#[derive(Debug, Clone)]
+pub struct Watching {
+    /// The program that knows what git ignores.
+    pub git: PathBuf,
+    /// How long it may take for one answer.
+    pub patience: Duration,
+    /// How long it may look, for all that changed since the last time, for files that it
+    /// keeps although it ignores them.
+    pub looks_up: Duration,
+    /// The home folder, which is never watched.
+    pub user: Option<PathBuf>,
+    /// How often is looked where agents work and whether that is still there, and how
+    /// much time is between two questions to git at least.
+    pub look: Duration,
+    /// How much time is between two signs of life from one worktree at least. Ten times
+    /// as long passes until one that couldn't be watched is tried again.
+    pub between: Duration,
+    /// How long it is remembered that nothing counts in a folder. Not everything that
+    /// changes that can be seen from here.
+    pub remembered: Duration,
+}
+
+impl Default for Watching {
+    fn default() -> Self {
+        Watching {
+            git: "git".into(),
+            patience: Duration::from_secs(10),
+            looks_up: Duration::from_secs(1),
+            user: std::env::home_dir(),
+            look: Duration::from_secs(5),
+            between: Duration::from_secs(30),
+            remembered: Duration::from_secs(10 * 60),
+        }
+    }
+}
+
+impl Watching {
+    /// How long a thread may say nothing before its disk counts as one that doesn't
+    /// answer. In between git may be asked by its rules, then again and again until
+    /// `looks_up` is over, and at last whether it answers at all.
+    fn late(&self) -> Duration {
+        self.look * 3 + self.patience * 3 + self.looks_up
+    }
+}
+
+/// Why a worktree isn't watched. The log says it, so there is no name or path in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Why {
+    Gone,
+    Home,
+    Own,
+    Closed,
+    Elsewhere,
+    Git,
+    Silent,
+    System,
+    Crash,
+}
+
+impl fmt::Display for Why {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(match self {
+            Why::Gone => "it isn't there any more, or is no git worktree any more",
+            Why::Home => "it is the home folder or one above it, which are never watched",
+            Why::Own => "Nonlinear itself writes to it all the time",
+            Why::Closed => {
+                "Nonlinear isn't allowed to look into it. If it is in Documents, on the Desktop \
+                 or in iCloud Drive, allow it in System Settings under Privacy & Security, Files \
+                 & Folders"
+            }
+            Why::Elsewhere => "it is on another computer's disk, where changes can go unseen",
+            Why::Git => "git isn't there, takes too long, or can't say what it ignores in it",
+            Why::Silent => "its disk doesn't answer",
+            Why::System => "macOS can't watch it",
+            Why::Crash => "of a mistake in Nonlinear",
+        })
+    }
+}
+
+/// The worktrees that are watched, or that a thread is still busy with.
+pub struct Watches {
+    app: Arc<App>,
+    all: BTreeMap<PathBuf, Watch>,
+    /// If there wasn't room for all in the last round, whether that was said.
+    left_out: Option<bool>,
+}
+
+impl Watches {
+    pub fn new(app: Arc<App>) -> Watches {
+        Watches {
+            app,
+            all: BTreeMap::new(),
+            left_out: None,
+        }
+    }
+
+    /// Looks where agents work now, notes what is watched, and passes on the signs of
+    /// life. Waits for no disk but the data folder's. Gives back whether it worked.
+    pub fn round(&mut self) -> bool {
+        // The regular jobs find that out too, and the server stops.
+        if !self.app.store.is_in_place() {
+            return true;
+        }
+        let app = Arc::clone(&self.app);
+        let name = "watching for changes of files";
+        jobs::job(&app, name, Trouble::Watching, |app| self.look(app))
+    }
+
+    fn look(&mut self, app: &App) -> Result<(), CoreError> {
+        let how = &app.settings.watching;
+        self.keep(app.store.worktrees_to_watch()?)?;
+        let quiet = app.store.limits().quiet.try_into().unwrap_or(0);
+        let quiet = Duration::from_millis(quiet);
+        let (mut signs, mut watched) = (Vec::new(), Vec::new());
+        for (worktree, watch) in &mut self.all {
+            // The sign first: once there is one, nothing before it is unsure any more. Seen
+            // the other way round, it could count with the longer limit.
+            let sign = watch.has_a_sign(how);
+            if watch.sees_all(how, quiet) {
+                watched.push(worktree.clone());
+            }
+            if sign {
+                signs.push((worktree, watch));
+            }
+        }
+        app.store.note_watched(&watched)?;
+        for (worktree, watch) in signs {
+            app.store.note_change_in(worktree)?;
+            watch.passed_it_on(how);
+        }
+        Ok(())
+    }
+
+    /// Watches these worktrees and no others, as far as there is room.
+    fn keep(&mut self, wanted: Vec<PathBuf>) -> Result<(), CoreError> {
+        let log = &self.app.settings.log;
+        let how = &self.app.settings.watching;
+        for watch in self.all.values_mut() {
+            if let Some(why) = watch.has_ended().or_else(|| watch.is_silent(how)) {
+                log.line(format!("an agent's worktree isn't watched: {why}"));
+            }
+        }
+        let limit = getrlimit(Resource::Nofile).current.unwrap_or(u64::MAX);
+        let mut room = limit.saturating_sub(SPARE);
+        for (worktree, watch) in &self.all {
+            // One that isn't wanted any more has its files open until its thread ends.
+            if !wanted.contains(worktree) && !watch.is_over() {
+                room = room.saturating_sub(needs(worktree));
+            }
+        }
+        let all = wanted.len();
+        let mut kept = wanted;
+        kept.retain(|worktree| match room.checked_sub(needs(worktree)) {
+            Some(rest) => {
+                room = rest;
+                true
+            }
+            None => false,
+        });
+        self.left_out = match self.left_out {
+            _ if kept.len() == all => None,
+            // The system itself raises the limit when the first watch begins. So it is
+            // said only if it stays so.
+            Some(false) => {
+                log.line(format!(
+                    "no room to watch all the worktrees of agents. This Mac lets Nonlinear have \
+                     {limit} files open"
+                ));
+                Some(true)
+            }
+            before => Some(before.is_some()),
+        };
+
+        self.all.retain(|worktree, watch| {
+            if kept.contains(worktree) {
+                return true;
+            }
+            watch.stop();
+            // Until its thread has let go, or one that a disk holds up would be started
+            // again and again.
+            !watch.is_over()
+        });
+        if kept.is_empty() {
+            return Ok(());
+        }
+        let own = self.app.store.own_folders()?;
+        for worktree in kept {
+            let before = self.all.get(&worktree);
+            if let Some(watch) = before.filter(|watch| !watch.can_begin_again(how)) {
+                watch.shared.leave_out(&own);
+                continue;
+            }
+            let said = before.and_then(|watch| watch.said);
+            let shared = Arc::<Shared>::default();
+            shared.leave_out(&own);
+            let news = Arc::clone(&self.app.news);
+            let watch = Watch::begin(&worktree, how.clone(), shared, news, said);
+            self.all.insert(worktree, watch);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Watches {
+    fn drop(&mut self) {
+        for watch in self.all.values_mut() {
+            watch.stop();
+        }
+    }
+}
+
+/// How many files a watch keeps open.
+fn needs(worktree: &Path) -> u64 {
+    MORE + worktree.components().count() as u64
+}
+
+/// One worktree, as the rounds see it.
+struct Watch {
+    shared: Arc<Shared>,
+    /// Ends by itself if the worktree can't be watched any longer.
+    thread: Option<JoinHandle<Result<(), Why>>>,
+    begun: Instant,
+    /// When the thread was found to have ended, and why.
+    ended: Option<(Instant, Why)>,
+    /// What was last written down about this worktree.
+    said: Option<Why>,
+    passed_on: Option<Instant>,
+}
+
+impl Watch {
+    fn begin(
+        worktree: &Path,
+        how: Watching,
+        shared: Arc<Shared>,
+        news: Arc<Notify>,
+        said: Option<Why>,
+    ) -> Watch {
+        let work = {
+            let (worktree, shared) = (worktree.to_owned(), Arc::clone(&shared));
+            move || {
+                // However it ends, a round looks at it soon.
+                let _at_the_end = Tell(Arc::clone(&news));
+                follow(&worktree, &how, &shared, &news)
+            }
+        };
+        let thread = thread::Builder::new().name("watch".into()).spawn(work);
+        Watch {
+            shared,
+            ended: thread.is_err().then(|| (Instant::now(), Why::System)),
+            thread: thread.ok(),
+            begun: Instant::now(),
+            said,
+            passed_on: None,
+        }
+    }
+
+    fn stop(&self) {
+        self.shared.state().stop = true;
+        self.shared.woken.notify_all();
+    }
+
+    /// Says why it has ended, unless that is known already or it was told to.
+    fn has_ended(&mut self) -> Option<Why> {
+        if let Some(thread) = self.thread.take_if(|thread| thread.is_finished()) {
+            let why = match thread.join() {
+                // It was told to stop, and may be wanted again by now.
+                Ok(Ok(())) => return None,
+                Ok(Err(why)) => why,
+                Err(_) => Why::Crash,
+            };
+            self.ended = Some((Instant::now(), why));
+        }
+        // Or it had no thread from the start.
+        let (_, why) = self.ended?;
+        let new = self.said.replace(why) != Some(why);
+        new.then_some(why)
+    }
+
+    /// The same for one that has had nothing to say for too long.
+    fn is_silent(&mut self, how: &Watching) -> Option<Why> {
+        let last = self.shared.state().in_order.unwrap_or(self.begun);
+        if self.is_over() || last.elapsed() < how.late() {
+            return None;
+        }
+        let new = self.said.replace(Why::Silent) != Some(Why::Silent);
+        new.then_some(Why::Silent)
+    }
+
+    fn is_over(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
+    /// One whose folder was missing can begin soon after that is back. Anything else
+    /// takes a while, and trying costs something. But no try comes right after another:
+    /// one that fails sets off a round, and that would never end. Nor does one come before
+    /// the last sign was passed on, because the new watch knows nothing of it.
+    fn can_begin_again(&self, how: &Watching) -> bool {
+        let pause = |why| match why {
+            Why::Gone => how.look,
+            _ => how.look.max(how.between * 10),
+        };
+        let is_time = |(at, why): (Instant, Why)| at.elapsed() >= pause(why);
+        self.is_over() && !self.owes_a_sign() && self.ended.is_none_or(is_time)
+    }
+
+    /// Whether an agent can't have worked in here unseen, as far back as the shorter limit
+    /// goes. Only then is that one enough.
+    fn sees_all(&self, how: &Watching, quiet: Duration) -> bool {
+        let runs = self.runs(how);
+        let state = self.shared.state();
+        runs && !state.submodules && state.unsure.is_none_or(|at| at.elapsed() >= quiet)
+    }
+
+    /// Whether a change would be noticed now.
+    fn runs(&self, how: &Watching) -> bool {
+        let state = self.shared.state();
+        let in_order = state.in_order.is_some_and(|at| at.elapsed() < how.late());
+        in_order && !state.stop && !self.is_over()
+    }
+
+    fn has_a_sign(&self, how: &Watching) -> bool {
+        let is_time = self.passed_on.is_none_or(|at| at.elapsed() >= how.between);
+        is_time && self.owes_a_sign()
+    }
+
+    /// Whether work was found that no round has passed on yet. It was work, also if the
+    /// watch has ended since. But one that was told to stop doesn't know any more whose.
+    fn owes_a_sign(&self) -> bool {
+        let state = self.shared.state();
+        state.sign && !state.stop
+    }
+
+    fn passed_it_on(&mut self, how: &Watching) {
+        self.shared.state().sign = false;
+        self.passed_on = Some(Instant::now());
+        // All is well again, so the next trouble is a new one.
+        if self.runs(how) {
+            self.said = None;
+        }
+    }
+}
+
+/// Tells the rounds that there is something to see, when this goes.
+struct Tell(Arc<Notify>);
+
+impl Drop for Tell {
+    fn drop(&mut self) {
+        self.0.notify_one();
+    }
+}
+
+/// What the round, the thread of a watch and the system's own thread share about one
+/// worktree. Nothing in here ever waits for a disk while it has the lock.
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+    woken: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    stop: bool,
+    /// When the thread last found everything in order.
+    in_order: Option<Instant>,
+    /// It has submodules. What changes in those doesn't count, although it can be the
+    /// agent's work.
+    submodules: bool,
+    /// Something happened to the worktree itself.
+    look: bool,
+    /// Files that have changed since git was last asked, by folder.
+    changed: BTreeMap<PathBuf, BTreeSet<OsString>>,
+    /// How many those are, and when the first one came.
+    count: usize,
+    first: Option<Instant>,
+    /// Folders in which something else changed since then, and nobody knows what.
+    missed: BTreeSet<PathBuf>,
+    /// When that could have been work, if nothing has shown since that the agent is there.
+    unsure: Option<Instant>,
+    /// Folders in which nothing counts, because git ignores them or because they are
+    /// worktrees of their own. So a build costs next to nothing.
+    apart: HashSet<PathBuf>,
+    /// Folders that Nonlinear itself writes to. Those in the worktree don't count. One
+    /// around it says nothing about what changes in here.
+    own: Vec<PathBuf>,
+    /// There was real work that no round has passed on yet. Until then nothing more has
+    /// to be known.
+    sign: bool,
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn is_in_order(&self, submodules: bool) {
+        let mut state = self.state();
+        state.submodules = submodules;
+        state.in_order = Some(Instant::now());
+    }
+
+    fn leave_out(&self, own: &[PathBuf]) {
+        let mut state = self.state();
+        if state.own != own {
+            state.own = own.to_vec();
+        }
+    }
+
+    /// Takes in what the system says. It comes on the system's own thread, thousands of
+    /// times during a build.
+    fn note(&self, root: &Path, event: &Event) {
+        // Then some were left out, and all that it names is the folder they were in.
+        let missed = event.need_rescan();
+        // Git knows no folders, only the files in them.
+        let folder = matches!(
+            event.kind,
+            EventKind::Create(CreateKind::Folder) | EventKind::Remove(RemoveKind::Folder)
+        );
+        let mut state = self.state();
+        for path in &event.paths {
+            let inside = match path.strip_prefix(root) {
+                Ok(inside) => inside,
+                // That folder can also be one around the worktree.
+                Err(_) if missed => Path::new(""),
+                Err(_) => continue,
+            };
+            if inside == Path::new("") && !missed {
+                state.look = true;
+                self.woken.notify_all();
+                continue;
+            }
+            let own = |own: &PathBuf| own.starts_with(root) && path.starts_with(own);
+            let known = state.sign
+                || folder
+                || !can_count(inside)
+                || state.own.iter().any(own)
+                || state.is_apart(inside);
+            if known {
+                continue;
+            }
+            if missed {
+                state.miss(inside);
+            } else {
+                state.keep(inside);
+            }
+            if state.first.is_none() {
+                state.first = Some(Instant::now());
+                self.woken.notify_all();
+            }
+        }
+    }
+
+    /// Waits until there is something to do, and gives back what changed, if anything did.
+    /// Nothing once it is told to stop.
+    fn wait(&self, how: &Watching, not_before: Instant) -> Option<Batch> {
+        let next_look = Instant::now() + how.look;
+        let mut state = self.state();
+        loop {
+            if state.stop {
+                return None;
+            }
+            let now = Instant::now();
+            let due = state.first.map(|first| not_before.max(first + GATHERING));
+            if due.is_some_and(|due| due <= now) {
+                return Some(state.take());
+            }
+            if state.look || next_look <= now {
+                state.look = false;
+                return Some(Batch::default());
+            }
+            let until = due.map_or(next_look, |due| due.min(next_look));
+            let woken = self.woken.wait_timeout(state, until - now);
+            state = woken.unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+}
+
+impl State {
+    /// Keeps a file that changed, or at least that there was one more in its folder.
+    fn keep(&mut self, file: &Path) {
+        let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
+            return;
+        };
+        let there = self.changed.get(folder);
+        if there.is_some_and(|there| there.contains(name)) {
+            return;
+        }
+        if self.count >= IN_ALL || there.is_some_and(|there| there.len() >= IN_ONE_FOLDER) {
+            self.miss(folder);
+            return;
+        }
+        let there = self.changed.entry(folder.to_owned()).or_default();
+        there.insert(name.to_owned());
+        self.count += 1;
+    }
+
+    fn miss(&mut self, folder: &Path) {
+        // With so many of them it isn't kept any more where it was.
+        let too_many = self.missed.len() >= IN_ALL;
+        let folder = if too_many { Path::new("") } else { folder };
+        if !self.missed.contains(folder) {
+            self.missed.insert(folder.to_owned());
+        }
+    }
+
+    fn take(&mut self) -> Batch {
+        (self.count, self.first) = (0, None);
+        let changed = mem::take(&mut self.changed);
+        let files = changed.into_iter().flat_map(|(folder, names)| {
+            let join = move |name| folder.join(name);
+            names.into_iter().map(join)
+        });
+        Batch {
+            files: files.collect(),
+            missed: mem::take(&mut self.missed),
+        }
+    }
+
+    /// Whether it is known that nothing counts in there.
+    fn is_apart(&self, path: &Path) -> bool {
+        path.ancestors().any(|above| self.apart.contains(above))
+    }
+
+    /// Takes in what came of looking at a batch.
+    fn learn(&mut self, found: Found, missed: &BTreeSet<PathBuf>) {
+        self.apart.extend(found.apart);
+        if found.real_work {
+            (self.sign, self.unsure) = (true, None);
+        } else if found.unclear || !missed.iter().all(|folder| self.is_apart(folder)) {
+            self.unsure = Some(Instant::now());
+        }
+    }
+}
+
+/// What changed since git was last asked.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Batch {
+    files: Vec<PathBuf>,
+    /// Folders in which something else changed.
+    missed: BTreeSet<PathBuf>,
+}
+
+/// Watches one worktree until it is told to stop, or can't any longer. Everything that
+/// waits for its disk happens in here.
+fn follow(root: &Path, how: &Watching, shared: &Arc<Shared>, news: &Notify) -> Result<(), Why> {
+    let place = Placed::look_up(root, how.user.as_deref())?;
+    // There every sign of life would be the next change.
+    if shared.state().own.iter().any(|own| own == root) {
+        return Err(Why::Own);
+    }
+    // Dropped at the end, which waits for the system's own thread.
+    let _watcher = watch(root, shared)?;
+    let git = Git {
+        program: &how.git,
+        patience: how.patience,
+        worktree: root,
+    };
+    // Without an answer nobody could tell real work from the rest, so that is no watch.
+    if !git.answers() {
+        return Err(Why::Git);
+    }
+    place.is_still_there()?;
+    shared.is_in_order(has_submodules(root));
+    news.notify_one();
+
+    let mut not_before = Instant::now();
+    let mut forget = Instant::now() + how.remembered;
+    while let Some(batch) = shared.wait(how, not_before) {
+        // Not every drive that goes away says so.
+        place.is_still_there()?;
+        // Also when no file has come in: what changes in such a folder isn't even kept, and
+        // an agent may work in there alone.
+        let rules = batch.files.iter().any(|file| file.ends_with(".gitignore"));
+        if rules || Instant::now() >= forget {
+            shared.state().apart.clear();
+            forget = Instant::now() + how.remembered;
+        }
+        if batch != Batch::default() {
+            let found = judge(root, &git, batch.files, how.looks_up);
+            let found = found.map_err(|_| Why::Git)?;
+            let real_work = found.real_work;
+            shared.state().learn(found, &batch.missed);
+            if real_work {
+                news.notify_one();
+            }
+            not_before = Instant::now() + how.look;
+        }
+        shared.is_in_order(has_submodules(root));
+    }
+    Ok(())
+}
+
+/// Starts to watch a folder and everything in it.
+///
+/// Changes of what is only known about a file don't count, such as when it was last
+/// looked at. macOS often says so together with a change of the file itself, if that
+/// was a moment ago. Then it can't be told apart.
+fn watch(root: &Path, shared: &Arc<Shared>) -> Result<RecommendedWatcher, Why> {
+    let kinds = EventKindMask::CREATE
+        | EventKindMask::REMOVE
+        | EventKindMask::MODIFY_DATA
+        | EventKindMask::MODIFY_NAME;
+    let config = Config::default()
+        .with_event_kinds(kinds)
+        .with_fsevent_latency(GATHERING);
+    let (shared, inside) = (Arc::clone(shared), root.to_owned());
+    let take_in = move |event: notify::Result<Event>| match event {
+        Ok(event) => shared.note(&inside, &event),
+        Err(_) => {
+            shared.state().look = true;
+            shared.woken.notify_all();
+        }
+    };
+    let mut watcher = RecommendedWatcher::new(take_in, config).map_err(|_| Why::System)?;
+    let begun = watcher.watch(root, RecursiveMode::Recursive);
+    begun.map_err(|_| Why::System)?;
+    Ok(watcher)
+}
+
+/// Which folder is watched. Another one can come to stand in its place.
+struct Placed<'a> {
+    root: &'a Path,
+    number: (u64, u64),
+}
+
+impl Placed<'_> {
+    /// Finds out whether a folder can be watched. The agent says which one it is, so
+    /// nothing is taken for granted.
+    fn look_up<'a>(root: &'a Path, user: Option<&Path>) -> Result<Placed<'a>, Why> {
+        let user = user.map(|user| user.canonicalize().unwrap_or_else(|_| user.into()));
+        if root.parent().is_none() || user.is_some_and(|user| user.starts_with(root)) {
+            return Err(Why::Home);
+        }
+        let number = number_of(root)?;
+        // Without permission the system would say nothing, and never tell why.
+        fs::read_dir(root).map_err(|error| why(&error))?;
+        let disk = statfs(root).map_err(|error| why(&error.into()))?;
+        if disk.f_flags & LOCAL == 0 {
+            return Err(Why::Elsewhere);
+        }
+        Ok(Placed { root, number })
+    }
+
+    fn is_still_there(&self) -> Result<(), Why> {
+        if number_of(self.root)? == self.number {
+            Ok(())
+        } else {
+            Err(Why::Gone)
+        }
+    }
+}
+
+/// Which file on which disk a folder is, if it is a git worktree.
+fn number_of(root: &Path) -> Result<(u64, u64), Why> {
+    let look_at = |path: &Path| fs::symlink_metadata(path).map_err(|error| why(&error));
+    let folder = look_at(root)?;
+    look_at(&root.join(".git"))?;
+    if !folder.is_dir() {
+        return Err(Why::Gone);
+    }
+    Ok((folder.dev(), folder.ino()))
+}
+
+fn why(error: &std::io::Error) -> Why {
+    match error.kind() {
+        ErrorKind::PermissionDenied => Why::Closed,
+        _ => Why::Gone,
+    }
+}
+
+#[cfg(test)]
+#[path = "watch_tests.rs"]
+mod watch_tests;

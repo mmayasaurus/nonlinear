@@ -105,6 +105,13 @@ impl Store {
         Ok(Choice { kept, folder })
     }
 
+    /// The folders that Nonlinear itself writes to: the data folder, and the one for
+    /// second copies if there is one.
+    pub fn own_folders(&self) -> Result<Vec<PathBuf>, CoreError> {
+        let second = self.second_choice()?.folder;
+        Ok([self.dir().to_owned()].into_iter().chain(second).collect())
+    }
+
     /// Where a folder really is, if backups can be copied into it.
     fn can_serve(&self, folder: &Path) -> Result<PathBuf, CoreError> {
         let real = real_data_folder()?;

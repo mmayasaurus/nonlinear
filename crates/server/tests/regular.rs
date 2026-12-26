@@ -43,7 +43,7 @@ impl Clock for Trap {
             }
             _ => &self.crash,
         };
-        let left = crash.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+        let left = crash.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
             left.checked_sub(1)
         });
         assert!(left.is_err(), "a secret in a crash");

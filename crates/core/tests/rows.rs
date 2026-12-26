@@ -1,0 +1,865 @@
+//! The small rows that lists are made of, and what they go by.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::{Duration, Instant};
+
+use common::{
+    DAY, MINUTE, World, any_step, create, listen_to_reading, new_issue, newest_event, plan,
+    question, row_id, seed,
+};
+use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
+use nonlinear_core::{
+    Actor, Basics, CopyKind, CoreError, Ctx, Flag, Home, IssueRow, IssueView, NewCrew,
+    QUIET_UNSEEN, Rows, RowsPage, Sign, Store,
+};
+use proptest::prelude::*;
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
+use serde_json::json;
+use tempfile::TempDir;
+
+const CURRENT: Rows = Rows::Current { team: None };
+
+fn these(ids: &[&str]) -> Rows {
+    Rows::These(ids.iter().map(|id| (*id).into()).collect())
+}
+
+fn rows(b: &Bench, which: Rows) -> RowsPage {
+    b.store.rows(which).unwrap()
+}
+
+fn row(b: &Bench, id: &str) -> IssueRow {
+    let page = rows(b, these(&[id]));
+    assert_eq!(page.gone, [""; 0]);
+    page.rows.into_iter().next().unwrap()
+}
+
+fn ids(page: &RowsPage) -> Vec<&str> {
+    page.rows.iter().map(|row| row.id.as_str()).collect()
+}
+
+fn flags(b: &Bench, id: &str) -> Vec<Flag> {
+    row(b, id).flags
+}
+
+fn basics(b: &Bench) -> Basics {
+    b.store.basics(CopyKind::Test).unwrap()
+}
+
+fn set_status(b: &Bench, id: &str, kind: &str) {
+    b.store.set_status(&owner_ctx(), id, kind).unwrap();
+}
+
+fn claim(b: &Bench, agent: &Agent, id: &str) {
+    b.store.claim(&agent.ctx(), id, false, &[]).unwrap();
+}
+
+fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
+    match result {
+        Err(CoreError::Invalid(message)) => message,
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+}
+
+// ---- How long it takes ----
+
+/// As long as the window may take to show a board. By far the most of it is
+/// SQLite, which isn't made fast in a debug build.
+#[test]
+fn five_thousand_rows_come_in_under_150_ms() {
+    let b = Bench::quick();
+    b.fill(5000);
+    let limit = Duration::from_millis(if cfg!(debug_assertions) { 2000 } else { 150 });
+    // The best of a few, because whatever else this computer does takes time too.
+    let took = (0..5).map(|_| {
+        let since = Instant::now();
+        let page = rows(&b, CURRENT);
+        let took = since.elapsed();
+        assert_eq!(page.rows.len(), 5000);
+        let has = |flag: fn(&Flag) -> bool| page.rows.iter().any(|row| row.flags.iter().any(flag));
+        assert!(has(|flag| matches!(flag, Flag::SameFiles { .. })));
+        assert!(has(|flag| matches!(flag, Flag::Blocked { .. })));
+        assert_eq!(page.rows[4].comments, 4);
+        took
+    });
+    let took: Vec<Duration> = took.collect();
+    assert!(took.iter().min().unwrap() < &limit, "{took:?}");
+}
+
+/// What may be read from one end to the other, as SQLite calls it: a list that came
+/// with the question, the claims that haven't ended, and the few rows that a team
+/// has of these.
+const SHORT: [&str; 11] = [
+    "SCAN these VIRTUAL TABLE",
+    "SCAN json_each VIRTUAL TABLE",
+    "SCAN claims USING INDEX live_claims_by_expiry",
+    "SCAN statuses",
+    "SCAN teams",
+    "SCAN projects",
+    "SCAN labels",
+    "SCAN crew_teams",
+    "SCAN crew",
+    "SCAN prefs",
+    // Only once somebody has a new name.
+    "SCAN issue_owners",
+];
+
+/// Everything else gets longer for as long as Nonlinear is used: the history, the
+/// comments, the claims that ended, the finished issues and what hangs on them.
+#[test]
+fn what_the_window_asks_reads_no_long_table_through() {
+    let b = Bench::quick();
+    let agents = b.fill(50);
+    let heard = listen_to_reading(&b);
+    rows(&b, CURRENT);
+    let of_one_team = Some("TST".into());
+    rows(&b, Rows::Current { team: of_one_team });
+    rows(&b, these(&["TST-1", "TST-2"]));
+    let finished = Rows::Finished {
+        before: None,
+        limit: 5,
+    };
+    rows(&b, finished);
+    basics(&b);
+    // More than a comment: these also lead to other issues.
+    b.store
+        .rename_crew(&owner_ctx(), agents[0].id, "agent-z")
+        .unwrap();
+    set_status(&b, "TST-4", "done");
+    b.store.end_claim(&owner_ctx(), "TST-6", None).unwrap();
+    let changes = b.store.changes_since(newest_event(&b) - 6).unwrap();
+    assert!(changes.issues.len() > 3, "{changes:?}");
+    let history = |issue| b.store.history(issue, None, 5).unwrap().len();
+    assert_eq!((history(Some("TST-1")), history(None)), (5, 5));
+
+    let heard = std::mem::take(&mut *heard.lock().unwrap());
+    assert!(heard.len() > 30, "it was listened to");
+    let mut counted = false;
+    let with_values = |sql| [plan(&b, sql, None), plan(&b, sql, Some(1))].concat();
+    for sql in &heard {
+        for step in with_values(sql) {
+            let short = SHORT.iter().any(|short| step.starts_with(short));
+            assert!(short || !step.starts_with("SCAN"), "{step}\n{sql}");
+            // An index that is made for one look reads all of it too.
+            assert!(!step.contains("AUTOMATIC"), "{step}\n{sql}");
+            // So does looking for one issue's events from the newest event on.
+            let of_one = sql.contains("FROM events") && sql.contains("WHERE issue_id =");
+            let by_issue = step.contains("events_by_issue (issue_id=? AND rowid<?)");
+            assert!(!of_one || by_issue || !step.contains("events"), "{step}");
+            // An issue's comments are only counted, which takes none of their text.
+            let of_issue = step.contains("SEARCH comments") && step.contains("(issue_id=?");
+            assert!(!of_issue || step.contains("COVERING INDEX"), "{step}");
+            counted |= of_issue;
+        }
+    }
+    assert!(counted, "nobody counted the comments");
+}
+
+/// Or many issues would take many times as long, which a small test never shows.
+#[test]
+fn many_rows_take_no_more_questions_than_few() {
+    let b = Bench::quick();
+    b.fill(50);
+    let heard = listen_to_reading(&b);
+    let asked = |which: Rows| {
+        let page = rows(&b, which);
+        let asked = std::mem::take(&mut *heard.lock().unwrap());
+        (page.rows.len(), asked.len())
+    };
+    let (many, for_many) = asked(CURRENT);
+    let finished = |limit| Rows::Finished {
+        before: None,
+        limit,
+    };
+    let (few, for_few) = asked(finished(1));
+    assert!(many == 50 && few < 5, "{many} and {few}");
+    assert_eq!(for_many, for_few);
+}
+
+// ---- What a row says ----
+
+/// What the row of an issue has to say, by what the issue itself says. `with` are
+/// the others that a claim would warn of.
+fn expected(view: &IssueView, with: Vec<String>, flagged: bool) -> Vec<Flag> {
+    if view.finished_at.is_some() {
+        return Vec::new();
+    }
+    let nobody = view.claim.is_none();
+    let quiet = view.claim.as_ref().is_some_and(|c| c.running_quiet);
+    [
+        (view.stuck.is_some(), Flag::Stuck),
+        (view.waiting, Flag::WaitingOnYou),
+        (
+            view.status_kind == "needs_check" && nobody && view.owner_accepts,
+            Flag::NeedsYourCheck,
+        ),
+        (view.needs_owner, Flag::NeedsOwner),
+        (quiet, Flag::RunningQuiet),
+        (
+            !view.blocked_by.is_empty(),
+            Flag::Blocked {
+                by: view.blocked_by.clone(),
+            },
+        ),
+        (!with.is_empty(), Flag::SameFiles { with }),
+        (flagged, Flag::Flagged),
+    ]
+    .into_iter()
+    .filter_map(|(is, flag)| is.then_some(flag))
+    .collect()
+}
+
+fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
+    let b = &world.b;
+    let mut warned = HashMap::new();
+    for id in &world.issues {
+        let Ok(view) = b.store.view_issue(id) else {
+            continue;
+        };
+        // Whoever has it already is told again what else touches those files.
+        if let Some(claim) = &view.claim {
+            let crew = basics(b).crew;
+            let member = crew.iter().find(|one| one.name == claim.crew).unwrap();
+            let agent = world.agents.iter().find(|a| a.id == member.id).unwrap();
+            let reply = b.store.claim(&agent.ctx(), id, false, &[]).unwrap();
+            prop_assert!(reply.already_yours);
+            let with = reply.overlaps.into_iter().map(|one| one.issue).collect();
+            warned.insert(id.clone(), with);
+        }
+    }
+    let basics = basics(b);
+    let labels: HashMap<i64, String> = basics
+        .labels
+        .iter()
+        .map(|label| {
+            let group = label.group.iter().map(|group| format!("{group} › "));
+            (label.id, group.collect::<String>() + &label.name)
+        })
+        .collect();
+    let page = rows(b, Rows::These(world.issues.clone()));
+    prop_assert_eq!(page.at, newest_event(b));
+    prop_assert_eq!(page.rows.len() + page.gone.len(), world.issues.len());
+    let mut by_id: HashMap<String, IssueRow> = page
+        .rows
+        .into_iter()
+        .map(|row| (row.id.clone(), row))
+        .collect();
+    let count = |many: usize| u32::try_from(many).unwrap();
+    for id in &world.issues {
+        let Ok(view) = b.store.view_issue(id) else {
+            prop_assert!(page.gone.contains(id), "{}", id);
+            continue;
+        };
+        let row = by_id.remove(id).unwrap();
+        let flagged: bool = b
+            .store
+            .read(|c| {
+                let sql = "SELECT flagged_at IS NOT NULL FROM issues WHERE id = ?1";
+                Ok(c.query_row(sql, [row_id(b, id)], |r| r.get(0))?)
+            })
+            .unwrap();
+        let team = basics.teams.iter().find(|t| t.prefix == view.team).unwrap();
+        let status = team.statuses.iter().find(|s| s.id == row.status).unwrap();
+        prop_assert_eq!(&status.name, &view.status);
+        prop_assert_eq!(&status.kind, &view.status_kind);
+        let mut worn: Vec<&String> = row.labels.iter().map(|label| &labels[label]).collect();
+        worn.sort();
+        let mut seen: Vec<&String> = view.labels.iter().collect();
+        seen.sort();
+        prop_assert_eq!(worn, seen);
+        prop_assert!(row.labels.is_sorted());
+        let children = view.links.iter().filter(|link| link.kind == "child");
+        let (open, over): (Vec<_>, Vec<_>) = children.partition(|link| link.open);
+        let met = view.done_means.iter().filter(|line| line.met_at.is_some());
+        let with = warned.remove(id).unwrap_or_default();
+        let same = IssueRow {
+            id: view.id.clone(),
+            team: view.team.clone(),
+            title: view.title.clone(),
+            status: row.status,
+            status_kind: view.status_kind.clone(),
+            priority: view.priority,
+            kind: view.kind.clone(),
+            area: view.area.clone(),
+            project: view.project,
+            parent: view.parent.clone(),
+            labels: row.labels.clone(),
+            owners: view.owners.clone(),
+            claim: view.claim.clone(),
+            flags: expected(&view, with, flagged),
+            done_means: (count(met.count()), count(view.done_means.len())),
+            children: (count(over.len()), count(open.len() + over.len())),
+            files: count(view.attachments.len()),
+            comments: count(view.comments.len()),
+            due_on: view.due_on.clone(),
+            order: row.order,
+            outside: view.outside,
+            created_at: view.created_at,
+            updated_at: view.updated_at,
+            finished_at: view.finished_at,
+        };
+        prop_assert_eq!(row, same);
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        // What fails is printed. No file is kept.
+        failure_persistence: None,
+        ..ProptestConfig::with_cases(32)
+    })]
+
+    #[test]
+    fn a_row_says_the_same_as_the_whole_issue(
+        steps in prop::collection::vec(any_step(), 1..50)
+    ) {
+        let mut world = World::new();
+        for step in &steps {
+            world.take(step);
+        }
+        same_as_the_issue(&world)?;
+    }
+}
+
+// ---- Flags ----
+
+#[test]
+fn each_flag_has_its_reason() {
+    let b = Bench::quick();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let ask = |id: &str| b.store.ask(&a.ctx(), question(id)).unwrap();
+    let none: [Flag; 0] = [];
+
+    let id = b.issue("Stuck");
+    assert_eq!(flags(&b, &id), none);
+    b.store.stuck(&owner_ctx(), &id, Some("No idea.")).unwrap();
+    assert_eq!(flags(&b, &id), [Flag::Stuck]);
+    b.store.stuck(&owner_ctx(), &id, None).unwrap();
+    assert_eq!(flags(&b, &id), none);
+
+    let id = b.issue("Waits for an answer");
+    let asked = ask(&id);
+    assert_eq!(flags(&b, &id), [Flag::WaitingOnYou]);
+    b.store.answer(&owner_ctx(), asked, "Yes.").unwrap();
+    assert_eq!(flags(&b, &id), none);
+
+    // An agent can check a feature, so that isn't the owner's to do.
+    let id = b.issue("Needs a check");
+    set_status(&b, &id, "needs_check");
+    assert_eq!(flags(&b, &id), none);
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    assert_eq!(flags(&b, &id), [Flag::NeedsYourCheck]);
+    // Nor is it while an agent is at it, which began before the owner did the checks.
+    let id = b.issue("Is checked by somebody");
+    set_status(&b, &id, "needs_check");
+    claim(&b, &z, &id);
+    seed(&b, "seed", "UPDATE teams SET agents_check = 0");
+    assert_eq!(flags(&b, &id), none);
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    assert_eq!(flags(&b, &id), [Flag::NeedsYourCheck]);
+    seed(&b, "seed", "UPDATE teams SET agents_check = 1");
+
+    let id = b.issue("In review");
+    claim(&b, &a, &id);
+    set_status(&b, &id, "review");
+    assert_eq!(flags(&b, &id), none);
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    assert_eq!(flags(&b, &id), [Flag::NeedsOwner]);
+
+    let id = b.issue("Blocked");
+    let other = b.issue("Blocks it");
+    b.store.relate(&owner_ctx(), &other, "blocks", &id).unwrap();
+    assert_eq!(
+        flags(&b, &id),
+        [Flag::Blocked {
+            by: vec![other.clone()]
+        }]
+    );
+    assert_eq!(flags(&b, &other), none);
+    set_status(&b, &other, "done");
+    assert_eq!(flags(&b, &id), none);
+
+    let [one, two, three] = ["One", "Two", "Three"].map(|title| {
+        let mut new = new_issue(title);
+        new.touches = vec!["src/a.rs".into()];
+        create(&b, new)
+    });
+    claim(&b, &a, &one);
+    assert_eq!(flags(&b, &one), none, "nobody works on the others");
+    claim(&b, &z, &two);
+    let with = |id: &String| {
+        [Flag::SameFiles {
+            with: vec![id.clone()],
+        }]
+    };
+    assert_eq!(flags(&b, &one), with(&two));
+    assert_eq!(flags(&b, &two), with(&one));
+    assert_eq!(flags(&b, &three), none, "nobody works on this one");
+    // A check changes no files, so it warns nobody and needs no warning.
+    set_status(&b, &three, "needs_check");
+    claim(&b, &b.agent("agent-c", "two"), &three);
+    assert_eq!(flags(&b, &three), none);
+    assert_eq!(flags(&b, &one), with(&two));
+
+    let id = b.issue("Flagged");
+    let flag = |at: &str| {
+        let sql = format!(
+            "UPDATE issues SET flagged_at = {at} WHERE id = {}",
+            row_id(&b, &id)
+        );
+        seed(&b, "seed", &sql);
+    };
+    flag("1");
+    assert_eq!(flags(&b, &id), [Flag::Flagged]);
+    flag("NULL");
+    assert_eq!(flags(&b, &id), none);
+}
+
+/// Its program runs, but the agent says nothing and changes nothing.
+#[test]
+fn a_program_that_only_runs_is_flagged_after_two_hours() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("An issue");
+    claim(&b, &a, &id);
+    let run_on = |time: i64| {
+        for _ in 0..time / MINUTE {
+            b.clock.advance(MINUTE);
+            b.store.heard(&a.session, Sign::Running).unwrap();
+        }
+    };
+    run_on(QUIET_UNSEEN);
+    assert_eq!(flags(&b, &id), []);
+    run_on(MINUTE);
+    assert_eq!(flags(&b, &id), [Flag::RunningQuiet]);
+    b.store.heard(&a.session, Sign::Command).unwrap();
+    assert_eq!(flags(&b, &id), []);
+}
+
+#[test]
+fn an_issue_with_three_problems_has_three_flags() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (id, other) = (b.issue("An issue"), b.issue("Blocks it"));
+    let flag = format!(
+        "UPDATE issues SET flagged_at = 1 WHERE id = {}",
+        row_id(&b, &id)
+    );
+    seed(&b, "seed", &flag);
+    b.store.relate(&owner_ctx(), &other, "blocks", &id).unwrap();
+    b.store.ask(&a.ctx(), question(&id)).unwrap();
+    let by = vec![other];
+    assert_eq!(
+        flags(&b, &id),
+        [Flag::WaitingOnYou, Flag::Blocked { by }, Flag::Flagged]
+    );
+    // One that is finished needs no look any more, whatever is left of that.
+    set_status(&b, &id, "canceled");
+    assert_eq!(flags(&b, &id), []);
+}
+
+// ---- Which rows ----
+
+#[test]
+fn finished_issues_leave_after_14_days() {
+    let b = Bench::quick();
+    let (id, open) = (b.issue("Finished"), b.issue("Open"));
+    b.clock.advance(DAY);
+    set_status(&b, &id, "done");
+    b.clock.advance(14 * DAY);
+    assert_eq!(ids(&rows(&b, CURRENT)), [&id, &open]);
+    b.clock.advance(1);
+    assert_eq!(ids(&rows(&b, CURRENT)), [&open]);
+    // It is still there for whoever asks for it.
+    assert_eq!(row(&b, &id).id, id);
+}
+
+#[test]
+fn a_new_issue_goes_to_the_top_of_its_column() {
+    let b = Bench::quick();
+    let (first, second) = (b.issue("One"), b.issue("Two"));
+    let order = |id: &str| row(&b, id).order;
+    assert!(order(&second) < order(&first));
+    // Somebody has put one between them since, and moved another far up.
+    seed(
+        &b,
+        "seed",
+        &format!(
+            "UPDATE issues SET board_order = -17.5 WHERE id = {}",
+            row_id(&b, &first)
+        ),
+    );
+    let third = b.issue("Three");
+    assert!(order(&third) < order(&first));
+    // Other columns have their own top.
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let mut other = new_issue("In another team");
+    other.team = Some("OTH".into());
+    assert_eq!(order(&create(&b, other)), 0.0);
+}
+
+#[test]
+fn a_team_has_its_own_rows() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    // As many as it takes to tell the order of numbers from that of letters.
+    for n in 0..11 {
+        b.issue(&format!("Number {n}"));
+    }
+    let mut other = new_issue("In another team");
+    other.team = Some("OTH".into());
+    create(&b, other);
+    let of = |team: &str| {
+        rows(
+            &b,
+            Rows::Current {
+                team: Some(team.into()),
+            },
+        )
+    };
+    assert_eq!(ids(&of("oth")), ["OTH-1"]);
+    let all = rows(&b, CURRENT);
+    assert_eq!(all.rows.len(), 12);
+    assert_eq!(ids(&all)[..3], ["OTH-1", "TST-1", "TST-2"]);
+    assert_eq!(ids(&of("TST"))[8..], ["TST-9", "TST-10", "TST-11"]);
+    let unknown = b.store.rows(Rows::Current {
+        team: Some("NOPE".into()),
+    });
+    assert!(
+        matches!(unknown, Err(CoreError::NotFound(_))),
+        "{unknown:?}"
+    );
+    // A team in the trash takes its issues along.
+    seed(
+        &b,
+        "seed",
+        "UPDATE teams SET trashed_at = 1 WHERE prefix = 'OTH'",
+    );
+    assert_eq!(rows(&b, CURRENT).rows.len(), 11);
+    assert_eq!(rows(&b, these(&["OTH-1"])).gone, ["OTH-1"]);
+}
+
+#[test]
+fn what_has_no_row_is_named_as_it_was_asked_for() {
+    let b = Bench::quick();
+    let (one, two, three) = (b.issue("One"), b.issue("Two"), b.issue("Three"));
+    let trash = format!(
+        "UPDATE issues SET trashed_at = 1 WHERE id = {}",
+        row_id(&b, &two)
+    );
+    seed(&b, "seed", &trash);
+    let page = rows(
+        &b,
+        these(&[
+            "TST-3", "tst-2", "TST-99", "TST-1", "TST-3", "what?", "TST-99", "tst-1",
+        ]),
+    );
+    assert_eq!(ids(&page), [&one, &three]);
+    assert_eq!(page.gone, ["tst-2", "TST-99", "what?"]);
+    let page = rows(&b, these(&[]));
+    assert_eq!((page.rows, page.gone), (Vec::new(), Vec::new()));
+
+    let many = |count: usize| Rows::These((0..count).map(|n| format!("TST-{n}")).collect());
+    assert_eq!(rows(&b, many(1000)).rows.len(), 2);
+    assert_eq!(
+        invalid(b.store.rows(many(1001))),
+        "At most 1,000 issues can be read at once. Ask for fewer."
+    );
+}
+
+#[test]
+fn finished_issues_come_in_pieces_from_the_last_one_on() {
+    let b = Bench::quick();
+    let finish = |id: &str| {
+        b.clock.advance(1);
+        set_status(&b, id, "done");
+    };
+    for n in 0..7 {
+        b.issue(&format!("Number {n}"));
+    }
+    for id in ["TST-3", "TST-1", "TST-6"] {
+        finish(id);
+    }
+    // These two in one moment.
+    set_status(&b, "TST-2", "canceled");
+    finish("TST-5");
+    let trash = format!(
+        "UPDATE issues SET trashed_at = 1 WHERE id = {}",
+        row_id(&b, "TST-5")
+    );
+    seed(&b, "seed", &trash);
+
+    let finished = |before, limit| rows(&b, Rows::Finished { before, limit });
+    let page = finished(None, 1);
+    assert_eq!(
+        ids(&page),
+        ["TST-2", "TST-6"],
+        "never one without the other"
+    );
+    let earliest = page.rows.iter().filter_map(|row| row.finished_at).min();
+    let page = finished(earliest, 1);
+    assert_eq!(ids(&page), ["TST-1"]);
+    let page = finished(page.rows[0].finished_at, 5);
+    assert_eq!(ids(&page), ["TST-3"]);
+    assert_eq!(ids(&finished(page.rows[0].finished_at, 5)), [""; 0]);
+    assert_eq!(ids(&finished(None, 0)), [""; 0]);
+    assert_eq!(ids(&finished(None, 1000)).len(), 4);
+    let too_many = b.store.rows(Rows::Finished {
+        before: None,
+        limit: 1001,
+    });
+    assert_eq!(
+        invalid(too_many),
+        "At most 1,000 issues can be read at once. Ask for fewer."
+    );
+}
+
+// ---- One moment ----
+
+/// Somebody saves two things after each one that is looked up, each with an event
+/// of its own. So the number of events says how many of them an answer may have.
+#[test]
+fn a_change_in_the_middle_never_gives_half_of_each() {
+    let dir = TempDir::new().unwrap();
+    let home = Home::open(dir.path()).unwrap();
+    let store = Arc::new(Store::open(home, Arc::new(TestClock::new())).unwrap());
+    store.start_worked().unwrap();
+    store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    let new = new_issue("An issue");
+    store.create_issue(&owner_ctx(), new, true).unwrap();
+    let before = store.rows(CURRENT).unwrap().at;
+
+    let (writes, times) = (Arc::downgrade(&store), AtomicI64::new(0));
+    let meddle = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(..) = event {
+            let store = writes.upgrade().unwrap();
+            let times = times.fetch_add(1, Ordering::SeqCst) + 1;
+            store.comment(&owner_ctx(), "TST-1", "More.").unwrap();
+            store.set_pref(&owner_ctx(), "times", json!(times)).unwrap();
+        }
+    };
+    store
+        .with_reader(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(meddle))?))
+        .unwrap();
+    for _ in 0..3 {
+        let page = store.rows(CURRENT).unwrap();
+        let comments = i64::from(page.rows[0].comments);
+        assert_eq!(page.at - before, 2 * comments);
+        let basics = store.basics(CopyKind::Test).unwrap();
+        let times = basics.prefs["times"].as_i64().unwrap();
+        assert!(times > comments, "it was at work all along");
+        assert_eq!(basics.at - before, 2 * times);
+    }
+}
+
+// ---- What the rows go by ----
+
+#[test]
+fn the_basics_have_everything_that_rows_name_and_no_trash() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    b.store.add_team(&owner_ctx(), "BIN", "Binned").unwrap();
+    let new = |name: &str, teams: &[&str]| NewCrew {
+        name: name.into(),
+        family: "one".into(),
+        portrait: Some("cat".into()),
+        strengths: "Tests".into(),
+        account_label: Some("work".into()),
+        teams: teams.iter().map(|team| (*team).into()).collect(),
+    };
+    let crew = [
+        new("agent-b", &["TST", "OTH", "BIN"]),
+        new("agent-a", &[]),
+        new("gone", &[]),
+    ];
+    let crew = crew.map(|new| b.store.add_crew(&owner_ctx(), new).unwrap().0);
+    let mut labelled = new_issue("Labelled");
+    labelled.labels = vec!["Size › Big".into(), "Red".into(), "Old".into()];
+    create(&b, labelled);
+    seed(
+        &b,
+        "seed",
+        &format!(
+            "INSERT INTO labels(team_id, name, color) VALUES(NULL, 'Everywhere', '#fff');
+             UPDATE labels SET trashed_at = 1 WHERE name = 'Old';
+             INSERT INTO projects(id, team_id, name, goal, color, lead_crew_id, starts_on, due_on,
+                 health, agreement)
+             VALUES(5, 1, 'Whole', 'All of it', '#abc', {a}, '2026-01-01', '2026-12-24', 'good',
+                 'Ask first.');
+             INSERT INTO projects(id, team_id, name) VALUES(6, 2, 'Bare');
+             INSERT INTO projects(id, team_id, name, trashed_at) VALUES(7, 1, 'Old', 1);
+             INSERT INTO projects(id, team_id, name) VALUES(8, 3, 'In a team that is gone');
+             INSERT INTO labels(team_id, name) VALUES(3, 'In a team that is gone');
+             INSERT INTO project_roles(project_id, role, crew_id, shown_name)
+             VALUES(5, 'orchestrator', {b}, 'The boss');
+             UPDATE crew SET trashed_at = 1 WHERE id = {gone};
+             UPDATE teams SET trashed_at = 1 WHERE prefix = 'BIN';
+             UPDATE teams SET agents_check = 0, repos = '[\"somebody/something\"]'
+             WHERE prefix = 'OTH';
+             UPDATE statuses SET position = 99, name = 'Later' WHERE team_id = 1 AND kind = 'backlog'",
+            a = crew[1],
+            b = crew[0],
+            gone = crew[2]
+        ),
+    );
+    b.store
+        .set_pref(&owner_ctx(), "view.TST", json!({ "layout": "board" }))
+        .unwrap();
+    let copy = CopyKind::Backup { of: 5 };
+    let basics = b.store.basics(copy).unwrap();
+    assert_eq!((basics.copy, basics.at), (copy, newest_event(&b)));
+    assert_eq!(basics.prefs.len(), 1);
+    assert_eq!(basics.prefs["view.TST"], json!({ "layout": "board" }));
+
+    let [other, test] = basics.teams.as_slice() else {
+        panic!("two teams: {:?}", basics.teams)
+    };
+    assert_eq!(
+        (other.prefix.as_str(), test.prefix.as_str()),
+        ("OTH", "TST")
+    );
+    assert_eq!((test.name.as_str(), test.agents_check), ("Test", true));
+    assert_eq!(test.proof_rules["*"], "agent");
+    assert_eq!(test.repos, [""; 0]);
+    assert!(!other.agents_check);
+    assert_eq!(other.repos, ["somebody/something"]);
+    let statuses: Vec<(&str, &str, bool)> = test
+        .statuses
+        .iter()
+        .map(|status| (status.name.as_str(), status.kind.as_str(), status.hidden))
+        .collect();
+    assert_eq!(statuses.len(), 9);
+    assert_eq!(statuses[0], ("Triage", "triage", true));
+    assert_eq!(statuses[1], ("To do", "todo", false));
+    assert_eq!(statuses[8], ("Later", "backlog", false));
+
+    let [bare, whole] = basics.projects.as_slice() else {
+        panic!("two projects: {:?}", basics.projects)
+    };
+    assert_eq!((bare.team.as_str(), bare.name.as_str()), ("OTH", "Bare"));
+    assert_eq!((&bare.lead, &bare.orchestrator), (&None, &None));
+    let whole = serde_json::to_value(whole).unwrap();
+    assert_eq!(
+        whole,
+        json!({
+            "id": 5, "team": "TST", "name": "Whole", "goal": "All of it", "color": "#abc",
+            "lead": "agent-a", "starts_on": "2026-01-01", "due_on": "2026-12-24",
+            "health": "good", "agreement": "Ask first.", "orchestrator": "agent-b",
+            "shown_name": "The boss",
+        })
+    );
+
+    let labels: Vec<(Option<&str>, Option<&str>, bool, &str)> = basics
+        .labels
+        .iter()
+        .map(|label| {
+            let (team, group) = (label.team.as_deref(), label.group.as_deref());
+            (team, group, label.pick_one, label.name.as_str())
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            (None, None, false, "Everywhere"),
+            (Some("TST"), None, false, "Red"),
+            (Some("TST"), Some("Size"), true, "Big"),
+        ]
+    );
+    assert_eq!(basics.labels[0].color.as_deref(), Some("#fff"));
+
+    let names: Vec<&str> = basics.crew.iter().map(|one| one.name.as_str()).collect();
+    assert_eq!(names, ["agent-a", "agent-b"]);
+    assert_eq!(basics.crew[0].teams, [""; 0]);
+    let member = serde_json::to_value(&basics.crew[1]).unwrap();
+    assert_eq!(
+        member,
+        json!({
+            "id": crew[0], "name": "agent-b", "family": "one", "portrait": "cat",
+            "strengths": "Tests", "account": "work", "teams": ["OTH", "TST"],
+        })
+    );
+}
+
+// ---- What the owner chose ----
+
+/// The events about what the owner chose: before and after.
+fn chosen(b: &Bench) -> Vec<(String, String)> {
+    b.store
+        .read(|c| {
+            let mut statement =
+                c.prepare("SELECT before, after FROM events WHERE kind = 'pref.set' ORDER BY id")?;
+            let events = statement
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            Ok(events)
+        })
+        .unwrap()
+}
+
+#[test]
+fn what_the_owner_chose_is_kept_and_said_once() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let set = |value| b.store.set_pref(&owner_ctx(), "draft.1", value).unwrap();
+    let kept = || basics(&b).prefs;
+    assert!(kept().is_empty());
+    set(json!({ "title": "A secret plan", "done": 1 }));
+    assert_eq!(kept()["draft.1"]["title"], "A secret plan");
+    // The same again, in another order, is no change.
+    let events = newest_event(&b);
+    set(json!({ "done": 1, "title": "A secret plan" }));
+    assert_eq!(newest_event(&b), events);
+    set(json!("Something else"));
+    assert_eq!(kept()["draft.1"], "Something else");
+    assert_eq!(kept().len(), 1);
+    // The history would never forget what somebody only began to write.
+    let event = || ("null".to_owned(), json!({ "pref": "draft.1" }).to_string());
+    assert_eq!(chosen(&b), [event(), event()]);
+
+    for ctx in [
+        a.ctx(),
+        Ctx {
+            actor: Actor::ReadOnly,
+            ..owner_ctx()
+        },
+    ] {
+        let refused = b.store.set_pref(&ctx, "draft.1", json!(null));
+        assert!(
+            matches!(refused, Err(CoreError::Forbidden(_))),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(kept()["draft.1"], "Something else");
+}
+
+#[test]
+fn what_the_owner_chose_has_a_limit() {
+    let b = Bench::quick();
+    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value);
+    // Two bytes each.
+    let (key, long) = ("é".repeat(100), "é".repeat(101));
+    // With the two quotes around it.
+    let text = |bytes: usize| json!("x".repeat(bytes - 2));
+    set(&key, text(200 * 1024)).unwrap();
+    assert_eq!(
+        invalid(set(&long, json!(1))),
+        "The name that something is kept under can be 200 bytes at most."
+    );
+    assert_eq!(
+        invalid(set("a", text(200 * 1024 + 1))),
+        "What is kept under one name can be 200 KB at most. Make it shorter."
+    );
+    assert_eq!(
+        invalid(set(" ", json!(1))),
+        "What is chosen needs a name to be kept under."
+    );
+    let prefs = basics(&b).prefs;
+    assert_eq!(prefs.keys().collect::<Vec<_>>(), [&key]);
+}

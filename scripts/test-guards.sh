@@ -36,7 +36,7 @@ fail() {
 new_repo() {
   cases=$((cases + 1))
   repo="$tmp/case$cases/repo"
-  mkdir -p "$repo/scripts" "$repo/docs/mockups" "$repo/crates/core/src"
+  mkdir -p "$repo/scripts" "$repo/docs/mockups" "$repo/crates/core/src" "$repo/web/src"
   cp "$scripts/check-private.sh" "$scripts/check-names.sh" "$repo/scripts/"
   cat >"$repo/docs/mockups/kit.py" <<'KIT'
 AV = {
@@ -47,6 +47,7 @@ AV = {
 THEMES = {"Plum": "plum", "Grey Day": "grey"}
 KIT
   echo "//! Clean." >"$repo/crates/core/src/lib.rs"
+  echo "// Clean." >"$repo/web/src/main.tsx"
   git -C "$repo" init -q -b main
   commit "Start"
 }
@@ -421,6 +422,40 @@ new_repo
 put crates/core/src/a.rs "// plum wobbles"
 names
 expect "a theme name and a longer word are fine" 0
+
+new_repo
+put web/src/a.tsx "// Wobble"
+names
+expect "name in the window" 1 "web/src/a.tsx:1:// Wobble"
+
+new_repo
+put web/.settings "wobble=1"
+names
+expect "name in a hidden file of the window" 1 "web/.settings:1:wobble=1"
+
+new_repo
+put web/src/snork.tsx "// clean"
+names
+expect "name in a file name of the window" 1 "web/src/snork.tsx"
+
+new_repo
+for folder in node_modules dist test-results playwright-report; do
+  mkdir -p "$repo/web/$folder/snork"
+  put "web/$folder/snork/a.js" "// Wobble"
+done
+names
+expect "packages and what the tools make are not ours" 0
+mkdir -p "$repo/web/src/dist"
+put web/src/dist/a.ts "// Wobble"
+names
+expect "a folder of ours with such a name is searched" 1 "web/src/dist/a.ts:1:// Wobble"
+
+for folder in crates web; do
+  new_repo
+  mv "$repo/$folder" "$repo/elsewhere"
+  names
+  expect "without $folder/ it can't say that all is well" 2 "Could not search $folder/."
+done
 
 # --- the pre-push hook
 

@@ -12,6 +12,7 @@ mod brief;
 mod brief_facts;
 mod brief_parts;
 mod brief_warnings;
+mod changes;
 mod claims;
 mod clock;
 mod crew;
@@ -19,6 +20,7 @@ mod duplicates;
 mod error;
 mod events;
 mod files;
+mod history;
 mod home;
 mod issues;
 mod keys;
@@ -27,9 +29,11 @@ mod moved;
 mod next;
 mod notices;
 mod overlaps;
+mod prefs;
 mod proof;
 mod replies;
 mod restore;
+mod rows;
 mod runs;
 mod search;
 mod sizes;
@@ -52,10 +56,12 @@ pub use keys::{key_hash, new_key, random_bytes, same_hash};
 // read them without this library.
 pub use moved::Moved;
 pub use nonlinear_wire::{
-    AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
-    FileView, Handoff, HeldIssue, Hit, IssueView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk,
-    NewCrew, NewHandoff, NewIssue, NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap,
-    ProofFile, Report, Reported, Role, Shift, Sign, Snapshot, Start, VersionView,
+    AskView, Attached, AttachedFile, AttachmentView, Basics, Changes, ClaimReply, ClaimView,
+    CommentView, CopyKind, CrewView, DoneMeans, FileView, Flag, Handoff, HeldIssue, HistoryLine,
+    Hit, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE, Me, Ms, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NextItem, NextKind, Notice, NoticeAsk, Outcome, Overlap, Part,
+    ProjectView, ProofFile, Report, Reported, Role, Rows, RowsPage, Shift, Sign, Snapshot, Start,
+    StatusView, TeamView, VersionView,
 };
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};
