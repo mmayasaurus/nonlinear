@@ -2,12 +2,12 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Issues as Screen } from '../screens/issues/issues.tsx'
-import { usualView, type View } from '../screens/issues/view.ts'
+import { usualView, type Known, type View } from '../screens/issues/view.ts'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { known, madeUp, many, today } from './made-up.ts'
+import { known as usuallyKnown, madeUp, many, today } from './made-up.ts'
 import './issues.css'
 
 type Diff = { add: (string | number)[]; remove: (string | number)[] }
@@ -19,7 +19,7 @@ function changed(row: IssueRow, edits: readonly Edit[]): IssueRow {
 }
 function asRow(row: IssueRow, field: string, to: JsonValue): Partial<IssueRow> {
   if (field === 'status') {
-    const kind = known.teams[0]?.statuses.find(({ id }) => id === to)?.kind ?? 'todo'
+    const kind = usuallyKnown.teams[0]?.statuses.find(({ id }) => id === to)?.kind ?? 'todo'
     return { status: Number(to), status_kind: kind, finished_at: kind === 'done' ? Date.now() : null }
   }
   if (field === 'flagged') return { flags: [...row.flags.filter((flag) => flag !== 'flagged'), ...(to === true ? ['flagged' as const] : [])] }
@@ -28,6 +28,23 @@ function asRow(row: IssueRow, field: string, to: JsonValue): Partial<IssueRow> {
     return { [field]: [...(row[field] as (string | number)[]).filter((one) => !remove.includes(one)), ...add] }
   }
   return { [field]: to }
+}
+
+/** What the tests read here and give to the screen, as `window.gallery`. */
+interface Gallery {
+  /** What the screen sent, one entry for each time. */
+  sent: Edit[][]
+  trashed: string[][]
+  opened: string[]
+  searched: string[]
+  rows: readonly IssueRow[]
+  give: (given: Partial<Given>) => void
+}
+interface Given {
+  rows: readonly IssueRow[]
+  view: Partial<View>
+  known: Partial<Known>
+  off: string | null
 }
 
 /** The screen with the list and the board, as big as the window: `gallery.html?only=issues`.
@@ -39,10 +56,19 @@ export function Issues() {
   const mode = from.get('mode')
   useLook({ theme: from.get('theme') ?? usualLook.theme, mode: mode === 'dark' ? 'dark' : 'light', font: from.get('font') ?? usualLook.font })
   const count = Number(from.get('rows') ?? 0)
-  const [rows, setRows] = useState(() => (count > 0 ? many(count) : madeUp))
+  const [rows, setRows] = useState<readonly IssueRow[]>(() => (count > 0 ? many(count) : madeUp))
   const [view, setView] = useState<View>({ ...usualView, layout: from.get('layout') === 'board' ? 'board' : 'list' })
   const [who, setWho] = useState<string | null>(null)
+  const [known, setKnown] = useState<Known>(usuallyKnown)
+  const [off, setOff] = useState<string | null>(from.has('off') ? 'Not while Nonlinear doesn’t answer' : null)
+  const tests = useForTests(rows, (given) => {
+    if (given.rows) setRows(given.rows)
+    if (given.view) setView((now) => ({ ...now, ...given.view }))
+    if (given.known) setKnown((now) => ({ ...now, ...given.known }))
+    if (given.off !== undefined) setOff(given.off)
+  })
   const edit = (edits: Edit[]) => {
+    tests.sent.push(edits)
     setRows((now) => now.map((row) => changed(row, edits)))
     toast({ text: `${String(edits.length)} changed in one step` })
   }
@@ -67,17 +93,19 @@ export function Issues() {
           usual={usualView}
           showsProject={from.has('all')}
           words={from.get('words') ?? ''}
-          {...(from.has('off') && { off: 'Not while Nonlinear doesn’t answer' })}
+          {...(off !== null && { off })}
           whoIsOpen={who}
           onWho={(crew) => {
             setWho(who === crew ? null : crew)
           }}
           beside={who && <p style={{ padding: 16 }}>Here is what {who} is working on.</p>}
           onOpen={(id) => {
+            tests.opened.push(id)
             say(`This would open ${id}`)
           }}
           onEdit={edit}
           onTrash={(ids) => {
+            tests.trashed.push(ids)
             setRows((now) => now.filter(({ id }) => !ids.includes(id)))
             say(`${String(ids.length)} in the trash`)
           }}
@@ -105,4 +133,13 @@ function useEditsOfOthers(onEdits: (edits: Edit[]) => void) {
       window.removeEventListener('gallery-edit', onEvent)
     }
   }, [])
+}
+
+function useForTests(rows: readonly IssueRow[], onGiven: (given: Partial<Given>) => void): Gallery {
+  const give = useEffectEvent(onGiven)
+  const [tests] = useState<Gallery>(() => ({ sent: [], trashed: [], opened: [], searched: [], rows, give: () => undefined }))
+  useEffect(() => {
+    Object.assign(window, { gallery: Object.assign(tests, { rows, give: (given: Partial<Given>) => { give(given) } }) })
+  }, [tests, rows])
+  return tests
 }
