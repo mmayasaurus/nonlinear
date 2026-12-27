@@ -275,10 +275,19 @@ When you build a screen:
 - **A press on what has just come up** comes by itself, for everything that takes a
   press: what came to lie under a pointer that hasn't moved takes no press until the pointer
   has moved by 10 pixels or 1.5 seconds have gone by, and the second half of a double press
-  does nothing. The keyboard and VoiceOver are never held back. `web/src/parts/press.ts`
-  says how. Four things are left to you:
+  does nothing, wherever it lands. The keyboard and VoiceOver are never held back. What was
+  pressed shows a press that was held back for a moment, with the ring that the focus has.
+  `web/src/parts/press.ts` says how. Six things are left to you:
   - A button that is meant to be pressed again and again, such as "Show 20 more", gets
     `again`.
+  - A button with a number that changes by itself is another thing with each number, and
+    takes no press right after it changed. That is right for "Stop run 3", which becomes
+    "Stop run 4". A button that does the same whatever its number says, such as "Stuck 3"
+    that shows only what is stuck, gets `again`. A link needs nothing: it is the same link
+    as long as it leads to the same place.
+  - The guard knows buttons, links, lines of lists and menus, tabs, boxes to tick, and the
+    ground around a dialog. Anything else of your own that does something when it is
+    pressed gets `data-takes-press`, or it has no guard.
   - What takes the place of something else is new on the page: a step of several gets
     `key={step}`, and a line of a list gets its `key` and the same as `data-key`. Where the
     same buttons stay and mean something else now, call `restPresses()` at that moment.
@@ -310,18 +319,29 @@ When you build a screen:
   since", and nothing otherwise. `askOfDraft` and `checkOfDraft` tell which question or
   check a draft belonged to.
 - **A question and a check** are `Question` and `Verdict` (with `OnlyYou`) from
-  `web/src/parts/`, on every page. Both take `writing` and `sending`, and give `then` to
-  what sends: `onAnswer={(answer, then) => send({ ... }, then)}`. Call `then` only after
-  the server's yes. The drafts of a check go by `finishedAt`, so that words about one piece
-  of work never stand at the next.
+  `web/src/parts/`, on every page. Each one stands in a small component of its own, which
+  calls `useSend()` for it alone, and which gets a `key` where it is used:
+  `<Asking key={askKey(ask)} ask={ask} />` and
+  `<Checking key={checkKey(issue.id, finishedAt)} issue={issue} finishedAt={finishedAt} />`.
+  Never one `useSend()` for the page: the server's no to one answer would stand at the next
+  question, and two questions would turn each other off. Inside, both parts take `writing`
+  and that `sending`, and give `then` to what sends:
+  `onAnswer={(answer, then) => sending.send({ owner: { answer: { ask: ask.id, answer } } }, then)}`,
+  and for a check `sending.send({ check: { id, pass, text } }, then)`. Call `then` only
+  after the server's yes. The drafts of a check go by `finishedAt`, so that words about one
+  piece of work never stand at the next. `Asking` and `Checking` in
+  `web/src/gallery/shared.tsx` show all of it.
 - **Where the focus goes when something goes away:** never to `<body>`. For a plain list
   whose lines go, `<ul ref={useNextLine()}>` with `data-key` on each line: the next line,
   else the one before, else the list, and never a button in a line. For lists of React
   Aria and for boards there is `useLines`. For anything else that goes with the focus in
   it, `useGoesAway(returnTo)` gives the `ref`, and `returnTo` says where, such as the button
   that opens it again. All three know whether whoever sits here pressed something in it.
-  Then the keys go on at once. If it went by itself, the keys rest. A button that turns
-  into another one loses the focus too: keep one button and change its words.
+  Then the keys go on at once. If it went by itself, the keys rest. A press says nothing if
+  the server can say no to it. So a box that sends something says itself whose doing it
+  was, with `useSentIt` as the second argument of `useGoesAway`, as `Question` does. A
+  button that turns into another one loses the focus too: keep one button and change its
+  words.
 - **The head of a screen** is `PageHead`, with its pages as `tabs`. A page of settings is
   `Settings` with a `SettingsLine` for each thing. Whatever leads to the page that is open
   says so with `current` on `Leads`. A title in a row, a line or a card goes into `Title`,

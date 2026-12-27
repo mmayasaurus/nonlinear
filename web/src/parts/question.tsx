@@ -47,9 +47,13 @@ export interface QuestionProps {
   /** The drafts of the issue that it is about, as `useDrafts(ask.issue)` gives them. What is
       written here is the draft `answerDraft(ask.id)`. */
   writing: Drafting
-  /** How far the answer has come, as `useSend()` gives it. */
+  /** How far the answer has come, as `useSend()` gives it. One `useSend()` for each question,
+      never one for the page: put the question into a component of its own that calls it, and
+      give that `key={askKey(ask)}` where it is used. Else the server's no to one answer
+      stands at the next question, and two questions on a page turn each other off. */
   sending: Sending
-  /** Sends the answer: `(answer, then) => send({ answer: { ask: ask.id, answer } }, then)`.
+  /** Sends the answer, with the `send` of the same `useSend()`:
+      `(answer, then) => send({ owner: { answer: { ask: ask.id, answer } } }, then)`.
       `then` has to be called once the server has it, and not before. It puts away what was
       written, unless somebody has written on meanwhile. */
   onAnswer: (answer: string, then: () => void) => void
@@ -79,9 +83,14 @@ export interface QuestionProps {
     `YouWereWriting` once the question is over. Nothing here can be pressed again while an
     answer is on its way, but the field takes letters. */
 export function Question(props: QuestionProps) {
-  const { ask } = props
   // Another question, or the same one asked anew, begins anew: nothing is carried over.
-  return <Asked key={`${String(ask.id)} ${String(ask.answered_at)} ${String(ask.reopened_at)}`} {...props} />
+  return <Asked key={askKey(props.ask)} {...props} />
+}
+
+/** The `key` for the component around a question, the one that has its `useSend()`. Another
+    question has another one, and so has the same question when it is answered or open again. */
+export function askKey({ id, answered_at, reopened_at }: Pick<AskView, 'id' | 'answered_at' | 'reopened_at'>): string {
+  return `${String(id)} ${String(answered_at)} ${String(reopened_at)}`
 }
 
 function Asked({ ask, writing, sending, onAnswer, off, face, about, hideWho = false, kept = 'project', was = null, beside = false, returnTo }: QuestionProps) {

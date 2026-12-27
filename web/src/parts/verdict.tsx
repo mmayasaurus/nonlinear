@@ -55,7 +55,10 @@ export interface VerdictProps {
   finishedAt: number
   /** The drafts of the issue, as `useDrafts(issue.id)` gives them. */
   writing: Drafting
-  /** How far the answer has come, as `useSend()` gives it. */
+  /** How far the answer has come, as `useSend()` gives it. One `useSend()` for each check,
+      never one for the page: put the check into a component of its own that calls it, and
+      give that `key={checkKey(issue.id, finishedAt)}` where it is used. Else the server's no
+      to one check stands at the next. */
   sending: Sending
   /** Accepts it: `(text, then) => send({ check: { id, pass: true, text } }, then)`. Without
       words of the owner's the text is "Accepted.", because the server asks for one. `then` has
@@ -79,7 +82,13 @@ export interface VerdictProps {
     drafts when the check is over, and `YouWereWriting` shows them. */
 export function Verdict(props: VerdictProps) {
   // Another issue, or the same one finished anew, begins anew: nothing is carried over.
-  return <Said key={`${props.issue.id} ${String(props.finishedAt)}`} {...props} />
+  return <Said key={checkKey(props.issue.id, props.finishedAt)} {...props} />
+}
+
+/** The `key` for the component around a check, the one that has its `useSend()`. Another
+    issue has another one, and so has the same issue when it is finished anew. */
+export function checkKey(issue: string, finishedAt: number): string {
+  return `${issue} ${String(finishedAt)}`
 }
 
 function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, names, returnTo }: VerdictProps) {

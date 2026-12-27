@@ -174,6 +174,46 @@ test.describe('an open question', () => {
     expect(await heard(page).innerText()).toBe(before)
   })
 
+  test('the no of the server to one answer doesn’t stand at the next question, nor at the same one open again', async ({ page }) => {
+    for (const comes of ['ask-next', 'ask-again']) {
+      await open(page, { refuse: '1' })
+      await button(page, 'Remove them right away You can still find them on their issue.').click()
+      await expect(question(page).getByRole('status')).toContainText('Not sent.')
+      await agent(page, comes)
+      await expect(question(page).getByRole('heading', { level: 2 })).toHaveText(comes === 'ask-next' ? 'Merge it now?' : 'What should happen to finished issues?')
+      await expect(question(page).getByText(comes === 'ask-next' ? 'Yes, merge it' : ', open again')).toBeVisible()
+      await expect(question(page).getByRole('status'), comes).toHaveText('')
+    }
+  })
+
+  test('two questions on one page: each has its own answer on its way', async ({ page }) => {
+    await open(page, { two: '1', slow: '300' })
+    await button(page, 'Remove them right away You can still find them on their issue.').click()
+    await expect(sent(page)).toHaveCount(0)
+    // The other one isn't busy, and takes its answer meanwhile.
+    await button(page, 'No, keep them').click()
+    await page.clock.runFor(310)
+    await expect(sent(page)).toHaveText(['answer 12: Remove them right away', 'answer 14: No, keep them'])
+  })
+
+  test('two questions on one page: each has its own no', async ({ page }) => {
+    await open(page, { two: '1', refuse: '1' })
+    await button(page, 'No, keep them').click()
+    await expect(page.getByRole('region', { name: 'agent-b is asking' }).getByRole('status')).toContainText('Not sent.')
+    await expect(question(page).getByRole('status')).toHaveText('')
+  })
+
+  test('a question that is open again begins anew, also on a page that keeps the box around it', async ({ page }) => {
+    await open(page, { plain: '1' })
+    await button(page, 'Remove them right away You can still find them on their issue.').click()
+    await expect(sent(page)).toHaveCount(1)
+    await agent(page, 'ask-again')
+    await expect(question(page).getByText(', open again')).toBeVisible()
+    await page.mouse.move(5, 5)
+    await button(page, 'Keep them for a day Greyed out at the bottom, then gone. Agent-a’s pick').click()
+    await expect(sent(page)).toHaveText(['answer 12: Remove them right away', 'answer 12: Keep them for a day'])
+  })
+
   test('to answer it again, the answer so far is marked', async ({ page }) => {
     await open(page)
     await button(page, 'Answer it again').click()
@@ -274,6 +314,30 @@ test.describe('a check', () => {
     await expect(page.getByRole('main')).toBeFocused()
     await page.keyboard.press('x')
     await expect(heard(page)).toHaveText(`${before} x`.trim())
+  })
+
+  test('the no of the server to one check doesn’t stand at the next, nor at the check of another issue', async ({ page }) => {
+    for (const comes of ['check-anew', 'check-other']) {
+      await open(page, { refuse: '1' })
+      await button(page, 'Accept').click()
+      await expect(verdict(page).getByRole('status')).toContainText('Not sent.')
+      await agent(page, comes)
+      await expect(verdict(page).getByRole('status'), comes).toHaveText('')
+    }
+  })
+
+  test('a check of another issue begins anew, also on a page that keeps the box around it', async ({ page }) => {
+    await open(page, { plain: '1' })
+    await button(page, 'Send back…').click()
+    await expect(verdict(page).getByRole('textbox', { name: 'What is missing?' })).toBeVisible()
+    await agent(page, 'check-other')
+    await expect(button(page, 'Accept')).toBeVisible()
+    await expect(verdict(page).getByRole('textbox', { name: 'What is missing?' })).toHaveCount(0)
+    // And so does the same issue when it is finished anew.
+    await page.mouse.move(5, 5)
+    await button(page, 'Send back…').click()
+    await agent(page, 'check-anew')
+    await expect(button(page, 'Accept')).toBeVisible()
   })
 
   test('a refusal keeps both texts and says so', async ({ page }) => {

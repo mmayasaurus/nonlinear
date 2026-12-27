@@ -14,11 +14,11 @@ import { TextLink } from '../parts/link.tsx'
 import { Menu, MenuItem, MenuSection } from '../parts/menu.tsx'
 import { PageHead } from '../parts/page-head.tsx'
 import { Picker } from '../parts/picker.tsx'
-import { askOfDraft, Question } from '../parts/question.tsx'
+import { askKey, askOfDraft, Question } from '../parts/question.tsx'
 import { Settings, SettingsLine } from '../parts/settings.tsx'
 import { Title } from '../parts/title.tsx'
 import { Toasts } from '../parts/toast.tsx'
-import { checkOfDraft, OnlyYou, Verdict } from '../parts/verdict.tsx'
+import { checkKey, checkOfDraft, OnlyYou, Verdict } from '../parts/verdict.tsx'
 import { YouWereWriting } from '../parts/you-were-writing.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { AskView } from '../wire/AskView.ts'
@@ -43,6 +43,8 @@ const ask: AskView = {
   reported_by: null,
   reopened_at: null,
 }
+const next: AskView = { ...ask, id: 13, question: 'Merge it now?', choices: ['Yes, merge it', 'No, wait'], pick: null, reason: null }
+const beside: AskView = { ...next, id: 14, crew: 'agent-b', question: 'Delete the old backups?', choices: ['Yes, delete them', 'No, keep them'] }
 const line = (id: number, text: string, isShown: boolean): DoneMeans => ({
   id,
   text,
@@ -94,12 +96,75 @@ function useMadeUp(say: (what: string) => void, goes?: () => void): Sending & { 
   }
 }
 
+type Server = ReturnType<typeof useMadeUp>
+
+interface BoxProps {
+  writing: Drafting
+  off: string | undefined
+  say: (what: string) => void
+  /** The page shows that it is over. */
+  onGone: () => void
+  /** The one server of a page that does it wrong. */
+  ofThePage: Server | undefined
+}
+
+/** A question as a screen puts it on a page: in a component of its own, which has its own
+    `useSend()`. Where it is used it gets `key={askKey(ask)}`. So the no of the server to one
+    answer never stands at another question, and two questions on one page don't turn each
+    other off. */
+function Asking({ ask, was, writing, off, say, onGone, ofThePage }: BoxProps & { ask: AskView; was: string | null }) {
+  const own = useMadeUp(say, onGone)
+  const sending = ofThePage ?? own
+  return (
+    <Question
+      ask={ask}
+      was={was}
+      writing={writing}
+      sending={sending}
+      off={off}
+      face={<Portrait name={ask.crew ?? 'agent-a'} size={32} silent />}
+      about={<TextLink href="#TST-14">TST-14, Two agents can’t claim the same issue</TextLink>}
+      onAnswer={(answer, then) => {
+        sending.send(`answer ${String(ask.id)}: ${answer}`, then)
+      }}
+    />
+  )
+}
+
+/** A check, in the same way: its own `useSend()`, and `key={checkKey(issue, finishedAt)}`. */
+function Checking({ issue, finishedAt, writing, off, say, onGone, ofThePage }: BoxProps & { issue: string; finishedAt: number }) {
+  const own = useMadeUp(say, onGone)
+  const sending = ofThePage ?? own
+  return (
+    <Verdict
+      issue={{ id: issue, done_means: means }}
+      finishedAt={finishedAt}
+      writing={writing}
+      sending={sending}
+      off={off}
+      onAccept={(text, then) => {
+        sending.send(`accept ${issue}: ${text}`, then)
+      }}
+      onSendBack={(text, then) => {
+        sending.send(`send back ${issue}: ${text}`, then)
+      }}
+    />
+  )
+}
+
 /** What all screens share: `gallery.html?only=shared`. The question box and the verdict with a
     made-up server, words whose place has gone, where the focus goes when a line goes, keys of
     an input method, and the smaller parts.
 
-    The tests say what an agent does with events: `gallery-ask-over`, `gallery-check-over`,
-    `gallery-check-anew`, `gallery-file-goes` with the name of a file, `gallery-file-named` (a
+    A question and a check each stand in a component of their own, with their own made-up
+    server and a `key`, as a screen does it. `?two=1` puts a second question beside the first.
+    `?plain=1` is a page that does it wrong, with one server and no `key`: the parts still
+    begin anew by themselves.
+
+    The tests say what an agent does with events: `gallery-ask-over`, `gallery-ask-next`
+    (another question takes its place), `gallery-ask-again` (the same one is open again),
+    `gallery-check-over`, `gallery-check-anew`, `gallery-check-other` (the check is about
+    another issue), `gallery-file-goes` with the name of a file, `gallery-file-named` (a
     line goes, and a field for its new name comes in the same moment), and `gallery-box-goes`. */
 export function Shared() {
   useLook({ ...usualLook, mode: 'light' })
@@ -135,16 +200,15 @@ export function Shared() {
     },
   }
   const [isAsked, setAsked] = useState(true)
+  const [asking, setAsking] = useState(ask)
+  const [checked, setChecked] = useState('TST-14')
+  const isPlain = given.has('plain')
   const [isElsewhere, setElsewhere] = useState(false)
   const [again, setAgain] = useState<string | null>(null)
   const [finishedAt, setFinishedAt] = useState<number | null>(asked)
-  const answering = useMadeUp(say, () => {
-    setAsked(false)
-  })
-  const checking = useMadeUp(say, () => {
-    setFinishedAt(null)
-  })
   const stopping = useMadeUp(say)
+  const answering = useMadeUp(say)
+  const checking = useMadeUp(say)
   const [left, setLeft] = useState(files)
   const [named, setNamed] = useState<string | null>(null)
   const [isWindow, setWindow] = useState(false)
@@ -165,6 +229,15 @@ export function Shared() {
     }
     on('gallery-ask-over', () => {
       setAsked(false)
+    })
+    on('gallery-ask-next', () => {
+      setAsking(next)
+    })
+    on('gallery-ask-again', () => {
+      setAsking((now) => ({ ...now, reopened_at: asked + 60_000 }))
+    })
+    on('gallery-check-other', () => {
+      setChecked('TST-15')
     })
     on('gallery-check-over', () => {
       setFinishedAt(null)
@@ -189,7 +262,7 @@ export function Shared() {
 
   const gone = (name: string) => {
     const question = askOfDraft(name)
-    if (question !== null) return question === ask.id && isAsked ? null : 'as an answer to a question that is over'
+    if (question !== null) return (question === asking.id && isAsked) || (question === beside.id && given.has('two')) ? null : 'as an answer to a question that is over'
     const check = checkOfDraft(name)
     if (check === null || check.finishedAt === finishedAt) return null
     return check.kind === 'check' ? 'what you saw, at a check that is over' : 'what is missing, at a check that is over'
@@ -229,18 +302,20 @@ export function Shared() {
           <p>Something else is looked at meanwhile.</p>
         ) : isAsked ? (
           <div className="gallery-shared-box">
-            <Question
-              ask={again === null ? ask : { ...ask, answered_at: asked + 1 }}
-              was={again}
-              writing={writing}
-              sending={answering}
-              off={off}
-              face={<Portrait name="agent-a" size={32} silent />}
-              about={<TextLink href="#TST-14">TST-14, Two agents can’t claim the same issue</TextLink>}
-              onAnswer={(answer, then) => {
-                answering.send(`answer 12: ${answer}`, then)
-              }}
-            />
+            {[again === null ? asking : { ...asking, answered_at: asked + 1 }, ...(given.has('two') ? [beside] : [])].map((one) => (
+              <Asking
+                key={isPlain ? one.crew : askKey(one)}
+                ask={one}
+                was={one.id === asking.id ? again : null}
+                writing={writing}
+                off={off}
+                say={say}
+                onGone={() => {
+                  setAsked(false)
+                }}
+                ofThePage={isPlain ? answering : undefined}
+              />
+            ))}
           </div>
         ) : (
           <Empty title="This doesn’t wait for you any more." />
@@ -271,18 +346,17 @@ export function Shared() {
         ) : (
           <div className="gallery-shared-box">
             <OnlyYou issue={{ owner_accepts: true, own_proof_level: 'owner' }} />
-            <Verdict
-              issue={{ id: 'TST-14', done_means: means }}
+            <Checking
+              key={isPlain ? 'the same' : checkKey(checked, finishedAt)}
+              issue={checked}
               finishedAt={finishedAt}
               writing={writing}
-              sending={checking}
               off={off}
-              onAccept={(text, then) => {
-                checking.send(`accept TST-14: ${text}`, then)
+              say={say}
+              onGone={() => {
+                setFinishedAt(null)
               }}
-              onSendBack={(text, then) => {
-                checking.send(`send back TST-14: ${text}`, then)
-              }}
+              ofThePage={isPlain ? checking : undefined}
             />
           </div>
         )}
