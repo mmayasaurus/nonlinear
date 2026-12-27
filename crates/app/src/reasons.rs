@@ -27,6 +27,19 @@ pub struct Place<'a> {
     /// What the owner uses every day, and not a copy for tests.
     pub is_everyday: bool,
     pub now: Ms,
+    /// How the Mac's own clock shows a time of the day.
+    pub clock_time: fn(Ms) -> String,
+}
+
+impl Place<'_> {
+    /// `today at 2:10 PM`, or `24 December at 14:10`.
+    fn from_when(&self, at: Ms) -> String {
+        let words = from_when(at, self.now);
+        match words.rsplit_once(" at ") {
+            Some((day, _)) => format!("{day} at {}", (self.clock_time)(at)),
+            None => words,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +83,7 @@ fn line_to_try_again(before: impl Into<String>, after: impl Into<String>) -> Lin
 fn begin_anew() -> Line {
     let label = WayOut::BeginAnew.label();
     vec![
-        Part::Words("Do you want to begin anew, without your old issues? ".into()),
+        Part::Words("Do you want to start over, without your old issues? ".into()),
         Part::Way(WayOut::BeginAnew, label),
     ]
 }
@@ -82,14 +95,14 @@ pub fn before_beginning_anew(is_everyday: bool) -> Question {
                 themselves. If you may still find them, in the Trash, on another disk or in a \
                 second folder for backups, choose Cancel and look there first.";
     Question {
-        title: "Begin with an empty Nonlinear?".into(),
+        title: "Start over with an empty Nonlinear?".into(),
         text: if is_everyday {
             text.into()
         } else {
             format!("{A_COPY} {text}")
         },
         first: "Cancel",
-        second: Some("Begin with an empty one"),
+        second: Some("Start over with an empty one"),
     }
 }
 
@@ -247,7 +260,7 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                 "{}, but the database with your issues is {what}. {CHANGED_NOTHING}",
                 what_the_folder_has(remains)
             );
-            let mut small = vec![if_you_moved_it(remains, at.now)];
+            let mut small = vec![if_you_moved_it(remains, at)];
             small.push(match by_hand(remains) {
                 Some(how) => line_to_try_again(
                     format!("If it is gone for good, {how} Then "),
@@ -257,7 +270,7 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
             });
             // By hand, because the new one would thin out the backups of the old one.
             small.push(line_to_try_again(
-                "Do you want to begin anew, without your old issues? First move everything out of \
+                "Do you want to start over, without your old issues? First move everything out of \
                  that folder, and keep it. Then ",
                 ".",
             ));
@@ -292,9 +305,9 @@ fn what_the_folder_has(remains: &Remains) -> String {
     }
 }
 
-fn if_you_moved_it(remains: &Remains, now: Ms) -> Line {
+fn if_you_moved_it(remains: &Remains, at: &Place) -> Line {
     let newest = remains.newest_backup.as_ref().map_or(String::new(), |one| {
-        format!("The newest backup is from {}. ", from_when(one.at, now))
+        format!("The newest backup is from {}. ", at.from_when(one.at))
     });
     // An empty one may be in the way.
     let replaced = if remains
@@ -427,7 +440,7 @@ fn damaged(error: &CoreError, at: &Place) -> Problem {
     };
     let newest = at.remains.newest_backup.as_ref();
     let newest = newest.map_or(String::new(), |one| {
-        format!(" The newest backup is from {}.", from_when(one.at, at.now))
+        format!(" The newest backup is from {}.", at.from_when(one.at))
     });
     let todo = vec![
         "If you moved or replaced a file in Nonlinear’s folder, put back what was there. Then \
@@ -572,7 +585,7 @@ fn without_its_database(lacking: Lacking, at: &Place) -> Problem {
     );
     let instead = by_hand_or_elsewhere(at.remains);
     let small = vec![
-        if_you_moved_it(at.remains, at.now),
+        if_you_moved_it(at.remains, at),
         line_to_try_again(format!("Only if it is gone for good, {instead} Then "), "."),
     ];
     database_is_gone(words, small)

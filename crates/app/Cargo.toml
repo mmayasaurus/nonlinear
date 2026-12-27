@@ -83,7 +83,10 @@ objc2-app-kit = { workspace = true, features = [
 objc2-core-foundation = { workspace = true, features = ["CFRunLoop", "block2"] }
 objc2-foundation = { workspace = true, features = [
     "NSArray",
+    "NSDate",
+    "NSDateFormatter",
     "NSEnumerator",
+    "NSFormatter",
     "NSError",
     "NSLocale",
     "NSNotification",

@@ -2186,7 +2186,11 @@ fn data_that_has_gone_since_the_last_start_is_never_begun_anew() {
         assert_eq!(shown.contains("1 backup"), has_backups, "{shown}");
         // Only where nothing is left can somebody begin anew, and not inside of what somebody made.
         let may_begin = !has_backups && in_its_place.is_none();
-        assert_eq!(shown.contains("Begin with an empty"), may_begin, "{shown}");
+        assert_eq!(
+            shown.contains("Start over with an empty"),
+            may_begin,
+            "{shown}"
+        );
         if !may_begin {
             app.js(&problem, "location.href = 'do:begin-anew'; 1");
             thread::sleep(A_MOMENT);
@@ -2261,7 +2265,7 @@ fn the_keys_of_an_old_one_keep_a_new_one_from_beginning() {
             shown.contains("the database with your issues is missing"),
             "{shown}"
         );
-        assert!(!shown.contains("Begin with an empty"), "{shown}");
+        assert!(!shown.contains("Start over with an empty"), "{shown}");
         app.click(&problem, "try again");
         app.next_problem(&problem);
         assert!(!data.join("nonlinear.db").exists());
@@ -2364,11 +2368,40 @@ fn a_database_that_was_only_seen_is_missed_too() {
     }
 }
 
+/// The time of the newest backup, as the clock of this Mac shows it.
+#[test]
+fn a_time_is_shown_as_the_mac_shows_it() {
+    let (mac, _) = with_an_old_start();
+    fs::rename(mac.data().join("nonlinear.db"), mac.dir.path().join("away")).unwrap();
+    for (locale, has_twelve_hours) in [("en_US", true), ("de_AT", false)] {
+        let mut command = mac.command();
+        command.args(["-AppleLocale", locale]);
+        let app = App::start(command);
+        let problem = app.window("problem-");
+        app.loaded(&problem);
+        let shown = app.text(&problem);
+        let (_, time) = shown
+            .split_once("The newest backup is from today at ")
+            .unwrap();
+        let (time, _) = time.split_once(". ").unwrap();
+        let (_, minutes) = time.split_once(':').unwrap();
+        let after = minutes
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .trim();
+        assert_eq!(
+            ["AM", "PM"].contains(&after),
+            has_twelve_hours,
+            "{locale}: {time}"
+        );
+        assert_eq!(after.is_empty(), !has_twelve_hours, "{locale}: {time}");
+    }
+}
+
 /// Somebody may really want to begin anew. That is a small button at the end, and then the Mac
 /// asks. Only a click on the second button there is a yes.
 #[test]
 fn beginning_anew_takes_a_second_yes() {
-    const BEGIN: &str = "Begin with an empty Nonlinear…";
+    const BEGIN: &str = "Start over with an empty Nonlinear…";
     let (mac, issue) = with_an_old_start();
     let (data, away) = (mac.data(), mac.dir.path().join("away"));
     fs::rename(&data, &away).unwrap();
@@ -2387,7 +2420,7 @@ fn beginning_anew_takes_a_second_yes() {
         let alert = app.alert();
         assert_eq!(
             alert["buttons"],
-            json!(["Cancel", "Begin with an empty one"])
+            json!(["Cancel", "Start over with an empty one"])
         );
         let texts = alert["texts"].to_string();
         assert!(texts.contains("look there first"), "{texts}");
@@ -2411,7 +2444,7 @@ fn beginning_anew_takes_a_second_yes() {
     app.click(&problem, BEGIN);
     app.alert();
     fs::rename(&away, &data).unwrap();
-    app.press("Begin with an empty one");
+    app.press("Start over with an empty one");
     let page = app.page();
     let old = app.call(&page, &json!({ "view": { "id": issue } }));
     assert_eq!(old["status"], 200, "{old}");
@@ -2424,7 +2457,7 @@ fn beginning_anew_takes_a_second_yes() {
     app.loaded(&problem);
     app.click(&problem, BEGIN);
     app.alert();
-    app.press("Begin with an empty one");
+    app.press("Start over with an empty one");
     let page = app.page();
     let old = app.call(&page, &json!({ "view": { "id": issue } }));
     assert_eq!(old["status"], 404, "{old}");

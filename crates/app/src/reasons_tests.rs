@@ -90,6 +90,7 @@ fn at<'a>(folder: &'a Path, remains: &'a Remains) -> Place<'a> {
         remains,
         is_everyday: true,
         now: SystemClock.now(),
+        clock_time: |_| "2:10 PM".into(),
     }
 }
 
@@ -639,6 +640,9 @@ fn a_folder_without_its_database_says_what_is_left() {
                 "The newest backup is from {}. If you moved the database yourself, put it back \
                  and try again.",
                 from_when(newest.at, place.now)
+                    .rsplit_once(" at ")
+                    .map(|(day, _)| format!("{day} at 2:10 PM"))
+                    .unwrap()
             ),
             "copy nonlinear.db from the newest backup",
             newest.dir.file_name().unwrap().to_str().unwrap(),
@@ -823,7 +827,7 @@ fn a_file_is_in_the_place_of_the_folder() {
 fn the_question_before_beginning_anew_is_answered_with_no_by_itself() {
     let theirs = before_beginning_anew(true);
     assert_eq!(theirs.first, "Cancel");
-    assert_eq!(theirs.second, Some("Begin with an empty one"));
+    assert_eq!(theirs.second, Some("Start over with an empty one"));
     assert!(theirs.text.contains("no issues and no agents"));
     assert!(theirs.text.contains("look there first"));
     let copy = before_beginning_anew(false);

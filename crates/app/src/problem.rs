@@ -113,7 +113,7 @@ impl WayOut {
             WayOut::TryAgain => "Try again",
             WayOut::ShowFolder => "Show the folder in the Finder",
             WayOut::ShowPlace => "Show where it was in the Finder",
-            WayOut::BeginAnew => "Begin with an empty Nonlinear…",
+            WayOut::BeginAnew => "Start over with an empty Nonlinear…",
             WayOut::Quit => "Quit",
         }
     }

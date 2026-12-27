@@ -839,6 +839,7 @@ impl Nonlinear {
             remains: &remains,
             is_everyday: self.is_everyday(),
             now: SystemClock.now(),
+            clock_time: mac::clock_time,
         })
     }
 
