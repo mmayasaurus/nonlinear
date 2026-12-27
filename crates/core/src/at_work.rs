@@ -12,8 +12,11 @@ use crate::{AgentWork, Became, CoreError, CrewMember, IssueRow, Lately, Ms, Stor
 /// How long it is told what became of an issue.
 const LATELY: Ms = 24 * 60 * 60_000;
 
-/// How many lines of work come with each agent if all of them are asked for.
-const FEW: u32 = 20;
+/// How many lines of work come with each agent if all of them are asked for. What an agent has
+/// now comes in any case.
+const FEW: usize = 20;
+/// How many of those are about what it did lately, at most.
+const FEW_LATELY: usize = 5;
 
 /// Something that an agent has to do with an issue.
 struct Tie {
@@ -59,8 +62,7 @@ impl Store {
             let ties = ties(conn, only, now - LATELY)?;
             let issues: Vec<i64> = ties.iter().map(|tie| tie.issue).collect();
             let rows = rows_of(conn, &issues, quiet)?;
-            let most = if only.is_some() { u32::MAX } else { FEW };
-            let mut works = works(ties, &rows, most);
+            let mut works = works(ties, &rows, only.is_none());
             let mut signs = signs(conn, only, awake)?;
             let there = crew(conn)?.into_iter();
             let members = there
@@ -145,7 +147,7 @@ fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, Cor
          JOIN issues ON issues.id = issue_id JOIN statuses ON statuses.id = status_id
          WHERE crew_id IS NOT NULL AND (?1 IS NULL OR crew_id = ?1)
              AND statuses.kind NOT IN ('done', 'canceled', 'duplicate')
-         ORDER BY issues.priority = 0, issues.priority, issues.id",
+         ORDER BY issues.id DESC",
     )?;
     let mut rows = statement.query([only])?;
     while let Some(r) = rows.next()? {
@@ -188,9 +190,9 @@ fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, Cor
 }
 
 /// Puts it together for each of the crew. Of an issue in the trash there is no row, so it
-/// is nowhere in here. Each gets `most` lines, and how many there are.
-fn works(ties: Vec<Tie>, rows: &HashMap<i64, IssueRow>, most: u32) -> HashMap<i64, AgentWork> {
-    let mut works: HashMap<i64, AgentWork> = HashMap::new();
+/// is nowhere in here.
+fn works(ties: Vec<Tie>, rows: &HashMap<i64, IssueRow>, few: bool) -> HashMap<i64, AgentWork> {
+    let mut lines: HashMap<i64, Vec<(How, &IssueRow)>> = HashMap::new();
     let mut said = HashSet::new();
     for Tie { crew, issue, how } in ties {
         let Some(row) = rows.get(&issue) else {
@@ -204,7 +206,6 @@ fn works(ties: Vec<Tie>, rows: &HashMap<i64, IssueRow>, most: u32) -> HashMap<i6
         if !is_new {
             continue;
         }
-        let work = works.entry(crew).or_default();
         let how = match how {
             How::Was(what, at) => match still(what, row) {
                 Some(what) => How::Was(what, at),
@@ -212,24 +213,46 @@ fn works(ties: Vec<Tie>, rows: &HashMap<i64, IssueRow>, most: u32) -> HashMap<i6
             },
             how => how,
         };
-        work.all += 1;
-        if work.all > most {
-            continue;
-        }
-        let row = row.clone();
+        lines.entry(crew).or_default().push((how, row));
+    }
+    let lines = lines.into_iter();
+    lines.map(|(crew, all)| (crew, work(all, few))).collect()
+}
+
+/// The lines of one of them, all or a few.
+fn work(lines: Vec<(How, &IssueRow)>, few: bool) -> AgentWork {
+    let mut work = AgentWork {
+        all: u32::try_from(lines.len()).unwrap_or(u32::MAX),
+        ..AgentWork::default()
+    };
+    let count = |is: fn(&How) -> bool| lines.iter().filter(|(how, _)| is(how)).count();
+    let has = count(|how| matches!(how, How::Has { .. }));
+    let did = count(|how| matches!(how, How::Was(..)));
+    let (most_lately, most_owned) = if few {
+        let room = FEW.saturating_sub(has);
+        let lately = did.min(FEW_LATELY).min(room);
+        (lately, room - lately)
+    } else {
+        (usize::MAX, usize::MAX)
+    };
+    for (how, row) in lines {
         match how {
             How::Has { check, session } => {
                 work.held_by.push((row.id.clone(), session));
                 match check {
-                    true => work.checks.push(row),
-                    false => work.has.push(row),
+                    true => work.checks.push(row.clone()),
+                    false => work.has.push(row.clone()),
                 }
             }
-            How::Owns => work.owns.push(row),
-            How::Was(what, at) => work.lately.push(Lately { row, what, at }),
+            How::Owns if work.owns.len() < most_owned => work.owns.push(row.clone()),
+            How::Was(what, at) if work.lately.len() < most_lately => {
+                let row = row.clone();
+                work.lately.push(Lately { row, what, at });
+            }
+            How::Owns | How::Was(..) => {}
         }
     }
-    works
+    work
 }
 
 /// What is still true of an issue. Work that was finished and then sent back, or that

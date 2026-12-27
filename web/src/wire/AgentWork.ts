@@ -15,7 +15,7 @@ has: Array<IssueRow>,
  */
 checks: Array<IssueRow>, 
 /**
- * The other open issues that it owns.
+ * The other open issues that it owns, the newest first.
  */
 owns: Array<IssueRow>, 
 /**
@@ -31,8 +31,8 @@ waiting_on_you: number,
  */
 held_by: Array<[string, string]>, 
 /**
- * How many lines the four lists have together. `WindowOp::Crew` brings the first 20 of
- * them for each agent: what it has comes first, then what it owns, then what it did.
- * `WindowOp::WorkOf` brings all.
+ * How many lines the four lists have together. `WindowOp::WorkOf` brings all of them,
+ * `WindowOp::Crew` 20 for each agent at most: first everything that it has or checks now,
+ * also if that is more, then up to five of `lately`, and then what it owns.
  */
 all: number, };

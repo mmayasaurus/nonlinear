@@ -121,11 +121,49 @@ fn the_whole_crew_brings_twenty_lines_of_each_and_how_many_there_are() {
     let (few, whole) = (&crew[0].work, work(&b, &one));
     let counts = |work: &AgentWork| (work.has.len(), work.owns.len(), work.lately.len(), work.all);
     assert_eq!(counts(&whole), (1, 22, 1, 24));
-    assert_eq!(counts(few), (1, 19, 0, 24));
+    assert_eq!(counts(few), (1, 18, 1, 24));
     // The first ones, and the session of what it has with them.
-    assert_eq!(few.owns, whole.owns[..19]);
+    assert_eq!(few.owns, whole.owns[..18]);
     assert_eq!(few.held_by, whole.held_by);
     assert_eq!(counts(&crew[1].work), (1, 0, 0, 1));
+    // The newest first, whatever their order in the board is.
+    let newest: Vec<&str> = all[2..].iter().rev().map(String::as_str).collect();
+    assert_eq!(ids(&whole.owns), newest);
+}
+
+/// What it has now is why somebody looks, so nothing of that is ever left out. Of what it did
+/// lately there are the last five, and what it owns gets the rest.
+#[test]
+fn what_an_agent_has_now_goes_before_what_it_did_and_what_it_owns() {
+    let b = Bench::quick();
+    let one = b.agent("agent-a", "one");
+    let make = |count: usize| -> Vec<String> {
+        (0..count)
+            .map(|nth| b.issue(&format!("number {nth}")))
+            .collect()
+    };
+    let did = make(8);
+    for id in &did {
+        claim(&b, &one, id);
+        b.store.unclaim(&one.ctx(), id, None).unwrap();
+        b.pass(1000);
+    }
+    let counts = || {
+        let work = b.store.crew_at_work().unwrap().remove(0).work;
+        (work.has.len(), work.lately, work.owns.len(), work.all)
+    };
+    let (has, lately, owned, all) = counts();
+    assert_eq!((has, lately.len(), owned, all), (0, 5, 0, 8));
+    assert_eq!(lately[0].row.id, did[7]);
+    make(30).iter().for_each(|id| owns(&b, &one, id));
+    let (has, lately, owned, all) = counts();
+    assert_eq!((has, lately.len(), owned, all), (0, 5, 15, 38));
+    make(17).iter().for_each(|id| claim(&b, &one, id));
+    let (has, lately, owned, all) = counts();
+    assert_eq!((has, lately.len(), owned, all), (17, 3, 0, 55));
+    make(5).iter().for_each(|id| claim(&b, &one, id));
+    let (has, lately, owned, all) = counts();
+    assert_eq!((has, lately.len(), owned, all), (22, 0, 0, 60));
 }
 
 #[test]
