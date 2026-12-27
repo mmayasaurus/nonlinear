@@ -350,6 +350,18 @@ pub fn the_last_word_counts(look: &Look) {
          WHERE id IN (SELECT max(id) FROM events WHERE kind = 'issue.description'
                       GROUP BY issue_id)",
     );
+    // One that finishes an issue comes together with when that was.
+    same(
+        look,
+        "statuses",
+        "SELECT id || ' ' || status_id || ' ' || coalesce(finished_at, 'open') FROM issues
+         WHERE id IN (SELECT issue_id FROM events WHERE kind = 'issue.status')",
+        "SELECT issue_id || ' ' || coalesce(after ->> '$.fields.status.status',
+             after ->> '$.fields.status')
+             || ' ' || coalesce(after ->> '$.fields.status.finished_at', 'open')
+         FROM events WHERE id IN (SELECT max(id) FROM events WHERE kind = 'issue.status'
+                                  GROUP BY issue_id)",
+    );
     // Whoever finishes the work ends that too.
     same(
         look,
