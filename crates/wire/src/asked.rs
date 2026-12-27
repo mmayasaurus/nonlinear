@@ -134,6 +134,7 @@ pub enum Sign {
 /// program, or by `non run`, which started the program. Only a start is ever about a
 /// run that Nonlinear doesn't know yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Report {
     Started(Start),
@@ -151,6 +152,7 @@ pub enum Report {
 
 /// What kind of start it is that a program speaks of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum Start {
     /// Somebody has just started it, with a new conversation or an old one.

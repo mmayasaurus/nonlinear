@@ -97,6 +97,7 @@ pub struct ClaimView {
 
 /// What Nonlinear makes of something that was said about a run.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Reported {
     /// Whether it knows this run. If not, nothing was done, and what else comes with
     /// the answer is for another run of the same agent.
@@ -108,6 +109,7 @@ pub struct Reported {
 
 /// An issue that an agent has claimed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct HeldIssue {
     /// The issue's ID.
     pub id: String,
