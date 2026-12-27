@@ -801,9 +801,10 @@ impl Pull<'_> {
                 continue;
             }
             let ready = Some(Counts::Ready);
-            let (is_ready, was_ready) = (is == ready, was == ready && is != ready);
-            let ready_at = self.times.ready.filter(|_| is_ready);
-            let left_at = self.times.left.filter(|_| was_ready);
+            // A merge is no reason to take anything back, whatever its times say.
+            let is_away = is != ready && is != Some(Counts::Merged);
+            let ready_at = self.times.ready.filter(|_| is == ready);
+            let left_at = self.times.left.filter(|_| was == ready && is_away);
             match changed.iter_mut().find(|one| one.issue == issue) {
                 Some(there) => {
                     there.ready_at = there.ready_at.max(ready_at);

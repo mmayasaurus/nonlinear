@@ -281,7 +281,7 @@ fn a_program_that_carries_work_over_holds_up_nothing() {
         ("todo".into(), vec![(2, Merged)])
     );
     let own = pull(3, &id, 3);
-    look(&b, &[own.clone()]);
+    look(&b, slice::from_ref(&own));
     let moved = [followed(&id, 3, "review", "done")];
     assert_eq!(look(&b, &[now(&own, Merged, 4)]), moved);
 }
@@ -1400,6 +1400,30 @@ fn a_move_to_another_team_alone_says_nothing_about_the_status() {
 }
 
 /// It was open all the time, as far as the main branch goes.
+/// Whatever its times say. The work is in the main branch, so nobody has to do it again.
+#[test]
+fn a_merge_never_takes_an_issue_back() {
+    let b = bench();
+    let id = b.issue("One");
+    set_status(&b, &id, "progress");
+    let one = pull(1, &id, later(&b));
+    look(&b, slice::from_ref(&one));
+    assert_eq!(status(&b, &id), "review");
+    let last_look = Some(b.store.now());
+    // The Mac takes this answer for hours older than it is.
+    let hour = 3600;
+    let merged = now(&one, Merged, later(&b) + 5 * hour);
+    until(&b, merged.updated_at + AHEAD + 500);
+    let repo = RepoSeen {
+        ahead: Some(AHEAD - 8 * hour * 1000),
+        last_look,
+        ..seen_as(REPO, Some(facts(5, REPO)))
+    };
+    assert_eq!(b.store.saw_pulls(&repo, &[merged]).unwrap(), []);
+    assert_eq!(status(&b, &id), "review");
+    assert_eq!(shown(&b, &id), [(1, Merged)]);
+}
+
 #[test]
 fn a_merge_into_another_branch_brings_nothing_into_review() {
     let b = bench();
