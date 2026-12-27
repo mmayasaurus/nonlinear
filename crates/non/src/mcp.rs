@@ -41,6 +41,7 @@ use crate::crashed_at;
 use crate::ending::{FAILED, Failed, STAND_DOWN, WORKED, crash};
 use crate::hook::{CLAUDE_STARTED_IN, longest, whose};
 use crate::hooks::{Program, SERVER};
+use crate::identity;
 use crate::mend::Mended;
 use crate::output::{To, What, as_text, for_a_protocol, print};
 use crate::place::{self, Run};
@@ -328,9 +329,15 @@ fn asked(
     let changes = changes(command);
     let (place, run) = match said {
         Said::Word(word) => {
-            // What the agent says itself goes before that, as if it had gone there first.
-            let folder = folder.unwrap_or(word.folder);
-            let folder = there(at_work_in(agent, folder, word.program))?;
+            // What the program has said about where a call comes from is only overruled by a
+            // `folder` that belongs to somebody. That is as if the agent had gone there first.
+            let is_nobodys = |folder: &PathBuf| matches!(identity::find(agent, folder), Ok(None));
+            let folder = match folder.filter(|folder| !is_nobodys(folder)) {
+                Some(folder) => folder,
+                // One that is gone has taken the name in it along. Whoever worked there isn't
+                // the one that works where the program was started.
+                None => there(at_work_in(agent, there(word.folder)?, word.program))?,
+            };
             let place = place::of_a_hook(&folder, word.program.name(), &word.session)?;
             (place, Run::AsItSays)
         }

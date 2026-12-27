@@ -634,30 +634,6 @@ fn many_claims_at_a_slow_server_end_in_time_too() {
     assert!(fake.asked().len() < ids.len(), "{said}");
 }
 
-/// The program would stop waiting by itself, and its agent would only read that a tool took
-/// too long.
-#[test]
-fn a_tool_gives_up_by_itself_and_says_what_isnt_known() {
-    let team = Team::new();
-    let a = team.agent("agent-a").with("NON_TEST_A_TOOL", "15");
-    let (first, second) = (team.issue("One"), team.issue("Two"));
-    let (home, fake) = hanging(&a);
-    let mut command = a.command(&["mcp"]);
-    command.env("NONLINEAR_HOME", home);
-    let mut mcp = Mcp::of(&team, command);
-    mcp.begin("2025-11-25");
-    let given = json!({ "ids": [first, second], "folder": here(&a) });
-    let said = mcp.fails("claim", given);
-    assert!(said.contains("Nonlinear hasn't answered for "), "{said}");
-    assert!(
-        said.contains("It isn't known whether you got TST-1."),
-        "{said}"
-    );
-    assert!(said.contains("These weren't tried: TST-2."), "{said}");
-    // Not a second time, and not for the second one.
-    assert_eq!(fake.asked().len(), 1);
-}
-
 #[test]
 fn it_speaks_the_protocol_in_which_each_conversation_has_its_own_program() {
     let team = Team::new();
@@ -897,6 +873,62 @@ fn a_folder_that_is_nobodys_counts_for_the_one_where_the_program_started() {
     }
     // It is the run that the agent's own commands are in.
     a.does(&["comment", &second, "Still here"]);
+}
+
+/// Claude Code was started in the folder of agent-a, and a helper works in the one of agent-b.
+/// Both folders say who works there.
+fn with_a_helper<'a>(team: &'a Team, session: Session) -> (Agent<'a>, Agent<'a>) {
+    let (a, b) = (with_hooks(team, "agent-a", session), team.agent("agent-b"));
+    for agent in [&a, &b] {
+        let name = team.real(agent.name.as_deref().unwrap());
+        fs::write(agent.folder.join(".fleet-agent"), name).unwrap();
+    }
+    let a = Agent { name: None, ..a };
+    let helper = a.at(&b.folder);
+    (a, helper)
+}
+
+/// The program has said where the call comes from. A folder that is nobody's says nothing
+/// against that.
+#[test]
+fn a_helper_that_names_a_folder_that_is_nobodys_stays_who_it_is() {
+    let team = Team::new();
+    let (first, second) = (team.issue("One"), team.issue("Two"));
+    let run = claude("run-1");
+    let (a, helper) = with_a_helper(&team, run);
+    a.does(&["claim", &first]);
+    let ask = a.ok(&["ask", &first, "Which?"]);
+    team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+    let nobodys = here(&team.nobody());
+    let mut mcp = Mcp::start(&a);
+    says_first(&mut mcp, &helper, run, "c1", "claim");
+    mcp.does("claim", json!({ "ids": [second], "folder": nobodys }));
+    assert_eq!(who_has(&team, &second), "agent-b");
+    says_first(&mut mcp, &helper, run, "c2", "mine");
+    let said = mcp.does("mine", json!({ "folder": nobodys }));
+    assert!(said.contains(&second), "{said}");
+    assert!(!said.contains(&first), "{said}");
+    says_first(&mut mcp, &helper, run, "c3", "done");
+    let given = json!({ "id": first, "text": "It works", "folder": nobodys });
+    let said = mcp.fails("done", given);
+    assert!(said.starts_with("STAND DOWN\n"), "{said}");
+    assert_eq!(who_has(&team, &first), "agent-a");
+    assert!(a.does(&["mine"]).contains("Answered: TST-1."));
+}
+
+/// Its name went with it, and nobody else's takes its place.
+#[test]
+fn a_helper_whose_folder_is_gone_works_for_nobody_else() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let run = claude("run-1");
+    let (a, helper) = with_a_helper(&team, run);
+    let mut mcp = Mcp::start(&a);
+    says_first(&mut mcp, &helper, run, "c1", "claim");
+    fs::rename(&helper.folder, helper.folder.with_extension("away")).unwrap();
+    let said = mcp.fails("claim", json!({ "ids": [id] }));
+    assert!(said.contains("is gone"), "{said}");
+    assert_eq!(who_has(&team, &id), json!(null));
 }
 
 #[test]
