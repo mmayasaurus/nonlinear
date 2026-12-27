@@ -369,6 +369,9 @@ fn a_look_without_a_word_counts_for_nobody() {
         let said = second.does(tool, given);
         assert!(!said.contains(line), "{tool}: {said}");
         assert!(!said.contains("You have it"), "{tool}: {said}");
+        // An agent would take its own issue for somebody else's.
+        let why = "This tool can't tell who asks, so it shows this as to somebody without a name.";
+        assert!(said.starts_with(why), "{tool}: {said}");
     }
     // It is no sign either that the first window is still at work.
     assert_eq!(heard(), before);
@@ -929,6 +932,41 @@ fn a_helper_whose_folder_is_gone_works_for_nobody_else() {
     let said = mcp.fails("claim", json!({ "ids": [id] }));
     assert!(said.contains("is gone"), "{said}");
     assert_eq!(who_has(&team, &id), json!(null));
+}
+
+/// Two helpers look at the same moment, and the calls carry no names. Whoever it is, what is
+/// the same for everybody is shown, and nothing that is meant for one of them is used up.
+#[test]
+fn what_is_the_same_for_everybody_is_shown_to_two_at_once() {
+    for run in [claude("run-1"), codex("run-1")] {
+        let team = Team::new();
+        let id = team.issue("One");
+        let (a, helper) = with_a_helper(&team, run);
+        a.does(&["claim", &id]);
+        let ask = a.ok(&["ask", &id, "Which?"]);
+        team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+        let heard = || {
+            let issue = team.server.store.view_issue(&team.real(&id)).unwrap();
+            issue.claim.unwrap().last_heard
+        };
+        let before = heard();
+        let mut mcp = Mcp::start(&a);
+        says_first(&mut mcp, &a, run, "c1", "view");
+        says_first(&mut mcp, &helper, run, "c2", "view");
+        let said = mcp.does("view", json!({ "id": id }));
+        assert!(said.contains("One"), "{said}");
+        assert!(!said.contains("Answered: "), "{said}");
+        assert_eq!(heard(), before);
+        // What is somebody's own isn't, and nothing is changed.
+        let comment = json!({ "id": id, "text": "Hello", "folder": here(&a) });
+        for (tool, given) in [("whoami", json!({})), ("comment", comment)] {
+            says_first(&mut mcp, &a, run, "c3", tool);
+            says_first(&mut mcp, &helper, run, "c4", tool);
+            let said = mcp.fails(tool, given);
+            assert!(said.contains("one after the other"), "{said}");
+        }
+        assert!(a.does(&["mine"]).contains("Answered: TST-1."));
+    }
 }
 
 #[test]

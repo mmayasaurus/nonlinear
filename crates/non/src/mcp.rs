@@ -62,6 +62,10 @@ in.";
 /// doesn't read whether something may have been done.
 const LONGEST: Duration = Duration::from_secs(50);
 
+/// What comes before an answer that is the same for everybody, if it isn't known who asks.
+const TO_NOBODY: &str =
+    "This tool can't tell who asks, so it shows this as to somebody without a name.";
+
 /// Every word of it is read by agents, who have no use for it.
 const WHAT_HOOK_IS: &str = "Not for you. Your program calls it by itself";
 
@@ -341,14 +345,14 @@ fn asked(
             let place = place::of_a_hook(&folder, word.program.name(), &word.session)?;
             (place, Run::AsItSays)
         }
-        Said::Unclear => {
+        Said::Unclear if is_about_who_asks(command) => {
             return Err(Failed::new(
                 "Two calls came at once from different places, or an earlier one was never \
                  carried out. So it can't be told which place this one came from, and nothing \
                  was done. Do it again. If there were two, do them one after the other.",
             ));
         }
-        Said::Nothing => {
+        said @ (Said::Nothing | Said::Unclear) => {
             let is_named = folder.is_some();
             let folder = there(folder.or_else(started_in).unwrap_or_default())?;
             let (place, run) = place::of_a_tool(&folder)?;
@@ -362,6 +366,12 @@ fn asked(
                      that folder."
                 )));
             }
+            // Several words that differ say as little as none does in Claude Code.
+            let run = if said == Said::Unclear {
+                Run::NotKnown
+            } else {
+                run
+            };
             (place, run)
         }
     };
@@ -385,6 +395,10 @@ fn asked(
     }
     if let Some(only_reads) = only_reads {
         text.insert_str(0, &format!("{only_reads}\n"));
+    }
+    if run == Run::NotKnown && code == WORKED {
+        // Without that, an agent takes its own issue for somebody else's.
+        text.insert_str(0, &format!("{TO_NOBODY}\n\n"));
     }
     if let Some(notice) = &notice {
         text.push_str(&format!("\n\n{}", notice.line));
