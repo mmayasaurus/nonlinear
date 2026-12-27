@@ -1178,6 +1178,28 @@ fn what_a_start_couldnt_tell_is_told_by_the_next_one() {
     }
 }
 
+/// Writes over one page of a database that SQLite doesn't read to know which tables there are,
+/// nor to count what a start counts: the one where the search keeps its own settings. Not the
+/// last page of the file: with each new table file that is another one, and it can be the end of
+/// the list of tables itself.
+fn damage_behind_the_tables(database: &mut Vec<u8>) {
+    const PAGE: usize = 4096;
+    let dir = TempDir::new().unwrap();
+    let copy = dir.path().join("copy.db");
+    fs::write(&copy, &*database).unwrap();
+    let conn = Connection::open(&copy).unwrap();
+    let size: usize = conn
+        .query_row("PRAGMA page_size", [], |r| r.get::<_, i64>(0))
+        .unwrap()
+        .try_into()
+        .unwrap();
+    assert_eq!(size, PAGE);
+    let sql = "SELECT rootpage FROM sqlite_schema WHERE name = 'search_config'";
+    let page: i64 = conn.query_row(sql, [], |r| r.get(0)).unwrap();
+    let from = (usize::try_from(page).unwrap() - 1) * PAGE;
+    database[from..from + PAGE].fill(b'?');
+}
+
 /// SQLite begins its index anew for the look, also if that finds another reason to refuse the
 /// start. Nothing would say any more then that the end of the log was missing.
 #[test]
@@ -1187,10 +1209,7 @@ fn a_look_that_refuses_the_start_forgets_nothing_that_has_to_be_told() {
         (
             // Behind what SQLite needs to count: it reads first which tables there are.
             "damaged",
-            |database| {
-                let last = database.len() - 4096;
-                database[last..].fill(b'?');
-            },
+            damage_behind_the_tables,
             "The database file is damaged",
         ),
         (
@@ -1419,8 +1438,7 @@ fn a_second_loss_is_written_down_although_the_first_still_is() {
     fs::write(folder.join(LOG), &log[..log.len() - 1]).unwrap();
     let right = fs::read(folder.join(DATABASE)).unwrap();
     let mut damaged = right.clone();
-    let last = damaged.len() - 4096;
-    damaged[last..].fill(b'?');
+    damage_behind_the_tables(&mut damaged);
     fs::write(folder.join(DATABASE), damaged).unwrap();
     for _ in 0..2 {
         let why = why_not(&folder).to_string();
