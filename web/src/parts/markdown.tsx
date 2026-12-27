@@ -637,7 +637,7 @@ function sign(code: Code): string {
     The cells of tables: a browser takes long for many of them, however little is in them. And
     what a link takes from the place where its address was written: all of that is gone through
     for each link. `countAll` would stop such a text too, but only after the work. */
-function stopBeforeItGrows({ most }: Watch) {
+export function stopBeforeItGrows({ most }: Pick<Watch, 'most'>) {
   return (tree: { children: unknown[] }) => {
     let cells = 0
     const used: string[] = []
@@ -658,7 +658,8 @@ function stopBeforeItGrows({ most }: Watch) {
       const name = identifier.toUpperCase()
       if (type === 'definition' && !written.has(name)) written.set(name, url.length + (title?.length ?? 0))
       if (type === 'linkReference' || type === 'imageReference') used.push(name)
-      open.push(...children)
+      // The last one first, so that they come in the order of the text.
+      open.push(...children.toReversed())
     }
     const taken = used.reduce((sum, name) => sum + (written.get(name) ?? 0), 0)
     if (taken > most) throw new RangeError('This text shows much more than was written.')

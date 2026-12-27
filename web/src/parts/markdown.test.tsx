@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Button } from './button.tsx'
 import { LinksProvider, TextLink, webAddress, whereTo } from './link.tsx'
-import { allowed, countHolders, Markdown, OUTSIDE, shownBy } from './markdown.tsx'
+import { allowed, countHolders, Markdown, OUTSIDE, shownBy, stopBeforeItGrows } from './markdown.tsx'
 import { Found } from './found.tsx'
 import { Words } from './long-words.tsx'
 import { renew } from './share.ts'
@@ -718,6 +718,25 @@ test('what a link takes from another place counts each time', () => {
   for (const text of [`${often('[a]')}[a]: ${address}\n[a]: ${address} "${long}"`, `${often('[a]')}[a]: ${address}\n[b]: ${address} "${long}"`]) {
     expect(drawn(text).includes('markdown-written')).toBe(false)
   }
+})
+
+test('of two definitions with one name the first one counts, also in the look before the pieces are made', () => {
+  // `Markdown` never lets two of them come this far: the second one is text by then, because
+  // nothing uses it. So the look is asked by itself, with ten links that take what `[a]` has.
+  const uses = { type: 'paragraph', children: Array.from({ length: 10 }, () => ({ type: 'linkReference', identifier: 'a' })) }
+  const short = { type: 'definition', identifier: 'a', url: 'https://a.com/' }
+  const long = { type: 'definition', identifier: 'A', url: 'https://a.com/', title: 'x'.repeat(1_000) }
+  const inQuote = (one: object) => ({ type: 'blockquote', children: [one] })
+  const look = (...definitions: object[]) => () => {
+    stopBeforeItGrows({ most: 5_000 })({ children: [uses, ...definitions] })
+  }
+  expect(look(short, long)).not.toThrow()
+  expect(look(long, short)).toThrow('much more than was written')
+  // Wherever they stand, and however deep.
+  expect(look(inQuote(short), long)).not.toThrow()
+  expect(look(short, inQuote(long))).not.toThrow()
+  expect(look(inQuote(long), short)).toThrow('much more than was written')
+  expect(look(long, inQuote(short))).toThrow('much more than was written')
 })
 
 /** Which of these texts, drawn together, get their format. */
