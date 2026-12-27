@@ -534,6 +534,76 @@ fn one_from_a_copy_that_named_the_issue_before_moves_it() {
     assert_eq!(look(&b, &[now(&one, Merged, 2)]), moved);
 }
 
+/// A merge has its effect once. Whoever put the issue elsewhere since is right.
+#[test]
+fn an_old_merge_doesnt_finish_what_was_sent_back() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let mut number = 0;
+    let mut sent_back = |kind: &str, back: &str, next: PullState| {
+        let id = with_lines(&b, kind, 0, 0);
+        let (one, two) = (pull(number + 1, &id, 1), pull(number + 2, &id, 3));
+        number += 2;
+        look(&b, &[now(&one, Merged, 2)]);
+        assert!(["done", "needs_check"].contains(&&*status(&b, &id)));
+        set_status(&b, &id, back);
+        look(&b, &[now(&two, next, 3)]);
+        look(&b, &[now(&two, Closed, 4)]);
+        (id, two)
+    };
+    for kind in ["chore", "feature"] {
+        // As a draft it moves nothing, and once ready it is In review until it is closed.
+        for (back, next, wanted) in [
+            ("progress", Draft, "progress"),
+            ("todo", Draft, "todo"),
+            ("progress", Open, "todo"),
+            // By hand it is there, and stays.
+            ("review", Draft, "review"),
+        ] {
+            let (id, _) = sent_back(kind, back, next);
+            assert_eq!(status(&b, &id), wanted, "{kind}, {back}, {next:?}");
+        }
+        // A merge after that counts.
+        let (id, two) = sent_back(kind, "progress", Draft);
+        look(&b, &[now(&two, Open, 5)]);
+        look(&b, &[now(&two, Merged, 6)]);
+        assert_ne!(status(&b, &id), "review");
+        assert_ne!(status(&b, &id), "todo");
+    }
+    // Sent back by a check that failed.
+    let id = with_lines(&b, "feature", 0, 0);
+    look(&b, &[now(&pull(98, &id, 1), Merged, 2)]);
+    claim(&b, &a, &id);
+    b.store.check(&a.ctx(), &id, false, "It fails.").unwrap();
+    let before = status(&b, &id);
+    look(&b, &[now(&pull(99, &id, 3), Draft, 3)]);
+    look(&b, &[now(&pull(99, &id, 3), Closed, 4)]);
+    assert_eq!((status(&b, &id), before), ("todo".into(), "todo".into()));
+}
+
+/// That an issue came to In review through another pull request says nothing against the one
+/// that was merged. Nobody has sent it back.
+#[test]
+fn a_merge_still_counts_when_another_one_was_ready_after_it() {
+    let b = bench();
+    // Both are seen for the first time in one look.
+    let id = b.issue("One");
+    let two = pull(2, &id, 1);
+    look(&b, &[now(&pull(1, &id, 1), Merged, 2), two.clone()]);
+    assert_eq!(status(&b, &id), "review");
+    let moved = [followed(&id, 2, "review", "needs_check")];
+    assert_eq!(look(&b, &[now(&two, Closed, 3)]), moved);
+    // The second was a draft until then.
+    let id = b.issue("Two");
+    let (one, two) = (pull(3, &id, 1), pull(4, &id, 1));
+    look(&b, &[now(&one, Draft, 1), now(&two, Draft, 1)]);
+    look(&b, &[now(&one, Merged, 2)]);
+    assert_eq!(status(&b, &id), "todo", "a draft is still to come");
+    look(&b, &[now(&two, Open, 3)]);
+    look(&b, &[now(&two, Closed, 4)]);
+    assert_eq!(status(&b, &id), "needs_check");
+}
+
 #[test]
 fn what_waits_for_a_check_stays_there() {
     let b = bench();

@@ -96,8 +96,12 @@ pub(crate) fn follow(tx: &Tx, changed: &Changed) -> Result<Option<Followed>, Cor
 }
 
 /// How each pull request that finishes an issue counts, in the repositories that somebody
-/// still looks at. One that was merged only counts if it named the issue by then, and that is
-/// what the history has.
+/// still looks at.
+///
+/// One that was merged only counts if it named the issue by then, and that is what the history
+/// has. A merge into the main branch also has to be newer than the issue's status: an older one
+/// has had its effect, and somebody has put the issue elsewhere since. That a pull request
+/// brought it to In review is no such change.
 fn those_that_count(conn: &Connection, issue: i64) -> Result<Vec<Counts>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT pull_requests.state, into_default, from_outside
@@ -108,7 +112,12 @@ fn those_that_count(conn: &Connection, issue: i64) -> Result<Vec<Counts>, CoreEr
                  SELECT 1 FROM events WHERE events.issue_id = ?1
                      AND events.kind IN ('pull.new', 'pull.change')
                      AND after ->> 'pull' = pull_id
-                     AND after ->> 'what' IN ('merged', 'merged elsewhere')))",
+                     AND (after ->> 'what' = 'merged elsewhere'
+                         OR after ->> 'what' = 'merged' AND events.id > (
+                             SELECT coalesce(max(moves.id), 0) FROM events moves
+                             WHERE moves.issue_id = ?1 AND moves.kind = 'issue.status'
+                                 AND NOT (moves.after ->> 'kind' = 'review'
+                                     AND moves.after ->> 'pull' IS NOT NULL)))))",
     )?;
     let mut rows = statement.query([issue])?;
     let mut all = Vec::new();
