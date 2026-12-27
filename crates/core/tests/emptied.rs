@@ -17,7 +17,7 @@ use common::bin::{
     attach, copy_folder, empty, files, open, put_back, reads_on, these, trash, trashed,
 };
 use common::edits::{
-    agent_in, change_it, edit, events_after, new_project, nothing_changes, row, set, status,
+    agent_in, basics, change_it, edit, events_after, new_project, nothing_changes, row, set, status,
 };
 use common::{DAY, create, new_issue, newest_event, question, row_number};
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx, shown};
@@ -822,6 +822,139 @@ fn the_history_says_once_that_agents_are_still_at_work_in_such_folders() {
         (unfinished(), b.store.has_traces().unwrap()),
         (false, false)
     );
+}
+
+// ---- Names that have to be the only one ----
+
+/// What is removed gives its name away, one row after the other. Somebody can have called one
+/// thing by the number of another: a status "11" beside the one with the number 11. Neither on
+/// the way nor in the end may a new name meet one that is there.
+#[test]
+fn whatever_is_called_by_the_number_of_another_can_be_removed() {
+    // Things of one kind, by their numbers, and how each gets the name that it is called by.
+    type Rename<'a> = &'a dyn Fn(&Bench, i64, &str);
+    let renamed = |what: fn(i64) -> What| {
+        move |b: &Bench, id: i64, to: &str| {
+            let was = match what(id) {
+                What::Status(_) => {
+                    let teams = basics(b).teams.into_iter();
+                    let mut all = teams.flat_map(|team| team.statuses);
+                    all.find(|status| status.id == id).unwrap().name
+                }
+                _ => format!("Number {id}"),
+            };
+            change_it(b, what(id), Field::Name, json!(was), json!(to)).unwrap();
+        }
+    };
+    let (status, label, project) = (
+        renamed(What::Status),
+        renamed(What::Label),
+        renamed(What::Project),
+    );
+    let label_of = |b: &Bench, team: &str, group: Option<&str>, name: &str| {
+        let new = NewLabel {
+            team: Some(team.into()),
+            group: group.map(Into::into),
+            name: name.into(),
+            color: None,
+        };
+        b.store.add_label_to_team(&owner_ctx(), new)
+    };
+    let project_of = |b: &Bench, name: &str| {
+        let mut new = new_project(name);
+        new.team = "OTH".into();
+        b.store.add_project(&owner_ctx(), new).unwrap()
+    };
+    let name_of = |b: &Bench, table: &str, id: i64| -> String {
+        let sql = format!("SELECT name FROM {table} WHERE id = ?1");
+        let read = b.store.read(|c| Ok(c.query_row(&sql, [id], |r| r.get(0))?));
+        read.unwrap()
+    };
+    // Once with the team that they are in, and once by themselves, as far as they can go so.
+    for with_the_team in [true, false] {
+        for (kind, table, rename) in [
+            (TrashKind::Team, "statuses", &status as Rename),
+            (TrashKind::Label, "labels", &label),
+            (TrashKind::Project, "projects", &project),
+        ] {
+            if kind == TrashKind::Team && !with_the_team {
+                continue;
+            }
+            let b = Bench::quick();
+            b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+            let ids: Vec<i64> = match kind {
+                TrashKind::Team => {
+                    let teams = basics(&b).teams;
+                    let team = teams.into_iter().find(|team| team.prefix == "OTH");
+                    let all = team.unwrap().statuses.into_iter();
+                    all.map(|status| status.id).collect()
+                }
+                TrashKind::Label => (1..=3)
+                    .map(|n| {
+                        let name = format!("Number {n}");
+                        let id = label_of(&b, "OTH", Some("7"), &name).unwrap();
+                        assert_eq!(id, n);
+                        id
+                    })
+                    .collect(),
+                _ => (1..=3)
+                    .map(|n| {
+                        let id = project_of(&b, &format!("Number {n}"));
+                        assert_eq!(id, n);
+                        id
+                    })
+                    .collect(),
+            };
+            // The first by the number of the last, and all others by that of the one before.
+            let last = ids.last().unwrap();
+            let before = [last].into_iter().chain(&ids);
+            for (id, other) in ids.iter().zip(before) {
+                rename(&b, *id, &other.to_string());
+            }
+            let goes: Vec<(TrashKind, &dyn ToString)> = if with_the_team {
+                vec![(TrashKind::Team, &"OTH")]
+            } else {
+                ids.iter().map(|id| (kind, id as &dyn ToString)).collect()
+            };
+            for (kind, id) in &goes {
+                trash(&b, *kind, id.to_string());
+            }
+            empty(&b, &goes);
+            // By now each has a name that nobody can give: a name has something in it that can
+            // be read, and no space before that.
+            for id in &ids {
+                let name = name_of(&b, table, *id);
+                assert!(
+                    name.is_empty() || name == format!(" {id}"),
+                    "{table}: {name:?}"
+                );
+            }
+            if !with_the_team {
+                // And whoever wants one of the old names can have it.
+                for id in &ids {
+                    match kind {
+                        TrashKind::Label => {
+                            let new = label_of(&b, "OTH", Some("7"), &id.to_string());
+                            assert!(new.is_ok(), "{new:?}");
+                        }
+                        _ => assert!(project_of(&b, &id.to_string()) > *last),
+                    }
+                }
+            }
+        }
+    }
+
+    // A team by the number of another. Its prefix stays taken for good, and its name doesn't.
+    let b = Bench::quick();
+    for (prefix, name) in [("AAA", "3"), ("BBB", "2")] {
+        b.store.add_team(&owner_ctx(), prefix, name).unwrap();
+    }
+    let both: [(TrashKind, &dyn ToString); 2] =
+        [(TrashKind::Team, &"AAA"), (TrashKind::Team, &"BBB")];
+    both.iter()
+        .for_each(|(_, team)| trash(&b, TrashKind::Team, team.to_string()));
+    empty(&b, &both);
+    b.store.add_team(&owner_ctx(), "CCC", "3").unwrap();
 }
 
 // ---- Files ----

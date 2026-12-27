@@ -663,9 +663,12 @@ const BLANK: &[(TrashKind, &str)] = &[
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
-        // No two statuses of a team have the same name.
+        // No two statuses of a team have the same name, not even for a moment, and somebody can
+        // have called one by the number of another. No name that anybody gives begins with a
+        // space: see `readable_name`.
         TrashKind::Team,
-        "UPDATE statuses SET name = id WHERE team_id IN (SELECT value FROM json_each(:these))",
+        "UPDATE statuses SET name = ' ' || id
+         WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
 ];
 
