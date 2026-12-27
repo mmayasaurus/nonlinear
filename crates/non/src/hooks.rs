@@ -179,8 +179,10 @@ impl Program {
         let mcp = self.mcp(non);
         let for_the_tools = match self {
             Program::Claude => format!(
-                "Type this once. If you use another settings folder too, type it once more with \
-                 CLAUDE_CONFIG_DIR set to that:\n{mcp}\n\nKeep the name \"{SERVER}\". The hook \
+                "Type this once, in a terminal, not in a conversation. If you use another settings \
+                 folder too, type it once more with CLAUDE_CONFIG_DIR set to that:\n{mcp}\n\nTo \
+                 see that it worked, type /mcp in a new conversation. \"{SERVER}\" has to be \
+                 connected there.\n\nKeep the name \"{SERVER}\". The hook \
                  with \"mcp_tool\" goes by it: before each tool it says which conversation and \
                  which folder the agent is in. Without that hook the tools only look, and change \
                  nothing."
@@ -199,7 +201,9 @@ impl Program {
                  folder too (CLAUDE_CONFIG_DIR), do the same there."
             ),
             Program::Codex => format!(
-                "The file they belong in:\n{file}\nThe Codex app and the `codex` command can have \
+                "The file they belong in:\n{file}\nThis needs Codex 0.148.0 or newer. An older one \
+                 doesn't know \"mcp_tool\", and then it runs none of the hooks in that file. If \
+                 yours is older, leave out the part with \"mcp_tool\".\n\nThe Codex app and the `codex` command can have \
                  different settings folders (CODEX_HOME). Do it for each. They go there and not \
                  into a project, so that one approval is enough for every folder.\n\nThen approve \
                  them, in each of the two: in the app with \"Review hooks\" at the text field or in \
@@ -215,8 +219,11 @@ impl Program {
             "With this in its settings, {} tells Nonlinear by itself when an agent is at work, and \
              an agent has the commands as tools. Nothing was changed: put it in yourself. The two \
              parts work without each other too.\n\n1. The hooks. They are at the end of this.\n\n\
-             {where_to}\n\nIf there are \"hooks\" in it already, add these to them, and replace \
-             none. The one for \"Bash\" runs beside the agent's commands, so none of them waits for \
+             {where_to}\n\nIf there are \"hooks\" in it already, add these to them. If some of \
+             those are Nonlinear's own from before, replace those, or each runs twice. They have \
+             \"hook --program {name}\" or \"mcp_tool\" with \
+             \"{SERVER}\" in them. Leave all others as they are. \
+             The one for \"Bash\" runs beside the agent's commands, so none of them waits for \
              it. They run the `non` that shows this, where it is now. If you put it somewhere \
              else, show this again.{home} Where nobody \
              has said which agent works in a folder, the hooks do nothing.\n\n2. The commands as \
@@ -224,7 +231,8 @@ impl Program {
             match self {
                 Program::Claude => "Claude Code",
                 Program::Codex => "Codex",
-            }
+            },
+            name = self.name(),
         );
         Shown {
             file,

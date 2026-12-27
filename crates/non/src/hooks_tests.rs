@@ -165,6 +165,45 @@ fn what_starts_the_tools_is_shown_beside_the_hooks() {
     }
 }
 
+/// Somebody who had the hooks before this would have each of them twice.
+#[test]
+fn it_says_which_hooks_to_replace() {
+    for (program, own) in [
+        (Program::Claude, "\"hook --program claude\""),
+        (Program::Codex, "\"hook --program codex\""),
+    ] {
+        let shown = program.shown(NON, |_| false);
+        assert!(shown.text.contains(own), "{}", shown.text);
+        assert!(shown.text.contains("replace those"), "{}", shown.text);
+        assert!(shown.text.contains("Leave all others"), "{}", shown.text);
+        // Each command that is shown can be known by it.
+        let own = own.trim_matches('"');
+        for (event, command, _) in commands(&shown.settings) {
+            assert!(command.contains(own), "{event}: {command}");
+        }
+    }
+}
+
+#[test]
+fn it_says_where_to_type_the_command_and_how_to_see_that_it_worked() {
+    let text = Program::Claude.shown(NON, |_| false).text;
+    for part in [
+        "in a terminal, not in a conversation",
+        "/mcp in a new conversation",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+}
+
+/// An older one can't read the file with the new kind of hook in it, and drops all of them.
+#[test]
+fn it_says_which_codex_is_too_old() {
+    let text = Program::Codex.shown(NON, |_| false).text;
+    assert!(text.contains("Codex 0.148.0 or newer"), "{text}");
+    let text = Program::Claude.shown(NON, |_| false).text;
+    assert!(!text.contains("0.148.0"), "{text}");
+}
+
 #[test]
 fn codex_says_where_to_approve_it() {
     let text = Program::Codex.shown(NON, |_| false).text;
