@@ -159,7 +159,7 @@ fn where_to(all: &[MacNotice]) -> String {
     let first = all.first().and_then(id);
     match first {
         Some(first) if all.iter().all(|one| id(one) == Some(first)) => format!("/issues/{first}"),
-        _ if all.len() == 1 || all.iter().any(|one| waits(one.kind)) => "/waiting".into(),
+        _ if all.iter().any(|one| waits(one.kind)) => "/waiting".into(),
         _ => "/inbox".into(),
     }
 }

@@ -141,9 +141,30 @@ fn an_issue_that_is_none_leads_nowhere_else() {
         "TST-1?a",
         "TST-é",
     ] {
-        let mut one = notice(4, NoticeKind::Stuck);
+        let mut one = notice(4, NoticeKind::Asked);
         one.issue = Some(odd.into());
         assert_eq!(Card::of(&[one], "one", None).address, "/waiting", "{odd}");
+    }
+}
+
+/// Also for a single one: not everything stands under "Waiting on you".
+#[test]
+fn without_an_issue_the_kind_says_where_a_notice_leads() {
+    let waits = [
+        NoticeKind::Asked,
+        NoticeKind::Reported,
+        NoticeKind::NeedsYourCheck,
+        NoticeKind::FromNonlinear,
+    ];
+    for kind in ALL {
+        let mut one = notice(4, kind);
+        one.issue = None;
+        let leads = if waits.contains(&kind) {
+            "/waiting"
+        } else {
+            "/inbox"
+        };
+        assert_eq!(Card::of(&[one], "one", None).address, leads, "{kind:?}");
     }
 }
 
