@@ -262,12 +262,14 @@ export class Line {
       this.#later = undefined
       this.#around.draw()
       this.#lookLater()
-    }, Math.max(1, Math.min(...sent) + this.#around.slow - Date.now()))
+      // Never longer than the patience itself, whatever the clock says by now.
+    }, Math.min(this.#around.slow, Math.max(1, Math.min(...sent) + this.#around.slow - Date.now())))
   }
 
-  /** Nonlinear is asked, and hasn't said yes or no: after the first try, or for long. */
+  /** Nonlinear is asked, and hasn't said yes or no: after the first try, or for long. Also if
+      the Mac's clock was set back since it was sent: then nobody knows how long it has been. */
   #hasNoAnswer(one: Waiting): boolean {
-    return one.unsure || one.isSlow === true || (one.state === 'sending' && Date.now() - one.sentAt >= this.#around.slow)
+    return one.unsure || one.isSlow === true || (one.state === 'sending' && Math.abs(Date.now() - one.sentAt) >= this.#around.slow)
   }
 
   /** The same, or it waits behind one of which that is so. */

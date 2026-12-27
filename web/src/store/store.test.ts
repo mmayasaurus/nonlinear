@@ -2111,6 +2111,25 @@ test('a draft that went out when its page was about to go says the same if the w
   expect([...byId.values()].some((said) => [...said].some((op) => op.includes('"there":"Half a"')))).toBe(true)
 })
 
+test('a change without an answer is said after a while, also if the Mac’s clock was set back meanwhile', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server, { slow: 60 })
+  server.byHand.add('edit')
+  const real = Date.now
+  try {
+    store.edit(edit('TST-1', 'title', 'As it was', 'Mine')).catch(() => undefined)
+    await until('it to be on its way', () => server.held.length === 1)
+    expect(store.unsaved()).toMatchObject([{ state: 'saving' }])
+    // The clock is set back by an hour. By it, the change was sent in an hour from now.
+    Date.now = () => real() - 3_600_000
+    const began = real()
+    while (store.unsaved()[0]?.state !== 'only_here' && real() - began < 2_000) await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.notTakenYet }])
+  } finally {
+    Date.now = real
+  }
+})
+
 test('what a screen asked for before the window had loaded is asked again, so it misses no change from that time', async () => {
   const server = new Listed([row('TST-1', { title: 'As it was' })])
   server.answers['view'] = () => ({ id: 'TST-1', title: server.rows.get('TST-1')?.title ?? '' })
