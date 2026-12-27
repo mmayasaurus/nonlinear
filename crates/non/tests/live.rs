@@ -151,7 +151,8 @@ fn window_asks(server: &Server, key: &str, op: Value) -> Value {
     serde_json::from_str::<Value>(&text).unwrap()["ok"].clone()
 }
 
-/// "Copy as Markdown" in the window is what `non view` prints for the owner, to the letter.
+/// "Copy as Markdown" in the window is what `non view` prints for the owner, to the letter,
+/// for an issue of which `non view` shows everything and names no command for more.
 #[test]
 fn the_window_copies_an_issue_as_non_view_prints_it() {
     let (server, key) = with_a_window();

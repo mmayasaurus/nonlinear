@@ -420,8 +420,9 @@ fn time_spent_is_the_time_of_the_claims_to_work_and_says_whether_it_grows() {
 
 // ---- An issue as Markdown ----
 
-/// "Copy as Markdown" gives what `non view` prints. Both are one function, so this holds
-/// what goes into it: the whole issue, by the store's clock, for the owner.
+/// "Copy as Markdown" gives what `non view` prints, but for the commands and the older
+/// comments. Both are one function, so this holds what goes into it: the whole issue, by the
+/// store's clock, for the owner.
 #[test]
 fn an_issue_as_text_is_the_whole_issue_as_the_owner_reads_it() {
     let b = Bench::quick();
@@ -434,7 +435,7 @@ fn an_issue_as_text_is_the_whole_issue_as_the_owner_reads_it() {
     b.store.comment(&a.ctx(), &id, "A comment.").unwrap();
     let text = b.store.as_text(&id).unwrap();
     let issue = b.store.view_issue(&id).unwrap();
-    assert_eq!(text, Show::for_the_owner_at(b.store.now()).view(&issue));
+    assert_eq!(text, Show::to_paste_at(b.store.now()).view(&issue));
     // Nobody is "you" here, and what somebody wrote stands apart from what Nonlinear says.
     let head = format!("{id}: In progress. \"agent-a\" has it, since ");
     assert!(text.starts_with(&head), "{text}");
@@ -448,6 +449,56 @@ fn an_issue_as_text_is_the_whole_issue_as_the_owner_reads_it() {
         assert!(text.contains(part), "{part:?} isn't in:\n{text}");
     }
     assert!(!text.contains("You ") && !text.contains(" you"), "{text}");
+}
+
+/// A copy is pasted somewhere, where nobody can ask `non` for the rest. So it has every
+/// comment, in the order in which they were written, and no line of it names a command.
+#[test]
+fn an_issue_as_text_has_every_comment_and_names_no_command() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("A title");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"words"[..]).unwrap();
+    b.store
+        .attach(&owner_ctx(), &id, "notes.txt", &sha)
+        .unwrap();
+    for round in 1..=5 {
+        // Two hand over, so there is an older handoff too.
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        let ask = b.store.ask(&a.ctx(), common::question(&id)).unwrap();
+        b.store
+            .answer(&owner_ctx(), ask, &format!("Answer {round}."))
+            .unwrap();
+        b.pass(MINUTE);
+        b.store
+            .comment(&a.ctx(), &id, &format!("Comment {round}."))
+            .unwrap();
+        let why = format!("Round {round} is over.");
+        b.store.unclaim(&a.ctx(), &id, Some(&why)).unwrap();
+    }
+    let text = b.store.as_text(&id).unwrap();
+    let ours = text.lines().filter(|line| !line.starts_with('>'));
+    let commands: Vec<&str> = ours.filter(|line| line.contains("non ")).collect();
+    assert_eq!(commands, Vec::<&str>::new(), "{text}");
+    let comments = text.split_once("\n## Comments\n").unwrap().1;
+    let written = comments
+        .lines()
+        .filter(|line| line.starts_with("> Comment "));
+    let written: Vec<&str> = written.collect();
+    let all = [1, 2, 3, 4, 5].map(|round| format!("> Comment {round}."));
+    assert_eq!(written, all, "{text}");
+    // The rest is there as `non view` has it: the file, the last handoff, three answers.
+    for part in [
+        "\n## Files\nFile number 1, 5 bytes, version 1, added by the owner, ",
+        "\n> notes.txt\n\n",
+        "\n## Last handoff\nLeft by \"agent-a\", ",
+        "\n> Round 5 is over.\n",
+        "\n> tst-1-a-title\nThere are older ones too.\n\n## Comments\n",
+        "\n> Answer 3.\nThere are 2 more.\n",
+    ] {
+        assert!(text.contains(part), "{part:?} isn't in:\n{text}");
+    }
+    assert!(!text.contains("> Answer 2."), "{text}");
 }
 
 /// Text from outside is marked in it, and nothing of the trash is there.

@@ -1,5 +1,6 @@
 //! What was found, in words, as `non` prints it and as the window copies an issue. It is
-//! here so that both say the same. Every piece of text that somebody wrote stands on
+//! here so that both say the same: a copy differs only in that it has every comment and
+//! names no command. Every piece of text that somebody wrote stands on
 //! lines of its own that start with `> `, titles and names of files too, so that
 //! none of it can pass for something that Nonlinear says. Only the names of crew
 //! members stand in sentences, in quotation marks: the owner gave them, and they
@@ -23,6 +24,9 @@ pub struct Show {
     times: Times,
     /// The reader's name in the form that names are compared in.
     me: Option<String>,
+    /// It is copied to be pasted somewhere. No command of `non` helps there, so none is
+    /// named, and what a command would give is all there.
+    pasted: bool,
 }
 
 /// Several blocks with an empty line between them.
@@ -59,14 +63,27 @@ impl Show {
         Show {
             times: Times::here(),
             me: me.map(name_key),
+            pasted: false,
         }
     }
 
-    /// For the owner, who reads at this time in this Mac's time zone.
-    pub fn for_the_owner_at(now: Ms) -> Show {
+    /// For somebody who copies an issue at this time, in this Mac's time zone, to paste it
+    /// somewhere.
+    pub fn to_paste_at(now: Ms) -> Show {
         Show {
             times: Times::new(now, TimeZone::system()),
             me: None,
+            pasted: true,
+        }
+    }
+
+    /// A sentence of ours, and behind it the command that gives more. Whoever pastes the
+    /// text has no use for the command.
+    fn with_more(&self, sentence: &str, command: &str) -> String {
+        if self.pasted {
+            format!("{sentence}.")
+        } else {
+            format!("{sentence}: {command}")
         }
     }
 
@@ -215,18 +232,21 @@ impl Show {
         if !issue.attachments.is_empty() {
             let files = issue.attachments.iter().map(|file| self.file(file));
             let files: Vec<String> = files.collect();
-            parts.push(format!(
-                "## Files\n{}\nTo look at one, copy it first: non save FILE-NUMBER --to PATH",
-                files.join("\n")
-            ));
+            let mut part = format!("## Files\n{}", files.join("\n"));
+            if !self.pasted {
+                part.push_str("\nTo look at one, copy it first: non save FILE-NUMBER --to PATH");
+            }
+            parts.push(part);
         }
         parts.extend(self.questions(issue));
         let mut handoffs = issue.handoffs.iter().filter(|one| one.says_something());
         if let Some(handoff) = handoffs.next() {
             let mut part = format!("## Last handoff\n{}", self.handoff(handoff, issue.outside));
             if handoffs.next().is_some() {
+                let command = format!("non brief {id} --part handoff");
                 part.push_str(&format!(
-                    "\nThere are older ones too: non brief {id} --part handoff"
+                    "\n{}",
+                    self.with_more("There are older ones too", &command)
                 ));
             }
             parts.push(part);
@@ -402,7 +422,8 @@ impl Show {
                 more => Some(format!("There are {more} more")),
             };
             if let Some(more) = more {
-                part.push_str(&format!("\n{more}: non brief {} --part decided", issue.id));
+                let command = format!("non brief {} --part decided", issue.id);
+                part.push_str(&format!("\n{}", self.with_more(&more, &command)));
             }
             parts.push(part);
         }
@@ -489,7 +510,12 @@ impl Show {
         if count == 0 {
             return "## Comments\nThere are none.".into();
         }
-        let hidden = count.saturating_sub(NEWEST);
+        // A copy has them all: nothing there leads to the rest.
+        let hidden = if self.pasted {
+            0
+        } else {
+            count.saturating_sub(NEWEST)
+        };
         let mut part = String::from("## Comments");
         if hidden > 0 {
             part.push_str(&format!(

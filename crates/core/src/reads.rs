@@ -119,11 +119,13 @@ impl Store {
         })
     }
 
-    /// An issue as Markdown: the text that `non view` prints for the owner, with the times
-    /// in this Mac's time zone. Both are written by the same function.
+    /// An issue as Markdown, for somebody who pastes it somewhere: the text that `non view`
+    /// prints for the owner, with the times in this Mac's time zone. Both are written by the
+    /// same functions. A copy has every comment and names no command of `non`, because
+    /// nobody can ask for the rest where it is pasted.
     pub fn as_text(&self, id: &str) -> Result<String, CoreError> {
         let issue = self.view_issue(id)?;
-        let text = Show::for_the_owner_at(self.now()).view(&issue);
+        let text = Show::to_paste_at(self.now()).view(&issue);
         // As `non` prints it: nothing that could hide something gets through.
         Ok(text_shown(&text))
     }

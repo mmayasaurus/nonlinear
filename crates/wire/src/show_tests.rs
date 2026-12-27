@@ -14,6 +14,7 @@ fn show() -> Show {
     Show {
         times: Times::new(NOW, TimeZone::UTC),
         me: Some(crate::name_key("agent-a")),
+        pasted: false,
     }
 }
 
@@ -549,6 +550,74 @@ fn many_answers_are_cut_short_with_a_way_to_the_rest() {
         .collect();
     assert_eq!(order, ["> A title", "> A1", "> A3", "> A5"]);
     assert!(five.contains("\nThere are 2 more: non brief TST-1 --part decided"));
+}
+
+/// The same issue for a reader who is nobody of the crew: as `non view` prints it, or as
+/// somebody copies it to paste it somewhere.
+fn for_nobody(issue: &Value, pasted: bool) -> String {
+    let show = Show {
+        times: Times::new(NOW, TimeZone::UTC),
+        me: None,
+        pasted,
+    };
+    show.view(&serde_json::from_value::<IssueView>(issue.clone()).unwrap())
+}
+
+#[test]
+fn a_copy_to_paste_has_every_comment_and_no_command() {
+    let comment = |number: i64| {
+        json!({
+            "id": number, "author": "agent-b", "kind": "comment", "body": format!("C{number}"),
+            "outside": true, "at": NOW + number, "attachment": null,
+        })
+    };
+    let answered = |number: i64| {
+        ask(json!({ "id": number, "answer": format!("A{number}"), "answered_at": NOW }))
+    };
+    let mut full = full();
+    full["comments"] = (1..=5).map(comment).collect();
+    full["asks"] = (1..=5).map(answered).collect();
+    let (printed, copied) = (for_nobody(&full, false), for_nobody(&full, true));
+
+    // What `non view` prints names four commands. A copy names none, wherever it is pasted:
+    // no line that Nonlinear says itself has one.
+    let commands = |text: &str| -> usize {
+        let ours = text.lines().filter(|line| !line.starts_with('>'));
+        ours.filter(|line| line.contains("non ")).count()
+    };
+    assert_eq!((commands(&printed), commands(&copied)), (4, 0), "{copied}");
+
+    // Every comment, in the order in which they were written, each marked as before.
+    let (before, comments) = copied.split_once("\n## Comments\n").unwrap();
+    let written = comments.lines().filter(|line| line.starts_with("> C"));
+    let written: Vec<&str> = written.collect();
+    assert_eq!(written, ["> C1", "> C2", "> C3", "> C4", "> C5"]);
+    assert_eq!(comments.matches(crate::OUTSIDE).count(), 5, "{comments}");
+    assert!(
+        comments.starts_with("Comment by \"agent-b\", "),
+        "{comments}"
+    );
+    assert!(!printed.contains("> C2") && printed.contains("> C3"));
+
+    // Everything above the comments is the text of `non view` without its commands.
+    let expected = printed.split_once("\n## Comments\n").unwrap().0;
+    let expected = expected
+        .replace(
+            "\nTo look at one, copy it first: non save FILE-NUMBER --to PATH",
+            "",
+        )
+        .replace(": non brief TST-1 --part handoff", ".")
+        .replace(": non brief TST-1 --part decided", ".");
+    assert_eq!(before, expected);
+    assert!(before.contains("\nThere are older ones too.\n"), "{before}");
+    assert!(before.contains("\nThere are 2 more.\n"), "{before}");
+
+    // An issue that has none of that is the same in both, to the letter.
+    let plain = issue(json!({
+        "description": "Words.", "comments": [comment(1), comment(2), comment(3)],
+        "asks": [ask(json!({})), answered(2)], "owners": ["agent-b"],
+    }));
+    assert_eq!(for_nobody(&plain, true), for_nobody(&plain, false));
 }
 
 #[test]
