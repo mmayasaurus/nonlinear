@@ -166,3 +166,45 @@ CREATE INDEX renumberings ON events(kind) WHERE kind = 'board.renumber';  -- fro
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, actor TEXT NOT NULL, input_hash BLOB NOT NULL,
   reply TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
 CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize = 'porter unicode61');
+
+-- ---- Usage and stats ----
+--
+-- Readings: nobody decides them, so none of these has an event. No word of a conversation, no path and no account's
+-- name is ever in here.
+CREATE TABLE limit_readings(account TEXT NOT NULL,             -- the program, and behind a slash the number of its account,
+  name TEXT NOT NULL, used REAL NOT NULL,                     -- if that isn't the usual one. used: in percent
+  window_minutes INTEGER, full_again INTEGER, at INTEGER NOT NULL, PRIMARY KEY(account, name, at)) STRICT, WITHOUT ROWID;
+-- Which runs a session ever was. It forgets the name of a run once that has ended, and only then is it counted.
+CREATE TABLE session_runs(run TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES sessions,
+  PRIMARY KEY(run, session_id)) STRICT, WITHOUT ROWID;
+CREATE TRIGGER runs_of_new AFTER INSERT ON sessions BEGIN
+  INSERT OR IGNORE INTO session_runs SELECT NEW.external_id, NEW.id WHERE NEW.external_id IS NOT NULL;
+  INSERT OR IGNORE INTO session_runs SELECT NEW.program_run, NEW.id WHERE NEW.program_run IS NOT NULL;
+END;
+CREATE TRIGGER runs_of_known AFTER UPDATE OF external_id, program_run ON sessions
+  WHEN NEW.external_id IS NOT OLD.external_id OR NEW.program_run IS NOT OLD.program_run BEGIN
+  INSERT OR IGNORE INTO session_runs SELECT NEW.external_id, NEW.id WHERE NEW.external_id IS NOT NULL;
+  INSERT OR IGNORE INTO session_runs SELECT NEW.program_run, NEW.id WHERE NEW.program_run IS NOT NULL;
+END;
+-- The folders in which an AI program keeps its session files. key: a hash of the path.
+CREATE TABLE token_folders(id INTEGER PRIMARY KEY, program TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
+  read_at INTEGER,                                            -- when all of it was read the last time. None: not once yet
+  sure_from TEXT,                                             -- from this day on a day without a number had nothing
+  settled INTEGER) STRICT;                                    -- every answer from before then is counted already
+-- How far each file was read, and what the lines after that go by. file: a hash of its place in there.
+CREATE TABLE token_files(folder_id INTEGER NOT NULL REFERENCES token_folders, file TEXT NOT NULL,
+  read_to INTEGER NOT NULL, changed_at INTEGER NOT NULL, state TEXT NOT NULL,
+  not_understood INTEGER NOT NULL DEFAULT 0, not_read INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(folder_id, file)) STRICT, WITHOUT ROWID;
+-- What a run read and wrote on a day, by the owner's calendar. model: empty if it isn't known. crew_id and issue_id: who
+-- it was and what they had claimed then, or 0.
+CREATE TABLE token_days(id INTEGER PRIMARY KEY, program TEXT NOT NULL, run TEXT NOT NULL, day TEXT NOT NULL,
+  model TEXT NOT NULL, crew_id INTEGER NOT NULL, issue_id INTEGER NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL,
+  cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL,
+  UNIQUE(program, run, day, model, crew_id, issue_id)) STRICT;
+CREATE INDEX token_days_by_day ON token_days(day);
+-- The newest answers one by one, because the files hold many of them several times. id: a hash of the name that the program
+-- gave the answer.
+CREATE TABLE token_answers(id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES token_folders, at INTEGER NOT NULL,
+  counted_in INTEGER NOT NULL REFERENCES token_days, input INTEGER NOT NULL, output INTEGER NOT NULL,
+  cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL) STRICT;

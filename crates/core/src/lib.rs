@@ -40,6 +40,7 @@ mod keys;
 mod label_names;
 mod label_settings;
 mod labels;
+mod limits;
 mod lines;
 mod made_here;
 mod moved;
@@ -89,20 +90,26 @@ pub use error::{CoreError, StandDownCode, UNKNOWN_KEY, given_back, without_path}
 pub use events::{Actor, Ctx};
 pub use home::Home;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
+pub use limits::{Reading, runs_out};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
 // read them without this library.
 pub use moved::Moved;
 pub use nonlinear_wire::{
-    AskView, Attached, AttachedFile, AttachmentView, Basics, BeforeTrash, Change, ChangedSince,
-    Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewView, DecisionStays, DoneMeans,
-    Edit, Emptied, Field, FileView, FilesThatStay, Flag, GoneFile, HadIt, Handoff, HeldIssue,
-    HistoryLine, Hit, Holds, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE, Me, Ms,
-    NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
-    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Report, Reported,
-    RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView,
-    TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView, What,
+    AiProgram, AskView, Attached, AttachedFile, AttachmentView, Basics, BeforeTrash, Change,
+    ChangedSince, Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewView, DecisionStays,
+    DoneMeans, Edit, Emptied, Field, FileView, FilesThatStay, Flag, GoneFile, HadIt, Handoff,
+    HeldIssue, HistoryLine, Hit, Holds, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE,
+    Me, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind,
+    Notice, NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Report,
+    Reported, RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start,
+    StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView, What,
 };
 // `Moved` is what became of the data folder.
+pub use nonlinear_wire::{
+    Agent, AgentTokens, AgentWork, Behind, Checks, Counts, HowLong, IssueTokens, KnownLimits,
+    Limit, LimitView, ModelTokens, OtherTokens, ProgramTokens, ProjectWork, StuckTimes, TokenDay,
+    Tokens, Took, WorkDay, WorkStats,
+};
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};

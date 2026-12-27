@@ -84,3 +84,16 @@ pub enum AiProgram {
     Codex,
     Antigravity,
 }
+
+impl AiProgram {
+    pub const ALL: [AiProgram; 3] = [AiProgram::Claude, AiProgram::Codex, AiProgram::Antigravity];
+
+    /// As it is written in a call, and after `--program`.
+    pub fn word(self) -> &'static str {
+        match self {
+            AiProgram::Claude => "claude",
+            AiProgram::Codex => "codex",
+            AiProgram::Antigravity => "antigravity",
+        }
+    }
+}

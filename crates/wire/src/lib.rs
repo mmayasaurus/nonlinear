@@ -12,6 +12,7 @@ mod trash;
 #[cfg(all(test, feature = "types"))]
 mod types_tests;
 mod undone;
+mod usage;
 mod views;
 mod window;
 mod words;
@@ -39,6 +40,11 @@ pub use trash::{
     ToTrash, Trash, TrashId, TrashItem, TrashKind,
 };
 pub use undone::{ChangedSince, HadIt, Undone};
+pub use usage::{
+    Agent, AgentTokens, AgentWork, Behind, Checks, Counts, HowLong, IssueTokens, KnownLimits,
+    Limit, LimitView, ModelTokens, OtherTokens, ProgramTokens, ProjectWork, StuckTimes, TokenDay,
+    Tokens, Took, WorkDay, WorkStats,
+};
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,

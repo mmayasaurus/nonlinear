@@ -1,0 +1,230 @@
+//! How full the AI plans are: what is kept of it, and when one is used up.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::{DAY, MINUTE, newest_event};
+use nonlinear_core::testing::Bench;
+use nonlinear_core::{AiProgram, Clock, CoreError, Limit, Reading, runs_out};
+
+const HOUR: i64 = 60 * MINUTE;
+const NOW: i64 = 1_700_000_000_000;
+
+/// One reading every ten minutes, the last one now.
+fn every_ten_minutes(used: &[f64], full_again: Option<i64>) -> Vec<Reading> {
+    let last = i64::try_from(used.len()).unwrap() - 1;
+    let at = |i: usize| NOW - (last - i64::try_from(i).unwrap()) * 10 * MINUTE;
+    let reading = |(i, used): (usize, &f64)| Reading {
+        used: *used,
+        full_again,
+        at: at(i),
+    };
+    used.iter().enumerate().map(reading).collect()
+}
+
+/// Whether two moments are less than a minute apart.
+fn about(found: Option<i64>, expected: i64) {
+    let found = found.expect("it runs out");
+    assert!((found - expected).abs() < MINUTE, "{}", found - expected);
+}
+
+#[test]
+fn at_a_steady_pace_it_says_when_it_runs_out() {
+    // 6 percent an hour, and 40 are left.
+    let readings = every_ten_minutes(&[54.0, 55.0, 56.0, 57.0, 58.0, 59.0, 60.0], None);
+    about(runs_out(&readings, NOW), NOW + 400 * MINUTE);
+    // In any order.
+    let mut mixed = readings.clone();
+    mixed.reverse();
+    assert_eq!(runs_out(&mixed, NOW), runs_out(&readings, NOW));
+}
+
+#[test]
+fn it_says_nothing_if_the_limit_begins_again_before() {
+    let used = [54.0, 55.0, 56.0, 57.0, 58.0, 59.0, 60.0];
+    let ends = |again| runs_out(&every_ten_minutes(&used, Some(again)), NOW);
+    assert_eq!(ends(NOW + 399 * MINUTE), None);
+    about(ends(NOW + 401 * MINUTE), NOW + 400 * MINUTE);
+    // It has begun again since, and nobody has asked.
+    assert_eq!(ends(NOW - 1), None);
+}
+
+#[test]
+fn a_pause_makes_it_later_and_then_nothing_is_said() {
+    let mut used = vec![48.0, 50.0, 52.0, 54.0, 56.0, 58.0, 60.0];
+    let steady = runs_out(&every_ten_minutes(&used, None), NOW).unwrap();
+    used.extend([60.0; 6]);
+    let after_an_hour = runs_out(&every_ten_minutes(&used, None), NOW).unwrap();
+    assert!(after_an_hour > steady);
+    used.extend([60.0; 12]);
+    assert_eq!(runs_out(&every_ten_minutes(&used, None), NOW), None);
+}
+
+#[test]
+fn what_was_used_before_it_began_again_doesnt_count() {
+    // 12 percent an hour before, 6 since.
+    let used = [80.0, 82.0, 84.0, 86.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+    let readings = every_ten_minutes(&used, None);
+    about(runs_out(&readings, NOW), NOW + 940 * MINUTE);
+    // Also if just as much is used by the next reading: the time says it.
+    let mut readings = every_ten_minutes(&[8.0, 9.0, 9.0, 10.0, 11.0, 12.0], None);
+    for old in &mut readings[..2] {
+        old.full_again = Some(NOW - 35 * MINUTE);
+    }
+    about(runs_out(&readings, NOW), NOW + 880 * MINUTE);
+}
+
+#[test]
+fn with_too_little_to_tell_it_says_nothing() {
+    let none = |used: &[f64]| assert_eq!(runs_out(&every_ten_minutes(used, None), NOW), None);
+    none(&[]);
+    none(&[50.0]);
+    none(&[50.0, 60.0]);
+    // Only twenty minutes.
+    none(&[50.0, 55.0, 60.0]);
+    // One percent more can be next to nothing: they are rounded.
+    none(&[50.0, 50.0, 50.0, 50.0, 51.0]);
+    // Used up, or more than that.
+    none(&[70.0, 80.0, 90.0, 95.0, 100.0]);
+    none(&[70.0, 80.0, 90.0, 95.0, 104.4]);
+    none(&[50.0, 55.0, 60.0, 65.0, f64::NAN, f64::INFINITY][4..]);
+    // The last one is too old.
+    let old = every_ten_minutes(&[50.0, 52.0, 54.0, 56.0, 58.0], None);
+    assert!(runs_out(&old, NOW + HOUR).is_some());
+    assert_eq!(runs_out(&old, NOW + HOUR + 1), None);
+    // One from a clock that ran ahead.
+    let mut ahead = old.clone();
+    ahead.push(Reading {
+        used: 99.0,
+        full_again: None,
+        at: NOW + DAY,
+    });
+    assert_eq!(runs_out(&ahead, NOW), runs_out(&old, NOW));
+}
+
+#[test]
+fn a_slow_limit_goes_by_the_whole_day() {
+    // One percent every four hours, for twenty.
+    let readings: Vec<Reading> = (0..=20)
+        .map(|hour| Reading {
+            used: f64::from(90 + hour / 4),
+            full_again: None,
+            at: NOW - i64::from(20 - hour) * HOUR,
+        })
+        .collect();
+    about(runs_out(&readings, NOW), NOW + 20 * HOUR);
+}
+
+fn limit(name: &str, used: f64) -> Limit {
+    Limit {
+        name: name.into(),
+        used,
+        window: Some(300),
+        full_again: None,
+    }
+}
+
+#[test]
+fn readings_are_kept_without_an_event_and_each_account_has_its_own() {
+    let b = Bench::quick();
+    let events = newest_event(&b);
+    let claude = AiProgram::Claude;
+    assert_eq!(b.store.known_limits(claude, None).unwrap(), None);
+    for used in [50.0, 52.0, 54.0, 56.0] {
+        let limits = [limit("This week", used), limit("5 hours", 4.0)];
+        b.store.save_limits(claude, None, &limits).unwrap();
+        b.pass(10 * MINUTE);
+    }
+    let other = [limit("5 hours", 104.4)];
+    b.store.save_limits(claude, Some(7), &other).unwrap();
+    assert_eq!(newest_event(&b), events);
+
+    let known = b.store.known_limits(claude, None).unwrap().unwrap();
+    assert_eq!(known.at, b.clock.now() - 10 * MINUTE);
+    let [hours, week] = known.limits.as_slice() else {
+        panic!("{known:?}")
+    };
+    assert_eq!(
+        (&*hours.name, hours.used, hours.runs_out),
+        ("5 hours", 4.0, None)
+    );
+    assert_eq!((&*week.name, week.used), ("This week", 56.0));
+    about(week.runs_out, known.at + 220 * MINUTE);
+    let second = b.store.known_limits(claude, Some(7)).unwrap().unwrap();
+    assert_eq!(second.limits[0].used, 104.4);
+    assert_eq!(b.store.known_limits(AiProgram::Codex, None).unwrap(), None);
+}
+
+#[test]
+fn a_limit_that_the_program_no_longer_names_is_gone() {
+    let b = Bench::quick();
+    let save = |limits: &[Limit]| b.store.save_limits(AiProgram::Codex, None, limits).unwrap();
+    save(&[limit("30 days", 4.0), limit("A new one", 1.0)]);
+    b.pass(10 * MINUTE);
+    save(&[limit("30 days", 5.0)]);
+    let known = b
+        .store
+        .known_limits(AiProgram::Codex, None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(known.limits.len(), 1);
+    // An answer without any limit says nothing, and what was known stays.
+    save(&[]);
+    assert_eq!(
+        b.store.known_limits(AiProgram::Codex, None).unwrap(),
+        Some(known)
+    );
+}
+
+#[test]
+fn what_is_no_limit_is_refused_and_not_repeated() {
+    let b = Bench::quick();
+    for odd in [
+        limit("", 4.0),
+        limit("for somebody@example.com", 4.0),
+        limit("two\nlines", 4.0),
+        limit(&"long".repeat(50), 4.0),
+        limit("5 hours", f64::NAN),
+        limit("5 hours", -3.0),
+    ] {
+        let good = limit("This week", 5.0);
+        let refused = b
+            .store
+            .save_limits(AiProgram::Claude, None, &[good, odd.clone()]);
+        let Err(CoreError::Invalid(why)) = refused else {
+            panic!("{odd:?}: {refused:?}")
+        };
+        assert!(!why.contains("somebody") && !why.contains("two"), "{why}");
+    }
+    assert_eq!(b.store.known_limits(AiProgram::Claude, None).unwrap(), None);
+}
+
+#[test]
+fn after_eight_days_the_last_reading_of_each_day_stays() {
+    let b = Bench::quick();
+    let start = b.clock.now();
+    for _ in 0..40 {
+        let limits = [limit("This week", 5.0), limit("5 hours", 4.0)];
+        b.store
+            .save_limits(AiProgram::Claude, None, &limits)
+            .unwrap();
+        b.clock.advance(6 * HOUR);
+    }
+    let last = b.clock.now() - 6 * HOUR;
+    let of = |name: &str| -> Vec<i64> {
+        let sql = "SELECT at FROM limit_readings WHERE name = ?1 ORDER BY at";
+        let read = b.store.read(|c| {
+            let mut statement = c.prepare(sql)?;
+            let rows = statement.query_map([name], |r| r.get(0))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        });
+        read.unwrap()
+    };
+    let kept = of("This week");
+    let new = kept.iter().filter(|at| **at >= last - 8 * DAY);
+    assert_eq!(new.count(), 33);
+    let old = kept.iter().filter(|at| **at < last - 8 * DAY);
+    let days: Vec<i64> = old.map(|at| at / DAY).collect();
+    assert_eq!(days, [start / DAY, start / DAY + 1], "one of each day");
+    assert_eq!(of("5 hours"), kept);
+}
