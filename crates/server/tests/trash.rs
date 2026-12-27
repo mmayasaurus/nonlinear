@@ -4,16 +4,18 @@
 
 mod common;
 
-use std::fs::{self, Permissions};
+use std::fs::{self, File, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use common::open::{Open, open};
 use common::{Agent, Server};
 use nonlinear_core::testing::{owner_ctx, shown};
+use nonlinear_core::{Home, Limits, Store, Trouble};
 use nonlinear_server::{AskedOfMac, Jobs};
-use nonlinear_wire::{TrashId, name_key};
+use nonlinear_wire::{TrashId, TrashKind, name_key};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -278,9 +280,12 @@ async fn the_jobs_finish_an_emptying_that_was_held_up() {
     assert_eq!(emptied, answer);
     let trash = || s.store.trashed().unwrap();
     assert_eq!((trash().items.len(), trash().unfinished), (0, true));
+    // Something was wrong before. Whether that is over nobody can say as long as this waits.
+    s.store.tell_trouble(Trouble::Emptying, true).unwrap();
     let mut jobs = Jobs::new(Arc::clone(&s.app));
     jobs.round();
     assert!(trash().unfinished);
+    assert_eq!(notices(&s.store), 1);
     // That it has to wait is no trouble to tell of.
     let lines = s.lines.all();
     assert!(
@@ -292,6 +297,7 @@ async fn the_jobs_finish_an_emptying_that_was_held_up() {
     drop(reader);
     jobs.round();
     assert!(!trash().unfinished);
+    assert_eq!(notices(&s.store), 0);
     let backups = s.store.dir().join("backups");
     let mut left = traces(s.store.dir());
     left.retain(|path| !path.starts_with(&backups));
@@ -363,4 +369,105 @@ async fn an_emptying_that_fails_is_tried_less_and_less_often() {
     (0..120).for_each(|_| round());
     assert_eq!(told(), [""; 0]);
     assert!(!s.store.has_traces().unwrap());
+}
+
+/// How many notices there are that an emptying couldn't be finished.
+fn notices(store: &Store) -> usize {
+    let asks = store.open_asks().unwrap().into_iter();
+    asks.filter(|ask| ask.question.starts_with("What you removed from the trash"))
+        .count()
+}
+
+/// Why the second of two files stays for a while, or for good.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Stays {
+    SentAgain,
+    /// It may be of a newer copy of the data.
+    AnotherTime,
+}
+
+/// The owner did what the notice asks for, or it was over by itself. A file that stays for
+/// another reason is no reason to ask for it any longer: that can be for good.
+#[tokio::test]
+async fn a_notice_about_an_emptying_goes_although_a_file_stays() {
+    for stays in [Stays::SentAgain, Stays::AnotherTime] {
+        for no_room in [false, true] {
+            let case = format!("{stays:?}, no room: {no_room}");
+            let s = Server::new();
+            let id = s.issue("Has two files").await;
+            let files = ["the first", "the second"].map(|words| {
+                let (sha, _) = s.store.save_blob(&owner_ctx(), words.as_bytes()).unwrap();
+                s.store.attach(&owner_ctx(), &id, "a.csv", &sha).unwrap();
+                s.store.blob_path(&sha).unwrap()
+            });
+            let lock = |file: &Path, mode| {
+                fs::set_permissions(file.parent().unwrap(), Permissions::from_mode(mode)).unwrap();
+            };
+            let these = [TrashId {
+                kind: TrashKind::Issue,
+                id,
+            }];
+            s.store
+                .trash(&owner_ctx(), TrashKind::Issue, &these[0].id)
+                .unwrap();
+            if stays == Stays::SentAgain {
+                s.store.save_blob(&owner_ctx(), &b"the second"[..]).unwrap();
+            }
+            // For as long as nothing works, the second one can't go either.
+            files.iter().for_each(|file| lock(file, 0o500));
+
+            // The same folder on a disk that is as good as full.
+            let Server {
+                dir,
+                clock,
+                store,
+                app,
+                router,
+                ..
+            } = s;
+            drop((store, app, router));
+            let limits = Limits {
+                keep_free: if no_room { 3_000_000_000_000_000 } else { 0 },
+                ..Limits::default()
+            };
+            let home = Home::open(dir.path()).unwrap();
+            let store = Store::open_with_limits(home, clock.clone(), limits).unwrap();
+            store.start_worked().unwrap();
+            let emptied = store.empty_trash(&owner_ctx(), &shown(&store, &these));
+            assert!(!emptied.unwrap().finished, "{case}");
+            store.tell_trouble(Trouble::Emptying, true).unwrap();
+            drop(store);
+
+            let s = Server::on(dir, clock.clone(), clock, |_| ());
+            let mut jobs = Jobs::new(Arc::clone(&s.app));
+            let mut round = |minutes: i64| {
+                s.clock.advance(minutes * 60_000);
+                jobs.round();
+                if let Some(backup) = jobs.last_backup() {
+                    backup.recv().unwrap().unwrap();
+                }
+            };
+            (0..5).for_each(|_| round(60));
+            assert_eq!(notices(&s.store), 1, "{case}: it is still locked");
+
+            files.iter().for_each(|file| lock(file, 0o700));
+            if stays == Stays::AnotherTime {
+                let second = File::options().write(true).open(&files[1]).unwrap();
+                second.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+            }
+            round(60);
+            assert_eq!(files.each_ref().map(|file| file.exists()), [false, true]);
+            assert_eq!(notices(&s.store), 0, "{case}");
+            // It still says that a file stays, and looks at it in every round.
+            let trash = s.store.trashed().unwrap();
+            let stay = trash.files_that_stay;
+            let both = (stay.sent_again, stay.maybe_of_a_newer_copy);
+            let sent = stays == Stays::SentAgain;
+            assert_eq!(both, (sent.into(), (!sent).into()), "{case}");
+            assert!(trash.unfinished, "{case}");
+            fs::remove_file(&files[1]).unwrap();
+            round(0);
+            assert!(!s.store.has_traces().unwrap(), "{case}");
+        }
+    }
 }

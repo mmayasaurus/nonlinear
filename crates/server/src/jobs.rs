@@ -151,15 +151,17 @@ impl Jobs {
             return;
         }
         let name = "clearing away what was removed from the trash";
+        let nothing_is_wrong = |finished| finished || store.waits_only_for_files().unwrap_or(false);
         match try_it(&self.app, name, |app| app.store.finish_emptying()) {
-            Went::Well(true) => {
+            // Or a file stays, maybe for good, and the list of the trash says why. The owner has
+            // nothing to do about that, so a notice about what was wrong before is over.
+            Went::Well(finished) if nothing_is_wrong(finished) => {
                 self.emptying = Pause::default();
                 tell(store, log, Trouble::Emptying, false);
             }
-            // Something else is only reading the database just now, or a file stays for now, and
-            // the list of the trash says why. The next round costs next to nothing, and it says
-            // nothing about what was wrong before.
-            Went::Well(false) | Went::Nowhere => {}
+            // Something else is only reading the database just now. The next round costs next to
+            // nothing, and it says nothing about what was wrong before.
+            Went::Well(_) | Went::Nowhere => {}
             Went::Wrong => {
                 self.emptying.failed_at(now);
                 tell(store, log, Trouble::Emptying, true);

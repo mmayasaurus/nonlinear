@@ -206,6 +206,13 @@ impl Store {
         Ok(finished)
     }
 
+    /// Whether all that is left are files that stay, each for a reason that `files_that_stay`
+    /// knows. If the last attempt didn't fail, then nothing is wrong, however long they stay.
+    pub fn waits_only_for_files(&self) -> Result<bool, CoreError> {
+        let todo = self.read(Unfinished::of)?;
+        Ok(todo.is_some_and(|todo| todo.only_files))
+    }
+
     /// Whether traces of something that was removed are still there.
     pub fn has_traces(&self) -> Result<bool, CoreError> {
         self.read(is_unfinished)
