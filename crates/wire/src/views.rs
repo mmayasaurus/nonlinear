@@ -97,6 +97,7 @@ pub struct ClaimView {
     /// it on: by 30 minutes for an agent that is heard from wherever it works, by 2 hours for
     /// one that only its commands show. So `ends_at` less `last_heard` is how long it lasts
     /// without a sign. Like `last_heard`, this changes without an event.
+    #[serde(default)]
     pub ends_at: Ms,
 }
 
