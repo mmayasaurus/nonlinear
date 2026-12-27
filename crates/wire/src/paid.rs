@@ -60,7 +60,9 @@ pub const PAID: [(&str, &[&str]); 3] = [
 /// refresh token, `claude auth login` signs in to the account which that is from. For Codex:
 /// learn.chatgpt.com/docs/config-file/environment-variables. That page doesn't say what goes
 /// first, but its source does (`load_auth` in `codex-rs/login/src/auth/manager.rs`).
-/// Everything else on those pages that goes before is in `PAID`.
+/// What else those pages name in the environment is in `PAID`. A program can also have something
+/// outside of it that goes first, such as a profile or an organization's gateway, and nobody
+/// takes that out.
 pub fn before_the_folder(program: AiProgram) -> &'static [&'static str] {
     match program {
         AiProgram::Claude => &["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN"],

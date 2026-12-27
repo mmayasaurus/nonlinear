@@ -238,7 +238,7 @@ fn a_program_that_hangs_ends_with_the_server() {
 }
 
 #[test]
-fn an_account_with_a_folder_sets_one_variable_and_nothing_else() {
+fn an_account_with_a_folder_gets_it_and_nothing_that_goes_before_it() {
     let s = server(|_| ());
     let seen = s.dir.path().join("seen");
     fs::create_dir(&seen).unwrap();
@@ -265,7 +265,12 @@ fn an_account_with_a_folder_sets_one_variable_and_nothing_else() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     assert_eq!(folders.len(), 2);
-    for (program, variable) in [("claude", "CLAUDE_CONFIG_DIR"), ("codex", "CODEX_HOME")] {
+    for (program, variable, is) in [
+        ("claude", "CLAUDE_CONFIG_DIR", AiProgram::Claude),
+        ("codex", "CODEX_HOME", AiProgram::Codex),
+    ] {
+        // Whoever runs these tests may have such a token in their shell.
+        let before = nonlinear_wire::before_the_folder(is);
         let names = |of: &str| -> Vec<String> {
             let text = fs::read_to_string(seen.join(format!("{program}-{of}"))).unwrap();
             text.lines().map(str::to_owned).collect()
@@ -278,8 +283,10 @@ fn an_account_with_a_folder_sets_one_variable_and_nothing_else() {
         own.retain(|name| !is_it(name));
         assert!(names("pwd") == ["/"]);
         if let Ok(usual) = fs::read_to_string(seen.join(format!("{program}-usual"))) {
-            assert_eq!(own, usual.lines().collect::<Vec<_>>());
+            let usual = usual.lines().filter(|name| !before.contains(name));
+            assert_eq!(own, usual.collect::<Vec<_>>());
         }
+        assert!(!own.iter().any(|name| before.contains(&name.as_str())));
         // A key of the owner's shell would give another answer than the agent's program.
         for paid in nonlinear_wire::paid() {
             assert!(!own.iter().any(|name| name == paid), "{paid}");
