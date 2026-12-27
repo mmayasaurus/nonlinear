@@ -96,7 +96,7 @@ export function asFrom(field: Field, now: JsonValue): JsonValue {
 }
 
 /** One below the other. Those of one line stay one line. */
-export function bothTexts(there: string, mine: string, field: Field): string {
+export function bothTexts(there: string, mine: string, field: string): string {
   return field === 'title' ? `${there} ${mine}` : `${there.trimEnd()}\n\n${mine}`
 }
 
@@ -145,4 +145,23 @@ function textsIn(key: string, value: JsonValue, without: ReadonlySet<string>): W
   return Object.entries(value).flatMap(([name, one]) =>
     textsIn(name === 'text' && key !== '' ? key : name, one ?? null, without),
   )
+}
+
+/** Where each text of a call is kept when the call itself can't be saved: as the draft of its
+    field, or of anything else by the name of the call. */
+export function draftsOf(op: Op): { about: string; name: string; draft: { from: string; text: string } }[] {
+  const changes = changesOf(op)
+  if (changes.length > 0) {
+    return changes.flatMap(({ what, change }) => {
+      const { field, from, to } = change
+      const lines = writtenIn({ edit: [{ what, changes: [change] }] }).map(({ text }) => text)
+      const text = isTyped(field) && typeof to === 'string' ? to : lines.join('\n')
+      return text.trim() === '' ? [] : [{ about: draftAbout(what), name: field, draft: { from: typeof from === 'string' ? from : '', text } }]
+    })
+  }
+  const written = writtenIn(op)
+  const { id, issue } = insideOf(op)
+  const name = callName(op)
+  const about = [id, issue].find((one) => typeof one === 'string') ?? name
+  return written.map(({ key, text }) => ({ about, name: written.length === 1 ? name : `${name}.${key}`, draft: { from: '', text } }))
 }

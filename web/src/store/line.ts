@@ -85,7 +85,7 @@ export interface Around {
   isOver: (why: Refused) => void
   /** What the server said last about a field, if this window knows it. */
   valueNow: (what: What, field: Field) => JsonValue | undefined
-  keepDraft: (about: string, field: Field, draft: { from: string; text: string }) => void
+  keepDraft: (about: string, name: string, draft: { from: string; text: string }) => void
   draw: () => void
   /** How long is waited before the next try, by the number of the last one. */
   pause: (tries: number) => number
@@ -103,6 +103,7 @@ export class Line {
   readonly #around: Around
   #all: Waiting[] = []
   #count = 0
+  #noes = 0
   #later: ReturnType<typeof setTimeout> | undefined
 
   constructor(around: Around) {
@@ -163,19 +164,32 @@ export class Line {
     }
   }
 
-  /** The window goes. WebKit cancels whatever is on its way, and lets only those through that are
-      sent now. So all that has no answer goes once more, as the same request: the server does
-      none of them twice. Nothing waits for another any more, nor for the stream: WebKit ends that
-      first, and says only then that the page goes. Of a draft only the last text goes, because an
-      older one could get there after it. */
+  /** The page is thrown away, and nobody waits for it: the app asks first, with `leave` of the
+      store, and this is for when it can't. WebKit cancels whatever is on its way, and lets only
+      those through that are sent now. So all that has no answer goes once more, as the same
+      request: the server does none of them twice. Nothing waits for another any more, nor for the
+      stream: WebKit ends that first, and says only then that the page goes. Of a draft only the
+      last text goes, because an older one could get there after it. Edits on top of each other
+      that were never sent go as one, for the same reason. If one of them was sent before, they can
+      still arrive the wrong way round. */
   sendLast() {
     if (!this.#around.wasJustSure()) return
+    this.#fold()
     const all = this.#all.filter(isOnItsWay)
     const isLast = (one: Waiting, i: number) => !prefOf(one.op) || !all.slice(i + 1).some(({ things }) => things[0] === one.things[0])
     for (const { op, id } of all.filter(isLast)) {
       this.#around.send(op, id).catch(() => {
         // Nobody is left to hear of it. If the window stays after all, it is sent as usual.
       })
+    }
+  }
+
+  /** Makes one of edits that were made on top of each other and never sent: what the first
+      expected to find, and what the last one wants. Whoever waits for the first hears what
+      becomes of the last. */
+  #fold() {
+    for (const one of [...this.#all]) {
+      if (one.state === 'waiting' && !one.unsure && one.held === undefined && this.#passOn(one, 'all or nothing')) this.#take(one)
     }
   }
 
@@ -246,6 +260,7 @@ export class Line {
     const { field, now, what } = (why.detail ?? {}) as { field?: Field; now?: JsonValue; what?: string }
     one.unsure = false
     one.says = why.message
+    this.#noes += 1
     if (why.status === 409 && field !== undefined && now !== undefined) {
       one.state = 'changed'
       one.clash = { about: what ?? '', field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
@@ -262,23 +277,26 @@ export class Line {
   }
 
   /** Gives what a change expected to find to those that were made on top of it. Gives back
-      whether they change all that it wanted to change. */
-  #passOn(one: Waiting): boolean {
+      whether they change all that it wanted to change. With `all or nothing`, nothing is given
+      unless that is so, and who waits for it goes along. */
+  #passOn(one: Waiting, how?: 'all or nothing'): boolean {
     // None of them has been sent: they wait for this one.
     const later = this.#all.filter((other) => other.key > one.key && isOnItsWay(other))
-    const changes = changesOf(one.op)
-    let isPassed = changes.length > 0
-    for (const { what, change } of changes) {
-      const next = later.find(({ op }) =>
+    const heirs = changesOf(one.op).map(({ what, change }) => ({
+      what,
+      change,
+      next: later.find(({ op }) =>
         changesOf(op).some((other) => other.change.field === change.field && same(other.what, what) && same(other.change.from, change.to)),
-      )
-      if (!next) {
-        isPassed = false
-        continue
-      }
+      ),
+    }))
+    const isPassed = heirs.length > 0 && heirs.every(({ next }) => next)
+    if (how === 'all or nothing' && !isPassed) return false
+    for (const { what, change, next } of heirs) {
+      if (!next) continue
       next.op = eachChange(next.op, (other, about) =>
         other.field === change.field && same(about, what) && same(other.from, change.to) ? { ...other, from: change.from } : other,
       )
+      if (how === 'all or nothing') next.tell.push(...one.tell.splice(0))
     }
     return isPassed
   }
@@ -294,6 +312,7 @@ export class Line {
 
   #hold(one: Waiting, says: string) {
     if (!isOnItsWay(one)) return
+    this.#noes += 1
     const mayBeDone = one.unsure || one.state === 'sending'
     one.held = mayBeDone && says === words.over ? words.overUnsure : says
     one.state = 'waiting'
@@ -377,6 +396,22 @@ export class Line {
 
   hasUnsaved(): boolean {
     return this.#all.some(({ state }) => state !== 'said')
+  }
+
+  /** How many changes got a no, or were held back, since the window opened. */
+  noes(): number {
+    return this.#noes
+  }
+
+  /** Whether one of these is still sent by itself. */
+  hasOnItsWay(which: (op: Op) => boolean): boolean {
+    return this.#all.some((one) => isOnItsWay(one) && which(one.op))
+  }
+
+  /** Somebody wanted to close the window, and what is on its way took too long. From now on it
+      is spoken of. */
+  sayNow() {
+    for (const one of this.#all) if (isOnItsWay(one)) one.isSlow = true
   }
 
   /** How far the last value of a choice or a draft has come. Nothing if the server has it. */

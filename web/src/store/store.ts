@@ -15,7 +15,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { kindOf, takesItsTime, type AnswerTo } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Unsaved } from './line.ts'
-import { bothTexts, DRAFT, isDraftKey, issuesOf, moreOf } from './ops.ts'
+import { bothTexts, DRAFT, draftsOf, isDraftKey, issuesOf, moreOf, prefOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
@@ -38,6 +38,12 @@ export type Standing =
   | { is: 'here' }
   | { is: 'away'; asOf: number; says?: string }
   | { is: 'over'; asOf: number; says: string }
+
+/** What a window says when the app asks whether it may go.
+    - `done`: nothing in it is unsaved.
+    - `saving`: something is on its way. Ask again.
+    - `needs_you`: something wasn't saved, or can't be saved now. The window stays. */
+export type Leaving = 'done' | 'saving' | 'needs_you'
 
 /** What an answer goes by: it is asked for again when one of these changes. */
 export interface GoesBy {
@@ -178,6 +184,8 @@ export class Store {
 
   #closed = false
   #isGoing = false
+  /** How many changes had got a no when somebody last wanted to close the window. */
+  #noesBefore: number | undefined
   #stream: AbortController | undefined
   #wake: (() => void) | undefined
   readonly #ends: (() => void)[] = []
@@ -190,7 +198,7 @@ export class Store {
     this.#line = new Line(
       {
         send: (op, id) => this.#once(op, id),
-        canSend: () => this.#isSure && !this.#closed && !this.#isGoing,
+        canSend: this.#canSend,
         isHere: () => this.#standing.is === 'here',
         wasJustSure: () => Math.abs(Date.now() - this.#sureUntil) < A_MOMENT,
         forGood: () => (this.#standing.is === 'over' ? words.over : undefined),
@@ -233,6 +241,7 @@ export class Store {
       window.addEventListener('keydown', onKey, { capture: true, signal })
       window.addEventListener('blur', this.saveDrafts, { signal })
       window.addEventListener('pagehide', this.#goes, { signal })
+      window.addEventListener('nonlinear:leaving', this.#onLeaving, { signal })
       this.#ends.push(() => {
         until.abort()
       })
@@ -241,6 +250,51 @@ export class Store {
       this.#set({ is: 'starting', problem: why instanceof Error ? why.message : words.away })
     })
     return this.close
+  }
+
+  readonly #canSend = () => this.#isSure && !this.#closed && !this.#isGoing
+
+  /** Whether this window may go. The app asks before it closes a window and before it quits, and
+      only a window that is `done` closes: so a no at the last moment still has somebody to hear
+      it. `begin` saves the last letters, and the line of changes goes on in its order. `ask` asks
+      again. `stayed`: it took too long, the window stays, and what is on its way is spoken of from
+      now on. `last`: somebody leaves all the same, so every text that isn't saved is put into its
+      draft, as far as Nonlinear still takes it. */
+  readonly leave = (how: 'begin' | 'ask' | 'stayed' | 'last' = 'begin'): Leaving => {
+    if (how === 'last') return this.#lastWords()
+    if (how === 'begin' || this.#noesBefore === undefined) {
+      this.saveDrafts()
+      this.#noesBefore = this.#line.noes()
+      this.#line.send()
+    }
+    if (how === 'stayed') {
+      this.#line.sayNow()
+      this.#draw()
+    }
+    if (!this.hasUnsaved() && this.#line.noes() === this.#noesBefore) return 'done'
+    const cantNow = this.#standing.is !== 'here' || this.#line.unsaved().some(({ needsYou }) => needsYou)
+    // A no that came since, also if it was said once and is gone: nobody has read it yet.
+    return cantNow || this.#line.noes() !== this.#noesBefore ? 'needs_you' : 'saving'
+  }
+
+  #lastWords(): Leaving {
+    for (const { op } of this.#line.unsaved()) {
+      if (prefOf(op)) continue
+      for (const { about, name, draft } of draftsOf(op)) this.#keepDraft(about, name, draft)
+    }
+    this.saveDrafts()
+    this.#line.send()
+    const isDraft = (op: Op) => isDraftKey(prefOf(op)?.key ?? '')
+    return this.#canSend() && this.#line.hasOnItsWay(isDraft) ? 'saving' : 'done'
+  }
+
+  /** The app asks with an event, and reads the answer from what it gave: a page can't call the
+      app. A page without a store leaves it as it was. */
+  readonly #onLeaving = (event: Event) => {
+    const { detail } = event as CustomEvent<unknown>
+    if (typeof detail !== 'object' || detail === null) return
+    const { how } = detail as { how?: unknown }
+    Object.assign(detail, { state: this.leave(how === 'ask' || how === 'stayed' || how === 'last' ? how : 'begin') })
   }
 
   /** The window goes: the last letters too have to be on their way now. */
@@ -654,10 +708,10 @@ export class Store {
   }
 
   /** A text that lost goes below what somebody has written there since, never in its place. */
-  readonly #keepDraft = (about: string, field: Field, draft: Draft) => {
-    const there = this.#draftNow(`${DRAFT}${about}.${field}`)
-    if (!there || there.text.trim() === '') this.write(about, field, draft)
-    else if (!there.text.includes(draft.text)) this.write(about, field, { from: there.from, text: bothTexts(there.text, draft.text, field) })
+  readonly #keepDraft = (about: string, name: string, draft: Draft) => {
+    const there = this.#draftNow(`${DRAFT}${about}.${name}`)
+    if (!there || there.text.trim() === '') this.write(about, name, draft)
+    else if (!there.text.includes(draft.text)) this.write(about, name, { from: there.from, text: bothTexts(there.text, draft.text, name) })
   }
 
   /** A draft as it is at this moment, with the last letter. */
