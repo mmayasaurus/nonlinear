@@ -91,8 +91,16 @@ what you lost, leave everything as it is.
    it is there. If it is, you're done. If Nonlinear sent you here, what came
    after that is gone, and no older folder has it.
 
+If you took nonlinear.db from a backup, and an attached file is missing after
+that, look into the folder "backups": the folder "files" in there has the
+attached files. If you took it from a second backup folder, the folder "files"
+is beside the backups there too, in the folder whose name begins with
+nonlinear-backup-. Stop Nonlinear. Move the folder "files" out of the data
+folder, if it is there, and keep it. Copy the one from there into its place, and
+start Nonlinear again.
+
 To try another folder, begin again at 1. Keep what you moved out, each time. To
 undo this, do the same steps with the files that you moved out first.
 
-Leave everything else in the data folder where it is. If an agent is turned away
-after that, its new key is in keys.json there.
+Apart from that, leave everything else in the data folder where it is. If an
+agent is turned away after that, its new key is in keys.json there.

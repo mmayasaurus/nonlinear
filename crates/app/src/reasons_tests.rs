@@ -437,6 +437,90 @@ fn whatever_belongs_to_the_old_database_is_moved_out_by_its_name() {
     );
 }
 
+/// The database that comes back needs its attached files, and they may be gone from their own place.
+#[test]
+fn whoever_goes_back_to_a_backup_is_told_where_the_attached_files_are() {
+    let folder = Path::new("/data");
+    let page = |remains: &Remains| {
+        let what = Gone::Database(Missing, remains.clone());
+        let page = gone(&what, &at(folder, remains), When::AtTheStart);
+        holds(&page);
+        page.all_words()
+    };
+    let bench = at_work();
+    let backup = what_remains(bench.dir.path()).newest_backup;
+    let all_there = Remains {
+        backups: 1,
+        newest_backup: backup,
+        files: 3,
+        has_files_folder: true,
+        is_something: true,
+        ..Remains::default()
+    };
+    assert!(!page(&all_there).contains("“files”"));
+    let gone_too = Remains {
+        files: 0,
+        has_files_folder: false,
+        only_in_backups: 3,
+        ..all_there.clone()
+    };
+    let copy = "Copy the folder “files” from “backups” into Nonlinear’s folder too";
+    assert!(page(&gone_too).contains(copy), "{}", page(&gone_too));
+    // The Finder would replace the one that is there, with everything in it.
+    let out = "attached files are only in “backups” now. So move the folder “files” out of \
+               Nonlinear’s folder too, keep it, and copy the one from “backups” into its place";
+    for (files, begins) in [(2, "Some of your "), (0, " Your ")] {
+        let some = Remains {
+            files,
+            only_in_backups: 1,
+            ..all_there.clone()
+        };
+        assert!(
+            page(&some).contains(&format!("{begins}{out}")),
+            "{}",
+            page(&some)
+        );
+    }
+    // The same for whoever goes back to something else.
+    for explained in [true, false] {
+        let copies = Remains {
+            has_a_copy: true,
+            is_explained: explained,
+            ..gone_too.clone()
+        };
+        assert!(page(&copies).contains(copy), "{}", page(&copies));
+    }
+
+    // From here nobody can see what is in a second folder.
+    let second = "In it is a folder whose name begins with “nonlinear-backup-”";
+    let without_backups = Remains {
+        backups: 0,
+        newest_backup: None,
+        ..all_there.clone()
+    };
+    let all = page(&without_backups);
+    assert!(all.contains(second), "{all}");
+    let later = "If an attached file is missing after that, quit Nonlinear, move the folder \
+                 “files” out of its folder, keep it, and copy the one from there into its place";
+    assert!(all.contains(later), "{all}");
+    let empty = Remains {
+        files: 0,
+        ..without_backups.clone()
+    };
+    let all = page(&empty);
+    let first = "First move the folder “files” out of Nonlinear’s folder, and keep it. Then copy \
+                 nonlinear.db from the newest backup in there into Nonlinear’s folder, and the \
+                 folder “files” too, if there is one";
+    assert!(all.contains(first), "{all}");
+    // And if the database is damaged, and nothing is there to go back to.
+    let damaged = CantUse::Damaged.because(String::new());
+    let nothing = Remains::default();
+    let all = why(&damaged, &at(folder, &nothing), When::AtTheStart).all_words();
+    for words in [second, "and the folder “files” too, if there is one"] {
+        assert!(all.contains(words), "{words}: {all}");
+    }
+}
+
 /// No page points to something that isn't there.
 #[test]
 fn whoever_has_no_database_is_sent_to_what_there_is() {
@@ -656,7 +740,7 @@ fn a_folder_without_its_database_says_what_is_left() {
         &[
             "First move everything out of that folder, and keep it. Then try again.",
             // The Finder would move it, and that backup would be empty.
-            "”. Hold the Option key while you drag it",
+            "”. Hold the Option key while you drag",
         ],
     );
     holds(&problem);
@@ -706,9 +790,10 @@ fn whoever_has_nothing_left_can_begin_anew() {
                 "put it back and try again",
                 "Look in the Trash",
                 // It is outside of this folder, so nothing here can say whether there is one.
-                "Did you ever choose a second folder for backups?",
-                "copy nonlinear.db from the newest backup in there into Nonlinear’s folder, and \
-                 try again",
+                "Did you ever choose a second folder for backups? In it is a folder whose name \
+                 begins with “nonlinear-backup-”. Copy nonlinear.db from the newest backup in \
+                 there into Nonlinear’s folder, and the folder “files” too, if there is one",
+                "Then try again. What was done after that isn’t in it.",
             ],
         );
         holds(&problem);
@@ -725,10 +810,11 @@ fn whoever_has_nothing_left_can_begin_anew() {
             "press “Show where it was in the Finder”",
             "Its name has to be “away”",
             "choose Go > Go to Folder, and type this:\n/",
-            "Did you ever choose a second folder for backups?",
+            "Did you ever choose a second folder for backups? In it is a folder whose name begins \
+             with “nonlinear-backup-”",
             // There is no folder that anything could be copied into.
-            "make a new folder there with the name “away”, copy nonlinear.db from the newest \
-             backup into the folder “away”, and try again",
+            "make a new folder there with the name “away”. Then copy nonlinear.db from the newest \
+             backup into the folder “away”, and the folder “files” too, if there is one",
         ],
     );
     assert!(problem.offers(WayOut::BeginAnew));
@@ -750,8 +836,8 @@ fn whoever_has_nothing_left_can_begin_anew() {
         &problem,
         &[
             "Its place in there is “gone/data”: make the folders that are missing first",
-            "make the folders “gone/data” there, one inside of the other, copy nonlinear.db from \
-             the newest backup into the folder “data”, and try again",
+            "make the folders “gone/data” there, one inside of the other. Then copy nonlinear.db \
+             from the newest backup into the folder “data”",
         ],
     );
     holds(&problem);

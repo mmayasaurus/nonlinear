@@ -184,9 +184,13 @@ pub(crate) fn go_on_from(there: ToGoBackTo) -> String {
              {backups}. WHAT TO DO in before-start/READ ME.txt says how."
         )
     } else if there.backup {
-        by_hand(
+        let go_back = by_hand(
             "backup in the folder \"backups\"",
             "nonlinear.db from that backup",
+        );
+        format!(
+            "{go_back} If the folder \"files\" is gone from the data folder too, copy the one in \
+             \"backups\" as well: it has the attached files."
         )
     } else if there.copy {
         by_hand(
@@ -197,9 +201,11 @@ pub(crate) fn go_on_from(there: ToGoBackTo) -> String {
         "there is nothing to go back to that Nonlinear can find: no backup, and no copy from \
          before a start. Move every file whose name begins with nonlinear.db from the data folder \
          itself to another place, and keep them: they may be all that is left of your work. If you \
-         ever chose a second backup folder, copy nonlinear.db from the newest backup in it into \
-         the data folder after that. If you didn't, Nonlinear can only begin again with an empty \
-         database after that, without issues and agents."
+         ever chose a second backup folder, look in it for the folder whose name begins with \
+         nonlinear-backup-. After that, copy nonlinear.db from the newest backup in there into the \
+         data folder, and the folder \"files\" too if the data folder has none: it has the attached \
+         files. If you didn't, Nonlinear can only begin again with an empty database after that, \
+         without issues and agents."
             .into()
     }
 }

@@ -1,6 +1,8 @@
 //! What there is in a data folder besides its database: for whoever has to say that the database
 //! is gone, or damaged, and must not begin an empty one where there was another.
 
+use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -37,6 +39,11 @@ const ONCE_THERE_IS_ONE: [&str; 8] = [
 pub struct Remains {
     /// How many attached files are kept there. The same content counts once.
     pub files: usize,
+    /// The folder for them is there, also if none is in it.
+    pub has_files_folder: bool,
+    /// How many are only beside the backups any more. A database that comes back from there needs
+    /// them.
+    pub only_in_backups: usize,
     pub backups: usize,
     pub newest_backup: Option<Snapshot>,
     /// There is a copy of the database from before a start that one can go back to.
@@ -61,8 +68,12 @@ pub fn what_remains(dir: &Path) -> Remains {
     let from_upgrades = names_with(dir, BEFORE_UPGRADE);
     let mut of_a_database = names_with(dir, DATABASE);
     of_a_database.sort_unstable();
+    let files = files_in(&dir.join(FILES));
+    let beside_the_backups = files_in(&dir.join(BACKUPS).join(FILES));
     Remains {
-        files: files_in(&dir.join(FILES)),
+        files: files.len(),
+        has_files_folder: dir.join(FILES).is_dir(),
+        only_in_backups: beside_the_backups.difference(&files).count(),
         backups: backups.len(),
         newest_backup: backups.into_iter().next(),
         has_a_copy: has_a_copy(dir),
@@ -112,8 +123,9 @@ fn holds_anything(folder: &Path) -> bool {
     })
 }
 
-/// Each is in a folder that is named by the first two of the 64 letters and digits of its name.
-fn files_in(folder: &Path) -> usize {
+/// The names of the attached files in there. Each is in a folder that is named by the first two of the
+/// 64 letters and digits of its name.
+fn files_in(folder: &Path) -> BTreeSet<OsString> {
     let in_there = |folder: &Path| fs::read_dir(folder).into_iter().flatten().flatten();
     let is_hex = |name: &str| name.bytes().all(|b| b.is_ascii_hexdigit());
     let has_name = |entry: &fs::DirEntry, long: usize| {
@@ -125,5 +137,6 @@ fn files_in(folder: &Path) -> usize {
         .filter(|entry| has_name(entry, 2))
         .flat_map(|entry| in_there(&entry.path()))
         .filter(|entry| has_name(entry, 64))
-        .count()
+        .map(|entry| entry.file_name())
+        .collect()
 }

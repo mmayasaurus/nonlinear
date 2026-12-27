@@ -9,14 +9,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
+use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::{Home, Store, SystemClock};
 use rusqlite::Connection;
 use rusqlite::types::Value;
 use serde_json::json;
 use tempfile::TempDir;
 
-use running::{DATABASE, INDEX, LOG, Place, Running, copy_folder};
+use running::{DATABASE, INDEX, LOG, Place, Running, content, copy_folder};
 
 const TEXT: &str = include_str!("../../core/src/before_start_read_me.txt");
 
@@ -295,6 +298,8 @@ impl Swapped {
             let entry = entry.unwrap();
             (entry.metadata().unwrap().created().unwrap(), entry.path())
         });
+        // The attached files of all backups lie beside them.
+        let backups = backups.filter(|(_, path)| !path.ends_with("files"));
         let before = backups.filter(|(created, _)| *created < self.first[0]);
         before.max().unwrap().1
     }
@@ -790,6 +795,41 @@ fn whoever_is_refused_gets_on_with_the_words_of_the_refusal() {
     }
 }
 
+/// Attaches one, while no server runs.
+fn attaches_a_file(place: &Place, issue: &str) {
+    let home = Home::open(&place.data).unwrap();
+    let store = Store::open(home, Arc::new(SystemClock)).unwrap();
+    let mut from = &b"some text"[..];
+    let (sha, _) = store.save_blob(&owner_ctx(), &mut from).unwrap();
+    let attached = store.attach(&owner_ctx(), issue, "notes.txt", &sha);
+    attached.unwrap();
+}
+
+/// A backup alone has no attached files in it, and the text sends people to the backups.
+#[test]
+fn attached_files_that_are_gone_are_beside_the_backups() {
+    says(
+        "If you took nonlinear.db from a backup, and an attached file is missing after that, look \
+         into the folder \"backups\": the folder \"files\" in there has the attached files.",
+    );
+    says("whose name begins with nonlinear-backup-");
+    let place = Place::new();
+    let mut server = Running::start(&place.top);
+    server.is_quiet();
+    let id = server.add_issue();
+    server.stops();
+    attaches_a_file(&place, &id);
+    place.takes_away("backups");
+    let mut server = Running::start(&place.top);
+    server.is_quiet();
+    server.stops();
+    let files = content(&place.takes_away("files"));
+    assert_eq!(files.len(), 1);
+    says("Copy the one from there into its place, and start Nonlinear again.");
+    copy_folder(&place.data.join("backups/files"), &place.data.join("files"));
+    assert_eq!(content(&place.data.join("files")), files);
+}
+
 /// There are no copies, so one sentence is all the help there is. It is about two folders with
 /// a `nonlinear.db` in each, and has to say each time which one it means.
 #[test]
@@ -801,15 +841,19 @@ fn without_copies_the_refusal_alone_leads_to_the_newest_backup() {
         let id = server.add_issue();
         server.say(&id, "this morning", 10);
         server.stops();
+        attaches_a_file(&place, &id);
         // There would only be another one after an hour.
         place.takes_away("backups");
         let mut server = Running::start(&place.top);
         server.is_quiet();
+        // What was attached was in a log, so this start has kept a copy. Here is nobody who has one.
+        place.takes_away("before-start");
         for n in 0..30 {
             server.say(&id, &format!("today {n}"), 3000);
         }
         server.say(&id, LAST, 10);
         drop(server);
+        let files = content(&place.takes_away("files"));
         let swapped = Swapped::now(place);
         goes_wrong(&swapped.place);
 
@@ -833,9 +877,15 @@ fn without_copies_the_refusal_alone_leads_to_the_newest_backup() {
         let kept = swapped.place.moves_the_database_out();
         goes_on_with("and copy nonlinear.db from that backup into the data folder. ");
         fs::copy(backup.join("nonlinear.db"), data.join("nonlinear.db")).unwrap();
+        goes_on_with(
+            "If the folder \"files\" is gone from the data folder too, copy the one in \"backups\" \
+             as well: it has the attached files. ",
+        );
+        copy_folder(&data.join("backups/files"), &data.join("files"));
 
         let server = Running::start(&swapped.place.top);
         assert_eq!(server.said_on(&id), ["this morning"], "{said}");
+        assert_eq!(content(&data.join("files")), files, "{said}");
         // The newest work is still in what was moved away.
         assert!(fs::metadata(kept.join(LOG)).unwrap().len() > 90_000);
     }
@@ -864,15 +914,19 @@ fn with_nothing_to_go_back_to_the_refusal_says_what_is_left() {
             assert_eq!(server.ask(choose).0, 200);
         }
         server.stops();
+        attaches_a_file(&place, &id);
         // There would only be another one after an hour.
         place.takes_away("backups");
         let mut server = Running::start(&place.top);
         server.is_quiet();
+        // What was attached was in a log, so this start has kept a copy. Here is nobody who has one.
+        place.takes_away("before-start");
         for n in 0..30 {
             server.say(&id, &format!("today {n}"), 3000);
         }
         drop(server);
         place.takes_away("backups");
+        let files = content(&place.takes_away("files"));
         goes_wrong(&place);
 
         let (code, said) = Running::begin(&place.top).ends();
@@ -882,18 +936,28 @@ fn with_nothing_to_go_back_to_the_refusal_says_what_is_left() {
                      backup, and no copy from before a start. Move every file whose name begins \
                      with nonlinear.db from the data folder itself to another place, and keep \
                      them: they may be all that is left of your work. If you ever chose a second \
-                     backup folder, copy nonlinear.db from the newest backup in it into the data \
-                     folder after that. If you didn't, Nonlinear can only begin again with an \
-                     empty database after that, without issues and agents. ";
+                     backup folder, look in it for the folder whose name begins with \
+                     nonlinear-backup-. After that, copy nonlinear.db from the newest backup in \
+                     there into the data folder, and the folder \"files\" too if the data folder \
+                     has none: it has the attached files. If you didn't, Nonlinear can only begin \
+                     again with an empty database after that, without issues and agents. ";
         assert!(said.contains(words), "{said}");
         let kept = place.moves_the_database_out();
         if has_a_second {
             let own = one_in(&second);
-            fs::copy(one_in(&own).join(DATABASE), place.data.join(DATABASE)).unwrap();
+            let name = own.file_name().unwrap().to_str().unwrap();
+            assert!(name.starts_with("nonlinear-backup-"), "{name}");
+            let backups = fs::read_dir(&own)
+                .unwrap()
+                .map(|entry| entry.unwrap().path());
+            let newest = backups.filter(|path| !path.ends_with("files")).max();
+            fs::copy(newest.unwrap().join(DATABASE), place.data.join(DATABASE)).unwrap();
+            copy_folder(&own.join("files"), &place.data.join("files"));
         }
         let server = Running::start(&place.top);
         if has_a_second {
             assert_eq!(server.said_on(&id), ["this morning"], "{said}");
+            assert_eq!(content(&place.data.join("files")), files, "{said}");
         } else {
             let (status, answer) = server.ask(json!({ "comments": { "id": id } }));
             assert_eq!(status, 404, "{answer}");

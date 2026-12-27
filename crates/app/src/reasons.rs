@@ -53,8 +53,11 @@ const NOT_WHERE_THEY_WERE: &str = "Your issues aren’t where they were";
 const CHANGED_NOTHING: &str = "Nonlinear has changed nothing.";
 const TRY_AGAIN: &str = "Press Try again.";
 /// Without that key, the Finder moves what is dragged to another place on the same disk, and the
-/// backup would lose its database ("Mac keyboard shortcuts" at Apple).
-const COPIED: &str = "Hold the Option key while you drag it, so that it is copied and not moved.";
+/// backup would lose it ("Mac keyboard shortcuts" at Apple).
+const COPIED: &str = "Hold the Option key while you drag, so that it is copied and not moved.";
+/// Where a second folder for backups has them. The attached files lie beside the backups.
+const THE_FILES: &str = "the folder “files”";
+const IN_THE_SECOND_FOLDER: &str = "In it is a folder whose name begins with “nonlinear-backup-”.";
 const WITHOUT_IT: &str = "Your agents can carry on with their work. They just can’t tell \
                           Nonlinear about it until it runs again.";
 
@@ -244,13 +247,15 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
             // The folder has to be made first.
             problem.small.push(line_to_try_again(
                 format!(
-                    "Did you ever choose a second folder for backups? Then press “{}”, {}, copy \
-                     nonlinear.db from the newest backup into the folder “{}”, and ",
+                    "Did you ever choose a second folder for backups? {IN_THE_SECOND_FOLDER} Press \
+                     “{}”, and {}. Then copy nonlinear.db from the newest backup into the folder \
+                     “{}”, and the folder “files” too, if there is one: your attached files are in \
+                     it. {COPIED} Then ",
                     WayOut::ShowPlace.label(),
                     made_again(at),
                     at.folder.file_name().unwrap_or_default().display()
                 ),
-                format!(". {COPIED} What was done after that isn’t in it."),
+                ". What was done after that isn’t in it.",
             ));
             problem.small.push(begin_anew());
             problem
@@ -351,19 +356,63 @@ fn if_you_moved_it(remains: &Remains, at: &Place) -> Line {
 /// folder for them, and that is gone.
 fn from_the_second_folder(remains: &Remains) -> Line {
     line_to_try_again(
+        format!("{} Then ", out_of_the_second_folder(remains)),
+        ". What was done after that isn’t in it.",
+    )
+}
+
+fn out_of_the_second_folder(remains: &Remains) -> String {
+    let mut in_the_way = remains.of_a_database.clone();
+    // Nobody can tell from here whether some are missing, if there are any. They stay then: some may
+    // be newer than the backup.
+    let has_none = remains.files == 0;
+    if has_none && remains.has_files_folder {
+        in_the_way.push(THE_FILES.into());
+    }
+    let copy = match moved_out(&in_the_way) {
+        nothing if nothing.is_empty() => "Copy".into(),
+        moved => format!("First {moved}copy"),
+    };
+    let files = if has_none {
+        format!(", and {THE_FILES} too, if there is one: your attached files are in it. {COPIED}")
+    } else {
         format!(
-            "Did you ever choose a second folder for backups? Then {}copy nonlinear.db from the \
-             newest backup in there into Nonlinear’s folder, and ",
-            moved_out(remains)
-        ),
-        format!(". {COPIED} What was done after that isn’t in it."),
+            ". {COPIED} If an attached file is missing after that, quit Nonlinear, move \
+             {THE_FILES} out of its folder, keep it, and copy the one from there into its place."
+        )
+    };
+    format!(
+        "Did you ever choose a second folder for backups? {IN_THE_SECOND_FOLDER} {copy} \
+         nonlinear.db from the newest backup in there into Nonlinear’s folder{files}"
+    )
+}
+
+/// What a backup on this Mac has beside it, if the data folder has lost it.
+fn attached_files(remains: &Remains) -> String {
+    if remains.only_in_backups == 0 {
+        return String::new();
+    }
+    if !remains.has_files_folder {
+        return format!(
+            " Copy {THE_FILES} from “backups” into Nonlinear’s folder too: your attached files are \
+             in it."
+        );
+    }
+    let some = if remains.files > 0 {
+        "Some of your"
+    } else {
+        "Your"
+    };
+    format!(
+        " {some} attached files are only in “backups” now. So move {THE_FILES} out of Nonlinear’s \
+         folder too, keep it, and copy the one from “backups” into its place."
     )
 }
 
 /// What has to be out of the way before another database is put in. A log beside a database that it
 /// doesn't belong to can spoil that one.
-fn moved_out(remains: &Remains) -> String {
-    let (last, others) = match remains.of_a_database.split_last() {
+fn moved_out(names: &[String]) -> String {
+    let (last, others) = match names.split_last() {
         None => return String::new(),
         Some(all) => all,
     };
@@ -381,34 +430,37 @@ fn moved_out(remains: &Remains) -> String {
 fn by_hand(remains: &Remains) -> Option<String> {
     if remains.has_a_copy && remains.is_explained {
         // The text says itself what has to be moved out first.
-        return Some(
+        return Some(format!(
             "take what was created last: what is in the newest folder in “before-start”, or \
              nonlinear.db from the newest backup. READ ME.txt in “before-start” says how, under \
-             WHAT TO DO."
-                .into(),
-        );
+             WHAT TO DO.{}",
+            attached_files(remains)
+        ));
     }
     let how = if let Some(newest) = &remains.newest_backup {
         let name = newest.dir.file_name().unwrap_or_default();
         format!(
             "copy nonlinear.db from the newest backup into Nonlinear’s folder. It is in “backups”, \
-             in the folder “{}”. {COPIED}",
-            name.to_string_lossy()
+             in the folder “{}”.{} {COPIED}",
+            name.to_string_lossy(),
+            attached_files(remains)
         )
     } else if remains.has_a_copy {
         format!(
             "copy every file whose name begins with nonlinear.db from the newest folder in \
-             “before-start” into Nonlinear’s folder. {COPIED}"
+             “before-start” into Nonlinear’s folder.{} {COPIED}",
+            attached_files(remains)
         )
     } else {
         let name = remains.before_upgrade.as_ref()?;
         format!(
             "go back to “{name}” in Nonlinear’s folder. It has your issues as they were before \
              Nonlinear was updated. Duplicate it in the Finder, and give the duplicate the name \
-             nonlinear.db."
+             nonlinear.db.{}",
+            attached_files(remains)
         )
     };
-    Some(format!("{}{how}", moved_out(remains)))
+    Some(format!("{}{how}", moved_out(&remains.of_a_database)))
 }
 
 /// The same for whoever still has files of the old one. They may have the newest work.
@@ -416,10 +468,8 @@ fn by_hand_or_elsewhere(remains: &Remains) -> String {
     by_hand(remains).unwrap_or_else(|| {
         format!(
             "there is no backup that Nonlinear can find. Keep every file in its folder: they may \
-             be all that is left of your work. If you ever chose a second folder for backups, \
-             {}copy nonlinear.db from the newest backup in that second folder into Nonlinear’s \
-             folder. {COPIED}",
-            moved_out(remains)
+             be all that is left of your work. {}",
+            out_of_the_second_folder(remains)
         )
     })
 }

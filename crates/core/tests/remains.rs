@@ -15,9 +15,15 @@ const DATABASE: [&str; 3] = ["nonlinear.db", "nonlinear.db-wal", "nonlinear.db-s
 /// The folder of a Nonlinear that ran for a while, without its database.
 fn used() -> (TempDir, Bench) {
     let bench = Bench::new();
+    let issue = bench.issue("work");
     for what in ["one", "two", "two"] {
         let mut from = what.as_bytes();
-        bench.store.save_blob(&owner_ctx(), &mut from).unwrap();
+        let (sha, _) = bench.store.save_blob(&owner_ctx(), &mut from).unwrap();
+        let name = "notes.txt";
+        bench
+            .store
+            .attach(&owner_ctx(), &issue, name, &sha)
+            .unwrap();
     }
     for _ in 0..3 {
         bench.store.back_up().unwrap();
@@ -88,9 +94,32 @@ fn what_a_first_start_leaves_is_nothing() {
     }
     let nothing = Remains {
         of_a_database: of_a_database.map(Into::into).into(),
+        has_files_folder: true,
         ..Remains::default()
     };
     assert_eq!(what_remains(&folder), nothing);
+}
+
+/// A backup puts the attached files into a folder beside it. The database that comes back from there
+/// needs them, and they may be gone from their own place.
+#[test]
+fn it_knows_which_files_only_the_backups_have() {
+    let (folder, _bench) = used();
+    let files = folder.path().join("files");
+    let seen = || {
+        let there = what_remains(folder.path());
+        (there.files, there.has_files_folder, there.only_in_backups)
+    };
+    assert_eq!(seen(), (2, true, 0));
+    let mut all = fs::read_dir(&files).unwrap().map(|one| one.unwrap());
+    let one = all.find(|entry| entry.file_name().len() == 2).unwrap();
+    fs::remove_dir_all(one.path()).unwrap();
+    assert_eq!(seen(), (1, true, 1));
+    fs::remove_dir_all(&files).unwrap();
+    assert_eq!(seen(), (0, false, 2));
+    // Such as somebody makes it who has taken out what was in it.
+    fs::create_dir(&files).unwrap();
+    assert_eq!(seen(), (0, true, 2));
 }
 
 /// The one from the newest version is the one to go back to, and of two from the same version the

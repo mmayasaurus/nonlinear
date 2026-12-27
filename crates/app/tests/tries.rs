@@ -2374,6 +2374,100 @@ fn a_database_that_was_only_seen_is_missed_too() {
     }
 }
 
+/// Copies with another program, as the Finder does it with the Option key.
+fn copy(from: &Path, to: &Path) {
+    let copied = Command::new("/bin/cp").arg("-R").args([from, to]).status();
+    assert!(copied.unwrap().success());
+}
+
+/// Whoever goes back to a backup by the steps of a page gets everything back that was in it, also
+/// the attached files. They lie beside the backups, in a folder of their own.
+#[test]
+fn the_steps_with_a_backup_bring_the_attached_files_back_too() {
+    for what in [
+        "the folder",
+        "all that is in it",
+        "the database and the files",
+    ] {
+        let mac = Mac::new();
+        let (data, second) = (mac.data(), mac.dir.path().join("second"));
+        fs::create_dir(&second).unwrap();
+        let (mut issue, mut number) = (String::new(), 0);
+        mac.fill(|bench| {
+            let chosen = bench
+                .store
+                .set_second_backup_folder(&owner_ctx(), Some(&second));
+            chosen.unwrap();
+            issue = bench.issue("work");
+            let (sha, _) = bench
+                .store
+                .save_blob(&owner_ctx(), &b"some text"[..])
+                .unwrap();
+            let file = bench.store.attach(&owner_ctx(), &issue, "notes.txt", &sha);
+            number = file.unwrap().id;
+            bench.store.back_up().unwrap();
+        });
+        let away = mac.dir.path().join("away");
+        if what == "the database and the files" {
+            fs::create_dir(&away).unwrap();
+            for name in ["nonlinear.db", "files"] {
+                fs::rename(data.join(name), away.join(name)).unwrap();
+            }
+        } else {
+            // Nothing but the note can say then that there was one.
+            let mut app = mac.start();
+            app.page();
+            assert!(app.shut_down());
+            assert!(app.ended().success());
+            fs::rename(&data, &away).unwrap();
+        }
+        if what == "all that is in it" {
+            fs::create_dir(&data).unwrap();
+        }
+
+        let app = mac.start();
+        let problem = app.window("problem-");
+        app.loaded(&problem);
+        let shown = app.text(&problem);
+        let says = |words: &str| assert!(shown.contains(words), "{what}: {words}: {shown}");
+        // From here on only what the page says.
+        let backups = if what == "the database and the files" {
+            says("Copy the folder “files” from “backups” into Nonlinear’s folder too");
+            data.join("backups")
+        } else {
+            says("In it is a folder whose name begins with “nonlinear-backup-”");
+            says("and the folder “files” too, if there is one");
+            let mut own = fs::read_dir(&second)
+                .unwrap()
+                .map(|one| one.unwrap().path());
+            own.find(|own| {
+                let name = own.file_name().unwrap().to_str().unwrap();
+                name.starts_with("nonlinear-backup-")
+            })
+            .unwrap()
+        };
+        if what == "the folder" {
+            says("make a new folder there with the name “data”");
+            fs::create_dir(&data).unwrap();
+        }
+        let mut all = files_in(&backups);
+        all.retain(|file| file.ends_with("nonlinear.db"));
+        copy(all.iter().max().unwrap(), &data.join("nonlinear.db"));
+        copy(&backups.join("files"), &data.join("files"));
+        app.click(&problem, "try again");
+
+        let page = app.page();
+        let old = app.call(&page, &json!({ "view": { "id": issue } }));
+        assert_eq!(old["status"], 200, "{what}: {old}");
+        let file = json!({ "id": number, "version": null });
+        let opened = app.call(&page, &json!({ "window": { "open_file": file } }));
+        assert_eq!(opened["status"], 200, "{what}: {opened}");
+        let asked = app.asked("open_file");
+        let text = fs::read_to_string(asked["path"].as_str().unwrap()).unwrap();
+        assert_eq!(text, "some text", "{what}");
+    }
+}
+
 /// The time of the newest backup, as the clock of this Mac shows it.
 #[test]
 fn a_time_is_shown_as_the_mac_shows_it() {
