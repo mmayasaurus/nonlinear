@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefCallback, type RefObject } from 'react'
 import { lineOf, restKeys, type Anchor } from './hanging.ts'
+import { wasPressedOn } from './press.ts'
 
 /** The lines of one list as they show now, by their keys and in their order. */
 export interface ShownLines {
@@ -261,4 +262,86 @@ function scrollNear(key: string, keys: readonly string[], drawn: readonly HTMLEl
   const height = mine.reduce((sum, { box }) => sum + box.height, 0) / mine.length
   const view = scroller.getBoundingClientRect()
   scroller.scrollTop += nearest.box.top - view.top + (to - nearest.i) * height - view.height / 2
+}
+
+/** For a plain list, such as a `<ul>`, of which lines go while the focus is in one of them: a
+    file that was stopped, an agent that came back, a draft that was thrown away. Without this
+    the focus is nowhere then, and the next key does nothing or belongs to the page.
+
+    The focus goes to the next line, else to the one before, else to the list, and never to a
+    button in a line: Enter twice would press two of them. If the line went because whoever
+    sits here pressed something in it, that is all. If it went by itself, the keys rest.
+
+    It gives back the `ref` for the list: `<ul ref={useNextLine()}>`. Each line says which one
+    it is: `<li key={id} data-key={id}>`. `isOwn` is for a screen that knows better who took a
+    line away. For lists of React Aria, and lines that go from one list to another, there is
+    `useLines`. */
+export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLElement> {
+  const given = useRef(isOwn)
+  useLayoutEffect(() => {
+    given.current = isOwn
+  })
+  const isMine = (key: string) => given.current?.(key) ?? wasPressedOn(key)
+  // One and the same for as long as the list is there, or it would begin anew with each letter.
+  const [watch] = useState(() => (box: HTMLElement | null) => {
+    if (!box) return
+    const page = box.closest('main')
+    /** The line that somebody is in, and those that come after it if it goes. */
+    let at: { key: string; next: readonly string[] } | null = null
+    const lines = () => [...box.querySelectorAll<HTMLElement>('[data-key]')].filter((one) => one.isConnected)
+    const find = (key: string) => lines().find((one) => one.dataset['key'] === key)
+    const look = () => {
+      const has = document.activeElement
+      const key = has && box.contains(has) ? lineOf(has) : null
+      if (key === null) return
+      const keys = lines().map((one) => one.dataset['key'] ?? '')
+      const i = keys.indexOf(key)
+      at = { key, next: [...keys.slice(i + 1), ...keys.slice(0, i).reverse()] }
+    }
+    const give = (to: HTMLElement | null | undefined) => {
+      if (!to) return
+      // A line isn't something to press. It only has the focus until the next key.
+      if (to.tabIndex < 0 && !to.hasAttribute('tabindex')) to.tabIndex = -1
+      to.focus()
+      to.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+    const isNowhere = () => document.activeElement === null || document.activeElement === document.body
+    const onFocusOut = ({ target, relatedTarget }: FocusEvent) => {
+      if (relatedTarget instanceof Node) {
+        if (!box.contains(relatedTarget)) at = null
+        return
+      }
+      // Nothing has it. Either the line is going right now, or somebody is in another app,
+      // and the line keeps it. Or somebody pressed on an empty place, and left.
+      queueMicrotask(() => {
+        if (target instanceof Element && target.isConnected && target !== document.activeElement) at = null
+      })
+    }
+    const goOn = () => {
+      if (!at) return
+      if (find(at.key)) {
+        look()
+        return
+      }
+      const { key, next } = at
+      at = null
+      if (!isNowhere()) return
+      if (!isMine(key)) restKeys()
+      give(next.map(find).find((one) => one !== undefined) ?? (box.isConnected ? box : page))
+    }
+    const changes = new MutationObserver(goOn)
+    changes.observe(box, { childList: true, subtree: true })
+    box.addEventListener('focusin', look)
+    box.addEventListener('focusout', onFocusOut)
+    return () => {
+      changes.disconnect()
+      box.removeEventListener('focusin', look)
+      box.removeEventListener('focusout', onFocusOut)
+      // The whole list goes, with its last line. It is still on the page at this moment.
+      queueMicrotask(() => {
+        if (!box.isConnected) goOn()
+      })
+    }
+  })
+  return watch
 }

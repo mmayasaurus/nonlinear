@@ -1,5 +1,7 @@
-import { use, useEffect, useEffectEvent, useRef, useState, type ReactElement, type RefObject } from 'react'
+import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react'
+import { isComposing } from './composing.ts'
 import { AllOff, type CanBeOff } from './off.tsx'
+import { wasPressedIn } from './press.ts'
 
 /** Where the focus goes when what had it before is gone: the next card, for example. It is
     asked at that moment. */
@@ -42,8 +44,9 @@ export function restKeys() {
 }
 
 function keepBack(event: KeyboardEvent) {
-  // These are no part of a word, and are meant for what is on the screen now.
-  if (event.key === 'Escape' || event.key === 'Tab' || event.metaKey || event.ctrlKey) return
+  // These are no part of a word, and are meant for what is on the screen now. And a key that
+  // an input method takes has to get there.
+  if (event.key === 'Escape' || event.key === 'Tab' || event.metaKey || event.ctrlKey || isComposing(event)) return
   event.preventDefault()
   event.stopPropagation()
   restKeys()
@@ -198,4 +201,32 @@ export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElemen
     const beside = defaultTarget instanceof HTMLElement ? defaultTarget : null
     return had() ?? (returnTo ? returnTo() : beside) ?? document.querySelector('main')
   }
+}
+
+/** For what can go away while the focus is in it: a question that an agent passes an answer
+    on to, a check that is over, a field that closes. The focus goes where `returnTo` says,
+    such as the button that opens it again, or else to the page. If it went because whoever sits here
+    pressed something in it, that is all. If it went by itself, the keys rest: the rest of a
+    word would be keys of the page otherwise.
+
+    It gives back the `ref` for what goes away. */
+export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo): RefObject<E | null> {
+  const box = useRef<E>(null)
+  const where = useEffectEvent(() => returnTo?.())
+  useLayoutEffect(() => {
+    const it = box.current
+    return () => {
+      if (!it?.contains(document.activeElement)) return
+      const page = it.closest('main')
+      const isOwn = wasPressedIn(it)
+      // Only now it is known whether it went: React's strict mode only tries this out.
+      queueMicrotask(() => {
+        if (it.isConnected) return
+        if (!isOwn) restKeys()
+        const has = document.activeElement
+        if (!has || has === document.body) (where() ?? page ?? document.querySelector('main'))?.focus()
+      })
+    }
+  }, [])
+  return box
 }
