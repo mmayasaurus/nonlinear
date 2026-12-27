@@ -56,8 +56,9 @@ fn what_belongs_to_the_work_is_attached_without_a_question() {
     let team = Team::new();
     let a = team.agent("agent-a");
     let id = team.issue("One");
-    // A repository, and the agent somewhere in it.
+    // A repository, and the agent somewhere in it, on shift.
     fs::create_dir(a.folder.join(".git")).unwrap();
+    a.does(&["sign-on"]);
     let below = a.folder.join("web/src");
     fs::create_dir_all(&below).unwrap();
     let below = a.at(&below);
@@ -170,6 +171,19 @@ fn to_ask_from_another_repository_makes_it_no_place_of_the_work() {
     assert!(why.contains(&where_it_works), "{why}");
     there.does(&["attach", &id, "notes.txt", "--anyway"]);
     let from = format!("notes.txt (from {})", text(&secret));
+    assert_eq!(added(&team, &id), [from]);
+}
+
+/// Nobody knows then where the agent works. So it is no question, but it is written down.
+#[test]
+fn without_a_shift_the_history_says_where_a_file_was() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    let elsewhere = team.server.folder(&team.real("a folder of TST"));
+    let notes = file(elsewhere.join("notes.txt"), "from anywhere");
+    a.at(&elsewhere).does(&["attach", &id, "notes.txt"]);
+    let from = format!("notes.txt (from {})", text(&notes));
     assert_eq!(added(&team, &id), [from]);
 }
 

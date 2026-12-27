@@ -826,12 +826,17 @@ impl Ready {
         // Where the shift is, and not where this was typed: whoever goes to another folder for
         // one command still works in the first.
         let me: Me = found(&self.call(&Command::Whoami, Op::Whoami)?.ok)?;
+        let on_shift = me.session.is_some();
         let (folder, worktree) = match me.session {
             Some(shift) => (shift.folder, shift.worktree),
             None => (self.place.folder.clone(), self.place.worktree.clone()),
         };
         let works = worktree.unwrap_or(folder);
-        let file = from_where::look(path, &works, &home()?, anyway, all_the_same)?;
+        let mut file = from_where::look(path, &works, &home()?, anyway, all_the_same)?;
+        if !on_shift {
+            // Nobody knows where the agent works, so the history says where the file was.
+            file.from = Some(file.path.to_string_lossy().into_owned());
+        }
         let own = || path.file_name().map(|name| name.to_string_lossy());
         let name = match name.map(Into::into).or_else(own) {
             Some(name) => name.into_owned(),
