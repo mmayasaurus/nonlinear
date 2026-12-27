@@ -208,6 +208,8 @@ CREATE TABLE token_days(id INTEGER PRIMARY KEY, program TEXT NOT NULL, run TEXT 
   cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL,
   UNIQUE(program, run, day, model, crew_id, issue_id)) STRICT;
 CREATE INDEX token_days_by_day ON token_days(day);
+-- Days with an answer that came so late that nobody can tell whether it was counted before. So their sums aren't known.
+CREATE TABLE token_gaps(day TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
 -- The newest answers one by one, because the files hold many of them several times. id: a hash of the name that the program
 -- gave the answer.
 CREATE TABLE token_answers(id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES token_folders, at INTEGER NOT NULL,

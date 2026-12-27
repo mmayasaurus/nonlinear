@@ -1796,6 +1796,7 @@ fn every_column_with_a_text_is_thought_of() {
         ("token_days", "day model program run"),
         ("token_files", "file state"),
         ("token_folders", "key program sure_from"),
+        ("token_gaps", "day"),
     ];
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");

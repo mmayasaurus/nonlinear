@@ -8,10 +8,12 @@
 //! what was counted in it, so nothing counts twice if that is cut off in the middle.
 //!
 //! These names would pile up. Once every file in a folder has been read, all answers from more
-//! than a week before are settled: none of them can turn up for the first time any more, so
-//! their names go, and whatever is that old and isn't known counts as a copy.
+//! than a week before are settled, and their names go. Whatever is that old and isn't known is
+//! a copy, if its run was counted on that day. If not, a file came back that was away, and
+//! nobody can tell any more whether what stands in it was counted. Then it isn't, and the day
+//! is one whose sum isn't known.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -171,7 +173,7 @@ impl Store {
     }
 
     /// Counts what stands in these parts of files, and notes how far each goes: all of it or
-    /// nothing.
+    /// nothing. Gives back the answers that came too late to be counted.
     /// Refused if the owner doesn't want it counted, also if they have only just said so.
     /// `zone` says which day each answer is on.
     pub fn save_tokens(
@@ -180,7 +182,7 @@ impl Store {
         folder: &str,
         parts: &[FilePart],
         zone: &TimeZone,
-    ) -> Result<(), CoreError> {
+    ) -> Result<HashSet<i64>, CoreError> {
         for answer in parts.iter().flat_map(|part| &part.answers) {
             fits(answer)?;
         }
@@ -188,9 +190,12 @@ impl Store {
         self.without_history(|tx| {
             wanted(tx.conn)?;
             let (folder, settled) = folder_of(tx, program, folder)?;
+            let mut too_old = HashSet::new();
             for answer in parts.iter().flat_map(|part| &part.answers) {
-                if let Some(day) = day_of(answer.at, zone) {
-                    add(tx.conn, program, folder, settled, answer, day)?;
+                if let Some(day) = day_of(answer.at, zone)
+                    && !add(tx.conn, program, folder, settled, answer, day)?
+                {
+                    too_old.insert(answer.id);
                 }
             }
             let mut save = tx.conn.prepare(
@@ -212,7 +217,7 @@ impl Store {
                     mark.not_read
                 ])?;
             }
-            Ok(())
+            Ok(too_old)
         })
     }
 
@@ -344,7 +349,8 @@ fn folder_of(tx: &Tx, program: AiProgram, key: &str) -> Result<(i64, Option<Ms>)
     Ok((folder, settled.map(|at| at.min(tx.now - SETTLES))))
 }
 
-/// Counts an answer, or what came to it since it was counted.
+/// Counts an answer, or what came to it since it was counted. Gives back whether it is counted
+/// now, as far as anybody can tell.
 fn add(
     conn: &Connection,
     program: AiProgram,
@@ -352,7 +358,7 @@ fn add(
     settled: Option<Ms>,
     answer: &Answer,
     day: Date,
-) -> Result<(), CoreError> {
+) -> Result<bool, CoreError> {
     let known = conn
         .prepare_cached(
             "SELECT counted_in, input, output, cache_read, cache_write FROM token_answers
@@ -370,12 +376,14 @@ fn add(
         .optional()?;
     let (counted_in, had) = match known {
         Some(known) => known,
-        None if settled.is_some_and(|settled| answer.at < settled) => return Ok(()),
+        None if settled.is_some_and(|settled| answer.at < settled) => {
+            return is_a_copy(conn, program, &answer.run, day);
+        }
         None => (row_for(conn, program, answer, day)?, Used::default()),
     };
     let used = had.most(answer.used);
     if known.is_some() && used == had {
-        return Ok(());
+        return Ok(true);
     }
     let [input, output, cache_read, cache_write] = used.all();
     conn.prepare_cached(
@@ -402,7 +410,27 @@ fn add(
          WHERE id = ?5",
     )?
     .execute(params![input, output, cache_read, cache_write, counted_in])?;
-    Ok(())
+    Ok(true)
+}
+
+/// Whether an answer whose name is gone was counted before. If nothing of its run was on that
+/// day, nobody can tell, and it is noted that the sum of the day isn't known.
+fn is_a_copy(
+    conn: &Connection,
+    program: AiProgram,
+    run: &str,
+    day: Date,
+) -> Result<bool, CoreError> {
+    let day = day.to_string();
+    let sql =
+        "SELECT EXISTS(SELECT 1 FROM token_days WHERE program = ?1 AND run = ?2 AND day = ?3)";
+    let mut counted = conn.prepare_cached(sql)?;
+    if counted.query_row(params![program.word(), run, day], |r| r.get(0))? {
+        return Ok(true);
+    }
+    conn.prepare_cached("INSERT INTO token_gaps(day) VALUES(?1) ON CONFLICT DO NOTHING")?
+        .execute([day])?;
+    Ok(false)
 }
 
 /// The row that an answer counts in: that of its run, its day, its model, and whoever had

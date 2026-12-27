@@ -75,6 +75,9 @@ pub struct Counted {
     pub files: u32,
     /// How many bytes were read.
     pub bytes: u64,
+    /// How many answers were left out, because they came so late that nobody can tell whether
+    /// they were counted before. The sums of their days aren't known since then.
+    pub too_old: usize,
     /// It got to the end. If not, it was told to stop, and the next look goes on from there.
     pub is_done: bool,
 }
@@ -130,6 +133,9 @@ struct Look<'a> {
     parts: Vec<FilePart>,
     answers: usize,
     bytes: u64,
+    /// The answers that came too late, and how many there were in the folders before.
+    too_old: HashSet<i64>,
+    too_old_before: usize,
     /// Whether every file that can be read at all could be.
     settles: bool,
 }
@@ -145,6 +151,8 @@ impl<'a> Look<'a> {
         let folder = hash(source.program.word(), &source.home);
         Ok(Look {
             known: store.token_marks(&folder)?,
+            too_old: HashSet::new(),
+            too_old_before: counted.too_old,
             store,
             source,
             zone,
@@ -154,7 +162,7 @@ impl<'a> Look<'a> {
             parts: Vec::new(),
             answers: 0,
             bytes: 0,
-            settles: true,
+            settles: false,
         })
     }
 
@@ -162,7 +170,10 @@ impl<'a> Look<'a> {
     fn at_all(&mut self) -> Result<bool, CoreError> {
         let began = self.store.now();
         let mut there = There::default();
-        for folder in self.source.folders() {
+        let folders = self.source.folders();
+        // If there is none at all, it may be on a disk that isn't connected.
+        self.settles = folders.iter().any(|folder| folder.is_dir());
+        for folder in folders {
             there.look_into(self.source, &folder, 0);
         }
         // The first one first: what was copied from another session is in a newer file, so the
@@ -231,8 +242,10 @@ impl<'a> Look<'a> {
     fn save(&mut self) -> Result<bool, CoreError> {
         if !self.parts.is_empty() {
             let program = self.source.program;
-            self.store
-                .save_tokens(program, &self.folder, &self.parts, self.zone)?;
+            let too_old =
+                (self.store).save_tokens(program, &self.folder, &self.parts, self.zone)?;
+            self.too_old.extend(too_old);
+            self.counted.too_old = self.too_old_before + self.too_old.len();
             self.parts.clear();
         }
         (self.answers, self.bytes) = (0, 0);

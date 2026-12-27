@@ -4,7 +4,7 @@
 //! what was on no issue, stands by itself and is never left out.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -133,6 +133,7 @@ fn first_day(conn: &Connection, program: Option<AiProgram>) -> Result<Option<Dat
     Ok(day.and_then(|day| day.parse().ok()))
 }
 
+/// The sum of each day. One that something was left out of isn't known.
 /// A day without a number had nothing only if every folder was looked through since then, and
 /// files from that day couldn't have been taken away before.
 fn by_day(
@@ -160,12 +161,17 @@ fn by_day(
         let before = read_on.as_ref().is_some_and(|read_on| day < read_on);
         day >= from && (before || (read_on == today && Some(day) == today.as_ref()))
     };
-    let of = |day: String| TokenDay {
-        tokens: sums
-            .get(&*day)
-            .copied()
-            .or_else(|| known(&day).then_some(0)),
-        day,
+    let gaps: HashSet<String> = conn
+        .prepare("SELECT day FROM token_gaps")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let of = |day: String| {
+        let tokens = match sums.get(&*day) {
+            _ if gaps.contains(&day) => None,
+            Some(sum) => Some(*sum),
+            None => known(&day).then_some(0),
+        };
+        TokenDay { day, tokens }
     };
     Ok(days.into_iter().map(of).collect())
 }

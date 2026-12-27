@@ -1144,6 +1144,83 @@ fn a_file_that_cant_be_read_is_said_and_tried_again() {
     assert_eq!((codex.counts.read, codex.not_read), (10, 0));
 }
 
+/// What was read and written on the day that was so many days ago.
+fn on(w: &World, back: usize) -> Option<i64> {
+    let days = w.tokens().days;
+    days[days.len() - 1 - back].tokens
+}
+
+#[test]
+fn a_folder_that_comes_later_brings_its_old_work_along() {
+    let w = World::new();
+    let old = |id: &str, back: i64| {
+        let mut line = w.answer(RUN, id, [100, 0, 0, 0]);
+        line["timestamp"] = json!(time(w.b.clock.now() - back * DAY));
+        line
+    };
+    // The disk with the folder isn't connected.
+    assert!(w.look().is_done);
+    assert!(w.look().is_done);
+    write(
+        &w.claude("one.jsonl"),
+        &[old("msg_1", 13), old("msg_2", 11), old("msg_3", 1)],
+    );
+    assert_eq!(w.look().too_old, 0);
+    assert_eq!(w.of(AiProgram::Claude).read, 300);
+    assert_eq!(
+        [on(&w, 13), on(&w, 11), on(&w, 12)].map(Option::unwrap),
+        [100, 100, 0]
+    );
+}
+
+#[test]
+fn old_work_that_comes_too_late_is_said_and_its_days_arent_nothing() {
+    let w = World::new();
+    let old = |run: &str, id: &str, back: i64| {
+        let mut line = w.answer(run, id, [100, 0, 0, 0]);
+        line["timestamp"] = json!(time(w.b.clock.now() - back * DAY));
+        line
+    };
+    let one = [
+        old(RUN, "msg_1", 13),
+        old(RUN, "msg_2", 9),
+        old(RUN, "msg_3", 1),
+    ];
+    write(&w.claude("one.jsonl"), &one);
+    w.look();
+    assert_eq!((on(&w, 13), on(&w, 12)), (Some(100), Some(0)));
+
+    // A copy of it, and the same file under another name, are nothing new.
+    let mut copy = one.clone();
+    for line in &mut copy {
+        line["sessionId"] = json!(OTHER);
+        line["forkedFrom"] = json!({ "sessionId": RUN });
+    }
+    write(&w.claude("copy.jsonl"), &copy);
+    fs::rename(w.claude("one.jsonl"), w.claude("one.jsonl.superseded-1")).unwrap();
+    assert_eq!(w.look().too_old, 0);
+    assert_eq!((on(&w, 13), on(&w, 12)), (Some(100), Some(0)));
+
+    // One that somebody put back. Whether its old answers were counted, nobody can tell.
+    write(
+        &w.claude("back.jsonl"),
+        &[
+            // The same one twice.
+            old(OTHER, "msg_4", 13),
+            old(OTHER, "msg_4", 13),
+            old(OTHER, "msg_5", 12),
+            old(OTHER, "msg_6", 2),
+        ],
+    );
+    assert_eq!(w.look().too_old, 2);
+    assert_eq!(w.of(AiProgram::Claude).read, 400);
+    let days = [13, 12, 11, 9, 2].map(|back| on(&w, back));
+    assert_eq!(days, [None, None, Some(0), Some(100), Some(100)]);
+    // It stays like that.
+    assert_eq!(w.look().too_old, 0);
+    assert_eq!(on(&w, 12), None);
+}
+
 #[test]
 fn a_line_that_is_far_too_long_is_passed_over() {
     let w = World::new();

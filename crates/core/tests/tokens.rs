@@ -64,13 +64,14 @@ fn used(input: i64, output: i64) -> Used {
 }
 
 /// Saves what stands in one file.
-fn keep(b: &Bench, file: &str, mark: &Mark, answers: &[Answer]) -> Result<(), CoreError> {
+fn keep(b: &Bench, file: &str, mark: &Mark, answers: &[Answer]) -> Result<usize, CoreError> {
     let part = FilePart {
         file: file.into(),
         mark: mark.clone(),
         answers: answers.to_vec(),
     };
-    b.store.save_tokens(CLAUDE, FOLDER, &[part], &zone())
+    let too_old = b.store.save_tokens(CLAUDE, FOLDER, &[part], &zone())?;
+    Ok(too_old.len())
 }
 
 fn save(b: &Bench, file: &str, answers: &[Answer]) {
@@ -263,6 +264,21 @@ fn old_names_go_and_still_nothing_counts_twice() {
     save(&b, "f", &[old.clone(), new.clone()]);
     save(&b, "copy", &[old, new, answer(3, "copy", now)]);
     assert_eq!(all(&b), 33);
+    // Another run, of which nothing was counted on that day: nobody can tell.
+    let before = days(&tokens(&b)).len();
+    let late = [
+        answer(4, "late", now - 7 * DAY - 1),
+        answer(5, "late", now - 7 * DAY),
+    ];
+    assert_eq!(keep(&b, "late", &Mark::default(), &late).unwrap(), 1);
+    let known = tokens(&b);
+    let known = days(&known);
+    assert_eq!(known.len(), before);
+    let of = |back: usize| known[known.len() - 1 - back].1;
+    assert_eq!(
+        (of(8), of(7), of(6), of(5)),
+        (Some(11), None, Some(11), Some(0))
+    );
 }
 
 #[test]
