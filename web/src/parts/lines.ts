@@ -160,13 +160,15 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
       if (line?.hasLeft && line.key !== key) {
         // It comes to another line than the one that somebody worked on, and they didn't go
         // there. If that one only went to another list, it gets the focus where it is now.
-        // If it was taken away, the focus stays, and the keys rest: what is typed may still
-        // be for the one that went.
-        line.hasLeft = false
+        // The note stays until it has it: in a long list it isn't drawn at once, and the
+        // list that it left can hand the focus on once more meanwhile.
         if (listOf(shown, line.key)) {
           queueMicrotask(giveAgain)
           return
         }
+        // If it was taken away, the focus stays, and the keys rest: what is typed may still
+        // be for the one that went.
+        line.hasLeft = false
         restKeys()
       }
       const had = { list: list.id, box: (target as Element).closest('[role=grid]'), one: target }
