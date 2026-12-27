@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::access::{find_to_change, may_change};
@@ -17,13 +17,13 @@ use crate::board::place_in_words;
 use crate::crew_settings::{has_the_same_teams, teams_in_words};
 use crate::edit_events::name_of;
 use crate::edit_forms::{Side, fits};
-use crate::edit_rules::{Kind, May, Rule, rule_for};
+use crate::edit_rules::{Kind, May, Rule, rule_for, says_what_agents_may_do};
 use crate::label_settings::Comes;
 use crate::people::person_or_nobody;
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
 use crate::things::{Thing, same};
-use crate::undo_rules::events_of_step;
+use crate::undo_rules::{events_of_step, is_undone};
 use crate::{Actor, Change, CoreError, Ctx, Edit, Field, Store, Tx, What};
 use crate::{
     crew_settings, edit_forms, edit_issue, label_settings, projects, team_settings, texts,
@@ -193,13 +193,16 @@ fn compare(
         }
         _ => {
             // As it left it, or somebody else did the same already.
-            if let (Field::Teams, Purpose::TakeBack { event, .. }) = (field, purpose) {
-                let same = |teams, side| has_the_same_teams(tx.conn, thing, teams, event, side);
-                same(&change.from, "after")? || same(&change.to, "before")?
-            } else {
-                let now = now(tx.conn, thing, field)?;
-                means(tx, field, &now, &change.from)? || means(tx, field, &now, &change.to)?
-            }
+            let [as_left, as_wanted] =
+                if let (Field::Teams, Purpose::TakeBack { event, .. }) = (field, purpose) {
+                    let same = |teams, side| has_the_same_teams(tx.conn, thing, teams, event, side);
+                    [same(&change.from, "after")?, same(&change.to, "before")?]
+                } else {
+                    let now = now(tx.conn, thing, field)?;
+                    let same = |side| means(tx, field, &now, side);
+                    [same(&change.from)?, same(&change.to)?]
+                };
+            as_wanted || as_left && !ruled_since(tx, thing, field, purpose)?
         }
     };
     if as_seen {
@@ -213,6 +216,39 @@ fn compare(
         _ => now(tx.conn, thing, field)?,
     };
     changed(thing, field, now, purpose)
+}
+
+/// Whether somebody has said since what agents may do here, and that still stands. Then all
+/// can be just as an older decision left it, and that still isn't the owner's last word: taking
+/// the older one back would lift the newer one too, and nobody would have been asked.
+///
+/// What was taken back itself doesn't stand. And taking back something later is no new
+/// decision: so a chain of changes goes back one by one, and nobody is asked on the way.
+fn ruled_since(tx: &Tx, thing: &Thing, field: Field, purpose: Purpose) -> Result<bool, CoreError> {
+    let Purpose::TakeBack { event, .. } = purpose else {
+        return Ok(false);
+    };
+    if !says_what_agents_may_do(thing.kind, field) {
+        return Ok(false);
+    }
+    // No call changes one of these twice. So nothing of the same step is found here, and
+    // nothing that whoever takes it back has written so far.
+    let (name, _) = thing.kind.in_events();
+    let mut later = tx.conn.prepare(
+        "SELECT later.step, later.undoes > it.step FROM events it, events later
+         WHERE it.id = ?1 AND later.id > it.id AND later.after -> 'fields' -> ?2 IS NOT NULL
+           AND later.after ->> ?3 = ?4",
+    )?;
+    let mut rows = later.query(params![event, name_of(field), name, thing.id])?;
+    while let Some(row) = rows.next()? {
+        let (step, takes_back_a_later_one): (Option<i64>, Option<bool>) =
+            (row.get(0)?, row.get(1)?);
+        let was_taken_back = step.map(|step| is_undone(tx.conn, step)).transpose()?;
+        if was_taken_back != Some(true) && takes_back_a_later_one != Some(true) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Refuses it, or only notes it for whoever takes something back.

@@ -1413,6 +1413,190 @@ fn an_older_undo_gives_back_no_team_that_the_owner_has_taken_away_since() {
     }
 }
 
+/// Something that says what agents may do, with three values: what it was, what an older
+/// decision made of it, and something else.
+type Ruled = (What, Field, [Value; 3], [&'static str; 2]);
+
+fn rulings(b: &Bench) -> Vec<Ruled> {
+    b.store.add_team(&owner_ctx(), "AAA", "Another").unwrap();
+    let [a, c, d] = ["agent-a", "agent-c", "agent-d"].map(|name| {
+        let teams: &[&str] = if name == "agent-d" {
+            &[]
+        } else {
+            &["OTH", "TST"]
+        };
+        What::Crew(agent_in(b, name, teams).id)
+    });
+    let teams = |a: What, values: [Value; 3], words| (a, Field::Teams, values, words);
+    let both = || json!(["OTH", "TST"]);
+    vec![
+        teams(a, [both(), json!(["TST"]), both()], ["TST", "OTH, TST"]),
+        teams(
+            c,
+            [both(), json!(["TST"]), json!(["AAA", "TST"])],
+            ["TST", "OTH, TST"],
+        ),
+        teams(
+            d,
+            [json!([]), json!(["TST"]), json!(["OTH"])],
+            ["TST", "Every team"],
+        ),
+        (
+            What::Team("TST".into()),
+            Field::AgentsCheck,
+            [json!(true), json!(false), json!(true)],
+            [
+                "The owner does the checks",
+                "Agents check each other's work",
+            ],
+        ),
+    ]
+}
+
+/// What an agent may do goes by what the owner decided last. Here the owner limits something,
+/// lifts that and limits it again. All is as the first limit left it then, and taking that one
+/// back would lift the last one too. So it asks first, whatever the line that is taken back
+/// names.
+#[test]
+fn an_older_undo_lifts_no_limit_that_the_owner_has_set_again_since() {
+    let b = two_teams();
+    for (what, field, [was, limited, other], [now, back]) in rulings(&b) {
+        let to = |from: &Value, to: &Value| {
+            b.clock.advance(1);
+            change_it(&b, what.clone(), field, from.clone(), to.clone()).unwrap()[0]
+        };
+        let older = to(&was, &limited);
+        // Something that is taken back in between is no decision that stands. The two after it
+        // are.
+        undo(&b, to(&limited, &other)).unwrap();
+        to(&limited, &other);
+        to(&other, &limited);
+        let last = b.store.now();
+        b.clock.advance(1);
+
+        let (over, _) = asked(&b, older);
+        assert_eq!(over.len(), 1, "{what:?}: {over:?}");
+        let ChangedSince {
+            field: which,
+            now: is,
+            back: then,
+            by,
+            at,
+            ..
+        } = &over[0];
+        assert_eq!(
+            (*which, by.as_deref(), *at),
+            (Some(field), Some("owner"), Some(last))
+        );
+        assert_eq!([is.as_deref(), then.as_deref()], [Some(now), Some(back)]);
+        // The owner can still want it. Nothing came after that, so doing it again asks nobody.
+        let undone = undo_anyway(&b, older).unwrap();
+        let lifted = [edit(what.clone(), field, was.clone(), was.clone())];
+        b.store.edit(&owner_ctx(), &lifted).unwrap();
+        let again = undo(&b, undone.events[0]).unwrap();
+        assert_eq!(again.over, [], "{what:?}");
+        let limits = [edit(what.clone(), field, limited.clone(), limited.clone())];
+        b.store.edit(&owner_ctx(), &limits).unwrap();
+    }
+    // The name of a team allows nothing and refuses nothing. There it is enough that all is as
+    // the older change left it.
+    let name = |from: &str, to: &str| {
+        let what = What::Team("TST".into());
+        change_it(&b, what, Field::Name, json!(from), json!(to)).unwrap()[0]
+    };
+    let teams = basics(&b).teams;
+    let was = &teams.iter().find(|team| team.prefix == "TST").unwrap().name;
+    let older = name(was, "One");
+    name("One", "Two");
+    name("Two", "One");
+    assert_eq!(undo(&b, older).unwrap().over, []);
+}
+
+/// Nobody is asked where the owner has decided nothing else since: about the newest decision,
+/// and about one that somebody has lifted in the same way already.
+#[test]
+fn taking_back_the_last_word_on_what_agents_may_do_asks_nobody() {
+    let b = two_teams();
+    for (what, field, [was, limited, other], _) in rulings(&b) {
+        let to = |from: &Value, to: &Value| {
+            change_it(&b, what.clone(), field, from.clone(), to.clone()).unwrap()[0]
+        };
+        let is = |value: &Value, when: &str| {
+            let same = [edit(what.clone(), field, value.clone(), value.clone())];
+            let found = b.store.edit(&owner_ctx(), &same);
+            assert!(found.is_ok(), "{what:?} {when}: {found:?}");
+        };
+        // There, back, there again and back again.
+        let mut event = to(&was, &limited);
+        for (round, value) in [&was, &limited, &was].into_iter().enumerate() {
+            let undone = undo(&b, event).unwrap();
+            assert_eq!(undone.over, [], "{what:?}");
+            is(value, &format!("in round {round}"));
+            event = undone.events[0];
+        }
+        // Somebody has lifted it by hand already, so there is nothing to lift.
+        let older = to(&was, &limited);
+        to(&limited, &was);
+        let undone = undo(&b, older).unwrap();
+        assert_eq!((undone.events, undone.over), (vec![], vec![]), "{what:?}");
+        is(&was, "after nothing");
+
+        // Two decisions, taken back one after the other and done again, as a chain of undos
+        // does it. What was taken back doesn't stand, and taking it back is no new decision.
+        let first = to(&was, &limited);
+        let second = to(&limited, &other);
+        let mut back = Vec::new();
+        for (event, value) in [(second, &limited), (first, &was)] {
+            let undone = undo(&b, event).unwrap();
+            assert_eq!(undone.over, [], "{what:?}");
+            is(value, "on the way back");
+            back.push(undone.events[0]);
+        }
+        for (event, value) in [(back[1], &limited), (back[0], &other)] {
+            assert_eq!(undo(&b, event).unwrap().over, [], "{what:?}");
+            is(value, "on the way there again");
+        }
+        // And back once more, by the lines of the two decisions themselves.
+        for (event, value) in [(second, &limited), (first, &was)] {
+            assert_eq!(undo(&b, event).unwrap().over, [], "{what:?}");
+            is(value, "on the way back again");
+        }
+    }
+}
+
+/// The owner limits something again by taking back two older changes, with a yes to each.
+/// Those are the owner's last words on it, and they stand. So a still older limit that left
+/// the same isn't lifted without a question.
+#[test]
+fn a_limit_that_came_back_by_undo_is_the_owners_last_word_too() {
+    let b = two_teams();
+    for (what, field, [was, limited, _], _) in rulings(&b) {
+        let to = |from: &Value, to: &Value| {
+            change_it(&b, what.clone(), field, from.clone(), to.clone()).unwrap()[0]
+        };
+        let is = |value: &Value, when: &str| {
+            let same = [edit(what.clone(), field, value.clone(), value.clone())];
+            let found = b.store.edit(&owner_ctx(), &same);
+            assert!(found.is_ok(), "{what:?} {when}: {found:?}");
+        };
+        to(&was, &limited);
+        let lifted = to(&limited, &was);
+        let limited_again = to(&was, &limited);
+        to(&limited, &was);
+        let older = to(&was, &limited);
+        // Both were changed since, so both ask.
+        undo_anyway(&b, limited_again).unwrap();
+        is(&was, "after the first");
+        undo_anyway(&b, lifted).unwrap();
+        is(&limited, "after the second");
+
+        let (over, _) = asked(&b, older);
+        assert_eq!(over[0].field, Some(field), "{what:?}");
+        undo_anyway(&b, older).unwrap();
+        is(&was, "at the end");
+    }
+}
+
 /// A label that comes back takes over what its group allows by now. Once that is taken back,
 /// it has again in the trash what it had there, and so it does whatever it would have done.
 #[test]

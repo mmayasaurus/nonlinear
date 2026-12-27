@@ -341,7 +341,7 @@ pub(crate) fn verdict_on(
 
 /// Whether a step was taken back, and nobody took that back since. The last one who did
 /// either decides.
-fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
+pub(crate) fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
     let mut statement = conn.prepare("SELECT max(step) FROM events WHERE undoes = ?1")?;
     let (mut at, mut undone) = (step, false);
     while let Some(by) = statement.query_row([at], |r| r.get::<_, Option<i64>>(0))? {
