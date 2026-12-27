@@ -1287,8 +1287,9 @@ fn a_window_that_fills_the_screen_leaves_it_before_it_hides() {
     );
 }
 
-/// Leaving the full screen takes a moment, and the window hides after that. Whoever brings it back
-/// meanwhile wants to see it.
+/// The page is asked first, then leaving the full screen takes a moment, and the window hides
+/// after that. Whoever brings it back meanwhile wants to see it. If that was before the page had
+/// answered, the window stays as it is, on the full screen.
 #[test]
 fn a_window_that_is_wanted_again_meanwhile_doesnt_hide() {
     let mac = Mac::new();
@@ -1306,10 +1307,15 @@ fn a_window_that_is_wanted_again_meanwhile_doesnt_hide() {
         } else {
             app.does("dock_click");
         }
-        until("no full screen", || (full() == false).then_some(()));
-        // The movement is over long before that.
+        // The page's answer and the Mac's movement are over long before that, whichever
+        // came first.
         thread::sleep(Duration::from_secs(3));
         assert_eq!(app.windows()[&page]["visible"], true, "{way}");
+        // And it stays so: nothing that began before hides it later.
+        thread::sleep(Duration::from_secs(2));
+        assert_eq!(app.windows()[&page]["visible"], true, "{way}");
+        app.send(json!({ "do": "full_screen", "window": page, "on": false }));
+        until("no full screen", || (full() == false).then_some(()));
     }
 }
 
@@ -3480,6 +3486,38 @@ fn a_window_only_closes_when_its_page_says_that_all_is_saved() {
     until("a hidden window", || {
         (app.windows()[&page]["visible"] == false).then_some(())
     });
+}
+
+/// What a page saves when it hears that its window is to go gets to the server, because the
+/// window waits for it. Nothing that a page saves when it is thrown away does.
+#[test]
+fn what_a_page_saves_while_its_window_closes_gets_there() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let new = json!({ "window": { "new_window": { "address": "/issues/TST-1" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    app.loaded("more-0");
+    app.key("more-0");
+    app.js(
+        "more-0",
+        "addEventListener('nonlinear:leaving', (event) => {
+           event.stopImmediatePropagation();
+           window.saved ??= fetch('/v1/call', { method: 'POST',
+             headers: { Authorization: 'Bearer ' + window.keptKey, 'Content-Type': 'application/json' },
+             body: JSON.stringify({ request_id: crypto.randomUUID(),
+               place: { program: 'window', folder: '/' },
+               op: { window: { set_pref: { key: 'at the end', value: 1 } } } }) })
+             .then(() => { window.isSaved = true });
+           event.detail.state = window.isSaved ? 'done' : 'saving';
+         }, true); 1",
+    );
+    app.red("more-0");
+    until("a closed window", || {
+        app.windows().get("more-0").is_none().then_some(())
+    });
+    let basics = app.call(&page, &json!({ "window": "basics" }));
+    assert_eq!(basics["body"]["ok"]["prefs"]["at the end"], 1, "{basics}");
 }
 
 /// A page that has stopped can't show what it has, so its window must not stay for good.

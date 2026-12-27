@@ -616,7 +616,9 @@ impl Nonlinear {
 
     /// Whether the owner could see any window of ours, and will still see it in a moment.
     fn is_in_sight(&self) -> bool {
-        let going = self.about_to_hide().clone();
+        // One whose page is still asked whether it may go counts as going, too.
+        let mut going = self.about_to_hide().clone();
+        going.extend(lock(&self.asked).iter().cloned());
         self.app.webview_windows().iter().any(|(label, window)| {
             window.is_visible().unwrap_or(false)
                 && !window.is_minimized().unwrap_or(false)
@@ -629,9 +631,11 @@ impl Nonlinear {
         windows.unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whoever wants to see a window that is about to hide keeps it.
+    /// Whoever wants to see a window that is about to hide keeps it. That goes for one whose
+    /// page is still asked whether it may go, too: its answer comes too late.
     fn bring_into_sight(&self, window: &WebviewWindow) -> tauri::Result<()> {
         self.about_to_hide().remove(window.label());
+        lock(&self.asked).remove(window.label());
         windows::mend_its_size(window)?;
         window.show()?;
         window.unminimize()?;
@@ -828,7 +832,10 @@ impl Nonlinear {
 
     /// A page has said whether its window may go. Only on the main thread.
     fn has_answered(self: &Arc<Self>, label: &str, left: &Left, hides: bool) {
-        lock(&self.asked).remove(label);
+        // Somebody wanted to see the window meanwhile, so nobody wants it gone any more.
+        if !lock(&self.asked).remove(label) {
+            return;
+        }
         let Some(window) = self.app.get_webview_window(label) else {
             return;
         };
