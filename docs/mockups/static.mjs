@@ -17,5 +17,6 @@ const page=(n,r)=>fs.writeFileSync(out+n+'.html',`<!doctype html><meta charset=u
 for(const f of fs.readdirSync(dir).filter(f=>f.endsWith('.dc.html'))){const n=f.slice(0,-8);page(n,render(n))}
 page('Appearance-yours',render('Appearance',{}, {theme:'Madder',mode:'Dark',icons:'Yarn'}));page('Appearance-custom',render('Appearance',{}, {c:{l:{panel:'#EAF4F1',side:'#CFE6DF',ink:'#12312A',acc:'#0E6B57'},d:{}}}));page('Appearance-faint',render('Appearance',{}, {c:{l:{ink:'#B9C4C0'},d:{}}}));
 page('Docs-dark',render('Docs',{theme:'Fleece',mode:'Dark',icons:'Stamp'}));page('Mockup-dark',render('Mockup',{theme:'Indigo',mode:'Dark'}));
+page('UsageFull-account',render('UsageFull',{}, {by:'account'}));page('UsageAccounts-agent',render('UsageAccounts',{}, {by:'agent'}));
 page('Appearance-fonts',render('Appearance',{}, {f:{all:'Atkinson Hyperlegible Next',head:'Shantell Sans',side:'Nunito',list:'',read:'Literata',btn:'Lexend',code:'Atkinson Hyperlegible Mono'}}));
 console.log(fs.readdirSync(out).length,'pages');

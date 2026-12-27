@@ -3,14 +3,16 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use nonlinear_server::{Desk, MacNotice};
-use nonlinear_wire::{AiProgram, SignInTo};
+use nonlinear_server::{Desk, NoticeKind, Told};
+use nonlinear_wire::{AiProgram, MacShows, SignInTo};
 use tempfile::TempDir;
 
 use super::{Front, Mac};
+use crate::notices::notices_tests;
 use crate::outside::Outside;
 use crate::quit::{Answer, Question};
 use crate::saved::is_marked;
+use crate::words::words_tests::notice;
 
 /// Writes down what would have been done.
 #[derive(Default)]
@@ -40,6 +42,10 @@ impl Outside for Noted {
     }
     fn show_inside(&self, folder: &Path) -> Result<(), String> {
         self.note(format!("inside {}", folder.display()));
+        Ok(())
+    }
+    fn open_notice_settings(&self) -> Result<(), String> {
+        self.note("notice settings");
         Ok(())
     }
     fn run_in_terminal(&self, program: &Path) -> Result<(), String> {
@@ -82,6 +88,7 @@ impl Front for Noted {
 struct Bench {
     dir: TempDir,
     noted: Arc<Noted>,
+    notices: notices_tests::Bench,
     mac: Mac,
 }
 
@@ -92,14 +99,21 @@ fn bench(everyday: bool, chosen: Option<&str>) -> Bench {
         chosen: chosen.map(|name| dir.path().join(name)),
         ..Noted::default()
     });
+    let notices = notices_tests::bench();
     let mac = Mac {
+        notices: Arc::clone(&notices.notices),
         outside: Arc::clone(&noted) as Arc<dyn Outside>,
         front: Arc::clone(&noted) as Arc<dyn Front>,
         everyday,
         data: dir.path().join("data"),
         programs: Mutex::default(),
     };
-    Bench { dir, noted, mac }
+    Bench {
+        dir,
+        noted,
+        notices,
+        mac,
+    }
 }
 
 impl Bench {
@@ -241,10 +255,28 @@ fn what_belongs_to_the_app_goes_to_the_app() {
         ]
     );
     assert_eq!(last, ["folder Which one?"]);
-    let notice = MacNotice {
-        title: "a".into(),
-        text: "b".into(),
-        address: None,
-    };
-    assert!(b.mac.tell(&notice).unwrap_err().contains("yet"));
+}
+
+#[test]
+fn what_is_about_notices_goes_to_the_mac() {
+    let b = bench(false, None);
+    let one = notice(3, NoticeKind::Asked);
+    assert_eq!(b.mac.mac_shows(), Ok(MacShows::Allowed));
+    assert_eq!(b.mac.tell(&one), Ok(Told::Shown));
+    assert_eq!(b.mac.notices_there(), [3]);
+    b.mac.notices_over(&[3]);
+    assert!(b.mac.notices_there().is_empty());
+    assert_eq!(b.mac.ask_for_notices(), Ok(MacShows::Allowed));
+    b.mac.open_notice_settings().unwrap();
+    assert_eq!(*b.notices.settings.0.lock().unwrap(), 1);
+    // Each error is a sentence for the owner, with what the Mac said at its end.
+    *b.notices.mac.says.lock().unwrap() = Err("it hangs".into());
+    for why in [
+        b.mac.mac_shows().unwrap_err(),
+        b.mac.ask_for_notices().unwrap_err(),
+        b.mac.tell(&one).unwrap_err(),
+    ] {
+        assert!(why.starts_with("The Mac"), "{why}");
+        assert!(why.ends_with("Details: it hangs"), "{why}");
+    }
 }

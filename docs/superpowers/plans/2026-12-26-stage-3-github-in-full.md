@@ -164,6 +164,8 @@ Up to four builders. 2 comes first and alone, because it changes the tables and 
 
 **Files:** Create: `ready.rs`, a migration. Modify: `pulls.rs`, `rows.rs`, `changes.rs`, `history.rs`, `undo_rules.rs`, `crates/wire/src/pulls.rs`. Test: `crates/core/tests/ready.rs`
 
+**Which branch counts.** In 1b only a merge into the repository's main branch finishes an issue. Whoever collects work in another branch first (`develop`) says so here, for each repository: `repos.counts`, the names of the branches that count, the main one if nothing is said.
+
 **Interfaces — Produces:** 1b's `SeenPull` also holds `checks: Option<Checks { passed, running, failed: u32, failed_names: Vec<String> }>`, `threads: Option<Threads { open: u32, more: bool }>`, `changes_asked: Option<bool>`, `conflicts: Option<bool>`, `held_back: Option<HeldBack>`, `other_comments: Option<(u32, Option<Ms>)>`, `changed_files: u32`, `merge: Option<Merge { commit, parents, at }>`. `None` is "not known". 1b's Task 18 has made the table `repos(id, github_id UNIQUE, name UNIQUE, private, default_branch, linked_at)`; here it gets `sync`. `teams.merge_rules` is new: `{ who: "agent" | "yes" | "owner", how: "merge" | "squash", no_checks: "look" | "fine" }`, with a `Field::MergeRules` for the edit. `check_words` as above, with `Op::SayWhatFor { repo, check, words }`: an agent fills in only what nobody has said, the owner changes anything. `teams.repos` stays what the owner chose, a list of names, and one repository can belong to two teams. New tables `pull_files(pull_id, path, was)`, `previews(pull_id, name, url, state, at)`. What was seen, when, and at which commit lives in memory (`Store` keeps it, as it keeps `news`), and only what a verdict becomes is an event.
 
 ```rust
