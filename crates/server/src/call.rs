@@ -73,6 +73,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Search { .. } => ("search", Looks),
         Op::Brief { .. } => ("brief", Looks),
         Op::AskList => ("ask list", Looks),
+        Op::WhoseRun => ("whose run", Looks),
         Op::SignOn { .. } => ("sign on", Shift),
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
@@ -520,6 +521,11 @@ impl Asked<'_> {
                 self.sign_on(self.signing_on(hooked, wrapped, take_over))?
             )),
             Op::SignOff => value(store.sign_off(ctx)),
+            // A run without a name is nobody's.
+            Op::WhoseRun => value(match &self.place.session {
+                Some(run) => store.whose_run(run, self.place.program_run.as_deref()),
+                None => Ok(None),
+            }),
             Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),

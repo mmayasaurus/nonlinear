@@ -129,6 +129,36 @@ impl Store {
         })
     }
 
+    /// The name of the agent whose run this is, for a hook that finds no name where it runs.
+    /// An agent that was only told its name says it itself when it signs on, with a command
+    /// from inside its program, and its shift keeps the run that this came from. So it is
+    /// the one crew member with a shift of exactly this run, and in a run that `non run`
+    /// named, of exactly this program. Without such a shift, or with two, it is nobody. The
+    /// folder never says it: several conversations can stand in one.
+    pub fn whose_run(
+        &self,
+        run: &str,
+        program_run: Option<&str>,
+    ) -> Result<Option<String>, CoreError> {
+        self.read(|conn| {
+            let mut statement = conn.prepare(
+                "SELECT crew.name FROM sessions JOIN crew ON crew.id = sessions.crew_id
+                 WHERE sessions.ended_at IS NULL AND crew.trashed_at IS NULL
+                   AND sessions.external_id = ?1
+                   AND (?2 IS NULL OR
+                        (sessions.program_heard IS NOT NULL AND sessions.program_run = ?2))
+                 LIMIT 2",
+            )?;
+            let names = statement
+                .query_map(params![run, program_run], |r| r.get(0))?
+                .collect::<Result<Vec<String>, _>>()?;
+            Ok(match names.as_slice() {
+                [name] => Some(name.clone()),
+                _ => None,
+            })
+        })
+    }
+
     /// Only a sign of life, of the program itself or of the companion of `non run`. But
     /// the first hook of a run that a command made known shows more than that: its hooks
     /// can be heard. That is saved as what the agent's program said, with its line in the

@@ -13,7 +13,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_wire::{Op, Report, Reported, Start};
+use nonlinear_wire::{Op, Place, Report, Reported, Start};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -170,23 +170,28 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     let event = Event::read(io::stdin().lock());
     let (event, program) = (event?, program?);
     let Said { report, heard } = event.said()?;
-    // Most sessions on a Mac are none of an agent of ours, and nobody is asked about
-    // them.
-    let (name, folder) = whose(None, event.folder()?, program)?;
+    // The name that this place says, if it says one, and the folder that says it.
+    let folder = event.folder()?;
+    let (named, folder) = match whose(None, folder.clone(), program) {
+        Some((name, folder)) => (Some(name), folder),
+        None => (None, folder),
+    };
     // Without a name it could be any run here.
     let own = event.session_id.as_str();
     let own = own.filter(|own| !own.trim().is_empty())?;
     let place = place::of_a_hook(&folder, program.name(), own).ok()?;
     let home = home().ok()?;
     let run = place.session.as_deref().unwrap_or_default();
+    let said_here = named.as_deref().unwrap_or_default();
     // What gets no answer is counted apart. Otherwise a sign before each command would
     // leave none for after it, and the agent would never hear what there is to say.
     let once = |heard: bool| {
         let kind = if heard { "heard" } else { "not heard" };
-        Once::new(&[&home.to_string_lossy(), &name, run, own, kind])
+        Once::new(&[&home.to_string_lossy(), said_here, run, own, kind])
     };
     // Before anything is asked, so that a server that doesn't answer is waited for as
-    // seldom.
+    // seldom. Most sessions on a Mac are none of an agent of ours, and they ask no more
+    // often than this whose they are.
     if report == Report::Working && !once(heard).is_due(EVERY) {
         return None;
     }
@@ -195,9 +200,11 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
         once(false).forget();
     }
     let mut client = Client::hurried(home, most);
-    if client.sign_in(Some(&name), Duration::ZERO).ok()? != SignedIn::Crew {
-        return None;
-    }
+    let signed_in = client.sign_in(named.as_deref(), Duration::ZERO).ok()?;
+    let name = match named {
+        Some(name) if signed_in == SignedIn::Crew => name,
+        _ => by_its_run(&mut client, &place)?,
+    };
     let (text, notice) = match client.call(&place, Op::Run(report), Duration::ZERO) {
         Ok(reply) => {
             let Reported { known, issues } = shaped(&reply.ok)?;
@@ -228,6 +235,18 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
         client.told(&place, &notice);
     }
     Some(())
+}
+
+/// The agent whose run this is, where no place says a name that the crew has. The owner may
+/// only have told the agent its name, and then the agent says it with `--agent` in its
+/// commands. Those come from inside its program, so its shift knows which run it belongs
+/// to, and the server says whose shift that is. It never goes by the folder: several
+/// sessions can stand in one. Whoever it finds is signed in.
+fn by_its_run(client: &mut Client, place: &Place) -> Option<String> {
+    let whose = client.call(place, Op::WhoseRun, Duration::ZERO).ok()?;
+    let name = shaped::<Option<String>>(&whose.ok)??;
+    let signed_in = client.sign_in(Some(&name), Duration::ZERO).ok()?;
+    (signed_in == SignedIn::Crew).then_some(name)
 }
 
 /// The name of the agent, and the folder that says it. An agent can go to a folder

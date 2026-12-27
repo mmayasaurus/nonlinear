@@ -10,7 +10,7 @@ use std::thread;
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
     Actor, Change, CoreError, Ctx, Edit, Field, Ms, NewCrew, NewHandoff, Part, QUIET, QUIET_UNSEEN,
-    Report, Reported, Sign, SignOn, Spot, StandDownCode, Start, What,
+    Report, Reported, Sign, SignOn, Spot, StandDownCode, Start, TrashKind, What,
 };
 use nonlinear_wire::Place;
 use serde_json::{Value, json};
@@ -2125,4 +2125,61 @@ fn only_an_agent_reports() {
         assert!(matches!(said, Err(CoreError::Forbidden(_))), "{said:?}");
     }
     assert_eq!(count(&b, "SELECT count(*) FROM sessions"), 0);
+}
+
+/// A hook that finds no name where it runs asks whose run it is. That is the one agent
+/// with a shift of exactly this run. In every other case it is nobody: another
+/// conversation in the same folder, two names from one conversation, a run that has said
+/// its end, and an agent that isn't in the crew any more. The folder never says it.
+#[test]
+fn a_run_is_only_the_agents_whose_shift_has_exactly_its_name() {
+    let b = Bench::quick();
+    let here = folder(&b, "here");
+    let [a, other, third] = ["agent-a", "agent-b", "agent-c"].map(|name| agent(&b, name));
+    let whose = |run: &str| b.store.whose_run(run, None).unwrap();
+    // Nobody has signed on from it yet.
+    assert_eq!(whose("run-1"), None);
+    let first = Run::plain(&b, a, &here, "run-1").of_claude();
+    first.signs_on(false, false).unwrap();
+    assert_eq!(whose("run-1").as_deref(), Some("agent-a"));
+    // Another conversation in the same folder is nobody's, whoever is at work there.
+    assert_eq!(whose("run-2"), None);
+    // A second agent in that folder has its own run.
+    let second = Run::plain(&b, other, &here, "run-2").of_claude();
+    second.signs_on(false, false).unwrap();
+    assert_eq!(whose("run-2").as_deref(), Some("agent-b"));
+    assert_eq!(whose("run-1").as_deref(), Some("agent-a"));
+    // It has said its end, and its name went with it.
+    assert!(second.known(Report::Ended));
+    assert_eq!(whose("run-2"), None);
+    // Two names from one conversation: nobody can tell which of them it is.
+    let also = Run::plain(&b, third, &here, "run-1").of_claude();
+    also.signs_on(false, false).unwrap();
+    assert_eq!(whose("run-1"), None);
+    // One of them was retired, which ends its shift.
+    let retired = third.to_string();
+    b.store
+        .trash(&owner_ctx(), TrashKind::Crew, &retired)
+        .unwrap();
+    assert_eq!(whose("run-1").as_deref(), Some("agent-a"));
+    b.store
+        .sign_off(&first.ctx(first.session().unwrap()))
+        .unwrap();
+    assert_eq!(whose("run-1"), None);
+}
+
+/// In a run that `non run` named, a program that was started inside the one at work has
+/// the same name for the run, and only its own name tells the two apart.
+#[test]
+fn inside_a_named_run_only_the_program_at_work_is_its_agent() {
+    let b = Bench::quick();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let wrapper = Run::plain(&b, crew, &here, "run-1");
+    wrapper.wraps().unwrap();
+    let whose = |program: &str| b.store.whose_run("run-1", Some(program)).unwrap();
+    // No hook of a program has been heard yet.
+    assert_eq!(whose("program-1"), None);
+    assert!(wrapper.program("program-1").known(START));
+    assert_eq!(whose("program-1").as_deref(), Some("agent-a"));
+    assert_eq!(whose("program-2"), None);
 }

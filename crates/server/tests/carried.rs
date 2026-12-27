@@ -50,6 +50,7 @@ fn seen_by(op: &Op) -> fn() {
         }
         Op::Learn { .. } => what_is_learned,
         Op::Run(_) => what_is_said_about_a_run,
+        Op::WhoseRun => whose_run_it_is,
         Op::Edit(_) => what_is_changed,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
@@ -689,6 +690,24 @@ async fn a_file_from_sending_it_to_showing_it() {
         (last.kind.as_str(), last.body.as_str()),
         ("proof", "And it is quiet")
     );
+}
+
+/// The key that only looks is enough to ask, and only the run says whose it is.
+#[tokio::test]
+async fn whose_run_it_is() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    let _: String = ask(&s, &a, sign_on()).await;
+    let reader = s.reader().at(&s.folder("elsewhere"));
+    let whose = async |who: &Agent| -> Option<String> { ask(&s, who, Op::WhoseRun).await };
+    assert_eq!(
+        whose(&reader.run("run-1")).await.as_deref(),
+        Some("agent-a")
+    );
+    // Not in the agent's own folder either.
+    assert_eq!(whose(&reader.at(&a.folder).run("run-2")).await, None);
+    assert_eq!(whose(&reader.at(&a.folder)).await, None);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
 }
 
 #[tokio::test]

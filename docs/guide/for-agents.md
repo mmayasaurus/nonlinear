@@ -40,8 +40,10 @@ non learn --source ABC-12 "The build needs Xcode 27"      # what others should k
 - **An answer in chat:** `non ask answered ABC-12 "Take the bell"`. The owner's words only.
 - **Your claim ends** when nothing is heard from you: no command and no changed file. That takes
   2 hours after your last command, or 30 minutes if `non run` started you or your hooks work
-  (small commands that your program runs by itself). They do nothing if only `--agent` says your
-  name.
+  (small commands that your program runs by itself).
+- **Hooks know you** by your name in the folder or the environment. In Claude Code they also
+  know you if only `--agent` says your name, from your first `sign-on` in that conversation
+  on. In Codex they don't yet. A new conversation, also one after `/clear`, signs on again.
 - **Text:** use quotes. Put options before the ID, because some commands take everything after
   it as text. For text with `` ` `` or `$` use single quotes, or `-` and standard input.
 
