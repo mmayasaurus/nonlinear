@@ -166,6 +166,26 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
             ]),
             at,
         ),
+        Gone::AFile => {
+            let words = format!(
+                "There is a file in the place of the folder with your issues. It is probably an \
+                 alias, and Nonlinear can’t follow one:\n{}\n{CHANGED_NOTHING}",
+                at.folder.display()
+            );
+            let todo = vec![
+                format!(
+                    "If you moved the folder, press “{}”. Move that file out of the folder that \
+                     opens, and keep it.",
+                    WayOut::ShowPlace.label()
+                ),
+                format!(
+                    "Move the folder with your issues into its place. Its name has to be “{}”.",
+                    name_of(at.folder)
+                ),
+                TRY_AGAIN.into(),
+            ];
+            page_with_the_place(NOT_WHERE_THEY_WERE, words, todo, at)
+        }
         Gone::Folder => {
             let words = format!(
                 "The folder with your issues isn’t there any more:\n{}\n{CHANGED_NOTHING}",

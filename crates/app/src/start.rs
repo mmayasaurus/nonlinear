@@ -33,6 +33,8 @@ pub enum Gone {
     Disk(String),
     /// The folder is a link to this place, and nothing is there.
     LeadsNowhere(PathBuf),
+    /// A file is in the place of the folder. An alias of the Finder's is one.
+    AFile,
     /// The folder isn't there.
     Folder,
     /// The folder has nothing of Nonlinear's in it any more.
@@ -47,6 +49,7 @@ pub enum Found {
     Database,
     NoDatabase(Lacking),
     NoFolder,
+    AFile,
     LeadsNowhere(PathBuf),
     /// Opening it says what is wrong with it, or takes back what a first start had only begun.
     CantTell,
@@ -61,6 +64,8 @@ pub fn look(folder: &Path, had_one: bool, anew: bool) -> Start {
     let gone = match find(folder) {
         Found::Database => return Start::Go,
         Found::CantTell => return Start::LetTheCoreSay,
+        // Whoever put it there had something to put there, and it isn't ours to write over.
+        Found::AFile => return Start::Gone(Gone::AFile),
         // Whoever made a link made it to something.
         Found::LeadsNowhere(to) => return Start::Gone(no_way_to(to)),
         Found::NoFolder => match missing_disk(folder) {
@@ -99,6 +104,7 @@ impl Start {
 
 pub fn find(folder: &Path) -> Found {
     match fs::metadata(folder) {
+        Ok(there) if there.is_file() => return Found::AFile,
         Ok(_) => {}
         Err(error) if error.kind() == ErrorKind::NotFound => {
             return match fs::read_link(folder) {

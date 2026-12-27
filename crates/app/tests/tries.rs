@@ -1604,7 +1604,14 @@ fn what_the_owner_has_to_know_is_shown_at_login_too() {
     let mac = Mac::new();
     fs::write(mac.data(), "a file").unwrap();
     let app = at_login(&mac);
-    app.loaded(&app.window("problem-"));
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.text(&problem);
+    assert!(
+        shown.contains("There is a file in the place of the folder"),
+        "{shown}"
+    );
+    assert_eq!(fs::read_to_string(mac.data()).unwrap(), "a file");
     drop(app);
     fs::remove_file(mac.data()).unwrap();
     at_login(&mac).page();

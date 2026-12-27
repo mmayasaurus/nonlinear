@@ -746,6 +746,32 @@ fn whoever_has_nothing_left_can_begin_anew() {
     says(&disk, &["is on the disk “Work”, and that disk isn’t there"]);
 }
 
+/// The Finder makes a file if somebody asks it for an alias. Nobody has to know that word.
+#[test]
+fn a_file_is_in_the_place_of_the_folder() {
+    let (_dir, folder) = place();
+    fs::write(&folder, "an alias").unwrap();
+    let remains = Remains::default();
+    let problem = gone(&Gone::AFile, &at(&folder, &remains), When::AtTheStart);
+    assert_eq!(problem.title, "Your issues aren’t where they were");
+    says(
+        &problem,
+        &[
+            "There is a file in the place of the folder with your issues",
+            "It is probably an alias",
+            &format!("\n{}\n", folder.display()),
+            "changed nothing",
+            "press “Show where it was in the Finder”",
+            "Move that file out of the folder that opens, and keep it",
+            "Its name has to be “data”",
+        ],
+    );
+    let ways = [WayOut::TryAgain, WayOut::ShowPlace, WayOut::Quit];
+    assert_eq!(problem.ways_out, ways);
+    assert!(!problem.offers(WayOut::BeginAnew));
+    holds(&problem);
+}
+
 /// What the keys do then is in `tests/tries.rs`.
 #[test]
 fn the_question_before_beginning_anew_is_answered_with_no_by_itself() {

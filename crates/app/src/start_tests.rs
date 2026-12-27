@@ -211,6 +211,17 @@ fn nobody_who_had_a_database_gets_a_new_one_by_opening_the_old() {
     assert_eq!(may(Start::LetTheCoreSay), [false, false]);
 }
 
+/// Whoever moves the folder to another disk with the Finder, and leaves an alias, has a file there.
+#[test]
+fn a_file_in_the_place_of_the_folder_never_begins_anything() {
+    let (dir, folder) = place();
+    fs::write(&folder, "an alias").unwrap();
+    let file = || Start::Gone(Gone::AFile);
+    may(&folder, [file(), file(), file()]);
+    assert_eq!(where_it_was(&folder).as_deref(), Some(dir.path()));
+    assert_eq!(fs::read(&folder).unwrap(), b"an alias");
+}
+
 #[test]
 fn the_nearest_folder_that_is_there_is_where_it_was() {
     let (dir, folder) = place();
