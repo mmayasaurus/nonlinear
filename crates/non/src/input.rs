@@ -1,8 +1,9 @@
 //! Text from standard input, for whatever a shell would change on its way.
 
+use std::fs::File;
 use std::io::{self, IsTerminal, Read};
 
-use nonlinear_wire::MAX_CALL;
+use nonlinear_wire::{MAX_CALL, quoted};
 
 use crate::args::{Asks, Command};
 use crate::output::{To, What, print};
@@ -10,9 +11,41 @@ use crate::output::{To, What, print};
 /// The one place where `-` stands for the text on standard input.
 const DASH: &str = "-";
 
-/// Puts what is on standard input in the place of a `-`, if there is one.
-/// `dash_is_text` says that one among the words stands for itself.
+/// Puts what is on standard input in the place of a `-`, if there is one, and what is in
+/// a file where its path was named. `dash_is_text` says that one among the words stands
+/// for itself.
 pub(crate) fn fill(command: &mut Command, dash_is_text: bool, quietly: bool) -> Result<(), String> {
+    let written = from_file(command)?;
+    from_input(command, dash_is_text, quietly)?;
+    // Only now: a file with nothing but a - in it says just that.
+    if let (Some(text), Command::Edit { edits, .. }) = (written, command) {
+        edits.desc = Some(text);
+    }
+    Ok(())
+}
+
+/// The text of the file that the command names for a description, if it names one. As
+/// elsewhere, a path that is only a - is standard input.
+fn from_file(command: &mut Command) -> Result<Option<String>, String> {
+    let Command::Edit { edits, .. } = command else {
+        return Ok(None);
+    };
+    let Some(path) = edits.description_file.take() else {
+        return Ok(None);
+    };
+    if path.as_os_str() == DASH {
+        edits.desc = Some(DASH.into());
+        return Ok(None);
+    }
+    let name = quoted("", &path.to_string_lossy());
+    let file = File::open(&path).map_err(|error| {
+        format!("This file can't be opened, so nothing was done. Details: {error}\n{name}")
+    })?;
+    let text = read_from(file, "this file").map_err(|why| format!("{why}\n{name}"))?;
+    Ok(Some(text))
+}
+
+fn from_input(command: &mut Command, dash_is_text: bool, quietly: bool) -> Result<(), String> {
     let mut dashes = dashes(command, dash_is_text);
     let Some(text) = dashes.pop() else {
         return Ok(());
@@ -69,6 +102,10 @@ fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
             done_means,
             ..
         } => (Some(title), done_means.iter_mut().chain(desc).collect()),
+        Command::Edit { edits, .. } => {
+            let given = [&mut edits.title, &mut edits.desc];
+            (None, given.into_iter().flatten().collect())
+        }
         Command::Learn { fact, source, .. } => (Some(fact), vec![source]),
         Command::Handoff {
             tried, works, next, ..
@@ -101,25 +138,32 @@ fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
     words.chain(options).filter(|text| *text == DASH).collect()
 }
 
-/// Everything that comes, byte for byte, but for one line break at the end.
 fn read(from: impl Read) -> Result<String, String> {
+    read_from(from, "standard input")
+}
+
+/// Everything that comes, byte for byte, but for one line break at the end. `place` is
+/// what a sentence calls where it comes from.
+fn read_from(from: impl Read, place: &str) -> Result<String, String> {
     let mut all = Vec::new();
     // One more than fits, to know whether there is more.
     from.take(MAX_CALL as u64 + 1)
         .read_to_end(&mut all)
         .map_err(|error| {
-            format!("Standard input can't be read, so nothing was done. Details: {error}")
+            format!("What is in {place} can't be read, so nothing was done. Details: {error}")
         })?;
     if all.len() > MAX_CALL {
         return Err(format!(
-            "There is more than {} MB on standard input, so nothing was done. Put a long text in \
-             a file, and attach that: non attach ABC-12 PATH",
+            "There is more than {} MB in {place}, so nothing was done. Put a long text in a file, \
+             and attach that: non attach ABC-12 PATH",
             MAX_CALL / (1024 * 1024)
         ));
     }
     let mut text = String::from_utf8(all).map_err(|_| {
-        "What is on standard input isn't text in UTF-8, so nothing was done. Convert it first, or \
-         attach it as a file: non attach ABC-12 PATH"
+        format!(
+            "What is in {place} isn't text in UTF-8, so nothing was done. Convert it first, or \
+             attach it as a file: non attach ABC-12 PATH"
+        )
     })?;
     if text.ends_with('\n') {
         text.pop();

@@ -45,6 +45,7 @@ Work on it:
   claim        Take one or more issues, or the check of finished work
   unclaim      Let go of one
   comment      Say something on it
+  edit         Change its fields, such as priority, labels, due date or description
   attach       Put a file on it
   prove        Show that it works, or that one line of "Done means" is met
   handoff      Write down what was tried, what works and what comes next
@@ -56,5 +57,4 @@ Ask and tell:
   ask          Ask the owner, list open questions, or pass on an answer
   create       File a new issue
   learn        Add a fact that others should know
-
 Options and an example for each: non COMMAND --help

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::args::{self, Asks, Command, Hooks, NotRead};
 use crate::client::{Client, ClientError, SignedIn, WAIT, home, shaped};
+use crate::edit::number_of;
 use crate::ending::{Done, Ending, FAILED, Failed, STAND_DOWN, WORKED};
 use crate::identity::{self, Source};
 use crate::output::{To, What, print};
@@ -126,6 +127,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Check { .. }
         | Command::Ask { .. }
         | Command::Create { .. }
+        | Command::Edit { .. }
         | Command::Learn { .. } => true,
     }
 }
@@ -207,7 +209,7 @@ impl Ready {
         })
     }
 
-    fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
+    pub(crate) fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
         let reply = self.client.call(&self.place, op, WAIT);
         reply.map_err(|error| failed(error, command))
     }
@@ -266,7 +268,7 @@ impl Ready {
     }
 
     /// Asks for a change, and says what came of it.
-    fn change<T: DeserializeOwned>(
+    pub(crate) fn change<T: DeserializeOwned>(
         &mut self,
         command: &Command,
         op: Op,
@@ -373,7 +375,13 @@ impl Ready {
             }),
             Command::View { id } => {
                 let op = Op::View { id: id.clone() };
-                self.look(command, op, |show, issue: IssueView| show.view(&issue))
+                let mut seen = 0;
+                let mut done = self.look(command, op, |show, issue: IssueView| {
+                    seen = number_of(&issue.title, &issue.description);
+                    show.view(&issue)
+                })?;
+                done.ok["seen"] = json!(seen);
+                Ok(done)
             }
             Command::Comments { id } => {
                 let op = Op::Comments { id: id.clone() };
@@ -591,6 +599,7 @@ impl Ready {
                 })
             }
             Command::Create { .. } => self.create(command),
+            Command::Edit { id, edits } => self.edit(command, id, edits),
             // These need nobody to be signed in, and were done before.
             Command::Run { .. } | Command::Hooks { .. } | Command::Hook { .. } => {
                 Err(Failed::new("That isn't something to ask Nonlinear for."))
@@ -645,6 +654,8 @@ impl Ready {
             priority,
             labels,
             parent,
+            project,
+            blocked_by,
             done_means,
             touches,
             anyway,
@@ -663,7 +674,7 @@ impl Ready {
                 kind: kind.clone(),
                 area: area.clone(),
                 priority: priority.unwrap_or_default(),
-                project: None,
+                project: *project,
                 parent: parent.clone(),
                 labels,
                 done_means: done_means.clone(),
@@ -671,6 +682,7 @@ impl Ready {
                 outside: false,
             },
             anyway: *anyway,
+            blocked_by: blocked_by.clone(),
         };
         self.change(command, op, |_, id: String| {
             format!("{id}\nIt is filed, and nobody has it yet. To take it: non claim {id}")
@@ -840,7 +852,7 @@ impl Ready {
 }
 
 /// What an answer to a look holds.
-fn found<T: DeserializeOwned>(ok: &Value) -> Result<T, Failed> {
+pub(crate) fn found<T: DeserializeOwned>(ok: &Value) -> Result<T, Failed> {
     // Without the notice, which comes again then.
     shaped(ok).ok_or_else(|| {
         Failed::new(

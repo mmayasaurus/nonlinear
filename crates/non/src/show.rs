@@ -11,6 +11,7 @@ use nonlinear_wire::{
     IssueView, LET_GO, NextItem, NextKind, name_key, quoted, quoted_from,
 };
 
+use crate::edit::number_of;
 use crate::time::Times;
 
 /// How many comments and answers `view` shows.
@@ -256,6 +257,11 @@ impl Show {
                 self.at(issue.updated_at)
             ),
         ];
+        // An edit of the two has to say it.
+        lines.push(format!(
+            "The number of its title and description: {}",
+            number_of(&issue.title, &issue.description)
+        ));
         if let Some(at) = issue.finished_at {
             lines.push(format!("Finished {}.", self.at(at)));
         }

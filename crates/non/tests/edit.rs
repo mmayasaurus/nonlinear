@@ -1,0 +1,575 @@
+//! Changing the fields of an issue: all that a command says, or nothing.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs;
+use std::sync::Arc;
+
+use common::fake::{Answer, Seen, listen, write_server_file};
+use common::{Agent, Server, Team};
+use nonlinear_core::testing::owner_ctx;
+use serde_json::{Value, json};
+
+/// The number of the texts as `non view` shows it, which is what somebody would read.
+fn seen(agent: &Agent, id: &str) -> String {
+    let view = agent.does(&["view", id]);
+    let begins = "The number of its title and description: ";
+    let number = view.lines().find_map(|line| line.strip_prefix(begins));
+    let number = number.unwrap_or_else(|| panic!("{view}")).to_owned();
+    assert_eq!(agent.ok(&["view", id])["seen"].to_string(), number);
+    number
+}
+
+/// How much the history of everything has by now.
+fn events(team: &Team) -> i64 {
+    let sql = "SELECT count(*) FROM events WHERE kind LIKE 'issue.%' OR kind LIKE 'label.%'";
+    let store = &team.server.store;
+    store
+        .read(|conn| Ok(conn.query_row(sql, [], |row| row.get(0))?))
+        .unwrap()
+}
+
+/// The fields of an issue that an edit can change, as they are now.
+fn fields(agent: &Agent, id: &str) -> Value {
+    let issue = agent.ok(&["view", id]);
+    let names = [
+        "title",
+        "description",
+        "type",
+        "area",
+        "priority",
+        "estimate",
+        "due_on",
+        "project",
+        "parent",
+        "labels",
+        "touches",
+        "blocked_by",
+        "status",
+        "owners",
+        "done_means",
+        "own_proof_level",
+    ];
+    names
+        .iter()
+        .map(|name| (*name, issue[*name].clone()))
+        .collect()
+}
+
+fn project(team: &Team) -> String {
+    let project = json!({ "team": "TST", "name": "The project" });
+    team.owner(json!({ "owner": { "add_project": project } }))
+        .to_string()
+}
+
+/// Its own server, because it counts what is in the history.
+fn alone() -> Team {
+    Team::on(Arc::new(Server::start()))
+}
+
+#[test]
+fn everything_that_a_command_says_changes_in_one_step() {
+    let team = alone();
+    let a = team.agent("agent-a");
+    let id = team.issue_with(json!({ "title": "One", "labels": ["ui"], "touches": ["old"] }));
+    let (above, first) = (team.issue("Above"), team.issue("First"));
+    let project = project(&team);
+    a.does(&["claim", &id]);
+    fs::write(a.folder.join("text.md"), "# How\n\nLike this.\n").unwrap();
+    let number = seen(&a, &id);
+    let words = [
+        "edit",
+        &id,
+        "--title",
+        "Another",
+        "--description-file",
+        "text.md",
+        "--seen",
+        &number,
+        "--priority",
+        "high",
+        "--label",
+        "backend",
+        "--no-label",
+        "ui",
+        "--due",
+        "2027-01-15",
+        "--estimate",
+        "2.5",
+        "--area",
+        "voice input",
+        "--project",
+        &project,
+        "--parent",
+        &above,
+        "--blocked-by",
+        &first,
+        "--touches",
+        "src/a.rs",
+        "--no-touches",
+        "old",
+    ];
+    let said = a.does(&words);
+    assert_eq!(said, "TST-1 is changed. To see it: non view TST-1\n");
+    let expected = json!({
+        "title": "Another", "description": "# How\n\nLike this.", "type": null,
+        "area": "voice input", "priority": 2, "estimate": 2.5, "due_on": "2027-01-15",
+        "project": project.parse::<i64>().unwrap(), "parent": above, "labels": ["backend"],
+        "touches": ["src/a.rs"], "blocked_by": [first], "status": "In progress", "owners": [],
+        "done_means": [], "own_proof_level": null,
+    });
+    assert_eq!(fields(&a, &id), expected);
+
+    // The very same once more, with the number of texts that aren't there any more.
+    let before = events(&team);
+    let said = a.does(&words);
+    assert_eq!(
+        said,
+        "TST-1 is like that already, so nothing was changed.\n"
+    );
+    assert_eq!(a.ok(&words), json!([]));
+    assert_eq!(events(&team), before);
+
+    // And all of it away again.
+    let number = seen(&a, &id);
+    a.does(&[
+        "edit",
+        &id,
+        "--desc",
+        "",
+        "--seen",
+        &number,
+        "--priority",
+        "none",
+        "--no-label",
+        "backend",
+        "--no-blocked-by",
+        &first,
+        "--no-touches",
+        "src/a.rs",
+        "--clear",
+        "area",
+        "--clear",
+        "due",
+        "--clear",
+        "estimate",
+        "--clear",
+        "parent",
+        "--clear",
+        "project",
+    ]);
+    let expected = json!({
+        "title": "Another", "description": "", "type": null, "area": null, "priority": 0,
+        "estimate": null, "due_on": null, "project": null, "parent": null, "labels": [],
+        "touches": [], "blocked_by": [], "status": "In progress", "owners": [],
+        "done_means": [], "own_proof_level": null,
+    });
+    assert_eq!(fields(&a, &id), expected);
+}
+
+#[test]
+fn if_one_thing_is_refused_nothing_changes() {
+    let team = alone();
+    let a = team.agent("agent-a");
+    let (id, next) = (team.issue("Mine"), team.issue("Next"));
+    a.does(&["claim", &id]);
+    a.does(&["edit", &id, "--priority", "low"]);
+    let owner = owner_ctx();
+    let store = &team.server.store;
+    store
+        .relate(&owner, &team.real(&id), "blocks", &team.real(&next))
+        .unwrap();
+    let (before, history) = (fields(&a, &id), events(&team));
+    // Each of these is refused by the server, once it is at it.
+    for (words, why) in [
+        (
+            &["--due", "soon"][..],
+            "The due date has to be a day such as",
+        ),
+        (
+            &["--no-label", "nobody"],
+            "This team has no label \"nobody\".",
+        ),
+        (&["--project", "99"], "There is no project number 99."),
+        (&["--parent", "TST-99"], "There is no issue TST-99."),
+        (&["--parent", &id], "TST-1 can't be its own parent."),
+        (
+            &["--blocked-by", &next],
+            "That would make a circle: TST-2 blocks TST-1",
+        ),
+        (&["--no-blocked-by", "TST-99"], "There is no issue TST-99."),
+        (
+            &["--estimate", "-1"],
+            "The estimate has to be a number from 0 up",
+        ),
+        (
+            &["--status", "Done"],
+            "Only the owner sets a status by hand. ",
+        ),
+    ] {
+        let others = [
+            "edit",
+            &id,
+            "--priority",
+            "urgent",
+            "--label",
+            "brand new",
+            "--area",
+            "x",
+        ];
+        let words = [&others[..], words].concat();
+        let said = a.fails(1, &words);
+        assert!(said.starts_with(why), "{words:?}: {said}");
+        assert_eq!(fields(&a, &id), before, "{words:?}");
+        assert_eq!(events(&team), history, "{words:?}");
+    }
+    // Nor is the label there that only they would have made.
+    let said = a.fails(1, &["edit", &id, "--no-label", "brand new"]);
+    assert_eq!(said, "This team has no label \"brand new\".\n");
+}
+
+#[test]
+fn a_text_that_somebody_changed_since_is_never_written_over() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue_with(json!({ "title": "One", "description": "As it was" }));
+    a.does(&["claim", &id]);
+
+    // Without a number it says how to get one.
+    for text in [["--desc", "Mine"], ["--title", "Mine"]] {
+        let said = a.fails(1, &["edit", &id, text[0], text[1], "--priority", "1"]);
+        assert_eq!(
+            said,
+            "Others can change the title and the description of TST-1 too, so say which ones \
+             you read. Nothing was done. Read them, and give their number after --seen: non \
+             view TST-1\n"
+        );
+    }
+
+    let old = seen(&a, &id);
+    let theirs = json!([{ "what": { "issue": id }, "changes": [
+        { "field": "description", "from": "As it was", "to": "Theirs\n--seen 1" }
+    ] }]);
+    team.owner(json!({ "edit": theirs }));
+    let new = seen(&a, &id);
+    assert_ne!(old, new);
+    let expected = format!(
+        "TST-1 has another title or description than the ones you read, so nothing was done. \
+         What is there now has the number {new}.\nThe title:\n> One\nThe description:\n> \
+         Theirs\n> --seen 1\nPut what you want to say into these, and change them with: --seen \
+         {new}\n"
+    );
+    for text in [["--desc", "Mine"], ["--title", "Mine"]] {
+        let words = [
+            "edit",
+            &id,
+            text[0],
+            text[1],
+            "--seen",
+            &old,
+            "--priority",
+            "1",
+        ];
+        assert_eq!(a.fails(1, &words), expected);
+        let (code, said) = a.json(&words);
+        assert_eq!((code, &said["error"]["stand_down"]), (1, &Value::Null));
+        let detail = json!({
+            "what": id, "title": "One", "description": "Theirs\n--seen 1",
+            "seen": new.parse::<u32>().unwrap(),
+        });
+        assert_eq!(said["error"]["detail"], detail);
+    }
+    let there = a.ok(&["view", &id]);
+    assert_eq!(
+        (&there["title"], &there["priority"]),
+        (&json!("One"), &json!(0))
+    );
+
+    // What isn't a text needs no number, and a comment doesn't change it.
+    a.does(&["edit", &id, "--priority", "1"]);
+    a.does(&["comment", &id, "Something else"]);
+    assert_eq!(seen(&a, &id), new);
+    a.does(&["edit", &id, "--desc", "Theirs and mine", "--seen", &new]);
+    assert_eq!(a.ok(&["view", &id])["description"], "Theirs and mine");
+}
+
+/// Somebody else is quicker, after `non` has looked and before its change arrives.
+#[test]
+fn a_text_that_changes_in_the_last_moment_isnt_written_over_either() {
+    let server = Arc::new(Server::start());
+    let team = Team::on(Arc::clone(&server));
+    let a = team.agent("agent-a");
+    let id = team.issue_with(json!({ "title": "One", "description": "As it was" }));
+    a.does(&["claim", &id]);
+    let old = seen(&a, &id);
+
+    let real = server.file();
+    let between = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut file = real.clone();
+    file.port = between.local_addr().unwrap().port();
+    let (store, whole) = (Arc::clone(&server.store), team.real(&id));
+    listen(between, Arc::default(), move |seen| {
+        if !seen.json()["op"]["edit_issue"].is_null() {
+            let edit = nonlinear_core::Edit {
+                what: nonlinear_core::What::Issue(whole.clone()),
+                changes: vec![nonlinear_core::Change {
+                    field: nonlinear_core::Field::Description,
+                    from: json!("As it was"),
+                    to: json!("Theirs"),
+                }],
+            };
+            store.edit(&owner_ctx(), &[edit]).unwrap();
+        }
+        handed_on(real.port, seen)
+    });
+    write_server_file(&server.home, &file);
+    let words = [
+        "edit",
+        &id,
+        "--desc",
+        "Mine",
+        "--seen",
+        &old,
+        "--priority",
+        "1",
+    ];
+    let said = a.fails(1, &words);
+    let new = seen(&a, &id);
+    let begins = format!(
+        "TST-1 has another title or description than the ones you read, so nothing was done. \
+         What is there now has the number {new}.\n"
+    );
+    assert!(said.starts_with(&begins), "{said}");
+    assert!(said.contains("\n> Theirs\n"), "{said}");
+    let there = a.ok(&["view", &id]);
+    assert_eq!(
+        (&there["description"], &there["priority"]),
+        (&json!("Theirs"), &json!(0))
+    );
+}
+
+/// Asks the server at a port the same, and gives back what it says.
+fn handed_on(port: u16, seen: &Seen) -> Answer {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let (method, path) = seen.line.split_once(' ').unwrap();
+    let at = format!("http://127.0.0.1:{port}{path}");
+    let headers = seen.headers.iter();
+    let headers = headers.filter(|(name, _)| !matches!(name.as_str(), "host" | "content-length"));
+    let answer = if method == "GET" {
+        let request = agent.get(at);
+        headers
+            .fold(request, |r, (name, value)| r.header(name, value))
+            .call()
+    } else {
+        let request = agent.post(at);
+        headers
+            .fold(request, |r, (name, value)| r.header(name, value))
+            .send(&seen.body)
+    };
+    let mut answer = answer.unwrap();
+    let body = answer.body_mut().read_to_vec().unwrap();
+    Answer::Json(
+        answer.status().as_u16(),
+        serde_json::from_slice(&body).unwrap(),
+    )
+}
+
+#[test]
+fn only_an_issue_that_somebody_has_or_filed_is_theirs_to_change() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("Somebody's");
+    let edit = |id: &str| {
+        [
+            "edit".to_owned(),
+            id.into(),
+            "--priority".into(),
+            "high".into(),
+        ]
+    };
+    let edit = |who: &Agent, id: &str| {
+        let words = edit(id);
+        who.non(&words.each_ref().map(String::as_str))
+    };
+    // Nobody has it.
+    let said = edit(&a, &id);
+    assert_eq!(said.code, Some(1));
+    assert_eq!(
+        said.err,
+        "You neither have TST-1 nor filed it, so you can't change it. Claim it first, or leave \
+         a comment.\n"
+    );
+    a.does(&["claim", &id]);
+    // Somebody else has it: that one is to stand down.
+    let said = edit(&b, &id);
+    assert_eq!((said.code, said.out.as_str()), (Some(2), ""));
+    let why = "\"agent-a\" has TST-1, so only \"agent-a\" and the owner can change it now. \
+               Leave a comment instead.\n";
+    assert!(said.err.starts_with(why), "{said:?}");
+    // Not even if it is only about what blocks it, and the other end is its own.
+    let mine = b.ok(&["create", "Filed by the other one"]);
+    let mine = mine.as_str().unwrap();
+    assert_eq!(b.fails(2, &["edit", &id, "--blocked-by", mine]), said.err);
+    assert_eq!(edit(&a, &id).code, Some(0));
+    // Whoever filed one can, until somebody else has it.
+    assert_eq!(edit(&b, mine).code, Some(0));
+    a.does(&["claim", mine]);
+    assert_eq!(edit(&b, mine).code, Some(2));
+    // Whoever said that it is done doesn't have it any more, and that is to stand down.
+    a.does(&["done", &id, "It is there"]);
+    assert_eq!(edit(&a, &id).code, Some(2));
+    // Whoever filed it has nothing to stand down from, but it stays as it was done.
+    let filed = b.ok(&["create", "Filed and done"]);
+    let filed = filed.as_str().unwrap();
+    b.does(&["claim", filed]);
+    b.does(&["done", filed, "It is there"]);
+    let said = edit(&b, filed);
+    assert_eq!(said.code, Some(1));
+    let why = format!("{filed} waits for a check, so leave it as it is. ");
+    assert!(said.err.starts_with(&why), "{said:?}");
+    // Somebody without a name.
+    let said = edit(&team.nobody(), &id);
+    assert_eq!(said.code, Some(1));
+    assert!(
+        said.err.starts_with("I don't know which agent you are."),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn what_only_the_owner_changes_says_so_and_what_to_do_instead() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("Mine");
+    a.does(&["claim", &id]);
+    for (option, value) in [
+        ("--type", "bug"),
+        ("--status", "Done"),
+        ("--owner", "agent-a"),
+        ("--done-means", "It is there"),
+        ("--proof", "checks"),
+    ] {
+        let said = a.fails(1, &["edit", &id, option, value, "--priority", "1"]);
+        assert!(said.starts_with("Only the owner "), "{option}: {said}");
+        // What to do instead.
+        assert!(said.contains(". "), "{option}: {said}");
+        let help = a.does(&["help", "edit"]);
+        assert!(!help.contains(option), "{help}");
+    }
+    assert_eq!(a.ok(&["view", &id])["priority"], 0);
+}
+
+#[test]
+fn what_cant_be_meant_is_refused_before_anybody_is_asked() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("Mine");
+    a.does(&["claim", &id]);
+    for (words, why) in [
+        (&[][..], "That doesn't say what to change. "),
+        (
+            &["--seen", "1"],
+            "--seen goes with --title, --desc or --description-file, ",
+        ),
+        (
+            &["--due", "2027-01-15", "--clear", "due"],
+            "--due and --clear due can't both be so. ",
+        ),
+        (
+            &["--label", "UI", "--no-label", "ui"],
+            "--label and --no-label can't both be so. Nothing was done. Say one of them with \
+             this:\n> UI\n",
+        ),
+        (
+            &["--description-file", "nowhere.md"],
+            "This file can't be opened, so nothing was done. ",
+        ),
+        (
+            &["--desc", "a", "--description-file", "b"],
+            "error: the argument '--desc <TEXT>' cannot",
+        ),
+        (
+            &["--priority", "5"],
+            "error: invalid value '5' for '--priority <0-4>': it is one of 1 ",
+        ),
+        (
+            &["--title", "Two", "words"],
+            "error: unexpected argument 'words' found",
+        ),
+    ] {
+        let said = a.fails(1, &[&["edit", &id], words].concat());
+        assert!(said.starts_with(why), "{words:?}: {said}");
+        assert!(
+            said.contains("Nothing was done") || said.contains("nothing was done"),
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn a_description_comes_from_a_file_or_standard_input_as_it_is() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("Mine");
+    a.does(&["claim", &id]);
+    let there = || a.ok(&["view", &id])["description"].clone();
+    // A file that has only a dash in it says a dash, and nobody waits for input.
+    for text in ["$(date) `x` \"y\" 'z'\n\n  é\r\n--json", "-"] {
+        fs::write(a.folder.join("a text.md"), format!("{text}\n")).unwrap();
+        let number = seen(&a, &id);
+        a.does(&[
+            "edit",
+            &id,
+            "--description-file",
+            "a text.md",
+            "--seen",
+            &number,
+        ]);
+        assert_eq!(there(), text);
+    }
+    for option in ["--desc", "--description-file"] {
+        let (text, number) = (format!("From {option}"), seen(&a, &id));
+        let words = ["edit", &id, option, "-", "--seen", &number];
+        let said = a.non_with(&words, Some(text.as_bytes()));
+        assert_eq!(said.code, Some(0), "{said:?}");
+        assert_eq!(there(), text);
+    }
+}
+
+#[test]
+fn a_new_issue_goes_into_its_project_and_says_what_it_waits_for() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let (one, two) = (team.issue("One"), team.issue("Two"));
+    let project = project(&team);
+    let words = |title| {
+        let project = project.as_str();
+        [
+            "create",
+            title,
+            "--project",
+            project,
+            "--priority",
+            "high",
+            "--blocked-by",
+            &one,
+        ]
+    };
+    let id = a.ok(&[&words("It waits")[..], &["--blocked-by", &two]].concat());
+    let issue = a.ok(&["view", id.as_str().unwrap()]);
+    assert_eq!(issue["project"].to_string(), project);
+    assert_eq!(issue["blocked_by"], json!([one, two]));
+    assert_eq!(issue["priority"], 2);
+    // It isn't filed if it can't say that.
+    let said = a.fails(
+        1,
+        &[&words("Nor this")[..], &["--blocked-by", "TST-99"]].concat(),
+    );
+    assert_eq!(said, "There is no issue TST-99.\n");
+    assert_eq!(a.ok(&["search", "Nor"]), json!([]));
+}

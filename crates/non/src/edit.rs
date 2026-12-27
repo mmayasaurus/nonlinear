@@ -1,0 +1,315 @@
+//! `non edit`: what an agent says an issue should be, made into one step for the server.
+//!
+//! Each change says what was there before. For the title and the description that is what
+//! the agent has read, by its number, and never only what is there now: otherwise it would
+//! write over words that it doesn't know of.
+
+use nonlinear_wire::{Change, Field, IssueView, Op, Reply, name_key, quoted, quoted_from};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::args::{Clear, Command, Edits, ForTheOwner};
+use crate::commands::{Ready, found};
+use crate::ending::{Done, Failed};
+
+/// The number of a title and a description. The same texts always have the same one, and
+/// others have another: that two of them share one is as likely as 1 in 4 billion.
+pub(crate) fn number_of(title: &str, description: &str) -> u32 {
+    let mut hash = Sha256::new();
+    // So that no word can go from the one to the other unnoticed.
+    hash.update(title.len().to_le_bytes());
+    hash.update(title);
+    hash.update(description);
+    let mut number = [0; 4];
+    number.copy_from_slice(&hash.finalize()[..4]);
+    u32::from_be_bytes(number)
+}
+
+impl Ready {
+    pub(crate) fn edit(
+        &mut self,
+        command: &Command,
+        id: &str,
+        edits: &Edits,
+    ) -> Result<Done, Failed> {
+        makes_sense(edits)?;
+        let issue = self.look_up(id)?;
+        let op = Op::EditIssue {
+            id: issue.id.clone(),
+            changes: changes(&issue, edits)?,
+            blocked_by: edits.blocked_by.clone(),
+            not_blocked_by: edits.no_blocked_by.clone(),
+        };
+        let done = self.change(command, op, |_, events: Vec<i64>| {
+            let id = &issue.id;
+            if events.is_empty() {
+                format!("{id} is like that already, so nothing was changed.")
+            } else {
+                format!("{id} is changed. To see it: non view {id}")
+            }
+        });
+        done.map_err(|failed| {
+            // Somebody was quicker, in the moment since it was looked up.
+            let of_a_text = [json!(Field::Title), json!(Field::Description)];
+            if failed.stand_down.is_some() || !of_a_text.contains(&failed.detail["field"]) {
+                return failed;
+            }
+            self.look_up(id).map_or(failed, |now| other_texts(&now))
+        })
+    }
+
+    /// Reads the issue. That changes nothing, and if it fails, that is what is said.
+    fn look_up(&mut self, id: &str) -> Result<IssueView, Failed> {
+        let look = Command::View { id: id.into() };
+        let Reply { ok, .. } = self.call(&look, Op::View { id: id.into() })?;
+        found(&ok)
+    }
+}
+
+/// Refuses what can't be meant, before anybody is asked.
+fn makes_sense(edits: &Edits) -> Result<(), Failed> {
+    let Edits {
+        title,
+        desc,
+        description_file,
+        seen,
+        priority,
+        labels,
+        no_labels,
+        due,
+        estimate,
+        area,
+        project,
+        parent,
+        blocked_by,
+        no_blocked_by,
+        touches,
+        no_touches,
+        clear,
+        owners,
+    } = edits;
+    // `input::fill` has read it by now, if there was one that can be read here.
+    if description_file.is_some() {
+        return Err(Failed::new(
+            "The file with the description wasn't read, so nothing was done. Give its text with \
+             --desc.",
+        ));
+    }
+    let has_text = title.is_some() || desc.is_some();
+    let lists = [labels, no_labels, blocked_by, no_blocked_by, touches];
+    let says_something = has_text
+        || priority.is_some()
+        || due.is_some()
+        || estimate.is_some()
+        || area.is_some()
+        || project.is_some()
+        || parent.is_some()
+        || lists.into_iter().any(|list| !list.is_empty())
+        || !no_touches.is_empty()
+        || !clear.is_empty()
+        || !for_the_owner(owners).is_empty();
+    if !says_something {
+        let why = if seen.is_some() {
+            "--seen goes with --title, --desc or --description-file, and none of them is there."
+        } else {
+            "That doesn't say what to change."
+        };
+        return Err(Failed::new(format!(
+            "{why} Nothing was done. What can be changed, with an example: non edit --help"
+        )));
+    }
+    let set_and_cleared = [
+        (Clear::Area, area.is_some(), "area"),
+        (Clear::Due, due.is_some(), "due"),
+        (Clear::Estimate, estimate.is_some(), "estimate"),
+        (Clear::Parent, parent.is_some(), "parent"),
+        (Clear::Project, project.is_some(), "project"),
+    ];
+    for (what, is_set, name) in set_and_cleared {
+        if is_set && clear.contains(&what) {
+            return Err(twice(&format!("--{name}"), &format!("--clear {name}"), ""));
+        }
+    }
+    for (name, on, off) in [
+        ("label", labels, no_labels),
+        ("blocked-by", blocked_by, no_blocked_by),
+        ("touches", touches, no_touches),
+    ] {
+        let is_off = |one: &&String| off.iter().any(|other| name_key(other) == name_key(one));
+        if let Some(both) = on.iter().find(is_off) {
+            let below = format!(" with this:\n{}", quoted("", both));
+            return Err(twice(&format!("--{name}"), &format!("--no-{name}"), &below));
+        }
+    }
+    Ok(())
+}
+
+fn twice(one: &str, other: &str, below: &str) -> Failed {
+    Failed::new(format!(
+        "{one} and {other} can't both be so. Nothing was done. Say one of them{below}"
+    ))
+}
+
+/// What only the owner changes, as far as somebody tried it. The server says so, and what
+/// to do instead, so that this stands in one place.
+fn for_the_owner(tried: &ForTheOwner) -> Vec<Change> {
+    let ForTheOwner {
+        kind,
+        status,
+        owner,
+        done_means,
+        proof,
+    } = tried;
+    let fields = [
+        (Field::Type, kind),
+        (Field::Status, status),
+        (Field::Owners, owner),
+        (Field::DoneMeans, done_means),
+        (Field::ProofLevel, proof),
+    ];
+    let tried = fields.into_iter().filter(|(_, to)| to.is_some());
+    let change = |(field, to)| change(field, Value::Null, json!(to));
+    tried.map(change).collect()
+}
+
+fn change(field: Field, from: Value, to: Value) -> Change {
+    Change { field, from, to }
+}
+
+/// Everything about the issue itself, each from what is there to what it should be.
+fn changes(issue: &IssueView, edits: &Edits) -> Result<Vec<Change>, Failed> {
+    // First, so that it is what somebody hears of who tries that.
+    let mut changes = for_the_owner(&edits.owners);
+    let mut say = |field, from, to: Option<Value>| {
+        changes.extend(to.map(|to| change(field, from, to)));
+    };
+    let cleared = |what| edits.clear.contains(&what).then_some(Value::Null);
+
+    let title = edits.title.as_ref().filter(|to| to.trim() != issue.title);
+    let desc = edits.desc.as_ref().filter(|to| **to != issue.description);
+    if title.is_some() || desc.is_some() {
+        match edits.seen {
+            None => return Err(not_said_what_was_read(&issue.id)),
+            Some(seen) if seen != number_of(&issue.title, &issue.description) => {
+                return Err(other_texts(issue));
+            }
+            Some(_) => {}
+        }
+    }
+    // Also one that is so already: then the server looks whether it still is.
+    say(
+        Field::Title,
+        json!(issue.title),
+        edits.title.as_ref().map(|to| json!(to)),
+    );
+    say(
+        Field::Description,
+        json!(issue.description),
+        edits.desc.as_ref().map(|to| json!(to)),
+    );
+    say(
+        Field::Priority,
+        json!(issue.priority),
+        edits.priority.map(|to| json!(to)),
+    );
+    say(
+        Field::Area,
+        json!(issue.area),
+        edits
+            .area
+            .as_ref()
+            .map(|to| json!(to))
+            .or(cleared(Clear::Area)),
+    );
+    say(
+        Field::Estimate,
+        json!(issue.estimate),
+        edits
+            .estimate
+            .map(|to| json!(to))
+            .or(cleared(Clear::Estimate)),
+    );
+    say(
+        Field::DueOn,
+        json!(issue.due_on),
+        edits
+            .due
+            .as_ref()
+            .map(|to| json!(to))
+            .or(cleared(Clear::Due)),
+    );
+    say(
+        Field::Project,
+        json!(issue.project),
+        edits
+            .project
+            .map(|to| json!(to))
+            .or(cleared(Clear::Project)),
+    );
+    say(
+        Field::Parent,
+        json!(issue.parent),
+        edits
+            .parent
+            .as_ref()
+            .map(|to| json!(to))
+            .or(cleared(Clear::Parent)),
+    );
+    let some = |one: &[String], other: &[String]| !one.is_empty() || !other.is_empty();
+    // Two who change different labels don't undo each other, so nothing is expected.
+    say(
+        Field::Labels,
+        Value::Null,
+        some(&edits.labels, &edits.no_labels)
+            .then(|| json!({ "add": edits.labels, "remove": edits.no_labels })),
+    );
+    say(
+        Field::Touches,
+        json!(issue.touches),
+        some(&edits.touches, &edits.no_touches).then(|| {
+            let there = issue.touches.iter().chain(&edits.touches);
+            let stays: Vec<&String> = there.filter(|p| !edits.no_touches.contains(p)).collect();
+            json!(stays)
+        }),
+    );
+    Ok(changes)
+}
+
+fn not_said_what_was_read(id: &str) -> Failed {
+    Failed::new(format!(
+        "Others can change the title and the description of {id} too, so say which ones you read. \
+         Nothing was done. Read them, and give their number after --seen: non view {id}"
+    ))
+}
+
+/// The refusal for somebody who hasn't read what is there now. It has all of it, so that
+/// they can go on from there.
+fn other_texts(issue: &IssueView) -> Failed {
+    let IssueView {
+        id,
+        title,
+        description,
+        outside,
+        ..
+    } = issue;
+    let seen = number_of(title, description);
+    let description_now = if description.trim().is_empty() {
+        "It has no description.".into()
+    } else {
+        format!("The description:\n{}", quoted_from(description, *outside))
+    };
+    Failed {
+        message: format!(
+            "{id} has another title or description than the ones you read, so nothing was done. \
+             What is there now has the number {seen}.\nThe title:\n{}\n{description_now}\nPut what \
+             you want to say into these, and change them with: --seen {seen}",
+            quoted_from(title, *outside)
+        ),
+        detail: json!({ "what": id, "title": title, "description": description, "seen": seen }),
+        ..Failed::default()
+    }
+}
+
+#[cfg(test)]
+#[path = "edit_tests.rs"]
+mod edit_tests;

@@ -374,7 +374,8 @@ pub(crate) fn id_of(command: &Command) -> Option<&str> {
         | Command::Handoff { id, .. }
         | Command::Attach { id, .. }
         | Command::Prove { id, .. }
-        | Command::Check { id, .. } => Some(id),
+        | Command::Check { id, .. }
+        | Command::Edit { id, .. } => Some(id),
         Command::Claim { ids, .. } => ids.first().map(String::as_str),
         _ => None,
     }
