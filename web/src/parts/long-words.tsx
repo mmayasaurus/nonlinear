@@ -80,7 +80,7 @@ const isCommon = (code: number) => common.some(([from, to]) => code >= from && c
 
 /** What each costly letter counts in a word that has one which isn't common, in letters of a
     script as `Slow` has them: the most that was measured for the letters of any block of
-    Unicode, in words of any length. */
+    Unicode. Measured in words of 38 letters by chance, which break after each 16. */
 const WORST = 12
 
 /** Thai, Lao, Burmese and Khmer: there are no spaces between the words. */
