@@ -36,7 +36,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::mac;
-use crate::notices::{Center, Notices};
+use crate::notices::{Center, Notices, Standing};
 use crate::outside::Outside;
 use crate::quit::{Answer, Question};
 use crate::words::Card;
@@ -123,8 +123,8 @@ pub fn sooner(long: Duration) -> Duration {
 #[derive(Default)]
 pub struct Told {
     answers: Mutex<Value>,
-    /// The names of the notices that would stand in Notification Center.
-    notices: Mutex<Vec<String>>,
+    /// Those that would stand in Notification Center.
+    notices: Mutex<Vec<Standing>>,
 }
 
 impl Told {
@@ -138,7 +138,7 @@ impl Told {
         answers[&name].clone()
     }
 
-    fn notices(&self) -> MutexGuard<'_, Vec<String>> {
+    fn notices(&self) -> MutexGuard<'_, Vec<Standing>> {
         self.notices.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -208,17 +208,23 @@ impl Center for Told {
     }
     fn show(&self, card: &Card) -> Result<(), String> {
         self.answer(json!({ "notice": {
-            "name": card.name, "title": card.title, "above": card.above, "text": card.text,
+            "name": card.name, "lines": card.lines, "title": card.title, "above": card.above, "text": card.text,
             "address": card.address,
         } }));
-        self.notices().push(card.name.clone());
+        let mut there = self.notices();
+        there.retain(|one| one.name != card.name);
+        there.push(Standing {
+            name: card.name.clone(),
+            lines: card.lines.clone(),
+        });
+        drop(there);
         Ok(())
     }
-    fn there(&self) -> Result<Vec<String>, String> {
+    fn there(&self) -> Result<Vec<Standing>, String> {
         Ok(self.notices().clone())
     }
     fn take_away(&self, names: &[String]) {
-        self.notices().retain(|name| !names.contains(name));
+        self.notices().retain(|one| !names.contains(&one.name));
     }
 }
 

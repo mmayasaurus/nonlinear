@@ -3043,14 +3043,14 @@ fn a_notice_comes_while_nobody_looks_and_several_are_one() {
     assert_eq!(
         app.asked("notice"),
         json!({
-            "name": "lines-1", "title": "agent-a is stuck", "above": "A copy for tests",
+            "name": "notice-1", "lines": [1], "title": "agent-a is stuck", "above": "A copy for tests",
             "text": "TST-1, Some issue", "address": "/issues/TST-1",
         })
     );
     assert_eq!(told(2, "asked"), "with_others");
     let one = app.hear("one for both", |line| {
         let notice = &line["asked"]["notice"];
-        (notice["name"] == "lines-1-2").then(|| notice.clone())
+        (notice["lines"] == json!([1, 2])).then(|| notice.clone())
     });
     assert_eq!(one["title"], "2 things need you");
     assert_eq!(app.send(json!({ "over": [1] })), json!([1, 2]));

@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
 use crate::outside::Outside;
-use crate::words::{Card, NAME, clean, lines_of};
+use crate::words::{Card, NAME, clean};
 
 /// What comes within this time after a notice becomes one with it.
 const TOGETHER: Duration = Duration::from_secs(30);
@@ -53,9 +53,16 @@ pub trait Center: Send + Sync {
     /// Has the Mac ask the owner. What they said is in `says` after that.
     fn ask(&self) -> Result<(), String>;
     fn show(&self, card: &Card) -> Result<(), String>;
-    /// The names of all notices that stand in Notification Center.
-    fn there(&self) -> Result<Vec<String>, String>;
+    /// All notices that stand in Notification Center.
+    fn there(&self) -> Result<Vec<Standing>, String>;
     fn take_away(&self, names: &[String]);
+}
+
+/// A notice that stands in Notification Center.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Standing {
+    pub name: String,
+    pub lines: Vec<i64>,
 }
 
 /// In the place of the Mac's, for a build that can't have notices.
@@ -73,7 +80,7 @@ impl Center for NoCenter {
     fn show(&self, _: &Card) -> Result<(), String> {
         Ok(())
     }
-    fn there(&self) -> Result<Vec<String>, String> {
+    fn there(&self) -> Result<Vec<Standing>, String> {
         Ok(Vec::new())
     }
     fn take_away(&self, _: &[String]) {}
@@ -186,7 +193,7 @@ impl Notices {
             Err(why) => return self.once_more(&mut coming, last, &why),
         }
         let there = self.center.there().unwrap_or_default();
-        let is_there = there.contains(&last.name);
+        let is_there = there.iter().any(|one| one.name == last.name);
         let mut all = Vec::new();
         if is_there {
             all.clone_from(&last.shown);
@@ -195,7 +202,8 @@ impl Notices {
         all.extend(last.since.iter().cloned());
         match self.show(all) {
             Ok(shown) => {
-                // After that, so that there is never none of them.
+                // One with the same name has taken its place already. If not, this comes after
+                // that, so that there is never none of them.
                 if is_there && shown.name != last.name {
                     self.center.take_away(&[last.name]);
                 }
@@ -242,8 +250,7 @@ impl Notices {
     pub fn there(&self) -> Vec<i64> {
         let coming = self.coming();
         let there = self.center.there().unwrap_or_default();
-        let names = there.iter().filter_map(|name| lines_of(name));
-        let mut lines: Vec<i64> = names.flatten().collect();
+        let mut lines: Vec<i64> = there.into_iter().flat_map(|one| one.lines).collect();
         if let Some(coming) = &*coming {
             lines.extend(coming.since.iter().map(|one| one.line));
         }
@@ -260,12 +267,17 @@ impl Notices {
             // What is put together later counts only what still is so.
             coming.shown.retain(|one| !over.contains(&one.line));
         }
-        let mut there = self.center.there().unwrap_or_default();
-        there.retain(|name| {
-            lines_of(name).is_some_and(|lines| lines.iter().all(|line| over.contains(line)))
-        });
-        if !there.is_empty() {
-            self.center.take_away(&there);
+        let there = self.center.there().unwrap_or_default();
+        let is_over = |one: &Standing| {
+            !one.lines.is_empty() && one.lines.iter().all(|line| over.contains(line))
+        };
+        let names: Vec<_> = there
+            .into_iter()
+            .filter(is_over)
+            .map(|one| one.name)
+            .collect();
+        if !names.is_empty() {
+            self.center.take_away(&names);
         }
     }
 

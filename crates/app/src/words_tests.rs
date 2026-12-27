@@ -1,7 +1,7 @@
 use nonlinear_server::{MacNotice, NoticeKind};
 use nonlinear_wire::is_readable_line;
 
-use super::{Card, clean, lines_of};
+use super::{Card, clean, lines_in, lines_out};
 
 pub fn notice(line: i64, kind: NoticeKind) -> MacNotice {
     MacNotice {
@@ -32,7 +32,7 @@ fn a_notice_says_what_happened_and_the_issue() {
         let card = Card::of(&[notice(4, kind)], None);
         assert_eq!(card.text, "TST-4, The issue 4");
         assert_eq!(card.address, "/issues/TST-4");
-        assert_eq!(card.name, "lines-4");
+        assert_eq!((&*card.name, &*card.lines), ("notice-4", &[4][..]));
         card.title
     });
     assert_eq!(
@@ -73,10 +73,10 @@ fn several_are_a_number_and_no_titles() {
     let of = |all: &[(i64, NoticeKind)]| {
         let all: Vec<_> = all.iter().map(|&(line, kind)| notice(line, kind)).collect();
         let card = Card::of(&all, None);
-        (card.title, card.text, card.address, card.name)
+        (card.title, card.text, card.address, card.lines)
     };
-    let four = |title: &str, text: &str, address: &str, name: &str| {
-        (title.into(), text.into(), address.into(), name.into())
+    let four = |title: &str, text: &str, address: &str, lines: &[i64]| {
+        (title.into(), text.into(), address.into(), lines.to_vec())
     };
     use NoticeKind::{Asked, Finished, PullMerged, Stuck};
     assert_eq!(
@@ -85,7 +85,7 @@ fn several_are_a_number_and_no_titles() {
             "3 things need you",
             "Open Nonlinear to see them.",
             "/waiting",
-            "lines-4-5-9"
+            &[4, 5, 9]
         )
     );
     // Nothing that is stuck stands under "Waiting on you".
@@ -96,7 +96,7 @@ fn several_are_a_number_and_no_titles() {
             "2 things happened",
             "Open Nonlinear to see them.",
             "/inbox",
-            "lines-4-5"
+            &[4, 5]
         )
     );
     assert_eq!(
@@ -105,7 +105,7 @@ fn several_are_a_number_and_no_titles() {
             "1 thing needs you",
             "And 1 more happened. Open Nonlinear to see them.",
             "/waiting",
-            "lines-4-5"
+            &[4, 5]
         )
     );
     // All about one issue: there it is.
@@ -189,12 +189,25 @@ fn no_title_gets_around_that() {
     }
 }
 
+/// A crew that is busy all night makes many.
 #[test]
-fn a_name_says_which_lines_it_stands_for() {
-    assert_eq!(lines_of("lines-4"), Some(vec![4]));
-    assert_eq!(lines_of("lines-4-15-7"), Some(vec![4, 15, 7]));
-    for other in ["", "lines", "lines-", "lines-4-", "lines-x", "one", "4"] {
-        assert_eq!(lines_of(other), None, "{other}");
+fn the_name_of_a_notice_doesnt_grow() {
+    let all: Vec<_> = (1_000..3_000)
+        .map(|line| notice(line, NoticeKind::Asked))
+        .collect();
+    let card = Card::of(&all, None);
+    assert_eq!(card.name, "notice-1000");
+    assert_eq!(card.lines.len(), 2_000);
+}
+
+/// The Mac keeps them beside the notice, for a later start.
+#[test]
+fn the_lines_come_back_as_they_were_written() {
+    for lines in [&[4][..], &[4, 15, 7], &[i64::MAX]] {
+        assert_eq!(lines_in(&lines_out(lines)), lines);
+    }
+    for other in ["", ",", "4,", "4,x", "one", "4 5"] {
+        assert_eq!(lines_in(other), [0; 0], "{other}");
     }
 }
 

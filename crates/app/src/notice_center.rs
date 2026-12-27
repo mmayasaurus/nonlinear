@@ -27,8 +27,8 @@ use objc2_user_notifications::{
 };
 
 use crate::bundle;
-use crate::notices::Center;
-use crate::words::Card;
+use crate::notices::{Center, Standing};
+use crate::words::{Card, lines_in, lines_out};
 
 /// The Mac's own interface for notices. Whoever holds this may use it. In a program that is no
 /// app, already the first call ends the program: Apple throws there from inside of a
@@ -40,6 +40,16 @@ const TO_ANSWER: Duration = Duration::from_secs(10);
 
 /// Under this the address of our page is kept in a notice, for a click on it.
 const ADDRESS: &str = "address";
+
+/// The same for the numbers of its lines.
+const LINES: &str = "lines";
+
+/// What a notice of ours keeps under a name.
+fn kept(notice: &UNNotification, name: &str) -> Option<String> {
+    let known = notice.request().content().userInfo();
+    let text = known.objectForKey(&NSString::from_str(name))?;
+    Some(text.downcast::<NSString>().ok()?.to_string())
+}
 
 type Clicked = Box<dyn Fn(Option<String>)>;
 
@@ -78,10 +88,7 @@ define_class!(
             // SAFETY: a name of Apple's that is always there.
             let click = unsafe { UNNotificationDefaultActionIdentifier };
             if *response.actionIdentifier() == *click {
-                let known = response.notification().request().content().userInfo();
-                let address = known.objectForKey(&NSString::from_str(ADDRESS));
-                let address = address.and_then(|address| address.downcast::<NSString>().ok());
-                let address = address.map(|address| address.to_string());
+                let address = kept(&response.notification(), ADDRESS);
                 // The Mac waits for `done`, whatever happens here.
                 let _ = catch_unwind(AssertUnwindSafe(|| self.ivars()(address)));
             }
@@ -215,11 +222,12 @@ impl Center for NoticeCenter {
             if let Some(above) = card.above {
                 words.setSubtitle(&NSString::from_str(above));
             }
-            let (key, address) = (
-                NSString::from_str(ADDRESS),
-                NSString::from_str(&card.address),
+            let names = [ADDRESS, LINES].map(NSString::from_str);
+            let texts = [&*card.address, &*lines_out(&card.lines)].map(NSString::from_str);
+            let known = NSDictionary::<NSString, NSString>::from_slices(
+                &[&*names[0], &*names[1]],
+                &[&*texts[0], &*texts[1]],
             );
-            let known = NSDictionary::<NSString, NSString>::from_slices(&[&*key], &[&*address]);
             // SAFETY: a text under a text is something that the Mac can keep in a file, which is
             // all that it asks for.
             unsafe { words.setUserInfo(known.cast_unchecked()) };
@@ -238,14 +246,17 @@ impl Center for NoticeCenter {
         self.answer(show, Some(TO_ANSWER))?
     }
 
-    fn there(&self) -> Result<Vec<String>, String> {
+    fn there(&self) -> Result<Vec<Standing>, String> {
         let look = |center: &UNUserNotificationCenter, say: mpsc::Sender<_>| {
             center.getDeliveredNotificationsWithCompletionHandler(&RcBlock::new(
                 move |all: NonNull<NSArray<UNNotification>>| {
                     // SAFETY: as in `says`.
                     let all = unsafe { all.as_ref() };
-                    let names = all.iter().map(|one| one.request().identifier().to_string());
-                    let _ = say.send(names.collect());
+                    let standing = |one: Retained<UNNotification>| Standing {
+                        name: one.request().identifier().to_string(),
+                        lines: lines_in(&kept(&one, LINES).unwrap_or_default()),
+                    };
+                    let _ = say.send(all.iter().map(standing).collect());
                 },
             ));
         };

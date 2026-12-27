@@ -9,7 +9,7 @@ use nonlinear_wire::MacShows;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::{CHANGED, Center, Known, Later, Notices, OFFER, Offered, Page, TOLD};
+use super::{CHANGED, Center, Known, Later, Notices, OFFER, Offered, Page, Standing, TOLD};
 use crate::outside::Outside;
 use crate::quit::{Answer, Question};
 use crate::words::Card;
@@ -55,9 +55,13 @@ impl Center for MadeUp {
         there.push(card.clone());
         Ok(())
     }
-    fn there(&self) -> Result<Vec<String>, String> {
+    fn there(&self) -> Result<Vec<Standing>, String> {
         let there = self.there.lock().unwrap();
-        Ok(there.iter().map(|card| card.name.clone()).collect())
+        let standing = |card: &Card| Standing {
+            name: card.name.clone(),
+            lines: card.lines.clone(),
+        };
+        Ok(there.iter().map(standing).collect())
     }
     fn take_away(&self, names: &[String]) {
         let mut there = self.there.lock().unwrap();
@@ -395,7 +399,7 @@ fn what_is_over_isnt_counted_in_the_next_one() {
     assert_eq!(b.notices.there(), [2, 3]);
 }
 
-/// Another start of the app has shown it, and nobody here knows more than its name.
+/// Another start of the app has shown it, and only the Mac knows its lines.
 #[test]
 fn one_from_an_earlier_start_goes_away_too() {
     let b = bench();
@@ -404,7 +408,8 @@ fn one_from_an_earlier_start_goes_away_too() {
         Card::of(&all.collect::<Vec<_>>(), None)
     };
     let mut other = old(&[9]);
-    other.name = "something else".into();
+    // One that was made by somebody who kept no lines.
+    (other.name, other.lines) = ("something else".into(), Vec::new());
     *b.mac.there.lock().unwrap() = vec![old(&[1, 2]), old(&[3]), other];
     assert_eq!(b.notices.there(), [1, 2, 3]);
     b.notices.over(&[1, 2]);

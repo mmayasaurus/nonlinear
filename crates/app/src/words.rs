@@ -10,15 +10,14 @@ const TITLE: usize = 120;
 /// The same for a name. It stands in one line with what happened.
 pub const NAME: usize = 40;
 
-/// What a name begins with that we give to a notice. The numbers of its lines follow.
-const LINES: &str = "lines";
-
 /// A notice as the Mac shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
-    /// By this the Mac knows it. It says which lines the notice stands for, so that a later
-    /// start of the app knows that too.
+    /// By this the Mac knows it. One that gets the name of another takes its place.
     pub name: String,
+    /// The lines that it stands for. The Mac keeps them, so that a later start of the app
+    /// knows them too.
+    pub lines: Vec<i64>,
     pub title: String,
     /// A small line below the title.
     pub above: Option<&'static str>,
@@ -30,13 +29,15 @@ pub struct Card {
 impl Card {
     /// One notice for all of these. `above` says of a copy for tests that it is one.
     pub fn of(all: &[MacNotice], above: Option<&'static str>) -> Card {
-        let numbers: Vec<_> = all.iter().map(|one| one.line.to_string()).collect();
+        let lines: Vec<_> = all.iter().map(|one| one.line).collect();
+        let first = lines.first().copied().unwrap_or_default();
         let (title, text) = match all {
             [one] => (happened(one), about(one)),
             _ => (how_many(all), the_others(all)),
         };
         Card {
-            name: format!("{LINES}-{}", numbers.join("-")),
+            name: format!("notice-{first}"),
+            lines,
             title,
             above,
             text,
@@ -45,14 +46,16 @@ impl Card {
     }
 }
 
-/// The lines that a notice of this name stands for. Nothing if it isn't one of these.
-pub fn lines_of(name: &str) -> Option<Vec<i64>> {
-    let mut parts = name.split('-');
-    if parts.next() != Some(LINES) {
-        return None;
-    }
-    let lines: Option<Vec<i64>> = parts.map(|part| part.parse().ok()).collect();
-    lines.filter(|lines| !lines.is_empty())
+/// The numbers of lines as one text, which the Mac keeps beside a notice.
+pub fn lines_out(lines: &[i64]) -> String {
+    let all: Vec<_> = lines.iter().map(i64::to_string).collect();
+    all.join(",")
+}
+
+/// The same numbers again. None if it isn't such a text.
+pub fn lines_in(text: &str) -> Vec<i64> {
+    let all: Option<Vec<i64>> = text.split(',').map(|one| one.parse().ok()).collect();
+    all.unwrap_or_default()
 }
 
 fn happened(one: &MacNotice) -> String {
