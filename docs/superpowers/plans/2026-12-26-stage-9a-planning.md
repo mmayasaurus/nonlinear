@@ -16,7 +16,7 @@
 
 ### What each part is good for when one person works with many agents
 
-Read on 2026-12-26 in Linear's public documentation (`linear.app/docs`), in its changelog, and for hill charts and voting at the sources named in 9b and below. The order of this table is the order of building.
+Read on 2026-12-26 in Linear's public documentation (`linear.app/docs`), in its changelog, and for hill charts and voting at the sources named in 9b and below. The order of this table is roughly the order of building; estimates come earlier than their place, because they are small and other parts use them.
 
 | Part | What it is good for here | Place |
 |---|---|---|
@@ -24,7 +24,7 @@ Read on 2026-12-26 in Linear's public documentation (`linear.app/docs`), in its 
 | **Templates** | Agents write most issues, and a template gives each one the same parts, above all the lines of "Done means", without which nobody can check the work | First |
 | **Draft and paused projects** | You can think a plan through, or stop one, and no agent begins on it | First |
 | **Milestones** | A step in a project, so that agents finish one thing before they begin five | First |
-| **The graph of a project** | It shows whether work gets less or more. With many agents "more" is common, because each finished piece brings two new ones | First |
+| **The graph of a project** | It shows whether work gets less or more. With many agents it easily gets more, because they also file what they find | First |
 | **Updates and health** | You read one page instead of a hundred issues; Nonlinear counts, an agent drafts the words, you publish | First |
 | **Dependencies between projects** | Agents don't start on a project whose groundwork another one still lays | Second |
 | **Estimates** | How big a piece is, so that one that is too big for a single run is split before it is handed out | Second |
@@ -102,6 +102,7 @@ Those of 1b and stage 4, and:
 - **Nobody is held up.** Whatever waits for the owner is said to the agent in one line with exit 0, and it works on. Only taking something that isn't free is exit 2.
 - **Outside text never moves by itself.** No rule, no suggestion and no agent takes an issue from outside out of Triage. Its words are never a condition that sets an owner, a proof level or a project.
 - **Rules are the owner's.** Each change that one makes says which rule it was, and can be taken back like any other.
+- **What hangs on an issue goes with it** when it is emptied from the trash: suggestions, votes, what a rule noted. Counts are kept as numbers of issues, never with their titles, so 1b's promise holds that an emptied text is nowhere in the folder.
 - **Tables change only by new numbered files.** The number is given when the pull request is merged. New columns come with `ALTER TABLE … ADD COLUMN`; no table is built anew.
 - **On screen it is called "Vote on the estimate".** "Planning Poker" is a registered trademark (several sellers' pages name Mountain Goat Software as its owner; not looked up at the office itself).
 - **Limits:** 100 rules for each team, 8 conditions and 10 changes for each, 200 templates, 50 milestones for each project, 15 cycles ahead, initiatives 5 deep.
@@ -184,7 +185,7 @@ who_works_in_a_project_that_is_paused_goes_on()           // the claim, comments
 a_draft_is_seen_by_its_lead_and_orchestrator_only()       // list, view, search and brief of any other agent: not found, in the same words as for a wrong ID
 beginning_a_draft_offers_its_issues_at_once()
 ```
-- [ ] **Step 2: Run them. Expected: they don't compile. Implement, run.** Expected: 9 passed, and all earlier ones. `non next` and `next` in MCP print the line about what was left out only if something was.
+- [ ] **Step 2: Run them. Expected: they don't compile. Implement, run.** Expected: 9 passed, and all earlier ones. `non next` and `next` in MCP print the line about what was left out only if something was. The answer of `Op::Next` was a list since 1a: `--json` stays that list, and what was left out comes beside it, so nothing that reads it today breaks.
 - [ ] **Step 3: Commit.** `git commit -m "core, non: put estimates on a scale and hold back drafts and paused projects"`
 
 ### Task 3: Core and `non`: templates and forms
@@ -213,10 +214,10 @@ a_template_that_names_a_label_in_the_trash_says_so()       // the owner sees it 
 changing_a_template_changes_no_issue();  the_issue_keeps_which_one_it_was();  an_outside_text_cant_choose_a_template()
 a_placeholder_that_nobody_filled_is_marked()               // `[what you see]` shows gray and as "still to fill in" in the brief
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 10 passed. Duplicates are looked for with the title as it was filled in. **Commit.** `git commit -m "core, non: add templates and forms for issues and projects"`
+- [ ] **Step 2: Run, implement, run.** Expected: 11 passed. Duplicates are looked for with the title as it was filled in. **Commit.** `git commit -m "core, non: add templates and forms for issues and projects"`
 
 ### Task 4: Core: rules
-**Files:** Create: `crates/core/src/{rules,rule_effects}.rs`, `crates/wire/src/rule.rs`, `NNNN_rules.sql`. Modify: `store.rs`, `events.rs`, `history.rs`, `undo.rs`. Test: `crates/core/tests/rules.rs`. **Waits for:** Task 3, and stage 4's Task 5 (`fits`)
+**Files:** Create: `crates/core/src/{rules,rule_effects}.rs`, `crates/wire/src/rule.rs`, `NNNN_rules.sql`. Modify: `store.rs`, `events.rs`, `edit.rs`, `access.rs`, `history.rs`, `undo.rs`. Test: `crates/core/tests/rules.rs`. **Waits for:** Task 3, and stage 4's Task 5 (`fits`)
 
 **Interfaces. Produces:**
 ```rust
@@ -224,11 +225,11 @@ pub enum When { EntersTriage }                                         // 9b add
 pub struct Rule { pub id: i64, pub team: Option<String>, pub name: String, pub when: When, pub only_if: Filter, pub then: Vec<Effect>, pub position: i64, pub on: bool }
 pub enum Effect { Set(Field, Value), Comment(String), ToTeam(String), LeaveTriage { to: String } }      // `Set` takes what `edit` takes
 // rules(id, team_id NULL, name, on_what, only_if, effects, position, switched_on, switched_off_why, trashed_at)
-// rule_runs(id, rule_id, event_id, issue_id, at, wanted, did, went_wrong)
+// rule_runs(id, rule_id, event_id, issue_id, at, made, went_wrong)      made: the numbers of the events that it made, never their text
 pub(crate) fn follow(tx: &Tx) -> Result<(), CoreError>                 // called by Store::write, after the change and before it is saved
 impl Store { pub fn rule_clashes(&self, team: Option<&str>) -> Result<Vec<Clash>, CoreError>; }
 ```
-How it works: `Tx::event` remembers which issues got which kind of change. `follow` asks each rule that listens, top to bottom, with the row as it is now. Each rule runs in a savepoint. What it changes is written with the actor `system` and `{"rule": id}` beside the value, under the same request, so one undo takes back all of it. What a rule changes can set off others, three steps deep. An undo sets off nothing.
+How it works: `Tx::event` remembers which issues got which kind of change. `follow` asks each rule that listens, top to bottom, with the row as it is now. Each rule runs in a savepoint, as `transact` already uses one. Today `access.rs` lets the actor `system` change no issue, so `edit` gets a `Purpose::Rule(id)`: it may do what the owner may, less what the test `a_rule_cant_do_what_no_one_may` lists. What it changes is written with the actor `system` and `{"rule": id}` beside the value, under the same request, so one undo takes back all of it. What a rule changes can set off others, three steps deep. An undo sets off nothing. A rule that found nothing to do leaves no row, so no change is ever without its event.
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 rules_run_from_top_to_bottom_and_the_upper_one_wins()      // for the same field in one go; `rule_clashes` names both beforehand
@@ -247,7 +248,7 @@ a_rule_whose_project_is_in_the_trash_sleeps_and_says_so();  the_same_request_twi
 - [ ] **Step 3: Commit.** `git commit -m "core: let the owner's rules follow a change, inside the same change"`
 
 ### Task 5: Core and `non`: Triage
-**Files:** Create: `crates/core/src/triage.rs`, `NNNN_triage.sql`. Modify: `issues.rs`, `claims.rs`, `next.rs`, `inbox.rs`, `relations.rs`, `team_settings.rs`, `crates/non/src/plan.rs`. Test: `crates/core/tests/triage.rs`, `crates/non/tests/triage.rs`. **Waits for:** Task 4, and stage 4's Task 3 (snooze)
+**Files:** Create: `crates/core/src/triage.rs`, `NNNN_triage.sql`. Modify: `teams.rs` (`starting_status`, which is always "To do" today), `issues.rs`, `claims.rs`, `next.rs`, `inbox.rs`, `relations.rs`, `team_settings.rs`, `crates/non/src/plan.rs`. Test: `crates/core/tests/triage.rs`, `crates/non/tests/triage.rs`. **Waits for:** Task 4, and stage 4's Task 3 (snooze)
 
 **Interfaces. Produces:**
 ```rust
@@ -270,7 +271,7 @@ one_put_away_comes_back_at_the_day_or_when_somebody_writes()
 only_who_was_chosen_sorts_and_never_outside_text();  turning_triage_off_moves_nothing_by_itself()   // it asks where the 7 that wait should go
 an_urgent_one_is_in_the_inbox_at_once();  all_others_are_one_line_a_day()                            // "12 new in Triage"
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 11 passed. `duplicates.rs` also looks at what was declined, so that the same finding isn't filed five times. **Commit.** `git commit -m "core, non: let what agents find wait for a yes"`
+- [ ] **Step 2: Run, implement, run.** Expected: 12 passed. `duplicates.rs` also looks at what was declined, so that the same finding isn't filed five times. **Commit.** `git commit -m "core, non: let what agents find wait for a yes"`
 
 ### Task 6: Core and `non`: suggestions, counted from similar issues
 **Files:** Create: `crates/core/src/suggest.rs`. Modify: `NNNN_triage.sql` (if Task 5 isn't merged yet, else a file of its own), `duplicates.rs`, `crates/non/src/plan.rs`. Test: `crates/core/tests/suggest.rs`. **Waits for:** Task 5
@@ -311,7 +312,7 @@ an_issue_in_the_trash_leaves_its_step_and_comes_back_to_it()
 - [ ] **Step 2: Run, implement, run.** Expected: 11 passed. **Commit.** `git commit -m "core: add milestones and projects that wait for each other"`
 
 ### Task 9: Core: how it stood on an earlier day, and how fast it goes
-**Files:** Create: `crates/core/src/{past,pace,days}.rs`. Test: `crates/core/tests/past.rs`, `crates/core/src/pace.rs`. **Waits for:** 1b's Task 5 (undo, emptying), 1c's Task on imported history. No table
+**Files:** Create: `crates/core/src/{past,pace,days}.rs`. Test: `crates/core/tests/past.rs`, `crates/core/src/pace.rs`. **Waits for:** 1b's Task 5 (undo, emptying) and 1c's Task 3 (what came from Linear). No table
 
 **Interfaces. Produces:**
 ```rust
@@ -325,8 +326,8 @@ pub fn pace(flow: &Flow, today: Date) -> Result<Pace, NoPace>                   
 pub struct Pace { pub weeks: u32, pub early: Date, pub late: Option<Date> }     pub enum NoPace { TooShort { weeks: u32 }, MoreComesThanGoes { in_: f64, out: f64 }, NothingLeft }
 pub fn day_of(at: Ms, zone: &TimeZone) -> Date      pref "days.zone"
 ```
-**How to go back:** for each field that decides (status, project, milestone, cycle, estimate, trash), the value at the end of a day is `before` of the first event about it after that day, or today's value if there is none. An issue exists from `created_at` on. `issue.create` holds only number and title, so playing the history forward doesn't work.
-**What isn't known:** an issue from Linear has `created_at` and `finished_at`, but its older changes are lines to read and not events (1c). So before its import `begun` is `None`, and `all` and `done` are right only for the project that it is in today; `Flow` says from which day on it is exact. An issue emptied from the trash has no fields left in the history; it is in `emptied` and in no point.
+**How to go back:** for each field that decides (status, team, project, milestone, cycle, estimate, trash; for a filter also those it asks about), the value at the end of a day is `before` of the first event about it after that day, or today's value if there is none. An issue exists from `created_at` on. `issue.create` holds only number and title, so playing the history forward doesn't work.
+**What isn't known:** an issue from Linear has `created_at` and `finished_at`, but its older changes are lines to read and not events (1c). So before the last import that touched it `begun` is `None`, and `all` and `done` are right only for the project that it is in today; `Flow` says from which day on it is exact. An issue emptied from the trash has no fields left in the history; it is in `emptied` and in no point.
 **Pace:** done in every pair of weeks in a row, of the last eight whole weeks; the quickest and the slowest pair. What is left, divided by each, gives `early` and `late`. A slowest pair with nothing done gives `late: None` ("at its slowest it doesn't end").
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -370,14 +371,14 @@ Commands: `non update "Shop"` prints the count and the last update; `non update 
 
 **Interfaces. Produces:**
 ```rust
-pub enum Every { Day, Weekday, Week(Vec<Weekday>), MonthDay(u8), MonthWeekday { nth: i8, weekday: Weekday }, Year { month: u8, day: u8 } }
-pub struct Repeat { pub every: Every, pub each: u8, pub at: String }                        // each 2nd week, "08:00"
+pub enum Every { Hours(u8), Day, Weekday, Week(Vec<Weekday>), MonthDay(u8), MonthWeekday { nth: i8, weekday: Weekday }, Year { month: u8, day: u8 } }
+pub struct Repeat { pub every: Every, pub each: u8, pub at: String }                        // each 2nd week, "08:00". `Hours` is for 9b's clock only
 pub fn next_after(repeat: &Repeat, from: Date, after: Ms, zone: &TimeZone) -> Ms            // pure; 9b's schedules use it
 OwnerOp::{SaveRepeating { template, team, repeat, first_on, due_after_days }, MakeNow { id }};  What::Repeating(i64)
 // repeats(id, team_id, template_id, repeat, first_on, due_after_days, next_at, last_issue_id, switched_on, trashed_at)
 ```
 An existing issue becomes one: its text turns into a template of its own.
-- [ ] **Step 1: Write the failing tests:** `next_after` as a table of 40 cases (the 31st in a short month is its last day; each second week over New Year; a time that doesn't exist that night is the next one that does; one that exists twice is the first; another zone); `three_missed_mondays_make_one_issue` (the Mac was off; the reply names the days that were missed); `it_isnt_made_again_while_the_last_one_is_open` (the page says since when; finished: the next one comes at its day); `making_one_and_moving_the_date_is_one_change` (cut off between: neither or both, 200 hard stops); `it_skips_triage_because_the_owner_made_it`; `its_template_in_the_trash_stops_it_and_says_so`; `a_changed_template_counts_from_the_next_one_on`; `the_issue_says_that_it_comes_back_and_when`.
+- [ ] **Step 1: Write the failing tests:** `next_after_goes_by_the_calendar` as a table of 40 cases (the 31st in a short month is its last day; each second week over New Year; a time that doesn't exist that night is the next one that does; one that exists twice is the first; another zone); `three_missed_mondays_make_one_issue` (the Mac was off; the reply names the days that were missed); `it_isnt_made_again_while_the_last_one_is_open` (the page says since when; finished: the next one comes at its day); `making_one_and_moving_the_date_is_one_change` (cut off between: neither or both, 200 hard stops); `it_skips_triage_because_the_owner_made_it`; `its_template_in_the_trash_stops_it_and_says_so`; `a_changed_template_counts_from_the_next_one_on`; `the_issue_says_that_it_comes_back_and_when`.
 - [ ] **Step 2: Run, implement, run.** Expected: 8 passed. Differs from Linear on purpose: there a changed template doesn't reach recurring issues, and the next one comes whether or not the last is done. **Commit.** `git commit -m "core: make issues that come back"`
 
 ### Task 13: Core and `non`: voting on an estimate
@@ -442,7 +443,7 @@ usual_is_what_was_really_done()                            // fewer than three: 
 
 1c keeps every record as it came in `linear_raw`. This reads milestones, cycles, project updates, initiatives and templates from there. Linear isn't asked again.
 - [ ] **Step 1: Look at the shape of each record** as 1c fetched it, and write down what it lacks. If the way a template or an update is stored isn't documented, it is shown as text and said so.
-- [ ] **Step 2: Write the failing tests:** `each_kind_arrives_and_twice_changes_nothing`; `issues_are_in_their_milestone_and_cycle`; `an_update_keeps_its_day_its_words_and_who_wrote_them`, and its count says "Counted by Linear, not by Nonlinear"; `a_finished_cycle_shows_what_is_known` (new and done; begun: not known); `a_template_that_cant_be_read_whole_is_kept_as_text`; `what_was_changed_here_since_isnt_overwritten`; `the_report_counts_what_came_and_what_didnt`; Triage rules, reminders and recurring issues are named as things to set up by hand.
+- [ ] **Step 2: Write the failing tests:** `each_kind_arrives_and_twice_changes_nothing`; `issues_are_in_their_milestone_and_cycle`; `an_update_keeps_its_day_its_words_and_who_wrote_them`, and its count says "Counted by Linear, not by Nonlinear"; `a_finished_cycle_shows_what_is_known` (new and done; begun: not known); `a_template_that_cant_be_read_whole_is_kept_as_text`; `what_was_changed_here_since_isnt_overwritten`; `the_report_counts_what_came_and_what_didnt`; `what_has_to_be_set_up_by_hand_is_named` (Triage rules, reminders, recurring issues).
 - [ ] **Step 3: Implement, run, commit.** Expected: 8 passed. `git commit -m "core: bring over milestones, cycles, updates, initiatives and templates"`
 
 ### Task 19: Prove it
@@ -461,4 +462,4 @@ Built after everything else, together with 9f, because it needs other people: **
 Estimates: Tasks 2 and 7. Issue templates, form templates, recurring issues: 3, 7, 12, 14. Project milestones, dependencies, templates: 3, 8, 11. Project graph: 9, 11. Project and initiative updates, progress reports, updates drafted by an agent: 10, 11, 16. Draft projects: 2, 11. Initiatives, sub-initiatives, initiative properties: 16, 17; team initiatives: 20. Cycles: 15, 17. Triage, triage rules: 4, 5, 7; triage responsibility: one who sorts in 5, turns in 20. Triage suggestions: 6, 7. Planning poker: 13, 14.
 
 ## What this plan leaves for later
-Everything that listens to more than "enters Triage", and running a rule by the clock (9b). Closing issues that nobody touched (9b, off). Counting how good estimates were (9b, insights). Readable numbers for projects, such as `P-TST-3`: when a renamed project was once not found. Rules that ask an AI: an agent that sorts Triage does that already. Triage and updates on the phone (the first time somebody misses them there). The project's own page as a document (7).
+Everything that listens to more than "enters Triage", and running a rule by the clock (9b). Closing issues that nobody touched (9b, off). Counting how good estimates were (9b, insights). Readable numbers for projects, such as `P-TST-3`: when a renamed project was once not found. Rules that ask an AI: an agent that sorts Triage does that already. Triage and updates on the phone (the first time somebody misses them there). Finding words in updates by search. The project's own page as a document (7).

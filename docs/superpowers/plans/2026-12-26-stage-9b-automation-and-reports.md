@@ -80,10 +80,10 @@ A middle value (half took longer) needs at least 5 issues, the "slowest twentiet
 
 | Piece | Take or leave |
 |---|---|
-| d3-scale 4.0.3, d3-shape 3.2.1 (steps of an axis, places of points, stacks) | **Take.** ISC, already on our list. Together with what they need about 0.6 MB unpacked, arithmetic only. The marks are SVG made by React, in the colors of the look |
+| d3-scale 4.0.3, d3-shape 3.2.1 (steps of an axis, places of points, stacks) | **Take.** ISC, already on our list. Together with what they need about 0.7 MB unpacked, arithmetic only. The marks are SVG made by React, in the colors of the look |
 | Recharts 3.11.3 | Second choice. MIT, 9 MB unpacked, brings Redux Toolkit and its own look. The trial measures it |
-| visx 4.0.0 | Leave. MIT. Thin parts around the same two d3 packages, in more than thirty packages |
-| Chart.js 4.6.4, uPlot 1.6.32 | Leave. MIT. They draw into a canvas, where a screen reader finds nothing and no bar can get the keyboard |
+| visx 4.0.0 | Leave. MIT. More than thirty packages, for kinds of chart that nothing here needs |
+| Chart.js 4.6.4, uPlot 1.6.32 | Leave. MIT. Chart.js draws into a canvas, and its own page says that a screen reader can't read what is in there; no bar can get the keyboard. For uPlot the same is assumed, not looked up |
 | Observable Plot 0.6.19 | Leave. ISC. Brings all of d3, and draws outside React |
 
 ### What it won't do
@@ -119,6 +119,8 @@ Those of 1b, stage 4 and 9a, and:
 - **Nothing that is required may hold an agent up in the middle of its work.** Only what that agent can add itself may be asked for at `done`, and the refusal is the line to type.
 - **GitHub only through stage 3's queue,** within its share, with its closed list of questions. The new questions go on that list.
 - **Tables change only by new numbered files,** as everywhere since the first real use.
+- **A time that came is a change too.** When the clock ran an automation and it found nothing to do, its history gets one line, because its next time was moved. So no change is without its event.
+- **Emptied means gone.** A report keeps numbers of issues and questions, never their text, so 1b's promise holds that an emptied text is nowhere in the folder. Words that somebody wrote into a report or into what is new are texts of their own, with their own place in the trash.
 - **Limits:** 100 automations for each team and 100 for all, 40 dashboards with 24 tiles each, an insight looks at 20,000 issues at most and says if there were more, 15 pipelines.
 - New pinned versions: d3-scale `4.0.3`, d3-shape `3.2.1` (both ISC), and for types only @types/d3-scale `4.0.9`, @types/d3-shape `3.2.0` (both MIT).
 
@@ -158,7 +160,7 @@ docs/notes/stage-9b-trial.md, docs/notes/stage-9b-results.md
 
 **Who builds what:** one *rule builder* (2 to 5, 7), one *count builder* (9, 12, 13), one *release builder* (15, 16), one *view builder* (6, 8, 10, 11, 14, 17, 18). With the other stages never more than four at once.
 
-**What doesn't wait for 9a's end:** Tasks 9, 10, 11 and 12 (after 9a's Task 9), and 15 to 17.
+**What doesn't wait for 9a's end:** Tasks 9, 10, 11 and 12 (after 9a's Task 9), and 15 to 17 (16 needs 9a's Task 3). `ReleaseOut` is joined to the automations by whichever of Tasks 2 and 15 comes second.
 
 | Shared place | Who else touches it | How |
 |---|---|---|
@@ -191,7 +193,7 @@ docs/notes/stage-9b-trial.md, docs/notes/stage-9b-results.md
 
 **Interfaces. Produces:**
 ```rust
-pub enum When { EntersTriage, Filed, Becomes(String), Changed(Field), BeginsToFit, GotStuck, LostItsAgent, SentBack { times: u8 }, Commented(Whom), Answered,
+pub enum When { EntersTriage, Filed, Becomes(String), Changed(Field), BeginsToFit, GotStuck, LostItsAgent { times: u8 }, SentBack { times: u8 }, Commented(Whom), Answered,
   PullMerged, ChecksFailed, ProjectBecomes(String), UpdateOut, CycleEnds, ReleaseOut, TargetNear, TargetMissed, FactDue, Clock(Repeat), OnlyByHand }
 pub enum Effect { /* 9a's */ Tell(String), Relate { kind: String, to: String }, EndSnooze }           // Task 5 adds `File`
 pub struct Would { pub at: Ms, pub issue: String, pub changes: Vec<(Field, Value, Value)>, pub said: Vec<String> }
@@ -200,6 +202,7 @@ impl Store { pub fn try_on_the_past(&self, rule: &Rule, days: u16) -> Result<Tri
              pub fn try_on(&self, rule: &Rule, id: &str) -> Result<Would, CoreError>; }               // runs it, and rolls it back
 OwnerOp::{RunNow { rule, id: Option<String> }, SwitchRule { rule, on: bool }};  Op::Rules { team }     // agents may read them
 // rules: next_at, scope TEXT ('issue', 'project', 'all').   Recipes are data in `recipes.rs`, never rows
+// Filter (stage 4) gets `unchanged_for: Option<u16>`, in days; its cases go into `cases.json`, which Rust and TypeScript both read
 ```
 `TargetNear`, `TargetMissed` and `ReleaseOut` are in the list from the start and are set off once Tasks 7 and 15 are in; until then the page doesn't offer them.
 - [ ] **Step 1: Write the failing tests:**
@@ -207,7 +210,7 @@ OwnerOp::{RunNow { rule, id: Option<String> }, SwitchRule { rule, on: bool }};  
 each_when_is_set_off_by_its_event_and_by_no_other()       // table: every kind of event there is, against every When
 begins_to_fit_is_told_once()                              // still fitting after another change: silence; out and in again: once more
 the_clock_runs_a_rule_for_everything_that_fits_now();  three_missed_mornings_run_once()
-the_trial_says_what_really_happened()                     // proptest: switch a rule on, let random things happen, compare with the trial of the same rule over the same time without it
+the_trial_says_what_really_happened()                     // proptest: switch a rule on, let random things happen, then try the same rule on the same time: the same issues at the same moments. The rule only tells, so it doesn't change the course itself
 the_trial_changes_nothing();  try_on_one_issue_rolls_everything_back()       // not one row, no event, no number used up
 what_the_past_cant_say_is_counted_as_not_known()          // before the import, and emptied texts
 a_flood_switches_it_off_and_names_it()                    // 201 changes in a minute; 11 for one issue in an hour; what was done stays and can be undone in one go
@@ -217,7 +220,7 @@ an_agent_reads_rules_and_cant_change_them();  a_switched_off_rule_keeps_its_hist
 a_new_version_of_a_rule_says_what_changed()               // history, and "Put back"
 the_six_recipes_are_valid_and_off()
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 14 passed. The six recipes: a check that was sent back twice tells you; a fact whose "check again" day has come becomes an issue; an issue that lost its agent twice tells you; an urgent one that nobody took in an hour tells you; the last open part done: the issue above it goes to "Needs a check"; once a month a list of what hasn't moved for six months. **This task is attacked by a fresh agent.**
+- [ ] **Step 2: Run, implement, run.** Expected: 15 passed. The six recipes: a check that was sent back twice tells you; a fact whose "check again" day has come becomes an issue; an issue that lost its agent twice tells you; one that becomes urgent while nobody has it tells you; the last open part done: the issue above it goes to "Needs a check"; once a month a list of what hasn't moved for six months. **This task is attacked by a fresh agent.**
 - [ ] **Step 3: Commit.** `git commit -m "core: let rules listen to every event and to the clock, and try them on the past"`
 
 ### Task 3: Core and `non`: what has to be there before an issue moves
@@ -329,12 +332,12 @@ OwnerOp::{CorrectHours { issue, who: Option<String>, day, minutes: i32, why }, T
 ```rust
 pub enum ReportKind { Day, Week, Cycle, Hours }
 pub struct ReportPlan { pub id: i64, pub kind: ReportKind, pub of: Scope, pub repeat: Repeat, pub words_by: Option<String>, pub on: bool }      // words_by: a crew member; None: only what was counted
-pub struct Report { pub id: i64, pub kind: ReportKind, pub from: Ms, pub to: Ms, pub parts: Vec<(i64, Facts)>, pub waits: Vec<AskView>, pub missed: Vec<String>, pub out: Vec<String>, pub before: Option<i64>, pub words: Option<String> }
+pub struct Report { pub id: i64, pub kind: ReportKind, pub from: Ms, pub to: Ms, pub parts: Vec<(i64, Facts)>, pub waits: Vec<i64>, pub missed: Vec<String>, pub out: Vec<String>, pub before: Option<i64>, pub words: Option<String> }
 OwnerOp::{SaveReportPlan, ReportNow { kind, of, from, to }};  Op::{Reports, Report { id }, ReportWords { id, text }}
 // report_plans(…, next_at, trashed_at)   reports(id, plan_id NULL, kind, of, from_event, to_event, from_at, to_at, counted, form, words, words_by, at)
 ```
 - [ ] **Step 1: Write the failing tests:** `a_report_holds_exactly_its_days` (the first and last minute; both clock changes); `two_in_a_row_leave_nothing_out_and_tell_nothing_twice`; `a_week_says_what_changed_since_the_last` ("12 finished, 4 more than the week before", and nothing if the week before isn't whole); `a_day_on_which_nothing_happened_makes_none`; `the_mac_was_off_on_monday` (made when it wakes, for the right days); `a_cycle_says_planned_added_done_and_moved_on`; `the_report_is_there_at_its_time_and_the_words_come_when_they_come` (nobody waits for an agent; after a day without words it says "No words were written"); `an_agent_writes_words_and_no_number`; `an_old_report_says_what_it_said` (an issue reopened later; one emptied from the trash: "1 was emptied since"); `it_copies_as_markdown_with_links_that_work_here_only`.
-- [ ] **Step 2: Run, implement, run.** Expected: 10 passed. On the phone a report is one line in the inbox with its kind and days, never its content in a notice. **Commit.** `git commit -m "core, non: make reports for a day, a week and a cycle"`
+- [ ] **Step 2: Run, implement, run.** Expected: 10 passed. The marker word of 1b's Task 5 is looked for once more, with a report over an emptied issue. On the phone a report is one line in the inbox with its kind and days, never its content in a notice. **Commit.** `git commit -m "core, non: make reports for a day, a week and a cycle"`
 
 ### Task 14: Web: time and reports
 **Files:** Create: `web/src/screens/{time,reports}/`. Test: `web/tests/{time,reports}.spec.ts`. **Waits for:** Tasks 1 (second group), 12, 13
@@ -416,4 +419,4 @@ Automations and loops, scheduled or set off by an event, with trial runs: Tasks 
 **Document automations** need documents, so they come after stage 7: a page that changed, a page whose "checked until" day has passed. They are two more lines in `When` and one in `Effect`. Until then `FactDue` does the same for the shared brain.
 
 ## What this plan leaves for later
-Automations set off by chat programs, webhooks and other services, and connectors that they may use (9e). A changelog, a roadmap or a report that somebody outside can open (9d). Insights over projects and initiatives instead of issues: when three projects run beside each other for a quarter. Alerts when a number passes a limit: `Clock` with a filter does most of it. Asking for an insight in one's own words: the orchestrator does that with `non insight` (6a). Money for each hour: Nonlinear knows no prices, and 1b already says what paid keys would have cost.
+Automations set off by chat programs, webhooks and other services, and connectors that they may use (9e). A changelog, a roadmap or a report that somebody outside can open (9d). Insights over projects and initiatives instead of issues: when three projects run beside each other for a quarter. Everything of this stage on the phone, but for the lines in its inbox. Alerts when a number passes a limit: `Clock` with a filter does most of it. Asking for an insight in one's own words: the orchestrator does that with `non insight` (6a). Money for each hour: Nonlinear knows no prices, and 1b already says what paid keys would have cost.
