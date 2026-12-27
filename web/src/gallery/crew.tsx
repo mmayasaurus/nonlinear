@@ -1,16 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
+import { AccountAdd } from '../screens/crew/account-add.tsx'
+import { AccountsPage } from '../screens/crew/accounts-page.tsx'
 import { AgentForm } from '../screens/crew/agent-form.tsx'
 import { AgentRetire } from '../screens/crew/agent-retire.tsx'
 import { AgentSignOn } from '../screens/crew/agent-sign-on.tsx'
 import { CrewPage } from '../screens/crew/crew-page.tsx'
-import type { Account, CrewLinks, CrewMember } from '../screens/crew/types.ts'
+import { HooksChange } from '../screens/crew/hooks-change.tsx'
+import { HooksPage } from '../screens/crew/hooks-page.tsx'
+import type { Account, CrewLinks, CrewMember, HookPlace } from '../screens/crew/types.ts'
 import { WorkStrip } from '../screens/crew/work-strip.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { CrewView } from '../wire/CrewView.ts'
 import type { NewCrew } from '../wire/NewCrew.ts'
-import { accounts as allAccounts, members as allMembers, pullsOf, retired as allRetired } from './crew-samples.ts'
+import { accounts as allAccounts, hookPlaces, linesOf, members as allMembers, pullsOf, retired as allRetired } from './crew-samples.ts'
 import './crew.css'
 
 const links: CrewLinks = {
@@ -71,13 +75,14 @@ const fresh = (crew: CrewView): CrewMember => ({
   crew, on_shift: false, last_heard: null, work: { has: [], checks: [], owns: [], lately: [], waiting_on_you: 0 },
 })
 
+const off = asked.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined
+
 function Window({ place }: { place: string }) {
-  const off = asked.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined
   const [crew, setCrew] = useState({
     members: asked.has('empty') ? [] : allMembers,
     retired: asked.has('retired') ? allRetired : [],
   })
-  const [accounts] = useState<Account[]>(() =>
+  const [accounts, setAccounts] = useState<Account[]>(() =>
     allAccounts.map((one) => (asked.has('paid') && one.program === 'codex' ? { ...one, signed_in: 'paid_key' } : one)))
   const [open, setOpen] = useState<Open | null>(null)
   const close = () => { setOpen(null) }
@@ -105,9 +110,12 @@ function Window({ place }: { place: string }) {
     }))
     close()
   }
+  if (page === 'hooks') return <Frame><Hooks /></Frame>
+  if (page === 'accounts') {
+    return <Frame><Accounts accounts={accounts} setAccounts={setAccounts} crew={crew.members.map((one) => one.crew)} /></Frame>
+  }
   return (
-    <div className="crew-window">
-      <main tabIndex={-1}>
+    <Frame>
         <CrewPage
           {...crew}
           accounts={accounts}
@@ -148,7 +156,98 @@ function Window({ place }: { place: string }) {
             onClose={close}
           />
         )}
-      </main>
+    </Frame>
+  )
+}
+
+/** A place as in the window, with room for the sidebar at the left. */
+function Frame({ children }: { children: ReactNode }) {
+  return (
+    <div className="crew-window">
+      <main tabIndex={-1}>{children}</main>
     </div>
+  )
+}
+
+interface AccountsProps {
+  accounts: Account[]
+  setAccounts: (change: (now: Account[]) => Account[]) => void
+  crew: CrewView[]
+}
+
+/** Nothing is started here. `gallery-signed-in` is what a program says later. */
+function Accounts({ accounts, setAccounts, crew }: AccountsProps) {
+  const [signingIn, setSigningIn] = useState<string[]>(asked.has('asking') ? ['Gemini, in Antigravity'] : [])
+  const [isAdding, setIsAdding] = useState(false)
+  const [askedAt, setAskedAt] = useState(() => Date.now())
+  useEffect(() => {
+    const onSignedIn = (event: Event) => {
+      const { detail } = event as CustomEvent<string>
+      setAccounts((now) => now.map((one) => (one.label === detail ? { ...one, signed_in: 'plan' } : one)))
+      setSigningIn((now) => now.filter((label) => label !== detail))
+    }
+    window.addEventListener('gallery-signed-in', onSignedIn)
+    return () => { window.removeEventListener('gallery-signed-in', onSignedIn) }
+  }, [setAccounts])
+  return (
+    <>
+      <AccountsPage
+        accounts={accounts}
+        crew={crew}
+        links={links}
+        signingIn={signingIn}
+        askedAt={askedAt}
+        off={off}
+        onAdd={() => { setIsAdding(true) }}
+        onSignIn={({ label }) => { setSigningIn((now) => [...new Set([...now, label])]) }}
+        onAskAgain={() => { setAskedAt(Date.now()) }}
+      />
+      {isAdding && (
+        <AccountAdd
+          accounts={accounts}
+          off={off}
+          onAdd={({ label, program, own_key }) => {
+            const family = own_key ? 'GLM' : 'Claude'
+            const added: Account = { label, program, own_key, family, signed_in: 'no', installed: true, own_folder: true, guide: null }
+            setAccounts((now) => [...now, added])
+            if (!own_key) setSigningIn((now) => [...now, label])
+            setIsAdding(false)
+          }}
+          onClose={() => { setIsAdding(false) }}
+        />
+      )}
+    </>
+  )
+}
+
+function Hooks() {
+  const [places, setPlaces] = useState<HookPlace[]>(() => hookPlaces.map((one) => (
+    asked.has('trouble') && one.id === 'glm' ? { ...one, trouble: 'It isn’t valid JSON: a comma is missing in line 12.' } : one)))
+  const [open, setOpen] = useState<{ does: 'add' | 'take_away'; place: HookPlace } | null>(null)
+  const close = () => { setOpen(null) }
+  return (
+    <>
+      <HooksPage
+        places={places}
+        links={links}
+        off={off}
+        onAdd={(place) => { setOpen({ does: 'add', place }) }}
+        onTakeAway={(place) => { setOpen({ does: 'take_away', place }) }}
+        onLookAgain={({ id }) => { setPlaces((now) => now.map((one) => (one.id === id ? { ...one, trouble: null } : one))) }}
+      />
+      {open && (
+        <HooksChange
+          {...open}
+          change={asked.has('looking') ? null : { file: open.place.file, lines: linesOf(open.place) }}
+          off={off}
+          onYes={() => {
+            const added = open.does === 'add'
+            setPlaces((now) => now.map((one) => (one.id === open.place.id ? { ...one, added, last_sign: null } : one)))
+            close()
+          }}
+          onClose={close}
+        />
+      )}
+    </>
   )
 }

@@ -1,0 +1,242 @@
+/* AI accounts and hooks: one line for each, in a narrow column. */
+@layer screens {
+  .settings {
+    flex: 1;
+    min-height: 0;
+    padding: 38px 40px;
+    overflow: auto;
+
+    > div {
+      width: 780px;
+      max-width: 100%;
+      margin: 0 auto;
+    }
+
+    @media (max-height: 700px) {
+      padding: 20px 24px;
+    }
+  }
+
+  .settings-intro {
+    margin-bottom: 22px;
+    font-size: 15px;
+    line-height: 1.5;
+    text-wrap: pretty;
+
+    @media (max-height: 700px) {
+      margin-bottom: 16px;
+    }
+  }
+
+  .settings-list {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    overflow: hidden;
+    --ko: var(--card);
+  }
+
+  .settings-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    padding: 13px 16px 14px;
+
+    & + & {
+      border-top: 1px solid var(--line);
+    }
+    &[data-now] {
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+  }
+  .settings-mark {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    padding-top: 1px;
+  }
+  .settings-words {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+
+    h2 {
+      font-size: 15px;
+      line-height: 1.35;
+    }
+    > p:not(.settings-state) {
+      margin-top: 2px;
+      text-wrap: pretty;
+    }
+  }
+  .settings-state {
+    color: var(--mut);
+
+    &[data-tone='prog'] {
+      color: var(--prog);
+    }
+    &[data-tone='stuck'] {
+      color: var(--stuck);
+    }
+    &[data-tone='ink'] {
+      color: var(--ink);
+    }
+    &:not([data-tone='mut']) {
+      font-weight: 600;
+    }
+  }
+  .settings-faces {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+    max-width: 176px;
+    padding-top: 3px;
+  }
+  .settings-action {
+    flex: none;
+    display: flex;
+    justify-content: flex-end;
+    width: 118px;
+  }
+
+  .settings-foot {
+    margin-top: 16px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.5;
+
+    @media (max-height: 700px) {
+      margin-top: 12px;
+    }
+  }
+
+  .settings-asked {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  /* What to do, step by step. */
+  .settings-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 8px;
+    counter-reset: step;
+
+    li {
+      display: flex;
+      gap: 9px;
+      counter-increment: step;
+
+      &::before {
+        content: counter(step);
+        flex: none;
+        width: 20px;
+        height: 20px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 18px;
+        text-align: center;
+      }
+    }
+  }
+
+  .account-add {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+
+    .choice {
+      padding: 11px 16px;
+    }
+  }
+
+  .hooks-change {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: -7px;
+
+    h3 {
+      margin-bottom: 8px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+    }
+  }
+  .hooks-when > div {
+    display: flex;
+    gap: 14px;
+    padding: 7px 0;
+
+    & + div {
+      border-top: 1px solid var(--line);
+    }
+    dt {
+      flex: none;
+      width: 170px;
+      font-weight: 600;
+    }
+  }
+  .hooks-file {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--well);
+    font-size: 13px;
+    --ko: var(--well);
+
+    > p {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 13px;
+      border-bottom: 1px solid var(--line);
+
+      > code {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      > span {
+        color: var(--mut);
+      }
+    }
+    > code {
+      display: block;
+      padding: 10px 13px;
+      line-height: 1.6;
+      user-select: text;
+    }
+  }
+  /* A long line goes on below itself. Nothing that is agreed to may be out of sight. */
+  .hooks-line {
+    display: block;
+    padding-left: 16px;
+    text-indent: -16px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+
+    > b {
+      display: inline-block;
+      width: 16px;
+      color: var(--done);
+      text-indent: 0;
+    }
+    &[data-goes] > b {
+      color: var(--stuck);
+    }
+  }
+  .hooks-left {
+    display: flex;
+    gap: 9px;
+    line-height: 1.45;
+  }
+}

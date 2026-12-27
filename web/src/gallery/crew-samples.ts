@@ -106,3 +106,8 @@ export const hookPlaces: HookPlace[] = [
   { id: 'codex', name: 'Codex, in Terminal', program: 'codex', in: 'terminal', file: '~/.codex/hooks.json', added: false, last_sign: null },
   { id: 'glm', name: 'GLM', program: 'claude', in: 'terminal', file: '~/glm/settings.json', added: true, last_sign: before(0.1) },
 ].map((one) => ({ trouble: null, ...one }) as HookPlace)
+
+/** Four lines like those that the server would show. */
+export const linesOf = ({ program }: HookPlace) =>
+  ['SessionStart', 'PostToolUse', 'Stop', 'SessionEnd'].map((moment, i) =>
+    `"${moment}": [{"hooks": [{"type": "command", "command": "non hook --program ${program}"}]}]${i < 3 ? ',' : ''}`)

@@ -1,0 +1,87 @@
+import type { ReactNode } from 'react'
+import { StatusMark } from '../../icons/marks.tsx'
+import { Button } from '../../parts/button.tsx'
+import { CrewScreen } from './head.tsx'
+import { HeardAt } from './heard.tsx'
+import { Settings, SettingsLine } from './settings.tsx'
+import type { CrewLinks, HookPlace } from './types.ts'
+import { programs } from './words.ts'
+
+export interface HooksPageProps {
+  places: readonly HookPlace[]
+  links: Pick<CrewLinks, 'crew' | 'accounts' | 'hooks'>
+  /** Shows the lines first and asks: it opens `HooksChange`. */
+  onAdd: (place: HookPlace) => void
+  /** The same for taking them away. */
+  onTakeAway: (place: HookPlace) => void
+  /** Reads the file again that couldn't be read. */
+  onLookAgain: (place: HookPlace) => void
+  off?: string | undefined
+}
+
+/** Where hooks are, and whether signs of them arrive. */
+export function HooksPage({ places, links, onAdd, onTakeAway, onLookAgain, off }: HooksPageProps) {
+  return (
+    <CrewScreen page="hooks" links={links}>
+      <Settings
+        label="Hooks"
+        intro="A hook is a small command that a program runs by itself while an agent works. It tells Nonlinear that the agent is busy, so that nobody else is given its issue."
+        foot="Antigravity has no hooks here. Nonlinear notices it by its commands and by the files it saves."
+      >
+        {places.map((place) => {
+          const button = (words: string, look: 'quiet' | 'secondary', onPress: (place: HookPlace) => void) => (
+            <Button look={look} off={off} label={`${words} ${place.name}`} onPress={() => { onPress(place) }}>{words}</Button>
+          )
+          return (
+            <Place key={place.id} place={place} takeAway={button('Take away', 'quiet', onTakeAway)} add={button('Add hooks…', 'secondary', onAdd)} again={button('Look again', 'secondary', onLookAgain)} />
+          )
+        })}
+      </Settings>
+    </CrewScreen>
+  )
+}
+
+function Place({ place, takeAway, add, again }: { place: HookPlace; takeAway: ReactNode; add: ReactNode; again: ReactNode }) {
+  const { name, program, added, last_sign, trouble, file } = place
+  const by = programs[program].name
+  if (trouble !== null) {
+    return (
+      <SettingsLine mark={<StatusMark kind="stuck" silent />} name={name} state="Its settings can’t be read" tone="stuck" action={again}>
+        <p>{trouble}</p>
+        <p>The file is <code>{file}</code>. Nonlinear has changed nothing in it.</p>
+      </SettingsLine>
+    )
+  }
+  if (!added) {
+    return (
+      <SettingsLine mark={<StatusMark kind="todo" silent />} name={name} state="No hooks yet" action={add}>
+        {program === 'codex' && (
+          <p>It has settings of its own, apart from {place.in === 'app' ? 'the ones in Terminal' : 'the app’s'}.</p>
+        )}
+      </SettingsLine>
+    )
+  }
+  if (last_sign !== null) {
+    return <SettingsLine mark={<StatusMark kind="done" silent />} name={name} state={<>Works. Last sign <HeardAt at={last_sign} /></>} action={takeAway} />
+  }
+  return (
+    <SettingsLine mark={<StatusMark kind="progress" silent />} name={name} state={`No sign from ${by} yet`} tone="prog" action={takeAway}>
+      {program === 'codex' ? (
+        <>
+          <p>Codex waits until you approve a hook, and doesn’t tell you that it waits.</p>
+          <ol className="settings-steps">
+            <li>
+              {place.in === 'app'
+                ? <span>In the Codex app, open <strong>Settings</strong>, then <strong>Hooks</strong>.</span>
+                : <span>In Codex, type <code>/hooks</code>.</span>}
+            </li>
+            <li><span>Approve the lines from Nonlinear.</span></li>
+            <li><span>Start any session. This line then changes by itself.</span></li>
+          </ol>
+        </>
+      ) : (
+        <p>Start any session of {by}. This line then changes by itself.</p>
+      )}
+    </SettingsLine>
+  )
+}
