@@ -665,6 +665,7 @@ fn is_in_the_way(why: &str) -> bool {
         " Let the group allow more than one first.",
         " Let the group allow more than one first, or take the other label off.",
         " and there it allows one label at most. Change it there first.",
+        " is in no group, so there is nothing to choose from.",
         // It is finished by now.
         " is finished, so it can't be stuck.",
     ];
@@ -703,6 +704,21 @@ fn id_of(values: &Values, issue: &Value) -> String {
     let prefix = of("teams", &of("issues", issue, "team_id"), "prefix");
     let prefix = prefix.as_str().unwrap_or_default();
     format!("{prefix}-{}", of("issues", issue, "number"))
+}
+
+/// Whether an issue isn't in the team of a label any more that is in the trash. `row` says which
+/// issue has which label.
+fn cant_go_along(theirs: &Values, now: &Values, row: &str) -> bool {
+    let row: Value = serde_json::from_str(row).unwrap();
+    let of = |values: &Values, table: &str, column: &str, of: &str| {
+        let key = [table.into(), row[column].to_string(), of.into()];
+        values.get(&key).cloned().unwrap_or_default()
+    };
+    let its_team = of(now, "labels", "label_id", "team_id");
+    of(now, "labels", "label_id", "trashed_at") == json!(true)
+        && !its_team.is_null()
+        && of(theirs, "issues", "issue_id", "team_id") == its_team
+        && of(now, "issues", "issue_id", "team_id") != its_team
 }
 
 /// What the owner was told would go into the trash along with a project or a team.
@@ -801,11 +817,13 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
                 asked.iter().any(|one| owners(one) && one.what == issue)
                     || lies_in_the_trash("crew", &row["crew_id"].to_string())
             }
-            // The owner saw all of the list, or that things would lose a label.
+            // The owner saw all of the list, or that things would lose a label. Or the issue went
+            // back to its team, and a label of the other one, which is in the trash, can't go along.
             ["issue_labels" | "project_labels", ..] => {
                 [Field::Labels, Field::Group, Field::PickOne]
                     .map(over)
                     .contains(&true)
+                    || cant_go_along(all[2], all[3], &key[1])
             }
             ["done_means", ..] => over(Field::DoneMeans),
             ["crew_teams", ..] => over(Field::Teams),
