@@ -86,7 +86,7 @@ fn two(b: &Bench) -> (Agent, Agent) {
     (b.agent("agent-a", "one"), b.agent("agent-b", "two"))
 }
 
-fn of<'a>(stats: &'a WorkStats, name: &str) -> &'a nonlinear_core::AgentWork {
+fn of<'a>(stats: &'a WorkStats, name: &str) -> &'a nonlinear_core::AgentStats {
     let mut agents = stats.agents.iter();
     agents.find(|one| one.agent.name == name).unwrap()
 }
@@ -276,6 +276,29 @@ fn canceled_ones_leave_the_pile_and_arent_finished() {
     just(&some.finished, &[&one]);
     just(&some.opened, &[&four]);
     assert_eq!((some.open_before, some.open_after), (3, 1));
+}
+
+#[test]
+fn the_pile_is_what_was_open_then_and_not_what_is_open_now() {
+    let b = Bench::quick();
+    go_to(&b, "2024-01-10T10:00");
+    let [again, for_good, later] = ["1", "2", "3"].map(|title| b.issue(title));
+    status(&b, &again, "done");
+    status(&b, &for_good, "done");
+    go_to(&b, "2024-01-12T10:00");
+    // An old one is opened again. That makes the pile bigger, and it isn't new.
+    status(&b, &again, "todo");
+    status(&b, &again, "progress");
+    let some = stats_from(&b, wall("2024-01-11T00:00"));
+    assert_eq!((some.open_before, some.open_after), (1, 2));
+    just(&some.opened, &[]);
+    // Up to a moment that is over: it was open then, although it is done by now.
+    go_to(&b, "2024-01-14T10:00");
+    status(&b, &later, "done");
+    let (from, to) = (wall("2024-01-11T00:00"), wall("2024-01-13T00:00"));
+    let then = b.store.work_stats_in(&zone(NEW_YORK), from, to, None);
+    let then = then.unwrap();
+    assert_eq!((then.open_before, then.open_after), (1, 2));
 }
 
 #[test]

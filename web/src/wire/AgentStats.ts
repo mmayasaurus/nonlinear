@@ -2,7 +2,7 @@
 import type { Agent } from "./Agent.ts";
 import type { Behind } from "./Behind.ts";
 
-export type AgentWork = { agent: Agent, 
+export type AgentStats = { agent: Agent, 
 /**
  * What it had claimed to work on last, and finished.
  */

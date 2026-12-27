@@ -1,7 +1,8 @@
 //! The lines of Codex's session files.
 //!
 //! OpenAI has written nothing down about their form that could be found. What is here comes from
-//! what others found out, on 2026-12-27:
+//! what others found out, on 2026-12-27. The source of these readers wasn't read itself, only
+//! what a tool told about it, and no real file was looked at:
 //! - Which files there are: the guide of `ccusage` (ccusage.com/guide/codex).
 //! - The fields of a line: the readers `llm-tokei` 0.1.6, `codexusage` 0.4.0 and `obol-core`
 //!   0.4.1 (docs.rs). `session_meta` begins a file, `turn_context` names the model, and an

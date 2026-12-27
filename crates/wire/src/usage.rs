@@ -209,7 +209,7 @@ pub struct HowLong {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
-pub struct AgentWork {
+pub struct AgentStats {
     pub agent: Agent,
     /// What it had claimed to work on last, and finished.
     pub finished: Behind,
@@ -224,7 +224,7 @@ pub struct AgentWork {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
-pub struct ProjectWork {
+pub struct ProjectStats {
     pub id: i64,
     pub team: String,
     pub name: String,
@@ -273,15 +273,16 @@ pub struct WorkStats {
     /// Done then, and still done. One that is canceled or a duplicate isn't finished.
     pub finished: Behind,
     pub opened: Behind,
-    /// How many were open at `from` and at `to`. These two say whether the pile got bigger:
-    /// what is canceled leaves it too, and isn't in `finished`.
+    /// How many were open at `from` and at `to`, by what their statuses were then. These two say
+    /// whether the pile got bigger: what is canceled leaves it too and isn't in `finished`, and
+    /// what is opened again comes back to it.
     pub open_before: i64,
     pub open_after: i64,
     /// In the crew's order. Behind them those who are retired, if they did something.
-    pub agents: Vec<AgentWork>,
+    pub agents: Vec<AgentStats>,
     /// By team and name. Those on which there was nothing to do and nothing is open are left
     /// out.
-    pub projects: Vec<ProjectWork>,
+    pub projects: Vec<ProjectStats>,
     /// How long questions waited until the owner answered. `null`: none was answered.
     pub waited: Option<HowLong>,
     /// From the first time that somebody claimed an issue until it was done, nights and

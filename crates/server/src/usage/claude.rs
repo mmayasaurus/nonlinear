@@ -1,6 +1,7 @@
 //! The lines of Claude Code's session files.
 //!
-//! Where the knowledge of the form comes from, on 2026-12-27:
+//! Where the knowledge of the form comes from, on 2026-12-27. The source of these readers wasn't
+//! read itself, only what a tool told about it, and no real file was looked at:
 //! - Which files there are: Claude Code's documentation (code.claude.com/docs/en/sessions and
 //!   claude-directory). It also says that the form of the lines is its own affair and changes
 //!   from one version to the next. So whatever isn't as described here is said to be odd.
@@ -12,7 +13,7 @@
 //!   `obol-core`, which takes the last one. Later lines have as much or more, so the largest
 //!   number of each kind is the same.
 //! - That a line of a helper has the `sessionId` of the session that started it: the notes on
-//!   session files that come with `oh-my-opencode` 4.18.2.
+//!   session files that come with `oh-my-opencode` 4.18.2, as a search showed them.
 //!
 //! `ccusage` does the same job (ccusage.com). Its source wasn't looked at.
 //!

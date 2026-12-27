@@ -13,14 +13,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::claims::{NEEDS_CHECK, awake_until};
 use crate::days::{beginning_of, day_of, each_day, last_days};
 use crate::stats_times::{Time, answered, gaps, length, once_stuck, stuck_times, verdicts};
 use crate::teams::{finishes, team_id};
 use crate::{
-    Actor, Agent, AgentWork, Behind, Checks, CoreError, HowLong, Ms, ProjectWork, Store,
+    Actor, Agent, AgentStats, Behind, Checks, CoreError, HowLong, Ms, ProjectStats, Store,
     StuckTimes, Took, WorkDay, WorkStats,
 };
 
@@ -174,6 +174,8 @@ struct Issue {
     project: Option<i64>,
     due_on: Option<String>,
     made: Ms,
+    /// When anything about it was changed the last time.
+    changed: Ms,
     /// When it was done, canceled, or said to be a duplicate, if it still is.
     closed: Option<Ms>,
 }
@@ -204,7 +206,7 @@ impl All {
     fn load(conn: &Connection, team: Option<i64>) -> Result<All, CoreError> {
         let mut statement = conn.prepare(
             "SELECT issues.id, prefix || '-' || number, title, kind, project_id, due_on, created_at,
-                 finished_at
+                 finished_at, updated_at
              FROM issues JOIN teams ON teams.id = issues.team_id
              JOIN statuses ON statuses.id = status_id
              WHERE issues.trashed_at IS NULL AND teams.trashed_at IS NULL
@@ -224,6 +226,7 @@ impl All {
                     project: r.get(4)?,
                     due_on: r.get(5)?,
                     made: r.get(6)?,
+                    changed: r.get(8)?,
                 })
             })?
             .collect::<Result<Vec<Issue>, _>>()?;
@@ -272,8 +275,8 @@ impl All {
             from: span.from,
             to: span.to,
             days: self.days(span, &finished, &opened),
-            open_before: self.open_at(span.from),
-            open_after: self.open_at(span.until),
+            open_before: self.open_at(conn, span.from)?,
+            open_after: self.open_at(conn, span.until)?,
             finished: self.behind(&finished),
             opened: self.behind(&opened),
             projects: self.projects(conn, span, &finished, &work)?,
@@ -304,10 +307,22 @@ impl All {
         }
     }
 
-    /// How many were open just before this moment.
-    fn open_at(&self, at: Ms) -> i64 {
-        let was = |issue: &Issue| issue.made < at && issue.closed.is_none_or(|closed| closed >= at);
-        count(self.those(was).len())
+    /// How many were open just before this moment. The first change of its status since then
+    /// says what an issue was until that, whatever became of it later.
+    fn open_at(&self, conn: &Connection, at: Ms) -> Result<i64, CoreError> {
+        let mut next = conn.prepare(
+            "SELECT before ->> 'kind' FROM events
+             WHERE issue_id = ?1 AND kind = 'issue.status' AND at >= ?2 ORDER BY id LIMIT 1",
+        )?;
+        let mut open = 0;
+        for issue in self.issues.iter().filter(|issue| issue.made < at) {
+            let was: Option<String> = match issue.changed < at {
+                true => None,
+                false => next.query_row([issue.id, at], |r| r.get(0)).optional()?,
+            };
+            open += i64::from(!finishes(was.as_deref().unwrap_or(&issue.kind)));
+        }
+        Ok(open)
     }
 
     fn days(&self, span: &Span, finished: &Places, opened: &Places) -> Vec<WorkDay> {
@@ -393,7 +408,7 @@ impl All {
         Ok(work)
     }
 
-    fn agents(&self, conn: &Connection, mut work: Work) -> Result<Vec<AgentWork>, CoreError> {
+    fn agents(&self, conn: &Connection, mut work: Work) -> Result<Vec<AgentStats>, CoreError> {
         let mut agents = Vec::new();
         for (agent, is_retired) in everybody(conn)? {
             let did = work.by_crew.remove(&agent.id);
@@ -402,7 +417,7 @@ impl All {
             }
             let did = did.unwrap_or_default();
             let times = did.times.iter().map(|(_, time)| *time).collect();
-            agents.push(AgentWork {
+            agents.push(AgentStats {
                 agent,
                 finished: self.behind(&did.finished),
                 checked: self.behind(&did.checked),
@@ -419,7 +434,7 @@ impl All {
         span: &Span,
         finished: &Places,
         work: &Work,
-    ) -> Result<Vec<ProjectWork>, CoreError> {
+    ) -> Result<Vec<ProjectStats>, CoreError> {
         let mut at_work: HashMap<i64, Ms> = HashMap::new();
         for did in work.by_crew.values() {
             let mut times: BTreeMap<i64, Vec<Time>> = BTreeMap::new();
@@ -445,7 +460,7 @@ impl All {
             if open.is_empty() && done.is_empty() && at_work == 0 {
                 continue;
             }
-            projects.push(ProjectWork {
+            projects.push(ProjectStats {
                 id: one.id,
                 team: one.team,
                 name: one.name,
