@@ -341,6 +341,9 @@ pub(crate) enum Command {
         /// The description
         #[arg(long, value_name = "TEXT")]
         desc: Option<String>,
+        /// The same, out of this file
+        #[arg(long, value_name = "PATH", conflicts_with = "desc")]
+        description_file: Option<PathBuf>,
         /// Such as bug, feature, chore or docs
         #[arg(long = "type", value_name = "TYPE")]
         kind: Option<String>,

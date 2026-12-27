@@ -679,6 +679,46 @@ fn a_path_is_the_same_however_it_is_written() {
     assert_eq!(there(), json!(["src/B.rs"]));
 }
 
+/// A program that failed leaves nothing too, and a pipe that was forgotten.
+#[test]
+fn nothing_to_read_is_no_text() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue_with(json!({ "title": "One", "description": "Its text" }));
+    a.does(&["claim", &id]);
+    fs::write(a.folder.join("empty.md"), "\n\n").unwrap();
+    fs::write(a.folder.join("text.md"), "Out of a file\n").unwrap();
+    let number = seen(&a, &id);
+    let nothing = "There was no text to read, so nothing was done.";
+    for text in [
+        ["--description-file", "empty.md"],
+        ["--desc", "-"],
+        ["--description-file", "-"],
+    ] {
+        let said = a.fails(1, &["edit", &id, "--seen", &number, text[0], text[1]]);
+        assert_eq!(
+            said,
+            format!("{nothing} To leave the description empty: --desc \"\"\n")
+        );
+        let said = a.fails(1, &["create", "A new one", text[0], text[1]]);
+        assert_eq!(said, format!("{nothing}\n"));
+    }
+    // Whatever command it is that reads one.
+    for words in [
+        &["comment", &id, "-"][..],
+        &["done", &id, "-"],
+        &["handoff", &id, "--next", "-"],
+    ] {
+        assert_eq!(a.fails(1, words), format!("{nothing}\n"), "{words:?}");
+    }
+    assert_eq!(a.ok(&["view", &id])["description"], "Its text");
+    a.does(&["edit", &id, "--seen", &number, "--desc", ""]);
+    assert_eq!(a.ok(&["view", &id])["description"], "");
+    let new = a.ok(&["create", "A new one", "--description-file", "text.md"]);
+    let new = a.ok(&["view", new.as_str().unwrap()]);
+    assert_eq!(new["description"], "Out of a file");
+}
+
 /// A new group allows one label at most.
 #[test]
 fn a_label_takes_the_place_of_the_other_one_in_its_group() {

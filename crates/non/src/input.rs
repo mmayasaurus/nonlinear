@@ -2,6 +2,7 @@
 
 use std::fs::File;
 use std::io::{self, IsTerminal, Read};
+use std::path::PathBuf;
 
 use nonlinear_wire::{MAX_CALL, quoted};
 
@@ -16,25 +17,48 @@ const DASH: &str = "-";
 /// for itself.
 pub(crate) fn fill(command: &mut Command, dash_is_text: bool, quietly: bool) -> Result<(), String> {
     let written = from_file(command)?;
-    from_input(command, dash_is_text, quietly)?;
+    let read = from_input(command, dash_is_text, quietly)?;
+    // A program that failed leaves nothing too, and a pipe that somebody forgot. Then a text
+    // that is there would be gone.
+    let nothing = |text: &String| text.trim().is_empty();
+    if written.iter().chain(&read).any(nothing) {
+        let mut why = "There was no text to read, so nothing was done.".to_owned();
+        if matches!(command, Command::Edit { .. }) {
+            why.push_str(" To leave the description empty: --desc \"\"");
+        }
+        return Err(why);
+    }
     // Only now: a file with nothing but a - in it says just that.
-    if let (Some(text), Command::Edit { edits, .. }) = (written, command) {
-        edits.desc = Some(text);
+    if let (Some(text), Some((_, desc))) = (written, description(command)) {
+        *desc = Some(text);
     }
     Ok(())
+}
+
+/// The path of a file and the text that a command can take for a description.
+fn description(command: &mut Command) -> Option<(&mut Option<PathBuf>, &mut Option<String>)> {
+    match command {
+        Command::Edit { edits, .. } => Some((&mut edits.description_file, &mut edits.desc)),
+        Command::Create {
+            description_file,
+            desc,
+            ..
+        } => Some((description_file, desc)),
+        _ => None,
+    }
 }
 
 /// The text of the file that the command names for a description, if it names one. As
 /// elsewhere, a path that is only a - is standard input.
 fn from_file(command: &mut Command) -> Result<Option<String>, String> {
-    let Command::Edit { edits, .. } = command else {
+    let Some((file, desc)) = description(command) else {
         return Ok(None);
     };
-    let Some(path) = edits.description_file.take() else {
+    let Some(path) = file.take() else {
         return Ok(None);
     };
     if path.as_os_str() == DASH {
-        edits.desc = Some(DASH.into());
+        *desc = Some(DASH.into());
         return Ok(None);
     }
     let name = quoted("", &path.to_string_lossy());
@@ -45,10 +69,15 @@ fn from_file(command: &mut Command) -> Result<Option<String>, String> {
     Ok(Some(text))
 }
 
-fn from_input(command: &mut Command, dash_is_text: bool, quietly: bool) -> Result<(), String> {
+/// Gives back what was read, if there was a place for it.
+fn from_input(
+    command: &mut Command,
+    dash_is_text: bool,
+    quietly: bool,
+) -> Result<Option<String>, String> {
     let mut dashes = dashes(command, dash_is_text);
     let Some(text) = dashes.pop() else {
-        return Ok(());
+        return Ok(None);
     };
     if !dashes.is_empty() {
         return Err(
@@ -62,7 +91,7 @@ fn from_input(command: &mut Command, dash_is_text: bool, quietly: bool) -> Resul
         print(To::Errors, What::Text(hint));
     }
     *text = read(stdin.lock())?;
-    Ok(())
+    Ok(Some(text.clone()))
 }
 
 /// What somebody has to know who types the text by hand. Otherwise it looks as if

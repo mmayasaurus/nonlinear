@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::args::{self, Asks, Command, Hooks, NotRead};
 use crate::client::{Client, ClientError, SignedIn, WAIT, home, shaped};
-use crate::edit::number_of;
+use crate::edit::{number_of, was_read};
 use crate::ending::{Done, Ending, FAILED, Failed, STAND_DOWN, WORKED};
 use crate::identity::{self, Source};
 use crate::output::{To, What, print};
@@ -648,6 +648,7 @@ impl Ready {
             title,
             team,
             desc,
+            description_file,
             kind,
             area,
             platform,
@@ -663,6 +664,7 @@ impl Ready {
         else {
             return Err(Failed::new("That isn't a new issue."));
         };
+        was_read(description_file.as_deref())?;
         let mut labels = labels.clone();
         // One of a group, of which an issue has only one.
         labels.extend(platform.iter().map(|name| format!("Platform › {name}")));

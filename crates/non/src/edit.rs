@@ -82,6 +82,18 @@ impl Ready {
     }
 }
 
+/// Refuses a file that is still only a path. `input::fill` reads it, but not for whoever
+/// asks in another way than with a command that is typed.
+pub(crate) fn was_read(description_file: Option<&Path>) -> Result<(), Failed> {
+    if description_file.is_none() {
+        return Ok(());
+    }
+    Err(Failed::new(
+        "The file with the description wasn't read, so nothing was done. Give its text with \
+         --desc.",
+    ))
+}
+
 /// Refuses what can't be meant, before anybody is asked.
 fn makes_sense(edits: &Edits) -> Result<(), Failed> {
     let Edits {
@@ -104,13 +116,7 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
         clear,
         owners,
     } = edits;
-    // `input::fill` has read it by now, if there was one that can be read here.
-    if description_file.is_some() {
-        return Err(Failed::new(
-            "The file with the description wasn't read, so nothing was done. Give its text with \
-             --desc.",
-        ));
-    }
+    was_read(description_file.as_deref())?;
     let has_text = title.is_some() || desc.is_some();
     let lists = [labels, no_labels, blocked_by, no_blocked_by, touches];
     let says_something = has_text
