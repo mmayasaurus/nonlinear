@@ -14,6 +14,12 @@ async function open(page: Page, show: string, more: Record<string, string> = {})
   return said
 }
 
+/** Nothing of this kind was asked for. It looks at once: a toast goes away by itself, so whoever
+    waits for that sees nothing wrong. */
+async function expectNotSaid(page: Page, words: string | RegExp) {
+  expect(await page.getByText(words).count()).toBe(0)
+}
+
 const pages = [
   'Preferences', 'PreferencesOff', 'PreferencesUnasked', 'PreferencesLook',
   'Backups', 'BackupsTrouble', 'BackupsSame', 'BackupsNone', 'LookInside', 'BarTest', 'BarPractice',
@@ -21,7 +27,7 @@ const pages = [
   'StartYou', 'StartTeam', 'StartTeamRefused', 'StartBackup', 'StartBackupFolder', 'StartAgent', 'StartNon',
 ]
 const dialogs = [
-  'TellMe', 'TellMeOff', 'GoBack', 'GoBackCounting', 'GoBackFailed',
+  'TellMe', 'TellMeOff', 'GoBack', 'GoBackCounting', 'GoBackFailed', 'KeptCopies',
   'HistoryChanged', 'HistoryChangedText', 'HistoryChangedMany', 'TrashEmpty',
 ]
 
@@ -83,7 +89,7 @@ test('the Mac isn’t asked before a yes, and Esc is no yes', async ({ page }) =
   await expect(ask).toContainText('agent-b got stuck')
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
-  await expect(page.getByText('The Mac would ask now.')).toHaveCount(0)
+  await expectNotSaid(page, 'The Mac would ask now.')
 })
 
 test('going back says what is lost and what is kept, before anything can happen', async ({ page }) => {
@@ -99,7 +105,7 @@ test('going back says what is lost and what is kept, before anything can happen'
   await expect(ask).toContainText('7 agents are working now. Their claims end, and Nonlinear tells them why.')
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
-  await expect(page.getByText('It would go back now.')).toHaveCount(0)
+  await expectNotSaid(page, 'It would go back now.')
 
   await open(page, 'GoBack')
   await ask.getByRole('button', { name: /^Go back to / }).click()
@@ -164,7 +170,7 @@ test('what has changed since is shown beside the old value, and Esc keeps what i
   await expect(ask.getByRole('button', { name: /^Put back Urgent/ })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
-  await expect(page.getByText('It would be taken back anyway.')).toHaveCount(0)
+  await expectNotSaid(page, 'It would be taken back anyway.')
 })
 
 test('nothing in the trash is ticked at first, and only what is ticked goes, after the word', async ({ page }) => {
@@ -201,7 +207,7 @@ test('the first start goes on by Enter, and only the first step can’t be left 
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Do this later' })).toHaveCount(0)
   await page.keyboard.press('Enter')
-  await expect(page.getByText(/^It would go on with/)).toHaveCount(0)
+  await expectNotSaid(page, /^It would go on with/)
   await page.keyboard.type(' Sam ')
   await page.keyboard.press('Enter')
   await expect(page.getByText('It would go on with "Sam"')).toBeVisible()
@@ -244,4 +250,14 @@ test('the first agent has a name before it is added, and the link for non can be
   await page.getByRole('checkbox', { name: /^Let your agents find Nonlinear/ }).press('Space')
   await page.getByRole('button', { name: 'Add agent-a' }).click()
   await expect(page.getByText('"program":"claude","linkNon":false')).toBeVisible()
+})
+
+test('what somebody changed in the copies of a backup is named before its window closes', async ({ page }) => {
+  await open(page, 'KeptCopies')
+  const ask = page.getByRole('dialog', { name: 'What you changed here is kept' })
+  await expect(ask).toContainText('You unpacked or changed 3 files')
+  await expect(ask).toContainText('/tmp/nonlinear-looked/copies')
+  await page.keyboard.press('Escape')
+  await expect(ask).toHaveCount(0)
+  await expectNotSaid(page, 'This window would close.')
 })

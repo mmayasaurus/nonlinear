@@ -152,6 +152,14 @@
     --copy: var(--rev);
   }
 
+  .kept-folder {
+    margin: 10px 0;
+    padding: 9px 13px;
+    border-radius: 8px;
+    background: var(--well);
+    overflow-wrap: anywhere;
+  }
+
   .go-back li {
     display: flex;
     gap: 11px;

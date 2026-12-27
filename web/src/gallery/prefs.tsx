@@ -4,6 +4,7 @@ import { toast, Toasts } from '../parts/toast.tsx'
 import { Backups, type BackupsProps } from '../screens/backups/backups.tsx'
 import { CopyBar } from '../screens/backups/copy-bar.tsx'
 import { GoBack, type GoBackProps } from '../screens/backups/go-back.tsx'
+import { KeptCopies } from '../screens/backups/kept-copies.tsx'
 import { History } from '../screens/history/history.tsx'
 import type { PastLine } from '../screens/history/past.ts'
 import { UndoChanged, type ChangedSince } from '../screens/history/undo-changed.tsx'
@@ -166,6 +167,20 @@ const screens: Record<string, () => ReactElement> = {
       since={{ issues: 0, comments: 0, others: 0 }}
       state={{ failed: 'There is no room on the disk for another backup. Free up some space, then try again.' }}
     />
+  ),
+  KeptCopies: () => (
+    <Over>
+      {(isOpen, close) => (
+        <KeptCopies
+          isOpen={isOpen}
+          folder="/tmp/nonlinear-looked/copies"
+          files={3}
+          onShow={say('The Finder would open.')}
+          onCloseWindow={say('This window would close.')}
+          onStay={close}
+        />
+      )}
+    </Over>
   ),
   History: () => <Past />,
   HistoryAll: () => <Past all />,
