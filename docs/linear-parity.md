@@ -227,7 +227,7 @@ What people have built on top of Linear. The Raycast extension's store page show
 | Whiteboard planning (Miro, Spreo) | On the canvas | 8 |
 | Notes pinned to a spot of a design (Marker.io, Midge, Figma) | On the canvas, answered by the agent that drew it | 8 |
 | Meeting notes into issues (Circleback, Fireflies, Tactiq) | Paste or drop notes in the orchestrator's chat | 6a |
-| Handing issues to coding agents (Cursor, Devin, Factory and many more) | The crew itself, on accounts of Claude, Codex, Gemini and GLM. Kimi, Grok, Muse and DeepSeek are planned, and keys for all of them | 1a and 6b; the others after 1b |
+| Handing issues to coding agents (Cursor, Devin, Factory and many more) | The crew itself, on accounts of Claude, Codex, Gemini and GLM. OpenRouter with all its models, Kimi, Grok, Muse, DeepSeek and any other service are planned, and keys for all of them | 1a and 6b; the others after 1b |
 | A board that starts an agent for each issue, in a folder of its own, and again after an error (Symphony by OpenAI, Cyrus, OpenSwarm) | The orchestrator and its goals | 6b |
 | The rules for agents and the settings as one file in the repository (Symphony) | Not decided | Not planned yet |
 | Many coding agents beside each other, each in its own worktree, with issues handed over (Emdash) | The workbench and the chats | 11 and 12b |

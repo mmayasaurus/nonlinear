@@ -20,6 +20,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | [11, the workbench](2026-12-26-stage-11-the-workbench.md) | drawn and approved, planned; its first part can come right after stage 3 |
 | [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own |
 | [API keys, and agents in the cloud](2026-12-27-api-keys-and-cloud-agents.md), added on 2026-12-27 | planned, not drawn yet. Part A (keys, on this Mac) comes after 12b; part B (the company's cloud) is the second half of stage 10. Both need a yes of their own |
+| [OpenRouter and other services](2026-12-27-openrouter-and-other-services.md), added on 2026-12-27 | planned, not drawn yet. The best one to begin with: its trial costs nothing |
 | [More AI programs](2026-12-27-more-ai-programs.md): Kimi, Grok, Muse, GLM and DeepSeek beside Claude, Codex and Gemini, added on 2026-12-27 | planned, not drawn yet. Its first task needs nothing of the rest: Grok also runs the hooks that are in Claude Code. Each program can be used before its trial with a real account, and says so. What each company says about its accounts and keys stands there too, in one table |
 
 **Planned doesn't mean decided.** Each plan has a part "What only the owner can decide", or names such points at the task that needs them, with a recommendation. The drawings that are approved, and what the owner decided with them, are in [the guide to the drawings](../../mockups/README.md).
@@ -44,6 +45,7 @@ lane F     2, the phone
 lane G     11a, watching agents work, after 3 ▸ 11b, working by hand ▸ 11d, knowing the code
 lane H     API keys, part A, after 12b (6b can use it) ▸ part B, after 3; doesn't wait for 10
 lane I     more AI programs: the table and the form, after 1b's 16 ▸ one program after the other; in chats after 12a and 12b; on a key after H's part A
+lane J     OpenRouter first: sign in, list, chats after 12a ▸ the first company at H's meter ▸ work in projects after 12b ▸ another service
 later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other;  10
 ```
 

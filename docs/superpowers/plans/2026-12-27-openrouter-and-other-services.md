@@ -1,0 +1,213 @@
+# OpenRouter, its models as agents, and any other service. Implementation plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** The owner signs in to OpenRouter, finds a model among all that it has, and makes an agent of it. The same button works for the models of every other company, and any service with an address and a key can be added without waiting for us.
+
+**Architecture:** OpenRouter is one more company in the tables of [More AI programs](2026-12-27-more-ai-programs.md), and its key is one more key of [the plan for keys](2026-12-27-api-keys-and-cloud-agents.md): Keychain, meter, limits or none. New are three things: a sign-in that OpenRouter made for other apps, a list of models that one can search, and "Make an agent of it". For a chat that just talks, Nonlinear asks OpenRouter itself, by the part that stage 12 has for models by address. For work in a project an agent runs inside Codex.
+
+**Tech Stack:** That of the two plans above and of 12a. No new package.
+
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, 1.3, 1.7, and rule 12 in 2.1.
+
+**In plain words, for the owner:** OpenRouter is one account for the models of many companies. You sign in on its page, once. Then you get a list of all its models, with what each costs in words that one can picture. You press "Make an agent of it", give it a name and a picture, and it is in your crew. Some models are free, so trying it costs nothing.
+
+## Should it come first?
+
+**Yes, it is the best one to begin with,** for four reasons:
+
+1. **The trial is free.** With a free model the meter, the limits and the numbers can be tried with real answers, and no money is spent. Every other key costs from the first request.
+2. **It says what it cost, in each answer,** and what is left, on asking. So the first proof of our own count is exact.
+3. **Its sign-in is made for apps like this one.** No key has to be copied.
+4. **One program serves it that we have already:** Codex, by OpenRouter's own page.
+
+So the order is: the table and the form (Tasks 2 and 3 of More AI programs), **then this plan's Tasks 1 to 4 right after 12a's first chats,** then part A of the plan for keys **with OpenRouter as the first company at the meter,** then this plan's Tasks 5 and 6, then Anthropic with the first real money, then Kimi, Grok, Muse and the others. The programs with a sign-in of their own don't wait for the meter and can be built beside it.
+
+## What you get
+
+| | How |
+|---|---|
+| Sign in | "Sign in with OpenRouter" opens its page in your browser. You say yes there, and the key comes back by itself. Or "Paste a key". As many accounts as you like, each with a name |
+| All its models | One list with search, and filters for price, free, length, "can use tools", "can see pictures". A star keeps yours on top. A model's name can also be typed |
+| "Make an agent of it" | At every model: name, picture, how hard it thinks, instructions, jobs, which key pays. The same button stands at the models of every other company and at your own models |
+| Chats | Right away, for every model |
+| Work in a project | In Codex, or in Claude Code as the second choice |
+| Money | Exact, from each answer. OpenRouter's limit for the key and yours beside each other, and which is reached first |
+| Free models | "19 of 50 free requests used today" at the key |
+| Which hosts | OpenRouter passes each request on to one of several hosts. At first any host for public projects, and for private ones only those that don't train with what is sent. You can change that |
+| "Another service" | An address and a key, for whatever speaks one of the three usual forms |
+| "Another program" | An agent's program that we don't know, if it speaks ACP |
+
+**It works when:**
+
+1. You sign in, pick a free model, and it answers in a chat, without having seen or copied a key.
+2. You make an agent of it, and it finishes one small issue in a project.
+3. The number at the key is OpenRouter's own number, to the cent.
+4. You add a service that this plan has never heard of, by its address and a key, and talk with a model there.
+
+## What was found
+
+From OpenRouter's own pages on 2026-12-27. Nothing was tried.
+
+- **The sign-in** is OAuth with PKCE, a way in which only the app that asked can use the answer. The browser goes to `https://openrouter.ai/auth` with an address to come back to, which may be `http://localhost` on any port, or without one: then OpenRouter shows a code that one types in, good once and for ten minutes. The app then gets a key by `POST https://openrouter.ai/api/v1/auth/keys`. Name, limit and end date can be filled in beforehand, and the person can change them there. Without a word they are "no limit" and "never". It says to keep the key in the Keychain on a desktop.
+- **What is left:** `GET /api/v1/key` says what the key used today, this week and this month, its limit, what is left of it, and the free requests of today. `GET /api/v1/credits` has the balance of the account, but not for a key like this one.
+- **What it cost:** each answer has `usage.cost`, in the forms of Chat Completions and Responses. For Messages it wasn't found.
+- **Free models** (their names end in `:free`): 20 requests a minute; 50 a day, or 1,000 a day once 10 credits were ever bought.
+- **The list:** `GET /api/v1/models` has price, length, what goes in, which settings a model takes, and until when it is there. It can be asked for by the form that a model has to speak (`endpoints`), by tools (`supported_parameters`), by price and by hosts that keep nothing (`zdr`).
+- **The three forms:** Chat Completions serves all models. For Responses and Messages the list itself says which models have them. So nobody has to guess whether a model can work in Codex.
+- **Codex:** an entry in `model_providers` with `https://openrouter.ai/api/v1`. With a command that prints the key in place of a variable, Codex also takes OpenRouter's list of models. Without that it warns "Unknown model".
+- **Claude Code:** `ANTHROPIC_BASE_URL=https://openrouter.ai/api`, the key in `ANTHROPIC_AUTH_TOKEN`, and `ANTHROPIC_API_KEY` empty. OpenRouter says that this "is only guaranteed to work with the Anthropic first-party provider".
+- **Hosts:** a request can say which hosts, in which order, whether another may step in, only those that don't keep what is sent (`zdr`) or don't train with it (`data_collection: "deny"`). Neither Codex nor Claude Code sends that by itself. OpenRouter keeps no prompts unless one turns that on.
+- **Its terms** forbid to resell, and several accounts of one person "for purposes of bypassing or circumventing use limits". Credit that isn't used can end after 365 days.
+
+**Would another program serve more models?** Codex needs the Responses form, so a model that has only Chat Completions can't work in it. **OpenCode** (open source) has OpenRouter built in and speaks ACP by `opencode acp`, with allow and reject. It would serve those too. What it takes: one entry in the table of programs, a reader, a trial. Its settings file has two forms at the moment, an old and a new one, and reports of fields that get lost. So it isn't the first. By "Another program" (Task 6) the owner can add it before we do.
+
+## How it works
+
+### Signing in
+
+"Sign in with OpenRouter" opens the browser. Nonlinear listens on 127.0.0.1 for the one answer, for ten minutes at most, and on a port that it was just given. It made a secret beforehand, and only with that is the code worth anything. So another program that catches the code has nothing. The key that comes goes the way of every key: into the Keychain, and nowhere else. The name is filled in as "Nonlinear", and the limit as the one that you picked, or none. If the browser can't come back, one types the code that OpenRouter shows.
+
+This is no exception to "no sign-in form of ours": the page is OpenRouter's, and it is made for this.
+
+### The list
+
+It is asked for when the page is opened, and then kept with its day. A line says what a model costs in a way that one can picture, and exactly:
+
+> **Name of the model** · by whom · reads 1,000 pages at once · can use tools · can see pictures
+> About 4 cents to read 100 pages, 2 cents to write 10. *($0.60 and $2.40 for a million tokens)*
+
+A page is taken as 700 tokens, and the small "i" says so. Once agents have finished issues on a model, the line has our own number too: "Your issues of this kind cost about 40 cents." A model that will go says until when. One that has no tools says "Can chat, help and review. Can't work in a project, because it can't use tools." One that has no form for Codex says that, and which program could.
+
+### An agent made of a model
+
+It is somebody of the crew like everybody else. The crew gets a model and an effort of its own, next to the account. Several agents on one model, each with its own instructions, are fine. The form is the one that adds an agent today, with the model filled in. At a free one stands: "An agent asks many times for one issue, so 50 can be gone after one or two." It is allowed all the same.
+
+**The button stands at every model:** of an account, of a key, of OpenRouter, of one's own.
+
+### Which hosts
+
+What OpenRouter does and what its rules are stands in the table of [More AI programs](2026-12-27-more-ai-programs.md), "What a company says, and what you choose", with three entries.
+
+**The choice "Which hosts",** for each key: "For private projects only hosts that don't train with it" (at first) / "Any host" / "Only hosts that keep nothing". Under "More options": which hosts, in which order, and whether another may step in. The programs don't send this by themselves, so **the meter adds it. That is the one thing that it ever adds to a request, only at OpenRouter, and only what the owner chose.** With fewer hosts a model can be missing, and then OpenRouter's own words say so.
+
+### Another service, and another program
+
+**A service** is an address and a key that speak one of three forms: Chat Completions, Responses, Messages. It is the same part as a model on another computer by its address (stage 12, "On your other computers"), with a key and with a price. Its forms are tried with one harmless request each and not guessed. The models come from its list, or their names are typed. What a million tokens cost can be typed too; without it the line says "nobody told". From then on it is like every other company: chats, agents, keys, limits. What we don't know about it is said: "Nonlinear knows nothing about this service's rules. Look at its terms."
+
+**A program** is one that speaks ACP and that we don't know. The owner chooses it in the Mac's own window for files, gives it a name and the words that start it, and says how it gets its account: by itself, or by a key and the names of two variables. It has no hooks of ours, so "Nonlinear hears of it only by its commands and the files it saves". Its words are shown before it is started for the first time. **Only the owner can add one, and the Mac's small window confirms it,** because whatever stands there gets started. No agent, no file in a repository and no text can.
+
+## The attacks
+
+| Who | What they want | What stops them | What stays possible |
+|---|---|---|---|
+| A program on this Mac that listens for the code | The key | The code is worth nothing without the secret, which never leaves Nonlinear. A second answer is refused | It can spoil a sign-in. Then one tries again |
+| A page that calls 127.0.0.1 while a sign-in is under way | To put a key of its own in, so that the work runs on its account | Each sign-in has a word of its own in the address to come back to. The page shows at which account the key is, as far as OpenRouter tells | - |
+| A model or a host that answers with bad intentions | To mislead an agent | What a model says has the rights of its agent and no more, as everywhere | A free model from an unknown host is somebody that you don't know. The line says who runs it |
+| The address of another service | To reach something inside your network, or your key for another company | The rules of stage 12 for addresses: `https`, no redirects, no address at which clouds hand out sign-ins. A key belongs to one address and goes to no other | Whatever the service itself does with what is sent |
+| A repository or an agent that brings "another program" | To have it started | Only the owner adds one | The program can do all that the owner's user can, inside of the fence that the run has |
+
+## For the owner to decide
+
+| | My pick | If you say nothing |
+|---|---|---|
+| 1. **May agents pick up free models by themselves** when "Choose the key for me" is on? They cost nothing, and are weaker and slower | Only for small chores and questions, and it says so each time | As I recommend |
+
+# The build plan
+
+## Global Constraints
+
+Those of the plans for keys and for more programs, and:
+
+- **No list of OpenRouter's models in our code,** and no name of one. They come from its list.
+- **Money that OpenRouter names is the number.** Our price list isn't asked there.
+- **No test uses the internet.** A stand-in plays the sign-in page, the list, the three forms, `usage.cost`, 402 (used up) and 429 (too many).
+- **A free model gets no less than a paid one,** and the other way round.
+
+## Review Focus
+
+1. **The browser never comes back, comes twice, or comes after ten minutes.** Pinned in Task 2.
+2. **A model goes away while an agent runs on it.** The agent says so and offers the list. It never takes another by itself, unless the owner set one. Pinned in Tasks 4 and 5.
+3. **50 free requests are gone in the middle of an issue.** The run rests with its note until midnight in UTC, or goes on on what the owner's order says. Pinned in Task 5.
+4. **300 models, a slow line, an old list.** The page is there at once with the last list and its day. Pinned in Task 3.
+
+## File Structure
+
+```
+crates/server/src/keys/openrouter.rs    the sign-in, what is left, which hosts
+crates/server/src/models/               mod.rs (one list for all), openrouter.rs
+crates/core/src/crew.rs, 000N_model.sql model, effort and key of somebody of the crew; stars
+crates/server/src/engines/address.rs    stage 12's, with a key and a price
+crates/server/src/programs/own.rs       a program that the owner added
+web/src/screens/models/                 the list, "Make an agent of it"
+docs/mockups/openrouter.py              the drawings
+docs/notes/programs/openrouter.md       the trial
+```
+
+### Task 1: The drawings
+**Files:** Create: `docs/mockups/openrouter.py`
+
+- [ ] **Step 1: Draw,** light and dark, large and small: `AddOpenRouter` ("Sign in with OpenRouter" first, "Paste a key", the limit or none that goes along), `AddOpenRouterWaits` (the browser is open, "Type the code instead"), `ModelList` (search, filters, stars, three lines with their price in words, one free, one without tools, one that goes away soon), `ModelToAgent` (the form of an agent with the model filled in, the sentence at a free one), `OpenRouterKey` (what was used today, both limits and which comes first, "19 of 50 free requests used today", "Which hosts"), `HostsMore` (hosts and their order), `AddAnother` (service: address, key, what was found, price), `AddProgram` (another program: what will be started, word by word). In the form for adding an account: nine companies, and under them in one line "Another service…" and "Another program…".
+- [ ] **Step 2 (owner):** yes or no. **Commit:** `git commit -m "mockups: draw OpenRouter, a list of models and other services"`
+
+### Task 2: Sign in, and what is left
+**Files:** Create: `crates/server/src/keys/openrouter.rs`. Modify: the tables of companies and of what they say. Test: `crates/server/tests/openrouter.rs`
+**Needs:** `Secret` and `Safe` (stage 12's Task 5a), Tasks 2 and 3 of More AI programs.
+
+**Interfaces. Produces:** `openrouter::begin(limit: Limit, name: &str) -> Url`; `openrouter::back(query) -> Result<KeyId, SignIn>`; `openrouter::code(typed: &str) -> Result<KeyId, SignIn>`; `enum SignIn { TooLate, Refused, NotOurs, NoInternet }`; `openrouter::left(key) -> Left { today, month, limit, left, free_used, free_of, at }`; `Company::OpenRouter`, `Choice::WhichHosts`.
+
+- [ ] **Step 1: Write the failing tests:** the whole way with the stand-in; no answer, two answers, one after ten minutes, one with another word, one from a page of another origin; "No" pressed at OpenRouter; the typed code; the secret and the key are in no address, log, answer or error; the port is open only while it waits; a limit is filled in as picked, and with "No limit" none is; what is left in all its forms, also without a limit, and 401 after the key was taken away there: "This key isn't good any more. Sign in again"; two accounts beside each other.
+- [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: sign in to OpenRouter"`
+
+### Task 3: One list of models
+**Files:** Create: `crates/server/src/models/`, `web/src/screens/models/`. Test: `crates/server/tests/models.rs`, `web/tests/models.spec.ts`
+
+**Interfaces. Produces:** `ModelLine { of: AccountOrKey, name, by, reads: Option<u32>, price: Option<ModelPrice>, free, tools: Option<bool>, pictures: Option<bool>, forms: Vec<Form>, until: Option<Date>, starred, own_cost: Option<Micros> }`; `models::all() -> Vec<ModelLine>`, for every account, key, service and model of one's own; `in_words(&ModelPrice) -> String`, pure.
+
+- [ ] **Step 1: Write the failing tests:** 400 models: the page stands within 200 ms with the last list, and changes when the new one is there; search by name, maker and what it can; each filter, and several at once; a star stays after the model was renamed at OpenRouter or went away, with a word; `in_words` for a price of nothing, of a hundredth of a cent and of $75; a field that is missing says "not told" and is never taken for "no"; a name that was typed and isn't in the list; the list is asked for when the page opens and not else; by keyboard, with VoiceOver, small and dark.
+- [ ] **Step 2: Run, implement as drawn, run. Commit.** `git commit -m "server, web: one list of all models, with what they cost in words"`
+
+### Task 4: Talk, and "Make an agent of it"
+**Files:** Modify: `crates/core/src/crew.rs`, the form for an agent, 12a's picker and its part for models by address. Create: `000N_model.sql`. Test: `crates/core/tests/crew_model.rs`, `web/tests/model-to-agent.spec.ts`
+**Needs:** 12a, its Tasks 3 to 6. A chat that just talks needs no program and no meter: the server asks OpenRouter itself, and `usage.cost` is the number.
+
+**Interfaces. Produces:** `crew.model: Option<String>`, `crew.effort: Option<String>`, `crew.key: Option<i64>`; `NewCrew` and `SaveCrew` take them; where a crew member has none, all is as today.
+
+- [ ] **Step 1: Write the failing tests:** a chat with a free and a paid model, streamed; the cost stands beside it, and at a free one "free"; 402 and 429 in words, with what can be done; an agent made at a model of each kind (an account, a key, OpenRouter, one's own) has name, picture, instructions and that model, and is in the crew, the picker and every list; several on one model; the model goes away: the agent says so and offers the list; a crew member from before is as it was; an agent can't change its own model or key.
+- [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: make an agent of any model"`
+
+### Task 5: Work in a project
+**Files:** Modify: `keys/meter.rs`, `keys/companies.rs`, `talk/codex.rs`, `talk/claude.rs`. Test: `crates/server/tests/key_runs.rs`
+**Needs:** the plan for keys, its Tasks 4, 6 and 7, and 12b.
+
+- [ ] **Step 1: Write the failing tests:** Codex with an entry for OpenRouter that leads to the meter and a command that prints the pass, so that its list of models is there and "Unknown model" isn't said; only models with the Responses form and with tools are offered for it, the others say why; Claude Code as the second choice, with both entries beside it, `ANTHROPIC_API_KEY` empty and models with the Messages form; the cost of each answer is OpenRouter's own, in all forms, and where a form doesn't have it, it is asked for by the number of the answer; OpenRouter's limit and ours: the one that is reached first is said, and after 402 the four buttons of the plan for keys stand there; which hosts: the field is added at the meter exactly as chosen, in a private project never without it, and to no other company; a host that isn't there: OpenRouter's words; the free requests are used up: the run rests with its note, and the owner's order for the project counts.
+- [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: let agents work on OpenRouter's models"`
+
+### Task 6: Another service, and another program
+**Files:** Modify: stage 12's `engines/address.rs`. Create: `crates/server/src/programs/own.rs`. Test: `crates/server/tests/{another_service,another_program}.rs`
+**Needs:** stage 12's Task 5d for the service, its Task 13 (ACP) for the program.
+
+**Interfaces. Produces:** `OwnerOp::{SaveService { id: Option<i64>, name, address, price: Option<ModelPrice> }, SaveProgram { id: Option<i64>, name, file: PathBuf, words: Vec<String>, account: ByItself | ByNames { address: String, key: String } }}`; `ProgramId { Known(AiProgram), Own(i64) }` in place of `AiProgram` wherever an account names its program; `Company::Other(i64)`.
+
+- [ ] **Step 1: Write the failing tests for a service:** each of the three forms alone and together; an address with and without `/v1`; no list of models; a wrong key; a key goes to that address and to no other, also after the address was changed (then it asks for the key again); chats, an agent in Codex if it has the Responses form, limits and none; a price that was typed, and none; the sentence that we know nothing about its rules.
+- [ ] **Step 2: Write the failing tests for a program,** with a stand-in that speaks ACP: chosen in the Mac's own window, its words shown before the first start; it asks "May I?" as others do; it has no hooks, and says so; the file was changed or is gone since: it asks again; one that doesn't speak ACP: "This program doesn't answer in the way that Nonlinear knows (ACP)"; no agent, no `non`, no import and no backup can add or change one; a copy of the database that is opened elsewhere starts nothing.
+- [ ] **Step 3: Run, implement, run. Commit.** `git commit -m "server, web: add a service or a program that Nonlinear doesn't know"`
+
+### Task 7: Prove it, for nothing
+- [ ] **Step 1: The attack,** by a fresh agent on a test copy with stand-ins: get the key during the sign-in, put another account's key in, have a private project go to a host that trains, have a key sent to another address, have a program started that the owner didn't add. What is found gets a failing test, a repair, and the attack again.
+- [ ] **Step 2 (owner): about fifteen minutes, with a free model.** Sign in once. One chat. "Make an agent of it". One small issue in Codex. Then look at OpenRouter's page beside ours: are the numbers the same, and is the cost nothing? Does Codex send everything to the meter? Written down in `docs/notes/programs/openrouter.md`. **This is also the first trial of the meter** (the plan for keys, Task 10).
+- [ ] **Step 3: Commit.** `git commit -m "docs: record what OpenRouter showed"`
+
+---
+
+## What this plan leaves for later
+
+- **OpenCode as a program that we know,** once its settings have one form.
+- **Pictures, voices and videos** of OpenRouter's models. The list shows only what writes text.
+- **OpenRouter's own router** ("auto"), which picks a model by itself. It can be typed as a model's name.
+
+## Read for this plan, on 2026-12-27
+
+- `openrouter.ai/docs/` with `guides/overview/auth/oauth`, `api_reference/limits`, `api/api-reference/models/list-all-models-and-their-properties`, `api_reference/responses/overview`, `cookbook/coding-agents/codex-cli`, `cookbook/coding-agents/claude-code-integration`, `guides/privacy/data-collection`; `openrouter.ai/terms`. **Only through a search service, in parts:** `cookbook/administration/usage-accounting` (the cost in each answer), `guides/routing/provider-selection` (hosts), `openrouter.ai/pricing` (free models), `guides/features/in-region-routing`.
+- `opencode.ai/docs/acp`, `/docs/cli`.
+- **Not found:** whether an answer in the form of Messages names its cost; whether the numbers of a free model at a host that trains can be had with `data_collection: "deny"`; which variables OpenRouter's own library reads.
