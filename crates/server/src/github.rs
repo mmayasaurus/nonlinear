@@ -956,3 +956,7 @@ fn lines_of<T: DeserializeOwned>(body: &str) -> (Vec<T>, usize) {
     let odd = lines.len() - read.len();
     (read, odd)
 }
+
+#[cfg(test)]
+#[path = "github_tests.rs"]
+mod github_tests;

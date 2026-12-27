@@ -1,4 +1,9 @@
-use super::{Answer, Question, TAKEN_OUT, gh_on_this_mac};
+use std::io::Write;
+use std::path::Path;
+
+use rustix::process::{Pid, getpgid};
+
+use super::{Answer, NoAnswer, Question, TAKEN_OUT, gh_on_this_mac, read, start};
 
 #[test]
 fn only_three_addresses_are_known() {
@@ -100,4 +105,33 @@ fn the_real_one_is_looked_for_in_whole_folders_only() {
     );
     assert!(places.contains(&"/opt/homebrew/bin/gh".into()));
     assert!(TAKEN_OUT.contains(&"GH_TOKEN"));
+}
+
+/// Ctrl-C in Terminal goes to a whole group. It would end `gh` in the middle of renewing the
+/// sign-in otherwise.
+#[test]
+fn it_is_in_a_group_of_its_own() {
+    let mut running = start(Path::new("/bin/sleep"), &["60".into()]).unwrap();
+    let it = Pid::from_child(&running.child);
+    let its_group = getpgid(Some(it));
+    running.child.kill().unwrap();
+    running.child.wait().unwrap();
+    assert_eq!(its_group, Ok(it));
+    assert_ne!(getpgid(None), Ok(it));
+}
+
+#[test]
+fn an_answer_that_is_too_long_is_none() {
+    let printed = b"HTTP/2.0 200 OK\r\n\r\n{}\n{}\n";
+    let read = |most: usize| {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(printed).unwrap();
+        read(file, most as u64)
+    };
+    let length = printed.len();
+    assert_eq!(read(length + 1).unwrap().body, "{}\n{}\n");
+    // Nobody can tell whether that was all.
+    for most in [length, length - 1, length - 3] {
+        assert_eq!(read(most), Err(NoAnswer::Half), "{most}");
+    }
 }

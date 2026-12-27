@@ -163,7 +163,7 @@ pub(crate) struct Answer {
 impl Answer {
     /// Goes by what `gh` printed alone. How it ended says little: it ends with an error also if
     /// nothing has changed, and then its words are about JSON.
-    fn read(printed: &[u8]) -> Option<Answer> {
+    pub(crate) fn read(printed: &[u8]) -> Option<Answer> {
         let printed = String::from_utf8_lossy(printed);
         let mut rest = printed.as_ref();
         let mut line = || {
