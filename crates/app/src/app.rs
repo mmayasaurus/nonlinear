@@ -218,7 +218,7 @@ fn the_center(app: &AppHandle, log: &Log) -> Arc<dyn Center> {
 
 /// What a click on a notice does, with the address that the notice had. Another start of the app
 /// may have shown it, or an older version. On any thread, and also before the app is set up.
-fn clicked(app: &AppHandle) -> impl Fn(Option<String>) + Clone + Send + 'static {
+fn clicked(app: &AppHandle) -> impl Fn(Option<String>) + Send + Sync + 'static {
     let app = app.clone();
     move |address| {
         let app = app.clone();

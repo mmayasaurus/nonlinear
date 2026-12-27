@@ -63,7 +63,7 @@ fn lines_in(text: &str) -> Vec<i64> {
     all.unwrap_or_default()
 }
 
-type Clicked = Box<dyn Fn(Option<String>)>;
+type Clicked = Box<dyn Fn(Option<String>) + Send + Sync>;
 
 define_class!(
     // SAFETY: `NSObject` asks nothing of whoever comes from it, and this one has no `Drop`.
@@ -119,7 +119,9 @@ impl NoticeCenter {
     /// thread, and before the app has finished starting: a click may be what started it, and the
     /// Mac says so right after that. `clicked` gets what the notice had for an address. It may be
     /// called on any thread.
-    pub fn new(clicked: impl Fn(Option<String>) + 'static) -> Result<NoticeCenter, String> {
+    pub fn new(
+        clicked: impl Fn(Option<String>) + Send + Sync + 'static,
+    ) -> Result<NoticeCenter, String> {
         let me = bundle::identifier().ok_or("it isn't an app that is signed as a whole")?;
         // Somebody may have started it through a link from another folder. Then the Mac takes that
         // folder for the app.
