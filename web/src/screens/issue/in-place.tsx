@@ -72,6 +72,23 @@ export function useInPlace(place: Place, text: string, writing: Writing, onSave:
   }
 }
 
+/** Begins the writing from a line of a menu. A menu that closes gives the focus back to its
+    button, and that would take it from the field again. So the field comes right after that. */
+export function useAfterMenu(start: () => void) {
+  const waits = useRef(false)
+  return {
+    begin: () => {
+      waits.current = true
+    },
+    /** For the button of the menu. */
+    onFocus: () => {
+      if (!waits.current) return
+      waits.current = false
+      start()
+    },
+  }
+}
+
 interface TitleProps {
   title: string
   outside: boolean
@@ -161,6 +178,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
     setPreview(false)
     it.start()
   }
+  const { begin, onFocus } = useAfterMenu(start)
   const note = <SavingNote place={place} writing={writing} isWriting={it.isWriting} onSave={it.save} />
   if (it.isWriting) {
     return (
@@ -219,9 +237,9 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
           <Menu
             label={label}
             width={190}
-            button={<IconButton ref={back} icon="more" label="More about your comment" size={28} iconSize={17} />}
+            button={<IconButton ref={back} onFocus={onFocus} icon="more" label="More about your comment" size={28} iconSize={17} />}
           >
-            <MenuItem icon="write" onAction={start}>
+            <MenuItem icon="write" onAction={begin}>
               Edit it
             </MenuItem>
             <MenuItem icon="trash" onAction={comment.onTrash}>

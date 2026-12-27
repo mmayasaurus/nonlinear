@@ -12,7 +12,7 @@ import { Ask, Popup } from '../../parts/popup.tsx'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { called } from './happened.ts'
-import { useInPlace } from './in-place.tsx'
+import { useAfterMenu, useInPlace } from './in-place.tsx'
 import { Attach, Part, quotedText } from './pieces.tsx'
 import { placeOf, type MeansChange, type To, type Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
@@ -104,6 +104,7 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
     else setAsks(true)
     return true
   })
+  const { begin, onFocus } = useAfterMenu(it.start)
   const reword = (stillMet: boolean) => {
     setAsks(false)
     onMeans({ do: 'reword', id, from: writing.drafts[place]?.from ?? text, text: it.shown.trim(), stillMet })
@@ -152,9 +153,9 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
       <Menu
         label={`Line ${String(at + 1)}`}
         width={236}
-        button={<IconButton icon="more" label={`More about line ${String(at + 1)}`} size={28} iconSize={17} />}
+        button={<IconButton onFocus={onFocus} icon="more" label={`More about line ${String(at + 1)}`} size={28} iconSize={17} />}
       >
-        <MenuItem icon="write" onAction={it.start}>
+        <MenuItem icon="write" onAction={begin}>
           Change its words
         </MenuItem>
         {at > 0 && (

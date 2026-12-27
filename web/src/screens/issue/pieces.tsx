@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
+import { InputContext } from 'react-aria-components/Input'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { called } from './happened.ts'
@@ -33,19 +34,23 @@ export function Face({ of, people, size = 22 }: { of: string; people: People; si
   return <Portrait name={called(of)} face={face} size={size} silent />
 }
 
-/** Opens the Mac's window to choose files. */
+/** Opens the Mac's window to choose files. Its hidden input is one of React Aria's. Inside a
+    `Field` it would take the field's text for its own value, and WebKit throws then. So it is
+    told that there is no field around it. */
 export function Attach({ children = 'Attach', several = true, onAttach }: { children?: string; several?: boolean; onAttach: (files: File[]) => void }) {
   return (
-    <FileTrigger
-      allowsMultiple={several}
-      onSelect={(files) => {
-        if (files?.length) onAttach([...files])
-      }}
-    >
-      <Button look="quiet" size="small" icon="clip">
-        {children}
-      </Button>
-    </FileTrigger>
+    <InputContext value={null}>
+      <FileTrigger
+        allowsMultiple={several}
+        onSelect={(files) => {
+          if (files?.length) onAttach([...files])
+        }}
+      >
+        <Button look="quiet" size="small" icon="clip">
+          {children}
+        </Button>
+      </FileTrigger>
+    </InputContext>
   )
 }
 

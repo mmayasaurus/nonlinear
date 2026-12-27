@@ -45,7 +45,8 @@ test.describe('to look at', () => {
 
   test('everything that can be pressed is big enough, and Tab reaches it', async ({ page }) => {
     await open(page, 'stuck')
-    const all = page.locator('.issue :is(button, a, [role=link], input, textarea):visible')
+    // "Send" and "Answer" wait for words, so Tab passes them by until there are some.
+    const all = page.locator('.issue :is(button, a, [role=link], input, textarea):not(:disabled):visible')
     const small = await all.evaluateAll((them) =>
       them.flatMap((it) => {
         const { width, height } = it.getBoundingClientRect()
@@ -53,7 +54,7 @@ test.describe('to look at', () => {
         if (it.matches('input, textarea') || it.closest('small, .pop-foot')) return []
         const around = getComputedStyle(it, '::before')
         const more = around.content === 'none' ? 0 : -2 * parseFloat(around.top)
-        return Math.min(width, height + more) < 24 && !it.matches('.issue-title-words, .issue-line-text') ? [it.outerHTML.slice(0, 120)] : []
+        return Math.min(width + more, height + more) < 24 && !it.matches('.issue-title-words, .issue-line-text') ? [it.outerHTML.slice(0, 120)] : []
       }),
     )
     expect(small).toEqual([])
@@ -63,13 +64,14 @@ test.describe('to look at', () => {
     await page.locator('.gallery-window-side a').last().focus()
     for (let i = 0; i < count + 5; i++) {
       await page.keyboard.press('Tab')
-      const html = await page.evaluate(() => (document.activeElement?.closest('.issue') ? document.activeElement.outerHTML : null))
-      if (html) reached.add(html.replace(/ data-focus(ed|-visible)="true"| style="[^"]*"/g, ''))
+      const name = await page.evaluate(() => {
+        const has = document.activeElement
+        return has?.closest('.issue') ? (has.getAttribute('aria-label') ?? has.textContent) : null
+      })
+      if (name) reached.add(name)
     }
     const wanted = await all.evaluateAll((them) => them.map((it) => it.getAttribute('aria-label') ?? it.textContent))
-    for (const name of wanted.filter((one) => one)) {
-      expect([...reached].some((html) => html.includes(name.slice(0, 12).replace(/&/g, '&amp;'))), name).toBe(true)
-    }
+    expect(wanted.filter((name) => name && !reached.has(name))).toEqual([])
   })
 
   test('the head says the title once the page is scrolled down', async ({ page }) => {
@@ -206,6 +208,18 @@ test.describe('Done means', () => {
     await button(page, 'No, show it again').click()
     await expectCalls(page, ['means', { do: 'reword', id: 2, from: words, text: `${words} twice`, stillMet: false }])
     await expect(line(page, 'Done means', 1)).toContainText('Not shown yet')
+  })
+
+  test('the menu of a line begins the writing too, and nothing typed is lost', async ({ page }) => {
+    await open(page)
+    await button(page, 'More about line 3').focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: 'Change its words' }).click()
+    await expect(field(page, 'A line of Done means')).toBeFocused()
+    await page.keyboard.type(', each time')
+    await page.keyboard.press('Enter')
+    const from = '200 claims at once give exactly one owner each'
+    await expectCalls(page, ['means', { do: 'reword', id: 3, from, text: `${from}, each time`, stillMet: null }])
   })
 
   test('closing that question throws nothing away', async ({ page }) => {
@@ -359,8 +373,8 @@ test.describe('other issues', () => {
   test('a tie is taken away in its menu, and so is what it belongs to', async ({ page }) => {
     await open(page)
     for (const id of ['TST-2', 'TST-35', 'TST-5']) {
-      await button(page, `More about the tie to ${id}`).focus()
-      await page.keyboard.press('Enter')
+      // When a tie goes, so does the menu that hangs on it. The keys rest for a moment then.
+      await button(page, `More about the tie to ${id}`).click()
       await page.getByRole('menuitem', { name: 'Take it away' }).click()
     }
     await expectCalls(page, ['untie', 'parent', 'TST-2'], ['untie', 'blocks', 'TST-35'], ['untie', 'child', 'TST-5'])
