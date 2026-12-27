@@ -282,7 +282,7 @@ Task 1 is one builder for a few days, and nobody else touches `parts/`, `prefs.r
 
 **Waits for:** 1b's Tasks 9 to 18b, because it changes pages that are being built. **Has to be in before** 1b's Task 20: from then on names of settings are in a real database.
 
-**Files:** Create: `crates/wire/src/settings.rs`, `crates/core/src/set.rs`, `web/src/parts/{more-options,about}.tsx`, `web/src/words/about.ts`. Modify: `crates/core/src/{prefs,edit,edit_rules,emptying,undo_rules}.rs`, `web/src/screens/preferences/{general,telling,look}.tsx`, the settings of a project, an agent's form, the command menu, `web/src/gallery/any-parts.tsx`, `AGENTS.md`. Test: `crates/core/tests/settings.rs`, `web/tests/settings.spec.ts`
+**Files:** Create: `crates/wire/src/settings.rs`, `crates/core/src/set.rs`, `web/src/parts/{more-options,about}.tsx`, `web/src/words/about.ts`, `NNNN_mac_sets.sql`. Modify: `crates/core/src/{prefs,edit,edit_rules,emptying,undo_rules}.rs`, `web/src/screens/preferences/{general,telling,look}.tsx`, the settings of a project, an agent's form, the command menu, `web/src/gallery/any-parts.tsx`, `AGENTS.md`. Test: `crates/core/tests/settings.rs`, `web/tests/settings.spec.ts`
 
 **Interfaces, produces:**
 
@@ -320,7 +320,9 @@ pub enum Own { Nothing, Is(Value) }                                    // what s
 pub struct SetChange { pub at: At, pub from: Own, pub to: Own }        // `from`: what stood there when the asker looked, as in `Change`. Never only what counted
 pub struct Now { pub at: At, pub own: Own, pub value: Value, pub set_at: Option<Of> }        // `value`: what counts for `at`. `set_at`: where it was set, None: it is as at first
 
-Store::set(&self, ctx: &Ctx, by: SetBy, changes: &[SetChange]) -> Result<Vec<i64>, CoreError>;      // SetBy::{Owner, Setup, Agent(i64)}. All or none. Who may what is one function, `may_set(by, row, given)`
+Store::set(&self, ctx: &Ctx, by: SetBy, changes: &[SetChange]) -> Result<Vec<i64>, CoreError>;      // SetBy::{Owner, Setup, Agent(i64)}. All or none, for what the database keeps. Who may what is one function, `may_set(by, row, given)`
+Store::for_the_mac(&self) -> Result<Vec<MacLine>, CoreError>;         // MacLine { line: i64, set: MacSet, to: Value }: what the Mac still has to be told, the newest of each setting only
+Store::the_mac_said(&self, line: i64, said: Result<(), String>) -> Result<(), CoreError>;
 Store::setting(&self, at: &At) -> Result<Now, CoreError>;
 Store::settings(&self, of: &[Of]) -> Result<Vec<Now>, CoreError>;     // what isn't as at first, for these things. A list and no map: one `id` can stand in it for each team
 ```
@@ -334,12 +336,22 @@ useSetting(id: SettingId, of: OfFor<typeof id>): { value, own, first, setAt, isC
 
 **Whose a setting is.** `Ctx` says who asks and never what is changed, so the target always stands beside the `id`: in what is read, written, proposed, saved for taking back, linked and searched for.
 
+**When a change can be taken back:** as long as its event is the newest one for that setting of that thing. The value alone doesn't say it: somebody can have changed it twice since, back to the same, and then it is their choice.
+
 - *Kept as a field* (`Kept::Fields`): `Of` becomes the `What` of an `Edit`, and `edit` does the rest, with its `from`.
 - *Kept as a pref:* the key is the `id` for all, and `id@project:12` for one thing. No `id` has an `@` in it.
 - *One that can stand in several places* counts from the nearest: the agent's, else the project's, else the one for all. The page says where it comes from: "As in all projects". "Use the one for all again" takes the nearer one away.
 - *Set here, or only seen here,* are two things, also if both show the same value. So a change keeps what stood at the thing itself before and after (`Own`), and not what counted there. "Use the one for all again" is a change to `Nothing`. Taking back a change that began at `Nothing` ends at `Nothing`: the project follows the one for all again, whatever that is by then. A value that is the same as the wider one is still set here, if somebody set it. A field that always has a value, such as a team's letters, is never `Nothing`, and a change to it is refused there.
 - *A target that isn't there, or that the row doesn't know,* is refused. One in the trash is refused in the words that `things.rs` has for it ("TST is in the trash"). Its settings stay as they are and come back with it. Emptying the trash takes them along.
 - *Search:* `⌘K` shows a setting once. If it is one of a team, a project or an agent, it opens at the one that is in front, else it asks which one.
+
+**What the Mac keeps** (`Kept::Mac`) isn't in the database, so no step can hold both. "All or none" is therefore only for what the database keeps, and what the Mac keeps has a way of its own that can be gone on with:
+
+1. `set` writes everything in one step, and for each setting of the Mac's a line in `mac_sets(line, id, wanted, event, answered_at, trouble)`. If that step fails, nothing was set and the Mac wasn't told anything.
+2. Only then the app tells the Mac, looks at what stands there now, and writes the answer to the line: done, or the Mac's words.
+3. If Nonlinear was stopped in between, it goes on at its next start with each line that has no answer, if no newer one is there for that setting. To tell the Mac the same thing twice changes nothing.
+
+If the Mac says no, the rest stays saved, and the answer names what the Mac said no to, with "Try again". The page always shows what the Mac really has and never what was wanted.
 
 **Where a setting can be saved today,** read in the code: any key of `set_pref`; a `Field` of a team, a project or a crew member; `OwnerOp::SetSecondBackupFolder`; `WindowOp::AtLogin`, which the Mac keeps. The table `settings` in the database holds what the program notes for itself, so it isn't one of them. `set_pref` takes any key at all today. After this task it takes only what has a row or belongs to a family in `NOT_SETTINGS`.
 
@@ -359,7 +371,9 @@ no_highest_number_is_ours()                        // each Most::Fact names what
 every_length_of_time_has_a_never()                 // in words that fit: "Never by itself", "For good", "No end". Saved as no time, never as 0 or as a very big number; and any time of one's own goes, too
 until_the_setup_is_there_only_the_owner_sets()     // SetBy::Setup sets SetupToo rows only, SetBy::Agent nothing. Task 9 brings the rows that give this away
 every_row_that_costs_money_has_its_class()         // and each with WhyFirst::AccountAtRisk is Owner(AccountAtRisk): moving accounts, several as one, a company's own text
-what_the_mac_keeps_is_set_last()                   // the database first, in one step. If the Mac says no to the rest, that is said
+the_mac_is_told_only_once_the_rest_is_saved()      // the database refuses one of 20: the Mac wasn't told anything
+what_the_mac_says_no_to_is_named_and_the_rest_stays()      // 20 with one of the Mac's among them, and the Mac says no after the database has saved: 19 are set, one is named, the page shows what the Mac has, and "Try again" sets it
+stopped_before_the_mac_was_told_it_goes_on()       // stopped after the step in the database: at the next start the Mac is told, once. If the setting was changed since, only the newest is told
 what_costs_or_gives_rights_is_always_in_sight()    // goes through all rows: CostsMoney and GivesRights are never Folded, on or off
 no_page_begins_with_more_than_five_and_none_folds_only_one()       // with every row as at first, and without those that cost money or give rights. With "everything in sight" nothing is folded
 one_setting_can_be_taken_back()                    // today undo refuses settings (undo_rules.rs). The event keeps before and after now, for rows only and never for a draft
@@ -376,7 +390,7 @@ nothing_personal_goes_into_a_file_unticked()       // Personal and everything th
 ```
 
 - [ ] **Step 3: Run them.** `cargo test -p nonlinear-core --test settings`. Expected: they don't compile.
-- [ ] **Step 4: Implement.** `set_pref` stays for the families and calls `set` for the rest. The rows of 1b come from the table above, with the sentences that are on the pages now, word for word. `usual` in `telling.ts` becomes `first` in the table, and the list there goes. Some tests save under made-up keys ("theme", "list", "a choice that matters"). They get a family `test.`, which only the feature `testing` knows. Run: 26 passed, and all others.
+- [ ] **Step 4: Implement.** `set_pref` stays for the families and calls `set` for the rest. The rows of 1b come from the table above, with the sentences that are on the pages now, word for word. `usual` in `telling.ts` becomes `first` in the table, and the list there goes. Some tests save under made-up keys ("theme", "list", "a choice that matters"). They get a family `test.`, which only the feature `testing` knows. Run: 28 passed, and all others.
 - [ ] **Step 5: The two parts, in a pull request of their own first,** because others build in `parts/`: `MoreOptions` and `About`, in the gallery, and in `places` because both show text. Write the failing browser tests:
 
 ```ts
@@ -514,6 +528,8 @@ a_backup_comes_first_and_without_one_it_asks()     // "The disk is full, so ther
 it_puts_in_when_the_owner_chose_it()               // a press, when Nonlinear is quit, when nobody has a claim; never while somebody types
 it_says_who_is_at_work_and_waits_for_the_press()   // at first. "3 agents are working. They can go on, and Nonlinear answers them again in a moment"
 nothing_unsaved_is_lost()                          // drafts and what is still on its way
+nothing_is_written_between_the_backup_and_the_end()        // a write that comes after the last backup began is refused in words, isn't in the database afterwards, and goes through once the new version answers. One that was running before it is in the backup
+if_it_isnt_put_in_the_server_takes_writes_again()  // the backup fails and the answer is no; the file is refused; the app can't be replaced: each time the next write goes through
 a_stop_at_any_moment_leaves_one_whole_app()        // 100 hard stops while it is put in, on a copy in a folder for tests
 a_place_where_it_cant_be_replaced_says_so_first()  // before the download
 the_command_and_the_login_item_still_work_after()
@@ -521,7 +537,7 @@ an_update_that_changes_the_database_goes_through_the_safe_start()   // its copy 
 going_back_is_told_in_words()                      // the older app refuses a newer database, and says: the older app and the backup from before
 ```
 
-- [ ] **Step 2: Run, implement, run.** The plugin is used from Rust only (`updater()`, `check`, `download`, `install`), and no window gets a right to its commands. The switch that has the version signed along is on (`requireSignedVersion`). The first address is `https://github.com/OWNER/NAME/releases/latest/download/latest.json`. Another address and its key are set at the start in Rust, which Tauri's page says is possible. An address without `https` is refused by Tauri in a finished app, unless a switch in its settings allows it: see in Step 0 whether that can be a choice at run time, and else say it as the fact it is. What is new comes as `Markdown` with `outside`, because it comes from the internet.
+- [ ] **Step 2: Run, implement, run.** **The order, once everything is downloaded and checked:** the server takes no new writes, also none of its own from the background; what is running ends (it waits for that today, when it stops); then the backup; then the app is replaced; then it ends and starts again. So the backup has everything that the database has, and going back to it loses nothing. Who writes meanwhile hears "Nonlinear is putting in a new version. Try again in a moment", and the window keeps what was typed. If anything of it fails, the server takes writes again and says what happened. The plugin is used from Rust only (`updater()`, `check`, `download`, `install`), and no window gets a right to its commands. The switch that has the version signed along is on (`requireSignedVersion`). The first address is `https://github.com/OWNER/NAME/releases/latest/download/latest.json`. Another address and its key are set at the start in Rust, which Tauri's page says is possible. An address without `https` is refused by Tauri in a finished app, unless a switch in its settings allows it: see in Step 0 whether that can be a choice at run time, and else say it as the fact it is. What is new comes as `Markdown` with `outside`, because it comes from the internet.
 - [ ] **Step 3: The page.** In Preferences, General, one line: "Nonlinear 0.2.0. Looked today at 9:12 AM. This is the newest." with "Look now". If there is a new one, a quiet line in the sidebar and in the menu bar's menu, never a window by itself. "What is new" comes first, then "Get it", then "Put it in and start again". That line leads to a page of its own, "Version", with the four rows and "Go back to an older one…".
 - [ ] **Step 4: Try it for real** in the second user account, from one signed version to the next, with notices allowed, the login item on, an agent's stand-in at work, and once with the internet cut in the middle. Does the Mac ask anything again? **Commit:** `git commit -m "app: look for a new version, and put it in after a yes"`
 
@@ -568,7 +584,7 @@ going_back_is_told_in_words()                      // the older app refuses a ne
 
 ### Task 9: Core: what the setup knows, and one press for all of it
 
-**Files:** Create: `crates/wire/src/setup.rs`, `crates/core/src/setup.rs`, `NNNN_setup.sql`. Modify: `set.rs`, `undo_rules.rs`, `crates/wire/src/call.rs`, `crates/non/src/`. Test: `crates/core/tests/setup.rs`. **Interfaces, produces:** table `setup_uses(id INTEGER PRIMARY KEY AUTOINCREMENT, at, from_what CHECK(from_what IN ('for_me','example','file')), changes)`, where `changes` is a list of `SetChange`: each with its `id`, whose it is, and what stood there itself before and after (`Own`);
+**Files:** Create: `crates/wire/src/setup.rs`, `crates/core/src/setup.rs`, `NNNN_setup.sql`. Modify: `set.rs`, `undo_rules.rs`, `crates/wire/src/call.rs`, `crates/non/src/`. Test: `crates/core/tests/setup.rs`. **Interfaces, produces:** table `setup_uses(id INTEGER PRIMARY KEY AUTOINCREMENT, at, from_what CHECK(from_what IN ('for_me','example','file')), changes)`, where `changes` is a list of `SetChange`: each with its `id`, whose it is, what stood there itself before and after (`Own`), and the number of the event that it made;
 
 ```rust
 pub enum Begin { ForMe, Example { name: String }, WalkMe, Skip }     pub enum HowMuch { Basics, Useful, Everything }
@@ -590,7 +606,9 @@ Store::setup_news(&self) -> Result<Vec<String>, CoreError>;                     
 everything_is_set_in_one_step_or_nothing()              // the 14th of 20 is refused: none is set, and it is named
 what_wasnt_given_is_sorted_out_and_refused_twice()      // `sort` puts it aside, and `use_these` refuses it all the same. The switch beside such a line is the owner's own press and sets that one
 a_line_that_changed_meanwhile_is_asked_about()          // each line knows what stood there when the page was drawn
-taking_it_back_leaves_what_somebody_changed_since()     // and names it
+taking_it_back_leaves_what_somebody_changed_since()     // and names it. It goes by the number of the event, never by the value
+changed_twice_since_and_back_is_changed_since()         // the setup made no to yes; by hand to no and to yes again: it stays yes, and is named. The same for one that is back at what stood there before the setup
+taking_back_what_the_mac_keeps_looks_at_the_mac()       // somebody can have changed it in the Mac's own settings, and no event tells: if the Mac has something else than the setup gave it, it stays and is named. If the Mac says no, the rest is back and this one is named
 what_followed_the_one_for_all_follows_it_again()        // a setup gave a project its own value where it had none; taken back, and then the one for all is changed: the project goes along
 a_setup_sets_two_teams_and_is_taken_back()              // TST and another one had different values before: each gets its own back, and a third team never changed
 each_becomes_one_line_for_each_that_is_there()          // with two teams two lines, each can be left out; none of a team in the trash; with no team none
@@ -604,7 +622,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 ```
 
 - [ ] **Step 2: What the owner can give away.** Four rows, each `Owner(GivesRights)`: `setup.asks_first`, `setup.may_set`, `setup.file_words`, and `agents.may_set` for all, a project or one agent (nothing · offer it as a button · set it and tell me). With them `Op::Set` and `non set ID VALUE [--team, --project]`. An agent that may not hears who can, and exits 1. What an agent set has one line in the Inbox with "Undo". Tests: at first only `SetupToo` rows for the setup and nothing for an agent; with everything given away also `AtLogin` and `Personal`; the four things that take the owner's press are refused to both all the same, each tried alone, and so is every row that gives something away; each row at each choice; the nearest counts for an agent, and the history says who it was; an agent with a right for one project tries another; an agent tries to change `agents.may_set`; with "set it at once" the page shows afterwards the same as it would before, with "Take all of it back" on top.
-- [ ] **Step 3: Run, implement, run.** Expected: 14 passed, and those of Step 2. **Commit:** `git commit -m "core: keep the place in the setup, and use a whole one with one press"`
+- [ ] **Step 3: Run, implement, run.** Expected: 16 passed, and those of Step 2. **Commit:** `git commit -m "core: keep the place in the setup, and use a whole one with one press"`
 
 ### Task 10: Examples, and a setup as a file
 
