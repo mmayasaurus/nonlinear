@@ -646,7 +646,7 @@ fn a_file_that_is_there_only_by_name_is_never_read_and_never_goes() {
     let by_name = |path: &Path| is_at(path, &database);
     let all = b.store.let_go_with(&Meddle {
         only_by_name: &by_name,
-        before: &|_, _| (),
+        ..Meddle::NOT
     });
     assert_eq!(
         doubt(&all, BackupFolder::First),
@@ -659,7 +659,7 @@ fn a_file_that_is_there_only_by_name_is_never_read_and_never_goes() {
     let by_name = |path: &Path| is_at(path, &content);
     let all = b.store.let_go_with(&Meddle {
         only_by_name: &by_name,
-        before: &|_, _| (),
+        ..Meddle::NOT
     });
     let moved = went(&all, BackupFolder::First);
     assert_eq!((moved.set_aside, moved.left_alone), (1, 1), "{moved:?}");
@@ -672,7 +672,7 @@ fn a_file_that_is_there_only_by_name_is_never_read_and_never_goes() {
     let by_name = |path: &Path| is_at(path, &content);
     let all = b.store.let_go_with(&Meddle {
         only_by_name: &by_name,
-        before: &|_, _| (),
+        ..Meddle::NOT
     });
     assert_eq!(went(&all, BackupFolder::First).gone, 0);
     assert_eq!(place(&top, &other), "aside");
@@ -686,7 +686,7 @@ fn the_first_backup_goes_without_a_look(b: &Bench, first: &Snapshot) {
     b.store
         .back_up_meddled(&Meddle {
             only_by_name: &all,
-            before: &|_, _| (),
+            ..Meddle::NOT
         })
         .unwrap();
     b.store.take_let_go();
@@ -805,6 +805,151 @@ fn no_link_is_followed_on_the_way_to_a_file() {
         assert_eq!(all_in(&elsewhere), before, "{linked}");
         assert!(at.is_symlink(), "{linked}");
     }
+}
+
+// ---- A disk that can't move a file without the risk of writing over another ----
+
+/// As on an outside disk with exFAT, which is what such disks come with.
+const OTHER_DISK: Meddle = Meddle {
+    as_on_another_disk: true,
+    ..Meddle::NOT
+};
+
+#[test]
+fn on_a_disk_that_cant_promise_it_files_go_all_the_same_and_nothing_is_written_over() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"on a disk of another kind");
+    let older = database_that_needs(&first);
+    the_first_backup_goes_without_a_look(&b, &first);
+    let top = backups(&b);
+
+    let all = b.store.let_go_with(&OTHER_DISK);
+    let moved = went(&all, BackupFolder::First);
+    assert_eq!(moved.nothing_because, None);
+    assert_eq!((moved.set_aside, moved.failed), (1, 0), "{moved:?}");
+    assert_eq!(place(&top, &sha), "aside");
+
+    // Needed again, and something has its place: it stays, and the other isn't written over.
+    plant(&kept(&top, &sha), b"another one");
+    let needs_it = b.dir.path().join("before-upgrade-1.db");
+    fs::write(&needs_it, older).unwrap();
+    let stays = went(&b.store.let_go_with(&OTHER_DISK), BackupFolder::First);
+    assert_eq!((stays.brought_back, stays.waiting), (0, 1), "{stays:?}");
+    assert_eq!(fs::read(kept(&top, &sha)).unwrap(), b"another one");
+    assert_eq!(hash(&fs::read(aside(&top, &sha)).unwrap()), sha);
+
+    // With its place free it comes back.
+    fs::remove_file(kept(&top, &sha)).unwrap();
+    let back = went(&b.store.let_go_with(&OTHER_DISK), BackupFolder::First);
+    assert_eq!(back.brought_back, 1, "{back:?}");
+    assert_eq!(place(&top, &sha), "kept");
+
+    // And when nobody needs it any more, it goes after its day.
+    fs::remove_file(&needs_it).unwrap();
+    b.store.let_go_with(&OTHER_DISK);
+    assert_eq!(place(&top, &sha), "aside");
+    b.clock.advance(DAY);
+    let gone = went(&b.store.let_go_with(&OTHER_DISK), BackupFolder::First);
+    assert_eq!(gone.gone, 1, "{gone:?}");
+    assert_eq!(place(&top, &sha), "gone");
+}
+
+/// The same on a real disk of another kind, for whoever has one. Make a small disk with exFAT
+/// in Disk Utility, and give a folder on it:
+/// `LETGO_OTHER_DISK=/Volumes/NAME/folder cargo test -p nonlinear-core --test let_go other_disk -- --ignored`
+#[test]
+#[ignore = "needs a folder on a disk with exFAT, see above the test"]
+fn on_a_real_other_disk_files_of_the_second_folder_go() {
+    let place = PathBuf::from(std::env::var("LETGO_OTHER_DISK").unwrap());
+    let b = Bench::new();
+    b.store
+        .set_second_backup_folder(&owner_ctx(), Some(&place))
+        .unwrap();
+    let own = fs::read_dir(&place).unwrap().flatten();
+    let is_own = |path: &PathBuf| {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        name.starts_with("nonlinear-backup-")
+    };
+    let second = own.map(|entry| entry.path()).filter(is_own).max().unwrap();
+    let (sha, first) = only_the_first_backup_needs(&b, b"on a real disk of another kind");
+    assert_eq!(place_of(&second, &sha), "kept");
+    let all = the_first_backup_goes(&b, &first);
+    let moved = went(&all, BackupFolder::Second);
+    assert_eq!(moved.nothing_because, None, "{moved}");
+    assert_eq!((moved.set_aside, moved.left_alone), (1, 0), "{moved}");
+    assert_eq!(place_of(&second, &sha), "aside");
+    b.clock.advance(DAY);
+    let gone = went(&back_up_and_look(&b), BackupFolder::Second);
+    assert_eq!((gone.gone, gone.left_alone), (1, 0), "{gone}");
+    assert_eq!(place_of(&second, &sha), "gone");
+    // Nothing of it is left, not what the Mac itself puts beside a file on such a disk.
+    for folder in [kept(&second, &sha), aside(&second, &sha)] {
+        let left: Vec<_> = fs::read_dir(folder.parent().unwrap())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.file_name())
+            .collect();
+        assert_eq!(left, Vec::<std::ffi::OsString>::new());
+    }
+    for snapshot in backups_in(&second) {
+        can_be_put_back_whole(&snapshot);
+    }
+}
+
+fn place_of(top: &Path, sha: &str) -> &'static str {
+    place(top, sha)
+}
+
+/// On some disks the Mac puts a file beside each file, for what the disk can't keep in the
+/// file itself. Its name begins with `._`. It is nobody's work, and goes with its file.
+#[test]
+fn what_the_mac_puts_beside_a_file_goes_with_it_and_counts_nowhere() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"with a file of the Mac's beside it");
+    let top = backups(&b);
+    let beside = |path: PathBuf| path.with_file_name(format!("._{sha}"));
+    plant(&beside(kept(&top, &sha)), b"the Mac's");
+    // And beside a folder, and beside a file that stays.
+    plant(
+        &top.join("files").join(format!("._{}", &sha[..2])),
+        b"the Mac's",
+    );
+    let (_, stays) = attached(&b, b"everybody needs this");
+    back_up(&b);
+    let of_one_that_stays = kept(&top, &stays).with_file_name(format!("._{stays}"));
+    plant(&of_one_that_stays, b"the Mac's");
+
+    let moved = went(&the_first_backup_goes(&b, &first), BackupFolder::First);
+    assert_eq!((moved.set_aside, moved.left_alone), (1, 0), "{moved:?}");
+    assert!(!beside(kept(&top, &sha)).exists(), "it stayed behind");
+    assert!(of_one_that_stays.exists());
+
+    // The Mac makes a new one where the file is now.
+    plant(&beside(aside(&top, &sha)), b"the Mac's");
+    b.clock.advance(DAY);
+    let gone = went(&back_up_and_look(&b), BackupFolder::First);
+    assert_eq!((gone.gone, gone.left_alone), (1, 0), "{gone:?}");
+    assert!(!beside(aside(&top, &sha)).exists(), "it stayed behind");
+    assert!(of_one_that_stays.exists());
+}
+
+/// What comes back is read first. On a disk that can't promise that nothing is written over,
+/// that is all that tells what is being moved.
+#[test]
+fn what_is_set_aside_and_damaged_does_not_come_back() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"damaged while it was set aside");
+    let older = database_that_needs(&first);
+    the_first_backup_goes(&b, &first);
+    let top = backups(&b);
+    fs::write(aside(&top, &sha), b"something else by now").unwrap();
+    fs::write(b.dir.path().join("before-upgrade-1.db"), older).unwrap();
+    b.clock.advance(HOUR);
+    let all = b.store.let_go_now();
+    let stays = went(&all, BackupFolder::First);
+    assert_eq!((stays.brought_back, stays.left_alone), (0, 1), "{stays:?}");
+    assert_eq!(place(&top, &sha), "aside");
 }
 
 // ---- It comes back by itself ----
@@ -998,8 +1143,8 @@ fn a_folder_that_is_swapped_in_the_middle_stops_it() {
             }
         };
         let all = b.store.let_go_with(&Meddle {
-            only_by_name: &|_| false,
             before: &swap,
+            ..Meddle::NOT
         });
         assert_eq!(doubt(&all, which), Some(Doubt::Moved), "{all:?}");
         assert_eq!(went(&all, which).set_aside, 1, "{which:?}");
@@ -1058,7 +1203,7 @@ fn the_copies_are_read_before_anybody_has_to_wait() {
     };
     b.store.let_go_with(&Meddle {
         only_by_name: &meanwhile,
-        before: &|_, _| (),
+        ..Meddle::NOT
     });
     assert!(asked.get());
     assert!(
@@ -1101,7 +1246,6 @@ fn what_is_said_of_it_names_no_folder_and_no_file() {
         Doubt::NotABackup,
         Doubt::CantLook,
         Doubt::Moved,
-        Doubt::CantMoveSafely,
     ] {
         let said = doubt.to_string();
         assert!(!said.contains(&folder) && !said.contains(&sha) && !said.contains('/'));

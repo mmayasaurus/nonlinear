@@ -75,8 +75,6 @@ pub enum Doubt {
     CantLook,
     /// The data folder or the backup folder isn't the one that it was.
     Moved,
-    /// The disk can't move a file in a way that never writes over another.
-    CantMoveSafely,
 }
 
 impl fmt::Display for Doubt {
@@ -96,9 +94,6 @@ impl fmt::Display for Doubt {
             ),
             Doubt::CantLook => f.write_str("a folder couldn't be looked into"),
             Doubt::Moved => f.write_str("a folder isn't the one that it was"),
-            Doubt::CantMoveSafely => {
-                f.write_str("the disk can't move a file without the risk of writing over another")
-            }
         }
     }
 }

@@ -1,7 +1,12 @@
 //! What only the inside of the crate can reach.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use super::ASIDE_FOR;
+use std::fs;
+use std::os::unix::fs::symlink;
+
+use tempfile::TempDir;
+
+use super::{ASIDE_FOR, Meddle, Moved, move_to};
 use crate::Ms;
 use crate::backup_keep::all_gone_by;
 use crate::backup_needs::hash_named;
@@ -37,5 +42,47 @@ fn a_hash_is_only_what_is_written_the_one_way() {
         String::new(),
     ] {
         assert_eq!(hash_named(&other), None, "{other:?}");
+    }
+}
+
+/// On a disk that can't move a file and refuse to write over another in one step, a look
+/// comes first. Whatever has the name stays as it is: a file, a folder, a link that leads
+/// nowhere.
+#[test]
+fn where_the_disk_cant_promise_it_a_look_comes_before_the_move() {
+    let other_disk = Meddle {
+        as_on_another_disk: true,
+        ..Meddle::NOT
+    };
+    for meddle in [&Meddle::NOT, &other_disk] {
+        let dir = TempDir::new().unwrap();
+        let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+        fs::write(&from, "what moves").unwrap();
+        assert!(matches!(move_to(&from, &to, meddle), Moved::Done));
+        assert_eq!(fs::read(&to).unwrap(), b"what moves");
+        assert!(!from.exists());
+
+        fs::write(&from, "another").unwrap();
+        assert!(matches!(move_to(&from, &to, meddle), Moved::Taken));
+        assert_eq!(fs::read(&to).unwrap(), b"what moves");
+        assert_eq!(fs::read(&from).unwrap(), b"another");
+
+        let nowhere = dir.path().join("a link");
+        symlink(dir.path().join("nothing"), &nowhere).unwrap();
+        assert!(matches!(move_to(&from, &nowhere, meddle), Moved::Taken));
+        assert!(nowhere.is_symlink());
+        let folder = dir.path().join("a folder");
+        fs::create_dir(&folder).unwrap();
+        assert!(matches!(move_to(&from, &folder, meddle), Moved::Taken));
+        assert_eq!(fs::read(&from).unwrap(), b"another");
+
+        assert!(matches!(
+            move_to(
+                &dir.path().join("not there"),
+                &dir.path().join("new"),
+                meddle
+            ),
+            Moved::Failed
+        ));
     }
 }

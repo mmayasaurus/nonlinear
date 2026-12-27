@@ -137,13 +137,17 @@ pub struct Meddle<'a> {
     pub only_by_name: &'a dyn Fn(&Path) -> bool,
     /// Is told before each step, and in which folder that is.
     pub before: &'a dyn Fn(BackupFolder, LetGoStep),
+    /// As on a disk that can't move a file in a way that never writes over another, such as
+    /// one with exFAT. Nobody has such a disk in a test that runs by itself.
+    pub as_on_another_disk: bool,
 }
 
 impl Meddle<'_> {
     /// Nothing is changed.
-    pub(crate) const NOT: Meddle<'static> = Meddle {
+    pub const NOT: Meddle<'static> = Meddle {
         only_by_name: &|_| false,
         before: &|_, _| (),
+        as_on_another_disk: false,
     };
 
     /// Whether a file or a folder is on the disk only by its name, so that reading it would
@@ -202,8 +206,8 @@ fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, Doubt> {
         let part = part.map_err(|_| Doubt::CantLook)?;
         let begins = part.file_name();
         let begins = begins.to_string_lossy();
-        // Where copies are written until they are whole.
-        if begins == "tmp" {
+        // Where copies are written until they are whole. And what the Mac put beside a folder.
+        if begins == "tmp" || is_the_macs_own(&part) {
             continue;
         }
         let is_part = begins.len() == 2 && begins.bytes().all(is_digit);
@@ -214,6 +218,9 @@ fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, Doubt> {
         }
         for entry in fs::read_dir(part.path()).map_err(|_| Doubt::CantLook)? {
             let entry = entry.map_err(|_| Doubt::CantLook)?;
+            if is_the_macs_own(&entry) {
+                continue;
+            }
             let name = entry.file_name();
             let name = name.to_string_lossy();
             let hash = hash_named(&name).filter(|_| name.starts_with(&*begins));
@@ -229,6 +236,12 @@ fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, Doubt> {
         }
     }
     Ok(all)
+}
+
+/// Whether this is a plain file that the Mac itself put beside another file or folder.
+fn is_the_macs_own(entry: &fs::DirEntry) -> bool {
+    let named = entry.file_name().to_string_lossy().starts_with(OF_THE_MAC);
+    named && entry.file_type().is_ok_and(|kind| kind.is_file())
 }
 
 fn is_digit(c: u8) -> bool {
@@ -342,14 +355,54 @@ enum Moved {
     Failed,
 }
 
-/// Gives a file another place, unless something is there already. If the disk can't promise
-/// that, nothing is moved on it at all.
-fn move_to(from: &Path, to: &Path) -> Result<Moved, Doubt> {
-    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
-        Ok(()) => Ok(Moved::Done),
-        Err(Errno::EXIST) => Ok(Moved::Taken),
-        Err(Errno::NOTSUP | Errno::NOSYS | Errno::INVAL) => Err(Doubt::CantMoveSafely),
-        Err(_) => Ok(Moved::Failed),
+/// Gives a file another place, unless something is there already.
+///
+/// The Mac can do both in one step, and then nothing can come between. A disk with exFAT,
+/// which is what most outside disks come with, says that it can't. There this looks first,
+/// and moves if nothing has that name. Only for while this program has the folder's lock: no
+/// other backup of it comes between then. The name is the hash of a content that was read to
+/// its end just before, so all that could be written over in that moment is what another
+/// program puts under that very name.
+fn move_to(from: &Path, to: &Path, meddle: &Meddle) -> Moved {
+    let moved = if meddle.as_on_another_disk {
+        Err(Errno::NOTSUP)
+    } else {
+        renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)
+    };
+    match moved {
+        Ok(()) => Moved::Done,
+        Err(Errno::EXIST) => Moved::Taken,
+        Err(Errno::NOTSUP | Errno::NOSYS | Errno::INVAL) => look_then_move(from, to),
+        Err(_) => Moved::Failed,
+    }
+}
+
+fn look_then_move(from: &Path, to: &Path) -> Moved {
+    match fs::symlink_metadata(to) {
+        // Whatever it is, a link that leads nowhere too.
+        Ok(_) => Moved::Taken,
+        Err(error) if error.kind() == ErrorKind::NotFound => match fs::rename(from, to) {
+            Ok(()) => Moved::Done,
+            Err(_) => Moved::Failed,
+        },
+        Err(_) => Moved::Failed,
+    }
+}
+
+/// How the name of a file begins that the Mac itself puts beside another, on a disk that
+/// can't keep everything in the file that it belongs to.
+const OF_THE_MAC: &str = "._";
+
+/// Takes away what the Mac put beside a file that has just left its place: a plain file
+/// with that file's name after `._`. It is nobody's work, and the Mac makes it anew where
+/// the file is now. Nothing to do about a failure but to leave it.
+fn take_the_macs_own(left: &Path) {
+    let Some(name) = left.file_name() else {
+        return;
+    };
+    let own = left.with_file_name(format!("{OF_THE_MAC}{}", name.to_string_lossy()));
+    if fs::symlink_metadata(&own).is_ok_and(|found| found.is_file()) {
+        let _ = fs::remove_file(own);
     }
 }
 
@@ -410,7 +463,7 @@ impl Round<'_> {
         for named in there {
             self.before_each()?;
             if self.needed.contains(&named.hash) {
-                self.bring_back(named)?;
+                self.bring_back(named);
             } else {
                 self.let_go(named);
             }
@@ -418,29 +471,31 @@ impl Round<'_> {
         Ok(())
     }
 
-    fn bring_back(&mut self, named: &Named) -> Result<(), Doubt> {
-        let Some(from) = kept_at(&self.aside, &named.name) else {
-            self.out.left_alone += 1;
-            return Ok(());
+    /// Puts a file back in its place that somebody needs again. It is read first: only what
+    /// is still what its name says comes back.
+    fn bring_back(&mut self, named: &Named) {
+        let whole = match look_at(&self.aside, named, self.meddle) {
+            Looked::Whole(whole) => whole,
+            Looked::NotItself => return self.out.left_alone += 1,
+            Looked::Failed => return self.out.failed += 1,
         };
         let (_, to) = belongs(self.top, &named.name);
-        if !make_room(self.top, self.top, &named.name) {
-            self.out.failed += 1;
-            return Ok(());
+        if !make_room(self.top, self.top, &named.name) || !is_still(&whole) {
+            return self.out.failed += 1;
         }
-        match move_to(&from, &to)? {
+        match move_to(&whole.path, &to, self.meddle) {
             Moved::Done => {
-                self.touch([&from, &to]);
+                take_the_macs_own(&whole.path);
+                self.touch([&whole.path, &to]);
                 self.out.brought_back += 1;
             }
             // It stays set aside for as long as somebody needs it, and for a day after.
             Moved::Taken => {
-                let _ = begin_its_day(&from, self.now);
+                let _ = begin_its_day(&whole.path, self.now);
                 self.out.waiting += 1;
             }
             Moved::Failed => self.out.failed += 1,
         }
-        Ok(())
     }
 
     /// Takes a file away for good that nobody needs, if it has been set aside for a day. This
@@ -470,6 +525,7 @@ impl Round<'_> {
         }
         match fs::remove_file(&whole.path) {
             Ok(()) => {
+                take_the_macs_own(&whole.path);
                 self.touch([&whole.path, &whole.path]);
                 self.out.gone += 1;
             }
@@ -504,8 +560,9 @@ impl Round<'_> {
                 self.out.failed += 1;
                 continue;
             }
-            match move_to(&whole.path, &to)? {
+            match move_to(&whole.path, &to, self.meddle) {
                 Moved::Done => {
+                    take_the_macs_own(&whole.path);
                     self.touch([&whole.path, &to]);
                     self.out.set_aside += 1;
                 }
@@ -629,8 +686,9 @@ pub(crate) fn take_back(top: &Path, sha: &str) -> bool {
     if !make_room(top, top, sha) || !is_still(&whole) {
         return false;
     }
-    let moved = matches!(move_to(&whole.path, &to), Ok(Moved::Done));
+    let moved = matches!(move_to(&whole.path, &to, &Meddle::NOT), Moved::Done);
     if moved {
+        take_the_macs_own(&whole.path);
         let _ = sync_folder(&folder);
         let _ = whole.path.parent().map(sync_folder);
     }
