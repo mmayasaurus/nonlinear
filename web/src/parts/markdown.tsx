@@ -70,22 +70,48 @@ function clean(text: string): string {
   return straight.replace(/[^\r\n]+/g, (line) => (rightToLeft.test(line) ? line : line.replace(marks, '')))
 }
 
+/** A piece of the text, as the parser gives it. */
+interface Piece {
+  type?: string
+  children?: Piece[]
+  position?: { start: { line: number }; end: { line: number } }
+}
+
 /** Such a character can also be written by its number: `&#x202E;`. The parser would make it
-    the character itself. So it is shown as agents read it. A hidden hyphen isn't shown. */
+    the character itself. So it is shown as agents read it. A hidden hyphen isn't shown. One of
+    the three marks may stay in the lines in which `clean` leaves them too. */
 function showNumbers() {
-  return (tree: { children: unknown[] }, file: { toString: () => string }) => {
-    // Those that `clean` left in are the writer's own.
-    const strange = someMark.test(file.toString()) ? turning : new RegExp(`${turning.source}|${marks.source}`, 'g')
+  return (tree: Piece, file: { toString: () => string }) => {
+    // The parser counts the lines in the same way.
+    const lines = file.toString().split(/\r\n|\r|\n/)
+    // `clean` took the marks themselves out of these. So each one that is there now had a number.
+    const isStrange = lines.map((line) => line.includes('&') && !rightToLeft.test(line))
     const numberOf = (sign: string) => `&#x${sign.charCodeAt(0).toString(16).toUpperCase()};`
-    const show = (words: string) => words.replace(hiddenHyphen, '').replace(strange, numberOf)
-    const open: unknown[] = [tree]
+    const withoutMarks = (words: string) => words.replace(marks, numberOf)
+    const open = [{ piece: tree, around: true }]
     for (let next = open.pop(); next; next = open.pop()) {
-      const node = next as Record<string, unknown> & { children?: unknown[] }
-      for (const key of ['value', 'alt', 'title', 'label', 'lang', 'meta']) {
-        const words = node[key]
-        if (typeof words === 'string') node[key] = show(words)
+      const { piece, around } = next
+      const { type, children = [], position } = piece
+      // What stands behind the backticks of code is in its first line.
+      const own = position && isStrange.slice(position.start.line - 1, type === 'code' ? position.start.line : position.end.line)
+      // Some have no place in the text, such as the words around an address. Then what is around
+      // them counts.
+      const mayBeStrange = own?.includes(true) ?? around
+      const show = (key: string, words: string) => {
+        // In code a number stays a number, so nobody has to look for one.
+        if (!mayBeStrange || (key === 'value' && type !== 'text')) return words
+        // Lines at 0, 2, 4, and between them what ends them.
+        const parts = key === 'value' ? words.split(/(\r\n|\r|\n)/) : []
+        // If they aren't as many as in the text, nobody knows which is which. Then all are shown.
+        if (parts.length !== (own?.length ?? 0) * 2 - 1) return withoutMarks(words)
+        return parts.map((part, i) => (own?.[i / 2] ? withoutMarks(part) : part)).join('')
       }
-      open.push(...(node.children ?? []))
+      const said = piece as Record<string, unknown>
+      for (const key of ['value', 'alt', 'title', 'label', 'lang', 'meta']) {
+        const words = said[key]
+        if (typeof words === 'string') said[key] = show(key, words.replace(hiddenHyphen, '')).replace(turning, numberOf)
+      }
+      for (const child of children) open.push({ piece: child, around: mayBeStrange })
     }
   }
 }
