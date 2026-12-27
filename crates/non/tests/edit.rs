@@ -752,6 +752,23 @@ fn nothing_to_read_is_no_text() {
     // It was about the title, so nobody is told how to empty the description.
     let said = a.fails(1, &["edit", &id, "--seen", &number, "--title", "-"]);
     assert_eq!(said, format!("{nothing}\n"));
+    // Nor if the description comes from a file, and that has a text.
+    let words = [
+        "edit",
+        &id,
+        "--seen",
+        &number,
+        "--title",
+        "-",
+        "--description-file",
+    ];
+    let said = a.fails(1, &[&words[..], &["text.md"]].concat());
+    assert_eq!(said, format!("{nothing}\n"));
+    let said = a.non_with(&[&words[..], &["empty.md"]].concat(), Some(b"A title"));
+    assert_eq!(
+        said.err,
+        format!("{nothing} To leave the description empty: --desc \"\"\n")
+    );
     // Whatever command it is that reads one.
     for words in [
         &["comment", &id, "-"][..],
