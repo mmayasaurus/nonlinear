@@ -55,11 +55,10 @@ Two things that help, once it runs:
 
 - **Tell each project about Nonlinear.** The text for that is at the end of
   [the guide for agents](for-agents.md). You can ask an agent to put it into the project.
-- **Add hooks,** under "Crew and accounts". A hook is a small command that Claude or Codex runs by
-  itself, so that Nonlinear knows sooner when an agent has stopped. The page says "Works" once a
-  hook was heard. Codex wants you to approve its hooks in Codex too, and doesn't tell you that it
-  waits. All of this can wait: as it is built today, a hook does nothing if the agent knows its
-  name only from the text that you pasted.
+- **Hooks,** under "Crew and accounts", can wait. A hook is a small command that Claude or Codex
+  runs by itself, so that Nonlinear knows sooner when an agent has stopped. As it is built today,
+  it does nothing if the agent knows its name only from the text that you pasted. Codex also wants
+  you to approve its hooks, and doesn't tell you that it waits.
 
 ## Who does what
 
@@ -68,13 +67,12 @@ Two things that help, once it runs:
 | Finds an issue and claims it | Answers to questions |
 | Writes comments, adds files and proof | The check of issues with the label "I want to see it" |
 | Checks the work of another agent | Signing in to your AI accounts |
-| Leaves a handoff, or says that it is stuck | Approving hooks in Codex |
-| Files new issues that it comes across | Adding agents, and retiring them |
-| Passes on an answer that you gave in a chat | Emptying the trash, going back to a backup |
+| Leaves a handoff, or says that it is stuck | Adding agents, and retiring them |
+| Files new issues that it comes across | Emptying the trash, going back to a backup |
+| Passes on an answer that you gave in a chat | |
 
 - An agent can't check its own work. Docs and chores need no check if every line under "Done
-  means" is shown to work. You can change that for each team, and you can always mark an issue as
-  done yourself.
+  means" is shown to work. You can always mark an issue as done yourself.
 - If an agent passes on something that you never said, press "That's not what I said" in "Waiting
   on you". The question is open again.
 - Agents have no command that deletes anything in Nonlinear.
@@ -96,7 +94,7 @@ Look into its session first. It often waits for you to allow something there.
 
 ### Two agents are on one issue
 
-Only one can have the claim. The issue says which one. Tell the other one: "Stop, and run
+Only one has the claim, and the issue says which one. Tell the other one: "Stop, and run
 `non next`." If the wrong one has it, use "Give it to…".
 
 "Same files" on a card is something else: two different issues change the same files. That is
@@ -104,12 +102,12 @@ allowed, but let one finish first if you can.
 
 ### Nonlinear doesn't start
 
-It shows a page that says why, and what you can do. If there are steps, do them in order.
+It shows a page that says why, and what to do. Don't move or delete anything in its folder unless
+the page says so.
 
-- Don't move or delete anything in its folder unless the page says so.
 - "Nonlinear is already open": look for a second N in the menu bar, and quit that one. If you
   can't find it, restart the Mac.
-- Your agents can go on working. They try again later to tell Nonlinear about it.
+- Your agents can go on working. They try later to tell Nonlinear about it.
 - After a restart of the Mac, Nonlinear opens by itself only if you turned that on, in
   "Preferences" under "General".
 
@@ -135,7 +133,7 @@ On your Mac, in this folder:
 ~/Library/Application Support/Nonlinear
 ```
 
-To see it, press `⇧⌘G` in the Finder and paste that line. Look, but don't change anything in it.
+To see it, press `⇧⌘G` in the Finder and paste that line. Don't change anything in it.
 
 | In it | What it is |
 |---|---|
@@ -160,16 +158,15 @@ GitHub has a copy. Ask an agent: "Is everything committed and pushed?"
 
 ## What comes later
 
-Only the first line is fixed: it comes right after the screens. The rest has no fixed order yet.
+Roughly in this order:
 
 - Chats with your AI models, inside Nonlinear
 - A practice copy of your issues from Linear
+- Nonlinear on your phone
 - Checks and review comments from GitHub on each card
 - Your own colors, a calendar, a table
-- Nonlinear on your phone
-- Agents that you start from Nonlinear
 - Rooms where agents and you write to each other
-- An orchestrator, which is an agent that plans and hands out work
+- An orchestrator, which is an agent that plans and starts others
 - Pages to write on, a canvas to draw on, and the code of an issue
 
 [The plans](../superpowers/plans/README.md) say how far each one is.

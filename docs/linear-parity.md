@@ -84,7 +84,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Draft projects | 9a |
 | Initiatives, sub-initiatives, team initiatives, initiative properties | 9a |
 | Cycles, with a break between two, how much usually gets done in one, and unfinished work that moves on | 9a |
-| Cycles in another calendar program | 9a, its last part |
+| Cycles in another calendar program | 9a, its last part, which hands it on to 9e |
 | Triage, triage rules, triage responsibility | 9a |
 | Triage suggestions (duplicates, labels, owner), each with its reason | Duplicates 1a, the rest 9a |
 | For each kind of suggestion: show it, do it by itself, or hide it | Not planned yet |
@@ -113,18 +113,19 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Connecting outside tools to agents (MCP connectors) | 9e |
 | A built-in agent to talk to | 6a, as the orchestrator's chat |
 | Skills: a chat that went well is saved as a way of working, for you or for a team | Not planned yet |
-| Instructions for agents: for everything, for a team, for one person | For a project 1b, as "How to work here". The other levels: not planned yet |
+| Instructions for agents: for everything, for a team, for one person | For a project 1b, as "How to work here". A brief also takes rules for a team or for all teams (1a), but no plan has a page to write those. For one person: not planned yet |
 | A summary of a long discussion, with its sources | Not planned yet |
 | Workbench: running several coding agents side by side | 12b |
 | Opening an issue in your own coding tool, with the prompt filled in and your own words around it; copying it as a prompt; a link or a script of your own | Not planned yet. 1b has a text to paste, and `non start` (3) makes the branch and the folder |
 | The next message waits in line while an agent works | Not planned yet |
-| Following, steering and starting an agent from the phone | Who is at work 2, changes and notes on them 11a. Chats on the phone: not planned yet, named for later in 12 |
+| Following, steering and starting an agent from the phone | Who is at work 2, writing to the orchestrator 6a, stopping a goal 6b, changes and notes on them 11a. Other chats: not planned yet, named for later in 12. Starting one: the plan for 6 recommends against it |
 | Cloud coding agent, coding environments | 6b on the Mac; cloud agents 10 |
 | Secrets for a project's tests, browser testing | Not planned yet, named for later in 6 |
 | An agent that repairs its own pull request: failed checks, conflicts, comments | 6b, inside a goal |
 | Signed commits by agents | Not planned yet |
 | Code intelligence: questions about the code | Not planned yet, named for later in 6 and 11. The chat of 6a comes without it |
-| Automations (called loops until December 2026), scheduled or set off by an event, with trial runs and older versions | 9b |
+| Automations and loops, scheduled or set off by an event, with trial runs and older versions. Linear calls both automations now | 9b |
+| For each automation: what it may touch, and questions about a run | Not planned yet. Ours only do the fixed things that their own sentence names |
 | An automation that a call from another program sets off | Not planned yet. 9e lets no service call in |
 | Choosing the model for each job | 6b |
 | Usage explorer and spending limits | 1b, as "Usage and stats": what is left on each plan, tokens by day, agent, model and issue |
@@ -173,10 +174,11 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Workspace and teams | 1a |
 | Team pages, sub-teams (five levels in Linear, one here), private teams, sharing one issue from a private team, retired teams | 9f |
 | Copying a team's settings, announcements | Not planned yet |
-| Members, roles, team owners, invitations, guests | 9f. Agents as crew 1a |
+| Members, roles, team owners, invitations, guests | 9f. Agents as crew 1a. The owner is whoever has the Mac, so there is no role for that |
 | Audit log | Recorded from 1a, its own page 9f |
 | Sign-in methods, single sign-on (SAML), automatic accounts (SCIM), domain claiming, address limits | 9f |
 | Approving outside apps | 9e |
+| Signing in to the MCP server through a company's own service | Not planned yet |
 | API keys, public API, webhooks | 9e |
 | Export: everything, a list as a table file (CSV), an issue as PDF | 9e. Backups 1a |
 | Importers: Linear, GitHub Issues, Jira, Asana, Shortcut, command line | Linear 1c, the rest 9e |
