@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use nonlinear_server::{Desk, MacNotice};
-use nonlinear_wire::{AiProgram, SignInTo};
+use nonlinear_wire::{AiProgram, SignInTo, for_a_shell, is_readable_line};
 use tempfile::TempDir;
 
 use crate::outside::Outside;
@@ -71,6 +71,25 @@ fn sign_in(to: SignInTo) -> (&'static str, &'static str) {
     }
 }
 
+/// The same program for an account that has a folder of its own. The path goes in as one word
+/// for a shell. Nobody but Nonlinear has named that folder, but the home folder is above it.
+fn in_its_folder(to: SignInTo, words: &str, folder: &Path) -> Result<String, String> {
+    const NOT_OPENED: &str = "So nothing was opened.";
+    let variable = match to {
+        SignInTo::Ai { program, .. } => program.folder_variable(),
+        SignInTo::GitHub => None,
+    };
+    let variable =
+        variable.ok_or_else(|| format!("This program has only one sign-in. {NOT_OPENED}"))?;
+    let folder = folder.to_str().filter(|folder| is_readable_line(folder));
+    let folder = folder.ok_or_else(|| {
+        format!("The path of the account's folder can't stand in a command. {NOT_OPENED}")
+    })?;
+    let (first, rest) = words.split_once('\n').unwrap_or((words, ""));
+    let folder = for_a_shell(folder);
+    Ok(format!("{first}\nexport {variable}={folder}\n{rest}"))
+}
+
 impl Desk for Mac {
     fn pick_folder(&self, why: &str) -> Option<PathBuf> {
         self.outside.choose_folder(why)
@@ -129,22 +148,13 @@ impl Desk for Mac {
         self.front.new_window(address)
     }
 
-    fn sign_in(&self, to: SignInTo) -> Result<(), String> {
-        if matches!(
-            to,
-            SignInTo::Ai {
-                account: Some(_),
-                ..
-            }
-        ) {
-            return Err(
-                "This version of Nonlinear can't sign in to a second account yet. Nothing was \
-                 opened."
-                    .into(),
-            );
-        }
+    fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String> {
         let (name, words) = sign_in(to);
-        self.sign_in_with(name, words)
+        let words = match folder {
+            Some(folder) => in_its_folder(to, words, folder)?,
+            None => words.to_owned(),
+        };
+        self.sign_in_with(name, &words)
             .map_err(|error| error.to_string())
             .and_then(|program| self.outside.run_in_terminal(&program))
             .map_err(|error| format!("Terminal couldn't be opened. Try again. Details: {error}"))
