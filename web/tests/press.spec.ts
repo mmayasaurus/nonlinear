@@ -316,7 +316,7 @@ test.describe('with the wheel', () => {
 
 test.describe('with a finger', () => {
   // So high that nothing has to scroll: the places stay the same.
-  test.use({ hasTouch: true, viewport: { width: 1280, height: 1500 } })
+  test.use({ hasTouch: true, viewport: { width: 1280, height: 2400 } })
 
   test('the second tap at the same place does nothing, one somewhere else does', async ({ page }) => {
     const said = await openStill(page, { only: 'press' })
@@ -411,6 +411,57 @@ test('a press that is held back by the mouse doesn’t hold back the keys', asyn
   await expect(pressed(page)).toHaveCount(2)
   await page.mouse.up({ clickCount: 2 })
   await expect(pressed(page)).toHaveCount(2)
+})
+
+test.describe('a number that changes by itself', () => {
+  const counts = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-counts')))
+  const hash = (page: Page) => new URL(page.url()).hash
+
+  test('a link is the same link as long as it leads to the same place', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    await pointAt(page, page.getByRole('link', { name: 'Waiting on you 3' }))
+    await counts(page)
+    await expect(page.getByRole('link', { name: 'Waiting on you 4' })).toBeVisible()
+    await page.clock.runFor(600)
+    await press(page)
+    await expect.poll(() => hash(page)).toBe('#waiting')
+    expect(heldIn(said)).toEqual([])
+  })
+
+  test('a link that leads somewhere else now is another thing, although it says the same', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    const link = page.getByRole('link', { name: 'Waiting on you 3' })
+    await pointAt(page, link)
+    await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-leads')))
+    await expect(link).toHaveAttribute('href', '#elsewhere')
+    await press(page)
+    await page.clock.runFor(100)
+    expect(hash(page)).toBe('')
+    expect(heldIn(said)).toEqual(['came up: Waiting on you 3'])
+    // It has led there for long enough to be seen: ten seconds later it takes the press.
+    await page.clock.runFor(10_000)
+    await press(page)
+    await expect.poll(() => hash(page)).toBe('#elsewhere')
+  })
+
+  test('a button with a number takes each press with `again`, and without it each number is another thing', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    await pointAt(page, button(page, 'Stuck 3'))
+    for (let i = 0; i < 3; i++) {
+      await counts(page)
+      await page.clock.runFor(700)
+      await press(page)
+    }
+    await expect(pressed(page)).toHaveText(['only what is stuck', 'only what is stuck', 'only what is stuck'])
+    expect(heldIn(said)).toEqual([])
+    // "Stop run 6" became "Stop run 7" under the pointer: that isn't the run that was aimed at.
+    await pointAt(page, button(page, 'Stop run 6'))
+    await counts(page)
+    await page.clock.runFor(700)
+    await press(page)
+    await expect(pressed(page)).toHaveCount(3)
+    expect(heldIn(said)).toEqual(['came up: Stop run 7'])
+  })
 })
 
 test('a link that came up under the pointer leads nowhere', async ({ page }) => {

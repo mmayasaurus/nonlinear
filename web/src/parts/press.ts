@@ -48,7 +48,10 @@ interface Under {
   one: Element | null
   line: string | null
   words: string
+  /** Where a link leads. */
+  address: string | null
 }
+const NOTHING: Under = { one: null, line: null, words: '', address: null }
 
 interface Place {
   x: number
@@ -57,7 +60,7 @@ interface Place {
 
 /** Where the mouse is, as far as anything has said. A finger: where it was last. */
 let last: Place | undefined
-let under: Under = { one: null, line: null, words: '' }
+let under = NOTHING
 /** When something came to lie under the pointer, and where the pointer was then. Without a
     place it counts everywhere. */
 let came: { at: number; place: Place | undefined } | undefined
@@ -88,14 +91,18 @@ function wordsOf(one: Element): string {
 function whatTakes(target: EventTarget | null): Under {
   // Only the ground itself: what stands in a dialog isn't the ground.
   const one = target instanceof Element ? (target.matches(VEIL) ? target : target.closest(TAKES)) : null
-  return one ? { one, line: lineOf(one), words: wordsOf(one) } : { one: null, line: null, words: '' }
+  return one ? { one, line: lineOf(one), words: wordsOf(one), address: one.getAttribute('href') } : NOTHING
 }
 
 /** What is meant to be pressed again and again stays the same thing whatever it says: "Show
-    20 more" says a smaller number after each press. */
+    20 more" says a smaller number after each press. A link is the same link as long as it
+    leads to the same place: "Waiting on you 3" says 4 a moment later. Everything else is
+    what it says: "Stop run 3" and "Stop run 4" are two things. */
 function isSame(a: Under, b: Under): boolean {
   if (a.one !== b.one) return false
-  return (a.line === b.line && a.words === b.words) || a.one?.closest('[data-again]') != null
+  if (a.one?.closest('[data-again]')) return true
+  if (a.line !== b.line) return false
+  return a.address !== null || b.address !== null ? a.address === b.address : a.words === b.words
 }
 
 function apart(a: Place, b: Place): number {
@@ -113,7 +120,7 @@ function see(now: Under) {
     const again = whatTakes(under.one)
     if (!isSame(again, under)) comeUp(again)
   })
-  watching.observe(one, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-label', 'data-key'] })
+  watching.observe(one, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-label', 'data-key', 'href'] })
   const line = one.closest('[data-key]')
   if (line && line !== one) watching.observe(line, { attributes: true, attributeFilter: ['data-key'] })
 }

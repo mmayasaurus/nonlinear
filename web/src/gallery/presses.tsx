@@ -20,8 +20,9 @@ const steps = ['Your name', 'Your team', 'Backups', 'Ready'] as const
     place of another, a step takes the place of a step, an agent changes what is asked.
 
     `?slow=300` makes the made-up server take that long. The tests say what an agent does with
-    the events `gallery-agent-answers`, `gallery-agent-words` and `gallery-agent-asks` (a
-    question comes by itself, over the whole screen). */
+    the events `gallery-agent-answers`, `gallery-agent-words`, `gallery-agent-asks` (a question
+    comes by itself, over the whole screen), `gallery-agent-counts` (one more waits) and
+    `gallery-agent-leads` (the link with the number leads somewhere else). */
 export function Presses() {
   useLook({ ...usualLook, mode: 'light' })
   const slow = Number(new URLSearchParams(window.location.search).get('slow') ?? 0)
@@ -46,6 +47,8 @@ export function Presses() {
   const [words, setWords] = useState('Two words')
   const [opened, setOpened] = useState<'by a press' | 'by itself' | null>(null)
   const [note, setNote] = useState('')
+  const [waiting, setWaiting] = useState(3)
+  const [leadsTo, setLeadsTo] = useState('#waiting')
 
   useEffect(() => {
     const listening = new AbortController()
@@ -57,6 +60,12 @@ export function Presses() {
     }, listening)
     window.addEventListener('gallery-agent-asks', () => {
       setOpened('by itself')
+    }, listening)
+    window.addEventListener('gallery-agent-counts', () => {
+      setWaiting((now) => now + 1)
+    }, listening)
+    window.addEventListener('gallery-agent-leads', () => {
+      setLeadsTo('#elsewhere')
     }, listening)
     return () => {
       listening.abort()
@@ -276,6 +285,29 @@ export function Presses() {
         >
           It closes by a press beside it.
         </Dialog>
+      </Part>
+
+      <Part name="A number that changes by itself">
+        <Row name="It leads to the same">
+          <TextLink href={leadsTo}>{`Waiting on you ${String(waiting)}`}</TextLink>
+          <Button
+            again
+            onPress={() => {
+              say('only what is stuck')
+            }}
+          >
+            {`Stuck ${String(waiting)}`}
+          </Button>
+        </Row>
+        <Row name="It is another thing">
+          <Button
+            onPress={() => {
+              say(`stop run ${String(waiting)}`)
+            }}
+          >
+            {`Stop run ${String(waiting)}`}
+          </Button>
+        </Row>
       </Part>
 
       <Part name="What is meant twice">
