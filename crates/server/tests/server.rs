@@ -19,8 +19,8 @@ use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_p
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
     AiProgram, Change, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue,
-    NewLabel, NewProject, Notice, Op, OwnerOp, Report, ShownInTrash, Sign, SignInTo, Start,
-    TrashId, TrashKind, What, WindowOp, name_key,
+    NewLabel, NewProject, Notice, Op, OwnerOp, ReadLines, Report, ShownInTrash, Sign, SignInTo,
+    Start, TrashId, TrashKind, What, WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -242,6 +242,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             id: "1".into(),
             at: 1,
         }]),
+        OwnerOp::MarkRead(ReadLines::UpTo(1)),
     ]
 }
 
@@ -267,6 +268,7 @@ fn owner_place(op: &OwnerOp) -> usize {
         OwnerOp::Trash(_) => 15,
         OwnerOp::PutBack(_) => 16,
         OwnerOp::EmptyTrash(_) => 17,
+        OwnerOp::MarkRead(_) => 18,
     }
 }
 

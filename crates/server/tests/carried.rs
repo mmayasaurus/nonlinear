@@ -17,10 +17,11 @@ use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
     ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
-    HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
-    ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo, Start,
-    ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    HistoryLine, Hit, InboxFilter, InboxKind, InboxPage, IssueView, ListFilter, Me, MovedToTeam,
+    NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
+    Numbers, Op, Outcome, OwnerOp, Part, ProofFile, ReadLines, Report, Reported, Role, Rows,
+    RowsPage, Saved, ShownInTrash, Sign, SignInTo, Start, ToTrash, Trash, TrashId, TrashItem,
+    TrashKind, Undone, Waiting, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -62,6 +63,7 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::Place { .. } => a_card_that_is_dragged,
             OwnerOp::MoveToTeam { .. } => issues_for_another_team,
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } => a_question_and_its_answers,
+            OwnerOp::MarkRead(_) => what_the_owner_is_told,
             OwnerOp::EndClaim { .. } => taking_and_letting_go,
             OwnerOp::MarkDone { .. } => the_end_of_the_work,
             OwnerOp::SetSecondBackupFolder { .. } | OwnerOp::BackUpNow => where_backups_go,
@@ -75,6 +77,10 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::ChangesSince { .. }
             | WindowOp::SetPref { .. } => what_the_window_shows,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
+            WindowOp::Waiting
+            | WindowOp::Inbox { .. }
+            | WindowOp::Numbers
+            | WindowOp::MacNotices => what_the_owner_is_told,
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -1368,6 +1374,131 @@ async fn what_the_window_shows() {
     let changes: Changes = ask(&s, &window, Op::Window(since)).await;
     assert_eq!((changes.at, changes.parts), (after.at, vec![Part::Prefs]));
     assert_eq!(changes.issues, [""; 0]);
+}
+
+/// The window asks for what waits and what happened, and says what was read. The number is
+/// the same wherever it comes from.
+#[tokio::test]
+async fn what_the_owner_is_told() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let a = s.agent("agent-a").await;
+    let mut ids = Vec::new();
+    for title in ["one", "two", "three"] {
+        let issue = plain(title);
+        let anyway = true;
+        let id: String = ask(&s, &window, Op::Create { issue, anyway }).await;
+        ids.push(id);
+    }
+    let _: ClaimReply = ask(&s, &a, claim(&ids[0])).await;
+    for (id, why) in [(&ids[0], "The import stops."), (&ids[1], "No key.")] {
+        let stuck = Op::Stuck {
+            id: id.clone(),
+            why: Some(why.into()),
+        };
+        let _: Vec<i64> = ask(&s, &a, stuck).await;
+    }
+    let question = NewAsk {
+        issue: ids[0].clone(),
+        question: "Which bulb?".into(),
+        choices: vec!["Warm\nIt is a bedroom.".into(), "Cold".into()],
+        pick: Some("Warm".into()),
+        reason: None,
+        meanwhile: None,
+    };
+    let asked: i64 = ask(&s, &a, Op::Ask(question)).await;
+    // Work that only the owner can accept.
+    change(&s, "UPDATE teams SET agents_check = 0");
+    let _: ClaimReply = ask(&s, &a, claim(&ids[2])).await;
+    let done = Op::Done {
+        id: ids[2].clone(),
+        text: "Built it.".into(),
+    };
+    let _: Outcome = ask(&s, &a, done).await;
+
+    let numbers = async || -> Numbers { ask(&s, &window, Op::Window(WindowOp::Numbers)).await };
+    let page = async |filter, before, limit| -> InboxPage {
+        let inbox = WindowOp::Inbox {
+            filter,
+            before,
+            limit,
+        };
+        ask(&s, &window, Op::Window(inbox)).await
+    };
+    let two = Numbers {
+        waiting: 2,
+        unread: 2,
+    };
+    assert_eq!(numbers().await, two);
+    let waiting: Waiting = ask(&s, &window, Op::Window(WindowOp::Waiting)).await;
+    assert_eq!(waiting.numbers, two);
+    let [question] = waiting.asks.as_slice() else {
+        panic!("{:?}", waiting.asks);
+    };
+    assert_eq!(
+        (question.id, &*question.choices[0], question.closed_itself),
+        (asked, "Warm\nIt is a bedroom.", false)
+    );
+    let checks: Vec<&str> = waiting.checks.iter().map(|issue| &*issue.id).collect();
+    assert_eq!(checks, [&*ids[2]]);
+
+    // Only what happened, the newest first, and the next ones from there.
+    let first = page(InboxFilter::Happened, None, 1).await;
+    assert_eq!((first.numbers, first.at), (two, waiting.at));
+    let [line] = first.lines.as_slice() else {
+        panic!("{:?}", first.lines);
+    };
+    let said = (line.kind, line.issue.as_deref(), line.by.as_deref());
+    assert_eq!(said, (InboxKind::Stuck, Some(&*ids[1]), Some("agent-a")));
+    assert_eq!(line.text.as_deref(), Some("No key."));
+    let next = page(InboxFilter::Happened, Some(line.id), 10).await;
+    let texts: Vec<Option<&str>> = next.lines.iter().map(|l| l.text.as_deref()).collect();
+    assert_eq!(texts, [Some("The import stops.")]);
+    let all = page(InboxFilter::Everything, None, 10).await;
+    let kinds: Vec<InboxKind> = all.lines.iter().map(|line| line.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            InboxKind::NeedsYourCheck,
+            InboxKind::Asked,
+            InboxKind::Stuck,
+            InboxKind::Stuck
+        ]
+    );
+
+    // Read, by the window with the owner's hand. An agent can't.
+    let read = |which| Op::Owner(OwnerOp::MarkRead(which));
+    assert_eq!(refused(&s, &a, read(ReadLines::UpTo(line.id))).await, "403");
+    let marked: u32 = ask(&s, &window, read(ReadLines::These(vec![line.id]))).await;
+    assert_eq!(marked, 1);
+    let marked: u32 = ask(&s, &window, read(ReadLines::UpTo(line.id))).await;
+    assert_eq!(marked, 1);
+    let none = Numbers {
+        waiting: 2,
+        unread: 0,
+    };
+    assert_eq!(numbers().await, none);
+    let since = WindowOp::ChangesSince { at: waiting.at };
+    let changes: Changes = ask(&s, &window, Op::Window(since)).await;
+    assert_eq!(changes.parts, [Part::Inbox]);
+
+    // Which kinds make a notice on the Mac, as the owner chose.
+    let kinds =
+        async || -> Vec<InboxKind> { ask(&s, &window, Op::Window(WindowOp::MacNotices)).await };
+    assert!(kinds().await.contains(&InboxKind::Stuck));
+    let set = WindowOp::SetPref {
+        key: "mac_notices".into(),
+        value: json!({ "stuck": false, "finished": true }),
+    };
+    let _: Value = ask(&s, &window, Op::Window(set)).await;
+    assert_eq!(
+        kinds().await,
+        [
+            InboxKind::Asked,
+            InboxKind::NeedsYourCheck,
+            InboxKind::FromNonlinear,
+            InboxKind::Finished
+        ]
+    );
 }
 
 #[tokio::test]

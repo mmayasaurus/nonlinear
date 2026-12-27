@@ -1,6 +1,6 @@
 //! One of each call that only the window makes.
 
-use nonlinear_wire::{AiProgram, Rows, SignInTo, TrashId, TrashKind, WindowOp};
+use nonlinear_wire::{AiProgram, InboxFilter, Rows, SignInTo, TrashId, TrashKind, WindowOp};
 use serde_json::json;
 
 /// `word` is in every text that a call can carry, so that a test can see where it goes.
@@ -55,6 +55,14 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             kind: TrashKind::Issue,
             id: "TST-1".into(),
         }),
+        WindowOp::Waiting,
+        WindowOp::Inbox {
+            filter: InboxFilter::Happened,
+            before: None,
+            limit: 10,
+        },
+        WindowOp::Numbers,
+        WindowOp::MacNotices,
     ]
 }
 
@@ -83,5 +91,9 @@ pub fn window_place(op: &WindowOp) -> usize {
         } => 14,
         WindowOp::Trash => 15,
         WindowOp::BeforeTrash(_) => 16,
+        WindowOp::Waiting => 17,
+        WindowOp::Inbox { .. } => 18,
+        WindowOp::Numbers => 19,
+        WindowOp::MacNotices => 20,
     }
 }
