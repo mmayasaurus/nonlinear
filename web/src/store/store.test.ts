@@ -424,7 +424,7 @@ test('what was heard of just before a break is asked for after it', async () => 
   const [team] = server.basics.teams
   await breaks('basics', () => { server.changePart('teams', { teams: team ? [{ ...team, name: 'Another name' }] : [] }) })
   expect(store.basics()?.teams[0]?.name).toBe('Another name')
-  await breaks('drafts', () => { other.write('TST-1', 'comment', 'Hm') })
+  await breaks('drafts_named', () => { other.write('TST-1', 'comment', 'Hm') })
   expect(store.drafts('TST-1').drafts).toEqual({ comment: { from: '', text: 'Hm' } })
 })
 
@@ -801,6 +801,29 @@ test('a draft that is saved makes nobody load anything but the drafts', async ()
   expect(other.drafts('TST-1').drafts).toEqual({ comment: { from: '', text: 'x' } })
   store.write('TST-1', 'comment', null)
   await until('it to be gone everywhere', () => other.allDrafts().length === 0 && server.drafts.size === 0)
+})
+
+test('with long drafts lying around, a window loads only the one that changed', async () => {
+  const server = one()
+  const long = 'A long text. '.repeat(1_000)
+  for (let i = 0; i < 20; i++) server.drafts.set(`draft.OLD-${String(i)}.description`, { key: `draft.OLD-${String(i)}.description`, value: { from: '', text: long }, at: i })
+  const [store, other] = [await open(server), await open(server)]
+  expect(other.allDrafts()).toHaveLength(20)
+  const before = server.sent.length
+  store.write('TST-1', 'comment', 'A short one')
+  await until('the other window to have it', () => other.drafts('TST-1').states['comment']?.state === 'saved')
+  await until('all to be here', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  // Not all of them once more, for each window.
+  const looks = server.sent.slice(before).map(({ op }) => JSON.stringify(op)).filter((op) => op.includes('drafts'))
+  expect(looks.length).toBeGreaterThan(0)
+  expect(new Set(looks)).toEqual(new Set(['{"window":{"drafts_named":{"keys":["draft.TST-1.comment"]}}}']))
+  expect(other.allDrafts().map(({ about }) => about)).toHaveLength(21)
+  // The newest one is at the top of the list, as when all are loaded.
+  expect(other.allDrafts()[0]).toMatchObject({ about: 'TST-1', name: 'comment', text: 'A short one' })
+  // One that is put away elsewhere goes here too.
+  other.putAway('TST-1', 'comment', 'A short one')
+  await until('it to be gone everywhere', () => store.allDrafts().length === 20 && !server.drafts.has('draft.TST-1.comment'))
+  expect(server.sent.slice(before).map(({ op }) => JSON.stringify(op))).not.toContain('{"window":"drafts"}')
 })
 
 test('all drafts in one list, the last one first, and with those that aren’t saved', async () => {
@@ -1382,4 +1405,27 @@ test('an answer has to go by something, or it would never be asked again', () =>
   store.watch('ask_list', { parts: ['asks'] })
   store.watch('ask_list', { anyIssue: true })
   store.watch('ask_list', { issues: ['TST-1'], parts: ['asks'] })
+})
+
+test('a draft that is held back for other data stays held when the field is saved from elsewhere', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.write('TST-1', 'title', 'Written for the data of before', 'As it was')
+  store.saveDrafts()
+  server.comeBack('two', { rows: [row('TST-1', { title: 'As it was' })], at: 40 })
+  await until('the other data', () => store.standing().is === 'here')
+  expect(store.drafts('TST-1').states['title']).toEqual({ state: 'only_here', says: words.otherData })
+  // The same field is changed in another way, and that is saved.
+  await store.edit(edit('TST-1', 'title', 'As it was', 'Another title'))
+  await until('it to be here', () => store.row('TST-1')?.title === 'Another title' && store.unsaved().length === 1)
+  // Nothing of the draft went there by itself.
+  expect(server.drafts.size).toBe(0)
+  expect(server.names().filter((name) => name === 'set_pref')).toEqual([])
+  expect(store.drafts('TST-1').states['title']).toEqual({ state: 'only_here', says: words.otherData })
+  // And it is as it was written, with what the field showed then.
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'As it was', text: 'Written for the data of before' })
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 2))
+  expect(server.names().filter((name) => name === 'set_pref')).toEqual([])
 })

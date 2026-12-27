@@ -170,8 +170,9 @@ export class Store {
   /** Drafts that are being typed right now. */
   readonly #typing = new Map<string, { value: JsonValue; timer: ReturnType<typeof setTimeout> }>()
 
-  /** What has to be asked for anew. */
-  #old = { all: false, basics: false, drafts: false, issues: new Set<string>() }
+  /** What has to be asked for anew. Of the drafts all, or those with these names: a draft
+      can be as long as a description, and somebody may have many. */
+  #old = { all: false, basics: false, drafts: false, named: new Set<string>(), issues: new Set<string>() }
   #loads = 0
   #loading: Promise<boolean> | undefined
   #refreshed = Date.now()
@@ -485,17 +486,18 @@ export class Store {
   }
 
   /** Notes what changed. It stays noted until it is here, whatever breaks meanwhile. */
-  #hear({ at, issues, parts, too_many }: Changes) {
+  #hear({ at, issues, parts, drafts, too_many }: Changes) {
     this.#at = at
     if (too_many) this.#isAllOld()
-    else this.#isOld({ issues, parts })
+    else this.#isOld({ issues, parts, drafts })
   }
 
-  /** Notes that these may be others by now. */
-  #isOld({ issues = [], parts = [] }: { issues?: readonly string[]; parts?: readonly Part[] }) {
+  /** Notes that these may be others by now. If nobody says which drafts, it is all of them. */
+  #isOld({ issues = [], parts = [], drafts = [] }: { issues?: readonly string[]; parts?: readonly Part[]; drafts?: readonly string[] }) {
     for (const id of issues) this.#old.issues.add(id)
     this.#old.basics ||= parts.some((part) => basicParts.has(part))
-    this.#old.drafts ||= parts.includes('drafts')
+    for (const key of drafts) this.#old.named.add(key)
+    this.#old.drafts ||= parts.includes('drafts') && drafts.length === 0
     for (const asked of this.#asked.values()) {
       // What nobody looks at is forgotten with the next change: nobody says what it goes by.
       asked.isOld ||= asked.watchers.size === 0 || goesBy(asked, issues, parts)
@@ -570,14 +572,17 @@ export class Store {
 
   #hasOld(): boolean {
     for (const [key, { isOld, watchers }] of this.#asked) if (isOld && watchers.size === 0) this.#asked.delete(key)
-    const { all, basics, drafts, issues } = this.#old
-    return all || basics || drafts || issues.size > 0 || [...this.#asked.values()].some(({ isOld }) => isOld)
+    const { all, basics, drafts, named, issues } = this.#old
+    return all || basics || drafts || named.size > 0 || issues.size > 0 || [...this.#asked.values()].some(({ isOld }) => isOld)
   }
 
   async #loadOnce(): Promise<boolean> {
-    const { all, basics, drafts, issues } = this.#old
+    const { all, basics, issues } = this.#old
+    const keys = [...this.#old.named]
+    // More names than the server takes at once: then all of them.
+    const drafts = this.#old.drafts || all || keys.length > AT_ONCE
     const asked = [...this.#asked.values()].filter(({ isOld }) => isOld)
-    this.#old = { all: false, basics: false, drafts: false, issues: new Set() }
+    this.#old = { all: false, basics: false, drafts: false, named: new Set(), issues: new Set() }
     for (const one of asked) one.isOld = false
     const number = ++this.#loads
     const every = all || issues.size > AT_ONCE
@@ -588,18 +593,24 @@ export class Store {
           ? this.#look({ window: { rows: every ? { current: { team: null } } : { these: names } } })
           : undefined,
         basics || all ? this.#look({ window: 'basics' }) : undefined,
-        drafts || all ? this.#look({ window: 'drafts' }) : undefined,
+        drafts ? this.#look({ window: 'drafts' }) : keys.length > 0 ? this.#look({ window: { drafts_named: { keys } } }) : undefined,
         this.#mark(),
         ...asked.map((one) => this.#ask(one)),
       ])
       if (page) this.#take(page.ok as RowsPage, every ? undefined : names)
       if (named) this.#basics = named.ok as Basics
-      if (written) this.#draftsSaid = written.ok as unknown as DraftView[]
+      if (written) {
+        const found = written.ok as unknown as DraftView[]
+        // One that was asked for by name and didn't come is no more.
+        const others = drafts ? [] : this.#draftsSaid.filter(({ key }) => !keys.includes(key))
+        this.#draftsSaid = [...others, ...found].sort((one, other) => other.at - one.at || (one.key < other.key ? -1 : 1))
+      }
     } catch (why) {
       // Nothing of it is forgotten.
       this.#old.all ||= all
       this.#old.basics ||= basics
-      this.#old.drafts ||= drafts
+      this.#old.drafts ||= drafts && !all
+      for (const key of keys) this.#old.named.add(key)
       for (const id of issues) this.#old.issues.add(id)
       for (const one of asked) one.isOld = true
       if (why instanceof Refused) this.#trouble = why.message
@@ -726,7 +737,8 @@ export class Store {
     const [issues, more] = [issuesOf(op), moreOf(op)]
     if (issues.length === 0 && more === undefined) return 0
     this.#isOld({ issues })
-    if (more === 'drafts') this.#old.drafts = true
+    // Only the one that it changed.
+    if (more === 'drafts') this.#old.named.add(prefOf(op)?.key ?? '')
     if (more === 'basics') {
       this.#old.basics = true
       // Which issue a comment is on isn't known here.
@@ -747,10 +759,12 @@ export class Store {
 
   /** The lines of a list as they are on the server now, in the form in which an edit expects
       to find them. Nothing if this isn't such a list. */
-  readonly #listNow = async (what: What, field: Field): Promise<JsonValue | undefined> => {
+  readonly #listNow = (what: What, field: Field): Promise<JsonValue> | undefined => {
     if (!('issue' in what) || (field !== 'done_means' && field !== 'touches')) return undefined
-    const view = (await this.#look({ view: { id: what.issue } })).ok as unknown as IssueView
-    return field === 'touches' ? view.touches : view.done_means.map(({ id, text }) => ({ id, text }))
+    return this.#look({ view: { id: what.issue } }).then(({ ok }) => {
+      const view = ok as unknown as IssueView
+      return field === 'touches' ? view.touches : view.done_means.map(({ id, text }) => ({ id, text }))
+    })
   }
 
   /** A text that lost goes below what somebody has written there since, never in its place. */
@@ -768,7 +782,8 @@ export class Store {
     const key = `${DRAFT}${draftAbout(what)}.${field}`
     const draft = this.#draftNow(key)
     if (draft?.text === to) this.#putAway(key)
-    else if (draft && draft.from === from) this.#setDraft(key, { from: to, text: draft.text })
+    // Not one that is held back, such as for other data: to change it would send it.
+    else if (draft && draft.from === from && !this.#line.isHeldBack(key)) this.#setDraft(key, { from: to, text: draft.text })
   }
 
   /** A draft as it is at this moment, with the last letter. */

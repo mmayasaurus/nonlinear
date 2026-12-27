@@ -90,7 +90,7 @@ export interface Around {
   /** What the server said last about a field, if this window knows it. */
   valueNow: (what: What, field: Field) => JsonValue | undefined
   /** The same of a list of lines, which has to be asked for. Nothing if it isn't one. */
-  listNow: (what: What, field: Field) => Promise<JsonValue | undefined>
+  listNow: (what: What, field: Field) => Promise<JsonValue> | undefined
   keepDraft: (about: string, name: string, draft: { from: string; text: string }) => void
   /** The server has this change of a field. */
   saved: (what: What, change: Change) => void
@@ -451,6 +451,11 @@ export class Line {
     for (const one of this.#all) if (isOnItsWay(one)) one.isSlow = true
   }
 
+  /** Whether the last value of a choice or a draft isn't sent by itself any more. */
+  isHeldBack(key: string): boolean {
+    return this.#all.findLast(({ things }) => things.includes(prefThing(key)))?.held !== undefined
+  }
+
   /** How far the last value of a choice or a draft has come. Nothing if the server has it. */
   stateOf(key: string): Pick<Unsaved, 'state' | 'says'> | undefined {
     const one = this.#all.findLast(({ things }) => things.includes(prefThing(key)))
@@ -482,20 +487,21 @@ export class Line {
       again: () => {
         const { valueNow, listNow } = this.#around
         const changes = changesOf(op)
-        // Lists of lines are asked for first. If Nonlinear doesn't answer, it stays as it is.
-        Promise.all(changes.map(({ what, change }) => listNow(what, change.field))).then(
-          (lists) => {
-            this.#again(
-              one,
-              eachChange(op, (change, what) => {
-                const at = changes.findIndex((other) => other.change === change && other.what === what)
-                const now = lists[at] ?? valueNow(what, change.field)
-                return now === undefined ? change : { ...change, from: asFrom(change.field, now) }
-              }),
-            )
-          },
-          () => undefined,
-        )
+        const send = (lists: readonly (JsonValue | undefined)[]) => {
+          this.#again(
+            one,
+            eachChange(op, (change, what) => {
+              const at = changes.findIndex((other) => other.change === change && other.what === what)
+              const now = lists[at] ?? valueNow(what, change.field)
+              return now === undefined ? change : { ...change, from: asFrom(change.field, now) }
+            }),
+          )
+        }
+        const lists = changes.map(({ what, change }) => listNow(what, change.field))
+        // At once, unless a list of lines has to be asked for first. If Nonlinear doesn't
+        // answer that, it stays as it is.
+        if (lists.every((list) => list === undefined)) send([])
+        else Promise.all(lists.map((list) => list ?? Promise.resolve(undefined))).then(send, () => undefined)
       },
       drop: () => this.#drop(one),
       answer: (which) => {
