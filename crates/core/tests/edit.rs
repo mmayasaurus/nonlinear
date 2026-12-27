@@ -1424,7 +1424,7 @@ fn an_agent_ties_issues_if_it_may_change_one_of_them() {
             error,
             CoreError::StandDown { .. } | CoreError::Forbidden(_)
         ));
-        let ((), events) = left(&b, || frees(&a.ctx(), from, to).unwrap());
+        let (_, events) = left(&b, || frees(&a.ctx(), from, to).unwrap());
         assert_eq!(kinds(&events), ["issue.unrelate", "issue.unrelate"]);
         let tie = json!({ "from": from, "kind": "blocks", "to": to });
         assert_eq!((&events[0].before, &events[1].before), (&tie, &tie));

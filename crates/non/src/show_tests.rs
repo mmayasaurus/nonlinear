@@ -237,6 +237,26 @@ With file number 3, version 1, and version 2 is newer. It is called:
     assert_eq!(view, expected);
 }
 
+/// Or it would seem that nobody showed anything.
+#[test]
+fn a_file_in_the_trash_is_said_to_be_there() {
+    let mut issue = full();
+    for (at, removed) in [("/done_means/0", false), ("/comments/3", true)] {
+        let one = issue.pointer_mut(at).unwrap();
+        one["attachment"] = json!(null);
+        one["gone_file"] = json!({ "id": 3, "removed": removed });
+    }
+    issue["done_means"][0]["proof"] = json!(null);
+    let view = view_of(issue);
+    for expected in [
+        "1. Met, as shown by you, 5:30 PM. It says:\n> It is quick\nIt came with file number 3, \
+         which is in the trash now.\n",
+        "> It works\nIt came with file number 3, which was removed for good.",
+    ] {
+        assert!(view.contains(expected), "{view}");
+    }
+}
+
 #[test]
 fn an_issue_with_nothing_in_it_says_so() {
     let expected = "TST-1: To do. Nobody has it.\n> A title\nFiled by the owner, Dec 24, 5:30 PM. \

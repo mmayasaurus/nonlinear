@@ -10,7 +10,7 @@
 //! still exactly as it was made, and a folder with nothing in it but what the Mac itself
 //! puts in folders.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, DirBuilder, DirEntry, File, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -20,13 +20,13 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use axum::http::StatusCode;
-use nonlinear_core::{OF_THE_MAC, Store};
+use nonlinear_core::{CoreError, OF_THE_MAC, Store};
 use nonlinear_wire::hex;
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::downloaded::mark_as_downloaded;
-use crate::kinds::{START, opens_as};
+use crate::kinds::{START, could_open_as, opens_as};
 use crate::refusal::Refusal;
 
 /// Where they are in the data folder.
@@ -105,7 +105,7 @@ impl Copies {
             For::Opening => {
                 let ending = ending_to_open(&file.name, &kept)?;
                 let (before, _) = file.name.rsplit_once('.').unwrap_or((&file.name, ""));
-                format!("{}.{ending}", plain_name(before))
+                opened_name(before, ending)
             }
         };
         let top = store.dir().join(FOLDER);
@@ -118,6 +118,37 @@ impl Copies {
                  folder. Then try again.",
             )
         })
+    }
+
+    /// The folders that the copies of all attached files can have.
+    pub(crate) fn of_what_is_attached(store: &Store) -> Result<BTreeSet<String>, CoreError> {
+        let names = store.attached_names()?;
+        let of_a_file = |(sha, name): &(String, String)| {
+            let shown = Some(plain_name(name));
+            let opened = name.rsplit_once('.').and_then(|(before, _)| {
+                let ending = could_open_as(name)?;
+                Some(opened_name(before, ending))
+            });
+            let names = shown.into_iter().chain(opened);
+            names
+                .map(|name| folder_name(sha, &name))
+                .collect::<Vec<_>>()
+        };
+        Ok(names.iter().flat_map(of_a_file).collect())
+    }
+
+    /// Takes away the copies of files that were removed for good, right after that. As
+    /// everywhere here, one that somebody has changed is theirs and stays. Gives back how many
+    /// of those there are. `before` is what `of_what_is_attached` said before the removal.
+    pub(crate) fn take_away_removed(
+        &self,
+        store: &Store,
+        before: &BTreeSet<String>,
+    ) -> Result<u32, CoreError> {
+        // Nobody makes one meanwhile. Only a page waits for this.
+        let mut given = self.given();
+        let still = Copies::of_what_is_attached(store)?;
+        Ok(take_away_others(store, &mut given, &still, before))
     }
 
     /// Has the tidying up at the start end where it is, because the server stops.
@@ -287,6 +318,45 @@ fn clear_unfinished(folder: &Path) {
     }
 }
 
+/// Takes away every copy but those of `still`, and counts the changed ones of `before`.
+fn take_away_others(
+    store: &Store,
+    given: &mut Given,
+    still: &BTreeSet<String>,
+    before: &BTreeSet<String>,
+) -> u32 {
+    let top = store.dir().join(FOLDER);
+    let mut changed = 0;
+    if !is_folder(&top) {
+        return changed;
+    }
+    for entry in fs::read_dir(&top).into_iter().flatten().flatten() {
+        // Before each, because reading them takes a while.
+        if !store.is_in_place() {
+            break;
+        }
+        let (folder, name) = (entry.path(), entry.file_name());
+        let name = name.to_string_lossy();
+        if is_unfinished(&name) {
+            clear_unfinished(&folder);
+            continue;
+        }
+        let hash = hash_in(&name).filter(|_| is_folder(&folder));
+        let Some(hash) = hash.filter(|hash| !still.contains(*hash)) else {
+            continue;
+        };
+        for copy in files_in(&folder) {
+            match as_made(given.get(&*name).copied(), &copy, &name, &|| true) {
+                Some(marks) => take_away(&copy, &marks),
+                None => changed += u32::from(before.contains(hash)),
+            }
+        }
+        take_away_if_empty(&folder);
+        given.remove(&*name);
+    }
+    changed
+}
+
 /// The marks of a copy that still has the name, the permissions and everything in it that it
 /// was made with. They are from before it was looked at. `known` are its marks from when it
 /// was given to somebody, and `folder` is the name of its folder.
@@ -448,6 +518,11 @@ fn ending_to_open(name: &str, kept: &Path) -> Result<&'static str, Refusal> {
              says something else than what is in it. Choose \"Show in Finder\" instead.",
         )
     })
+}
+
+/// The name of a copy that is opened. `before` is the file's own name without its ending.
+fn opened_name(before: &str, ending: &str) -> String {
+    format!("{}.{ending}", plain_name(before))
 }
 
 /// A name that means nothing special to the Mac. The core has seen to it that it is one line

@@ -2019,7 +2019,7 @@ fn an_issue_that_goes_to_another_team_changes_nothing_about_its_run() {
         );
         let before = all_of(&b, &session);
         let moved = b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
-        assert_eq!(moved.len(), 1, "{case}");
+        assert_eq!(moved.issues.len(), 1, "{case}");
         assert_eq!(all_of(&b, &session), before, "{case}");
         assert_eq!(held(&b), 1, "{case}");
         b.pass(MINUTE);

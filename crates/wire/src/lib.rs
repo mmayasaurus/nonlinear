@@ -9,8 +9,10 @@ mod quote;
 mod rows;
 mod server_file;
 mod text;
+mod trash;
 #[cfg(all(test, feature = "types"))]
 mod types_tests;
+mod undone;
 mod views;
 mod window;
 mod words;
@@ -22,7 +24,7 @@ pub use call::{
     BackedUp, Call, ErrorBody, MAX_CALL, MAX_FILE, Op, OwnerOp, PLACE_HEADER, Place, Reply, Saved,
     names_its_run,
 };
-pub use edit::{Change, Edit, Field, Moved, NewLabel, NewProject, What};
+pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use path::plain;
 pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
 pub use rows::{
@@ -34,6 +36,11 @@ pub use server_file::{
     READ_FILE, SERVER_FILE, ServerFile, hex,
 };
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
+pub use trash::{
+    BeforeTrash, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds, RetiredView, ShownInTrash,
+    ToTrash, Trash, TrashId, TrashItem, TrashKind,
+};
+pub use undone::{ChangedSince, HadIt, Undone};
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,

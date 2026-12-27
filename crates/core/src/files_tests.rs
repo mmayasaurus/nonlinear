@@ -6,11 +6,16 @@ use std::fs::{self, Permissions};
 use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::sync::Mutex;
+use std::sync::mpsc::channel;
+use std::thread;
+use std::time::Duration;
 
 use tempfile::TempDir;
 
-use super::{UntilTrouble, opened_after_clearing, plain_size, save, write_failed};
+use super::{UntilTrouble, opened_after_clearing, plain_size, save, write_failed, written_at};
 use crate::CoreError;
+use crate::testing::{Bench, owner_ctx};
 
 /// Endless, and counts what was taken from it.
 struct Endless(u64);
@@ -35,7 +40,11 @@ fn entries(dir: &Path) -> usize {
 fn a_file_over_the_limit_is_refused_and_leaves_nothing_behind() {
     let dir = TempDir::new().unwrap();
     let mut endless = Endless(0);
-    let message = save(dir.path(), &mut endless, 10).unwrap_err().to_string();
+    let message = save(dir.path(), &mut endless, 10, &Mutex::default(), |_, _| {
+        Ok(())
+    })
+    .unwrap_err()
+    .to_string();
     assert!(message.contains("too big"), "{message}");
     assert!(message.contains("10 bytes"), "{message}");
     // It stops at the first byte over.
@@ -72,7 +81,14 @@ fn reading_a_kept_file_ends_where_it_fails() {
 #[test]
 fn a_file_of_exactly_the_limit_is_kept() {
     let dir = TempDir::new().unwrap();
-    let (_, size) = save(dir.path(), &b"0123456789"[..], 10).unwrap();
+    let (_, size) = save(
+        dir.path(),
+        &b"0123456789"[..],
+        10,
+        &Mutex::default(),
+        |_, _| Ok(()),
+    )
+    .unwrap();
     assert_eq!(size, 10);
 }
 
@@ -173,4 +189,47 @@ fn sizes_are_said_in_plain_words() {
     ] {
         assert_eq!(plain_size(bytes), words, "{bytes}");
     }
+}
+
+/// Two people send the same file at the same moment. If the note were about the one that isn't
+/// there, nobody would ever take the other one away.
+#[test]
+fn if_two_send_the_same_file_the_note_is_about_the_one_that_is_there() {
+    let b = Bench::quick();
+    let (store, ctx) = (&b.store, &owner_ctx());
+    let send = |then: &dyn Fn()| {
+        let note = |sha: &str, written| {
+            store.note_sent(ctx, sha, written)?;
+            then();
+            Ok(())
+        };
+        save(store.dir(), &b"The same"[..], 100, &store.naming, note).unwrap()
+    };
+    let (between, first_is_between) = channel();
+    let (done, second_is_done) = channel();
+    let (sha, _) = thread::scope(|s| {
+        s.spawn(|| {
+            let first_is_between = first_is_between;
+            first_is_between
+                .recv_timeout(Duration::from_secs(60))
+                .unwrap();
+            send(&|| ());
+            done.send(()).unwrap();
+        });
+        // Its note is there, and its file has no name yet.
+        send(&|| {
+            between.send(()).unwrap();
+            // Long enough for the second one, if it doesn't have to wait.
+            let _ = second_is_done.recv_timeout(Duration::from_secs(1));
+            // Whoever takes files away can go on in any case.
+            store.while_nobody_writes(|_| Ok(())).unwrap();
+        })
+    });
+    let sql = "SELECT written FROM sent_files WHERE sha = ?1";
+    let noted = store.read(|conn| Ok(conn.query_row(sql, [&sha], |r| r.get(0))?));
+    assert_eq!(written_at(store.dir(), &sha), Some(noted.unwrap()));
+    // So it goes after a day, as every other one that nobody attaches.
+    b.clock.advance(24 * 60 * 60_000);
+    store.forget_unattached().unwrap();
+    assert_eq!(written_at(store.dir(), &sha), None);
 }

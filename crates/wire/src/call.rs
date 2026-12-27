@@ -6,13 +6,14 @@
 
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
     Change, Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
-    ProofFile, Report, Sign, Snapshot, WindowOp,
+    ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -187,7 +188,7 @@ pub enum Op {
         answer: Option<String>,
     },
     /// If `why` is `null`, the issue isn't stuck any more. While it waits for a check, an
-    /// agent can take off or replace only what it said itself.
+    /// agent can take off or replace only what it said itself. Answers what `Edit` does.
     Stuck {
         id: String,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -222,13 +223,13 @@ pub enum Op {
     },
     /// `from` blocks `to`, is `related` to it or is a `duplicate` of it. An agent may say
     /// so if it may change one of the two. What is blocked, or is the duplicate, has to be
-    /// in a team where it works.
+    /// in a team where it works. Answers what `Edit` does.
     Relate {
         from: String,
         kind: String,
         to: String,
     },
-    /// Takes that back. Also fine if it wasn't so.
+    /// Takes that back. Also fine if it wasn't so. Answers what `Edit` does.
     Unrelate {
         from: String,
         kind: String,
@@ -298,13 +299,14 @@ pub enum OwnerOp {
         after: Option<String>,
     },
     /// Moves issues to the team with this prefix. Each gets a new number there, and its
-    /// old ID still finds it. Answers a list of `Moved`.
+    /// old ID still finds it. Answers `MovedToTeam`.
     MoveToTeam {
         ids: Vec<String>,
         team: String,
     },
     /// Answers the crew member's number. Its key is only ever in the file.
     AddCrew(NewCrew),
+    /// Answers what `Op::Edit` does. Refused for somebody who is retired.
     RenameCrew {
         id: i64,
         name: String,
@@ -328,6 +330,33 @@ pub enum OwnerOp {
         id: String,
         text: String,
     },
+    /// Takes back all that was changed in one call, by the number of any of its events.
+    /// Answers `Undone`. If something was changed again since then, it is refused with a
+    /// question: `detail` has a list of `ChangedSince` in `changed`, and in `shown` a short mark
+    /// of that list. Whoever has seen the list and wants it all the same sends that mark back
+    /// in `anyway`. Then it is written over, unless the list is another one by then: it is
+    /// refused again, with the new list and its mark. A mark counts for the call that it was
+    /// asked about, by any of its events, and for no other.
+    Undo {
+        event: i64,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "a_mark"
+        )]
+        anyway: Option<String>,
+    },
+    /// Puts all of these into the trash, or none. A crew member is retired. The claim on an
+    /// issue ends, if its `held_by` says whose it is. Refused if somebody else works on
+    /// something there, and `detail` has a list of `HeldIssue` in `held`. Answers the numbers
+    /// of the events that can be taken back.
+    Trash(Vec<ToTrash>),
+    /// Puts all of these back where they were, or none. A crew member that comes back gets a
+    /// new key. Answers what `Trash` does.
+    PutBack(Vec<TrashId>),
+    /// Removes exactly these from the trash for good, or none if one of them went there again
+    /// since it was shown. Answers `Emptied`.
+    EmptyTrash(Vec<ShownInTrash>),
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
         #[serde(deserialize_with = "Option::deserialize")]
@@ -386,4 +415,13 @@ pub struct ErrorBody {
     /// As in `Reply`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life: Option<String>,
+}
+
+/// A yes that doesn't say what it is a yes to counts for nothing, so whoever sends one is asked.
+fn a_mark<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    match Option::<Value>::deserialize(from)? {
+        Some(Value::String(mark)) => Ok(Some(mark)),
+        Some(Value::Bool(_)) | None => Ok(None),
+        Some(_) => Err(D::Error::custom("a yes is the mark of what was shown")),
+    }
 }

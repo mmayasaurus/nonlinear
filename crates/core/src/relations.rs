@@ -6,9 +6,11 @@ use std::collections::{HashMap, VecDeque};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
-use crate::access::{in_the_team, may_change, may_change_one_of};
-use crate::issues::{Found, find_issue, in_the_trash, issue_name, known_issue, touch};
+use crate::access::{find_to_change, in_the_team, may_change, may_change_one_of};
+use crate::issues::{Found, find_issue, issue_name, known_issue, touch};
 use crate::sizes::changed_at_once;
+use crate::store::newest_event;
+use crate::undo_rules::events_of_step;
 use crate::{CoreError, Ctx, Store, Tx};
 
 const RELATIONS: [&str; 3] = ["blocks", "related", "duplicate"];
@@ -16,23 +18,41 @@ const RELATIONS: [&str; 3] = ["blocks", "related", "duplicate"];
 impl Store {
     /// Records that `from` blocks, is related to, or is a duplicate of `to`. An agent may
     /// say so if one of the two is an issue that it may change. If that does something to
-    /// the other one, it has to be in a team where the agent works.
-    pub fn relate(&self, ctx: &Ctx, from: &str, kind: &str, to: &str) -> Result<(), CoreError> {
+    /// the other one, it has to be in a team where the agent works. Gives back the numbers of
+    /// the events that the owner can take back.
+    pub fn relate(
+        &self,
+        ctx: &Ctx,
+        from: &str,
+        kind: &str,
+        to: &str,
+    ) -> Result<Vec<i64>, CoreError> {
         self.write(ctx, "relate", &(from, kind, to), |tx| {
+            let since = newest_event(tx.conn)?;
             let tie = Tie::find(tx, from, kind, to)?;
             if let Some(issue) = tie.acts_on() {
                 in_the_team(tx, issue)?;
             }
-            insert_relation(tx, &tie)
+            insert_relation(tx, &tie)?;
+            events_of_step(tx.conn, since)
         })
     }
 
     /// Takes that back. If it isn't so, nothing changes. An agent may if it may change one
     /// of the two. One of them can be in the trash: it would come back with the tie, and
     /// then nobody would see before why the other one is held up. Such a one gives no say.
-    pub fn unrelate(&self, ctx: &Ctx, from: &str, kind: &str, to: &str) -> Result<(), CoreError> {
+    /// Gives back what `relate` does.
+    pub fn unrelate(
+        &self,
+        ctx: &Ctx,
+        from: &str,
+        kind: &str,
+        to: &str,
+    ) -> Result<Vec<i64>, CoreError> {
         self.write(ctx, "unrelate", &(from, kind, to), |tx| {
-            remove_relation(tx, &Tie::find_to_untie(tx, from, kind, to)?)
+            let since = newest_event(tx.conn)?;
+            remove_relation(tx, &Tie::find_to_untie(tx, from, kind, to)?)?;
+            events_of_step(tx.conn, since)
         })
     }
 }
@@ -61,23 +81,24 @@ const SAYS_SO: &str = "kind = ?3 AND ((from_id = ?1 AND to_id = ?2)
 impl<'a> Tie<'a> {
     fn find(tx: &Tx, from: &str, kind: &'a str, to: &str) -> Result<Tie<'a>, CoreError> {
         is_a_relation(kind)?;
-        let from = find_issue(tx.conn, from)?;
-        let to = find_issue(tx.conn, to)?;
+        let from = find_to_change(tx, from)?;
+        let to = find_to_change(tx, to)?;
         may_change_one_of(tx, &from, &to)?;
         Tie::between(from, kind, to)
     }
 
     fn find_to_untie(tx: &Tx, from: &str, kind: &'a str, to: &str) -> Result<Tie<'a>, CoreError> {
         is_a_relation(kind)?;
-        let (from, from_shows) = known_issue(tx.conn, from)?;
-        let (to, to_shows) = known_issue(tx.conn, to)?;
-        match (from_shows, to_shows) {
-            (true, true) => may_change_one_of(tx, &from, &to)?,
-            (true, false) => may_change(tx, &from)?,
-            (false, true) => may_change(tx, &to)?,
-            (false, false) => return Err(in_the_trash(&from)),
+        let (one, one_shows) = known_issue(tx.conn, from)?;
+        let (other, other_shows) = known_issue(tx.conn, to)?;
+        match (one_shows, other_shows) {
+            (true, true) => may_change_one_of(tx, &one, &other)?,
+            (true, false) => may_change(tx, &one)?,
+            (false, true) => may_change(tx, &other)?,
+            // Refuses it, and says why.
+            (false, false) => drop(find_to_change(tx, from)?),
         }
-        Tie::between(from, kind, to)
+        Tie::between(one, kind, other)
     }
 
     fn between(from: Found, kind: &'a str, to: Found) -> Result<Tie<'a>, CoreError> {
@@ -118,6 +139,18 @@ impl<'a> Tie<'a> {
             tx.event(event, Some(issue), before, after)?;
         }
         Ok(())
+    }
+}
+
+/// Ties two issues as one side of an event says, or takes that tie away. If it is so
+/// already, nothing changes.
+pub(crate) fn tie_again(tx: &Tx, side: &Value, is_so: bool) -> Result<(), CoreError> {
+    let part = |name: &str| side[name].as_str().unwrap_or_default();
+    let tie = Tie::find(tx, part("from"), part("kind"), part("to"))?;
+    if is_so {
+        insert_relation(tx, &tie)
+    } else {
+        remove_relation(tx, &tie)
     }
 }
 

@@ -7,6 +7,7 @@ use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::{Value, json};
 
+use crate::access::find_to_change;
 use crate::access::in_the_team;
 use crate::board::by_hand;
 use crate::brief_parts::who;
@@ -17,8 +18,10 @@ use crate::claims::{
 use crate::edit_events::Said;
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
 use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
+use crate::store::newest_event;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
 use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
+use crate::undo_rules::events_of_step;
 use crate::views::shown;
 use crate::{
     Actor, CoreError, Ctx, Field, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
@@ -34,7 +37,7 @@ impl Store {
         let fits = handoff_fits(&h);
         self.write(ctx, "handoff", &(id, &h), |tx| {
             fits?;
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             not_finished(tx.conn, &issue)?;
             in_the_team(tx, &issue)?;
             may_leave_a_note(tx, &issue, "claim the check first, or leave a comment")?;
@@ -80,7 +83,7 @@ impl Store {
         };
         self.write(ctx, "prove", &(id, line, text, attachment), |tx| {
             fits?;
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             not_finished(tx.conn, &issue)?;
             in_the_team(tx, &issue)?;
             // Whoever did the work had its claim ended when it said so, and may
@@ -120,7 +123,7 @@ impl Store {
     /// agent's work that needs a check then waits until somebody else has done it.
     pub fn done(&self, ctx: &Ctx, id: &str, text: &str) -> Result<Outcome, CoreError> {
         self.write(ctx, "done", &(id, text), |tx| {
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             not_finished(tx.conn, &issue)?;
             let says = !text.trim().is_empty();
             if tx.ctx.actor == Actor::System {
@@ -181,7 +184,7 @@ impl Store {
         let fits = at_most(LONG, text, "What a check found", ATTACH);
         self.write(ctx, "check", &(id, pass, text), |tx| {
             fits?;
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             if status_kind(tx.conn, issue.id)? != NEEDS_CHECK {
                 return Err(CoreError::Invalid(format!(
                     "{} isn't waiting for a check.",
@@ -218,7 +221,7 @@ impl Store {
     /// Writes down how something was resolved, and changes nothing else.
     pub fn resolve(&self, ctx: &Ctx, id: &str, text: &str) -> Result<(), CoreError> {
         self.write(ctx, "resolve", &(id, text), |tx| {
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             // The owner may add to a finished issue.
             if tx.ctx.actor != Actor::Owner {
                 not_finished(tx.conn, &issue)?;
@@ -237,10 +240,11 @@ impl Store {
 
     /// Marks an issue as stuck and says why, or with `None` takes the mark away.
     /// Its status and its claim stay.
-    pub fn stuck(&self, ctx: &Ctx, id: &str, why: Option<&str>) -> Result<(), CoreError> {
+    pub fn stuck(&self, ctx: &Ctx, id: &str, why: Option<&str>) -> Result<Vec<i64>, CoreError> {
         let fits = at_most_if_any(LONG, why, "A reason", SHORTER);
         self.write(ctx, "stuck", &(id, why), |tx| {
             fits?;
+            let since = newest_event(tx.conn)?;
             let issue = open_to_act(tx, id)?;
             if why.is_some_and(|why| why.trim().is_empty()) {
                 return Err(CoreError::Invalid("Say why it is stuck.".into()));
@@ -253,7 +257,8 @@ impl Store {
                     by: tx.ctx.actor.author()?,
                 })
             });
-            set_stuck(tx, issue.id, stuck.transpose()?)
+            set_stuck(tx, issue.id, stuck.transpose()?)?;
+            events_of_step(tx.conn, since)
         })
     }
 
@@ -299,7 +304,7 @@ impl Store {
 
 /// The issue, if whoever asks may act on it as the one who works on it.
 fn open_to_act(tx: &Tx, id: &str) -> Result<Found, CoreError> {
-    let issue = find_issue(tx.conn, id)?;
+    let issue = find_to_change(tx, id)?;
     not_finished(tx.conn, &issue)?;
     in_the_team(tx, &issue)?;
     free_or_mine(tx, issue.id)?;
@@ -639,16 +644,14 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
 fn accept(tx: &Tx, issue: &Found, text: &str) -> Result<(), CoreError> {
     let comment = add_comment(tx, issue.id, "proof", text, None)?;
     let mut statement = tx.conn.prepare(
-        "SELECT met_at IS NULL FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
+        "SELECT id, met_at IS NULL FROM done_means WHERE issue_id = ?1 ORDER BY position, id",
     )?;
-    let unmet: Vec<bool> = statement
-        .query_map([issue.id], |r| r.get(0))?
+    let all: Vec<(i64, bool)> = statement
+        .query_map([issue.id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    // Numbered from 1, as the issue shows them.
-    let lines: Vec<usize> = (1..)
-        .zip(unmet)
-        .filter_map(|(line, unmet)| unmet.then_some(line))
-        .collect();
+    // Numbered from 1, as the issue shows them, and by the numbers that they keep.
+    let unmet = (1_usize..).zip(all).filter(|(_, (_, unmet))| *unmet);
+    let (lines, ids): (Vec<usize>, Vec<i64>) = unmet.map(|(line, (id, _))| (line, id)).unzip();
     tx.conn.execute(
         "UPDATE done_means SET met_at = ?1, proof = ?2, author = ?3
          WHERE issue_id = ?4 AND met_at IS NULL",
@@ -658,7 +661,7 @@ fn accept(tx: &Tx, issue: &Found, text: &str) -> Result<(), CoreError> {
         "check.pass",
         Some(issue.id),
         Value::Null,
-        json!({ "comment": comment, "lines": lines }),
+        json!({ "comment": comment, "lines": lines, "ids": ids }),
     )?;
     // Finishing it ends the claim, whoever's it is.
     move_to(tx, issue.id, "done")

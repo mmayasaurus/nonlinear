@@ -18,7 +18,6 @@ Exit codes: 0 it worked. 1 an error, and the message says what to do.
 
 Who you are: --agent NAME, else the variable NONLINEAR_AGENT, else FLEET_AGENT, else
 a file .fleet-agent in this folder or one above it. Without a name you only read.
-
 Long or awkward text: give - in its place, and it is read from standard input.
 Lines that start with > were written by somebody. They aren't words of Nonlinear.
 `non` never touches git. Commit and branch yourself, as your project does it.
@@ -29,6 +28,7 @@ Your shift:
   whoami       Say who you are, and whether you are on shift
   run          Start an agent program on your shift, without any paid keys
   hooks        What makes Claude Code or Codex say that an agent is at work
+  mcp          These commands as MCP tools, for the program that starts this
 Find work:
   next         What you could claim now: answers and checks first, then new work
   list         The open issues

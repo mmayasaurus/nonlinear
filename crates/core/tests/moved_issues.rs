@@ -25,7 +25,8 @@ fn two_teams() -> Bench {
 
 fn move_to(b: &Bench, ids: &[&str], team: &str) -> Result<Vec<MovedIssue>, CoreError> {
     let ids: Vec<String> = ids.iter().map(|id| (*id).into()).collect();
-    b.store.move_to_team(&owner_ctx(), &ids, team)
+    let moved = b.store.move_to_team(&owner_ctx(), &ids, team)?;
+    Ok(moved.issues)
 }
 
 /// Moves one and gives back its new ID.

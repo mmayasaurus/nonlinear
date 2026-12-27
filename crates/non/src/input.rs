@@ -148,6 +148,7 @@ fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
         | Command::Run { .. }
         | Command::Hooks { .. }
         | Command::Hook { .. }
+        | Command::Mcp
         | Command::Whoami
         | Command::Next { .. }
         | Command::List { .. }

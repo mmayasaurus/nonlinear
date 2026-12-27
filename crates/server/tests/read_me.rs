@@ -493,6 +493,13 @@ fn whoever_undoes_it_has_everything_since_then_again() {
     says("If Nonlinear starts, and that is more than what you lost, leave everything as it is.");
     says("Keep what you moved out, each time.");
     says("To undo this, do the same steps with the files that you moved out first.");
+    says("If you moved out the folder \"files\" too, change it back in the same way.");
+    // The older database doesn't know what the newer one needs of the attached files.
+    says("Don't empty the trash in Nonlinear until you know that you stay with what you see there");
+    says(
+        "The attached files are all in the one folder \"files\", whichever nonlinear.db is beside",
+    );
+    says("One that you remove for good now can be missing later, if you go back to what you");
     for what in [What::LogGone, What::LogInOrder] {
         let mut swapped = Swapped::new(what, 1);
         // Cut off, so some of the newest work is only in the log that is moved out.

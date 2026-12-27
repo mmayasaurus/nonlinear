@@ -19,8 +19,8 @@ use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_p
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
     AiProgram, Change, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue,
-    NewLabel, NewProject, Notice, Op, OwnerOp, Report, Sign, SignInTo, Start, What, WindowOp,
-    name_key,
+    NewLabel, NewProject, Notice, Op, OwnerOp, Report, ShownInTrash, Sign, SignInTo, Start,
+    TrashId, TrashKind, What, WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -164,6 +164,15 @@ fn owner_ops() -> Vec<OwnerOp> {
         teams: Vec::new(),
     };
     let id = || "TST-1".to_owned();
+    let issue = || TrashId {
+        kind: TrashKind::Issue,
+        id: id(),
+    };
+    // What an agent's call has added, if there was one.
+    let learned = || TrashId {
+        kind: TrashKind::Fact,
+        id: "1".into(),
+    };
     vec![
         OwnerOp::AddTeam {
             prefix: "TSU".into(),
@@ -222,6 +231,17 @@ fn owner_ops() -> Vec<OwnerOp> {
             ids: vec![id()],
             team: "TST".into(),
         },
+        OwnerOp::Undo {
+            event: 1_000_000,
+            anyway: None,
+        },
+        OwnerOp::Trash(vec![issue().into(), learned().into()]),
+        OwnerOp::PutBack(vec![issue()]),
+        OwnerOp::EmptyTrash(vec![ShownInTrash {
+            kind: TrashKind::Fact,
+            id: "1".into(),
+            at: 1,
+        }]),
     ]
 }
 
@@ -243,6 +263,10 @@ fn owner_place(op: &OwnerOp) -> usize {
         OwnerOp::AddLabelToTeam(_) => 11,
         OwnerOp::Place { .. } => 12,
         OwnerOp::MoveToTeam { .. } => 13,
+        OwnerOp::Undo { .. } => 14,
+        OwnerOp::Trash(_) => 15,
+        OwnerOp::PutBack(_) => 16,
+        OwnerOp::EmptyTrash(_) => 17,
     }
 }
 
@@ -609,9 +633,18 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         };
         assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
     }
-    for op in owner_ops() {
+    for mut op in owner_ops() {
+        if let OwnerOp::EmptyTrash(these) = &mut op {
+            // Since when it is there, the list says.
+            let items = s.store.trashed().unwrap().items;
+            these[0].at = items
+                .iter()
+                .find(|item| item.kind == these[0].kind)
+                .unwrap()
+                .at;
+        }
         let expected = match op {
-            OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } => 404,
+            OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
             // Nobody has it, and it is done already.
             OwnerOp::EndClaim { .. } | OwnerOp::MarkDone { .. } => 400,
             _ => 200,

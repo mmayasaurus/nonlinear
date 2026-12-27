@@ -9,11 +9,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::backup_make::{Order, StoredFile};
+use crate::backup_make::Order;
 use crate::backup_notices::{NOT_COPIED, over, raise, works_again};
 use crate::brief::shown_safely;
-use crate::files::{copy_kept, is_kept, is_whole};
-use crate::issues::quoted_from;
+use crate::files::{StoredFile, copy_kept, is_kept, is_whole};
+use crate::issues::{quoted, quoted_from};
 use crate::views::file_is_outside;
 use crate::{CoreError, Ms, Store, Tx};
 
@@ -177,6 +177,35 @@ fn text(names: &[(String, bool)]) -> String {
         lines.push(format!("And {more} more."));
     }
     NOT_COPIED.listing(&lines.join("\n"))
+}
+
+/// The words of such a notice with something else in the place of a file's name, wherever
+/// that is the whole name of what a line is about.
+pub(crate) fn without_name(notice: &str, name: &str, instead: &str) -> String {
+    let named = quoted("", &shown_safely(&format!("{name}:")));
+    let named = named.trim_end_matches(':');
+    // The file, and the issue that it was on.
+    let is_whole = |rest: &str| {
+        let on = rest.strip_prefix(" (").and_then(|on| on.strip_suffix(')'));
+        let on = on.and_then(|on| on.split_once('-'));
+        rest.is_empty()
+            || on.is_some_and(|(prefix, number)| {
+                let digits = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+                digits && prefix.bytes().all(|b| b.is_ascii_alphanumeric())
+            })
+    };
+    let mut left = String::new();
+    let mut from = 0;
+    for (at, _) in notice.match_indices(named) {
+        let rest = notice[at + named.len()..].lines().next().unwrap_or("");
+        let begins = at == 0 || notice[..at].ends_with('\n');
+        if begins && at >= from && is_whole(rest) {
+            left += &notice[from..at];
+            left += &quoted("", instead);
+            from = at + named.len();
+        }
+    }
+    left + &notice[from..]
 }
 
 impl Store {

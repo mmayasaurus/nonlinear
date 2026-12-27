@@ -1,6 +1,11 @@
-use super::{failed, for_a_shell, summed_up};
+use std::time::Duration;
+
+use nonlinear_wire::{Me, Role};
+
+use super::{failed, for_a_shell, summed_up, whoami};
 use crate::args::Command;
-use crate::client::ClientError;
+use crate::client::{ClientError, PATIENCE};
+use crate::show::Show;
 
 #[test]
 fn a_word_stays_one_word_in_a_shell() {
@@ -56,14 +61,45 @@ fn an_answer_that_never_comes_says_how_to_find_out() {
         text: vec!["Hello".into()],
     };
     assert_eq!(
-        failed(ClientError::Late, &comment).message,
+        failed(ClientError::Late(PATIENCE), &comment).message,
         "Nonlinear hasn't answered for 60 seconds.\nIt isn't known whether that was done. Look \
          before you repeat it: non view TST-1"
     );
     let view = Command::View { id: "TST-1".into() };
+    let briefly = ClientError::Late(Duration::from_millis(1_200));
+    let said = failed(briefly, &view).message;
+    assert!(
+        said.starts_with("Nonlinear hasn't answered for 1 second.\n"),
+        "{said}"
+    );
     assert_eq!(
-        failed(ClientError::Late, &view).message,
+        failed(ClientError::Late(PATIENCE), &view).message,
         "Nonlinear hasn't answered for 60 seconds.\nThis only looks, so nothing was changed. Try \
          again in a moment."
+    );
+}
+
+/// No team at all means every team, so this has to be told apart from it.
+#[test]
+fn somebody_whose_teams_are_all_in_the_trash_hears_that() {
+    let said = |teams: &[&str], gone: &[&str]| {
+        let me = Me {
+            role: Role::Crew,
+            crew: Some(1),
+            name: Some("agent-a".into()),
+            family: None,
+            teams: teams.iter().map(ToString::to_string).collect(),
+            teams_in_trash: gone.iter().map(ToString::to_string).collect(),
+            session: None,
+        };
+        let all = whoami(&Show::new(None), me);
+        all.lines().nth(1).unwrap().to_owned()
+    };
+    assert_eq!(said(&[], &[]), "You can work in every team.");
+    assert_eq!(said(&["TST"], &["OTH"]), "You can work in: TST.");
+    assert_eq!(
+        said(&[], &["OTH"]),
+        "You can't work anywhere now: OTH is in the trash, and you are in no other team. Ask the \
+         owner for one."
     );
 }
