@@ -290,6 +290,48 @@ test('a text is read again when the title of its own issue changes, and not when
   await expect(page.locator('.markdown')).toHaveText('Waits for TST-14, Say who has it when a claim is refused.')
 })
 
+test('when an issue gets another title, the texts that name it are read again one at a time', async ({ page }) => {
+  // After each text that had its turn, the page has three seconds for itself. This clock can
+  // skip them.
+  await page.clock.install()
+  await openGallery(page, { only: 'texts' })
+  await giveTitle(page, 'Say who has it')
+  // To read one of these takes a tenth of a second or two, and a few of them all the time that there is.
+  const slow = (i: number) => `Plan ${String(i)} waits for TST-14.\n\n${`- step ${String(i)}\n`.repeat(3_000)}`
+  const named = (title: string) => page.getByRole('link', { name: `TST-14, ${title}`, exact: true })
+  /** Lets one text after the other have its turn, until so many name the issue like this. */
+  const turns = (title: string) =>
+    expect(async () => {
+      await page.clock.fastForward(3_000)
+      await expect(named(title)).toHaveCount(20, { timeout: 200 })
+    }).toPass({ intervals: [100], timeout: 90_000 })
+  await show(page, Array.from({ length: 20 }, (_, i) => slow(i)))
+  expect(await written(page).count()).toBeGreaterThan(10)
+  await turns('Say who has it')
+  expect(await written(page).count()).toBe(0)
+  // By the clock of the test. With the one of the page in the hands of a test, a picture is
+  // none: so this lets React have its turn, and asks for a size, for which all is laid out.
+  const began = Date.now()
+  await page.evaluate(async (detail) => {
+    window.dispatchEvent(new CustomEvent('gallery-title', { detail }))
+    for (let turn = 0; turn < 3; turn++) {
+      await new Promise((done) => {
+        const { port1, port2 } = new MessageChannel()
+        port1.onmessage = done
+        port2.postMessage(undefined)
+      })
+    }
+    document.body.getBoundingClientRect()
+  }, 'Say who has it when a claim is refused')
+  const took = Date.now() - began
+  expect(took).toBeLessThan(MOST)
+  // Until its turn each one keeps the format that it has, with the title of before.
+  expect(await written(page).count()).toBe(0)
+  expect(await named('Say who has it').count()).toBeGreaterThan(10)
+  await turns('Say who has it when a claim is refused')
+  expect(await written(page).count()).toBe(0)
+})
+
 test('a page as people have it gets its format at once', async ({ page }) => {
   await openGallery(page, { only: 'texts' })
   const words = {

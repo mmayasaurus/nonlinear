@@ -27,20 +27,27 @@ export function Markdown({ text: written, outside = false }: MarkdownProps) {
   // Before anything else, so that what is looked at is what is shown.
   const text = useMemo(() => clean(written), [written])
   const known = useKnown(text)
-  /** The text that waited, and whose turn it is now. */
+  /** What is read: the text, with the titles of its issues. */
+  const asked = `${known}\n${text}`
+  /** What waited, and whose turn it is now. A turn is for reading it once: with another title
+      the text waits again, like any other. */
   const [turn, setTurn] = useState<string>()
-  const formatted = useMemo(() => format(text, turn === text, known), [text, turn, known])
-  const isWaiting = formatted === LATER
+  const isItsTurn = turn === asked
+  const now = useMemo(() => format(text, isItsTurn, known), [text, isItsTurn, known])
+  const isWaiting = now === LATER
+  /** What this text was shown as last. It stays like that while it waits to be read again. */
+  const [last, setLast] = useState<{ text: string; shown: ReactNode }>()
+  if (!isWaiting && (last?.text !== text || last.shown !== now)) setLast({ text, shown: now })
   useEffect(() => {
     if (!isWaiting) return
     return waitForTurn(() => {
       startTransition(() => {
-        setTurn(text)
+        setTurn(asked)
       })
     })
-  }, [isWaiting, text])
-  const words =
-    formatted && !isWaiting ? <div className="markdown">{formatted}</div> : <AsWritten key={text} text={text} />
+  }, [isWaiting, asked])
+  const formatted = isWaiting ? last?.text === text && last.shown : now
+  const words = formatted ? <div className="markdown">{formatted}</div> : <AsWritten key={text} text={text} />
   if (!outside) return words
   return (
     <div className="outside">

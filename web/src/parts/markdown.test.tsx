@@ -518,19 +518,28 @@ test('the title of an issue counts each time that its ID is named', () => {
 
 test('a text asks about no more issues than it could show', () => {
   // The window is asked each time that a text is drawn, and a text can name thousands of issues.
-  let asked = 0
+  const asked = new Map<string, number>()
   const issue: AnIssue = (id) => {
-    asked++
+    asked.set(id, (asked.get(id) ?? 0) + 1)
     return { title: 'word '.repeat(100), href: `/issue/${id}` }
+  }
+  /** How often the text was drawn. Each time it asks about the first issue, and about none more often. */
+  const drawings = () => {
+    const times = asked.get('TST-1') ?? 0
+    for (const [id, own] of asked) expect(own, id).toBeLessThanOrEqual(times)
+    return times
   }
   const many = Array.from({ length: 1_000 }, (_, i) => `TST-${String(i + 1)}`).join(' ')
   expect(drawn(many, false, issue)).toContain('markdown-written')
-  expect(asked).toBeLessThan(150)
+  // For each drawing as many as there is room for, and that is far from all.
+  expect(asked.size).toBeLessThan(150)
+  expect(drawings()).toBeGreaterThan(0)
   // Those that it does ask about are there, also in a text that only names them as code.
-  asked = 0
+  asked.clear()
   const few = Array.from({ length: 30 }, (_, i) => `TST-${String(i + 1)}`).join(' ')
   expect(drawn(few, false, issue).match(/href="\/issue\/TST-/g)).toHaveLength(30)
-  expect(asked).toBe(30)
+  expect(asked.size).toBe(30)
+  expect(drawings()).toBeLessThanOrEqual(2)
   expect(drawn(`\`\`\`\n${many}\n\`\`\``, false, issue)).not.toContain('markdown-written')
 })
 
