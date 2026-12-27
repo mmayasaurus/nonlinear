@@ -177,7 +177,8 @@ test('whoever goes to another line while the focus is on its way has it there, a
   await openStill(page, { only: 'lines' })
   await line(page, 'LIN-2').focus()
   await agent(page, 'LIN-2', 'done')
-  expect(await focused(page)).toBe('BODY')
+  // The page draws that one turn later, so the next question can come before it.
+  await expect.poll(() => focused(page)).toBe('BODY')
   await line(page, 'LIN-5').focus()
   await page.clock.runFor(500)
   await isFocused(page, 'LIN-5')
