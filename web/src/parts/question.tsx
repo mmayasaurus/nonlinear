@@ -6,7 +6,7 @@ import { Button } from './button.tsx'
 import { Answer } from './choices.tsx'
 import { textOf, type Drafting, type Sending } from './drafts.ts'
 import { Field } from './field.tsx'
-import { useGoesAway, type ReturnTo } from './hanging.ts'
+import { useGoesAway, type ReturnTo, useSentIt } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { Markdown } from './markdown.tsx'
 import { AllOff } from './off.tsx'
@@ -89,7 +89,8 @@ function Asked({ ask, writing, sending, onAnswer, off, face, about, hideWho = fa
   const name = answerDraft(ask.id)
   const text = textOf(writing, name)
   const field = useRef<HTMLTextAreaElement>(null)
-  const box = useGoesAway<HTMLElement>(returnTo)
+  const sentIt = useSentIt(sending.isSaving)
+  const box = useGoesAway<HTMLElement>(returnTo, sentIt.isOwn)
   const allOff = use(AllOff)
   // The server has it, and the page doesn't show so yet. Until then nothing is pressed twice.
   const [isTaken, setTaken] = useState(false)
@@ -103,13 +104,17 @@ function Asked({ ask, writing, sending, onAnswer, off, face, about, hideWho = fa
 
   const choose = (answer: string) => {
     if (mayNot || isBusy) return
+    sentIt.sent()
     onAnswer(answer, () => {
+      sentIt.taken()
       setTaken(true)
     })
   }
   const own = () => {
     if (mayNot || isBusy || text.trim() === '') return
+    sentIt.sent()
     onAnswer(text.trim(), () => {
+      sentIt.taken()
       setTaken(true)
       writing.putAway(name, text)
     })
@@ -190,6 +195,7 @@ function Asked({ ask, writing, sending, onAnswer, off, face, about, hideWho = fa
           inputRef={field}
           value={text}
           onChange={(now) => {
+            sentIt.typed()
             writing.write(name, now)
           }}
           end={

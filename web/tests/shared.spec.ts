@@ -131,6 +131,49 @@ test.describe('an open question', () => {
     await expect(wereWriting(page)).toContainText('Only f')
   })
 
+  test('after an answer that was refused, the keys rest when the question goes by itself', async ({ page }) => {
+    await open(page, { refuse: '1' })
+    await answerField(page).fill('Only for an hour')
+    await question(page).getByRole('button', { name: 'Answer' }).click()
+    await expect(question(page).getByRole('status')).toContainText('Not sent.')
+    await expect(answerField(page)).toBeFocused()
+    await page.clock.runFor(1500)
+    const before = await heard(page).innerText()
+    await agent(page, 'ask-over')
+    await expect(page.getByRole('main')).toBeFocused()
+    await page.keyboard.press('s')
+    await page.keyboard.press('n')
+    expect(await heard(page).innerText()).toBe(before)
+  })
+
+  for (const [over, slow, says] of [['', '0', 'the page shows it a moment later'], ['with', '0', 'the page shows it in the same turn'], ['before', '300', 'the page shows it before the yes is there']] as const) {
+    test(`after one’s own answer by ⌘ Enter the keys go on at once: ${says}`, async ({ page }) => {
+      await open(page, { slow, ...(over && { over }) })
+      await answerField(page).fill('Only for an hour')
+      await page.keyboard.press('Meta+Enter')
+      const before = await heard(page).innerText()
+      await page.clock.runFor(Number(slow))
+      if (!over) await agent(page, 'ask-over')
+      await expect(page.getByRole('main')).toBeFocused()
+      await page.keyboard.press('x')
+      await expect(heard(page)).toHaveText(`${before} x`.trim())
+    })
+  }
+
+  test('whoever writes on after sending is in the middle of a word when the question goes: the keys rest', async ({ page }) => {
+    await open(page, { slow: '300' })
+    await answerField(page).fill('Only for an hour')
+    await page.keyboard.press('Meta+Enter')
+    await page.keyboard.type(', and')
+    await page.clock.runFor(310)
+    await expect(sent(page)).toHaveText(['answer 12: Only for an hour'])
+    const before = await heard(page).innerText()
+    await agent(page, 'ask-over')
+    await expect(page.getByRole('main')).toBeFocused()
+    await page.keyboard.press('x')
+    expect(await heard(page).innerText()).toBe(before)
+  })
+
   test('to answer it again, the answer so far is marked', async ({ page }) => {
     await open(page)
     await button(page, 'Answer it again').click()
@@ -206,6 +249,31 @@ test.describe('a check', () => {
     await key(missing(page), 'Escape', { keyCode: 27 })
     await expect(missing(page)).toHaveCount(0)
     await expect(button(page, 'Go on writing what is missing')).toBeVisible()
+  })
+
+  test('after an Accept that was refused, the keys rest when the check is over by itself', async ({ page }) => {
+    await open(page, { refuse: '1' })
+    await verdict(page).getByRole('textbox', { name: 'What you saw' }).fill('Both work')
+    await button(page, 'Accept').click()
+    await expect(verdict(page).getByRole('status')).toContainText('Not sent.')
+    await verdict(page).getByRole('textbox', { name: 'What you saw' }).focus()
+    await page.clock.runFor(1500)
+    const before = await heard(page).innerText()
+    await agent(page, 'check-over')
+    await expect(page.getByRole('main')).toBeFocused()
+    await page.keyboard.press('s')
+    expect(await heard(page).innerText()).toBe(before)
+  })
+
+  test('after one’s own Accept by Enter the keys go on at once, also if the page shows it in the same turn', async ({ page }) => {
+    await open(page, { over: 'with' })
+    await button(page, 'Accept').focus()
+    await page.keyboard.press('Enter')
+    await expect(sent(page)).toHaveText(['accept TST-14: Accepted.'])
+    const before = await heard(page).innerText()
+    await expect(page.getByRole('main')).toBeFocused()
+    await page.keyboard.press('x')
+    await expect(heard(page)).toHaveText(`${before} x`.trim())
   })
 
   test('a refusal keeps both texts and says so', async ({ page }) => {

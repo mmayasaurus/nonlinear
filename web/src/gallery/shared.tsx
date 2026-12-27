@@ -66,10 +66,12 @@ function takesFocus(one: HTMLInputElement | null) {
 }
 
 /** A server that is made up, with what `useSend` of the store gives. `?slow=300` makes it take
-    that long, and `?refuse=1` makes it say no. */
-function useMadeUp(say: (what: string) => void): Sending & { send: (what: string, then?: () => void) => void } {
+    that long, and `?refuse=1` makes it say no. What was sent to takes it away with its yes:
+    `?over=with` in the very same turn, before the part has drawn anything, and `?over=before`
+    halfway there, before the yes has come. */
+function useMadeUp(say: (what: string) => void, goes?: () => void): Sending & { send: (what: string, then?: () => void) => void } {
   const asked = new URLSearchParams(window.location.search)
-  const [slow, refuses] = [Number(asked.get('slow') ?? 0), asked.has('refuse')]
+  const [slow, refuses, over] = [Number(asked.get('slow') ?? 0), asked.has('refuse'), asked.get('over')]
   const [state, setState] = useState<Sending>({ isSaving: false, refused: undefined })
   return {
     ...state,
@@ -80,10 +82,12 @@ function useMadeUp(say: (what: string) => void): Sending & { send: (what: string
           setState({ isSaving: false, refused: 'Nonlinear stopped answering.' })
           return
         }
+        if (over === 'with') goes?.()
         say(what)
         setState({ isSaving: false, refused: undefined })
         then?.()
       }
+      if (over === 'before') setTimeout(() => goes?.(), slow / 2)
       if (slow === 0) answer()
       else setTimeout(answer, slow)
     },
@@ -130,14 +134,17 @@ export function Shared() {
       keep(name, () => null)
     },
   }
-  const answering = useMadeUp(say)
-  const checking = useMadeUp(say)
-  const stopping = useMadeUp(say)
-
   const [isAsked, setAsked] = useState(true)
   const [isElsewhere, setElsewhere] = useState(false)
   const [again, setAgain] = useState<string | null>(null)
   const [finishedAt, setFinishedAt] = useState<number | null>(asked)
+  const answering = useMadeUp(say, () => {
+    setAsked(false)
+  })
+  const checking = useMadeUp(say, () => {
+    setFinishedAt(null)
+  })
+  const stopping = useMadeUp(say)
   const [left, setLeft] = useState(files)
   const [named, setNamed] = useState<string | null>(null)
   const [isWindow, setWindow] = useState(false)

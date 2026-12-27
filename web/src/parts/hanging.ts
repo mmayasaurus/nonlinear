@@ -270,8 +270,15 @@ export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElemen
     pressed something in it, that is all. If it went by itself, the keys rest: the rest of a
     word would be keys of the page otherwise.
 
+    `isOwn` is for a part that knows better whose doing it was: one that sent something
+    knows whether the server took it. It is asked in the moment in which the part goes.
+
     It gives back the `ref` for what goes away. */
-export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo): RefObject<E | null> {
+export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo, isOwn?: () => boolean): RefObject<E | null> {
+  const given = useRef(isOwn)
+  useLayoutEffect(() => {
+    given.current = isOwn
+  })
   const box = useRef<E>(null)
   const where = useEffectEvent(() => returnTo?.())
   useLayoutEffect(() => {
@@ -279,15 +286,44 @@ export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo): RefObje
     return () => {
       if (!it?.contains(document.activeElement)) return
       const page = it.closest('main')
-      const isOwn = wasPressedIn(it)
+      const isTheirs = given.current ? given.current() : wasPressedIn(it)
       // Only now it is known whether it went: React's strict mode only tries this out.
       queueMicrotask(() => {
         if (it.isConnected) return
-        if (!isOwn) restKeys()
+        if (!isTheirs) restKeys()
         const has = document.activeElement
         if (!has || has === document.body) (where() ?? page ?? document.querySelector('main'))?.focus()
       })
     }
   }, [])
   return box
+}
+
+/** For a box that sends something, such as a question or a check: whether it went away
+    because of what its owner sent. `sent()` right where something is sent, `taken()` in the
+    `then` of that call, `typed()` where a field of the box changes, and `isOwn` as the second
+    argument of `useGoesAway`.
+
+    It was the owner's doing if the server took what they sent, or still has it on its way,
+    and they wrote nothing since. A press alone says nothing: the server may have said no. And
+    whoever writes on after sending is in the middle of a word when the box goes. */
+export function useSentIt(isSaving: boolean) {
+  const now = useRef({ isSaving, isTaken: false, hasTyped: false })
+  useLayoutEffect(() => {
+    now.current.isSaving = isSaving
+  })
+  const [say] = useState(() => ({
+    sent: () => {
+      now.current.hasTyped = false
+    },
+    // Noted here, and not when the box is drawn next: it may go in this very turn.
+    taken: () => {
+      now.current.isTaken = true
+    },
+    typed: () => {
+      now.current.hasTyped = true
+    },
+    isOwn: () => (now.current.isTaken || now.current.isSaving) && !now.current.hasTyped,
+  }))
+  return say
 }

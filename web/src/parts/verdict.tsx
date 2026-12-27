@@ -5,7 +5,7 @@ import type { IssueView } from '../wire/IssueView.ts'
 import { Button } from './button.tsx'
 import { textOf, type Drafting, type Sending } from './drafts.ts'
 import { Field } from './field.tsx'
-import { useGoesAway, type ReturnTo } from './hanging.ts'
+import { useGoesAway, type ReturnTo, useSentIt } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { AllOff } from './off.tsx'
 import './verdict.css'
@@ -90,20 +90,26 @@ function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, 
   const [isTaken, setTaken] = useState(false)
   const isBusy = sending.isSaving || isTaken
   const again = useRef<HTMLButtonElement>(null)
-  const box = useGoesAway<HTMLDivElement>(returnTo)
+  const sentIt = useSentIt(sending.isSaving)
+  const box = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
   const allOff = use(AllOff)
   const mayNot = off !== undefined || allOff !== undefined
   /** For the `then` of a call: the draft goes, unless somebody has written on meanwhile. */
   const sent = (name: string, text: string) => () => {
+    sentIt.taken()
     setTaken(true)
     writing.putAway(name, text)
   }
 
   const accept = () => {
-    if (!mayNot && !isBusy) onAccept(seen.trim() || 'Accepted.', sent(saw, seen))
+    if (mayNot || isBusy) return
+    sentIt.sent()
+    onAccept(seen.trim() || 'Accepted.', sent(saw, seen))
   }
   const sendBack = () => {
-    if (!mayNot && !isBusy && lacks.trim() !== '') onSendBack(lacks.trim(), sent(missing, lacks))
+    if (mayNot || isBusy || lacks.trim() === '') return
+    sentIt.sent()
+    onSendBack(lacks.trim(), sent(missing, lacks))
   }
   const cancel = () => {
     // While it is on its way, the issue goes back whatever is pressed here.
@@ -141,6 +147,7 @@ function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, 
           autoFocus
           value={lacks}
           onChange={(now) => {
+            sentIt.typed()
             writing.write(missing, now)
           }}
         />
@@ -170,6 +177,7 @@ function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, 
           look="medium"
           value={seen}
           onChange={(now) => {
+            sentIt.typed()
             writing.write(saw, now)
           }}
         />
