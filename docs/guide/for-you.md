@@ -80,7 +80,8 @@ It helps if each project tells its agents about Nonlinear. The text for that is 
 something there.
 
 - If nothing is heard from it for 30 minutes, its claim ends by itself. The issue goes back to
-  "To do" with a handoff, and another agent can take it. Without hooks it can take 2 hours.
+  "To do", and another agent can take it. If the first one left no handoff, Nonlinear writes one
+  from its comments. Without hooks it can take 2 hours.
 - If its program still runs but nothing moves, the card says "Quiet". Then the claim doesn't end
   by itself. Open the issue and press "End claim", or "Give it to…" for another agent that is
   at work.
@@ -106,8 +107,8 @@ steps, do them in order.
 1. Just now, by you: press `⌘Z`.
 2. Later: open "All issues", then "…", then "Trash", and press "Put back". The trash keeps
    everything until you empty it.
-3. The trash was emptied: it is still in the backups from before that. See "To get something
-   back" below.
+3. The trash was emptied: it is still in the backups from before that, as long as those are
+   kept. See "To get something back" below.
 
 **An agent changed something that you don't like.** Open the issue, choose "Show the history" in
 its menu, and press "Undo" beside the change. Claims, answers, checks and proof can't be undone,
