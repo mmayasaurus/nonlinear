@@ -23,7 +23,7 @@
 | Grok (xAI) | Grok Build | yes | yes, with a larger limit |
 | Muse (Meta) | Muse Code; with a key also Codex or Claude Code | yes, one for the whole Mac as long as two can't be kept apart | yes |
 | GLM (Z.ai) | Claude Code as today, or Codex | no sign-in: the plan has a key of its own | yes, a key of another kind |
-| DeepSeek | Codex, Claude Code, or DeepSeek's own Harness ("Preview. It changes often") | **no: DeepSeek sells no plan** | yes, the only way |
+| DeepSeek | Codex, Claude Code, or DeepSeek's own Harness ("Preview. It changes often") | **no plan is sold.** Its Harness has a sign-in, but without its window it doesn't use it | yes |
 
 **It works when:**
 
@@ -130,12 +130,12 @@ If a program changed one of these, the run ends before its first step, with a se
 | Google | What Google does | On a personal plan, it uses conversations to improve its products. You can turn that off in Antigravity's settings | Your code can be used there | Adding | `antigravity.google/terms` |
 | Google | What Google does | With a free key, it may use what is sent to improve its products, and people may read it | People at Google can see your code | Private projects | `aistudio.google.com/docs/terms` |
 | Meta | What Meta does | In Contributor mode it may train its models with your prompts, code and files, and you get more use of your plan. Muse turns it on by itself | Your code can be used there | Contributor mode | `dev.meta.ai/docs/muse-code/subscriptions` |
-| Meta | Not clear | Its terms forbid to give others access through a gateway or a proxy. Nonlinear counts what your own key costs by passing it on, on your own Mac. Whether that is meant isn't said | Meta doesn't say it there | How a key is used | `dev.meta.ai/legal/terms-of-service`, 10.1 |
+| Meta | Not clear | Its terms forbid to give others access through a gateway or a proxy. Nonlinear counts what your own key costs by passing it on, on your own Mac. Whether that is meant isn't said | Meta doesn't say it there | Adding (a key) | `dev.meta.ai/legal/terms-of-service`, 10.1 |
 | Meta | Not clear | Getting around the limits of a plan is forbidden. Whether a second plan of your own is that isn't said | Meta doesn't say it there | Moves by itself | the same |
-| Anthropic | Not clear | The limits of a plan "assume ordinary, individual usage". Whether a program may spread work over several accounts of one person isn't said | Anthropic can act on an account without telling you before | Moves by itself | `code.claude.com/docs/en/legal-and-compliance` |
+| Anthropic | Not clear | The limits of a plan "assume ordinary, individual usage". Whether a program may spread work over several accounts of one person isn't said | Anthropic doesn't say it there. For its rules on signing in, it can act without telling you before | Moves by itself | `code.claude.com/docs/en/legal-and-compliance` |
 | Anthropic | What Anthropic does | On a plan, it trains with what is sent if that setting is on in your Claude account. With a key it doesn't | Your code can be used there | Adding | `code.claude.com/docs/en/data-usage` |
 | Anthropic | What Anthropic does | It doesn't support Claude Code with models of other companies | A new version of Claude Code can end it | Which program | `code.claude.com/docs/en/llm-gateway` |
-| OpenAI | Not clear | An app that uses OpenAI's own sign-in may not spread use over several accounts. Nonlinear doesn't use that, it starts Codex. Whether the rule is meant for it too isn't said | OpenAI's terms also forbid getting around limits | Moves by itself | `openai.com/policies/sign-in-with-chatgpt-terms`, 3.1 |
+| OpenAI | Not clear | An app that uses OpenAI's own sign-in may not spread use over several accounts. Nonlinear doesn't use that, it starts Codex. Whether the rule is meant for it too isn't said. Its general terms forbid getting around limits | OpenAI doesn't say it there | Moves by itself | `openai.com/policies/sign-in-with-chatgpt-terms`, 3.1 |
 | OpenAI | What OpenAI does | On a personal plan, it may train with what is sent, unless you turn off "Improve the model for everyone". With a key it doesn't | Your code can be used there | Adding | `help.openai.com/en/articles/5722486` |
 | xAI | What xAI does | Grok asks whether xAI may keep your code and use it to improve its models. `/privacy` changes the answer | Your code can be used there | Adding | `docs.grok.com/docs/resources/faq-api/security` |
 | xAI | Not clear | One person can have several accounts. About a program that changes between them we found nothing | - | Moves by itself | `docs.grok.com/developers/faq/accounts` |
@@ -148,12 +148,13 @@ If a program changed one of these, the run ends before its first step, with a se
 
 | Choice | At first | The other |
 |---|---|---|
-| Works by itself | Kimi's and Gemini's plans: "Only what I start and follow". All others: "Also by itself", and it isn't asked, because no company says anything against it | "Also by itself": goals, the clock, a worker, a reviewer, a second opinion, automatic choice |
+| Works by itself | Kimi's and Gemini's plans: "Only what I start and follow". All others: "Also by itself", and it isn't asked, because we found nothing against it | "Also by itself": goals, the clock, a worker, a reviewer, a second opinion, automatic choice |
 | Moves by itself, when an account is nearly used up | "Suggest it, and wait for my yes" | "Move them by itself", only between accounts that you ticked |
 | Contributor mode | Off | On |
 | Private projects | "Public projects only", for free Gemini keys and keys of Moonshot and DeepSeek | "Private projects too" |
 | Which program | Codex for GLM, DeepSeek and Meta's key | Claude Code; for DeepSeek also its Harness, for Meta Muse Code |
-| How a key is used | Counted by Nonlinear, inside of a limit | "Also what Nonlinear can't count". It is in the plan for keys. Here money decides what comes first, and Meta's sentence stands beside both |
+| How a key is used | Counted by Nonlinear, inside of a limit | "Also what Nonlinear can't count". It is in the plan for keys. No company's sentence belongs to it: money decides what comes first |
+| Handing a key over | "Not at all" | "Hand it to Muse", only for a program that takes no other address. In the plan for keys, too |
 
 ### What can cost money although you are signed in
 
@@ -197,6 +198,7 @@ Beside each account stands one line, if there is something to know. Nonlinear ca
 | Muse's Contributor mode? | A choice for each account, off at first |
 | May another app start Grok? | Nothing to choose. xAI's page on Grok Build says that it may be used "interactively, headlessly in scripts or bots, or through the Agent Client Protocol (ACP) in other apps" |
 | Only accounts that are added, or also the sign-in that is on the Mac? | Both. "Sign in anew" at first |
+| Gemini's plan for work by itself? | A choice for each account, off at first. Found since: Google's own terms now allow its unchanged program without a window, also when another program calls it. An answer in Google's forum of 2 November says no for personal plans. So it is "Not clear", and stays off at first |
 | What about a program that nobody tried? | It can be used, and says "Not tried yet. It may not work" |
 
 ## For the owner to decide
@@ -204,7 +206,6 @@ Beside each account stands one line, if there is something to know. Nonlinear ca
 | | My pick | If you say nothing |
 |---|---|---|
 | 1. **Which one is tried first?** Each trial needs a real account of yours for about ten minutes. Buy nothing for this | Whichever of the five you have already. If you have none: Kimi, Grok, Muse, in this order | That order |
-| 2. **Gemini's plan for work by itself: off or on at first?** Google's own terms now allow its unchanged program without a window, also when another program calls it. An answer in Google's forum of 2 November says no for personal plans | Off at first, because of that answer. One press turns it on | Off at first |
 
 # The build plan
 
@@ -308,7 +309,7 @@ pub const OFFERS: &[Offer];
 **Interfaces. Produces:**
 ```rust
 pub enum Begins { Rule, NotClear, WhatTheyDo }
-pub enum Choice { WorksByItself, MovesByItself, ContributorMode, PrivateProjects, WhichProgram, HowAKeyIsUsed }
+pub enum Choice { WorksByItself, MovesByItself, ContributorMode, PrivateProjects, WhichProgram, HowAKeyIsUsed, HandTheKeyOver }
 pub enum BelongsTo { Adding, One(Choice) }
 pub struct Says { pub id: &'static str, pub company: Company, pub begins: Begins, pub to: BelongsTo, pub pays: &'static [Pays], pub only: Option<AiProgram>, pub free_key: bool,
                   pub ours: &'static str, pub can_happen: Option<&'static str>, pub at_the_account: Option<&'static str>, pub address: &'static str, pub read_on: Date }
@@ -317,14 +318,14 @@ pub fn says(what: &What, to: BelongsTo) -> Vec<&'static Says>             // pur
 pub fn at_first(what: &What, choice: Choice) -> Set                       // pure: what keeps to the entries
 pub fn look_again(says: &Says, today: Date) -> bool                       // read more than a year ago
 pub struct ChoiceView { pub choice: Choice, pub set: Set, pub at_first: Set, pub says: Vec<SaysView> }   // the page gets a choice in no other form
-OwnerOp::Choose { of: AccountOrKey, choice: Choice, set: Set }            // one line in the history, with an undo
+OwnerOp::Choose { of: AccountOrKey, choice: Choice, set: Set }            // the only way to change a choice, of an account or a key; one line in the history, with an undo
 ```
 `MovesByItself` and its suggestion are built with the accounts of 1b. This task gives them their entries and the place where the choice is kept.
 
 - [ ] **Step 1: The drawings,** light and dark, at 1440 × 900 and 960 × 640, with the pieces in `kit.py`:
   - `AddCompany`: the first step. "Whose AI?" Eight tiles in two columns, each one line high: name, and in gray what is there ("2 accounts", "not on this Mac"). Those you have come first. No text else.
   - `AddWay`: the second step, one company. Two choices beside each other: "Sign in. Included in your plan" and "API key. Always real money, inside your limit". Under the picked one at most two sentences: what is special about this company. Then the name. The button says what it does: "Add and sign in…", "Next: the key…".
-  - `AddWayOne`: DeepSeek. "Sign in" is gray: "DeepSeek sells no plan, so there is nothing to sign in to."
+  - `AddWayOne`: DeepSeek. "Sign in" is gray: "DeepSeek sells no plan. Its own program can sign in, but leaves that aside when it works without its window."
   - `CompanySays`: the one part by itself, in its three beginnings, wide and narrow, with a choice and without, and with "We read this more than a year ago. Look at Kimi's page."
   - `AddWayKimi`: the rule, and "Only what I start and follow" or "Also work by itself". `AddWayGemini`: the same with "Not clear at Google". `AddWayMuse`: "What Meta does", and Contributor mode off or on. `AddWayGlm`: "Key of your plan" stands in the place of "Sign in", with Z.ai's rule, and Codex or Claude Code under it.
   - `AddWhichProgram`: DeepSeek with Codex, Claude Code and its Harness, each with what is said about it. `AddWhichSignIn`: "Sign in anew" or "Use the sign-in that is on this Mac".
@@ -410,7 +411,7 @@ What is there stays: an account in Claude Code, whose folder has the plan's key,
 **Needs:** part A of the plan for keys. **Files:** Modify: the table. Create: `docs/notes/programs/deepseek.md`
 
 - [ ] **Step 1: Write the failing tests:** there is no sign-in, by no call; the form asks for one of three programs, each with what is said about it; the folder for Codex has DeepSeek as its only company, with the meter's address and `wire_api = "responses"`; Claude Code gets the meter's address as `ANTHROPIC_BASE_URL`; the Harness gets it as `DEEPSEEK_BASE_URL` and the pass as `DEEPSEEK_API_KEY`, in a `DSH_HOME` of its own, and is started with `dsh --profile headless`; a `.env` in the project that names another key isn't taken, because the environment goes first; the list of models that Codex wants as a file is made from DeepSeek's own answer and not written into our code.
-- [ ] **Step 2: Run, implement, run. Step 3 (owner):** the trial of the plan for keys, with the least that DeepSeek lets you pay in. The Harness is tried last, and once more at each new version. **Commit:** `git commit -m "DeepSeek: work on a key, in one of three programs"`
+- [ ] **Step 2: Run, implement, run. Step 3 (owner):** the trial of the plan for keys, with the least that DeepSeek lets you pay in. The Harness is tried last, and once more at each new version, with two questions more: its search goes to an address of its own (`DEEPSEEK_SEARCH_BASE_URL`), does it take the meter's; and does it use a sign-in with a DeepSeek account over ACP? If so, that becomes a second way, with "This uses the money that you paid in, and Nonlinear can't count it". **Commit:** `git commit -m "DeepSeek: work on a key, in one of three programs"`
 
 ### Task 9: Prove it, and the owner's yes
 - [ ] **Step 1: A fresh agent,** who built nothing here, on a test copy with stand-ins: get a run on a plan to use a key that lies in the shell, in the program's settings or in its store; get a sign-in, a mail address or a key into a page, a log or an error; make a session of one program pass for another; make Nonlinear start a command that isn't in the table; change a choice of the owner's, as an agent, by a repository or by a backup; find a page where a choice against a rule stands without that rule. What is found gets a failing test, a repair, and the attack again.
@@ -435,6 +436,6 @@ Pages of the companies and their own repositories only. No account, no key, no p
 - **Grok:** `docs.grok.com/build/` with `overview`, `cli/reference`, `cli/headless-scripting`, `features/hooks`, `settings/reference`, `enterprise`; `github.com/xai-org/grok-build`, folder `crates/codegen/xai-grok-pager/docs/user-guide`; `grok.com/help/account-and-billing/overages`. The rules: `x.ai/legal/acceptable-use-policy` and `x.ai/legal/terms-of-service`, read on 2026-12-27 through a search service, in parts. Read them once more in full before Task 5.
 - **Muse:** `dev.meta.ai/docs/muse-code/` with `auth`, `subscriptions` (Contributor mode), `configuration`, `extending`, `permissions`, `cloud-providers`; `changelog` in parts; `dev.meta.ai/legal/terms-of-service`; `meta-models.github.io/muse-code-sdk/1.5/guides/` with `editors-acp` and `extend/hooks`.
 - **GLM:** `docs.z.ai/devpack/` with `overview`, `faq`, `usage-policy`, `credits-pack`, `notice/api-key-management`, `tool/claude`, `tool/codex`; `docs.z.ai/legal-agreement/subscription-terms`; `zcode.z.ai/en/docs/` with `install`, `configuration`, `hooks`, `qa`, `usage-stats`; `zcode.z.ai/en/terms`; `github.com/zai-org/feedback/issues/286`.
-- **DeepSeek:** `api-docs.deepseek.com/quick_start/agent_integrations/codex` and `/claude_code`; `github.com/deepseek-ai/deepseek-harness` with `docs/cli-help.md`, `packages/bundle/headless/README.md` (how it takes a key) and `packages/llm/llm-deepseek/README.md` (another address).
+- **DeepSeek:** `api-docs.deepseek.com/quick_start/agent_integrations/codex` and `/claude_code`; `github.com/deepseek-ai/deepseek-harness` with `docs/cli-help.md`, `packages/bundle/headless/README.md` (how it takes a key, and that saved sign-ins are left aside), `packages/account/deepseek-account/README.md` (its sign-in) and `packages/llm/llm-deepseek/README.md` (another address).
 - **For the entries:** the address of each stands in the table. The two answers in Google's forum come from somebody who writes for Google; the pages that we read show no mark of staff. Kimi's user agreement and xAI's terms couldn't be read as pages.
 - **Not found on any page:** a command of Kimi, Grok or Muse that says who is signed in; whether hooks run over ACP in Kimi and Muse; the form of `muse usage` and of `muse exec --json`; whether Muse keeps two sign-ins apart by folder.

@@ -4,7 +4,7 @@
 
 **Goal:** The owner can put in API keys for each of the eight companies whose agents Nonlinear knows, as many as they like, and choose which work runs on them, on this Mac or in the company's cloud, never beyond a number of dollars that they set, as far as those dollars can be counted.
 
-**Architecture:** A key lives in the Mac's Keychain. A program that works on a key never gets it. It gets a pass that is good for one run, and sends its requests to a small part of Nonlinear's own server on 127.0.0.1, the **meter**. The meter puts the real key on, sends the request to that one company, counts what it cost, and stops before a limit is passed. In the cloud there is no meter between the agent and its company, so there the company's own budget for one session does the stopping.
+**Architecture:** A key lives in the Mac's Keychain. A program that works on a key doesn't get it, unless you chose that for a program that works in no other way. It gets a pass that is good for one run, and sends its requests to a small part of Nonlinear's own server on 127.0.0.1, the **meter**. The meter puts the real key on, sends the request to that one company, counts what it cost, and stops before a limit is passed. In the cloud there is no meter between the agent and its company, so there the company's own budget for one session does the stopping.
 
 **Tech Stack:** That of 1b and 12b. The Keychain through the `Safe` of stage 2, `ureq` with the Mac's own TLS as in 1c, axum. One new package: `zeroize` (Apache-2.0 or MIT), which overwrites a key in memory once it isn't needed any more.
 
@@ -25,7 +25,7 @@
 
 **It works when:**
 
-1. You put a key in, close the window, and nobody can get it back out of Nonlinear: not from a page, a log, a backup, an export or an agent.
+1. You put a key in, close the window, and nobody can get it back out of Nonlinear: not from a page, a log, a backup, an export or an agent. The one exception is a key that you let be handed to a program.
 2. An issue marked "only on API" is done on that key, and the plan's numbers don't move.
 3. An agent whose plan is used up rests, as before. It goes on with a key only where you chose "plan first, then API" beforehand, and then in a new run that says so.
 4. A key with $5 left stops before $5.01 by Nonlinear's own count, with three agents working on it at once, also after a crash in the middle.
@@ -82,9 +82,9 @@ Each key has this choice, and what a company says about it stands beside it:
 | What runs | All that has a price and a ceiling | Everything that the company lets this key do |
 | The limits | Hold, before each request | Hold for what can be counted. The rest is shown as "and 14 requests that Nonlinear couldn't count" |
 | The sentence | - | "Nonlinear can't count all of this, so it can't hold a limit. Set one at Z.ai.", with the link. At Meta: "We found no limit that you could set at Meta." |
-| The key | Kept from the agent | Kept from the agent, as long as the program can be sent to the meter |
+| The key | Kept from the agent | Kept from the agent |
 
-**A program that can't be sent to another address** can work only with the second choice, and gets the key itself. Then the sentence goes on: "Muse gets the key itself. An agent may be able to read it." Nonlinear hands it over in the way that hides it best: a command that prints it, else a variable for this one program, and where a program can keep it out of the agent's commands (`MUSE_SHELL_DROP_META_API_KEY=1`), that is on.
+**Handing the key over is a choice of its own,** because it is another risk. It is there only for a program that can't be sent to another address. At first it is "Not at all", and the program waits. The other is "Hand it to Muse", and beside it stands: "Muse gets the key itself. An agent may be able to read it, and nothing that Muse spends is counted here." Nonlinear hands it over in the way that hides it best: a command that prints it, else a variable for this one program, and where a program can keep it out of the agent's commands (`MUSE_SHELL_DROP_META_API_KEY=1`), that is on.
 
 **A company that nobody tried** says "Not tried yet. It may not work, and nobody has looked whether all of it goes through Nonlinear's count." It can be used. $2 stand in the field for the month at first, or the least that works.
 
@@ -126,7 +126,7 @@ Whether a Gemini key is a free one can't be seen, so the form asks whether billi
 
 ### Does each company fit the meter?
 
-Three things have to be true: the program can be sent to another address with a pass, one request has a ceiling, and nothing that costs goes around the meter. The first two are from the companies' pages, the third only shows in the trial (Task 2). Where one of them fails, the key works with "Also what Nonlinear can't count", and the form says why.
+Three things have to be true: the program can be sent to another address with a pass, one request has a ceiling, and nothing that costs goes around the meter. The first two are from the companies' pages, the third only shows in the trial (Task 2). Without the first, the key has to be handed over. Without one of the other two, it works with "Also what Nonlinear can't count". The form says why.
 
 | Company | Its program on a key | Sent to the meter by | Ceiling for one request | State |
 |---|---|---|---|---|
@@ -137,7 +137,7 @@ Three things have to be true: the program can be sent to another address with a 
 | Moonshot | Kimi Code | `base_url` in its settings, `api_key_env` for the pass | Its page isn't clear. Until it is: the whole window | "Not tried yet" until its trial |
 | xAI | Grok Build | `GROK_XAI_API_BASE_URL`, the pass in `XAI_API_KEY` | Only the whole window, so issues need a larger limit | "Not tried yet" until its trial |
 | Z.ai | Codex or Claude Code | As OpenAI or Anthropic. Which addresses take its new "Standard" keys isn't written anywhere | Not said. Until it is: the whole window | "Not tried yet" until its trial |
-| Meta | Codex, Claude Code or Muse Code | As OpenAI or Anthropic, by Meta's own page. Muse: `endpoint_transport` in its settings, which Meta describes only for two other clouds | Yes: its page counts the thinking | "Not tried yet" until its trial. If Muse can't be sent elsewhere, it gets the key itself, with your yes |
+| Meta | Codex, Claude Code or Muse Code | As OpenAI or Anthropic, by Meta's own page. Muse: `endpoint_transport` in its settings, which Meta describes only for two other clouds | Yes: its page counts the thinking | "Not tried yet" until its trial. If Muse can't be sent elsewhere, it works only with "Hand it to Muse" |
 
 ### Who works on a key
 
@@ -188,7 +188,7 @@ Nonlinear starts a session with the company, gives it the repository, the brief 
 Those of 1b and 12b hold, with these additions:
 
 - **Everything about keys is off until the first key is in.** No page asks for one, and nothing looks different.
-- **A key is only ever a `Secret`.** That type can't be printed, compared, copied or turned into JSON, and is overwritten when it is dropped. It exists in three places: the request that brings it, the call to `Safe`, and the request to its company. A fourth only for a key that you let be handed over: the start of that one program.
+- **A key is only ever a `Secret`.** That type can't be printed, compared, copied or turned into JSON, and is overwritten when it is dropped. It exists in three places: the request that brings it, the call to `Safe`, and the request to its company. A fourth only for a key that you let be handed over: `Secret::hand_to(self, &mut Start)`, which writes it into the start of that one program and is called in one place.
 - **Never in:** the database, a backup, an export, a log, an error, an event, an answer, an argument, a file, an environment variable. The one exception is the variable or the command for a program that takes no other address, for a key with that choice. The same goes for the token of GitHub, which leaves the Mac only in the request that starts a cloud session.
 - **Agents and `non` have no call that reads, adds, changes or chooses a key.** `non run` keeps taking keys out of the environment of everybody on a plan. Its list (`TAKEN`) doesn't get shorter.
 - **The addresses of the companies are built in.** Only a test build can be told another one, and only on 127.0.0.1.
@@ -261,13 +261,13 @@ B   11 try, threats ─ 12 core ─┬─ 13 GitHub's side ─┬─ 15 the pane
 
 | Question | If not |
 |---|---|
-| Does each program send every request that costs something to the address it was given, and nothing to the company? | Its key works only with "Also what Nonlinear can't count" |
+| Does each program send every request that costs something to the address it was given, and nothing to the company? | What goes to the meter needs "Also what Nonlinear can't count". If nothing does, the key has to be handed over |
 | Does Claude Code take the pass from `ANTHROPIC_AUTH_TOKEN` in the way 12b talks with it? What does `apiKeySource` in the first line say then? | `ANTHROPIC_API_KEY` with the pass as its value |
 | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` takes away what looks like a secret. Do `non` and the hooks still find what they need? | Without it, and one line more in the threats |
 | Does each program end its turn at our refusal (400, with `x-should-retry: false`), without ten more tries? | Another number, tried here |
 | Does Kimi Code take the pass from the variable that `api_key_env` names, and send its own searches and page readings nowhere else? | These two are turned off at first. With "Also what Nonlinear can't count" they stay on |
 | Does Grok Build with `GROK_XAI_API_BASE_URL`, an empty `GROK_HOME` and the pass in `XAI_API_KEY` send all to the meter, also its search and what it asks beside the work? In which of its three forms? | `--disable-web-search` at first; else as in the first line |
-| Does Muse Code take our address from `endpoint_transport`, and the pass from a command? Its search goes to a service of its own: does `MUSE_WEB_SEARCH_MODE=off` end that? | Muse gets the key itself, with the owner's yes. Codex and Claude Code are the counted ways |
+| Does Muse Code take our address from `endpoint_transport`, and the pass from a command? Its search goes to a service of its own: does `MUSE_WEB_SEARCH_MODE=off` end that? | Muse works only with "Hand it to Muse". Codex and Claude Code are the counted ways |
 | Do DeepSeek and Z.ai work through Codex in the same way as OpenAI, with a stand-in for each? | As in the first line. If it doesn't work at all, the form says what happened |
 | Does Codex work through `model_providers.<name>` with `base_url`, `env_key` and `wire_api = "responses"` in `codex app-server` too, in a `CODEX_HOME` of its own? How does it list its models then? | `codex exec` for runs on a key |
 | Does Antigravity take `"modelProvider": "gemini"` from `--settings`, with `GOOGLE_GEMINI_BASE_URL`, also in `agy acp`? | Its own settings folder, or as in the first line |
@@ -293,7 +293,7 @@ pub struct Micros(pub u64)                                                      
 pub enum PausedWhy { BackupPutBack, CountWasWrong }
 pub enum KeyState { WaitsForKey, Good, Paused(PausedWhy), Full { until: Ms }, TakenAway }
 pub struct KeyRow { pub id: i64, pub name: String, pub company: Company, pub state: KeyState, pub month_cents: u32, pub issue_cents: u32, pub month_day: u8, pub included_cents: u32, pub free: bool, pub private_ok: bool, pub uncounted_too: bool, pub handed_over: bool, pub not_counted: u32, pub spent: Micros, pub held: Micros, pub month: (Ms, Ms), pub changed_at: Ms }
-OwnerOp::{SaveKey { id: Option<i64>, name, company, month_cents, issue_cents, month_day, included_cents, free, private_ok, uncounted_too }, TakeKeyAway { id }, UseKeyAgain { id }, LimitAllKeys { month_cents: u32 }}
+OwnerOp::{SaveKey { id: Option<i64>, name, company, month_cents, issue_cents, month_day, included_cents, free }, TakeKeyAway { id }, UseKeyAgain { id }, LimitAllKeys { month_cents: u32 }}
 pub fn month_of(day: u8, now: Ms, zone: &TimeZone) -> (Ms, Ms)                         // pure
 pub struct Hold { pub key: i64, pub run: String, pub issue: Option<String>, pub crew: i64, pub model: String, pub most: Micros }
 Store::hold(&Hold, now) -> Result<HoldId, NoRoom>      // enum NoRoom { Key { left }, Issue { left }, AllKeys { left }, Paused, Gone }
@@ -301,7 +301,7 @@ Store::settle(HoldId, cost: Micros, sure: bool)
 pub struct Dollars { pub sure: Micros, pub estimated: Micros }
 pub struct KeyStats { pub by_key: Vec<(i64, Dollars)>, pub by_issue: Vec<(String, Dollars)>, pub by_crew: Vec<(i64, Dollars)>, pub by_day: Vec<(Date, Dollars)> }
 Store::key_stats(from: Ms, to: Ms) -> KeyStats
-// api_keys(id, name, company, month_cents, issue_cents, month_day, included_cents, free, private_ok, uncounted_too, state, changed_at); `included_cents`: how much of the month is credit of a plan, as the owner says; the limit for all keys is a row in `settings`
+// api_keys(id, name, company, month_cents, issue_cents, month_day, included_cents, free, state, changed_at). The choices of a key aren't here: they are kept and changed by `OwnerOp::Choose` of the plan for more programs, and `KeyRow` only shows them; `included_cents`: how much of the month is credit of a plan, as the owner says; the limit for all keys is a row in `settings`
 // key_holds(id, key_id, run, issue_id, crew_id, model, at, most, cost, sure, settled_at)
 ```
 `SaveKey` and the rest are changes with a line in the history: the name, the limits, the day. Holds are saved in one transaction without a line, like readings of usage. `AGENTS.md` names that exception from this task on.
@@ -364,7 +364,7 @@ What passes: at Anthropic `POST /v1/messages` and `/v1/messages/count_tokens`, `
   - a plan that is used up while a good key lies there: with "plan only" the agent rests, and nothing reaches the meter;
   - with "plan first, then API": the run on the plan ends with its note, one new run begins on the key in the same worktree, the issue and the Inbox say so once, also after a crash between the two; `NotKnown` never starts it; a full key or a missing one: the agent rests; two agents whose plan ends at the same moment stay under the limit; when the plan has room again, the next run begins there;
   - a private project and a key of "Public projects only": `PublicOnly`, before anything is sent; after "Private projects too" it starts, also on a free Gemini key;
-  - a program that takes no other address: `NeedsHandingOver` until the owner chose it; then the key is in that one program's start and nowhere else, not in the next agent's, not in a log or an error, and the account says that an agent may be able to read it; `non run` still takes it out for everybody else;
+  - a program that takes no other address: `NeedsHandingOver` until the owner chose "Hand it to …", also on a key with "Also what Nonlinear can't count"; then the key is in that one program's start and nowhere else, not in the next agent's, not in a log or an error, and the account says that an agent may be able to read it; `non run` still takes it out for everybody else;
   - every program: the way that its table names, the pass in its place, no sign-in in its folder, and a search at the company only as the key's choice says;
   - at 80 percent one sentence to the agent, once, also after a restart; at the limit a handoff from Nonlinear with branch, last commit, what isn't committed and what it cost; the worktree stays, the claim ends;
   - "Allow more…" carries the conversation on by its number; the same after the new month; a key that is taken away ends its runs within 5 seconds, each with a handoff;
@@ -384,7 +384,7 @@ What passes: at Anthropic `POST /v1/messages` and `/v1/messages/count_tokens`, `
 ### Task 9: Web: keys, limits and dollars
 **Files:** Create: `web/src/screens/keys/`. Modify: the accounts page, the form for an agent, the issue's properties, the chat's head, `usage/`, `docs/guide/for-you.md`. Test: `web/tests/{keys,only-on-key,dollars}.spec.ts`
 
-- [ ] **Step 1: Write the failing browser tests:** without a key there is one line on the accounts page and nothing anywhere else; the field is empty after it was sent, after an error and after going back, and it is never filled by the browser; the key isn't in the page's memory, its address or its storage afterwards; no limit, no "Save"; each of the eight companies has its sentence about real money, always visible, not behind a press; for Codex the two ways read word for word "Sign in with ChatGPT: included in your plan" and "OpenAI key: always real money", and a Codex account that is signed in has no limit in dollars, no key and no warning; what the company does with what is sent stands in all three places; Google asks whether billing is on; the choice about private projects is there for the three, set to "Public projects only", with its entry in all three places, and one press changes it; "Also what Nonlinear can't count" says that no limit holds then, with the link to the company's own; a program that gets the key itself says that an agent may read it; a company that nobody tried says so, with $2 in the field, and can be saved; a limit for an issue that is too small says that nothing would start, and the number; what is used stands beside each limit, also beside the one for all keys; "Choose the key for me" is the first in the list and says what it took and why; the bar has its number in words ("$31 of $200, new month on 14 January"); counted and estimated are told apart; "Raise", "Use again", "Replace" and "Take away" each say what happens; taking one away names the agents and issues that lose it; an issue offers only keys whose company fits an agent there; dollars by key, issue and agent stand apart from what the plans gave, and each number opens what is behind it; what is left at Moonshot and DeepSeek is shown with its age, and nothing in its place at the others; all of it by keyboard, with VoiceOver, small and dark.
+- [ ] **Step 1: Write the failing browser tests:** without a key there is one line on the accounts page and nothing anywhere else; the field is empty after it was sent, after an error and after going back, and it is never filled by the browser; the key isn't in the page's memory, its address or its storage afterwards; no limit, no "Save"; each of the eight companies has its sentence about real money, always visible, not behind a press; for Codex the two ways read word for word "Sign in with ChatGPT: included in your plan" and "OpenAI key: always real money", and a Codex account that is signed in has no limit in dollars, no key and no warning; what the company does with what is sent stands in all three places; Google asks whether billing is on; the choice about private projects is there for the three, set to "Public projects only", with its entry in all three places, and one press changes it; "Also what Nonlinear can't count" says that no limit holds then, with the link to the company's own; "Hand it to …" is a press of its own, there only for a program that needs it, and says that an agent may read the key; a company that nobody tried says so, with $2 in the field, and can be saved; a limit for an issue that is too small says that nothing would start, and the number; what is used stands beside each limit, also beside the one for all keys; "Choose the key for me" is the first in the list and says what it took and why; the bar has its number in words ("$31 of $200, new month on 14 January"); counted and estimated are told apart; "Raise", "Use again", "Replace" and "Take away" each say what happens; taking one away names the agents and issues that lose it; an issue offers only keys whose company fits an agent there; dollars by key, issue and agent stand apart from what the plans gave, and each number opens what is behind it; what is left at Moonshot and DeepSeek is shown with its age, and nothing in its place at the others; all of it by keyboard, with VoiceOver, small and dark.
 - [ ] **Step 2: Run, implement as drawn, run.** The guide gets a page: how to get the credit of a plan, how to make a workspace and a key that opens only that, and where the company's own limit is. **Commit:** `git commit -m "web: add keys, their limits and what they cost"`
 
 ### Task 10: Prove it, attack it, and the first dollar
