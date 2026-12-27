@@ -152,11 +152,15 @@ test.describe('an open question', () => {
       await answerField(page).fill('Only for an hour')
       await page.keyboard.press('Meta+Enter')
       const before = await heard(page).innerText()
-      await page.clock.runFor(Number(slow))
+      // Half of the server's time: with `before` the question has gone, and no yes has come.
+      await page.clock.runFor(Number(slow) / 2)
+      if (over !== 'before') await page.clock.runFor(Number(slow) / 2)
       if (!over) await agent(page, 'ask-over')
       await expect(page.getByRole('main')).toBeFocused()
       await page.keyboard.press('x')
       await expect(heard(page)).toHaveText(`${before} x`.trim())
+      await page.clock.runFor(Number(slow))
+      await expect(sent(page)).toHaveText(['answer 12: Only for an hour'])
     })
   }
 
