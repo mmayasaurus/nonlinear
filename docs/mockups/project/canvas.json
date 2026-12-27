@@ -2646,6 +2646,154 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "CanvasAll.dc.html": {
+   "x": 0,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "All canvases of a project",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasEmpty.dc.html": {
+   "x": 1520,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "An empty canvas, and how one begins",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasSketch.dc.html": {
+   "x": 3040,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "A sketch by hand, and the screen made from it",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasMark.dc.html": {
+   "x": 0,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "Marking a spot, an area and a part, and writing the note",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasThread.dc.html": {
+   "x": 1520,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "The answer to a note, while the screen changes",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasMarkDark.dc.html": {
+   "x": 3040,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "Marking, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "CanvasWait.dc.html": {
+   "x": 4560,
+   "y": 64890,
+   "w": 960,
+   "h": 640,
+   "title": "An agent waits for the next note, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasTalk.dc.html": {
+   "x": 0,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "Talking beside the canvas, with the agent\u2019s work",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasTwo.dc.html": {
+   "x": 1520,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "Two agents at once",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasTalkSmall.dc.html": {
+   "x": 3040,
+   "y": 66020,
+   "w": 960,
+   "h": 640,
+   "title": "Talking beside the canvas, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasVersions.dc.html": {
+   "x": 0,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "Several versions, and picking one",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasChanged.dc.html": {
+   "x": 1520,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "What changed between two versions",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasIssues.dc.html": {
+   "x": 3040,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "Turn into issues",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasTry.dc.html": {
+   "x": 4560,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "Try it, in a window of its own",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasVersionsDark.dc.html": {
+   "x": 6080,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "Several versions, dark",
+   "page": "new",
+   "expand": "fill"
   }
  },
  "order": [
@@ -2915,7 +3063,22 @@
   "ChatFiles.dc.html",
   "ChatModelAdd.dc.html",
   "ChatNoSplash.dc.html",
-  "ChatWindow.dc.html"
+  "ChatWindow.dc.html",
+  "CanvasAll.dc.html",
+  "CanvasEmpty.dc.html",
+  "CanvasSketch.dc.html",
+  "CanvasMark.dc.html",
+  "CanvasThread.dc.html",
+  "CanvasMarkDark.dc.html",
+  "CanvasWait.dc.html",
+  "CanvasTalk.dc.html",
+  "CanvasTwo.dc.html",
+  "CanvasTalkSmall.dc.html",
+  "CanvasVersions.dc.html",
+  "CanvasChanged.dc.html",
+  "CanvasIssues.dc.html",
+  "CanvasTry.dc.html",
+  "CanvasVersionsDark.dc.html"
  ],
  "notes": {},
  "designSystems": []
