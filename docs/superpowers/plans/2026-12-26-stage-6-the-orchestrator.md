@@ -117,7 +117,7 @@ It ends everything that Nonlinear started. Sessions that you opened yourself in 
 
 A model that belongs to no AI account, on this Mac or on another computer of yours (12a, 12b), can't be an orchestrator. It can be a worker only with the agent that looks after it (12b), and that one has to be in the yes too, on an account, and not be the orchestrator. If that one rests, retires or is signed out, your own model stops after its turn. It never merges and never checks. Its pieces are always checked by the one who looks after it, and it takes one of the four places like everybody.
 
-**Where it runs makes no difference to what it may do.** The yes names it with its computer: "your model on gpu-box". Three things follow from where it runs:
+**Where it runs makes no difference to what it may do.** The yes names it with its computer: "your model on gpu-box. What it reads of the project goes there." Three things follow from where it runs:
 
 - *On this Mac* the questions about memory come first, and one waits for the other in line. *Elsewhere* there are none, and each computer has a line of its own.
 - *If its computer doesn't answer,* the run rests and is tried again like a company's service that is down (the table above). The piece waits. It never goes to an account or a key by itself.
