@@ -33,7 +33,7 @@ pub struct Place<'a> {
 
 impl Place<'_> {
     /// `today at 2:10 PM`, or `24 December at 14:10`.
-    fn from_when(&self, at: Ms) -> String {
+    fn day_and_time(&self, at: Ms) -> String {
         let words = from_when(at, self.now);
         match words.rsplit_once(" at ") {
             Some((day, _)) => format!("{day} at {}", (self.clock_time)(at)),
@@ -307,7 +307,7 @@ fn what_the_folder_has(remains: &Remains) -> String {
 
 fn if_you_moved_it(remains: &Remains, at: &Place) -> Line {
     let newest = remains.newest_backup.as_ref().map_or(String::new(), |one| {
-        format!("The newest backup is from {}. ", at.from_when(one.at))
+        format!("The newest backup is from {}. ", at.day_and_time(one.at))
     });
     // An empty one may be in the way.
     let replaced = if remains
@@ -440,7 +440,7 @@ fn damaged(error: &CoreError, at: &Place) -> Problem {
     };
     let newest = at.remains.newest_backup.as_ref();
     let newest = newest.map_or(String::new(), |one| {
-        format!(" The newest backup is from {}.", at.from_when(one.at))
+        format!(" The newest backup is from {}.", at.day_and_time(one.at))
     });
     let todo = vec![
         "If you moved or replaced a file in Nonlinear’s folder, put back what was there. Then \

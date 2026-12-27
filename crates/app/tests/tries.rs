@@ -2440,6 +2440,17 @@ fn beginning_anew_takes_a_second_yes() {
         assert!(!data.exists(), "{no}");
         assert_eq!(app.window("problem-"), problem, "{no}");
     }
+    // Somebody has tried again while the question was open. So the page that it was asked for is an
+    // old one, and the yes counts for nothing.
+    app.click(&problem, BEGIN);
+    app.alert();
+    app.click(&problem, "Try again");
+    thread::sleep(A_MOMENT);
+    app.press("Start over with an empty one");
+    let problem = app.next_problem(&problem);
+    thread::sleep(A_MOMENT);
+    assert!(!data.exists());
+    assert_eq!(app.window("problem-"), problem);
     // What was asked is only about what was seen then: here it is back before the answer comes.
     app.click(&problem, BEGIN);
     app.alert();
