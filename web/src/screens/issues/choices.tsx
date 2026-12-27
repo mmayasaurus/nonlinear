@@ -61,7 +61,7 @@ export function choicesFor(by: FilterBy, rows: readonly IssueRow[], known: Known
         none('Nobody'),
       ]
     case 'owner':
-      return [OWNER, ...sorted(known.crew.map(({ name }) => name))]
+      return [OWNER, ...sorted([...known.crew.map(({ name }) => name), ...rows.flatMap(({ owners }) => owners)]).filter((name) => name !== OWNER)]
         .map((name) => one(name, whoName(name), <Face name={name} known={known} />)).concat(none('No owner'))
     case 'priority': return priorities.map((level) => one(level, priorityName(level), <PriorityMark level={level} silent />))
     case 'label': return [...labelChoices(known), none('No label')]
@@ -99,9 +99,9 @@ export function counted(by: FilterBy, choices: readonly Choice[], rows: readonly
 }
 
 /** The lines of a menu, each group of them under its title. */
-export function lines(choices: readonly Choice[], right?: ReadonlyMap<string, number>, off?: string) {
+export function lines(choices: readonly Choice[], right?: ReadonlyMap<string, number>, off?: string, some: readonly string[] = []) {
   return choices.map(({ id, name, icon }) => (
-    <MenuItem key={id} id={id} text={name} icon={icon} right={right?.get(id)} off={off}>
+    <MenuItem key={id} id={id} text={name} icon={icon} right={right?.get(id)} off={off} some={some.includes(id)}>
       {name}
     </MenuItem>
   ))
@@ -112,6 +112,7 @@ export function TickSections({
   label,
   choices,
   value,
+  some,
   onChange,
   right,
   off,
@@ -119,34 +120,36 @@ export function TickSections({
   label: string
   choices: readonly Choice[]
   value: readonly string[]
+  /** Those that only a part of the issues has. A press gives them to all. */
+  some?: readonly string[]
   /** Which line was ticked, and whether it is on now. */
   onChange: (id: string, isOn: boolean) => void
   right?: ReadonlyMap<string, number>
   off?: string | undefined
 }) {
-  const some = choices.filter(({ id }) => id !== NONE)
-  const groups = [...new Set(some.map(({ group }) => group))]
-  const section = (its: readonly Choice[], key: string, named: { label: string } | { title: string }) => {
+  const named = choices.filter(({ id }) => id !== NONE)
+  const groups = [...new Set(named.map(({ group }) => group))]
+  const section = (its: readonly Choice[], key: string, called: { label: string } | { title: string }) => {
     const mine = value.filter((id) => its.some((choice) => choice.id === id))
     return (
       <MenuSection
         key={key}
-        {...named}
+        {...called}
         several
         value={mine}
         onChange={(now) => {
           for (const { id } of its) if (now.includes(id) !== mine.includes(id)) onChange(id, now.includes(id))
         }}
       >
-        {lines(its, right, off)}
+        {lines(its, right, off, some)}
       </MenuSection>
     )
   }
   const last = choices.filter(({ id }) => id === NONE)
   return (
     <>
-      {groups.map((group) => section(some.filter((choice) => choice.group === group), group ?? '', group === undefined ? { label } : { title: group }))}
-      {some.length > 0 && last.length > 0 && <MenuRule />}
+      {groups.map((group) => section(named.filter((choice) => choice.group === group), group ?? '', group === undefined ? { label } : { title: group }))}
+      {named.length > 0 && last.length > 0 && <MenuRule />}
       {last.length > 0 && section(last, NONE, { label: last[0]?.name ?? label })}
     </>
   )

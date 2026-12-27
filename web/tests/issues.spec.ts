@@ -515,6 +515,48 @@ test('if nobody has it any more, the question goes, says so, and the keys rest',
   expect(await sent(page)).toEqual([])
 })
 
+test('an issue can have several owners: a press adds one or takes one off, and nobody else goes', async ({ page }) => {
+  await open(page)
+  await row(page, 'TST-14').focus()
+  await page.keyboard.press('a')
+  const menu = page.getByRole('menu', { name: 'Owners of TST-14' })
+  const line = (name: string) => menu.getByRole('menuitemcheckbox', { name, exact: true })
+  await expect(line('You')).toBeChecked()
+  await expect(line('agent-a')).toBeChecked()
+  await expect(line('agent-b')).not.toBeChecked()
+  await line('agent-b').click()
+  await expect(line('agent-b')).toBeChecked()
+  await line('agent-a').click()
+  await expect(line('agent-a')).not.toBeChecked()
+  await expect(line('You')).toBeChecked()
+  expect(await sent(page)).toEqual([
+    ['TST-14 owners {"add":["agent-b"],"remove":[]}'],
+    ['TST-14 owners {"add":[],"remove":["agent-a"]}'],
+  ])
+})
+
+test('of several issues an owner or a label can be on some only, and a press gives it to all', async ({ page }) => {
+  await open(page)
+  // TST-14 has the owner and agent-a, and "Database". TST-9 has nobody, and no label.
+  for (const id of ['TST-14', 'TST-9']) await row(page, id).click({ modifiers: ['Meta'] })
+  for (const [key, name, gives] of [
+    ['a', 'agent-a', 'TST-9 owners {"add":["agent-a"],"remove":[]}'],
+    ['l', 'Database', 'TST-9 labels {"add":[4],"remove":[]}'],
+  ] as const) {
+    await page.keyboard.press(key)
+    const some = page.getByRole('menuitemcheckbox', { name: new RegExp(`^${name} ?, only some of them$`) })
+    await expect(some.locator('.tick-some')).toBeVisible()
+    await some.click()
+    const all = page.getByRole('menuitemcheckbox', { name, exact: true })
+    await expect(all).toBeChecked()
+    await expect(all.locator('.tick-some')).toHaveCount(0)
+    expect((await sent(page)).at(-1)).toEqual([gives])
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.pop')).toHaveCount(0)
+    await expect(bar(page)).toHaveAccessibleName('2 issues selected')
+  }
+})
+
 test('a menu goes with its row, and doesn’t come back with it', async ({ page }) => {
   await open(page)
   await row(page, 'TST-9').focus()

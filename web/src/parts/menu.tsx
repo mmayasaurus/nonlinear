@@ -223,11 +223,14 @@ interface MenuItemProps
   note?: ReactNode
   /** At the right: a number, or `Keys`. */
   right?: ReactNode
+  /** Where several can be chosen: only a part of what it stands for has it, some of the
+      issues that are chosen for example. It isn't one of the `value` then. */
+  some?: boolean | undefined
 }
 
 /** One line of a menu. In a section where several can be chosen it has a box to tick. The
     keys pass by one that is off, so the reason is always there to read. */
-export function MenuItem({ children, text, icon, note, right, off, href, onAction, ...rest }: MenuItemProps) {
+export function MenuItem({ children, text, icon, note, right, some = false, off, href, onAction, ...rest }: MenuItemProps) {
   const around = useLinks()
   // A page of the internet opens outside. Nothing can make the window itself go there.
   const { page, outside } = whereTo(href ?? '')
@@ -247,10 +250,11 @@ export function MenuItem({ children, text, icon, note, right, off, href, onActio
     >
       {({ selectionMode, isSelected, hasSubmenu }) => (
         <>
-          {selectionMode === 'multiple' && <TickBox on={isSelected} />}
+          {selectionMode === 'multiple' && <TickBox on={isSelected} some={some && !isSelected} />}
           <Lead icon={icon} />
           <span className="pop-words">
             <AnyWords>{children}</AnyWords>
+            {some && !isSelected && <span className="unseen">, only some of them</span>}
             {below && <span className="pop-note"><AnyWords>{below}</AnyWords></span>}
           </span>
           {right !== undefined && <span className="pop-right"><AnyWords inRow>{right}</AnyWords></span>}

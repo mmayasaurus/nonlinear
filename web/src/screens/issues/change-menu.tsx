@@ -28,7 +28,7 @@ type ChangeMenuProps = {
   | { anchor: RefObject<Element | null>; isOpen: boolean }
 )
 
-const names: Record<Changing, string> = { status: 'Status', priority: 'Priority', labels: 'Labels', project: 'Project', owners: 'Owner' }
+const names: Record<Changing, string> = { status: 'Status', priority: 'Priority', labels: 'Labels', project: 'Project', owners: 'Owners' }
 
 /** So many lines and more get one to search with. */
 const MANY = 8
@@ -58,6 +58,22 @@ export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps)
   const oneOf = (choices: ReturnType<typeof choicesFor>, value: string | null, onChange: (id: string) => void) =>
     menu(choices.length, <MenuSection label={names[what]} value={value} onChange={onChange}>{lines(choices, undefined, off)}</MenuSection>)
 
+  /** Lines to tick. One that only some of the issues have is ticked by half. */
+  const some = (choices: ReturnType<typeof choicesFor>, of: (row: IssueRow) => readonly string[], onChange: (id: string, isOn: boolean) => void) => {
+    const count = (id: string) => rows.filter((row) => of(row).includes(id)).length
+    return menu(
+      choices.length,
+      <TickSections
+        label={names[what]}
+        choices={choices}
+        off={off}
+        value={choices.filter(({ id }) => count(id) === rows.length).map(({ id }) => id)}
+        some={choices.filter(({ id }) => count(id) > 0 && count(id) < rows.length).map(({ id }) => id)}
+        onChange={onChange}
+      />,
+    )
+  }
+
   switch (what) {
     case 'status': {
       const their = known.teams.filter(({ prefix }) => teams.has(prefix))
@@ -74,14 +90,9 @@ export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps)
         send(toPriority(rows, Number(id)))
       })
     case 'owners':
-      return oneOf(
-        choicesFor('owner', rows, known).sort((one, other) => Number(other.id === NONE) - Number(one.id === NONE))
-          .map((choice) => (choice.id === NONE ? { ...choice, name: 'Nobody', icon: 'nobody' as const } : choice)),
-        common(rows, ({ owners }) => (owners.length === 0 ? NONE : owners.join(', '))),
-        (id) => {
-          send(toOwner(rows, id === NONE ? null : id))
-        },
-      )
+      return some(choicesFor('owner', rows, known).filter(({ id }) => id !== NONE), ({ owners }) => owners, (id, isOn) => {
+        send(toOwner(rows, id, isOn))
+      })
     case 'project': {
       // A project belongs to one team.
       if (teams.size > 1) return menu(0, <MenuItem off="They are in different teams, and a project belongs to one.">No project for all of them</MenuItem>)
@@ -95,18 +106,9 @@ export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps)
     }
     case 'labels': {
       const choices = labelChoices({ ...known, labels: known.labels.filter(({ team }) => team === null || (teams.size === 1 && teams.has(team))) })
-      return menu(
-        choices.length,
-        <TickSections
-          label={names[what]}
-          choices={choices}
-          off={off}
-          value={choices.filter(({ id }) => rows.every(({ labels }) => labels.includes(Number(id)))).map(({ id }) => id)}
-          onChange={(id, isOn) => {
-            send(toLabel(rows, Number(id), isOn, known))
-          }}
-        />,
-      )
+      return some(choices, ({ labels }) => labels.map(String), (id, isOn) => {
+        send(toLabel(rows, Number(id), isOn, known))
+      })
     }
   }
 }

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { known, madeUp } from '../../gallery/made-up.ts'
 import { endings, endsClaim } from './ends.ts'
-import { toFlagged, toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
+import { isAsSent, toFlagged, toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
 
 function row(id: string) {
   const found = madeUp.find((one) => one.id === id)
@@ -34,17 +34,31 @@ test('a status is that of its own team', () => {
   expect(changed([5])).toEqual([[{ issue: 'TST-14' }, 5], [{ issue: 'TST-17' }, 5]])
 })
 
-test('one owner takes the place of all others, and nobody is one too', () => {
-  const to = (owner: string | null) => toOwner([busy, free, stuck], owner).map(({ what, changes }) => [what, changes[0]?.to])
-  expect(to('agent-a')).toEqual([
-    [{ issue: 'TST-14' }, { add: [], remove: ['owner'] }],
-    [{ issue: 'TST-17' }, { add: ['agent-a'], remove: ['agent-b'] }],
+test('an owner is added to the others or taken off, and nobody else goes', () => {
+  const to = (owner: string, isOn: boolean) => toOwner([busy, free, stuck], owner, isOn).map(({ what, changes }) => [what, changes[0]?.to])
+  // TST-14 has the owner and agent-a, TST-17 has agent-b, and TST-21 has nobody.
+  expect(to('agent-a', true)).toEqual([
+    [{ issue: 'TST-17' }, { add: ['agent-a'], remove: [] }],
     [{ issue: 'TST-21' }, { add: ['agent-a'], remove: [] }],
   ])
-  expect(to(null)).toEqual([
-    [{ issue: 'TST-14' }, { add: [], remove: ['owner', 'agent-a'] }],
-    [{ issue: 'TST-17' }, { add: [], remove: ['agent-b'] }],
-  ])
+  expect(to('agent-a', false)).toEqual([[{ issue: 'TST-14' }, { add: [], remove: ['agent-a'] }]])
+  expect(to('agent-d', false)).toEqual([])
+})
+
+test('an issue is as it was sent only once all of it is so', () => {
+  const [status] = toStatus([free], [7], known)
+  const [owner] = toOwner([free], 'agent-a', true)
+  const [flag] = toFlagged([free], false)
+  if (!status || !owner || !flag) throw new Error('Nothing was sent.')
+  expect([status, owner, flag].map((one) => isAsSent(free, one))).toEqual([false, false, false])
+  expect(isAsSent({ ...free, status: 7 }, status)).toBe(true)
+  expect(isAsSent({ ...free, status: 8 }, status)).toBe(false)
+  expect(isAsSent({ ...free, owners: ['agent-b', 'agent-a'] }, owner)).toBe(true)
+  expect(isAsSent({ ...free, flags: [] }, flag)).toBe(true)
+  const [gone] = toLabel([busy], 4, false, known)
+  if (!gone) throw new Error('Nothing was sent.')
+  expect(isAsSent(busy, gone)).toBe(false)
+  expect(isAsSent({ ...busy, labels: [1] }, gone)).toBe(true)
 })
 
 test('of a group with only one label the other one goes', () => {

@@ -29,14 +29,12 @@ export function toProject(rows: readonly IssueRow[], project: number | null): Ed
   return rows.filter((row) => row.project !== project).map((row) => edit(row, 'project', row.project, project))
 }
 
-/** One owner instead of all that it has. `null` is nobody. */
-export function toOwner(rows: readonly IssueRow[], owner: string | null): Edit[] {
-  return rows.flatMap((row) => {
-    const add = owner === null || row.owners.includes(owner) ? [] : [owner]
-    const remove = row.owners.filter((one) => one !== owner)
+/** Adds an owner to the others, or takes one off. */
+export function toOwner(rows: readonly IssueRow[], owner: string, isOn: boolean): Edit[] {
+  return rows
+    .filter(({ owners }) => owners.includes(owner) !== isOn)
     // Of owners and labels only what changes is sent. So two people can add one at once.
-    return add.length + remove.length > 0 ? [edit(row, 'owners', null, { add, remove })] : []
-  })
+    .map((row) => edit(row, 'owners', null, { add: isOn ? [owner] : [], remove: isOn ? [] : [owner] }))
 }
 
 /** Puts a label on, or takes it off. Of a group that has only one, the other one goes. */
