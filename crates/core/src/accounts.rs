@@ -9,6 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::at_work::not_there;
 use crate::crew::readable_name;
 use crate::{Actor, AiProgram, CoreError, Ctx, NewAccount, Store};
 
@@ -57,14 +58,17 @@ impl Store {
     /// there is one by that name.
     pub fn account_of(&self, crew: i64) -> Result<(Option<String>, Option<Account>), CoreError> {
         self.read(|conn| {
-            let label: Option<String> = conn
+            let label: Option<Option<String>> = conn
                 .query_row(
                     "SELECT account_label FROM crew WHERE id = ?1 AND trashed_at IS NULL",
                     [crew],
                     |r| r.get(0),
                 )
-                .optional()?
-                .ok_or_else(|| CoreError::NotFound("There's no such crew member.".into()))?;
+                .optional()?;
+            let label = match label {
+                Some(label) => label,
+                None => return Err(not_there(conn, crew)?),
+            };
             let account = match &label {
                 Some(label) => with_label(all(conn)?, label),
                 None => None,

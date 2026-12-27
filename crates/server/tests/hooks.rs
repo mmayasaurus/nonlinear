@@ -573,6 +573,56 @@ fn a_sign_counts_for_the_settings_that_the_session_read() {
     assert_eq!(signs(&b), is(true, true, true));
 }
 
+/// Its key opens nothing any more, so whatever still runs in its name gives no sign and hears of
+/// no account. With its new key everything is as it was.
+#[test]
+fn a_retired_agent_gives_no_sign_and_comes_back_to_its_folder() {
+    let b = test();
+    let new = json!({ "label": "Second", "program": "claude", "own_key": false });
+    b.s.asks(&json!({ "add_account": new })).ok();
+    let crew: i64 = common::one(&b.s.store, "SELECT id FROM crew");
+    let owner = |op: Value| b.s.window(&json!({ "owner": op })).ok();
+    let to = json!({ "field": "account", "from": null, "to": "Second" });
+    let edit = json!([{ "what": { "crew": crew }, "changes": [to] }]);
+    b.s.window(&json!({ "edit": edit })).ok();
+    for place in ["claude", "account-1"] {
+        b.does(place, "add");
+    }
+    b.s.clock.advance(1000);
+    let old = b.s.crew_key();
+    let runs_on = |key: &str| b.s.call(key, &json!("runs_on"));
+    let before = runs_on(&old).ok();
+    let folder = PathBuf::from(before["folder"].as_str().unwrap());
+    let hook = |key: &str| {
+        let settings = json!({ "folder": folder });
+        let place = json!({ "program": "claude", "folder": b.home, "session": "run-1",
+                            "settings": settings });
+        let op = json!({ "run": "working" });
+        let call = json!({ "request_id": uuid::Uuid::new_v4(), "place": place, "op": op });
+        let key = format!("Bearer {key}");
+        let headers = [("Authorization", key.as_str())];
+        b.s.send("POST /v1/call", &headers, call.to_string().as_bytes())
+    };
+
+    let it = json!({ "kind": "crew", "id": crew.to_string() });
+    owner(json!({ "trash": [it] }));
+    assert_eq!((runs_on(&old).status, hook(&old).status), (401, 401));
+    let is = |sign| [("claude".to_owned(), false), ("account-1".to_owned(), sign)];
+    assert_eq!(signs(&b), is(false));
+    // Nobody takes the account or its folder away with it: another one can be on it.
+    assert!(folder.is_dir());
+    let accounts = b.s.asks(&json!("accounts")).ok();
+    assert_eq!(accounts["accounts"].as_array().unwrap().len(), 4);
+
+    owner(json!({ "put_back": [it] }));
+    let key = b.s.crew_key();
+    assert_ne!(key, old);
+    assert_eq!(runs_on(&key).ok(), before);
+    hook(&key).ok();
+    assert_eq!(signs(&b), is(true));
+    assert_eq!((runs_on(&old).status, hook(&old).status), (401, 401));
+}
+
 /// Nothing is noted of a folder that is none of these, and nobody finds it anywhere.
 #[test]
 fn a_folder_that_nobody_knows_is_kept_nowhere() {

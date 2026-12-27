@@ -38,7 +38,7 @@ pub enum WindowOp {
     /// Keeps what the owner chose.
     SetPref { key: String, value: Value },
     /// Who is in the crew, on what each is, and when it was last heard. Answers a list of
-    /// `CrewMember`, by name, with 20 lines of work for each at most.
+    /// `CrewMember`, by name, with a few lines of work for each: see `AgentWork::all`.
     Crew,
     /// The same of one of them, by its number, with all of its work. Answers a `CrewMember`.
     WorkOf { crew: i64 },

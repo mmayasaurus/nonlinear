@@ -254,6 +254,66 @@ fn its_open_questions_are_counted() {
     assert_eq!(work(&b, &one).waiting_on_you, 0);
 }
 
+// ---- Somebody who is retired ----
+
+/// It is in no line of the crew, and nothing counts for it any more. Its account stays what it
+/// was, for others at once and for itself when it is back.
+#[test]
+fn a_retired_agent_has_no_line_and_comes_back_to_its_account() {
+    let b = Bench::quick();
+    let (one, two) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let new = new("Second", AiProgram::Claude, false);
+    b.store.add_account(&owner_ctx(), &new, "x").unwrap();
+    seed(&b, "seed", "UPDATE crew SET account_label = 'Second'");
+    let [has, owned] = ["has", "owned"].map(|title| b.issue(title));
+    claim(&b, &one, &has);
+    owns(&b, &one, &owned);
+    b.store.ask(&one.ctx(), question(&has)).unwrap();
+    assert_eq!(b.store.agents_at_work().unwrap(), 1);
+    let account = |agent: &Agent| b.store.account_of(agent.id).unwrap().1.unwrap();
+    let before = account(&one);
+
+    let kind = nonlinear_core::TrashKind::Crew;
+    b.store
+        .trash(&owner_ctx(), kind, &one.id.to_string())
+        .unwrap();
+    let names = || -> Vec<String> {
+        let crew = b.store.crew_at_work().unwrap().into_iter();
+        crew.map(|one| one.crew.name).collect()
+    };
+    assert_eq!(names(), ["agent-b"]);
+    assert_eq!(b.store.agents_at_work().unwrap(), 0);
+    // Whoever still has its page open hears why it is gone.
+    let words = "\"agent-a\" is retired.";
+    for refused in [
+        b.store.member_at_work(one.id).map(|_| ()),
+        b.store.work_of(one.id).map(|_| ()),
+        b.store.account_of(one.id).map(|_| ()),
+    ] {
+        assert!(
+            matches!(&refused, Err(CoreError::NotFound(why)) if why == words),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(account(&two), before);
+
+    b.pass(MINUTE);
+    b.store
+        .put_back(&owner_ctx(), kind, &one.id.to_string())
+        .unwrap();
+    assert_eq!(names(), ["agent-a", "agent-b"]);
+    assert_eq!(account(&one), before);
+    let back = member(&b, &one);
+    assert!(!back.on_shift && !back.working);
+    // What it had went when it was retired, and that is all there is to tell.
+    let work = back.work;
+    assert_eq!(
+        (work.has.len(), work.checks.len(), work.owns.len()),
+        (0, 0, 0)
+    );
+    assert_eq!(lately(&work), [(has.as_str(), Became::LetGo)]);
+}
+
 // ---- Who counts as being at work ----
 
 /// The list of the crew and the app's question before it quits go by the same.

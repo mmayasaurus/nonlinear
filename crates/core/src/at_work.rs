@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::{Connection, named_params};
+use rusqlite::{Connection, OptionalExtension, named_params};
 
 use crate::claims::{ON_SHIFT, awake_until, quiet_before, working};
 use crate::rows::{crew, rows_of};
@@ -45,7 +45,10 @@ impl Store {
     /// The same of one of them.
     pub fn member_at_work(&self, id: i64) -> Result<CrewMember, CoreError> {
         let found = self.at_work_where(Some(id))?.pop();
-        found.ok_or_else(|| CoreError::NotFound("There's no such crew member.".into()))
+        match found {
+            Some(member) => Ok(member),
+            None => Err(self.read(|conn| not_there(conn, id))?),
+        }
     }
 
     /// What one of the crew has, checks and owns, and what it did in the last 24 hours. The
@@ -82,6 +85,17 @@ impl Store {
             Ok(members.collect())
         })
     }
+}
+
+/// Why there is nothing to say about this number: whoever asks may still have the page of
+/// somebody open who has been retired since.
+pub(crate) fn not_there(conn: &Connection, crew: i64) -> Result<CoreError, CoreError> {
+    let sql = "SELECT name FROM crew WHERE id = ?1 AND trashed_at IS NOT NULL";
+    let retired: Option<String> = conn.query_row(sql, [crew], |r| r.get(0)).optional()?;
+    Ok(CoreError::NotFound(match retired {
+        Some(name) => format!("\"{name}\" is retired."),
+        None => "There's no such crew member.".into(),
+    }))
 }
 
 /// What goes by the sessions of an agent, and its questions.

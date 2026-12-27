@@ -710,6 +710,25 @@ fn another_program_than_that_of_the_account_is_said() {
     assert_eq!(starts("my-agent"), "");
 }
 
+/// It would run on the usual sign-in, which isn't its account, and nobody would see it.
+#[test]
+fn a_retired_agent_is_started_on_no_account() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    on_account(&a, "Of somebody who retires", AiProgram::Claude);
+    let store = &team.server.store;
+    let sql = "SELECT id FROM crew WHERE name = ?1";
+    let name = team.real("agent-a");
+    let id: i64 = store
+        .read(|conn| Ok(conn.query_row(sql, [&name], |r| r.get(0))?))
+        .unwrap();
+    let kind = nonlinear_core::TrashKind::Crew;
+    store.trash(&owner_ctx(), kind, &id.to_string()).unwrap();
+    let said = says(&a, &[], "echo ran");
+    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+    assert!(said.err.contains("Nothing was started."), "{said:?}");
+}
+
 #[test]
 fn an_account_that_isnt_there_is_said_and_never_swapped_in_silence() {
     let team = Team::new();
