@@ -413,6 +413,22 @@ test('a press that is held back by the mouse doesn’t hold back the keys', asyn
   await expect(pressed(page)).toHaveCount(2)
 })
 
+test('a press with ⌘ on the place where a line has just gone is held back like any other', async ({ page }) => {
+  const said = await openStill(page, { only: 'press' })
+  await pointAt(page, button(page, 'Bring back agent-a'))
+  await press(page)
+  await expect(button(page, 'Bring back agent-a')).toHaveCount(0)
+  for (const key of ['Meta', 'Shift', 'Alt'] as const) {
+    await page.clock.runFor(200)
+    await page.keyboard.down(key)
+    await press(page)
+    await page.keyboard.up(key)
+  }
+  await page.clock.runFor(100)
+  await expect(pressed(page)).toHaveText(['bring back agent-a'])
+  expect(heldIn(said)).toEqual(['came up: Bring back agent-b', 'came up: Bring back agent-b', 'came up: Bring back agent-b'])
+})
+
 test.describe('a number that changes by itself', () => {
   const counts = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-counts')))
   const hash = (page: Page) => new URL(page.url()).hash
