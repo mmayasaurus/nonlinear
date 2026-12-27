@@ -14,6 +14,7 @@ use tempfile::TempDir;
 use super::{LATE, Made, Running, Second, lock};
 use crate::backup_files::Lacking;
 use crate::backup_keep::snapshots_in;
+use crate::backup_let_go::Meddle;
 use crate::backup_make::DATABASE;
 use crate::backup_second::Choice;
 use crate::testing::{Bench, owner_ctx};
@@ -113,7 +114,7 @@ fn a_second_copy_keeps_its_place_until_it_is_told_of() {
     // It fails, because there is nothing to copy.
     let fails = || {
         b.store
-            .second_step(&first, 0, b.store.now(), &|_| ())
+            .second_step(&first, 0, b.store.now(), &|_| (), &Meddle::NOT)
             .unwrap();
     };
     while_it_waits(&b.store, fails, || {
@@ -139,7 +140,9 @@ fn a_second_copy_that_ends_meanwhile_isnt_called_late() {
         let place = b.store.running.begin(&own, now - LATE).unwrap();
         let first = made(&[]);
         let finds_it_busy = || {
-            b.store.second_step(&first, 0, now, &|_| ()).unwrap();
+            b.store
+                .second_step(&first, 0, now, &|_| (), &Meddle::NOT)
+                .unwrap();
         };
         while_it_waits(&b.store, finds_it_busy, || {
             thread::sleep(SOON);

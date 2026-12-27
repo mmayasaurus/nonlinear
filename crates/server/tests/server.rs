@@ -2077,16 +2077,6 @@ async fn of_two_runs_that_claim_at_once_one_stands_down() {
 async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
     let s = Server::new();
     let (owner, now) = (s.owner(), json!({ "owner": "back_up_now" }));
-    // The answer comes before the look at the files, so that nobody waits for that. The
-    // thread of the backup has the store until it is over.
-    let holders = Arc::strong_count(&s.store);
-    let over = |s: &Server| {
-        let since = std::time::Instant::now();
-        while Arc::strong_count(&s.store) > holders {
-            assert!(since.elapsed().as_secs() < 60, "the backup never ended");
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-    };
     let new = NewIssue {
         team: Some("TST".into()),
         title: "With a file".into(),
@@ -2107,7 +2097,6 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
     let file = s.store.attach(&owner_ctx(), &issue, "madeupname.txt", &sha);
     let file = file.unwrap().id.to_string();
     s.call(&owner, now.clone()).await.ok();
-    over(&s);
     // Only that first backup has it.
     s.clock.advance(MINUTE);
     s.store.trash(&owner_ctx(), TrashKind::File, &file).unwrap();
@@ -2118,7 +2107,6 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
     let shown = nonlinear_core::testing::shown(&s.store, &gone);
     s.store.empty_trash(&owner_ctx(), &shown).unwrap();
     s.call(&owner, now.clone()).await.ok();
-    over(&s);
     let said = |s: &Server| -> Vec<String> {
         let lines = s.lines.all();
         let about = lines
@@ -2133,10 +2121,8 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
 
     s.clock.advance(2 * 24 * 60 * MINUTE);
     s.call(&owner, now.clone()).await.ok();
-    over(&s);
     s.clock.advance(24 * 60 * MINUTE);
     s.call(&owner, now.clone()).await.ok();
-    over(&s);
     assert_eq!(
         said(&s),
         [
@@ -2155,7 +2141,6 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
     // A round that has nothing to say is no line.
     s.clock.advance(60 * MINUTE);
     s.call(&owner, now).await.ok();
-    over(&s);
     assert_eq!(said(&s).len(), 2);
 }
 
