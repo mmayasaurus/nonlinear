@@ -877,6 +877,44 @@ fn a_label_that_somebody_put_on_in_the_last_moment_isnt_taken_off() {
     }
 }
 
+/// Whoever gave a file isn't told to put the text in a file.
+#[test]
+fn a_file_that_is_too_long_is_to_be_attached() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("Mine");
+    a.does(&["claim", &id]);
+    let number = seen(&a, &id);
+    // One doesn't fit into a call, and the other not into a description.
+    for (name, text) in [
+        ("a call.md", "x".repeat(6 * 1024 * 1024)),
+        ("it's.md", "x".repeat(2_000_001)),
+    ] {
+        fs::write(a.folder.join(name), text).unwrap();
+        let way = |id: &str| {
+            let path = name.replace('\'', "'\\''");
+            format!(
+                "It is too long for a description, so nothing was done. Attach it: non attach {id} \
+                 '{path}'\n"
+            )
+        };
+        let words = ["edit", &id, "--seen", &number, "--description-file", name];
+        assert_eq!(a.fails(1, &words), way(&id));
+        let words = ["create", "A new one", "--description-file", name];
+        assert_eq!(a.fails(1, &words), way("ABC-12"));
+    }
+    // The longest that fits, of letters that take two bytes each.
+    fs::write(a.folder.join("fits.md"), "é".repeat(2_000_000)).unwrap();
+    a.does(&[
+        "edit",
+        &id,
+        "--seen",
+        &number,
+        "--description-file",
+        "fits.md",
+    ]);
+}
+
 /// A new group allows one label at most.
 #[test]
 fn a_label_takes_the_place_of_the_other_one_in_its_group() {

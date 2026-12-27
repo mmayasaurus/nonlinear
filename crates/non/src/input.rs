@@ -4,10 +4,11 @@ use std::fs::File;
 use std::io::{self, IsTerminal, Read};
 use std::path::PathBuf;
 
-use nonlinear_wire::{MAX_CALL, quoted};
+use nonlinear_wire::{MAX_CALL, MAX_TEXT, quoted};
 
 use crate::args::{Asks, Command};
 use crate::output::{To, What, print};
+use crate::words::{for_a_shell, id_of};
 
 /// The one place where `-` stands for the text on standard input.
 const DASH: &str = "-";
@@ -71,8 +72,19 @@ fn from_file(command: &mut Command) -> Result<Option<String>, String> {
     let file = File::open(&path).map_err(|error| {
         format!("This file can't be opened, so nothing was done. Details: {error}\n{name}")
     })?;
-    let text = read_from(file, "this file").map_err(|why| format!("{why}\n{name}"))?;
-    Ok(Some(text))
+    let place = "this file";
+    let text = all_of(file, place)
+        .and_then(|all| all.map(|all| as_text(all, place)).transpose())
+        .map_err(|why| format!("{why}\n{name}"))?;
+    if let Some(text) = text.filter(|text| text.chars().count() <= MAX_TEXT) {
+        return Ok(Some(text));
+    }
+    // A new one has no ID yet.
+    let id = id_of(command).unwrap_or("ABC-12");
+    Err(format!(
+        "It is too long for a description, so nothing was done. Attach it: non attach {id} {}",
+        for_a_shell(&path.to_string_lossy())
+    ))
 }
 
 /// Gives back what was read, if there was a place for it.
@@ -176,12 +188,20 @@ fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
 }
 
 fn read(from: impl Read) -> Result<String, String> {
-    read_from(from, "standard input")
+    let place = "standard input";
+    let all = all_of(from, place)?.ok_or_else(|| {
+        format!(
+            "There is more than {} MB on {place}, so nothing was done. Put a long text in a file, \
+             and attach that: non attach ABC-12 PATH",
+            MAX_CALL / (1024 * 1024)
+        )
+    })?;
+    as_text(all, place)
 }
 
-/// Everything that comes, byte for byte, but for one line break at the end. `place` is
-/// what a sentence calls where it comes from.
-fn read_from(from: impl Read, place: &str) -> Result<String, String> {
+/// All bytes, or nothing if it is more than fits into a call. `place` is what a sentence
+/// calls where they come from.
+fn all_of(from: impl Read, place: &str) -> Result<Option<Vec<u8>>, String> {
     let mut all = Vec::new();
     // One more than fits, to know whether there is more.
     from.take(MAX_CALL as u64 + 1)
@@ -189,13 +209,10 @@ fn read_from(from: impl Read, place: &str) -> Result<String, String> {
         .map_err(|error| {
             format!("What is in {place} can't be read, so nothing was done. Details: {error}")
         })?;
-    if all.len() > MAX_CALL {
-        return Err(format!(
-            "There is more than {} MB in {place}, so nothing was done. Put a long text in a file, \
-             and attach that: non attach ABC-12 PATH",
-            MAX_CALL / (1024 * 1024)
-        ));
-    }
+    Ok((all.len() <= MAX_CALL).then_some(all))
+}
+
+fn as_text(all: Vec<u8>, place: &str) -> Result<String, String> {
     let mut text = String::from_utf8(all).map_err(|_| {
         format!(
             "What is in {place} isn't text in UTF-8, so nothing was done. Convert it first, or \

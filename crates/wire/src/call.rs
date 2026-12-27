@@ -19,6 +19,9 @@ use crate::{
 /// The largest call, in bytes.
 pub const MAX_CALL: usize = 5 * 1024 * 1024;
 
+/// The longest description or comment, in characters. A log of 1 MB fits.
+pub const MAX_TEXT: usize = 2_000_000;
+
 /// The largest file that can be kept, in bytes.
 pub const MAX_FILE: u64 = 500 * 1024 * 1024;
 
