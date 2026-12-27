@@ -11,7 +11,7 @@ import { Words } from '../../parts/long-words.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { flagsToShow } from '../panes/flags.ts'
-import { Opened, PaneList, Panes, Quiet, Quote, Screen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
+import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import { Problem, useSending, type Drafts } from '../panes/sending.tsx'
 import { sayInbox, sortInbox, type InboxKind, type InboxLine } from './lines.ts'
 import './inbox.css'
@@ -44,7 +44,8 @@ export function Inbox(props: InboxProps) {
   const sending = useSending()
   const { look, well, before } = sortInbox(lines, since)
   const all = [...look, ...well, ...before]
-  const shown = open === null ? all[0] : all.find(({ id }) => id === open)
+  const isOpen = useStaysOpen(open === null ? null : String(open), all[0] && String(all[0].id))
+  const shown = all.find(({ id }) => String(id) === isOpen)
   const sub = 'What happened. Nothing here waits for an answer.'
 
   if (all.length === 0) {

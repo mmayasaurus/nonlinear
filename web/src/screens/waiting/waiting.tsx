@@ -16,7 +16,7 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
-import { Opened, PaneList, Panes, Quiet, Quote, Screen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
+import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import { Problem, useSending, type Drafts } from '../panes/sending.tsx'
 import {
   choiceOf, countWaiting, finished, isPick, noticeOf, sortWaiting, waitingSince, type WaitingKind, type WaitingThing,
@@ -72,9 +72,9 @@ export function Waiting(props: WaitingProps) {
   const sending = useSending()
   const sorted = sortWaiting(asks, checks)
   const all = order.flatMap((kind) => sorted[kind])
-  // What was open and isn't there any more doesn't make room for another one by itself:
-  // somebody may be writing.
-  const shown = open === null ? all[0] : all.find(({ key }) => key === open)
+  // What was open and isn't there any more doesn't make room for another one by itself.
+  const isOpen = useStaysOpen(open, all[0]?.key)
+  const shown = all.find(({ key }) => key === isOpen)
   const count = countWaiting(asks, checks)
   const since = waitingSince(asks, checks)
 

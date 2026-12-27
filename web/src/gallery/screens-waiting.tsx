@@ -136,14 +136,19 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
   const change = (id: number, more: Partial<AskView>) => {
     setAll((before) => before.map((one) => (one.id === id ? { ...one, ...more } : one)))
   }
-  // An agent passes an answer on while the owner is writing one here.
+  // An agent passes an answer on, or asks something new, while the owner is writing here.
   useEffect(() => {
     const passed = () => {
       change(15, { answer: 'Keep them.', answered_at: Date.now(), reported_by: 'agent-b' })
     }
+    const another = () => {
+      setAll((before) => [ask(50, { issue: 'TST-3', crew: 'agent-e', question: 'Every night, or every hour?', asked_at: Date.now() }), ...before])
+    }
     window.addEventListener('gallery-passed-on', passed)
+    window.addEventListener('gallery-another', another)
     return () => {
       window.removeEventListener('gallery-passed-on', passed)
+      window.removeEventListener('gallery-another', another)
     }
   }, [])
   return (

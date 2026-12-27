@@ -323,7 +323,10 @@ function Line({ line, ...all }: All & { line: BrainLine }) {
           onOpenChange={setPicking}
           returnTo={() => button.current}
           value={line.check_again_on}
-          onChange={(day) => { send(act, () => onCheckAgain(line.id, day)) }}
+          onChange={(day) => {
+            setPicking(false)
+            send(act, () => onCheckAgain(line.id, day))
+          }}
         />
       </span>
     </li>

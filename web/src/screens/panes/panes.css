@@ -8,6 +8,11 @@
     --ko: var(--panel);
   }
 
+  /* Small words are lower than the others, and just as easy to press. */
+  .screen .link:not(.link-text) {
+    padding-block: 4px;
+  }
+
   .screen-inside {
     display: flex;
     flex-direction: column;
