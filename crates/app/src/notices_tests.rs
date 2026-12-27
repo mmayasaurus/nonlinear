@@ -29,6 +29,8 @@ pub struct MadeUp {
     shown: Mutex<Vec<Card>>,
     asked: Mutex<u32>,
     refuses: AtomicBool,
+    /// It takes a notice, and only says so when nobody waits for it any more.
+    is_late: AtomicBool,
     /// It doesn't say what stands there.
     keeps_it_to_itself: AtomicBool,
     /// Done once, when the Mac has its next answer and hasn't given it yet.
@@ -59,6 +61,9 @@ impl Center for MadeUp {
         let mut there = self.there.lock().unwrap();
         there.retain(|one| one.name != card.name);
         there.push(card.clone());
+        if self.is_late.load(Ordering::SeqCst) {
+            return Err("too late".into());
+        }
         Ok(())
     }
     fn there(&self) -> Result<Vec<Standing>, String> {
@@ -178,6 +183,7 @@ pub fn bench() -> Bench {
         shown: Mutex::default(),
         asked: Mutex::default(),
         refuses: AtomicBool::new(false),
+        is_late: AtomicBool::new(false),
         keeps_it_to_itself: AtomicBool::new(false),
         before_it_says: Mutex::default(),
     });
@@ -660,6 +666,41 @@ fn what_waits_is_kept_when_the_mac_doesnt_answer() {
         b.time_goes_by();
         assert_eq!(b.there(), ["3 things need you"]);
     }
+}
+
+/// Else the same thing would alert again and again, and stand there twice.
+#[test]
+fn what_the_mac_took_and_said_so_too_late_counts_as_shown() {
+    let b = bench();
+    b.mac.is_late.store(true, Ordering::SeqCst);
+    assert_eq!(b.tell(1, NoticeKind::Asked), Told::Shown);
+    assert_eq!(b.tell(2, NoticeKind::Asked), Told::WithOthers);
+    b.time_goes_by();
+    assert_eq!(b.there(), ["2 things need you"]);
+    b.time_goes_by();
+    assert_eq!((b.how_often_shown(), b.nothing_waits()), (2, true));
+    assert!(b.said.lock().unwrap().is_empty());
+}
+
+/// The name of a notice says only the first line, the last one and how many. If the Mac refuses the
+/// new one, an old one with that name stands for something else.
+#[test]
+fn what_the_mac_refused_isnt_there_because_of_an_old_one_with_that_name() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.tell(4, NoticeKind::Asked);
+    b.time_goes_by();
+    b.notices.over(&[2]);
+    b.tell(3, NoticeKind::Asked);
+    b.tell(4, NoticeKind::Asked);
+    b.mac.refuses.store(true, Ordering::SeqCst);
+    b.time_goes_by();
+    assert_eq!(b.notices.there(), [1, 2, 3, 4]);
+    b.mac.refuses.store(false, Ordering::SeqCst);
+    b.time_goes_by();
+    assert_eq!(b.notices.there(), [1, 3, 4]);
+    assert_eq!(b.there(), ["3 things need you"]);
 }
 
 #[test]

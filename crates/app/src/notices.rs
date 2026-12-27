@@ -200,7 +200,14 @@ impl Notices {
 
     fn show(self: &Arc<Self>, all: Vec<MacNotice>) -> Result<Coming, String> {
         let card = Card::of(&all, &self.sign, self.above);
-        self.center.show(&card)?;
+        if let Err(why) = self.center.show(&card) {
+            // It may have taken it, and only said so too late.
+            let there = self.center.there().unwrap_or_default();
+            let is_it = |one: &Standing| one.name == card.name && one.lines == card.lines;
+            if !there.iter().any(is_it) {
+                return Err(why);
+            }
+        }
         let wait = {
             let mut known = self.known();
             let wait = WAITS[known.unseen];
