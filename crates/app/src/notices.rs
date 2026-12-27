@@ -9,7 +9,7 @@
 //! Mac's question itself, and not "Allow", has said no, and the switch in the Mac's settings
 //! that opens then can still be turned on. So it is looked at again.
 //!
-//! None of this may be called on the main thread: it waits for the Mac and for the page.
+//! Only `the_app_ends` may be called on the main thread. All else waits for the Mac and for the page.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
