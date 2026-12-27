@@ -129,7 +129,7 @@ const asked: AskView = {
 const question = (ask: Partial<AskView>, more: Partial<QuestionProps> = {}) => (
   <Question
     ask={{ ...asked, ...ask }}
-    writing={{ drafts: {}, write: nothing }}
+    writing={{ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing }}
     sending={{ isSaving: false, refused: undefined }}
     onAnswer={nothing}
     {...more}
@@ -139,7 +139,7 @@ const verdict = (refused: string | undefined, names = {}) => (
   <Verdict
     issue={{ id: 'TST-14', done_means: [] }}
     finishedAt={1_766_000_000_000}
-    writing={{ drafts: {}, write: nothing }}
+    writing={{ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing }}
     sending={{ isSaving: false, refused }}
     names={names}
     onAccept={nothing}
@@ -256,8 +256,8 @@ export const places: Record<string, Words> = {
   'Tick': (text) => <Tick label={text} />,
   'Verdict, why it was not sent': (text) => verdict(text),
   'Verdict, the name of a status': (text) => verdict(undefined, { done: text }),
-  'YouWereWriting, where': (text) => <YouWereWriting drafts={{ one: { from: '', text: 'Words' } }} write={nothing} gone={() => text} />,
-  'YouWereWriting, the words': (text) => <YouWereWriting drafts={{ one: { from: '', text } }} write={nothing} gone={() => 'in a line'} />,
+  'YouWereWriting, where': (text) => <YouWereWriting drafts={{ one: { from: '', text: 'Words' } }} write={nothing} throwAway={nothing} gone={() => text} />,
+  'YouWereWriting, the words': (text) => <YouWereWriting drafts={{ one: { from: '', text } }} write={nothing} throwAway={nothing} gone={() => 'in a line'} />,
   'Switch': (text) => <Switch label={text} />,
   'Switch, beside it': (text) => <Switch label="Pause">{text}</Switch>,
   'Chip': (text) => <Chip isOn onChange={nothing}>{text}</Chip>,

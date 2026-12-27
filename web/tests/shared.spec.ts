@@ -161,6 +161,8 @@ test.describe('a check', () => {
 
   test('sending back needs words, Cancel keeps them, and the button says so', async ({ page }) => {
     await open(page)
+    // What was seen is another text, and is not what goes back.
+    await saw(page).fill('The undo works')
     await button(page, 'Send back…').click()
     await expect(missing(page)).toBeFocused()
     await expect(button(page, 'Send it back')).toBeDisabled()

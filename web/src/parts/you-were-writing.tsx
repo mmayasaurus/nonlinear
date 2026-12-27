@@ -1,12 +1,12 @@
 import { AnyWords } from './any-words.tsx'
 import { Button } from './button.tsx'
-import type { Draft, Writing } from './drafts.ts'
+import type { Draft, Drafting } from './drafts.ts'
 import { useNextLine } from './lines.ts'
 import { Words } from './long-words.tsx'
 import { toast } from './toast.tsx'
 import './you-were-writing.css'
 
-interface YouWereWritingProps extends Pick<Writing, 'drafts' | 'write'> {
+interface YouWereWritingProps extends Pick<Drafting, 'drafts' | 'write' | 'throwAway'> {
   /** Says of each draft, by its name, where it was written, if that place isn't on the page
       any more: "in a line of Done means that was taken away since". Nothing for a draft whose
       place is still there. The words go on from "You were writing". */
@@ -26,7 +26,7 @@ const copyHere = async (text: string) => {
 
     Give it all drafts of what the page is about, as `useDrafts` has them. It shows nothing
     while every draft still has its place. */
-export function YouWereWriting({ drafts, write, gone, onCopy = copyHere }: YouWereWritingProps) {
+export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHere }: YouWereWritingProps) {
   const list = useNextLine()
   const lost = Object.entries(drafts).flatMap(([name, draft]) => {
     const where = gone(name, draft)
@@ -40,14 +40,14 @@ export function YouWereWriting({ drafts, write, gone, onCopy = copyHere }: YouWe
     )
   }
   const drop = (name: string, draft: Draft) => {
-    write(name, null)
+    throwAway(name)
     toast({
       text: 'Your words were thrown away',
       action: {
         name: 'Undo that',
         icon: 'undo',
         onPress: () => {
-          write(name, draft)
+          write(name, draft.text)
         },
       },
     })

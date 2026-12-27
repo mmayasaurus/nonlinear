@@ -4,7 +4,7 @@ import { Ago } from './ago.tsx'
 import { AnyWords } from './any-words.tsx'
 import { Button } from './button.tsx'
 import { Answer } from './choices.tsx'
-import { textOf, typing, useSettle, type Sending, type Writing } from './drafts.ts'
+import { textOf, type Drafting, type Sending } from './drafts.ts'
 import { Field } from './field.tsx'
 import { useGoesAway, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
@@ -46,7 +46,7 @@ export interface QuestionProps {
   ask: AskView
   /** The drafts of the issue that it is about, as `useDrafts(ask.issue)` gives them. What is
       written here is the draft `answerDraft(ask.id)`. */
-  writing: Writing
+  writing: Drafting
   /** How far the answer has come, as `useSend()` gives it. */
   sending: Sending
   /** Sends the answer: `(answer, then) => send({ answer: { ask: ask.id, answer } }, then)`.
@@ -94,7 +94,6 @@ function Asked({ ask, writing, sending, onAnswer, off, face, about, hideWho = fa
   // The server has it, and the page doesn't show so yet. Until then nothing is pressed twice.
   const [isTaken, setTaken] = useState(false)
   const isBusy = sending.isSaving || isTaken
-  const settle = useSettle(writing)
 
   const { asked, more } = questionOf(ask.question)
   const picked = ask.pick === null ? null : choiceOf(ask.pick).answer
@@ -112,7 +111,7 @@ function Asked({ ask, writing, sending, onAnswer, off, face, about, hideWho = fa
     if (mayNot || isBusy || text.trim() === '') return
     onAnswer(text.trim(), () => {
       setTaken(true)
-      settle(name, text)
+      writing.putAway(name, text)
     })
     // The button turns itself off once the field is empty, and would lose the focus.
     field.current?.focus()
@@ -190,7 +189,9 @@ function Asked({ ask, writing, sending, onAnswer, off, face, about, hideWho = fa
           lines={1}
           inputRef={field}
           value={text}
-          onChange={typing(writing, name)}
+          onChange={(now) => {
+            writing.write(name, now)
+          }}
           end={
             <Button icon="send" isDisabled={text.trim() === ''} isPending={isBusy} off={off} keys="⌘ Enter" onPress={own}>
               Answer

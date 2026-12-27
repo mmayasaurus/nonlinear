@@ -288,14 +288,15 @@ When you build a screen:
 - **Another thing in the same place:** a page that shows one issue, project or agent gives
   its inside `key={issue.id}` itself. Nothing is ever carried over to another one: not an
   open field, not a question, not what was typed.
-- **What somebody writes** is a draft until the server has it, with the `from` that it
-  began with. `web/src/parts/drafts.ts` has the types that `useDrafts` and `useSend` of the
-  store give, so hand those on as they are. For a field: `value={textOf(writing, name,
-  shown)}` and `onChange={typing(writing, name, shown)}`. A draft goes only in the `then` of
-  the call that sent it, and only if its text is still the one that was sent:
-  `const settle = useSettle(writing)`, and then `send(op, () => settle(name, text))` with
-  the text as it stood in the field. "Cancel" keeps a draft, and the button that opens it
-  again says "Go on writing". A field takes letters while something is on its way.
+- **What somebody writes** is a draft until the server has it. `web/src/parts/drafts.ts`
+  has the types that `useDrafts` and `useSend` of the store give, so hand those on as they
+  are. For the field of something new, such as a comment: `value={textOf(writing, name)}`
+  and `onChange={(text) => writing.write(name, text)}`. For a field of something that is
+  there, such as a title, the store has `useField`. A draft goes only in the `then` of the
+  call that sent it, with the text as it stood in the field then:
+  `send(op, () => writing.putAway(name, text))`. It stays if somebody has written on since.
+  "Cancel" keeps a draft, and the button that opens it again says "Go on writing". A field
+  takes letters while something is on its way.
 - **Words whose place has gone:** put `YouWereWriting` once on every page that has drafts,
   with all drafts of what the page is about. `gone(name)` says where a draft was written
   if that place isn't on the page any more, such as "in a line that was taken away

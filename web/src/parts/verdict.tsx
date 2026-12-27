@@ -3,7 +3,7 @@ import { Icon } from '../icons/icon.tsx'
 import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import { Button } from './button.tsx'
-import { textOf, typing, useSettle, type Sending, type Writing } from './drafts.ts'
+import { textOf, type Drafting, type Sending } from './drafts.ts'
 import { Field } from './field.tsx'
 import { useGoesAway, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
@@ -54,7 +54,7 @@ export interface VerdictProps {
   /** Which check it is: when the work was finished that is checked now. */
   finishedAt: number
   /** The drafts of the issue, as `useDrafts(issue.id)` gives them. */
-  writing: Writing
+  writing: Drafting
   /** How far the answer has come, as `useSend()` gives it. */
   sending: Sending
   /** Accepts it: `(text, then) => send({ check: { id, pass: true, text } }, then)`. Without
@@ -93,11 +93,10 @@ function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, 
   const box = useGoesAway<HTMLDivElement>(returnTo)
   const allOff = use(AllOff)
   const mayNot = off !== undefined || allOff !== undefined
-  const settle = useSettle(writing)
   /** For the `then` of a call: the draft goes, unless somebody has written on meanwhile. */
   const sent = (name: string, text: string) => () => {
     setTaken(true)
-    settle(name, text)
+    writing.putAway(name, text)
   }
 
   const accept = () => {
@@ -136,7 +135,15 @@ function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, 
           event.stopPropagation()
         }}
       >
-        <Field label="What is missing?" lines={2} autoFocus value={lacks} onChange={typing(writing, missing)} />
+        <Field
+          label="What is missing?"
+          lines={2}
+          autoFocus
+          value={lacks}
+          onChange={(now) => {
+            writing.write(missing, now)
+          }}
+        />
         <div className="verdict-row">
           <p className="verdict-note">
             <Words>{`It goes back to ${names?.todo ?? 'To do'} with these words, for whoever takes it next.`}</Words>
@@ -156,7 +163,16 @@ function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, 
   return (
     <div ref={box} className="verdict">
       <div className="verdict-row">
-        <Field label="What you saw" hideLabel placeholder="Say what you saw, if you like" look="medium" value={seen} onChange={typing(writing, saw)} />
+        <Field
+          label="What you saw"
+          hideLabel
+          placeholder="Say what you saw, if you like"
+          look="medium"
+          value={seen}
+          onChange={(now) => {
+            writing.write(saw, now)
+          }}
+        />
         <Button
           ref={again}
           size="tall"

@@ -4,7 +4,7 @@ import { Portrait } from '../icons/portraits.tsx'
 import { Button } from '../parts/button.tsx'
 import { DayPick } from '../parts/day-pick.tsx'
 import { Dialog } from '../parts/dialog.tsx'
-import type { Draft, Sending, Writing } from '../parts/drafts.ts'
+import { draftAfter, type Draft, type Drafting, type Sending } from '../parts/drafts.ts'
 import { Empty } from '../parts/empty.tsx'
 import { Field } from '../parts/field.tsx'
 import { flagWords } from '../parts/flag-words.ts'
@@ -105,10 +105,23 @@ export function Shared() {
       ? { 'answer 7': { from: '', text: 'Only for an hour,\nand then for a day.' }, 'check 1766000000000': { from: '', text: 'The undo works on both' } }
       : {},
   )
-  const writing: Writing = {
+  /** As the store of the window keeps them: `putAway` asks what the draft says at that moment. */
+  const keep = (name: string, to: (now: Draft | undefined) => Draft | null) => {
+    setDrafts((now) => {
+      const next = to(now[name])
+      return { ...Object.fromEntries(Object.entries(now).filter(([key]) => key !== name)), ...(next && { [name]: next }) }
+    })
+  }
+  const writing: Drafting = {
     drafts,
-    write: (name, draft) => {
-      setDrafts((now) => ({ ...Object.fromEntries(Object.entries(now).filter(([key]) => key !== name)), ...(draft && { [name]: draft }) }))
+    write: (name, text) => {
+      keep(name, (now) => ({ from: now?.from ?? '', text }))
+    },
+    putAway: (name, sent) => {
+      keep(name, (now) => draftAfter(now, sent))
+    },
+    throwAway: (name) => {
+      keep(name, () => null)
     },
   }
   const answering = useMadeUp(say)
