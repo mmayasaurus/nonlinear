@@ -128,6 +128,13 @@ pub enum LetGoStep {
     Known,
     /// Right before one file is looked at to be moved or removed.
     Moving,
+    /// A file was found, and is about to be opened.
+    Opening,
+    /// A file was read to its end and is what its name says. Next it is moved or removed, if
+    /// it is still the same file.
+    Read,
+    /// A copy of the database was read. Next it is looked whether it is still the same file.
+    CopyRead,
 }
 
 /// What a test can change about a look at the files.
@@ -275,7 +282,7 @@ enum Looked {
 
 /// Looks whether the file with this name in a place is a plain file that holds what its name
 /// says. No link is followed, in its place or on the way to it.
-fn look_at(place: &Path, named: &Named, meddle: &Meddle) -> Looked {
+fn look_at(place: &Path, named: &Named, who: BackupFolder, meddle: &Meddle) -> Looked {
     let Some(path) = kept_at(place, &named.name) else {
         return Looked::NotItself;
     };
@@ -285,6 +292,7 @@ fn look_at(place: &Path, named: &Named, meddle: &Meddle) -> Looked {
     if !found.is_file() || meddle.is_only_by_name(&path, &found) {
         return Looked::NotItself;
     }
+    (meddle.before)(who, LetGoStep::Opening);
     // Refuses a link that was put there since.
     let nofollow = i32::try_from(OFlags::NOFOLLOW.bits()).unwrap_or(0);
     let opened = File::options()
@@ -302,7 +310,10 @@ fn look_at(place: &Path, named: &Named, meddle: &Meddle) -> Looked {
         return Looked::Failed;
     }
     match hash_of(&mut file) {
-        Ok(hash) if hash == named.hash => Looked::Whole(Whole { path, found }),
+        Ok(hash) if hash == named.hash => {
+            (meddle.before)(who, LetGoStep::Read);
+            Looked::Whole(Whole { path, found })
+        }
         Ok(_) => Looked::NotItself,
         Err(_) => Looked::Failed,
     }
@@ -474,7 +485,7 @@ impl Round<'_> {
     /// Puts a file back in its place that somebody needs again. It is read first: only what
     /// is still what its name says comes back.
     fn bring_back(&mut self, named: &Named) {
-        let whole = match look_at(&self.aside, named, self.meddle) {
+        let whole = match look_at(&self.aside, named, self.out.folder, self.meddle) {
             Looked::Whole(whole) => whole,
             Looked::NotItself => return self.out.left_alone += 1,
             Looked::Failed => return self.out.failed += 1,
@@ -512,7 +523,7 @@ impl Round<'_> {
         if fs::symlink_metadata(path).is_ok_and(|found| found.is_file() && !is_over(&found)) {
             return self.out.waiting += 1;
         }
-        let whole = match look_at(&self.aside, named, self.meddle) {
+        let whole = match look_at(&self.aside, named, self.out.folder, self.meddle) {
             Looked::Whole(whole) => whole,
             Looked::NotItself => return self.out.left_alone += 1,
             Looked::Failed => return self.out.failed += 1,
@@ -540,7 +551,7 @@ impl Round<'_> {
                 continue;
             }
             self.before_each()?;
-            let whole = match look_at(self.top, named, self.meddle) {
+            let whole = match look_at(self.top, named, self.out.folder, self.meddle) {
                 Looked::Whole(whole) => whole,
                 Looked::NotItself => {
                     self.out.left_alone += 1;
@@ -589,12 +600,18 @@ impl Store {
     /// Reads what the copies of the database need of a backup folder, so that it is known
     /// when it is asked for. This changes nothing and decides nothing: whoever lets a file go
     /// asks again, and each copy that is another one by then is read again.
-    pub(crate) fn read_ahead(&self, top: &Path, known: &Known, meddle: &Meddle) {
+    pub(crate) fn read_ahead(
+        &self,
+        folder: BackupFolder,
+        top: &Path,
+        known: &Known,
+        meddle: &Meddle,
+    ) {
         let has_files =
             |place: &Path| listed(place, meddle).is_ok_and(|there| !there.named.is_empty());
         // Without a file there is nothing to ask the copies for.
         if has_files(top) || has_files(&top.join(ASIDE)) {
-            let _ = self.needed_in(top, known, meddle);
+            let _ = self.needed_in(folder, top, known, meddle);
         }
     }
 
@@ -640,7 +657,7 @@ impl Store {
         if here.named.is_empty() && there.named.is_empty() {
             return out;
         }
-        let needed = match self.needed_in(top, known, meddle) {
+        let needed = match self.needed_in(folder, top, known, meddle) {
             Ok(needed) => needed,
             Err(doubt) => {
                 out.nothing_because = Some(doubt);
@@ -679,7 +696,7 @@ pub(crate) fn take_back(top: &Path, sha: &str) -> bool {
         name: sha.to_owned(),
     };
     let aside = top.join(ASIDE);
-    let Looked::Whole(whole) = look_at(&aside, &named, &Meddle::NOT) else {
+    let Looked::Whole(whole) = look_at(&aside, &named, BackupFolder::First, &Meddle::NOT) else {
         return false;
     };
     let (folder, to) = belongs(top, sha);

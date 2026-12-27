@@ -490,6 +490,24 @@ fn changed_backup(b: &Bench, first: &Snapshot, name: &str, sql: &str) -> Box<dyn
     })
 }
 
+/// The database of the newest backup. It doesn't name the file that only the first one needs.
+fn newest_database(b: &Bench) -> Vec<u8> {
+    let newest = backups_in(&backups(b)).into_iter().max().unwrap();
+    fs::read(newest.join("nonlinear.db")).unwrap()
+}
+
+/// A copy of the database in the data folder that doesn't name the file, and beside it
+/// something that says that the copy isn't all there is: a log, or half a change.
+fn with_beside(b: &Bench, copy: &str, beside: &str) -> Box<dyn FnOnce()> {
+    let (copy, beside) = (b.dir.path().join(copy), b.dir.path().join(beside));
+    fs::write(&copy, newest_database(b)).unwrap();
+    fs::write(&beside, b"what never made it in").unwrap();
+    Box::new(move || {
+        fs::remove_file(beside).unwrap();
+        fs::remove_file(copy).unwrap();
+    })
+}
+
 fn obstacles() -> Vec<Obstacle> {
     vec![
         (
@@ -577,6 +595,62 @@ fn obstacles() -> Vec<Obstacle> {
             },
         ),
         (
+            "a backup that is cut off in the middle",
+            Doubt::CantRead(CopyOf::Backup),
+            |b, first| {
+                let dir = backups(b).join("2020-01-01T00-00-00Z");
+                fs::create_dir(&dir).unwrap();
+                let all = database_that_needs(first);
+                fs::write(dir.join("nonlinear.db"), &all[..all.len() / 2]).unwrap();
+                Box::new(move || {
+                    fs::remove_file(dir.join("nonlinear.db")).unwrap();
+                    fs::remove_dir(dir).unwrap();
+                })
+            },
+        ),
+        (
+            "a link where a copy from before an upgrade is",
+            Doubt::CantRead(CopyOf::BeforeAnUpgrade),
+            |b, _| {
+                let real = b.dir.path().join("elsewhere.db");
+                fs::write(&real, newest_database(b)).unwrap();
+                let link = b.dir.path().join("before-upgrade-1.db");
+                symlink(&real, &link).unwrap();
+                Box::new(move || {
+                    fs::remove_file(link).unwrap();
+                    fs::remove_file(real).unwrap();
+                })
+            },
+        ),
+        (
+            "a folder with the name of a copy from before an upgrade",
+            Doubt::CantRead(CopyOf::BeforeAnUpgrade),
+            |b, _| {
+                let folder = b.dir.path().join("before-upgrade-1.db");
+                fs::create_dir(&folder).unwrap();
+                Box::new(move || fs::remove_dir(folder).unwrap())
+            },
+        ),
+        (
+            "a copy from before an upgrade with a log beside it",
+            Doubt::CantRead(CopyOf::BeforeAnUpgrade),
+            |b, _| with_beside(b, "before-upgrade-1.db", "before-upgrade-1.db-wal"),
+        ),
+        (
+            "a copy from before an upgrade with a journal beside it",
+            Doubt::CantRead(CopyOf::BeforeAnUpgrade),
+            |b, _| with_beside(b, "before-upgrade-1.db", "before-upgrade-1.db-journal"),
+        ),
+        (
+            "a copy from before a start with a journal beside it",
+            Doubt::CantRead(CopyOf::BeforeAStart),
+            |b, _| {
+                fs::create_dir_all(b.dir.path().join("before-start/7")).unwrap();
+                let name = "before-start/7/nonlinear.db";
+                with_beside(b, name, "before-start/7/nonlinear.db-journal")
+            },
+        ),
+        (
             "a copy from before an upgrade that can't be read",
             Doubt::CantRead(CopyOf::BeforeAnUpgrade),
             |b, _| garbage(b.dir.path().join("before-upgrade-1.db")),
@@ -630,6 +704,117 @@ fn in_doubt_nothing_goes_and_nothing_that_is_aside_is_touched() {
         assert_eq!(place(&top, &sha), "aside", "{what}");
         assert_eq!(place(&top, &waiting), "gone", "{what}");
     }
+}
+
+/// A database names each file in its table and in the index of that table. A copy in which
+/// one digit of a hash is another one in either place is damaged, and says nothing: by the
+/// table alone, the file that it really needs would go.
+#[test]
+fn a_copy_whose_table_and_index_name_other_files_is_no_witness() {
+    let mut doubts = 0;
+    let mut at = 0;
+    loop {
+        let b = Bench::new();
+        let (sha, first) = only_the_first_backup_needs(&b, b"named twice in each copy");
+        // Somebody keeps the first backup under a name of their own, and it gets damaged.
+        let theirs = backups(&b).join("kept by hand");
+        fs::create_dir(&theirs).unwrap();
+        let mut all = database_that_needs(&first);
+        let places: Vec<usize> = all
+            .windows(sha.len())
+            .enumerate()
+            .filter(|(_, window)| *window == sha.as_bytes())
+            .map(|(place, _)| place)
+            .collect();
+        assert!(places.len() >= 2, "{places:?}");
+        // Still a digit of a hash.
+        let digit = places[at] + 5;
+        all[digit] = if all[digit] == b'0' { b'1' } else { b'0' };
+        fs::write(theirs.join("nonlinear.db"), all).unwrap();
+
+        let went = the_first_backup_goes(&b, &first);
+        b.clock.advance(DAY);
+        back_up(&b);
+        assert_eq!(
+            place(&backups(&b), &sha),
+            "kept",
+            "place {at} of {places:?}"
+        );
+        match doubt(&went, BackupFolder::First) {
+            Some(why) => {
+                assert_eq!(why, Doubt::CantRead(CopyOf::Backup));
+                doubts += 1;
+            }
+            // The hash also stands in the history, which nobody asks for it.
+            None => assert!(named_in_as_it_is(&theirs.join("nonlinear.db")).contains(&sha)),
+        }
+        at += 1;
+        if at == places.len() {
+            break;
+        }
+    }
+    assert!(doubts >= 2, "the table and the index: {doubts}");
+}
+
+/// A folder that is there only by name is never listed: that would fetch it.
+#[test]
+fn a_folder_that_is_there_only_by_name_is_never_looked_into() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"in a folder that is somewhere else");
+    let other = one_more_that_goes_with_it(&b, b"this one is here, in another folder");
+    assert_ne!(sha[..2], other[..2]);
+    the_first_backup_goes_without_a_look(&b, &first);
+    let top = backups(&b);
+
+    // The backup folder itself.
+    let asked = std::cell::RefCell::new(Vec::new());
+    let by_name = |path: &Path| {
+        asked.borrow_mut().push(path.to_owned());
+        is_at(path, &top)
+    };
+    let all = b.store.let_go_with(&Meddle {
+        only_by_name: &by_name,
+        ..Meddle::NOT
+    });
+    assert_eq!(
+        doubt(&all, BackupFolder::First),
+        Some(Doubt::OnlyByName(CopyOf::Backup))
+    );
+    let inside = |path: &PathBuf| is_at(path.parent().unwrap(), &top);
+    assert_eq!(asked.borrow().iter().filter(|path| inside(path)).count(), 0);
+    assert_eq!(place(&top, &sha), "kept");
+
+    // The folder for one beginning of the hashes.
+    let part = kept(&top, &sha).parent().unwrap().to_owned();
+    asked.borrow_mut().clear();
+    let by_name = |path: &Path| {
+        asked.borrow_mut().push(path.to_owned());
+        is_at(path, &part)
+    };
+    let all = b.store.let_go_with(&Meddle {
+        only_by_name: &by_name,
+        ..Meddle::NOT
+    });
+    let moved = went(&all, BackupFolder::First);
+    assert_eq!(moved.nothing_because, None);
+    assert_eq!(moved.set_aside, 1, "{moved:?}");
+    assert_eq!(place(&top, &sha), "kept");
+    assert_eq!(place(&top, &other), "aside");
+    let inside = |path: &PathBuf| is_at(path.parent().unwrap(), &part);
+    assert_eq!(asked.borrow().iter().filter(|path| inside(path)).count(), 0);
+}
+
+/// An empty folder among the backups is what is left of one that was let go, or nothing at
+/// all. It stands in nobody's way, whatever it is called.
+#[test]
+fn an_empty_folder_among_the_backups_is_no_doubt() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"beside an empty folder");
+    fs::create_dir(backups(&b).join("old things")).unwrap();
+    fs::create_dir(backups(&b).join("2999-01-01T00-00-00Z")).unwrap();
+    let all = the_first_backup_goes(&b, &first);
+    assert_eq!(doubt(&all, BackupFolder::First), None);
+    assert_eq!(place(&backups(&b), &sha), "aside");
 }
 
 #[test]
@@ -1026,6 +1211,30 @@ fn a_backup_takes_back_what_it_needs_and_can_get_nowhere_else() {
     can_be_put_back_whole(&made.dir);
 }
 
+/// A backup takes back what is set aside only if it is still what its name says. Else the
+/// owner is told that the file couldn't be copied, as for any other that is missing.
+#[test]
+fn a_backup_does_not_take_back_what_is_damaged() {
+    let b = Bench::new();
+    let content = b"attached again, lost in the data folder, damaged where it was set aside";
+    let (sha, first) = only_the_first_backup_needs(&b, content);
+    the_first_backup_goes(&b, &first);
+    let top = backups(&b);
+    fs::write(aside(&top, &sha), b"something else by now").unwrap();
+
+    attached(&b, content);
+    fs::remove_file(kept(b.dir.path(), &sha)).unwrap();
+    b.clock.advance(HOUR);
+    back_up(&b);
+    assert_eq!(place(&top, &sha), "aside");
+    let asks = b.store.open_asks().unwrap();
+    assert!(
+        asks.iter()
+            .any(|ask| ask.question.contains("couldn't be copied")),
+        "{asks:?}"
+    );
+}
+
 #[test]
 fn putting_a_backup_back_finds_what_is_set_aside() {
     let b = Bench::new();
@@ -1157,6 +1366,85 @@ fn a_folder_that_is_swapped_in_the_middle_stops_it() {
             "{which:?}: {moved:?}"
         );
     }
+}
+
+// ---- A file that is another one in the very moment ----
+
+/// Puts another file with the same content in the place of one.
+fn swap(path: &Path) {
+    let content = fs::read(path).unwrap();
+    let new = path.with_file_name("the new one");
+    fs::write(&new, content).unwrap();
+    fs::rename(&new, path).unwrap();
+}
+
+/// Between the look at a file and the moment it is moved or removed, another one can come
+/// into its place. Only the file that was read ever moves or goes.
+#[test]
+fn a_file_that_is_swapped_in_the_very_moment_stays() {
+    for (step, set_aside_already) in [
+        (LetGoStep::Opening, false),
+        (LetGoStep::Read, false),
+        (LetGoStep::Opening, true),
+        (LetGoStep::Read, true),
+    ] {
+        let b = Bench::new();
+        let (sha, first) = only_the_first_backup_needs(&b, b"another one in the very moment");
+        let top = backups(&b);
+        let path = if set_aside_already {
+            the_first_backup_goes(&b, &first);
+            b.clock.advance(DAY);
+            aside(&top, &sha)
+        } else {
+            the_first_backup_goes_without_a_look(&b, &first);
+            kept(&top, &sha)
+        };
+        let swapped = std::cell::Cell::new(0);
+        let swap_it = |_: BackupFolder, at: LetGoStep| {
+            if at == step {
+                swap(&path);
+                swapped.set(swapped.get() + 1);
+            }
+        };
+        let all = b.store.let_go_with(&Meddle {
+            before: &swap_it,
+            ..Meddle::NOT
+        });
+        let stays = went(&all, BackupFolder::First);
+        assert_eq!(swapped.get(), 1, "{step:?}");
+        assert_eq!(
+            (stays.set_aside, stays.gone, stays.failed),
+            (0, 0, 1),
+            "{step:?}, set aside already: {set_aside_already}: {stays:?}"
+        );
+        assert!(path.exists(), "{step:?}");
+    }
+}
+
+/// And a copy of the database that is another one by the time it was read says nothing.
+#[test]
+fn a_copy_that_changes_while_it_is_read_is_no_witness() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"while a copy was read");
+    the_first_backup_goes_without_a_look(&b, &first);
+    let newest = backups_in(&backups(&b)).into_iter().max().unwrap();
+    let database = newest.join("nonlinear.db");
+    let times = std::cell::Cell::new(1);
+    let touch = |_: BackupFolder, at: LetGoStep| {
+        if at == LetGoStep::CopyRead {
+            times.set(times.get() + 1);
+            set_time(&database, 1_000 * times.get());
+        }
+    };
+    let all = b.store.let_go_with(&Meddle {
+        before: &touch,
+        ..Meddle::NOT
+    });
+    assert_eq!(
+        doubt(&all, BackupFolder::First),
+        Some(Doubt::CantRead(CopyOf::Backup))
+    );
+    assert_eq!(place(&backups(&b), &sha), "kept");
 }
 
 // ---- One at a time ----

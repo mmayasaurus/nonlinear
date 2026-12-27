@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use rusqlite::{Connection, OpenFlags};
 
 use crate::backup_keep::{OF_THE_MAC, PARTIAL, holds_only, take_away_copy};
-use crate::backup_let_go::{ASIDE, Meddle};
+use crate::backup_let_go::{ASIDE, BackupFolder, LetGoStep, Meddle};
 use crate::backup_make::{DATABASE, is_sound, new_file, open_as_it_is};
 use crate::before_start::{COPIES, is_unfinished, unfinished_folder};
 use crate::remains::BEFORE_UPGRADE;
@@ -196,6 +196,8 @@ fn asked(conn: &Connection, copy: CopyOf) -> Result<Vec<Hash>, Doubt> {
 pub(crate) struct Reader<'a> {
     pub known: &'a Known,
     pub meddle: &'a Meddle<'a>,
+    /// The backup folder that this is read for.
+    pub folder: BackupFolder,
     /// The folder of the copies from before a start, where one with a log is copied to be
     /// read.
     pub copies: PathBuf,
@@ -253,6 +255,7 @@ impl Reader<'_> {
             Some(_) if copy == CopyOf::BeforeAStart => self.through_a_copy(db, &beside(LOG))?,
             Some(_) => return Err(Doubt::CantRead(copy)),
         };
+        (self.meddle.before)(self.folder, LetGoStep::CopyRead);
         // If somebody changed it meanwhile, what was read is of neither.
         let mut after = vec![self.plain(db, copy)?];
         if files.len() > 1 {
@@ -400,6 +403,7 @@ impl Store {
     /// about one of them is a doubt about all.
     pub(crate) fn needed_in(
         &self,
+        folder: BackupFolder,
         top: &Path,
         known: &Known,
         meddle: &Meddle,
@@ -408,6 +412,7 @@ impl Store {
         let reader = Reader {
             known,
             meddle,
+            folder,
             copies: dir.join(COPIES),
         };
         let mut needed = BTreeSet::new();

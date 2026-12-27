@@ -216,7 +216,7 @@ impl Store {
         let (top, known) = (self.backups(), &self.running.known);
         // Before the lock. The first time after a start every copy of the database is read
         // whole, which can take minutes, and nobody who wants a backup should wait for that.
-        self.read_ahead(&top, known, meddle);
+        self.read_ahead(BackupFolder::First, &top, known, meddle);
         let _only_one = hold(&self.running.first)?;
         Some(self.let_go_in(BackupFolder::First, &top, known, meddle))
     }
