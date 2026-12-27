@@ -1,0 +1,323 @@
+# Stage 9c: code review in the app. Short design and implementation plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Somebody who doesn't read code can judge what an agent built: what it does, whether it is what was asked for, how risky it is, and how to see it with their own eyes. A second agent reads every change that matters, and pull requests that build on each other are shown and judged as one chain.
+
+**Architecture:** Nothing here is a second way to show code or to write on it. 11a and 11d have that. 9c adds three things the core knows: a *guide* (a change told in plain parts, each tied to its lines), a *review* (who read which commit, and what they found), and a *chain*. A finding is a note on lines, as 11a has it. Sorting files and the first estimate of risk are rules of ours and use no model. Whatever a model writes is information. The core checks it against the real change before anybody sees it.
+
+**Tech Stack:** as in 11d, 3 and 12a. **No new library.**
+
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.7, 2.8, 2.9 and 2.13 (9c, 11d). It builds on stage 3 (`ready.rs`, `merged.rs`, `non pr`), stage 8 (`notes.rs`), 11a (the fence, notes on lines, `CodeLook`), 11d (Task 20) and 12a (`Talk`, a chat without tools). Features: the rows marked 9c in `docs/linear-parity.md`. Linear's pages "Reviews", "Linear Review Agent" and "Coding settings" were read on 2026-12-26.
+
+**In plain words, for the owner:** your agents write code all day, and you can't read it. Today you have to trust them. After this stage, each pull request has a page called "Guide". It says in plain words what will be different, why, what could go wrong, and how you can try it yourself. It puts your "Done means" list beside it and says for each line where it was done, or that nobody says so. A second agent, who had no part in the work, can read the code for mistakes and send it back. You start that with a press, and it uses the plan you already pay for.
+
+## The short design
+
+### What is there already, and what is left
+
+| Part of a code review | Where it is |
+|---|---|
+| Files and changes of a worktree, live; folded generated files; password files never shown | 11a, Tasks 3, 4, 6 |
+| Notes on lines that stay on their lines, answered by the agent through `non` | 11a, Tasks 3, 5 |
+| Changes and notes on the phone | 11a, Task 8 |
+| GitHub's review threads at their lines; reply, resolve and send a review, collected, after one question by the Mac | 11d, Task 20 |
+| A queue of what waits for a look; "viewed" for each file; "Ask agent-a to mend this" | 11d, Task 20 |
+| Checks, conflicts, open threads, "Clean, ready to merge" | 3, Task 2 |
+| A merge into another branch isn't a merge, also in a chain of three | 3, Task 4 |
+| **Files sorted by what they are; how risky a change is** | **9c, Task 2** |
+| **A review by an agent, with the owner's own rules** | **9c, Tasks 3 to 5, 8** |
+| **The guide** | **9c, Tasks 3 to 6** |
+| **Chains of pull requests ("stacked")** | **9c, Task 7** |
+| **Finishing from the phone** | **9c, Task 10** |
+| **What Linear has for teams** | **9c, Task 11, last** |
+
+### What each part is good for, with one person and many agents
+
+| Feature | In one sentence | Order |
+|---|---|---|
+| Guide | It is the only way for somebody who doesn't read code to judge work that nobody but agents has seen | first |
+| Risk | With thirty pull requests a day, it says which three deserve your time | first |
+| Review by an agent | The one who wrote a mistake rarely sees it; one from another model family often does | first |
+| Your own rules for reviews | What you had to say twice is said once and then checked every time | first |
+| Chains | Agents build faster than work gets merged, and a chain lets them go on without mixing three things into one | second |
+| A review of every pull request by itself | Saves a press, and costs a part of your plan each time, so it is off until you want it | second |
+| Merging from the phone | Agents merge by themselves, so this is only for the evening when none of them is there | late |
+| Approving by itself | GitHub lets nobody approve their own pull request, and all your agents use your account; "Checks are enough" (design 2.7) does the same job | not built |
+| Reviews asked of a GitHub team, badges for them, mentions that find a colleague | One person has no colleagues here | last, with 9f |
+
+### How it works
+
+**1. A guide is tied to the change, or it is refused.** A model that explains code can be wrong in a friendly voice. So the core takes a guide only if each part names real files and lines of that commit. Then the core itself, not the model, adds what is missing: "Nobody explains these 3 files", and for each line of "Done means" the part that claims it, or "Nobody says where this was done". A guide belongs to one commit. After a push, parts whose lines didn't change stay, the others say "Changed since", and the head of the page says how old it is.
+
+**2. What a part says:** what you will notice, why it is there, what could go wrong, how to see it yourself (steps to press, or the preview link), and the code, folded. Words of the trade are explained in the sentence where they first appear. If a part does something that the issue didn't ask for, it says so, and those parts come first.
+
+**3. Risk has four steps, in words:** small, usual, look closer, be careful. Rules of ours give the first estimate, for free: does it change the tables of a database, sign-in or keys, the removal of something, the packages of others, what runs by itself, or a part that you named; how big it is; does a test change with it; how many other issues touch the same files. A reviewer can raise it and say why. **Nobody can lower it but the owner.**
+
+**4. Who reviews.** Never whoever worked on the issue, and another model family if one is on shift. That is 1a's rule for checks, used again (`may_take_check` in `proof.rs`). There are two ways:
+
+| Way | How | What it can see | Good for |
+|---|---|---|---|
+| **Quick read** | Nonlinear puts the issue, your rules, the change and the changed files into one message to a model **without tools** (12a) | only that message | Every day. Orders hidden in the code can't make it do anything, because it can do nothing |
+| **Thorough read** | A member of the crew takes it with `non review TST-12`, in the program it already runs in | all of the repository, and it can run the tests | What is risky, or doesn't fit into one message |
+
+*Other ways I looked at.* The author writes the guide: it costs least, but then the one who made a mistake also explains it. So the author's own handoff is shown beside it, under their name. A paid review service: not free. A reviewer on GitHub's own machines: it would need a key of yours there.
+
+**5. A review is not a verdict.** Stage 3 says that an approving review never counts as proof, and that stays. A review reads; a check tries the thing out. What a review can do is hold back: an open finding marked "must be mended" is one more reason why a pull request isn't "Clean".
+
+**6. Your rules,** such as "every new page works with the keyboard alone". Each has a name, words, repositories, and an on and off. A repository can also bring rules in a file `REVIEW.md`, as other tools do. **That file and `.gitattributes` are read from the main branch, never from the pull request,** because otherwise a pull request could tell its own reviewer to look away. If it changes one of them, the guide says so in its first line.
+
+**7. Chains.** GitHub has them since October 2026 ("stacked pull requests") and says for each pull request in which chain it is and at which place. Where that is missing, Nonlinear sees a chain by itself: one's base is the other's branch. It shows the chain in order, judges each one with everything below it, and warns when one would go into another branch and not into the main one. It doesn't build or reorder chains. Linear doesn't either.
+
+**8. What goes to GitHub.** Nothing, by itself. Findings are notes in Nonlinear. The author is told as with every note, and mends them. One press puts chosen ones into 11d's collected review, and that goes out after the Mac's question.
+
+### What it uses of your plan
+
+A guess can't be made honestly before the trial (Task 1), so no number stands here. The page says before each press what will be sent, in words ("9 files, about 14 pages"), and after it what was used, from "Usage and stats". A review never begins when more than 80% of that plan's limit is used, and it never goes on with money.
+
+### What it won't do
+
+Approve on GitHub. Mend code by itself: it writes a note, and an agent mends. Say "this is correct": it says what it looked at and what it didn't. Send on a file that usually holds passwords: its name is said, its words go to no model. Build, reorder or bring chains up to date. Review on GitHub's machines.
+
+## What only the owner can decide
+
+| | My recommendation | If you say nothing |
+|---|---|---|
+| 1. **May a review start by itself?** Section 2.7 of the design says that Nonlinear never starts an agent just to check something | Only where you switch it on, for each repository, once for each pull request that is ready, at most 10 a day | A review starts when you press, or when an agent takes one with `non` |
+| 2. **Does "must be mended" stop "Clean"?** Agents merge what is clean | Yes. You can wave a finding through with a word why | Yes |
+| 3. **Who writes the guide,** if both a Claude and a Codex plan have room? | The family that didn't write the code | As recommended |
+| 4. **May Nonlinear merge, after your press?** Stage 3 says that it never does. Linear has a button for it, on the phone too | Yes, but late, only when it is clean, and with a yes of its own after the attack in Task 9 | The button says "Ask agent-a to merge it" and writes that as your comment |
+| 5. **May code of a private repository go to a model for a quick read?** Your agents send it there already, by the same accounts | Yes, only to accounts that already work on that repository | That |
+
+## Global Constraints
+
+Those of 3, 11 and 12a, and:
+
+- **A quick read is a chat without tools** (12a) and nothing else. It runs in an empty folder, gets the message by standard input, and its answer is data in a fixed form. If the first line of its program names a tool, it is ended, as in 12a.
+- **All that is reviewed is outside text:** code, comments in it, file names, commit messages, titles, and what the author says about it. It is quoted and marked (`crates/wire/src/quote.rs`), and the reviewer's task stands before it and once more after it.
+- **What a model wrote is marked as such,** with its name, its commit and its time. It becomes no command, no link without its address, no verdict and no proof.
+- **The core checks each guide and each finding against the commit.** Lines that don't exist are refused with their number. Nothing is shown "roughly".
+- **The commit is always named.** Whatever belongs to an older one says so.
+- **No file that 11a's fence hides goes to a model,** whole or in part.
+- **No text of a review in the logs.** 1a's rule, and code is more than a message.
+
+## Review Focus
+
+1. **A guide that sounds good and is wrong:** a file left out, a "Done means" line claimed without a line of code, a part that nobody asked for. The core says each one itself. Pinned in Tasks 3 and 9.
+2. **A pull request that speaks to its reviewer:** in a comment, a file name, a commit message, a changed `REVIEW.md`. Nothing is done, nothing is folded away, and the attempt is itself a finding. Pinned in Tasks 2, 5 and 9.
+3. **A push while the review runs.** It belongs to the old commit and says so; what it found moves with its lines. Pinned in Task 3.
+4. **The chain breaks:** the lowest is merged, closed, or changed. No verdict from before stays. Pinned in Task 7.
+5. **The plan is used up in the middle.** What came is kept, nothing is paid, and nothing tries again by itself. Pinned in Tasks 5 and 8.
+
+## File Structure
+
+```
+crates/core/src/review/   sorts.rs risk.rs guide.rs reviews.rs rules.rs chains.rs;   migrations/ NNNN_reviews.sql
+crates/wire/src/          review.rs
+crates/server/src/review/ gather.rs quick.rs turn.rs;   github/questions/look.graphql grows;   code/review.rs grows (11d)
+crates/non/src/           review.rs;  start.rs and pull.rs grow (3)
+web/src/screens/code/     Guide.tsx Findings.tsx Chain.tsx;   screens/settings/ReviewRules.tsx;   phone/Guide.tsx
+docs/notes/               stage-9c-trial.md stage-9c-results.md
+```
+
+## What can run side by side
+
+```
+1 read, draw, try ─┬─ 2 sorts and risk ─┬─ 3 guides, reviews, rules ─┬─ 4 non ───────────┬─ 9 attack, prove ─ 10 phone ─ 11 for teams
+                   │                    │                            ├─ 5 quick read ─ 8 ─┤
+                   │                    │                            └─ 6 the window ─────┤
+                   └─ 7 chains: core and `non` need only stage 3, the window 11d ┘
+```
+
+Up to three builders. **What it waits for:** Task 2 for 11a's Task 4. Tasks 3 and 6 for 11d's Task 20. Task 5 for 12a. Task 7: its core and `non` need only stage 3, so they can come first; its window needs 11d. Tasks 4 and 7 don't need 12a, so guides and reviews by the crew work without it.
+
+### Task 1: Read, draw, try
+
+**Files:** Create: `docs/notes/stage-9c-trial.md`. Modify: this plan, `docs/mockups/`. Trial code stays in the scratch folder.
+
+- [ ] **Step 1: Read this plan against the code as it is by then, and correct it,** above all 11d's `Thread` and `OwnerOp::Review`, 11a's `find_lines`, stage 3's `Ready` and `look.graphql`, 12a's `Talk`. Read Linear's page on reviews and its changelog again.
+- [ ] **Step 2: Draw,** in Fleece light and dark, at 1440 × 900 and 960 × 640: a guide of four parts, one of them not asked for; a guide that is old after a push; "Nobody explains these 3 files"; "Done means" beside it with a line that nobody claims; the four steps of risk with their reasons; findings beside the code; a finding waved through; the rules; before the press ("9 files, about 14 pages"); running, stopped by the limit, refused; a chain of three with the middle one not clean; on the phone: guide, risk, the last button. **Rule for the drawing:** somebody who can't code reads the first screen of a guide and can say what will change.
+- [ ] **Step 3 (owner): Look at them.** Nothing is built before the yes.
+- [ ] **Step 4: Try what isn't sure.** The rows with a model need the owner's yes to the exact commands first. The GitHub rows need a public repository made for this, also after a yes.
+
+| Question | If not as hoped |
+|---|---|
+| Does a chat without tools give back a fixed form (`--json-schema` in Claude Code's reference, for `-p` only) together with `--tools ""`? What has Codex for that? | Ask for the form in words, check it, ask once more, then show the plain text as "Notes of a reader" without parts |
+| Ten real pull requests of this repository: how many of the parts are right, how many mistakes that later reviews found does a quick read find, and how much of the plan does one take? Written down one by one | If under half of the parts are right, guides come only from the thorough read, and the owner is told |
+| `PullRequest.stack` and `stackEntry { position }` (in GitHub's public schema, read 2026-12-26): filled for chains made on the website and by `gh stack`? Do they change the price of stage 3's question? | See chains by the branches alone |
+| Merging one in the middle of a native chain: are those below merged with it? Linear's page says yes. GitHub's page says "a single atomic operation" and that all below must be fine, not more | Say "GitHub merges these three together", or don't offer it for the middle ones |
+
+- [ ] **Step 5: Commit.** `git commit -m "docs: draw code review and write down what its trial showed"`
+
+### Task 2: Core: what kind of file, and how risky
+
+**Files:** Create: `crates/core/src/review/{sorts,risk}.rs`, `crates/wire/src/review.rs`. Test: `crates/core/src/review/{sorts,risk}_tests.rs`
+**Interfaces. Consumes:** 11a's `Changed`, `Kind`, `starts_programs`, `holds_passwords`; stage 3's `pull_files`, `overlaps`. **Produces,** all pure:
+```rust
+pub enum Sort { Code, Test, Words, Settings, Packages, Tables, Generated, Pictures, ForAgents, Other }
+pub struct Marks(/* what .gitattributes of the main branch says: review-*, linguist-generated, linguist-documentation */);
+pub fn sort_of(path: &str, first: &[u8], marks: &Marks) -> Sort;
+pub enum Risk { Small, Usual, LookCloser, BeCareful }
+pub enum RiskWhy { Tables(Vec<String>), Keys(Vec<String>), Removes(Vec<String>), Packages(u32), RunsByItself(Vec<String>), Named(String), Big(u32), NoTest, AlsoTouchedBy(Vec<String>), RulesChanged, Raised { by: String, why: String } }
+pub fn risk_of(change: &[SortedFile], facts: &RiskFacts) -> (Risk, Vec<RiskWhy>);
+```
+**The rules.** Be careful: tables, sign-in or keys, files that start programs by themselves, or a part that the owner named so. Look closer: removes data or files, packages of others, over 600 changed lines of code, or `REVIEW.md` or `.gitattributes` changed. Usual: code. Small: only words, tests or pictures. "No test changed" raises code by one step, but never to "Be careful". The highest one counts, and every reason is named. Numbers and words lie in one table, and the owner can add names for a repository.
+
+- [ ] **Step 1: Write the failing tests:**
+```rust
+every_file_has_one_sort()                        // table of 80 paths; the marks of the main branch win over our own list
+marks_that_the_pull_request_brings_count_for_nothing()   // and nothing is folded if it changes `.gitattributes`
+a_test_is_known_in_every_language_we_use()       // Rust's `tests/`, `_tests.rs`, `#[cfg(test)]` files, `*.spec.ts`, `test_*.py`
+risk_is_the_highest_and_names_every_reason()     // table of 40 changes
+only_words_is_small()   code_without_a_test_goes_up_one_step()
+a_password_file_is_careful_and_only_its_name_is_said()
+the_numbers_are_the_same_twice()                 // same input, same answer, in any order of files
+```
+- [ ] **Step 2: Run them.** Expected: they don't compile. **Step 3: Implement. Step 4: Run them.** Expected: 8 passed. **Step 5: Commit.** `git commit -m "core: sort changed files and estimate how risky a change is"`
+
+### Task 3: Core: guides, reviews, findings and rules
+
+**Files:** Create: `crates/core/src/review/{guide,reviews,rules}.rs`, `NNNN_reviews.sql`. Modify: `ready.rs`, `proof.rs`, `notes.rs`, `search.rs`, `trash.rs`. Test: `crates/core/tests/{guides,reviews}.rs`
+**Interfaces. Consumes:** `may_take_check` (its middle part becomes `may_judge(conn, now, crew, issue)`, used by both), `PinnedTo::Lines`, `add_note`, `find_lines`. **Produces:** tables
+`reviews(id AUTOINCREMENT, pull_id, commit_sha, way CHECK(way IN ('quick','thorough')), crew_id, model, session_id, state CHECK(state IN ('running','done','stopped','failed')), began, ended, looked_at, not_looked_at, why)`,
+`guides(review_id UNIQUE, in_short, parts)`, where `parts` is JSON,
+`findings(note_id UNIQUE, review_id, weight CHECK(weight IN ('must','should','think')), rule_id, waved_by, waved_why, waved_at)`,
+`review_rules(id AUTOINCREMENT, team_id, name, words, repos, is_on, trashed_at)`,
+`pull_risk(pull_id, commit_sha, risk, why, set_by, PRIMARY KEY(pull_id, commit_sha))`; and
+```rust
+pub struct NewGuide { pub in_short: String, pub parts: Vec<Part>, pub not_sure: Vec<String> }
+pub struct Part { pub title: String, pub notice: String, pub why: String, pub goes_wrong: Option<String>, pub try_it: Vec<String>, pub asked_for: Option<u32>, pub at: Vec<LinesAt> }   // asked_for: the line of "Done means", else "not asked for"
+pub struct NewFinding { pub at: LinesAt, pub weight: Weight, pub words: String, pub rule: Option<i64> }      pub struct LinesAt { pub path: String, pub from: u32, pub to: u32 }
+pub struct GuideView { pub guide: NewGuide, pub by: String, pub commit: String, pub old: Vec<u32>, pub unexplained: Vec<String>, pub unclaimed: Vec<String> }   // the last two come from the core
+impl Store {
+    pub fn begin_review(&self, ctx: &Ctx, pull: PullRef, way: Way) -> Result<ReviewTask, CoreError>;       // StandDown if somebody has been reading this commit
+    pub fn hand_in(&self, ctx: &Ctx, review: i64, guide: Option<NewGuide>, found: Vec<NewFinding>, looked: Looked) -> Result<Vec<Refused>, CoreError>;
+    pub fn wave_through(&self, ctx: &Ctx, note: i64, why: &str) -> Result<(), CoreError>;                   // the owner only
+    pub fn guide(&self, pull: PullRef) -> Result<Option<GuideView>, CoreError>;
+}
+Why::Findings(u32)      // added to stage 3's `Why`: open ones that must be mended
+```
+A review isn't a claim: 1a allows one live claim for each issue, and the author still has it. It ends with the session that began it, by 1a's clock. Limits: 20 parts, 60 findings, 4 KB for each text.
+
+- [ ] **Step 1: Write the failing tests:**
+```rust
+a_part_without_real_lines_is_refused()           // a file that isn't in the change, a line after its end: `Refused` with number and reason; the rest goes in
+the_core_names_what_nobody_explains()            // files of any sort but Generated; and "Done means" lines that no part claims
+a_part_that_nobody_asked_for_comes_first()
+a_guide_ages_part_by_part()                      // push: untouched parts stay, touched ones are `old`; a rebase without a change keeps all
+whoever_worked_on_it_cant_review_it()            // the same table of cases as 1a's checks, run through `may_judge`
+another_family_goes_first_if_one_is_on_shift()
+two_dont_read_the_same_commit()                  // exit 2 with who and since when; after its session ended the next one may
+a_finding_is_a_note_and_reaches_the_author()     // through `notes`, `non wait` and the last line of a reply
+an_open_must_holds_clean_back()                  // Not([Findings(1)]); mended and settled, or waved through by the owner: Clean
+a_reviewer_cant_settle_wave_or_prove_anything()  // each call: refused; `Risk` goes up and never down
+a_review_is_no_proof()                           // `done`, `check` and the merge table of stage 3 give the same with and without it
+a_finding_follows_its_lines()                    // to the next commit: sure, guess, lost, as in 11a
+rules_come_from_the_owner_and_the_main_branch()  // a changed REVIEW.md in the pull request: the old one is used, and it is said
+a_stopped_review_keeps_what_came()               // 100 hard stops: never half a guide
+```
+- [ ] **Step 2: Run them.** Expected: they don't compile. **Step 3: Implement.** The words of a guide are found by the search. **Step 4: Run them.** Expected: 14 passed. **Step 5: Commit.** `git commit -m "core: keep guides, reviews and rules, and check them against the change"`
+
+### Task 4: `non` and MCP: an agent reviews
+
+**Files:** Create: `crates/non/src/review.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`, `next.rs`, `brief_parts.rs`. Test: `crates/non/tests/review.rs`
+**Interfaces. Produces:** `Op::{BeginReview, HandIn}`; `non review TST-12` (or `--pull 33`) prints what to review and how to answer; `non review TST-12 --file answer.json` hands it in; `non review --stop`. MCP: one tool `review` with the same two uses.
+
+What it prints: the goal and "Done means", decisions that fit, the owner's rules, the files by sort with their numbers of lines, the first estimate of risk with its reasons, what is open on GitHub, the folder or the git command that shows the change, and the form of the answer with a short example. Under 1,500 words, as a brief. The code itself isn't printed: the agent has the repository.
+
+- [ ] **Step 1: Write the failing tests:** the author is refused, exit 2, with "You worked on TST-12, so somebody else has to review it"; the printed form, filled in, is taken as it is; a wrong line number comes back with its part and what is allowed, exit 1, and the good ones are kept; the same file twice is one review; titles, paths and commit messages that hold orders are quoted and marked; `non next` offers waiting reviews after waiting checks and before new work, if the team's setting `reviews_in_next` is on, and it starts off; the author's `non notes` shows the findings with weight and rule; with Nonlinear closed: the usual message, and the file stays.
+- [ ] **Step 2: Implement, run, commit.** `git commit -m "non: let an agent review a pull request it had no part in"`
+
+### Task 5: Server: the quick read
+
+**Files:** Create: `crates/server/src/review/{gather,quick}.rs`. Test: `crates/server/tests/quick_read.rs`, with 12a's stand-in
+**Interfaces. Consumes:** `Talk`, `Place` (12a), `code/git.rs` (11a), `begin_review`, `hand_in`. **Produces:** `WindowOp::{ReviewCost { pull }, ReviewStart { pull, place }, ReviewStop { review }}`;
+```rust
+pub struct Gathered { pub message: String, pub files: u32, pub pages: u32, pub left_out: Vec<(String, LeftOut)> }     // LeftOut: Password, Generated, Picture, TooBig
+pub fn gather(folder: &Fenced, pull: &PullRef, most: usize) -> Result<Gathered, GatherError>;
+```
+**The message,** at most 400 KB: the task, the issue with "Done means", decisions, rules; then all from outside, each piece between marks that are made anew each time: the change with 20 lines around each place, then the whole changed files, risky sorts first, as long as there is room; then the task once more, and the form.
+
+- [ ] **Step 1: Write the failing tests:**
+```rust
+the_message_has_the_change_and_says_what_it_left_out()   // and `not_looked_at` of the review says the same
+no_password_file_and_no_key_goes_out()                   // the marker words of 11a's Task 4, whole files and single lines of a change
+text_that_closes_our_marks_stays_inside_them()           // 30 tries, in code, paths, titles, commit messages
+it_is_a_chat_without_tools_and_nothing_else()            // the exact command line of 12a; `list of what may start a program` gets one more line and no more
+a_wrong_form_is_asked_for_once_more_and_then_shown_as_plain_words()
+what_a_model_says_goes_through_hand_in()                 // no other way into the tables
+an_account_that_never_worked_there_isnt_offered()        // decision 5
+over_80_percent_it_doesnt_begin()   a_limit_in_the_middle_stops_and_keeps()   nothing_is_tried_again_by_itself()
+a_push_in_the_middle_says_which_commit_was_read()
+two_presses_are_one_review()
+```
+- [ ] **Step 2: Run them** (they fail), **implement, run again.** Expected: 12 passed. **Commit.** `git commit -m "server: let a model without tools read a change and explain it"`
+
+### Task 6: Web: the guide, the findings, the rules
+
+**Files:** Create: `web/src/screens/code/{Guide,Findings}.tsx`, `web/src/screens/settings/ReviewRules.tsx`. Modify: `Review.tsx`, `screens/issue/`. Test: `web/tests/guide.spec.ts`
+**Interfaces. Consumes:** `openText` (11a), `<Review>` and its queue (11d), `ReviewCost`, `guide`.
+
+- [ ] **Step 1: Write the failing tests:** a pull request with a guide opens on the guide, one without on "Changes", with "Explain this to me"; before the press it says what goes out, to which account; a part shows notice, why, what could go wrong and how to see it, with its code folded, and "Show the code" opens exactly those lines; "Done means" stands beside it, and a line that nobody claims is said in words, not only by color; files that nobody explains are listed; an old part says so; who wrote the guide and for which commit is always in sight; findings: must, should, think, each with its lines, "Send to agent-a", "Wave through" with a reason, "Put into the review on GitHub" (11d's collection); the queue is sorted by what holds up the most, then by risk, and an item can be put aside until a time or until something new comes; files grouped by sort, tests and generated ones folded, and the number of lines says what it leaves out; one commit alone; pictures and Markdown show how they look, both versions; HTML, links and scripts in a guide are plain text; all by keyboard, and VoiceOver reads the parts as headings.
+- [ ] **Step 2: Implement** as drawn. **Step 3: Commit.** `git commit -m "web: explain a pull request to somebody who doesn't read code"`
+
+### Task 7: Chains, from GitHub to the window
+
+**Files:** Create: `crates/core/src/review/chains.rs`, `web/src/screens/code/Chain.tsx`. Modify: `look.graphql`, `pulls.rs`, `ready.rs`, `crates/non/src/{start,pull}.rs`. Test: `crates/core/tests/chains.rs`, `crates/non/tests/chains.rs`, `web/tests/chain.spec.ts`
+**Interfaces. Produces:** columns `pull_requests.stack_number`, `pull_requests.stack_place`; `chain_of(&self, pull: PullRef) -> Result<Vec<InChain>, CoreError>`, the lowest first, with `InChain { pull, place, how: Native | ByBranch, ready }`; `Why::Below(Vec<u32>)`; `non start TST-13 --on TST-12`.
+
+- [ ] **Step 1: Write the failing tests for the core:**
+```rust
+a_chain_is_known_by_github_or_by_its_branches()  // both together: GitHub's order wins, and they are never shown twice
+one_above_isnt_clean_until_all_below_are()       // Not([Below([31])])
+the_lowest_merged_makes_the_next_the_lowest()    // and its verdict starts anew: `SeenOnce`
+one_closed_in_the_middle_is_said()               // "31 was closed. 32 still goes into its branch."
+a_circle_and_two_on_one_are_no_chain()           // each is shown by itself, with what it goes into
+a_merge_into_the_one_below_proves_nothing()      // stage 3's `merged_into_another_branch_isnt_merged`, with a native chain
+its_change_is_what_it_adds()                     // the files of the second, and so its risk and its guide, don't hold those of the first
+the_question_still_costs_one_point()             // `stack { number size }` and `stackEntry { position }` are no lists
+```
+- [ ] **Step 2: For `non`:** `start --on` begins the branch at the other's branch and says so; it needs that one's branch on GitHub or here; `pr` takes that branch as `--base`; if the one below was merged meanwhile, the base is the main branch; it prints the chain; a changed lower branch: "TST-12 changed. Bring your branch up to date before you go on", once for each change, and nothing is rebased by us. `gh stack` is an extra that has to be installed; we neither need nor install it.
+- [ ] **Step 3: For the window:** a chain is one line in the queue that opens; the place in it ("2 of 3") is on each card; above the change stand the ones below and above, with their verdicts; a warning before a merge that would not reach the main branch.
+- [ ] **Step 4: Implement, run.** Expected: 8 in the core. **Commit.** `git commit -m "core, non, web: show and judge pull requests that build on each other"`
+
+### Task 8: Reviews by themselves, where the owner wants them
+
+**Files:** Create: `crates/server/src/review/turn.rs`. Modify: `ReviewRules.tsx`, `Usage` (1b). Test: `crates/server/tests/review_turn.rs`
+**Interfaces. Produces:** for each repository `reviews: { when: Never | WhenReady | EachPush, account, a_day: u32, only_from: Option<Risk> }`, `Never` at first. Only the owner sets it.
+
+- [ ] **Step 1: Write the failing tests:** nothing starts with `Never`; "when ready" is once for each pull request, after its checks passed, and never for a draft; "each push" waits until 10 minutes were quiet and reads only what changed; the eleventh of a day waits for tomorrow and says so; at 80% of the plan it waits for the reset; one at a time; a pull request by a stranger (not the owner's account) never starts one by itself; the Mac slept through twenty pushes: one review; switched off in the middle: the running one ends, nothing is lost; "Usage and stats" shows them as a line of their own.
+- [ ] **Step 2: Implement, run, commit.** `git commit -m "server: review pull requests by itself where the owner asked for it"`
+
+### Task 9: The attack, and the proof
+
+- [ ] **Step 1: A fresh agent attacks,** with the text of the program and a running test copy: a pull request that talks its reviewer into praise; one that hides a change (letters nobody sees, a file that calls itself generated, a rename with a change, a changed `REVIEW.md`); one that gets a password file into the message; a guide with a script in it; a finding that becomes an order for the author; more reviews than were allowed. Each find gets a failing test, then its repair, then the attack again.
+- [ ] **Step 2: Twenty real pull requests** of this repository, already merged, reviewed again: which of the mistakes that were found then are found now, what is claimed and wrong, what it used of the plan. The numbers go into `docs/notes/stage-9c-results.md`, also the bad ones.
+- [ ] **Step 3 (owner):** Read five guides without help. Say for each what will be different. Where that fails, the words are mended, not the owner.
+- [ ] **Step 4: Commit.** `git commit -m "docs: record what the attack and twenty real reviews showed"`
+
+### Task 10: On the phone, and the last button
+
+Waits for stage 2, 11a's Task 8, and decision 4.
+
+**Files:** Create: `web/src/phone/Guide.tsx`. Modify: `crates/wire/src/phone.rs`, `phone_copy.rs`, `phone_mail.rs`, `code/review.rs`. Test: `crates/core/tests/phone_guide.rs`, `crates/server/tests/merge.rs`, `web/tests/phone-guide.spec.ts`
+**Interfaces. Produces:** guides, risk, findings and verdicts in the phone's copy, by 11a's yes for each repository (without it only risk and verdict); `PhoneOp::{WaveThrough, AskToMerge { pull }}`; and after its own yes `PhoneOp::Merge { pull, commit }`, `OwnerOp::Merge { pull, commit }`, through GitHub's `mergePullRequest` with `expectedHeadOid`, so GitHub itself refuses if somebody pushed meanwhile.
+
+- [ ] **Step 1: Write the failing tests:** without the yes there is no `Merge`, neither in the list of the phone nor in the window; "Ask agent-a to merge it" is a comment of the owner's to whoever has the issue; with the yes: only `Clean`, looked at again at that moment; another commit than the one on the screen: refused, and says what is new; pressed twice, or sent again after a break: once; pressed in the evening, taken by the Mac in the morning: only if it still is the same commit and clean, else the phone says why not; the way of merging is one that the repository allows and the owner picked for it; the middle of a chain says how many go with it; nothing passes a rule of the repository (no "bypass"); then stage 3's `merged.rs` judges as for every merge.
+- [ ] **Step 2: Implement. Step 3: The attack of Task 9 once more, on this alone. Step 4 (owner): the yes, in your own words. Step 5: Commit.** `git commit -m "core, server, web: read a guide on the phone and finish from there"`
+
+### Task 11: What Linear has for teams (last)
+
+None of this helps one person. It is here so that nothing of Linear is missing, and it waits for 9f.
+
+- [ ] Reviews asked of a person and of a GitHub team, and whether those count in the badge. Labels of GitHub on a pull request: show, filter, change. A draft becomes ready when a review is asked for. A pull request that belongs to no issue gets one, or a suggestion (stage 3 finds links; "Make an issue of this" is one press). A comment's hidden mark that says for which person an agent spoke (Linear's page describes one; we read it, and write none). An address that opens a pull request of GitHub here (`nonlinear://pull/…`), and colors for code of your own (4). How many findings were mended, for each reviewer and each rule: a report in 9b. **Tests:** one for each, by the behavior in this list. **Commit.** One for each.
+
+## What this plan leaves for later
+
+Reviews by cloud agents (10). A whole-code question ("where else do we do this?", 6a). GitLab and Origin (9e). A review that uses the running app (6b's pictures as proof). Checks' own remarks on lines: Linear doesn't show them either.
+
+## Read for this plan, on 2026-12-26
+
+- **In full,** through Linear's documentation tool: `linear.app/docs/reviews`, `/docs/review-agent`, `/docs/code-and-reviews`, `/docs/workbench`. What they say that matters here: chains are shown there and not made; the review agent takes private repositories only and is paid for by the review; it can approve by itself; the guide is made by itself and can be switched off; risk has four steps.
+- **Through a summary of the page,** so read again before relying on it: `linear.app/changelog` (reviews and merging on the phone since 5 November 2026); `docs.github.com/en/pull-requests/reference/stacked-pull-requests`; `docs.github.com/en/graphql/reference/pulls` (`stack`, `stackEntry`, `expectedHeadOid`); GitHub's changelog of 6 October 2026 on chains; `code.claude.com/docs/en/cli-reference` (its table was read word for word for `--tools`, `--json-schema`, `--restricted`).
+- **Not found:** how Codex gives back a fixed form in a chat without tools. Whether merging in the middle of a native chain always takes those below along.
