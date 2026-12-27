@@ -69,7 +69,7 @@ Most of what follows is a setting. It is on at first, and has one sentence on wh
 - Use an API key where you didn't allow it, or go past the limit that you set. You can also set none. Then it costs as much as the agents use, until you stop it.
 - Start work because of words that somebody typed or an agent wrote.
 - Push to GitHub by force, unless you turned that on for a project.
-- Put two agents on one issue. If you want several, make parts of the issue. And "Stop" always works.
+- Put two agents on one issue. For now, make parts of the issue if you want several. And "Stop" always works.
 - Get more rights by words. What an agent may touch is held by our code. Taking a sentence out of its instructions doesn't change that.
 - Show you a ranking of your agents. You see facts: "Passed the first check: 14 of 17".
 
@@ -291,11 +291,11 @@ For both files. Those of stage 6, 9c and 12, and:
 - **A pick is no permission.** Whoever was picked still has to pass `covered`.
 - **A pick is written down before it is used,** with its reason and with who else could and couldn't. "Why?" shows that row and works nothing out anew.
 - **A company that isn't ticked never gets a word:** not for judging what kind of question it is, not for a review, not for a small task.
-- **A company's rule is said, and never enforced by us.** Whoever falls out does so because of a fact, money or the owner's own choice, and a test sorts every reason into these three. What companies say is `SAYS` in `crates/wire/src/company_says.rs`, what the owner chose for an account or a key is in `account_choices.rs`, and both are shown by `company-says.tsx`. All three are made by the plan "More AI programs". No page here has a sentence of its own about a company's rule.
+- **A company's rule is said, and never enforced by us.** Whoever falls out does so because of a fact, money or the owner's own choice, and a test sorts every reason into these three. What companies say is `SAYS` in `crates/wire/src/company_says.rs`, what the owner chose for an account or a key is in `account_choices.rs`, and both are shown by `company-says.tsx`. All three are made by the plan "More AI programs", Task 3, with `says` and `at_first`. What an account may do is read from there (`Choice::{WorksByItself, MovesByItself, PrivateProjects}`) and kept nowhere else. A choice that the owner made against a rule is never a reason to leave somebody out. No page here has a sentence of its own about a company's rule.
 - **Words give no rights.** No instruction and no rule changes what a run may touch. That is the fence and the yes.
 - **No file of a repository and no settings file of the owner's is changed** to tell an agent something.
 - **A company's own text that isn't published** never leaves the Mac except back to its own program: not into the repository, a test, a log, a report, an export, the database, or a message to another company.
-- **No limit of our own.** What we would advise against is a setting, with the careful choice at first and one sentence on what can go wrong, folded in the section it belongs to. Each number in these plans that isn't a fact is such a setting, with this number at first and **no highest number of ours**; what the Mac, a program or a company can't do stands beside it. That a piece of work has one agent is how the board works, and "Stop" is a button: these two have no setting.
+- **No limit of our own.** What we would advise against is a setting, with the careful choice at first and one sentence on what can go wrong, folded in the section it belongs to. Each number in these plans that isn't a fact is such a setting, with this number at first and **no highest number of ours**; what the Mac, a program or a company can't do stands beside it. "Stop" is a button and has no setting. One agent for each issue has none yet: what several at once would really take is looked at by itself, and then the owner decides.
 - **Only the owner changes one.** Stricter at once, freer in the pane, as in stage 6. No agent, no `non` command, no file, no import and no text from outside can. The history says what was turned on or off, and when.
 - **No number is in a prompt only.** The core holds it, as the owner set it.
 - **Never block an agent.** Hooks say words, need under 2 seconds, and exit 0. `non next step` exits 0 whatever is missing.
@@ -410,7 +410,7 @@ all_of_it_has_history_and_undo()
 
 **Waits for:** Task 26.
 
-**Interfaces. Consumes:** `RunsOnWhat { Plan, Key(i64) }`, `PaidBy` and `Micros` of the plan for API keys (its Tasks 4, 7 and 8), stage 12's choices at one of the owner's own models, `Room` of stage 6's Task 15 (with `NoDollars` of the plan for API keys). Whichever of these is built first puts the type into `wire`. **Produces,** all pure:
+**Interfaces. Consumes:** `RunsOnWhat { Plan, Key(i64) }`, `PaidBy` and `Micros` of the plan for API keys (its Tasks 4, 7 and 8), `Choice`, `ChoiceView` and `at_first` of "More AI programs" (its Task 3), stage 12's choices at one of the owner's own models, `Room` of stage 6's Task 15 (with `NoDollars` of the plan for API keys). Whichever of these is built first puts the type into `wire`. **Produces,** all pure:
 ```rust
 pub enum Wants { Answer, Look, Change }                                                       // a chat without tools; reading a repository; changing files
 pub struct Candidate { pub crew: Option<i64>, pub pick: ModelPick, pub pays: RunsOnWhat }     // `crew` None: only for an answer
@@ -433,7 +433,7 @@ pub struct Ranked { pub can: Vec<(Candidate, Because)>, pub cant: Vec<(Candidate
 pub fn rank(wanted: &Wanted, all: &[Could], now: Ms) -> Ranked;
 pub fn went(passed_first: u32, finished: u32, tries: u32) -> Went;                            // under 10 finished: Mixed. Well: 80 % and at most 1.5 tries each. Badly: under 50 % or over 2 tries each
 ```
-A choice with several names keeps their order. `Because` is the line in which the first one differs from the second. `LooksForTheFirstTime` stands right after the owner's choice for reviews with `new_each`: who never reviewed this piece, then who did so longest ago. `tenth` is a fact that the caller counts, so nothing here is left to chance. `by_itself` and `moves_by_itself` are the owner's choices at the account, `private_too` the one at the key. `Room` gets `NotTold`, for a program whose company tells nobody how much is left; `NotKnown` stays for a reading that failed. Somebody who is out only for `OnlyWhatYouStart` or `StaysOnItsAccount` can be taken by a press of the owner's.
+A choice with several names keeps their order. `Because` is the line in which the first one differs from the second. `LooksForTheFirstTime` stands right after the owner's choice for reviews with `new_each`: who never reviewed this piece, then who did so longest ago. `tenth` is a fact that the caller counts, so nothing here is left to chance. `by_itself` and `moves_by_itself` are the owner's choices at the account (`WorksByItself`, `MovesByItself`), `private_too` the one at the key (`PrivateProjects`). `Room` gets `NotTold`, for a program whose company tells nobody how much is left; `NotKnown` stays for a reading that failed. Somebody who is out only for `OnlyWhatYouStart` or `StaysOnItsAccount` can be taken by a press of the owner's.
 
 - [ ] **Step 1: Write the failing test** `the_table()`. Each row begins with three candidates that differ in nothing: `agent-a`, `agent-b`, `agent-c`, on `account-a`, `-b`, `-c`, of three families, ticked for all, 20 % used, full again in 5 days, a usual model, nothing finished, nothing to do. The work: Build, needs usual, `MineFirst`, open, private, plan only.
 
@@ -584,7 +584,7 @@ the_file_goes_when_the_run_ends()                     // also after a hard stop,
 
 **Waits for:** nothing. Its second step waits for the owner.
 
-- [ ] **Step 1: Read the terms again,** Anthropic's first: the Consumer Terms (section 3) and "Legal and compliance" of Claude Code. As read on 2026-12-27: they forbid to "decompile, reverse engineer, disassemble" and to "crawl, scrape, or otherwise harvest data"; the program "must not be modified". Reading one's own requests by the documented switch is none of these, as far as I understand it. Also: the licenses of the three open ones (Codex and Grok Build Apache-2.0, Kimi Code MIT). **What is found becomes one line in `SAYS`:** "Anthropic's rule: …" if a sentence speaks against it, "Not clear at Anthropic: …" if none does so plainly. "Revise it" is offered in both cases, off at first, with that line beside it. **Step 2 (owner):** read that line, and say whether the trial may begin.
+- [ ] **Step 1: Read the terms again,** Anthropic's first: the Consumer Terms (section 3) and "Legal and compliance" of Claude Code. As read on 2026-12-27: they forbid to "decompile, reverse engineer, disassemble" and to "crawl, scrape, or otherwise harvest data"; the program "must not be modified". Reading one's own requests by the documented switch is none of these, as far as I understand it. Also: the licenses of the three open ones (Codex and Grok Build Apache-2.0, Kimi Code MIT). **What is found becomes one entry in `SAYS`, written by this task,** with a `Choice` of its own, `ChangeTheirText`: "Anthropic's rule: …" if a sentence speaks against it, "Not clear at Anthropic: …" if none does so plainly. "Revise it" is offered in both cases, off at first, with that line beside it. **Step 2 (owner):** read that line, and say whether the trial may begin.
 - [ ] **Step 3 (owner): the trial,** one message, "Reply with OK", in an empty folder.
 
 | Question | Expected, and what if not |
