@@ -520,42 +520,58 @@ fn a_conversation_that_signed_on_under_another_name_than_the_folders_has_its_own
 /// other one any more: that one counts as last heard from when it really was.
 #[test]
 fn a_conversation_that_went_by_the_folder_first_is_its_own_once_it_signs_on() {
-    let team = Team::new();
-    let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
-    let id = team.issue("One");
-    fs::write(b.folder.join(".fleet-agent"), team.real("agent-b")).unwrap();
-    let hooks = nameless(&b);
-    let (first, next) = (claude("run-1"), claude("run-2"));
-    assert!(starts(&hooks, first).contains("on shift there as \"agent-b\""));
-    hooks.with(CLAUDE, "run-1").does(&["claim", &id]);
-    assert_eq!(hook(&hooks, first, &first.ends(&b.folder, "other")), None);
-    let last_real: i64 = about(&b, "last_heard");
+    // What the new conversation types under the folder's name before it is told who it is.
+    for typed_first in ["", "mine", "comment"] {
+        let team = Team::new();
+        let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+        let id = team.issue("One");
+        fs::write(b.folder.join(".fleet-agent"), team.real("agent-b")).unwrap();
+        let hooks = nameless(&b);
+        let (first, next) = (claude("run-1"), claude("run-2"));
+        assert!(starts(&hooks, first).contains("on shift there as \"agent-b\""));
+        hooks.with(CLAUDE, "run-1").does(&["claim", &id]);
+        assert_eq!(hook(&hooks, first, &first.ends(&b.folder, "other")), None);
+        let last_real: i64 = about(&b, "last_heard");
 
-    let said = starts(&hooks, next);
-    assert!(said.contains("on shift there as \"agent-b\""), "{said}");
-    assert!(said.contains("You have:\nTST-1:\n"), "{said}");
-    assert_eq!(uses_a_tool(&hooks, next), None);
-    assert!(about::<i64>(&b, "last_heard") > last_real);
-    assert_eq!(
-        about::<String>(&b, "json_quote(external_id)"),
-        team.run("run-2")
-    );
+        let said = starts(&hooks, next);
+        assert!(said.contains("on shift there as \"agent-b\""), "{said}");
+        assert!(said.contains("You have:\nTST-1:\n"), "{said}");
+        assert_eq!(uses_a_tool(&hooks, next), None);
+        assert!(about::<i64>(&b, "last_heard") > last_real);
+        let run = "json_quote(external_id)";
+        assert_eq!(about::<String>(&b, run), team.run("run-2"));
+        let typed = hooks.with(CLAUDE, "run-2");
+        match typed_first {
+            "mine" => drop(typed.does(&["mine"])),
+            "comment" => drop(typed.does(&["comment", &id, "More"])),
+            _ => {}
+        }
 
-    hooks
-        .with(CLAUDE, "run-2")
-        .does(&["--agent", "agent-a", "sign-on"]);
-    let stands = "iif(external_id IS NULL AND NOT hooked AND ended_at IS NULL, 'true', 'false')";
-    assert!(about::<bool>(&b, stands));
-    assert_eq!(about::<i64>(&b, "last_heard"), last_real);
-    assert_ne!(who_has(&b, &id), Value::Null);
-    // What the conversation does now is a sign of its own agent, and of nobody else.
-    let heard: i64 = about(&a, "last_heard");
-    assert_eq!(uses_a_tool(&hooks, next), None);
-    assert!(about::<i64>(&a, "last_heard") > heard);
-    assert_eq!(about::<i64>(&b, "last_heard"), last_real);
-    let said = context(hook(&hooks, next, &next.starts(&b.folder, "compact")));
-    assert!(said.contains("on shift there as \"agent-a\""), "{said}");
-    assert_eq!(about::<i64>(&b, "last_heard"), last_real);
+        typed.does(&["--agent", "agent-a", "sign-on"]);
+        let heard: i64 = about(&a, "last_heard");
+        if typed_first == "comment" {
+            // The folder's agent has said something from this conversation itself, so
+            // it stays in it. The run has two names then, and its hooks count for neither.
+            assert_eq!(about::<String>(&b, run), team.run("run-2"));
+            assert!(about::<i64>(&b, "last_heard") > last_real);
+            assert_eq!(uses_a_tool(&hooks, next), None);
+            assert_eq!(about::<i64>(&a, "last_heard"), heard);
+            continue;
+        }
+        // A look is no word of its own, and changes nothing about that.
+        let stands =
+            "iif(external_id IS NULL AND NOT hooked AND ended_at IS NULL, 'true', 'false')";
+        assert!(about::<bool>(&b, stands), "{typed_first}");
+        assert_eq!(about::<i64>(&b, "last_heard"), last_real, "{typed_first}");
+        assert_ne!(who_has(&b, &id), Value::Null);
+        // What the conversation does now is a sign of its own agent, and of nobody else.
+        assert_eq!(uses_a_tool(&hooks, next), None);
+        assert!(about::<i64>(&a, "last_heard") > heard);
+        assert_eq!(about::<i64>(&b, "last_heard"), last_real);
+        let said = context(hook(&hooks, next, &next.starts(&b.folder, "compact")));
+        assert!(said.contains("on shift there as \"agent-a\""), "{said}");
+        assert_eq!(about::<i64>(&b, "last_heard"), last_real);
+    }
 }
 
 /// A program can name the folder by a link. The name is looked for above the real folder,
@@ -792,7 +808,11 @@ fn nothing_that_is_full_or_missing_or_closed_troubles_the_program() {
     let team = Team::new();
     let a = agent(&team, "agent-a");
     let id = team.issue("One");
-    let session = claude("run-1");
+    // Some of these events go to the program as they are written here, so with the run's
+    // whole name. With two names for one run, two files would count its tools, and the
+    // one that is swapped below could be the other one's.
+    let run = team.run("run-1");
+    let session = claude(&run);
     starts(&a, session);
     a.does(&["claim", &id]);
     let (used, start) = (
