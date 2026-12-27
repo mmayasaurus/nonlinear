@@ -675,6 +675,30 @@ test('what the browser needs to lay a text out counts too', () => {
   }
 })
 
+test('a text that the browser would take too long to lay out is shown as it was written', () => {
+  // The parser itself takes no time here.
+  vi.spyOn(performance, 'now').mockReturnValue(9_000_000)
+  const words = (word: string, length: number) => `${word} `.repeat(Math.ceil(length / (word.length + 1)))
+  const long = 'ப'.repeat(38)
+  const title = words(long, 46_000)
+  const sentence = 'அது மூன்றாவது படிக்குப் பிறகு நின்றுவிடுகிறது ஏனெனில் கோப்பு இன்னும் திறந்திருக்கிறது.'
+  const rare = words('ሰላም', 40_000)
+  for (const [name, text, is] of [
+    ['very long words, 46,000 letters', title, 'formatted'],
+    ['the same in the title of a link that is used four times', `${'[a] '.repeat(4)}\n\n[a]: https://b.example "${title}"`, 'as written'],
+    ['the same deep in quotes', `${'> '.repeat(32)}${'[a] '.repeat(4)}\n\n[a]: https://b.example "${title}"`, 'as written'],
+    ['what people write, as much as a text may have', words(sentence, 49_000), 'formatted'],
+    ['a cell with 12,000 letters in very long words', `|a|\n|-|\n|${words(long, 12_000)}|`, 'formatted'],
+    ['a cell with 30,000', `|a|\n|-|\n|${words(long, 30_000)}|`, 'as written'],
+    ['letters that are not common, 40,000', rare, 'formatted'],
+    ['the same in a title that is used twice', `[a] [a]\n\n[a]: https://b.example "${rare}"`, 'as written'],
+  ] as const) {
+    // Each one as if nothing else had been drawn for a while.
+    renew()
+    expect(together([text]), name).toEqual([is])
+  }
+})
+
 test('many texts share half a second, and each one is given up only after all of it', () => {
   // Each look at the clock is 30 milliseconds later.
   let now = 1_000_000

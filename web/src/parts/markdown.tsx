@@ -123,6 +123,9 @@ const endless = /(?:[!"')*,.:;?_~\]]|&[a-z]*;?){1000}/i
 const MOST_ADDRESSES = 1_000
 /** So often the script can change. */
 const MOST_CHANGES = 10_000
+/** So long the browser may take to lay out one text, by our own count, in milliseconds. That
+    count is for a narrow column, where it takes longest. */
+const LONGEST_LAYOUT = 2 * SHARE
 function isTooMuch(all: string): boolean {
   if (all.length > LONGEST) return true
   const text = outsideOfCode(all)
@@ -656,7 +659,8 @@ function wordsIn({ value, properties = {} }: Piece): string[] {
 
     It stops a text that shows much more than was written, one whose parts lie too deep inside
     each other, and one in which the script changes too often: a letter can be written by its
-    number. And it counts what the browser has to lay out. */
+    number. And it counts what the browser has to lay out, and stops a text for which that
+    would take too long. */
 function countAll(watch: Watch) {
   return (tree: Piece) => {
     const open = (tree.children ?? []).map((piece) => ({ piece, depth: 1, times: 1 }))
@@ -676,6 +680,9 @@ function countAll(watch: Watch) {
       watch.slow.accents += accents * times
       watch.slow.changes += changes * times
       if (watch.slow.changes > MOST_CHANGES) throw new RangeError('This text changes its script too often.')
+      // No clock can end what the browser does with a text. So what would take it longer than
+      // the page may stand still is not handed to it.
+      if (layout(watch.slow, watch.pieces) > LONGEST_LAYOUT) throw new RangeError('This text takes too long to lay out.')
       if (depth > DEEPEST) throw new RangeError('This text lies too deep inside itself.')
       for (const child of piece.children ?? []) open.push({ piece: child, depth: depth + 1, times })
     }

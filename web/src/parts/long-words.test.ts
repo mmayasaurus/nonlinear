@@ -164,6 +164,24 @@ test('how often the script changes, and how many letters are costly', () => {
   expect(slowIn('Größe'.normalize('NFD')).accents).toBe(1)
 })
 
+test('a letter that is not common counts as the worst one, in a word of any length', () => {
+  // Bengali as people write it, and with a sign that few fonts have.
+  expect(slowIn('ব'.repeat(10)).costly).toBe(10)
+  expect(slowIn(`${'ব'.repeat(9)}\u09fc`).costly).toBe(9 + 12)
+  // A script that isn't on the list.
+  expect(slowIn('ሰላም').costly).toBe(3 * 12)
+  expect(slowIn('ሰ'.repeat(30)).costly).toBe(30 * 12)
+  // A letter of two halves counts once.
+  expect(slowIn('\u{12000}'.repeat(3)).costly).toBe(3 * 12)
+  // What ends a sentence is common, and so is the sign that picks a form.
+  expect(slowIn('گفت؟').costly).toBe(4)
+  expect(slowIn('❤\ufe0f').costly).toBe(1)
+  expect(slowIn('❤\ufe00').costly).toBe(12)
+  // What costs nothing still does, and a sentence of Thai is counted as before.
+  expect(slowIn('漢字 and Größe').costly).toBe(0)
+  expect(slowIn('ก'.repeat(100)).costly).toBe(100)
+})
+
 test('a long text is cut into pieces, behind a space and nowhere else', () => {
   const pieces = (value: string) => {
     const tree = { type: 'root', children: [{ type: 'text', value }] }
