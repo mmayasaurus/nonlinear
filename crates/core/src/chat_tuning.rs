@@ -12,18 +12,25 @@ use crate::chats::{model_name, owner_only};
 use crate::sizes::TUNING;
 use crate::{ChatPlace, CoreError, Ctx, Store, Tuning};
 
-/// What a setting is called that would hold a key.
-const KEYS: [&str; 10] = [
-    "key",
+/// What a setting is called that would hold a key, by its letters: all of its name,
+const KEYS: [&str; 3] = ["key", "token", "bearer"];
+/// or the end of it. Not "key" or "token" at the end alone: `max_tokens` and
+/// `prompt_cache_key` are settings as any other.
+const KEYS_AT_THE_END: [&str; 14] = [
     "apikey",
-    "token",
+    "secretkey",
+    "privatekey",
+    "accesskey",
     "apitoken",
     "authtoken",
     "accesstoken",
+    "refreshtoken",
+    "sessiontoken",
+    "bearertoken",
     "password",
+    "passwd",
     "secret",
     "authorization",
-    "bearer",
 ];
 
 impl Store {
@@ -86,7 +93,8 @@ pub(crate) fn program_name(program: AiProgram) -> String {
     }
 }
 
-/// The settings as they are kept, refused if they are too much or hold a key.
+/// The settings as they are kept, refused if they are too much or one of them is called
+/// like a key, however deep inside it is.
 pub(crate) fn as_text(tuning: &Tuning) -> Result<String, CoreError> {
     let text = serde_json::to_string(tuning)?;
     if text.len() > TUNING {
@@ -94,12 +102,32 @@ pub(crate) fn as_text(tuning: &Tuning) -> Result<String, CoreError> {
             "The settings of a chat can be 20,000 bytes at most. Leave some of them out.".into(),
         ));
     }
-    if tuning.0.keys().any(|name| KEYS.contains(&&*letters(name))) {
+    let mut all = tuning.0.iter();
+    if all.any(|(name, value)| is_called_like_a_key(name) || has_a_key(value)) {
         return Err(CoreError::Invalid(
             "A key, a token or a password is never kept among the settings of a model.".into(),
         ));
     }
     Ok(text)
+}
+
+/// Whether a setting would hold a key, by what it is called. It is a guard against a
+/// mistake, and no more: a key under another name is not seen.
+fn is_called_like_a_key(name: &str) -> bool {
+    let name = letters(name);
+    KEYS.contains(&&*name) || KEYS_AT_THE_END.iter().any(|end| name.ends_with(end))
+}
+
+/// Whether a value has a setting anywhere inside it that is called like a key.
+fn has_a_key(value: &Value) -> bool {
+    match value {
+        Value::Array(all) => all.iter().any(has_a_key),
+        Value::Object(all) => {
+            let mut all = all.iter();
+            all.any(|(name, value)| is_called_like_a_key(name) || has_a_key(value))
+        }
+        _ => false,
+    }
 }
 
 /// Settings as they were kept. What can't be read counts as none.

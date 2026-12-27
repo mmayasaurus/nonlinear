@@ -1377,6 +1377,48 @@ fn by_itself_is_never_a_usual_setting() {
 }
 
 #[test]
+fn no_setting_that_is_called_like_a_key_is_kept_however_deep_it_is() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let refused = "A key, a token or a password is never kept among the settings of a model.";
+    for settings in [
+        json!({ "api_key": "x" }),
+        json!({ "openai_api_key": "x" }),
+        json!({ "headers": { "api_key": "x" } }),
+        json!({ "headers": { "X-Api-Key": "x" } }),
+        json!({ "extra": [1, { "Authorization": "x" }] }),
+        json!({ "a": { "b": [[{ "c": { "clientSecret": "x" } }]] } }),
+        json!({ "more": { "refresh_token": "x" } }),
+        json!({ "more": { "Password": null } }),
+        json!({ "my access-token": 1 }),
+    ] {
+        let settings = tuning(settings);
+        let in_a_chat = b.store.chat_tune(&owner_ctx(), chat, &settings, "");
+        assert_eq!(invalid(in_a_chat), refused, "{settings:?}");
+        let usual = b
+            .store
+            .set_tuning_usual(&owner_ctx(), &ON_AN_ACCOUNT, "model-a", &settings);
+        assert_eq!(invalid(usual), refused, "{settings:?}");
+    }
+    assert_eq!(page(&b.store, chat).tuning, tuning(json!({})));
+    // What only sounds a little like one is a setting as any other.
+    let fine = json!({
+        "max_tokens": 5,
+        "stop_token": "</s>",
+        "prompt_cache_key": "a",
+        "keyboard": true,
+        "hotkeys": [],
+        "more": { "max_tokens": 1, "tokens": [{ "secretary": 1 }] },
+    });
+    let fine = tuning(fine);
+    b.store.chat_tune(&owner_ctx(), chat, &fine, "").unwrap();
+    assert_eq!(page(&b.store, chat).tuning, fine);
+    b.store
+        .set_tuning_usual(&owner_ctx(), &ON_AN_ACCOUNT, "model-a", &fine)
+        .unwrap();
+}
+
+#[test]
 fn a_search_without_a_letter_finds_nothing() {
     let b = Bench::quick();
     let chat = new_chat(&b);
