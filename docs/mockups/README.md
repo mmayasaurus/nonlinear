@@ -27,7 +27,7 @@ The approved look, and the scripts that draw it.
 - `yours.py`: stage 4, make it yours: Appearance with own colors, fonts and icon sets, two more themes, calendar, table, timeline, map, saved views and favorites, tabs, the menu bar's list, a new issue from any app. The colors of Marigold and Sea Glass, and six icons, are in this file and not in `kit.py` yet
 - `rooms.py`: stages 5 and 6: rooms, who is on shift, stopping everything, and the orchestrator: giving a project one, its chat, a goal that becomes a plan, the plan while it runs
 - `routing.py`: stages 6c and 6d: the page Who does what, choosing the main agent, handing work on in its chat and why, a chat that picks its model itself; the page Ways of working, one way step by step, rules in one's own words, one box for every wish, and an issue on its way; the page Instructions, what one agent really gets, and revising what a company wrote; the little i
-- `tools.py`: tools and skills, the part of stage 9e that moves forward: what the accounts have already and on which of them it works, one tool opened, one sign-in for all accounts, three suggestions and one of them before it is added; the library of skills, and the skills that one issue got
+- `tools.py`: tools and skills, the part of stage 9e that moves forward: what the accounts have already and on which of them it works, one tool opened, one sign-in for all accounts, a key that is made by hand, three suggestions and one of them before it is added; skills at the first look, the library, and the skills that one issue got
 - `canvas.py`, `canvas_states.py`: stage 8, the canvas: sketching with the agents, marking a spot and writing a note, talking beside it, versions, what changed, issues, "Try it"; and a note whose spot has changed or is gone, everything as a list
 - `workbench.py`, `workbench_more.py`: stage 11, the workbench: the code of an issue, notes on lines, writing by hand, the terminal, the running app, tests, several agents at work, what changed in words and pictures; before a command runs, the main copy, a review, code on the phone
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
@@ -270,19 +270,23 @@ The owner hasn't said yes to these yet.
 | What | Drawings |
 |---|---|
 | What is connected already, on which accounts it works, and three suggestions; the same with its folded options open | `Tools`, `ToolsMore`, `ToolsDark`, `ToolsSmall` |
-| One tool, opened: a line for each account, what it can do, who may use it | `ToolOpen` |
-| One sign-in for all accounts; the same with the second way open | `ToolEverywhere`, `ToolEverywhereEach` |
+| One tool, opened: a line for each account, what it may do, who may use it | `ToolOpen` |
+| One sign-in for all accounts; the same with the second way open; a key that is made by hand | `ToolEverywhere`, `ToolEverywhereEach`, `ToolKey` |
 | A suggestion, before it is added | `ToolAdd` |
-| The library of skills; the skills that one issue got | `Skills`, `IssueSkills` |
+| Skills at the first look; the library; the same with its folded option open; the skills that one issue got | `SkillsFirst`, `Skills`, `SkillsMore`, `IssueSkills` |
 
 - "Crew and accounts" gets a seventh tab, "Tools and skills", after Instructions. Only these drawings show it. `crewhead` in `kit.py` takes it as an option, so every older drawing is as it was.
 - Seven tabs don't fit the smallest window beside the name of the page. There the name leaves the head, and all tabs stay in sight (`ToolsSmall`): the list at the left says where one is, and a screen reader still gets the name. The two small drawings of who does what and of a way still have six tabs and the name.
 - A tool is something an agent can use. A skill is a guide for one kind of work. A plug-in is a package of both, made for one program. "MCP" stands once, small, on the page of the tools.
 - Tools and skills are two halves of one page, with a switch on top.
-- One row for each thing, and never one for each account. The second line of a row says where it works, always in the same words: "On all your accounts", "On 2 of 6", "Signed out on", "Only on".
-- "Use it everywhere" takes the sign-in through Nonlinear where it can. The window says why a new sign-in is needed: Nonlinear never reads the sign-in of another program. What an account has of its own stays as it is.
-- A tool that reads is offered to every agent. One that changes or sends something asks first. That sentence stays in sight, and who may use which tool is folded while it is as at first.
-- Before a tool is added, the window says who made it, where it runs, and what it can do. "It can do on this Mac what you can do" stands only at a tool that runs on this Mac. The window adds nothing: the app asks once more, in a window that it draws itself.
+- One row for each thing, and never one for each account. The second line of a row says where it works, always in the same words: "All your agents, through gh on this Mac", "On all your accounts", "On 2 of 6", "Signed out on", "Only on".
+- Opening the page looks at names and addresses only. "Check now" connects to each tool for a moment, and says so.
+- There are three kinds of service. One has a page of its own to sign in (`ToolEverywhere`, Notion). One needs a key that the owner makes there and pastes once (`ToolKey`, GitHub, where `gh` works already). One lets in only apps that it has chosen, so each account connects by itself: that is a fact about the service, and Figma among the suggestions says it.
+- What an account has of its own stays as it is, and is on from the start, also in work that runs by itself. Each such tool has a switch for that (`ToolOpen`).
+- What a tool may do is a choice of the owner's, for reading, changing and sending each: "Asks you first", "May do it by itself", "Never". At first what changes or sends something asks. It counts where the tool comes through Nonlinear. With an account's own tool the program decides, and Nonlinear can't see what is done with it.
+- Before a tool is added, the window says who made it, where it runs, and what it can do. "It can do on this Mac what you can do" stands only at a tool that runs on this Mac. One press adds it.
+- Skills are found in the accounts, and stay there until the owner brings them in (`SkillsFirst`). Then every account gets them, each run only those that fit, and the copy in the account is turned off.
+- How many skills a run gets at most is a setting (8, 20 or all), folded, with the reason beside it.
 - A skill that 20 runs got and none opened is offered for "Only when I say so". "Only when I say so" means that the owner adds it at an issue ("Give it one more…" in `IssueSkills`).
 - The accounts are the six of the page AI accounts. The services and their makers are samples, written as plain words.
 
