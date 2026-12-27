@@ -435,7 +435,14 @@ fn a_hook_says_which_settings_its_program_was_given() {
     // With this switch Claude Code takes the folder out of what its hooks see. So that there is
     // none says nothing then, and Codex doesn't know it.
     let scrub = ("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1");
-    assert_eq!(says(claude("run-1"), &[scrub]), None);
+    for on in ["1", "true", "TRUE", "True"] {
+        assert_eq!(says(claude("run-1"), &[(scrub.0, on)]), None, "{on}");
+    }
+    // Whoever has switched it off has a sign from the usual settings.
+    for off in ["0", "false", "", "no", "2"] {
+        let said = says(claude("run-1"), &[(scrub.0, off)]);
+        assert_eq!(said, Some(json!("usual")), "{off:?}");
+    }
     let folder = Some(json!({ "folder": "/one" }));
     assert_eq!(says(claude("run-1"), &[scrub, both[0]]), folder);
     assert_eq!(says(codex("run-1"), &[scrub]), Some(json!("usual")));

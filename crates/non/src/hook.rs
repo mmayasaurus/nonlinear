@@ -5,7 +5,7 @@
 //! always 0, nothing goes to the errors, and it takes less than 2 seconds.
 
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::panic;
 use std::path::{Path, PathBuf};
@@ -37,9 +37,9 @@ const LONGEST: Duration = Duration::from_millis(1500);
 /// the same wherever the agent goes.
 pub(crate) const CLAUDE_STARTED_IN: &str = "CLAUDE_PROJECT_DIR";
 
-/// If this is set, Claude Code takes more out of the environment of its hooks, the folder of its
-/// settings too (code.claude.com/docs/en/env-vars, "What the subprocess environment scrub
-/// removes").
+/// If this is `1` or `true`, Claude Code takes more out of the environment of its hooks, the
+/// folder of its settings too (code.claude.com/docs/en/env-vars, "What the subprocess
+/// environment scrub removes").
 const SCRUB: &str = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB";
 
 /// How often it is said that an agent uses tools.
@@ -263,9 +263,7 @@ pub(crate) fn whose(
 fn settings(program: Program, variable: impl Fn(&str) -> Option<OsString>) -> Option<SettingsOf> {
     let name = program.ai().folder_variable()?;
     match variable(name).filter(|folder| !folder.is_empty()) {
-        None if program == Program::Claude && variable(SCRUB).is_some_and(|it| !it.is_empty()) => {
-            None
-        }
+        None if program == Program::Claude && variable(SCRUB).is_some_and(|it| is_on(&it)) => None,
         None => Some(SettingsOf::Usual),
         Some(folder) => {
             let folder = PathBuf::from(folder);
@@ -273,6 +271,13 @@ fn settings(program: Program, variable: impl Fn(&str) -> Option<OsString>) -> Op
             can_be_said.then_some(SettingsOf::Folder(folder))
         }
     }
+}
+
+/// Whether a switch is on. Somebody can also set it to `0`, to have it off.
+fn is_on(switch: &OsStr) -> bool {
+    ["1", "true"]
+        .iter()
+        .any(|on| switch.eq_ignore_ascii_case(on))
 }
 
 /// What an agent has to know when it starts and can't go on shift: who is there, and
