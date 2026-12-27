@@ -121,7 +121,11 @@ pub(crate) fn issue_view(
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
-             i.updated_at, i.finished_at, i.stuck_by, t.agents_check, i.proof_level
+             i.updated_at, i.finished_at, i.stuck_by, t.agents_check, i.proof_level,
+             (SELECT actor FROM events WHERE issue_id = i.id AND kind = 'issue.description'
+                  ORDER BY id DESC LIMIT 1),
+             (SELECT actor FROM events WHERE issue_id = i.id AND kind = 'issue.done_means'
+                  ORDER BY id DESC LIMIT 1)
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -171,12 +175,18 @@ pub(crate) fn issue_view(
                 branch_name: String::new(),
                 links: Vec::new(),
                 created_by: String::new(),
+                described_by: r.get(24)?,
+                lined_by: r.get(25)?,
             };
             let (touches, created_by): (String, String) = (r.get(15)?, r.get(17)?);
             Ok((view, touches, created_by, r.get::<_, bool>(22)?))
         },
     )?;
     view.touches = serde_json::from_str(&touches)?;
+    for by in [&mut view.described_by, &mut view.lined_by] {
+        let another = by.take().filter(|by| *by != created_by);
+        *by = another.map(|by| shown(conn, by)).transpose()?;
+    }
     view.created_by = shown(conn, created_by)?;
     view.stuck_by = view.stuck_by.take().map(|by| shown(conn, by)).transpose()?;
     view.proof_level = proof_level(conn, issue)?;

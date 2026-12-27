@@ -63,6 +63,12 @@ pub struct IssueView {
     /// Every other issue this one is tied to, finished ones too.
     pub links: Vec<Link>,
     pub created_by: String,
+    /// Who wrote the description last, and who the lines of "done means", if that isn't
+    /// whoever filed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub described_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lined_by: Option<String>,
     pub created_at: Ms,
     pub updated_at: Ms,
     pub finished_at: Option<Ms>,

@@ -24,7 +24,7 @@ pub use call::{
     Reply, Saved, names_its_run,
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
-pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
+pub use quote::{OUTSIDE, breaks_line, by_an_agent, quoted, quoted_by, quoted_from};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, Flag, HistoryLine, IssueRow, LabelView, Part, ProjectView,
     Rows, RowsPage, StatusView, TeamView,

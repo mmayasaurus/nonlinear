@@ -8,7 +8,8 @@ use std::cmp::Reverse;
 
 use nonlinear_wire::{
     AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
-    Handoff, Hit, IssueView, LET_GO, NextItem, NextKind, name_key, quoted, quoted_from,
+    Handoff, Hit, IssueView, LET_GO, NextItem, NextKind, by_an_agent, name_key, quoted, quoted_by,
+    quoted_from,
 };
 
 use crate::time::Times;
@@ -79,6 +80,17 @@ impl Show {
         } else {
             format!("\"{name}\"")
         }
+    }
+
+    /// An author, if that is another agent than the one that reads.
+    fn another<'n>(&self, name: &'n str) -> Option<&'n str> {
+        let is_agent = name != "owner" && name != "system";
+        (is_agent && !self.is_me(name)).then_some(name)
+    }
+
+    /// Somebody's text under a label of ours, marked if another agent wrote it.
+    fn said(&self, label: &str, text: &str, outside: bool, by: &str) -> String {
+        format!("{label}:\n{}", quoted_by(text, outside, self.another(by)))
     }
 
     fn by(&self, name: &str, at: i64) -> String {
@@ -196,9 +208,10 @@ impl Show {
         let id = &issue.id;
         let mut parts = vec![self.top(issue)];
         if !issue.description.trim().is_empty() {
+            let by = issue.described_by.as_ref().unwrap_or(&issue.created_by);
             parts.push(format!(
                 "## Description\n{}",
-                quoted_from(&issue.description, issue.outside)
+                quoted_by(&issue.description, issue.outside, self.another(by))
             ));
         }
         parts.push(self.done_means(issue));
@@ -267,7 +280,7 @@ impl Show {
                 self.who(by),
                 since.unwrap_or_default()
             );
-            lines.push(field(&label, why, false));
+            lines.push(self.said(&label, why, false, by));
         }
         for (label, text) in [("Type", &issue.kind), ("Area", &issue.area)] {
             if let Some(text) = text {
@@ -310,6 +323,10 @@ impl Show {
             "## Done means\n{met} of {} met.{who}",
             issue.done_means.len()
         )];
+        // Once for all of them, which have the line for outside each.
+        let by = issue.lined_by.as_ref().unwrap_or(&issue.created_by);
+        let by = self.another(by).filter(|_| !issue.outside);
+        lines.extend(by.map(by_an_agent));
         for (number, line) in (1..).zip(&issue.done_means) {
             let file = line.attachment.is_some() || line.gone_file.is_some();
             let shown = line.proof.is_some() || file;
@@ -324,7 +341,8 @@ impl Show {
             let label = format!("{number}. {state}. It says");
             lines.push(field(&label, &line.text, issue.outside));
             if let Some(proof) = &line.proof {
-                lines.push(field("What shows it", proof, false));
+                let by = line.by.as_deref().unwrap_or("owner");
+                lines.push(self.said("What shows it", proof, false, by));
             }
             if let Some(file) = &line.attachment {
                 lines.push(self.shown_file(file));
@@ -417,11 +435,12 @@ impl Show {
                 self.at(ask.asked_at)
             ),
         };
-        let mut lines = vec![field(&label, &ask.question, false)];
+        let asker = ask.crew.as_deref().unwrap_or("system");
+        // Once for all that belongs to the question.
+        let mut lines = vec![self.said(&label, &ask.question, false, asker)];
         for choice in &ask.choices {
             lines.push(quoted("- ", choice));
         }
-        let asker = ask.crew.as_deref().unwrap_or("Nonlinear");
         for (label, text) in [
             (format!("What {} would choose", self.who(asker)), &ask.pick),
             ("Why".into(), &ask.reason),
@@ -441,7 +460,8 @@ impl Show {
                     ),
                     None => format!("Answered by the owner, {}", self.at(at)),
                 };
-                lines.push(field(&label, answer, false));
+                let by = ask.reported_by.as_deref().unwrap_or("owner");
+                lines.push(self.said(&label, answer, false, by));
             }
             _ if ask.reopened_at.is_some() => lines.push(
                 "It is open again: the owner says that the answer it had isn't what they said."
@@ -458,6 +478,8 @@ impl Show {
             line.push_str(" Nonlinear wrote it when the claim ended.");
         }
         let mut lines = vec![line];
+        // Once for all of it.
+        lines.extend(self.another(&handoff.by).map(by_an_agent));
         let branch = handoff.branch_is();
         for (label, text) in [
             (LET_GO, handoff.reason.as_deref().unwrap_or_default()),
@@ -509,7 +531,8 @@ impl Show {
         if comment.body.trim().is_empty() {
             lines.push(format!("{label}."));
         } else {
-            lines.push(field(&label, &comment.body, comment.outside));
+            let (body, outside) = (&comment.body, comment.outside);
+            lines.push(self.said(&label, body, outside, &comment.author));
         }
         if let Some(file) = &comment.attachment {
             lines.push(self.shown_file(file));
@@ -536,9 +559,14 @@ impl Show {
             "rule" => format!("Rule {id}, by {by}. It begins"),
             _ => format!("Fact {id}, learned by {by}. It begins"),
         };
-        let mut lines = field(&label, &hit.title, hit.outside);
+        // Of an issue and a comment that is only the title. A fact begins there.
+        let is_title = matches!(hit.kind.as_str(), "issue" | "comment");
+        let by = if is_title { "owner" } else { &hit.by };
+        let mut lines = self.said(&label, &hit.title, hit.outside, by);
         if !hit.snippet.trim().is_empty() && hit.snippet != hit.title {
-            lines = format!("{lines}\n{}", field("Found in", &hit.snippet, hit.outside));
+            let by = if is_title { &hit.by } else { "owner" };
+            let found = self.said("Found in", &hit.snippet, hit.outside, by);
+            lines = format!("{lines}\n{found}");
         }
         lines
     }

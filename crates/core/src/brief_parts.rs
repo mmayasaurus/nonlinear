@@ -2,7 +2,7 @@
 //! line, so that none of it can pass for a heading or for something Nonlinear
 //! says.
 
-use nonlinear_wire::{BRANCH_NAME, FILES, LET_GO, name_key};
+use nonlinear_wire::{BRANCH_NAME, FILES, LET_GO, by_an_agent, name_key, quoted_by};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::brief::{Entry, Part, Share};
@@ -33,6 +33,8 @@ pub(crate) struct About<'a> {
     gap: Ms,
     pub issue: &'a Found,
     pub view: &'a IssueView,
+    /// The name of the agent that reads, in the form that names are compared in.
+    me: Option<String>,
 }
 
 /// The nine parts, in the order they are read.
@@ -44,7 +46,12 @@ pub(crate) fn parts(
     issue: &Found,
     view: &IssueView,
 ) -> Result<Vec<Part>, CoreError> {
+    let me = match ctx.actor {
+        Actor::Crew(_) => Some(name_key(&shown(conn, ctx.actor.author()?)?)),
+        _ => None,
+    };
     let about = About {
+        me,
         conn,
         ctx,
         now,
@@ -118,6 +125,11 @@ pub(crate) fn field(label: &str, text: &str, outside: bool) -> String {
     format!("{label}:\n{}", quoted_from(text, outside))
 }
 
+/// The same for a text that an agent may have written: one that somebody else reads.
+pub(crate) fn field_by(label: &str, text: &str, outside: bool, agent: Option<&str>) -> String {
+    format!("{label}:\n{}", quoted_by(text, outside, agent))
+}
+
 /// An agent's name in quotation marks, or the owner.
 pub(crate) fn who(name: &str) -> String {
     if name == "owner" {
@@ -128,6 +140,13 @@ pub(crate) fn who(name: &str) -> String {
 }
 
 impl About<'_> {
+    /// An author, if that is another agent than the one that reads. What the owner says
+    /// counts, and nobody has to be told of their own words.
+    pub(crate) fn another<'n>(&self, name: &'n str) -> Option<&'n str> {
+        let is_agent = name != "owner" && name != "system";
+        (is_agent && self.me.as_ref() != Some(&name_key(name))).then_some(name)
+    }
+
     fn is_outside(&self, text: Text) -> bool {
         text.is_outside(self.view.outside)
     }
@@ -188,10 +207,12 @@ impl About<'_> {
         if let Some(why) = &view.stuck {
             let by = view.stuck_by.as_deref().unwrap_or("someone");
             let label = format!("Why it is stuck, as said by {}", who(by));
-            lines.push(field(&label, why, false));
+            lines.push(field_by(&label, why, false, self.another(by)));
         }
         if !view.description.trim().is_empty() {
-            lines.push(field("Description", &view.description, outside));
+            let by = view.described_by.as_ref().unwrap_or(&view.created_by);
+            let by = self.another(by);
+            lines.push(field_by("Description", &view.description, outside, by));
         }
         lines.extend(self.files()?);
         let comments = view.comments.len();
@@ -280,6 +301,10 @@ impl About<'_> {
         let none = self.view.done_means.is_empty().then_some(none);
         let first: Vec<&str> = none.into_iter().chain(self.view.who_checks()).collect();
         let first = (!first.is_empty()).then(|| first.join(" "));
+        // Once for all the lines, which have the line for outside each.
+        let by = self.view.lined_by.as_ref().unwrap_or(&self.view.created_by);
+        let marked = none.is_none() && !self.is_outside(Text::Own);
+        let by = self.another(by).filter(|_| marked).map(by_an_agent);
         let lines = (1..)
             .zip(&self.view.done_means)
             .map(|(number, line): (usize, _)| {
@@ -297,7 +322,8 @@ impl About<'_> {
                 let mut entry = field(&label, &line.text, self.is_outside(Text::Own));
                 if let Some(proof) = &line.proof {
                     let outside = self.is_outside(Text::Note);
-                    entry = format!("{entry}\n{}", field("Proof", proof, outside));
+                    let by = line.by.as_deref().and_then(|by| self.another(by));
+                    entry = format!("{entry}\n{}", field_by("Proof", proof, outside, by));
                 }
                 if let Some(file) = &line.attachment {
                     let newer = if file.newest > file.version {
@@ -318,7 +344,8 @@ impl About<'_> {
                 }
                 entry
             });
-        first.into_iter().chain(lines).map(Entry::whole).collect()
+        let first = first.into_iter().chain(by);
+        first.chain(lines).map(Entry::whole).collect()
     }
 
     /// The newest handoffs first. While the issue waits to be checked, the
@@ -333,6 +360,10 @@ impl About<'_> {
             let mut entry = format!("By {}, {}.", who(&handoff.by), self.ago(handoff.at));
             if handoff.automatic {
                 entry.push_str(" Nonlinear wrote this when the claim ended.");
+            }
+            // Once for all of it.
+            if let Some(name) = self.another(&handoff.by) {
+                entry = format!("{entry}\n{}", by_an_agent(name));
             }
             let reason = handoff.reason.as_deref().unwrap_or_default();
             let branch = handoff.branch.as_deref().unwrap_or_default();
@@ -373,9 +404,11 @@ impl About<'_> {
             .collect::<Result<_, _>>()?;
         let mut entries = Vec::new();
         for (author, body, outside, at) in found {
-            let by = who(&shown(self.conn, author)?);
+            let author = shown(self.conn, author)?;
+            let by = who(&author);
             let label = format!("How it was resolved, by {by}, {}", self.ago(at));
-            entries.push(Entry::whole(field(&label, &body, outside)));
+            let text = field_by(&label, &body, outside, self.another(&author));
+            entries.push(Entry::whole(text));
         }
         Ok(entries)
     }

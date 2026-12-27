@@ -72,4 +72,9 @@ waiting: boolean, branch_name: string,
 /**
  * Every other issue this one is tied to, finished ones too.
  */
-links: Array<Link>, created_by: string, created_at: number, updated_at: number, finished_at: number | null, };
+links: Array<Link>, created_by: string, 
+/**
+ * Who wrote the description last, and who the lines of "done means", if that isn't
+ * whoever filed it.
+ */
+described_by?: string | null, lined_by?: string | null, created_at: number, updated_at: number, finished_at: number | null, };
