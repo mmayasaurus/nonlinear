@@ -74,3 +74,35 @@ fn the_settings_open_at_the_page_of_the_app() {
         format!("{all}?id=org.example.one")
     );
 }
+
+/// The Mac takes the folder two above for the app, and only if it is called one.
+#[test]
+fn a_program_that_lies_elsewhere_belongs_to_no_app() {
+    let dir = TempDir::new().unwrap();
+    let program = app(dir.path(), INFO);
+    let sealed = dir.path().join("One.app/Contents/_CodeSignature");
+    fs::create_dir(&sealed).unwrap();
+    fs::write(sealed.join("CodeResources"), "").unwrap();
+    assert!(of(&program).is_some());
+    let whole = program.ancestors().nth(3).unwrap();
+    for (from, to, moved) in [
+        // In the app, and not where its program is.
+        (
+            whole.join("Contents/MacOS"),
+            whole.join("Contents/Helpers"),
+            "one",
+        ),
+        (
+            whole.to_owned(),
+            whole.with_extension("folder"),
+            "Contents/MacOS/one",
+        ),
+    ] {
+        fs::rename(&from, &to).unwrap();
+        let moved = to.join(moved);
+        assert!(moved.is_file());
+        assert_eq!(of(&moved), None, "{}", moved.display());
+        fs::rename(to, from).unwrap();
+    }
+    assert!(of(&program).is_some());
+}

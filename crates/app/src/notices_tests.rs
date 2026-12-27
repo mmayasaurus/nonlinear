@@ -23,6 +23,8 @@ pub struct MadeUp {
     /// What the owner says when they are asked.
     answer: Mutex<Result<MacShows, String>>,
     there: Mutex<Vec<Card>>,
+    /// What was done with notices, in that order.
+    did: Mutex<Vec<String>>,
     /// All that were ever shown.
     shown: Mutex<Vec<Card>>,
     asked: Mutex<u32>,
@@ -53,6 +55,7 @@ impl Center for MadeUp {
             return Err("no".into());
         }
         self.shown.lock().unwrap().push(card.clone());
+        self.did.lock().unwrap().push(format!("show {}", card.name));
         let mut there = self.there.lock().unwrap();
         there.retain(|one| one.name != card.name);
         there.push(card.clone());
@@ -70,6 +73,10 @@ impl Center for MadeUp {
         Ok(there.iter().map(standing).collect())
     }
     fn take_away(&self, names: &[String]) {
+        self.did
+            .lock()
+            .unwrap()
+            .push(format!("take {}", names.join(" ")));
         let mut there = self.there.lock().unwrap();
         there.retain(|card| !names.contains(&card.name));
     }
@@ -167,6 +174,7 @@ pub fn bench() -> Bench {
         says: Mutex::new(Ok(MacShows::Allowed)),
         answer: Mutex::new(Ok(MacShows::Allowed)),
         there: Mutex::default(),
+        did: Mutex::default(),
         shown: Mutex::default(),
         asked: Mutex::default(),
         refuses: AtomicBool::new(false),
@@ -792,4 +800,52 @@ fn a_window_in_front_of_nobody_doesnt_count() {
     b.tell(5, NoticeKind::Asked);
     b.tell(6, NoticeKind::Asked);
     assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
+}
+
+/// There is never none of them, and nobody waits for the second one.
+#[test]
+fn the_old_one_goes_when_the_new_one_is_there() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.time_goes_by();
+    b.notices.over(&[1]);
+    b.tell(3, NoticeKind::Asked);
+    b.time_goes_by();
+    // The second one took the place of the first, by its name.
+    let did = b.mac.did.lock().unwrap().clone();
+    assert_eq!(
+        did,
+        ["show one-1", "show one-1", "show one-2", "take one-1"]
+    );
+}
+
+/// Preferences has a button for it. Whoever has pressed that has been asked.
+#[test]
+fn a_yes_from_preferences_needs_no_offer_any_more() {
+    let b = bench();
+    b.mac_says(MacShows::Unasked);
+    // The owner looks away from the Mac's question, and it is still open.
+    *b.mac.answer.lock().unwrap() = Ok(MacShows::Unasked);
+    b.notices.ask().unwrap();
+    b.tell(1, NoticeKind::Stuck);
+    b.in_front(true);
+    b.notices.came_to_the_front();
+    assert_eq!(b.heard(), []);
+    let folder = b.dir.path().join("settings");
+    assert!(Note::in_the_settings(Some(folder), OFFERED).says_so());
+}
+
+/// The page puts it into a sentence.
+#[test]
+fn the_name_in_the_offer_is_clean_too() {
+    let b = bench();
+    b.mac_says(MacShows::Unasked);
+    let mut one = notice(1, NoticeKind::Stuck);
+    one.by = Some(format!("a\u{202e}\n{}", "b".repeat(100)));
+    b.notices.tell(&one).unwrap();
+    b.in_front(true);
+    b.notices.came_to_the_front();
+    let by = b.heard().pop().unwrap().1["by"].clone();
+    assert_eq!(by, format!("a {}…", "b".repeat(37)));
 }

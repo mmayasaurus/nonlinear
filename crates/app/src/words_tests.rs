@@ -167,7 +167,7 @@ fn a_title_is_one_line_that_can_be_read() {
     let flag = "\u{1f1e6}\u{1f1f9}";
     for last in [family, flag, "abcdefgh"] {
         assert_eq!(
-            clean(&format!("{long}{last} and more"), 118),
+            clean(&format!("{long}{last} and more"), 117),
             format!("{}…", long.trim_end())
         );
     }
@@ -218,4 +218,34 @@ fn a_copy_for_tests_says_so() {
     assert_eq!(Card::of(&one, "one", None).above, None);
     let above = Some("A copy for tests");
     assert_eq!(Card::of(&one, "one", above).above, above);
+}
+
+/// The Mac shows much less of it, and whoever wrote it can write as much as they like.
+#[test]
+fn neither_a_title_nor_a_name_takes_more_than_its_place() {
+    let mut one = notice(4, NoticeKind::Stuck);
+    one.title = Some("a".repeat(10_000));
+    one.by = Some("b".repeat(10_000));
+    let card = Card::of(&[one], "one", None);
+    assert_eq!(card.text, format!("TST-4, {}…", "a".repeat(119)));
+    assert_eq!(card.title, format!("{}… is stuck", "b".repeat(39)));
+}
+
+/// Only what stands under "Waiting on you" leads there.
+#[test]
+fn several_lead_to_the_list_that_has_them() {
+    for (kind, address) in [
+        (NoticeKind::Asked, "/waiting"),
+        (NoticeKind::Reported, "/waiting"),
+        (NoticeKind::NeedsYourCheck, "/waiting"),
+        (NoticeKind::FromNonlinear, "/waiting"),
+        (NoticeKind::Stuck, "/inbox"),
+        (NoticeKind::NeedsSomebody, "/inbox"),
+        (NoticeKind::SentBack, "/inbox"),
+        (NoticeKind::Finished, "/inbox"),
+        (NoticeKind::PullMerged, "/inbox"),
+    ] {
+        let card = Card::of(&[notice(4, kind), notice(5, kind)], "one", None);
+        assert_eq!(card.address, address, "{kind:?}");
+    }
 }
