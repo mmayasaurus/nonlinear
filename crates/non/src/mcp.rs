@@ -339,6 +339,7 @@ fn asked(
             // What the program has said about where a call comes from is only overruled by a
             // `folder` that belongs to somebody. That is as if the agent had gone there first.
             let is_nobodys = |folder: &PathBuf| matches!(identity::find(agent, folder), Ok(None));
+            let folder = folder.map(there).transpose()?;
             let folder = match folder.filter(|folder| !is_nobodys(folder)) {
                 Some(folder) => folder,
                 // One that is gone has taken the name in it along. Whoever worked there isn't
@@ -367,9 +368,8 @@ fn asked(
             let is_lost = has_hook && !is_named;
             if !is_named && changes || is_lost && is_about_who_asks(command) {
                 return Err(Failed::new(format!(
-                    "It isn't known which folder you're working in, so nothing was \
-                     done. Say it yourself: do the same again with `{FOLDER}`, the whole path of \
-                     that folder."
+                    "It isn't known which folder you're working in, so nothing was done. Say it \
+                     yourself: do the same again with `{FOLDER}`, the whole path of that folder."
                 )));
             }
             // Several words that differ say as little as none does in Claude Code.
@@ -426,17 +426,20 @@ fn at_work_in(agent: Option<&str>, folder: PathBuf, program: Program) -> PathBuf
     whose.map_or(folder, |(_, folder)| folder)
 }
 
-/// This folder, if it is there. The agent may well be in another one, which nobody has said:
-/// the one where its program was started can be gone, such as a worktree that was taken away.
+/// The real folder behind this path, if it is there. A name is looked for in the folders above
+/// it, and those above a link are others. Whoever types a command is in the real one too.
+///
+/// The agent may well be in another one, which nobody has said: the one where its program was
+/// started can be gone, such as a worktree that was taken away.
 fn there(folder: PathBuf) -> Result<PathBuf, Failed> {
-    if folder.is_dir() {
-        return Ok(folder);
-    }
-    Err(Failed::new(format!(
-        "The folder that your program was started in, or says that you're in, is gone or can't \
-         be looked at. So nothing was done. Say where you are: do the same again with \
-         `{FOLDER}`, the whole path of the folder you work in."
-    )))
+    let real = folder.canonicalize().ok().filter(|real| real.is_dir());
+    real.ok_or_else(|| {
+        Failed::new(format!(
+            "The folder that your program was started in, or says that you're in, is gone or \
+             can't be looked at. So nothing was done. Say where you are: do the same again with \
+             `{FOLDER}`, the whole path of the folder you work in."
+        ))
+    })
 }
 
 /// Where to look from, if nobody says it: the folder in which Claude Code was started, or

@@ -1049,6 +1049,38 @@ fn what_is_the_same_for_everybody_is_shown_to_two_at_once() {
     }
 }
 
+/// Whoever types a command in there is in the real folder, and so is a tool.
+#[test]
+fn a_link_into_somebodys_folder_is_that_folder() {
+    let team = Team::new();
+    let (first, second) = (team.issue("One"), team.issue("Two"));
+    let run = claude("run-1");
+    let (a, helper) = with_a_helper(&team, run);
+    let below = helper.folder.join("below");
+    fs::create_dir(&below).unwrap();
+    let links = team.server.folder(&format!("links {}", team.real("TST")));
+    let (link, nowhere) = (links.join("link"), links.join("nowhere"));
+    std::os::unix::fs::symlink(&below, &link).unwrap();
+    std::os::unix::fs::symlink(links.join("nothing"), &nowhere).unwrap();
+    let mut mcp = Mcp::start(&a);
+    says_first(&mut mcp, &a, run, "c1", "claim");
+    mcp.does(
+        "claim",
+        json!({ "ids": [first], "folder": here(&a.at(&link)) }),
+    );
+    assert_eq!(who_has(&team, &first), "agent-b");
+    // One that leads nowhere is no folder.
+    says_first(&mut mcp, &a, run, "c2", "claim");
+    let given = json!({ "ids": [second], "folder": here(&a.at(&nowhere)) });
+    let said = mcp.fails("claim", given);
+    assert!(said.contains("there is no folder"), "{said}");
+    assert_eq!(who_has(&team, &second), json!(null));
+    // The same if the program says the link.
+    says_first(&mut mcp, &a.at(&link), run, "c3", "claim");
+    mcp.does("claim", json!({ "ids": [second] }));
+    assert_eq!(who_has(&team, &second), "agent-b");
+}
+
 #[test]
 fn a_folder_that_is_gone_leads_to_saying_one() {
     let team = Team::new();
