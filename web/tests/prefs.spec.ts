@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers } from './gallery.ts'
+import { usualLook } from '../src/theme/look.ts'
+import { expectNoBarriers, palettes } from './gallery.ts'
 
 /** Opens one of the screens in `src/gallery/prefs.tsx`, and gives back what the page
     complains about. */
@@ -31,14 +32,16 @@ const dialogs = [
   'HistoryChanged', 'HistoryChangedText', 'HistoryChangedMany', 'TrashEmpty',
 ]
 
-for (const mode of ['light', 'dark'] as const) {
-  test(`${mode}: every screen can be read, also in the smallest window`, async ({ page }) => {
+// The usual theme each time, and all of them with `THEMES=all`. That takes about four minutes.
+const looks = palettes.filter(({ theme }) => theme === usualLook.theme || process.env['THEMES'] === 'all')
+for (const { theme, mode } of looks) {
+  test(`${theme}, ${mode}: every screen can be read, also in the smallest window`, async ({ page }) => {
     test.slow() // axe looks at each of them
     for (const [width, height] of [[1440, 900], [960, 640]] as const) {
       await page.setViewportSize({ width, height })
       for (const show of [...pages, ...dialogs]) {
         await test.step(`${show}, ${String(width)}`, async () => {
-          const said = await open(page, show, { mode })
+          const said = await open(page, show, { theme, mode })
           await expectNoBarriers(page, dialogs.includes(show) ? '.dialog-frame' : undefined)
           // Nothing stands out at the right, where nobody would find it.
           const wide = await page.evaluate(() =>
