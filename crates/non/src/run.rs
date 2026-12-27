@@ -13,7 +13,9 @@ use std::process::{self, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_wire::{AiProgram, Op, PAID, Place, RunsOn, is_readable_line, paid, quoted};
+use nonlinear_wire::{
+    AiProgram, Op, PAID, Place, RunsOn, before_the_folder, is_readable_line, paid, quoted,
+};
 use uuid::Uuid;
 
 use crate::args;
@@ -46,7 +48,8 @@ pub(crate) fn help() -> String {
          claimed stays yours for up to 30 minutes, and your next run here goes on with it.\n\
          If Nonlinear isn't running, the program starts all the same.\n\n\
          It runs on the account that the owner has chosen for you. If that has a folder of its\n\
-         own, the program gets it in CLAUDE_CONFIG_DIR or CODEX_HOME.\n\n\
+         own, the program gets it in CLAUDE_CONFIG_DIR or CODEX_HOME, and no token of your\n\
+         shell that would go before the sign-in in there.\n\n\
          Start the agent first, and let it claim. What is claimed by hand before the start\n\
          can pass for somebody else's work in this folder, and then nothing is started.\n\n\
          A script that starts an agent again when it crashes: inside the script, start the\n\
@@ -309,9 +312,9 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble>
 }
 
 /// What has to change in the program's environment, so that it runs on its agent's account
-/// and on no other: the folder of an account that has its own. In a run that was started
-/// inside another one, the folder of that one's account goes. A folder that the owner has set
-/// themselves stays.
+/// and on no other: the folder of an account that has its own, without what its program would
+/// take before the sign-in in there. In a run that was started inside another one, the folder
+/// of that one's account goes. A folder that the owner has set themselves stays.
 fn folders(
     runs_on: &RunsOn,
     variable: impl Fn(&str) -> Option<OsString>,
@@ -329,7 +332,9 @@ fn folders(
         let is_anothers = Path::new(&variable(name)?).starts_with(all);
         is_anothers.then_some((name, None))
     });
-    changes.collect()
+    let before = own.and(runs_on.program).map(before_the_folder);
+    let before = before.into_iter().flatten().map(|name| (*name, None));
+    changes.chain(before).collect()
 }
 
 /// Whether there is something by this name that could be started. Whether it can be is

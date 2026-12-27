@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use nix::unistd::{Uid, User};
 use nonlinear_core::Account;
-use nonlinear_wire::{AiProgram, SignedIn, paid};
+use nonlinear_wire::{AiProgram, SignedIn, before_the_folder, paid};
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde::Deserialize;
 
@@ -286,6 +286,9 @@ pub(crate) fn starts(
     }
     if let (Some(name), Some(folder)) = (program.folder_variable(), folder) {
         command.env(name, folder);
+        for name in before_the_folder(program) {
+            command.env_remove(name);
+        }
     }
     command
 }

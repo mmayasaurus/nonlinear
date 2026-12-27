@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use nonlinear_server::{Desk, MacNotice};
-use nonlinear_wire::{AiProgram, SignInTo, for_a_shell, is_readable_line};
+use nonlinear_wire::{AiProgram, SignInTo, before_the_folder, for_a_shell, is_readable_line};
 use tempfile::TempDir;
 
 use crate::outside::Outside;
@@ -75,9 +75,9 @@ fn sign_in(to: SignInTo) -> (&'static str, &'static str) {
 /// for a shell. Nobody but Nonlinear has named that folder, but the home folder is above it.
 fn in_its_folder(to: SignInTo, words: &str, folder: &Path) -> Result<String, String> {
     const NOT_OPENED: &str = "So nothing was opened.";
-    let variable = match to {
-        SignInTo::Ai { program, .. } => program.folder_variable(),
-        SignInTo::GitHub => None,
+    let (variable, before) = match to {
+        SignInTo::Ai { program, .. } => (program.folder_variable(), before_the_folder(program)),
+        SignInTo::GitHub => (None, &[][..]),
     };
     let variable =
         variable.ok_or_else(|| format!("This program has only one sign-in. {NOT_OPENED}"))?;
@@ -87,7 +87,10 @@ fn in_its_folder(to: SignInTo, words: &str, folder: &Path) -> Result<String, Str
     })?;
     let (first, rest) = words.split_once('\n').unwrap_or((words, ""));
     let folder = for_a_shell(folder);
-    Ok(format!("{first}\nexport {variable}={folder}\n{rest}"))
+    let unset = before.join(" ");
+    Ok(format!(
+        "{first}\nexport {variable}={folder}\nunset {unset}\n{rest}"
+    ))
 }
 
 impl Desk for Mac {

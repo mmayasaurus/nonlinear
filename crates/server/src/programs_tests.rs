@@ -124,11 +124,24 @@ fn only_what_says_so_is_a_plan() {
 #[test]
 fn a_program_is_started_without_paid_keys_and_with_one_folder_at_most() {
     let folder = Path::new("/accounts/one");
-    for (program, given, sets) in [
-        (AiProgram::Claude, None, None),
-        (AiProgram::Claude, Some(folder), Some("CLAUDE_CONFIG_DIR")),
-        (AiProgram::Codex, Some(folder), Some("CODEX_HOME")),
-        (AiProgram::Antigravity, Some(folder), None),
+    let none: &[&str] = &[];
+    let of_claude = ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN"];
+    for (program, given, sets, more) in [
+        (AiProgram::Claude, None, None, none),
+        (AiProgram::Codex, None, None, none),
+        (
+            AiProgram::Claude,
+            Some(folder),
+            Some("CLAUDE_CONFIG_DIR"),
+            &of_claude,
+        ),
+        (
+            AiProgram::Codex,
+            Some(folder),
+            Some("CODEX_HOME"),
+            &["CODEX_ACCESS_TOKEN"],
+        ),
+        (AiProgram::Antigravity, Some(folder), None, none),
     ] {
         let command = starts(Path::new("/x"), &["a", "b"], program, given);
         let (set, taken): (Vec<_>, Vec<_>) = command.get_envs().partition(|(_, to)| to.is_some());
@@ -139,7 +152,7 @@ fn a_program_is_started_without_paid_keys_and_with_one_folder_at_most() {
         let expected = sets.map(|name| (Some(name), Some(folder.as_os_str())));
         assert_eq!(set, Vec::from_iter(expected), "{program:?}");
         let mut taken: Vec<&str> = taken.iter().filter_map(|(name, _)| name.to_str()).collect();
-        let mut keys: Vec<&str> = paid().collect();
+        let mut keys: Vec<&str> = paid().chain(more.iter().copied()).collect();
         taken.sort_unstable();
         keys.sort_unstable();
         assert_eq!(taken, keys);

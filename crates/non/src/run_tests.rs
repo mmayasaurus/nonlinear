@@ -30,13 +30,22 @@ fn changes(
 }
 
 #[test]
-fn an_account_with_a_folder_sets_one_variable_and_nothing_else() {
+fn an_account_with_a_folder_gets_it_and_nothing_that_goes_before_it() {
     let (claude, codex) = ("/home/accounts/claude-1", "/home/accounts/codex-1");
-    let is = |name, to: &str| vec![(name, Some(to.to_owned()))];
+    // Beside the folder, what its program would take before the sign-in in there goes.
     let of_claude = changes(Some(AiProgram::Claude), Some(claude), &[]);
-    assert_eq!(of_claude, is("CLAUDE_CONFIG_DIR", claude));
+    let expected = [
+        ("CLAUDE_CONFIG_DIR", Some(claude.to_owned())),
+        ("CLAUDE_CODE_OAUTH_TOKEN", None),
+        ("CLAUDE_CODE_OAUTH_REFRESH_TOKEN", None),
+    ];
+    assert_eq!(of_claude, expected);
     let of_codex = changes(Some(AiProgram::Codex), Some(codex), &[]);
-    assert_eq!(of_codex, is("CODEX_HOME", codex));
+    let expected = [
+        ("CODEX_HOME", Some(codex.to_owned())),
+        ("CODEX_ACCESS_TOKEN", None),
+    ];
+    assert_eq!(of_codex, expected);
     // One without a folder is the usual sign-in, wherever the owner has that.
     let theirs = [
         ("CLAUDE_CONFIG_DIR", "/home/.my-claude"),
@@ -64,5 +73,5 @@ fn the_account_of_the_run_around_this_one_isnt_handed_down() {
         &outer,
     );
     let to = Some("/home/accounts/claude-2".to_owned());
-    assert_eq!(own, [("CLAUDE_CONFIG_DIR", to), gone("CODEX_HOME")]);
+    assert_eq!(own[..2], [("CLAUDE_CONFIG_DIR", to), gone("CODEX_HOME")]);
 }

@@ -31,7 +31,7 @@ pub use crew::{
 };
 pub use edit::{Change, Edit, Field, Moved, NewLabel, NewProject, What};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
-pub use paid::{PAID, paid};
+pub use paid::{PAID, before_the_folder, paid};
 pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, Flag, HistoryLine, IssueRow, LabelView, Part, ProjectView,

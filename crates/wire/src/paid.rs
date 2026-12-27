@@ -2,6 +2,8 @@
 //! environment first: `non run` for an agent, and the server when it only asks a program
 //! how it is signed in.
 
+use crate::AiProgram;
+
 /// Keys that are paid for by use, and what else goes before the sign-in of the owner's
 /// plan, by whose program reads it. A token that belongs to a plan stays.
 pub const PAID: [(&str, &[&str]); 3] = [
@@ -49,7 +51,25 @@ pub const PAID: [(&str, &[&str]); 3] = [
     ),
 ];
 
-/// The names of all these variables.
+/// What each program takes before the sign-in in its folder. Whoever starts one for an account
+/// that has a folder of its own takes this out too, or it would run on the plan that the
+/// owner's shell has a token for. With the usual sign-in it stays: the owner has put it there.
+///
+/// For Claude: code.claude.com/docs/en/authentication, "Authentication precedence", where the
+/// token is number 5 and the sign-in of a folder number 7, and the page `env-vars`: with the
+/// refresh token, `claude auth login` signs in to the account which that is from. For Codex:
+/// learn.chatgpt.com/docs/config-file/environment-variables. That page doesn't say what goes
+/// first, but its source does (`load_auth` in `codex-rs/login/src/auth/manager.rs`).
+/// Everything else on those pages that goes before is in `PAID`.
+pub fn before_the_folder(program: AiProgram) -> &'static [&'static str] {
+    match program {
+        AiProgram::Claude => &["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN"],
+        AiProgram::Codex => &["CODEX_ACCESS_TOKEN"],
+        AiProgram::Antigravity => &[],
+    }
+}
+
+/// The names of all variables in `PAID`.
 pub fn paid() -> impl Iterator<Item = &'static str> {
     PAID.iter().flat_map(|(_, names)| names.iter().copied())
 }

@@ -204,9 +204,19 @@ fn a_second_account_signs_in_in_its_own_folder() {
         program,
         account: Some(1),
     };
-    for (program, variable, line) in [
-        (AiProgram::Claude, "CLAUDE_CONFIG_DIR", "claude auth login"),
-        (AiProgram::Codex, "CODEX_HOME", "codex login"),
+    for (program, variable, unset, line) in [
+        (
+            AiProgram::Claude,
+            "CLAUDE_CONFIG_DIR",
+            "unset CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+            "claude auth login",
+        ),
+        (
+            AiProgram::Codex,
+            "CODEX_HOME",
+            "unset CODEX_ACCESS_TOKEN",
+            "codex login",
+        ),
     ] {
         let b = bench(true, None);
         b.mac.sign_in(to(program), Some(folder)).unwrap();
@@ -217,6 +227,8 @@ fn a_second_account_signs_in_in_its_own_folder() {
         // A shell takes all of it for one word.
         let export = format!(r"export {variable}='/a home/it'\''s $(id)/claude-1'");
         assert_eq!(lines[1], export);
+        // A token of the owner's shell would sign in to the account that it is from.
+        assert_eq!(lines[2], unset);
         assert_eq!(*lines.last().unwrap(), format!("exec {line}"));
         // Whatever is in the path, the shell gives back the same. Only the first two lines
         // are run, and those start nothing.

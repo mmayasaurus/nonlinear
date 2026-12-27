@@ -640,6 +640,28 @@ fn a_run_is_on_the_account_of_its_agent() {
     assert_eq!(says(&theirs, &[], FOLDERS).out, "[/elsewhere][]\n");
 }
 
+/// A token in the owner's shell belongs to one plan, and its program takes it before the
+/// sign-in in any folder.
+#[test]
+fn a_token_of_the_shell_doesnt_go_before_the_account() {
+    const TOKENS: &str = "echo \"[$CLAUDE_CODE_OAUTH_TOKEN][$CODEX_ACCESS_TOKEN]\"";
+    let team = Team::new();
+    let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+    on_account(&a, "Claude beside a token", AiProgram::Claude);
+    on_account(&b, "Codex beside a token", AiProgram::Codex);
+    let [a_shell, b_shell] = [&a, &b].map(|agent| {
+        let agent = agent.clone().with("CLAUDE_CODE_OAUTH_TOKEN", "one");
+        agent.with("CODEX_ACCESS_TOKEN", "two")
+    });
+    assert_eq!(says(&a_shell, &[], TOKENS).out, "[][two]\n");
+    all_over(&a);
+    assert_eq!(says(&b_shell, &[], TOKENS).out, "[one][]\n");
+    all_over(&b);
+    // The usual sign-in is as the owner's shell has it.
+    runs_on(&a, "Claude");
+    assert_eq!(says(&a_shell, &[], TOKENS).out, "[one][two]\n");
+}
+
 #[test]
 fn an_account_that_isnt_there_is_said_and_never_swapped_in_silence() {
     let team = Team::new();
