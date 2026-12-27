@@ -13,7 +13,7 @@ use common::asked::{Asked, all, ask, asked, lines_after, undo};
 use common::edits::{
     add, all_there_is, basics, change, difference, edit, edit_and_say_yes, new_project, row, status,
 };
-use common::{LABELS, Step, World, create, new_issue, newest_event, parts, step};
+use common::{LABELS, Step, World, create, new_issue, newest_event, parts, row_id, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
     ChangedSince, CoreError, Edit, Field, HadIt, HistoryLine, IssueRow, NewLabel, Part, Rows,
@@ -85,6 +85,35 @@ fn happens() -> impl Strategy<Value = Happens> {
         step().prop_map(Happens::Step),
         call().prop_map(Happens::Call),
     ]
+}
+
+/// The same about another issue. Whoever does something to any of them hardly ever meets what
+/// somebody else has just done.
+fn about(issue: usize, happens: &Happens) -> Happens {
+    let mut happens = happens.clone();
+    match &mut happens {
+        Happens::Step(step) | Happens::Call(Call::Asked(Asked::One(step))) => match step {
+            Step::Claim(_, at)
+            | Step::Unclaim(_, at)
+            | Step::EndClaim(at, _)
+            | Step::Done(_, at)
+            | Step::Check(_, at, _)
+            | Step::Status(at, _)
+            | Step::Ask(_, at)
+            | Step::Stuck(_, at, _)
+            | Step::Label(at, _)
+            | Step::Edit(at, ..)
+            | Step::Place(at, ..)
+            | Step::MoveToTeam(at, _) => *at = issue,
+            _ => {}
+        },
+        Happens::Call(Call::Asked(Asked::Edits(edits))) => edits[0].0 = issue,
+        Happens::Call(Call::ManyFields(at, _) | Call::Label(at, ..) | Call::Project(at, _)) => {
+            *at = issue;
+        }
+        Happens::Call(_) => {}
+    }
+    happens
 }
 
 /// Texts from the database, each a single column.
@@ -195,6 +224,19 @@ impl Walk {
             Happens::Step(step) => self.world.take(step),
             Happens::Call(call) => self.call(call),
         }
+    }
+
+    /// The issues that these lines are about, by their places in the world.
+    fn issues_in(&self, lines: &[HistoryLine]) -> Vec<usize> {
+        let number = |id: &String| row_id(&self.world.b, id);
+        let theirs: BTreeSet<i64> = lines
+            .iter()
+            .flat_map(|line| &line.issue)
+            .map(number)
+            .collect();
+        let all = self.world.issues.iter().enumerate();
+        let these = all.filter(|(_, id)| theirs.contains(&number(id)));
+        these.map(|(at, _)| at).collect()
     }
 
     /// Asks for it, as somebody would who sees what is there. A refusal is fine too.
@@ -596,22 +638,31 @@ fn is_in_the_way(why: &str) -> bool {
         // What the call was about, or what it would be given again.
         " is in the trash.",
         " is in the trash already.",
+        " is in the trash. Put it back first.",
         " can't come back alone. Put that back first.",
         " went there with it.",
         " and all of it comes back.",
-        // Somebody has put it back by hand.
+        // Somebody has done that by hand.
         " isn't in the trash, so nothing changed.",
         " isn't retired, so nothing changed.",
+        " What it lost on the way, such as its project, has to be set by hand.",
         // Nobody who left the crew gets anything.
         " isn't in the crew any more.",
         " can't go back to it. Bring it back first.",
         " is retired already.",
         // It is in another team by now.
         ", and this team has no such label.",
+        // The group of a label allows only one by now.
+        " Let the group allow more than one first.",
+        " Let the group allow more than one first, or take the other label off.",
+        " and there it allows one label at most. Change it there first.",
+        // It is finished by now.
+        " is finished, so it can't be stuck.",
     ];
     has_the_name(why)
         || ends.iter().any(|end| why.ends_with(end))
-        || why.starts_with("The status \"") && why.contains("\" belongs to another team than ")
+        || why.contains("\" belongs to another team than ")
+        || why.starts_with("That would make a circle: ")
         // Somebody works in a project or a team that would go there again.
         || why.contains(" can't go to the trash now: ")
 }
@@ -897,7 +948,12 @@ proptest! {
     fn what_others_did_in_between_is_never_lost_without_a_word(
         before in prop::collection::vec(happens(), 0..10),
         rounds in prop::collection::vec(
-            (call(), prop::collection::vec(happens(), 1..5), any::<Index>()),
+            (
+                call(),
+                prop::bool::weighted(0.4),
+                prop::collection::vec((happens(), prop::option::weighted(0.6, any::<Index>())), 1..5),
+                any::<Index>(),
+            ),
             1..7,
         ),
     ) {
@@ -905,7 +961,7 @@ proptest! {
         for one in &before {
             walk.happens(one);
         }
-        for (call, others, which) in &rounds {
+        for (call, taken_up, others, which) in &rounds {
             let (was, at) = (values(&walk.world.b), newest_event(&walk.world.b));
             walk.call(call);
             let lines = lines_after(&walk.world.b, at);
@@ -914,8 +970,18 @@ proptest! {
                 continue;
             }
             let mine = values(&walk.world.b);
-            for other in others {
-                walk.happens(other);
+            let touched = walk.issues_in(&lines);
+            // Agents take up what they find. That is what an undo must not end without a word.
+            if *taken_up {
+                for (issue, who) in touched.iter().zip((0..3).cycle()) {
+                    walk.world.take(&Step::Claim(who, *issue));
+                }
+            }
+            for (other, touches) in others {
+                match touches.as_ref().and_then(|which| one_of(&touched, which)) {
+                    Some(issue) => walk.happens(&about(*issue, other)),
+                    None => walk.happens(other),
+                }
             }
             let b = &walk.world.b;
             let (theirs, there, at) = (values(b), all_there_is(b), newest_event(b));
