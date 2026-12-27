@@ -64,7 +64,8 @@ impl Ready {
                 format!("{id} is changed. To see it: non view {id}")
             }
         });
-        done.map_err(|failed| {
+        done.map_err(|mut failed| {
+            failed.hint = failed.hint.take().or_else(|| to_leave_it_empty(&failed));
             // Somebody was quicker, in the moment since it was looked up.
             let of_a_text = [json!(Field::Title), json!(Field::Description)];
             if !of_a_text.contains(&failed.detail["field"]) {
@@ -309,6 +310,21 @@ fn changes(issue: &IssueView, edits: &Edits) -> Result<Vec<Change>, Failed> {
         }),
     );
     Ok(changes)
+}
+
+/// The server says that a value can be `null`, which nobody can type here.
+fn to_leave_it_empty(failed: &Failed) -> Option<String> {
+    let fields = [
+        (Field::DueOn, "due"),
+        (Field::Estimate, "estimate"),
+        (Field::Project, "project"),
+    ];
+    let is_about = |field: Field| {
+        let begins = format!("The {} has to be ", field.called());
+        failed.message.starts_with(&begins)
+    };
+    let (_, name) = fields.into_iter().find(|(field, _)| is_about(*field))?;
+    Some(format!("To leave it empty: --clear {name}"))
 }
 
 fn not_said_what_was_read(id: &str) -> Failed {

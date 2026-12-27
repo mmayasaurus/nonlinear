@@ -719,6 +719,26 @@ fn nothing_to_read_is_no_text() {
     assert_eq!(new["description"], "Out of a file");
 }
 
+/// The server speaks of `null`, which nobody can type here.
+#[test]
+fn a_value_that_doesnt_fit_says_how_to_leave_it_empty() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("Mine");
+    a.does(&["claim", &id]);
+    for (option, value, name) in [
+        ("--due", "tomorrow", "due"),
+        ("--due", "null", "due"),
+        ("--estimate", "-2", "estimate"),
+        ("--project", "0", "project"),
+    ] {
+        let said = a.fails(1, &["edit", &id, &format!("{option}={value}")]);
+        let way = format!("\nTo leave it empty: --clear {name}\n");
+        assert!(said.ends_with(&way), "{option} {value}: {said}");
+        a.does(&["edit", &id, "--clear", name]);
+    }
+}
+
 /// A new group allows one label at most.
 #[test]
 fn a_label_takes_the_place_of_the_other_one_in_its_group() {
