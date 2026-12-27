@@ -302,6 +302,64 @@ fn one_undo_gives_back_exactly_what_was_and_one_more_joins_them_again() {
     assert_eq!(w.all(), before);
 }
 
+/// Whatever got the first label while the two were parted gets the second when they are
+/// joined again, as a join promises. Whoever joins them again hasn't seen those, and is asked.
+#[test]
+fn joining_again_takes_along_what_got_the_first_label_since() {
+    let w = World::new();
+    let (b, old, new, other) = (&w.b, w.old, w.new, w.other);
+    let events = join(b, old, new).unwrap();
+    let joined = w.all();
+    let apart = undo(b, events[0]).unwrap();
+    // Since then three more things have the old label, one of them in the trash by now.
+    let later = issue(b, "Later", &[old]);
+    let gone = issue(b, "Later and gone", &[old, other]);
+    trash(b, TrashKind::Issue, &gone);
+    put(b, &w.ids[3], &[old]);
+    let parted = (w.all(), worn(b, &later), worn(b, &gone));
+    let at = newest_event(b);
+    let refused = undo(b, apart.events[0]).unwrap_err();
+    let CoreError::ChangedSince { changed, .. } = &refused else {
+        panic!("{refused:?}")
+    };
+    let [asked] = &changed[..] else {
+        panic!("{changed:?}")
+    };
+    assert_eq!(
+        (asked.what.as_str(), asked.called.as_str(), asked.field),
+        ("the label \"Old\"", "contents", None)
+    );
+    assert_eq!(asked.now.as_deref(), Some("TST-4, TST-6, TST-7"));
+    assert_eq!(
+        asked.also.as_deref(),
+        Some(
+            "By now TST-4, TST-6, TST-7 have the label \"Old\" too. They would have \"New\" \
+             instead."
+        )
+    );
+    // Nothing happened yet.
+    assert_eq!((w.all(), worn(b, &later), worn(b, &gone)), parted);
+    assert_eq!(newest_event(b), at);
+    let again = undo_anyway(b, apart.events[0]).unwrap();
+    assert_eq!(
+        again.message,
+        "\"Old\" is joined into \"New\" again. TST-4, TST-6, TST-7 got \"Old\" since then, and \
+         have \"New\" instead. The label \"Old\" is in the trash again."
+    );
+    // The old one has nothing on it, as after any join.
+    assert_eq!(rows_with(b, old), 0);
+    assert_eq!(names(b), ["New", "Other"]);
+    assert_eq!(worn(b, &later), set_of(&[new]));
+    assert_eq!(worn(b, &gone), set_of(&[new, other]));
+    let mut with_those = joined.clone();
+    with_those[3] = set_of(&[other, new]);
+    assert_eq!(w.all(), with_those);
+    // And one undo parts them again, with those that came later.
+    undo(b, again.events[0]).unwrap();
+    assert_eq!((w.all(), worn(b, &later), worn(b, &gone)), parted);
+    assert_eq!(names(b), ["New", "Old", "Other"]);
+}
+
 /// Whoever changed labels since isn't written over without a word, and what they did to
 /// other labels stays.
 #[test]

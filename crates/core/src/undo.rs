@@ -131,7 +131,11 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                     edit_in(tx, &[back], purpose)?;
                 }
             }
-            Way::Joined => said.also.push((None, turned_around(tx, &event)?)),
+            Way::Joined => {
+                let (so, more) = turned_around(tx, &event, &step)?;
+                said.also.push((None, so));
+                went_too.extend(more);
+            }
             Way::Called => {
                 let (so, more) = called_again(tx, &event, at)?;
                 said.also.push((None, so));

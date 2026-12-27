@@ -20,7 +20,7 @@ use crate::things::Thing;
 use crate::trash::{Binned, put_in};
 use crate::undo::Event;
 use crate::undo_rules::events_of_step;
-use crate::{Actor, CoreError, Ctx, Field, Joining, Store, TrashKind, Tx, What};
+use crate::{Actor, ChangedSince, CoreError, Ctx, Field, Joining, Store, TrashKind, Tx, What};
 
 impl Store {
     /// What joining the label `from` into the label `into` would do, for whoever is about to
@@ -326,8 +326,16 @@ pub(crate) fn worn_again(tx: &Tx, event: &Event) -> Result<(), CoreError> {
 }
 
 /// Says in the history that two labels are two again, or one again, and gives back a
-/// sentence that says so. `event` is the line that said the opposite.
-pub(crate) fn turned_around(tx: &Tx, event: &Event) -> Result<String, CoreError> {
+/// sentence that says so. `event` is the line that said the opposite, and `step` has all
+/// events of its step.
+///
+/// Where they are joined again, whatever got the first label in between gets the second
+/// instead. Whoever takes it back hasn't seen that, so it comes back as a question too.
+pub(crate) fn turned_around(
+    tx: &Tx,
+    event: &Event,
+    step: &[i64],
+) -> Result<(String, Option<ChangedSince>), CoreError> {
     let (from, into) = (&event.before["label"], &event.after["into"]);
     let name = |label: &Value| -> Result<String, CoreError> {
         let sql = "SELECT grp, name FROM labels WHERE id = ?1";
@@ -337,7 +345,7 @@ pub(crate) fn turned_around(tx: &Tx, event: &Event) -> Result<String, CoreError>
         Ok(in_group(group.as_deref(), &name))
     };
     let (first, second) = (name(from)?, name(into)?);
-    let (kind, so) = match event.kind.as_str() {
+    let (kind, mut so) = match event.kind.as_str() {
         JOIN => (
             APART,
             format!("\"{first}\" and \"{second}\" are two labels again."),
@@ -353,5 +361,78 @@ pub(crate) fn turned_around(tx: &Tx, event: &Event) -> Result<String, CoreError>
         json!({ "label": from }),
         json!({ "into": into }),
     )?;
-    Ok(so)
+    if kind == APART {
+        return Ok((so, None));
+    }
+    let later = join_the_later_ones(tx, from, into, step)?;
+    if later.is_empty() {
+        return Ok((so, None));
+    }
+    let which = some_of(&later);
+    so.push_str(&format!(
+        " {which} got \"{first}\" since then, and {} \"{second}\" instead.",
+        if later.len() == 1 { "has" } else { "have" }
+    ));
+    let since = ChangedSince {
+        what: format!("the label \"{first}\""),
+        field: None,
+        called: "contents".into(),
+        also: Some(format!(
+            "By now {which} {} the label \"{first}\" too. {} would have \"{second}\" instead.",
+            if later.len() == 1 { "has" } else { "have" },
+            if later.len() == 1 { "It" } else { "They" },
+        )),
+        now: Some(which),
+        back: None,
+        by: None,
+        at: None,
+    };
+    Ok((so, Some(since)))
+}
+
+/// A few of these by name, and how many more there are.
+fn some_of(names: &[String]) -> String {
+    const NAMED: usize = 10;
+    let mut some = names
+        .iter()
+        .take(NAMED)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if names.len() > NAMED {
+        some.push_str(&format!(" and {} more", names.len() - NAMED));
+    }
+    some
+}
+
+/// Gives the second label to whatever got the first one after the two were parted: it isn't
+/// in the step that is taken back, and would be left with a label that is in the trash. By
+/// the same rules as the join itself. Gives back what each of them is called.
+fn join_the_later_ones(
+    tx: &Tx,
+    from: &Value,
+    into: &Value,
+    step: &[i64],
+) -> Result<Vec<String>, CoreError> {
+    let number = |label: &Value| label.as_i64().unwrap_or_default();
+    let plan = Plan::of(tx.conn, number(from), number(into))?;
+    let sql = "SELECT EXISTS(SELECT 1 FROM events WHERE id IN (SELECT value FROM json_each(?1))
+                   AND iif(?2, kind = 'issue.label' AND issue_id = ?3,
+                       kind = 'project.labels' AND after ->> 'project' = ?3))";
+    let mut later = Vec::new();
+    for wearer in &plan.wearers {
+        let (is_issue, id) = match wearer.on {
+            On::Issue(id) => (true, id),
+            On::Project(id) => (false, id),
+        };
+        let step = json!(step).to_string();
+        let is_of_the_step: bool = tx
+            .conn
+            .query_row(sql, params![step, is_issue, id], |r| r.get(0))?;
+        if !is_of_the_step {
+            wearer.change(tx, plan.into.id)?;
+            later.push(wearer.on.called(tx.conn)?);
+        }
+    }
+    Ok(later)
 }
