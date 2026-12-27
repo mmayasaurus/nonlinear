@@ -670,6 +670,45 @@ fn a_companion_says_that_it_is_ready_only_once_it_follows_somebody() {
     assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
 }
 
+/// Its surroundings are empty, so it finds no data folder by itself. And it mustn't look
+/// for one: the copy that comes with the app would take the usual folder of the account,
+/// whatever `non run` used. So each of the two processes is told, and one that isn't
+/// follows nobody.
+#[test]
+fn a_companion_that_is_told_no_data_folder_follows_nobody() {
+    let program = Running(Command::new("sleep").arg("600").spawn().unwrap());
+    let pid = program.0.id().to_string();
+    for words in [&["_follow", &pid][..], &["_follow", "apart", &pid]] {
+        let (dir, mut command) = stand_in();
+        let place = json!({ "program": "sleep", "folder": dir.path(), "session": "run-1" });
+        let follow = json!({ "name": "agent-a", "place": place, "signed_on": true, "every": 1000 });
+        command.env_remove("NONLINEAR_HOME").args(words);
+        let mut child = Running(command.stdin(Stdio::piped()).spawn().unwrap());
+        let mut stdin = child.0.stdin.take().unwrap();
+        stdin.write_all(follow.to_string().as_bytes()).unwrap();
+        drop(stdin);
+        // The program goes on, and this has ended all the same.
+        let since = Instant::now();
+        let code = loop {
+            if let Some(status) = child.0.try_wait().unwrap() {
+                break status.code();
+            }
+            assert!(since.elapsed() < LONG / 6, "{words:?}: it goes on");
+            thread::sleep(Duration::from_millis(5));
+        };
+        let mut said = String::new();
+        let mut out = child.0.stdout.take().unwrap();
+        out.read_to_string(&mut said).unwrap();
+        assert_eq!((code, said.as_str()), (Some(1), ""), "{words:?}");
+        // Nobody was left behind who follows it.
+        let followers = Command::new("/usr/bin/pgrep")
+            .args(["-f", &format!("_follow {pid}$")])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&followers.stdout), "", "{words:?}");
+    }
+}
+
 #[test]
 fn a_sign_goes_out_for_as_long_as_the_program_runs() {
     let (dir, command) = stand_in();

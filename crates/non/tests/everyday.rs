@@ -12,11 +12,14 @@
 mod common;
 
 use std::fs;
+use std::process::Child;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use common::fake::{Answer, Fake};
 use common::{non, run};
 use nonlinear_wire::EVERYDAY_FOLDER;
-use serde_json::json;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 #[test]
@@ -59,4 +62,81 @@ fn a_folder_that_is_named_goes_first() {
     command.arg("list");
     assert_eq!(run(command, None).code, Some(0));
     assert!(!server.seen().is_empty());
+}
+
+/// A program that doesn't outlive its test, whatever becomes of that.
+struct Running(Option<Child>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+fn until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let since = Instant::now();
+    while !is_so() {
+        assert!(
+            since.elapsed() < Duration::from_secs(20),
+            "still not: {what}"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// `non run` starts a companion whose surroundings are empty, `HOME` too. So the companion
+/// can't find the data folder as `non run` did, and has to be told: by `HOME` in the copy
+/// that comes with the app, and in every other copy by a name, which is a part of a path
+/// here and means nothing in the folder where the companion starts.
+#[test]
+fn the_companion_of_non_run_looks_where_non_run_did() {
+    let dir = TempDir::new().unwrap();
+    let user = dir.path().canonicalize().unwrap();
+    let by_itself = cfg!(all(feature = "everyday", not(debug_assertions)));
+    let data = match by_itself {
+        true => EVERYDAY_FOLDER
+            .iter()
+            .fold(user.clone(), |path, name| path.join(name)),
+        false => user.join("data"),
+    };
+    fs::create_dir_all(&data).unwrap();
+    let keys = json!({ "AGENT-A": "key" }).to_string();
+    fs::write(data.join("keys.json"), keys).unwrap();
+    let fake = Fake::on(&data, |_| {
+        Answer::ok(json!({ "known": true, "issues": [] }))
+    });
+    let ops = || -> Vec<Value> {
+        let asked = fake.asked();
+        asked.iter().map(|seen| seen.json()["op"].clone()).collect()
+    };
+    let mut command = non(&data, &user);
+    match by_itself {
+        true => command.env_remove("NONLINEAR_HOME"),
+        false => command.env("NONLINEAR_HOME", "data"),
+    };
+    // The program says that it runs, and goes on until it is told to end, for a minute at
+    // most.
+    let waits = ": > runs; n=0; until [ -e go ] || [ $n -ge 600 ]; do sleep 0.1; n=$((n+1)); done";
+    command
+        .env("PATH", "/usr/bin:/bin")
+        .env("NONLINEAR_AGENT", "agent-a")
+        .args(["run", "--", "/bin/sh", "-c", waits]);
+    let mut program = Running(Some(command.spawn().unwrap()));
+    until("the program runs", || user.join("runs").exists());
+    // Until here only `non run` has said something.
+    let on = json!({ "hooked": false, "wrapped": true, "take_over": false });
+    assert_eq!(ops(), [json!({ "sign_on": on })]);
+    fs::write(user.join("go"), "").unwrap();
+    let output = program.0.take().unwrap().wait_with_output().unwrap();
+    // It had nothing to say: its companion was started, and that one says the end.
+    let said = String::from_utf8(output.stderr).unwrap();
+    assert_eq!((output.status.code(), said.as_str()), (Some(0), ""));
+    let over = json!({ "run": "ended" });
+    until("the companion says that the program is over", || {
+        ops().last() == Some(&over)
+    });
+    assert_eq!(ops().len(), 2, "{:?}", ops());
 }

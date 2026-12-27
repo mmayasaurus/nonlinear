@@ -130,11 +130,17 @@ pub(crate) struct Client {
     open: Option<Open>,
 }
 
+/// The data folder that `NONLINEAR_HOME` names, if it names one.
+pub(crate) fn named_home() -> Option<PathBuf> {
+    let home = env::var_os("NONLINEAR_HOME")?;
+    (!home.is_empty()).then(|| home.into())
+}
+
 /// The data folder that `NONLINEAR_HOME` names, or else the usual one, if this copy has one.
 pub(crate) fn home() -> Result<PathBuf, String> {
-    match env::var_os("NONLINEAR_HOME") {
-        Some(home) if !home.is_empty() => Ok(home.into()),
-        _ => usual_home(),
+    match named_home() {
+        Some(home) => Ok(home),
+        None => usual_home(),
     }
 }
 

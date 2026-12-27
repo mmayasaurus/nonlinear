@@ -206,7 +206,10 @@ impl Run<'_> {
                        \"/\" in it, it has to be in one of the folders of PATH.";
             return Err(self.cant_start(why, NOT_THERE));
         }
+        // As a whole path from here on. The program can go to another folder, and its
+        // companion starts in another one.
         let home = home()?;
+        let home = absolute(&home).unwrap_or(home);
         let here = place::here()?;
         let named = identity::find(self.agent, &here.folder).map_err(|why| why.to_string())?;
         let named = named.ok_or_else(nobody)?;
@@ -227,9 +230,9 @@ impl Run<'_> {
             }
         };
         let follow = Follow::new(&named.name, &place, signed_on);
-        if !follow.start(process::id()) {
+        if !follow.start(process::id(), &home) {
             // Then nothing will be heard of this run by itself, and it mustn't look as if.
-            follow.say_that_it_is_over();
+            follow.say_that_it_is_over(&home);
             self.say(
                 "Nonlinear won't notice when this program ends, because `non` couldn't start what \
                  looks after that. The program starts all the same.",
@@ -240,8 +243,7 @@ impl Run<'_> {
         command
             .args(words)
             .env("NONLINEAR_AGENT", &named.name)
-            // The program can go to another folder.
-            .env("NONLINEAR_HOME", absolute(&home).unwrap_or(home))
+            .env("NONLINEAR_HOME", &home)
             .env(RUN, run)
             .env(PROGRAM, &place.program)
             // Those are names of the run around this one.

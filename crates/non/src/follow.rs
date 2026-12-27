@@ -6,6 +6,11 @@
 //! its children would wait for ever. It has no terminal and isn't in the program's
 //! group, so nothing that is sent to the program reaches it, and no terminal asks about
 //! it when it is closed. And it has nothing open that the program has.
+//!
+//! Its surroundings are empty, so it can't find the data folder as `non run` did: the
+//! copy that comes with the app goes by the home folder, and without one that is named
+//! it would take the one of the account. So `non run` hands the folder that it found to
+//! both processes, and one that isn't told where to look does nothing.
 
 use std::env;
 use std::ffi::OsString;
@@ -13,7 +18,7 @@ use std::fs::{self, DirEntry};
 use std::io::{self, Read, Write};
 use std::os::fd::RawFd;
 use std::panic;
-use std::path::{Path, absolute};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
@@ -22,7 +27,7 @@ use nix::unistd::{Pid, close, setsid};
 use nonlinear_wire::{Op, Place, Report};
 use serde::{Deserialize, Serialize};
 
-use crate::client::{Client, ClientError, SignedIn, WAIT, home};
+use crate::client::{Client, ClientError, SignedIn, WAIT, named_home};
 use crate::hook::within;
 use crate::output::{To, What, print};
 
@@ -65,32 +70,36 @@ impl Follow {
         }
     }
 
-    /// Starts a companion for the process `pid`, and says whether it follows it.
-    pub(crate) fn start(&self, pid: u32) -> bool {
+    /// Starts a companion for the process `pid`, which looks in the data folder `home`,
+    /// and says whether it follows it.
+    pub(crate) fn start(&self, pid: u32, home: &Path) -> bool {
         let Ok(what) = serde_json::to_vec(self) else {
             return false;
         };
+        let words = [APART, &pid.to_string()];
         env::current_exe()
-            .and_then(|this| start(&this, &[APART, &pid.to_string()], &what, Stdio::null()))
+            .and_then(|this| start(&this, &words, &what, Stdio::null(), home))
             .and_then(|mut child| child.wait())
             .is_ok_and(|status| status.success())
     }
 
     /// For when there is no companion that could say it.
-    pub(crate) fn say_that_it_is_over(&self) {
-        let _ = self.say(Op::Run(Report::Ended), Duration::ZERO);
+    pub(crate) fn say_that_it_is_over(&self, home: &Path) {
+        let client = Client::hurried(home.into(), PATIENCE);
+        let _ = self.say_to(client, Op::Run(Report::Ended), Duration::ZERO);
     }
 
-    fn client(&self) -> Option<Client> {
-        Some(Client::hurried(home().ok()?, PATIENCE))
-    }
-
-    /// Says something, and whether that got through.
+    /// Says something as the companion, and whether that got through. It looks only
+    /// where it was told to.
     fn say(&self, op: Op, wait: Duration) -> Result<(), ClientError> {
         // A new one each time. The server can have been started anew since.
-        let Some(mut client) = self.client() else {
+        let Some(home) = named_home() else {
             return Err(ClientError::NotRunning);
         };
+        self.say_to(Client::hurried(home, PATIENCE), op, wait)
+    }
+
+    fn say_to(&self, mut client: Client, op: Op, wait: Duration) -> Result<(), ClientError> {
         if client.sign_in(Some(&self.name), wait)? != SignedIn::Crew {
             return Err(ClientError::NotRunning);
         }
@@ -121,14 +130,22 @@ impl Follow {
 }
 
 /// Starts a program, which is this one, with these words, apart from whatever is around
-/// it. The environment stays behind, with every key in it.
-fn start(program: &Path, words: &[&str], what: &[u8], out: Stdio) -> io::Result<Child> {
+/// it. The environment stays behind, with every key in it. All that it gets is the data
+/// folder, as a whole path: it starts in another folder, where a part of one would lead
+/// somewhere else.
+fn start(
+    program: &Path,
+    words: &[&str],
+    what: &[u8],
+    out: Stdio,
+    home: &Path,
+) -> io::Result<Child> {
     let mut command = Command::new(program);
-    command.arg(NAME).args(words).env_clear();
-    // It starts in another folder, so a part of a path would lead somewhere else.
-    if let Some(home) = env::var_os("NONLINEAR_HOME") {
-        command.env("NONLINEAR_HOME", absolute(&home).unwrap_or(home.into()));
-    }
+    command
+        .arg(NAME)
+        .args(words)
+        .env_clear()
+        .env("NONLINEAR_HOME", home);
     let mut child = command
         // So that it keeps no disk from being taken out.
         .current_dir("/")
@@ -173,10 +190,12 @@ fn let_go() {
 
 /// Starts the companion, waits until it follows the program, and leaves it alone.
 fn apart(pid: &str) -> Option<()> {
+    // What `non run` handed over, and nothing that this would find by itself.
+    let home = named_home()?;
     let mut what = Vec::new();
     io::stdin().read_to_end(&mut what).ok()?;
     let this = env::current_exe().ok()?;
-    let mut child = start(&this, &[pid], &what, Stdio::piped()).ok()?;
+    let mut child = start(&this, &[pid], &what, Stdio::piped(), &home).ok()?;
     let mut said = child.stdout.take()?;
     let mut one = [0];
     let ready = within(READY, move || said.read_exact(&mut one).is_ok());
@@ -188,6 +207,8 @@ fn apart(pid: &str) -> Option<()> {
 }
 
 fn follow(pid: &str) -> Option<()> {
+    // Without a folder to look in it could tell nobody anything.
+    named_home()?;
     let follow: Follow = serde_json::from_reader(io::stdin().lock()).ok()?;
     let program = Program::find(pid.parse().ok()?)?;
     print(To::Output, What::Text("ready"));
