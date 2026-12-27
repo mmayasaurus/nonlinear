@@ -176,6 +176,50 @@ test('a key changes one issue, and before a claim ends it asks', async ({ page }
   await expect.poll(() => focused(page)).toBe('TST-14')
 })
 
+test('what hangs on an issue goes when an agent changes what it is about', async ({ page }) => {
+  await open(page)
+  await row(page, 'TST-14').focus()
+  await page.keyboard.press('s')
+  await page.getByRole('menuitemradio', { name: 'To do' }).click()
+  await expect(page.getByRole('dialog', { name: 'agent-a has this' })).toBeVisible()
+  // The agent lets go of it, so there is nothing to ask any more, and nothing is moved.
+  await others(page, 'TST-14', 'claim', null)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.toasts')).not.toContainText('changed')
+
+  await row(page, 'TST-9').focus()
+  await page.keyboard.press('p')
+  await expect(page.getByRole('menu', { name: 'Priority of TST-9' })).toBeVisible()
+  // Hidden from the view by its team, and back again.
+  await others(page, 'TST-9', 'finished_at', 1)
+  await others(page, 'TST-9', 'status_kind', 'done')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await others(page, 'TST-9', 'status_kind', 'review')
+  await expect(row(page, 'TST-9')).toBeVisible()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+})
+
+test('while the server is away everything can be read, and nothing changed', async ({ page }) => {
+  await open(page, { off: '' })
+  await row(page, 'TST-14').focus()
+  await page.keyboard.press('p')
+  const low = page.getByRole('menuitemradio', { name: /^Low/ })
+  await expect(low).toContainText('Not while Nonlinear doesn’t answer')
+  await low.click({ force: true })
+  await page.keyboard.press('Escape')
+  await row(page, 'TST-14').click({ modifiers: ['Meta'] })
+  await page.getByRole('button', { name: 'Trash', exact: true }).click({ force: true })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.locator('.toasts')).not.toContainText('changed')
+})
+
+test('what was searched for inside the view is marked', async ({ page }) => {
+  await open(page, { words: 'claim' })
+  await expect(row(page, 'TST-14').locator('mark')).toHaveText('claim')
+  await expect(row(page, 'TST-15').locator('mark')).toHaveCount(0)
+})
+
 test('a filter narrows what shows, says so, and one press takes it off', async ({ page }) => {
   await open(page)
   await enter(page, 'Filter')

@@ -53,7 +53,7 @@ export function Issues(props: IssuesProps) {
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
   /** A change that ends somebody's claim waits for an answer. */
-  const [asks, setAsks] = useState<{ edits: Edit[]; ends: Ending[] } | null>(null)
+  const [asks, setAsks] = useState<Edit[] | null>(null)
   const place = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
   const at = useRef<HTMLElement>(null)
@@ -79,10 +79,13 @@ export function Issues(props: IssuesProps) {
   }
   /** Dragging goes through here as well, once it is there. */
   const onEdit = (edits: Edit[]) => {
-    const ends = endings(rows, edits, known)
-    if (ends.length > 0) setAsks({ edits, ends })
+    if (endings(rows, edits, known).length > 0) setAsks(edits)
     else props.onEdit(edits)
   }
+  // Agents go on working while the question is there. If nobody has any of them by now, it
+  // closes, and nothing is moved: what was asked isn't so any more.
+  const ends = asks ? endings(rows, asks, known) : []
+  if (asks && ends.length === 0) setAsks(null)
   const filtering = { view, onView, rows, known, today, showsProject }
   const showing = {
     ...props,
@@ -97,6 +100,8 @@ export function Issues(props: IssuesProps) {
     },
   }
   const single = open?.on === undefined || open.on === null ? undefined : shown.find(({ id }) => id === open.on)
+  // Its row is gone. The menu doesn't come back with it.
+  if (open && open.on !== null && !single) setOpen(null)
   return (
     <div className="issues">
       <div className="issues-bar">
@@ -163,16 +168,16 @@ export function Issues(props: IssuesProps) {
           returnTo={() => rowNow(single.id)}
         />
       )}
-      {asks && (
+      {asks && ends.length > 0 && (
         <MoveAsk
-          ends={asks.ends}
+          ends={ends}
           known={known}
           anchor={picked.length > 0 ? bar : at}
           off={off}
-          returnTo={() => rowNow(asks.ends[0]?.row.id)}
+          returnTo={() => rowNow(ends[0]?.row.id)}
           onAnswer={(isYes) => {
             setAsks(null)
-            if (isYes) props.onEdit(asks.edits)
+            if (isYes) props.onEdit(asks)
           }}
         />
       )}
