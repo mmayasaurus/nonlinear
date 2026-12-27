@@ -240,6 +240,8 @@ export class Store {
   #wake: (() => void) | undefined
   readonly #ends: (() => void)[] = []
 
+  /** The carrier comes from outside, and has to: the phone brings another one (stage 2), and so
+      do the tests. */
   constructor(carrier: Carrier, patience: Partial<Patience> = {}) {
     this.#carrier = carrier
     this.#patience = { ...usual, ...patience }
@@ -900,6 +902,9 @@ export class Store {
   readonly row = (id: string): IssueRow | undefined => this.#shown.rows.get(id)
   readonly basics = (): SharedBasics | undefined => this.#shown.basics
   readonly unsaved = (): readonly Unsaved[] => this.#shown.unsaved
+
+  /** Whether closing the window now would lose something, also a letter that was just typed. */
+  readonly hasUnsaved = (): boolean => this.#typing.size > 0 || this.#waiting.some(({ state }) => state !== 'said')
 
   /** Why nothing can be changed now. */
   readonly notNow = (): string | undefined => {
