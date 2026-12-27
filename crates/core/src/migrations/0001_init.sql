@@ -186,5 +186,6 @@ CREATE TABLE pull_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER
 CREATE TABLE issue_pulls(issue_id INTEGER NOT NULL REFERENCES issues, pull_id INTEGER NOT NULL REFERENCES pull_requests,
   -- Only one that finishes the issue moves it. With 'not' somebody has said that it isn't about the issue at all.
   kind TEXT NOT NULL DEFAULT 'finishes' CHECK(kind IN ('finishes','part','related','not')),
+  by INTEGER REFERENCES crew,                                 -- who said so. Empty if Nonlinear found it in the pull request.
   PRIMARY KEY(issue_id, pull_id)) STRICT;
 CREATE INDEX issues_of_pull ON issue_pulls(pull_id);

@@ -352,10 +352,10 @@ impl<'a> Look<'a> {
         pull: Option<i64>,
         counts_for: impl Fn(&Linked) -> bool,
     ) -> Result<Ties, CoreError> {
-        let mut before =
-            conn.prepare("SELECT issue_id, kind FROM issue_pulls WHERE pull_id = ?1")?;
-        let before: Vec<(i64, String)> = before
-            .query_map([pull], |r| Ok((r.get(0)?, r.get(1)?)))?
+        let sql = "SELECT issue_id, kind, by IS NULL FROM issue_pulls WHERE pull_id = ?1";
+        let mut before = conn.prepare(sql)?;
+        let before: Vec<(i64, String, bool)> = before
+            .query_map([pull], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<Result<_, _>>()?;
         let mut ties = Ties::default();
         let mut named = BTreeSet::new();
@@ -371,15 +371,17 @@ impl<'a> Look<'a> {
             let mut teams = self.teams.iter().filter(|team| team.prefix == one.prefix);
             let may = teams.next().is_some_and(&counts_for);
             // Nothing comes to an issue in the trash.
-            let is_there = before.iter().any(|(id, _)| *id == issue.id);
+            let is_there = before.iter().any(|(id, ..)| *id == issue.id);
             if may && shows && !is_there && !ties.new.contains(&issue.id) {
                 ties.new.push(issue.id);
             }
         }
-        for (issue, kind) in before {
+        for (issue, kind, by_a_look) in before {
             let finishes = kind == "finishes";
-            // What was merged stays with what it was merged for.
-            if finishes && seen.state != PullState::Merged && !named.contains(&issue) {
+            let may_go = finishes && by_a_look && seen.state != PullState::Merged;
+            // What was merged stays with what it was merged for, and what somebody has tied
+            // isn't for a look to take away.
+            if may_go && !named.contains(&issue) {
                 ties.gone.push(issue);
             } else if kind != "not" {
                 ties.stay.push((issue, finishes));

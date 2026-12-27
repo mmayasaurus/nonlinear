@@ -734,6 +734,42 @@ fn a_tie_of_another_kind_moves_nothing() {
     }
 }
 
+/// A look takes away what a look has tied, and nothing else.
+#[test]
+fn a_tie_that_somebody_made_stays_whatever_the_title_says() {
+    let b = bench();
+    b.agent("agent-a", "one");
+    let (by_a_look, by_hand) = (b.issue("One"), b.issue("Two"));
+    let mut one = pull(1, "a-branch", 1);
+    one.title = format!("{by_a_look} and {by_hand}");
+    look(&b, &[one.clone()]);
+    let of_nobody = "SELECT count(*) FROM issue_pulls WHERE by IS NULL";
+    assert_eq!(count(&b, of_nobody), 2);
+    seed(
+        &b,
+        "seed",
+        "UPDATE issue_pulls SET by = (SELECT id FROM crew WHERE name = 'agent-a')
+         WHERE issue_id = 2",
+    );
+    let since = newest_event(&b);
+    one.title = "Say hello".into();
+    let back = [followed(&by_a_look, 1, "review", "todo")];
+    assert_eq!(look(&b, &[now(&one, Open, 2)]), back);
+    assert_eq!(shown(&b, &by_a_look), []);
+    assert_eq!(shown(&b, &by_hand), [(1, Open)]);
+    assert_eq!(status(&b, &by_hand), "review");
+    // It is told what changed, and not that it was untied. The title is kept for it.
+    let line = "Pull request 1 of somebody/something has another title or comes from another \
+                branch";
+    let lines = history(&b, Some(&by_hand), since);
+    assert_eq!(lines, [["system", "pull.change", line]]);
+    let view = b.store.view_issue(&by_hand).unwrap();
+    assert_eq!(view.pulls[0].title, "Say hello");
+    // It still moves the issue along.
+    look(&b, &[now(&one, Merged, 3)]);
+    assert_eq!(status(&b, &by_hand), "needs_check");
+}
+
 // ---- Only a change moves it ----
 
 #[test]
