@@ -12,9 +12,10 @@ use serde_json::{Value, json};
 use crate::edit_events::Said;
 use crate::edit_forms::{Diff, object};
 use crate::edit_rules::Kind;
+use crate::history::label_names;
 use crate::issues::{is_there, touch};
 use crate::label_names::{OWNER_CHECKS, in_group, own_look};
-use crate::labels::{Labels, On, note_swap, put_on, take_off};
+use crate::labels::{Labels, On, note_swap, put_on, shown_now, take_off};
 use crate::store::newest_event;
 use crate::things::Thing;
 use crate::trash::{Binned, put_in};
@@ -288,41 +289,47 @@ pub(crate) fn lies_in_the_trash(conn: &Connection, event: &Event) -> Result<bool
 }
 
 /// Gives something in the trash the labels again that an event of a join took off it, and
-/// takes off what that put on. Nobody has changed anything there since, and which labels can
-/// stand side by side is looked at when it comes out.
-pub(crate) fn worn_again(tx: &Tx, event: &Event) -> Result<(), CoreError> {
+/// takes off what that put on. No edit reaches it there, and still this goes by the rules of
+/// one: what its team knows, and what its groups allow. Somebody may have changed its labels
+/// before it went there. If another label has to go for that, whoever takes it back has to
+/// see it first, and it comes back as a question.
+pub(crate) fn worn_again(tx: &Tx, event: &Event) -> Result<Option<ChangedSince>, CoreError> {
     let Some(on) = wearer_of(event) else {
-        return Ok(());
+        return Ok(None);
     };
     let back: Diff = object(&event.before["fields"]["labels"]).unwrap_or_default();
-    let numbers =
-        |these: &[Value]| -> Vec<i64> { these.iter().filter_map(Value::as_i64).collect() };
-    let (table, column, id) = match on {
-        On::Issue(id) => ("issue_labels", "issue_id", id),
-        On::Project(id) => ("project_labels", "project_id", id),
+    let (sql, id) = match on {
+        On::Issue(id) => ("SELECT team_id FROM issues WHERE id = ?1", id),
+        On::Project(id) => ("SELECT team_id FROM projects WHERE id = ?1", id),
     };
-    let has = |label: i64| -> Result<bool, CoreError> {
-        let sql =
-            format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE {column} = ?1 AND label_id = ?2)");
-        Ok(tx.conn.query_row(&sql, params![id, label], |r| r.get(0))?)
-    };
-    let (mut came, mut went) = (Vec::new(), Vec::new());
-    for label in numbers(&back.remove) {
-        if has(label)? {
-            take_off(tx.conn, on, label)?;
-            went.push(label);
-        }
+    let team = tx.conn.query_row(sql, [id], |r| r.get(0))?;
+    let mut labels = Labels::on(tx.conn, on, team)?;
+    let swap = labels.asked(&back)?;
+    if swap.is_nothing() {
+        return Ok(None);
     }
-    for label in numbers(&back.add) {
-        if !has(label)? {
-            put_on(tx.conn, on, label)?;
-            came.push(label);
-        }
+    let was = shown_now(tx.conn, on)?;
+    let meant = |label: &i64| back.remove.contains(&json!(label));
+    let loses_more = !swap.off.iter().all(meant);
+    let came = labels.do_swap(tx, on, team, &swap)?;
+    said_of(tx, on, &came, &swap.off)?;
+    if !loses_more {
+        return Ok(None);
     }
-    if came.is_empty() && went.is_empty() {
-        return Ok(());
-    }
-    said_of(tx, on, &came, &went)
+    let what = on.called(tx.conn)?;
+    Ok(Some(ChangedSince {
+        also: Some(format!(
+            "{what} is in the trash. It would lose another label, because a group allows only \
+             one."
+        )),
+        what,
+        field: Some(Field::Labels),
+        called: Field::Labels.called().into(),
+        now: label_names(tx.conn, &was)?,
+        back: label_names(tx.conn, &shown_now(tx.conn, on)?)?,
+        by: None,
+        at: None,
+    }))
 }
 
 /// Says in the history that two labels are two again, or one again, and gives back a

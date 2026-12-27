@@ -627,6 +627,74 @@ fn a_way_back_that_would_take_another_label_off_asks_first() {
     assert_eq!(worn(&b, &id), set_of(&[old]));
 }
 
+/// The same for an issue that lies in the trash by then. No edit reaches it there, and still
+/// the way back goes by the rules of an edit: it comes out with what its groups allow.
+#[test]
+fn the_way_back_for_something_in_the_trash_goes_by_the_groups_rules_too() {
+    let b = Bench::quick();
+    let old = label_of(&b, Some("TST"), Some("Size"), "Old");
+    let new = label(&b, "New");
+    let id = issue(&b, "Old", &[old]);
+    let events = join(&b, old, new).unwrap();
+    // Since then the issue got another label of the group that the old one is in, and went
+    // into the trash after that.
+    let small = label_of(&b, Some("TST"), Some("Size"), "Small");
+    put(&b, &id, &[small]);
+    trash(&b, TrashKind::Issue, &id);
+    let at = newest_event(&b);
+    let refused = undo(&b, events[0]).unwrap_err();
+    let CoreError::ChangedSince { changed, .. } = &refused else {
+        panic!("{refused:?}")
+    };
+    let [asked] = &changed[..] else {
+        panic!("{changed:?}")
+    };
+    assert_eq!(
+        (asked.what.as_str(), asked.field),
+        ("TST-1", Some(Field::Labels))
+    );
+    assert_eq!(
+        (asked.now.as_deref(), asked.back.as_deref()),
+        (Some("New, Size › Small"), Some("Size › Old"))
+    );
+    assert_eq!(
+        asked.also.as_deref(),
+        Some(
+            "TST-1 is in the trash. It would lose another label, because a group allows only one."
+        )
+    );
+    assert_eq!(worn(&b, &id), set_of(&[new, small]));
+    assert_eq!(newest_event(&b), at);
+    undo_anyway(&b, events[0]).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[old]));
+    // So it can come out again.
+    put_back(&b, TrashKind::Issue, &id);
+    assert_eq!(row(&b, &id).labels, [old]);
+}
+
+/// And by the rule that an issue has only labels that its team knows.
+#[test]
+fn something_in_the_trash_gets_no_label_of_another_team_on_the_way_back() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let id = issue(&b, "Old", &[old]);
+    let events = join(&b, old, new).unwrap();
+    let moved = b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+    let there = moved.issues[0].to.clone();
+    let outside = invalid(undo(&b, events[0]));
+    trash(&b, TrashKind::Issue, &there);
+    let before = (worn(&b, &there), newest_event(&b));
+    // In the trash it is refused as it is outside.
+    let inside = invalid(undo(&b, events[0]));
+    assert_eq!(inside, outside);
+    assert!(
+        inside.ends_with(", and this team has no such label."),
+        "{inside}"
+    );
+    assert_eq!((worn(&b, &there), newest_event(&b)), before);
+}
+
 /// A label on a thousand issues is joined in one step, and that step is short.
 #[test]
 fn a_label_on_a_thousand_issues_is_joined_in_one_step() {

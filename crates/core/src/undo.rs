@@ -124,7 +124,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             }
             Way::Worn(kind) => {
                 if lies_in_the_trash(tx.conn, &event)? {
-                    worn_again(tx, &event)?;
+                    went_too.extend(worn_again(tx, &event)?);
                 } else {
                     // The line about the two labels says what this is a part of.
                     let back = way_back(tx.conn, *kind, &event)?;
