@@ -6,7 +6,7 @@
 
 **Architecture:** A key lives in the Mac's Keychain. A program that works on a key never gets it. It gets a pass that is good for one run, and sends its requests to a small part of Nonlinear's own server on 127.0.0.1, the **meter**. The meter puts the real key on, sends the request to that one company, counts what it cost, and stops before a limit is passed. In the cloud there is no meter between the agent and its company, so there the company's own budget for one session does the stopping.
 
-**Tech Stack:** That of 1b and 12b. The Keychain through the `Safe` of stage 2, `ureq` with the Mac's own TLS as in 1c, axum. No new package.
+**Tech Stack:** That of 1b and 12b. The Keychain through the `Safe` of stage 2, `ureq` with the Mac's own TLS as in 1c, axum. One new package: `zeroize` (Apache-2.0 or MIT), which overwrites a key in memory once it isn't needed any more.
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.3, 1.4, 1.7 and 2.1, and stage 10 in 2.13. The runner is that of [stage 12](2026-12-26-stage-12-chats.md), part 12b.
 
@@ -41,7 +41,7 @@
 | The same | To mark its own issue "only on API" | Only the owner's own click does that. From a template it counts only if the owner or the clock made the issue | Nothing known |
 | A page that was tampered with, or a stolen window key | To read a key, or start something costly | No answer has more than four characters of a key. Runs start in the pane of 12b only | It could put another key in place of the owner's. The page shows the last four and the day it was changed |
 | A repository that sends requests elsewhere | To get the pass or the key to another address | The meter knows three addresses, built in. It follows no redirect and uses no proxy | The program's own words can hold anything it has read, as in 12b |
-| An agent in the cloud, misled | To change the main branch, or reach the Mac | It runs only where GitHub refuses direct changes to the main branch, also from the owner. Nothing in the cloud knows a way to the Mac | It can change every other branch of that one repository |
+| An agent in the cloud, misled | To change the main branch, or reach the Mac | It runs only where GitHub refuses direct changes to the main branch, also from the owner. Nothing in the cloud knows a way to the Mac | It can change every other branch of that one repository. The company holds the token while the session is there |
 | The same | To mislead an agent on the Mac | All its words are outside text, marked "from the cloud", as stage 10 says | A person who believes them |
 | A crash, a sleep, an old backup | To make spent dollars look unspent | A request is written down before it is sent. What has no answer counts in full. After a backup was put back, every key is paused until you press "Use again" | What was spent after that backup isn't known. The page says so, with the company's own page beside it |
 
@@ -67,9 +67,9 @@ For a run on a key:
 4. For each request the meter works out the most that it can cost, and holds that amount against the key and the issue, in one transaction. If there is no room, the request isn't sent.
 5. It sends the request on, unchanged but for the key, and passes the answer back as it comes. The company's own count at the end of the answer replaces what was held.
 
-**The most a request can cost.** Its answer: the request says how long that may be at most, times the dearest price for that model. For a run on a key that length is set to 16,000 tokens, so that small limits work. What is sent: never more tokens than bytes, and 10,000 on top for what the company adds itself. That is far too much, but it costs nothing to work out and is only a question of room. When it doesn't fit, the meter asks the company to count (`/v1/messages/count_tokens`, free at Anthropic, and an estimate by its page, so 5 percent are added) and tries once more with that number. A company without such a count keeps the first number. So near the limit an agent may stop with a dollar or two left. By our count it never stops too late.
+**The most a request can cost.** Its answer: the request says how long that may be at most, times the dearest price for that model. For a run on a key that length is set to 16,000 tokens, so that small limits work. What is sent: never more tokens than bytes, and 10,000 on top for what the company adds itself, at the dearest price that the list has for what is sent. That is mostly the one for keeping it in the company's cache for an hour, and for some models the one for long requests. That is far too much, but it costs nothing to work out and is only a question of room. When it doesn't fit, the meter asks the company to count (`/v1/messages/count_tokens`, free at Anthropic, and an estimate by its page, so 5 percent are added) and tries once more with that number. A company without such a count keeps the first number. So near the limit an agent may stop with a dollar or two left. By our count it never stops too late. Should an answer ever cost more than was held for it, our sum was wrong: then the key is paused, and you are told.
 
-**What can't be known before isn't allowed:** tools that run at the company, such as searching the web or running code there, which it bills by themselves; a picture or file that is only named by its address; another model to fall back to; and every field of a request that changes the price (faster, or in one country only). The meter refuses these with a sentence. Reading a web page with the program's own tool still works.
+**What can't be known before isn't allowed:** tools that run at the company, such as searching the web or running code there, which it bills by themselves; a picture or file that is only named by its address; a request that names another model to fall back to; and every field of a request that changes the price (faster, or in one country only). The meter refuses these with a sentence. Reading a web page with the program's own tool still works.
 
 **Dollars are tokens times a price list.** It is the list of 1b's "Usage and stats", with its day. A model that isn't on it isn't started on a key. So every number of Nonlinear is a careful count, and not the bill. The page says that once, with a link to the company's own page.
 
@@ -88,9 +88,9 @@ The company's own limit is the second wall. The page tells you where to set it: 
 
 One sentence for each company, always on the key's page, because Nonlinear can't see it:
 
-- **Anthropic:** "This key uses your plan's credit first. It takes real money only if you bought credit there or turned on auto-reload. Auto-reload can charge your card even while the plan's credit isn't used up."
+- **Anthropic:** "If this key belongs to the organization that your plan is linked to, the plan's credit is used first. Real money is taken if you bought credit there or turned on auto-reload. Auto-reload can charge your card even while the plan's credit isn't used up. Nonlinear can't see which of them paid. After the first run, look at your billing page there."
 - **OpenAI, on this Mac:** "This is always money that you paid in. The API credit of a ChatGPT plan doesn't count for Codex with a key. When you pay in, auto-reload is on unless you turn it off."
-- **OpenAI, in the cloud:** "The API credit of a ChatGPT Pro plan counts here."
+- **OpenAI, in the cloud:** "If this key belongs to the organization that your ChatGPT Pro plan is linked to, OpenAI says that the plan's API credit counts here. After it, you pay."
 - **Google:** "With billing turned on, this costs money. Without it, it is free, but Google uses what is sent to improve its products, and people may read it."
 
 ### Who works on a key
@@ -104,9 +104,9 @@ One sentence for each company, always on the key's page, because Nonlinear can't
 
 Nonlinear starts a session with the company, gives it the repository, the brief and a budget, and follows it over a line that the Mac opens. What is left for the issue or for the key, whichever is less, is held from the first moment. The company gets a budget a little below that: 10 percent less, and at least 50 cents. By its page it lets a request finish that crosses the line, so without this it could pass the limit. When the Mac wakes, Nonlinear asks for everything since the last event it saw. When the branch is there, Nonlinear opens the pull request from the Mac, with `gh`, as it does for every agent.
 
-**It needs a second secret:** a token of GitHub for this one repository, which may read and write its contents and nothing else, with an end date. You make it on GitHub's page, and it is kept like a key. The company puts it on when the agent pushes, outside of the agent's computer.
+**It needs a second secret:** a token of GitHub for this one repository, which may read and write its contents and nothing else, with an end date. You make it on GitHub's page, and it is kept like a key. Each session gets it from Nonlinear, so **the company has it too** for as long as the session is there. It puts the token on when the agent pushes, outside of the agent's computer. You can end the token on GitHub's page at any time.
 
-**Before the first time in each repository** the pane says what leaves the Mac: "All code of <repository>, with its history, goes to <company>, and stays there until it is removed. So does the text of the issue." Then it asks.
+**Before the first time in each repository** the pane says what leaves the Mac: "All code of <repository>, with its history, goes to <company>, and stays there until it is removed. So do the text of the issue and the GitHub token for this one repository." Then it asks.
 
 ## Choices made in this plan
 
@@ -121,7 +121,7 @@ Nonlinear starts a session with the company, gives it the repository, the brief 
 
 | | My pick | If you say nothing |
 |---|---|---|
-| 1. **The meter is our own code.** Your rule is to use what exists. Anthropic's own gateway needs a company sign-in, a Postgres database and Linux. OpenAI's small one passes requests on and has no limit in dollars. LiteLLM has keys with limits, but needs a Postgres database for them and would have to run beside Nonlinear | Our own: a few hundred lines in the server that is there anyway, and attacked before it is used | It isn't built, and keys aren't either |
+| 1. **The meter is our own code.** Your rule is to use what exists. Anthropic's own gateway needs a company sign-in, a Postgres database and, but for trying it out, Linux. OpenAI's small one passes requests on and has no limit in dollars. LiteLLM has keys with limits, but needs a Postgres database for them and would have to run beside Nonlinear | Our own: a few hundred lines in the server that is there anyway, and attacked before it is used | It isn't built, and keys aren't either |
 | 2. **Codex on this Mac with an OpenAI key.** It costs real money, also with a Pro plan that has API credit | Offer it, with that sentence above the field | As I recommend |
 | 3. **Free Gemini keys,** where Google may read what is sent | Only for repositories that are public on GitHub. A key can't tell us whether it is a free one, so the page asks | As I recommend |
 | 4. **Cloud runs where GitHub can't protect the main branch.** GitHub's page on its plans lists protected branches for private repositories only from the first paid plan on. Without them the token could change the main branch directly | Not there. The pane says why, and what would change it | As I recommend |
@@ -194,14 +194,14 @@ B   11 try, threats ─ 12 core ─┬─ 13 GitHub's side ─┬─ 15 the pane
 **Files:** Create: `docs/mockups/keys.py`. Modify: `docs/mockups/README.md`
 
 - [ ] **Step 1: Draw with the pieces in `kit.py`,** light and dark, at 1440 × 900 and 960 × 640. **First group, for part A:** `Keys` (three keys with name, company, last four, dollars of this month as a bar with its number, day of the new month), `KeysNone` (one line and one button, on the page of the accounts), `KeyAdd` (company, name, the field, the month's limit with the credit named, the day, the limit for an issue, "what makes it cost money", where to set the company's own limit), `KeyAddFree` (Google: is billing on?), `KeyWrong`, `KeyReplace`, `KeyAway` (what stops with it), `KeyFull`, `KeysPaused` (after a backup), `IssueOnlyKey` (the choice in an issue, with key and limit), `AgentOnKey`, `RunOnKey` (dollars beside the chat), `RunStopped`, `UsageDollars` and its table.
-- [ ] **Step 2: Second group, for part B:** `CloudFirst` (what leaves the Mac), `CloudToken`, `CloudNoRules` (main branch not protected), `CloudRun`, `CloudAsleep` (what happened in the meantime), `CloudDone`, `CloudStays` (what is still at the company).
+- [ ] **Step 2: Second group, for part B:** `CloudFirst` (what leaves the Mac), `CloudToken` (for one repository, and that the company gets it), `CloudNoRules` (main branch not protected), `CloudRun`, `CloudAsleep` (what happened in the meantime), `CloudDone`, `CloudStays` (what is still at the company).
 - [ ] **Step 3 (owner):** yes or no to each group. **Commit:** `git commit -m "mockups: draw keys, limits in dollars and cloud runs"`
 
 ### Task 2: The trial, without a key and without money
 **Files:** Create: `docs/notes/keys-trial.md`, `crates/server/tests/stand_in/`. Modify: this plan
 
 - [ ] **Step 1: Read this plan against the code as it is by then,** and the pages at the end of it again. Correct it.
-- [ ] **Step 2: Build the stand-ins:** small servers on 127.0.0.1 that answer like each company from written answers, and write down every address and header name that they got, never a value.
+- [ ] **Step 2: Build the stand-ins:** small servers on 127.0.0.1 that answer like each company from written answers, and write down every address, the names of the headers and of the fields at the top of a request, and the kinds of its tools. Never a value.
 - [ ] **Step 3 (owner): one command for each program,** with an empty settings folder, a made-up pass, the stand-in as its address, and the words "Reply with OK". No real key is there, so nothing can be spent. Written beforehand, and looked at once more.
 
 | Question | If not |
@@ -212,6 +212,7 @@ B   11 try, threats ─ 12 core ─┬─ 13 GitHub's side ─┬─ 15 the pane
 | Does each program end its turn at our refusal (400, with `x-should-retry: false`), without ten more tries? | Another number, tried here |
 | Does Codex work through `model_providers.<name>` with `base_url`, `env_key` and `wire_api = "responses"` in `codex app-server` too, in a `CODEX_HOME` of its own? How does it list its models then? | `codex exec` for runs on a key |
 | Does Antigravity take `"modelProvider": "gemini"` from `--settings`, with `GOOGLE_GEMINI_BASE_URL`, also in `agy acp`? | Its own settings folder, or it isn't offered |
+| Which fields and kinds of tools does each program send when it is set up as in Task 7? | The list of what the meter refuses is made from this, so that ordinary work isn't refused |
 | Which requests carry no greatest length for the answer? | The model's own greatest length from the price list. If that isn't known, the model isn't started |
 
 - [ ] **Step 4: Two questions on the Mac itself,** with a made-up word: does the Keychain ask again after a new build of Nonlinear, and can `security` read an item that Nonlinear made, without a question? 1c may know both by then. **Commit:** `git commit -m "docs: record how the programs work with a meter in between"`
@@ -227,6 +228,8 @@ B   11 try, threats ─ 12 core ─┬─ 13 GitHub's side ─┬─ 15 the pane
 **Interfaces. Produces:**
 ```rust
 pub enum Company { Anthropic, OpenAi, Google }
+pub struct Micros(pub u64)                                                              // millionths of a dollar
+pub enum PausedWhy { BackupPutBack, CountWasWrong }
 pub enum KeyState { WaitsForKey, Good, Paused(PausedWhy), Full { until: Ms }, TakenAway }
 pub struct KeyRow { pub id: i64, pub name: String, pub company: Company, pub state: KeyState, pub month_cents: u32, pub issue_cents: u32, pub month_day: u8, pub free: bool, pub spent: Micros, pub held: Micros, pub month: (Ms, Ms), pub changed_at: Ms }
 OwnerOp::{SaveKey { id: Option<i64>, name, company, month_cents, issue_cents, month_day, free }, TakeKeyAway { id }, UseKeyAgain { id }}
@@ -234,19 +237,21 @@ pub fn month_of(day: u8, now: Ms, zone: &TimeZone) -> (Ms, Ms)                  
 pub struct Hold { pub key: i64, pub run: String, pub issue: Option<String>, pub crew: i64, pub model: String, pub most: Micros }
 Store::hold(&Hold, now) -> Result<HoldId, NoRoom>      // enum NoRoom { Key { left }, Issue { left }, Paused, Gone }
 Store::settle(HoldId, cost: Micros, sure: bool)
-Store::key_stats(from: Ms, to: Ms) -> KeyStats         // by key, by issue, by crew member, by day; sure and estimated apart
+pub struct Dollars { pub sure: Micros, pub estimated: Micros }
+pub struct KeyStats { pub by_key: Vec<(i64, Dollars)>, pub by_issue: Vec<(String, Dollars)>, pub by_crew: Vec<(i64, Dollars)>, pub by_day: Vec<(Date, Dollars)> }
+Store::key_stats(from: Ms, to: Ms) -> KeyStats
 // api_keys(id, name, company, month_cents, issue_cents, month_day, free, state, changed_at)
 // key_holds(id, key_id, run, issue_id, crew_id, model, at, most, cost, sure, settled_at)
 ```
 `SaveKey` and the rest are changes with a line in the history: the name, the limits, the day. Holds are saved in one transaction without a line, like readings of usage. `AGENTS.md` names that exception from this task on.
 
-- [ ] **Step 1: Write the failing tests:** `a_key_without_a_limit_is_refused`; `fifty_holds_at_once_never_pass_the_limit` (50 threads, limit $1, each holds 3 cents: 33 are taken); `the_issue_and_the_key_each_say_no`; `what_was_never_settled_counts_in_full` (stopped hard between hold and answer, 100 times); `settling_twice_changes_nothing`; `a_dearer_answer_than_held_is_written_as_it_is`; `the_month_ends_when_the_day_is_over` (31 January, 28 February, 31 March; both changes of the clock; six weeks off; the zone changed on a journey); `raising_the_limit_opens_it_at_once_and_lowering_it_stops_it`; `a_backup_put_back_pauses_every_key`; `no_column_has_a_piece_of_a_key` (the database, a snapshot and an export are searched for the made-up key, its last four and its hash); `an_agent_gets_forbidden_for_each_of_them`.
+- [ ] **Step 1: Write the failing tests:** `a_key_without_a_limit_is_refused`; `fifty_holds_at_once_never_pass_the_limit` (50 threads, limit $1, each holds 3 cents: 33 are taken); `the_issue_and_the_key_each_say_no`; `what_was_never_settled_counts_in_full` (stopped hard between hold and answer, 100 times); `settling_twice_changes_nothing`; `a_dearer_answer_than_held_is_written_as_it_is_and_pauses_the_key`; `the_month_ends_when_the_day_is_over` (31 January, 28 February, 31 March; both changes of the clock; six weeks off; the zone changed on a journey); `raising_the_limit_opens_it_at_once_and_lowering_it_stops_it`; `a_backup_put_back_pauses_every_key`; `no_column_has_a_piece_of_a_key` (the database, a snapshot and an export are searched for the made-up key, its last four and its hash); `an_agent_gets_forbidden_for_each_of_them`.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core: hold dollars before they are spent"`
 
 ### Task 5: A key goes in and never comes out
 **Files:** Create: `crates/server/src/keys/{secret,intake}.rs`. Modify: `door.rs`, `log.rs`. Test: `crates/server/tests/keys.rs`
 
-**Interfaces. Consumes:** `Safe { get, put, take_away }`, `InMemory`. **Produces:** `Secret::{from_body(bytes) -> Result<Secret, Wrong>, last_four(&self) -> String, on(&self, request)}`; `enum Wrong { Empty, OtherCompany(Company), APlansSignIn, Broken }`; `PUT /v1/keys/{id}/secret` for the window's key only, with 1b's check of where the page came from, 4 KB at most, answers `{ "last_four": … }`; `GET /v1/keys/shown` answers number and last four of each. The item in the Keychain is named with the random word of this data folder, as in stage 2, so a test copy never finds the everyday ones.
+**Interfaces. Consumes:** `Safe { get, put, take_away }`, `InMemory`. **Produces:** `Secret::{from_body(bytes) -> Result<Secret, Wrong>, last_four(&self) -> String, on(&self, request)}`; `enum Wrong { Empty, OtherCompany(Company), APlansSignIn, Broken }`; `PUT /v1/keys/{id}/secret` for the window's key only, with 1b's check of where the page came from, 4 KB at most, answers `{ "last_four": … }`; `GET /v1/keys/shown`, for the window's key only too, answers number and last four of each. The item in the Keychain is named with the random word of this data folder, as in stage 2, so a test copy never finds the everyday ones.
 
 - [ ] **Step 1: Write the failing tests:** spaces and line breaks around it go away, one inside is `Broken`; a key of another company is named as such, and so is a plan's sign-in; whether a key works is asked with one free call to the company's list of models, and "cancelled" and "no internet" are told apart; stopped hard at each of the two steps: the row says "waits for its key", or all is good; `TakeKeyAway` ends the runs first, and an item that can't be taken away is tried again at the next start; a Keychain that says no or doesn't answer in 10 seconds is said in words, and nothing else waits for it; replacing a key keeps its numbers; after 1,000 calls of all kinds the log, all tables, all answers, all errors and the panic text hold nothing of the made-up key; `Secret` has no `Debug`, `Clone` or `Serialize` (a doc test marked `compile_fail`).
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: take a key in and never hand it out"`
@@ -259,7 +264,7 @@ Store::key_stats(from: Ms, to: Ms) -> KeyStats         // by key, by issue, by c
 pub struct Pass { pub port: u16, pub word: String }                                    // for one run; the word is in memory only
 Meter::open(run: &str, key: i64, issue: Option<&str>, crew: i64) -> Result<Pass, NoRoom>
 Meter::close(run: &str)
-pub struct Price { pub input: Micros, pub output: Micros, pub cache_read: Micros, pub cache_write: Micros, pub longest: Option<u32>, pub seen_on: Date }   // for a million tokens; the dearest that the list names
+pub struct Price { pub input: Micros, pub output: Micros, pub cache_read: Micros, pub cache_write: Micros, pub dearest_in: Micros, pub dearest_out: Micros, pub longest: Option<u32>, pub seen_on: Date }   // for a million tokens; `most` goes by the two dearest
 prices::of(company: Company, model: &str) -> Option<Price>
 count::most(body: &[u8], price: &Price) -> Micros                                      // pure
 count::cost(company: Company, end_of_answer: &Value, price: &Price) -> Option<Micros>  // pure
@@ -273,7 +278,8 @@ What passes: at Anthropic `POST /v1/messages` and `/v1/messages/count_tokens`, `
   - the wrong pass, the pass of a run that ended, one for another company, a page in a browser (`Origin`), another `Host`: 401, nothing sent, nothing held;
   - four requests at once with room for two: two are sent, two get the sentence; the count of the company is asked once, only when the first number doesn't fit;
   - the answer breaks off, the program goes away, the app is stopped hard: the whole amount held counts, as estimated; an answer with its count: the exact amount, as sure;
-  - refused, each with its own sentence: a tool of a kind that isn't on our list of those that run on this Mac, a file named by its address, a model to fall back to, another speed, class or country. A new kind of tool is refused until somebody has looked at it;
+  - refused, each with its own sentence: a tool of a kind that isn't on our list of those that run on this Mac, a file named by its address, a model to fall back to, another speed, class or country. A new kind of tool is refused until somebody has looked at it. The mark `fallback_check` inside of `metadata.user_id` is no such model and passes, as Anthropic's page asks;
+  - for each model of the list and each kind of request that Task 2 saw, what is held is at least what the stand-in then charges, also when all of it goes into the cache and when it is a long one;
   - an unknown model: "No price is known for this model yet", nothing sent;
   - a redirect, a wrong certificate, a proxy in the environment: refused, or not used; an address outside 127.0.0.1 in a release build can't be set;
   - nothing listens before the first run on a key and after the last;
@@ -294,7 +300,8 @@ What passes: at Anthropic `POST /v1/messages` and `/v1/messages/count_tokens`, `
   - at 80 percent one sentence to the agent, once, also after a restart; at the limit a handoff from Nonlinear with branch, last commit, what isn't committed and what it cost; the worktree stays, the claim ends;
   - "Allow more…" carries the conversation on by its number; the same after the new month; a key that is taken away ends its runs within 5 seconds, each with a handoff;
   - quitting, a crash and a sleep: the pass is dead, and going on makes a new one;
-  - its helpers count for the same issue.
+  - its helpers count for the same issue;
+  - `non run`, which every program goes through, leaves the pass and the meter's address in the environment only if the server began this run on a key and the address is on 127.0.0.1. All other names of its list still go.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: let an agent work on a key, inside its limits"`
 
 ### Task 8: Only on API
@@ -344,7 +351,7 @@ What passes: at Anthropic `POST /v1/messages` and `/v1/messages/count_tokens`, `
 ### Task 12: Core: a run that is somewhere else
 **Files:** Create: `crates/core/src/keys/cloud.rs`, `NNNN_cloud_runs.sql`. Test: `crates/core/tests/cloud_runs.rs`
 
-**Interfaces. Produces:** `enum CloudState { Starting, Working, Asks(String), LimitReached, Finished, Failed(String), Ended, NotSeen { since: Ms } }`; `Store::{cloud_begin(issue, crew, key, budget: Micros) -> CloudRunId, cloud_saw(id, event: &str, state, spent: Micros), cloud_end(id, last_words: &str)}`. Tables `cloud_runs(id, issue_id, crew_id, key_id, their_id, branch, state, budget, spent, last_event, begun_at, ended_at, removed_there_at)` and `cloud_repositories(repository, company, said_yes_at, token_ends_on)`.
+**Interfaces. Produces:** `CloudRun { id, issue, crew, key, company, branch, state: CloudState, budget: Micros, spent: Micros, begun_at, ended_at }`; `enum CloudState { Starting, Working, Asks(String), LimitReached, Finished, Failed(String), Ended, NotSeen { since: Ms } }`; `Store::{cloud_begin(issue, crew, key, budget: Micros) -> CloudRunId, cloud_saw(id, event: &str, state, spent: Micros), cloud_end(id, last_words: &str)}`. Tables `cloud_runs(id, issue_id, crew_id, key_id, their_id, branch, state, budget, spent, last_event, begun_at, ended_at, removed_there_at)` and `cloud_repositories(repository, company, said_yes_at, token_ends_on)`.
 
 - [ ] **Step 1: Write the failing tests:** the budget is held from the start until the end, across a month's end too, and counts for the month it began in; the claim holds while the company says that it works, also over a sleep of a day, and ends with the run; the same event twice changes nothing; its last words become a handoff that is outside text, marked "from the cloud"; stopped hard between "begin" and the company's answer: at the next start the run is found again by our own number, which the company keeps with the session (`metadata`), or is said to be lost, and its budget stays held until the owner has looked; one cloud run for an issue at most.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core: keep track of runs in a company's cloud"`
@@ -355,7 +362,7 @@ What passes: at Anthropic `POST /v1/messages` and `/v1/messages/count_tokens`, `
 **Interfaces. Produces:** `github::ready(repository) -> Result<(), NotReady>`; `enum NotReady { NotOnGitHub, MainIsOpen(OpenWhy), NoToken, TokenEnded, TokenTooWide, NotPushed { commits: u32 } }`; `PUT /v1/repositories/{id}/token`, by the rules of Task 5; `github::take_in(run) -> Result<PullNumber, String>`.
 
 - [ ] **Step 1: Look up** on which of GitHub's plans a private repository can have such a ruleset. The pages read for this plan say it only for the older rules.
-- [ ] **Step 2: Write the failing tests:** the main branch counts as protected only if `GET /repos/{owner}/{repo}/rules/branches/{branch}` has a rule that wants a pull request, from a ruleset whose `current_user_can_bypass` is `never`. An older "branch protection rule" isn't enough by itself, because by GitHub's page it doesn't hold for administrators unless that is chosen; a token that can do more than contents and metadata of this one repository is refused, as far as GitHub's answers show it, and what they don't show is said; no end date, or one more than 90 days away: a word, not a wall; work that isn't pushed yet is named, because the cloud wouldn't have it; `take_in` fetches only this run's branch, opens one pull request with `gh` however often it is called, and runs nothing from that branch on the Mac: no hook, no `ready` command, no worktree.
+- [ ] **Step 2: Write the failing tests:** the main branch counts as protected only if `GET /repos/{owner}/{repo}/rules/branches/{branch}` has a rule that wants a pull request, and if `GET /repos/{owner}/{repo}/rulesets/{ruleset_id}` says for that rule's ruleset `current_user_can_bypass: never`. Both are asked with the owner's `gh` on the Mac, because the narrow token acts for the same person and may read only the first. An older "branch protection rule" isn't enough by itself, because by GitHub's page it doesn't hold for administrators unless that is chosen; a token that can do more than contents and metadata of this one repository is refused, as far as GitHub's answers show it, and what they don't show is said; no end date, or one more than 90 days away: a word, not a wall; work that isn't pushed yet is named, because the cloud wouldn't have it; `take_in` fetches only this run's branch, opens one pull request with `gh` however often it is called, and runs nothing from that branch on the Mac: no hook, no `ready` command, no worktree.
 - [ ] **Step 3: Run, implement, run. Commit.** `git commit -m "server: check a repository before an agent works on it in the cloud"`
 
 ### Task 14: The first cloud
@@ -366,6 +373,7 @@ What passes: at Anthropic `POST /v1/messages` and `/v1/messages/count_tokens`, `
 pub trait Away { fn models(&self) -> Result<Vec<Model>, AwayError>;  fn begin(&self, what: &Work) -> Result<TheirId, AwayError>;
   fn since(&self, id: &TheirId, event: Option<&str>) -> Result<Vec<Seen>, AwayError>;  fn say(&self, id: &TheirId, words: &str) -> Result<(), AwayError>;
   fn stop(&self, id: &TheirId) -> Result<(), AwayError>;  fn remove(&self, id: &TheirId) -> Result<(), AwayError> }
+pub struct Seen { pub event: String, pub at: Ms, pub state: CloudState, pub spent: Option<Micros>, pub words: Option<String> }
 pub struct Work { pub model: String, pub repository: String, pub from: CommitId, pub branch: String, pub brief: String, pub budget: Micros, pub hosts: Vec<String> }
 ```
 Anthropic's Managed Agents: an agent and an environment, made once and used again; a session with the repository as `github_repository` and its token, `budget` of the type `limit` with `max_list_cost`, network `limited` with package managers allowed; events read from `/v1/sessions/{id}/events` and its stream; stop with `user.interrupt`.
