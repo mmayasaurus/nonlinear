@@ -19,6 +19,10 @@ const TITLE_SHOWN: usize = 80;
 pub(crate) const SNIPPET_SHOWN: usize = 160;
 /// How many different words are looked for: more would keep the database busy.
 const WORDS_LOOKED_FOR: usize = 32;
+/// The time that a hit shows: when a comment was written, when the newest version of a file
+/// was added, when a line of the shared brain was written, and when an issue last changed.
+/// Hits that match as well are in the order of it.
+const SHOWN_AT: &str = "coalesce(c.at, fv.at, b.at, i.updated_at)";
 /// The kind of a row that is an attachment.
 pub(crate) const FILE: &str = "file";
 
@@ -284,10 +288,10 @@ impl Store {
             let mut statement = conn.prepare(&format!(
                 "SELECT search.kind, search.ref, search.rowid,
                      t.prefix || '-' || i.number, i.title,
-                     ifnull(i.outside, 0) OR ifnull(c.outside, 0) OR ifnull(f.outside, 0),
+                     ifnull(i.outside, 0) OR ifnull(c.outside, 0),
                      b.text, coalesce(c.author, fv.author, b.author, i.created_by),
                      ifnull(b.kind = 'decision' AND b.author <> 'owner', 0),
-                     coalesce(c.at, fv.at, b.at, i.updated_at), c.kind,
+                     {SHOWN_AT}, c.kind,
                      coalesce(i.project_id, b.project_id), c.id, f.id, fv.version, f.name,
                      bm25(search, 0.0, 0.0, 1.0, 0.0, 0.0), bm25(search, 0.0, 0.0, 0.0, 1.0, 0.0),
                      bm25(search, 0.0, 0.0, 0.0, 0.0, 1.0)
@@ -308,8 +312,7 @@ impl Store {
                          AND c.trashed_at IS NULL AND f.trashed_at IS NULL)
                         OR (b.id IS NOT NULL AND b.trashed_at IS NULL AND bt.trashed_at IS NULL
                             AND bp.trashed_at IS NULL))
-                 ORDER BY bm25(search, {WEIGHTS}),
-                     coalesce(c.at, fv.at, i.created_at, b.at) DESC, search.rowid DESC"
+                 ORDER BY bm25(search, {WEIGHTS}), {SHOWN_AT} DESC, search.rowid DESC"
             ))?;
             let mut rows = statement.query([query_of(&typed, " ")])?;
             // The snippets only once it is known which hits are left.

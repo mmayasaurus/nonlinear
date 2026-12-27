@@ -1269,6 +1269,28 @@ fn a_hit_says_when_and_where_it_was_found() {
     );
 }
 
+/// Hits that match as well stand in the order of the time that each shows, the newest
+/// first. For an issue that is its last change, not when it was filed.
+#[test]
+fn hits_that_match_as_well_are_in_the_order_of_the_time_they_show() {
+    let b = Bench::quick();
+    let first = b.issue("The marker one");
+    b.pass(MINUTE);
+    let second = b.issue("The marker two");
+    let order = || {
+        let hits = search(&b, "marker");
+        let times: Vec<i64> = hits.iter().map(|hit| hit.at).collect();
+        assert!(times.is_sorted_by(|a, b| a >= b), "{hits:?}");
+        hits.into_iter().map(|hit| hit.id).collect::<Vec<_>>()
+    };
+    assert_eq!(order(), [second.clone(), first.clone()]);
+    b.pass(MINUTE);
+    b.store
+        .set_status(&owner_ctx(), &first, "canceled")
+        .unwrap();
+    assert_eq!(order(), [first, second]);
+}
+
 /// Asked while somebody types, among a thousand issues and five thousand comments.
 #[test]
 fn a_search_is_small_and_quick_among_a_thousand_issues_and_five_thousand_comments() {
